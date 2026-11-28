@@ -33,10 +33,10 @@
     "- **Not for:** judgment calls, edits, or anything whose answer you would re-check line by line anyway.",
     "- **How:** the subagent tool, agent `helper`, with a brief that stands alone: the question, the paths, the answer's form (at most 20 lines, a `file:line` per claim, \"not found\" allowed only after a search that ran; a refused call is reported as refused). Read the lines it points at before you build on them.",
     "",
-    "Per 100k tokens read (list prices of 2026-11-27, `tools/work/model-prices.json`): a small model (Haiku 5.5) $0.01 input ($0.0125 into its cache); a top model (Opus 5.5) $0.50 into its cache, then $0.02 on every later request it stays in your context (Fable 5.2: $1.00, then $0.02).",
+    "Why it pays: what you read stays in your context and is sent again, cached, on every later request until a compaction. A cached read costs a fraction of a fresh one, never nothing; the helper pays for the read once, on the small model's lower price, and only its short answer joins your context (prices: `tools/work/model-prices.json`).",
     "",
-    "1. \"Which of these 30 files use `parseConfig`, with file:line?\" (~120k tokens): helper ~$0.02 in all; read by an Opus builder, $0.60 now plus ~$0.024 a request, ~$3 over its next 100 requests.",
-    "2. \"What failed first in this gate log?\" (~100k tokens): helper ~$0.015; read by Opus, $0.50 plus $0.02 a request, ~$2.50 over 100 requests."
+    "1. \"Which of these 30 files use `parseConfig`, with file:line?\" (~120k tokens): the helper reads them once; read by you, they ride along on each of your next requests.",
+    "2. \"What failed first in this gate log?\" (~100k tokens): the same, for a 20-line answer."
   ],
   "body_common": [
     "**A refused call is not an answer.** When a tool call is refused (`Permission denied`) or fails, say so in your answer: never report \"not found\", \"none\" or \"no match\" from it. Try the grep or read tool instead (a search for a word your shell rules refuse, such as `node` or `docker`, goes through the grep tool), or ask the session that sent you.",

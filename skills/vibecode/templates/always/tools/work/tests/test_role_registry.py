@@ -253,6 +253,15 @@ class Rules(unittest.TestCase):
         for name, r in REG["roles"].items():
             self.assertIs(r["budget"].get("seed"), True, name)
 
+    def test_no_body_names_a_model_or_a_price(self):
+        """The owner picks the models at deploy: a body states the cost rule, prices stay in model-prices.json."""
+        lit = re.compile(r"\b(haiku|sonnet|opus|fable|gpt-?\d|gemini|llama|qwen)\b|\$\d", re.I)
+        texts = {"tools/work/helper.md": (TREE / "tools/work/helper.md").read_text(encoding="utf-8")}
+        for role in FILES:
+            texts[role] = (TREE / ".opencode" / "agents" / f"{role}.md").read_text(encoding="utf-8").split("\n---\n", 1)[1]
+        for where, text in texts.items():
+            self.assertIsNone(lit.search(re.sub(r"`[^`]*`", "", text)), where)  # a code span: a filled-in model id
+
     def test_only_the_helper_has_a_shell_allowlist(self):
         for name in FILES:
             allows = [res for act, res, eff in rules_of(name) if act == "shell" and eff == "allow"]
