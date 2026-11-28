@@ -167,6 +167,9 @@ if skipped:
 left = sorted({m for c in created if not c.endswith(")") for m in re.findall(r"\{\{([A-Z_0-9]+)\}\}", (target / c).read_text(encoding="utf-8"))})
 if left:
     print("UNFILLED placeholders:", ", ".join(left))
+if a.get("M_PLANREV") and a.get("M_PLANREV") == a.get("M_PRODUCT"):  # allowed when nothing else is at hand
+    print(f"WARN: the plan reviewer runs on the product lead's model ({a['M_PLANREV']}): set M_PLANREV to another model"
+          " when you have one, so the review sees other blind spots")
 
 
 def vault_hook() -> str:
