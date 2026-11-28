@@ -1,0 +1,11 @@
+{
+  "agent": {
+    "general": {
+      "permission": {
+        "skill": {
+          "*": "deny"
+        }
+      }
+    }
+  }
+}

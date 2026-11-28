@@ -207,6 +207,11 @@ class Rules(unittest.TestCase):
         for path in ("src/a.ts", "C:/p/x/.work/x/review.md"):
             self.assertEqual(decide("helper", "edit", path), "deny")
 
+    def test_general_gets_no_skills_list(self):
+        """A session spawned without a role's agent runs as the built-in `general`: its override only drops the skills."""
+        cfg = json.loads((TREE / ".opencode" / "opencode.json").read_text(encoding="utf-8"))
+        self.assertEqual(cfg["agent"]["general"], {"permission": {"skill": {"*": "deny"}}})
+
     def test_no_program_hides_behind_an_allowed_word(self):
         """The leading `*` of `* rg` also holds the program, so a script ran behind a read word (roles.json `allowlist`)."""
         smuggled = ["python tools/ci/gate.py ship rg", "python -m pip install x cat", "python x.py ls",
