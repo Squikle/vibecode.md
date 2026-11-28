@@ -207,6 +207,18 @@ class Rules(unittest.TestCase):
         for path in ("src/a.ts", "C:/p/x/.work/x/review.md"):
             self.assertEqual(decide("helper", "edit", path), "deny")
 
+    def test_every_named_tool_exists(self):
+        """A `tools/...py` path a kit doc or registry names is a file in one of the kit's groups (a moved tool)."""
+        if not TEMPLATE:
+            self.skipTest("the kit's own check: a deployed tree lacks the groups it did not take")
+        groups = [g for g in ROOT.parent.iterdir() if g.is_dir()]
+        have = {p.relative_to(g).as_posix() for g in groups for p in g.rglob("*.py")}
+        for g in groups:
+            for p in g.rglob("*"):
+                if p.suffix in (".json", ".md") and p.is_file():
+                    for m in re.finditer(r"(?<![\w/.-])(tools/[\w./-]+?\.py)\b", p.read_text(encoding="utf-8")):
+                        self.assertIn(m.group(1), have, p)
+
     def test_general_gets_no_skills_list(self):
         """A session spawned without a role's agent runs as the built-in `general`: its override only drops the skills."""
         cfg = json.loads((TREE / ".opencode" / "opencode.json").read_text(encoding="utf-8"))
