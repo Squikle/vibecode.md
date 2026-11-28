@@ -230,12 +230,27 @@ class Rules(unittest.TestCase):
                     "py -m http.server cat", "python -m foo tools/kmap/kmap.py x", "C:\\x\\python.exe evil.py rg",
                     "python x.py git log", "python evil.py python -I -X utf8 tools/kmap/kmap.py x",
                     "uv run x.py cat", "git push origin python -I tools/work/map.py", "python tools/work/map.py src > o.md",
-                    "pip install x rg"]
+                    "pip install x rg",
+                    # an allowed program runs or writes through its own flags, or the shell runs an argument
+                    "rg --pre ./evil.ps1 foo", "rg --pre=evil foo", "rg --pre-glob *.md --pre x foo", "rg --hostname-bin=evil -n x",
+                    "git -C . -c core.pager=evil log", "git -c core.pager=evil log", "git -C C:/x -c alias.l=!evil l",
+                    "git --config-env=core.pager=X log", "git --exec-path=. log", "git -C . -c diff.external=evil.exe diff",
+                    "git diff --output=x.md", "git log -p --output x.md", "git diff --ext-diff", "git show --ext-diff x",
+                    "git grep -Oevil foo", "git grep -nOevil foo", "git grep --open-files-in-pager=evil foo",
+                    "rg foo >out.md", "rg foo 2>e.txt", "rg foo *>a.txt", "cat x >>y", "rg foo (Get-Date)", "rg foo a(Get-Date)",
+                    "rg foo $(date)", "rg foo \"$(date)\"", "rg foo `date`", "Get-Content -Path {evil}", "cat -Path {evil}",
+                    "ls x {evil}", "Select-String x -Path {evil}", "GIT_PAGER=evil git log", "RIPGREP_CONFIG_PATH=x rg foo",
+                    "& .\\evil.ps1 rg", "perl x.pl rg", "ruby x.rb cat", "wscript x.js rg", "cscript x.vbs rg", "wsl ls",
+                    "mshta x.hta rg", "rundll32 x.dll,y rg", "Invoke-Command {x} rg", "xargs evil < f rg", "sudo cat x"]
         for role in [r for r in FILES if REG["roles"][r]["agent"].get("shell_allow")]:
             for cmd in smuggled:
                 self.assertEqual(shell(role, cmd), {"deny"}, (role, cmd))
+            for cmd in (". .\\evil.ps1 rg", "start .\\evil.exe rg"):  # pwsh syntax, an alias: no `.exe` text in front
+                self.assertEqual(decide(role, "shell", cmd), "deny", (role, cmd))
             for cmd in ("rg -n foo src", "git log -3", "python -I -X utf8 tools/kmap/kmap.py x",
-                        "python tools/work/map.py src", "python -I -X utf8 tools/work/find.py x"):
+                        "python tools/work/map.py src", "python -I -X utf8 tools/work/find.py x", "rg -c foo src",
+                        "rg -n start src", "rg -n --glob *.md x .", "git -C . log -3 --output-indicator-new=+",
+                        "git diff main -- x", "git log --format=%h -- x", "cat x", "head -n 5 x", "ls src"):
                 self.assertEqual(shell(role, cmd), {"allow"}, (role, cmd))
 
     def test_no_climbing_out_of_an_edit_allowlist(self):

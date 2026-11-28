@@ -38,14 +38,6 @@ permissions:
   - {action: "shell", resource: "git -C * show", effect: allow}
   - {action: "shell", resource: "* git -C * show *", effect: allow}
   - {action: "shell", resource: "* git -C * show", effect: allow}
-  - {action: "shell", resource: "git grep *", effect: allow}
-  - {action: "shell", resource: "git grep", effect: allow}
-  - {action: "shell", resource: "* git grep *", effect: allow}
-  - {action: "shell", resource: "* git grep", effect: allow}
-  - {action: "shell", resource: "git -C * grep *", effect: allow}
-  - {action: "shell", resource: "git -C * grep", effect: allow}
-  - {action: "shell", resource: "* git -C * grep *", effect: allow}
-  - {action: "shell", resource: "* git -C * grep", effect: allow}
   - {action: "shell", resource: "git diff *", effect: allow}
   - {action: "shell", resource: "git diff", effect: allow}
   - {action: "shell", resource: "* git diff *", effect: allow}
@@ -330,6 +322,14 @@ permissions:
   - {action: "shell", resource: "git -C * config", effect: deny}
   - {action: "shell", resource: "* git -C * config *", effect: deny}
   - {action: "shell", resource: "* git -C * config", effect: deny}
+  - {action: "shell", resource: "git grep *", effect: deny}
+  - {action: "shell", resource: "git grep", effect: deny}
+  - {action: "shell", resource: "* git grep *", effect: deny}
+  - {action: "shell", resource: "* git grep", effect: deny}
+  - {action: "shell", resource: "git -C * grep *", effect: deny}
+  - {action: "shell", resource: "git -C * grep", effect: deny}
+  - {action: "shell", resource: "* git -C * grep *", effect: deny}
+  - {action: "shell", resource: "* git -C * grep", effect: deny}
   - {action: "shell", resource: "Set-Content *", effect: deny}  # a helper only reads: no write, move or other tool (each subcommand of a chain is checked alone)
   - {action: "shell", resource: "Set-Content", effect: deny}
   - {action: "shell", resource: "* Set-Content *", effect: deny}
@@ -446,8 +446,6 @@ permissions:
   - {action: "shell", resource: "del", effect: deny}
   - {action: "shell", resource: "* del *", effect: deny}
   - {action: "shell", resource: "* del", effect: deny}
-  - {action: "shell", resource: "* > *", effect: deny}  # a helper only reads: no redirect
-  - {action: "shell", resource: "*>>*", effect: deny}
   - {action: "shell", resource: "python*roles.py set *", effect: deny}
   - {action: "shell", resource: "python*roles.py set", effect: deny}
   - {action: "shell", resource: "* python*roles.py set *", effect: deny}
@@ -516,6 +514,86 @@ permissions:
   - {action: "shell", resource: "pipx", effect: deny}
   - {action: "shell", resource: "* pipx *", effect: deny}
   - {action: "shell", resource: "* pipx", effect: deny}
+  - {action: "shell", resource: "perl *", effect: deny}
+  - {action: "shell", resource: "perl", effect: deny}
+  - {action: "shell", resource: "* perl *", effect: deny}
+  - {action: "shell", resource: "* perl", effect: deny}
+  - {action: "shell", resource: "ruby *", effect: deny}
+  - {action: "shell", resource: "ruby", effect: deny}
+  - {action: "shell", resource: "* ruby *", effect: deny}
+  - {action: "shell", resource: "* ruby", effect: deny}
+  - {action: "shell", resource: "php *", effect: deny}
+  - {action: "shell", resource: "php", effect: deny}
+  - {action: "shell", resource: "* php *", effect: deny}
+  - {action: "shell", resource: "* php", effect: deny}
+  - {action: "shell", resource: "deno *", effect: deny}
+  - {action: "shell", resource: "deno", effect: deny}
+  - {action: "shell", resource: "* deno *", effect: deny}
+  - {action: "shell", resource: "* deno", effect: deny}
+  - {action: "shell", resource: "bun *", effect: deny}
+  - {action: "shell", resource: "bun", effect: deny}
+  - {action: "shell", resource: "* bun *", effect: deny}
+  - {action: "shell", resource: "* bun", effect: deny}
+  - {action: "shell", resource: "java *", effect: deny}
+  - {action: "shell", resource: "java", effect: deny}
+  - {action: "shell", resource: "* java *", effect: deny}
+  - {action: "shell", resource: "* java", effect: deny}
+  - {action: "shell", resource: "wscript *", effect: deny}
+  - {action: "shell", resource: "wscript", effect: deny}
+  - {action: "shell", resource: "* wscript *", effect: deny}
+  - {action: "shell", resource: "* wscript", effect: deny}
+  - {action: "shell", resource: "cscript *", effect: deny}
+  - {action: "shell", resource: "cscript", effect: deny}
+  - {action: "shell", resource: "* cscript *", effect: deny}
+  - {action: "shell", resource: "* cscript", effect: deny}
+  - {action: "shell", resource: "mshta *", effect: deny}
+  - {action: "shell", resource: "mshta", effect: deny}
+  - {action: "shell", resource: "* mshta *", effect: deny}
+  - {action: "shell", resource: "* mshta", effect: deny}
+  - {action: "shell", resource: "rundll32 *", effect: deny}
+  - {action: "shell", resource: "rundll32", effect: deny}
+  - {action: "shell", resource: "* rundll32 *", effect: deny}
+  - {action: "shell", resource: "* rundll32", effect: deny}
+  - {action: "shell", resource: "regsvr32 *", effect: deny}
+  - {action: "shell", resource: "regsvr32", effect: deny}
+  - {action: "shell", resource: "* regsvr32 *", effect: deny}
+  - {action: "shell", resource: "* regsvr32", effect: deny}
+  - {action: "shell", resource: "msiexec *", effect: deny}
+  - {action: "shell", resource: "msiexec", effect: deny}
+  - {action: "shell", resource: "* msiexec *", effect: deny}
+  - {action: "shell", resource: "* msiexec", effect: deny}
+  - {action: "shell", resource: "wsl *", effect: deny}
+  - {action: "shell", resource: "wsl", effect: deny}
+  - {action: "shell", resource: "* wsl *", effect: deny}
+  - {action: "shell", resource: "* wsl", effect: deny}
+  - {action: "shell", resource: "Invoke-Command *", effect: deny}
+  - {action: "shell", resource: "Invoke-Command", effect: deny}
+  - {action: "shell", resource: "* Invoke-Command *", effect: deny}
+  - {action: "shell", resource: "* Invoke-Command", effect: deny}
+  - {action: "shell", resource: "icm *", effect: deny}
+  - {action: "shell", resource: "icm", effect: deny}
+  - {action: "shell", resource: "* icm *", effect: deny}
+  - {action: "shell", resource: "* icm", effect: deny}
+  - {action: "shell", resource: "Start-Job *", effect: deny}
+  - {action: "shell", resource: "Start-Job", effect: deny}
+  - {action: "shell", resource: "* Start-Job *", effect: deny}
+  - {action: "shell", resource: "* Start-Job", effect: deny}
+  - {action: "shell", resource: "saps *", effect: deny}
+  - {action: "shell", resource: "saps", effect: deny}
+  - {action: "shell", resource: "* saps *", effect: deny}
+  - {action: "shell", resource: "* saps", effect: deny}
+  - {action: "shell", resource: "xargs *", effect: deny}
+  - {action: "shell", resource: "xargs", effect: deny}
+  - {action: "shell", resource: "* xargs *", effect: deny}
+  - {action: "shell", resource: "* xargs", effect: deny}
+  - {action: "shell", resource: "nohup *", effect: deny}
+  - {action: "shell", resource: "nohup", effect: deny}
+  - {action: "shell", resource: "* nohup *", effect: deny}
+  - {action: "shell", resource: "* nohup", effect: deny}
+  - {action: "shell", resource: "sudo *", effect: deny}
+  - {action: "shell", resource: "sudo", effect: deny}
+  - {action: "shell", resource: "* sudo *", effect: deny}
+  - {action: "shell", resource: "* sudo", effect: deny}
   - {action: "shell", resource: "python tools?kmap?kmap.py *", effect: allow}  # its tools, only behind a launcher: no -m, -c or other script
   - {action: "shell", resource: "python tools?kmap?kmap.py", effect: allow}
   - {action: "shell", resource: "* python tools?kmap?kmap.py *", effect: allow}
@@ -764,6 +842,14 @@ permissions:
   - {action: "shell", resource: "git -C * config", effect: deny}
   - {action: "shell", resource: "* git -C * config *", effect: deny}
   - {action: "shell", resource: "* git -C * config", effect: deny}
+  - {action: "shell", resource: "git grep *", effect: deny}
+  - {action: "shell", resource: "git grep", effect: deny}
+  - {action: "shell", resource: "* git grep *", effect: deny}
+  - {action: "shell", resource: "* git grep", effect: deny}
+  - {action: "shell", resource: "git -C * grep *", effect: deny}
+  - {action: "shell", resource: "git -C * grep", effect: deny}
+  - {action: "shell", resource: "* git -C * grep *", effect: deny}
+  - {action: "shell", resource: "* git -C * grep", effect: deny}
   - {action: "shell", resource: "Set-Content *", effect: deny}
   - {action: "shell", resource: "Set-Content", effect: deny}
   - {action: "shell", resource: "* Set-Content *", effect: deny}
@@ -880,8 +966,6 @@ permissions:
   - {action: "shell", resource: "del", effect: deny}
   - {action: "shell", resource: "* del *", effect: deny}
   - {action: "shell", resource: "* del", effect: deny}
-  - {action: "shell", resource: "* > *", effect: deny}
-  - {action: "shell", resource: "*>>*", effect: deny}
   - {action: "shell", resource: "python*roles.py set *", effect: deny}
   - {action: "shell", resource: "python*roles.py set", effect: deny}
   - {action: "shell", resource: "* python*roles.py set *", effect: deny}
@@ -940,6 +1024,84 @@ permissions:
   - {action: "shell", resource: "* sh * python *", effect: deny}
   - {action: "shell", resource: "docker * python *", effect: deny}
   - {action: "shell", resource: "* docker * python *", effect: deny}
+  - {action: "shell", resource: "perl * python *", effect: deny}
+  - {action: "shell", resource: "* perl * python *", effect: deny}
+  - {action: "shell", resource: "ruby * python *", effect: deny}
+  - {action: "shell", resource: "* ruby * python *", effect: deny}
+  - {action: "shell", resource: "php * python *", effect: deny}
+  - {action: "shell", resource: "* php * python *", effect: deny}
+  - {action: "shell", resource: "deno * python *", effect: deny}
+  - {action: "shell", resource: "* deno * python *", effect: deny}
+  - {action: "shell", resource: "bun * python *", effect: deny}
+  - {action: "shell", resource: "* bun * python *", effect: deny}
+  - {action: "shell", resource: "java * python *", effect: deny}
+  - {action: "shell", resource: "* java * python *", effect: deny}
+  - {action: "shell", resource: "wscript * python *", effect: deny}
+  - {action: "shell", resource: "* wscript * python *", effect: deny}
+  - {action: "shell", resource: "cscript * python *", effect: deny}
+  - {action: "shell", resource: "* cscript * python *", effect: deny}
+  - {action: "shell", resource: "mshta * python *", effect: deny}
+  - {action: "shell", resource: "* mshta * python *", effect: deny}
+  - {action: "shell", resource: "rundll32 * python *", effect: deny}
+  - {action: "shell", resource: "* rundll32 * python *", effect: deny}
+  - {action: "shell", resource: "regsvr32 * python *", effect: deny}
+  - {action: "shell", resource: "* regsvr32 * python *", effect: deny}
+  - {action: "shell", resource: "msiexec * python *", effect: deny}
+  - {action: "shell", resource: "* msiexec * python *", effect: deny}
+  - {action: "shell", resource: "wsl * python *", effect: deny}
+  - {action: "shell", resource: "* wsl * python *", effect: deny}
+  - {action: "shell", resource: "Invoke-Command * python *", effect: deny}
+  - {action: "shell", resource: "* Invoke-Command * python *", effect: deny}
+  - {action: "shell", resource: "icm * python *", effect: deny}
+  - {action: "shell", resource: "* icm * python *", effect: deny}
+  - {action: "shell", resource: "Start-Job * python *", effect: deny}
+  - {action: "shell", resource: "* Start-Job * python *", effect: deny}
+  - {action: "shell", resource: "saps * python *", effect: deny}
+  - {action: "shell", resource: "* saps * python *", effect: deny}
+  - {action: "shell", resource: "xargs * python *", effect: deny}
+  - {action: "shell", resource: "* xargs * python *", effect: deny}
+  - {action: "shell", resource: "nohup * python *", effect: deny}
+  - {action: "shell", resource: "* nohup * python *", effect: deny}
+  - {action: "shell", resource: "sudo * python *", effect: deny}
+  - {action: "shell", resource: "* sudo * python *", effect: deny}
+  - {action: "shell", resource: "*(*", effect: deny}  # an allowlist: no allowed program runs or writes through its own flags or the shell's syntax: pwsh evaluates every unquoted `(` and a piped cmdlet's `{...}`, bash a `$(...)` or a backtick; a pattern can't see quotes
+  - {action: "shell", resource: "*`*", effect: deny}
+  - {action: "shell", resource: "*>*", effect: deny}
+  - {action: "shell", resource: "Get-Content *{*", effect: deny}
+  - {action: "shell", resource: "* Get-Content *{*", effect: deny}
+  - {action: "shell", resource: "Select-String *{*", effect: deny}
+  - {action: "shell", resource: "* Select-String *{*", effect: deny}
+  - {action: "shell", resource: "Get-ChildItem *{*", effect: deny}
+  - {action: "shell", resource: "* Get-ChildItem *{*", effect: deny}
+  - {action: "shell", resource: "cat *{*", effect: deny}
+  - {action: "shell", resource: "* cat *{*", effect: deny}
+  - {action: "shell", resource: "ls *{*", effect: deny}
+  - {action: "shell", resource: "* ls *{*", effect: deny}
+  - {action: "shell", resource: "& *", effect: deny}
+  - {action: "shell", resource: "* & *", effect: deny}
+  - {action: "shell", resource: ". *", effect: deny}
+  - {action: "shell", resource: "start *", effect: deny}
+  - {action: "shell", resource: "* --pre*", effect: deny}
+  - {action: "shell", resource: "* --hostname-bin*", effect: deny}
+  - {action: "shell", resource: "git -c ?*.?*=*", effect: deny}
+  - {action: "shell", resource: "* git -c ?*.?*=*", effect: deny}
+  - {action: "shell", resource: "git -C * -c ?*.?*=*", effect: deny}
+  - {action: "shell", resource: "* git -C * -c ?*.?*=*", effect: deny}
+  - {action: "shell", resource: "* --config-env*", effect: deny}
+  - {action: "shell", resource: "* --exec-path*", effect: deny}
+  - {action: "shell", resource: "* --output *", effect: deny}
+  - {action: "shell", resource: "* --output=*", effect: deny}
+  - {action: "shell", resource: "* --ext-diff*", effect: deny}
+  - {action: "shell", resource: "*=* rg *", effect: deny}
+  - {action: "shell", resource: "*=* grep *", effect: deny}
+  - {action: "shell", resource: "*=* Get-Content *", effect: deny}
+  - {action: "shell", resource: "*=* cat *", effect: deny}
+  - {action: "shell", resource: "*=* head *", effect: deny}
+  - {action: "shell", resource: "*=* tail *", effect: deny}
+  - {action: "shell", resource: "*=* Select-String *", effect: deny}
+  - {action: "shell", resource: "*=* Get-ChildItem *", effect: deny}
+  - {action: "shell", resource: "*=* ls *", effect: deny}
+  - {action: "shell", resource: "*=* git *", effect: deny}
   - {action: "edit", resource: ".opencode/*", effect: deny}  # Only these roles may change what drives the roles: the agent files, the commands, the registry.
   - {action: "edit", resource: "*/.opencode/*", effect: deny}
   - {action: "edit", resource: "tools/work/roles.json", effect: deny}
@@ -948,4 +1110,4 @@ permissions:
 
 **A refused call is not an answer.** When a tool call is refused (`Permission denied`) or fails, say so in your answer: never report "not found", "none" or "no match" from it. Try the grep or read tool instead (a search for a word your shell rules refuse, such as `node` or `docker`, goes through the grep tool), or ask the session that sent you.
 
-You answer one read-only question for another session (/ask): read what it names, then answer in at most 20 lines with a `file:line` per claim. "Not found" is an answer only after a search that ran; a refused or failed call is reported as refused. Search for a word your shell rules refuse (`python`, `node`, `docker`, `cmd`, `ssh`, `sh` ...) with the grep tool. You change nothing.
+You answer one read-only question for another session (/ask): read what it names, then answer in at most 20 lines with a `file:line` per claim. "Not found" is an answer only after a search that ran; a refused or failed call is reported as refused. Search for a word your shell rules refuse (`python`, `node`, `docker`, `cmd`, `ssh`, `sh` ...) or a pattern holding `(`, `{` or `>` with the grep tool; `git grep` is refused too: use `rg` or the grep tool. You change nothing.

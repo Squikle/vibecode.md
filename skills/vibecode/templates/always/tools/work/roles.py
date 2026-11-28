@@ -113,9 +113,14 @@ def allowlist_rules(reg, a, denies):
     out = word_rules([(words[0], "an allowlist: no program runs behind an allowed word")]
                      + words[1:]) if words else []
     tools = [f"{ln} {t}" for t in a.get("tool_allow", []) for ln in al["launchers"]]
-    if not tools:
-        return out
-    out += word_rules([(tools[0], "its tools, only behind a launcher: no -m, -c or other script")] + tools[1:], "allow")
+    if tools:
+        out += tool_rules(al, tools, denies)
+    env = [f"*=* {w} *" for w in [*a["shell_allow"], "git"]]  # bash: `GIT_PAGER=x git log`, `RIPGREP_CONFIG_PATH=x rg`
+    return out + [rule("shell", p, "deny", al["arg_why"] if i == 0 else "") for i, p in enumerate(al["arg_deny"] + env)]
+
+
+def tool_rules(al, tools, denies):
+    out = word_rules([(tools[0], "its tools, only behind a launcher: no -m, -c or other script")] + tools[1:], "allow")
     again = [d.split("  #")[0] for d in denies]
     out += [again[0] + "  # every deny again: the allows above would win"] + again[1:] if again else []
     front = [f.format(w=w) for w in al["interpreters"] for f in ("{w} * python *", "* {w} * python *")]
