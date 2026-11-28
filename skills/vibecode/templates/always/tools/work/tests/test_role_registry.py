@@ -315,6 +315,15 @@ class Cli(unittest.TestCase):
     def roles(self, *args):
         return run("--registry", self.reg, *args)
 
+    def test_check_fails_on_a_spawned_role_the_registry_lacks(self):
+        """A doc that spawns `a <role> (`{{M_*}}`)` names a role: one missing from the registry runs unguarded."""
+        self.assertEqual(self.roles("check")[0], 0)
+        doc = self.tree / "docs" / "workflow" / "x.md"
+        doc.write_text("A big question goes to a sculptor (`{{M_INTEG}}`).\n", encoding="utf-8")
+        rc, out = self.roles("check")[:2]
+        self.assertEqual(rc, 1)
+        self.assertIn("a sculptor", out)
+
     def test_set_regenerates_and_may_answers(self):
         self.assertEqual(self.roles("set", "architect", "model=anthropic/claude-opus-5-5", "effort=max")[0], 0)
         for kind in ("agents", "commands"):

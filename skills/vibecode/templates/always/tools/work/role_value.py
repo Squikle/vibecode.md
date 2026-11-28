@@ -33,7 +33,8 @@ MIN_N = {"spec_gap_share": 15, "rounds_to_green": 5, "majors_per_changes_round":
 NO_SOURCE = {"gate_net_usd": "no batch is marked as planned through the gate yet; needs 10",
              "spec_gap_share_groomed": "reviews do not say which batches were pre-groomed",
              "doc_kb_cut_per_usd": "librarian commits are not joined to sessions yet",
-             "look_fix_rounds": "no look-review rounds are recorded per batch"}
+             "look_fix_rounds": "no look-review rounds are recorded per batch",
+             "digests_used": "research digests are not joined to the batches that cite them"}
 
 
 def week_of(ms):

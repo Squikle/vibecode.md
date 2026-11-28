@@ -762,6 +762,50 @@
       "briefs": [
         "docs/workflow/integrator-brief.md"
       ]
+    },
+    "researcher": {
+      "mode": "on-request",
+      "model": "{{M_INTEG}}",
+      "when": "a `research ask:` the coordinator routes: one question to `.work/<task>/research-digest.md`, with citations",
+      "budget": {
+        "run": 5,
+        "week": 20
+      },
+      "value": [
+        {
+          "metric": "digests_used",
+          "threshold": 0.5,
+          "good": "up"
+        }
+      ],
+      "agent": {
+        "file": false,
+        "why": "a project file would shadow a global `researcher` agent the owner may keep; the `general` it runs as otherwise has its skills list off (`.opencode/opencode.json`)"
+      },
+      "commands": [],
+      "briefs": []
+    },
+    "designer": {
+      "mode": "on-request",
+      "model": "{{M_REVIEW}}",
+      "when": "a look spec or a look review the product lead or the coordinator asks for",
+      "budget": {
+        "run": 25,
+        "week": 50
+      },
+      "value": [
+        {
+          "metric": "look_fix_rounds",
+          "threshold": 1,
+          "good": "down"
+        }
+      ],
+      "agent": {
+        "file": false,
+        "why": "the kit ships no look brief: a project that writes one gives the designer an agent file with it (never feature code)"
+      },
+      "commands": [],
+      "briefs": []
     }
   }
 }

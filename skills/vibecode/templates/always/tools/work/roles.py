@@ -186,13 +186,28 @@ def expected(reg, root=ROOT):
     return want
 
 
+SPAWN = re.compile(r"\b(?:a|an) ([a-z][a-z-]*) \(`([^`]+)`\)")  # "a researcher (`{{M_INTEG}}`)"
+
+
+def unknown_spawns(reg, root=ROOT):
+    """A doc naming `a <role> (`<its model>`)` spawns that role: one the registry lacks runs as `general`, with no
+    permissions, budget or telemetry."""
+    models = {r["model"] for r in reg["roles"].values()}
+    bad = []
+    for p in sorted([*root.glob("docs/**/*.md"), *root.glob(".opencode/**/*.md")]):
+        for m in SPAWN.finditer(p.read_text(encoding="utf-8")):
+            if (m[2].startswith("{{M_") or m[2] in models) and m[1] not in reg["roles"]:
+                bad.append(f"{p.relative_to(root).as_posix()}: a {m[1]} (`{m[2]}`) is not in the registry")
+    return bad
+
+
 def drift(reg, root=ROOT):
     bad = [str(p.relative_to(root)).replace("\\", "/") for p, t in expected(reg, root).items()
            if not p.is_file() or p.read_text(encoding="utf-8") != t]
     agents = root / ".opencode" / "agents"
     known = {f"{n}.md" for n, r in reg["roles"].items() if r["agent"].get("file") and present(root, r)}
     bad += [f".opencode/agents/{p.name} (not in the registry)" for p in agents.glob("*.md") if p.name not in known]
-    return bad
+    return bad + unknown_spawns(reg, root)
 
 
 def gen(reg, root=ROOT):
