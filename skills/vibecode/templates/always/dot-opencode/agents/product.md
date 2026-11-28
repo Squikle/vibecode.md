@@ -25,10 +25,6 @@ permissions:
   - {action: "edit", resource: "*/py/*", effect: deny}
   - {action: "edit", resource: "tools/*", effect: deny}
   - {action: "edit", resource: "*/tools/*", effect: deny}
-  - {action: "edit", resource: ".opencode/*", effect: deny}  # Only these roles may change what drives the roles: the agent files, the commands, the registry.
-  - {action: "edit", resource: "*/.opencode/*", effect: deny}
-  - {action: "edit", resource: "tools/work/roles.json", effect: deny}
-  - {action: "edit", resource: "*/tools/work/roles.json", effect: deny}
   - {action: "shell", resource: "python*roles.py set *", effect: deny}
   - {action: "shell", resource: "python*roles.py set", effect: deny}
   - {action: "shell", resource: "* python*roles.py set *", effect: deny}
@@ -45,6 +41,10 @@ permissions:
   - {action: "shell", resource: "*python.exe *roles.py gen", effect: deny}
   - {action: "shell", resource: "* *python.exe *roles.py gen *", effect: deny}
   - {action: "shell", resource: "* *python.exe *roles.py gen", effect: deny}
+  - {action: "edit", resource: ".opencode/*", effect: deny}  # Only these roles may change what drives the roles: the agent files, the commands, the registry.
+  - {action: "edit", resource: "*/.opencode/*", effect: deny}
+  - {action: "edit", resource: "tools/work/roles.json", effect: deny}
+  - {action: "edit", resource: "*/tools/work/roles.json", effect: deny}
 ---
 
 **A refused call is not an answer.** When a tool call is refused (`Permission denied`) or fails, say so in your answer: never report "not found", "none" or "no match" from it. Try the grep or read tool instead (a search for a word your shell rules refuse, such as `node` or `docker`, goes through the grep tool), or ask the session that sent you.

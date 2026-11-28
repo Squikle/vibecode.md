@@ -207,6 +207,20 @@ class Rules(unittest.TestCase):
         for path in ("src/a.ts", "C:/p/x/.work/x/review.md"):
             self.assertEqual(decide("helper", "edit", path), "deny")
 
+    def test_no_program_hides_behind_an_allowed_word(self):
+        """The leading `*` of `* rg` also holds the program, so a script ran behind a read word (roles.json `allowlist`)."""
+        smuggled = ["python tools/ci/gate.py ship rg", "python -m pip install x cat", "python x.py ls",
+                    "py -m http.server cat", "python -m foo tools/kmap/kmap.py x", "C:\\x\\python.exe evil.py rg",
+                    "python x.py git log", "python evil.py python -I -X utf8 tools/kmap/kmap.py x",
+                    "uv run x.py cat", "git push origin python -I tools/work/map.py", "python tools/work/map.py src > o.md",
+                    "pip install x rg"]
+        for role in [r for r in FILES if REG["roles"][r]["agent"].get("shell_allow")]:
+            for cmd in smuggled:
+                self.assertEqual(shell(role, cmd), {"deny"}, (role, cmd))
+            for cmd in ("rg -n foo src", "git log -3", "python -I -X utf8 tools/kmap/kmap.py x",
+                        "python tools/work/map.py src", "python -I -X utf8 tools/work/find.py x"):
+                self.assertEqual(shell(role, cmd), {"allow"}, (role, cmd))
+
     def test_no_climbing_out_of_an_edit_allowlist(self):
         for role in FILES:
             edit = REG["roles"][role]["agent"].get("edit")

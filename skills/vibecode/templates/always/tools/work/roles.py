@@ -88,18 +88,39 @@ def agent_rules(reg, name, a):
         rules.append(rule("edit", "*..*", "deny", "no climbing out of an allowed folder"))
     elif isinstance(edit, dict):
         rules += [rule("edit", p, "deny", why if i == 0 else "") for i, p in enumerate(edit["deny"])]
+    prot = reg.get("protect", {})
+    guarded = name not in prot.get("may_edit", [])
+    denies = git_rules(a.get("git_deny", []), a.get("git_why", "")) + word_rules(a.get("word_deny", []))
+    denies += [rule("shell", pat, "deny", why) for pat, why in a.get("shell_deny", [])]  # operators only
+    denies += word_rules(prot["shell"]) if guarded else []
     if a.get("shell_allow"):  # an allowlist: the docs advise it over deny patterns for a read-only role
         rules.append(rule("shell", "*", "deny", "an allowlist: only these commands"))
         rules += git_rules(a.get("git_allow", []), "", "allow")
         rules += word_rules(a["shell_allow"], "allow")
-    rules += git_rules(a.get("git_deny", []), a.get("git_why", ""))
-    rules += word_rules(a.get("word_deny", []))
-    rules += [rule("shell", pat, "deny", why) for pat, why in a.get("shell_deny", [])]  # operators only
-    prot = reg.get("protect", {})
-    if name not in prot.get("may_edit", []):  # last, so it wins over an `only` allow such as `*.md`
+        rules += denies + allowlist_rules(reg, a, denies)
+    else:
+        rules += denies
+    if guarded:  # last, so it wins over an `only` allow such as `*.md`
         rules += [rule("edit", p, "deny", prot.get("_doc", "") if i == 0 else "") for i, p in enumerate(prot["edit"])]
-        rules += word_rules(prot["shell"])
     return rules
+
+
+def allowlist_rules(reg, a, denies):
+    """After an allowlist's denies (roles.json `allowlist`): every interpreter denied, then the role's tools behind a
+    launcher, then the denies again and any interpreter in front of a launcher, so the last match never lets one by."""
+    al, have = reg["allowlist"], {w if isinstance(w, str) else w[0] for w in a.get("word_deny", [])}
+    words = [w for w in al["interpreters"] if w not in have]
+    out = word_rules([(words[0], "an allowlist: no program runs behind an allowed word")]
+                     + words[1:]) if words else []
+    tools = [f"{ln} {t}" for t in a.get("tool_allow", []) for ln in al["launchers"]]
+    if not tools:
+        return out
+    out += word_rules([(tools[0], "its tools, only behind a launcher: no -m, -c or other script")] + tools[1:], "allow")
+    again = [d.split("  #")[0] for d in denies]
+    out += [again[0] + "  # every deny again: the allows above would win"] + again[1:] if again else []
+    front = [f.format(w=w) for w in al["interpreters"] for f in ("{w} * python *", "* {w} * python *")]
+    return out + [rule("shell", p, "deny", "no interpreter in front of a launcher" if i == 0 else "")
+                  for i, p in enumerate(front)]
 
 
 def body_of(reg, a):

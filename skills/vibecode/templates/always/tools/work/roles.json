@@ -111,6 +111,38 @@
     ]
   ],
   "shell_note": "Measured live (opencode 2.4.1, PowerShell, 2026-11-28): opencode checks each subcommand of a chain (`|`, `;`, `&&`) alone (`git log | Select-String` was refused under a `git log` allowlist). A cmdlet, alias or script command's resource starts with the command (`npm ci *`, `Set-Content *`, `del *`, `python* -c *` matched); an `.exe` such as git or rg has text before it (`git push *` and `rg *` did not match, `* git push *` and `* rg *` did). So a word in `word_deny`/`shell_allow` expands to `<w> *`, `<w>`, `* <w> *`, `* <w>` (a whole word: `del` no longer hits `storeModel`; it still refuses an argument that is the bare word, e.g. `rg -n del`), a verb in `git_deny`/`git_allow` to those forms of `git <v>` and `git -C <path> <v>`; `shell_deny` keeps operators only.",
+  "allowlist": {
+    "_doc": "For a role with `shell_allow`: the leading `*` of an allowed word's `* <w> *` form also holds the program, so `python tools/ci/gate.py ship rg` matched `* rg`. So after its allows and denies come a general deny of each of these `interpreters` (its 4 forms, skipping one the role already denies); then its `tool_allow` scripts, each only behind one of these `launchers` (no `-m`, `-c` or other script fits); then every deny again (last match wins: `git push x python -I tools/work/map.py` or a redirect would pass), and a deny of any interpreter in front of a launcher (`python evil.py python -I tools/work/map.py`). Still open: a program not denied in front of an allowed word.",
+    "interpreters": [
+      "python",
+      "python3*",
+      "pythonw",
+      "py",
+      "*python.exe",
+      "*python3*.exe",
+      "*pythonw.exe",
+      "*py.exe",
+      "node",
+      "npx",
+      "uv",
+      "uvx",
+      "pip",
+      "pip3",
+      "pipx",
+      "cmd",
+      "powershell",
+      "pwsh",
+      "bash",
+      "sh",
+      "docker"
+    ],
+    "launchers": [
+      "python",
+      "python -I",
+      "python -X utf8",
+      "python -I -X utf8"
+    ]
+  },
   "roles": {
     "product": {
       "mode": "on",
@@ -398,10 +430,12 @@
           "tail",
           "Select-String",
           "Get-ChildItem",
-          "ls",
-          "python*tools?kmap?kmap.py",
-          "python*tools?work?map.py",
-          "python*tools?work?find.py"
+          "ls"
+        ],
+        "tool_allow": [
+          "tools?kmap?kmap.py",
+          "tools?work?map.py",
+          "tools?work?find.py"
         ],
         "git_deny": [
           "push",
@@ -431,7 +465,7 @@
           "config"
         ],
         "body": [
-          "You answer one read-only question for another session (/ask): read what it names, then answer in at most 20 lines with a `file:line` per claim. \"Not found\" is an answer only after a search that ran; a refused or failed call is reported as refused. Search for a word your shell rules refuse (`node`, `docker`, `cmd`, `ssh`, `sh` ...) with the grep tool. You change nothing."
+          "You answer one read-only question for another session (/ask): read what it names, then answer in at most 20 lines with a `file:line` per claim. \"Not found\" is an answer only after a search that ran; a refused or failed call is reported as refused. Search for a word your shell rules refuse (`python`, `node`, `docker`, `cmd`, `ssh`, `sh` ...) with the grep tool. You change nothing."
         ],
         "websearch": false,
         "webfetch": true,
