@@ -3,7 +3,7 @@
 Each role file names what its session reads at its start, in its first ten lines:
   **Start reads** (at most 60 KB): `AGENTS.md`, `docs/PLANNING.md`, `docs/HANDOVER.md#3`
 `file#3` counts section `## 3.` only. A red is the librarian's job: cut a listed file or drop it from the list.
-A budget is raised only on the owner's word.
+A budget is raised only on the owner's word. Also red: "source project" in a brief, an agent file or helper.md.
 """
 import re
 import sys
@@ -80,5 +80,12 @@ for role in roles():
     sizes_of = {p: bytes_of(p) for p in paths}
     if any(s > MAX_LISTED_KB * 1024 for s in sizes_of.values()) or sum(sizes_of.values()) > budget * 1024:
         reds.append(f"{role}: start reads {sum(sizes_of.values()) / 1024:.1f} KB > {budget} KB ({sizes_of})")
+# What a session reads states rules; another project's story with its numbers goes to the design log.
+STORY = re.compile(r"source project", re.I)
+read = [*(ROOT / "docs" / "workflow").glob("*.md"), *(ROOT / ".opencode" / "agents").glob("*.md"), ROOT / "tools/work/helper.md"]
+for p in sorted(f for f in read if f.is_file()):
+    for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
+        if STORY.search(line):
+            reds.append(f"{p.relative_to(ROOT).as_posix()}:{n}: names the source project: keep the rule, drop the story")
 print("size:", " ".join(sizes) + ("; " + "; ".join(reds) if reds else "; start reads ok"))
 sys.exit(1 if reds else 0)

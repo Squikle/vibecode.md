@@ -99,8 +99,8 @@ Plan-agnostic rules for whoever reads the usage (the coordinator, you):
 - **Project the week at every read:** (100 - week %) / days to its reset is what each day may spend. Under one
   5-hour window's worth a day, the week runs short: say so.
 - **What one 5-hour window is worth** depends on the plan: after a plan change, measure it from one interval, the
-  week's rise over the 5-hour window's (the source project: 5h +29 points with week +4, so one full window ~ 14 % of
-  the week).
+  week's rise over the 5-hour window's (`metrics.py
+  --window-pct <N>` takes it).
 - **Token sums from OpenCode's database** are weighted by the API's price ratios: in + 1.25 cache write + 0.1 cache
   read + 5 out.
 - **The plan's tier:** `organization.rate_limit_tier` from `https://api.anthropic.com/api/oauth/profile` (same token

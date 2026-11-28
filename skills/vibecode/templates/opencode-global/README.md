@@ -50,7 +50,7 @@ upstream: https://github.com/Squikle/ctxpick (994c991); update by recopying
 
 ## pacer
 
-- Ported from the source project's build `a8aa0ba192`. How it works: [pacer.md](pacer.md).
+- How it works: [pacer.md](pacer.md).
 - Every toggle is off until `/pacer` (a pop-up). Batching holds wake-ups for one `period` (from the first arrival by
   default, or from the last reply) and flushes them as one turn; `/now <prompt>` skips the wait. Pacing reads the
   plan's usage every 5 min and advises a lane cap.
@@ -60,7 +60,7 @@ upstream: https://github.com/Squikle/ctxpick (994c991); update by recopying
 
 ## todo (news)
 
-- Ported from the source project's live copy. **The newest batch (click to check, ctrl+o, ←/→, FYI groups) is live
+- **The newest batch (click to check, ctrl+o, ←/→, FYI groups) is live
   there but not yet tried by its user**.
 - **The marker.** The coordinator (any top-level session) writes one line per item in its reply text, no tool call:
   `📌 [<tag>] <kind>: <short text>`, kind = `waits on you` (alias `waits`), `bug` or `news`; tag =
@@ -82,7 +82,7 @@ upstream: https://github.com/Squikle/ctxpick (994c991); update by recopying
 
 ## metrics
 
-- Ported from the source project's collector. `metrics.py` is stdlib-only Python that never calls a model and always
+- `metrics.py` is stdlib-only Python that never calls a model and always
   exits 0 (one line per run in its data folder's `metrics.log`).
 - **What it keeps** (append-only JSONL, one file per host, so several machines' files merge when read; in
   `$METRICS_DATA`, else `$XDG_DATA_HOME/metrics`, else `~/.local/share/metrics`):

@@ -24,7 +24,7 @@ KINDS = [("wait/poll", r"wait-process|start-sleep|get-process|\bsleep \d|\bwait 
 WAIT = re.compile(r"start-sleep|\bsleep \d")
 # Greps: a smell only above ~1 per 3 turns; a bug hunt's targeted greps are normal (two audits: 55 and 58).
 BIG_CHARS, SAME_CMD, GREP_PER_TURN, LAST_CTX, AVG_CTX, POLLS, WIDE_GREPS = 15000, 3, 0.34, 150000, 120000, 3, 3
-# One call per step: a first cut from four sessions of the source project (58-96% one-call steps, rows of 13-39).
+# One call per step: seed: retune after ~10 sessions of your own (`session-audit.py` over them).
 ONE_CALL_MIN, ONE_CALL_SHARE, ONE_CALL_RUN = 20, 0.8, 10
 GIT_GREP = re.compile(r"\bgit\b[^|;]*\bgrep\b")
 # A grep that prints a whole definition (-A20 and up) where `tools/work/map.py` gives its line numbers.

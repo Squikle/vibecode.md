@@ -3,7 +3,7 @@
 The details behind `docs/workflow/lane-brief.md`'s pointers. Read a section when the brief points to it (`python tools/work/find.py --section docs/workflow/lane-more.md#<n>`), once; never this whole file at the start. Its rules hold as if they were in the brief.
 
 ## 1. Reading big things
-- **Every role reads each brief and big doc once, in one call** (the source project's audits: a brief and its questions doc read twice; a 16.8k lane brief read twice by one lane).
+- **Every role reads each brief and big doc once, in one call**: a second read pays for it again on every later turn.
 - A doc over ~15 KB by part: `python tools/work/find.py --toc <doc>`, then `--section <doc>#<n>` or `find.py <id or word>`.
 - A source file over ~15 KB: `python tools/work/map.py <file>` first (its outline with line numbers: 1.2 KB for a 22 KB file), `map.py --find <name>` for where a name is defined, `git grep -n -E "a|b"` for its uses, then offset/limit; never whole twice.
 - A truncated shell output: rerun it filtered (`Select-String`/`grep`, `-First`/`-Tail`/`head`/`tail`), never read its saved full output whole (audits: reads of 42k and 47k).
@@ -11,7 +11,7 @@ The details behind `docs/workflow/lane-brief.md`'s pointers. Read a section when
 
 ## 2. Your worktree
 - Its first branch exists and is checked out. A lane's batches build on each other: each later one from the branch of the batch before.
-- **Shared dependency links:** an install through a link empties the main tree's folder (in the source project it broke every lane twice). Before `git worktree remove`: remove the link only (`cmd /c rmdir <link>` on Windows, `rm <link>` elsewhere).
+- **Shared dependency links:** an install through a link empties the main tree's folder. Before `git worktree remove`: remove the link only (`cmd /c rmdir <link>` on Windows, `rm <link>` elsewhere).
 - **The live app is the owner's:** only a merge redeploys it (`gate.py ship`). A trial stack: `docker compose -p <id> ...` and `down` in the same command; never the default project name.
 - **A `.env`** a test needs is made from `.env.example` in the command that needs it and deleted in the same command; `git status` shows none before a commit.
 - **Never pipe a script into `python -`/`node -`** (it hangs on stdin): write the file, then run it. Non-ASCII text piped from a shell into python can lose characters: edit those files with your file tools.
