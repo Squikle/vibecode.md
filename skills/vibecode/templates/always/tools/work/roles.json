@@ -1,5 +1,5 @@
 {
-  "_doc": "The role registry: one entry per role, the single source of its mode, model, effort, budget, value metric and agent permissions. Edit with `python -I -X utf8 tools/work/roles.py set <role> key=value ...` (it regenerates); `roles.py gen` writes .opencode/agents/<role>.md (its body: `body_common`, then the role's `body` or `helper_block`), tools/work/helper.md (from `helper_block`) and the model line of each listed command; `roles.py check` (tools/work/tests/test_role_registry.py) fails on any drift. A role is in this checkout when one of its `briefs` is (none listed: always); gen and check skip the rest. `model`: the deploy fills it from your answers (`effort`, when set, is added as `#<effort>`). Budgets: $ at list prices (subscription models too); the defaults are the source project's history to 2026-11-27, so set your own after a week (`roles.py show`). `budget_mode` `warn` (until `warn_until`, when set): `may` prints and logs an overspend but exits 0 for budget; `block` exits 1. Spend counts this project's sessions only (`projects`, role_data.project_of). `briefs`: also the files whose required commands every agent must allow (test). `git_deny` holds every banned git subcommand. Value: metrics role-telemetry.py computes; `good` is the direction that counts as good; a metric with too little data rates `unknown`. `git_deny` verbs expand to `*git <v> *`, `*git <v>`, `*git -C * <v> *` and `*git -C * <v>`; `shell_allow` makes the shell an allowlist (deny `*` first).",
+  "_doc": "The role registry: one entry per role, the single source of its mode, model, effort, budget, value metric and agent permissions. Edit with `python -I -X utf8 tools/work/roles.py set <role> key=value ...` (it regenerates); `roles.py gen` writes .opencode/agents/<role>.md (its body: `body_common`, then the role's `body` or `helper_block`), tools/work/helper.md (from `helper_block`) and the model line of each listed command; `roles.py check` (tools/work/tests/test_role_registry.py) fails on any drift. A role is in this checkout when one of its `briefs` is (none listed: always); gen and check skip the rest. `model`: the deploy fills it from your answers (`effort`, when set, is added as `#<effort>`). Budgets: $ at list prices (subscription models too); a budget with `\"seed\": true` is the kit's starting guess, not your history: `may` calls it uncalibrated until `roles.py set <role> budget.week=...` (which drops the seed) after ~10 sessions of your own (`roles.py show`). `budget_mode` `warn` (until `warn_until`, when set): `may` prints and logs an overspend but exits 0 for budget; `block` exits 1. Spend counts this project's sessions only (`projects`, role_data.project_of). `briefs`: also the files whose required commands every agent must allow (test). `git_deny` holds every banned git subcommand. Value: metrics role-telemetry.py computes; `good` is the direction that counts as good; a metric with too little data rates `unknown`. `git_deny` verbs expand to `*git <v> *`, `*git <v>`, `*git -C * <v> *` and `*git -C * <v>`; `shell_allow` makes the shell an allowlist (deny `*` first).",
   "budget_mode": "warn",
   "protect": {
     "_doc": "Only these roles may change what drives the roles: the agent files, the commands, the registry.",
@@ -150,7 +150,8 @@
       "when": "the owner's feedback or tasks to groom (xhigh for a first plan)",
       "budget": {
         "run": 30,
-        "week": 150
+        "week": 150,
+        "seed": true
       },
       "value": [
         {
@@ -201,7 +202,8 @@
       "when": "each planning pass's gate (heavy rows: How to build; light: Fit); sweeps at a clean stage (#xhigh); a design call",
       "budget": {
         "run": 40,
-        "week": 150
+        "week": 150,
+        "seed": true
       },
       "value": [
         {
@@ -250,7 +252,8 @@
       "when": "once per planning pass that makes a spec ready, fresh, after the architect's gate",
       "budget": {
         "run": 5,
-        "week": 20
+        "week": 20,
+        "seed": true
       },
       "value": [
         {
@@ -304,7 +307,8 @@
       "when": "one per heavy task, the owner's pick in the product lead's one question per pass",
       "budget": {
         "run": 6,
-        "week": 60
+        "week": 60,
+        "seed": true
       },
       "value": [
         {
@@ -353,7 +357,8 @@
       "when": "a clean stage after the architect, or a doc over its budget",
       "budget": {
         "run": 15,
-        "week": 40
+        "week": 40,
+        "seed": true
       },
       "value": [
         {
@@ -394,7 +399,8 @@
       "when": "a read, a lookup or a summary for another session (/ask)",
       "budget": {
         "run": 0.5,
-        "week": 5
+        "week": 5,
+        "seed": true
       },
       "value": [
         {
@@ -610,7 +616,8 @@
       "when": "the owner's entry point; runs `roles.py may <role>` before every spawn",
       "budget": {
         "run": 60,
-        "week": 150
+        "week": 150,
+        "seed": true
       },
       "value": [
         {
@@ -636,7 +643,8 @@
       "when": "a ready row: a lane the coordinator spawns",
       "budget": {
         "run": 15,
-        "week": 1200
+        "week": 1200,
+        "seed": true
       },
       "value": [
         {
@@ -687,7 +695,8 @@
       "when": "a lane's light-GREEN line or READY: one fresh reviewer per round",
       "budget": {
         "run": 3,
-        "week": 400
+        "week": 400,
+        "seed": true
       },
       "value": [
         {
@@ -730,7 +739,8 @@
       "when": "READY branches to merge; a model only on a conflict, NEW-RED, FAIL or ERROR twice",
       "budget": {
         "run": 5,
-        "week": 100
+        "week": 100,
+        "seed": true
       },
       "value": [
         {
@@ -769,7 +779,8 @@
       "when": "a `research ask:` the coordinator routes: one question to `.work/<task>/research-digest.md`, with citations",
       "budget": {
         "run": 5,
-        "week": 20
+        "week": 20,
+        "seed": true
       },
       "value": [
         {
@@ -791,7 +802,8 @@
       "when": "a look spec or a look review the product lead or the coordinator asks for",
       "budget": {
         "run": 25,
-        "week": 50
+        "week": 50,
+        "seed": true
       },
       "value": [
         {

@@ -246,6 +246,13 @@ class Rules(unittest.TestCase):
                 self.assertEqual(decide(role, "edit", base), "allow", (role, base))
                 self.assertEqual(decide(role, "edit", base.replace("a.md", "../../src/a.ts")), "deny", (role, base))
 
+    def test_every_shipped_budget_is_a_seed(self):
+        """The kit's budgets are a starting guess, not this project's history: `may` says so until the owner sets one."""
+        if not TEMPLATE:
+            self.skipTest("a deployed registry holds the owner's own budgets")
+        for name, r in REG["roles"].items():
+            self.assertIs(r["budget"].get("seed"), True, name)
+
     def test_only_the_helper_has_a_shell_allowlist(self):
         for name in FILES:
             allows = [res for act, res, eff in rules_of(name) if act == "shell" and eff == "allow"]
@@ -337,6 +344,7 @@ class Cli(unittest.TestCase):
         self.assertEqual(self.roles(*self.no_db, "may", "helper")[0], 1)
         rc, out = self.roles(*self.no_db, "may", "helper", "--asked")
         self.assertTrue(rc == 0 and "budget was not checked" in out, out)
+        self.assertIn("uncalibrated", out)  # a shipped budget is a seed until the owner sets their own
         self.assertNotEqual(self.roles("set", "helper", "mode=sometimes")[0], 0)
         self.assertEqual(self.roles(*self.no_db, "may", "nobody")[0], 2)
         rc, out = self.roles("show", "--no-db")
@@ -348,6 +356,7 @@ class Cli(unittest.TestCase):
         self.assertEqual(json.loads(Path(self.reg).read_text(encoding="utf-8"))["budget_mode"], "warn")
         rc, out = self.roles(*spent, "may", "builder")
         self.assertEqual(rc, 0, out)
+        self.assertNotIn("uncalibrated", out)  # set budget.week: the owner's own number
         self.assertIn("over budget: builder $12.50 of $10/week (API $12.50, list $0.00, 1 runs)", out)
         self.assertIn("over budget: builder $12.50",
                       (self.tree / ".work" / "telemetry" / "budget.log").read_text(encoding="utf-8"))

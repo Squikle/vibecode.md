@@ -244,6 +244,8 @@ def set_keys(reg, role, pairs):
         for k in parts[:-1]:
             node = node[int(k)] if isinstance(node, list) else node.setdefault(k, {})
         last = parts[-1]
+        if parts[0] == "budget":
+            r["budget"].pop("seed", None)  # the owner's own number now
         if isinstance(node, list):
             node[int(last)] = parse_value(val)
         else:
@@ -267,7 +269,7 @@ def show(reg, spend):
     for name, r in reg["roles"].items():
         s = (spend or {}).get(name, {"runs": 0, "api": 0.0, "list": 0.0})
         week = "- | - | -" if spend is None else f"{s['runs']} | {s['api']:.0f} | {s['list']:.0f}"
-        rows.append(f"| {name} | {r['mode']} | {short(r)} | {r['budget']['run']:g} | {r['budget']['week']:g} | {week} | "
+        rows.append(f"| {name} | {r['mode']} | {short(r)} | {r['budget']['run']:g} | {r['budget']['week']:g}{' seed' if r['budget'].get('seed') else ''} | {week} | "
                     f"{r['when'][:50]} |")
     return "\n".join(rows + ["", f"Budgets: {reg.get('budget_mode', 'block')} until {reg.get('warn_until', '-')} "
                              "(warn: an overspend is printed and logged, never refused)."])
@@ -289,18 +291,21 @@ def may(reg, role, asked, spend, log=budget_log):
         return 1, f"{role} is off (roles.py set {role} mode=on to turn it on)"
     if r["mode"] == "on-request" and not asked:
         return 1, f"{role} is on-request: spawn it only when the owner or the product lead asked (then pass --asked)"
+    seed = (" (its budget is uncalibrated: the kit's seed; after ~10 sessions of your own `roles.py show`, then"
+            f" `roles.py set {role} budget.week=<$>`)") if r["budget"].get("seed") else ""
     if spend is None:
-        return 0, f"{role} may run (no database: its budget was not checked)"
+        return 0, f"{role} may run (no database: its budget was not checked)" + seed
     s = spend.get(role, {"runs": 0, "api": 0.0, "list": 0.0})
     usd, cap = s["api"] + s["list"], r["budget"]["week"]
     if usd >= cap:
-        line = f"over budget: {role} ${usd:.2f} of ${cap:g}/week (API ${s['api']:.2f}, list ${s['list']:.2f}, {s['runs']} runs)"
+        line = (f"over budget: {role} ${usd:.2f} of ${cap:g}/week (API ${s['api']:.2f}, list ${s['list']:.2f},"
+                f" {s['runs']} runs)" + seed)
         if reg.get("budget_mode", "block") == "block":
             return 1, line + ": ask the owner before another"
         log(line)
         late = time.strftime("%Y-%m-%d") > reg.get("warn_until", "9999")
         return 0, line + (" (warn only; the warn period is over: propose caps)" if late else " (warn only)")
-    return 0, f"{role} may run: ${usd:.2f} of ${cap:g} this week, {s['runs']} runs, ~${r['budget']['run']:g} a run"
+    return 0, f"{role} may run: ${usd:.2f} of ${cap:g} this week, {s['runs']} runs, ~${r['budget']['run']:g} a run" + seed
 
 
 def main(argv=None):
