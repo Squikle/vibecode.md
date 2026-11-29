@@ -1,5 +1,7 @@
 # vibecode
 
+**v2.0.0**: what changed and how to upgrade a deployed project: [CHANGELOG.md](CHANGELOG.md).
+
 An opencode skill and command that set up a fresh project folder for a **multi-agent build**: you talk to one coordinator, which owns the build order; a product lead decides what to build, an architect decides how, a fresh plan reviewer checks the plan against your words, executors build it in worktrees, reviewers judge it before the slow tests, the coordinator merges it (an integrator steps in on a conflict or a red), and a librarian keeps the docs short. Each runs in its own session, on the model that fits its job; a no-model knowledge map tells each of them what relates to what.
 
 - [How it works](#how-it-works): the diagrams, from [who starts whom](#1-who-starts-whom) to [the machinery around the agents](#6-the-machinery-around-the-agents) (CI, deploy, pacer, plugins and what each saves) [the vault](#7-the-vault-what-happened-as-a-database-for-no-model-tokens) (the logs as a free database) and [the knowledge map](#8-the-knowledge-map-and-role-telemetry) (what relates to what, and which roles bypass their tools)

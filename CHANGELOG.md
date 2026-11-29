@@ -1,0 +1,53 @@
+# Changelog
+
+Versions are git tags on this repository. `deploy.py` never overwrites a file, so an upgrade is yours to merge (below).
+
+## v2.0.0
+
+The planning roles, the knowledge map and the role registry: a big rework of who does what and what each role reads.
+
+### New
+
+- **Knowledge map** (`tools/kmap/`, `docs/kmap/`): a no-model map of specs, backlog rows, decisions and code. `kmap.py <id>` ranks what relates to a thing, `kmap.py list <x>` shows what is in it, and a recall meter with golden queries tells you when the map misses.
+- **Role registry** (`tools/work/roles.json`, `roles.py`): each role's mode (`on`, `on-request`, `off`), model, effort, weekly budget and value metric in one file. `roles.py gen` writes the `.opencode/agents/*.md` files from it, `roles.py check` fails on drift, and `roles.py may <role>` runs before every spawn. Shipped budgets are seeds until you set your own.
+- **Agent files** for every role under `.opencode/agents/`, plus a read-only **helper** role with a closed shell allowlist, for big reads with small answers.
+- **Plan reviewer**: a fresh session per planning pass checks the plan against the owner's words (`/plan-review`).
+- **Researcher and designer** roles, on request only.
+- **Build order** (`tools/work/order.py`): an owner's word about the order goes into `docs/BACKLOG.md` in one command.
+- **Role telemetry and value rating** (`role-telemetry.py`, `role_value.py`): per role, the raw commands a project tool already covers, spend at list prices, and whether the role pays for itself.
+- **Background jobs** (`tools/jobs/jobs.json`, `jobs.py`): one manifest that `jobs.py sync` turns into opencode automations, the same commands on Windows and macOS.
+- **Coordinator audit** (team): `coord-audit.py`, a daily digest of the coordinator's own runs against seeded limits.
+- `.opencode/opencode.json` in each project: turns off the skills list for the built-in general agent.
+
+### Changed or broken
+
+- ⚠️ **Renamed roles:** the planner is now the **product lead** (`/product`, `docs/workflow/product.md`), the CTO the **architect** (`/architect`, `docs/workflow/architect.md`). `/planner`, `/cto` and `docs/workflow/cto.md` are gone. An answers file with `M_PLANNER` and `M_CTO` still deploys.
+- Gate: every `git` step of the ship has a timeout and never waits for a prompt.
+- `integrate.py --no-row` merges without a merge-log row.
+- `check-docs.py` budgets the new briefs, and goes red on the words "source project" in a brief, an agent file or `helper.md`.
+- `deploy.py` warns when the plan reviewer would run on the product lead's model.
+
+### Upgrade a project deployed with v1.0.0
+
+1. Deploy v2.0.0 into an empty folder with the project's answers file:
+
+   ```
+   python -I -X utf8 skills/vibecode/scripts/deploy.py <scratch> <answers.json>
+   ```
+
+2. Copy over every file the project lacks: `tools/kmap/`, `docs/kmap/`, `tools/jobs/`, `.opencode/agents/`, `.opencode/opencode.json`, and the new `tools/work/` scripts (`roles.*`, `role_*.py`, `role-telemetry.py`, `order.py`, `helper.md`, `model-prices.json`, `telemetry_sessions.py`; team: `coord-audit.py`).
+3. Diff the files you have against the scratch copy and merge by hand: `AGENTS.md`, `docs/workflow/*`, `docs/PROMPTS.md`, `docs/HANDOVER.md`, `tools/ci/gate.py`, `tools/work/integrate.py`, `tools/work/check-docs.py`.
+4. Delete `.opencode/commands/planner.md`, `.opencode/commands/cto.md` and `docs/workflow/cto.md`; fix any of your own docs that link them.
+5. Check and wire up:
+
+   ```
+   python -I -X utf8 tools/work/roles.py check
+   python -I -X utf8 tools/work/check-docs.py
+   python -I -X utf8 tools/jobs/jobs.py sync
+   ```
+
+   `jobs.py sync --apply` creates the automations. Refresh your own OpenCode plugins with `deploy.py --global --force`.
+
+## v1.0.0
+
+The first release: coordinator, planner, CTO, librarian, executors, reviewers and integrator, with the local CI gate, worktrees, test locks, the docs vault, the pacer and the plugins.
