@@ -4,8 +4,9 @@ Usage: python -I -X utf8 tools/work/coord-audit.py [--days N] [--out DIR] [--jso
 Runs daily as the `coord-audit` job of `tools/jobs/jobs.json`. `--alert` exits 1 on a newly tripped check (one not
 tripped in the newest `<out>/<date>.json`, so a check that trips every day alerts once): the job's `alert_exit`, so
 `jobs.py run` prints ALERT. A new trip prints `NEW TRIP: <checks>` first.
-Reads the opencode database read-only, the metrics jsonl (`opencode-global/scripts/metrics`) and the coordinator's
-lessons (the checkpoint's `## Rules`, `.work/coordinator-now.md`, or `## N.` blocks with a `- Guard:` line). Each
+Reads the opencode database read-only, the metrics jsonl (`opencode-global/scripts/metrics`), the coordinator's
+lessons (the checkpoint's `## Rules`, `.work/coordinator-now.md`, or `## N.` blocks with a `- Guard:` line) and
+`git status` of the worktree that has `main` out. Each
 finding names the guard it lacks. The last line is the tier-2 hook: `TIER2 TRIP <n>: <checks>` when a check crosses
 its threshold (a model pass, when there is one, starts from `<out>/<date>.json`), else `TIER2 quiet`.
 """
@@ -24,6 +25,7 @@ XDG = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
 DB = XDG / "opencode" / "opencode.db"
 METRICS = Path(os.environ.get("METRICS_DATA") or XDG / "metrics")
 READ_TOOLS = ("read", "grep", "glob", "webfetch")
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # a scheduled run opens no console window on Windows
 
 # Thresholds (value, seed). seed = the kit's guess, not yet tuned on a week of your own digests: tune each in place.
 LIMITS = {
@@ -35,7 +37,15 @@ LIMITS = {
     "gate_error": (0.05, True),     # max ERROR share of gate runs
     "rounds": (5, True),            # max full (auto) gates of one run to a pass: rounds to green
     "unguarded": (0, True),         # lessons whose guard is missing, none, debt, a to-do or a candidate
+    "kmap_use": (0.5, True),        # min share of spec/row lanes with a kmap query
+    "main_dirty": (0, False),       # tracked changes in the worktree that has `main` out
 }
+SPEC = re.compile(r"docs/specs/|\brows? \d+|\bspecs?\b", re.I)  # a spawn prompt that starts a lane from a spec or row
+# a kmap.py call at a command's start: a call quoted inside a test's string list is not one
+KMAP_CALL = re.compile(r'(?:^|[;&|\n{(])\s*&?\s*["\']?(?:[^\s;"\'\[]*[\\/])?(?:python[\w.]*|py(?:\.exe)?)["\']?'
+                       r'(?:\s+-\w+(?:\s+utf8)?)*\s+["\']?(?:[^\s;"\']*[\\/])?kmap\.py["\']?([^;|\n}]*)', re.I)
+KMAP_OPT = {"--level", "--depth", "--budget", "--role", "--types", "--session", "--cache", "--root"}  # take a value
+KMAP_NOT = {"miss", "check", "build", "stats", "export", "recall", "candidates"}  # kmap.py calls not "what relates"
 HOW = re.compile(r"```|\b[\w\-/\\]+\.\w{1,5}:\d+")
 UNGUARDED = re.compile(r"\s*(none|debt|to-?do|candidate)", re.I)  # the guard itself is only a promise
 
@@ -145,6 +155,45 @@ def check_lessons(lessons):
                    "each named guard as a row or a test; the digest re-lists it until it runs")
 
 
+def kmap_queries(cmd):
+    """The "what relates" queries in a shell command: `kmap.py <topic>`, `list`, `near`/`path`/`impact`."""
+    out = []
+    for m in KMAP_CALL.finditer(cmd):
+        toks = m.group(1).split()
+        while toks and toks[0].startswith("--"):
+            toks = toks[1 + (toks[0] in KMAP_OPT):]
+        if toks and not toks[0].startswith(("-", ">", "2>", "<")) and toks[0] not in KMAP_NOT:
+            out.append(toks[0])
+    return out
+
+
+def check_kmap(lanes):
+    """lanes: [{'tag', 'agent', 'spec', 'kmap', 'queries'}], every child. A lane that starts from a spec or row maps
+    it first (lane-brief "Map first"); kmap's own sessions (`kmap` in the title), helpers, reviewers and integrators
+    (by agent, or a `REV`/`INT` title tag when spawned under another agent) are left out."""
+    own = [x for x in lanes if not x["kmap"]]
+    spec = [x for x in own if x["spec"] and x["agent"] not in ("helper", "reviewer", "integrator")
+            and not (x["tag"] or "").upper().startswith(("REV", "INT"))]
+    hit = [x for x in spec if x["queries"]]
+    lim = LIMITS["kmap_use"]
+    q = sum(x["queries"] for x in own)
+    return finding("lanes querying kmap", f"{len(hit)}/{len(spec)}", lim, spec and len(hit) / len(spec) < lim[0],
+                   f"{q} queries in {sum(1 for x in own if x['queries'])} sessions outside kmap's own; none: "
+                   + ", ".join(x["tag"] for x in spec if not x["queries"])[:120],
+                   "the lane runs the map for its spec at the start (lane-brief), and a lane kit logs it")
+
+
+def check_main_dirty(status, tree, err=""):
+    """status: `git status --porcelain --untracked-files=no` of the worktree with `main` out, None when none is
+    or git failed (err: its message; that trips, never reads as clean). A lane's relative path can write there;
+    the next ship or merge would carry it."""
+    files = [ln.split(None, 1)[-1] for ln in (status or "").splitlines() if ln.strip()]
+    lim = LIMITS["main_dirty"]
+    ev = err or ("no worktree has main out" if status is None else f"{tree}: {', '.join(files[:5]) or 'clean'}")
+    return finding("main tree dirty", None if status is None else len(files), lim, bool(err) or len(files) > lim[0],
+                   ev[:160], "gate.py ship and integrate.py refuse a main tree with tracked changes they did not make")
+
+
 def run_checks(data):
     out = [check_general(data["children"])]
     out += check_prompts(data["prompts"])
@@ -152,6 +201,9 @@ def run_checks(data):
     out.append(check_gates(data["gates"]))
     out.append(check_rounds(sorted(data["gates"], key=lambda g: g.get("t") or 0)))
     out.append(check_lessons(data["lessons"]))
+    out.append(check_kmap(data.get("kmap", [])))
+    tree, status, err = data.get("main", ("", None, ""))
+    out.append(check_main_dirty(status, tree, err))
     return out
 
 
@@ -186,25 +238,48 @@ def jsonl(path, since_s):
     return out
 
 
+def children(c, since_ms, where):
+    """[(id, agent, title)] of the children since since_ms whose folder, or their root session's, matches where
+    (a LIKE pattern): a lane the coordinator spawns often runs in the home folder."""
+    rows = {r[0]: r for r in c.execute("select id, parent_id, agent, title, directory, time_created from session_v2")}
+    want = where.strip("%").lower()
+
+    def root(s):
+        for _ in range(20):
+            if not rows[s][1] or rows[s][1] not in rows:
+                break
+            s = rows[s][1]
+        return rows[s]
+    return [(r[0], r[2], r[3]) for r in rows.values() if r[1] and (r[5] or 0) > since_ms
+            and (want in (r[4] or "").lower() or want in (root(r[0])[4] or "").lower())]
+
+
 def load_db(path, since_ms, where):
-    """This project's child sessions (directory like `where`) since `since_ms`: (children, prompts, reads by agent)."""
+    """This project's child sessions (their folder or their root's like `where`) since `since_ms`:
+    (children, prompts, reads by agent, lanes for the kmap check)."""
     c = sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True, timeout=5)
     try:
-        kids, prompts, reads = [], [], collections.Counter()
-        for sid, ag, title in c.execute("select id, agent, title from session_v2 where parent_id is not null "
-                                        "and time_created > ? and directory like ?", (since_ms, where)):
+        kids, prompts, reads, lanes = [], [], collections.Counter(), []
+        for sid, ag, title in children(c, since_ms, where):
             tag = (title or "").split(":")[0][:12]
             kids.append({"id": sid, "agent": ag, "tag": tag})
             r = c.execute("select data from session_message where session_id=? and type='user' order by seq limit 1",
                           (sid,)).fetchone()
+            text = (json.loads(r[0]).get("text") or "") if r else ""
             if r:
-                prompts.append({"id": sid, "tag": tag, "text": json.loads(r[0]).get("text") or ""})
+                prompts.append({"id": sid, "tag": tag, "text": text})
+            q = sum(len(kmap_queries(((json.loads(d).get("state") or {}).get("input") or {}).get("command") or ""))
+                    for (d,) in c.execute("select data from session_part where session_id=? and type='tool' "
+                                          "and data like '%kmap.py%'", (sid,)))
+            lanes.append({"tag": tag, "agent": ag, "spec": bool(SPEC.search(text)),
+                          "kmap": "kmap" in (title or "").lower(), "queries": q})
         q = ("select s.agent, count(*) from session_part p join session_v2 s on s.id = p.session_id "
-             "where p.type='tool' and p.time_created > ? and s.directory like ? and json_extract(p.data, '$.name') in "
+             "where p.type='tool' and p.time_created > ? and (s.directory like ? or s.id in "
+             f"({','.join('?' * len(kids))})) and json_extract(p.data, '$.name') in "
              f"({','.join('?' * len(READ_TOOLS))}) group by s.agent")
-        for agent, n in c.execute(q, (since_ms, where, *READ_TOOLS)):
+        for agent, n in c.execute(q, (since_ms, where, *[k["id"] for k in kids], *READ_TOOLS)):
             reads[agent or "?"] += n
-        return kids, prompts, dict(reads)
+        return kids, prompts, dict(reads), lanes
     finally:
         c.close()
 
@@ -216,9 +291,29 @@ def main_tree(cwd=None) -> Path:
     return Path(out.stdout.strip()).parent if out.returncode == 0 else Path(cwd or ".").resolve()
 
 
+def main_status(repo=None):
+    """(the worktree with `main` out, its `git status --porcelain --untracked-files=no`, ''); ('', None, '') when
+    none is; (tree, None, 'git <cmd>: <message>') when git fails. Not main_tree(): that one may have another branch out."""
+    def git(*a, cwd=repo):
+        try:
+            d = subprocess.run(["git", *a], cwd=cwd, capture_output=True, text=True, timeout=30,
+                               creationflags=NO_WINDOW)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            return None, f"git {a[0]}: {e}"
+        return (d.stdout, "") if d.returncode == 0 else (None, f"git {' '.join(a[:2])}: {d.stderr.strip()}")
+    out, err = git("worktree", "list", "--porcelain")
+    for block in (out or "").split("\n\n"):
+        lines = block.splitlines()
+        if "branch refs/heads/main" in lines and lines[0].startswith("worktree "):
+            tree = lines[0][9:]
+            return (tree, *git("status", "--porcelain", "--untracked-files=no", cwd=tree))
+    return "", None, err
+
+
 def load(days, now, main, db=DB, lessons=None):
     since = now - days * 86400
-    kids, prompts, reads = load_db(db, since * 1000, f"%{main.name}%") if Path(db).is_file() else ([], [], {})
+    kids, prompts, reads, lanes = load_db(db, since * 1000, f"%{main.name}%") if Path(db).is_file() \
+        else ([], [], {}, [])
     names = sorted(os.listdir(METRICS)) if METRICS.is_dir() else []
     gates = [g for f in names if f.startswith("gates.") for g in jsonl(METRICS / f, since)]
     try:
@@ -226,7 +321,8 @@ def load(days, now, main, db=DB, lessons=None):
     except OSError:
         text = ""
     # every lesson, not the window's: an unpaid guard stays listed until it runs
-    return {"children": kids, "prompts": prompts, "reads": reads, "gates": gates, "lessons": parse_lessons(text)}
+    return {"children": kids, "prompts": prompts, "reads": reads, "gates": gates, "lessons": parse_lessons(text),
+            "kmap": lanes, "main": main_status(main)}
 
 
 def main(argv=None):

@@ -2,6 +2,12 @@
 
 Versions are git tags on this repository. `deploy.py` never overwrites a file, so an upgrade is yours to merge (below).
 
+## Unreleased
+
+### New
+
+- **Coordinator audit, two more checks** (team): `coord-audit.py` now flags lanes started from a spec or row that never query the knowledge map (`lanes querying kmap`, seed: at least half), and tracked changes in the worktree that has `main` out (`main tree dirty`; a git error trips, never reads as clean). Children now count by their root session's folder too, so lanes spawned in the home folder are no longer missed. Upgrade: merge `team/tools/work/coord-audit.py` and its test; `docs/workflow/telemetry.md` section 5.
+
 ## v2.0.0
 
 The planning roles, the knowledge map and the role registry: a big rework of who does what and what each role reads.
