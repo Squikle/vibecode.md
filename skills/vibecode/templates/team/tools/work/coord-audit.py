@@ -1,6 +1,9 @@
 """The coordinator's audit digest, tier 1: scripts only, 0 tokens, daily.
 
-Usage: python -I -X utf8 tools/work/coord-audit.py [--days N] [--out DIR] [--json] [--db FILE] [--lessons FILE]
+Usage: python -I -X utf8 tools/work/coord-audit.py [--days N] [--out DIR] [--json] [--alert] [--db FILE] [--lessons FILE]
+Runs daily as the `coord-audit` job of `tools/jobs/jobs.json`. `--alert` exits 1 on a newly tripped check (one not
+tripped in the newest `<out>/<date>.json`, so a check that trips every day alerts once): the job's `alert_exit`, so
+`jobs.py run` prints ALERT. A new trip prints `NEW TRIP: <checks>` first.
 Reads the opencode database read-only, the metrics jsonl (`opencode-global/scripts/metrics`) and the coordinator's
 lessons (the checkpoint's `## Rules`, `.work/coordinator-now.md`, or `## N.` blocks with a `- Guard:` line). Each
 finding names the guard it lacks. The last line is the tier-2 hook: `TIER2 TRIP <n>: <checks>` when a check crosses
@@ -30,6 +33,7 @@ LIMITS = {
     "prompt_how": (0.10, True),     # share with a code fence or file:line (the brief holds the how)
     "helper_share": (0.10, True),   # min share of read calls made by `helper` sessions
     "gate_error": (0.05, True),     # max ERROR share of gate runs
+    "rounds": (5, True),            # max full (auto) gates of one run to a pass: rounds to green
     "unguarded": (0, True),         # lessons whose guard is missing, none, debt, a to-do or a candidate
 }
 HOW = re.compile(r"```|\b[\w\-/\\]+\.\w{1,5}:\d+")
@@ -98,6 +102,24 @@ def check_gates(gates):
                    "gate.py names the ERROR cause class and the digest counts per class")
 
 
+def check_rounds(gates):
+    """gates: time-ordered rows ({'v', 'mode'}). Rounds to green: full gates (mode auto) up to and including the next
+    GREEN or KNOWN-RED; an open red run counts too. Lanes interleave in one log, so this is the worst run."""
+    rounds, run = [], 0
+    for g in gates:
+        if g.get("mode") not in ("auto", "all") or g.get("v") == "BUSY":
+            continue
+        run += 1
+        if g.get("v") in ("GREEN", "KNOWN-RED"):
+            rounds.append(run)
+            run = 0
+    worst = max(rounds + [run]) if rounds or run else 0
+    lim = LIMITS["rounds"]
+    return finding("rounds to green (full gates)", worst, lim, worst > lim[0],
+                   f"{len(rounds)} passes; rounds {sorted(rounds)[-5:]}" + (f"; open red run {run}" if run else ""),
+                   "a lane past the limit stops and names its red to the coordinator, no more gate rounds")
+
+
 def parse_lessons(text):
     """`## N. title` blocks with a `- Guard:` line, else the bullets of a `## Rules` section (a guard after `guard:`)
     -> [{'n', 'title', 'guard'}]."""
@@ -128,6 +150,7 @@ def run_checks(data):
     out += check_prompts(data["prompts"])
     out.append(check_helper(data["reads"]))
     out.append(check_gates(data["gates"]))
+    out.append(check_rounds(sorted(data["gates"], key=lambda g: g.get("t") or 0)))
     out.append(check_lessons(data["lessons"]))
     return out
 
@@ -211,20 +234,39 @@ def main(argv=None):
     ap.add_argument("--days", type=float, default=1)
     ap.add_argument("--out", help="folder for <date>.md and <date>.json (e.g. .work/audit)")
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--alert", action="store_true",
+                    help="exit 1 when a check trips that did not in the last digest in --out (the job alert)")
     ap.add_argument("--db", default=str(DB))
     ap.add_argument("--lessons", help="default: the main tree's .work/coordinator-now.md")
     a = ap.parse_args(argv)
     now = time.time()
     findings = run_checks(load(a.days, now, main_tree(), a.db, a.lessons))
     md = render(findings, a.days, now)
+    new = [f["check"] for f in findings if f["trip"] and f["check"] not in last_trips(a.out)]
     if a.out:
         os.makedirs(a.out, exist_ok=True)
         day = time.strftime("%Y-%m-%d", time.localtime(now))
         Path(a.out, f"{day}.md").write_text(md + "\n", encoding="utf8")
         Path(a.out, f"{day}.json").write_text(json.dumps({"days": a.days, "t": now, "findings": findings}, indent=1),
                                               encoding="utf8")
+    if new:
+        print("NEW TRIP: " + "; ".join(new))
     print(json.dumps(findings, indent=1) if a.json else md)
-    return 0
+    return 1 if a.alert and new else 0
+
+
+def last_trips(out):
+    """The checks that tripped in the newest `<date>.json` in out (today's, when run twice a day); none without one,
+    so every trip is new."""
+    days = sorted(n for n in os.listdir(out) if re.fullmatch(r"\d{4}-\d\d-\d\d\.json", n)) \
+        if out and os.path.isdir(out) else []
+    if not days:
+        return set()
+    try:
+        prev = json.loads(Path(out, days[-1]).read_text(encoding="utf8"))
+    except (OSError, ValueError):
+        return set()
+    return {f["check"] for f in prev.get("findings", []) if f.get("trip")}
 
 
 if __name__ == "__main__":

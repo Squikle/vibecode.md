@@ -87,11 +87,12 @@ class Metrics(unittest.TestCase):
     def test_gates_once_per_verdict_file(self):
         ci = self.dir / "work" / "ci"
         ci.mkdir(parents=True)
-        (ci / "abcd1234.json").write_text(json.dumps({"verdict": "GREEN", "seconds": 5}))
+        (ci / "abcd1234.json").write_text(json.dumps({"verdict": "GREEN", "seconds": 5, "mode": "auto"}))
         (ci / "other.json").write_text("[]")
         st = {}
         self.assertEqual(m.collect_gates(st, self.data, self.dir / "work"), 1)
         self.assertEqual(m.collect_gates(st, self.data, self.dir / "work"), 0)
+        self.assertEqual([g["mode"] for g in m.read_all(self.data, "gates")], ["auto"])  # coord-audit's rounds check
 
     def test_render_flags_a_short_week(self):
         now = datetime(2026, 11, 25, 12).timestamp()

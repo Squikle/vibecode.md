@@ -13,7 +13,7 @@ $XDG_DATA_HOME/metrics, else ~/.local/share/metrics:
   usage.<host>.jsonl   hour x model x role (top | child) token deltas from OpenCode's database (read-only; completed
                        assistant messages; `--provider` keeps only those providers). Rows add up at read.
   lanes.<host>.jsonl   (hour, child session) pairs: active lanes per hour.
-  gates.<host>.jsonl   one row per CI verdict file (`<work>/ci/*.json`): time, verdict, seconds.
+  gates.<host>.jsonl   one row per CI verdict file (`<work>/ci/*.json`): time, verdict, seconds, gate mode.
   state.<host>.json    cursors. Merges are counted from git at render time (git is already append-only).
 Weighted units = in + 1.25 cache write + 0.1 cache read + 5 out (API price ratios, not a plan's real formula).
 Weeks start at the reset the pacer reports. The page is a view, rewritten each run; its charts are the Obsidian
@@ -127,7 +127,7 @@ def collect_gates(st, data, work):
         done[f.name] = mt
         d = read_json(f)
         if isinstance(d, dict) and d.get("verdict"):
-            rows.append({"t": mt, "sha": f.stem, "v": d["verdict"], "s": d.get("seconds")})
+            rows.append({"t": mt, "sha": f.stem, "v": d["verdict"], "s": d.get("seconds"), "mode": d.get("mode")})
     append(data, "gates", rows)
     return len(rows)
 

@@ -1,6 +1,8 @@
 """tools/work/coord-audit.py: the coordinator's tier-1 digest. Every check, trip and quiet.
 `python -I -X utf8 -m unittest discover -s tools/work/tests` (a solo deploy has no coord-audit: skipped)."""
 import importlib.util
+import contextlib
+import io
 import json
 import sqlite3
 import tempfile
@@ -57,6 +59,11 @@ class Audit(unittest.TestCase):
             (ca.check_gates, ([{"v": "GREEN"}] * 19 + [{"v": "ERROR", "sha": "s"}],), False, 0.05),
             (ca.check_gates, ([{"v": "GREEN"}] * 9 + [{"v": "ERROR", "sha": "s"}],), True, 0.1),
             (ca.check_gates, ([],), False, 0.0),
+            (ca.check_rounds, ([{"v": "NEW-RED", "mode": "auto"}] * 4 + [{"v": "GREEN", "mode": "auto"}],), False, 5),
+            (ca.check_rounds, ([{"v": "NEW-RED", "mode": "auto"}] * 5 + [{"v": "KNOWN-RED", "mode": "auto"}],),
+             True, 6),
+            (ca.check_rounds, ([{"v": "ERROR", "mode": "auto"}] * 6 + [{"v": "GREEN", "mode": "only"}] * 3,), True, 6),
+            (ca.check_rounds, ([{"v": "NEW-RED", "mode": "only"}] * 9 + [{"v": "BUSY", "mode": "auto"}],), False, 0),
             (ca.check_lessons, (ca.parse_lessons(LESSONS),), True, 3),
             (ca.check_lessons, (ca.parse_lessons(LESSONS.split("## 2.")[0]),), False, 0),
             (ca.check_lessons, (ca.parse_lessons(RULES),), True, 2),
@@ -101,6 +108,32 @@ class Audit(unittest.TestCase):
                         md)
         data.update(children=[], prompts=[])
         self.assertEqual(ca.render(ca.run_checks(data), 1, 1.0).splitlines()[-1], "TIER2 quiet")
+
+    def test_alert_only_on_a_newly_tripped_check(self):
+        """--alert exits 1 on a trip not in the newest earlier <date>.json in --out; without --out every trip is new."""
+        real = ca.load, ca.run_checks
+        trips = lambda names: [ca.finding(c, 1, (0, True), True, "", "g") for c in names]
+        try:
+            ca.load = lambda *a, **k: {}
+            for prev, now, code in [(None, ["a"], 1), (["a"], ["a"], 0), (["a"], ["a", "b"], 1), (["a", "b"], ["b"], 0),
+                                    (["a"], [], 0)]:
+                with self.subTest(prev=prev, now=now), tempfile.TemporaryDirectory() as tmp:
+                    if prev is not None:
+                        Path(tmp, "2026-01-01.json").write_text(json.dumps(
+                            {"findings": trips(prev) + [ca.finding("z", 0, (0, True), False, "", "g")]}))
+                        Path(tmp, "notes.json").write_text("not a digest")
+                    ca.run_checks = lambda data, names=now: trips(names)
+                    out = io.StringIO()
+                    with contextlib.redirect_stdout(out):
+                        self.assertEqual(ca.main(["--alert", "--out", tmp]), code)
+                        self.assertEqual(ca.main(["--out", tmp]), 0)
+                        self.assertEqual(ca.main(["--alert", "--out", tmp]), 0)  # today's digest is the last now
+                    self.assertEqual("NEW TRIP" in out.getvalue(), bool(code))
+            ca.run_checks = lambda data: trips(["a"])
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual((ca.main(["--alert"]), ca.main([])), (1, 0))
+        finally:
+            ca.load, ca.run_checks = real
 
 
 if __name__ == "__main__":

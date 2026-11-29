@@ -239,7 +239,7 @@ An L2 case: `{"id", "role", "fixture", "prompt", "must_call": [...], "must_not_c
 
 The coordinator used to create its no-model shell automations by hand and recreate them at a handover. On the source project, 2 of 3 live jobs were PowerShell-only and the second machine (macOS, no pwsh) ran none (MEAS). Now:
 
-1. **`tools/jobs/jobs.json`**, checked in: `{name, every, run, os?, alert_exit?}` per job and one `prefix` (the project's name). It ships role telemetry every 4 hours.
+1. **`tools/jobs/jobs.json`**, checked in: `{name, every, run, os?, alert_exit?}` per job and one `prefix` (the project's name). It ships role telemetry every 4 hours and, on a team deploy, the coordinator's audit digest daily (a job whose script the checkout lacks is left out).
 2. **`jobs.py run <job>`**: one Python entry point (no shell syntax of its own), so Windows and macOS run the same command. An exit in `alert_exit` (role telemetry's 1: a NEW flag) prints ALERT and exits 0, so the automation reads as fired, not failed.
 3. **`jobs.py sync [--apply]`** on each machine, from the checkout the jobs run from: writes each job as `<py> -I -X utf8 <root>/tools/jobs/jobs.py run <job>` through OpenCode's automation API (experimental at the time of writing; without `--apply` it only prints the calls), replaces a changed one and deletes `<prefix>` jobs no longer in the manifest, never another's.
 4. No code-mode automations for watchdogs (one paused when the tool it called disappeared); prompt automations only for self-wakes (each costs a model call).

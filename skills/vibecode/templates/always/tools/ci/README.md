@@ -9,7 +9,7 @@ status line**. Stdlib Python only; Windows, macOS and Linux. The project's stack
 python tools/ci/gate.py plan <sha>              # what would run, and why (no run)
 python tools/ci/gate.py run <sha>               # the gate (foreground, one call, long timeout)
 python tools/ci/gate.py status <sha>            # the last run's line again
-python tools/ci/gate.py ship <sha> --batch <id> --what "<what>" --try "<try>" [--dry-run]
+python tools/ci/gate.py ship <sha> --batch <id> --what "<what>" [--try "<try>"] [--dry-run]
 python tools/ci/gate.py run --only unit tests/test_x.py   # a lane's quiet run: <= 15 lines, never shippable
 python tools/ci/gate.py run <sha> --stack 2     # each locked part on the 2nd lock of its `lock` list
 ```

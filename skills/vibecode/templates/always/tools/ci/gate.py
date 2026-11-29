@@ -7,7 +7,7 @@ names the parts (test kinds), their commands, the paths that trigger each and wh
     python tools/ci/gate.py run [sha] --only unit tests/test_x.py   quiet (<= 15 lines), never shippable
     python tools/ci/gate.py run [sha] ... --stack 2                 each locked part on its 2nd lock (a `lock` list)
     python tools/ci/gate.py status [sha]                            the last run's line again
-    python tools/ci/gate.py ship <sha> --batch <id> --what .. --try .. [--up ..] [--no-roadmap] [--dry-run]
+    python tools/ci/gate.py ship <sha> --batch <id> --what .. [--try ..] [--up ..] [--no-roadmap] [--dry-run]
 
 Verdicts: GREEN, KNOWN-RED (every red listed in known-reds.json, or green alone 2 of 2; 3 of 3 for a listed flake),
 NEW-RED, BUSY (a heavy part skipped: the machine is busy), WAITED (a lock or a CPU slot stayed taken `wait_minutes`:
@@ -35,6 +35,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 WINDOWS = os.name == "nt"
 NO_WINDOW = 0x08000000 if WINDOWS else 0
+DRAIN_S = 10  # after a timeout's kill, the longest wait for the dead tree's pipes to close
 QUIET_LINES = 15
 SHIPPABLE = ("GREEN", "KNOWN-RED")
 VERDICTS = ("GREEN", "KNOWN-RED", "BUSY", "WAITED", "NEW-RED", "ERROR")  # the worst found wins
@@ -51,12 +52,15 @@ def run(args, cwd=None, env=None, timeout=None, log=None, shell=False, stdin=Non
     try:
         p = subprocess.Popen(args, cwd=cwd, env=env, shell=shell, stdin=stdin, stdout=out,
                              stderr=subprocess.STDOUT if log else subprocess.PIPE, creationflags=NO_WINDOW,
-                             start_new_session=not WINDOWS)
+                             start_new_session=timeout is not None and not WINDOWS)  # an untimed run keeps the terminal
         try:
             so, se = p.communicate(timeout=timeout)
         except subprocess.TimeoutExpired:
             kill_tree(p)
-            p.communicate()
+            try:  # closes the dead tree's pipes; a grandchild still holding them is waited for DRAIN_S at most
+                p.communicate(timeout=DRAIN_S)
+            except (subprocess.TimeoutExpired, OSError, ValueError):
+                pass
             return subprocess.CompletedProcess(args, -9, "", "timed out")
         dec = lambda b: b.decode("utf-8", "replace") if isinstance(b, bytes) else (b or "")
         return subprocess.CompletedProcess(args, p.returncode, dec(so), dec(se))
@@ -1021,8 +1025,11 @@ def ship(sha: str, a, config: dict) -> str:
             cause = a.from_ or cause_of(a.batch, tree, config["main"])  # the spec, then the report's From: line
             if not cause:
                 raise ShipError("cause", f"NO CAUSE: no --from, no docs/specs/{a.batch}.md, no From: line in its report")
+            try_ = a.try_ or try_of(a.batch, tree, config["main"])  # the report's Try it
+            if not try_:
+                raise ShipError("cause", f"NO TRY: no --try, no Try in .work/{a.batch}/report.md")
             step("merge-log", [sys.executable, "-I", "tools/work/merge-log.py", "--batch", a.batch, "--sha", short,
-                               "--what", a.what, "--up", up, "--try", a.try_, "--from", cause])
+                               "--what", a.what, "--up", up, "--try", try_, "--from", cause])
             step("commit", ["git", "commit", "-q", "-m", f"Merge log: {a.batch}", "--", "docs/MERGES.md"])
         pushed = sha if a.dry_run else git("rev-parse", "HEAD", cwd=tree)
         step("push", ["git", "push", "-q", "origin", "HEAD:main"], env=git_env())
@@ -1071,6 +1078,16 @@ def cause_of(batch: str, tree: Path, main) -> str:
     except ImportError:
         return ""
     return cause_in(batch, Path(tree), Path(main))
+
+
+def try_of(batch: str, tree: Path, main) -> str:
+    """The ship's default `--try` (tools/work/cause.py `try_in`): the Try of `<main>/.work/<id>/report.md`."""
+    sys.path.insert(0, str(Path(tree) / "tools" / "work"))
+    try:
+        from cause import try_in
+    except ImportError:
+        return ""
+    return try_in(batch, Path(main))
 
 
 def healthy(url: str) -> None:
@@ -1126,7 +1143,7 @@ def main(argv=None) -> int:
     p.add_argument("sha")
     p.add_argument("--batch", required=True)
     p.add_argument("--what", required=True)
-    p.add_argument("--try", dest="try_", required=True)
+    p.add_argument("--try", dest="try_", help="the merge log's Try (default: the Try in the batch's report)")
     p.add_argument("--up", help="the merge log's Up (default: from the diff and the deploy)")
     p.add_argument("--from", dest="from_", help="the merge log's From (default: the spec, the report's From: line)")
     p.add_argument("--no-roadmap", action="store_true", help="ship though the batch's ROADMAP row is not marked done")

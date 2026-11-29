@@ -13,6 +13,7 @@ ENV = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"
 TABLE = "# Decisions\n\n| # | Decision | Why | Where |\n|---|---|---|---|\n| 1 | a | b | c |\n"
 
 
+@unittest.skipUnless((TOOL.parents[1] / "vault" / "vaultify.py").is_file(), "no tools/vault/ (deployed with --no-vault)")
 class Vault(unittest.TestCase):
     def test_miss_stops_then_fix_resumes(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:  # git's objects are read-only on Windows

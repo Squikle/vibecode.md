@@ -32,7 +32,8 @@ def load(path=MANIFEST):
 
 
 def jobs_here(man, platform=sys.platform):
-    return [j for j in man["jobs"] if not j.get("os") or platform in j["os"]]
+    """The jobs for this platform whose script this checkout has (a solo deploy has no team script)."""
+    return [j for j in man["jobs"] if (not j.get("os") or platform in j["os"]) and (ROOT / j["run"][0]).is_file()]
 
 
 def quoted(path, platform=sys.platform):
