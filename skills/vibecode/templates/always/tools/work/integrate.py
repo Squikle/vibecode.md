@@ -21,6 +21,7 @@ _ap = argparse.ArgumentParser(prog="integrate.py", description="Merge a finished
                               "main and do the bookkeeping (BACKLOG, specs, HANDOVER, the report, DECISIONS).")
 _ap.add_argument("branch", help="the batch branch to merge")
 _ap.add_argument("ids", nargs="+", metavar="id", help="a batch id the branch completes (its .work/<id>/report.md)")
+_ap.add_argument("--no-row", action="store_true", help="a tooling batch with no HANDOVER row: merge with none")
 _args = _ap.parse_args()
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # `python -I` leaves it off
@@ -47,8 +48,9 @@ for i in ids:
     if not rep.exists():
         sys.exit(f"NO REPORT {rep}: nothing merged")
     text = rep.read_text(encoding="utf-8")
-    if not any(l.startswith(f"| `{i}` |") for l in text.splitlines()):
-        sys.exit(f'NO HANDOVER ROW in {rep}: a line starting "| `{i}` |" (not in backticks or a fence); nothing merged')
+    if not any(l.startswith(f"| `{i}` |") for l in text.splitlines()) and not _args.no_row:
+        sys.exit(f'NO HANDOVER ROW in {rep}: a line starting "| `{i}` |" (not in backticks or a fence), or --no-row;'
+                 ' nothing merged')
     # Its cause: `gate.py ship` writes it to docs/MERGES.md, so a batch with none never merges.
     spec = any(git("cat-file", "-e", f"{branch}:docs/specs/{d}{i}.md", check=False).returncode == 0 for d in ("done/", ""))
     if not spec and not HAS_CAUSE.search(text):

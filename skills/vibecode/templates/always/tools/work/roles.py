@@ -6,7 +6,8 @@ python -I -X utf8 tools/work/roles.py may <role> [--asked]    exit 0 (may spawn)
     off, or on-request without --asked (the owner or the product lead asked for it); the coordinator runs it before
     every spawn and asks the owner on a 1. A spent week's budget: with `budget_mode` `warn` (until `warn_until`, when
     set) it prints `over budget: <role> $X of $Y/week`, logs it to the main tree's
-    `.work/telemetry/budget.log` and exits 0; with `block` it exits 1
+    `.work/telemetry/budget.log` and exits 0; with `block` it exits 1. Under the answer: `agent: <name>` (what a fresh
+    spawn takes; a resume keeps its own), and a warning when the role's provider failed on credits in the last 24 h
 python -I -X utf8 tools/work/roles.py budget warn|block [--until YYYY-MM-DD]   switches that mode
 python -I -X utf8 tools/work/roles.py set <role> key=value ...  edits the registry, then regenerates; keys: mode
     (on|on-request|off), model (provider/id), effort, when, budget.run, budget.week, value.<n>.threshold
@@ -313,6 +314,26 @@ def may(reg, role, asked, spend, log=budget_log):
     return 0, f"{role} may run: ${usd:.2f} of ${cap:g} this week, {s['runs']} runs, ~${r['budget']['run']:g} a run" + seed
 
 
+def credit_now(provider, db_path=None):
+    """When `provider`'s API last failed on credits (role_data.credit_out), or None (none, or no database)."""
+    try:
+        db = role_data.connect(db_path)
+    except SystemExit:
+        return None
+    return role_data.credit_out(db, provider)
+
+
+def notes(r, role, credit):
+    """What `may` adds under its answer: the agent a fresh spawn takes (a resume keeps the session's own, so resume an
+    older one under the agent its ledger line names) and the role's provider after a credit failure (one such error
+    fails every session on that provider at once)."""
+    out = [f"agent: {role}" if r["agent"].get("file") else "agent: general (no project agent file)"]
+    if credit:
+        out.append(f"warning: the API failed on credits at {time.strftime('%Y-%m-%d %H:%M', time.localtime(credit / 1000))}"
+                   f" and {role} runs on {r['model']}: route it to another provider (roles.py set {role} model=...)")
+    return out
+
+
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     db = None
@@ -358,6 +379,9 @@ def main(argv=None):
         raise SystemExit("roles: may <role> [--asked]")
     code, why = may(reg, rest[0], "--asked" in rest, spend_now(db), lambda line: budget_log(line, root))
     print(why)
+    if code != 2:
+        r = reg["roles"][rest[0]]
+        print("\n".join(notes(r, rest[0], credit_now(r["model"].split("/")[0], db))))
     return code
 
 

@@ -309,6 +309,20 @@ def week_spend(db, since=None, prices=None):
     return out
 
 
+CREDIT_OUT = "credit balance is too low"
+
+
+def credit_out(db, provider, hours=24):
+    """The time (ms) `provider`'s newest reply of the last `hours` failed on credits, else None: one such error fails
+    every session on that provider at once, so a spawn on it waits for a top-up or goes to another provider."""
+    if "time_created" not in {r[1] for r in db.execute("pragma table_info(session_message)")}:
+        return None
+    row = db.execute("select time_created, data from session_message where type = 'assistant' and time_created > ?"
+                     " and data like ? order by time_created desc limit 1",
+                     (int((time.time() - hours * 3600) * 1000), f'%"providerID":"{provider}"%')).fetchone()
+    return row[0] if row and CREDIT_OUT in row[1] else None
+
+
 def main(argv):
     if argv[:1] != ["prices"]:
         print(__doc__)

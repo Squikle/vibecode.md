@@ -209,5 +209,32 @@ class History(Base):
         self.assertEqual(err.getvalue().count("gate history not written"), 2)
 
 
+class Run(unittest.TestCase):
+    def test_a_timeout_kills_the_children_that_hold_the_pipes(self):
+        """A plain timeout kills the command alone; its child (`git-remote-https`, `ssh`) kept the pipes and the read."""
+        import subprocess
+        import sys
+        with tempfile.TemporaryDirectory() as tmp:
+            pid = Path(tmp) / "child.pid"
+            child = f"import os, time; open({str(pid)!r}, 'w').write(str(os.getpid())); time.sleep(60)"
+            parent = f"import subprocess, sys, time; subprocess.Popen([sys.executable, '-c', {child!r}]); time.sleep(60)"
+            started = time.monotonic()
+            done = gate.run([sys.executable, "-c", parent], timeout=3)
+            self.assertEqual((done.returncode, done.stderr), (-9, "timed out"))
+            self.assertLess(time.monotonic() - started, 20)
+            for _ in range(50):
+                if not gate.alive(int(pid.read_text())):
+                    break
+                time.sleep(0.1)
+            self.assertFalse(gate.alive(int(pid.read_text())))
+
+    def test_an_empty_stdin_never_waits(self):
+        import subprocess
+        import sys
+        done = gate.run([sys.executable, "-c", "import sys; print(len(sys.stdin.read()))"], timeout=20,
+                        stdin=subprocess.DEVNULL)
+        self.assertEqual((done.returncode, done.stdout.strip()), (0, "0"))
+
+
 if __name__ == "__main__":
     unittest.main()

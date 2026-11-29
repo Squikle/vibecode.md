@@ -56,6 +56,34 @@ class Vault(unittest.TestCase):
             self.assertIn("decision 2:", done.stdout)
             self.assertIn("Merge lane/x: x1.", git("log", "-1", "--format=%s"))
 
+    def test_no_handover_row_merges_only_with_no_row(self):
+        """A tooling batch's report has no HANDOVER row: `--no-row` merges it without one, and nothing else does."""
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            root = Path(tmp)
+
+            def git(*a):
+                return subprocess.run(["git", "-C", tmp, *a], capture_output=True, text=True, env=ENV, check=True).stdout
+
+            git("init", "-q", "-b", "main")
+            (root / "docs" / "specs").mkdir(parents=True)
+            (root / ".gitignore").write_text(".work/\n", encoding="utf-8")
+            git("add", "-A")
+            git("commit", "-qm", "start")
+            git("checkout", "-qb", "lane/x")
+            (root / "docs" / "specs" / "x1.md").write_text("# x1\n", encoding="utf-8")
+            git("add", "-A")
+            git("commit", "-qm", "x1")
+            git("checkout", "-q", "main")
+            report = root / ".work" / "x1" / "report.md"
+            report.parent.mkdir(parents=True)
+            report.write_text("## x1\n\nwhat it did\n", encoding="utf-8")
+            for flags, rc in (((), 1), (("--no-row",), 0)):
+                done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOL), "lane/x", "x1", *flags], cwd=tmp,
+                                      capture_output=True, text=True, encoding="utf-8", env=ENV)
+                self.assertEqual(done.returncode, rc, done.stdout + done.stderr)
+                self.assertEqual("NO HANDOVER ROW" in done.stderr, rc == 1)
+            self.assertIn("Merge lane/x: x1.", git("log", "-1", "--format=%s"))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -44,3 +44,7 @@ Per role: raw commands a project tool covers (each with its tool), inline helper
 **Per session and per role's worth:** `--out` keeps each session's project and $ (list prices when the database has no cost; a per-project table), first request, kmap calls against raw lookups, big whole reads and error loops; such a pattern is a session flag, a role flag in 3+ sessions. `--value` rates each role of `tools/work/roles.json` against its budget and value metric (`unknown` on thin data); `tools/jobs/jobs.py` runs it every 4 h.
 
 **One fix a week:** from the Monday digest, pick the (role, rule) pair with the most calls; log it with its numbers before and after.
+
+## 5. The daily audit digest (tier 1, no model)
+
+`python -I -X utf8 tools/work/coord-audit.py --out .work/audit` once a day: children spawned as `general`, spawn prompts too long or holding the how (a code fence, a `file:line`), the `helper` share of reads, the gate ERROR rate, lessons whose guard is missing or only a promise (none, debt, a to-do, a candidate: re-listed daily until it runs). Each finding names the guard it lacks. Thresholds: its `LIMITS`, every one a `seed` until a week of digests tunes it. The last line, `TIER2 TRIP <n>` or `TIER2 quiet`, and `<date>.json` are all a model pass may start from.

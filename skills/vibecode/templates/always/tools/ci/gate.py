@@ -45,12 +45,13 @@ LOG_TAIL = 40  # lines of a failed part's log kept in its error
 
 # ---------------------------------------------------------------- git, config, processes
 
-def run(args, cwd=None, env=None, timeout=None, log=None, shell=False) -> subprocess.CompletedProcess:
+def run(args, cwd=None, env=None, timeout=None, log=None, shell=False, stdin=None) -> subprocess.CompletedProcess:
     """A command; its output captured (or written to `log`). On timeout the whole process tree is killed."""
     out = open(log, "wb") if log else subprocess.PIPE
     try:
-        p = subprocess.Popen(args, cwd=cwd, env=env, shell=shell, stdout=out, stderr=subprocess.STDOUT if log else subprocess.PIPE,
-                             creationflags=NO_WINDOW, start_new_session=not WINDOWS)
+        p = subprocess.Popen(args, cwd=cwd, env=env, shell=shell, stdin=stdin, stdout=out,
+                             stderr=subprocess.STDOUT if log else subprocess.PIPE, creationflags=NO_WINDOW,
+                             start_new_session=not WINDOWS)
         try:
             so, se = p.communicate(timeout=timeout)
         except subprocess.TimeoutExpired:
@@ -599,6 +600,8 @@ def remove(tree: Path) -> None:
 # not at the part's `timeout`.
 SSH_OPTS = ("-o", "BatchMode=yes", "-o", "ConnectTimeout=20", "-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=4")
 GIT_NET_S = 10 * 60  # a push or fetch that has not finished in this long is killed
+# The ship's git steps that can hang (a commit's hooks build the vault; a push waits on a prompt or the network).
+GIT_STEP_S = {"commit": 300, "push": 180, "remote-push": 180}
 
 
 def git_env(env=None) -> dict:
@@ -986,7 +989,13 @@ def ship(sha: str, a, config: dict) -> str:
         if a.dry_run:
             print(f"  would run ({name}): {args if isinstance(args, str) else ' '.join(map(str, args))}")
             return ""
-        done = run(args, cwd=str(tree), shell=shell, env=env, timeout=30 * 60)
+        wait = GIT_STEP_S.get(name)
+        if wait:  # a hook, a credential prompt or a dead network held the ship for good: bounded, no stdin, no prompt
+            env = {**(env or os.environ), "GIT_TERMINAL_PROMPT": "0"}
+        done = run(args, cwd=str(tree), shell=shell, env=env, timeout=wait or 30 * 60,
+                   stdin=subprocess.DEVNULL if wait else None)
+        if wait and done.returncode == -9 and done.stderr == "timed out":
+            raise ShipError(name, f"timed out after {wait}s (a hook, a prompt or the network)")
         if check and done.returncode != 0:
             raise ShipError(name, (done.stderr or done.stdout or f"exit {done.returncode}").strip().splitlines()[-1])
         return done.stdout

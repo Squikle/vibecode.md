@@ -25,6 +25,9 @@ TEMPLATE = ROOT.name == "always" and (ROOT.parent / "team").is_dir()  # the kit'
 RULE = re.compile(r'\{action: "([^"]+)", resource: "([^"]*)", effect: (\w+)\}')
 PREFIXES = ("", "C:/x/git.exe ")  # an `.exe` command (git, rg) has had text before it (roles.json `shell_note`)
 CHAIN = re.compile(r"\|\||&&|[|;]")
+# The shapes a `*` may touch a letter in (any `.` or `python` let `*rm.*` through): an exe's or a script's path tail
+# (`*python3*.exe`, `*roles.py`) or a python launcher before a script (`python*`, `python*roles.py`).
+PATH_SHAPE = re.compile(r"^(\*[\w?]+\*?\.(exe|py)|python\*([\w?]+\.py)?)$")
 DRIVEN = ("tools/work/roles.json", "tools/work/helper.md", ".opencode", "docs/workflow", "docs/PLANNING.md")
 TREE = None  # what the registry drives: this checkout, or (in the kit) its groups merged
 REG = {}
@@ -140,8 +143,8 @@ class Rules(unittest.TestCase):
                 for act, res, _ in rules_of(role):
                     if act == "shell" and res != "*":                       # a word is whole, never a substring:
                         for tok in res.split(" "):                          # no `*` touching a letter, but inside a
-                            if re.search(r"\*[A-Za-z]|[A-Za-z]\*", tok):   # flag, a python or a file path
-                                self.assertTrue(tok.startswith("-") or "python" in tok or "." in tok, (res, tok))
+                            if re.search(r"\*[A-Za-z]|[A-Za-z]\*", tok):   # flag or a known path shape
+                                self.assertTrue(tok.startswith("-") or PATH_SHAPE.match(tok), (res, tok))
                 r = REG["roles"][role]
                 self.assertEqual(decide(role, "question", "*"), "allow" if r["agent"].get("question") else "deny")
                 self.assertEqual(decide(role, "websearch", "x"),
@@ -373,6 +376,37 @@ class Cli(unittest.TestCase):
         self.assertEqual(self.roles(*self.no_db, "may", "nobody")[0], 2)
         rc, out = self.roles("show", "--no-db")
         self.assertTrue(rc == 0 and all(f"| {r} |" in out for r in REG["roles"]), out)
+
+    def test_a_star_beside_a_letter_is_only_a_known_path_shape(self):
+        for tok, ok in (("*python3*.exe", True), ("*roles.py", True), ("*tools?up.py", True), ("python*", True),
+                        ("python*roles.py", True), ("*rm.*", False), ("*del*", False), ("*python*", False),
+                        ("x.*py", False)):
+            self.assertEqual(bool(PATH_SHAPE.match(tok)), ok, tok)
+
+    def test_may_names_the_agent_and_warns_after_a_credit_failure(self):
+        """A resume keeps its own agent, so `may` names the one a fresh spawn takes; one credit failure fails every
+        session on that provider, so a role on it gets a warning until a reply there runs again."""
+        self.roles("set", "researcher", "model=paid/m-1", "mode=on")
+        self.roles("set", "builder", "model=other/m-2")
+        for replies, role, warned in (([True], "researcher", True), ([True], "builder", False),
+                                      ([True, False], "researcher", False), ([], "researcher", False)):
+            db = self.tmp / f"c{len(replies)}{role}.db"
+            c = sqlite3.connect(db)
+            c.execute("create table session_v2 (id text, parent_id text, agent text, title text, directory text,"
+                      " time_created integer, time_updated integer, model text, cost real)")
+            c.execute("create table session_message (id text, session_id text, type text, seq integer,"
+                      " time_created integer, data text)")
+            now = int(time.time() * 1000)
+            for i, failed in enumerate(replies):
+                err = ',"error":{"message":"Your credit balance is too low to access the API."}' if failed else ""
+                c.execute("insert into session_message values (?, 's1', 'assistant', ?, ?, ?)",
+                          (f"m{i}", i, now - 1000 + i, '{"providerID":"paid"' + err + "}"))
+            c.commit()
+            c.close()
+            rc, out = self.roles("--db", str(db), "may", role)
+            self.assertEqual(rc, 0, out)
+            self.assertIn("agent: builder" if role == "builder" else "agent: general (no project agent file)", out)
+            self.assertEqual("failed on credits" in out, warned, (replies, role, out))
 
     def test_a_spent_budget_warns_and_blocks_on_word(self):
         spent = ["--db", str(week_db(self.tmp / "w.db", 12.5))]
