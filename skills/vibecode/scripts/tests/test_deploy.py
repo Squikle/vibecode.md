@@ -1,5 +1,8 @@
 """deploy.py on a scratch target: what it warns about (run: python3 -X utf8 -m unittest discover -s scripts/tests)."""
+import hashlib
 import json
+import os
+import re
 import shutil
 import subprocess
 import sys
@@ -68,6 +71,140 @@ class MainBranch(unittest.TestCase):
             text = doc.read_text(encoding="utf-8")
             self.assertIn("`git init -b main`", text, doc.name)
             self.assertNotIn("`git init`", text, doc.name)
+
+
+CARD = ".opencode/skills/this-project/SKILL.md"
+CARD_DIRS = [".opencode/", ".opencode/skills/", ".opencode/skills/this-project/"]
+
+
+def git(cwd, *args):
+    done = subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", *args],
+                          cwd=cwd, capture_output=True, text=True, encoding="utf-8")
+    assert done.returncode == 0, done.stdout + done.stderr
+    return done.stdout
+
+
+def snap(root):
+    """Every folder, and every file with its bytes' hash and write time, under root, `.git/` included."""
+    out = {}
+    for d, dirs, files in os.walk(root):
+        rel = Path(d).relative_to(root).as_posix()
+        pre = "" if rel == "." else rel + "/"
+        out.update({pre + x + "/": "dir" for x in dirs})
+        out.update({pre + f: (hashlib.sha256((Path(d) / f).read_bytes()).hexdigest(), (Path(d) / f).stat().st_mtime_ns)
+                    for f in files})
+    return out
+
+
+def changed(before, after):
+    return sorted(k for k in before.keys() | after.keys() if before.get(k) != after.get(k))
+
+
+class Lite(unittest.TestCase):
+    """`deploy.py --lite`: one hidden card, nothing else written; `--lite-check`, `--lite-detach`; growing it."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+
+    def target(self, kind, repo=False):
+        p = self.tmp / kind
+        p.mkdir()
+        files = {"empty": {},
+                 "own": {"README.md": "# Mine\n", "AGENTS.md": "# Mine\n", "CLAUDE.md": "# Mine too\n",
+                         ".gitignore": "node_modules/\n", ".opencode/opencode.json": "{}\n"},
+                 "foreign": {CARD: "---\nname: this-project\ndescription: mine\n---\n"},
+                 "deployed": {"docs/BACKLOG.md": "# Backlog\n"},
+                 "ignored": {".gitignore": ".opencode/\n", "main.py": "print(1)\n"},
+                 "sub": {"sub/main.py": "print(1)\n", "main.py": "print(1)\n"}}[kind]
+        for rel, text in files.items():
+            (p / rel).parent.mkdir(parents=True, exist_ok=True)
+            (p / rel).write_text(text, encoding="utf-8")
+        if repo:
+            git(p, "init", "-q", "-b", "main")
+            if files:
+                git(p, "add", "-A")
+                git(p, "commit", "-q", "-m", "start")
+        return p
+
+    def lite(self, mode, folder, **answers):
+        if mode != "--lite":
+            return run(DEPLOY, mode, folder)
+        a = self.tmp / "answers.json"
+        a.write_text(json.dumps({"PROJECT": "demo", "DATE": "2026-12-01", **answers}), encoding="utf-8")
+        return run(DEPLOY, "--lite", folder, a)
+
+    def test_attach_writes_the_card_alone(self):
+        for kind, repo, rc_want, made in (("empty", False, 0, CARD_DIRS + [CARD]),
+                                          ("own", True, 0, CARD_DIRS[1:] + [CARD]),
+                                          ("foreign", False, 1, []), ("deployed", False, 0, [])):
+            with self.subTest(kind=kind):
+                p = self.target(kind, repo)
+                before = snap(p)
+                rc, out = self.lite("--lite", p)
+                self.assertEqual(rc, rc_want, out)
+                self.assertEqual(changed(before, snap(p)), sorted(made), out)
+                rc, out = self.lite("--lite", p)  # a second run writes nothing
+                self.assertEqual(rc, rc_want, out)
+                self.assertEqual(changed(before, snap(p)), sorted(made), out)
+
+    def test_the_card_keeps_its_sizes(self):
+        p = self.target("empty")
+        self.assertEqual(self.lite("--lite", p)[0], 0)
+        card = (p / CARD).read_bytes()
+        desc = re.search(rb'^description: "(.*)"$', card, re.M).group(1)
+        standing = card[card.index(b"## Standing lines"):]
+        self.assertLessEqual(len(desc), 157)
+        self.assertLessEqual(len(card), 1200)
+        self.assertLessEqual(len(standing), 600)
+        self.assertIn(b'vibecode/scale: "lite"', card)
+        rc, out = self.lite("--lite-check", p)
+        self.assertEqual(rc, 0, out)
+        self.assertIn(f"description: {len(desc)} B (cap 157)", out)
+
+    def test_check_fails_over_a_cap(self):
+        for what, grow in (("card", lambda p: (p / CARD).write_bytes((p / CARD).read_bytes().ljust(4097, b"x"))),
+                           ("folder", lambda p: (p / CARD).with_name("more.md").write_bytes(b"x" * 21 * 1024))):
+            with self.subTest(what=what):
+                p = self.target("empty") if what == "card" else self.tmp / "f"
+                if what == "folder":
+                    p.mkdir()
+                self.lite("--lite", p)
+                grow(p)
+                rc, out = self.lite("--lite-check", p)
+                self.assertEqual(rc, 1, out)
+                self.assertIn(f"{what}: {4097 if what == 'card' else (p / CARD).stat().st_size + 21 * 1024} B", out)
+                self.assertIn("OVER", out)
+
+    def test_this_machine_only_excludes_it_once(self):
+        for kind, folder, line in (("empty", "", "/.opencode/skills/this-project/"),
+                                   ("sub", "sub", "/sub/.opencode/skills/this-project/"), ("ignored", "", None)):
+            with self.subTest(kind=kind):
+                p = self.target(kind, repo=True)
+                (p / "start.txt").write_text("x\n", encoding="utf-8")
+                git(p, "add", "-A")
+                git(p, "commit", "-q", "-m", "start")
+                exclude = p / ".git/info/exclude"
+                old = exclude.read_text(encoding="utf-8") if exclude.exists() else ""
+                for _ in range(2):
+                    rc, out = self.lite("--lite", p / folder, GIT="machine")
+                    self.assertEqual(rc, 0, out)
+                lines = exclude.read_text(encoding="utf-8").splitlines() if exclude.exists() else []
+                self.assertEqual([l for l in lines if "this-project" in l], [line] if line else [])
+                self.assertEqual(git(p, "status", "--short"), "")
+                before = snap(p)
+                rc, out = self.lite("--lite-detach", p / folder)
+                self.assertEqual(rc, 0, out)
+                self.assertEqual((exclude.read_text(encoding="utf-8") if exclude.exists() else ""), old)
+                gone = set(changed(before, snap(p))) - {".git/info/exclude"}
+                self.assertEqual(gone, {f"{folder}/{x}".lstrip("/") for x in CARD_DIRS + [CARD]})
+
+    def test_a_foreign_card_is_never_detached(self):
+        p = self.target("foreign")
+        before = snap(p)
+        rc, out = self.lite("--lite-detach", p)
+        self.assertEqual(rc, 1, out)
+        self.assertEqual(changed(before, snap(p)), [])
 
 
 if __name__ == "__main__":
