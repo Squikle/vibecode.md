@@ -98,7 +98,6 @@ flags = {
     "remote": bool(a.get("REMOTE")),
     "cap": a.get("USAGE") == "cap",
     "local": a.get("USAGE") == "local",
-    "windows": a.get("LOCAL_OS") == "windows",
     "vault": vault,
 }
 # Older answer files name two roles by their old names (planner -> product lead, CTO -> architect) or lack the newer
