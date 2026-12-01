@@ -1,6 +1,6 @@
 # The coordinator's known mistakes
 
-A start read of `coordinator.md`; its rules hold as if written there. One line a mistake coordinators made, and its rule. Add a line when a lesson's guard is a rule you read; `[n]` names lesson n of `.work/coordinator-lessons.md`.
+A start read of `coordinator.md`; its rules hold as if written there. One line a mistake coordinators made, and its rule. Add a line when a lesson (`## Rules` of `.work/coordinator-now.md`) is guarded by a rule you read.
 
 ## Known mistakes
 - A lesson is no fix: its line here or its code guard is, the same turn; never let lessons pile up unread.

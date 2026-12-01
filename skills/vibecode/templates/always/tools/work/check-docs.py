@@ -23,6 +23,8 @@ FILE_KB = {  # each file's own budget; a file that does not exist is skipped
     "docs/workflow/pregroomer.md": 12, "docs/workflow/lane-brief.md": 6, "docs/workflow/lane-more.md": 12,
     "docs/workflow/coordinator-more.md": 12,
     "docs/workflow/reviewer-brief.md": 12, "docs/workflow/integrator-brief.md": 12,
+    "docs/workflow/lane-mistakes.md": 4, "docs/workflow/coordinator-mistakes.md": 4,
+    "docs/workflow/integrator-mistakes.md": 4,
 }
 SEARCHED = {"docs/DECISIONS.md", "docs/QUESTIONS.md", "docs/ROADMAP.md", "docs/MEASUREMENTS.md", "docs/MERGES.md",
             "docs/workflow/lane-more.md", "docs/workflow/coordinator-more.md"}  # searched or read by section, never whole

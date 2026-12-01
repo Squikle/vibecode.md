@@ -1,6 +1,6 @@
 # The integrator's known mistakes
 
-A start read of `integrator-brief.md`; its rules hold as if written there. One line a mistake merges made, and its rule. The coordinator adds a line when a lesson's guard is a rule the integrator reads; `[n]` names lesson n of `.work/coordinator-lessons.md`.
+A start read of `integrator-brief.md`; its rules hold as if written there. One line a mistake merges made, and its rule. The coordinator adds a line when a lesson (`## Rules` of `.work/coordinator-now.md`) is guarded by a rule the integrator reads.
 
 ## Known mistakes
 - Before a merge, `git status --short`: paths that are not this merge's mean wait or report; commit by path (`git commit -- <paths>`).
