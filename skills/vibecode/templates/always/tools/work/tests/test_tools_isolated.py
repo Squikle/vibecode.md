@@ -1,6 +1,6 @@
-"""Every tool script runs under `python -I` (the briefs' way): `-I` implies `-P`, so the script's own folder is not on
+"""Every tool script runs under `python3 -I` (the briefs' way): `-I` implies `-P`, so the script's own folder is not on
 `sys.path` and a sibling import fails unless the script puts it there first.
-`python -I -X utf8 -m unittest discover -s tools/work/tests`."""
+`python3 -I -X utf8 -m unittest discover -s tools/work/tests`."""
 import ast
 import unittest
 from pathlib import Path

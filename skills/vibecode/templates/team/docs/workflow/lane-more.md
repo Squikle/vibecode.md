@@ -1,11 +1,11 @@
 # Lane brief, the rest
 
-The details behind `docs/workflow/lane-brief.md`'s pointers. Read a section when the brief points to it (`python tools/work/find.py --section docs/workflow/lane-more.md#<n>`), once; never this whole file at the start. Its rules hold as if they were in the brief.
+The details behind `docs/workflow/lane-brief.md`'s pointers. Read a section when the brief points to it (`python3 tools/work/find.py --section docs/workflow/lane-more.md#<n>`), once; never this whole file at the start. Its rules hold as if they were in the brief.
 
 ## 1. Reading big things
 - **Every role reads each brief and big doc once, in one call**: a second read pays for it again on every later turn.
-- A doc over ~15 KB by part: `python tools/work/find.py --toc <doc>`, then `--section <doc>#<n>` or `find.py <id or word>`.
-- A source file over ~15 KB: `python tools/work/map.py <file>` first (its outline with line numbers: 1.2 KB for a 22 KB file), `map.py --find <name>` for where a name is defined, `git grep -n -E "a|b"` for its uses, then offset/limit; never whole twice.
+- A doc over ~15 KB by part: `python3 tools/work/find.py --toc <doc>`, then `--section <doc>#<n>` or `find.py <id or word>`.
+- A source file over ~15 KB: `python3 tools/work/map.py <file>` first (its outline with line numbers: 1.2 KB for a 22 KB file), `map.py --find <name>` for where a name is defined, `git grep -n -E "a|b"` for its uses, then offset/limit; never whole twice.
 - A truncated shell output: rerun it filtered (`Select-String`/`grep`, `-First`/`-Tail`/`head`/`tail`), never read its saved full output whole (audits: reads of 42k and 47k).
 - **rtk:** with `rtk` on PATH, prefix `git log` (~58% smaller) and `git status` (~46%): `rtk git log -20`. Not for `git diff`/`show`, the gate or pipes. Without it, the plain command.
 

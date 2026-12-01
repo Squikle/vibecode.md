@@ -370,7 +370,7 @@ def vault_note(vault, rows, stamp):
     p.parent.mkdir(parents=True, exist_ok=True)
     body = ["# Roles: worth their cost?", "", "Each role's week so far: runs, $ against its budget (subscription "
             "sessions at list prices), its value metric against its threshold, and a verdict. Set a role with "
-            "`python -I -X utf8 tools/work/roles.py set <role> mode=off|on|on-request model=... budget.week=...`.",
+            "`python3 -I -X utf8 tools/work/roles.py set <role> mode=off|on|on-request model=... budget.week=...`.",
             "", rating_md(rows, stamp), ""]
     p.write_text("\n".join(body), encoding="utf-8", newline="\n")
     return p

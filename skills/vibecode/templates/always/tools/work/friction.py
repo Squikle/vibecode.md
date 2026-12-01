@@ -2,7 +2,7 @@
 that a lane worked around and never reported. It clusters them, so a trap nobody wrote a rule for still surfaces.
 The coordinator's Friction routine runs it every 4 hours (docs/workflow/coordinator-more.md).
 
-Usage: python -I -X utf8 tools/work/friction.py [--db <opencode.db>] [--since 48h] [--all] [--promote 5]
+Usage: python3 -I -X utf8 tools/work/friction.py [--db <opencode.db>] [--since 48h] [--all] [--promote 5]
                                                 [--state <file>] [--top 15] [<session id or export .json> ...]
   With no session named it reads the opencode database read-only (`--db`, default `$XDG_DATA_HOME/opencode/
   opencode.db`, else `~/.local/share/opencode/opencode.db`: the same place on Windows, macOS and Linux): the
@@ -66,7 +66,7 @@ TRAPS = [
     ("pytest-temp-race", r"(PermissionError|Access is denied|being used by another process).*pytest-(current|of-)", None,
      "a unique `--basetemp` per run (`--basetemp .work/pytest-<id>`): parallel runs share `pytest-current`"),
     ("python-charmap", r"'charmap' codec|UnicodeEncodeError|UnicodeDecodeError", None,
-     "`PYTHONUTF8=1` as a user env var; run `python -I -X utf8`; open files with `encoding=\"utf-8\"`"),
+     "`PYTHONUTF8=1` as a user env var; run `python3 -I -X utf8`; open files with `encoding=\"utf-8\"`"),
     ("python-no-venv", r"ModuleNotFoundError|No module named", None,
      "run the project's venv python (`.venv/Scripts/python`, `.venv/bin/python`), not a bare `python`"),
     ("guessed-path", r"Cannot find path|Could not find a part of the path|No such file or directory|does not exist|"

@@ -178,7 +178,7 @@ def callout(conflicts, misses, vault=None):
     where = vault / ".vaultify" / "conflicts" if vault else ".vaultify/conflicts/"
     lines = [f"> [!warning] {n} note{'s' if n != 1 else ''} didn't get the new docs: {names}",
              f"> Each kept your edits; the new version is in `{where}` (hidden in Obsidian). Merge it in by hand, then "
-             f"`python -I -X utf8 tools/vault/vaultify.py --vault {vault or '<vault>'} --resolve <path>`."]
+             f"`python3 -I -X utf8 tools/vault/vaultify.py --vault {vault or '<vault>'} --resolve <path>`."]
     if m:
         lines.append(f"> Also {miss}.")
     return "\n".join(lines) + "\n"

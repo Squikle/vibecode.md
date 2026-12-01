@@ -2,7 +2,7 @@
 priced at list rates (never $0), lookups against kmap calls, a big whole read and an error loop flagged, off-map
 links appended once in the shared candidates contract, reviews read into spec quality, and each role rated
 (`unknown` on thin data, never a guess) into the report and the vault note.
-`python -I -X utf8 -m unittest discover -s tools/work/tests`."""
+`python3 -I -X utf8 -m unittest discover -s tools/work/tests`."""
 import contextlib
 import json
 import pathlib
@@ -54,7 +54,7 @@ def build(path, big):
                      '{"providerID":"claude-agent","id":"opus-lane"}', 0, (1_000_000, 100_000, 0, 10_000_000, 200_000),
                      lane),
             "s-api": ("reviewer", f"You review one batch of {NAME}.", opus, 3.0, (1, 1, 0, 1, 1),
-                      [tool("shell", command="python -I -X utf8 tools/kmap/kmap.py abc --level 3")]),
+                      [tool("shell", command="python3 -I -X utf8 tools/kmap/kmap.py abc --level 3")]),
             "s-help": ("helper", "Answer this question: where is crumbScale used?", '{"providerID":"claude-agent",'
                        '"id":"haiku"}', 0, (1000, 100, 0, 0, 1000), [tool("shell", command="git grep -n crumbScale")]),
             # not this project's (its folder and brief say nothing of it), however much it looks like a role

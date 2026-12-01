@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The coordinator's running jobs -> `<vault>/Now.md`. Zero LLM, stdlib only (Windows and macOS).
 
-python -I -X utf8 tools/vault/vault_now.py [--src <checkpoint>] [--vault <dir>] [--trees <dir>] [--if-changed]   (exit 0)
+python3 -I -X utf8 tools/vault/vault_now.py [--src <checkpoint>] [--vault <dir>] [--trees <dir>] [--if-changed]   (exit 0)
 
 Defaults: `<main tree>/.work/coordinator-now.md`, `<main tree>/.work/vault` and the lanes' worktrees `<main tree>-wt`
 (the main tree by `git rev-parse --git-common-dir`, as vaultify finds it; `tools/work/lane.py` makes the

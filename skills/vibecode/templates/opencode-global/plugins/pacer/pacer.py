@@ -3,10 +3,10 @@
 Credentials are read-only: it reads the OAuth access token, never prints, writes or refreshes it
 (a refresh rotates the token and can log Claude Code out). An expired token = skip this tick.
 
-  python pacer.py status            one line: usage, pace lines, mode, lane cap (writes state.json)
-  python pacer.py status --json     machine mode for the pacer plugin: one JSON object, writes nothing
-  python pacer.py claim [--dir D]   RETIRED (v3): the plugin's /pacer toggle replaces claim.json
-  python pacer.py tick [--send]     RETIRED (v3): the plugin sends; kept only for the legacy tick tests
+  python3 pacer.py status            one line: usage, pace lines, mode, lane cap (writes state.json)
+  python3 pacer.py status --json     machine mode for the pacer plugin: one JSON object, writes nothing
+  python3 pacer.py claim [--dir D]   RETIRED (v3): the plugin's /pacer toggle replaces claim.json
+  python3 pacer.py tick [--send]     RETIRED (v3): the plugin sends; kept only for the legacy tick tests
 
 Week toggle (v3): decide() ignores the week unless toggles.json (next to this file, or $PACER_TOGGLES)
 says "week": true. Off = the week counts as on pace (BURST allowed). A week limit hit (>= 100 %) still

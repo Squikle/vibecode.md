@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Append-only usage metrics and an optional markdown chart page. Zero LLM, stdlib only (Windows, macOS, Linux).
 
-python -I -X utf8 metrics.py [--work <project>/.work] [--repo <checkout>] [--page <file.md>] [--provider <id>]...
+python3 -I -X utf8 metrics.py [--work <project>/.work] [--repo <checkout>] [--page <file.md>] [--provider <id>]...
                              [--window-pct <N>] [--db <opencode.db>] [--data <dir>]
 Always exits 0; one line per run in <data>/metrics.log. Run it from a no-model shell automation every 10 minutes.
 Never have an agent read the data or the page: they are for the owner's eyes, and reading them costs tokens.

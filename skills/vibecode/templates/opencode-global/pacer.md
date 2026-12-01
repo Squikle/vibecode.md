@@ -122,6 +122,6 @@ Plan-agnostic rules for whoever reads the usage (the coordinator, you):
 ## Tests
 
 From the kit folder: `node --test tests/pacer/core.test.mjs tests/pacer/plugin.test.mjs tests/pacer/tui.test.mjs`
-and `python -I tests/pacer/pacer_cases.py` (`pacer_tick_cases.py` covers the retired `claim`/`tick` path, kept for
+and `python3 -I tests/pacer/pacer_cases.py` (`pacer_tick_cases.py` covers the retired `claim`/`tick` path, kept for
 its tests). `node_modules/@opencode/plugin` there is a test stub only; OpenCode
 provides the real module at runtime.

@@ -3,7 +3,7 @@ BACKLOG with `Waits for` and `Spec`, DECISIONS with a `→`, a MERGES entry, a Q
 base folder, modules with a `spec:` glob, TS and Python code, a merge that moved a spec to `done/`). Every run writes
 its cache under the test's own folder (`--cache`), never the checkout's.
 
-python -I -X utf8 -m unittest discover -s tools/kmap/tests      (stdlib only; needs git on PATH)"""
+python3 -I -X utf8 -m unittest discover -s tools/kmap/tests      (stdlib only; needs git on PATH)"""
 import importlib
 import json
 import os

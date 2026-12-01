@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """The vault rebuilds when `main` moves: git hooks that run vaultify. Stdlib only (Windows and macOS).
 
-python -I tools/vault/hook.py install [--vault <dir>] [--python <exe>]   (once per clone; every worktree shares the hooks)
-python -I tools/vault/hook.py remove | print
+python3 -I tools/vault/hook.py install [--vault <dir>] [--python <exe>]   (once per clone; every worktree shares the hooks)
+python3 -I tools/vault/hook.py remove | print
 
 `install` writes `post-merge` and `post-commit` (POSIX sh, marked `vaultify-git-hook`) into `git rev-parse --git-path hooks`,
 so `core.hooksPath` is honoured. post-merge fires on a merge, a `pull`, a `merge --ff-only`; post-commit on a merge finished

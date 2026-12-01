@@ -87,7 +87,7 @@ def try_in(batch: str, main: Path) -> str:
     return ""
 
 
-if __name__ == "__main__":  # self-check: python -I tools/work/cause.py
+if __name__ == "__main__":  # self-check: python3 -I tools/work/cause.py
     assert refs_of('`docs/specs/x.md` and `x-1`, Owner 2026-11-24: "do it"') == [
         "`docs/specs/x.md`", "`x-1`", 'Owner 2026-11-24: "do it"']
     assert refs_of("no ref here") == []

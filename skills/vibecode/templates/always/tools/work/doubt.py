@@ -4,7 +4,7 @@ lane off its path neither changes it nor reads the library over it; it leaves on
 free, across sessions, so a spot many sessions doubt gets one patch-or-rework look. The coordinator runs it with
 `friction.py` every 4 hours (docs/workflow/coordinator-more.md#10).
 
-Usage: python -I -X utf8 tools/work/doubt.py [--repo .] [--db <opencode.db>] [--since 48h] [--all] [--roles]
+Usage: python3 -I -X utf8 tools/work/doubt.py [--repo .] [--db <opencode.db>] [--since 48h] [--all] [--roles]
                      [--lane lane-brief] [--promote 3] [--state <file>] [--top 15] [<session id or export .json> ...]
   Sessions are read as `friction.py` reads them: the opencode database read-only (subagents only, `--all`: every
   session), or named session ids and exports; a directory as a source is refused. Each path is matched to a file

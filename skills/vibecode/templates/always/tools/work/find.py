@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Look up ids and words in the docs instead of `git grep` or reading a doc whole; never hides a hit silently.
 
-`python -I -X utf8 tools/work/find.py <term> [<term>...]`: per term, a status line (an id: its BACKLOG or ROADMAP row,
+`python3 -I -X utf8 tools/work/find.py <term> [<term>...]`: per term, a status line (an id: its BACKLOG or ROADMAP row,
 its spec) and its hits as `:line §section text` (each cut to 200 chars around the hit, a cut marked `…`), grouped by
 file with each file's count. Order: what defines it (its BACKLOG/ROADMAP row, its spec, a heading that starts with it),
 then a backticked match, a word, a part of a word. About 40 lines in all (`--max N`, `--all`); past them each file's

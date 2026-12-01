@@ -1,6 +1,6 @@
 """Tokens used per opencode session since a moment (default: the start of the current 5-hour usage window).
 
-Usage: python -I -X utf8 tools/work/tokens-since.py [--since ISO] [--anchor H] <name>=<session id> [...]
+Usage: python3 -I -X utf8 tools/work/tokens-since.py [--since ISO] [--anchor H] <name>=<session id> [...]
 
 ctxNow is the last turn's context; COMPACT marks a session over 125k (compact or hand it over). The 5-hour windows
 start every 5 hours from `--anchor` (an hour in UTC, default 2: what one account showed; the pacer's pop-up and the

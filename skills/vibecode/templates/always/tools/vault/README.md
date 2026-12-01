@@ -10,7 +10,7 @@ its vault check).
 ## By hand
 
 ```
-python -I -X utf8 tools/vault/vaultify.py      # [--rev <rev>] [--vault <dir>] [--logs <file|folder>]... [--if-changed]
+python3 -I -X utf8 tools/vault/vaultify.py      # [--rev <rev>] [--vault <dir>] [--logs <file|folder>]... [--if-changed]
 ```
 
 One JSON line: `written`, `merged`, `conflicts`, `deleted`, `misses` (a doc row or committed log line of a shape it does
@@ -68,8 +68,8 @@ The hook builds when `main` moves; logs grow in between. Two no-model shell auto
 the agent tool's shell automation, never a model turn), each a no-op when nothing changed:
 
 ```
-python -I -X utf8 tools/vault/vaultify.py --if-changed      # every ~10 minutes: the new log lines
-python -I -X utf8 tools/vault/vault_now.py --if-changed     # every 2 minutes: Now.md (below)
+python3 -I -X utf8 tools/vault/vaultify.py --if-changed      # every ~10 minutes: the new log lines
+python3 -I -X utf8 tools/vault/vault_now.py --if-changed     # every 2 minutes: Now.md (below)
 ```
 
 ## A project whose events are not merges
@@ -99,7 +99,7 @@ version is parked in `.vaultify/conflicts/<path>` (Obsidian hides `.vaultify/`),
 lists it, and the hub warns at its top. Merge the parked copy in by hand, then:
 
 ```
-python -I -X utf8 tools/vault/vaultify.py --resolve <path>
+python3 -I -X utf8 tools/vault/vaultify.py --resolve <path>
 ```
 
 A note you edited whose source vanished is a conflict too (resolve it: the file is yours from then on, never deleted).
@@ -113,7 +113,7 @@ vaultify writes a stub once and never touches it again. It never fails (exit 0; 
 `.work/vault-now.log`). Refresh it every 2 minutes (Fresh between merges, above):
 
 ```
-python -I -X utf8 tools/vault/vault_now.py --if-changed      # [--src <checkpoint>] [--vault <dir>] [--trees <worktrees>]
+python3 -I -X utf8 tools/vault/vault_now.py --if-changed      # [--src <checkpoint>] [--vault <dir>] [--trees <worktrees>]
 ```
 
 - **Seen:** the newest of the batch's `progress.md`, `report.md`, `review*.md` in the main tree's `.work`, its
@@ -130,9 +130,9 @@ python -I -X utf8 tools/vault/vault_now.py --if-changed      # [--src <checkpoin
 `deploy.py` installs it in a git repository; else once per clone (every worktree shares the hooks):
 
 ```
-python -I tools/vault/hook.py print      # the plan: hooks dir, vault, python, log; writes nothing
-python -I tools/vault/hook.py install    # post-merge + post-commit; a hook that is not ours is chained, not replaced
-python -I tools/vault/hook.py remove     # ours out, a chained one back
+python3 -I tools/vault/hook.py print      # the plan: hooks dir, vault, python, log; writes nothing
+python3 -I tools/vault/hook.py install    # post-merge + post-commit; a hook that is not ours is chained, not replaced
+python3 -I tools/vault/hook.py remove     # ours out, a chained one back
 ```
 
 They act only on `main` (a lane's commit starts no process), build `HEAD --if-changed`, log one line per run in
@@ -149,5 +149,5 @@ right row of a new shape is a builder's job: `vaultify.py`'s `TABLES` or regexes
 ## Tests
 
 ```
-python -I -X utf8 -m unittest discover -s tools/vault/tests      # stdlib only; the merge tests need git
+python3 -I -X utf8 -m unittest discover -s tools/vault/tests      # stdlib only; the merge tests need git
 ```

@@ -2,7 +2,7 @@
 after the build; it runs in the git hook, so a hang ends at MESH_TIMEOUT and an error is one word in the JSON line,
 never the build's exit.
 
-python -I -X utf8 -m unittest discover -s tools/vault/tests      (stdlib only; needs git on PATH)"""
+python3 -I -X utf8 -m unittest discover -s tools/vault/tests      (stdlib only; needs git on PATH)"""
 import io, json, os, shutil, subprocess, sys, tempfile, unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path

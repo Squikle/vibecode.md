@@ -1,19 +1,19 @@
 """The role registry's CLI: every role's mode, model, effort, budget and value metric live in
 `tools/work/roles.json`, and everything that names them is generated from it, so nothing is edited twice.
 
-python -I -X utf8 tools/work/roles.py show [--no-db]          one screen: each role, its mode, model, budget, spend
-python -I -X utf8 tools/work/roles.py may <role> [--asked]    exit 0 (may spawn) or 1 with the reason: the role is
+python3 -I -X utf8 tools/work/roles.py show [--no-db]          one screen: each role, its mode, model, budget, spend
+python3 -I -X utf8 tools/work/roles.py may <role> [--asked]    exit 0 (may spawn) or 1 with the reason: the role is
     off, or on-request without --asked (the owner or the product lead asked for it); the coordinator runs it before
     every spawn and asks the owner on a 1. A spent week's budget: with `budget_mode` `warn` (until `warn_until`, when
     set) it prints `over budget: <role> $X of $Y/week`, logs it to the main tree's
     `.work/telemetry/budget.log` and exits 0; with `block` it exits 1. Under the answer: `agent: <name>` (what a fresh
     spawn takes; a resume keeps its own), and a warning when the role's provider failed on credits in the last 24 h
-python -I -X utf8 tools/work/roles.py budget warn|block [--until YYYY-MM-DD]   switches that mode
-python -I -X utf8 tools/work/roles.py set <role> key=value ...  edits the registry, then regenerates; keys: mode
+python3 -I -X utf8 tools/work/roles.py budget warn|block [--until YYYY-MM-DD]   switches that mode
+python3 -I -X utf8 tools/work/roles.py set <role> key=value ...  edits the registry, then regenerates; keys: mode
     (on|on-request|off), model (provider/id), effort, when, budget.run, budget.week, value.<n>.threshold
-python -I -X utf8 tools/work/roles.py gen      writes what the registry drives: `.opencode/agents/<role>.md`
+python3 -I -X utf8 tools/work/roles.py gen      writes what the registry drives: `.opencode/agents/<role>.md`
     (model, tools, permissions), `tools/work/helper.md` and the `model:` line of each command it lists
-python -I -X utf8 tools/work/roles.py check    exit 1 on any drift between the registry and those files
+python3 -I -X utf8 tools/work/roles.py check    exit 1 on any drift between the registry and those files
 A role is in this checkout when one of its `briefs` is (none listed: always); gen and check skip the rest.
 
 Spend is this week's (Monday 00:00 local; only the requests made since then), this project's sessions only, paid API $
@@ -30,7 +30,7 @@ import re
 import time
 
 HERE = pathlib.Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))  # `python -I` leaves it off
+sys.path.insert(0, str(HERE))  # `python3 -I` leaves it off
 import role_data  # noqa: E402
 
 ROOT = HERE.parents[1]

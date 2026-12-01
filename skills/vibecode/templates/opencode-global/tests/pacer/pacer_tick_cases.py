@@ -1,4 +1,4 @@
-# python -I tests/pacer/pacer_tick_cases.py   (pacer.py's tick: claims, wakes, the coordinator switch)
+# python3 -I tests/pacer/pacer_tick_cases.py   (pacer.py's tick: claims, wakes, the coordinator switch)
 import json, pathlib, sys, tempfile, time, types
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "plugins" / "pacer"))
 import pacer

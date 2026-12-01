@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """A 3-way union merge of one doc file with its line endings normalised:
-`python -I -X utf8 tools/work/eolmerge.py <file> <base-rev> <theirs-rev>`.
+`python3 -I -X utf8 tools/work/eolmerge.py <file> <base-rev> <theirs-rev>`.
 
 For a conflict in an append-only doc (a log, a table both sides added rows to) where one side has CRLF and the
 other LF, so git sees every line as changed. Ours is HEAD; each side is read from git with CRLF made LF, merged with

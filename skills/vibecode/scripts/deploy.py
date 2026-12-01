@@ -1,6 +1,6 @@
 """Deploy the vibecode templates into a project folder.
 
-Usage: python -I -X utf8 deploy.py <target> <answers.json> [--no-vault]
+Usage: python3 -I -X utf8 deploy.py <target> <answers.json> [--no-vault]
 
 - Copies templates/<group>/** into <target> for each group whose flag is on:
   always, team (team or fleet), solo, reviewers (all or risky), e2e (e2e or perf), remote.
@@ -13,7 +13,7 @@ Usage: python -I -X utf8 deploy.py <target> <answers.json> [--no-vault]
 - Prints what it created and skipped, then docs/PROMPTS.md's "Start here" part.
 - templates/opencode-global is never copied into a project.
 
-Usage: python -I -X utf8 deploy.py --global [--force]
+Usage: python3 -I -X utf8 deploy.py --global [--force]
 - Copies templates/opencode-global's plugins/*, tui-plugins/* and scripts/* into your OpenCode config folder
   ($XDG_CONFIG_HOME/opencode, else ~/.config/opencode) only where missing (--force: overwrite the kit's own files).
 - Never edits opencode.jsonc or cli.json: prints the cli.json lines and the config snippet instead.
@@ -187,10 +187,10 @@ def vault_hook() -> str:
         return "no tools/vault/hook.py: skipped"
     top = subprocess.run(["git", "-C", str(target), "rev-parse", "--show-toplevel"], capture_output=True, text=True)
     if top.returncode or os.path.normcase(str(pathlib.Path(top.stdout.strip()).resolve())) != os.path.normcase(str(target)):
-        return "not a git repository's top yet: after `git init`, run `python -I tools/vault/hook.py install`"
+        return "not a git repository's top yet: after `git init`, run `python3 -I tools/vault/hook.py install`"
     r = subprocess.run([sys.executable, "-I", str(hook), "install", "--repo", str(target)], capture_output=True, text=True)
     last = (r.stdout.strip().splitlines() or [r.stderr.strip() or f"exit {r.returncode}"])[-1]
-    return last + ("" if r.returncode == 0 else " (see `python -I tools/vault/hook.py print`)")
+    return last + ("" if r.returncode == 0 else " (see `python3 -I tools/vault/hook.py print`)")
 
 
 print("vault hook: " + vault_hook() + ("; how it works: tools/vault/README.md" if vault else ""))

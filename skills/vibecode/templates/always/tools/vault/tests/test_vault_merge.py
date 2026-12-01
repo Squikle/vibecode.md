@@ -3,7 +3,7 @@
 the new version in `.vaultify/conflicts/`, exits 1, writes `vault-alert.json` next to the vault and puts a warning on the
 hub; `--resolve` takes a hand-merged file back; an edited file with no base is a conflict; an old vault seeds its base.
 
-python -I -X utf8 -m unittest discover -s tools/vault/tests      (stdlib only; needs git on PATH)"""
+python3 -I -X utf8 -m unittest discover -s tools/vault/tests      (stdlib only; needs git on PATH)"""
 import io, json, shutil, sys, tempfile, unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path

@@ -1,4 +1,4 @@
-"""deploy.py on a scratch target: what it warns about (run: python -X utf8 -m unittest discover -s scripts/tests)."""
+"""deploy.py on a scratch target: what it warns about (run: python3 -X utf8 -m unittest discover -s scripts/tests)."""
 import json
 import shutil
 import subprocess

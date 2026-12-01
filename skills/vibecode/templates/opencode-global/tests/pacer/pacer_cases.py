@@ -1,4 +1,4 @@
-# python -I tests/pacer/pacer_cases.py   (pacer.py's decide(): the modes, week on and off)
+# python3 -I tests/pacer/pacer_cases.py   (pacer.py's decide(): the modes, week on and off)
 import json, pathlib, sys, tempfile, time
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "plugins" / "pacer"))
 import pacer

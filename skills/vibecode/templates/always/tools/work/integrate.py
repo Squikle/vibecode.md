@@ -1,6 +1,6 @@
 """Merge a finished batch branch into the checked-out main and do the bookkeeping.
 
-Usage (from main's worktree): python -I -X utf8 tools/work/integrate.py <branch> <id> [<id> ...]
+Usage (from main's worktree): python3 -I -X utf8 tools/work/integrate.py <branch> <id> [<id> ...]
 
 - First checks each id's report, its row and its cause (merge-cause: the branch's spec, or a `From:` line in the
   report naming a `ref` or the owner's dated word; tools/work/cause.py): a missing one stops with nothing merged.
@@ -29,7 +29,7 @@ _ap.add_argument("ids", nargs="+", metavar="id", help="a batch id the branch com
 _ap.add_argument("--no-row", action="store_true", help="a tooling batch with no HANDOVER row: merge with none")
 _args = _ap.parse_args()
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # `python -I` leaves it off
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # `python3 -I` leaves it off
 from cause import HAS_CAUSE  # noqa: E402
 
 branch, ids = _args.branch, _args.ids

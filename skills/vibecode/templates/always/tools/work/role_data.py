@@ -9,7 +9,7 @@ prices of `tools/work/model-prices.json` (a subscription provider's session reco
 else $0 for a local model; `kind` says which (`db`, `list`, `local`, `unknown`). Which project a session is:
 `project_of` (`this` or `other`; budgets count `this`).
 
-`python -I -X utf8 tools/work/role_data.py prices`: the running server's anthropic list prices beside the file's.
+`python3 -I -X utf8 tools/work/role_data.py prices`: the running server's anthropic list prices beside the file's.
 """
 import sys
 if sys.version_info < (3, 10):

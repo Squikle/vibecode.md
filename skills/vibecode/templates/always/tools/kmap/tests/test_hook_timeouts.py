@@ -3,7 +3,7 @@ commit or a ship. Scans `tools/kmap/`, `tools/vault/` and `tools/work/merge-log.
 `check_output`, `call`, `check_call` and `.communicate(...)` without `timeout=` (a `**kwargs` call counts as without);
 an exception goes in ALLOW with its reason. A manual sweep missed one before this test.
 
-python -I -X utf8 -m unittest discover -s tools/kmap/tests      (stdlib only)"""
+python3 -I -X utf8 -m unittest discover -s tools/kmap/tests      (stdlib only)"""
 import ast
 import unittest
 from pathlib import Path

@@ -1,6 +1,6 @@
 # opencode-global: an opt-in kit for your own OpenCode
 
-Not part of a project: `deploy.py` never copies this folder into one. `python -I -X utf8 deploy.py --global [--force]`
+Not part of a project: `deploy.py` never copies this folder into one. `python3 -I -X utf8 deploy.py --global [--force]`
 installs it into your OpenCode config folder (`$XDG_CONFIG_HOME/opencode`, else `~/.config/opencode`; the same path
 on Windows and macOS, from your home folder). It copies only what is missing (`--force`: overwrites the kit's own
 files), prints what to add to your configs, and **never edits `opencode.jsonc` or `cli.json`**.
@@ -99,12 +99,12 @@ upstream: https://github.com/Squikle/ctxpick (994c991); update by recopying
 - **Run it from a no-model shell automation every 10 minutes**, never from an agent:
 
   ```
-  python -I -X utf8 <config folder>/scripts/metrics/metrics.py --work <project>/.work --repo <project> --page <project>/.work/vault/Metrics.md
+  python3 -I -X utf8 <config folder>/scripts/metrics/metrics.py --work <project>/.work --repo <project> --page <project>/.work/vault/Metrics.md
   ```
 
 - **Never have an agent read the metrics data or the page.** They are for your eyes; an agent reading them pays
   tokens for numbers the pacer's one-line status already gives it.
-- Tests stay in the kit: `python -I -X utf8 -m unittest discover -s tests/metrics`.
+- Tests stay in the kit: `python3 -I -X utf8 -m unittest discover -s tests/metrics`.
 
 ## rtk
 

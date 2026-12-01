@@ -1,7 +1,7 @@
 """Where a session's tokens went: per session, its turns and summed context, the tool kinds that cost most, its biggest
 outputs and one SMELLS line. The coordinator's recurring token audit runs it (docs/workflow/coordinator.md).
 
-Usage: python -I -X utf8 tools/work/session-audit.py [--peek] <name>=<session id or export .json> [...]
+Usage: python3 -I -X utf8 tools/work/session-audit.py [--peek] <name>=<session id or export .json> [...]
   A session id is read with `opencode session export <id>`; a path ending in .json is read as such an export.
   --peek: one line per session instead (minutes since its last turn, turns, context, finish, its last text): the
   heartbeat's look at running sessions without reading their chats.

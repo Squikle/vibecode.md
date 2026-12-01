@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The knowledge map: what relates to a spec, a file, a decision or a module, ranked and cut to a budget, with no model.
 
-`python -I -X utf8 tools/kmap/kmap.py <topic> [--level 0-3] [--depth 1-3] [--budget N] [--role R] [--types t,..]
+`python3 -I -X utf8 tools/kmap/kmap.py <topic> [--level 0-3] [--depth 1-3] [--budget N] [--role R] [--types t,..]
                                      [--why] [--json] [--session ID]`
   <topic>: an id (`spec:x`, `file:src/a.ts`, `dec:12`, `mod:x`, `area:x`, `feat:3`), a bare name (a batch id, a
   path or its tail, a module, a decision number) or words (matched against names and one-liners). It prints the topic,
@@ -65,7 +65,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
-    sys.path.insert(0, str(HERE))              # `python -I` leaves the script's folder off sys.path
+    sys.path.insert(0, str(HERE))              # `python3 -I` leaves the script's folder off sys.path
 from kmap_cmds import cmd_check, cmd_export, cmd_impact, cmd_stats  # noqa: E402
 from kmap_found import self_report  # noqa: E402
 from kmap_list import KINDS as KIND_CHOICES, cmd_list  # noqa: E402
