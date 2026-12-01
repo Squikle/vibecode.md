@@ -9,10 +9,12 @@ writes nothing.
 """
 import datetime
 import json
+import shutil
 import subprocess
 import sys
 
 COMPACT_AT = 125_000
+OPENCODE = shutil.which("opencode") or "opencode"  # Windows: `opencode.cmd`, which a list without a shell misses
 
 
 def created(m: dict) -> float:
@@ -49,8 +51,8 @@ def main(args: list[str]) -> int:
     rows = []
     for a in args:
         name, sid = a.split("=", 1)
-        out = subprocess.run(["opencode", "session", "export", sid], capture_output=True, text=True,
-                             encoding="utf-8", errors="replace", shell=True).stdout
+        out = subprocess.run([OPENCODE, "session", "export", sid], capture_output=True, text=True,
+                             encoding="utf-8", errors="replace").stdout
         i = out.find("{")
         if i < 0:
             rows.append((name, "no export"))

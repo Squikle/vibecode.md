@@ -7,10 +7,12 @@ This is how the keep-alive interval was chosen (OPTIMIZATIONS.md): measure your 
 Reads `opencode session export`, writes nothing.
 """
 import json
+import shutil
 import subprocess
 import sys
 
 BUCKETS = ["<5m", "5-15m", "15-60m", ">60m"]
+OPENCODE = shutil.which("opencode") or "opencode"  # Windows: `opencode.cmd`, which a list without a shell misses
 
 
 def bucket(gap_min: float) -> str:
@@ -23,8 +25,8 @@ def main(sids: list[str]) -> int:
         return 2
     counts = {}
     for sid in sids:
-        out = subprocess.run(["opencode", "session", "export", sid], capture_output=True, text=True,
-                             encoding="utf-8", errors="replace", shell=True).stdout
+        out = subprocess.run([OPENCODE, "session", "export", sid], capture_output=True, text=True,
+                             encoding="utf-8", errors="replace").stdout
         if "{" not in out:
             print(f"{sid}: no export")
             continue
