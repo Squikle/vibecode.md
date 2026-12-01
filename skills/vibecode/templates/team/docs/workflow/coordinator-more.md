@@ -8,7 +8,7 @@ The details behind `coordinator.md`'s pointers: read a section once when one poi
 - **Keep-alive for a child waiting idle** (answered, its next job not ready, such as an executor awaiting its review): a one-word `keep-alive` every **50-55 minutes** (the cache lives ~60), answered `ok` with no tools; `python3 -I -X utf8 tools/work/keepwarm.py` names who is due. No job coming: retire it.
 - **Retire, don't resume, a long-idle builder:** cold (over ~1 hour) or over 125k is a fresh session with a pointer brief (worktree, head, where it stopped, what is left).
 - **The ledger's life:** `.work/<id>/progress.md` is deleted once its batch is MERGED (after its `SHIP .. OK`) or retired.
-- **A usage-limit pause:** each child stops its runs (frees the locks), makes a WIP commit (no stash) and answers `PAUSED <id> <sha> <where>`; `keep-alive` gets `ok` with no tools; `resume` restarts the work.
+- **A usage-limit pause:** each child stops its runs (frees the locks), makes a WIP commit (no stash) and answers `PAUSED <id> <sha> <where>` (`reply.py check builder -` reads it); `keep-alive` gets `ok` with no tools; `resume` restarts the work.
 
 ## 2. Merge paths
 
