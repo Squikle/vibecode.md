@@ -1,4 +1,4 @@
-// node --test tests/   (polish-core.js: settings, /polish routing, which message pops, diff, overlay text)
+// node --test "tests/prompt-polish/*.test.*"   (polish-core.js: settings, /polish routing, which message pops, diff, overlay text)
 import test from "node:test"
 import assert from "node:assert/strict"
 import {

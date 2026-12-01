@@ -1,4 +1,4 @@
-// node --test tests/pacer/   (one pacer per process: ref-counted core, hook dedupe, event failover)
+// node --test "tests/pacer/*.test.*"   (one pacer per process: ref-counted core, hook dedupe, event failover)
 import test from "node:test"
 import assert from "node:assert/strict"
 import { mkdtempSync, writeFileSync, readFileSync, rmSync, existsSync } from "node:fs"

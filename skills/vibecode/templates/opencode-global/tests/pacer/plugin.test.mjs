@@ -1,4 +1,4 @@
-// node --test tests/pacer/   (pure logic of plugins/pacer/index.js: classifier, throttle, command parser, slots, global, pace)
+// node --test "tests/pacer/*.test.*"   (pure logic of plugins/pacer/index.js: classifier, throttle, command parser, slots, global, pace)
 import test from "node:test"
 import assert from "node:assert/strict"
 import {

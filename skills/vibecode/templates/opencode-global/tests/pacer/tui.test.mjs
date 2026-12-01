@@ -1,4 +1,4 @@
-// node --test tests/pacer/   (pure parts of the TUI: status -> rows, row -> /pacer text, TTL warning, slash routing)
+// node --test "tests/pacer/*.test.*"   (pure parts of the TUI: status -> rows, row -> /pacer text, TTL warning, slash routing)
 import test from "node:test"
 import assert from "node:assert/strict"
 import { parseStatus, headline, rows, rowAction, newSlotCommand, slashRoute, ttlWarning, TTL_WARN, PERIODS, ago, flagsOf, heldHere, footerText, replyToast, nowRoute } from "../../plugins/pacer/tui-core.js"
