@@ -15,6 +15,11 @@ Versions are git tags on this repository. `deploy.py` never overwrites a file, s
   `.work/<name>.lock`), `tools/work/new-lane.ps1` (now `tools/work/lane.py new|remove`), and
   `tools/work/remote-run.ps1` (now `tools/work/remote-run.py`). The far side of a remote run needs only `bash`,
   `git` and `python3`; its old copy of `lock.sh` goes.
+- **A locked hand run stops at the first failed command.** `lock.py` takes argument lists, not a shell string:
+  `lock.py e2e <id> -- <stack up> --then <runner> <files>` runs the files only if the stack came up, and exits with
+  the failed command's code (the old scripts ran a whole line, so the files ran after a failed stack too). The
+  machine's defaults for a locked run move from `tools/work/lock-env.*` (a sourced script) to `.work/lock-env.json`
+  (names and values). A caller that holds the lock says so by `CI_LOCK_HELD=<name>` alone (`HELD=1` and `-Held` went).
 - The role registry's launchers are `python3`, `python3 -I`, `python3 -X utf8`, `python3 -I -X utf8`: a role on
   the allowlist (the helper) is refused a bare `python`.
 - The briefs no longer pass `--session $env:OPENCODE_SESSION_ID` (`kmap.py` reads the variable itself), and
@@ -26,7 +31,9 @@ Versions are git tags on this repository. `deploy.py` never overwrites a file, s
 1. Deploy this version into an empty folder with the project's answers file (as for v1.0.0, step 1 below).
 2. Copy over `tools/ci/lock.py`, `tools/work/lane.py` (team) and `tools/work/remote-run.py` (remote), each with
    its test; then delete `tools/work/lock.ps1`, `tools/work/lock.sh`, `tools/work/new-lane.ps1`,
-   `tools/work/remote-run.ps1`, and on the second machine the copied `lock.sh`.
+   `tools/work/remote-run.ps1`, and on the second machine the copied `lock.sh`. A `tools/work/lock-env.*` of
+   yours becomes `.work/lock-env.json` (`{"NAME": "value"}`) on each machine; a hand-written locked command becomes
+   `-- <command> --then <command>`.
 3. Merge `tools/work/roles.json` (its `allowlist.launchers` and `protect.shell`), then run
    `python3 -I -X utf8 tools/work/roles.py gen` and `roles.py check`.
 4. In the docs you merge by hand, change each printed `python -I`, `python -X`, `python -m` and `python tools/`
