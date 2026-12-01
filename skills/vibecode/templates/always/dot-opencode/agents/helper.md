@@ -1276,6 +1276,10 @@ permissions:
   - {action: "shell", resource: "* --output *", effect: deny}
   - {action: "shell", resource: "* --output=*", effect: deny}
   - {action: "shell", resource: "* --ext-diff*", effect: deny}
+  - {action: "shell", resource: "'*", effect: deny}
+  - {action: "shell", resource: "\"*", effect: deny}
+  - {action: "shell", resource: "/*", effect: deny}
+  - {action: "shell", resource: "$*", effect: deny}
   - {action: "shell", resource: "*=* rg *", effect: deny}
   - {action: "shell", resource: "*=* grep *", effect: deny}
   - {action: "shell", resource: "*=* Get-Content *", effect: deny}
