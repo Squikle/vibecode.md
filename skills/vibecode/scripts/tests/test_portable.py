@@ -1,0 +1,146 @@
+"""The kit runs alike on Windows, macOS and Linux (run: python3 -X utf8 -m unittest discover -s scripts/tests).
+
+The scan: every tracked line that names one OS's shell, paths or process calls is a place to look, not a fault (a
+README line that names Windows counts too). A file may hold such lines only as many as `ALLOWED` lists: a new one
+fails, and so does a count that fell, until the table falls with it."""
+import re
+import subprocess
+import unittest
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[4]
+SHORT = (("skills/vibecode/templates/", "T/"), ("skills/vibecode/", "S/"))  # the table's names
+GROUPS = {
+    "ps": r"pwsh|powershell|\.ps1\b",
+    "cmdlet": r"\b(Get-Content|Select-String|Start-Process|Get-ChildItem|ForEach-Object|Set-Content|Out-File|"
+              r"Get-Process|Stop-Process|Get-CimInstance|Test-Path|New-Item|Remove-Item|Where-Object|Select-Object|"
+              r"Start-Sleep|Write-Host|Get-Date|Join-Path|Invoke-\w+)\b",
+    "env": r"\$env:|%[A-Z]+%|\b(APPDATA|USERPROFILE|LOCALAPPDATA|ProgramFiles|HOMEDRIVE)\b",
+    "drive": r"\b[A-Z]:[\\/]",
+    "win": r"\b(Win32|win32|Windows|windows|msvcrt|winreg|windll|taskkill|tasklist|schtasks|WSL|wsl|LogonUI)\b"
+           r"|os\.name|sys\.platform|platform\.system|== ?.nt.",
+    "exe": r"\.exe\b|\bcmd /c\b|Scripts[\\/]python|\.cmd\b|\.bat\b",
+    "proc": r"creationflags|CREATE_NO_WINDOW|DETACHED_PROCESS|CREATE_NEW_PROCESS_GROUP|shell=True|start_new_session",
+    "bslash": r"\b(tools|docs|skills|templates)\\\\?[a-z]",
+    "python": r"\bpython (-[IXm]\b|tools[\\/])",  # a bare launcher: Linux has none, the Mac's is 3.9
+    "sh": r"\.sh\b|\.lock\.d\b",  # a shell script or the old folder lock
+}
+HIT = re.compile("|".join(f"(?:{g})" for g in GROUPS.values()))
+
+ALLOWED = {
+    "CHANGELOG.md": 1,
+    "OPTIMIZATIONS.md": 9,
+    "S/knowledge-and-roles.md": 3,
+    "S/scripts/deploy.py": 2,
+    "S/SKILL.md": 3,
+    "T/always/AGENTS.md": 3,
+    "T/always/docs/HANDOVER.md": 2,
+    "T/always/docs/MACHINES.md": 2,
+    "T/always/dot-opencode/agents/architect.md": 8,
+    "T/always/dot-opencode/agents/helper.md": 150,
+    "T/always/dot-opencode/agents/librarian.md": 8,
+    "T/always/dot-opencode/agents/plan-review.md": 8,
+    "T/always/dot-opencode/agents/pregroomer.md": 8,
+    "T/always/dot-opencode/agents/product.md": 8,
+    "T/always/gitattributes": 2,
+    "T/always/tools/ci/autodeploy.py": 7,
+    "T/always/tools/ci/gate.py": 19,
+    "T/always/tools/ci/README.md": 3,
+    "T/always/tools/ci/tests/test_gate.py": 1,
+    "T/always/tools/jobs/jobs.json": 1,
+    "T/always/tools/jobs/jobs.py": 8,
+    "T/always/tools/jobs/tests/test_jobs.py": 5,
+    "T/always/tools/kmap/kmap_found.py": 1,
+    "T/always/tools/kmap/kmap_parse.py": 1,
+    "T/always/tools/kmap/kmap_store.py": 1,
+    "T/always/tools/kmap/tests/kit.py": 1,
+    "T/always/tools/kmap/tests/test_kmap.py": 1,
+    "T/always/tools/vault/hook.py": 3,
+    "T/always/tools/vault/README.md": 1,
+    "T/always/tools/vault/tests/test_vault_now.py": 1,
+    "T/always/tools/vault/vault_merge.py": 2,
+    "T/always/tools/vault/vault_now.py": 5,
+    "T/always/tools/vault/vaultify.py": 2,
+    "T/always/tools/work/cache-ttl.py": 1,
+    "T/always/tools/work/doubt.py": 4,
+    "T/always/tools/work/friction.py": 15,
+    "T/always/tools/work/order.py": 1,
+    "T/always/tools/work/role_data.py": 2,
+    "T/always/tools/work/role-telemetry.py": 2,
+    "T/always/tools/work/roles.json": 31,
+    "T/always/tools/work/roles.py": 1,
+    "T/always/tools/work/telemetry_sessions.py": 3,
+    "T/always/tools/work/tests/test_coord_audit.py": 10,
+    "T/always/tools/work/tests/test_doubt.py": 10,
+    "T/always/tools/work/tests/test_friction.py": 25,
+    "T/always/tools/work/tests/test_integrate_vault.py": 1,
+    "T/always/tools/work/tests/test_role_registry.py": 32,
+    "T/always/tools/work/tests/test_role_telemetry.py": 7,
+    "T/always/tools/work/tests/test_role_value.py": 10,
+    "T/always/tools/work/tokens-since.py": 2,
+    "T/e2e/tools/work/lock.ps1": 15,
+    "T/opencode-global/pacer.md": 2,
+    "T/opencode-global/plugins/news/index.js": 1,
+    "T/opencode-global/plugins/news/tui.js": 1,
+    "T/opencode-global/plugins/pacer/index.js": 1,
+    "T/opencode-global/plugins/pacer/pacer.py": 8,
+    "T/opencode-global/README.md": 1,
+    "T/opencode-global/scripts/metrics/metrics.py": 1,
+    "T/opencode-global/tests/news/core.test.js": 1,
+    "T/opencode-global/tests/news/server.test.js": 2,
+    "T/opencode-global/tests/pacer/plugin.test.mjs": 1,
+    "T/opencode-global/tui-plugins/ctxpick/README.md": 1,
+    "T/remote/tools/work/remote-run.ps1": 7,
+    "T/reviewers/docs/workflow/reviewer-brief.md": 1,
+    "T/reviewers/dot-opencode/agents/reviewer.md": 8,
+    "T/team/docs/workflow/coordinator-more.md": 1,
+    "T/team/docs/workflow/coordinator.md": 1,
+    "T/team/docs/workflow/lane-brief.md": 3,
+    "T/team/docs/workflow/lane-more.md": 3,
+    "T/team/tools/work/coord-audit.py": 3,
+    "T/team/tools/work/coord-beat.py": 3,
+    "T/team/tools/work/new-lane.ps1": 7,
+}
+
+
+def tracked() -> list[str]:
+    done = subprocess.run(["git", "-C", str(REPO), "ls-files"], capture_output=True, text=True, encoding="utf-8")
+    if done.returncode:
+        raise unittest.SkipTest("not a git checkout: the scan reads the tracked files")
+    return [f for f in done.stdout.splitlines() if f]
+
+
+def short(path: str) -> str:
+    for long, s in SHORT:
+        if path.startswith(long):
+            return s + path[len(long):]
+    return path
+
+
+class Scan(unittest.TestCase):
+    maxDiff = None
+
+    def test_each_file_holds_only_its_listed_os_lines(self):
+        me = Path(__file__).resolve().relative_to(REPO).as_posix()
+        found = {}
+        for rel in tracked():
+            if rel == me:
+                continue
+            try:
+                text = (REPO / rel).read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            hits = [i for i, line in enumerate(text.splitlines(), 1) if HIT.search(line)]
+            if hits:
+                found[short(rel)] = hits
+        wrong = [f"{f}: {len(found.get(f, []))} hit lines, the table says {ALLOWED.get(f, 0)}"
+                 + (f" (lines {', '.join(map(str, found[f][:12]))})" if f not in ALLOWED else "")
+                 for f in sorted(set(found) | set(ALLOWED)) if len(found.get(f, [])) != ALLOWED.get(f, 0)]
+        self.assertEqual(wrong, [], "a new OS-only line: make it portable; a count that fell: lower `ALLOWED`")
+
+    def test_no_shell_script_is_tracked(self):
+        self.assertEqual([f for f in tracked() if f.startswith("skills/vibecode/") and f.endswith((".ps1", ".sh"))], [])
+
+
+if __name__ == "__main__":
+    unittest.main()
