@@ -5,7 +5,7 @@ Usage: python3 -I -X utf8 deploy.py <target> <answers.json> [--no-vault]
 - Copies templates/<group>/** into <target> for each group whose flag is on:
   always, team (team or fleet), solo, reviewers (all or risky), e2e (e2e or perf), remote.
 - The docs vault (tools/vault/) is on: in a repository whose top is <target> it installs its git hooks
-  (tools/vault/hook.py install); else it prints the command for after `git init`. `--no-vault` or `"VAULT": false`
+  (tools/vault/hook.py install); else it prints the command for after `git init -b main`. `--no-vault` or `"VAULT": false`
   in the answers leaves tools/vault/ out (the gate and integrate skip it).
 - Fills {{KEY}} from the answers (missing keys stay visible as {{KEY}}).
 - Keeps <!-- if:flag --> ... <!-- endif --> blocks only when the flag is on; `if:!flag` negates; blocks may nest.
@@ -186,7 +186,7 @@ def vault_hook() -> str:
         return "no tools/vault/hook.py: skipped"
     top = subprocess.run(["git", "-C", str(target), "rev-parse", "--show-toplevel"], capture_output=True, text=True)
     if top.returncode or os.path.normcase(str(pathlib.Path(top.stdout.strip()).resolve())) != os.path.normcase(str(target)):
-        return "not a git repository's top yet: after `git init`, run `python3 -I tools/vault/hook.py install`"
+        return "not a git repository's top yet: after `git init -b main`, run `python3 -I tools/vault/hook.py install`"
     r = subprocess.run([sys.executable, "-I", str(hook), "install", "--repo", str(target)], capture_output=True, text=True)
     last = (r.stdout.strip().splitlines() or [r.stderr.strip() or f"exit {r.returncode}"])[-1]
     return last + ("" if r.returncode == 0 else " (see `python3 -I tools/vault/hook.py print`)")

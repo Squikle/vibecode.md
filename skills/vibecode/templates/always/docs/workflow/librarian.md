@@ -28,7 +28,7 @@ In every clean stage after the architect's sweep; when a doc passes its budget (
 
 | Doc | Budget |
 |---|---|
-| `AGENTS.md` | 10 KB |
+| `AGENTS.md` | 11 KB |
 | `docs/HANDOVER.md`, `docs/PLANNING.md` | 30 KB each |
 | `docs/ARCHITECTURE.md` | 30 KB: rules, layers, where a new thing goes, components to reuse; per-file lists move to `docs/architecture/<area>.md` (30 KB each), read only for the area a batch touches |
 | each role brief in `docs/workflow/` | 12 KB |
