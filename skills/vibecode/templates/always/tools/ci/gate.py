@@ -741,8 +741,8 @@ def logs_of(config: dict, plan: dict) -> Path:
 def take(logs: Path) -> bool:
     """`run`'s mark of its folder: `gate.pid` with this pid (and `OPENCODE_SESSION_ID`: whose gate; coord-beat drops
     the waits of a gate whose pid is gone), made exclusively, so of two runs of one commit one gets it. False while
-    the mark's gate lives (`live`): nothing made, wiped or written. A dead gate's mark is replaced once; a run that
-    took it in between wins."""
+    the mark's gate lives (`live`): nothing made, wiped or written. A dead gate's mark is replaced once, and only
+    while it is the mark judged dead (`drop_if`): a run that took it in between wins."""
     pid = logs / "gate.pid"
     sid = os.environ.get("OPENCODE_SESSION_ID", "")
     logs.mkdir(parents=True, exist_ok=True)
@@ -756,7 +756,7 @@ def take(logs: Path) -> bool:
                 return False
             if attempt or live(pid, text):
                 return False
-            pid.unlink(missing_ok=True)
+            drop_if(pid, text.strip())
             continue
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(f"pid {os.getpid()}\n" + (f"session {sid}\n" if sid else ""))
