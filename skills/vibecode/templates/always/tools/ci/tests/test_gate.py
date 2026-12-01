@@ -162,6 +162,20 @@ class LiveRun(Base):
         self.assertTrue(gate.take(logs))
         self.assertIn(f"pid {os.getpid()}", (logs / "gate.pid").read_text(encoding="utf-8"))
 
+    def test_a_mark_taken_after_it_was_judged_dead_stays(self):
+        logs = self.planted("pid 4242\n")
+        live = gate.live
+
+        def judged_dead(path, text):  # another run replaces the dead mark between this run's read and its drop
+            path.write_text("pid 4343\n", encoding="utf-8")
+            return False
+        gate.live = judged_dead
+        try:
+            self.assertFalse(gate.take(logs))
+        finally:
+            gate.live = live
+        self.assertEqual((logs / "gate.pid").read_text(encoding="utf-8"), "pid 4343\n")
+
     def test_the_mark_is_made_once(self):
         logs = self.main / ".work" / "ci" / "abcdef12"
         self.assertTrue(gate.take(logs))
