@@ -142,6 +142,25 @@ def lite_attach(folder: pathlib.Path, answers: pathlib.Path) -> int:
     return lite_check(folder)
 
 
+def grow_card(folder: pathlib.Path, was: str, scale: str) -> list:
+    """After a full deploy over a lite card: its mark takes the scale, the line offering /vibecode and the exclude
+    line go (a lane's worktree and a second machine need the card in git). Returns what to tell the owner."""
+    path, notes = folder / CARD, []
+    text = path.read_bytes().decode("utf-8")
+    new = re.sub(r'^(\s+vibecode/scale:)[^\r\n]*', lambda m: f'{m.group(1)} "{scale}"', text, count=1, flags=re.M)
+    if GROW_LINE in new:
+        new = re.sub("^" + re.escape(GROW_LINE) + r"\r?\n", "", new, flags=re.M)
+    elif was == "lite":
+        notes.append(f"the card's line offering /vibecode was changed by hand: left in {CARD.as_posix()}")
+    if new != text:
+        path.write_bytes(new.encode("utf-8"))
+        notes.append(f"the card ({CARD.as_posix()}) is kept; its mark says {scale}")
+    ex = unexclude(folder)
+    if ex:
+        notes.append(f"removed {ex}: commit the card with the deploy")
+    return notes
+
+
 def lite_detach(folder: pathlib.Path) -> int:
     card = card_of(folder)
     if not card or card["scale"] != "lite":
@@ -224,6 +243,12 @@ if len(args) != 2 or args[0].startswith("-"):
 target = pathlib.Path(args[0]).resolve()
 a = json.loads(pathlib.Path(args[1]).read_text(encoding="utf-8"))
 vault = "--no-vault" not in sys.argv and a.get("VAULT", True) is not False  # the docs vault: on unless opted out
+card = card_of(target)
+card = card if card and card["marked"] else None
+if card:  # growing a lite card: its project and idea, never asked twice
+    a["PROJECT"] = a.get("PROJECT") or card["project"] or target.name
+    if not a.get("IDEA") and card["idea"]:
+        a["IDEA"] = card["idea"] if card["source"] == "owner" else "(inferred from the folder) " + card["idea"]
 
 scale, rev, tests = a.get("SCALE", "team"), a.get("REVIEWERS", "all"), a.get("TESTS", "e2e")
 flags = {
@@ -240,6 +265,7 @@ flags = {
     "cap": a.get("USAGE") == "cap",
     "local": a.get("USAGE") == "local",
     "vault": vault,
+    "card": bool(card),
 }
 # Older answer files name two roles by their old names (planner -> product lead, CTO -> architect) or lack the newer
 # roles: fall back to the old key, then to the reviewer's model (top, high) or the integrator's.
@@ -301,6 +327,7 @@ for group in ["always", "team", "solo", "reviewers", "e2e", "remote"]:
 
 for d in ["docs/specs/done", ".work"]:
     (target / d).mkdir(parents=True, exist_ok=True)
+grown = grow_card(target, card["scale"], scale) if card else []
 
 print(f"created {len(created)}:")
 for c in created:
@@ -309,6 +336,15 @@ if skipped:
     print(f"skipped (already there) {len(skipped)}:")
     for s in skipped:
         print("  " + s)
+for g in grown:
+    print("lite card: " + g)
+if "AGENTS.md" in skipped and not (target / "AGENTS.md").read_text(
+        encoding="utf-8", errors="replace").partition("\n")[0].rstrip().endswith(KIT_AGENTS):
+    print("⚠️ your own AGENTS.md is kept, so the kit's rules for every session are not loaded: merge the kit's"
+          " templates/always/AGENTS.md into it by hand")
+elif "AGENTS.md" in created and (target / "CLAUDE.md").is_file():
+    print("⚠️ the kit's AGENTS.md is written beside your own CLAUDE.md: OpenCode reads AGENTS.md now and no longer"
+          " reads your CLAUDE.md; merge it into AGENTS.md by hand")
 left = sorted({m for c in created if not c.endswith(")") for m in re.findall(r"\{\{([A-Z_0-9]+)\}\}", (target / c).read_text(encoding="utf-8"))})
 if left:
     print("UNFILLED placeholders:", ", ".join(left))

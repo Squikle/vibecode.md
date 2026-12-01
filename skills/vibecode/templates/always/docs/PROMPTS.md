@@ -7,7 +7,7 @@ Start a new opencode session in this folder, pick the model named, and paste the
 **1. Product lead** on `{{M_PRODUCT}}` (the first plan deserves the top effort the model offers):
 
 ```text
-You are the product lead of {{PROJECT}}. Read AGENTS.md, then docs/workflow/product.md, and do "The first session" by docs/PLANNING.md: interview me, then write the vision, the architecture's first cut, the bootstrap spec and the next specs in order. Touch no code.
+You are the product lead of {{PROJECT}}. Read AGENTS.md, <!-- if:card -->then .opencode/skills/this-project/SKILL.md (the project's card: what it is, how to run and test it), <!-- endif -->then docs/workflow/product.md, and do "The first session" by docs/PLANNING.md: interview me, then write the vision, the architecture's first cut, the bootstrap spec and the next specs in order. Touch no code.
 ```
 
 <!-- if:team -->**2. Coordinator** on `{{M_COORD}}`, once the product lead says the first batches are ready:
