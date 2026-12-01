@@ -29,8 +29,8 @@ ALSO_CHARS = 600        # the `+ also in:` line, past which it ends with the cou
 DEFINES, ID, WORD, PART = range(4)
 # Search order: the working docs first, done specs last; any other folder under docs/ is an archive, searched only via --in.
 SPECS, DONE, TOP, ARCHIVE = "docs/specs/", "docs/specs/done/", "docs/*", "archive"
-ORDER = ("docs/ROADMAP.md", "docs/BACKLOG.md", SPECS, "docs/QUESTIONS.md", "docs/DECISIONS.md", "docs/HANDOVER.md",
-         "docs/PLANNING.md", TOP, "docs/architecture/", "AGENTS.md", "docs/workflow/", DONE, ARCHIVE)
+ORDER = ("docs/ROADMAP.md", "docs/BACKLOG.md", SPECS, "docs/QUESTIONS.md", "docs/DECISIONS.md", "docs/MERGES.md",
+         "docs/HANDOVER.md", "docs/PLANNING.md", TOP, "docs/architecture/", "AGENTS.md", "docs/workflow/", DONE, ARCHIVE)
 FOLDERS = (DONE, SPECS, "docs/architecture/", "docs/workflow/")
 ROWS = ("docs/BACKLOG.md", "docs/ROADMAP.md")  # a table row with the term as a whole cell defines it
 KINDS = (".md", ".json")
