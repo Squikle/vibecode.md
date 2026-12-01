@@ -60,7 +60,7 @@ No new feature lanes → architect health sweep → you place the refactor rows 
 - **Fill every cheap property** (links, the `--from` cause, `From:` lines): a missing one costs a lookup.
 - **Briefs pass paths, not copies** (`docs/workflow/lane-brief.md`, `lane-more.md` by section, `reviewer-brief.md`, `integrator-brief.md`), and **while `main` is unpushed, your local main's sha**, never `origin/main` (it can be stale).
 - **Your reads:** never grep `.work` wide, name the file; never the metrics data or page; the role docs once per session, then pointers.
-- **Tools:** `tokens-since.py` (spend since a time), `cache-ttl.py` (cache warmth), `union.py` (line-wise merge of two lists or ledgers).
+- **Tools:** `tokens-since.py` (spend since a time), `cost.py` (per role: sessions, steps, cached read per step, helper calls; at most 15 lines), `cache-ttl.py` (cache warmth), `union.py` (line-wise merge of two lists or ledgers).
 
 ## 8. Pace
 
