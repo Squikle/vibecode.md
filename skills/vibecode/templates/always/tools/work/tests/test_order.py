@@ -111,6 +111,44 @@ class Order(unittest.TestCase):
         self.assertEqual(self.backlog.read_bytes(), before)
         self.assertFalse(self.log.exists())
 
+    def test_the_row_ledger_hands_out_each_name_once_and_check_finds_a_row_without_one(self):
+        led = self.root / "work/row-numbers.md"
+        res = lambda *a: self.run_tool("reserve", *a, "--ledger", str(led))  # noqa: E731
+        rc, out = res("epsilon", "--by", "product")
+        self.assertEqual((rc, "no row ledger" in out), (1, True), out)            # no ledger: no number, no file
+        self.assertFalse(led.exists())
+        rc, out = self.run_tool("check")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("ledger not read: no row ledger", out)                       # none found: one line, no red
+        rc, out = res("--start", "10")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(re.findall(r"^\| (\d+) \| `(\w+)` \| start", led.read_text(encoding="utf-8"), re.M),
+                         [("10", "alpha"), ("11", "beta"), ("12", "gamma"), ("13", "delta")])
+        self.assertEqual(res("--start", "20")[0], 1)                                # never started twice
+        for args, want in ((("epsilon", "--by", "product"), (0, "14")), (("epsilon", "--by", "product"), (0, "14")),
+                           (("zeta", "--by", "coordinator", "--note", "from the owner"), (0, "15"))):
+            rc, out = res(*args)
+            self.assertEqual((rc, out.strip()), want, args)
+        before = led.read_bytes()
+        rc, out = res("epsilon", "--by", "coordinator")
+        self.assertEqual((rc, "`epsilon` is taken by product" in out), (1, True), out)  # two sessions, one name
+        for args, code in ((("bad|name", "--by", "x"), 1), (("eta",), 2), (("eta", "--start", "3"), 2)):
+            self.assertEqual(res(*args)[0], code, args)
+        self.assertEqual(led.read_bytes(), before)
+        rc, out = self.run_tool("check", "--ledger", str(led))
+        self.assertEqual(rc, 0, out)
+        self.assertIn("ledger check: 0 red (numbers from 10 on", out)
+        raw = self.backlog.read_bytes().decode()
+        self.backlog.write_bytes(raw.replace("| 4 | `delta`", "| 5 | `theta` Fifth | e | ready | nothing | none | - |"
+                                             "\r\n| 4 | `delta`").encode())
+        with led.open("a", encoding="utf-8") as f:
+            f.write("| 16 | `alpha` | product | x | |\nnot a ledger line\n")
+        rc, out = self.run_tool("check", "--ledger", str(led))
+        self.assertEqual(rc, 1, out)
+        self.assertIn("RED  `theta`: no line in the ledger", out)
+        self.assertIn("RED  `alpha`: the ledger gives it 2 numbers (10, 16)", out)
+        self.assertIn("WARN ledger line ", out)
+
 
 if __name__ == "__main__":
     unittest.main()
