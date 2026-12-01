@@ -462,6 +462,14 @@ permissions:
   - {action: "shell", resource: "*python.exe *roles.py gen", effect: deny}
   - {action: "shell", resource: "* *python.exe *roles.py gen *", effect: deny}
   - {action: "shell", resource: "* *python.exe *roles.py gen", effect: deny}
+  - {action: "shell", resource: "*python3*.exe *roles.py set *", effect: deny}
+  - {action: "shell", resource: "*python3*.exe *roles.py set", effect: deny}
+  - {action: "shell", resource: "* *python3*.exe *roles.py set *", effect: deny}
+  - {action: "shell", resource: "* *python3*.exe *roles.py set", effect: deny}
+  - {action: "shell", resource: "*python3*.exe *roles.py gen *", effect: deny}
+  - {action: "shell", resource: "*python3*.exe *roles.py gen", effect: deny}
+  - {action: "shell", resource: "* *python3*.exe *roles.py gen *", effect: deny}
+  - {action: "shell", resource: "* *python3*.exe *roles.py gen", effect: deny}
   - {action: "shell", resource: "python *", effect: deny}  # an allowlist: no program runs behind an allowed word
   - {action: "shell", resource: "python", effect: deny}
   - {action: "shell", resource: "* python *", effect: deny}
@@ -594,54 +602,54 @@ permissions:
   - {action: "shell", resource: "sudo", effect: deny}
   - {action: "shell", resource: "* sudo *", effect: deny}
   - {action: "shell", resource: "* sudo", effect: deny}
-  - {action: "shell", resource: "python tools?kmap?kmap.py *", effect: allow}  # its tools, only behind a launcher: no -m, -c or other script
-  - {action: "shell", resource: "python tools?kmap?kmap.py", effect: allow}
-  - {action: "shell", resource: "* python tools?kmap?kmap.py *", effect: allow}
-  - {action: "shell", resource: "* python tools?kmap?kmap.py", effect: allow}
-  - {action: "shell", resource: "python -I tools?kmap?kmap.py *", effect: allow}
-  - {action: "shell", resource: "python -I tools?kmap?kmap.py", effect: allow}
-  - {action: "shell", resource: "* python -I tools?kmap?kmap.py *", effect: allow}
-  - {action: "shell", resource: "* python -I tools?kmap?kmap.py", effect: allow}
-  - {action: "shell", resource: "python -X utf8 tools?kmap?kmap.py *", effect: allow}
-  - {action: "shell", resource: "python -X utf8 tools?kmap?kmap.py", effect: allow}
-  - {action: "shell", resource: "* python -X utf8 tools?kmap?kmap.py *", effect: allow}
-  - {action: "shell", resource: "* python -X utf8 tools?kmap?kmap.py", effect: allow}
-  - {action: "shell", resource: "python -I -X utf8 tools?kmap?kmap.py *", effect: allow}
-  - {action: "shell", resource: "python -I -X utf8 tools?kmap?kmap.py", effect: allow}
-  - {action: "shell", resource: "* python -I -X utf8 tools?kmap?kmap.py *", effect: allow}
-  - {action: "shell", resource: "* python -I -X utf8 tools?kmap?kmap.py", effect: allow}
-  - {action: "shell", resource: "python tools?work?map.py *", effect: allow}
-  - {action: "shell", resource: "python tools?work?map.py", effect: allow}
-  - {action: "shell", resource: "* python tools?work?map.py *", effect: allow}
-  - {action: "shell", resource: "* python tools?work?map.py", effect: allow}
-  - {action: "shell", resource: "python -I tools?work?map.py *", effect: allow}
-  - {action: "shell", resource: "python -I tools?work?map.py", effect: allow}
-  - {action: "shell", resource: "* python -I tools?work?map.py *", effect: allow}
-  - {action: "shell", resource: "* python -I tools?work?map.py", effect: allow}
-  - {action: "shell", resource: "python -X utf8 tools?work?map.py *", effect: allow}
-  - {action: "shell", resource: "python -X utf8 tools?work?map.py", effect: allow}
-  - {action: "shell", resource: "* python -X utf8 tools?work?map.py *", effect: allow}
-  - {action: "shell", resource: "* python -X utf8 tools?work?map.py", effect: allow}
-  - {action: "shell", resource: "python -I -X utf8 tools?work?map.py *", effect: allow}
-  - {action: "shell", resource: "python -I -X utf8 tools?work?map.py", effect: allow}
-  - {action: "shell", resource: "* python -I -X utf8 tools?work?map.py *", effect: allow}
-  - {action: "shell", resource: "* python -I -X utf8 tools?work?map.py", effect: allow}
-  - {action: "shell", resource: "python tools?work?find.py *", effect: allow}
-  - {action: "shell", resource: "python tools?work?find.py", effect: allow}
-  - {action: "shell", resource: "* python tools?work?find.py *", effect: allow}
-  - {action: "shell", resource: "* python tools?work?find.py", effect: allow}
-  - {action: "shell", resource: "python -I tools?work?find.py *", effect: allow}
-  - {action: "shell", resource: "python -I tools?work?find.py", effect: allow}
-  - {action: "shell", resource: "* python -I tools?work?find.py *", effect: allow}
-  - {action: "shell", resource: "* python -I tools?work?find.py", effect: allow}
-  - {action: "shell", resource: "python -X utf8 tools?work?find.py *", effect: allow}
-  - {action: "shell", resource: "python -X utf8 tools?work?find.py", effect: allow}
-  - {action: "shell", resource: "* python -X utf8 tools?work?find.py *", effect: allow}
-  - {action: "shell", resource: "* python -X utf8 tools?work?find.py", effect: allow}
-  - {action: "shell", resource: "python -I -X utf8 tools?work?find.py *", effect: allow}
-  - {action: "shell", resource: "python -I -X utf8 tools?work?find.py", effect: allow}
-  - {action: "shell", resource: "* python -I -X utf8 tools?work?find.py *", effect: allow}
-  - {action: "shell", resource: "* python -I -X utf8 tools?work?find.py", effect: allow}
+  - {action: "shell", resource: "python3 tools?kmap?kmap.py *", effect: allow}  # its tools, only behind a launcher: no -m, -c or other script
+  - {action: "shell", resource: "python3 tools?kmap?kmap.py", effect: allow}
+  - {action: "shell", resource: "* python3 tools?kmap?kmap.py *", effect: allow}
+  - {action: "shell", resource: "* python3 tools?kmap?kmap.py", effect: allow}
+  - {action: "shell", resource: "python3 -I tools?kmap?kmap.py *", effect: allow}
+  - {action: "shell", resource: "python3 -I tools?kmap?kmap.py", effect: allow}
+  - {action: "shell", resource: "* python3 -I tools?kmap?kmap.py *", effect: allow}
+  - {action: "shell", resource: "* python3 -I tools?kmap?kmap.py", effect: allow}
+  - {action: "shell", resource: "python3 -X utf8 tools?kmap?kmap.py *", effect: allow}
+  - {action: "shell", resource: "python3 -X utf8 tools?kmap?kmap.py", effect: allow}
+  - {action: "shell", resource: "* python3 -X utf8 tools?kmap?kmap.py *", effect: allow}
+  - {action: "shell", resource: "* python3 -X utf8 tools?kmap?kmap.py", effect: allow}
+  - {action: "shell", resource: "python3 -I -X utf8 tools?kmap?kmap.py *", effect: allow}
+  - {action: "shell", resource: "python3 -I -X utf8 tools?kmap?kmap.py", effect: allow}
+  - {action: "shell", resource: "* python3 -I -X utf8 tools?kmap?kmap.py *", effect: allow}
+  - {action: "shell", resource: "* python3 -I -X utf8 tools?kmap?kmap.py", effect: allow}
+  - {action: "shell", resource: "python3 tools?work?map.py *", effect: allow}
+  - {action: "shell", resource: "python3 tools?work?map.py", effect: allow}
+  - {action: "shell", resource: "* python3 tools?work?map.py *", effect: allow}
+  - {action: "shell", resource: "* python3 tools?work?map.py", effect: allow}
+  - {action: "shell", resource: "python3 -I tools?work?map.py *", effect: allow}
+  - {action: "shell", resource: "python3 -I tools?work?map.py", effect: allow}
+  - {action: "shell", resource: "* python3 -I tools?work?map.py *", effect: allow}
+  - {action: "shell", resource: "* python3 -I tools?work?map.py", effect: allow}
+  - {action: "shell", resource: "python3 -X utf8 tools?work?map.py *", effect: allow}
+  - {action: "shell", resource: "python3 -X utf8 tools?work?map.py", effect: allow}
+  - {action: "shell", resource: "* python3 -X utf8 tools?work?map.py *", effect: allow}
+  - {action: "shell", resource: "* python3 -X utf8 tools?work?map.py", effect: allow}
+  - {action: "shell", resource: "python3 -I -X utf8 tools?work?map.py *", effect: allow}
+  - {action: "shell", resource: "python3 -I -X utf8 tools?work?map.py", effect: allow}
+  - {action: "shell", resource: "* python3 -I -X utf8 tools?work?map.py *", effect: allow}
+  - {action: "shell", resource: "* python3 -I -X utf8 tools?work?map.py", effect: allow}
+  - {action: "shell", resource: "python3 tools?work?find.py *", effect: allow}
+  - {action: "shell", resource: "python3 tools?work?find.py", effect: allow}
+  - {action: "shell", resource: "* python3 tools?work?find.py *", effect: allow}
+  - {action: "shell", resource: "* python3 tools?work?find.py", effect: allow}
+  - {action: "shell", resource: "python3 -I tools?work?find.py *", effect: allow}
+  - {action: "shell", resource: "python3 -I tools?work?find.py", effect: allow}
+  - {action: "shell", resource: "* python3 -I tools?work?find.py *", effect: allow}
+  - {action: "shell", resource: "* python3 -I tools?work?find.py", effect: allow}
+  - {action: "shell", resource: "python3 -X utf8 tools?work?find.py *", effect: allow}
+  - {action: "shell", resource: "python3 -X utf8 tools?work?find.py", effect: allow}
+  - {action: "shell", resource: "* python3 -X utf8 tools?work?find.py *", effect: allow}
+  - {action: "shell", resource: "* python3 -X utf8 tools?work?find.py", effect: allow}
+  - {action: "shell", resource: "python3 -I -X utf8 tools?work?find.py *", effect: allow}
+  - {action: "shell", resource: "python3 -I -X utf8 tools?work?find.py", effect: allow}
+  - {action: "shell", resource: "* python3 -I -X utf8 tools?work?find.py *", effect: allow}
+  - {action: "shell", resource: "* python3 -I -X utf8 tools?work?find.py", effect: allow}
   - {action: "shell", resource: "git push *", effect: deny}  # every deny again: the allows above would win
   - {action: "shell", resource: "git push", effect: deny}
   - {action: "shell", resource: "* git push *", effect: deny}
@@ -982,88 +990,96 @@ permissions:
   - {action: "shell", resource: "*python.exe *roles.py gen", effect: deny}
   - {action: "shell", resource: "* *python.exe *roles.py gen *", effect: deny}
   - {action: "shell", resource: "* *python.exe *roles.py gen", effect: deny}
-  - {action: "shell", resource: "python * python *", effect: deny}  # no interpreter in front of a launcher
-  - {action: "shell", resource: "* python * python *", effect: deny}
-  - {action: "shell", resource: "python3* * python *", effect: deny}
-  - {action: "shell", resource: "* python3* * python *", effect: deny}
-  - {action: "shell", resource: "pythonw * python *", effect: deny}
-  - {action: "shell", resource: "* pythonw * python *", effect: deny}
-  - {action: "shell", resource: "py * python *", effect: deny}
-  - {action: "shell", resource: "* py * python *", effect: deny}
-  - {action: "shell", resource: "*python.exe * python *", effect: deny}
-  - {action: "shell", resource: "* *python.exe * python *", effect: deny}
-  - {action: "shell", resource: "*python3*.exe * python *", effect: deny}
-  - {action: "shell", resource: "* *python3*.exe * python *", effect: deny}
-  - {action: "shell", resource: "*pythonw.exe * python *", effect: deny}
-  - {action: "shell", resource: "* *pythonw.exe * python *", effect: deny}
-  - {action: "shell", resource: "*py.exe * python *", effect: deny}
-  - {action: "shell", resource: "* *py.exe * python *", effect: deny}
-  - {action: "shell", resource: "node * python *", effect: deny}
-  - {action: "shell", resource: "* node * python *", effect: deny}
-  - {action: "shell", resource: "npx * python *", effect: deny}
-  - {action: "shell", resource: "* npx * python *", effect: deny}
-  - {action: "shell", resource: "uv * python *", effect: deny}
-  - {action: "shell", resource: "* uv * python *", effect: deny}
-  - {action: "shell", resource: "uvx * python *", effect: deny}
-  - {action: "shell", resource: "* uvx * python *", effect: deny}
-  - {action: "shell", resource: "pip * python *", effect: deny}
-  - {action: "shell", resource: "* pip * python *", effect: deny}
-  - {action: "shell", resource: "pip3 * python *", effect: deny}
-  - {action: "shell", resource: "* pip3 * python *", effect: deny}
-  - {action: "shell", resource: "pipx * python *", effect: deny}
-  - {action: "shell", resource: "* pipx * python *", effect: deny}
-  - {action: "shell", resource: "cmd * python *", effect: deny}
-  - {action: "shell", resource: "* cmd * python *", effect: deny}
-  - {action: "shell", resource: "powershell * python *", effect: deny}
-  - {action: "shell", resource: "* powershell * python *", effect: deny}
-  - {action: "shell", resource: "pwsh * python *", effect: deny}
-  - {action: "shell", resource: "* pwsh * python *", effect: deny}
-  - {action: "shell", resource: "bash * python *", effect: deny}
-  - {action: "shell", resource: "* bash * python *", effect: deny}
-  - {action: "shell", resource: "sh * python *", effect: deny}
-  - {action: "shell", resource: "* sh * python *", effect: deny}
-  - {action: "shell", resource: "docker * python *", effect: deny}
-  - {action: "shell", resource: "* docker * python *", effect: deny}
-  - {action: "shell", resource: "perl * python *", effect: deny}
-  - {action: "shell", resource: "* perl * python *", effect: deny}
-  - {action: "shell", resource: "ruby * python *", effect: deny}
-  - {action: "shell", resource: "* ruby * python *", effect: deny}
-  - {action: "shell", resource: "php * python *", effect: deny}
-  - {action: "shell", resource: "* php * python *", effect: deny}
-  - {action: "shell", resource: "deno * python *", effect: deny}
-  - {action: "shell", resource: "* deno * python *", effect: deny}
-  - {action: "shell", resource: "bun * python *", effect: deny}
-  - {action: "shell", resource: "* bun * python *", effect: deny}
-  - {action: "shell", resource: "java * python *", effect: deny}
-  - {action: "shell", resource: "* java * python *", effect: deny}
-  - {action: "shell", resource: "wscript * python *", effect: deny}
-  - {action: "shell", resource: "* wscript * python *", effect: deny}
-  - {action: "shell", resource: "cscript * python *", effect: deny}
-  - {action: "shell", resource: "* cscript * python *", effect: deny}
-  - {action: "shell", resource: "mshta * python *", effect: deny}
-  - {action: "shell", resource: "* mshta * python *", effect: deny}
-  - {action: "shell", resource: "rundll32 * python *", effect: deny}
-  - {action: "shell", resource: "* rundll32 * python *", effect: deny}
-  - {action: "shell", resource: "regsvr32 * python *", effect: deny}
-  - {action: "shell", resource: "* regsvr32 * python *", effect: deny}
-  - {action: "shell", resource: "msiexec * python *", effect: deny}
-  - {action: "shell", resource: "* msiexec * python *", effect: deny}
-  - {action: "shell", resource: "wsl * python *", effect: deny}
-  - {action: "shell", resource: "* wsl * python *", effect: deny}
-  - {action: "shell", resource: "Invoke-Command * python *", effect: deny}
-  - {action: "shell", resource: "* Invoke-Command * python *", effect: deny}
-  - {action: "shell", resource: "icm * python *", effect: deny}
-  - {action: "shell", resource: "* icm * python *", effect: deny}
-  - {action: "shell", resource: "Start-Job * python *", effect: deny}
-  - {action: "shell", resource: "* Start-Job * python *", effect: deny}
-  - {action: "shell", resource: "saps * python *", effect: deny}
-  - {action: "shell", resource: "* saps * python *", effect: deny}
-  - {action: "shell", resource: "xargs * python *", effect: deny}
-  - {action: "shell", resource: "* xargs * python *", effect: deny}
-  - {action: "shell", resource: "nohup * python *", effect: deny}
-  - {action: "shell", resource: "* nohup * python *", effect: deny}
-  - {action: "shell", resource: "sudo * python *", effect: deny}
-  - {action: "shell", resource: "* sudo * python *", effect: deny}
+  - {action: "shell", resource: "*python3*.exe *roles.py set *", effect: deny}
+  - {action: "shell", resource: "*python3*.exe *roles.py set", effect: deny}
+  - {action: "shell", resource: "* *python3*.exe *roles.py set *", effect: deny}
+  - {action: "shell", resource: "* *python3*.exe *roles.py set", effect: deny}
+  - {action: "shell", resource: "*python3*.exe *roles.py gen *", effect: deny}
+  - {action: "shell", resource: "*python3*.exe *roles.py gen", effect: deny}
+  - {action: "shell", resource: "* *python3*.exe *roles.py gen *", effect: deny}
+  - {action: "shell", resource: "* *python3*.exe *roles.py gen", effect: deny}
+  - {action: "shell", resource: "python * python3 *", effect: deny}  # no interpreter in front of a launcher
+  - {action: "shell", resource: "* python * python3 *", effect: deny}
+  - {action: "shell", resource: "python3* * python3 *", effect: deny}
+  - {action: "shell", resource: "* python3* * python3 *", effect: deny}
+  - {action: "shell", resource: "pythonw * python3 *", effect: deny}
+  - {action: "shell", resource: "* pythonw * python3 *", effect: deny}
+  - {action: "shell", resource: "py * python3 *", effect: deny}
+  - {action: "shell", resource: "* py * python3 *", effect: deny}
+  - {action: "shell", resource: "*python.exe * python3 *", effect: deny}
+  - {action: "shell", resource: "* *python.exe * python3 *", effect: deny}
+  - {action: "shell", resource: "*python3*.exe * python3 *", effect: deny}
+  - {action: "shell", resource: "* *python3*.exe * python3 *", effect: deny}
+  - {action: "shell", resource: "*pythonw.exe * python3 *", effect: deny}
+  - {action: "shell", resource: "* *pythonw.exe * python3 *", effect: deny}
+  - {action: "shell", resource: "*py.exe * python3 *", effect: deny}
+  - {action: "shell", resource: "* *py.exe * python3 *", effect: deny}
+  - {action: "shell", resource: "node * python3 *", effect: deny}
+  - {action: "shell", resource: "* node * python3 *", effect: deny}
+  - {action: "shell", resource: "npx * python3 *", effect: deny}
+  - {action: "shell", resource: "* npx * python3 *", effect: deny}
+  - {action: "shell", resource: "uv * python3 *", effect: deny}
+  - {action: "shell", resource: "* uv * python3 *", effect: deny}
+  - {action: "shell", resource: "uvx * python3 *", effect: deny}
+  - {action: "shell", resource: "* uvx * python3 *", effect: deny}
+  - {action: "shell", resource: "pip * python3 *", effect: deny}
+  - {action: "shell", resource: "* pip * python3 *", effect: deny}
+  - {action: "shell", resource: "pip3 * python3 *", effect: deny}
+  - {action: "shell", resource: "* pip3 * python3 *", effect: deny}
+  - {action: "shell", resource: "pipx * python3 *", effect: deny}
+  - {action: "shell", resource: "* pipx * python3 *", effect: deny}
+  - {action: "shell", resource: "cmd * python3 *", effect: deny}
+  - {action: "shell", resource: "* cmd * python3 *", effect: deny}
+  - {action: "shell", resource: "powershell * python3 *", effect: deny}
+  - {action: "shell", resource: "* powershell * python3 *", effect: deny}
+  - {action: "shell", resource: "pwsh * python3 *", effect: deny}
+  - {action: "shell", resource: "* pwsh * python3 *", effect: deny}
+  - {action: "shell", resource: "bash * python3 *", effect: deny}
+  - {action: "shell", resource: "* bash * python3 *", effect: deny}
+  - {action: "shell", resource: "sh * python3 *", effect: deny}
+  - {action: "shell", resource: "* sh * python3 *", effect: deny}
+  - {action: "shell", resource: "docker * python3 *", effect: deny}
+  - {action: "shell", resource: "* docker * python3 *", effect: deny}
+  - {action: "shell", resource: "perl * python3 *", effect: deny}
+  - {action: "shell", resource: "* perl * python3 *", effect: deny}
+  - {action: "shell", resource: "ruby * python3 *", effect: deny}
+  - {action: "shell", resource: "* ruby * python3 *", effect: deny}
+  - {action: "shell", resource: "php * python3 *", effect: deny}
+  - {action: "shell", resource: "* php * python3 *", effect: deny}
+  - {action: "shell", resource: "deno * python3 *", effect: deny}
+  - {action: "shell", resource: "* deno * python3 *", effect: deny}
+  - {action: "shell", resource: "bun * python3 *", effect: deny}
+  - {action: "shell", resource: "* bun * python3 *", effect: deny}
+  - {action: "shell", resource: "java * python3 *", effect: deny}
+  - {action: "shell", resource: "* java * python3 *", effect: deny}
+  - {action: "shell", resource: "wscript * python3 *", effect: deny}
+  - {action: "shell", resource: "* wscript * python3 *", effect: deny}
+  - {action: "shell", resource: "cscript * python3 *", effect: deny}
+  - {action: "shell", resource: "* cscript * python3 *", effect: deny}
+  - {action: "shell", resource: "mshta * python3 *", effect: deny}
+  - {action: "shell", resource: "* mshta * python3 *", effect: deny}
+  - {action: "shell", resource: "rundll32 * python3 *", effect: deny}
+  - {action: "shell", resource: "* rundll32 * python3 *", effect: deny}
+  - {action: "shell", resource: "regsvr32 * python3 *", effect: deny}
+  - {action: "shell", resource: "* regsvr32 * python3 *", effect: deny}
+  - {action: "shell", resource: "msiexec * python3 *", effect: deny}
+  - {action: "shell", resource: "* msiexec * python3 *", effect: deny}
+  - {action: "shell", resource: "wsl * python3 *", effect: deny}
+  - {action: "shell", resource: "* wsl * python3 *", effect: deny}
+  - {action: "shell", resource: "Invoke-Command * python3 *", effect: deny}
+  - {action: "shell", resource: "* Invoke-Command * python3 *", effect: deny}
+  - {action: "shell", resource: "icm * python3 *", effect: deny}
+  - {action: "shell", resource: "* icm * python3 *", effect: deny}
+  - {action: "shell", resource: "Start-Job * python3 *", effect: deny}
+  - {action: "shell", resource: "* Start-Job * python3 *", effect: deny}
+  - {action: "shell", resource: "saps * python3 *", effect: deny}
+  - {action: "shell", resource: "* saps * python3 *", effect: deny}
+  - {action: "shell", resource: "xargs * python3 *", effect: deny}
+  - {action: "shell", resource: "* xargs * python3 *", effect: deny}
+  - {action: "shell", resource: "nohup * python3 *", effect: deny}
+  - {action: "shell", resource: "* nohup * python3 *", effect: deny}
+  - {action: "shell", resource: "sudo * python3 *", effect: deny}
+  - {action: "shell", resource: "* sudo * python3 *", effect: deny}
   - {action: "shell", resource: "*(*", effect: deny}  # an allowlist: no allowed program runs or writes through its own flags or the shell's syntax: pwsh evaluates every unquoted `(` and a piped cmdlet's `{...}`, bash a `$(...)` or a backtick; a pattern can't see quotes
   - {action: "shell", resource: "*`*", effect: deny}
   - {action: "shell", resource: "*>*", effect: deny}

@@ -128,7 +128,7 @@ def tool_rules(al, tools, denies):
     out = word_rules([(tools[0], "its tools, only behind a launcher: no -m, -c or other script")] + tools[1:], "allow")
     again = [d.split("  #")[0] for d in denies]
     out += [again[0] + "  # every deny again: the allows above would win"] + again[1:] if again else []
-    front = [f.format(w=w) for w in al["interpreters"] for f in ("{w} * python *", "* {w} * python *")]
+    front = [f.format(w=w) for w in al["interpreters"] for f in ("{w} * python3 *", "* {w} * python3 *")]
     return out + [rule("shell", p, "deny", "no interpreter in front of a launcher" if i == 0 else "")
                   for i, p in enumerate(front)]
 

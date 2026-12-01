@@ -2,7 +2,7 @@
 registry (`check`); `set` regenerates them; `may` says no for a role that is off or on-request without an ask, and
 warns (or, in `block` mode, says no) over a week's budget; and each role's promises hold in its generated agent file,
 read the way opencode reads it (the last matching rule wins), in both git forms.
-`python -I -X utf8 -m unittest discover -s tools/work/tests`."""
+`python3 -I -X utf8 -m unittest discover -s tools/work/tests`."""
 import json
 import re
 import shutil
@@ -195,17 +195,19 @@ class Rules(unittest.TestCase):
         for role in present("builder", "reviewer"):
             self.assertEqual(shell(role, "git merge main"), {"allow"}, role)  # a lane merges main when it must
         for cmd in ("git log -3", "git -C . status --short", "git -C x show HEAD:docs/a.md", "rg -n parse src",
-                    "Get-Content docs/a.md -TotalCount 40", "python -I -X utf8 tools/kmap/kmap.py x --level 3"):
+                    "Get-Content docs/a.md -TotalCount 40", "python3 -I -X utf8 tools/kmap/kmap.py x --level 3"):
             self.assertEqual(shell("helper", cmd), {"allow"}, cmd)
 
     def test_helper_only_reads(self):
-        for cmd in ("Set-Content a.md x", "Get-Content a.md > b.md", "python -I -c 1", "Remove-Item -Recurse x",
+        for cmd in ("Set-Content a.md x", "Get-Content a.md > b.md", "python -I -c 1", "python3 -I -c 1",
+                    "Remove-Item -Recurse x", "python3 -I -X utf8 -m pip install x",
                     "git -C . checkout main", "git commit -m x", "npm ci",
                     # each subcommand of a chain is checked alone (measured), and every word is whole
                     "Get-Content a.md; npm ci", "git log -1 && git push", "git log | Out-File x.txt", "rg x | sh",
                     "Get-Content a.md; sh", "git log -1 && sh", "del x.txt", "iex x", "curl x",
                     "git clean -fdx -e org x", "npm ci --prefix rg x", "git stash", "git -C . restore src/a.ts",
-                    "git branch -D main", "git -C . worktree add ../x", "python -I -c \"import os\" tools/work/map.py x"):
+                    "git branch -D main", "git -C . worktree add ../x", "python -I -c \"import os\" tools/work/map.py x",
+                    "python3 -I -c \"import os\" tools/work/map.py x", "python3", "python3 -I"):
             self.assertEqual(shell("helper", cmd), {"deny"}, cmd)
         for path in ("src/a.ts", "C:/p/x/.work/x/review.md"):
             self.assertEqual(decide("helper", "edit", path), "deny")
@@ -234,6 +236,11 @@ class Rules(unittest.TestCase):
                     "python x.py git log", "python evil.py python -I -X utf8 tools/kmap/kmap.py x",
                     "uv run x.py cat", "git push origin python -I tools/work/map.py", "python tools/work/map.py src > o.md",
                     "pip install x rg",
+                    # the launcher is `python3` (C1): its own forms, and no bare `python` is left behind it
+                    "python3 tools/ci/gate.py ship rg", "python3 -m foo tools/kmap/kmap.py x", "C:\\x\\python3.exe evil.py rg",
+                    "python3 evil.py python3 -I -X utf8 tools/kmap/kmap.py x", "git push origin python3 -I tools/work/map.py",
+                    "python3 tools/work/map.py src > o.md", "python -I -X utf8 tools/kmap/kmap.py x",
+                    "python tools/work/map.py src",
                     # an allowed program runs or writes through its own flags, or the shell runs an argument
                     "rg --pre ./evil.ps1 foo", "rg --pre=evil foo", "rg --pre-glob *.md --pre x foo", "rg --hostname-bin=evil -n x",
                     "git -C . -c core.pager=evil log", "git -c core.pager=evil log", "git -C C:/x -c alias.l=!evil l",
@@ -250,8 +257,8 @@ class Rules(unittest.TestCase):
                 self.assertEqual(shell(role, cmd), {"deny"}, (role, cmd))
             for cmd in (". .\\evil.ps1 rg", "start .\\evil.exe rg"):  # pwsh syntax, an alias: no `.exe` text in front
                 self.assertEqual(decide(role, "shell", cmd), "deny", (role, cmd))
-            for cmd in ("rg -n foo src", "git log -3", "python -I -X utf8 tools/kmap/kmap.py x",
-                        "python tools/work/map.py src", "python -I -X utf8 tools/work/find.py x", "rg -c foo src",
+            for cmd in ("rg -n foo src", "git log -3", "python3 -I -X utf8 tools/kmap/kmap.py x",
+                        "python3 tools/work/map.py src", "python3 -I -X utf8 tools/work/find.py x", "rg -c foo src",
                         "rg -n start src", "rg -n --glob *.md x .", "git -C . log -3 --output-indicator-new=+",
                         "git diff main -- x", "git log --format=%h -- x", "cat x", "head -n 5 x", "ls src"):
                 self.assertEqual(shell(role, cmd), {"allow"}, (role, cmd))
@@ -306,7 +313,9 @@ class Rules(unittest.TestCase):
         for role in FILES:
             want = "allow" if role in REG["protect"]["may_edit"] else "deny"
             self.assertEqual({decide(role, "edit", p) for p in protected}, {want}, role)
-            for cmd in ("python -I -X utf8 tools/work/roles.py set builder mode=on", "python tools/work/roles.py gen"):
+            for cmd in ("python3 -I -X utf8 tools/work/roles.py set builder mode=on", "python3 tools/work/roles.py gen",
+                        "python -I tools/work/roles.py gen", "C:\\Py\\python3.exe -I tools/work/roles.py gen",
+                        "C:\\Py\\python.exe tools/work/roles.py set builder mode=on"):
                 self.assertEqual(shell(role, cmd), {want}, (role, cmd))
         if "reviewer" in FILES:  # it fixes minors itself (GREEN WITH NOTES), but never its own rules
             self.assertEqual(decide("reviewer", "edit", "C:/p/x-wt/y/src/a.ts"), "allow")

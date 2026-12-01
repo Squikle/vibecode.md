@@ -40,6 +40,14 @@ permissions:
   - {action: "shell", resource: "*python.exe *roles.py gen", effect: deny}
   - {action: "shell", resource: "* *python.exe *roles.py gen *", effect: deny}
   - {action: "shell", resource: "* *python.exe *roles.py gen", effect: deny}
+  - {action: "shell", resource: "*python3*.exe *roles.py set *", effect: deny}
+  - {action: "shell", resource: "*python3*.exe *roles.py set", effect: deny}
+  - {action: "shell", resource: "* *python3*.exe *roles.py set *", effect: deny}
+  - {action: "shell", resource: "* *python3*.exe *roles.py set", effect: deny}
+  - {action: "shell", resource: "*python3*.exe *roles.py gen *", effect: deny}
+  - {action: "shell", resource: "*python3*.exe *roles.py gen", effect: deny}
+  - {action: "shell", resource: "* *python3*.exe *roles.py gen *", effect: deny}
+  - {action: "shell", resource: "* *python3*.exe *roles.py gen", effect: deny}
   - {action: "edit", resource: ".opencode/*", effect: deny}  # Only these roles may change what drives the roles: the agent files, the commands, the registry.
   - {action: "edit", resource: "*/.opencode/*", effect: deny}
   - {action: "edit", resource: "tools/work/roles.json", effect: deny}
