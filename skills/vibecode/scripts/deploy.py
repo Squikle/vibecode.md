@@ -17,6 +17,12 @@ Usage: python3 -I -X utf8 deploy.py --global [--force]
 - Copies templates/opencode-global's plugins/*, tui-plugins/* and scripts/* into your OpenCode config folder
   ($XDG_CONFIG_HOME/opencode, else ~/.config/opencode) only where missing (--force: overwrite the kit's own files).
 - Never edits opencode.jsonc or cli.json: prints the cli.json lines and the config snippet instead.
+
+Usage: deploy.py --lite <folder> <answers.json> | --lite-check <folder> | --lite-detach <folder>
+- --lite writes templates/lite/card.md as <folder>/.opencode/skills/this-project/SKILL.md and nothing else
+  ("GIT": "machine" adds its line to git's exclude file); a card there already: nothing written.
+- --lite-check prints the card's sizes against CAPS, exit 1 over one; --lite-detach removes a lite card.
+- A full deploy over a lite card takes its project and idea, sets the `card` flag, and updates its mark.
 """
 import sys
 if sys.version_info < (3, 10):

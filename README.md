@@ -293,6 +293,15 @@ On Windows, macOS or Linux, once Install's `python3` check passes: make a new fo
 /vibecode [idea]
 ```
 
+In a project that has code already, `/vibecode` offers **lite** first; `/vibecode lite` goes straight to it in any folder.
+Lite writes one hidden file, `.opencode/skills/this-project/SKILL.md` (the card: what the project is, how to run and
+test it, where things are, its decisions), and nothing else: no root file, no docs, no `.gitignore` line, no
+new repository. It looks at the folder itself (at most 15 files and 40 KB) or takes your description, shows the card's
+parts and writes them only on your "save". OpenCode lists the card's description to every session (under 100 tokens a
+request) and loads the card when a session works there. The card lives in git (committed alone) or on this machine only
+(a line in `.git/info/exclude`). `/vibecode` again in that folder: update the card, grow into the full kit (nothing
+asked twice; the card stays), or detach. Its sizes: `deploy.py --lite-check <folder>`.
+
 ## Template flags
 
 The interview answers decide which template sets are deployed:
@@ -303,6 +312,7 @@ The interview answers decide which template sets are deployed:
 | **Reviewers** | `all` · `risky` · `none` | a fresh reviewer session per batch, only for risky batches, or none |
 | **Tests** | `unit` · `e2e` · `perf` | e2e adds a shared stack and lock scripts; perf adds a performance gate on one reference machine |
 | **Remote** | on · off | a second machine over SSH for test runs and builder lanes |
+| **Card** | a lite card in the target, or none | set by `deploy.py` itself: the product lead's prompt names the card's path, the mark takes the scale, the project and idea come from it |
 | **Vault** | on (default) · off | on: `tools/vault/` and its git hook ([section 7](#7-the-vault-what-happened-as-a-database-for-no-model-tokens)); off: `deploy.py ... --no-vault` or `"VAULT": false` in the answers |
 
 ## Layout
@@ -312,6 +322,7 @@ skills/vibecode/SKILL.md          the skill
 skills/vibecode/scripts/deploy.py copies and fills the templates
 skills/vibecode/vault.md          the vault: append-only logs as a zero-LLM database
 skills/vibecode/knowledge-and-roles.md  the planning roles, the build order, the knowledge map, role telemetry, the role registry, background jobs
-skills/vibecode/templates/        always/ team/ solo/ reviewers/ e2e/ remote/ (opencode-global/: opt-in, deploy.py --global)
+skills/vibecode/templates/        always/ team/ solo/ reviewers/ e2e/ remote/ (opencode-global/: opt-in, deploy.py --global;
+                                  lite/card.md: the lite card, deploy.py --lite)
 commands/vibecode.md              the /vibecode command
 ```

@@ -1,23 +1,24 @@
 ---
 name: vibecode
-description: Set up a new project folder for agent-built development (coordinator as entry point and owner of the order, product lead with pre-groomers, architect, plan reviewer, librarian, executors, reviewers, integrator; a no-model knowledge map; parallel tests with locks; optional second machine). Only when the user runs /vibecode or names the skill.
+description: Set up a project folder, new or with code already, for agent-built development; `/vibecode lite` writes one hidden card and no docs, and grows into the full kit later (coordinator as entry point and owner of the order, product lead with pre-groomers, architect, plan reviewer, librarian, executors, reviewers, integrator; a no-model knowledge map; parallel tests with locks; optional second machine). Only when the user runs /vibecode or names the skill.
 metadata:
   opencode/autoinvoke: false
 ---
 
 # vibecode: deploy the multi-agent build workflow into this folder
 
-The user made an empty (or young) folder, opened opencode there and ran `/vibecode [idea]`. You interview them briefly, deploy the workflow's docs, briefs and scripts with one script, and hand them the first prompts. **You do not plan the product and you write no product code:** the product lead's session does that, started from your prompt.
+The user made an empty (or young) folder, opened opencode there and ran `/vibecode [idea]`; or ran it in a folder with code, or as `/vibecode lite [words]` in any folder (section 8: one hidden card, no docs). You interview them briefly, deploy the workflow's docs, briefs and scripts with one script, and hand them the first prompts. **You do not plan the product and you write no product code:** the product lead's session does that, started from your prompt.
 
 Keep your own context small: never read the files under `templates/`; `scripts/deploy.py` copies and fills them. Paths below are relative to this skill's base directory (`skill://vibecode`, given when it loads; on disk `~/.config/opencode/skills/vibecode`).
 
 ## 1. The folder
 
-- Target = the session's working directory. List it (top level only). Empty, or only a README/notes: go on.
-- It holds code or docs already: say what you see in one line and ask (question tool) whether to deploy around it. `deploy.py` never overwrites a file; it lists what it skipped.
+- Target = the session's working directory. List it (top level only). The arguments' first word is `lite`: section 8. A card is there (`.opencode/skills/this-project/SKILL.md`): section 8, "Attached already". Empty, or only a README/notes: go on.
+- It holds code or docs already: say what you see in one line and ask (question tool): **Lite**: one hidden card, no docs, grows later (Recommended) · **The full kit** around it. Lite: section 8. The full kit: `deploy.py` never overwrites a file; it lists what it skipped, and a ⚠️ line where the project's own `AGENTS.md` or `CLAUDE.md` stops a set of rules from loading: say it in your answer.
 
 ## 2. The idea
 
+- Growing a lite card (section 8): skip this section; `deploy.py` takes the project's name and the idea from the card (leave `PROJECT` and `IDEA` out of the answers). The card's "What it is" is empty: ask as below.
 - The command's arguments are the idea. If they are empty, ask in plain text: **"What are we building? 2 to 5 sentences: what it does, for whom, why it's worth it."** Then stop and wait.
 - Don't refine the idea here; the product lead interviews them properly.
 
@@ -27,7 +28,7 @@ Put the recommended option first with "(Recommended)". Keep each option to one l
 
 | Header | Question | Options |
 |---|---|---|
-| Scale | How big do we go? | **Team**: you + a coordinator session running 1 integrator and 2-3 executors (Recommended) · **Fleet**: up to 6 executors, lanes on a 2nd machine · **Solo**: one builder session runs the loop itself |
+| Scale | How big do we go? | **Team**: you + a coordinator session running 1 integrator and 2-3 executors (Recommended) · **Fleet**: up to 6 executors, lanes on a 2nd machine · **Solo**: one builder session runs the loop itself · **Lite**: one hidden card, no docs, grows later (section 8; never offered when growing one) |
 | Reviewers | Review each batch before its slow tests? | **Every batch**, fresh reviewer, high effort (Recommended) · **Only risky batches** (perf, data, security, big UI) · **None** |
 | Hardware | Other machines to use? | **This machine only** · **A 2nd machine over SSH** for test runs and builder lanes · **Decide later** (docs get the slot, nothing is wired) |
 | Tests | How heavy will testing be? | **Unit + browser/e2e** with a shared stack and a lock (Recommended for apps with a UI) · **Unit only** (libraries, CLIs) · **e2e + a performance gate** measured on one reference machine |
@@ -96,3 +97,21 @@ Write the IDs as `provider/model#variant` (opencode's format for agents, command
 - Missing tools from the probe, and anything not verified, as ⚠️ lines.
 - One line on the opt-in kit for their own OpenCode (prompt-polish, ctxpick, the pacer, the compaction snippet): `python3 -I -X utf8 <skill base>/scripts/deploy.py --global`. Never run it for them unasked. If they have an app to keep running, one more: autodeploy is `"autodeploy": true` in `.work/ci/machine.json` (`tools/ci/README.md`).
 - Nothing else: no tour of the files.
+
+## 8. Lite: one hidden card, no docs
+
+Lite writes one file, `.opencode/skills/this-project/SKILL.md` ("the card"): OpenCode lists its description (under 100 tokens) to every session whose agent may use skills, which loads it when it works here. Nothing at the root, no `docs/`, no `.work/`, no `.gitignore` line, no new repository, no file that was there changed. `deploy.py` writes it; never write the card's first version yourself.
+
+1. **Python** as section 4's first bullet; nothing else of sections 3 to 5. A full deploy is here (`docs/BACKLOG.md`, or an `AGENTS.md` whose first line ends ": rules for every AI session"): say so, stop.
+2. **One question-tool call, two questions** (an answer already in the arguments, such as `lite, I look myself, in git, save`, is taken and not asked):
+   - How do I learn this project? **I look myself** (Recommended where it holds code) · **You describe it** · **I read the files you name**.
+   - Where does its card live? **In git**: committed alone (Recommended where the repository has no remote) · **This machine only**: a line in git's exclude file, `git status` stays clean (Recommended where it has a remote). No repository: skip the question; none is made.
+3. **Looking** is bounded: the top-level listing, the README, a root `AGENTS.md` or `CLAUDE.md`, the manifests (`package.json`, `pyproject.toml`, `Cargo.toml`, `go.mod` and the like) and the CI file: at most 15 files and 40 KB, no source file whole. A project's own `AGENTS.md` or `CLAUDE.md` is a source, never written: the card names it and repeats none of its lines.
+4. **Show the four parts** in your reply, at most 4 KB together: What it is · Run and test · Where things are · Decisions (each a few lines; commands exact). Name what you read and what you did not. Then one question: **Save** · **Change** (they say what) · **Leave it empty**. No doc is written unasked: only "save" fills them.
+5. **Write**: the answers go to the system's temporary folder (`python3 -c "import tempfile; print(tempfile.gettempdir())"`), never into the project: `{"PROJECT": "<folder or their name>", "DATE": "<today>", "SOURCE": "owner|inferred|empty", "GIT": "git|machine|", "WHAT": "...", "RUN": "...", "WHERE": "...", "DECISIONS": "..."}` (the parts only on "save"; `owner` where they wrote or dictated them). Run `python3 -I -X utf8 <skill base>/scripts/deploy.py --lite <target> <answers file>`, then delete the answers file. A foreign `this-project` skill (exit 1): say so; nothing was written.
+6. **In git:** `git add -- .opencode/skills/this-project/SKILL.md`, then `git commit -m "Attach vibecode lite." -- .opencode/skills/this-project/SKILL.md`. Git refuses (a merge under way): leave it uncommitted and say so; force nothing.
+7. **Answer:** the card's path and sizes (`deploy.py` prints them); its agents that will not see the card: in their OpenCode config (global and the project's `.opencode/`), the agents whose `skill` permission denies `*`. Search for `"skill"` lines; never print a config file whole, it may hold secrets.
+
+**Attached already** (a card with `vibecode/scale` under its `metadata`): run `deploy.py --lite-check <target>` (over a cap: say which; cut nothing), then one question: **Look again and update the card** (steps 3 and 4; on "save" edit its parts yourself, then `--lite-check`) · **Grow** into the full kit (section 3 without Lite, then 4 to 7; `deploy.py` takes the name and the idea from the card, keeps it, and names it in the product lead's prompt) · **Detach** (`deploy.py --lite-detach <target>`: the card's folder and its exclude line; say what it removed).
+
+**After growing:** the kit's roles deny the skill tool, so they read the card by its path (`docs/PROMPTS.md`). A card kept on this machine only is committed with the deploy.
