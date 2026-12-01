@@ -22,8 +22,8 @@ import role_data  # noqa: E402
 
 TOOL = HERE / "roles.py"
 TEMPLATE = ROOT.name == "always" and (ROOT.parent / "team").is_dir()  # the kit's own copy: its groups, unfilled
-RULE = re.compile(r'\{action: "([^"]+)", resource: "([^"]*)", effect: (\w+)\}')
-PREFIXES = ("", "C:/x/git.exe ")  # an `.exe` command (git, rg) has had text before it (roles.json `shell_note`)
+RULE = re.compile(r'\{action: ("(?:[^"\\]|\\.)+"), resource: ("(?:[^"\\]|\\.)*"), effect: (\w+)\}')  # JSON strings
+PREFIXES = ("", "C:/x/git.exe ")  # an `.exe` command had text before it (2026-11-28), none on 2026-12-01 (`shell_note`)
 CHAIN = re.compile(r"\|\||&&|[|;]")
 # The shapes a `*` may touch a letter in (any `.` or `python` let `*rm.*` through): an exe's or a script's path tail
 # (`*python3*.exe`, `*roles.py`) or a python launcher before a script (`python*`, `python*roles.py`).
@@ -62,7 +62,8 @@ def run(*args):
 
 
 def rules_of(role):
-    return RULE.findall((TREE / ".opencode" / "agents" / f"{role}.md").read_text(encoding="utf-8"))
+    text = (TREE / ".opencode" / "agents" / f"{role}.md").read_text(encoding="utf-8")
+    return [(json.loads(act), json.loads(res), eff) for act, res, eff in RULE.findall(text)]
 
 
 def wild(pat):
@@ -70,10 +71,11 @@ def wild(pat):
 
 
 def decide(role, action, resource):
-    """opencode's reading: the base policy allows, then every matching rule in order, the last one wins."""
+    """opencode's reading: the base policy allows, then every matching rule in order, the last one wins.
+    Like opencode 2.4.1, a `\\` reads as `/` in the rule and in the resource."""
     effect = "allow"
     for act, res, eff in rules_of(role):
-        if wild(act).fullmatch(action) and wild(res).fullmatch(resource.replace("\\", "/")):
+        if wild(act).fullmatch(action) and wild(res.replace("\\", "/")).fullmatch(resource.replace("\\", "/")):
             effect = eff
     return effect
 
@@ -262,6 +264,10 @@ class Rules(unittest.TestCase):
             for cmd in smuggled:
                 self.assertEqual(shell(role, cmd), {"deny"}, (role, cmd))
             for cmd in (". .\\evil.ps1 rg", "start .\\evil.exe rg"):  # pwsh syntax, an alias: no `.exe` text in front
+                self.assertEqual(decide(role, "shell", cmd), "deny", (role, cmd))
+            # a listed name the shell rebuilds, quoted, escaped, by path or by expansion (`shell_measured_mac`)
+            for cmd in ("'touch' x ls", "\"zsh\" -c 'touch x' cat", "'perl' -e 'x' cat", "\\touch x ls",
+                        "/usr/bin/touch x ls", "${u:-touch} x ls"):
                 self.assertEqual(decide(role, "shell", cmd), "deny", (role, cmd))
             for cmd in ("rg -n foo src", "git log -3", "python3 -I -X utf8 tools/kmap/kmap.py x",
                         "python3 tools/work/map.py src", "python3 -I -X utf8 tools/work/find.py x", "rg -c foo src",
