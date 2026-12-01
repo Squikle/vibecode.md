@@ -20,6 +20,7 @@ import json
 import os
 import pathlib
 import re
+import shutil
 import sqlite3
 import subprocess
 import time
@@ -331,7 +332,7 @@ def main(argv):
     if argv[:1] != ["prices"]:
         print(__doc__)
         return 2
-    exe = "opencode.cmd" if os.name == "nt" else "opencode"
+    exe = shutil.which("opencode") or "opencode"  # Windows: `opencode.cmd`, which a list without a shell misses
     out = subprocess.run([exe, "api", "model.list"], capture_output=True, text=True, encoding="utf-8").stdout
     live = json.JSONDecoder().raw_decode(out[out.find("["):])[0] if "[" in out else []
     have = load_prices()["models"]

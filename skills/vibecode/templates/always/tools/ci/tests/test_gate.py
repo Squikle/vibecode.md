@@ -234,5 +234,28 @@ class Run(unittest.TestCase):
         self.assertEqual((done.returncode, done.stdout.strip()), (0, "0"))
 
 
+class ThisOs(unittest.TestCase):
+    """The calls that branch by OS, run on the OS the suite runs on (Windows, macOS, Linux)."""
+
+    def test_the_cpu_load_is_a_percent(self):
+        self.assertTrue(0 <= gate.cpu_percent(0.2) <= 100)
+
+    def test_the_process_list_holds_this_interpreter(self):
+        self.assertTrue(any("python" in name for name in gate.processes()), sorted(gate.processes())[:20])
+
+    def test_a_spawned_command_runs_on_after_the_call(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        import autodeploy
+        with tempfile.TemporaryDirectory() as tmp:
+            mark = Path(tmp) / "ran"
+            autodeploy.spawn([sys.executable, "-c", f"import time; time.sleep(0.3); open({str(mark)!r}, 'w').close()"])
+            self.assertFalse(mark.exists())  # detached: the call did not wait
+            for _ in range(100):
+                if mark.exists():
+                    break
+                time.sleep(0.1)
+            self.assertTrue(mark.exists())
+
+
 if __name__ == "__main__":
     unittest.main()
