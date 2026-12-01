@@ -123,6 +123,57 @@ class Slots(Base):
         self.assertTrue(text.endswith("$ e2e\n"))
 
 
+class LiveRun(Base):
+    """A second `run` of one commit while the first lives: refused, the first's logs and mark left whole."""
+
+    def planted(self, text: str) -> Path:
+        logs = self.main / ".work" / "ci" / "abcdef12"
+        logs.mkdir(parents=True)
+        (logs / "gate.log").write_text("the live gate's log\n", encoding="utf-8")
+        (logs / "gate.pid").write_text(text, encoding="utf-8")
+        return logs
+
+    def run_main(self) -> tuple[int, str, bool]:
+        ran = []
+        hooks = (gate.load, gate.git, gate.build_plan, gate.do_run)
+        gate.load, gate.git = (lambda path: {**self.config, "base": "main", "parts": []}), (lambda *a: "abcdef12" * 5)
+        gate.build_plan = lambda *a: {"sha": "abcdef12" * 5, "mode": "auto"}
+        gate.do_run = lambda *a: ran.append(a) or {"verdict": "PASS"}
+        out = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(out):
+                code = gate.main(["run"])
+        finally:
+            gate.load, gate.git, gate.build_plan, gate.do_run = hooks
+        return code, out.getvalue(), bool(ran)
+
+    def test_a_run_beside_a_live_gate_of_its_commit_is_refused_and_wipes_nothing(self):
+        logs = self.planted("pid 4242\nsession s\n")
+        code, out, ran = self.run_main()
+        self.assertEqual((code, ran), (gate.EXIT_LIVE, False))
+        self.assertIn("GATE abcdef12 RUNNING", out)
+        self.assertIn("pid 4242", out)
+        self.assertEqual((logs / "gate.log").read_text(encoding="utf-8"), "the live gate's log\n")
+        self.assertEqual((logs / "gate.pid").read_text(encoding="utf-8"), "pid 4242\nsession s\n")
+
+    def test_a_dead_gates_mark_is_taken_over(self):
+        gate.ALIVE = lambda pid: False
+        logs = self.planted("pid 4242\n")
+        self.assertTrue(gate.take(logs))
+        self.assertIn(f"pid {os.getpid()}", (logs / "gate.pid").read_text(encoding="utf-8"))
+
+    def test_the_mark_is_made_once(self):
+        logs = self.main / ".work" / "ci" / "abcdef12"
+        self.assertTrue(gate.take(logs))
+        self.assertFalse(gate.take(logs))  # its own live mark: a second taker is refused
+
+    def test_the_run_clears_its_folder_but_keeps_its_mark(self):
+        logs = self.planted(f"pid {os.getpid()}\n")
+        (logs / "old").mkdir()
+        gate.clear(logs)
+        self.assertEqual(sorted(p.name for p in logs.iterdir()), ["gate.pid"])
+
+
 class Commands(unittest.TestCase):
     def test_printable_on_a_cp1252_console(self):
         class Cp1252:

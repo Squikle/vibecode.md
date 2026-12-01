@@ -22,6 +22,11 @@ Versions are git tags on this repository. `deploy.py` never overwrites a file, s
 
 ### Changed or broken
 
+- **A second `gate.py run` of one commit no longer wipes a live gate.** It deleted the run's folder and wrote its
+  own `gate.pid` over the first's, so the live gate's logs went and `coord-beat` lost it. Now `run` takes the mark
+  exclusively once its plan is made; while the mark's gate lives it prints `GATE <sha8> RUNNING - ...` and exits 4,
+  nothing made, wiped or written; a dead gate's mark is taken over. Upgrade: merge `always/tools/ci/gate.py` and its
+  test.
 - **The helper's allow rules hold a `*` only last.** An allowed word is `<w> *` and `<w>`, a git read `git <v> *`
   and `git <v>`; a deny keeps its four forms. Refused now: a program before an allowed word (`hostname rg`,
   `t''ouch x ls`, `t\ouch x cat`, `nice 'touch' x ls`) and any verb behind `git -C <path>` (`git -C . tag log` made
