@@ -6,6 +6,10 @@ Versions are git tags on this repository. `deploy.py` never overwrites a file, s
 
 ### New
 
+- **`tools/work/lk.py`: look, tail, samediff.** `look <pattern|name>` prints `git grep` hits grouped by file under
+  their declarations (`map.py`'s outline), capped at 40 lines and 4 KB with what it left out; `tail <file>` the last
+  numbered lines (`--grep` to filter); `samediff <tested> <new>` exits 0 when a branch that merged main still holds
+  byte for byte the diff that was tested. Stdlib only; `lane-more.md` section 1 names it.
 - **`/vibecode lite`: one hidden card, no docs.** For any folder, new or with code (offered first where code is):
   `deploy.py --lite` writes `.opencode/skills/this-project/SKILL.md` and nothing else; OpenCode lists its description
   (at most 157 B, under 100 tokens a request) and loads it on use. `--lite-check` prints its sizes against the caps
