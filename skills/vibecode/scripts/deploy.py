@@ -88,7 +88,7 @@ flags = {
     "reviewers": rev in ("all", "risky"),
     "reviewers_all": rev == "all",
     "reviewers_risky": rev == "risky",
-    "e2e": tests in ("e2e", "perf") or bool(a.get("REMOTE")),  # remote runs go through lock.sh
+    "e2e": tests in ("e2e", "perf") or bool(a.get("REMOTE")),  # a second machine keeps the if:e2e lines that print the lock command
     "perf": tests == "perf",
     "remote": bool(a.get("REMOTE")),
     "cap": a.get("USAGE") == "cap",
@@ -128,7 +128,7 @@ def fill(text: str) -> str:
 created, skipped = [], []
 for group in ["always", "team", "solo", "reviewers", "e2e", "remote"]:
     root = base / group
-    if not flags[group] or not root.exists():
+    if not flags[group] or not root.exists():  # e2e has no file now: its flag keeps the if:e2e doc lines
         continue
     for src in sorted(p for p in root.rglob("*") if p.is_file() and "__pycache__" not in p.parts):  # a local test run leaves .pyc
         rel = src.relative_to(root)

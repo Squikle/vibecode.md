@@ -3,6 +3,7 @@ import contextlib
 import importlib.util
 import io
 import os
+import sys
 import tempfile
 import time
 import unittest
@@ -11,6 +12,7 @@ from pathlib import Path
 SPEC = importlib.util.spec_from_file_location("gate", Path(__file__).resolve().parents[1] / "gate.py")
 gate = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(gate)
+lock = sys.modules["lock"]  # gate.py's own import: its `Lock` waits by `lock.WAIT_S`
 
 
 class Base(unittest.TestCase):
@@ -18,12 +20,12 @@ class Base(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.main = Path(self.tmp.name)
         self.config = {"main": str(self.main), "lock_minutes": 50, "wait_minutes": 0.001, "cpu_max": 90}
-        self.hooks = (gate.CPU, gate.ALIVE, gate.STARTED, gate.WAIT_S)
-        gate.CPU, gate.ALIVE, gate.STARTED, gate.WAIT_S = (lambda: 10.0), (lambda pid: True), (lambda pid: None), 0.01
+        self.hooks = (gate.CPU, gate.ALIVE, gate.STARTED, gate.WAIT_S, lock.WAIT_S)
+        gate.CPU, gate.ALIVE, gate.STARTED, gate.WAIT_S, lock.WAIT_S = (lambda: 10.0), (lambda pid: True), (lambda pid: None), 0.01, 0.01
         gate.SAY_LOG[:] = []
 
     def tearDown(self):
-        gate.CPU, gate.ALIVE, gate.STARTED, gate.WAIT_S = self.hooks
+        gate.CPU, gate.ALIVE, gate.STARTED, gate.WAIT_S, lock.WAIT_S = self.hooks
         gate.SAY_LOG[:] = []
         self.tmp.cleanup()
 

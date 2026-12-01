@@ -3,7 +3,7 @@
 
 One call instead of five: the pacer's usage line (`pacer.py status --json` from the opt-in kit, skipped when missing), the latest
 gate verdict per sha (`.work/ci/<sha8>.json` and `.only.json`, and a run folder with no verdict yet), the machine
-locks (`.work/<name>.lock` or `.lock.d`: holder and age; a running or failed autodeploy too), the gates waiting for a
+locks (`.work/<name>.lock`, `tools/ci/lock.py`'s: holder and age; a running or failed autodeploy too), the gates waiting for a
 lock or a CPU slot (the `waiting for` lines of each run's `gate.log`; not a gate whose `gate.pid` is gone), the coordinator's child sessions with how long each has
 been quiet (the opencode database read-only for the children; with no database, `opencode session list --format
 json` for the top level), the head of `.work/integrator-queue.md`, and a nudge from `.work/kmap/review.json`.
@@ -111,16 +111,14 @@ def gates(ci: Path, now_ms: float) -> list[str]:
 
 
 def locks(work: Path, now_ms: float) -> list[str]:
-    """Each machine lock: `<name>.lock` (a file, lock.ps1) or `<name>.lock.d` (a folder with `who`, lock.sh)."""
-    found = sorted(p for p in work.glob("*.lock*") if re.fullmatch(r"[\w.-]+\.lock(\.d)?", p.name)) \
-        if work.is_dir() else []
+    """Each machine lock: the file `<name>.lock` (`tools/ci/lock.py`), holding `<who> <time>`."""
+    found = sorted(p for p in work.glob("*.lock") if p.is_file()) if work.is_dir() else []
     parts = deploy(work / "deploy", now_ms)
     if not found and not parts:
         return ["locks: none held"]
     for p in found:
-        src = p / "who" if p.is_dir() else p
         try:
-            text = src.read_text(encoding="utf-8", errors="replace").split()
+            text = p.read_text(encoding="utf-8", errors="replace").split()
         except OSError:
             text = []
         parts.append(f"{p.name} {text[0] if text else '?'} {ago(p.stat().st_mtime * 1000, now_ms)}")
@@ -331,8 +329,8 @@ def selftest() -> int:
         f.write_text('{"verdict": "KNOWN-RED"}', encoding="utf-8")
         os.utime(f, (now / 1000 - 600,) * 2)
         (work / "e2e.lock").write_text("RV16 2026-11-24T12:19:22-05:00", encoding="utf-8")
-        (work / "perf.lock.d").mkdir()
-        (work / "perf.lock.d" / "who").write_text("LANE2 2026-11-24", encoding="utf-8")
+        (work / "perf.lock").write_text("LANE2 2026-11-24", encoding="utf-8")
+        (work / "e2e.lock.d").mkdir()  # the old shell script's folder lock: not a hold any more
         (work / "deploy").mkdir()
         (work / "deploy" / "state.json").write_text('{"word": "FAIL", "head": "cafef00d99", "at": "2026-11-24 13:05:00"}',
                                                     encoding="utf-8")
@@ -365,7 +363,7 @@ def selftest() -> int:
             "a running gate": "deadbeef RUNNING?" in flat,
             "a new red named": "00000000 NEW-RED" in flat and "a.spec.ts" in flat,
             "full verdict over --only": "00000001 GREEN" in flat and "--only" not in flat,
-            "locks": "e2e.lock RV16" in flat and "perf.lock.d LANE2" in flat,
+            "locks": "e2e.lock RV16" in flat and "perf.lock LANE2" in flat and ".lock.d" not in flat,
             "a gate waiting": "waiting: deadbeef e2e: e2e or e2e2, held by ci-x and ci-y (0m)" in flat,
             "a started part no longer waits": "cpu slots" not in flat,
             "a dead gate's waits dropped": waits(dead.parent, now) == [],

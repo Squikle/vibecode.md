@@ -50,7 +50,7 @@ The `bootstrap` batch fills this section with exact commands.
 | Types | |
 | Unit (one file / all) | |
 | API (one file / all) | |
-<!-- if:e2e -->| e2e, one file, under the lock | `pwsh -File tools/work/lock.ps1 -Name e2e -Who <id> -Cmd "<bring the test stack up>; <run the named files>"` |
+<!-- if:e2e -->| e2e, one file, under the lock | `python3 -I tools/ci/lock.py e2e <id> -- <bring the test stack up> --then <run the named files>` (each an argument list, no shell string) |
 <!-- endif --><!-- if:perf -->| Performance suite (reference machine only) | |
 <!-- endif --><!-- if:remote -->| e2e on the second machine | `pwsh -File tools/work/remote-run.ps1 -Id <id> -Cmd "<same as above, bash>"` (tests the committed HEAD) |
 <!-- endif -->| Doc budgets and start reads | `python -I -X utf8 tools/work/check-docs.py` |

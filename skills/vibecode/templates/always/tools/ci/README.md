@@ -35,7 +35,7 @@ python tools/ci/gate.py run <sha> --stack 2     # each locked part on the 2nd lo
   waits, the console (stderr) says who holds it and since when, once per holder: `e2e: waiting for e2e, held by
   lane-b since 2026-11-24T10:00:00`. Its own hold is kept fresh, so a part longer than `lock_minutes` is never taken
   over as stale; a stale one is dropped only while it is still the hold judged stale. It frees only its own hold (a
-  timeout too). Its command gets `CI_LOCK_HELD`, so `tools/work/lock.ps1`/`lock.sh` inside it run without waiting.
+  timeout too). Its command gets `CI_LOCK_HELD`, so a `tools/ci/lock.py` inside it runs without waiting.
 - **CPU admission:** each local part not marked `light` runs in one of `cpu_slots` (3) slots, and beside another
   such run only with the CPU under `cpu_max` (90%); a `renderer: "software"` part (a browser drawing on the CPU, as in
   a container) first takes one of `software_slots` (1). Slots are `.work/ci/cpu|software/slot<k>`; a dead gate's slot
@@ -63,7 +63,7 @@ The `bootstrap` batch fills each `cmd`. A part:
 | `rerun` | the command for one red alone: `{id}`, `{name}`, `{classname}`, `{file}` from the report |
 | `files_cmd`, `match` | `--only` with files: a file matching `match` runs `files_cmd` with `{files}`; `file:<line>` (one test by its line) matches as the file and is passed as given |
 | `timeout` | minutes; past it the part's process tree is killed and the part is ERROR |
-| `lock` | a machine lock name (the same `.work/<name>.lock` as `tools/work/lock.ps1` / `lock.sh`), or a list of them (stacks, above); waits up to `wait_minutes` |
+| `lock` | a machine lock name (the same `.work/<name>.lock` a hand run takes with `tools/ci/lock.py`, the one module both use), or a list of them (stacks, above); waits up to `wait_minutes` |
 | `heavy` | BUSY instead of a run while a process in `busy.processes` runs (a game, a render, another benchmark) |
 | `light` | takes no CPU slot (a type check, a lint: little CPU) |
 | `renderer` | a browser part's: `software` (takes a software slot), `gpu`, or `any` (no browser; the default). A known red's `renderer` limits it to those parts |
@@ -128,7 +128,7 @@ the test has been green for two full gates.
    turns into notes and the `Logs.base` views "Reds by test" and "Flaky by test". A failed write never fails the gate.
 
 **macOS:** run it as `python3 tools/ci/gate.py ...`. Over ssh, Docker Desktop's keychain can block `docker`: set
-`DOCKER_CONFIG` to a config without `credsStore` for those runs. Locks there are folders (`.work/<name>.lock.d`).
+`DOCKER_CONFIG` to a config without `credsStore` for those runs.
 
 **A second machine:** set `remote` in `.work/ci/machine.json` (`{"name": "mac", "ssh": "<host alias>", "repo": "<path>",
 "git": "<host alias>:<path>"}`) and mark the parts that run there `"remote": true`. The ship fast-forwards its checkout.

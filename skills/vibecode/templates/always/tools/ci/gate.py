@@ -26,13 +26,15 @@ import shutil
 import signal
 import subprocess
 import sys
-import threading
 import time
 import urllib.request
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))  # `python -I` leaves it off
+from lock import SAY_LOG, WAIT_S, Lock, drop_if, hold_text, printable, say, since, stamp  # noqa: E402
+
 WINDOWS = os.name == "nt"
 NO_WINDOW = 0x08000000 if WINDOWS else 0
 DRAIN_S = 10  # after a timeout's kill, the longest wait for the dead tree's pipes to close
@@ -215,169 +217,7 @@ def describe(plan: dict) -> str:
 
 # ---------------------------------------------------------------- locks and the busy guard
 
-WAIT_S = 10  # between two tries at a held lock, as `tools/work/lock.ps1` and `lock.sh`
-TOUCH_S = 60  # how often a held lock's time is renewed: a part longer than `lock_minutes` is never taken as stale
-
-
-SAY_LOG: list[Path] = []  # the running gate's `gate.log` (its waits and each command's start, read by coord-beat)
-
-
-def printable(text: str, stream=None) -> str:
-    """`text` as the console can print it: a cp1252 console raises on a character it lacks (an arrow, a check mark)
-    and the gate died mid-print. What it cannot show is replaced; the files keep the UTF-8."""
-    enc = getattr(stream or sys.stdout, "encoding", None) or "utf-8"
-    return text.encode(enc, "replace").decode(enc)
-
-
-def say(text: str, console: bool = True) -> None:
-    """A wait, live on the console (stderr: the status line and a quiet run's 15 lines stay on stdout), and a line
-    of the run's `gate.log`: `<part>: waiting for <what>`, then `$ <part>` once that part's command starts."""
-    if console:
-        print(printable(text, sys.stderr), file=sys.stderr, flush=True)
-    for log in SAY_LOG:
-        try:
-            with open(log, "a", encoding="utf-8") as out:
-                out.write(text + "\n")
-        except OSError:
-            pass
-
-
-def stamp() -> str:
-    return datetime.datetime.now().isoformat(timespec="seconds")
-
-
-def drop(path: Path) -> None:
-    if path.is_dir():
-        shutil.rmtree(path, ignore_errors=True)
-    else:
-        path.unlink(missing_ok=True)
-
-
-def hold_text(path: Path) -> str:
-    """A lock's or slot's text (`<who> <time>`, a slot then `pid <n>`); "" when gone or unreadable."""
-    try:
-        return (path / "who" if path.is_dir() else path).read_text(encoding="utf-8", errors="replace").strip()
-    except OSError:
-        return ""
-
-
-def drop_if(path: Path, seen: str) -> bool:
-    """Drops a lock or slot only while it is the hold judged stale (`seen`, its text): renamed away first and read
-    there, so a hold another caller took since is never the one dropped; such a hold is put back. Two waiters that
-    judged one stale hold: the first drops it and takes the place, the late one leaves the new hold alone."""
-    away = path.with_name(f"{path.name}.drop-{os.getpid()}-{threading.get_ident()}")
-    try:
-        os.rename(path, away)
-    except OSError:
-        return False
-    if hold_text(away) == seen:
-        drop(away)
-        return True
-    try:  # put back, never over a hold taken since (a folder: rename fails onto a full one; a file: a hard link fails)
-        if WINDOWS or away.is_dir():
-            os.rename(away, path)
-        else:
-            os.link(away, path)
-            away.unlink()
-    except OSError:
-        drop(away)  # a newer hold is in its place already
-    return False
-
-
-class Lock:
-    """The same machine lock as `tools/work/lock.ps1` (`.work/<name>.lock`, a file) and `lock.sh` (`.work/<name>.lock.d`,
-    a folder), holding `<who> <time>`. `names` are the stacks it may take, the first tried first: it holds the first
-    free one, taken by trying (never by looking first). A hold older than `lock_minutes` is stale and taken over (only
-    that very hold: `drop_if`); its own hold is kept fresh; it frees only its own (a timeout too). The wait has its own
-    limit, `wait_minutes` (WAITED past it): a part's `timeout` starts once it holds the lock."""
-
-    def __init__(self, config: dict, names: list[str], who: str, tag: str = ""):
-        work = Path(config["main"]) / ".work"
-        work.mkdir(parents=True, exist_ok=True)
-        self.names = list(names)
-        self.paths = [work / (f"{n}.lock" if WINDOWS else f"{n}.lock.d") for n in self.names]
-        self.who, self.stale, self.wait_s = who, config["lock_minutes"] * 60, config["wait_minutes"] * 60
-        self.tag, self.name, self.path, self.moved, self.mine = tag, None, None, "", ""
-        self.stop, self.toucher = threading.Event(), None
-
-    def try_take(self, path: Path) -> bool:
-        while True:
-            mine = f"{self.who} {stamp()}"
-            try:
-                if WINDOWS:
-                    fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-                    os.write(fd, mine.encode())
-                    os.close(fd)
-                else:
-                    path.mkdir()
-                    (path / "who").write_text(mine + "\n")
-                self.mine = mine
-                return True
-            except FileExistsError:
-                seen = hold_text(path)  # read before its age: a hold taken since is then too young to drop
-                try:
-                    if time.time() - path.stat().st_mtime > self.stale:
-                        drop_if(path, seen)
-                        continue
-                except FileNotFoundError:
-                    continue
-                return False
-
-    @staticmethod
-    def holder(path: Path) -> str:
-        """`<who> since <time>`, read from a held lock."""
-        return since(hold_text(path))
-
-    def held_by(self) -> str:
-        """`e2e or e2e2, held by <who> since <time> and <who> since <time>`."""
-        return f"{' or '.join(self.names)}, held by " + " and ".join(self.holder(p) for p in self.paths)
-
-    def take(self, end: float | None = None) -> str | None:
-        """None once it holds a lock; past `end` (`wait_minutes` from now: a part's slots share it), the wait's text
-        (WAITED). Each new holder is said once."""
-        end, seen, first = end or time.monotonic() + self.wait_s, None, ""
-        while True:
-            for i, path in enumerate(self.paths):
-                if self.try_take(path):
-                    self.name, self.path = self.names[i], path
-                    if i:
-                        self.moved = f"{self.names[0]} held by {first}: ran on {self.name}"
-                        say(f"{self.tag}: {self.moved}")
-                    self.toucher = threading.Thread(target=self.fresh, daemon=True)
-                    self.toucher.start()
-                    return None
-                if i == 0:
-                    first = self.holder(path)
-            held = self.held_by()
-            if held != seen:
-                say(f"{self.tag}: waiting for {held}")
-                seen = held
-            left = end - time.monotonic()
-            if left <= 0:
-                return f"{self.wait_s / 60:g} min for {held}"
-            time.sleep(min(WAIT_S, left))  # a lock wait inside one foreground call, not a session polling
-
-    def fresh(self) -> None:
-        while not self.stop.wait(TOUCH_S):
-            try:
-                os.utime(self.path)
-            except OSError:
-                pass
-
-    def release(self) -> None:
-        if self.path:
-            self.stop.set()
-            if self.toucher:
-                self.toucher.join()
-            if hold_text(self.path) == self.mine:  # only its own hold: one taken over since stays
-                drop(self.path)
-            self.path = None
-
-
-def since(text: str) -> str:
-    """`<who> since <time>` from a hold's text."""
-    who, _, at = (text.splitlines() or [""])[0].strip().partition(" ")
-    return f"{who} since {at}" if at else who or "someone"
+# The machine lock (`Lock`) and the helpers a slot shares with it are `lock.py`'s: a hand run takes the same lock.
 
 
 # ---------------------------------------------------------------- CPU admission
@@ -562,8 +402,8 @@ def fill(cmd: str, got: dict) -> str:
 
 
 def held_env(got: dict) -> dict | None:
-    """The part's environment: `CI_LOCK` and `CI_STACK` (as `fill`), and `CI_LOCK_HELD`, so a `lock.ps1`/`lock.sh` in
-    its command neither waits for the lock the gate holds nor frees it."""
+    """The part's environment: `CI_LOCK` and `CI_STACK` (as `fill`), and `CI_LOCK_HELD`, so a `tools/ci/lock.py` in its
+    command neither waits for the lock the gate holds nor frees it."""
     if not got.get("lock"):
         return None
     return {**os.environ, "CI_LOCK": got["lock"], "CI_LOCK_HELD": got["lock"], "CI_STACK": str(got["stack"])}
