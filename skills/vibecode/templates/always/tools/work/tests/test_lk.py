@@ -118,7 +118,7 @@ class Tail(Base):
 
 
 class Look(Base):
-    def test_groups_hits_by_file_under_their_declaration_and_merges_windows(self):
+    def test_groups_hits_by_file_under_their_declaration_and_merges_spans(self):
         commit(self.repo, {"web/a.ts": "export function draw(value: number) {\n  return value;\n}\n"})
         code, out, _ = run("look", "value", "--repo", self.repo, "-C", "1")
         self.assertEqual(code, 0)
@@ -175,10 +175,10 @@ class Look(Base):
                 self.assertEqual((code, out), (2, []))
                 self.assertIn(said, err)
 
-    def test_windows_that_touch_are_one_and_a_gap_keeps_them_two(self):
-        self.assertEqual(lk.windows([3, 8], 2, 20), [[1, 10]])
-        self.assertEqual(lk.windows([3, 9], 2, 20), [[1, 5], [7, 11]])
-        self.assertEqual(lk.windows([19], 2, 20), [[17, 20]])
+    def test_spans_that_touch_are_one_and_a_gap_keeps_them_two(self):
+        self.assertEqual(lk.spans([3, 8], 2, 20), [[1, 10]])
+        self.assertEqual(lk.spans([3, 9], 2, 20), [[1, 5], [7, 11]])
+        self.assertEqual(lk.spans([19], 2, 20), [[17, 20]])
 
 
 class SameDiff(Base):

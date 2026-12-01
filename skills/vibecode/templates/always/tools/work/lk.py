@@ -3,7 +3,7 @@
 size. Run it from the worktree: `python3 -I tools/work/lk.py <command>`.
 
 `lk look <pattern|symbol> [--in <path>...] [-C N] [-i] [--count|--flat]`: the `git grep -E` hits grouped by file, each
-window of N lines (2) under its declaration (`tools/work/map.py`'s outline), windows that touch merged. A bare name is
+window of N lines (2) under its declaration (`tools/work/map.py`'s outline), two that touch merged. A bare name is
 a symbol: its declarations first (`map.py --find`), then its uses as a whole word. A pattern that starts with `-` goes
 after `--`. A cut answer starts with the hits per file (10 files); `--count`: only those; `--flat`: `file:line: text`
 rows, cut at 30 lines. Every cut answer stays under 4 KB.
@@ -190,7 +190,7 @@ def label_at(decls: list, hit: int, low: int) -> tuple[str, int] | None:
     return got
 
 
-def windows(hits: list[int], context: int, count: int) -> list[list[int]]:
+def spans(hits: list[int], context: int, count: int) -> list[list[int]]:
     found: list[list[int]] = []
     for hit in sorted(hits):
         low, high = max(1, hit - context), min(count, hit + context)
@@ -212,7 +212,7 @@ def file_rows(repo: Path, rel: str, hits: set[int], context: int) -> list[tuple[
         except (SyntaxError, ValueError, UnicodeDecodeError):
             decls = []
     rows, last = [(f"== {rel} ({len(hits)} hits)", 0, rel)], None
-    for low, high in windows(list(hits), context, len(lines)):
+    for low, high in spans(list(hits), context, len(lines)):
         label = label_at(decls, min(h for h in hits if low <= h <= high), low)
         if label and label != last:
             rows.append((f"  -- {label[0]} (:{label[1]})", 0, rel))
