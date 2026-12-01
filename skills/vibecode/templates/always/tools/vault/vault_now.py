@@ -4,7 +4,7 @@
 python -I -X utf8 tools/vault/vault_now.py [--src <checkpoint>] [--vault <dir>] [--trees <dir>] [--if-changed]   (exit 0)
 
 Defaults: `<main tree>/.work/coordinator-now.md`, `<main tree>/.work/vault` and the lanes' worktrees `<main tree>-wt`
-(the main tree by `git rev-parse --git-common-dir`, as vaultify finds it; `tools/work/new-lane.ps1` makes the
+(the main tree by `git rev-parse --git-common-dir`, as vaultify finds it; `tools/work/lane.py` makes the
 worktrees there). Meant for a no-model shell automation every 2 minutes, with `--if-changed`.
 
 Reads the checkpoint's job tables (a header with a Batch column and a Next or State column; any other table is skipped),

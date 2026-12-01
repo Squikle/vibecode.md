@@ -42,7 +42,7 @@ Then merge what waits (the loop's merge step), and spawn the executors from the 
 
 - **Built work goes first** (`PLANNING.md` "The order"); **every report flags a built branch more than 1 day or 200 commits behind `main`**, with its reason.
 - Top-down. A row runs in parallel with the running ones only if its "Same files as" and "Depends on" name none of them. Batches that build on each other go to one executor as a chain, each branch cut from the one before.
-- One worktree per lane: `pwsh -File tools/work/new-lane.ps1 -Name <lane> -Branch <id> -From <base>`. It links the shared dependency folders.
+- One worktree per lane: `python3 -I tools/work/lane.py new <lane> <id> --from <base> --link <dependency folder>` (one `--link` each). It links the shared dependency folders.
 - Effort per batch: medium when the spec is precise; high for a spike, a measurement, a camera/timing/perf bug's reproduction, or "design". A fix that changes what the owner sees or the timing/UX feel gets a per-step test seen red first, and a second look.
 
 ## The loop per batch
@@ -118,4 +118,4 @@ Look for cuts in tokens or time that keep every check. Ids are in your log.
 
 - **"Wrap up":** tell every session to commit its WIP, write next steps in its ledger and start nothing new; then write `.work/RESUME.md`: per batch its branch, head, state and next step; per machine what runs; "first actions" for the next coordinator.
 - **The plan's usage limit stops every session.** After the reset the owner types `continue`; you resume each session with: "resume from your progress file and `git status`; check for a half-done edit and a stale lock". First do "Start", and check `core.bare` is `false`.
-- Before `git worktree remove`, unlink any linked dependency folder (remove the link only, never a recursive delete through it).
+- A finished lane goes with `python3 -I tools/work/lane.py remove <lane> --link <dependency folder>`: it unlinks first, then `git worktree remove`; never a recursive delete through a link.
