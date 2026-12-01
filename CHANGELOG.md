@@ -6,6 +6,14 @@ Versions are git tags on this repository. `deploy.py` never overwrites a file, s
 
 ### New
 
+- **`/vibecode lite`: one hidden card, no docs.** For any folder, new or with code (offered first where code is):
+  `deploy.py --lite` writes `.opencode/skills/this-project/SKILL.md` and nothing else; OpenCode lists its description
+  (at most 157 B, under 100 tokens a request) and loads it on use. `--lite-check` prints its sizes against the caps
+  (description 157 B, card 4 KB, its folder 20 KB); `--lite-detach` removes it. A full deploy over a card takes its
+  project and idea (not asked again), keeps it, and names its path in the product lead's prompt (the kit's roles deny
+  the skill tool). A full deploy now prints a ⚠️ line where the project's own `AGENTS.md` keeps the kit's rules out,
+  or where the kit's `AGENTS.md` makes OpenCode stop reading the project's `CLAUDE.md`. Upgrade: merge
+  `scripts/deploy.py`, `SKILL.md`, `templates/lite/` and `templates/always/docs/PROMPTS.md`'s product lead line.
 - **Coordinator audit, two more checks** (team): `coord-audit.py` now flags lanes started from a spec or row that never query the knowledge map (`lanes querying kmap`, seed: at least half), and tracked changes in the worktree that has `main` out (`main tree dirty`; a git error trips, never reads as clean). Children now count by their root session's folder too, so lanes spawned in the home folder are no longer missed. Upgrade: merge `team/tools/work/coord-audit.py` and its test; `docs/workflow/telemetry.md` section 5.
 
 ### Changed or broken
