@@ -39,7 +39,7 @@ CASES = [  # tool, input, (class, file)
     ("shell", {"command": "git diff a1..b2 -- tools/ci/gate.py"}, ("git", None)),
     ("shell", {"command": "python3 -I tools/work/lk.py test tools/work/tests"}, ("tests", None)),
     ("shell", {"command": "python3 -m unittest discover -s tools/work/tests"}, ("tests", None)),
-    ("shell", {"command": "git grep -n crumbScale -- web/src"}, ("search", None)),
+    ("shell", {"command": "git grep -n cellSize -- web/src"}, ("search", None)),
     ("shell", {"command": "rg FAIL x.log"}, ("search", None)),
     ("shell", {"command": "python3 tools/work/map.py web/src/scene/x.ts"}, ("map", None)),
     ("shell", {"command": "git diff main...HEAD --stat"}, ("git", None)),
@@ -112,13 +112,13 @@ class Reads(unittest.TestCase):
                 ("s0", "builder", "Lane kmap-2 12", LANE),          # merged, never gated (a warm session): left out
                 ("s1", "builder", "Lane kmap-2 12", LANE * 2 + gate),
                 ("s2", "builder", "Lane open-one 13", LANE + gate),  # not merged: left out
-                ("s3", "builder", "TFX2: tooling-fixes-2 (row 236)", LANE + gate),
+                ("s3", "builder", "TF2: tools-fix-2 (row 14)", LANE + gate),
                 ("s4", "reviewer", "REV1", small * 4),               # older reviewer, 12 calls
                 ("s5", "reviewer", "REV2", small),                   # newest reviewer, under 10 calls: skipped
             ], now)
             db = reads.connect(Path(tmp) / "o.db")
             try:
-                picked = reads.pick(db, since=now - 1000, lanes=10, merged={"kmap-2", "tooling-fixes-2"})
+                picked = reads.pick(db, since=now - 1000, lanes=10, merged={"kmap-2", "tools-fix-2"})
                 self.assertEqual([s["id"] for s in picked], ["s3", "s1", "s4"])
                 out = reads.report(db, picked, top=5)
                 self.assertEqual(reads.one(db, "s4", "REV1")["role"], "reviewer")
