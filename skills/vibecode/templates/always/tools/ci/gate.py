@@ -12,7 +12,7 @@ names the parts (test kinds), their commands, the paths that trigger each and wh
 Verdicts: GREEN, KNOWN-RED (every red listed in known-reds.json, or green alone 2 of 2; 3 of 3 for a listed flake),
 NEW-RED, BUSY (a heavy part skipped: the machine is busy), WAITED (a lock or a CPU slot stayed taken `wait_minutes`:
 nothing ran), ERROR (the gate or a runner broke). Exit 0 only for the
-first two. Stdlib only; Windows, macOS and Linux. Unknown arguments are an error (argparse), never guessed."""
+first two. `run` while a gate of the same commit and mode lives: one RUNNING line, exit 4, its logs left whole. Stdlib only; Windows, macOS and Linux. Unknown arguments are an error (argparse), never guessed."""
 import sys
 if sys.version_info < (3, 10):
     print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
@@ -44,6 +44,7 @@ NO_WINDOW = 0x08000000 if WINDOWS else 0
 DRAIN_S = 10  # after a timeout's kill, the longest wait for the dead tree's pipes to close
 QUIET_LINES = 15
 SHIPPABLE = ("GREEN", "KNOWN-RED")
+EXIT_LIVE = 4  # `run` while a gate of its folder lives: refused, nothing made, wiped or written
 VERDICTS = ("GREEN", "KNOWN-RED", "BUSY", "WAITED", "NEW-RED", "ERROR")  # the worst found wins
 DEFAULTS = {"base": "", "lock_minutes": 50, "wait_minutes": 180, "parts": [], "busy": {"processes": []},
             "docs_only": ["docs/*", "*.md"], "ship": {}, "cpu_slots": 3, "cpu_max": 90, "software_slots": 1}
@@ -732,17 +733,69 @@ def show(r: dict, quiet: bool) -> str:
     return "\n".join(lines)
 
 
-def do_run(config: dict, plan: dict, keep: bool) -> dict:
-    sha, started = plan["sha"], time.monotonic()
-    name = sha[:8] + (".only" if plan["mode"] == "only" else "")
-    logs = out_dir(config) / name
-    if logs.exists():
-        shutil.rmtree(logs, ignore_errors=True)
+def logs_of(config: dict, plan: dict) -> Path:
+    """A run's folder: `.work/ci/<sha8>`, or `<sha8>.only` for a `--only` run."""
+    return out_dir(config) / (plan["sha"][:8] + (".only" if plan["mode"] == "only" else ""))
+
+
+def take(logs: Path) -> bool:
+    """`run`'s mark of its folder: `gate.pid` with this pid (and `OPENCODE_SESSION_ID`: whose gate; coord-beat drops
+    the waits of a gate whose pid is gone), made exclusively, so of two runs of one commit one gets it. False while
+    the mark's gate lives (`live`): nothing made, wiped or written. A dead gate's mark is replaced once; a run that
+    took it in between wins."""
+    pid = logs / "gate.pid"
+    sid = os.environ.get("OPENCODE_SESSION_ID", "")
     logs.mkdir(parents=True, exist_ok=True)
+    for attempt in range(2):
+        try:
+            fd = os.open(pid, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
+        except FileExistsError:
+            try:
+                text = pid.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                return False
+            if attempt or live(pid, text):
+                return False
+            pid.unlink(missing_ok=True)
+            continue
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(f"pid {os.getpid()}\n" + (f"session {sid}\n" if sid else ""))
+        return True
+    return False
+
+
+def refused(logs: Path, sha: str) -> str:
+    """The one line of a `run` refused by `take`: the live gate's pid and since when, and what to run instead."""
+    pid = logs / "gate.pid"
+    try:
+        found, at = PID.search(pid.read_text(encoding="utf-8", errors="replace")), pid.stat().st_mtime
+    except OSError:
+        found, at = None, None
+    since = time.strftime("%H:%M:%S", time.localtime(at)) if at is not None else "?"
+    return (f"GATE {sha[:8]} RUNNING - a gate of this commit runs (pid {found.group(1) if found else '?'}, since "
+            f"{since}): its logs are {logs}; `gate.py status {sha[:8]}` once it ends")
+
+
+def clear(logs: Path) -> None:
+    """An earlier run's files go before this run writes; its own mark (`take`) stays."""
+    for old in logs.iterdir():
+        if old.name == "gate.pid":
+            continue
+        if old.is_dir() and not old.is_symlink():
+            shutil.rmtree(old, ignore_errors=True)
+        else:
+            old.unlink(missing_ok=True)
+
+
+def do_run(config: dict, plan: dict, keep: bool) -> dict:
+    """The run itself, its folder's mark already taken (`take`)."""
+    sha, started = plan["sha"], time.monotonic()
+    logs = logs_of(config, plan)
+    name = logs.name
+    logs.mkdir(parents=True, exist_ok=True)
+    clear(logs)
     (logs / "plan.txt").write_text(describe(plan) + "\n", encoding="utf-8")
     SAY_LOG[:] = [logs / "gate.log"]
-    sid = os.environ.get("OPENCODE_SESSION_ID", "")  # whose gate; coord-beat drops the waits of a gate whose pid is gone
-    (logs / "gate.pid").write_text(f"pid {os.getpid()}\n" + (f"session {sid}\n" if sid else ""), encoding="utf-8")
     tree = export(sha, config)
     parts = []
     try:
@@ -1018,6 +1071,10 @@ def main(argv=None) -> int:
     if a.cmd == "plan":
         print(json.dumps(plan, indent=1) if a.json else printable(describe(plan)))
         return 0
+    logs = logs_of(config, plan)
+    if not take(logs):  # a second run would wipe the live one's logs and its mark
+        print(printable(refused(logs, sha)))
+        return EXIT_LIVE
     result = do_run(config, plan, a.keep)
     print(printable(show(result, quiet=plan["mode"] == "only")))
     return 0 if result["verdict"] in SHIPPABLE else 1

@@ -45,7 +45,8 @@ python3 tools/ci/gate.py run <sha> --stack 2     # each locked part on the 2nd l
   Remote parts take none. Why: too many gates at once turn into timeout reds (`gate.py`).
 - **Waits on record:** each wait and each command's start (`$ <part>`) also go to `.work/ci/<sha8>/gate.log`, the
   gate's pid (and `OPENCODE_SESSION_ID`) to `gate.pid`; `coord-beat.py` shows the live ones as its `waiting:` line,
-  never those of a gate whose pid is gone. Console lines print on any code page (`?` for what it lacks).
+  never those of a gate whose pid is gone. That mark is taken exclusively: a second `run` of the same commit and
+  mode while it lives prints one `RUNNING` line and exits 4, the live gate's logs left whole. Console lines print on any code page (`?` for what it lacks).
 - **Stacks:** a part whose `lock` is a list (`["e2e", "e2e2"]`: two copies of a test stack) takes the first free one,
   first tried first (`MOVED e2e: e2e held by ...: ran on e2e2` under the line); both held, the first freed. `{lock}`
   and `{stack}` (1, 2) in its commands, and `CI_LOCK`/`CI_STACK`, say which it got. `--stack N` pins the Nth (a part
