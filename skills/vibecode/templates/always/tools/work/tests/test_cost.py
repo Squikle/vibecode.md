@@ -17,7 +17,7 @@ spec.loader.exec_module(cost)
 
 NOW = 1_764_590_400_000  # 2025-12-01 12:00 UTC, in ms
 HOUR = 3_600_000
-HOME = f"C:/w/{cost.role_data.main_work(HERE.parents[1]).parent.name}"  # this project's folder (roles.json `projects`)
+HOME = f"/w/{cost.role_data.main_work(HERE.parents[1]).parent.name}"  # this project's folder (roles.json `projects`)
 DENIED = 'Subagent depth limit reached (1). Increase "experimental.subagent_depth" to allow nested subagents.'
 
 
@@ -86,7 +86,7 @@ class Cost(unittest.TestCase):
         for extra, want in (
                 ({}, ["2 sessions", "steps 20", "read 3.00M med 5.00M max", "150k/step", "write 0.30M out 0.03M", "$4.00"]),
                 ({"b0": s("builder", 0, 2_000_000)}, ["3 sessions", "steps 10", "150k/step"]),  # 0 steps: out of per-step
-                ({"x1": s("builder", 50, 9_000_000, folder="C:/w/someone-else")}, ["2 sessions", "150k/step"])):  # theirs
+                ({"x1": s("builder", 50, 9_000_000, folder="/w/someone-else")}, ["2 sessions", "150k/step"])):  # theirs
             code, out = self.run_cost({**TWO, **extra})
             self.assertTrue(code == 0 and out[0].startswith("since ") and "(3d)" in out[0], out)
             b = line(out, "builder")
