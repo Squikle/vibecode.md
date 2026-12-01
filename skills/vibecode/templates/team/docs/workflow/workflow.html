@@ -168,7 +168,7 @@ flowchart TB
     <tr><td>Integrator (on a stop, short-lived)</td><td><code>{{M_INTEG}}</code></td><td>its brief, <code>.work/integrator-queue.md</code>, the batch's report; retires after ~4 merges or 150k</td></tr>
     <tr><td>Read helper, real-agent checks</td><td><code>{{M_HELPER}}</code></td><td>its brief</td></tr>
   </table>
-  <p style="margin-top:12px">Doc budgets (what each session pays at its start): <code>AGENTS.md</code> 10 KB, <code>docs/HANDOVER.md</code>, <code>docs/ARCHITECTURE.md</code> and <code>docs/PLANNING.md</code> 30 KB each (<code>docs/workflow/librarian.md</code>). Each role's start reads total at most 60 KB, held by <code>tools/work/check-docs.py</code>. The product lead and the architect retire at ~140k context, before auto-compaction (~150k) cuts their wide view; the next one starts from the docs.</p>
+  <p style="margin-top:12px">Doc budgets (what each session pays at its start): <code>AGENTS.md</code> 11 KB, <code>docs/HANDOVER.md</code>, <code>docs/ARCHITECTURE.md</code> and <code>docs/PLANNING.md</code> 30 KB each (<code>docs/workflow/librarian.md</code>). Each role's start reads total at most 60 KB, held by <code>tools/work/check-docs.py</code>. The product lead and the architect retire at ~140k context, before auto-compaction (~150k) cuts their wide view; the next one starts from the docs.</p>
 </section>
 <section id="knowledge">
   <h2>8. What relates, and how roles use their tools</h2>
