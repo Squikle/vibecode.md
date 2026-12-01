@@ -7,7 +7,9 @@ python3 -I -X utf8 tools/work/roles.py may <role> [--asked]    exit 0 (may spawn
     every spawn and asks the owner on a 1. A spent week's budget: with `budget_mode` `warn` (until `warn_until`, when
     set) it prints `over budget: <role> $X of $Y/week`, logs it to the main tree's
     `.work/telemetry/budget.log` and exits 0; with `block` it exits 1. Under the answer: `agent: <name>` (what a fresh
-    spawn takes; a resume keeps its own), and a warning when the role's provider failed on credits in the last 24 h
+    spawn takes; a resume keeps its own), and a warning when the role's provider failed on credits in the last 24 h.
+    It also exits 1, naming the fix, when the role's agent cannot start in this tree (spawn_check.py: its agent file
+    missing, or the coordinator kit not `main`'s)
 python3 -I -X utf8 tools/work/roles.py budget warn|block [--until YYYY-MM-DD]   switches that mode
 python3 -I -X utf8 tools/work/roles.py set <role> key=value ...  edits the registry, then regenerates; keys: mode
     (on|on-request|off), model (provider/id), effort, when, budget.run, budget.week, value.<n>.threshold
@@ -33,6 +35,7 @@ import time
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))  # `python3 -I` leaves it off
 import role_data  # noqa: E402
+import spawn_check  # noqa: E402
 
 ROOT = HERE.parents[1]
 REGISTRY = HERE / "roles.json"
@@ -391,6 +394,9 @@ def main(argv=None):
     if not rest:
         raise SystemExit("roles: may <role> [--asked]")
     code, why = may(reg, rest[0], "--asked" in rest, spend_now(db), lambda line: budget_log(line, root))
+    bad = spawn_check.problems(root, rest[0] if reg["roles"][rest[0]]["agent"].get("file") else None) if code == 0 else []
+    if bad:
+        code, why = 1, "\n".join([f"cannot spawn {rest[0]} here: {b}" for b in bad] + [f"fix: {spawn_check.fix(root)}"])
     print(why)
     if code != 2:
         r = reg["roles"][rest[0]]

@@ -383,12 +383,39 @@ class Cli(unittest.TestCase):
                 shutil.copyfile(src, dst)
         self.reg = str(self.tree / "tools/work/roles.json")
         self.no_db = ["--db", str(self.tmp / "none.db")]
+        self.git("init", "-q", "-b", "main")  # `may` checks the tree it runs in against `main` (spawn_check.py)
+        self.commit()
 
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def roles(self, *args):
         return run("--registry", self.reg, *args)
+
+    def git(self, *args):
+        subprocess.run(["git", "-C", str(self.tree), *args], check=True, capture_output=True)
+
+    def commit(self):
+        self.git("add", "-A")
+        self.git("-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-qm", "x")
+
+    def test_may_stops_when_the_agent_cannot_start_in_this_tree(self):
+        """Hermes `skipped_nonspawnable`: a missing or stale agent is no reason to fall back to `general`."""
+        role = next(n for n, r in REG["roles"].items() if r["agent"].get("file") and r["mode"] == "on"
+                    and (self.tree / ".opencode" / "agents" / f"{n}.md").is_file())
+        rc, out = self.roles(*self.no_db, "may", role)
+        self.assertTrue(rc == 0 and "fix: " not in out, out)
+        self.git("switch", "-q", "-c", "old")  # the session sits on `old` while `main` moves on in the kit
+        self.git("switch", "-q", "main")
+        (self.tree / "tools" / "work" / "new.py").write_text("", encoding="utf-8")
+        self.commit()
+        self.git("switch", "-q", "old")
+        rc, out = self.roles(*self.no_db, "may", role)
+        self.assertTrue(rc == 1 and "differs from main" in out and "fix: " in out, out)
+        self.git("switch", "-q", "main")
+        (self.tree / ".opencode" / "agents" / f"{role}.md").unlink()
+        rc, out = self.roles(*self.no_db, "may", role)
+        self.assertTrue(rc == 1 and f"no .opencode/agents/{role}.md" in out and "fix: " in out, out)
 
     def test_check_fails_on_a_spawned_role_the_registry_lacks(self):
         """A doc that spawns `a <role> (`{{M_*}}`)` names a role: one missing from the registry runs unguarded."""
