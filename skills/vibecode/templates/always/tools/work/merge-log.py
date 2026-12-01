@@ -13,10 +13,14 @@ merge's first parent against the files it changed, also logged in `.work/kmap/re
 candidates. Only when the MERGES file sits in a git checkout and the tool is there; `--no-recall` leaves it out.
 A failed measure is a `not measured (..)` bullet, never a refused entry.
 """
+import sys
+if sys.version_info < (3, 10):
+    print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
+    sys.exit(2)
+
 import argparse
 import datetime
 import subprocess
-import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # `python -I` leaves it off

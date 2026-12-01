@@ -6,7 +6,9 @@ Usage: python -I -X utf8 tools/work/union.py <file>   then check the result, `gi
 The file keeps its own line endings. A file with no conflict is left as it is.
 """
 import sys
-
+if sys.version_info < (3, 10):
+    print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
+    sys.exit(2)
 
 def union(s: str) -> str:
     while "<<<<<<< " in s:

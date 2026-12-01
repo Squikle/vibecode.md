@@ -30,6 +30,11 @@ A file seen in `--promote` sessions or more is PROMOTE: a patch-or-rework look b
 `--state <file>` remembers promoted files (JSON); each alerts once, as NEW. Exit 1 when a NEW promote is in the
 report (no `--state`: any promote), else 0. It prints a markdown report and writes nothing but `--state`.
 """
+import sys
+if sys.version_info < (3, 10):
+    print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
+    sys.exit(2)
+
 import argparse, collections, importlib.util, json, pathlib, re, subprocess, sys, time
 
 _spec = importlib.util.spec_from_file_location("friction", pathlib.Path(__file__).resolve().with_name("friction.py"))

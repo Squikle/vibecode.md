@@ -19,11 +19,15 @@ How a reviewer calls it (from the batch's worktree or the main tree):
     a file under "Not shown" only when a finding needs it: the `git diff` command on its line;
     the source around a hunk with `tools/work/map.py --find <name>` and a ranged read, never a whole file again.
     A commit, or a branch whose report is in another folder: add `--id <the .work folder>`; another base: `--base`."""
+import sys
+if sys.version_info < (3, 10):
+    print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
+    sys.exit(2)
+
 import argparse
 import json
 import re
 import subprocess
-import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent

@@ -18,6 +18,11 @@ Usage: python -I -X utf8 deploy.py --global [--force]
   ($XDG_CONFIG_HOME/opencode, else ~/.config/opencode) only where missing (--force: overwrite the kit's own files).
 - Never edits opencode.jsonc or cli.json: prints the cli.json lines and the config snippet instead.
 """
+import sys
+if sys.version_info < (3, 10):
+    print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
+    sys.exit(2)
+
 import json, os, pathlib, re, shutil, sys
 
 base = pathlib.Path(__file__).resolve().parent.parent / "templates"

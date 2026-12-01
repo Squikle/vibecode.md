@@ -13,6 +13,11 @@ A deploy is the ship's: `ship.deploy` from `tools/ci/ci.json` (the machine's `.w
 worktree, then `ship.health` must answer 200. Skipped: HEAD already deployed, or every file changed since the last good
 deploy matches `autodeploy_idle` (default: `docs_only` plus the tests and the repo's own tools). While it runs, a new move
 only marks `pending`: the running one deploys again. Files: `<main tree>/.work/deploy/` state.json, deploy.log, run.lock."""
+import sys
+if sys.version_info < (3, 10):
+    print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
+    sys.exit(2)
+
 import json, os, subprocess, sys, time, urllib.request
 from pathlib import Path
 

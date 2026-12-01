@@ -10,6 +10,11 @@ lessons (the checkpoint's `## Rules`, `.work/coordinator-now.md`, or `## N.` blo
 finding names the guard it lacks. The last line is the tier-2 hook: `TIER2 TRIP <n>: <checks>` when a check crosses
 its threshold (a model pass, when there is one, starts from `<out>/<date>.json`), else `TIER2 quiet`.
 """
+import sys
+if sys.version_info < (3, 10):
+    print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
+    sys.exit(2)
+
 import argparse
 import collections
 import json
@@ -17,7 +22,6 @@ import os
 import re
 import sqlite3
 import subprocess
-import sys
 import time
 from pathlib import Path
 

@@ -5,8 +5,12 @@ Each role file names what its session reads at its start, in its first ten lines
 `file#3` counts section `## 3.` only. A red is the librarian's job: cut a listed file or drop it from the list.
 A budget is raised only on the owner's word. Also red: "source project" in a brief, an agent file or helper.md.
 """
-import re
 import sys
+if sys.version_info < (3, 10):
+    print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
+    sys.exit(2)
+
+import re
 from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parents[2]

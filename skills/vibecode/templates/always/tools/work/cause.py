@@ -7,6 +7,11 @@ line of its lane's report. Used by merge-log.py (which refuses a text with no re
 `--from` is not given) and integrate.py (refuses early), so a batch nobody can trace back never merges.
 `try_in`: the ship's default `--try`, the Try of the batch's report.
 """
+import sys
+if sys.version_info < (3, 10):
+    print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
+    sys.exit(2)
+
 import re
 from pathlib import Path
 

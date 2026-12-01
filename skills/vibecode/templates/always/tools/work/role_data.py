@@ -11,13 +11,17 @@ else $0 for a local model; `kind` says which (`db`, `list`, `local`, `unknown`).
 
 `python -I -X utf8 tools/work/role_data.py prices`: the running server's anthropic list prices beside the file's.
 """
+import sys
+if sys.version_info < (3, 10):
+    print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
+    sys.exit(2)
+
 import json
 import os
 import pathlib
 import re
 import sqlite3
 import subprocess
-import sys
 import time
 
 HERE = pathlib.Path(__file__).resolve().parent

@@ -21,6 +21,11 @@ a send needs a claim < 75 min old (or one made < 75 min before the limit stop, f
 the session in its project's list, and no newer coordinator-titled
 session active since the claim. The message tells a wrong receiver to reply "not me".
 """
+import sys
+if sys.version_info < (3, 10):
+    print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
+    sys.exit(2)
+
 import argparse
 import datetime as dt
 import json
@@ -30,7 +35,6 @@ import platform
 import re
 import shutil
 import subprocess
-import sys
 import time
 import urllib.error
 import urllib.request

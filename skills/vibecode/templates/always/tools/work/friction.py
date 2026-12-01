@@ -29,6 +29,11 @@ opened before the fix, or a fix that did not take). Exit 1 when a NEW promote is
 promote), else 0, so an automation can alert. It prints a short markdown report to stdout and writes nothing but
 `--state`. Check a cluster against its sessions before fixing it: a count alone can be a false alarm.
 """
+import sys
+if sys.version_info < (3, 10):
+    print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
+    sys.exit(2)
+
 import argparse, collections, json, os, pathlib, re, shutil, sqlite3, subprocess, sys, time
 
 # Known traps: (name, line regex, command regex or None, the fix in one line). First match wins.

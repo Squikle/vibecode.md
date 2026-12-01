@@ -13,6 +13,11 @@ whole context to learn nothing (one blocking wait on a launched run is not count
 greps count `git grep` too. A review pack (`pack*.md`) is read whole on purpose: never a "big" line. Check a smell against the export
 before fixing it: a count alone can be a false alarm. It prints to stdout and writes nothing.
 """
+import sys
+if sys.version_info < (3, 10):
+    print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
+    sys.exit(2)
+
 import collections, json, pathlib, re, shutil, subprocess, sys, time
 
 KINDS = [("wait/poll", r"wait-process|start-sleep|get-process|\bsleep \d|\bwait \$"),

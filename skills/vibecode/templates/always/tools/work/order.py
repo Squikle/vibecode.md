@@ -17,10 +17,14 @@ Usage: python -I -X utf8 tools/work/order.py word "<the owner's words, verbatim>
   back). Exit 1 on any; the coordinator runs it after another session's backlog commit and on each PLANNED.
 `--root <dir>` (default: two folders up), `--backlog <file>`, `--log <file>` for tests. Unknown arguments: exit 2.
 """
+import sys
+if sys.version_info < (3, 10):
+    print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
+    sys.exit(2)
+
 import argparse
 import difflib
 import re
-import sys
 import time
 from pathlib import Path
 

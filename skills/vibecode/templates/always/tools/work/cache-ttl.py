@@ -6,10 +6,14 @@ Counts each assistant turn with over 30k of context that follows a gap; cold = t
 This is how the keep-alive interval was chosen (OPTIMIZATIONS.md): measure your own provider before changing it.
 Reads `opencode session export`, writes nothing.
 """
+import sys
+if sys.version_info < (3, 10):
+    print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
+    sys.exit(2)
+
 import json
 import shutil
 import subprocess
-import sys
 
 BUCKETS = ["<5m", "5-15m", "15-60m", ">60m"]
 OPENCODE = shutil.which("opencode") or "opencode"  # Windows: `opencode.cmd`, which a list without a shell misses

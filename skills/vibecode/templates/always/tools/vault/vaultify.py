@@ -23,6 +23,11 @@ from git like every doc (a bad line is a miss); the local ones default to the ma
 Then `mesh/`, the knowledge map of the same rev (`mesh`: `tools/kmap/kmap.py export --rev`, every note regenerated;
 `--mesh`; the JSON line's `mesh` says what it wrote and its seconds, or one word on an error).
 """
+import sys
+if sys.version_info < (3, 10):
+    print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
+    sys.exit(2)
+
 import argparse, datetime, io, json, os, re, subprocess, sys, tarfile, tempfile, time
 from pathlib import Path
 

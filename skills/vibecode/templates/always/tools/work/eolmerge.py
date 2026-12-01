@@ -7,8 +7,12 @@ other LF, so git sees every line as changed. Ours is HEAD; each side is read fro
 `git merge-file --union` (both sides' lines kept, no markers), and the result written back with HEAD's line ending.
 Prints `<file> <n> lines, <u> unique`: a drop in unique lines means a row was lost. Never for code: a union of two
 code edits is not a merge. Unknown arguments are an error."""
-import subprocess
 import sys
+if sys.version_info < (3, 10):
+    print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
+    sys.exit(2)
+
+import subprocess
 import tempfile
 from pathlib import Path
 

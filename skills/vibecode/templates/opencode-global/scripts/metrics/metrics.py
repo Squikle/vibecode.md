@@ -18,6 +18,11 @@ $XDG_DATA_HOME/metrics, else ~/.local/share/metrics:
 Weighted units = in + 1.25 cache write + 0.1 cache read + 5 out (API price ratios, not a plan's real formula).
 Weeks start at the reset the pacer reports. The page is a view, rewritten each run; its charts are the Obsidian
 "Charts" plugin's code blocks (plain text elsewhere)."""
+import sys
+if sys.version_info < (3, 10):
+    print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
+    sys.exit(2)
+
 import argparse, glob, json, os, socket, sqlite3, subprocess, sys, time
 from collections import defaultdict
 from datetime import datetime, timedelta

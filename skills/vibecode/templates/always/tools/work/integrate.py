@@ -14,6 +14,11 @@ Usage (from main's worktree): python -I -X utf8 tools/work/integrate.py <branch>
 - Numbers each `| NEW |` decision in docs/DECISIONS.md after the highest number.
 - Commits the merge: "Merge <branch>: <ids>."
 """
+import sys
+if sys.version_info < (3, 10):
+    print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
+    sys.exit(2)
+
 import argparse, json, pathlib, re, shutil, subprocess, sys, tempfile
 
 # Parsed before anything runs: a `-h` once read as a branch name and the merge went on.

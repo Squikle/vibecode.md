@@ -22,6 +22,11 @@ job `gate`; IDLE_MIN with no trace and no clock makes a building, reviewing or g
 `--if-changed` exits early when the checkpoint, this script, the vault's last build (`.vaultify/build.json`), Now.md's
 existence and each job's (state, Seen) are as they were (`.vaultify/now.json`). Every run adds one line to `vault-now.log`.
 vaultify never deletes Now.md, keeps it out of its manifest, and embeds it in the hub (`![[Now]]`)."""
+import sys
+if sys.version_info < (3, 10):
+    print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
+    sys.exit(2)
+
 import argparse, hashlib, json, os, re, subprocess, sys, time
 from pathlib import Path
 

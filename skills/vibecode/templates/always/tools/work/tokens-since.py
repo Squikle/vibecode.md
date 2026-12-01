@@ -7,11 +7,15 @@ start every 5 hours from `--anchor` (an hour in UTC, default 2: what one account
 provider's usage page show your real reset, so pass `--since` when they differ). Reads `opencode session export`,
 writes nothing.
 """
+import sys
+if sys.version_info < (3, 10):
+    print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
+    sys.exit(2)
+
 import datetime
 import json
 import shutil
 import subprocess
-import sys
 
 COMPACT_AT = 125_000
 OPENCODE = shutil.which("opencode") or "opencode"  # Windows: `opencode.cmd`, which a list without a shell misses

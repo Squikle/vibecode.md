@@ -52,10 +52,14 @@ usage, 3 an ambiguous topic (candidates listed, never a guess), 4 not found (nea
 Standard library only; writes only the cache (with `recall.jsonl`, `candidates.jsonl`, `review.json`),
 `docs/kmap/reviewed.md` on `candidates --accept/--reject`, and the vault folder you name.
 """
+import sys
+if sys.version_info < (3, 10):
+    print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
+    sys.exit(2)
+
 import argparse
 import os
 import re
-import sys
 import time
 from pathlib import Path
 

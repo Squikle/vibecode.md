@@ -37,8 +37,8 @@ If they picked a second machine, ask one more question-tool call: its ssh host a
 
 ## 4. Probe the machines (one shell call each, short output)
 
-- **This machine:** OS, CPU cores, RAM, GPU (`nvidia-smi --query-gpu=name,memory.total --format=csv,noheader` if present), and the versions of `git`, `docker`, `node`, `python`, `pwsh`. Note what is missing; don't install anything.
-- **Second machine:** `ssh -o ConnectTimeout=8 <host> "uname -a; (nproc || sysctl -n hw.ncpu); (free -g | head -2 || sysctl -n hw.memsize); git --version; docker --version; node --version; python3 --version"`. Unreachable: say so, keep `remote` on, and mark it "not verified" in `docs/MACHINES.md`.
+- **This machine:** OS, CPU cores, RAM, GPU (`nvidia-smi --query-gpu=name,memory.total --format=csv,noheader` if present), the versions of `git`, `docker`, `node`, and Python by `python3 -c "import sys; print(sys.version_info[:2])"` (run it, never look the name up: a stub counts as missing). Note what is missing; don't install anything. **Python decides before any deploy:** under `(3, 10)`, say "needs Python 3.10 or later, found <version>: install it as `python3`"; no answer, say README's Install step for `python3`. Either way deploy nothing until it answers 3.10 or later.
+- **Second machine:** `ssh -o ConnectTimeout=8 <host> "uname -a; (nproc || sysctl -n hw.ncpu); (free -g | head -2 || sysctl -n hw.memsize); git --version; docker --version; node --version; python3 -c 'import sys; print(sys.version_info[:2])'"`. Unreachable: say so, keep `remote` on, and mark it "not verified" in `docs/MACHINES.md`.
 - **Executor count:** start from the scale (Team 3, Fleet 6, Solo 1). Lower it to cores/4 on the busiest machine, and to 3 under a usage cap. One line of reasoning in the answers file.
 
 ## 5. Models and effort

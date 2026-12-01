@@ -36,12 +36,16 @@ flag), else 0, so a no-model automation can alert. `--log <file>` appends each N
 to check a flag before acting on it (counts are upper bounds until a rule's precision is checked). It prints markdown
 to stdout and writes nothing but `--state` and `--log`. The rungs from a flag to a fix: docs/workflow/telemetry.md.
 """
+import sys
+if sys.version_info < (3, 10):
+    print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
+    sys.exit(2)
+
 import argparse
 import collections
 import json
 import pathlib
 import re
-import sys
 import time
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -171,7 +175,8 @@ class Scan:
     def offmap(self, seen_dir):
         """Per role: reads in sessions that asked the map, and those of a file it never returned."""
         for sid, paths in self.read_paths.items():
-            f = seen_dir / f"{re.sub(r'[^\w-]', '', sid)}.json" if seen_dir else None
+            name = re.sub(r'[^\w-]', '', sid)  # outside the f-string: a backslash in its braces is 3.12's
+            f = seen_dir / f"{name}.json" if seen_dir else None
             if not f or not f.is_file():
                 continue
             try:

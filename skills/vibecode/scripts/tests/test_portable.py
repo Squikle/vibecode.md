@@ -3,6 +3,7 @@
 The scan: every tracked line that names one OS's shell, paths or process calls is a place to look, not a fault (a
 README line that names Windows counts too). A file may hold such lines only as many as `ALLOWED` lists: a new one
 fails, and so does a count that fell, until the table falls with it."""
+import ast
 import re
 import subprocess
 import unittest
@@ -140,6 +141,41 @@ class Scan(unittest.TestCase):
 
     def test_no_shell_script_is_tracked(self):
         self.assertEqual([f for f in tracked() if f.startswith("skills/vibecode/") and f.endswith((".ps1", ".sh"))], [])
+
+
+def entry_tools() -> list[str]:
+    """The kit's tools a person or a session runs: a `__main__` line, or a module no other tool imports."""
+    files = [f for f in tracked() if f.startswith("skills/vibecode/") and f.endswith(".py") and "/tests/" not in f]
+    trees = {f: ast.parse((REPO / f).read_text(encoding="utf-8")) for f in files}
+    imported = set()
+    for tree in trees.values():
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                imported |= {a.name.split(".")[0] for a in node.names}
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                imported.add(node.module.split(".")[0])
+    return [f for f in files if "__main__" in (REPO / f).read_text(encoding="utf-8") or Path(f).stem not in imported]
+
+
+class Floor(unittest.TestCase):
+    """Python 3.10 is the floor: an older python3 (the Mac's own is 3.9) gets one line and exit 2, not a traceback."""
+
+    def test_each_entry_tool_checks_the_version_before_any_other_import(self):
+        late = []
+        for rel in entry_tools():
+            text = (REPO / rel).read_text(encoding="utf-8")
+            try:
+                ast.parse(text, feature_version=(3, 9))  # the guard runs only if 3.9 can parse the file
+            except SyntaxError as e:
+                late.append(f"{short(rel)}:{e.lineno}: 3.9 cannot parse it")
+                continue
+            imports = [n for n in ast.parse(text).body if isinstance(n, (ast.Import, ast.ImportFrom))
+                       and not (isinstance(n, ast.ImportFrom) and n.module == "__future__")]
+            guard = text.find("if sys.version_info < (3, 10):")
+            first = imports[1].lineno if len(imports) > 1 else 10 ** 6
+            if guard < 0 or text[:guard].count("\n") + 1 > first:
+                late.append(f"{short(rel)}: no version guard before its imports")
+        self.assertEqual(late, [])
 
 
 if __name__ == "__main__":

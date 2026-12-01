@@ -11,10 +11,14 @@ count still shows, then `+ also in: ...` and `+K more (--all)`.
 archive folders, e.g. `docs/research`). `--rev <rev>` reads a git revision; the default is the worktree as it is,
 uncommitted docs too. Stdlib only; prints to stdout, writes nothing; exit 1 when a term or a section is not found.
 """
+import sys
+if sys.version_info < (3, 10):
+    print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
+    sys.exit(2)
+
 import argparse
 import re
 import subprocess
-import sys
 from dataclasses import dataclass
 from pathlib import Path
 

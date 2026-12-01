@@ -14,6 +14,11 @@ A hook that is not ours is moved to `<name>.vault-chained` and run first, with g
 When that slot is taken the install refuses and changes nothing. `remove` deletes ours and puts the chained one back.
 Default vault: `<main tree>/.work/vault` (the parent of the git common dir). `print` shows the plan and writes nothing.
 """
+import sys
+if sys.version_info < (3, 10):
+    print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
+    sys.exit(2)
+
 import argparse, io, json, os, subprocess, sys, time, traceback
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path

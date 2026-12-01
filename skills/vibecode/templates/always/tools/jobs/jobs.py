@@ -13,12 +13,16 @@ python -I -X utf8 tools/jobs/jobs.py run <job>          runs one job now (what t
 Run `sync` from the checkout the jobs should run from (the main tree, or the worktree that holds `main`):
 its path goes into each command. The outputs go to the main tree's `.work` (`{work}`).
 """
+import sys
+if sys.version_info < (3, 10):
+    print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
+    sys.exit(2)
+
 import json
 import os
 import pathlib
 import shutil
 import subprocess
-import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parents[1]

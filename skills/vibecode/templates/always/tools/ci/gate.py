@@ -13,6 +13,11 @@ Verdicts: GREEN, KNOWN-RED (every red listed in known-reds.json, or green alone 
 NEW-RED, BUSY (a heavy part skipped: the machine is busy), WAITED (a lock or a CPU slot stayed taken `wait_minutes`:
 nothing ran), ERROR (the gate or a runner broke). Exit 0 only for the
 first two. Stdlib only; Windows, macOS and Linux. Unknown arguments are an error (argparse), never guessed."""
+import sys
+if sys.version_info < (3, 10):
+    print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
+    sys.exit(2)
+
 import argparse
 import ctypes
 import datetime
@@ -25,7 +30,6 @@ import re
 import shutil
 import signal
 import subprocess
-import sys
 import time
 import urllib.request
 import xml.etree.ElementTree as ET

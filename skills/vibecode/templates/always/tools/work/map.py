@@ -13,10 +13,14 @@ prints `not found` with the names that hold it, and the exit code is 1. Use it i
 TypeScript and JavaScript are read by pattern (a declaration at the start of a line, a method at two spaces in a class or an
 interface), Python by `ast`. It prints to stdout and writes nothing; its output is never committed.
 """
+import sys
+if sys.version_info < (3, 10):
+    print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
+    sys.exit(2)
+
 import ast
 import os
 import re
-import sys
 from pathlib import Path
 
 SOURCES = {".ts", ".tsx", ".js", ".jsx", ".mjs", ".py"}

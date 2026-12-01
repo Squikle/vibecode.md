@@ -14,12 +14,16 @@ The coordinator is `--parent`, else `$OPENCODE_SESSION_ID` when that session has
 session titled "coordinator". Unknown arguments are an error."""
 from __future__ import annotations
 
+import sys
+if sys.version_info < (3, 10):
+    print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
+    sys.exit(2)
+
 import json
 import os
 import re
 import sqlite3
 import subprocess
-import sys
 import tempfile
 import time
 from pathlib import Path
