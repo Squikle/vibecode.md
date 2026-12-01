@@ -114,7 +114,7 @@ the test has been green for two full gates.
 ## Set up a machine
 
 **Docker-native (the default for a new project):** the gate's parts run in one `ci` image, the same on every host.
-1. Install Docker Desktop (or Docker Engine) and Python 3.11 or later (`python3` on macOS and Linux).
+1. Install Docker Desktop (or Docker Engine) and Python 3.10 or later (`python3`).
 2. Add a `Dockerfile.ci` with the toolchain and a `docker-compose.ci.yml` beside it:
    ```yaml
    services:
