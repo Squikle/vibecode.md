@@ -297,8 +297,10 @@ In a project that has code already, `/vibecode` offers **lite** first; `/vibecod
 Lite writes one hidden file, `.opencode/skills/this-project/SKILL.md` (the card: what the project is, how to run and
 test it, where things are, its decisions), and nothing else: no root file, no docs, no `.gitignore` line, no
 new repository. It looks at the folder itself (at most 15 files and 40 KB) or takes your description, shows the card's
-parts and writes them only on your "save". OpenCode lists the card's description to every session (under 100 tokens a
-request) and loads the card when a session works there. The card lives in git (committed alone) or on this machine only
+parts and writes them only on your "save". OpenCode lists the card's description to every session whose agent may use
+skills (under 100 tokens a request) and loads the card when a session works there. An agent whose permissions deny
+`skill` for `*` gets no list and never sees the card: allow `this-project` for it by name (the attach names such
+agents). The card lives in git (committed alone) or on this machine only
 (a line in `.git/info/exclude`). `/vibecode` again in that folder: update the card, grow into the full kit (nothing
 asked twice; the card stays), or detach. Its sizes: `deploy.py --lite-check <folder>`.
 
