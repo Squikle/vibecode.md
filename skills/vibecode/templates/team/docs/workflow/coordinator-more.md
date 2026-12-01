@@ -5,7 +5,7 @@ The details behind `coordinator.md`'s pointers: read a section once when one poi
 ## 1. Session care
 
 - **Merges and reviews before new builders:** a `READY TO MERGE` gets its integrator and a `READY FOR REVIEW` its reviewer before you spawn a new executor. A finished batch left waiting drifts from `main`.
-- **Keep-alive for a child waiting idle** (answered, its next job not ready, such as an executor awaiting its review): a one-word `keep-alive` every **50-55 minutes** (the cache lives ~60), answered `ok` with no tools. No job coming: retire it.
+- **Keep-alive for a child waiting idle** (answered, its next job not ready, such as an executor awaiting its review): a one-word `keep-alive` every **50-55 minutes** (the cache lives ~60), answered `ok` with no tools; `python3 -I -X utf8 tools/work/keepwarm.py` names who is due. No job coming: retire it.
 - **Retire, don't resume, a long-idle builder:** cold (over ~1 hour) or over 125k is a fresh session with a pointer brief (worktree, head, where it stopped, what is left).
 - **The ledger's life:** `.work/<id>/progress.md` is deleted once its batch is MERGED (after its `SHIP .. OK`) or retired.
 - **A usage-limit pause:** each child stops its runs (frees the locks), makes a WIP commit (no stash) and answers `PAUSED <id> <sha> <where>`; `keep-alive` gets `ok` with no tools; `resume` restarts the work.
@@ -60,7 +60,7 @@ No new feature lanes → architect health sweep → you place the refactor rows 
 - **Fill every cheap property** (links, the `--from` cause, `From:` lines): a missing one costs a lookup.
 - **Briefs pass paths, not copies** (`docs/workflow/lane-brief.md`, `lane-more.md` by section, `reviewer-brief.md`, `integrator-brief.md`), and **while `main` is unpushed, your local main's sha**, never `origin/main` (it can be stale).
 - **Your reads:** never grep `.work` wide, name the file; never the metrics data or page; the role docs once per session, then pointers.
-- **Tools:** `tokens-since.py` (spend since a time), `cost.py` (per role: sessions, steps, cached read per step, helper calls; at most 15 lines), `cache-ttl.py` (cache warmth), `union.py` (line-wise merge of two lists or ledgers).
+- **Tools:** `tokens-since.py` (spend since a time), `cost.py` (per role: sessions, steps, cached read per step, helper calls; at most 15 lines), `cache-ttl.py` (cache warmth), `union.py` (line-wise merge of two lists or ledgers), `reads.py` (KB read per session, by kind), `guard-debt.py` (the `## Rules` whose guard is not code yet; `--check` holds the logged debt), `order.py reserve <name> --by <who>` / `order.py check` (a row name taken once across worktrees, in `.work/watch/row-numbers.md`; `check` is red on a row with no ledger line).
 
 ## 8. Pace
 

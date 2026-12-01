@@ -6,6 +6,13 @@ Versions are git tags on this repository. `deploy.py` never overwrites a file, s
 
 ### New
 
+- **Four coordinator tools from the source project.** `tools/work/keepwarm.py` names the idle sessions to ping
+  before their prompt cache expires (`--provider`, default anthropic); `tools/work/reads.py` prints the KB each
+  session read, by kind (code, docs, start reads, search, shell, helper), from `opencode.db`;
+  `tools/work/guard-debt.py` (team) lists the `## Rules` of `.work/coordinator-now.md` whose guard is not code yet
+  and `--check` fails when the logged debt rose; `order.py reserve <name> --by <who>` takes a row name once across
+  parallel worktrees (`row_ledger.py`, a locked ledger in `.work/watch/row-numbers.md`) and `order.py check` is red
+  on a row with no ledger line or a name with two numbers. Each has a unittest; `coordinator-more.md` names them.
 - **`tools/work/lk.py`: look, tail, samediff.** `look <pattern|name>` prints `git grep` hits grouped by file under
   their declarations (`map.py`'s outline), capped at 40 lines and 4 KB with what it left out; `tail <file>` the last
   numbered lines (`--grep` to filter); `samediff <tested> <new>` exits 0 when a branch that merged main still holds

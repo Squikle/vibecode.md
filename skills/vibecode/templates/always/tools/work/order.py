@@ -4,7 +4,9 @@ same turn, stamped and logged, and `check` finds a row that moved against the ne
 Usage: python3 -I -X utf8 tools/work/order.py word "<the owner's words, verbatim>" --rows <id>[,<id>...]
                                             (--top | --after <id> | --before <id> | --hold | --drop)
                                             [--needs "<role>: <what>"] [--status "<text>"] [--dry-run]
-       python3 -I -X utf8 tools/work/order.py check
+       python3 -I -X utf8 tools/work/order.py check [--ledger <file>]
+       python3 -I -X utf8 tools/work/order.py reserve <name> --by <who> [--note "<what, from whom>"] [--ledger <file>]
+       python3 -I -X utf8 tools/work/order.py reserve --start <n> [--ledger <file>]
   `word` moves the rows (in the order given) to the top, after or before a row, holds them in place or drops them;
   `--needs` alone holds them (`held, needs product: <what>`); `--status` alone sets their status in place (to lift a
   hold: `--status "ready to build"`), or with a move the status they get. Each
@@ -14,7 +16,13 @@ Usage: python3 -I -X utf8 tools/work/order.py word "<the owner's words, verbatim
   status as `was=`) and prints the diff; you commit both files by path. `--dry-run` prints the diff only.
   `check`: a row twice, the `#` column out of order, a stamped row with no WORD line, and a row whose newest WORD no
   longer holds (a `top` row under an unstamped one, an `after`/`before` broken, a held row not held, a dropped row
-  back). Exit 1 on any; the coordinator runs it after another session's backlog commit and on each PLANNED.
+  back). Exit 1 on any; the coordinator runs it after another session's backlog commit and on each PLANNED. Then,
+  where the row ledger is found: a row with no line there, or a name it gives two numbers, is red; else one line
+  `ledger not read: <why>`, no red.
+  `reserve`: a new row's name, recorded in the ledger every worktree shares (`row_ledger.py`; the main tree's
+  `.work/watch/row-numbers.md`) before the row is written: prints its number; the same name and `--by` again prints
+  it and writes nothing; another `--by` is refused (exit 1). No ledger: exit 1; `--start <n>` creates it once, with
+  a line for each row in the table now.
 `--root <dir>` (default: two folders up), `--backlog <file>`, `--log <file>` for tests. Unknown arguments: exit 2.
 """
 import sys
@@ -27,6 +35,9 @@ import difflib
 import re
 import time
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # `python3 -I` leaves it off
+import row_ledger  # noqa: E402
 
 TICK = re.compile(r"`([^`\n]+)`")
 STAMP = re.compile(r"\s*\(owner \d{4}-\d\d-\d\d\)\s*$")
@@ -155,7 +166,7 @@ def word(a, backlog, log):
     return 0
 
 
-def check(backlog, log):
+def check(backlog, log, ledger):
     b = Backlog(backlog)
     ids, reds = b.ids(), []
     for r in sorted({r for r in ids if r and ids.count(r) > 1}):
@@ -193,7 +204,38 @@ def check(backlog, log):
     for x in reds:
         print("RED  " + x)
     print(f"order check: {len(reds)} red ({len(ids)} rows, {len(newest)} rows with a word)")
-    return 1 if reds else 0
+    return 1 if ledger_check(ids, ledger) or reds else 0
+
+
+def ledger_check(ids, ledger):
+    """Each row of the table has its line in the ledger, and no name holds two numbers there."""
+    try:
+        path = ledger()
+        reds, warns, first = row_ledger.reds(path, ids)
+    except row_ledger.LedgerError as e:
+        print(f"ledger not read: {e}")
+        return 0
+    for x in reds:
+        print("RED  " + x)
+    for x in warns:
+        print("WARN " + x)
+    print(f"ledger check: {len(reds)} red (numbers from {first} on, {path})")
+    return len(reds)
+
+
+def reserve(a, backlog, ledger):
+    try:
+        path = ledger()
+        if a.start is not None:
+            names = [r for r in Backlog(backlog).ids() if r] if backlog.is_file() else []
+            row_ledger.start(path, a.start, names)
+            print(f"order: the ledger starts at {a.start} with the table's {len(names)} rows: {path}")
+        else:
+            print(row_ledger.reserve(path, a.name, a.by, a.note))
+    except row_ledger.LedgerError as e:
+        print(f"order: {e}")
+        return 1
+    return 0
 
 
 def main(argv=None):
@@ -201,7 +243,7 @@ def main(argv=None):
     ap.add_argument("--root", default=str(Path(__file__).resolve().parents[2]))
     ap.add_argument("--backlog", default="docs/BACKLOG.md")
     ap.add_argument("--log", default="docs/log/order.md")
-    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub = ap.add_subparsers(dest="verb", required=True)
     w = sub.add_parser("word", allow_abbrev=False)
     w.add_argument("quote")
     w.add_argument("--rows", required=True)
@@ -214,15 +256,30 @@ def main(argv=None):
     w.add_argument("--needs", default="")
     w.add_argument("--status", default="")
     w.add_argument("--dry-run", action="store_true")
-    sub.add_parser("check", allow_abbrev=False)
+    c = sub.add_parser("check", allow_abbrev=False)
+    r = sub.add_parser("reserve", allow_abbrev=False)
+    r.add_argument("name", nargs="?")
+    r.add_argument("--by")
+    r.add_argument("--note", default="")
+    r.add_argument("--start", type=int, help="create the ledger at this first number; hands out nothing")
+    for p in (c, r):
+        p.add_argument("--ledger", help="the ledger file (default: the main tree's .work/watch/row-numbers.md)")
     a = ap.parse_args(argv)
     root = Path(a.root)
     backlog, log = root / a.backlog, root / a.log
+    given = getattr(a, "ledger", None)  # `word` takes none
+    ledger = (lambda: Path(given).resolve()) if given else (lambda: row_ledger.default_path(root))
+    if a.verb == "reserve":
+        if a.start is not None and (a.name or a.by):
+            ap.error("reserve --start <n> takes no <name> or --by: it hands out nothing")
+        if a.start is None and not (a.name and a.by):
+            ap.error("reserve needs <name> and --by <who>, or --start <n>")
+        return reserve(a, backlog, ledger)
     if not backlog.is_file():
         print(f"order: no {backlog}")
         return 1
-    if a.cmd == "check":
-        return check(backlog, log)
+    if a.verb == "check":
+        return check(backlog, log, ledger)
     if not (a.top or a.after or a.before or a.hold or a.drop or a.needs or a.status):
         ap.error("word needs one of --top, --after, --before, --hold, --drop, --needs or --status")
     if (a.drop and (a.needs or a.status)) or (a.status and (a.hold or a.needs)):
