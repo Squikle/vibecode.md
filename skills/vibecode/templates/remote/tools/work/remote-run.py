@@ -36,7 +36,8 @@ def far_script(rid: str, cmd: str, path: str, links: list[str], sha: str) -> str
         f"wt={q(wt)}",
         f'[ -d "$wt" ] || git -C {q(path)} worktree add -q --detach "$wt" {q("remote/" + rid)}',
         f'git -C "$wt" checkout -q --detach -f {q(sha)} || exit 3',
-        *(f'[ -e "$wt"/{q(rel)} ] || ln -s {q(path + "/" + rel)} "$wt"/{q(rel)}' for rel in links),
+        *(f'[ -e "$wt"/{q(rel)} ] || {{ mkdir -p "$(dirname "$wt"/{q(rel)})" && ln -s {q(path + "/" + rel)} '
+          f'"$wt"/{q(rel)}; }}' for rel in links),  # a link's folder may be ignored, so not in the worktree
         f'echo "testing {sha} in $wt"',
         f'python3 -I "$wt/tools/ci/lock.py" e2e {q("remote-" + rid)} --dir "$wt" -- bash -c {q(cmd)}',
         "rc=$?",

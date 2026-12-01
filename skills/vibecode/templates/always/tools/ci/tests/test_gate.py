@@ -161,16 +161,12 @@ class Locks(Base):
     def test_stale_lock_taken_over_and_release_frees_only_its_own(self):
         lock = gate.Lock(self.config, ["e2e"], "gate-aaaa", tag="e2e")
         path = lock.paths[0]
-        if gate.WINDOWS:
-            path.write_text("old 1", encoding="utf-8")
-        else:
-            path.mkdir()
-            (path / "who").write_text("old 1\n", encoding="utf-8")
+        path.write_text("old 1", encoding="utf-8")  # one format on every OS (lock.py)
         os.utime(path, (time.time() - 3600 * 2,) * 2)
         self.assertIsNone(lock.take(time.monotonic() + 1))
         self.assertTrue(gate.hold_text(path).startswith("gate-aaaa"))
         lock.stop.set()
-        (path / "who" if path.is_dir() else path).write_text("other 3", encoding="utf-8")
+        path.write_text("other 3", encoding="utf-8")
         lock.release()
         self.assertEqual(gate.hold_text(path), "other 3")
 
