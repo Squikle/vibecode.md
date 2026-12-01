@@ -8,6 +8,35 @@ Versions are git tags on this repository. `deploy.py` never overwrites a file, s
 
 - **Coordinator audit, two more checks** (team): `coord-audit.py` now flags lanes started from a spec or row that never query the knowledge map (`lanes querying kmap`, seed: at least half), and tracked changes in the worktree that has `main` out (`main tree dirty`; a git error trips, never reads as clean). Children now count by their root session's folder too, so lanes spawned in the home folder are no longer missed. Upgrade: merge `team/tools/work/coord-audit.py` and its test; `docs/workflow/telemetry.md` section 5.
 
+### Changed or broken
+
+- **Windows, macOS and Linux run the same commands.** Every tool is Python, started as `python3` (floor 3.10: a
+  tool under it exits 2 with one line). Gone: `tools/work/lock.ps1` and `lock.sh` (now `tools/ci/lock.py`, lock file
+  `.work/<name>.lock`), `tools/work/new-lane.ps1` (now `tools/work/lane.py new|remove`), and
+  `tools/work/remote-run.ps1` (now `tools/work/remote-run.py`). The far side of a remote run needs only `bash`,
+  `git` and `python3`; its old copy of `lock.sh` goes.
+- The role registry's launchers are `python3`, `python3 -I`, `python3 -X utf8`, `python3 -I -X utf8`: a role on
+  the allowlist (the helper) is refused a bare `python`.
+- The briefs no longer pass `--session $env:OPENCODE_SESSION_ID` (`kmap.py` reads the variable itself), and
+  `AGENTS.md` lists its PowerShell traps under that name.
+- Every `opencode` call finds the CLI by `shutil.which` (`opencode.cmd` on Windows), with no shell.
+
+### Upgrade a project deployed with v2.0.0
+
+1. Deploy this version into an empty folder with the project's answers file (as for v1.0.0, step 1 below).
+2. Copy over `tools/ci/lock.py`, `tools/work/lane.py` (team) and `tools/work/remote-run.py` (remote), each with
+   its test; then delete `tools/work/lock.ps1`, `tools/work/lock.sh`, `tools/work/new-lane.ps1`,
+   `tools/work/remote-run.ps1`, and on the second machine the copied `lock.sh`.
+3. Merge `tools/work/roles.json` (its `allowlist.launchers` and `protect.shell`), then run
+   `python3 -I -X utf8 tools/work/roles.py gen` and `roles.py check`.
+4. In the docs you merge by hand, change each printed `python -I`, `python -X`, `python -m` and `python tools/`
+   to `python3`: `AGENTS.md`, `docs/HANDOVER.md`, `docs/MACHINES.md` (its step that copied `lock.sh` goes),
+   `docs/workflow/*` (the lane and reviewer briefs also drop `--session $env:OPENCODE_SESSION_ID`), and the
+   READMEs under `tools/`. `git grep -n -E "python (-[IXm]|tools/)"` lists what is left.
+5. Merge the tools whose code changed: `tools/ci/gate.py`, `tools/ci/autodeploy.py`, `tools/work/role_data.py`,
+   `tools/work/role-telemetry.py`, `tools/work/coord-beat.py` (team), and the version guard at the top of each
+   entry tool (a diff against the scratch copy shows them).
+
 ## v2.0.0
 
 The planning roles, the knowledge map and the role registry: a big rework of who does what and what each role reads.
