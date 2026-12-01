@@ -251,7 +251,13 @@ class Rules(unittest.TestCase):
                     "rg foo $(date)", "rg foo \"$(date)\"", "rg foo `date`", "Get-Content -Path {evil}", "cat -Path {evil}",
                     "ls x {evil}", "Select-String x -Path {evil}", "GIT_PAGER=evil git log", "RIPGREP_CONFIG_PATH=x rg foo",
                     "& .\\evil.ps1 rg", "perl x.pl rg", "ruby x.rb cat", "wscript x.js rg", "cscript x.vbs rg", "wsl ls",
-                    "mshta x.hta rg", "rundll32 x.dll,y rg", "Invoke-Command {x} rg", "xargs evil < f rg", "sudo cat x"]
+                    "mshta x.hta rg", "rundll32 x.dll,y rg", "Invoke-Command {x} rg", "xargs evil < f rg", "sudo cat x",
+                    # got through live on macOS, zsh and bash alike (roles.json `shell_measured_mac`), and their kin
+                    "touch x ls", "zsh -c 'touch x' cat", "osascript -e 'do shell script \"x\"' rg", "command touch x cat",
+                    "open -g x ls", "tee x < a.md cat", "mkdir x ls", "eval 'x' cat", "exec x cat", "source x.sh ls",
+                    "cp a.md b.md ls", "mv a.md b.md ls", "find . -delete rg", "sed -i x a.md cat", "awk x a.md cat",
+                    "dash -c x ls", "ln -s a b ls", "chmod +x a cat", "launchctl load x ls", "wget x cat",
+                    "touch x python3 -I -X utf8 tools/work/map.py x"]
         for role in [r for r in FILES if REG["roles"][r]["agent"].get("shell_allow")]:
             for cmd in smuggled:
                 self.assertEqual(shell(role, cmd), {"deny"}, (role, cmd))
