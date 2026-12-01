@@ -15,7 +15,7 @@ class Lane(unittest.TestCase):
     def repo(self, where: str) -> Path:
         tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tmp, True)
-        root = Path(tmp) / where / "proj"
+        root = Path(tmp).resolve() / where / "proj"  # git prints real paths: macOS' /var is /private/var
         (root / "tools" / "work").mkdir(parents=True)
         shutil.copy(LANE_PY, root / "tools" / "work" / "lane.py")
         (root / "deps" / "node_modules").mkdir(parents=True)
