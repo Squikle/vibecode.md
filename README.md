@@ -255,6 +255,20 @@ It writes no product code; the product lead's session plans the product.
 
 ## Install
 
+The kit runs on Windows, macOS and Linux with Python 3.10 or later, started as `python3`: every command it prints
+says `python3`, and no tool needs PowerShell or a shell script (macOS is not yet proven by a run). Check:
+
+```
+python3 -c "import sys; print(sys.version_info[:2])"
+```
+
+It must print `(3, 10)` or later. **On Windows, when it finds no Python** (not found, or it opens the Store):
+install the Python install manager (Store or python.org), then a runtime (`py install 3.14`); let it add
+`%LocalAppData%\Python\bin` to `PATH` when it asks (or add it under "Edit environment variables for your account"),
+and open a new terminal. Its `python3` lives in that folder
+([Using Python on Windows](https://docs.python.org/3/using/windows.html)); the full installer, deprecated since
+3.14, documents none. A tool started by an older Python stops with one line naming the version it found.
+
 Copy the two pieces into your opencode config:
 
 ```sh
@@ -273,7 +287,7 @@ then prints the `cli.json` line and a compaction config snippet to merge by hand
 
 ## Usage
 
-Make a new folder, open opencode in it, and run:
+On Windows, macOS or Linux, once Install's `python3` check passes: make a new folder, open opencode in it, and run:
 
 ```
 /vibecode [idea]
