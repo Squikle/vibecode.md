@@ -43,7 +43,7 @@ If they picked a second machine, ask one more question-tool call: its ssh host a
 
 ## 5. Models and effort
 
-Look up the exact model IDs and variants available to them (opencode: the `models` tool; prefer their current provider first). Never invent an ID. Pick three tiers: **top** (largest current), **mid**, **small**. Then fill:
+Look up the exact model IDs and variants available to them (opencode: the `models` tool, or `opencode models` in the shell; prefer their current provider first). Never invent an ID. Pick three tiers: **top** (largest current), **mid**, **small**. Then fill:
 
 | Role | Model | Effort | Why |
 |---|---|---|---|
