@@ -899,7 +899,7 @@
       ],
       "agent": {
         "file": false,
-        "why": "the kit ships no look brief: a project that writes one gives the designer an agent file with it (never feature code)"
+        "why": "the kit ships no look brief, so no .opencode/agents/designer.md (a source project's merge log may name it as missing in the templates: it stays out by design): a project that writes one gives the designer an agent file with it (never feature code)"
       },
       "commands": [],
       "briefs": []
