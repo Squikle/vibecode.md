@@ -108,12 +108,13 @@ class Lite(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
 
     def target(self, kind, repo=False):
-        p = self.tmp / kind
+        p = Path(tempfile.mkdtemp(dir=self.tmp)) / kind
         p.mkdir()
         files = {"empty": {},
                  "own": {"README.md": "# Mine\n", "AGENTS.md": "# Mine\n", "CLAUDE.md": "# Mine too\n",
                          ".gitignore": "node_modules/\n", ".opencode/opencode.json": "{}\n"},
                  "foreign": {CARD: "---\nname: this-project\ndescription: mine\n---\n"},
+                 "claude": {"CLAUDE.md": "# Mine too\n", "main.py": "print(1)\n"},
                  "deployed": {"docs/BACKLOG.md": "# Backlog\n"},
                  "ignored": {".gitignore": ".opencode/\n", "main.py": "print(1)\n"},
                  "sub": {"sub/main.py": "print(1)\n", "main.py": "print(1)\n"}}[kind]
@@ -166,9 +167,7 @@ class Lite(unittest.TestCase):
         for what, grow in (("card", lambda p: (p / CARD).write_bytes((p / CARD).read_bytes().ljust(4097, b"x"))),
                            ("folder", lambda p: (p / CARD).with_name("more.md").write_bytes(b"x" * 21 * 1024))):
             with self.subTest(what=what):
-                p = self.target("empty") if what == "card" else self.tmp / "f"
-                if what == "folder":
-                    p.mkdir()
+                p = self.target("empty")
                 self.lite("--lite", p)
                 grow(p)
                 rc, out = self.lite("--lite-check", p)
@@ -198,6 +197,52 @@ class Lite(unittest.TestCase):
                 self.assertEqual((exclude.read_text(encoding="utf-8") if exclude.exists() else ""), old)
                 gone = set(changed(before, snap(p))) - {".git/info/exclude"}
                 self.assertEqual(gone, {f"{folder}/{x}".lstrip("/") for x in CARD_DIRS + [CARD]})
+
+    def grow(self, kind, repo=False, **lite):
+        """Attach lite, then a solo deploy whose answers name neither the project nor the idea."""
+        p = self.target(kind, repo)
+        self.assertEqual(self.lite("--lite", p, WHAT="A budget app for two.", **lite)[0], 0)
+        card = (p / CARD).read_bytes()
+        a = self.tmp / "solo.json"
+        a.write_text(json.dumps({"SCALE": "solo", "REVIEWERS": "none", "TESTS": "unit", "VAULT": False,
+                                 "M_REVIEW": "top/model", "M_INTEG": "mid/model", "M_HELPER": "small/model"}),
+                     encoding="utf-8")
+        rc, out = run(DEPLOY, p, a)
+        self.assertEqual(rc, 0, out)
+        return p, card, out
+
+    def test_growing_keeps_the_card_and_asks_nothing_twice(self):
+        for source, idea in (("owner", '"A budget app for two."'),
+                             ("inferred", '"(inferred from the folder) A budget app for two."')):
+            with self.subTest(source=source):
+                p, card, out = self.grow("empty", SOURCE=source)
+                want = re.sub(rb"^- Work of several sessions.*\n", b"", card, flags=re.M)
+                self.assertEqual((p / CARD).read_bytes(), want.replace(b'scale: "lite"', b'scale: "solo"'))
+                self.assertIn(CARD, (p / "docs/PROMPTS.md").read_text(encoding="utf-8"))
+                vision = (p / "docs/VISION.md").read_text(encoding="utf-8")
+                self.assertIn("# demo: the vision", vision)
+                self.assertIn(idea, vision)
+                self.assertNotIn("⚠️", out)
+                rc, docs = run(p / "tools/work/check-docs.py", cwd=p)  # the deployed budget holds over a card
+                self.assertEqual(rc, 0, docs)
+        rc, prompts = deploy(lambda q: (0, (q / "docs/PROMPTS.md").read_text(encoding="utf-8")))
+        self.assertNotIn(CARD, prompts)
+
+    def test_growing_over_an_own_agents_or_claude_md_warns(self):
+        for kind, warn in (("own", "⚠️ your own AGENTS.md is kept"), ("claude", "no longer reads your CLAUDE.md")):
+            with self.subTest(kind=kind):
+                p, _, out = self.grow(kind)
+                self.assertEqual((p / "CLAUDE.md").read_text(encoding="utf-8"), "# Mine too\n")
+                self.assertEqual(len([l for l in out.splitlines() if l.startswith("⚠️")]), 1, out)
+                self.assertIn(warn, out)
+                if kind == "own":
+                    self.assertEqual((p / "AGENTS.md").read_text(encoding="utf-8"), "# Mine\n")
+
+    def test_growing_a_card_of_this_machine_only_brings_it_into_git(self):
+        p, _, out = self.grow("sub", repo=True, GIT="machine")
+        self.assertNotIn("this-project", (p / ".git/info/exclude").read_text(encoding="utf-8"))
+        self.assertIn("lite card: removed /.opencode/skills/this-project/ from", out)
+        self.assertIn(f"?? {CARD.split('/')[0]}/", git(p, "status", "--short", "--untracked-files=normal"))
 
     def test_a_foreign_card_is_never_detached(self):
         p = self.target("foreign")
