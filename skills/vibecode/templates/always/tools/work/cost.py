@@ -152,7 +152,7 @@ def main(argv, now=None):
         raise SystemExit("cost: --since wants days, like 3d; --top a number")
     now = now or time.time()
     since = int((now - int(days.group(1)) * 86400) * 1000)
-    with contextlib.closing(role_data.connect(opts["--db"])) as db:  # left open, it keeps Windows from deleting the file
+    with contextlib.closing(role_data.connect(opts["--db"])) as db:  # left open, it locks the file on some systems
         found = role_data.sessions(db, since)
         ids = list(found)
         steps, helper = steps_of(db, ids), helper_of(db, ids)
