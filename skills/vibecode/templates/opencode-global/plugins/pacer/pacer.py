@@ -73,7 +73,7 @@ def token():
     raw = None
     if f.exists():
         raw = f.read_text(encoding="utf-8")
-    elif platform.system() == "Darwin":  # the Mac keeps it in the login keychain (UNVERIFIED there)
+    elif platform.system() == "Darwin":  # the login keychain: read from the GUI session, refused over ssh (rc 36)
         r = subprocess.run(["/usr/bin/security", "find-generic-password", "-s", "Claude Code-credentials", "-w"],
                            capture_output=True, text=True, timeout=5)
         raw = r.stdout if r.returncode == 0 else None

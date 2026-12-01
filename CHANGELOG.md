@@ -25,6 +25,15 @@ Versions are git tags on this repository. `deploy.py` never overwrites a file, s
 - The briefs no longer pass `--session $env:OPENCODE_SESSION_ID` (`kmap.py` reads the variable itself), and
   `AGENTS.md` lists its PowerShell traps under that name.
 - Every `opencode` call finds the CLI by `shutil.which` (`opencode.cmd` on Windows), with no shell.
+- **macOS is proven by a run** (OpenCode 2.4.1, zsh 5.9 and bash 3.2): `/vibecode` deploys, the suites pass, and
+  the helper's permissions were measured live (`roles.json` `shell_measured_mac`). From those runs:
+  - The helper is refused a write tool, a shell or a launcher in front of an allowed word (`touch x ls`,
+    `zsh -c '...' cat`, `osascript`, `open`, `tee`, `mkdir`, `command`, and kin): `allowlist.interpreters` grew. A
+    search for one of those words (`open`, `find`, `install`) goes to the grep tool. Still open: such a name quoted,
+    escaped, by path or by expansion (`'touch' x ls`).
+  - `AGENTS.md`'s budget is 11 KB (a fresh deploy's is tested per scale), and it lists the zsh and bash traps met.
+  - Every printed `git init` is `git init -b main` (the Mac's git made `master`; `lane.py` wants `main`).
+  - `remote-run.py` exits 1 with one line when the second machine gives no answer in 120 s (was a traceback).
 
 ### Upgrade a project deployed with v2.0.0
 
@@ -34,7 +43,7 @@ Versions are git tags on this repository. `deploy.py` never overwrites a file, s
    `tools/work/remote-run.ps1`, and on the second machine the copied `lock.sh`. A `tools/work/lock-env.*` of
    yours becomes `.work/lock-env.json` (`{"NAME": "value"}`) on each machine; a hand-written locked command becomes
    `-- <command> --then <command>`.
-3. Merge `tools/work/roles.json` (its `allowlist.launchers` and `protect.shell`), then run
+3. Merge `tools/work/roles.json` (its `allowlist.launchers`, `allowlist.interpreters` and `protect.shell`), then run
    `python3 -I -X utf8 tools/work/roles.py gen` and `roles.py check`.
 4. In the docs you merge by hand, change each printed `python -I`, `python -X`, `python -m` and `python tools/`
    to `python3`: `AGENTS.md`, `docs/HANDOVER.md`, `docs/MACHINES.md` (its step that copied `lock.sh` goes),

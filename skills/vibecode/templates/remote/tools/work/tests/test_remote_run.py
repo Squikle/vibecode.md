@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve()
 RUN_PY = HERE.parents[1] / "remote-run.py"
@@ -42,6 +43,11 @@ class Probe(unittest.TestCase):
             with self.subTest(code=code, out=out):
                 why = rr.not_posix(code, out)
                 self.assertTrue(why is None if said is None else said in why, why)
+
+    def test_a_probe_with_no_answer_is_an_ssh_failure_not_a_traceback(self):
+        with mock.patch.object(rr.subprocess, "run", side_effect=subprocess.TimeoutExpired("ssh", 120)):
+            code, out = rr.probe("ssh", "far")
+        self.assertIn("no answer in 120 s", rr.not_posix(code, out))
 
 
 class Run(unittest.TestCase):
