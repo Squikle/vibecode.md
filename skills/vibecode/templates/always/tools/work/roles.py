@@ -54,23 +54,24 @@ def rule(action, resource, effect, why=""):
 
 
 def git_rules(verbs, why, effect="deny"):
-    """Each verb as a session types it, `git <v> ...` and `git -C <path> <v> ...`, each plain and with the text the
-    scanner puts before a git command (`* git ...`: measured, `shell_note`). Anchored at `git`, so `digit` never hits."""
+    """A deny: each verb as a session types it, `git <v> ...` and `git -C <path> <v> ...`, each plain and with text
+    before it (`* git ...`, `shell_note`). Anchored at `git`, so `digit` never hits. An allow holds a `*` only last
+    (`git <v> *`, `git <v>`): a leading `*` lets a program run before it, a `-C *` any verb (`git -C . tag log`)."""
     forms = ("git {v} *", "git {v}", "* git {v} *", "* git {v}",
              "git -C * {v} *", "git -C * {v}", "* git -C * {v} *", "* git -C * {v}")
-    pats = [f.format(v=v) for v in verbs for f in forms]
+    pats = [f.format(v=v) for v in verbs for f in (forms[:2] if effect == "allow" else forms)]
     return [rule("shell", p, effect, why if i == 0 else "") for i, p in enumerate(pats)]
 
 
 def word_rules(words, effect="deny"):
     """A command word as a whole word (each subcommand of a chain is checked alone: measured): `<w> *`, `<w>`, and
-    with the text the scanner puts before an `.exe` such as `git` or `rg` (`* <w> *`, `* <w>`); so `del` refuses
-    `del x` but not `rg -n storeModel`."""
+    for a deny also with text before it (`* <w> *`, `* <w>`); so `del` refuses `del x` but not `rg -n storeModel`.
+    An allow is only the first two: the command starts with its program (`shell_note`), so `hostname rg` is refused."""
     out = []
     for w in words:
         word, why = (w, "") if isinstance(w, str) else w
-        out += [rule("shell", f, effect, why if i == 0 else "")
-                for i, f in enumerate((f"{word} *", word, f"* {word} *", f"* {word}"))]
+        forms = (f"{word} *", word) + (() if effect == "allow" else (f"* {word} *", f"* {word}"))
+        out += [rule("shell", f, effect, why if i == 0 else "") for i, f in enumerate(forms)]
     return out
 
 

@@ -22,6 +22,13 @@ Versions are git tags on this repository. `deploy.py` never overwrites a file, s
 
 ### Changed or broken
 
+- **The helper's allow rules hold a `*` only last.** An allowed word is `<w> *` and `<w>`, a git read `git <v> *`
+  and `git <v>`; a deny keeps its four forms. Refused now: a program before an allowed word (`hostname rg`,
+  `t''ouch x ls`, `t\ouch x cat`, `nice 'touch' x ls`) and any verb behind `git -C <path>` (`git -C . tag log` made
+  a tag before). A git read in another folder is `cd <folder>; git log -5`: `cd` joins the helper's words, and a
+  `{` after `cd` is refused. Measured live on PowerShell 7 and zsh (opencode 2.4.1). Upgrade: merge
+  `always/tools/work/roles.py` and `roles.json` (`allowlist`, the helper's `shell_allow` and body), then
+  `python3 -I -X utf8 tools/work/roles.py gen`.
 - **`roles.py gen` and `check` in the kit use its `dot-opencode/`.** A run in a templates folder wrote a stray
   `.opencode/` beside the tracked one; now the folder is `dot-opencode/` wherever one is, else `.opencode/`. A
   deployed project changes nothing. Upgrade: merge `always/tools/work/roles.py`.
