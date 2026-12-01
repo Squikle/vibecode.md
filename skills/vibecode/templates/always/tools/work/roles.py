@@ -155,7 +155,7 @@ def config_dir(root):
 
 
 def general_config(root):
-    """`.opencode/opencode.json` with the built-in `general` agent's skills list off (a session spawned without a role's
+    """`opencode.json` in `config_dir(root)` with the built-in `general` agent's skills list off (a session spawned without a role's
     agent runs as it); its other keys kept. A `general.md` would also set an empty
     prompt (`opencode debug agents`), this sets the one rule."""
     p = config_dir(root) / "opencode.json"
