@@ -1,4 +1,4 @@
-// node --test tests/   (server index.js <-> TUI contract: the hook's output is what polish-pop reads; the "show"
+// node --test "tests/prompt-polish/*.test.*"   (server index.js <-> TUI contract: the hook's output is what polish-pop reads; the "show"
 // toggle never changes what reaches the model; the "polish" toggle turns the hook off with 0 model calls)
 import test from "node:test"
 import assert from "node:assert/strict"

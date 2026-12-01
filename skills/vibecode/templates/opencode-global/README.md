@@ -80,7 +80,7 @@ upstream: https://github.com/Squikle/ctxpick (994c991); update by recopying
   server part), `checks.json`, `toasts.json`, `walk.json` (written only by the TUI part), `tui.log`. Read-only toward
   OpenCode; fails open (errors are logged, never thrown).
 - One folder: `index.js`, `news-core.js`, `tui.js`, `panel.jsx`. Restart OpenCode, then the TUI. Tests stay in the
-  kit (`node --test tests/news/`).
+  kit (`node --test "tests/news/*.test.*"`: a quoted pattern, as Node 22 takes no folder).
 
 ## metrics
 

@@ -1,4 +1,4 @@
-// node --test tests/   (tui.js with a fake OpenCode TUI context: /polish pop-up, toggles file, show overlay, crash safety)
+// node --test "tests/prompt-polish/*.test.*"   (tui.js with a fake OpenCode TUI context: /polish pop-up, toggles file, show overlay, crash safety)
 import test from "node:test"
 import assert from "node:assert/strict"
 import { mkdtempSync, readFileSync, writeFileSync, existsSync, rmSync, mkdirSync } from "node:fs"
