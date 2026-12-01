@@ -3,7 +3,7 @@ MERGES entry), the miss candidates (mechanical, self-reports as weak evidence), 
 review (accept, reject as a snapshot that comes back) and the heartbeat's nudge. On `test_kmap.py`'s tiny repository;
 every cache is the test's own.
 
-python -I -X utf8 -m unittest discover -s tools/kmap/tests      (stdlib only; needs git on PATH)"""
+python3 -I -X utf8 -m unittest discover -s tools/kmap/tests      (stdlib only; needs git on PATH)"""
 import datetime
 import importlib
 import importlib.util

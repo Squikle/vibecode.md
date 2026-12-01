@@ -2,7 +2,7 @@
 properties, an index note per log, Bases views, a committed log's bad line a miss (exit 1), a local one's a `log_misses`
 count (exit 0), the cap, and the gate's history lines (`tools/ci/gate.py` `history_lines`) in the shape the vault reads.
 
-python -I -X utf8 -m unittest discover -s tools/vault/tests      (stdlib only)"""
+python3 -I -X utf8 -m unittest discover -s tools/vault/tests      (stdlib only)"""
 import importlib.util, io, json, shutil, sys, tempfile, unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path

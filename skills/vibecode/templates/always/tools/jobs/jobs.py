@@ -1,12 +1,12 @@
 """The machine's background jobs from the checked-in manifest `tools/jobs/jobs.json`, as opencode automations.
 Python only, so Windows and macOS run the same commands.
 
-python -I -X utf8 tools/jobs/jobs.py list               each job and the command its automation runs
-python -I -X utf8 tools/jobs/jobs.py sync [--apply]     what to create, replace or delete so the live `<prefix>*`
+python3 -I -X utf8 tools/jobs/jobs.py list               each job and the command its automation runs
+python3 -I -X utf8 tools/jobs/jobs.py sync [--apply]     what to create, replace or delete so the live `<prefix>*`
     automations (jobs.json `prefix`) match the manifest; without --apply it only prints the calls (the shell `opencode api` line and the
     in-session `tools.automation.create(...)` form). With --apply it makes them through the server's
     `experimental.automation.create` / `.delete` (`opencode api`, the running background service).
-python -I -X utf8 tools/jobs/jobs.py run <job>          runs one job now (what the automation calls); an exit code
+python3 -I -X utf8 tools/jobs/jobs.py run <job>          runs one job now (what the automation calls); an exit code
     in the job's `alert_exit` (jobs.json; role-telemetry's 1: a NEW flag) prints an ALERT line and exits 0, so the
     automation reads as fired, not failed; any other non-zero exit is passed on.
 
@@ -27,7 +27,7 @@ import subprocess
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 MANIFEST = HERE / "jobs.json"
-sys.path.insert(0, str(ROOT / "tools" / "work"))  # `python -I` leaves it off
+sys.path.insert(0, str(ROOT / "tools" / "work"))  # `python3 -I` leaves it off
 from role_data import main_work  # noqa: E402  (the one reading of "the main tree's .work")
 
 

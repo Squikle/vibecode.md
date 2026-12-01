@@ -1,5 +1,5 @@
 """tools/work/coord-audit.py: the coordinator's tier-1 digest. Every check, trip and quiet.
-`python -I -X utf8 -m unittest discover -s tools/work/tests` (a solo deploy has no coord-audit: skipped)."""
+`python3 -I -X utf8 -m unittest discover -s tools/work/tests` (a solo deploy has no coord-audit: skipped)."""
 import importlib.util
 import contextlib
 import io
@@ -81,11 +81,11 @@ class Audit(unittest.TestCase):
 
     def test_kmap_queries(self):
         for cmd, want in [
-            ("python -I -X utf8 tools/kmap/kmap.py spec:a --level 3 --role builder --session $env:S", ["spec:a"]),
-            ("cd x; python tools\\kmap\\kmap.py list specs; python -I tools/kmap/kmap.py --level 2 dec:3", ["list", "dec:3"]),
-            ("python -I tools/kmap/kmap.py build --force; python tools/kmap/kmap.py --help", []),
-            ('for c in ["python -I -X utf8 tools/kmap/kmap.py list x"]: allowed(c)', []),  # a string a test checks
-            ("python -m unittest tools/kmap/tests/test_kmap.py", []),
+            ("python3 -I -X utf8 tools/kmap/kmap.py spec:a --level 3 --role builder --session $env:S", ["spec:a"]),
+            ("cd x; python3 tools\\kmap\\kmap.py list specs; python3 -I tools/kmap/kmap.py --level 2 dec:3", ["list", "dec:3"]),
+            ("python3 -I tools/kmap/kmap.py build --force; python3 tools/kmap/kmap.py --help", []),
+            ('for c in ["python3 -I -X utf8 tools/kmap/kmap.py list x"]: allowed(c)', []),  # a string a test checks
+            ("python3 -m unittest tools/kmap/tests/test_kmap.py", []),
             ("py -3 tools\\kmap\\kmap.py spec:b; C:/Py/python.exe kmap.py list", ["spec:b", "list"]),  # the launcher
             ("mypy tools/kmap/kmap.py x; python test_kmap.py y", []),
         ]:
@@ -159,7 +159,7 @@ class Audit(unittest.TestCase):
             c.execute("insert into session_v2 values ('coord', null, 'build', 'c', '{}', 'C:/p/proj', 1)")
             c.execute("insert into session_v2 values ('k3', 'coord', 'builder', 'K3: x', '{}', 'C:/h/lane', 5000)")
             c.execute("insert into session_message values (?,?,?,?)", ("k3", "user", 0, json.dumps({"text": "row 9"})))
-            cmd = {"name": "shell", "state": {"input": {"command": "python -I tools/kmap/kmap.py row:9 --level 3"}}}
+            cmd = {"name": "shell", "state": {"input": {"command": "python3 -I tools/kmap/kmap.py row:9 --level 3"}}}
             for part in ({"name": "read"}, cmd):
                 c.execute("insert into session_part values (?,?,?,?)", ("k3", "tool", 5000, json.dumps(part)))
             c.commit()

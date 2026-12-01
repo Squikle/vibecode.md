@@ -41,7 +41,7 @@ The planning roles, the knowledge map and the role registry: a big rework of who
 1. Deploy v2.0.0 into an empty folder with the project's answers file:
 
    ```
-   python -I -X utf8 skills/vibecode/scripts/deploy.py <scratch> <answers.json>
+   python3 -I -X utf8 skills/vibecode/scripts/deploy.py <scratch> <answers.json>
    ```
 
 2. Copy over every file the project lacks: `tools/kmap/`, `docs/kmap/`, `tools/jobs/`, `.opencode/agents/`, `.opencode/opencode.json`, and the new `tools/work/` scripts (`roles.*`, `role_*.py`, `role-telemetry.py`, `order.py`, `helper.md`, `model-prices.json`, `telemetry_sessions.py`; team: `coord-audit.py`).
@@ -50,9 +50,9 @@ The planning roles, the knowledge map and the role registry: a big rework of who
 5. Check and wire up:
 
    ```
-   python -I -X utf8 tools/work/roles.py check
-   python -I -X utf8 tools/work/check-docs.py
-   python -I -X utf8 tools/jobs/jobs.py sync
+   python3 -I -X utf8 tools/work/roles.py check
+   python3 -I -X utf8 tools/work/check-docs.py
+   python3 -I -X utf8 tools/jobs/jobs.py sync
    ```
 
    `jobs.py sync --apply` creates the automations. Refresh your own OpenCode plugins with `deploy.py --global --force`.

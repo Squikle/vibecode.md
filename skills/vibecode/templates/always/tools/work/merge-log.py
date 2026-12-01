@@ -1,6 +1,6 @@
 """Add one entry to docs/MERGES.md, newest on top, without reading the file into anyone's context.
 
-    python -I tools/work/merge-log.py --batch <id> --sha <sha8> --what "<what merged>" --up "<redeployed?>" \
+    python3 -I tools/work/merge-log.py --batch <id> --sha <sha8> --what "<what merged>" --up "<redeployed?>" \
         --try "<what to try>" --from '`docs/specs/done/<id>.md`'
 
 The entry goes right after the marker line in the file's header. The file stays UTF-8 with LF. Nothing is committed.
@@ -23,7 +23,7 @@ import datetime
 import subprocess
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))  # `python -I` leaves it off
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # `python3 -I` leaves it off
 from cause import refs_of  # noqa: E402
 
 DEFAULT_FILE = Path(__file__).resolve().parents[2] / "docs" / "MERGES.md"

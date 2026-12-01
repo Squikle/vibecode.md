@@ -1,4 +1,4 @@
-"""metrics.py: python -I -X utf8 -m unittest discover -s tests/metrics (from the kit folder)."""
+"""metrics.py: python3 -I -X utf8 -m unittest discover -s tests/metrics (from the kit folder)."""
 import json, sqlite3, sys, tempfile, unittest
 from datetime import datetime
 from pathlib import Path

@@ -3,7 +3,7 @@ order (building, reviewing, gates, idle, waiting, done), linked to the batch not
 job's last trace (Seen) from fixture `.work` files and gate runs, `idle` after IDLE_MIN; a skip when nothing changed; one
 log line per run; exit 0 always. And vaultify keeps its hands off `Now.md` and embeds it in the hub.
 
-python -I -X utf8 -m unittest discover -s tools/vault/tests      (stdlib only)"""
+python3 -I -X utf8 -m unittest discover -s tools/vault/tests      (stdlib only)"""
 import io, json, os, re, shutil, sys, tempfile, time, unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path

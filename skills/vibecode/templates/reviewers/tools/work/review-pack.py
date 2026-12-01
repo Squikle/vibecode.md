@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The pages a reviewer reads first: `python -I -X utf8 tools/work/review-pack.py <branch> [--base main]`.
+"""The pages a reviewer reads first: `python3 -I -X utf8 tools/work/review-pack.py <branch> [--base main]`.
 
 It writes `<main tree>/.work/<id>/pack.md` (the batch's folder: `<branch>`, or the folder whose `report.md` names the
 branch, or `--id`), and `pack-2.md`, ... when it needs more pages of `--cap` characters, and prints one line:
@@ -14,7 +14,7 @@ tests' and docs' diffs while the last page has room; each file left out named wi
 Git and Python only (no model, no network, no shell). Unknown arguments are an error.
 
 How a reviewer calls it (from the batch's worktree or the main tree):
-    python -I -X utf8 tools/work/review-pack.py <branch>            # prints PACK ... in <n> pages -> <pack.md>
+    python3 -I -X utf8 tools/work/review-pack.py <branch>            # prints PACK ... in <n> pages -> <pack.md>
     then read pack.md, pack-2.md, ... whole, one read each (each page is under --cap, 40k characters);
     a file under "Not shown" only when a finding needs it: the `git diff` command on its line;
     the source around a hunk with `tools/work/map.py --find <name>` and a ranged read, never a whole file again.
@@ -144,7 +144,7 @@ def gate_lines(work: Path, head: str) -> list[str]:
     s8 = head[:8]
     found = [p for p in (work / "ci" / f"{s8}.json", work / "ci" / f"{s8}.only.json") if p.exists()]
     if not found:
-        return [f"no gate result for {s8}: `python tools/ci/gate.py run {s8}`"]
+        return [f"no gate result for {s8}: `python3 tools/ci/gate.py run {s8}`"]
     path = max(found, key=lambda p: p.stat().st_mtime)
     try:
         result = json.loads(path.read_text(encoding="utf-8"))

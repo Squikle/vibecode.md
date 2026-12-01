@@ -1,4 +1,4 @@
-"""integrate.py parses its arguments before anything runs: `python -I -X utf8 -m unittest discover -s tools/work/tests`."""
+"""integrate.py parses its arguments before anything runs: `python3 -I -X utf8 -m unittest discover -s tools/work/tests`."""
 import subprocess
 import sys
 import tempfile

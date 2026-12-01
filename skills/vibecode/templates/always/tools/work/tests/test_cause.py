@@ -1,5 +1,5 @@
 """tools/work/cause.py `report_try`, `try_in`: the ship's default `--try` is the Try of the batch's report.
-`python -I -X utf8 -m unittest discover -s tools/work/tests`."""
+`python3 -I -X utf8 -m unittest discover -s tools/work/tests`."""
 import sys
 import tempfile
 import unittest

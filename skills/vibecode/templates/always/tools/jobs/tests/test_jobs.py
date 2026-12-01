@@ -1,6 +1,6 @@
 """`tools/jobs/jobs.py`: each job's automation runs one Python command on either OS (no pwsh), and `sync` plans the
 smallest change: keep a matching job, replace a changed one, delete one the manifest dropped, never touch another's.
-`python -I -X utf8 -m unittest discover -s tools/jobs/tests`."""
+`python3 -I -X utf8 -m unittest discover -s tools/jobs/tests`."""
 import contextlib
 import io
 import sys

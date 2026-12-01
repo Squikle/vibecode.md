@@ -1,4 +1,4 @@
-"""doubt.py over a tiny opencode database and repo built here: `python -I -X utf8 -m unittest discover -s tools/work/tests`."""
+"""doubt.py over a tiny opencode database and repo built here: `python3 -I -X utf8 -m unittest discover -s tools/work/tests`."""
 import importlib.util
 import json
 import os
@@ -62,7 +62,7 @@ class Doubt(unittest.TestCase):
             # Out of the window: a docs read six tool calls after the code read; a brief quoting the rule.
             "d5": [LANE, ("user", text("doubt: src/c.py:3 | quoted from the brief, not a report")),
                    ("assistant", tool("read", path="src/c.py"))] +
-                  [("assistant", shell(f"python tools/x.py {i}")) for i in range(5)] +
+                  [("assistant", shell(f"python3 tools/x.py {i}")) for i in range(5)] +
                   [("assistant", tool("read", path="docs/DECISIONS.md"))],
             # State, not a reason: the backlog, a grep over all of docs/ (a name search).
             "d6": [LANE, ("assistant", tool("read", path="src/c.py")),

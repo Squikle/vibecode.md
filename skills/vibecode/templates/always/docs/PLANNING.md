@@ -33,7 +33,7 @@ The product lead's brief is `docs/workflow/product.md`; this file holds its rule
 
 **One owner:** BACKLOG's row order is the build order, and the <!-- if:team -->coordinator<!-- endif --><!-- if:solo -->product lead<!-- endif --> owns it after the first session. The product lead adds rows where it proposes them (one line of why) and owns what a row is; the architect sets `Waits on`, `Same files as` and refactor rows; <!-- if:team -->only the coordinator moves an existing row. <!-- endif -->No priority list lives anywhere else (not a checkpoint, a handover, chat).
 
-**The owner's word, once:** when they say what comes first, later, never or different, it goes into BACKLOG in that same turn: `python -I -X utf8 tools/work/order.py word "<their words>" --rows <ids> --top | --after <id> | --before <id> | --hold | --drop`; a scope change adds `--needs "product: <what>"` and holds the row until its spec changes. The row's status gets `(owner <date>)`, `docs/log/order.md` a WORD line; both files are committed by path. `order.py check` finds a row moved against the newest word.
+**The owner's word, once:** when they say what comes first, later, never or different, it goes into BACKLOG in that same turn: `python3 -I -X utf8 tools/work/order.py word "<their words>" --rows <ids> --top | --after <id> | --before <id> | --hold | --drop`; a scope change adds `--needs "product: <what>"` and holds the row until its spec changes. The row's status gets `(owner <date>)`, `docs/log/order.md` a WORD line; both files are committed by path. `order.py check` finds a row moved against the newest word.
 
 **Unasked, only mechanical rules:** what follows. A tier they never stated, a split, a merge or a re-scope is a judgement: one line to the product lead's inbox.
 

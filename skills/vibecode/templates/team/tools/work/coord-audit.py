@@ -1,6 +1,6 @@
 """The coordinator's audit digest, tier 1: scripts only, 0 tokens, daily.
 
-Usage: python -I -X utf8 tools/work/coord-audit.py [--days N] [--out DIR] [--json] [--alert] [--db FILE] [--lessons FILE]
+Usage: python3 -I -X utf8 tools/work/coord-audit.py [--days N] [--out DIR] [--json] [--alert] [--db FILE] [--lessons FILE]
 Runs daily as the `coord-audit` job of `tools/jobs/jobs.json`. `--alert` exits 1 on a newly tripped check (one not
 tripped in the newest `<out>/<date>.json`, so a check that trips every day alerts once): the job's `alert_exit`, so
 `jobs.py run` prints ALERT. A new trip prints `NEW TRIP: <checks>` first.

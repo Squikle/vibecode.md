@@ -1,6 +1,6 @@
 """After an idle gap, was the prompt cache cold (a big write) or warm (a big read)? Per gap bucket, over sessions.
 
-Usage: python -I -X utf8 tools/work/cache-ttl.py <session id> [...]
+Usage: python3 -I -X utf8 tools/work/cache-ttl.py <session id> [...]
 
 Counts each assistant turn with over 30k of context that follows a gap; cold = the cache write is over half of it.
 This is how the keep-alive interval was chosen (OPTIMIZATIONS.md): measure your own provider before changing it.

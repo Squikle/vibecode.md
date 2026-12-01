@@ -2,11 +2,11 @@
 """The owner's app follows `main`: when main moves, the worktree that has `main` redeploys by itself, in the background,
 one deploy at a time, so a merge with no conflict is built and running with no one asking. Stdlib only (Windows, macOS, Linux).
 
-python -I tools/ci/autodeploy.py kick     what the vault hook's `run` calls on main: marks the move, starts a detached
+python3 -I tools/ci/autodeploy.py kick     what the vault hook's `run` calls on main: marks the move, starts a detached
                                           `run-marked`, returns at once. Opt-in per machine: `"autodeploy": true` in
                                           `<main tree>/.work/ci/machine.json`; without it, nothing
-python -I tools/ci/autodeploy.py run      marks and deploys now, in the foreground (waits for a running one: the ship)
-python -I tools/ci/autodeploy.py status   one line: the last deploy (`ok`, `skip`, `FAIL` and its last line), a running one;
+python3 -I tools/ci/autodeploy.py run      marks and deploys now, in the foreground (waits for a running one: the ship)
+python3 -I tools/ci/autodeploy.py status   one line: the last deploy (`ok`, `skip`, `FAIL` and its last line), a running one;
                                           exit 1 on FAIL
 
 A deploy is the ship's: `ship.deploy` from `tools/ci/ci.json` (the machine's `.work/ci/machine.json` over it), run in this

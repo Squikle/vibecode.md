@@ -2,12 +2,12 @@
 """The local CI gate (`tools/ci/README.md`): one call per sha, one status line. Stack-agnostic: `tools/ci/ci.json`
 names the parts (test kinds), their commands, the paths that trigger each and where its JUnit report lands.
 
-    python tools/ci/gate.py plan [sha] [--base main] [--parts a b] [--no-remote]   what would run, and why
-    python tools/ci/gate.py run [sha] [same options] [--keep]       the gate: `.work/ci/<sha8>.json` + one line
-    python tools/ci/gate.py run [sha] --only unit tests/test_x.py   quiet (<= 15 lines), never shippable
-    python tools/ci/gate.py run [sha] ... --stack 2                 each locked part on its 2nd lock (a `lock` list)
-    python tools/ci/gate.py status [sha]                            the last run's line again
-    python tools/ci/gate.py ship <sha> --batch <id> --what .. [--try ..] [--up ..] [--no-roadmap] [--dry-run]
+    python3 tools/ci/gate.py plan [sha] [--base main] [--parts a b] [--no-remote]   what would run, and why
+    python3 tools/ci/gate.py run [sha] [same options] [--keep]       the gate: `.work/ci/<sha8>.json` + one line
+    python3 tools/ci/gate.py run [sha] --only unit tests/test_x.py   quiet (<= 15 lines), never shippable
+    python3 tools/ci/gate.py run [sha] ... --stack 2                 each locked part on its 2nd lock (a `lock` list)
+    python3 tools/ci/gate.py status [sha]                            the last run's line again
+    python3 tools/ci/gate.py ship <sha> --batch <id> --what .. [--try ..] [--up ..] [--no-roadmap] [--dry-run]
 
 Verdicts: GREEN, KNOWN-RED (every red listed in known-reds.json, or green alone 2 of 2; 3 of 3 for a listed flake),
 NEW-RED, BUSY (a heavy part skipped: the machine is busy), WAITED (a lock or a CPU slot stayed taken `wait_minutes`:
@@ -36,7 +36,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))  # `python -I` leaves it off
+sys.path.insert(0, str(HERE))  # `python3 -I` leaves it off
 from lock import SAY_LOG, WAIT_S, Lock, drop_if, hold_text, printable, say, since, stamp  # noqa: E402
 
 WINDOWS = os.name == "nt"

@@ -6,12 +6,12 @@ status line**. Stdlib Python only; Windows, macOS and Linux. The project's stack
 ## How it is called
 
 ```
-python tools/ci/gate.py plan <sha>              # what would run, and why (no run)
-python tools/ci/gate.py run <sha>               # the gate (foreground, one call, long timeout)
-python tools/ci/gate.py status <sha>            # the last run's line again
-python tools/ci/gate.py ship <sha> --batch <id> --what "<what>" [--try "<try>"] [--dry-run]
-python tools/ci/gate.py run --only unit tests/test_x.py   # a lane's quiet run: <= 15 lines, never shippable
-python tools/ci/gate.py run <sha> --stack 2     # each locked part on the 2nd lock of its `lock` list
+python3 tools/ci/gate.py plan <sha>              # what would run, and why (no run)
+python3 tools/ci/gate.py run <sha>               # the gate (foreground, one call, long timeout)
+python3 tools/ci/gate.py status <sha>            # the last run's line again
+python3 tools/ci/gate.py ship <sha> --batch <id> --what "<what>" [--try "<try>"] [--dry-run]
+python3 tools/ci/gate.py run --only unit tests/test_x.py   # a lane's quiet run: <= 15 lines, never shippable
+python3 tools/ci/gate.py run <sha> --stack 2     # each locked part on the 2nd lock of its `lock` list
 ```
 
 - **Status line:** `GATE <sha8> <VERDICT> 2m52s | types ok | unit 3593/0 | e2e 151/5 (known 4, alone 1, new 0) | shipped: no`.
@@ -92,12 +92,12 @@ Most runners write JUnit with one flag: pytest `--junitxml`, vitest/jest/Playwri
 
 `"autodeploy": true` in `.work/ci/machine.json` (with `ship.deploy` set): every merge or commit on `main` redeploys the
 owner's app by itself, so a merge nobody ships by hand is still running a minute later.
-- The vault hook (`tools/vault/hook.py install`) calls `python -I tools/ci/autodeploy.py kick` on main: it marks the move,
+- The vault hook (`tools/vault/hook.py install`) calls `python3 -I tools/ci/autodeploy.py kick` on main: it marks the move,
   starts a detached runner and returns at once. One deploy at a time; a move during a deploy is picked up after it.
 - Skipped: HEAD already deployed, or every file since the last good deploy matches `autodeploy_idle` (default:
   `docs_only` plus `tests/*`, `test/*`, `tools/ci/*`, `tools/work/*`, `tools/vault/*`; set your own list in `ci.json`).
 - `ship` then waits for that runner instead of building a second time; its FAIL is the ship's `FAIL deploy`.
-- `python -I tools/ci/autodeploy.py status`: one line (`deploy ok|skip|FAIL <sha8> <hh:mm> <s>s ..`, `| running`),
+- `python3 -I tools/ci/autodeploy.py status`: one line (`deploy ok|skip|FAIL <sha8> <hh:mm> <s>s ..`, `| running`),
   exit 1 on FAIL. State and log: `.work/deploy/` in the main checkout. `run` deploys now, in the foreground.
 - Off (the default): `kick` prints `deploy: off on this machine` and does nothing.
 
@@ -122,7 +122,7 @@ the test has been green for two full gates.
    ```
    Build once: `docker compose -f docker-compose.ci.yml --profile ci build ci`. Mark the parts `"docker": true`.
 3. A part that needs the host (a GPU, a real browser window, a perf suite on the reference machine) stays a host part.
-4. The vault's hook (`deploy.py` installs it in a git repository; else once per clone): `python -I tools/vault/hook.py install`
+4. The vault's hook (`deploy.py` installs it in a git repository; else once per clone): `python3 -I tools/vault/hook.py install`
    (the vault rebuilds when `main` moves; `tools/vault/README.md`). Each gate run also appends `.work/log/gate.md` (a
    `GATE` line per run, a `RED` / `FLAKY` line per new red or flaky test with its part and machine), which the vault
    turns into notes and the `Logs.base` views "Reds by test" and "Flaky by test". A failed write never fails the gate.

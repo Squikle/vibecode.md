@@ -84,8 +84,8 @@ Write the IDs as `provider/model#variant` (opencode's format for agents, command
     "M_PREGROOM": "", "M_ARCH": "", "M_ARCH_QUICK": "", "M_PLANREV": "", "M_DOCS": "",
     "NOTES": "<executor count reasoning, missing tools>"}
    ```
-2. Run `python -I -X utf8 <skill base>/scripts/deploy.py <target> <target>/.work/vibecode-answers.json`. It prints the created and skipped files, then the prompts.
-3. If the folder is not a git repository: `git init`, then commit everything with the message `Set up the vibecode workflow.` Never add a remote and never push: that's their call. Then `python -I tools/vault/hook.py install` in it (the docs vault's hooks; `deploy.py` did it already in a repository, and leaves the vault out with `--no-vault` or `"VAULT": false`: only when they say they never want it). What the vault is: `vault.md`.
+2. Run `python3 -I -X utf8 <skill base>/scripts/deploy.py <target> <target>/.work/vibecode-answers.json`. It prints the created and skipped files, then the prompts.
+3. If the folder is not a git repository: `git init`, then commit everything with the message `Set up the vibecode workflow.` Never add a remote and never push: that's their call. Then `python3 -I tools/vault/hook.py install` in it (the docs vault's hooks; `deploy.py` did it already in a repository, and leaves the vault out with `--no-vault` or `"VAULT": false`: only when they say they never want it). What the vault is: `vault.md`.
 
 ## 7. Answer them
 
@@ -94,5 +94,5 @@ Write the IDs as `provider/model#variant` (opencode's format for agents, command
 - **The product lead's prompt** in a code block: the one thing to paste now, into a new opencode session on its model. Then the coordinator prompt (or, for solo, the builder prompt), to paste after the product lead says the first batches are ready. Both are printed by `deploy.py` and kept in `docs/PROMPTS.md`.
 - The compaction advice (section 5) in 2-3 lines, with the alias names for their models.
 - Missing tools from the probe, and anything not verified, as ⚠️ lines.
-- One line on the opt-in kit for their own OpenCode (prompt-polish, ctxpick, the pacer, the compaction snippet): `python -I -X utf8 <skill base>/scripts/deploy.py --global`. Never run it for them unasked. If they have an app to keep running, one more: autodeploy is `"autodeploy": true` in `.work/ci/machine.json` (`tools/ci/README.md`).
+- One line on the opt-in kit for their own OpenCode (prompt-polish, ctxpick, the pacer, the compaction snippet): `python3 -I -X utf8 <skill base>/scripts/deploy.py --global`. Never run it for them unasked. If they have an app to keep running, one more: autodeploy is `"autodeploy": true` in `.work/ci/machine.json` (`tools/ci/README.md`).
 - Nothing else: no tour of the files.

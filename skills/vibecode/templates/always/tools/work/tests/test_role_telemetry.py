@@ -1,5 +1,5 @@
 """role-telemetry.py over a tiny opencode database built here (no real sessions):
-`python -I -X utf8 -m unittest discover -s tools/work/tests`."""
+`python3 -I -X utf8 -m unittest discover -s tools/work/tests`."""
 import json
 import sqlite3
 import subprocess
@@ -26,7 +26,7 @@ def read(path, **rng):
 
 DOCS_GREP = "git grep -n minimap -- docs/"
 SESSIONS = {  # id: (agent, title, brief, [parts])
-    "s-prod": ("product", "", "go", [shell(DOCS_GREP)] * 3 + [shell("python -I -X utf8 tools/work/find.py minimap")]),
+    "s-prod": ("product", "", "go", [shell(DOCS_GREP)] * 3 + [shell("python3 -I -X utf8 tools/work/find.py minimap")]),
     "s-plan": ("planner", "", "go", [read("docs/DECISIONS.md"), read("docs/DECISIONS.md", offset=10, limit=20)]),
     "s-lane": ("general", "", "You are executor E1 of p. Read AGENTS.md and docs/workflow/lane-brief.md", [
         shell('git grep -n "function mapContainer" -- src'),

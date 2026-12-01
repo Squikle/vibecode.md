@@ -7,9 +7,9 @@ The coordinator's: three no-model scans of the sessions, each with a state file 
 One shell automation every 4 hours (no model), its exit code the alert:
 
 ```text
-python -I -X utf8 tools/work/friction.py --since 48h --state .work/friction-state.json
-python -I -X utf8 tools/work/doubt.py --state .work/doubt-state.json
-python -I -X utf8 tools/work/role-telemetry.py --since 24h --state .work/role-telemetry.json --log .work/log/tooluse.md
+python3 -I -X utf8 tools/work/friction.py --since 48h --state .work/friction-state.json
+python3 -I -X utf8 tools/work/doubt.py --state .work/doubt-state.json
+python3 -I -X utf8 tools/work/role-telemetry.py --since 24h --state .work/role-telemetry.json --log .work/log/tooluse.md
 ```
 
 A Monday digest runs role telemetry with `--since 7d` and no `--state`: the week's numbers, for one fix.
@@ -47,4 +47,4 @@ Per role: raw commands a project tool covers (each with its tool), inline helper
 
 ## 5. The daily audit digest (tier 1, no model)
 
-`python -I -X utf8 tools/work/coord-audit.py --out .work/audit`, daily as the `coord-audit` job of `tools/jobs/jobs.json`: children spawned as `general`, spawn prompts too long or holding the how (a code fence, a `file:line`), the `helper` share of reads, the gate ERROR rate, rounds to green (full gates of one run to a pass), lanes started from a spec or row that never run a `kmap.py` query (a call at a command's start; kmap's own sessions, helpers, reviewers and integrators left out), tracked changes in the worktree that has `main` out (a git error trips too, never reads as clean), lessons whose guard is missing or only a promise (none, debt, a to-do, a candidate: re-listed daily until it runs). A child counts when its folder or its root session's matches the project (a lane often runs in the home folder). Each finding names the guard it lacks. Thresholds: its `LIMITS`, every one a `seed` until a week of digests tunes it. The last line, `TIER2 TRIP <n>` or `TIER2 quiet`, and `<date>.json` are all a model pass may start from. `--alert` (the job's) exits 1 only on a check newly tripped since the last `<date>.json`, so a check that trips daily alerts once.
+`python3 -I -X utf8 tools/work/coord-audit.py --out .work/audit`, daily as the `coord-audit` job of `tools/jobs/jobs.json`: children spawned as `general`, spawn prompts too long or holding the how (a code fence, a `file:line`), the `helper` share of reads, the gate ERROR rate, rounds to green (full gates of one run to a pass), lanes started from a spec or row that never run a `kmap.py` query (a call at a command's start; kmap's own sessions, helpers, reviewers and integrators left out), tracked changes in the worktree that has `main` out (a git error trips too, never reads as clean), lessons whose guard is missing or only a promise (none, debt, a to-do, a candidate: re-listed daily until it runs). A child counts when its folder or its root session's matches the project (a lane often runs in the home folder). Each finding names the guard it lacks. Thresholds: its `LIMITS`, every one a `seed` until a week of digests tunes it. The last line, `TIER2 TRIP <n>` or `TIER2 quiet`, and `<date>.json` are all a model pass may start from. `--alert` (the job's) exits 1 only on a check newly tripped since the last `<date>.json`, so a check that trips daily alerts once.

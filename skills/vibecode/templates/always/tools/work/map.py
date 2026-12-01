@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """A file's outline or a folder's exports, read from the source as it is now: run it before reading a file over ~300 lines.
 
-`python tools/work/map.py <file>`: the file's line count, then each top-level declaration with its line number, and a class's
+`python3 tools/work/map.py <file>`: the file's line count, then each top-level declaration with its line number, and a class's
 or an interface's methods under it; read the lines you need after it.
-`python tools/work/map.py <folder>`: one line per source file under it (`.ts`, `.tsx`, `.js`, `.jsx`, `.mjs`, `.py`; tests, `node_modules` and
+`python3 tools/work/map.py <folder>`: one line per source file under it (`.ts`, `.tsx`, `.js`, `.jsx`, `.mjs`, `.py`; tests, `node_modules` and
 caches left out): its line count and its exported names. The job of each file is in `docs/architecture/<area>.md`.
 
-`python tools/work/map.py --find <sym> [<sym>...]`: where each symbol is declared, searched from the current folder
+`python3 tools/work/map.py --find <sym> [<sym>...]`: where each symbol is declared, searched from the current folder
 (tests included): `file:line  declaration`, a method as `(Class) ...`; `Class.method` narrows it. An unknown symbol
 prints `not found` with the names that hold it, and the exit code is 1. Use it instead of `git grep "function x"`.
 
@@ -148,7 +148,7 @@ def main(argv: list[str]) -> int:
         print("\n".join(rows))
         return 1 if missed else 0
     if len(argv) != 1:
-        print(__doc__.strip().splitlines()[0], "\nusage: python tools/work/map.py <file|folder> | --find <sym>...", file=sys.stderr)
+        print(__doc__.strip().splitlines()[0], "\nusage: python3 tools/work/map.py <file|folder> | --find <sym>...", file=sys.stderr)
         return 2
     target = Path(argv[0])
     if not target.exists():

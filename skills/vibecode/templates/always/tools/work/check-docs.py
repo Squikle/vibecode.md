@@ -1,4 +1,4 @@
-"""The docs' start reads and budgets: python -I -X utf8 tools/work/check-docs.py (exit 1 on a red, one size line).
+"""The docs' start reads and budgets: python3 -I -X utf8 tools/work/check-docs.py (exit 1 on a red, one size line).
 
 Each role file names what its session reads at its start, in its first ten lines:
   **Start reads** (at most 60 KB): `AGENTS.md`, `docs/PLANNING.md`, `docs/HANDOVER.md#3`

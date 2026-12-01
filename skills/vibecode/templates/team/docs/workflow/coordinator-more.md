@@ -26,7 +26,7 @@ The details behind `coordinator.md`'s pointers: read a section once when one poi
 
 ## 3. The heartbeat in one call
 
-`python -I -X utf8 tools/work/coord-beat.py` prints at most 25 lines: the newest gate verdicts, the machine locks, gates waiting for a lock or slot, your children and how long each is quiet (opencode's database read-only, else its CLI list), and the integrator queue's head. Read-only.
+`python3 -I -X utf8 tools/work/coord-beat.py` prints at most 25 lines: the newest gate verdicts, the machine locks, gates waiting for a lock or slot, your children and how long each is quiet (opencode's database read-only, else its CLI list), and the integrator queue's head. Read-only.
 
 ## 4. Clean stages
 
@@ -66,7 +66,7 @@ No new feature lanes → architect health sweep → you place the refactor rows 
 
 - **Lane cap = the pacer's mode** when it is on (`/pacer`; the kit's `opencode-global/pacer.md`): BURST ≤ 7, GO ≤ 5, EASE ≤ 3, SLOW ≤ 2, HOLD and LIMITED none new; never over {{EXECUTORS}}. Helpers and the planning and docs roles don't count.
 - **On a `[pacer ...] MODE ...` line:** answer in 2 lines and spawn within the new cap.
-- **Usage check:** at each MODE line, before a burst and between fresh spawns, read the usage once (`python -I plugins/pacer/pacer.py status` in the OpenCode config folder). The 5-hour window up 15+ points in 30 minutes: drop one mode. **Project the week** each time: (100 - week %) / days to its reset; under one 5-hour window's worth a day, tell the owner.
+- **Usage check:** at each MODE line, before a burst and between fresh spawns, read the usage once (`python3 -I plugins/pacer/pacer.py status` in the OpenCode config folder). The 5-hour window up 15+ points in 30 minutes: drop one mode. **Project the week** each time: (100 - week %) / days to its reset; under one 5-hour window's worth a day, tell the owner.
 - **Gate cap:** no fresh builder while 4 or more gates run. A gate queued on a lock or a CPU slot uses ~0 CPU; `gate.py`'s slots hold back the rest.
 - Parallel lanes whenever nothing blocks.
 

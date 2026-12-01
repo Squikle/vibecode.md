@@ -1,7 +1,7 @@
 """Resolve every conflict in one file by keeping both sides, ours first: for append-only files (a log, a ledger, a
 list of rows) where both branches added lines. Never for code or prose that one side changed.
 
-Usage: python -I -X utf8 tools/work/union.py <file>   then check the result, `git add <file>`.
+Usage: python3 -I -X utf8 tools/work/union.py <file>   then check the result, `git add <file>`.
 
 The file keeps its own line endings. A file with no conflict is left as it is.
 """

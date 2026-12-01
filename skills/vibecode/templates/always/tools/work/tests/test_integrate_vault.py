@@ -1,5 +1,5 @@
 """integrate.py builds the merged docs' vault before it commits: a miss stops it with nothing committed; fixed in the
-work tree, the same call resumes. `python -I -X utf8 -m unittest discover -s tools/work/tests` (needs git)."""
+work tree, the same call resumes. `python3 -I -X utf8 -m unittest discover -s tools/work/tests` (needs git)."""
 import os
 import subprocess
 import sys

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The coordinator's heartbeat in at most 25 lines: `python -I -X utf8 tools/work/coord-beat.py [--parent ses_..]`.
+"""The coordinator's heartbeat in at most 25 lines: `python3 -I -X utf8 tools/work/coord-beat.py [--parent ses_..]`.
 
 One call instead of five: the pacer's usage line (`pacer.py status --json` from the opt-in kit, skipped when missing), the latest
 gate verdict per sha (`.work/ci/<sha8>.json` and `.only.json`, and a run folder with no verdict yet), the machine

@@ -1,4 +1,4 @@
-"""gate.py's locks and CPU admission, with no git and no real CPU: `python -I -X utf8 -m unittest discover -s tools/ci/tests`."""
+"""gate.py's locks and CPU admission, with no git and no real CPU: `python3 -I -X utf8 -m unittest discover -s tools/ci/tests`."""
 import contextlib
 import importlib.util
 import io

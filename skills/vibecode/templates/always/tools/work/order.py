@@ -1,10 +1,10 @@
 """The backlog's order, kept in one place: an owner's word about what comes first goes into docs/BACKLOG.md in the
 same turn, stamped and logged, and `check` finds a row that moved against the newest word.
 
-Usage: python -I -X utf8 tools/work/order.py word "<the owner's words, verbatim>" --rows <id>[,<id>...]
+Usage: python3 -I -X utf8 tools/work/order.py word "<the owner's words, verbatim>" --rows <id>[,<id>...]
                                             (--top | --after <id> | --before <id> | --hold | --drop)
                                             [--needs "<role>: <what>"] [--status "<text>"] [--dry-run]
-       python -I -X utf8 tools/work/order.py check
+       python3 -I -X utf8 tools/work/order.py check
   `word` moves the rows (in the order given) to the top, after or before a row, holds them in place or drops them;
   `--needs` alone holds them (`held, needs product: <what>`); `--status` alone sets their status in place (to lift a
   hold: `--status "ready to build"`), or with a move the status they get. Each

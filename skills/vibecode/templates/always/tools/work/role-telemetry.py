@@ -1,12 +1,12 @@
 """Which raw commands each role runs where a project tool would do, which helpers it types inline again and again,
 and which files it reads that the knowledge map never gave it. Zero model tokens: it reads the opencode database.
 
-Usage: python -I -X utf8 tools/work/role-telemetry.py [--db <opencode.db>] [--since 24h] [--project <text>]
+Usage: python3 -I -X utf8 tools/work/role-telemetry.py [--db <opencode.db>] [--since 24h] [--project <text>]
                                                   [--state <file>] [--rebaseline] [--log <file>] [--json]
                                                       [--seen-dir <dir>] [--flag-share 0.15] [--flag-min 20]
                                                   [--out <dir>] [--candidates <file>] [--session <id>]...
                                                   [--value [--work <dir>] [--registry <file>] [--vault <dir>]]
-       python -I -X utf8 tools/work/role-telemetry.py --examples <role> <rule> [--since 7d]
+       python3 -I -X utf8 tools/work/role-telemetry.py --examples <role> <rule> [--since 7d]
   Reads `session_v2`, `session_message` and `session_part` read-only (`--db`, default `$XDG_DATA_HOME/opencode/
   opencode.db`, else `~/.local/share/opencode/opencode.db`), the sessions updated in `--since` (`90m`, `24h`, `7d`),
   `--project`: only sessions whose directory holds that text.
@@ -49,7 +49,7 @@ import re
 import time
 
 HERE = pathlib.Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))  # `python -I` leaves it off
+sys.path.insert(0, str(HERE))  # `python3 -I` leaves it off
 import role_data  # noqa: E402
 import role_value  # noqa: E402
 import telemetry_sessions as ts  # noqa: E402

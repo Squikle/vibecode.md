@@ -1,4 +1,4 @@
-"""friction.py over a tiny opencode database built here: `python -I -X utf8 -m unittest discover -s tools/work/tests`."""
+"""friction.py over a tiny opencode database built here: `python3 -I -X utf8 -m unittest discover -s tools/work/tests`."""
 import importlib.util
 import json
 import os
@@ -39,7 +39,7 @@ class Friction(unittest.TestCase):
             "s1": [("assistant", shell("rg -n foo src", RG), 30),
                    ("assistant", shell("git rev-parse --short x", "fatal: Needed a single revision\n    except OSError:",
                                        128), 0),
-                   ("assistant", shell("python -m pytest tests", "FAILED tests/test_a.py::test_a - assert 1 == 2"), 0)],
+                   ("assistant", shell("python3 -m pytest tests", "FAILED tests/test_a.py::test_a - assert 1 == 2"), 0)],
             "s2": [("assistant", shell("rg foo", RG), 0),
                    ("assistant", shell("git rev-parse y", "fatal: Needed a single revision", 128), 0)],
             "s3": [("assistant", shell("rg bar", RG), 0),
@@ -51,18 +51,18 @@ class Friction(unittest.TestCase):
                    ("assistant", shell("Select-String -Path e2e.log -Pattern Error",
                                        "TypeError: Cannot read properties of undefined (reading 'bounds')", 0), 0),
                    ("assistant", shell("npx playwright test smoke", "Error: No tests found.", 1), 0),
-                   ("assistant", shell("python tools/ci/gate.py --full", "Error: 242 frames, 0 moves in 3 s", 1), 0),
-                   ("assistant", shell("python tools/report.py", "ValueError: printed, but the run worked", 0), 0)],
+                   ("assistant", shell("python3 tools/ci/gate.py --full", "Error: 242 frames, 0 moves in 3 s", 1), 0),
+                   ("assistant", shell("python3 tools/report.py", "ValueError: printed, but the run worked", 0), 0)],
             # The command's own failure counts, a reader's or a test run's included.
             "s6": [("assistant", shell("Get-Content .work/x/missing.log",
                                        "Get-Content: Cannot find path 'D:\\w\\missing.log' because it does not exist.",
                                        1), 0),
-                   ("assistant", shell("python tools/mk.py", "ValueError: bad config key 'x'", 1), 0),
+                   ("assistant", shell("python3 tools/mk.py", "ValueError: bad config key 'x'", 1), 0),
                    ("assistant", shell('$a = 1; "$a: x" | | Out-Null',
                                        "ParserError: \n     |  2 | x\n     |    ~\n"
                                        "     | An empty pipe element is not allowed.", 1), 0),
                    ("assistant", failed_tool("edit", "Could not find oldString in the file. It must match exactly."), 0),
-                   ("assistant", shell("python -m pytest tests -q",
+                   ("assistant", shell("python3 -m pytest tests -q",
                                        "PermissionError: [WinError 32] The process cannot access the file because it "
                                        "is being used by another process: 'D:\\t\\pytest-of-u\\pytest-current'", 1), 0)],
             "root": [("assistant", shell("rg baz", RG), 0)],  # the owner's session: only with --all
@@ -219,7 +219,7 @@ class PwshParse(unittest.TestCase):
 
     def test_a_python_parser_error_is_not_the_trap(self):
         out = "dateutil.parser._parser.ParserError: Unknown string format: x.ps1:3"
-        self.assertNotIn("trap:pwsh-parse", self.keys("python tools/when.py", out))
+        self.assertNotIn("trap:pwsh-parse", self.keys("python3 tools/when.py", out))
 
 
 if __name__ == "__main__":

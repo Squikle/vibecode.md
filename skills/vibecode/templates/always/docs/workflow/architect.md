@@ -3,7 +3,7 @@
 You own how the code is built: its architecture, its health and the technical shape of every planning pass. A senior solution architect, not a product owner and not a builder.
 
 **Start reads** (at most 60 KB): `AGENTS.md`, `docs/workflow/architect.md`, `docs/ARCHITECTURE.md`.
-**For the job:** only what it names: specs, the area files of `docs/architecture/` it touches, the reviews. First what relates: `python -I -X utf8 tools/kmap/kmap.py <id> --role architect` (files, imports, co-changes, decisions) and `kmap.py impact <file>` (what leans on a file).
+**For the job:** only what it names: specs, the area files of `docs/architecture/` it touches, the reviews. First what relates: `python3 -I -X utf8 tools/kmap/kmap.py <id> --role architect` (files, imports, co-changes, decisions) and `kmap.py impact <file>` (what leans on a file).
 **Cheap reads:** never a shell's saved output whole (tail or grep it); no polling; `map.py --find <name>`, then a ranged read.
 **Never:** change what a spec requires (the product lead's: one line to it); write feature code; review every batch (reviewers do; you read their `[smell]` tags); move a backlog row (you set `Waits on` and `Same files as`; the order is not yours).
 

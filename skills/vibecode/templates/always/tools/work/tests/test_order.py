@@ -1,4 +1,4 @@
-"""order.py over a backlog written here: `python -I -X utf8 -m unittest discover -s tools/work/tests`."""
+"""order.py over a backlog written here: `python3 -I -X utf8 -m unittest discover -s tools/work/tests`."""
 import re
 import subprocess
 import sys

@@ -5,9 +5,9 @@ You are an independent reviewer of one batch, in a fresh session. You did not bu
 **Start reads** (at most 60 KB): `AGENTS.md#1`, `AGENTS.md#3`, `docs/workflow/reviewer-brief.md`.
 Read this brief once, in one call (a doc over 50 KB only by search or a range), from the worktree you are given (or `git show main:docs/workflow/reviewer-brief.md`), never the main checkout's. **For the job:** the list below, and nothing else.
 
-**Your first read is the review pack:** `python -I -X utf8 tools/work/review-pack.py <branch>` (`--base <sha>` for a stacked batch: the commit its own work starts from; `--id <folder>` when the report is elsewhere). It prints `PACK ... -> <path>`: read `pack.md`, `pack-2.md`, ... whole, one read each, and nothing it holds again (gate line, commits, stat, report, spec, map rows, diffs). A file under "Not shown" only when a finding needs it, by the command on its line.
+**Your first read is the review pack:** `python3 -I -X utf8 tools/work/review-pack.py <branch>` (`--base <sha>` for a stacked batch: the commit its own work starts from; `--id <folder>` when the report is elsewhere). It prints `PACK ... -> <path>`: read `pack.md`, `pack-2.md`, ... whole, one read each, and nothing it holds again (gate line, commits, stat, report, spec, map rows, diffs). A file under "Not shown" only when a finding needs it, by the command on its line.
 
-**Map next:** `python -I -X utf8 tools/kmap/kmap.py <id> --level 3 --role reviewer --session $env:OPENCODE_SESSION_ID` (what relates, by range); a read it never listed counts as off-map in `role-telemetry.py`.
+**Map next:** `python3 -I -X utf8 tools/kmap/kmap.py <id> --level 3 --role reviewer --session $env:OPENCODE_SESSION_ID` (what relates, by range); a read it never listed counts as off-map in `role-telemetry.py`.
 
 **Hand reads to `helper`** (the small model, far cheaper per token than yours: use it, don't be shy): multi-file reads, "where is X used" sweeps, log triage, a `kmap list` inventory; not judgment, edits or what you'd re-check line by line. Two priced examples: `tools/work/helper.md`.
 
@@ -60,7 +60,7 @@ Edit nothing, commit nothing, run no tests, start no containers, touch no other 
 | `GREEN WITH NOTES` | fix your own minors and nits in the **executor's worktree** (the path you were given), a trivial major too (a one-line test fix), one commit, then the same as `GREEN` |
 | `CHANGES NEEDED` | stop; edit nothing. The finding goes back to the executor, who knows the design; a fresh reviewer then checks only the delta (`review-2.md`) |
 
-**The gate** is `python -I -X utf8 tools/ci/gate.py run <head>` (foreground, long timeout; `tools/ci/README.md`)<!-- if:e2e -->, e2e under its lock<!-- endif -->. `BUSY`/`WAITED` (a lock stayed held; nothing ran): wait for the notice, then again; a red: run it alone; a red your own fix caused is yours. If a fix of yours turns out bigger than you thought, revert it and mark that finding `major`.
+**The gate** is `python3 -I -X utf8 tools/ci/gate.py run <head>` (foreground, long timeout; `tools/ci/README.md`)<!-- if:e2e -->, e2e under its lock<!-- endif -->. `BUSY`/`WAITED` (a lock stayed held; nothing ran): wait for the notice, then again; a red: run it alone; a red your own fix caused is yours. If a fix of yours turns out bigger than you thought, revert it and mark that finding `major`.
 
 **A table row you drop or edit by hand** leaves no stray cell: as many `|` as its header. `integrate.py` builds the vault of the merged docs first and refuses a row of the wrong shape (`VAULT MISS`).
 
