@@ -266,7 +266,10 @@ def alive(pid: int) -> bool:
             return False
         except PermissionError:
             return True
-        return True
+        try:  # a killed orphan stays a zombie (`Z`) while its new parent, a container's `sh` as PID 1, never reaps it
+            return Path(f"/proc/{pid}/stat").read_text().rpartition(") ")[2][:1] != "Z"
+        except OSError:  # no /proc (macOS): launchd reaps orphans
+            return True
     k32 = ctypes.WinDLL("kernel32", use_last_error=True)
     k32.OpenProcess.restype = ctypes.c_void_p
     handle = k32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
