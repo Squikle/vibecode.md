@@ -39,7 +39,9 @@ python3 tools/ci/gate.py run <sha> --stack 2     # each locked part on the 2nd l
 - **CPU admission:** each local part not marked `light` runs in one of `cpu_slots` (3) slots, and beside another
   such run only with the CPU under `cpu_max` (90%); a `renderer: "software"` part (a browser drawing on the CPU, as in
   a container) first takes one of `software_slots` (1). Slots are `.work/ci/cpu|software/slot<k>`; a dead gate's slot
-  (pid gone or reused) is taken over. The wait counts as the wait (`wait_minutes`, WAITED), not the part's `timeout`.
+  (pid gone or reused) is taken over; a reused pid is seen on Windows only (`gate.py` `started()` reads no start
+  time on macOS or Linux), so there such a slot stays taken until `SLOT_STALE_S` (6 h). The wait counts as the
+  wait (`wait_minutes`, WAITED), not the part's `timeout`.
   Remote parts take none. Why: too many gates at once turn into timeout reds (`gate.py`).
 - **Waits on record:** each wait and each command's start (`$ <part>`) also go to `.work/ci/<sha8>/gate.log`, the
   gate's pid (and `OPENCODE_SESSION_ID`) to `gate.pid`; `coord-beat.py` shows the live ones as its `waiting:` line,
