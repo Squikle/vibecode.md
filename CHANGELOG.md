@@ -14,10 +14,17 @@ Versions are git tags on this repository. `deploy.py` never overwrites a file, s
   the skill tool). A full deploy now prints a ⚠️ line where the project's own `AGENTS.md` keeps the kit's rules out,
   or where the kit's `AGENTS.md` makes OpenCode stop reading the project's `CLAUDE.md`. Upgrade: merge
   `scripts/deploy.py`, `SKILL.md`, `templates/lite/` and `templates/always/docs/PROMPTS.md`'s product lead line.
+- **`cost.py`: what the sessions cost, per role, in at most 15 lines.** Sessions, median steps, cached read per
+  session and per step, cache write, output and list $, then per role the `helper` calls that ran and those refused
+  (with the first refusal's words); `--role <r>` lists that role's sessions, heaviest first. Reads the opencode
+  database read-only, this project's sessions only. Upgrade: copy `always/tools/work/cost.py` and its test.
 - **Coordinator audit, two more checks** (team): `coord-audit.py` now flags lanes started from a spec or row that never query the knowledge map (`lanes querying kmap`, seed: at least half), and tracked changes in the worktree that has `main` out (`main tree dirty`; a git error trips, never reads as clean). Children now count by their root session's folder too, so lanes spawned in the home folder are no longer missed. Upgrade: merge `team/tools/work/coord-audit.py` and its test; `docs/workflow/telemetry.md` section 5.
 
 ### Changed or broken
 
+- **`roles.py gen` and `check` in the kit use its `dot-opencode/`.** A run in a templates folder wrote a stray
+  `.opencode/` beside the tracked one; now the folder is `dot-opencode/` wherever one is, else `.opencode/`. A
+  deployed project changes nothing. Upgrade: merge `always/tools/work/roles.py`.
 - **Windows, macOS and Linux run the same commands.** Every tool is Python, started as `python3` (floor 3.10: a
   tool under it exits 2 with one line). Gone: `tools/work/lock.ps1` and `lock.sh` (now `tools/ci/lock.py`, lock file
   `.work/<name>.lock`), `tools/work/new-lane.ps1` (now `tools/work/lane.py new|remove`), and
