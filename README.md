@@ -256,7 +256,7 @@ It writes no product code; the product lead's session plans the product.
 ## Install
 
 The kit runs on Windows, macOS and Linux with Python 3.10 or later, started as `python3`: every command it prints
-says `python3`, and no tool needs PowerShell or a shell script (macOS is not yet proven by a run). Check:
+says `python3`, and no tool needs PowerShell or a shell script. Check:
 
 ```
 python3 -c "import sys; print(sys.version_info[:2])"

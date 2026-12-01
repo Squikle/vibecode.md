@@ -56,8 +56,9 @@ upstream: https://github.com/Squikle/ctxpick (994c991); update by recopying
   plan's usage every 5 min and advises a lane cap.
 - One folder: the server part (`index.js`, `pacer.py`) and the TUI part (`tui.js`, `tui-core.js`, `footer.jsx`,
   `rpc.js`) load from beside each other, so no `cli.json` line. Restart OpenCode, then the TUI. Needs python3.
-- Off Windows, UNVERIFIED (no test runs them): the macOS login keychain as the token's source when
-  `~/.claude/.credentials.json` is missing (`pacer.py` `token()`), and a wake-up's detached `opencode run` (`send()`).
+- macOS, measured once (2026-11-30, macOS 26.0.1): with no `~/.claude/.credentials.json`, `pacer.py` `token()` reads
+  the login keychain from the GUI session; over ssh the keychain refuses (`security` rc 36), so no token there.
+- Off Windows, UNVERIFIED (no test runs it): a wake-up's detached `opencode run` (`send()`).
 - Tests stay in the kit (`tests/pacer/`, with a test-only `node_modules` stub); `deploy.py --global` never copies them.
 
 ## todo (news)

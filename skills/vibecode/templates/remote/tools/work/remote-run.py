@@ -47,8 +47,19 @@ def far_script(rid: str, cmd: str, path: str, links: list[str], sha: str) -> str
     return "\n".join(lines) + "\n"
 
 
-def not_posix(code: int, out: str) -> str | None:
+def probe(ssh: str, host: str) -> tuple[int | None, str]:
+    """`ssh <host> uname -s`: its code and output; code None when it gave no answer in 120 s."""
+    try:
+        done = subprocess.run([ssh, *SSH_OPTS, host, "uname", "-s"], capture_output=True, text=True, timeout=120)
+    except subprocess.TimeoutExpired:
+        return None, ""
+    return done.returncode, done.stdout
+
+
+def not_posix(code: int | None, out: str) -> str | None:
     """Why the far side cannot take the run, from `ssh <host> uname -s` (255: ssh itself failed)."""
+    if code is None:
+        return "FAILED: ssh to the second machine: no answer in 120 s"
     if code == 255:
         return "FAILED: ssh to the second machine (BatchMode: a key, not a password)"
     if code or not out.strip():
@@ -82,11 +93,11 @@ def main(argv: list[str]) -> int:
         note("WARN: uncommitted changes are NOT tested")
     sha = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
     ssh = shutil.which("ssh") or "ssh"
-    probe = subprocess.run([ssh, *SSH_OPTS, a.host, "uname", "-s"], capture_output=True, text=True, timeout=120)
-    if why := not_posix(probe.returncode, probe.stdout):
+    code, out = probe(ssh, a.host)
+    if why := not_posix(code, out):
         note(why)
         print(f"remote-run.py: {why}", file=sys.stderr)
-        return 2 if probe.returncode != 255 else 1
+        return 1 if code in (None, 255) else 2
     env = dict(os.environ)
     env.setdefault("GIT_SSH_COMMAND", " ".join(["ssh", *SSH_OPTS]))  # git's ssh has no timeout; an owner's is kept
     with open(log, "a", encoding="utf-8") as out:
