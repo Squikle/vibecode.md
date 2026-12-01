@@ -49,6 +49,17 @@ class Probe(unittest.TestCase):
             code, out = rr.probe("ssh", "far")
         self.assertIn("no answer in 120 s", rr.not_posix(code, out))
 
+    def test_main_exits_1_on_an_ssh_failure_and_2_on_a_far_side_with_no_uname(self):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        for code, out, rc in ((None, "", 1), (255, "", 1), (1, "", 2), (0, "", 2)):
+            with self.subTest(code=code, out=out):
+                log = tmp / f"remote-{code}.log"
+                with mock.patch.object(rr, "probe", return_value=(code, out)):
+                    got = rr.main(["--id", "r1", "--cmd", "true", "--host", "far", "--path", "/srv/p", "--log", str(log)])
+                self.assertEqual(got, rc)
+                self.assertNotIn("done ", log.read_text(encoding="utf-8"))
+
 
 class Run(unittest.TestCase):
     """The tool's own steps, with a stand-in `ssh` first on PATH and `GIT_SSH_COMMAND=false`: no network."""
