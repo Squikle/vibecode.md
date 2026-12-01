@@ -447,6 +447,18 @@ class Cli(unittest.TestCase):
         rc, out = self.roles(*spent, "show")
         self.assertIn("| 1 | 12 | 0 |", out)  # s2 (another project's, $999) is not counted
 
+    def test_gen_writes_the_kits_dot_opencode(self):
+        """The kit keeps the folder un-dotted, `dot-opencode/` (deploy.py), so gen and check there read and write it
+        and leave no stray `.opencode/` beside it."""
+        (self.tree / ".opencode").rename(self.tree / "dot-opencode")
+        (self.tree / "dot-opencode" / "agents" / "architect.md").write_text("stale\n", encoding="utf-8")
+        rc, out = self.roles("check")
+        self.assertEqual(rc, 1, out)
+        self.assertIn("drift: dot-opencode/agents/architect.md", out)
+        self.assertEqual(self.roles("gen")[0], 0)
+        self.assertFalse((self.tree / ".opencode").exists())
+        self.assertEqual(self.roles("check"), (0, "roles: the files match the registry\n"))
+
     def test_check_finds_a_hand_edit(self):
         f = self.tree / ".opencode" / "agents" / "architect.md"
         line = f"model: {roles.model_line(REG['roles']['architect'])}"

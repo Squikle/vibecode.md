@@ -12,7 +12,8 @@ python3 -I -X utf8 tools/work/roles.py budget warn|block [--until YYYY-MM-DD]   
 python3 -I -X utf8 tools/work/roles.py set <role> key=value ...  edits the registry, then regenerates; keys: mode
     (on|on-request|off), model (provider/id), effort, when, budget.run, budget.week, value.<n>.threshold
 python3 -I -X utf8 tools/work/roles.py gen      writes what the registry drives: `.opencode/agents/<role>.md`
-    (model, tools, permissions), `tools/work/helper.md` and the `model:` line of each command it lists
+    (model, tools, permissions; the kit's own `dot-opencode/`), `tools/work/helper.md` and the `model:` line of
+    each command it lists
 python3 -I -X utf8 tools/work/roles.py check    exit 1 on any drift between the registry and those files
 A role is in this checkout when one of its `briefs` is (none listed: always); gen and check skip the rest.
 
@@ -146,11 +147,18 @@ def agent_file(reg, name, r):
     return "\n".join(lines + body + ([""] if body else []))
 
 
+def config_dir(root):
+    """The folder the registry writes: `.opencode/` in a project, `dot-opencode/` where one is (the kit keeps it
+    un-dotted so OpenCode never loads its templates as config: deploy.py), never a stray `.opencode/` beside it."""
+    kit = pathlib.Path(root) / "dot-opencode"
+    return kit if kit.is_dir() else pathlib.Path(root) / ".opencode"
+
+
 def general_config(root):
     """`.opencode/opencode.json` with the built-in `general` agent's skills list off (a session spawned without a role's
     agent runs as it); its other keys kept. A `general.md` would also set an empty
     prompt (`opencode debug agents`), this sets the one rule."""
-    p = root / ".opencode" / "opencode.json"
+    p = config_dir(root) / "opencode.json"
     cfg = json.loads(p.read_text(encoding="utf-8")) if p.is_file() else {}
     cfg.setdefault("agent", {})["general"] = {"permission": {"skill": {"*": "deny"}}}
     return json.dumps(cfg, indent=2) + "\n"
@@ -182,15 +190,15 @@ def present(root, r):
 def expected(reg, root=ROOT):
     """{path: text} of everything the registry drives, as it should be."""
     want = {root / "tools" / "work" / "helper.md": helper_doc(reg)}
-    want[root / ".opencode" / "opencode.json"] = general_config(root)
-    agents = root / ".opencode" / "agents"
+    want[config_dir(root) / "opencode.json"] = general_config(root)
+    agents = config_dir(root) / "agents"
     for name, r in reg["roles"].items():
         if not present(root, r):
             continue
         if r["agent"].get("file"):
             want[agents / f"{name}.md"] = agent_file(reg, name, r)
         for c in r.get("commands", []):
-            p = root / ".opencode" / "commands" / f"{c}.md"
+            p = config_dir(root) / "commands" / f"{c}.md"
             if p in want or p.is_file():  # a command this checkout's setup did not ship is not drift
                 want[p] = with_command_model(want.get(p) or p.read_text(encoding="utf-8"), r)
     return want
@@ -204,7 +212,7 @@ def unknown_spawns(reg, root=ROOT):
     permissions, budget or telemetry."""
     models = {r["model"] for r in reg["roles"].values()}
     bad = []
-    for p in sorted([*root.glob("docs/**/*.md"), *root.glob(".opencode/**/*.md")]):
+    for p in sorted([*root.glob("docs/**/*.md"), *config_dir(root).glob("**/*.md")]):
         for m in SPAWN.finditer(p.read_text(encoding="utf-8")):
             if (m[2].startswith("{{M_") or m[2] in models) and m[1] not in reg["roles"]:
                 bad.append(f"{p.relative_to(root).as_posix()}: a {m[1]} (`{m[2]}`) is not in the registry")
@@ -214,9 +222,9 @@ def unknown_spawns(reg, root=ROOT):
 def drift(reg, root=ROOT):
     bad = [str(p.relative_to(root)).replace("\\", "/") for p, t in expected(reg, root).items()
            if not p.is_file() or p.read_text(encoding="utf-8") != t]
-    agents = root / ".opencode" / "agents"
+    agents = config_dir(root) / "agents"
     known = {f"{n}.md" for n, r in reg["roles"].items() if r["agent"].get("file") and present(root, r)}
-    bad += [f".opencode/agents/{p.name} (not in the registry)" for p in agents.glob("*.md") if p.name not in known]
+    bad += [f"{agents.parent.name}/agents/{p.name} (not in the registry)" for p in agents.glob("*.md") if p.name not in known]
     return bad + unknown_spawns(reg, root)
 
 
