@@ -602,6 +602,118 @@ permissions:
   - {action: "shell", resource: "sudo", effect: deny}
   - {action: "shell", resource: "* sudo *", effect: deny}
   - {action: "shell", resource: "* sudo", effect: deny}
+  - {action: "shell", resource: "zsh *", effect: deny}
+  - {action: "shell", resource: "zsh", effect: deny}
+  - {action: "shell", resource: "* zsh *", effect: deny}
+  - {action: "shell", resource: "* zsh", effect: deny}
+  - {action: "shell", resource: "ksh *", effect: deny}
+  - {action: "shell", resource: "ksh", effect: deny}
+  - {action: "shell", resource: "* ksh *", effect: deny}
+  - {action: "shell", resource: "* ksh", effect: deny}
+  - {action: "shell", resource: "dash *", effect: deny}
+  - {action: "shell", resource: "dash", effect: deny}
+  - {action: "shell", resource: "* dash *", effect: deny}
+  - {action: "shell", resource: "* dash", effect: deny}
+  - {action: "shell", resource: "fish *", effect: deny}
+  - {action: "shell", resource: "fish", effect: deny}
+  - {action: "shell", resource: "* fish *", effect: deny}
+  - {action: "shell", resource: "* fish", effect: deny}
+  - {action: "shell", resource: "csh *", effect: deny}
+  - {action: "shell", resource: "csh", effect: deny}
+  - {action: "shell", resource: "* csh *", effect: deny}
+  - {action: "shell", resource: "* csh", effect: deny}
+  - {action: "shell", resource: "tcsh *", effect: deny}
+  - {action: "shell", resource: "tcsh", effect: deny}
+  - {action: "shell", resource: "* tcsh *", effect: deny}
+  - {action: "shell", resource: "* tcsh", effect: deny}
+  - {action: "shell", resource: "eval *", effect: deny}
+  - {action: "shell", resource: "eval", effect: deny}
+  - {action: "shell", resource: "* eval *", effect: deny}
+  - {action: "shell", resource: "* eval", effect: deny}
+  - {action: "shell", resource: "exec *", effect: deny}
+  - {action: "shell", resource: "exec", effect: deny}
+  - {action: "shell", resource: "* exec *", effect: deny}
+  - {action: "shell", resource: "* exec", effect: deny}
+  - {action: "shell", resource: "source *", effect: deny}
+  - {action: "shell", resource: "source", effect: deny}
+  - {action: "shell", resource: "* source *", effect: deny}
+  - {action: "shell", resource: "* source", effect: deny}
+  - {action: "shell", resource: "command *", effect: deny}
+  - {action: "shell", resource: "command", effect: deny}
+  - {action: "shell", resource: "* command *", effect: deny}
+  - {action: "shell", resource: "* command", effect: deny}
+  - {action: "shell", resource: "osascript *", effect: deny}
+  - {action: "shell", resource: "osascript", effect: deny}
+  - {action: "shell", resource: "* osascript *", effect: deny}
+  - {action: "shell", resource: "* osascript", effect: deny}
+  - {action: "shell", resource: "open *", effect: deny}
+  - {action: "shell", resource: "open", effect: deny}
+  - {action: "shell", resource: "* open *", effect: deny}
+  - {action: "shell", resource: "* open", effect: deny}
+  - {action: "shell", resource: "launchctl *", effect: deny}
+  - {action: "shell", resource: "launchctl", effect: deny}
+  - {action: "shell", resource: "* launchctl *", effect: deny}
+  - {action: "shell", resource: "* launchctl", effect: deny}
+  - {action: "shell", resource: "tee *", effect: deny}
+  - {action: "shell", resource: "tee", effect: deny}
+  - {action: "shell", resource: "* tee *", effect: deny}
+  - {action: "shell", resource: "* tee", effect: deny}
+  - {action: "shell", resource: "touch *", effect: deny}
+  - {action: "shell", resource: "touch", effect: deny}
+  - {action: "shell", resource: "* touch *", effect: deny}
+  - {action: "shell", resource: "* touch", effect: deny}
+  - {action: "shell", resource: "mkdir *", effect: deny}
+  - {action: "shell", resource: "mkdir", effect: deny}
+  - {action: "shell", resource: "* mkdir *", effect: deny}
+  - {action: "shell", resource: "* mkdir", effect: deny}
+  - {action: "shell", resource: "cp *", effect: deny}
+  - {action: "shell", resource: "cp", effect: deny}
+  - {action: "shell", resource: "* cp *", effect: deny}
+  - {action: "shell", resource: "* cp", effect: deny}
+  - {action: "shell", resource: "mv *", effect: deny}
+  - {action: "shell", resource: "mv", effect: deny}
+  - {action: "shell", resource: "* mv *", effect: deny}
+  - {action: "shell", resource: "* mv", effect: deny}
+  - {action: "shell", resource: "ln *", effect: deny}
+  - {action: "shell", resource: "ln", effect: deny}
+  - {action: "shell", resource: "* ln *", effect: deny}
+  - {action: "shell", resource: "* ln", effect: deny}
+  - {action: "shell", resource: "chmod *", effect: deny}
+  - {action: "shell", resource: "chmod", effect: deny}
+  - {action: "shell", resource: "* chmod *", effect: deny}
+  - {action: "shell", resource: "* chmod", effect: deny}
+  - {action: "shell", resource: "dd *", effect: deny}
+  - {action: "shell", resource: "dd", effect: deny}
+  - {action: "shell", resource: "* dd *", effect: deny}
+  - {action: "shell", resource: "* dd", effect: deny}
+  - {action: "shell", resource: "install *", effect: deny}
+  - {action: "shell", resource: "install", effect: deny}
+  - {action: "shell", resource: "* install *", effect: deny}
+  - {action: "shell", resource: "* install", effect: deny}
+  - {action: "shell", resource: "truncate *", effect: deny}
+  - {action: "shell", resource: "truncate", effect: deny}
+  - {action: "shell", resource: "* truncate *", effect: deny}
+  - {action: "shell", resource: "* truncate", effect: deny}
+  - {action: "shell", resource: "rmdir *", effect: deny}
+  - {action: "shell", resource: "rmdir", effect: deny}
+  - {action: "shell", resource: "* rmdir *", effect: deny}
+  - {action: "shell", resource: "* rmdir", effect: deny}
+  - {action: "shell", resource: "find *", effect: deny}
+  - {action: "shell", resource: "find", effect: deny}
+  - {action: "shell", resource: "* find *", effect: deny}
+  - {action: "shell", resource: "* find", effect: deny}
+  - {action: "shell", resource: "sed *", effect: deny}
+  - {action: "shell", resource: "sed", effect: deny}
+  - {action: "shell", resource: "* sed *", effect: deny}
+  - {action: "shell", resource: "* sed", effect: deny}
+  - {action: "shell", resource: "awk *", effect: deny}
+  - {action: "shell", resource: "awk", effect: deny}
+  - {action: "shell", resource: "* awk *", effect: deny}
+  - {action: "shell", resource: "* awk", effect: deny}
+  - {action: "shell", resource: "wget *", effect: deny}
+  - {action: "shell", resource: "wget", effect: deny}
+  - {action: "shell", resource: "* wget *", effect: deny}
+  - {action: "shell", resource: "* wget", effect: deny}
   - {action: "shell", resource: "python3 tools?kmap?kmap.py *", effect: allow}  # its tools, only behind a launcher: no -m, -c or other script
   - {action: "shell", resource: "python3 tools?kmap?kmap.py", effect: allow}
   - {action: "shell", resource: "* python3 tools?kmap?kmap.py *", effect: allow}
@@ -1080,6 +1192,62 @@ permissions:
   - {action: "shell", resource: "* nohup * python3 *", effect: deny}
   - {action: "shell", resource: "sudo * python3 *", effect: deny}
   - {action: "shell", resource: "* sudo * python3 *", effect: deny}
+  - {action: "shell", resource: "zsh * python3 *", effect: deny}
+  - {action: "shell", resource: "* zsh * python3 *", effect: deny}
+  - {action: "shell", resource: "ksh * python3 *", effect: deny}
+  - {action: "shell", resource: "* ksh * python3 *", effect: deny}
+  - {action: "shell", resource: "dash * python3 *", effect: deny}
+  - {action: "shell", resource: "* dash * python3 *", effect: deny}
+  - {action: "shell", resource: "fish * python3 *", effect: deny}
+  - {action: "shell", resource: "* fish * python3 *", effect: deny}
+  - {action: "shell", resource: "csh * python3 *", effect: deny}
+  - {action: "shell", resource: "* csh * python3 *", effect: deny}
+  - {action: "shell", resource: "tcsh * python3 *", effect: deny}
+  - {action: "shell", resource: "* tcsh * python3 *", effect: deny}
+  - {action: "shell", resource: "eval * python3 *", effect: deny}
+  - {action: "shell", resource: "* eval * python3 *", effect: deny}
+  - {action: "shell", resource: "exec * python3 *", effect: deny}
+  - {action: "shell", resource: "* exec * python3 *", effect: deny}
+  - {action: "shell", resource: "source * python3 *", effect: deny}
+  - {action: "shell", resource: "* source * python3 *", effect: deny}
+  - {action: "shell", resource: "command * python3 *", effect: deny}
+  - {action: "shell", resource: "* command * python3 *", effect: deny}
+  - {action: "shell", resource: "osascript * python3 *", effect: deny}
+  - {action: "shell", resource: "* osascript * python3 *", effect: deny}
+  - {action: "shell", resource: "open * python3 *", effect: deny}
+  - {action: "shell", resource: "* open * python3 *", effect: deny}
+  - {action: "shell", resource: "launchctl * python3 *", effect: deny}
+  - {action: "shell", resource: "* launchctl * python3 *", effect: deny}
+  - {action: "shell", resource: "tee * python3 *", effect: deny}
+  - {action: "shell", resource: "* tee * python3 *", effect: deny}
+  - {action: "shell", resource: "touch * python3 *", effect: deny}
+  - {action: "shell", resource: "* touch * python3 *", effect: deny}
+  - {action: "shell", resource: "mkdir * python3 *", effect: deny}
+  - {action: "shell", resource: "* mkdir * python3 *", effect: deny}
+  - {action: "shell", resource: "cp * python3 *", effect: deny}
+  - {action: "shell", resource: "* cp * python3 *", effect: deny}
+  - {action: "shell", resource: "mv * python3 *", effect: deny}
+  - {action: "shell", resource: "* mv * python3 *", effect: deny}
+  - {action: "shell", resource: "ln * python3 *", effect: deny}
+  - {action: "shell", resource: "* ln * python3 *", effect: deny}
+  - {action: "shell", resource: "chmod * python3 *", effect: deny}
+  - {action: "shell", resource: "* chmod * python3 *", effect: deny}
+  - {action: "shell", resource: "dd * python3 *", effect: deny}
+  - {action: "shell", resource: "* dd * python3 *", effect: deny}
+  - {action: "shell", resource: "install * python3 *", effect: deny}
+  - {action: "shell", resource: "* install * python3 *", effect: deny}
+  - {action: "shell", resource: "truncate * python3 *", effect: deny}
+  - {action: "shell", resource: "* truncate * python3 *", effect: deny}
+  - {action: "shell", resource: "rmdir * python3 *", effect: deny}
+  - {action: "shell", resource: "* rmdir * python3 *", effect: deny}
+  - {action: "shell", resource: "find * python3 *", effect: deny}
+  - {action: "shell", resource: "* find * python3 *", effect: deny}
+  - {action: "shell", resource: "sed * python3 *", effect: deny}
+  - {action: "shell", resource: "* sed * python3 *", effect: deny}
+  - {action: "shell", resource: "awk * python3 *", effect: deny}
+  - {action: "shell", resource: "* awk * python3 *", effect: deny}
+  - {action: "shell", resource: "wget * python3 *", effect: deny}
+  - {action: "shell", resource: "* wget * python3 *", effect: deny}
   - {action: "shell", resource: "*(*", effect: deny}  # an allowlist: no allowed program runs or writes through its own flags or the shell's syntax: pwsh evaluates every unquoted `(` and a piped cmdlet's `{...}`, bash a `$(...)` or a backtick; a pattern can't see quotes
   - {action: "shell", resource: "*`*", effect: deny}
   - {action: "shell", resource: "*>*", effect: deny}

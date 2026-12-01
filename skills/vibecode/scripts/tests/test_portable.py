@@ -77,7 +77,7 @@ ALLOWED = {
     "T/always/tools/work/tests/test_friction.py": 25,
     "T/always/tools/work/tests/test_integrate_vault.py": 1,
     "T/always/tools/work/tests/test_opencode_calls.py": 3,
-    "T/always/tools/work/tests/test_role_registry.py": 42,
+    "T/always/tools/work/tests/test_role_registry.py": 43,
     "T/always/tools/work/tests/test_role_telemetry.py": 7,
     "T/always/tools/work/tests/test_role_value.py": 10,
     "T/always/tools/work/tokens-since.py": 2,
