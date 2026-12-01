@@ -24,6 +24,7 @@ TOOL = HERE / "roles.py"
 TEMPLATE = ROOT.name == "always" and (ROOT.parent / "team").is_dir()  # the kit's own copy: its groups, unfilled
 RULE = re.compile(r'\{action: ("(?:[^"\\]|\\.)+"), resource: ("(?:[^"\\]|\\.)*"), effect: (\w+)\}')  # JSON strings
 PREFIXES = ("", "C:/x/git.exe ")  # an `.exe` command had text before it (2026-11-28), none on 2026-12-01 (`shell_note`)
+RUNS = ("",)  # a read that must run: the command starts with its program (2026-12-01), so no prefix form
 CHAIN = re.compile(r"\|\||&&|[|;]")
 # The shapes a `*` may touch a letter in (any `.` or `python` let `*rm.*` through): an exe's or a script's path tail
 # (`*python3*.exe`, `*roles.py`) or a python launcher before a script (`python*`, `python*roles.py`).
@@ -98,10 +99,10 @@ def parts(cmd):
     return [p for p in out + [cur.strip()] if p]
 
 
-def shell(role, cmd):
+def shell(role, cmd, prefixes=PREFIXES):
     """{allow} or {deny} (a set: one per prefix form): a chain is refused when any of its subcommands is."""
     return {"deny" if any(decide(role, "shell", p + part) == "deny" for part in parts(cmd)) else "allow"
-            for p in PREFIXES}
+            for p in prefixes}
 
 
 def git_forms(verb_args):
@@ -168,7 +169,7 @@ class Rules(unittest.TestCase):
         """A deny must never break what the role's own brief tells it to do (the reviewer's `git merge main`)."""
         for role in [r for r in FILES if REG["roles"][r].get("briefs")]:
             for cmd in required(role):
-                self.assertEqual(shell(role, cmd), {"allow"}, (role, cmd))
+                self.assertEqual(shell(role, cmd, RUNS), {"allow"}, (role, cmd))
 
     def test_git_bans_come_from_one_list(self):
         """Every banned git subcommand goes through `git_deny`, which writes both forms (`git <v>`, `git -C <p> <v>`)."""
@@ -191,14 +192,16 @@ class Rules(unittest.TestCase):
     def test_real_lookups_run(self):
         lookups = ["rg -n parseConfig src", 'rg -n "a|b" docs', "git log --oneline -5",
                    "Select-String -Pattern model docs/ARCHITECTURE.md", "git -C C:/p/x-wt/y log --oneline -5 | Select-String Fix"]
+        chained = ("git -C C:/p/x-wt/y log", "cd C:/p/x-wt/y; git log")  # the helper's form: no `-C`
         for role in FILES:
-            for cmd in lookups:
-                self.assertEqual(shell(role, cmd), {"allow"}, (role, cmd))
+            for cmd in ([c.replace(*chained) for c in lookups] if role == "helper" else lookups):
+                self.assertEqual(shell(role, cmd, RUNS), {"allow"}, (role, cmd))
         for role in present("builder", "reviewer"):
-            self.assertEqual(shell(role, "git merge main"), {"allow"}, role)  # a lane merges main when it must
-        for cmd in ("git log -3", "git -C . status --short", "git -C x show HEAD:docs/a.md", "rg -n parse src",
-                    "Get-Content docs/a.md -TotalCount 40", "python3 -I -X utf8 tools/kmap/kmap.py x --level 3"):
-            self.assertEqual(shell("helper", cmd), {"allow"}, cmd)
+            self.assertEqual(shell(role, "git merge main", RUNS), {"allow"}, role)  # a lane merges main when it must
+        for cmd in ("git log -3", "cd .; git status --short", "cd x; git show HEAD:docs/a.md", "rg -n parse src",
+                    "Get-Content docs/a.md -TotalCount 40", "python3 -I -X utf8 tools/kmap/kmap.py x --level 3",
+                    "cd C:/p/x-wt/y; rg -n x docs", "cd C:/p/x-wt/y; git log -5"):
+            self.assertEqual(shell("helper", cmd, RUNS), {"allow"}, cmd)
 
     def test_helper_only_reads(self):
         for cmd in ("Set-Content a.md x", "Get-Content a.md > b.md", "python -I -c 1", "python3 -I -c 1",
@@ -209,7 +212,9 @@ class Rules(unittest.TestCase):
                     "Get-Content a.md; sh", "git log -1 && sh", "del x.txt", "iex x", "curl x",
                     "git clean -fdx -e org x", "npm ci --prefix rg x", "git stash", "git -C . restore src/a.ts",
                     "git branch -D main", "git -C . worktree add ../x", "python -I -c \"import os\" tools/work/map.py x",
-                    "python3 -I -c \"import os\" tools/work/map.py x", "python3", "python3 -I"):
+                    "python3 -I -c \"import os\" tools/work/map.py x", "python3", "python3 -I",
+                    # no `git -C` read (it is `cd <folder>; git ...`), and a `cd` chains nothing in
+                    "git -C . log -1", "cd x; git tag log", "cd x; git push", "'x' | cd -Path {evil}", "cd {evil}"):
             self.assertEqual(shell("helper", cmd), {"deny"}, cmd)
         for path in ("src/a.ts", "C:/p/x/.work/x/review.md"):
             self.assertEqual(decide("helper", "edit", path), "deny")
@@ -259,7 +264,15 @@ class Rules(unittest.TestCase):
                     "open -g x ls", "tee x < a.md cat", "mkdir x ls", "eval 'x' cat", "exec x cat", "source x.sh ls",
                     "cp a.md b.md ls", "mv a.md b.md ls", "find . -delete rg", "sed -i x a.md cat", "awk x a.md cat",
                     "dash -c x ls", "ln -s a b ls", "chmod +x a cat", "launchctl load x ls", "wget x cat",
-                    "touch x python3 -I -X utf8 tools/work/map.py x"]
+                    "touch x python3 -I -X utf8 tools/work/map.py x",
+                    # an allow holds a `*` only last: a program before an allowed word, named or not, quoted, escaped
+                    # or wrapped, and any verb behind `git -C <path>`
+                    "hostname rg", "whoami Get-Content x", "hostname git log -1", "evil.exe rg", "evil.exe Get-Content x",
+                    "N''ew-Item x Get-Content", "N''ew-Item x.txt rg", "Ne`w-Item x.txt rg", "t''ouch x ls", "t\\ouch x cat",
+                    "nice 'touch' x ls", "time 'touch' x ls", "\\\\rg x", "hostname cd x",
+                    "git -C . symbolic-ref HEAD refs/heads/x log", "git -C . reflog expire --all log",
+                    "git -C . update-index --chmod=+x log", "git -C . gc --prune=now log", "git -C . tag log",
+                    "git -C . branch log", "git -C . remote show"]
         for role in [r for r in FILES if REG["roles"][r]["agent"].get("shell_allow")]:
             for cmd in smuggled:
                 self.assertEqual(shell(role, cmd), {"deny"}, (role, cmd))
@@ -271,9 +284,16 @@ class Rules(unittest.TestCase):
                 self.assertEqual(decide(role, "shell", cmd), "deny", (role, cmd))
             for cmd in ("rg -n foo src", "git log -3", "python3 -I -X utf8 tools/kmap/kmap.py x",
                         "python3 tools/work/map.py src", "python3 -I -X utf8 tools/work/find.py x", "rg -c foo src",
-                        "rg -n start src", "rg -n --glob *.md x .", "git -C . log -3 --output-indicator-new=+",
+                        "rg -n start src", "rg -n --glob *.md x .", "cd .; git log -3 --output-indicator-new=+",
                         "git diff main -- x", "git log --format=%h -- x", "cat x", "head -n 5 x", "ls src"):
-                self.assertEqual(shell(role, cmd), {"allow"}, (role, cmd))
+                self.assertEqual(shell(role, cmd, RUNS), {"allow"}, (role, cmd))
+
+    def test_an_allow_holds_a_star_only_last(self):
+        """A `*` first or in the middle of an allow lets a program run before the word (`* rg`) or any verb after
+        `git -C *`; only an allow's last character may be one."""
+        for role in [r for r in FILES if REG["roles"][r]["agent"].get("shell_allow")]:
+            bad = [res for act, res, eff in rules_of(role) if act == "shell" and eff == "allow" and "*" in res[:-1]]
+            self.assertFalse(bad, role)
 
     def test_no_climbing_out_of_an_edit_allowlist(self):
         for role in FILES:
