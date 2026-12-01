@@ -16,7 +16,7 @@ The details behind `docs/workflow/lane-brief.md`'s pointers. Read a section when
 - **A `.env`** a test needs is made from `.env.example` in the command that needs it and deleted in the same command; `git status` shows none before a commit.
 - **Never pipe a script into `python -`/`node -`** (it hangs on stdin): write the file, then run it. Non-ASCII text piped from a shell into python can lose characters: edit those files with your file tools.
 - **Git:** never change git config (a `core.bare = true` once broke the main tree). A commit that rewrites a whole file keeps its line endings. Untracked tool folders (`.serena/` and the like): never commit them.
-<!-- if:remote -->- **Machine B:** `pwsh -File tools/work/remote-run.ps1 -Id <id> -Cmd "<bash: stack up; runner named files>"` tests your committed HEAD there (the gate's `remote` parts do the same). <!-- if:perf -->Performance runs stay on machine A. <!-- endif -->A red seen only on B (fonts, keys, timing): rerun it alone on A before you call it yours. B's lock held over 10 minutes: use A's.
+<!-- if:remote -->- **Machine B:** `python3 -I tools/work/remote-run.py --id <id> --cmd "<bash: stack up && runner named files>"` tests your committed HEAD there (the gate's `remote` parts do the same). <!-- if:perf -->Performance runs stay on machine A. <!-- endif -->A red seen only on B (fonts, keys, timing): rerun it alone on A before you call it yours. B's lock held over 10 minutes: use A's.
 <!-- endif -->
 
 ## 3. The loop, in detail

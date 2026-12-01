@@ -17,9 +17,8 @@ Notes from the setup: {{NOTES}}
 
 1. On B: `git init {{REMOTE_PATH}}`; from A: `git push {{REMOTE_HOST}}:{{REMOTE_PATH}} main:refs/heads/coord-main` (B has no credentials for the hosted remote; A pushes to it). On B: `git -C {{REMOTE_PATH}} checkout -b main coord-main`.
 2. On B: install the dependencies once in `{{REMOTE_PATH}}` (its own `node_modules`, venv, ...). Worktrees on B link to them.
-3. Copy `tools/work/lock.sh` to B (it is in the repo after step 1) and `chmod +x` it.
-4. **Docker over ssh on macOS:** the login keychain is closed in an ssh session, so pulls fail on `credsStore`. Make `~/.docker-ssh/config.json` = `~/.docker/config.json` without `credsStore`/`credHelpers`, link `cli-plugins`, `contexts` and `buildx` into it, and run docker with `DOCKER_CONFIG=~/.docker-ssh` (public images only). `remote-run.ps1` sets it.
-5. Check: `pwsh -File tools/work/remote-run.ps1 -Id smoke -Cmd "<one fast e2e file>"`.
+3. **Docker over ssh on macOS:** the login keychain is closed in an ssh session, so pulls fail on `credsStore`. Make `~/.docker-ssh/config.json` = `~/.docker/config.json` without `credsStore`/`credHelpers`, link `cli-plugins`, `contexts` and `buildx` into it, and run docker with `DOCKER_CONFIG=~/.docker-ssh` (public images only). `remote-run.py` sets it.
+4. Check: `python3 -I tools/work/remote-run.py --id smoke --cmd "<one fast e2e file>"`.
 
 **Keeping B current:** `git push {{REMOTE_HOST}}:{{REMOTE_PATH}} origin/main:refs/remotes/origin/main` after each merge; B's lanes read specs with `git show origin/main:docs/specs/<id>.md`. Branches come back with `git fetch {{REMOTE_HOST}}:{{REMOTE_PATH}} <b>:<b>`.
 

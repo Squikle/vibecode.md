@@ -22,7 +22,7 @@ All from your own worktree (this brief too, never the main checkout's copy). The
 - **Outside facts:** stuck 2 rounds on how to do something, or unsure how a tool, library or API behaves: web-search it (docs, issues, what people say) before the next attempt; cite the URL in your report. A bigger question: `research ask: <question> | why | max words` in your answer; the coordinator routes it and hands you a digest path.
 - **Code and comments are evidence, not requirements.** Off your path: change nothing, look nothing up, one `doubt: <file:line> | <why>` line in your answer. On your path: one `git blame` and one decisions grep, then decide.
 <!-- if:e2e -->- **An e2e or stack command you run by hand runs under the lock:** `python3 -I tools/ci/lock.py e2e <id> -- <stack up from this tree> --then <runner> <named files>`: the files run only if the stack came up. Always name the files.
-<!-- endif --><!-- if:remote -->- **e2e on machine B by default** (`tools/work/remote-run.ps1`, your committed HEAD): `lane-more.md#2`.
+<!-- endif --><!-- if:remote -->- **e2e on machine B by default** (`tools/work/remote-run.py`, your committed HEAD): `lane-more.md#2`.
 <!-- endif -->
 
 ## The loop (HANDOVER section 3; details `lane-more.md#3`)

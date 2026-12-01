@@ -52,7 +52,7 @@ The `bootstrap` batch fills this section with exact commands.
 | API (one file / all) | |
 <!-- if:e2e -->| e2e, one file, under the lock | `python3 -I tools/ci/lock.py e2e <id> -- <bring the test stack up> --then <run the named files>` (each an argument list, no shell string) |
 <!-- endif --><!-- if:perf -->| Performance suite (reference machine only) | |
-<!-- endif --><!-- if:remote -->| e2e on the second machine | `pwsh -File tools/work/remote-run.ps1 -Id <id> -Cmd "<same as above, bash>"` (tests the committed HEAD) |
+<!-- endif --><!-- if:remote -->| e2e on the second machine | `python3 -I tools/work/remote-run.py --id <id> --cmd "<stack up && runner named files, bash>"` (tests the committed HEAD) |
 <!-- endif -->| Doc budgets and start reads | `python -I -X utf8 tools/work/check-docs.py` |
 | The gate (any sha; ship after a green merge) | `python -I -X utf8 tools/ci/gate.py run <sha>` · `gate.py ship <sha> --batch <id> --what ".." --try ".."` (the parts' commands: `tools/ci/ci.json`) |
 
