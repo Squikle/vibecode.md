@@ -13,8 +13,8 @@ from pathlib import Path
 DEPLOY = Path(__file__).resolve().parents[1] / "deploy.py"
 
 
-def run(*args, cwd=None):
-    done = subprocess.run([sys.executable, "-I", "-X", "utf8", *map(str, args)], cwd=cwd,
+def run(*args, cwd=None, env=None):
+    done = subprocess.run([sys.executable, "-I", "-X", "utf8", *map(str, args)], cwd=cwd, env=env,
                           capture_output=True, text=True, encoding="utf-8", timeout=120)
     return done.returncode, done.stdout + done.stderr
 
@@ -250,6 +250,84 @@ class Lite(unittest.TestCase):
         rc, out = self.lite("--lite-detach", p)
         self.assertEqual(rc, 1, out)
         self.assertEqual(changed(before, snap(p)), [])
+
+
+KIT = DEPLOY.parents[3]
+VERSION = (DEPLOY.parents[1] / "VERSION").read_text(encoding="utf-8").strip()
+
+
+class Install(unittest.TestCase):
+    """`deploy.py --install [--upgrade] [<folder>]` into a temporary XDG_CONFIG_HOME, never the owner's own."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.env = {**os.environ, "XDG_CONFIG_HOME": str(self.tmp / "config")}
+        self.skill, self.command = self.tmp / "config/opencode/skills/vibecode", self.tmp / "config/opencode/commands/vibecode.md"
+
+    def install(self, *args):
+        return run(DEPLOY, "--install", *args, env=self.env)
+
+    def test_nothing_there_then_a_copy_there_then_told_to_upgrade(self):
+        rc, out = self.install()
+        self.assertEqual(rc, 0, out)
+        self.assertIn(f"copied the skill ({VERSION}) to {self.skill.as_posix()}", out)
+        self.assertEqual(self.command.read_bytes(), (KIT / "commands/vibecode.md").read_bytes())
+        self.assertTrue((self.skill / "scripts/deploy.py").is_file())
+        self.assertEqual(list(self.skill.rglob("__pycache__")), [])
+        (self.skill / "VERSION").unlink()  # an older copy: no VERSION file, one file of its own
+        (self.skill / "old.md").write_text("old\n", encoding="utf-8")
+        before = snap(self.tmp / "config")
+        rc, out = self.install()
+        self.assertEqual(rc, 0, out)
+        self.assertIn(f"a copy is there already: installed before 2.1.0, this one {VERSION}; nothing changed", out)
+        self.assertEqual(changed(before, snap(self.tmp / "config")), [])
+        rc, out = self.install("--upgrade")
+        self.assertEqual(rc, 0, out)
+        self.assertIn(f"replaced the skill (before 2.1.0) with {VERSION}", out)
+        self.assertFalse((self.skill / "old.md").exists())
+        self.assertEqual((self.skill / "VERSION").read_text(encoding="utf-8").strip(), VERSION)
+
+    def test_the_project_folder_is_made_or_left_as_it_is(self):
+        for name, files in (("new", {}), ("there", {"notes.txt": "mine\n"}), ("with space/deeper", {})):
+            with self.subTest(name=name):
+                p = self.tmp / "projects" / name
+                for rel, text in files.items():
+                    (p / rel).parent.mkdir(parents=True, exist_ok=True)
+                    (p / rel).write_text(text, encoding="utf-8")
+                before = snap(p) if files else None
+                rc, out = self.install(p)
+                self.assertEqual(rc, 0, out)
+                if files:
+                    self.assertEqual(changed(before, snap(p)), [])
+                    self.assertIn(f"the project folder {p.resolve().as_posix()} is there already: left as it is", out)
+                else:
+                    self.assertEqual(list(p.iterdir()), [])
+                    self.assertIn(f"made the project folder {p.resolve().as_posix()}", out)
+
+
+class FirstScreen(unittest.TestCase):
+    """The README opens with the block to paste (rule 1 of the onboarding spec); one version in three places."""
+
+    def test_the_block_stands_right_after_the_title_and_the_version(self):
+        lines = (KIT / "README.md").read_text(encoding="utf-8").splitlines()
+        self.assertTrue(lines[0].startswith("# ") and lines[2].startswith("**v") and lines[4].startswith("## "), lines[:5])
+        fence = lines.index("```text", 5)
+        self.assertLessEqual(len([l for l in lines[5:fence] if l.strip()]), 3)
+        end = lines.index("```", fence + 1)
+        block = "\n".join(lines[fence + 1:end]) + "\n"
+        self.assertLessEqual(len(block.encode("utf-8")), 1200)
+        for must in ('python3 -c "import sys; print(sys.version_info[:2])"', "git --version", "opencode --version",
+                     "deploy.py --install", "--upgrade", "newest tag", "https://opencode.ai/docs/",
+                     "Open a new session in <project folder> and type /vibecode"):
+            self.assertIn(must, block)
+        for never in ("--global", "deploy.py <"):
+            self.assertNotIn(never, block)
+
+    def test_one_version_in_version_readme_and_changelog(self):
+        readme = re.match(r"\*\*v(\S+)\*\*", (KIT / "README.md").read_text(encoding="utf-8").splitlines()[2])
+        log = re.search(r"^## v(\S+)", (KIT / "CHANGELOG.md").read_text(encoding="utf-8"), re.M)
+        self.assertEqual((readme.group(1), log.group(1)), (VERSION, VERSION))
 
 
 if __name__ == "__main__":

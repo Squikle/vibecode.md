@@ -13,6 +13,11 @@ Usage: python3 -I -X utf8 deploy.py <target> <answers.json> [--no-vault]
 - Prints what it created and skipped, then docs/PROMPTS.md's "Start here" part.
 - templates/opencode-global is never copied into a project.
 
+Usage: python3 -I -X utf8 deploy.py --install [--upgrade] [<project folder>]
+- Copies this skill (skills/vibecode) and commands/vibecode.md into the OpenCode config folder (as --global finds it).
+  A copy there already: prints both versions (VERSION) and changes nothing; --upgrade replaces the skill whole.
+- Makes the project folder when it is missing and writes nothing into it; one line per outcome.
+
 Usage: python3 -I -X utf8 deploy.py --global [--force]
 - Copies templates/opencode-global's plugins/*, tui-plugins/* and scripts/* into your OpenCode config folder
   ($XDG_CONFIG_HOME/opencode, else ~/.config/opencode) only where missing (--force: overwrite the kit's own files).
@@ -38,6 +43,7 @@ CAPS = {"description": 157, "card": 4096, "folder": 20 * 1024}  # bytes; 157 B +
 PARTS = ("WHAT", "RUN", "WHERE", "DECISIONS")  # the card's four parts, filled only on the owner's "save"
 GROW_LINE = "- Work of several sessions, or sessions side by side: say once in the session that `/vibecode` sets up the full workflow."
 KIT_AGENTS = ": rules for every AI session"  # the end of the kit's AGENTS.md first line
+FIRST_VERSION = "2.1.0"  # the first version with a VERSION file: an installed copy without one is older
 
 
 def card_of(folder: pathlib.Path) -> dict | None:
@@ -186,12 +192,55 @@ def lite_detach(folder: pathlib.Path) -> int:
     return 0
 
 
+def config_home() -> pathlib.Path:
+    return pathlib.Path(os.environ.get("XDG_CONFIG_HOME") or pathlib.Path.home() / ".config") / "opencode"
+
+
+def version_of(skill: pathlib.Path) -> str:
+    v = skill / "VERSION"
+    return v.read_text(encoding="utf-8").strip() if v.is_file() else f"before {FIRST_VERSION}"
+
+
+def install(args: list) -> int:
+    """Copies this skill and its command into the OpenCode config folder; makes the project folder, empty."""
+    upgrade = "--upgrade" in args
+    rest = [x for x in args if x != "--upgrade"]
+    if len(rest) > 1 or any(x.startswith("-") for x in rest):
+        print("usage: deploy.py --install [--upgrade] [<project folder>]", file=sys.stderr)
+        return 2
+    kit, home = base.parent, config_home()
+    skill, cmd = home / "skills" / "vibecode", home / "commands" / "vibecode.md"
+    new, old = version_of(kit), version_of(skill) if skill.exists() else None
+    print(f"OpenCode config folder: {home.as_posix()}")
+    if (skill.exists() or cmd.exists()) and not upgrade:
+        print(f"a copy is there already: installed {old or 'a command alone'}, this one {new}; nothing changed"
+              " (ask the owner, then rerun with --upgrade to replace it)")
+    else:
+        if skill.exists():
+            shutil.rmtree(skill)  # whole: a file the new version dropped would still be deployed
+        shutil.copytree(kit, skill, ignore=shutil.ignore_patterns("__pycache__"))
+        cmd.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(kit.parents[1] / "commands" / "vibecode.md", cmd)
+        print(f"replaced the skill ({old}) with {new} in {skill.as_posix()}" if old
+              else f"copied the skill ({new}) to {skill.as_posix()}")
+        print(f"copied the command to {cmd.as_posix()}")
+    if rest:
+        p = pathlib.Path(rest[0]).expanduser().resolve()
+        if p.exists():
+            held = p.is_dir() and any(p.iterdir())
+            print(f"the project folder {p.as_posix()} is there already: left as it is"
+                  + ("; it holds files, so /vibecode asks before deploying around them" if held else ""))
+        else:
+            p.mkdir(parents=True)
+            print(f"made the project folder {p.as_posix()}: empty until /vibecode")
+    return 0
+
+
 def install_global(args: list) -> int:
     if any(x != "--force" for x in args) or len(args) > 1:
         print("usage: deploy.py --global [--force]", file=sys.stderr)
         return 2
-    force, kit = bool(args), base / "opencode-global"
-    home = pathlib.Path(os.environ.get("XDG_CONFIG_HOME") or pathlib.Path.home() / ".config") / "opencode"
+    force, kit, home = bool(args), base / "opencode-global", config_home()
     done, kept, tui = [], [], []
     for sub in ("plugins", "tui-plugins", "scripts"):
         for src in sorted((kit / sub).iterdir()) if (kit / sub).is_dir() else []:
@@ -235,6 +284,8 @@ def install_global(args: list) -> int:
 LITE = {"--lite": (lite_attach, 2), "--lite-check": (lite_check, 1), "--lite-detach": (lite_detach, 1)}
 if sys.argv[1:2] == ["--global"]:
     sys.exit(install_global(sys.argv[2:]))
+if sys.argv[1:2] == ["--install"]:
+    sys.exit(install(sys.argv[2:]))
 if sys.argv[1:2] and sys.argv[1] in LITE:
     fn, n = LITE[sys.argv[1]]
     if len(sys.argv) != n + 2 or not pathlib.Path(sys.argv[2]).is_dir():
@@ -243,7 +294,8 @@ if sys.argv[1:2] and sys.argv[1] in LITE:
     sys.exit(fn(*(pathlib.Path(x).resolve() for x in sys.argv[2:])))
 args = [x for x in sys.argv[1:] if x != "--no-vault"]
 if len(args) != 2 or args[0].startswith("-"):
-    print("usage: deploy.py <target> <answers.json> [--no-vault] | deploy.py --global [--force]"
+    print("usage: deploy.py <target> <answers.json> [--no-vault] | deploy.py --install [--upgrade] [<folder>]"
+          " | deploy.py --global [--force]"
           " | deploy.py --lite <folder> <answers.json> | --lite-check <folder> | --lite-detach <folder>", file=sys.stderr)
     sys.exit(2)
 target = pathlib.Path(args[0]).resolve()
