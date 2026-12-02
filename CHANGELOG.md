@@ -2,7 +2,9 @@
 
 Versions are git tags on this repository. `deploy.py` never overwrites a file, so an upgrade is yours to merge (below).
 
-## Unreleased
+## v2.1.0
+
+Not tagged yet: the tag waits for the owner's word.
 
 ### New
 

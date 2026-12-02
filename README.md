@@ -1,6 +1,21 @@
 # vibecode
 
-**v2.0.0**: what changed and how to upgrade a deployed project: [CHANGELOG.md](CHANGELOG.md).
+**v2.1.0**: what changed and how to upgrade a deployed project: [CHANGELOG.md](CHANGELOG.md).
+
+## Start here: paste this into any agent session that has a shell
+
+Your agent checks git, OpenCode and Python, installs the kit into OpenCode's config folder and makes your project folder.
+It deploys nothing: the next step, `/vibecode`, asks about your project and sets it up.
+
+```text
+Install the vibecode kit for me. Do exactly this and nothing else:
+1. Run each check: git --version; opencode --version; python3 -c "import sys; print(sys.version_info[:2])" (it must print (3, 10) or later). Never look a name up: one that does not run is missing. If one is missing: tell me which and where to get it (git: https://git-scm.com/install, OpenCode: https://opencode.ai/docs/, Python: https://www.python.org/downloads/); if it is OpenCode, say the kit's sessions run in OpenCode; install nothing and stop.
+2. Clone https://github.com/Squikle/vibecode.md into a folder vibecode.md in my home folder (there already: git fetch --tags in it) and check out its newest tag (git tag --sort=-v:refname, the first line).
+3. Ask me where my project goes; propose a new empty folder.
+4. Run: python3 -I -X utf8 <the clone>/skills/vibecode/scripts/deploy.py --install "<project folder>". If it says a copy is there already, show me both versions and ask; on my yes run it again with --upgrade.
+5. Show me what it copied and where.
+6. Tell me: "Open a new session in <project folder> and type /vibecode": it asks about the project, then sets it up.
+```
 
 An opencode skill and command that set up a fresh project folder for a **multi-agent build**: you talk to one coordinator, which owns the build order; a product lead decides what to build, an architect decides how, a fresh plan reviewer checks the plan against your words, executors build it in worktrees, reviewers judge it before the slow tests, the coordinator merges it (an integrator steps in on a conflict or a red), and a librarian keeps the docs short. Each runs in its own session, on the model that fits its job; a no-model knowledge map tells each of them what relates to what.
 
@@ -269,12 +284,16 @@ and open a new terminal. Its `python3` lives in that folder
 ([Using Python on Windows](https://docs.python.org/3/using/windows.html)); the full installer, deprecated since
 3.14, documents none. A tool started by an older Python stops with one line naming the version it found.
 
-Copy the two pieces into your opencode config:
+Then, in a clone of this repository (its newest tag), copy the skill and the command into your OpenCode config folder
+(`$XDG_CONFIG_HOME/opencode`, else `~/.config/opencode`), the same command on every OS:
 
-```sh
-cp -r skills/vibecode ~/.config/opencode/skills/
-cp commands/vibecode.md ~/.config/opencode/commands/
 ```
+python3 -I -X utf8 skills/vibecode/scripts/deploy.py --install [<project folder>]
+```
+
+It prints what it copied and where, and makes the project folder when you name one (empty until `/vibecode`). A copy
+there already: it prints both versions (`skills/vibecode/VERSION`) and changes nothing; `--upgrade` replaces it whole.
+[Start here](#start-here-paste-this-into-any-agent-session-that-has-a-shell) has an agent do all of this for you.
 
 Claude Code users may put the skill in `~/.claude/skills/` instead.
 
