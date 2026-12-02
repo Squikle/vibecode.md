@@ -16,6 +16,12 @@ Not tagged yet: the tag waits for the owner's word.
   machine), then shows a recommended setup, a cheaper one and one with more checks or hands from
   `skills/vibecode/setups.json`, each with a rough $ a week from `scripts/advise.py`. The pick's roles' modes and
   weekly caps go into the deployed `tools/work/roles.json` (answers key `SETUP`).
+- **A first-run tour.** A fresh deploy (no `docs/BACKLOG.md`, no `.work/coordinator-log.md`) writes `.work/first-run.md`:
+  5 steps (team, fleet) or 4 (solo), each due at a moment (the first start, the first plan, batch, merge, feedback).
+  The coordinator's or the builder's start runs `python3 -I tools/work/tour.py` and ends its reply with the step due
+  (at most 700 B, role lines from `roles.json`); `tour.py done` marks it, `tour.py skip` deletes the note, and
+  it expires after 10 starts or 14 days. The last step names the diagrams, `roles.py show`, the compaction settings
+  and `deploy.py --global`. `check-docs.py` caps the start-read lines naming `tour.py` at 160 B.
 
 - **Two coordinator checks from Hermes Agent's delegation.** `roles.py may` also exits 1, with a `fix:` line naming
   the worktree on `main`, when the role's `.opencode/agents/<role>.md` is missing in this tree or the tree's
@@ -114,6 +120,8 @@ Not tagged yet: the tag waits for the owner's word.
 5. Merge the tools whose code changed: `tools/ci/gate.py`, `tools/ci/autodeploy.py`, `tools/work/role_data.py`,
    `tools/work/role-telemetry.py`, `tools/work/coord-beat.py` (team), and the version guard at the top of each
    entry tool (a diff against the scratch copy shows them).
+6. Nothing for the first-run tour: it is for fresh folders, so `tools/work/tour.py` and the `**Tour:**` start-read
+   line can stay out.
 
 ## v2.0.0
 
