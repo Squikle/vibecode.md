@@ -14,7 +14,8 @@ TABLE = {"judging": ["a"], "tiers": {"a": "top", "b": "mid", "c": "small"}, "siz
          "setups": {"rec": {**SETUP, "modes": {}, "budget_week": {}},
                     "cheap": {**SETUP, "executors": 1, "modes": {"b": "on-request"}, "budget_week": {"a": 30}},
                     "more": {**SETUP, "executors": 3, "modes": {"c": "on"}, "budget_week": {"a": 2345}}},
-         "typical": {"rec": {"usd": 412, "source": "one project's numbers", "date": "2026-11-30"}},
+         "typical": {"rec": {"usd": 412, "source": "one project's numbers", "date": "2026-11-30"},
+                     "more": {"usd": 7.43, "source": "s", "date": "2026-12-01"}},  # under $10: still 2 digits
          "keys": [{"key": "M_A", "role": "Role a", "tier": "top", "effort": "high", "why": "judges"}]}
 ROLES = {"roles": {"a": {"mode": "on", "budget": {"week": 150}}, "b": {"mode": "on", "budget": {"week": 40}},
                    "c": {"mode": "on-request", "budget": {"week": 5}}}}
@@ -42,7 +43,8 @@ class Advise(unittest.TestCase):
                   "   cost: rough cap $190/week, the weekly caps of the 2 roles that are on",
                   "   typical: rough $410/week (one project's numbers, 2026-11-30)",
                   "2. cheaper: cheap (", "   cost: rough cap $30/week, the weekly caps of the 1 roles that are on",
-                  "   typical: not measured", "3. more hands: more (", "   cost: rough cap $2,400/week"],
+                  "   typical: not measured", "3. more hands: more (", "   cost: rough cap $2,400/week",
+                  "   typical: rough $7.4/week"],
                  ["price unknown", "your plan's limit decides"]),
                 ("cap", [], ["   list-price equivalent; your plan's limit decides"], ["price unknown"]),
                 ("tokens", ["--top", "p/new-model", "--mid", "p/mid-model"],
