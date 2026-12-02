@@ -8,6 +8,15 @@ Not tagged yet: the tag waits for the owner's word.
 
 ### New
 
+- **One block to paste.** The README opens with a block for any agent session that has a shell: it checks git,
+  OpenCode and Python, clones this repository at its newest tag, and runs `deploy.py --install [<project folder>]`,
+  which copies the skill and the command into the OpenCode config folder and makes the project folder. A copy there
+  already: it prints both versions (`skills/vibecode/VERSION`, new) and changes nothing; `--upgrade` replaces it.
+- **Three setups to pick from.** `/vibecode` asks three plain questions (how use is paid, how much a week, another
+  machine), then shows a recommended setup, a cheaper one and one with more checks or hands from
+  `skills/vibecode/setups.json`, each with a rough $ a week from `scripts/advise.py`. The pick's roles' modes and
+  weekly caps go into the deployed `tools/work/roles.json` (answers key `SETUP`).
+
 - **Two coordinator checks from Hermes Agent's delegation.** `roles.py may` also exits 1, with a `fix:` line naming
   the worktree on `main`, when the role's `.opencode/agents/<role>.md` is missing in this tree or the tree's
   coordinator kit differs from `main`'s (`lk.py`'s `MAIN`; `tools/work/spawn_check.py`): never a fallback to `general`.
@@ -41,6 +50,12 @@ Not tagged yet: the tag waits for the owner's word.
 - **Coordinator audit, two more checks** (team): `coord-audit.py` now flags lanes started from a spec or row that never query the knowledge map (`lanes querying kmap`, seed: at least half), and tracked changes in the worktree that has `main` out (`main tree dirty`; a git error trips, never reads as clean). Children now count by their root session's folder too, so lanes spawned in the home folder are no longer missed. Upgrade: merge `team/tools/work/coord-audit.py` and its test; `docs/workflow/telemetry.md` section 5.
 
 ### Changed or broken
+
+- **The coordinator starts first in a team project.** `/vibecode` ends with "Open a new session in `<folder>` and
+  type `/coordinator`" (solo: `/product`); `docs/PROMPTS.md` lists the coordinator first, and with no backlog row it
+  sends you to `/product`. The reply is at most 12 lines: the sessions' table and prompts stay in `docs/PROMPTS.md`.
+- **The interview's Scale, Reviewers and Tests questions are gone:** the setup fills them. An answers file without
+  `SETUP` deploys as before.
 
 - **A second `gate.py run` of one commit no longer wipes a live gate.** It deleted the run's folder and wrote its
   own `gate.pid` over the first's, so the live gate's logs went and `coord-beat` lost it. Now `run` takes the mark
