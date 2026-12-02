@@ -13,8 +13,8 @@ from pathlib import Path
 DEPLOY = Path(__file__).resolve().parents[1] / "deploy.py"
 
 
-def run(*args, cwd=None):
-    done = subprocess.run([sys.executable, "-I", "-X", "utf8", *map(str, args)], cwd=cwd,
+def run(*args, cwd=None, env=None):
+    done = subprocess.run([sys.executable, "-I", "-X", "utf8", *map(str, args)], cwd=cwd, env=env,
                           capture_output=True, text=True, encoding="utf-8", timeout=120)
     return done.returncode, done.stdout + done.stderr
 
@@ -58,6 +58,52 @@ class DeployedDocsFit(unittest.TestCase):
                                  TESTS=tests, REMOTE=remote, REMOTE_HOST="mac" if remote else "", VAULT=True,
                                  **self.NAMES)
                 self.assertEqual(rc, 0, out)
+
+
+class FirstRunNote(unittest.TestCase):
+    """Rules 13, 15, 18, 19: a fresh deploy writes the note; its tour fits, names what exists, and goes at the end."""
+
+    def walk(self, p):
+        note = (p / ".work/first-run.md").read_text(encoding="utf-8")
+        self.assertLessEqual(len(note.encode()), 4096)
+        self.assertNotIn("{{", note)
+        roles = json.loads((p / "tools/work/roles.json").read_text(encoding="utf-8"))["roles"]
+        steps = re.split(r"^## \d+\n", note, flags=re.M)[1:]
+        for i, step in enumerate(steps, 1):
+            text = re.sub(r"^when: .*\n|\{role:[\w-]+\}", "", step).strip()
+            self.assertLessEqual(len(text.split()), 80, f"step {i}")
+            for cmd in re.findall(r"`/(\w+)`", step):
+                self.assertTrue((p / f".opencode/commands/{cmd}.md").is_file(), f"step {i}: /{cmd}")
+            for rid in re.findall(r"\{role:([\w-]+)\}", step):
+                self.assertIn(rid, roles, f"step {i}")
+            rc, out = run(p / "tools/work/tour.py", *(["done"] if i > 1 else []), cwd=p)
+            self.assertEqual(rc, 0, out)
+            self.assertLessEqual(len(out.rstrip("\n").encode()), 700, f"step {i}")
+            self.assertIn(text, out, f"step {i}: the text is never cut")
+        rc, out = run(p / "tools/work/tour.py", "done", cwd=p)
+        self.assertIn("tour is over", out)
+        self.assertFalse((p / ".work/first-run.md").exists())
+        return len(steps)
+
+    def test_a_fresh_deploy_tours_each_scale(self):
+        for scale, steps in (("team", 5), ("fleet", 5), ("solo", 4)):
+            with self.subTest(scale=scale):
+                self.assertEqual(deploy(self.walk, SCALE=scale, REVIEWERS="all"), steps)
+
+    def test_a_folder_with_a_backlog_or_a_coordinators_log_gets_no_note(self):
+        for rel in ("docs/BACKLOG.md", ".work/coordinator-log.md"):
+            with self.subTest(rel=rel):
+                tmp = Path(tempfile.mkdtemp())
+                try:
+                    (tmp / "p" / rel).parent.mkdir(parents=True)
+                    (tmp / "p" / rel).write_text("x\n", encoding="utf-8")
+                    (tmp / "a.json").write_text(json.dumps({"SCALE": "team", "VAULT": False}), encoding="utf-8")
+                    rc, out = run(DEPLOY, tmp / "p", tmp / "a.json")
+                    self.assertEqual(rc, 0, out)
+                    self.assertIn("first-run note: none", out)
+                    self.assertFalse((tmp / "p/.work/first-run.md").exists())
+                finally:
+                    shutil.rmtree(tmp, ignore_errors=True)
 
 
 class MainBranch(unittest.TestCase):
@@ -250,6 +296,88 @@ class Lite(unittest.TestCase):
         rc, out = self.lite("--lite-detach", p)
         self.assertEqual(rc, 1, out)
         self.assertEqual(changed(before, snap(p)), [])
+
+
+KIT = DEPLOY.parents[3]
+VERSION = (DEPLOY.parents[1] / "VERSION").read_text(encoding="utf-8").strip()
+
+
+class Install(unittest.TestCase):
+    """`deploy.py --install [--upgrade] [<folder>]` into a temporary XDG_CONFIG_HOME, never the owner's own."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.env = {**os.environ, "XDG_CONFIG_HOME": str(self.tmp / "config")}
+        self.skill, self.command = self.tmp / "config/opencode/skills/vibecode", self.tmp / "config/opencode/commands/vibecode.md"
+
+    def install(self, *args):
+        return run(DEPLOY, "--install", *args, env=self.env)
+
+    def test_nothing_there_then_a_copy_there_then_told_to_upgrade(self):
+        rc, out = self.install()
+        self.assertEqual(rc, 0, out)
+        self.assertIn(f"copied the skill ({VERSION}) to {self.skill.as_posix()}", out)
+        self.assertEqual(self.command.read_bytes(), (KIT / "commands/vibecode.md").read_bytes())
+        self.assertTrue((self.skill / "scripts/deploy.py").is_file())
+        self.assertEqual(list(self.skill.rglob("__pycache__")), [])
+        (self.skill / "VERSION").unlink()  # an older copy: no VERSION file, one file of its own
+        (self.skill / "old.md").write_text("old\n", encoding="utf-8")
+        before = snap(self.tmp / "config")
+        rc, out = self.install()
+        self.assertEqual(rc, 0, out)
+        self.assertIn(f"a copy is there already: installed before 2.1.0, this one {VERSION}; nothing changed", out)
+        self.assertEqual(changed(before, snap(self.tmp / "config")), [])
+        rc, out = self.install("--upgrade")
+        self.assertEqual(rc, 0, out)
+        self.assertIn(f"replaced the skill (before 2.1.0) with {VERSION}", out)
+        self.assertFalse((self.skill / "old.md").exists())
+        self.assertEqual((self.skill / "VERSION").read_text(encoding="utf-8").strip(), VERSION)
+        rc, out = run(self.skill / "scripts/deploy.py", "--install", "--upgrade", env=self.env)  # from the copy itself
+        self.assertEqual(rc, 2, out)
+        self.assertIn("run it from a clone", out)
+        self.assertTrue((self.skill / "scripts/deploy.py").is_file())
+
+    def test_the_project_folder_is_made_or_left_as_it_is(self):
+        for name, files in (("new", {}), ("there", {"notes.txt": "mine\n"}), ("with space/deeper", {})):
+            with self.subTest(name=name):
+                p = self.tmp / "projects" / name
+                for rel, text in files.items():
+                    (p / rel).parent.mkdir(parents=True, exist_ok=True)
+                    (p / rel).write_text(text, encoding="utf-8")
+                before = snap(p) if files else None
+                rc, out = self.install(p)
+                self.assertEqual(rc, 0, out)
+                if files:
+                    self.assertEqual(changed(before, snap(p)), [])
+                    self.assertIn(f"the project folder {p.resolve().as_posix()} is there already: left as it is", out)
+                else:
+                    self.assertEqual(list(p.iterdir()), [])
+                    self.assertIn(f"made the project folder {p.resolve().as_posix()}", out)
+
+
+class FirstScreen(unittest.TestCase):
+    """The README opens with the block to paste (rule 1 of the onboarding spec); one version in three places."""
+
+    def test_the_block_stands_right_after_the_title_and_the_version(self):
+        lines = (KIT / "README.md").read_text(encoding="utf-8").splitlines()
+        self.assertTrue(lines[0].startswith("# ") and lines[2].startswith("**v") and lines[4].startswith("## "), lines[:5])
+        fence = lines.index("```text", 5)
+        self.assertLessEqual(len([l for l in lines[5:fence] if l.strip()]), 3)
+        end = lines.index("```", fence + 1)
+        block = "\n".join(lines[fence + 1:end]) + "\n"
+        self.assertLessEqual(len(block.encode("utf-8")), 1200)
+        for must in ('python3 -c "import sys; print(sys.version_info[:2])"', "git --version", "opencode --version",
+                     "deploy.py --install", "--upgrade", "newest tag", "https://opencode.ai/docs/",
+                     "Open a new session in <project folder> and type /vibecode"):
+            self.assertIn(must, block)
+        for never in ("--global", "deploy.py <"):
+            self.assertNotIn(never, block)
+
+    def test_one_version_in_version_readme_and_changelog(self):
+        readme = re.match(r"\*\*v(\S+)\*\*", (KIT / "README.md").read_text(encoding="utf-8").splitlines()[2])
+        log = re.search(r"^## v(\S+)", (KIT / "CHANGELOG.md").read_text(encoding="utf-8"), re.M)
+        self.assertEqual((readme.group(1), log.group(1)), (VERSION, VERSION))
 
 
 if __name__ == "__main__":

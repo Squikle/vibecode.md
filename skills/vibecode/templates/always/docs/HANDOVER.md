@@ -2,6 +2,7 @@
 
 <!-- if:solo -->**Start reads** (at most 60 KB): `AGENTS.md`, `docs/HANDOVER.md`, `docs/ARCHITECTURE.md`.
 **For the job:** the batch's spec and the specs it depends on; the one `docs/architecture/<area>.md` of its area.
+**Tour:** `.work/first-run.md` exists: run `python3 -I tools/work/tour.py` now, never read the note; end your reply with what it prints.
 
 <!-- endif -->## 1. Built so far
 

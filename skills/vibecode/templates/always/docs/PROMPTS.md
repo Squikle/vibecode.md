@@ -4,25 +4,27 @@ Start a new opencode session in this folder, pick the model named, and paste the
 
 ## Start here
 
-**1. Product lead** on `{{M_PRODUCT}}` (the first plan deserves the top effort the model offers):
-
-```text
-You are the product lead of {{PROJECT}}. Read AGENTS.md, <!-- if:card -->then .opencode/skills/this-project/SKILL.md (the project's card: what it is, how to run and test it), <!-- endif -->then docs/workflow/product.md, and do "The first session" by docs/PLANNING.md: interview me, then write the vision, the architecture's first cut, the bootstrap spec and the next specs in order. Touch no code.
-```
-
-<!-- if:team -->**2. Coordinator** on `{{M_COORD}}`, once the product lead says the first batches are ready:
+<!-- if:team -->**1. Coordinator** on `{{M_COORD}}`, first: with nothing planned yet it sends you to the product lead, then builds what the product lead plans.
 
 ```text
 You are the coordinator of {{PROJECT}}. Read AGENTS.md, then docs/workflow/coordinator.md, and do its "Start". At most {{EXECUTORS}} executors and 1 integrator at a time; reviewers on top. Build docs/BACKLOG.md in order. Give me a short status now and after each merge.
 ```
-<!-- endif --><!-- if:solo -->**2. Builder** on `{{M_BUILDER}}`, once the product lead says the first batches are ready:
+
+**2. Product lead** on `{{M_PRODUCT}}`, when the coordinator sends you (the first plan deserves the top effort the model offers):
+
+<!-- endif --><!-- if:solo -->**1. Product lead** on `{{M_PRODUCT}}` (the first plan deserves the top effort the model offers):
+
+<!-- endif -->```text
+You are the product lead of {{PROJECT}}. Read AGENTS.md, <!-- if:card -->then .opencode/skills/this-project/SKILL.md (the project's card: what it is, how to run and test it), <!-- endif -->then docs/workflow/product.md, and do "The first session" by docs/PLANNING.md: interview me, then write the vision, the architecture's first cut, the bootstrap spec and the next specs in order. Touch no code.
+```
+
+<!-- if:solo -->**2. Builder** on `{{M_BUILDER}}`, once the product lead says the first batches are ready:
 
 ```text
 You are the builder of {{PROJECT}}. Read AGENTS.md and docs/HANDOVER.md. Build docs/BACKLOG.md top-down, one batch at a time, by the loop in HANDOVER section 3, merging each into main yourself. Give me a short status after each merge.
 ```
-<!-- endif -->
 
-## Later
+<!-- endif -->## Later
 
 **The product lead again** (on `{{M_PRODUCT}}`), after they tried the app:
 
