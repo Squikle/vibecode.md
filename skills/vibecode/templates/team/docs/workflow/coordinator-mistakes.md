@@ -5,7 +5,7 @@ A start read of `coordinator.md`; its rules hold as if written there. One line a
 ## Known mistakes
 - A lesson is no fix: its line here or its code guard is, the same turn; never let lessons pile up unread.
 - Act on the owner's latest message: an old "keep going" covers no new spawn; a need they state is reserved and ordered as rows that turn.
-- Before a spawn: worth it, the right role's agent (never a general one; a resumed session keeps its agent), the right model; a live session of that role gets the work and everything queued for it. Guard: `roles.py may` exits 1 when the agent file is missing in this tree or its kit is not `main`'s.
+- Before a spawn: worth it, the right role's agent (never a general one; a resumed session keeps its agent), the right model; a live session of that role gets the work and everything queued for it. Guard: `roles.py may` (its relative path, from the session's folder) exits 1 when the agent file is missing in this tree or its kit is not `main`'s.
 - No resumed product lead for a new pass; retire a planning session past ~120k context when its next job is unrelated.
 - Briefs say the goal, why, the input paths, what is covered, the limits, when it is done and the answer's shape; never the how. Name the gate as "the default gate" or `--only <parts>`.
 - Review prompts: a head (branch, base, head, claims, questions) and `reviewer-brief.md`; ask for tests that now go somewhere else, and for a removed rule's words grepped in the docs.

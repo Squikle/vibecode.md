@@ -8,6 +8,8 @@ built-in `general` with "Unknown agent" (seen 2026-12-01: a coordinator in a wor
 """
 import subprocess
 
+from lk import MAIN
+
 KIT = (".opencode/agents", "tools/work", "docs/workflow/coordinator.md")
 
 
@@ -21,14 +23,14 @@ def problems(root, agent):
     if agent and not (root / ".opencode" / "agents" / f"{agent}.md").is_file():
         out.append(f'no .opencode/agents/{agent}.md in {root}: a spawn here runs as general ("Unknown agent: {agent}")')
     try:
-        diff = git(root, "diff", "--name-only", "HEAD", "main", "--", *KIT)
+        diff = git(root, "diff", "--name-only", "HEAD", MAIN, "--", *KIT)
     except (OSError, subprocess.TimeoutExpired) as e:
-        return out + [f"cannot compare {root} with main: {e}"]
+        return out + [f"cannot compare {root} with {MAIN} (lk.MAIN): {e}"]
     names = diff.stdout.split()
     if diff.returncode:
-        out.append(f"cannot compare {root} with main: {diff.stderr.strip() or 'git failed'}")
+        out.append(f"cannot compare {root} with {MAIN} (lk.MAIN): {diff.stderr.strip() or 'git failed'}")
     elif names:
-        out.append(f"{root}'s coordinator kit differs from main in {len(names)} files (first: {names[0]})")
+        out.append(f"{root}'s coordinator kit differs from {MAIN} in {len(names)} files (first: {names[0]})")
     return out
 
 
@@ -42,6 +44,6 @@ def fix(root):
     for line in lines:
         if line.startswith("worktree "):
             path = line[len("worktree "):]
-        elif line == "branch refs/heads/main" and path:
+        elif line == f"branch refs/heads/{MAIN}" and path:
             return f"move the session to {path}, then spawn again"
-    return "start the session in the worktree that has main checked out, then spawn again"
+    return f"start the session in the worktree that has {MAIN} checked out, then spawn again"
