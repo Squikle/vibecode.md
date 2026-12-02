@@ -301,6 +301,14 @@ if len(args) != 2 or args[0].startswith("-"):
 target = pathlib.Path(args[0]).resolve()
 a = json.loads(pathlib.Path(args[1]).read_text(encoding="utf-8"))
 vault = "--no-vault" not in sys.argv and a.get("VAULT", True) is not False  # the docs vault: on unless opted out
+setup = None
+if a.get("SETUP"):  # the row picked from setups.json: its shape fills what the answers leave out
+    setup = json.loads((base.parent / "setups.json").read_text(encoding="utf-8"))["setups"].get(a["SETUP"])
+    if setup is None:
+        print(f"no setup {a['SETUP']!r} in setups.json (scripts/advise.py lists them): nothing deployed", file=sys.stderr)
+        sys.exit(2)
+    for k in ("scale", "executors", "reviewers", "tests"):
+        a.setdefault(k.upper(), setup[k])
 card = card_of(target)
 card = card if card and card["marked"] else None
 if card:  # growing a lite card: its project and idea, never asked twice
@@ -427,6 +435,28 @@ def vault_hook() -> str:
     return last + ("" if r.returncode == 0 else " (see `python3 -I tools/vault/hook.py print`)")
 
 
+def apply_setup() -> str:
+    """The picked setup's modes and weekly caps into the registry this deploy wrote, by its one writer `roles.py set`."""
+    rel = pathlib.Path("tools", "work", "roles.json")
+    if str(rel) not in created:
+        return "the project's own tools/work/roles.json is kept: set modes and caps with `roles.py set`"
+    reg, done = json.loads((target / rel).read_text(encoding="utf-8"))["roles"], []
+    for role in sorted(set(setup["modes"]) | set(setup["budget_week"])):
+        mode, week = setup["modes"].get(role, reg[role]["mode"]), setup["budget_week"].get(role, reg[role]["budget"]["week"])
+        pairs = ([f"mode={mode}"] if mode != reg[role]["mode"] else []) + (
+            [f"budget.week={week}"] if week != reg[role]["budget"]["week"] else [])
+        if not pairs:
+            continue
+        r = subprocess.run([sys.executable, "-I", "-X", "utf8", str(target / "tools/work/roles.py"), "set", role, *pairs],
+                           capture_output=True, text=True, encoding="utf-8")
+        if r.returncode:
+            return f"stopped at {role}: {(r.stderr or r.stdout).strip()[-200:]}"
+        done.append(f"{role} {' '.join(pairs)}")
+    return "; ".join(done) or "the seeds as they are"
+
+
+if setup:
+    print(f"setup {a['SETUP']}: " + apply_setup())
 print("vault hook: " + vault_hook() + ("; how it works: tools/vault/README.md" if vault else ""))
 prompts = (target / "docs/PROMPTS.md")
 if prompts.exists():
