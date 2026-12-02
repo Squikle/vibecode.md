@@ -1,5 +1,6 @@
 """setups.json, the table /vibecode advises from: its three principles, and every setup deploys as picked."""
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -91,6 +92,35 @@ class EverySetupDeploys(unittest.TestCase):
                 self.assertEqual({r: v["budget"]["week"] for r, v in reg.items()}, weeks(name))
                 self.assertEqual(SETUPS[name]["scale"] == "solo", (tmp / name / ".opencode/commands/builder.md").is_file())
                 self.assertIn(f"setup {name}:", done.stdout)
+                team = SETUPS[name]["scale"] != "solo"
+                start = (tmp / name / "docs/PROMPTS.md").read_text(encoding="utf-8").split("## Start here")[1].split("## ")[0]
+                firsts = [l for l in start.splitlines() if l.startswith("**")]
+                self.assertEqual([l.split(" on ")[0] for l in firsts],
+                                 ["**1. Coordinator**", "**2. Product lead**"] if team else ["**1. Product lead**", "**2. Builder**"])
+                self.assertNotIn("\n\n\n", start)
+                planning = (tmp / name / "docs/PLANNING.md").read_text(encoding="utf-8")
+                self.assertIn(HAND + ("`/coordinator`:" if team else "`/builder`:"), planning)
+
+
+HAND = "Open a new session in this folder and type "
+
+
+class HandOff(unittest.TestCase):
+    """Rule 4: one sentence at every hop, and the keys advise.py prints are the keys the answers hold."""
+
+    def test_the_sentence_at_each_hop_the_templates_do_not_render(self):
+        skill = (SKILL / "SKILL.md").read_text(encoding="utf-8")
+        reply = skill.split("## 7. Answer them")[1].split("\n## ")[0]
+        for cmd in ("/coordinator", "/product"):
+            self.assertIn(f"Open a new session in `<target>` and type `{cmd}`:", reply)
+        self.assertLessEqual(len([l for l in reply.splitlines() if l.startswith("- ")]), 12)
+        coord = (SKILL / "templates/team/docs/workflow/coordinator.md").read_text(encoding="utf-8")
+        self.assertIn(HAND + "`/product`:", coord)
+
+    def test_the_tables_keys_are_the_answers_keys(self):
+        skill = (SKILL / "SKILL.md").read_text(encoding="utf-8")
+        answers = skill.split("## 6. Deploy")[1].split("```")[1]
+        self.assertEqual(sorted(k["key"] for k in TABLE["keys"]), sorted(set(re.findall(r'"(M_[A-Z_]+)"', answers))))
 
 
 if __name__ == "__main__":
