@@ -60,7 +60,7 @@ Write the IDs as `provider/model#variant` (opencode's format for agents, command
 1. Write the answers to `.work/vibecode-answers.json` in the target (create `.work/`):
    ```json
    {"PROJECT": "<folder name or their name for it>", "OWNER": "<their name if known, else 'the owner'>", "IDEA": "<their words>",
-    "DATE": "<today>", "SETUP": "<the picked setup>", "EXECUTORS": 3, "USAGE": "cap|tokens|local",
+    "DATE": "<today>", "SETUP": "<the picked setup>", "USAGE": "cap|tokens|local",
     "LOCAL_MACHINE": "<one line from the probe>", "LOCAL_OS": "windows|macos|linux",
     "REMOTE": false, "REMOTE_HOST": "", "REMOTE_PATH": "", "REMOTE_OS": "", "REMOTE_MACHINE": "",
     "M_PRODUCT": "", "M_COORD": "", "M_EXEC": "", "M_EXEC_HARD": "", "M_REVIEW": "", "M_REVIEW_DELTA": "<the mid model>", "M_INTEG": "", "M_HELPER": "", "M_BUILDER": "",
@@ -75,7 +75,7 @@ Write the IDs as `provider/model#variant` (opencode's format for agents, command
 
 - What was set up: the setup, its sessions in one line, the folder.
 - What a week should cost: `advise.py`'s cap line for the pick (and its typical line); the spend so far is `python3 -I tools/work/roles.py show`, a hard stop at the caps `roles.py budget block`.
-- Missing tools from the probe, and anything not verified, as ?? lines.
+- Missing tools from the probe, and anything not verified, as ⚠️ lines.
 - Last, the hand-off sentence, the same at every hop. Team or fleet: "Open a new session in `<target>` and type `/coordinator`: it routes you to the product lead first, who plans the first work." Solo: "Open a new session in `<target>` and type `/product`: it interviews you and plans the first work."
 - Nothing else: the sessions, their models and the prompts are in `docs/PROMPTS.md`; no tour of the files.
 
