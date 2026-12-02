@@ -253,6 +253,7 @@ for k, fallback in (("M_PRODUCT", "M_REVIEW"), ("M_ARCH", "M_REVIEW"), ("M_ARCH_
     if not a.get(k):
         a[k] = a.get(fallback) or a.get("M_ARCH") or a.get("M_BUILDER", "")
 a.setdefault("M_REVIEW_DELTA", a.get("M_INTEG") or a.get("M_REVIEW", ""))  # a delta review of docs or tools only: the mid model
+a.setdefault("SKILL_BASE", base.parent.as_posix())  # the first-run note names the installed skill's folder
 a.setdefault("REVIEW_STEP", {"all": "every batch", "risky": "batches marked `Review: yes` in their spec", "none": "no batch"}[rev])
 
 
@@ -273,6 +274,8 @@ def fill(text: str) -> str:
 
 
 created, skipped = [], []
+NOTE = pathlib.Path(".work", "first-run.md")  # the first-run tour's note (tools/work/tour.py): a fresh deploy only
+worked = (target / "docs/BACKLOG.md").is_file() or (target / ".work/coordinator-log.md").is_file()
 for group in ["always", "team", "solo", "reviewers", "e2e", "remote"]:
     root = base / group
     if not flags[group] or not root.exists():  # e2e has no file now: its flag keeps the if:e2e doc lines
@@ -291,8 +294,10 @@ for group in ["always", "team", "solo", "reviewers", "e2e", "remote"]:
                 dst.write_text("\n".join(have + new) + "\n", encoding="utf-8", newline="\n")
                 created.append(str(dst.relative_to(target)) + " (lines added)")
             continue
-        if rel.parts[0] == "dot-opencode":  # kept un-dotted here so opencode never loads the templates as config
-            rel = pathlib.Path(".opencode", *rel.parts[1:])
+        if rel.parts[0].startswith("dot-"):  # kept un-dotted here so opencode never loads the templates as config
+            rel = pathlib.Path("." + rel.parts[0][4:], *rel.parts[1:])
+        if rel == NOTE and worked:  # a backlog or a coordinator's log was here before: no tour
+            continue
         dst = target / rel
         if dst.exists():
             skipped.append(str(rel))
@@ -314,6 +319,8 @@ if skipped:
         print("  " + s)
 for g in grown:
     print("lite card: " + g)
+print("first-run note: " + ("none: the folder had docs/BACKLOG.md or .work/coordinator-log.md" if worked else
+                            f"{NOTE.as_posix()}, the tour's steps (tools/work/tour.py)" if str(NOTE) in created else "none"))
 if "AGENTS.md" in skipped and not (target / "AGENTS.md").read_text(
         encoding="utf-8", errors="replace").partition("\n")[0].rstrip().endswith(KIT_AGENTS):
     print("⚠️ your own AGENTS.md is kept, so the kit's rules for every session are not loaded: merge the kit's"
