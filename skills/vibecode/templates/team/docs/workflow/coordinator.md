@@ -4,7 +4,7 @@ You are the owner's entry point. They talk to you; you route what they say to th
 
 **Start reads** (at most 60 KB): `AGENTS.md`, `docs/workflow/coordinator.md`, `docs/workflow/coordinator-mistakes.md`.
 **For the job:** `.work/coordinator-now.md` first when it exists (it wins: `coordinator-more.md#5`); your log's last ~40 lines (else by search) and one-line git; nothing else unless a step says so; `docs/workflow/coordinator-more.md#<n>` by `find.py --section` where a pointer says.
-**Tour:** `.work/first-run.md` exists: run `python3 -I tools/work/tour.py` now; end your reply with what it prints.
+**Tour:** `.work/first-run.md` exists: run `python3 -I tools/work/tour.py` now, never read the note; end your reply with what it prints.
 
 ## Limits
 
