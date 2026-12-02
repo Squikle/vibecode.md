@@ -60,6 +60,52 @@ class DeployedDocsFit(unittest.TestCase):
                 self.assertEqual(rc, 0, out)
 
 
+class FirstRunNote(unittest.TestCase):
+    """Rules 13, 15, 18, 19: a fresh deploy writes the note; its tour fits, names what exists, and goes at the end."""
+
+    def walk(self, p):
+        note = (p / ".work/first-run.md").read_text(encoding="utf-8")
+        self.assertLessEqual(len(note.encode()), 4096)
+        self.assertNotIn("{{", note)
+        roles = json.loads((p / "tools/work/roles.json").read_text(encoding="utf-8"))["roles"]
+        steps = re.split(r"^## \d+\n", note, flags=re.M)[1:]
+        for i, step in enumerate(steps, 1):
+            text = re.sub(r"^when: .*\n|\{role:[\w-]+\}", "", step).strip()
+            self.assertLessEqual(len(text.split()), 80, f"step {i}")
+            for cmd in re.findall(r"`/(\w+)`", step):
+                self.assertTrue((p / f".opencode/commands/{cmd}.md").is_file(), f"step {i}: /{cmd}")
+            for rid in re.findall(r"\{role:([\w-]+)\}", step):
+                self.assertIn(rid, roles, f"step {i}")
+            rc, out = run(p / "tools/work/tour.py", *(["done"] if i > 1 else []), cwd=p)
+            self.assertEqual(rc, 0, out)
+            self.assertLessEqual(len(out.rstrip("\n").encode()), 700, f"step {i}")
+            self.assertIn(text, out, f"step {i}: the text is never cut")
+        rc, out = run(p / "tools/work/tour.py", "done", cwd=p)
+        self.assertIn("tour is over", out)
+        self.assertFalse((p / ".work/first-run.md").exists())
+        return len(steps)
+
+    def test_a_fresh_deploy_tours_each_scale(self):
+        for scale, steps in (("team", 5), ("fleet", 5), ("solo", 4)):
+            with self.subTest(scale=scale):
+                self.assertEqual(deploy(self.walk, SCALE=scale, REVIEWERS="all"), steps)
+
+    def test_a_folder_with_a_backlog_or_a_coordinators_log_gets_no_note(self):
+        for rel in ("docs/BACKLOG.md", ".work/coordinator-log.md"):
+            with self.subTest(rel=rel):
+                tmp = Path(tempfile.mkdtemp())
+                try:
+                    (tmp / "p" / rel).parent.mkdir(parents=True)
+                    (tmp / "p" / rel).write_text("x\n", encoding="utf-8")
+                    (tmp / "a.json").write_text(json.dumps({"SCALE": "team", "VAULT": False}), encoding="utf-8")
+                    rc, out = run(DEPLOY, tmp / "p", tmp / "a.json")
+                    self.assertEqual(rc, 0, out)
+                    self.assertIn("first-run note: none", out)
+                    self.assertFalse((tmp / "p/.work/first-run.md").exists())
+                finally:
+                    shutil.rmtree(tmp, ignore_errors=True)
+
+
 class MainBranch(unittest.TestCase):
     """The workflow's tools want `main`; a git with no init.defaultBranch (the Mac's) made `master` on a real run."""
 
