@@ -1,7 +1,7 @@
 """A child's reply, checked by script, not by eye (Hermes Agent delegation's `output_schema`: a
 reply that breaks its shape gets ONE correction turn with the errors verbatim).
 
-python -I -X utf8 tools/work/reply.py check <role> [--id <id>] [--repo <tree>] <text | - | @file>
+python3 -I -X utf8 tools/work/reply.py check <role> [--id <id>] [--repo <tree>] <text | - | @file>
     role: builder or reviewer; `-` reads stdin. `--id`: the id as the child's brief names it. Exit 0: one JSON line
     (`kind`, `id` and the shape's fields, shas in full; `warn` for what is off but no reason to answer again).
     Exit 1: one line `REPLY REFUSED: <reasons>. Answer again: <shape>`, which the coordinator pastes back to the child
@@ -14,11 +14,15 @@ of the check; `*`, backticks and a leading bullet or emoji are dropped. Refused:
 in `--repo` (default: this tree; worktrees share one object store), `base` not under `head`, another id. Only warned
 (`warn`): more lines than the brief allows, `--repo` no repository or git unusable.
 """
+import sys
+if sys.version_info < (3, 10):
+    print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
+    sys.exit(2)
+
 import json
 import pathlib
 import re
 import subprocess
-import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SHA = r"(?P<{}>[0-9a-fA-F]{{4,40}})"
