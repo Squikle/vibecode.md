@@ -2,15 +2,17 @@
 reply that breaks its shape gets ONE correction turn with the errors verbatim).
 
 python -I -X utf8 tools/work/reply.py check <role> [--id <id>] [--repo <tree>] <text | - | @file>
-    role: builder or reviewer; `-` reads stdin. Exit 0: one JSON line (`kind`, `id` and the shape's fields, shas in
-    full). Exit 1: one line `REPLY REFUSED: <reasons>. Answer again: <shape>`, which the coordinator pastes back to
-    the child as its one correction turn. Exit 2: usage.
+    role: builder or reviewer; `-` reads stdin. `--id`: the id as the child's brief names it. Exit 0: one JSON line
+    (`kind`, `id` and the shape's fields, shas in full; `warn` for what is off but no reason to answer again).
+    Exit 1: one line `REPLY REFUSED: <reasons>. Answer again: <shape>`, which the coordinator pastes back to the child
+    as its one correction turn. Exit 2: usage.
 
 Shapes (`docs/workflow/lane-brief.md`, `reviewer-brief.md`, `coordinator-more.md`'s pause): `READY FOR REVIEW <id>
 base=<sha> head=<sha>`, `DONE <id> head=<sha>`, `READY TO MERGE <id> head=<sha>`, `PAUSED <id> <sha> <where>`,
-`ALREADY BUILT <id> by <commit>`, and a reviewer's `CHANGES NEEDED` verdict. Text after the fields is kept out of the check; `*` and backticks are dropped.
-Each sha must be a commit in `--repo` (default: this tree; worktrees share one object store) and `base` an ancestor
-of `head`. Git unusable: a `warn` key, no refusal.
+`ALREADY BUILT <id> by <commit>`, and a reviewer's `CHANGES NEEDED` verdict line. Text after the fields is kept out
+of the check; `*`, backticks and a leading bullet or emoji are dropped. Refused: a broken shape, a sha that is no commit
+in `--repo` (default: this tree; worktrees share one object store), `base` not under `head`, another id. Only warned
+(`warn`): more lines than the brief allows, `--repo` no repository or git unusable.
 """
 import json
 import pathlib
@@ -28,15 +30,16 @@ SHAPES = {  # kind: (the words it starts with, its full form, the shape to answe
     "built": ("ALREADY BUILT", rf"ALREADY BUILT (?P<id>\S+) by {SHA.format('by')}\b", "ALREADY BUILT <id> by <commit>"),
     "done": ("DONE", rf"DONE (?P<id>\S+) head={SHA.format('head')}\b", "DONE <id> head=<sha>"),
 }
-ROLES = {  # role: kinds it may answer, whether the shape is the first line, kinds that end with `Brief:`, max lines
-    "builder": {"kinds": ("review", "done", "built", "paused"), "first": True, "brief": (), "lines": 8},
-    "reviewer": {"kinds": ("merge", "paused"), "first": False, "brief": (), "lines": 8},
+ROLES = {  # role: kinds it may answer, whether the shape is the first line, max lines
+    "builder": {"kinds": ("review", "done", "built", "paused"), "first": True, "lines": 8},
+    "reviewer": {"kinds": ("merge", "paused"), "first": False, "lines": 8},
 }
-BRIEF = re.compile(r'Brief: (ok|limited by ".+")')
+CHANGES = re.compile(r"(Verdict:\s*)?CHANGES NEEDED")
 
 
 def plain(line):
-    return line.replace("*", "").replace("`", "").strip().removeprefix("- ").strip()
+    """The line without markdown or a leading bullet or emoji (`✅ READY FOR REVIEW`)."""
+    return re.sub(r"^[^\w(\"]+", "", line.replace("*", "").replace("`", "")).strip()
 
 
 def git(repo, *args):
@@ -44,50 +47,52 @@ def git(repo, *args):
 
 
 def commits(repo, found, errors):
-    """Each sha field resolved to its full commit in `repo`; `base` under `head`. Returns warnings (git unusable)."""
-    for key in ("base", "head", "sha", "by"):
-        if key not in found:
-            continue
-        try:
+    """Each sha field resolved to its full commit in `repo`; `base` under `head`. Returns warnings: git unusable or
+    `repo` no repository, which is the coordinator's slip, never the child's."""
+    try:
+        if git(repo, "rev-parse", "--git-dir").returncode:
+            return [f"{repo} is no git repository: shas not checked"]
+        for key in ("base", "head", "sha", "by"):
+            if key not in found:
+                continue
             done = git(repo, "rev-parse", "--verify", "--quiet", f"{found[key]}^{{commit}}")
-        except (OSError, subprocess.TimeoutExpired) as e:
-            return [f"git unusable in {repo}: {e}"]
-        if done.returncode:
-            errors.append(f"{key}={found[key]} is not a commit in {repo}")
-        else:
-            found[key] = done.stdout.strip()
-    if "base" in found and "head" in found and not errors:
-        if git(repo, "merge-base", "--is-ancestor", found["base"], found["head"]).returncode:
-            errors.append(f"base={found['base'][:9]} is not an ancestor of head={found['head'][:9]}")
+            if done.returncode:
+                errors.append(f"{key}={found[key]} is not a commit in {repo}")
+            else:
+                found[key] = done.stdout.strip()
+        if "base" in found and "head" in found and not errors:
+            if git(repo, "merge-base", "--is-ancestor", found["base"], found["head"]).returncode:
+                errors.append(f"base={found['base'][:9]} is not an ancestor of head={found['head'][:9]}")
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return [f"git unusable in {repo}: {e}"]
     return []
 
 
 def parse(role, text, want_id=None, repo=ROOT):
     """(0, the JSON dict) or (1, the refusal line)."""
     rule = ROLES[role]
-    lines = [l for l in text.strip().splitlines() if l.strip()]
-    errors, found, kind = [], None, None
-    for i, line in enumerate(lines[:1] if rule["first"] else lines):
-        k = next((k for k in rule["kinds"] if plain(line).startswith(SHAPES[k][0])), None)
+    lines = [plain(l) for l in text.strip().splitlines() if l.strip()]
+    errors, warn, found, kind = [], [], None, None
+    for line in lines[:1] if rule["first"] else lines:
+        k = next((k for k in rule["kinds"] if line.startswith(SHAPES[k][0])), None)
         if k:
-            kind, m = k, re.match(SHAPES[k][1], plain(line))
+            kind, m = k, re.match(SHAPES[k][1], line)
             if m is None:
-                errors.append(f"`{plain(line)}` does not match `{SHAPES[k][2]}`")
+                errors.append(f"`{line}` does not match `{SHAPES[k][2]}`")
             found = {key: v.strip() for key, v in m.groupdict().items()} if m else None
             break
     shapes = " or ".join(SHAPES[k][2] for k in rule["kinds"])
-    if kind is None and role == "reviewer" and "CHANGES NEEDED" in text.upper():
+    if kind is None and role == "reviewer" and any(CHANGES.match(l) for l in lines):
         return 0, {"kind": "changes", "role": role}
     if kind is None:
         where = "the first line" if rule["first"] else "a line"
-        errors.append(f"{where} must be {shapes}" + (" (or a CHANGES NEEDED verdict)" if role == "reviewer" else ""))
+        errors.append(f"{where} must be {shapes}" + (" (or a CHANGES NEEDED verdict line)" if role == "reviewer" else ""))
     if len(lines) > rule["lines"]:
-        errors.append(f"{len(lines)} lines, at most {rule['lines']}")
-    if kind in rule["brief"] and not BRIEF.fullmatch(plain(lines[-1])):
-        errors.append('the last line must be `Brief: ok` or `Brief: limited by "<the brief\'s line>"`')
+        warn.append(f"{len(lines)} lines, the brief allows {rule['lines']}")
     if found and want_id and found["id"] != want_id:
         errors.append(f"id {found['id']}, not {want_id}")
-    warn = commits(repo, found, errors) if found and not errors else []
+    if found and not errors:
+        warn += commits(repo, found, errors)
     if errors:
         return 1, f"REPLY REFUSED: {'; '.join(errors)}. Answer again: {SHAPES[kind][2] if kind else shapes}"
     return 0, {"kind": kind, "role": role, **found, **({"warn": warn} if warn else {})}

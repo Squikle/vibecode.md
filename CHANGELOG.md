@@ -8,9 +8,10 @@ Versions are git tags on this repository. `deploy.py` never overwrites a file, s
 
 - **Two coordinator checks from Hermes Agent's delegation.** `roles.py may` also exits 1, with a `fix:` line naming
   the worktree on `main`, when the role's `.opencode/agents/<role>.md` is missing in this tree or the tree's
-  coordinator kit differs from `main`'s (`tools/work/spawn_check.py`): never a fallback to `general`.
+  coordinator kit differs from `main`'s (`lk.py`'s `MAIN`; `tools/work/spawn_check.py`): never a fallback to `general`.
   `tools/work/reply.py check builder|reviewer --id <id> -` (team) turns a child's reply into one JSON line, or one
-  `REPLY REFUSED:` line the coordinator pastes back as its one correction turn. Each has a unittest;
+  `REPLY REFUSED:` line the coordinator pastes back as its one correction turn; it refuses only a broken shape, sha
+  or id, and lists more lines than the brief allows under `warn`. Each has a unittest;
   `coordinator.md` and `coordinator-mistakes.md` name them.
 - **Four coordinator tools from the source project.** `tools/work/keepwarm.py` names the idle sessions to ping
   before their prompt cache expires (`--provider`, default anthropic); `tools/work/reads.py` prints the KB each

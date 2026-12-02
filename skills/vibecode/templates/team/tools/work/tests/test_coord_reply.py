@@ -19,6 +19,11 @@ GOOD = [
     ("builder", "PAUSED 7 {h} step 3 of the plan", {"kind": "paused", "sha": "{h}", "where": "step 3 of the plan"}),
     ("reviewer", "Verdict: GREEN WITH NOTES\n2 minors fixed\nREADY TO MERGE 7 head={h}", {"kind": "merge", "head": "{h}"}),
     ("reviewer", "Verdict: CHANGES NEEDED, 1 major\n1. the check never runs", {"kind": "changes"}),
+    ("builder", "\u2705 READY FOR REVIEW 7 base={b} head={h}\n- Brief: ok\nNext: run z", {"kind": "review", "id": "7"}),
+]
+WARNED = [  # off the brief, but no reason to answer again
+    ("builder", "READY FOR REVIEW 7 base={b} head={h}\n" + "x\n" * 9, "10 lines, the brief allows 8", None),
+    ("builder", "READY FOR REVIEW 7 base={b} head={h}", "no git repository", "not a repo"),
 ]
 BAD = [
     ("builder", "READY FOR REVIEW 7 base={b}", "head="),                       # no head
@@ -26,9 +31,9 @@ BAD = [
     ("builder", "READY FOR REVIEW 6 base={b} head={h}", "id 6, not 7"),
     ("builder", "Done! READY FOR REVIEW 7 base={b} head={h}", "first line"),    # prose first
     ("builder", "READY FOR REVIEW 7 base={h} head={b}", "not an ancestor"),
-    ("builder", "READY FOR REVIEW 7 base={b} head={h}\n" + "x\n" * 9, "10 lines"),
     ("builder", "READY TO MERGE 7 head={h}", "first line"),                    # a builder never merges
     ("reviewer", "Verdict: GREEN\nlooks fine", "READY TO MERGE"),
+    ("reviewer", "Verdict: GREEN, no CHANGES NEEDED\nREADY TO MERGE 7 {h}", "READY TO MERGE"),  # verdict line only
 ]
 
 
@@ -55,8 +60,8 @@ class Reply(unittest.TestCase):
         return subprocess.run(["git", "-C", str(cls.root), *args], check=True, capture_output=True,
                               text=True).stdout.strip()
 
-    def check(self, role, text, *extra):
-        done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOL), "check", role, "--repo", str(self.root),
+    def check(self, role, text, *extra, repo=None):
+        done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOL), "check", role, "--repo", repo or str(self.root),
                                *extra, "-"], input=text, capture_output=True, text=True, encoding="utf-8", timeout=60)
         return done.returncode, done.stdout.strip()
 
@@ -67,6 +72,13 @@ class Reply(unittest.TestCase):
                 self.assertEqual(rc, 0, out)
                 got = json.loads(out)
                 self.assertEqual({k: got.get(k) for k in want}, {k: v.format(b=self.b, h=self.h) for k, v in want.items()})
+
+    def test_what_the_brief_does_not_forbid_only_warns(self):
+        for role, text, said, elsewhere in WARNED:
+            with self.subTest(text=text), tempfile.TemporaryDirectory() as bare:
+                rc, out = self.check(role, text.format(b=self.b, h=self.h), "--id", "7", repo=bare if elsewhere else None)
+                self.assertEqual(rc, 0, out)
+                self.assertTrue(any(said in w for w in json.loads(out)["warn"]), out)
 
     def test_a_bad_reply_is_one_line_to_paste_back(self):
         for role, text, said in BAD:
