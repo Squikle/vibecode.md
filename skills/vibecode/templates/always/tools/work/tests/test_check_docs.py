@@ -42,7 +42,7 @@ class SourceProjectStories(unittest.TestCase):
     def test_the_tour_pointer_in_start_reads_stays_under_160_bytes(self):
         role = self.tree / "docs/workflow/role.md"
         start = "**Start reads** (at most 60 KB): `AGENTS.md`, `docs/workflow/role.md`.\n"
-        pointer = "**Tour:** `.work/first-run.md` exists: run `python3 -I tools/work/tour.py` now; end your reply with what it prints.\n"
+        pointer = "**Tour:** `.work/first-run.md` exists: run `python3 -I tools/work/tour.py` now, never read the note; end your reply with what it prints.\n"
         for case, text, rc in (("one pointer", start + pointer, 0), ("two", start + pointer * 2, 1)):
             with self.subTest(case=case):
                 role.write_text(text, encoding="utf-8")
