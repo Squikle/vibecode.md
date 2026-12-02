@@ -16,6 +16,7 @@ from pathlib import Path, PurePosixPath
 ROOT = Path(__file__).resolve().parents[2]
 START_KB = 60  # what a role's start reads may total
 MAX_LISTED_KB = 50  # no listed file is bigger
+TOUR_B = 160  # the lines of a role's start reads that name tour.py (the first-run tour's pointer), in bytes
 FILE_KB = {  # each file's own budget; a file that does not exist is skipped
     "AGENTS.md": 11, "docs/HANDOVER.md": 30, "docs/ARCHITECTURE.md": 30, "docs/PLANNING.md": 30,
     "docs/workflow/coordinator.md": 12, "docs/workflow/architect.md": 12, "docs/workflow/librarian.md": 12,
@@ -83,6 +84,9 @@ for role in roles():
     if budget > START_KB or role not in files or missing or [f for f in files if f in SEARCHED]:
         reds.append(f"{role}: budget {budget} (max {START_KB}), names itself: {role in files}, missing {missing}, searched docs listed")
         continue
+    tour = sum(len(l.encode()) + 1 for f in dict.fromkeys(files) for l in text_of(f).splitlines() if "tour.py" in l)
+    if tour > TOUR_B:  # the first-run tour's pointer: what every start pays once the note is gone
+        reds.append(f"{role}: lines naming tour.py in its start reads {tour} B > {TOUR_B} B")
     sizes_of = {p: bytes_of(p) for p in paths}
     if any(s > MAX_LISTED_KB * 1024 for s in sizes_of.values()) or sum(sizes_of.values()) > budget * 1024:
         reds.append(f"{role}: start reads {sum(sizes_of.values()) / 1024:.1f} KB > {budget} KB ({sizes_of})")
