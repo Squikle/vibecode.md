@@ -2,9 +2,26 @@
 
 Versions are git tags on this repository. `deploy.py` never overwrites a file, so an upgrade is yours to merge (below).
 
-## Unreleased
+## v2.1.0
+
+Not tagged yet: the tag waits for the owner's word.
 
 ### New
+
+- **One block to paste.** The README opens with a block for any agent session that has a shell: it checks git,
+  OpenCode and Python, clones this repository at its newest tag, and runs `deploy.py --install [<project folder>]`,
+  which copies the skill and the command into the OpenCode config folder and makes the project folder. A copy there
+  already: it prints both versions (`skills/vibecode/VERSION`, new) and changes nothing; `--upgrade` replaces it.
+- **Three setups to pick from.** `/vibecode` asks three plain questions (how use is paid, how much a week, another
+  machine), then shows a recommended setup, a cheaper one and one with more checks or hands from
+  `skills/vibecode/setups.json`, each with a rough $ a week from `scripts/advise.py`. The pick's roles' modes and
+  weekly caps go into the deployed `tools/work/roles.json` (answers key `SETUP`).
+- **A first-run tour.** A fresh deploy (no `docs/BACKLOG.md`, no `.work/coordinator-log.md`) writes `.work/first-run.md`:
+  5 steps (team, fleet) or 4 (solo), each due at a moment (the first start, the first plan, batch, merge, feedback).
+  The coordinator's or the builder's start runs `python3 -I tools/work/tour.py` and ends its reply with the step due
+  (at most 700 B, role lines from `roles.json`); `tour.py done` marks it, `tour.py skip` deletes the note, and
+  it expires after 10 starts or 14 days. The last step names the diagrams, `roles.py show`, the compaction settings
+  and `deploy.py --global`. `check-docs.py` caps the start-read lines naming `tour.py` at 160 B.
 
 - **Two coordinator checks from Hermes Agent's delegation.** `roles.py may` also exits 1, with a `fix:` line naming
   the worktree on `main`, when the role's `.opencode/agents/<role>.md` is missing in this tree or the tree's
@@ -39,6 +56,12 @@ Versions are git tags on this repository. `deploy.py` never overwrites a file, s
 - **Coordinator audit, two more checks** (team): `coord-audit.py` now flags lanes started from a spec or row that never query the knowledge map (`lanes querying kmap`, seed: at least half), and tracked changes in the worktree that has `main` out (`main tree dirty`; a git error trips, never reads as clean). Children now count by their root session's folder too, so lanes spawned in the home folder are no longer missed. Upgrade: merge `team/tools/work/coord-audit.py` and its test; `docs/workflow/telemetry.md` section 5.
 
 ### Changed or broken
+
+- **The coordinator starts first in a team project.** `/vibecode` ends with "Open a new session in `<folder>` and
+  type `/coordinator`" (solo: `/product`); `docs/PROMPTS.md` lists the coordinator first, and with no backlog row it
+  sends you to `/product`. The reply is at most 12 lines: the sessions' table and prompts stay in `docs/PROMPTS.md`.
+- **The interview's Scale, Reviewers and Tests questions are gone:** the setup fills them. An answers file without
+  `SETUP` deploys as before.
 
 - **A second `gate.py run` of one commit no longer wipes a live gate.** It deleted the run's folder and wrote its
   own `gate.pid` over the first's, so the live gate's logs went and `coord-beat` lost it. Now `run` takes the mark
@@ -97,6 +120,8 @@ Versions are git tags on this repository. `deploy.py` never overwrites a file, s
 5. Merge the tools whose code changed: `tools/ci/gate.py`, `tools/ci/autodeploy.py`, `tools/work/role_data.py`,
    `tools/work/role-telemetry.py`, `tools/work/coord-beat.py` (team), and the version guard at the top of each
    entry tool (a diff against the scratch copy shows them).
+6. Nothing for the first-run tour: it is for fresh folders, so `tools/work/tour.py` and the `**Tour:**` start-read
+   line can stay out.
 
 ## v2.0.0
 

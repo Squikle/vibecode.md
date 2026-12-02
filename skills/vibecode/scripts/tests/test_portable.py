@@ -33,7 +33,7 @@ ALLOWED = {
     "OPTIMIZATIONS.md": 9,
     "README.md": 4,
     "S/knowledge-and-roles.md": 3,
-    "S/scripts/deploy.py": 1,
+    "S/scripts/kit_install.py": 1,
     "S/SKILL.md": 2,
     "T/always/AGENTS.md": 2,
     "T/always/dot-opencode/agents/architect.md": 16,

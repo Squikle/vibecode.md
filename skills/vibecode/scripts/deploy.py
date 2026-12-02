@@ -13,6 +13,11 @@ Usage: python3 -I -X utf8 deploy.py <target> <answers.json> [--no-vault]
 - Prints what it created and skipped, then docs/PROMPTS.md's "Start here" part.
 - templates/opencode-global is never copied into a project.
 
+Usage: python3 -I -X utf8 deploy.py --install [--upgrade] [<project folder>]
+- Copies this skill (skills/vibecode) and commands/vibecode.md into the OpenCode config folder (as --global finds it).
+  A copy there already: prints both versions (VERSION) and changes nothing; --upgrade replaces the skill whole.
+- Makes the project folder when it is missing and writes nothing into it; one line per outcome.
+
 Usage: python3 -I -X utf8 deploy.py --global [--force]
 - Copies templates/opencode-global's plugins/*, tui-plugins/* and scripts/* into your OpenCode config folder
   ($XDG_CONFIG_HOME/opencode, else ~/.config/opencode) only where missing (--force: overwrite the kit's own files).
@@ -186,55 +191,11 @@ def lite_detach(folder: pathlib.Path) -> int:
     return 0
 
 
-def install_global(args: list) -> int:
-    if any(x != "--force" for x in args) or len(args) > 1:
-        print("usage: deploy.py --global [--force]", file=sys.stderr)
-        return 2
-    force, kit = bool(args), base / "opencode-global"
-    home = pathlib.Path(os.environ.get("XDG_CONFIG_HOME") or pathlib.Path.home() / ".config") / "opencode"
-    done, kept, tui = [], [], []
-    for sub in ("plugins", "tui-plugins", "scripts"):
-        for src in sorted((kit / sub).iterdir()) if (kit / sub).is_dir() else []:
-            dst = home / sub / src.name
-            if sub == "tui-plugins":
-                tui.append(dst.as_posix())
-            if dst.exists() and not force:
-                kept.append(f"{sub}/{src.name}")
-                continue
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            if src.is_dir():
-                shutil.copytree(src, dst, dirs_exist_ok=True, ignore=shutil.ignore_patterns("__pycache__"))
-            else:
-                shutil.copy2(src, dst)
-            done.append(f"{sub}/{src.name}")
-    print(f"OpenCode config folder: {home}")
-    print(f"copied {len(done)}: {', '.join(done) or '-'}")
-    if kept:
-        print(f"kept (already there; --force overwrites) {len(kept)}: {', '.join(kept)}")
-    if tui:
-        print("\nTUI plugins: add to \"plugins\" in " + (home / "cli.json").as_posix() + " (deploy never edits it):")
-        print("  \"plugins\": [" + ", ".join(json.dumps(t) for t in tui) + "]")
-        print("then restart the TUI. ctxpick's CLI (bin/) needs node >= 23.6.")
-    print("\nprompt-polish: set POLISH_MODEL and ONLY_PROVIDERS at the top of plugins/prompt-polish/index.js.")
-    print("rtk (not vendored): install rtk, then `rtk init -g --opencode`.")
-    if (kit / "plugins" / "pacer").is_dir():
-        print("pacer: no cli.json line (its TUI files load from beside index.js); restart OpenCode, then the TUI.")
-        print("  Everything is off until `/pacer`. Needs python (python3 off Windows; $PACER_PYTHON overrides).")
-        print("  How it works: " + (kit / "pacer.md").as_posix())
-    if (kit / "plugins" / "news").is_dir():
-        print("todo (news): no cli.json line; restart OpenCode, then the TUI. `/todo` opens the list of 📌 lines.")
-        print("  How it works: " + (kit / "README.md").as_posix() + " (section: todo)")
-    if (kit / "scripts" / "metrics").is_dir():
-        print("metrics: a no-model shell automation every 10 min runs scripts/metrics/metrics.py (0 tokens).")
-        print("  How it works: " + (kit / "README.md").as_posix() + " (section: metrics)")
-    print("\nMerge by hand into " + (home / "opencode.jsonc").as_posix() + " (deploy never edits it):\n")
-    print((kit / "opencode.snippet.jsonc").read_text(encoding="utf-8"))
-    return 0
-
-
 LITE = {"--lite": (lite_attach, 2), "--lite-check": (lite_check, 1), "--lite-detach": (lite_detach, 1)}
-if sys.argv[1:2] == ["--global"]:
-    sys.exit(install_global(sys.argv[2:]))
+if sys.argv[1:2] in (["--global"], ["--install"]):
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # -I leaves this folder off the path
+    import kit_install
+    sys.exit((kit_install.install_global if sys.argv[1] == "--global" else kit_install.install)(sys.argv[2:]))
 if sys.argv[1:2] and sys.argv[1] in LITE:
     fn, n = LITE[sys.argv[1]]
     if len(sys.argv) != n + 2 or not pathlib.Path(sys.argv[2]).is_dir():
@@ -243,12 +204,21 @@ if sys.argv[1:2] and sys.argv[1] in LITE:
     sys.exit(fn(*(pathlib.Path(x).resolve() for x in sys.argv[2:])))
 args = [x for x in sys.argv[1:] if x != "--no-vault"]
 if len(args) != 2 or args[0].startswith("-"):
-    print("usage: deploy.py <target> <answers.json> [--no-vault] | deploy.py --global [--force]"
+    print("usage: deploy.py <target> <answers.json> [--no-vault] | deploy.py --install [--upgrade] [<folder>]"
+          " | deploy.py --global [--force]"
           " | deploy.py --lite <folder> <answers.json> | --lite-check <folder> | --lite-detach <folder>", file=sys.stderr)
     sys.exit(2)
 target = pathlib.Path(args[0]).resolve()
 a = json.loads(pathlib.Path(args[1]).read_text(encoding="utf-8"))
 vault = "--no-vault" not in sys.argv and a.get("VAULT", True) is not False  # the docs vault: on unless opted out
+setup = None
+if a.get("SETUP"):  # the row picked from setups.json: its shape fills what the answers leave out
+    setup = json.loads((base.parent / "setups.json").read_text(encoding="utf-8"))["setups"].get(a["SETUP"])
+    if setup is None:
+        print(f"no setup {a['SETUP']!r} in setups.json (scripts/advise.py lists them): nothing deployed", file=sys.stderr)
+        sys.exit(2)
+    for k in ("scale", "executors", "reviewers", "tests"):
+        a.setdefault(k.upper(), setup[k])
 card = card_of(target)
 card = card if card and card["marked"] else None
 if card:  # growing a lite card: its project and idea, never asked twice
@@ -283,6 +253,7 @@ for k, fallback in (("M_PRODUCT", "M_REVIEW"), ("M_ARCH", "M_REVIEW"), ("M_ARCH_
     if not a.get(k):
         a[k] = a.get(fallback) or a.get("M_ARCH") or a.get("M_BUILDER", "")
 a.setdefault("M_REVIEW_DELTA", a.get("M_INTEG") or a.get("M_REVIEW", ""))  # a delta review of docs or tools only: the mid model
+a.setdefault("SKILL_BASE", base.parent.as_posix())  # the first-run note names the installed skill's folder
 a.setdefault("REVIEW_STEP", {"all": "every batch", "risky": "batches marked `Review: yes` in their spec", "none": "no batch"}[rev])
 
 
@@ -303,6 +274,8 @@ def fill(text: str) -> str:
 
 
 created, skipped = [], []
+NOTE = pathlib.Path(".work", "first-run.md")  # the first-run tour's note (tools/work/tour.py): a fresh deploy only
+worked = (target / "docs/BACKLOG.md").is_file() or (target / ".work/coordinator-log.md").is_file()
 for group in ["always", "team", "solo", "reviewers", "e2e", "remote"]:
     root = base / group
     if not flags[group] or not root.exists():  # e2e has no file now: its flag keeps the if:e2e doc lines
@@ -321,8 +294,10 @@ for group in ["always", "team", "solo", "reviewers", "e2e", "remote"]:
                 dst.write_text("\n".join(have + new) + "\n", encoding="utf-8", newline="\n")
                 created.append(str(dst.relative_to(target)) + " (lines added)")
             continue
-        if rel.parts[0] == "dot-opencode":  # kept un-dotted here so opencode never loads the templates as config
-            rel = pathlib.Path(".opencode", *rel.parts[1:])
+        if rel.parts[0].startswith("dot-"):  # kept un-dotted here so opencode never loads the templates as config
+            rel = pathlib.Path("." + rel.parts[0][4:], *rel.parts[1:])
+        if rel == NOTE and worked:  # a backlog or a coordinator's log was here before: no tour
+            continue
         dst = target / rel
         if dst.exists():
             skipped.append(str(rel))
@@ -344,6 +319,8 @@ if skipped:
         print("  " + s)
 for g in grown:
     print("lite card: " + g)
+print("first-run note: " + ("none: the folder had docs/BACKLOG.md or .work/coordinator-log.md" if worked else
+                            f"{NOTE.as_posix()}, the tour's steps (tools/work/tour.py)" if str(NOTE) in created else "none"))
 if "AGENTS.md" in skipped and not (target / "AGENTS.md").read_text(
         encoding="utf-8", errors="replace").partition("\n")[0].rstrip().endswith(KIT_AGENTS):
     print("⚠️ your own AGENTS.md is kept, so the kit's rules for every session are not loaded: merge the kit's"
@@ -375,6 +352,28 @@ def vault_hook() -> str:
     return last + ("" if r.returncode == 0 else " (see `python3 -I tools/vault/hook.py print`)")
 
 
+def apply_setup() -> str:
+    """The picked setup's modes and weekly caps into the registry this deploy wrote, by its one writer `roles.py set`."""
+    rel = pathlib.Path("tools", "work", "roles.json")
+    if str(rel) not in created:
+        return "the project's own tools/work/roles.json is kept: set modes and caps with `roles.py set`"
+    reg, done = json.loads((target / rel).read_text(encoding="utf-8"))["roles"], []
+    for role in sorted(set(setup["modes"]) | set(setup["budget_week"])):
+        mode, week = setup["modes"].get(role, reg[role]["mode"]), setup["budget_week"].get(role, reg[role]["budget"]["week"])
+        pairs = ([f"mode={mode}"] if mode != reg[role]["mode"] else []) + (
+            [f"budget.week={week}"] if week != reg[role]["budget"]["week"] else [])
+        if not pairs:
+            continue
+        r = subprocess.run([sys.executable, "-I", "-X", "utf8", str(target / "tools/work/roles.py"), "set", role, *pairs],
+                           capture_output=True, text=True, encoding="utf-8")
+        if r.returncode:
+            return f"stopped at {role}: {(r.stderr or r.stdout).strip()[-200:]}"
+        done.append(f"{role} {' '.join(pairs)}")
+    return "; ".join(done) or "the seeds as they are"
+
+
+if setup:
+    print(f"setup {a['SETUP']}: " + apply_setup())
 print("vault hook: " + vault_hook() + ("; how it works: tools/vault/README.md" if vault else ""))
 prompts = (target / "docs/PROMPTS.md")
 if prompts.exists():

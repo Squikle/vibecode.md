@@ -1,0 +1,104 @@
+{
+  "_doc": "The setups /vibecode advises (SKILL.md section 3). `advice`: a size class and how use is paid -> the recommended setup, a cheaper one and one with more checks or hands (`more_is`). A setup: scale, executors, reviewers, tests, and each role's mode and weekly cap where it differs from templates/always/tools/work/roles.json; `deploy.py` writes those into the deployed registry (answers key SETUP). `tiers`: each role's model tier; `keys`: the answers' model keys by tier and effort (SKILL.md section 5). `typical`: a measured week per setup, none yet. scripts/advise.py prints the $; scripts/tests/test_setups.py holds the three principles.",
+  "judging": ["product", "architect", "plan-review", "reviewer"],
+  "tiers": {"product": "top", "architect": "top", "plan-review": "top", "pregroomer": "top", "librarian": "mid",
+            "helper": "small", "coordinator": "mid", "builder": "top", "reviewer": "top", "integrator": "mid",
+            "researcher": "mid", "designer": "top"},
+  "sizes": {
+    "small": "a script, a library, a CLI or a one-screen tool; a few small changes a week",
+    "medium": "an app with a UI, or a service with a few parts; several features a week",
+    "large": "a product of several apps or services; a feature a day or more"
+  },
+  "advice": {
+    "small": {"cap": ["solo", "solo-lean", "solo-checked", "checks"], "tokens": ["solo", "solo-lean", "solo-checked", "checks"],
+              "local": ["solo", "solo-lean", "solo-checked", "checks"]},
+    "medium": {"cap": ["team-2", "team-1", "team-3", "hands"], "tokens": ["team-2", "team-1", "team-3", "hands"],
+               "local": ["team-2", "team-1", "team-3", "hands"]},
+    "large": {"cap": ["team-3", "team-2", "team-3-perf", "checks"], "tokens": ["team-3", "team-2", "fleet-6", "hands"],
+              "local": ["team-3", "team-2", "fleet-6", "hands"]}
+  },
+  "setups": {
+    "solo-lean": {
+      "scale": "solo", "executors": 1, "reviewers": "risky", "tests": "unit",
+      "gets": "one session builds and tests; a top-model review only on risky changes; planning help when you ask",
+      "risks": "plans are not checked by a second model unless you ask; ordinary changes merge unreviewed",
+      "speed": "one change at a time",
+      "modes": {"coordinator": "off", "integrator": "off", "architect": "on-request", "plan-review": "on-request",
+                "librarian": "on-request"},
+      "budget_week": {"product": 60, "architect": 40, "builder": 200, "reviewer": 60, "librarian": 20}
+    },
+    "solo": {
+      "scale": "solo", "executors": 1, "reviewers": "risky", "tests": "unit",
+      "gets": "a planned backlog checked by a second model, one session that builds and tests, a top-model review of risky changes",
+      "risks": "ordinary changes merge unreviewed; no browser tests",
+      "speed": "one change at a time",
+      "modes": {"coordinator": "off", "integrator": "off"},
+      "budget_week": {"product": 100, "architect": 80, "builder": 300, "reviewer": 100, "librarian": 20}
+    },
+    "solo-checked": {
+      "scale": "solo", "executors": 1, "reviewers": "all", "tests": "e2e",
+      "gets": "as solo, plus a fresh top-model review of every change and browser tests",
+      "risks": "a review round on every change costs more and waits longer",
+      "speed": "one change at a time, each a little slower",
+      "modes": {"coordinator": "off", "integrator": "off"},
+      "budget_week": {"product": 100, "architect": 80, "builder": 300, "reviewer": 200, "librarian": 20}
+    },
+    "team-1": {
+      "scale": "team", "executors": 1, "reviewers": "risky", "tests": "e2e",
+      "gets": "a coordinator you talk to, one executor (a builder session in its own copy of the code), a top-model review of risky changes",
+      "risks": "plans are checked only when you ask; ordinary changes merge unreviewed",
+      "speed": "one change at a time",
+      "modes": {"plan-review": "on-request", "librarian": "on-request"},
+      "budget_week": {"product": 100, "architect": 80, "coordinator": 80, "builder": 400, "reviewer": 150, "integrator": 40}
+    },
+    "team-2": {
+      "scale": "team", "executors": 2, "reviewers": "all", "tests": "e2e",
+      "gets": "a coordinator you talk to, plans checked by a second model, 2 executors (builder sessions), a fresh top-model review of every change",
+      "risks": "two changes at once can touch the same files and need a merge fix",
+      "speed": "two changes at a time",
+      "modes": {},
+      "budget_week": {"builder": 800, "reviewer": 270}
+    },
+    "team-3": {
+      "scale": "team", "executors": 3, "reviewers": "all", "tests": "e2e",
+      "gets": "as team-2 with 3 executors (builder sessions)",
+      "risks": "more merges to settle; more spend a week",
+      "speed": "three changes at a time",
+      "modes": {},
+      "budget_week": {}
+    },
+    "team-3-perf": {
+      "scale": "team", "executors": 3, "reviewers": "all", "tests": "perf",
+      "gets": "as team-3, plus a performance gate measured on one machine",
+      "risks": "the performance gate needs one quiet reference machine; slower merges",
+      "speed": "three changes at a time, each a little slower",
+      "modes": {},
+      "budget_week": {"reviewer": 450}
+    },
+    "fleet-6": {
+      "scale": "fleet", "executors": 6, "reviewers": "all", "tests": "e2e",
+      "gets": "as team-3 with up to 6 executors (builder sessions), some on a second machine if you have one",
+      "risks": "the most merges to settle and the most spend; needs the cores (4 per executor)",
+      "speed": "up to six changes at a time",
+      "modes": {},
+      "budget_week": {"builder": 2400, "reviewer": 800, "integrator": 200, "coordinator": 200}
+    }
+  },
+  "typical": {},
+  "keys": [
+    {"key": "M_PRODUCT", "role": "Product lead", "tier": "top", "effort": "high (xhigh for the first plan)", "why": "what to build and why are the expensive mistakes; retires at ~140k context"},
+    {"key": "M_PREGROOM", "role": "Pre-groomer (one per heavy task)", "tier": "top", "effort": "high", "why": "digs into one task with a small, fresh context"},
+    {"key": "M_ARCH", "role": "Architect, a pass's gate and sweeps", "tier": "top", "effort": "high (xhigh for a health sweep)", "why": "architecture, How to build and Fit: lines, refactor rows; retires at ~140k context"},
+    {"key": "M_ARCH_QUICK", "role": "Architect, a single design call", "tier": "top", "effort": "high", "why": "one question from a builder or reviewer; also the librarian's heavy jobs"},
+    {"key": "M_PLANREV", "role": "Plan reviewer", "tier": "top, another model than M_PRODUCT's when you can", "effort": "high", "why": "fresh, once per planning pass: the plan against the owner's words; another model sees other blind spots"},
+    {"key": "M_DOCS", "role": "Librarian (docs only)", "tier": "mid (top for a heavy job)", "effort": "high", "why": "contradictions, compaction, doc budgets"},
+    {"key": "M_COORD", "role": "Coordinator (entry point)", "tier": "mid (top over 4 lanes)", "effort": "medium", "why": "routing, the backlog's order, slots, status, merges"},
+    {"key": "M_EXEC", "role": "Executor, well-defined batch", "tier": "top", "effort": "medium", "why": "the spec says what; tests say done"},
+    {"key": "M_EXEC_HARD", "role": "Executor, design, perf or unclear", "tier": "top", "effort": "high", "why": "needs thinking; set per batch"},
+    {"key": "M_REVIEW", "role": "Reviewer (code)", "tier": "top", "effort": "high", "why": "must criticise; a weak reviewer waves things through"},
+    {"key": "M_REVIEW_DELTA", "role": "Reviewer, a delta of docs or tools", "tier": "mid", "effort": "high", "why": "a small second look at a fix"},
+    {"key": "M_INTEG", "role": "Integrator", "tier": "mid", "effort": "high", "why": "the merges that stop: conflicts, reds, a failed ship"},
+    {"key": "M_HELPER", "role": "Read helper", "tier": "small", "effort": "low", "why": "a large read, a small answer: saves the caller's context"},
+    {"key": "M_BUILDER", "role": "Builder (solo)", "tier": "top", "effort": "high", "why": "builds and judges alone"}
+  ]
+}
