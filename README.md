@@ -260,11 +260,11 @@ Every cut, its measured or estimated saving and its status: [OPTIMIZATIONS.md](O
 
 1. **Checks the folder.** Empty or almost empty: goes on. Existing files: asks before deploying around them (nothing is ever overwritten).
 2. **Takes the idea.** The command's arguments, or it asks for 2 to 5 sentences.
-3. **Interviews you once** (one question-tool call): scale, reviewers, hardware, tests, how model use is paid.
+3. **Asks three plain questions** (one question-tool call): how model use is paid, how much you want built a week, another machine or not.
 4. **Probes the machines** (OS, cores, RAM, GPU, tool versions; optionally a second machine over SSH) and picks an executor count.
-5. **Picks models and effort** per role from the models actually available to you.
+5. **Picks models and effort** per role from the models actually available to you, then **offers three setups in one table**: a recommended one, a cheaper one and one with more checks or hands, each with what you get, what it risks, a rough $ a week and its speed. They come from `skills/vibecode/setups.json`; the $ comes from `scripts/advise.py`, never from the model.
 6. **Deploys the templates** with `scripts/deploy.py`: `AGENTS.md`, `docs/` (vision, planning, backlog, roadmap, decisions, handover, machines, measurements, prompts, spec template), role briefs under `docs/workflow/` (with these diagrams as `workflow.html`), the role commands under `.opencode/commands/` and their agent files under `.opencode/agents/` (generated from the role registry `tools/work/roles.json`), the knowledge map under `tools/kmap/` with its modules and golden queries under `docs/kmap/`, scripts under `tools/work/` (integration, merge log, worktrees, test locks, remote runs, the docs budget check, a doc finder, a code outline, the build order, role telemetry, the session token audit, the coordinator's heartbeat, the review pack, the role registry and its value rating), the background jobs under `tools/jobs/`, the local CI gate (and opt-in autodeploy) under `tools/ci/` and the docs vault under `tools/vault/` (its git hook installed; `--no-vault` leaves it out). Then `git init -b main` and a first commit; it never adds a remote or pushes.
-7. **Prints the session prompts** with model and effort: the product lead's prompt to paste first, then the coordinator (or solo builder) prompt. They are also kept in `docs/PROMPTS.md`.
+7. **Answers in at most 12 lines:** what was set up, what a week should cost, missing tools, and one sentence: "Open a new session in `<folder>` and type `/coordinator`" (solo: `/product`). The session prompts, with model and effort, are in `docs/PROMPTS.md`.
 
 It writes no product code; the product lead's session plans the product.
 
@@ -325,7 +325,7 @@ asked twice; the card stays), or detach. Its sizes: `deploy.py --lite-check <fol
 
 ## Template flags
 
-The interview answers decide which template sets are deployed:
+The picked setup (`setups.json`) decides which template sets are deployed, and its roles' modes and weekly caps:
 
 | Flag | Options | Effect |
 |---|---|---|
