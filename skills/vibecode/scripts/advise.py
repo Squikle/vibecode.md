@@ -28,10 +28,11 @@ REVIEW = {"all": "every batch", "risky": "risky batches", "none": "none"}
 
 
 def rough(usd: float) -> str:
-    """Two significant digits: 412 -> $410, 2390 -> $2,400."""
+    """Two significant digits: 412 -> $410, 2390 -> $2,400, 7.43 -> $7.4."""
     if usd <= 0:
         return "$0"
-    return f"${int(round(usd, 1 - int(math.floor(math.log10(usd))))):,}"
+    r = round(usd, 1 - int(math.floor(math.log10(usd))))
+    return f"${r:.1f}" if r < 10 else f"${int(r):,}"  # 7.43 -> $7.4
 
 
 def priced(model: str, prices: dict) -> bool:

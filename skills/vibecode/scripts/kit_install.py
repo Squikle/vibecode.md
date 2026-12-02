@@ -32,6 +32,10 @@ def install(args: list) -> int:
     skill, cmd = home / "skills" / "vibecode", home / "commands" / "vibecode.md"
     new, old = version_of(kit), version_of(skill) if skill.exists() else None
     print(f"OpenCode config folder: {home.as_posix()}")
+    if upgrade and kit.resolve() == skill.resolve():  # rmtree below would delete the source it copies from
+        print("this is the installed copy itself: run it from a clone (the README's block), nothing changed",
+              file=sys.stderr)
+        return 2
     if (skill.exists() or cmd.exists()) and not upgrade:
         print(f"a copy is there already: installed {old or 'a command alone'}, this one {new}; nothing changed"
               " (ask the owner, then rerun with --upgrade to replace it)")

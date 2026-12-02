@@ -333,6 +333,10 @@ class Install(unittest.TestCase):
         self.assertIn(f"replaced the skill (before 2.1.0) with {VERSION}", out)
         self.assertFalse((self.skill / "old.md").exists())
         self.assertEqual((self.skill / "VERSION").read_text(encoding="utf-8").strip(), VERSION)
+        rc, out = run(self.skill / "scripts/deploy.py", "--install", "--upgrade", env=self.env)  # from the copy itself
+        self.assertEqual(rc, 2, out)
+        self.assertIn("run it from a clone", out)
+        self.assertTrue((self.skill / "scripts/deploy.py").is_file())
 
     def test_the_project_folder_is_made_or_left_as_it_is(self):
         for name, files in (("new", {}), ("there", {"notes.txt": "mine\n"}), ("with space/deeper", {})):
