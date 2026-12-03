@@ -30,7 +30,7 @@ HIT = re.compile("|".join(f"(?:{g})" for g in GROUPS.values()))
 
 ALLOWED = {
     "CHANGELOG.md": 13,
-    "OPTIMIZATIONS.md": 9,
+    "docs/archive/optimizations-log.md": 9,
     "README.md": 4,
     "S/knowledge-and-roles.md": 3,
     "S/scripts/kit_install.py": 1,
