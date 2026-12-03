@@ -128,7 +128,7 @@ flowchart LR
 
 ### 6. The machinery around the agents
 
-The scripts and plugins between the sessions, and what each one saves. "row N" = that row in [OPTIMIZATIONS.md](OPTIMIZATIONS.md); **MEAS** = measured in the source project, **EST** = an estimate. Opt-in = off until you turn it on: the pacer, prompt-polish and ctxpick come with `deploy.py --global`, autodeploy with one line in `.work/ci/machine.json`. The pacer is a gate in front of the coordinator: everything that would wake it (the owner's prompt, a child's report, a shell result, a heartbeat) waits for one period and goes in as one model call.
+The scripts and plugins between the sessions, and what each one saves. "row N" = that row in the full table, [docs/archive/optimizations-log.md](docs/archive/optimizations-log.md); **MEAS** = measured in the source project, **EST** = an estimate. Opt-in = off until you turn it on: the pacer, prompt-polish and ctxpick come with `deploy.py --global`, autodeploy with one line in `.work/ci/machine.json`. The pacer is a gate in front of the coordinator: everything that would wake it (the owner's prompt, a child's report, a shell result, a heartbeat) waits for one period and goes in as one model call.
 
 ```mermaid
 flowchart TB
@@ -254,7 +254,7 @@ Every role gets an opencode command in the new project, each setting its own mod
 - **Wake less** (opt-in): the pacer holds the coordinator's wake-ups for one period and sends them as one model call.
 - **Look for it:** the coordinator audits each retired session (`tools/work/session-audit.py`), and every 4 hours scans for friction, doubt and roles bypassing their tools (`role-telemetry.py`); repeat smells become fixes.
 
-Every cut, its measured or estimated saving and its status: [OPTIMIZATIONS.md](OPTIMIZATIONS.md).
+The token-saving features and their measured effect: [OPTIMIZATIONS.md](OPTIMIZATIONS.md); every cut, estimate and status: [docs/archive/optimizations-log.md](docs/archive/optimizations-log.md).
 
 ## What `/vibecode` does
 

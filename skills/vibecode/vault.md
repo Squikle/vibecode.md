@@ -5,7 +5,7 @@ the docs into an Obsidian vault with one note per event and table views over the
 0 model tokens; writing it costs only each line's output tokens; no agent ever reads it. On by default.**
 
 - Code and how-to for a deployed project: `templates/always/tools/vault/README.md` (log format, views, refresh).
-- Rows in [OPTIMIZATIONS.md](../../OPTIMIZATIONS.md): #28 (the vault), #54 (edits merged, Now), #59 (checked before a
+- Rows in [the optimizations log](../../docs/archive/optimizations-log.md): #28 (the vault), #54 (edits merged, Now), #59 (checked before a
   merge), #70 (Now's signs of life), #71 (logs, views, gate history, on by default).
 
 ## Why it is almost free
@@ -26,7 +26,7 @@ the docs into an Obsidian vault with one note per event and table views over the
    files (the checkpoint), which stay compacted.
 3. **A state file that grows like a log.** The source project's checkpoint reached 84 KB (~21k tokens per fresh
    coordinator, ESTIMATE) against its ~30 KB rule, and its lessons 67 KB. Rule: a state file is compacted (the
-   coordinator's past ~25 KB, OPTIMIZATIONS #67); the story goes to an append-only log, which no agent reads.
+   coordinator's past ~25 KB, optimizations log #67); the story goes to an append-only log, which no agent reads.
 
 For scale (UNVERIFIED, one project, ~64 hours): the coordinator wrote ~240 ledger lines a day, ~25k output tokens a day.
 Without the vault, "which tests went red on the Mac this week" means an agent opening the gate's JSON results one by
