@@ -34,6 +34,7 @@ Read this brief once, in one call (a doc over 50 KB only by search or a range), 
 | **Design** | Placed where `ARCHITECTURE.md` says; reuses shared pieces over near-copies; names and density match; size rules. |
 | **Words and looks** | Labels and messages plain and consistent; a control's look says what it does; keyboard and screen-reader basics. |
 | **Security** | Where the diff spawns an agent, runs a shell, writes a file, takes an API path or runs git: no shell string built from data, paths kept inside their root (no `..`), no secret logged or committed. |
+| **Started code** | Code a git hook, `autodeploy.py` or a tool starts: by what, with which env? Git it runs on a repository not the caller's gets no `GIT_*` of the caller's (`autodeploy.clean_git_env`): a post-merge hook's `GIT_DIR` wins over `git -C`. |
 | **Tests** | Logic has a unit test; a bug fix has a test seen red; few, parameterized; nothing weakened; each deleted test, guard or rule cites why it existed (`git log -S`), else a major. Proof ranks: a measured number or a tried app > the gate > the batch's own suite (circular). |
 
 Mark anything you did not verify as UNVERIFIED (the builder measures it first).
