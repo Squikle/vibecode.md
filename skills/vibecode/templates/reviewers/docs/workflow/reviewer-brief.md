@@ -33,7 +33,8 @@ Read this brief once, in one call (a doc over 50 KB only by search or a range), 
 | **Cost** | Work per frame, per input or per item the change adds; anything that grows with the data's size. |
 | **Design** | Placed where `ARCHITECTURE.md` says; reuses shared pieces over near-copies; names and density match; size rules. |
 | **Words and looks** | Labels and messages plain and consistent; a control's look says what it does; keyboard and screen-reader basics. |
-| **Tests** | Logic has a unit test; a bug fix has a test seen red; few, parameterized; nothing weakened. |
+| **Security** | Where the diff spawns an agent, runs a shell, writes a file, takes an API path or runs git: no shell string built from data, paths kept inside their root (no `..`), no secret logged or committed. |
+| **Tests** | Logic has a unit test; a bug fix has a test seen red; few, parameterized; nothing weakened; each deleted test, guard or rule cites why it existed (`git log -S`), else a major. Proof ranks: a measured number or a tried app > the gate > the batch's own suite (circular). |
 
 Mark anything you did not verify as UNVERIFIED (the builder measures it first).
 
@@ -48,7 +49,7 @@ Edit nothing, commit nothing, run no tests, start no containers, touch no other 
 - **Verdict:** `GREEN` · `GREEN WITH NOTES` (no blocker or major; minors and nits only) · `CHANGES NEEDED` (a blocker or a real major).
 - **Findings,** numbered, each with a severity (`blocker`, `major`, `minor`, `nit`), the `file:line`, what is wrong and what would be right, in at most 3 lines.
 - **Every blocker and major gets one cause tag:** `[spec-gap]` (the spec did not say) · `[no-test]` (no test would have caught it) · `[timing]` · `[at-limit]` (a file or function at its size limit) · `[drift]` (the branch is behind `main`) · `[other]`. The architect counts them (`docs/workflow/architect.md`).
-- **Structure findings also get `[smell]`:** duplication, a rule in the wrong layer, a file or function growing past its limit, a third near-copy, a fix repeating an earlier one, a swallowed error, a missing log at a boundary, an unvalidated input. They block only as majors; the architect collects them.
+- **Structure findings also get `[smell]`:** duplication, a rule in the wrong layer, a file or function growing past its limit, a third near-copy, a fix repeating an earlier one, a swallowed error, a missing log at a boundary, an unvalidated input, a conditional bolted onto an unrelated flow (never a nit). They block only as majors; the architect collects them.
 - **The contract table:** each rule, met / partly / missing, with `file:line`.
 - A heading "Builder's answers", empty.
 
@@ -58,7 +59,7 @@ Edit nothing, commit nothing, run no tests, start no containers, touch no other 
 |---|---|
 | `GREEN` | commit, then run the gate (below) on that last commit, put its numbers in the report's Gate part, answer `READY TO MERGE <id> head=<sha>` with the gated head |
 | `GREEN WITH NOTES` | fix your own minors and nits in the **executor's worktree** (the path you were given), a trivial major too (a one-line test fix), one commit, then the same as `GREEN` |
-| `CHANGES NEEDED` | stop; edit nothing. The finding goes back to the executor, who knows the design; a fresh reviewer then checks only the delta (`review-2.md`) |
+| `CHANGES NEEDED` | stop; edit nothing. The finding goes back to the executor, who knows the design; a fresh reviewer then checks only the delta (`review-2.md`); the third `CHANGES NEEDED` on one batch goes to <!-- if:team -->the coordinator<!-- endif --><!-- if:solo -->the owner<!-- endif -->, not the builder |
 
 **The gate** is `python3 -I -X utf8 tools/ci/gate.py run <head>` (foreground, long timeout; `tools/ci/README.md`)<!-- if:e2e -->, e2e under its lock<!-- endif -->. `BUSY`/`WAITED` (a lock stayed held; nothing ran): wait for the notice, then again; a red: run it alone; a red your own fix caused is yours. If a fix of yours turns out bigger than you thought, revert it and mark that finding `major`. **Gate the last commit:** any later commit (a `git merge main` too) needs its own gate; `integrate.py` merges no other head (`NO GATE ON HEAD`).
 
