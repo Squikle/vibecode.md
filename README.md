@@ -1,6 +1,6 @@
 # vibecode
 
-**v2.1.0**: what changed and how to upgrade a deployed project: [CHANGELOG.md](CHANGELOG.md).
+**v2.2.0**: what changed and how to upgrade a deployed project: [CHANGELOG.md](CHANGELOG.md).
 
 ## Start here: paste this into any agent session that has a shell
 
@@ -161,6 +161,7 @@ flowchart TB
 |---|---|---|
 | prompt-polish, pacer, ctxpick, todo (news) | `templates/opencode-global/` (your OpenCode config, not the project) | 34, 33, 35, 47 |
 | coord-beat, review-pack | `tools/work/` | 32, 26 |
+| flow (spawn prompts filled from git and `.work`, clock-stamped log lines, in-flight status), coord-watch (zero-LLM `WATCH[key]` lines, `ack`), core-keep (the coordinator's core through compaction) | `tools/work/flow.py`, `coord-watch.py`, `core_state.py`; `.opencode/plugins/core-keep.js` | - |
 | merge cause (`cause.py`, `merge-log.py --from`), cache-ttl, tokens-since, union, cost (per role, in 15 lines) | `tools/work/` | 46, 51 |
 | friction (environment errors lanes worked around, clustered) | `tools/work/friction.py` | 72 |
 | doubt (code files lanes looked up the reason for, or flagged) | `tools/work/doubt.py` | 74 |
@@ -169,7 +170,7 @@ flowchart TB
 | the role registry (mode, model, budget, value per role; agent files generated; `may` before a spawn), the read-only `helper`, the value rating | `tools/work/roles.py`, `roles.json`, `role_value.py`, `helper.md`; `.opencode/agents/` | 84 |
 | background jobs (one manifest, one Python command on either OS) | `tools/jobs/` | 84 |
 | the build order (an owner word into BACKLOG, stamped and logged; the order check) | `tools/work/order.py` | 76 |
-| gate run + ship, known reds, autodeploy | `tools/ci/` ([its README](skills/vibecode/templates/always/tools/ci/README.md)) | 2, 23, 27, 43 |
+| gate run + ship, known reds, autodeploy; the gated-head merge (`merge_gate.py`) | `tools/ci/` ([its README](skills/vibecode/templates/always/tools/ci/README.md)), `tools/work/` | 2, 23, 27, 43 |
 | vaultify (docs and logs as notes, table views) and its git hook; the gate's history log | `tools/vault/`, `tools/ci/gate.py` | 28, 54, 71 |
 | rtk, compaction config | `AGENTS.md`; the compaction snippet from `deploy.py --global` | 10, 17, 36 |
 

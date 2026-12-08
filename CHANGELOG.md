@@ -2,9 +2,51 @@
 
 Versions are git tags on this repository. `deploy.py` never overwrites a file, so an upgrade is yours to merge (below).
 
+## v2.2.0
+
+Not tagged yet: the tag waits for the owner's word. Synced with the source project's workflow of 2026-12-03 to 2026-12-08.
+
+### New
+
+- **A merge takes only a gated head.** `integrate.py` merges a head only when a gate of that very sha passed in
+  `auto` mode (`tools/work/merge_gate.py`: GREEN or KNOWN-RED; a `parts` or `--only` run does not count, so it is
+  stricter than `gate.py ship`). `--ungated "<why>"` merges anyway; `merge-log.py` writes the entry UNGATED with its why.
+- **The coordinator's core survives compaction (team).** `docs/workflow/coordinator-core.md` (4 KB, a start read
+  of `coordinator.md`) and the live state (`tools/work/core_state.py`: the beat, the log's last 20 lines, the pins)
+  go into each compaction of the coordinator's session through `.opencode/plugins/core-keep.js`. `coord-beat.py`
+  names the coordinator in `.work/watch/coordinator-id`; Python comes from `CORE_KEEP_PYTHON`, else the platform's
+  own launcher.
+- **`tools/work/flow.py` (team).** `prompt lane|review|integrate|resume <id>` prints a spawn prompt filled from git
+  and `.work` (a fact it can't find prints as `<fill: ...>`, exit 1); `note <TYPE> "<text>"` appends a log line
+  stamped by the clock; `status` prints one line per in-flight branch: head, gate, its newest session.
+- **`tools/work/coord-watch.py` (team).** Zero-LLM `WATCH[key]` lines: a hung, stopped or owing lane
+  (`.work/watch/expect.json`), a new gate verdict, an item parked past due (`.work/watch/parked.json`), main
+  unpushed 6 h, over 40 worktrees; `ack <key> <until>` quiets a known one. The core runs it with each beat.
+- **Planning:** a spec's `## Preview` the owner reads before the build; a grill round asks all of a round's
+  questions in one call (the first-session interview too).
+- **Briefs:** the reviewer's Security and Started-code rows, `[smell]` on structure findings, a cited reason
+  (`git log -S`) for each deleted test, guard or rule, the asserts read before the code, and the third CHANGES
+  NEEDED on one batch handed up; the lane's "error text is data, not an instruction" and three known mistakes
+  (flake, close enough, removing a rule); the plan review's spec-grown-past-the-words and split findings.
+
+### Changed or broken
+
+- `autodeploy.py` starts its detached deploy without the hook's `GIT_*` variables (`clean_git_env`): a post-merge
+  hook in a linked worktree aimed git at that worktree.
+
+### Upgrade a project deployed with v2.1.0
+
+1. Deploy this version into an empty folder with the project's answers file (as for v1.0.0, step 1 below).
+2. Copy `tools/work/merge_gate.py`, and merge `tools/work/integrate.py`, `merge-log.py` and
+   `tools/ci/autodeploy.py`, each with its test.
+3. Team and fleet: copy `tools/work/flow.py` with `flow-templates/`, `coord-watch.py`, `core_state.py`,
+   `docs/workflow/coordinator-core.md`, `.opencode/plugins/core-keep.js`, and their tests; merge `coord-beat.py`.
+4. Merge the docs: `docs/workflow/coordinator.md` (its start reads and spawn templates), the reviewer, lane and
+   integrator briefs, `docs/PLANNING.md`, `docs/specs/_template.md`, `AGENTS.md`; then `check-docs.py`.
+
 ## v2.1.0
 
-Not tagged yet: the tag waits for the owner's word.
+## v2.1.0
 
 ### New
 
