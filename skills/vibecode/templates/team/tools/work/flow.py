@@ -26,7 +26,7 @@ KINDS = ("lane", "review", "integrate", "resume")
 QUIET = ("main",)                            # branches that are no batch
 FRESH_H = 48                                 # `status` without an id: branches with a commit this recent
 FILL = re.compile(r"<fill: [^>]+>")
-sys.path.insert(0, str(HERE))  # `python -I` leaves it off
+sys.path.insert(0, str(HERE))  # `-I` leaves it off
 import merge_gate  # noqa: E402
 
 
@@ -136,7 +136,7 @@ def merged(repo, branch: str, head: str) -> bool:
     if not ok(repo, "merge-base", "--is-ancestor", head, "main"):
         return False
     log = git(repo, "reflog", "show", "--format=%gs", f"refs/heads/{branch}").splitlines()
-    merges = git(repo, "log", "--merges", "--ancestry-path", "--format=%P%x09%s", f"{head}..main").splitlines()
+    merges = git(repo, "log", "--merges", "--ancestry-path", "--format=%P\t%s", f"{head}..main").splitlines()
     return any(s.startswith("commit") for s in log) or any(
         head in p.split()[1:] and token(branch, s) for p, _, s in (m.partition("\t") for m in merges))
 
