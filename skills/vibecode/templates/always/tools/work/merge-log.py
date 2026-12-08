@@ -12,6 +12,7 @@ The entry gets a `- **Recall:** ..` bullet: `tools/kmap/kmap.py recall <sha> --b
 merge's first parent against the files it changed, also logged in `.work/kmap/recall.jsonl` with its miss
 candidates. Only when the MERGES file sits in a git checkout and the tool is there; `--no-recall` leaves it out.
 A failed measure is a `not measured (..)` bullet, never a refused entry.
+A merge commit carrying `UNGATED: <why>` (`integrate.py --ungated`) gets a `- **UNGATED:** <why>` bullet.
 """
 import sys
 if sys.version_info < (3, 10):
@@ -20,6 +21,7 @@ if sys.version_info < (3, 10):
 
 import argparse
 import datetime
+import re
 import subprocess
 from pathlib import Path
 
@@ -49,14 +51,30 @@ def recall_of(merges: Path, batch: str, sha: str) -> str:
         f"not measured (kmap exit {got.returncode})"
 
 
+def ungated_of(merges: Path, sha: str) -> str:
+    """The `<why>` of the merge commit's `UNGATED: <why>` line (`integrate.py --ungated` writes it); "" when none, or
+    outside a git checkout."""
+    repo = merges.resolve().parents[1]
+    if not (repo / ".git").exists():
+        return ""
+    try:
+        got = subprocess.run(["git", "-C", str(repo), "log", "-1", "--format=%B", sha],
+                             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return next(iter(re.findall(r"(?m)^UNGATED: (.+)$", got.stdout)), "") if got.returncode == 0 else ""
+
+
 def one_line(text: str) -> str:
     return " ".join(text.split())
 
 
-def entry(when: str, batch: str, sha: str, what: str, up: str, try_: str, from_: str = "", recall: str = "") -> str:
+def entry(when: str, batch: str, sha: str, what: str, up: str, try_: str, from_: str = "", recall: str = "",
+          ungated: str = "") -> str:
     return (f"### {one_line(when)} · {one_line(batch)} · {one_line(sha)}\n"
             f"- **What:** {one_line(what)}\n- **Up:** {one_line(up)}\n- **Try:** {one_line(try_)}\n"
-            f"- **From:** {one_line(from_)}\n" + (f"- **Recall:** {one_line(recall)}\n" if recall else "") + "\n")
+            f"- **From:** {one_line(from_)}\n" + (f"- **UNGATED:** {one_line(ungated)}\n" if ungated else "")
+            + (f"- **Recall:** {one_line(recall)}\n" if recall else "") + "\n")
 
 
 def add(path: Path, text: str) -> None:
@@ -88,7 +106,8 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     when = a.when or datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
     recall = "" if a.no_recall else recall_of(a.file, a.batch, a.sha)
-    add(a.file, entry(when, a.batch, a.sha, a.what, a.up, a.try_, a.from_, recall))
+    add(a.file, entry(when, a.batch, a.sha, a.what, a.up, a.try_, a.from_, recall,
+                       ungated_of(a.file, a.sha)))
     sys.stdout.write(f"added {a.batch} {a.sha} to {a.file} (not committed)\n")
     return 0
 

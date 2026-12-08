@@ -1,5 +1,6 @@
 """integrate.py builds the merged docs' vault before it commits: a miss stops it with nothing committed; fixed in the
 work tree, the same call resumes. `python3 -I -X utf8 -m unittest discover -s tools/work/tests` (needs git)."""
+import json
 import os
 import subprocess
 import sys
@@ -10,6 +11,13 @@ from pathlib import Path
 TOOL = Path(__file__).resolve().parents[1] / "integrate.py"
 ENV = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "GIT_AUTHOR_NAME": "t",
        "GIT_AUTHOR_EMAIL": "t@example.com", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com"}
+def gated(root: Path, sha: str) -> None:
+    """The branch head's GREEN gate, as `tools/ci/gate.py run` writes it: integrate.py merges only a gated head."""
+    ci = root / ".work" / "ci"
+    ci.mkdir(parents=True, exist_ok=True)
+    (ci / f"{sha[:8]}.json").write_text(json.dumps({"sha": sha, "verdict": "GREEN", "mode": "auto"}), encoding="utf-8")
+
+
 TABLE = "# Decisions\n\n| # | Decision | Why | Where |\n|---|---|---|---|\n| 1 | a | b | c |\n"
 
 
@@ -39,6 +47,7 @@ class Vault(unittest.TestCase):
             git("add", "-A")
             git("commit", "-qm", "x1")
             git("checkout", "-q", "main")
+            gated(root, git("rev-parse", "lane/x").strip())
             report = root / ".work" / "x1" / "report.md"
             report.parent.mkdir(parents=True)
             report.write_text("## x1\n\n| `x1` | built | ok |\n", encoding="utf-8")
@@ -75,6 +84,7 @@ class Vault(unittest.TestCase):
             git("add", "-A")
             git("commit", "-qm", "x1")
             git("checkout", "-q", "main")
+            gated(root, git("rev-parse", "lane/x").strip())
             report = root / ".work" / "x1" / "report.md"
             report.parent.mkdir(parents=True)
             report.write_text("## x1\n\nwhat it did\n", encoding="utf-8")
