@@ -8,6 +8,10 @@ Links: <type> `<id>` · <type> `<id>` (why), or "none". Types: depends-on, appli
 <!-- if:reviewers_risky -->Review: yes | no
 <!-- endif -->
 
+## Preview
+
+At most 15 plain lines, for a row the owner sees (else delete this section): what they will see and do; stills or mocks of a look; their open calls with defaults. Builds as is unless you say otherwise.
+
 ## What it is for
 
 The owner's words, quoted and dated. Why it matters to them.
