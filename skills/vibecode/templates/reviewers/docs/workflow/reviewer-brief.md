@@ -17,7 +17,7 @@ Read this brief once, in one call (a doc over 50 KB only by search or a range), 
 
 ## What you read (and only this)
 
-1. **The review pack** (above), first. Items 3 to 6 only for what it leaves out.
+1. **The review pack** (above), first; read the asserts before the code. Items 3 to 6 only for what it leaves out.
 2. `AGENTS.md` sections 1 and 3.
 3. The batch's spec (`docs/specs/<id>.md` or `done/`): its "What must be true" is the contract.
 4. The change beyond the pack: `git diff <base>...<head> -- <file>`, plus uncommitted work in the worktree if one is named; files around a hunk only when the hunk is not enough.
