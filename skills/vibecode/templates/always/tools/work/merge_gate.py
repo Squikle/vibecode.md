@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 PASS = ("GREEN", "KNOWN-RED")
-MODES = ("auto",)  # the plan picked from the diff; a hand-picked `--parts` run or an `--only` run never counts
+MODES = ("auto", "all")  # the plan picked from the diff, or `--all`; a hand-picked `--parts` or an `--only` run never counts
 CHAIN = 30  # first-parent commits looked back from the head for the branch's newest gate
 UNGATED = re.compile(r"(?m)^UNGATED: (.+)$")
 
@@ -20,7 +20,7 @@ def counts(result: dict) -> str:
         return f"is {verdict}"
     if mode in MODES:
         return ""
-    return f"is an --{mode} run, which never counts (only auto)" if mode else "has no mode, which never counts"
+    return f"is an --{mode} run, which never counts (auto or all)" if mode else "has no mode, which never counts"
 
 
 def refusal(head: str, chain: list, base: str) -> str | None:

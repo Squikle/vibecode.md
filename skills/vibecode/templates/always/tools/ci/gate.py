@@ -1068,6 +1068,8 @@ def main(argv=None) -> int:
     if a.stack is not None and a.stack < 1:
         raise SystemExit("--stack: 1 or more")
     plan = build_plan(config, sha, a.base or config["base"] or default_base(), picked, getattr(a, "only", None), a.stack)
+    if a.all:  # every part: tools/work/merge_gate.py counts it beside auto
+        plan["mode"] = "all"
     if a.cmd == "plan":
         print(json.dumps(plan, indent=1) if a.json else printable(describe(plan)))
         return 0
