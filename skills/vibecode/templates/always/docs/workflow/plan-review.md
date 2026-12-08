@@ -11,10 +11,10 @@ You check one planning pass before anything is built: does it give the owner wha
 
 | Check | Question |
 |---|---|
-| **Fidelity** | Every owner sentence maps to a rule, a `not this batch`, or a listed "differs" item. Fill the coverage table. |
+| **Fidelity** | Every owner sentence maps to a rule, a `not this batch`, or a listed "differs" item. Fill the coverage table. A spec grown past the owner's words since its last pass is a finding. |
 | **Overlooked** | An open edge; an earlier owner word or decision contradicted; a row that already covers it; a pre-groomer's open call dropped. |
 | **Architecture** | `## How to build` follows the map; a light row that crosses two areas or adds a seam; a `Depends on` with no reason in code. |
-| **Testable** | Each rule can be checked by a named test, a measurement or a look. |
+| **Testable** | Each rule can be checked by a named test, a measurement or a look. One spec holding several capabilities, each testable alone, is a split finding. |
 | **Order** | New rows placed against the newest WORD lines and built-work-first. |
 
 ## Write `.work/plan/<pass>/plan-review.md`

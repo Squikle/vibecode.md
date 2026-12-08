@@ -80,7 +80,7 @@ class Integrate(unittest.TestCase):
     """integrate.py refuses an ungated head with nothing merged; `--ungated` merges and writes its why."""
 
     def test_ungated_head(self):
-        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:  # git's objects are read-only on Windows
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             root = Path(tmp)
 
             def git(*a):
