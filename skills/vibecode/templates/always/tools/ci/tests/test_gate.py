@@ -321,6 +321,25 @@ class ThisOs(unittest.TestCase):
                 time.sleep(0.1)
             self.assertTrue(mark.exists())
 
+    def test_a_spawned_command_gets_no_git_vars_of_the_hook(self):
+        """A post-merge hook's `GIT_DIR` would send the child's git into the hook's tree."""
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        import autodeploy
+        seen = []
+        real = autodeploy.subprocess.Popen
+        autodeploy.subprocess.Popen = lambda args, **kw: seen.append(kw.get("env"))
+        old = {k: os.environ.get(k) for k in ("GIT_DIR", "KIT_HOOK_TEST")}
+        os.environ.update(GIT_DIR="/elsewhere/.git", KIT_HOOK_TEST="kept")
+        try:
+            autodeploy.spawn([sys.executable, "-c", "0"])
+        finally:
+            autodeploy.subprocess.Popen = real
+            for k, v in old.items():
+                os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+        self.assertEqual(len(seen), 1)
+        self.assertFalse([k for k in seen[0] if k.upper().startswith("GIT_")])
+        self.assertEqual(seen[0]["KIT_HOOK_TEST"], "kept")
+
 
 if __name__ == "__main__":
     unittest.main()

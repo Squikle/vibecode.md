@@ -61,10 +61,18 @@ def mark(config: dict) -> None:
     f["pending"].write_text(time.strftime("%Y-%m-%d %H:%M:%S"), encoding="utf-8")
 
 
+def clean_git_env(env: dict | None = None) -> dict:
+    """`env` (default: ours) without any `GIT_*`. A post-merge hook in a linked worktree runs with `GIT_DIR=<repo>/.git/
+    worktrees/<tree>`, which `git -C <other>` does not override: a child the hook starts would commit and read there."""
+    base = os.environ if env is None else env
+    return {k: v for k, v in base.items() if not k.upper().startswith("GIT_")}
+
+
 def spawn(args: list[str]) -> None:
-    """`args` detached: no console window, out of git's process group (and its job, when Windows allows it)."""
+    """`args` detached: no console window, out of git's process group (and its job, when Windows allows it), without
+    the hook's `GIT_*` (`clean_git_env`)."""
     kw = dict(cwd=str(HERE.parents[1]), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-              close_fds=True)
+              close_fds=True, env=clean_git_env())
     if not gate.WINDOWS:
         subprocess.Popen(args, start_new_session=True, **kw)
         return
