@@ -1,0 +1,115 @@
+"""flow.py: a spawn prompt filled from git and `.work` (a missing fact shows as `<fill: ...>`, exit 1), a log line
+stamped by the clock, and one status line per in-flight branch. `python3 -I -X utf8 -m unittest discover -s tools/work/tests`."""
+import datetime
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+WORK = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(WORK))
+import flow  # noqa: E402
+
+ENV = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
+
+
+def sh(repo, *args):
+    return subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", *args], env=ENV,
+                          check=True, capture_output=True, text=True).stdout.strip()
+
+
+@unittest.skipIf(shutil.which("git") is None, "git is not installed")
+class Flow(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.main = self.tmp / "main"
+        self.main.mkdir()
+        sh(self.main, "init", "-q", "-b", "main")
+        (self.main / "a.txt").write_text("a\n", encoding="utf-8")
+        sh(self.main, "add", "-A")
+        sh(self.main, "commit", "-q", "-m", "a")
+        self.base = sh(self.main, "rev-parse", "HEAD")
+        self.tree = self.tmp / "lane"
+        sh(self.main, "worktree", "add", "-q", "-b", "ui-fix", str(self.tree))
+        (self.tree / "b.txt").write_text("b\n", encoding="utf-8")
+        sh(self.tree, "add", "-A")
+        sh(self.tree, "commit", "-q", "-m", "b")
+        self.head = sh(self.tree, "rev-parse", "HEAD")
+        self.work = self.main / ".work"
+        (self.work / "ui-fix").mkdir(parents=True)
+        (self.work / "ui-fix" / "report.md").write_text("r\n", encoding="utf-8")
+        (self.main / "docs" / "specs").mkdir(parents=True)
+        (self.main / "docs" / "specs" / "ui-fix.md").write_text("s\n", encoding="utf-8")
+
+    def test_each_prompt_is_filled_from_git_and_work(self):
+        f = flow.facts(self.tree, flow.main_work(self.tree), "ui-fix")
+        self.assertEqual((f["head"], f["base"], Path(f["worktree"])), (self.head[:9], self.base[:9], self.tree))
+        self.assertEqual(Path(f["main_tree"]).resolve(), self.main)
+        self.assertEqual(f["gate"], f"`{self.head[:8]}` no gate")
+        for kind in flow.KINDS:
+            with self.subTest(kind=kind):
+                text = flow.prompt(kind, f, focus="the empty list")
+                self.assertNotIn("<fill:", text)
+                self.assertIn("**Focus:** the empty list", text)
+                self.assertNotIn("{", text)
+
+    def test_a_review_round_points_at_the_last_and_writes_the_next(self):
+        (self.work / "ui-fix" / "review.md").write_text("CHANGES NEEDED\n", encoding="utf-8")
+        (self.work / "ui-fix" / "review-2.md").write_text("CHANGES NEEDED\n", encoding="utf-8")
+        f = flow.facts(self.tree, self.work, "ui-fix")
+        self.assertEqual((Path(f["review"]).name, Path(f["next_review"]).name, f["round"]), ("review-2.md", "review-3.md", 3))
+        self.assertIn("round 3", flow.prompt("review", f))
+        self.assertIn("A first review.", flow.prompt("review", flow.facts(self.tree, self.work, "ui-fix-2")))
+
+    def test_a_missing_fact_is_named_and_exits_1(self):
+        f = flow.facts(self.tree, self.work, "no-such-branch")
+        text = flow.prompt("resume", f)
+        for hole in ("<fill: worktree>", "<fill: head sha>", "<fill: spec path>", "<fill: progress.md or report>"):
+            self.assertIn(hole, text)
+        old = Path.cwd()
+        os.chdir(self.tree)
+        try:
+            self.assertEqual(flow.main(["prompt", "lane", "no-such-branch"]), 1)
+            self.assertEqual(flow.main(["prompt", "nonsense", "ui-fix"]), 2)
+        finally:
+            os.chdir(old)
+
+    def test_a_gate_shows_its_verdict_and_why_it_does_not_count(self):
+        ci = self.work / "ci"
+        ci.mkdir()
+        for mode, want in (("auto", "GREEN"), ("parts", "GREEN (")):
+            with self.subTest(mode=mode):
+                (ci / f"{self.head[:8]}.json").write_text(json.dumps({"sha": self.head, "verdict": "GREEN", "mode": mode}),
+                                                          encoding="utf-8")
+                word = flow.gate_word(self.work, self.head)
+                self.assertTrue(word.startswith(want), word)
+                self.assertEqual(word == "GREEN", mode == "auto")
+
+    def test_the_log_line_is_stamped_by_the_clock(self):
+        line = flow.note("spawn", "ui-fix  executor ses_1", self.work, datetime.datetime(2026, 1, 2, 3, 4))
+        self.assertEqual(line, "2026-01-02 03:04 SPAWN ui-fix executor ses_1")
+        self.assertEqual((self.work / "coordinator-log.md").read_text(encoding="utf-8"), line + "\n")
+        with self.assertRaises(SystemExit):
+            flow.note("two words", "x", self.work)
+
+    def test_status_lists_the_branch_in_flight_until_it_merges(self):
+        db = self.tmp / "none.db"
+        (row,) = flow.status(self.tree, self.work, db=db)
+        self.assertTrue(row.startswith(f"ui-fix {self.head[:8]} | gate no gate | session no db"), row)
+        self.assertEqual(flow.status(self.tree, self.work, "other", db=db), [])
+        sh(self.main, "merge", "-q", "--no-ff", "-m", "Merge ui-fix", "ui-fix")
+        self.assertEqual(flow.status(self.tree, self.work, db=db), [])
+
+    def test_a_branch_is_a_whole_token_of_a_title(self):
+        for title, want in (("Review ui-fix round 2", True), ("ui-fix-2 lane", False), ("aui-fix", False)):
+            with self.subTest(title=title):
+                self.assertEqual(flow.token("ui-fix", title), want)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -86,7 +86,7 @@ Propose one (one question) when ~10 feature batches merged since the last, the a
 
 ## Spawn templates
 
-Each spawn's prompt: `docs/PROMPTS.md` "Spawned by the coordinator" (executor, reviewer, integrator) and "Later" (architect, librarian), by section, jobs filled in.<!-- if:remote --> A lane on `{{REMOTE_HOST}}`: `docs/MACHINES.md` "The second machine".<!-- endif -->
+Each spawn's prompt: `python3 -I tools/work/flow.py prompt lane|review|integrate|resume <id>` (fill each `<fill: ...>`); the rest: `docs/PROMPTS.md`.<!-- if:remote --> A lane on `{{REMOTE_HOST}}`: `docs/MACHINES.md` "The second machine".<!-- endif -->
 
 ## Sessions and context
 
