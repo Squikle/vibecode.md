@@ -22,7 +22,7 @@ FILE_KB = {  # each file's own budget; a file that does not exist is skipped
     "docs/workflow/coordinator.md": 12, "docs/workflow/architect.md": 12, "docs/workflow/librarian.md": 12,
     "docs/workflow/product.md": 12, "docs/workflow/plan-review.md": 12, "docs/workflow/telemetry.md": 12,
     "docs/workflow/pregroomer.md": 12, "docs/workflow/lane-brief.md": 6, "docs/workflow/lane-more.md": 12,
-    "docs/workflow/coordinator-more.md": 12,
+    "docs/workflow/coordinator-more.md": 12, "docs/workflow/coordinator-core.md": 4,
     "docs/workflow/reviewer-brief.md": 12, "docs/workflow/integrator-brief.md": 12,
     "docs/workflow/lane-mistakes.md": 4, "docs/workflow/coordinator-mistakes.md": 4,
     "docs/workflow/integrator-mistakes.md": 4,

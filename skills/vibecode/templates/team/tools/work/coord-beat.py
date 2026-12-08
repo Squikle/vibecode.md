@@ -8,10 +8,13 @@ lock or a CPU slot (the `waiting for` lines of each run's `gate.log`; not a gate
 been quiet (the opencode database read-only for the children; with no database, `opencode session list --format
 json` for the top level), the head of `.work/integrator-queue.md`, and a nudge from `.work/kmap/review.json`.
 
-Read-only: it writes nothing, takes no lock and starts nothing but `git`, the pacer and `opencode session list`.
+Read-only but for `.work/watch/coordinator-id`: it takes no lock and starts nothing but `git`, the pacer and
+`opencode session list`.
 The standard library only, so it runs the same on every OS. `--selftest` checks it on a scratch `.work`.
-The coordinator is `--parent`, else `$OPENCODE_SESSION_ID` when that session has children, else the newest top-level
-session titled "coordinator". Unknown arguments are an error."""
+The coordinator is `--parent`, else `$OPENCODE_SESSION_ID` when that session has children; either is written to
+`.work/watch/coordinator-id` (not a `--parent` naming another session than the beat's own), where the core-keep plugin
+looks for the coordinator's session. Else a guess, which writes nothing: that file's session when the top level lists
+it, else the newest top-level session titled "coordinator". Unknown arguments are an error."""
 from __future__ import annotations
 
 import sys
@@ -33,6 +36,7 @@ MAX_LINES = 25
 GATES, KIDS = 5, 8  # gate rows, child rows
 DAY_MS = 24 * 3600 * 1000
 RUNNING_S = 3600  # a run folder with no verdict counts as running this long
+COORDINATOR_ID = Path("watch") / "coordinator-id"  # under the main tree's .work
 USAGE = "usage: coord-beat.py [--parent ses_<id>] [--work <main tree>/.work] [--selftest]"
 
 
@@ -242,20 +246,45 @@ def children(db: Path, parent: str) -> list[tuple] | None:
     return [(i, t or "", u or 0, bool(b) and (not idle or b > idle), o) for i, t, u, b, idle, o in rows]
 
 
-def pick_parent(arg: str | None, top: list[dict], db: Path) -> str | None:
-    if arg:
-        return arg
+def coordinator_id(work: Path) -> str | None:
+    """The session the last beat that knew its parent named (`name_coordinator`); None when there is none."""
+    try:
+        return (work / COORDINATOR_ID).read_text(encoding="utf-8").strip() or None
+    except OSError:
+        return None
+
+
+def name_coordinator(work: Path, sid: str) -> None:
+    """Write `sid` down as the live coordinator; untouched when it already says so. A failed write leaves the beat a
+    beat."""
+    if coordinator_id(work) == sid:
+        return
+    try:
+        (work / COORDINATOR_ID).parent.mkdir(parents=True, exist_ok=True)
+        (work / COORDINATOR_ID).write_text(sid + "\n", encoding="utf-8")
+    except OSError:
+        pass
+
+
+def pick_parent(arg: str | None, top: list[dict], db: Path, work: Path | None = None) -> str | None:
     env = os.environ.get("OPENCODE_SESSION_ID")
-    if env and children(db, env):
-        return env
+    known = arg or (env if env and children(db, env) else None)
+    if known:
+        if work and (not arg or not env or arg == env):  # `--parent <old id>`: a look at its children, no naming
+            name_coordinator(work, known)
+        return known
+    named = coordinator_id(work) if work else None
+    if named and any(s.get("id") == named for s in top):
+        return named
     coords = [s for s in top if "coordinator" in str(s.get("title", "")).lower()]
     return max(coords, key=lambda s: s.get("updated", 0))["id"] if coords else None
 
 
-def sessions(parent_arg: str | None, now_ms: float, top: list[dict] | None = None, db: Path | None = None) -> list[str]:
+def sessions(parent_arg: str | None, now_ms: float, top: list[dict] | None = None, db: Path | None = None,
+             work: Path | None = None) -> list[str]:
     top = top_sessions() if top is None else top
     db = opencode_db() if db is None else db
-    parent = pick_parent(parent_arg, top, db)
+    parent = pick_parent(parent_arg, top, db, work)
     kids = children(db, parent) if parent else None
     if kids is None:  # no database: the top level only, as the CLI lists it
         recent = [s for s in top if now_ms - s.get("updated", 0) < DAY_MS][:KIDS]
@@ -306,7 +335,7 @@ def review(work: Path, now_ms: float) -> list[str]:  # kmap_review.write_due; `s
 def beat(work: Path, parent: str | None, now_ms: float, top=None, db=None) -> list[str]:
     out = pacer() + review(work, now_ms) + gates(work / "ci", now_ms) + locks(work, now_ms)
     out += waiting(work / "ci", now_ms)
-    out += sessions(parent, now_ms, top, db) + queue(work / "integrator-queue.md")
+    out += sessions(parent, now_ms, top, db, work) + queue(work / "integrator-queue.md")
     return out[:MAX_LINES]
 
 

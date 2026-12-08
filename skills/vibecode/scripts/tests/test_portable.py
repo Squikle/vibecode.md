@@ -97,6 +97,7 @@ ALLOWED = {
     "T/team/docs/workflow/coordinator-more.md": 1,
     "T/team/docs/workflow/lane-more.md": 1,
     "T/team/tools/work/coord-audit.py": 3,
+    "T/team/dot-opencode/plugins/core-keep.js": 1,
     "T/team/tools/work/coord-beat.py": 4,
     "T/team/tools/work/lane.py": 4,
 }
