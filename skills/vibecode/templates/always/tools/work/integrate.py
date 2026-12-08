@@ -1,9 +1,12 @@
-"""Merge a finished batch branch into the checked-out main and do the bookkeeping.
+"""Merge a finished, gated batch branch into the checked-out main and do the bookkeeping.
 
-Usage (from main's worktree): python3 -I -X utf8 tools/work/integrate.py <branch> <id> [<id> ...]
+Usage (from main's worktree): python3 -I -X utf8 tools/work/integrate.py <branch> <id> [<id> ...] [--ungated "<why>"]
 
 - First checks each id's report, its row and its cause (merge-cause: the branch's spec, or a `From:` line in the
   report naming a `ref` or the owner's dated word; tools/work/cause.py): a missing one stops with nothing merged.
+- Merges only a head with a counting gate of its own (`<main tree>/.work/ci/<sha8>.json`, GREEN or KNOWN-RED, mode
+  auto; tools/work/merge_gate.py): else NO GATE ON HEAD or GATE NOT DONE, nothing merged. `--ungated "<why>"` merges
+  anyway (the gate itself is down, never "it is slow") and writes `UNGATED: <why>` into the merge commit.
 - git merge --no-ff --no-commit <branch>; on conflicts prints CONFLICTS LEFT and the files, exits 1.
   Resolve, `git add`, run again with the same arguments: it resumes.
 - Builds the doc vault of the merged docs in a temp folder (tools/vault/vaultify.py --src): a miss (a table row of the
@@ -27,10 +30,12 @@ _ap = argparse.ArgumentParser(prog="integrate.py", description="Merge a finished
 _ap.add_argument("branch", help="the batch branch to merge")
 _ap.add_argument("ids", nargs="+", metavar="id", help="a batch id the branch completes (its .work/<id>/report.md)")
 _ap.add_argument("--no-row", action="store_true", help="a tooling batch with no HANDOVER row: merge with none")
+_ap.add_argument("--ungated", metavar="why", help="merge a head with no gate of its own: the gate is down, never a slow one")
 _args = _ap.parse_args()
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # `python3 -I` leaves it off
 from cause import HAS_CAUSE  # noqa: E402
+import merge_gate  # noqa: E402
 
 branch, ids = _args.branch, _args.ids
 
@@ -45,6 +50,7 @@ def git(*a, check=True):
 top = pathlib.Path(git("rev-parse", "--show-toplevel").stdout.strip())
 common = pathlib.Path(git("rev-parse", "--path-format=absolute", "--git-common-dir").stdout.strip()).parent
 gitdir = pathlib.Path(git("rev-parse", "--path-format=absolute", "--git-dir").stdout.strip())
+RESUMED, head, UNGATED = merge_gate.head(git, branch, _args.ungated)  # read once: every step takes this sha
 
 # Each report and its row, checked before the merge starts: a row in backticks or a code fence matched nothing,
 # and the batch merged with no HANDOVER row.
@@ -57,12 +63,16 @@ for i in ids:
         sys.exit(f'NO HANDOVER ROW in {rep}: a line starting "| `{i}` |" (not in backticks or a fence), or --no-row;'
                  ' nothing merged')
     # Its cause: `gate.py ship` writes it to docs/MERGES.md, so a batch with none never merges.
-    spec = any(git("cat-file", "-e", f"{branch}:docs/specs/{d}{i}.md", check=False).returncode == 0 for d in ("done/", ""))
+    spec = any(git("cat-file", "-e", f"{head}:docs/specs/{d}{i}.md", check=False).returncode == 0 for d in ("done/", ""))
     if not spec and not HAS_CAUSE.search(text):
         sys.exit(f'NO CAUSE for {i}: no docs/specs/{i}.md on {branch}, no "From:" line in {rep}; nothing merged')
 
-if not (gitdir / "MERGE_HEAD").exists():
-    r = git("merge", "--no-ff", "--no-commit", branch, check=False)
+# A head with no gate of its own never merges; a resumed merge was checked at its start.
+if not RESUMED and not _args.ungated and (why := merge_gate.check(git, common / ".work" / "ci", head)):
+    sys.exit(why)
+
+if not RESUMED:
+    r = git("merge", "--no-ff", "--no-commit", "-m", f"Merge {branch}{UNGATED}", head, check=False)  # MERGE_MSG keeps the why
     if r.returncode and "CONFLICT" not in r.stdout + r.stderr:
         sys.exit(r.stdout + r.stderr)
 left = git("diff", "--name-only", "--diff-filter=U").stdout.split()
@@ -190,5 +200,5 @@ def number(lines, nl):
 
 rw("docs/DECISIONS.md", number)
 git("add", "-A")
-git("commit", "-q", "-m", f"Merge {branch}: {', '.join(ids)}.")
+git("commit", "-q", "-m", f"Merge {branch}: {', '.join(ids)}." + UNGATED)
 print("merged:", git("log", "--oneline", "-1").stdout.strip())
