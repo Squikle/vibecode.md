@@ -46,8 +46,6 @@ Not tagged yet: the tag waits for the owner's word. Synced with the source proje
 
 ## v2.1.0
 
-## v2.1.0
-
 ### New
 
 - **One block to paste.** The README opens with a block for any agent session that has a shell: it checks git,

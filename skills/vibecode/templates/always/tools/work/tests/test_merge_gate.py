@@ -26,6 +26,7 @@ class Refusal(unittest.TestCase):
     CASES = [
         ([(HEAD, res())], None),
         ([(HEAD, res("KNOWN-RED"))], None),
+        ([(HEAD, res(mode="all"))], None),
         ([(HEAD, res(mode="only"))], "its gate is an --only run, which never counts"),
         ([(HEAD, res(mode="parts"))], "its gate is an --parts run, which never counts"),
         ([(HEAD, {"sha": HEAD, "verdict": "GREEN"})], "its gate has no mode, which never counts"),
