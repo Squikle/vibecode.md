@@ -20,6 +20,8 @@ python3 -I -X utf8 tools/work/flow.py <verb> ...
                                        DONE: `sessions.py`
   prune [--yes] [--keep a,b] [--all]   worktrees REMOVE (merged, clean, not live) / LIST (stale, dirty): `prune.py`
   backlog-stale [--days N]             BACKLOG rows `needs grooming` now and N days ago: `backlog_stale.py`
+  restart-oc [--in <min>] [--dry]      OpenCode restarted by a one-time scheduler job, then each live lane, cut
+                                       session and the coordinator told: `restart_oc.py`
 Exit 0; 1 a prompt with a fact to fill, no in-flight branch, or the verb's own refusal; 2 usage.
 """
 import sys
@@ -32,7 +34,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 VERBS = ("note", "status", "prompt", "broadcast")
-OWN = ("sessions", "prune", "backlog-stale")  # verbs with a module of their own: `<verb with _>.py`
+OWN = ("sessions", "prune", "backlog-stale", "restart-oc")  # verbs with a module of their own: `<verb with _>.py`
 KINDS = ("lane", "review", "integrate", "resume")
 QUIET = ("main",)                            # branches that are no batch
 FRESH_H = 48                                 # `status` without an id: branches with a commit this recent

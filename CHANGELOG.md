@@ -29,6 +29,18 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 - **One default Try.** `tools/work/cause.py` `try_in(batch, tree, main)`: the spec's `**Try:**`
   (`docs/specs/<id>.md`, then `done/`), else the newest report's Try it. `gate.py ship` and `merge-log.py` both ask
   it, so a spec-only Try ships (before, `gate.py ship` read the report only and refused `NO TRY`).
+- **Flow verbs (team):** `flow.py sessions` sorts the coordinator's subagent sessions RUNNING / WAITING / KEEP / WARM /
+  DONE and `--clean` archives the DONE (`sessions.py`); `flow.py prune` removes merged worktrees with `--yes`
+  (`prune.py`); `flow.py prompt <ses_id>` refuses a follow-up to a session idle over 60 min and prints the fresh prompt
+  (`cold.py`); `flow.py backlog-stale` lists the rows `needs grooming` for N days (`backlog_stale.py`);
+  `flow.py restart-oc` restarts OpenCode through a one-time scheduler job (`SCHEDULE`), then tells each live lane, cut
+  session and the coordinator (`restart_oc.py`). Tests: `tools/work/tests/test_flow_<verb>.py`.
+- **`lk.py status`, `reds`, `test`:** a branch's head, gate and locks in 15 lines; one row per red or flaky test of a
+  gate log or JUnit `.xml`, known or NEW (`tools/ci/known-reds.json`); the tests per path with unittest (`--pytest`:
+  one pytest run), each in its own `.bt/<pid>-<n>`. In `lk_ci.py` and `lk_test.py`; `samediff` moved to `lk_ci.py`.
+- **`tools/work/precommit.py`:** a pre-commit hook on `main` that runs `CHECKS` (`check-docs.py`) when a commit
+  stages a `docs/` file or any `.md`; a red refuses the commit with the check's last lines.
+- **The coordinator's tools guide** `docs/workflow/tools.md` gains a line per tool above: ready as is, or what to set.
 
 ### Changed or broken
 
@@ -65,6 +77,12 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   it lists every agent and loads every plugin; started at the top of a repository with parts, none of the part's.
   The global coordinator, started there, now says so and gives the restart line (`cd .vibecode/<part>`, then
   `opencode`) instead of working in the part; the deploy prints where to start when the target is not the repo's top.
+- **`lk.py grep <pattern> -- -i` on Python 3.10** passed `-i` as an option: 3.10's `parse_intermixed_args` reads an
+  option after `--`. The words after `--` are now cut off before argparse (`lk_args.grep_args`).
+- **A missing setting refuses with the fix:** `flow.py prompt <ses_id>` with no OpenCode database (set
+  `XDG_DATA_HOME`), `flow.py backlog-stale` with no backlog table (exit 2: set `FILE`, `HEAD`, `STATUS`), `lk.py test
+  --pytest` with no pytest in the chosen python (exit 2), `precommit.py install` with a check missing (exit 1),
+  `flow.py restart-oc` with `SCHEDULE` empty (exit 2).
 - **An agent file with a `{{...}}` left in its head is dropped by OpenCode without a word** (`model: {{M_COORD}}`:
   no `coordinator` in the agent list). The deploy now names such files with the `roles.py set <role> model=` fix.
 
@@ -99,6 +117,12 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 9. Merge `docs/HANDOVER.md` steps 4 and 5 and the head of `docs/DECISIONS.md`. Team: merge step 2 and 5 of
    `docs/workflow/integrator-brief.md`, `docs/workflow/lane-more.md` section 4, `docs/workflow/coordinator-more.md`
    ("Decision numbers") and `tools/work/flow-templates/resume.md`.
+10. Copy `tools/work/lk.py`, `lk_args.py`, `lk_ci.py`, `lk_test.py`, `precommit.py`, `docs/workflow/tools.md` and
+    `tools/work/tests/test_lk.py`, `test_lk_ci.py`, `test_precommit.py`; add `.bt/` to `.gitignore`. Then
+    `python3 -I -X utf8 tools/work/precommit.py install` once per clone. Team: also `flow.py`, `sessions.py`,
+    `prune.py`, `cold.py`, `backlog_stale.py`, `restart_oc.py` and their `tools/work/tests/test_flow_*.py`; set
+    `SCHEDULE` in `restart_oc.py` before the first `flow.py restart-oc`. Each line of `docs/workflow/tools.md` names
+    what to set and its check.
 
 ## v2.3.0
 
