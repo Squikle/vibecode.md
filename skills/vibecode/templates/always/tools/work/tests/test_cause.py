@@ -2,6 +2,7 @@
 `report_cause`, `row_none`, `handover_rows`) and the ship's default `--try` (`report_try`, `try_in`).
 `python3 -I -X utf8 -m unittest discover -s tools/work/tests`."""
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -157,6 +158,23 @@ class Try(unittest.TestCase):
                 if spec:
                     put(Path(tree), spec[0], f"# b\n\n{spec[1]}\n")
                 self.assertEqual(cause.try_in("b", Path(tree), Path(main)), want)
+
+    def test_with_the_vault_and_kmap_left_out_the_report_try_holds_and_one_line_names_the_fix(self):
+        """`deploy.py --no-vault` once left out the spec reader too: cause.py (so merge-log.py and integrate.py) runs
+        without `tools/vault/` and `tools/kmap/`, takes the report's Try and says once how to get the spec's back."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            put(root, "tools/work/cause.py", (Path(cause.__file__)).read_text(encoding="utf-8"))
+            put(root, ".work/b/report.md", "**Try it:** the report's\n")
+            put(root, "docs/specs/b.md", "# b\n\n**Try:** the spec's\n")
+            code = ("import sys; sys.path.insert(0, 'tools/work'); import cause; from pathlib import Path; "
+                    "print(cause.try_in('b', Path('.'), Path('.'))); print(cause.try_in('b', Path('.'), Path('.')))")
+            r = subprocess.run([sys.executable, "-I", "-X", "utf8", "-c", code], cwd=root, capture_output=True,
+                               text=True, encoding="utf-8", timeout=60)
+            self.assertEqual((r.returncode, r.stdout), (0, "the report's\nthe report's\n"), r.stderr)
+            self.assertEqual(len(r.stderr.splitlines()), 1, r.stderr)
+            self.assertIn("tools/vault/vault_parse.py", r.stderr)
+            self.assertIn("deploy.py", r.stderr)
 
 
 class TryRefusal(unittest.TestCase):
