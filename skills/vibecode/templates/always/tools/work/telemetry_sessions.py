@@ -1,7 +1,7 @@
-"""Per-session numbers for `tools/coordinate/role-telemetry.py`: each session's $ and tokens, its first request (the
+"""Per-session numbers for `tools/work/role-telemetry.py`: each session's $ and tokens, its first request (the
 fixed cost of its setup), its lookups against its knowledge-map calls, whole reads of big files, repeated errors, and
 its steps and the smells of its habits (`smells()`), the files it read off the map twice or more (appended to `.work/kmap/candidates.jsonl` as `off-map-read` links, one
-JSON per line, for the map's upkeep). Every row is plain JSON (`rows()`), so a later digest (the auditor's, row 232)
+JSON per line, for the map's upkeep). Every row is plain JSON (`rows()`), so a later digest
 reads the same records from `<date>.json` instead of scanning the database again."""
 import collections
 import json
@@ -15,18 +15,18 @@ KMAP = re.compile(r"tools[\\/]kmap[\\/]kmap\.py", re.I)
 BIG_KB = 50          # a whole read of a file this big is a flag: read it by section or ask kmap
 LOOKUPS_MIN = 15     # raw lookups (greps, Select-String, Get-Content) before the ratio counts
 LOOKUPS_RATIO = 2    # ... and at least this many per kmap call
-# Most smells of `.work/audit/toolaudit.py` and four more (349, the sweep of 2026-12-01: 83 % of 6,533
-# builder steps held one call; 3,157 `cd` prefixes in 82 builders; 211 reviewer test runs before an edit of its own)
+# The smells: habits that cost steps (one measured sweep: 83 % of 6,533 builder steps held one call; 3,157 `cd`
+# prefixes in 82 builders; 211 reviewer test runs before an edit of its own)
 MISS = re.compile(r"^\s*(no files found|no matches found|0 matches|\(no output\))", re.I)
-RUN_MIN = 5          # steps of one lookup in a row, each of which could have joined the one before (352, rule 8)
+RUN_MIN = 5          # steps of one lookup in a row, each of which could have joined the one before
 CD_MIN = 10          # shell calls that start with `cd <path>;` where the call's `workdir` fits
 REWRITE_MIN = 3      # `write`s of one file
 SAME_MIN = 3         # runs of one shell command
 BIG_OUT = 15000      # chars of one tool output
 LONG_STEPS = 100     # a session past this many steps holds most of the cost (27 % of builders, 53 % of their $)
-LK_LOOK = re.compile(r"tools[\\/]lane[\\/]lk\.py['\"]?\s+look\b", re.I)
+LK_LOOK = re.compile(r"tools[\\/]work[\\/]lk\.py['\"]?\s+look\b", re.I)
 CD = re.compile(r"^\s*(cd|set-location|sl|pushd|push-location)\s+[^;&|\n]+(;|&&|\n)", re.I)
-TEST_RUN = re.compile(r"\bgate\.py['\"]?\s+run\b|\blk\.py['\"]?\s+test\b|\bpytest\b", re.I)
+TEST_RUN = re.compile(r"\bgate\.py['\"]?\s+run\b|-m\s+unittest\b|\bpytest\b", re.I)
 EDITS = ("edit", "write", "multiedit", "apply_patch", "patch")
 GATE = re.compile(r"\bGATE\s+([0-9a-f]{8})[0-9a-f]*\s+(?!RUNNING|HELD|WAITED)[A-Z]{3,}")
 WRITES = re.compile(r"(?:\b(?:Add-Content|Set-Content|Out-File|Tee-Object|tee)\b(?:[^;|\n]*?-(?:Literal|File)?Path)?"
@@ -65,7 +65,7 @@ def output_of(part):
 
 def writes_md(cmd):
     """Whether a shell command writes a `.md`: a cmdlet, a redirect or `[IO.File]` whose target, or the `$variable`
-    set to it, ends `.md` (346 wrote its report so); a `.md` named elsewhere in the command is none."""
+    set to it, ends `.md`; a `.md` named elsewhere in the command is none."""
     for m in WRITES.finditer(cmd):
         t = m.group(1).strip("'\"(")
         vals = [v for _, v in re.findall(re.escape(t) + r"\s*=\s*(['\"])(.*?)\1", cmd)] if t.startswith("$") else [t]
@@ -96,7 +96,7 @@ def note_call(rec, tool, inp, status, kind, error="", step=None, output=""):
         text = str(inp.get("content") or inp.get("newString") or inp.get("patchText") or "")
         if head.lower().endswith(".md"):  # a report or a note; a test that quotes a GATE line is none
             rec["gates"] += [m.group(1) for m in GATE.finditer(text)]
-    elif tool in ("shell", "bash") and writes_md(head):  # a report written by a script (346)
+    elif tool in ("shell", "bash") and writes_md(head):  # a report written by a script
         rec["gates"] += [m.group(1) for m in GATE.finditer(head)]
     if tool in ("shell", "bash"):
         cmd = inp.get("command") or ""
@@ -147,8 +147,8 @@ def rows(per, meta, roles, first, offmap, ci=None):
         rec, m = per.get(sid) or new_rec(), meta.get(sid, {})
         rep = [w for w, n in rec["errs"].items() if n >= 2]
         steps, one, run, counted = steps_of(rec)
-        unbacked = sorted({s for s in rec["gates"] if ci and m.get("project", "enide") == "enide" and not has_gate(ci, s)})
-        out.append({"id": sid, "role": roles.get(sid, "other"), "project": m.get("project", "enide"),
+        unbacked = sorted({s for s in rec["gates"] if ci and m.get("project", "this") == "this" and not has_gate(ci, s)})
+        out.append({"id": sid, "role": roles.get(sid, "other"), "project": m.get("project", "this"),
                     "title": (m.get("title") or "")[:60],
                     "parent": m.get("parent"), "created": m.get("created"), "updated": m.get("updated"),
                     "model": m.get("model", ""), "usd": m.get("usd", 0.0), "kind": m.get("kind", "unknown"),
@@ -261,11 +261,11 @@ def append_candidates(path, cands):
 
 
 def project_table(spend, js):
-    """All spend this week in one place, per project (role_data.project_spend); budgets count `enide` only."""
+    """All spend this week in one place, per project (role_data.project_spend); budgets count `this` only."""
     js["projects"] = spend
     lines = ["## Spend per project this week", "", "| Project | Runs | API $ | Subscription at list $ |", "|---|---:|---:|---:|"]
     lines += [f"| {p} | {o['runs']} | {o['api']:.2f} | {o['list']:.2f} |" for p, o in spend.items()]
-    return "\n".join(lines + ["", "Role budgets and `roles.py may` count `enide` only (roles.json `projects`)."])
+    return "\n".join(lines + ["", "Role budgets and `roles.py may` count `this` only (roles.json `projects`)."])
 
 
 def write_outputs(out_dir, cand_path, md, js, off_paths, seeds, root):
@@ -290,4 +290,4 @@ def table(rs, keep=(), top=25):
                      f"{r['list_usd']:.2f} | {r['tokens']:,} | {r['first']:,} | {r['calls']} | {r['kmap']} : "
                      f"{r['search'] + r['getcontent']} | {r['offmap']} | {r['errors']} |")
     return "\n".join(lines + ["", "API $ = paid; List $ = a subscription session's tokens at list prices (no cost "
-                              "recorded). Every project; budgets count `enide` only."])
+                              "recorded). Every project; budgets count `this` only."])
