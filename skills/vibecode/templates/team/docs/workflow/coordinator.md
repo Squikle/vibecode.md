@@ -39,6 +39,8 @@ Chained commands, short output:
 4. The shared dependency folder is intact (`node_modules/.bin/<runner>`); else you alone reinstall it in the main tree.
 <!-- if:remote -->5. `ssh {{REMOTE_HOST}}`: reachable? `tail {{REMOTE_PATH}}/.work/status.md`; lanes alive (`pgrep -fl "opencode run"`)?
 <!-- endif -->
+A tool that refuses for a missing setting: its line in `docs/workflow/tools.md` names the setting and the check.
+
 Then merge what waits (the loop's merge step) and spawn executors from the backlog's top; no row there: none, and end with "Open a new session in this folder and type `/product`: it plans the first batches."
 
 ## Picking work
