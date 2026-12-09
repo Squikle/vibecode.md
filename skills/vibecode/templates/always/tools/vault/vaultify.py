@@ -36,12 +36,14 @@ HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))              # `python3 -I` leaves the script's folder off sys.path
 import vault_git  # noqa: E402
+import vault_app  # noqa: E402
 import vault_links  # noqa: E402
 import vault_props as vq  # noqa: E402
 from vault_logs import LOCAL_LOGS, LOG_KEEP, log_files, notes as log_notes, parse_log, slug  # noqa: E402,F401
 from vault_merge import NO_WINDOW, Sync, alert, alert_path, callout, h12, resolve as take_back, stable   # noqa: E402,F401
 from vault_source import default_rev, git, lands, main_tree, source_tree  # noqa: E402,F401
 
+APP_OPEN = None    # a test hook: (vault) -> bool, in place of vault_app.open_here
 HUB, NOW = "index.md", "live/Now.md"     # live/: rewritten every few minutes, git-ignored
 NOW_STUB = ('---\ntags:\n  - "vault/now"\n---\n# Now\n\nThe coordinator\'s jobs show here once '
             '`tools/vault/vault_now.py` has run (`tools/vault/README.md`).\n')
@@ -316,10 +318,14 @@ def main(argv=None) -> int:
     lost = vault_links.dangling(b.out)
     sync = Sync(vault)
     tidied = tidy(vault)
+    added = vault_app.settings(vault)                       # the .obsidian writes first: the hub says if a reload is owed
+    vault_app.changed(vault, [f".obsidian/{x}" for x in added])
+    owed = vault_app.plan(vault, APP_OPEN or ((lambda v: False) if a.src else None))
     for rel, data in b.out.items():
         if rel != HUB:
             sync.put(rel, data)
     warn = callout(sorted({*sync.conflicts, *sync.vanished(b.out)}), b.miss, vault).encode("utf-8")
+    warn += vault_app.note(vault).encode("utf-8") if owed.startswith("manual") else b""
     sync.put(HUB, b.out[HUB].replace(b"\n\n", b"\n\n" + warn + b"\n", 1) if warn else b.out[HUB])   # last: its warning
     sync.finish(b.out)                                                                               # names this build's
     if not (vault / NOW).exists():
@@ -330,6 +336,10 @@ def main(argv=None) -> int:
     meshed = mesh(a.repo, rev, vault) if a.mesh == "on" or a.mesh == "auto" and not a.src else None
     if use_git:
         snaps.append(vault_git.done(vault, f"build {rev}"))
+    if owed == "cli":                                       # after the last write: the app loads it all
+        owed = vault_app.reload(vault)
+        if owed != "reloaded":
+            state.unlink(missing_ok=True)                   # not skipped next time: that hub says Ctrl+P
     for kind, items in (("miss", b.miss), ("dangling", lost), ("conflict", sync.conflicts), ("log-miss", b.log_miss),
                         ("tidy", tidied)):
         for x in items[:8]:
@@ -337,6 +347,7 @@ def main(argv=None) -> int:
     print(json.dumps({"rev": rev, "skipped": False, "seconds": round(time.perf_counter() - t0, 2), "files": len(b.out),
                       "written": sync.written, "merged": sync.merged, "conflicts": len(sync.conflicts),
                       "deleted": sync.deleted, "moved": len(tidied), "misses": len(b.miss), "dangling": len(lost),
+                      "settings_added": len(added), "reload": owed,
                       "batches": len(b.batches),
                       "log_events": sum(b.log_count.values()), "log_misses": len(b.log_miss),
                       **({"git": snaps} if use_git else {}), **({"mesh": meshed} if meshed else {})}))
