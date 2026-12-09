@@ -52,9 +52,11 @@ def sessions(db, ids, children):
     rows = {r[0]: r for r in db.execute(
         f"select id, agent, title from session_v2 where id in ({','.join('?' * len(ids))})", ids)} if ids else {}
     out = [rows.get(i, (i, "-", "")) for i in ids]
-    if children:
-        out += db.execute("select id, agent, title from session_v2 where parent_id = ? and coalesce(time_archived, 0)"
-                          " = 0 order by id", (children,)).fetchall()
+    if children:  # an older database has no `time_archived`: every child counts as live (as `by_role`)
+        live = " and coalesce(time_archived, 0) = 0" if "time_archived" in {
+            r[1] for r in db.execute("pragma table_info(session_v2)")} else ""
+        out += db.execute(f"select id, agent, title from session_v2 where parent_id = ?{live} order by id",
+                          (children,)).fetchall()
     seen = set()
     return [r for r in out if not (r[0] in seen or seen.add(r[0]))]
 

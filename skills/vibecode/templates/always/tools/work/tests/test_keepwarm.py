@@ -120,6 +120,18 @@ class KeepWarm(unittest.TestCase):
         local = [ln for ln in keepwarm.report(self.args + ["--provider", "local"]).splitlines() if " s-local " in ln]
         self.assertTrue(local[0].startswith("ping "), local)
 
+    def test_a_database_with_no_archive_column_lists_every_child(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "opencode.db"
+            build_db(path, {}, NOW)
+            db = sqlite3.connect(path)
+            db.execute("insert into session_v2 (id, parent_id, agent, title) values ('s-old', ?, 'general', 'old')",
+                       (PARENT,))
+            db.commit()
+            db.close()
+            out = keepwarm.report(["--db", str(path), "--now", str(NOW), "--children", PARENT])
+            self.assertIn(" s-old ", out)
+
 
 HOME = f"/w/{NAME}"
 ROLE_SESSIONS = {  # id: (agent, title, directory, archived, idle min of the last turn or None)
