@@ -669,10 +669,15 @@ out = Path(".work/junit/r.xml")
 out.parent.mkdir(parents=True, exist_ok=True)
 log = Path("order.txt")
 log.write_text((log.read_text() if log.exists() else "") + " ".join(sys.argv[1:]) + "\\n")
+files = [a for a in sys.argv[1:] if not a.startswith("--")]
+cap = next((int(a.split("=")[1]) for a in sys.argv[1:] if a.startswith("--cap=")), 0)
+bad = [f for f in files if "bad" in f]
+if cap and len(bad) >= cap:  # a runner's own stop: the tests after the cap-th red never run
+    files = files[:files.index(bad[cap - 1]) + 1]
 cases = "".join(f'<testcase classname="{f}" name="t" file="{f}">' + ('<failure message="boom"/>' if "bad" in f else "")
-                + "</testcase>" for f in sys.argv[1:])
+                + "</testcase>" for f in files)
 out.write_text(f"<testsuite>{cases}</testsuite>")
-sys.exit(1 if any("bad" in f for f in sys.argv[1:]) else 0)
+sys.exit(1 if any("bad" in f for f in files) else 0)
 """
 
 
@@ -726,12 +731,12 @@ class Order(Base):
         self.assertNotIn("runs", unset["parts"][0])
         self.assertIn("order=(not ordered: `order` needs `files_cmd`, `match` and `junit`", gate.describe(unset))
 
-    def run_ordered(self, runs: list[list[str]]) -> dict:
+    def run_ordered(self, runs: list[list[str]], **more) -> dict:
         (self.main / "emit.py").write_text(EMIT, encoding="utf-8")
         logs = self.main / ".work" / "ci" / "x"
-        logs.mkdir(parents=True)
+        logs.mkdir(parents=True, exist_ok=True)
         part = {"name": "unit", "junit": ".work/junit/*.xml", "light": True, "cmd": "never",
-                "files_cmd": f'"{sys.executable}" -I emit.py {{files}}', "runs": runs, "ordered": "words"}
+                "files_cmd": f'"{sys.executable}" -I emit.py {{files}}', "runs": runs, "ordered": "words", **more}
         return gate.run_part(part, {**self.config, "name": "pc"}, self.main, logs, "a" * 40)
 
     def test_the_runs_add_up_to_one_part(self):
@@ -741,6 +746,70 @@ class Order(Base):
                          (2, 2, ["t/bad1.py::t", "t/bad2.py::t"], None))
         self.assertEqual((got["rc"], got["ordered"]), (1, "words"))
         self.assertTrue((self.main / ".work" / "ci" / "x" / "unit.run2.log").exists())
+
+
+class StopCap(Base):
+    """A lane's first pass stops at `stop_reds` plus the part's listed reds; stopped with none new, it runs whole."""
+
+    run_ordered = Order.run_ordered
+
+    def test_which_parts_a_gate_caps(self):
+        part = {"name": "unit", "junit": "j.xml", "stop_flag": "--maxfail={n}"}
+        known = [{"part": "unit", "test": "a"}, {"part": "any", "test": "b"}, {"part": "e2e", "test": "c"}]
+        for name, branch, more, cfg, want in (
+                ("a lane: 5 plus its 2 listed", "lane-x", {}, {}, 7),
+                ("main", "main", {}, {}, None),
+                ("a detached tree", "", {}, {}, None),
+                ("no stop_flag", "lane-x", {"stop_flag": ""}, {}, None),
+                ("a remote part", "lane-x", {"remote": True}, {}, None),
+                ("no report", "lane-x", {"junit": ""}, {}, None),
+                ("stop_reds 0: off", "lane-x", {}, {"stop_reds": 0}, None)):
+            with self.subTest(name):
+                plan = {"sha": "a" * 40, "since": "b" * 40, "parts": [{**part, **more}]}
+                gate.mark_stop(plan, {**gate.DEFAULTS, **cfg}, branch, known)
+                self.assertEqual(plan["parts"][0].get("stop"), want)
+        merged = {"sha": "a" * 40, "since": "a" * 40, "parts": [dict(part)]}
+        gate.mark_stop(merged, gate.DEFAULTS, "lane-x", known)
+        self.assertNotIn("stop", merged["parts"][0])
+
+    def test_the_cap_carries_over_the_ordered_runs(self):
+        got = self.run_ordered([["t/bad1.py", "t/b.py", "t/bad2.py", "t/c.py"], ["t/bad3.py"]],
+                               stop=2, stop_flag="--cap={n}")
+        self.assertEqual((self.main / "order.txt").read_text().splitlines(), ["t/bad1.py t/b.py t/bad2.py t/c.py --cap=2"])
+        self.assertEqual((got["failed"], got["passed"], got["stopped"], got.get("error")), (2, 1, 2, None))
+        (self.main / "order.txt").unlink()
+        got = self.run_ordered([["t/bad1.py", "t/b.py"], ["t/bad2.py", "t/bad3.py"]], stop=2, stop_flag="--cap={n}")
+        self.assertEqual((self.main / "order.txt").read_text().splitlines(), ["t/bad1.py t/b.py --cap=2", "t/bad2.py t/bad3.py --cap=1"])
+        self.assertEqual((got["failed"], got["stopped"]), (2, 2))
+
+    def test_stopped_with_none_new_runs_whole_once_more(self):
+        logs = self.main / ".work" / "ci" / "x"
+        logs.mkdir(parents=True)
+        (logs / "unit.log").write_text("capped pass", encoding="utf-8")
+        whole = {"name": "unit", "machine": "pc", "passed": 9, "failed": 0, "reds": [], "log": ".work/ci/x/unit.log"}
+        specs = []
+        keep = gate.run_part
+        gate.run_part = lambda spec, *a: specs.append(spec) or dict(whole)
+        try:
+            for name, new, want in (("none new: whole, no cap", [], "unit 9/0"),
+                                    ("a new red: stands, said", [{"id": "t::x"}], None)):
+                with self.subTest(name):
+                    specs.clear()
+                    parts = [{"name": "unit", "machine": "pc", "passed": 1, "failed": 2, "stopped": 2, "new": new,
+                              "reds": [], "log": ".work/ci/x/unit.log"}]
+                    gate.uncapped(parts, [{"name": "unit", "stop": 2, "stop_flag": "--cap={n}"}], self.config,
+                                  self.main, logs, "a" * 40, [])
+                    if want:
+                        self.assertEqual([("stop" in s) for s in specs], [False])
+                        self.assertEqual(gate.part_text(parts[0]), want)
+                        self.assertEqual(parts[0]["capped"], {"stopped": 2, "failed": 2, "log": ".work/ci/x/unit-capped.log"})
+                        self.assertEqual((logs / "unit-capped.log").read_text(encoding="utf-8"), "capped pass")
+                    else:
+                        self.assertEqual(specs, [])
+                        self.assertIn("  CAP unit: stopped at 2 reds (a lane's first pass); the tests after them never ran",
+                                      gate.details({"parts": [{**parts[0], "new": [{"id": "t::x", "error": "e"}]}]}))
+        finally:
+            gate.run_part = keep
 
 
 class TryOf(Base):

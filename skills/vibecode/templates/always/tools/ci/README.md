@@ -66,6 +66,13 @@ python3 tools/ci/gate.py run <sha> --queue       # all gate slots taken: wait in
   still runs: one count, one red list, the part's `timeout` for both; run 2 logs to `<part>.run2.log`. Nothing red
   before and nothing changed: its `cmd`, once. `plan` shows it: `order=(1 red before, 2 changed first of 140 files; 3
   then 137 files)`; a part missing a key says `not ordered: ...` and runs whole.
+- **A lane's stop cap** (a part with `stop_flag` and `junit`): a lane's first pass gets the flag with `{n}` = `stop_reds`
+  (5) plus the `known-reds.json` entries of that part, so a broken lane hears it in minutes; across ordered runs the
+  cap left carries over. Never on `main` or a detached tree, a sha already in the base, a remote part, runs alone or
+  the rerun below. `plan.txt` shows `stop=7`. Stopped with a new red: `NEW-RED`, and `CAP <part>: stopped at 7 reds
+  ...` under the line. Stopped with none new: the part runs whole once more without the cap in the same gate (its
+  known or green-alone reds say nothing of the tests it never ran) and that run is judged; the capped log stays as
+  `<part>-capped.log`. A run that ends with exactly `{n}` reds counts as stopped (the gate cannot see unrun tests).
 - **Options:** `--parts a b` (these parts whatever the diff), `--all`, `--base <rev>` (what the diff is measured against;
   default: ci.json's `base`, else local `main`, else `origin/main`: merges land on local main, pushed late), `--no-remote` (this machine only), `--keep` (keep the export), `--stack N` (below). Unknown
   arguments are an error.
@@ -109,6 +116,7 @@ The `bootstrap` batch fills each `cmd`. A part:
 | `rerun` | the command for one red alone: `{id}`, `{name}`, `{classname}`, `{file}` from the report |
 | `files_cmd`, `match` | `--only` with files: a file matching `match` runs `files_cmd` with `{files}`; `file:<line>` (one test by its line) matches as the file and is passed as given |
 | `order` | `true`: the fail-first order (below); needs `files_cmd`, `match`, `junit`, and a part on this machine |
+| `stop_flag` | the runner's stop flag with `{n}` (pytest `--maxfail={n}`, Playwright `--max-failures={n}`): a lane's cap (below); empty: never capped |
 | `timeout` | minutes; past it the part's process tree is killed and the part is ERROR |
 | `lock` | a machine lock name (the same `.work/<name>.lock` a hand run takes with `tools/ci/lock.py`, the one module both use), or a list of them (stacks, above); waits up to `wait_minutes` |
 | `heavy` | BUSY instead of a run while a process in `busy.processes` runs (a game, a render, another benchmark) |
@@ -117,7 +125,7 @@ The `bootstrap` batch fills each `cmd`. A part:
 | `docker` | run inside the compose service (`docker.compose`, `docker.service`), the export mounted at `/src`, `TMPDIR=/tmp` |
 | `remote` | run on the second machine over ssh (`remote`: `name`, `ssh`, `repo`, `git`); the sha is pushed there first. ssh never prompts (`BatchMode`) and gives up on an unreachable host in 20 s; git's pushes and fetches get the same bounds (`GIT_SSH_COMMAND`, unless you set your own) |
 
-Top level: `base`, `lock_minutes` (50: a hold older is stale), `wait_minutes` (180: a longer wait is WAITED), `cpu_slots`, `cpu_max`, `software_slots` (above; 0 slots: off), `gate_slots`, `gate_wait_minutes`, `precheck`, `precheck_minutes`, `wide_least`, `wide_share`, `quiet_cpu`, `quiet_minutes` (above), `setup` (once per export, e.g. installing dependencies), `docs_only` (globs of a
+Top level: `base`, `lock_minutes` (50: a hold older is stale), `wait_minutes` (180: a longer wait is WAITED), `cpu_slots`, `cpu_max`, `software_slots` (above; 0 slots: off), `gate_slots`, `gate_wait_minutes`, `precheck`, `precheck_minutes`, `wide_least`, `wide_share`, `quiet_cpu`, `quiet_minutes`, `stop_reds` (above; 0: no cap), `setup` (once per export, e.g. installing dependencies), `docs_only` (globs of a
 diff that redeploys nothing), `ship.deploy` (the command that redeploys the owner's app), `ship.health` (a URL that
 must answer 200 after it). This machine's overrides go in `.work/ci/machine.json` (git-ignored, merged over `ci.json`):
 `name`, `busy`, `remote`, `ship`, `autodeploy` (below), `timeouts` per part, the slot keys.
