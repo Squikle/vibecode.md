@@ -19,6 +19,9 @@ Then `mesh/`: the knowledge map of the same rev (`tools/kmap/kmap.py export --re
 too): one note per module, spec and area, **all regenerated** each build, a gone node's note deleted, so edit the
 source in git, never a `mesh/` note. The JSON line's `mesh` is `{written, same, deleted, seconds}` or one error word,
 and never changes the exit.
+`--git on` (the default, off with `--src`): the vault's own local repo (`vault_git.py`, never pushed) commits
+your edits first (`edits <time>`; `build-partial <time>` after a build that died) and the build after (`build <rev>`);
+the JSON line's `git` lists both answers (a sha, `clean` or `error: ...`), never changing the exit.
 `--if-changed` exits at once when the last build was of the same rev, by the same scripts, with the same local log
 bytes. `--rev` defaults to local `main`, else `origin/main` (the gate's base rule); the hook builds `--rev HEAD`.
 
