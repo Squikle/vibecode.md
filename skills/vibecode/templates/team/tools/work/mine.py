@@ -95,7 +95,7 @@ def norm(text: str, project: str = "") -> str:
     t = text.replace("\\", "/")
     if not project:
         return generic(t)
-    t = re.sub(rf"(?i)[a-z]:/[\w./ -]*?/{re.escape(project)}(?:-wt/[\w.-]+)?/", "", t)   # C:/Projects/demo-wt/x/
+    t = re.sub(rf"(?i)[a-z]:/[\w./ -]*?/{re.escape(project)}(?:-wt/[\w.-]+)?/", "", t)   # C:/src/demo-wt/x/
     t = re.sub(rf"(?:~|/(?:Users|home)/[\w.-]+)(?:/[\w. -]+)*?/{re.escape(project)}(?:-wt/[\w.-]+)?/", "", t)
     t = re.sub(rf"{re.escape(project)}-wt/[\w.-]+", f"{project}-wt/<wt>", t)
     return generic(t)

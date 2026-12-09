@@ -9,8 +9,8 @@ Not tagged yet: the tag waits for the owner's word. Synced with the source proje
 ### New
 
 - **Every role is a coloured agent with its command.** `roles.json` gives each role a `color` (`#rrggbb`;
-  `roles.py set <role> color=#rrggbb` writes it and regenerates); the coordinator is gold and the primary agent in team and
-  fleet. A subagent role's command runs as its own child session (`agent:` and `subtask: true`).
+  `roles.py set <role> color=#rrggbb` writes it and regenerates); the coordinator is gold and the primary agent in every
+  setup. A subagent role's command runs as its own child session (`agent:` and `subtask: true`).
 - **The coordinator ships in every setup, solo included.** Solo gets a short `docs/workflow/coordinator.md` and
   `coordinator-core.md`: it routes your words to the roles and builds nothing; there is no builder agent in solo.
 - **A designer role** (`docs/workflow/designer.md`, agent and `/designer`): look specs and reviews, never code.
@@ -39,6 +39,9 @@ Not tagged yet: the tag waits for the owner's word. Synced with the source proje
 ### Changed or broken
 
 - The helper rule is a count: before a 3rd file you will not edit, or one over 300 lines, hand the read to `helper`.
+- With the spawn gate deployed, a fresh `general` subagent call is refused in the project, OpenCode's own `build`
+  agent's included: spawn a role's agent by name (a big read: `helper`). To turn the gate off, delete
+  `.opencode/plugins/spawn-gate.js` and restart OpenCode.
 - Every open deferral in the skill's docs got a row id, or a trigger and an owner.
 
 ### Upgrade a project deployed with v2.2.0

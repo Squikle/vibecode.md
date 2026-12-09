@@ -37,12 +37,12 @@ LANES = SESSIONS[1:4]
 def parts():
     rows = []
     for k, (sid, _, _) in enumerate(LANES):   # each lane reads the brief, in its own worktree, and greps once
-        rows.append((sid, call("read", {"path": f"C:\\Projects\\{P}-wt\\wt{k}\\tools\\work\\lane-brief.md"}, "x" * 900)))
+        rows.append((sid, call("read", {"path": f"C:\\src\\{P}-wt\\wt{k}\\tools\\work\\lane-brief.md"}, "x" * 900)))
         rows.append((sid, call("shell", {"command": f"cd /home/u/src/{P}-wt/wt{k}; git grep -n foo{k} -- web"})))
         rows.append((sid, call("read", {"path": f"/Users/u/code/{P}/.work/feat-{k}/report.md"})))
         rows.append((sid, call("shell", {"command": "python3 -I tools/ci/gate.py status " + SHA[:8 - k]}, "y" * 4000)))
     for k in range(4):                         # the coordinator: a hand routine, spawns, a flow verb
-        rows.append(("ses_coord000001", call("shell", {"command": f"cat C:\\Projects\\{P}\\.work\\e2e.lock; "
+        rows.append(("ses_coord000001", call("shell", {"command": f"cat C:\\src\\{P}\\.work\\e2e.lock; "
                                                                   f"git log --oneline -{k + 1}"})))
         rows.append(("ses_coord000001", call("subagent", {
             "agent": "reviewer", "prompt": f"You are a reviewer. Read tools/work/reviewer-brief.md. Batch {k}."})))
@@ -82,16 +82,16 @@ class Miner(unittest.TestCase):
 
     def test_a_call_keys_by_its_normalized_shape(self):
         for tool, inp, key in (
-                ("shell", {"command": f"cd C:\\Projects\\{P}-wt\\flowv1; python -I tools/ci/gate.py status 5ad29138"},
+                ("shell", {"command": f"cd C:\\src\\{P}-wt\\flowv1; python -I tools/ci/gate.py status 5ad29138"},
                  "sh: tools/ci/gate.py status"),
                 ("shell", {"command": f"git -C /home/u/src/{P}-wt/x log --oneline -3 5ad291380"}, "sh: git log"),
                 ("shell", {"command": f"tail -4 ~/code/{P}/.work/flow-v1/progress.md"}, "sh: tail -<n> + .work/<batch>/progress.md"),
                 ("shell", {"command": "Get-Content docs/QUESTIONS.md | Select-String ses_dc9377a8bffeRoWmb3"},
                  "sh: Get-Content + Select-String + docs/QUESTIONS.md"),
                 ("shell", {"command": "ls"}, "sh: ls"),
-                ("read", {"path": f"C:\\Projects\\{P}-wt\\alivealarm\\docs\\HANDOVER.md"}, "read: docs/HANDOVER.md"),
-                ("read", {"path": f"/Users/m/Projects/{P}/docs/HANDOVER.md"}, "read: docs/HANDOVER.md"),
-                ("subagent", {"agent": "reviewer", "prompt": f"Review 351. Read C:\\Projects\\{P}-wt\\main\\tools\\work"
+                ("read", {"path": f"C:\\src\\{P}-wt\\alivealarm\\docs\\HANDOVER.md"}, "read: docs/HANDOVER.md"),
+                ("read", {"path": f"/Users/u/code/{P}/docs/HANDOVER.md"}, "read: docs/HANDOVER.md"),
+                ("subagent", {"agent": "reviewer", "prompt": f"Review 351. Read C:\\src\\{P}-wt\\main\\tools\\work"
                                                              "\\reviewer-brief.md and go"}, SPAWN),
                 ("subagent", {"agent": "general", "prompt": "Say hi to 12 people"}, "spawn: general | Say hi to <n> people"),
                 ("subagent", {"agent": "builder", "sessionID": "ses_1", "prompt": "go"}, "spawn: builder (follow-up)")):
