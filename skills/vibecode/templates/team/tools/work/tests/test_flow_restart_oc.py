@@ -1,6 +1,6 @@
-"""`restart_oc.py`: `flow.py restart-oc` schedules a one-time job (`SCHEDULE`); its `--run` restarts OpenCode, names
-the gate PIDs lost and the sessions cut, tells each live lane, each cut session and the coordinator, and runs
-`UNSCHEDULE` last. Fakes only: no test restarts or schedules anything.
+"""`restart_oc.py`: `flow.py restart-oc` starts a detached child, or schedules a one-time job (`SCHEDULE`); its
+`--run` restarts OpenCode, names the gate PIDs lost and the sessions cut, tells each live lane, each cut session and
+the coordinator, and runs `UNSCHEDULE` last. Fakes only: no test restarts, starts or schedules anything.
 `python3 -I -X utf8 -m unittest discover -s tools/work/tests`."""
 import contextlib
 import datetime
@@ -8,6 +8,7 @@ import io
 import json
 import shlex
 import sqlite3
+import subprocess
 import sys
 import tempfile
 import time
@@ -28,14 +29,18 @@ class Fake:
     """Every outside call of `restart_oc` that acts, recorded in `calls`."""
 
     def __init__(self, restart=0, up_after=1, before=(1, 2, 3), after=(1, 3), coordinator="ses_coord",
-                 lanes=(("ses_a", "block a"), ("ses_b", "block b")), fail=(), busy=BUSY):
+                 lanes=(("ses_a", "block a"), ("ses_b", "block b")), fail=(), busy=BUSY, child=(0, "4242")):
         self.calls, self.restart, self.up_after, self.fail = [], restart, up_after, set(fail)
         self.snaps, self.lane_list, self.coord, self.polls = [list(before), list(after)], lanes, coordinator, 0
-        self.busy_list, self.t = busy, NOW
+        self.busy_list, self.t, self.child = busy, NOW, child
 
     def call(self, argv):
         self.calls.append(("call", argv))
         return 0, ""
+
+    def detach(self, argv):
+        self.calls.append(("detach", argv))
+        return self.child
 
     def oc(self, *args):
         self.calls.append(("oc", " ".join(args)))
@@ -114,24 +119,93 @@ class RestartOc(unittest.TestCase):
                     (kind, argv_), = fake.calls
                     self.assertEqual(argv_[:4], ["at-once", "--in=180", f"--name={restart_oc.TASK}",
                                                  "--when=2026-12-03T14:03:30"])
-                    self.assertEqual(argv_[4:6], [sys.executable, "-I"])
+                    self.assertEqual(argv_[4:6], [restart_oc.python(), "-I"])
                     self.assertEqual((Path(argv_[-2]).name, argv_[-1]), ("restart_oc.py", "--run"))
 
-    def test_run_inside_an_item_is_its_quoted_line(self):
-        at = datetime.datetime(2026, 12, 3, 14, 3)
-        argv = restart_oc.job(["sh", "-c", "echo {run} | at now + {min} minutes"], at, 3)
+    def test_run_inside_an_item_is_its_line_quoted_for_the_os(self):
+        at, run = datetime.datetime(2026, 12, 3, 14, 3), ["-I", "-X", "utf8", str(Path(restart_oc.__file__)), "--run"]
+        argv = restart_oc.job(["sh", "-c", "echo {run} | at now + {min} minutes"], at, 3, win=False)
         word = argv[2].removeprefix("echo ").removesuffix(" | at now + 3 minutes")
         self.assertEqual(argv[:2], ["sh", "-c"])
-        self.assertEqual(shlex.split(shlex.split(word)[0]), [sys.executable, "-I", "-X", "utf8",
-                                                             str(Path(restart_oc.__file__)), "--run"])
+        self.assertEqual(shlex.split(shlex.split(word)[0]), [sys.executable] + run)
+        with mock.patch.object(restart_oc.sys, "executable", r"C:\Py 3\python.exe"):
+            argv = restart_oc.job(["schtasks", "/Create", "/F", "/SC", "ONCE", "/TN", "{task}", "/ST", "{hhmm}",
+                                   "/TR", "{line}", "x={run}"], at, 3, win=True)
+        line = subprocess.list2cmdline([r"C:\Py 3\python.exe"] + run)
+        self.assertEqual(argv[6:], [restart_oc.TASK, "/ST", "14:03", "/TR", line,
+                                    "x=" + subprocess.list2cmdline([line])])
+        self.assertTrue(line.startswith('"C:\\Py 3\\python.exe" -I'))
 
-    def test_no_schedule_set_refuses_with_the_fix_and_schedules_nothing(self):
-        for argv in ([], ["--dry"]):
-            with self.subTest(argv=argv), mock.patch.object(restart_oc, "SCHEDULE", []):
-                fake = Fake()
+    def test_the_job_runs_on_pythonw_on_windows_when_there_is_one(self):
+        exe = self.tmp / "python.exe"
+        for win, has_w, want in ((True, True, "pythonw.exe"), (True, False, "python.exe"), (False, True, "python.exe")):
+            with self.subTest(win=win, has_w=has_w), mock.patch.object(restart_oc.sys, "executable", str(exe)):
+                (self.tmp / "pythonw.exe").unlink(missing_ok=True)
+                if has_w:
+                    (self.tmp / "pythonw.exe").write_text("")
+                self.assertEqual(Path(restart_oc.python(win)).name, want)
+
+    def test_no_schedule_set_starts_a_detached_child_that_waits(self):
+        for argv, child in (([], (0, "4242")), (["--in", "3", "--dry"], (0, "4242")), ([], (1, "access denied"))):
+            with self.subTest(argv=argv, child=child), mock.patch.object(restart_oc, "SCHEDULE", []):
+                fake = Fake(child=child)
                 code, out, err = self.main(argv, fake)
-                self.assertEqual((code, out, fake.calls), (2, "", []))
-                self.assertIn("no scheduler set: set SCHEDULE in tools/work/restart_oc.py", err)
+                after = "180" if "--in" in argv else "120"
+                run = [restart_oc.python(), "-I", "-X", "utf8", str(Path(restart_oc.__file__)), "--run", "--after",
+                       after]
+                if "--dry" in argv:
+                    self.assertEqual((code, fake.calls), (0, []))
+                    self.assertIn(restart_oc.line(run), out)
+                elif child[0]:
+                    self.assertEqual((code, fake.calls), (1, [("detach", run)]))
+                    self.assertIn("the child did not start: access denied", err)
+                else:
+                    self.assertEqual((code, fake.calls), (0, [("detach", run)]))
+                    self.assertIn("child pid 4242 restarts OpenCode at 14:02", out)
+                    self.assertIn("will cut: builder ses_a", out)
+
+    def test_detach_leaves_the_process_tree_on_each_os(self):
+        no_job = OSError("breakaway refused")
+        for win, fails, want in ((True, 0, [0x01000208]), (True, 1, [0x01000208, 0x208]), (False, 0, ["session"]),
+                                 (True, 2, [0x01000208, 0x208])):
+            with self.subTest(win=win, fails=fails):
+                seen = []
+
+                def popen(argv, **kw):
+                    seen.append(kw.get("creationflags", "session" if kw.get("start_new_session") else None))
+                    self.assertEqual((kw["stdin"], kw["stdout"], kw["close_fds"]), (subprocess.DEVNULL,) * 2 + (True,))
+                    if len(seen) <= fails:
+                        raise no_job
+                    return mock.Mock(pid=77)
+
+                got = restart_oc.detach(["py", "--run"], win, popen)
+                self.assertEqual(seen, want)
+                self.assertEqual(got, (1, "breakaway refused") if fails == 2 else (0, "77"))
+
+    def test_run_after_waits_before_it_restarts(self):
+        fake = Fake()
+        self.assertEqual(self.main(["--run", "--after", "120"], fake)[0], 0)
+        self.assertIn("restart in 120 s", self.log())
+        self.assertIn("OpenCode restarted at 14:02", sent(fake)["ses_top"])
+        for argv in (["--run", "--after"], ["--run", "--after", "x"], ["--run", "1"]):
+            with self.subTest(argv=argv):
+                fake = Fake()
+                self.assertEqual((self.main(argv, fake)[0], fake.calls), (2, []))
+
+    def test_gates_on_windows_are_the_running_pids_the_gate_slots_hold(self):
+        for pool, k, body in (("cpu", 0, "lane-a 2026-12-03 14:00\r\npid 4321\r\n"), ("software", 1, "x\npid 999\n")):
+            (self.tmp / "ci" / pool).mkdir(parents=True, exist_ok=True)
+            (self.tmp / "ci" / pool / f"slot{k}").write_text(body, encoding="utf-8", newline="")
+        out = '"python.exe","4321","Console","1","10,000 K"\n"pythonw.exe","55","Console","1","9 K"\n'
+        self.assertEqual(restart_oc.tasklist_pids(out), {4321, 55})
+        real = restart_oc.Real()
+        with mock.patch.object(restart_oc, "WIN", True), mock.patch.object(real, "_run", return_value=(0, out)) as run, \
+                mock.patch.object(restart_oc.flow, "main_work", return_value=self.tmp):
+            self.assertEqual(real.gates(), [4321])
+        self.assertEqual(run.call_args.args[0][0], "tasklist")
+        with mock.patch.object(real, "_run", return_value=(0, " 12 python3 tools/ci/gate.py run\n 13 vim\n")), \
+                mock.patch.object(restart_oc, "WIN", False):
+            self.assertEqual(real.gates(), [12])
 
     def test_schedule_says_when_nothing_is_cut_or_it_cannot_tell(self):
         for busy, line in (((), "will cut: none"), (None, "will cut: not known")):
