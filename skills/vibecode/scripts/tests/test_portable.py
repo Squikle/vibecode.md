@@ -31,6 +31,8 @@ HIT = re.compile("|".join(f"(?:{g})" for g in GROUPS.values()))
 ALLOWED = {
     "CHANGELOG.md": 16,  # +2: relpath-guard, a Windows-only trap; +1: /digest's time `--windows`
     "docs/archive/optimizations-log.md": 9,
+    "S/scripts/tests/test_opencode_load.py": 1,  # USERPROFILE beside HOME: the temp home on every OS
+    "S/scripts/tests/test_parity.py": 1,  # EnIde's python_stub.py, a Windows Store trap, listed as not ported
     "README.md": 7,  # +2: Install's Windows lines (the pwsh heading, its Test-Path), beside the macOS ones; +1: /digest's time windows
     "S/knowledge-and-roles.md": 3,
     "S/scripts/kit_install.py": 1,
