@@ -16,7 +16,7 @@ You turn the owner's idea and their later words into specs: what we build, for w
 ## A pass
 
 1. **Their words, verbatim:** append each owner message of the pass to `.work/plan/<pass>/words.md` (dated, one per line); the plan reviewer checks the plan against them.
-2. **Ask once** which tasks get a pre-groomer (your pick first; `PLANNING.md` "Grooming"); one brief each, at most 15 lines, on `{{M_PREGROOM}}`.
+2. **Ask once** which tasks get a pre-groomer (your pick first; `PLANNING.md` "Grooming"); one brief each, at most 15 lines, on `{{M_PREGROOM}}`, with an `Asked:` line quoting the owner's yes (the spawn gate refuses an on-request role without it).
 3. **Specs:** check each report against the wide view, steer at most two rounds, then write the spec yourself from `_template.md`, with its `Links:` line.
 4. **New rows** go into `docs/BACKLOG.md` where you propose them, with one line of why; existing rows: text and status only.
 5. **Close the pass:** write `.work/plan/<pass>/pass.md` (the ids and tech weights, the pre-groomers' reports, the rows you added). Start the architect (`{{M_ARCH}}`, `docs/workflow/architect.md` "Gate": heavy rows get `## How to build`, light ones a `Fit:` line), then a fresh plan reviewer (`{{M_PLANREV}}`, `docs/workflow/plan-review.md`, the pass folder). The owner's yes for the pass covers both. Fix what comes back in one round; `[arch]` findings go to the warm architect.
