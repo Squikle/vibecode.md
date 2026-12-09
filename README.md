@@ -1,6 +1,6 @@
 # vibecode
 
-**v2.2.0**: what changed and how to upgrade a deployed project: [CHANGELOG.md](CHANGELOG.md).
+**v2.3.0**: what changed and how to upgrade a deployed project: [CHANGELOG.md](CHANGELOG.md).
 
 ## Start here: paste this into any agent session that has a shell
 
