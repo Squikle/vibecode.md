@@ -742,6 +742,306 @@
         "description": "The coordinator by docs/workflow/coordinator.md: the owner's entry point; routes their words, keeps the backlog's order; never code",
         "websearch": false,
         "webfetch": true,
+        "edit": {
+          "only": [
+            "*.md",
+            "docs/*",
+            "*/docs/*",
+            ".work/*",
+            "*/.work/*"
+          ]
+        },
+        "edit_why": "the coordinator never touches code: docs, Markdown and .work only (a live run wrote the app)",
+        "shell_deny": [
+          [
+            "Remove-Item -r*",
+            "no recursive delete: a live run deleted the kit it had just deployed"
+          ],
+          [
+            "Remove-Item * -r*",
+            ""
+          ],
+          [
+            "* Remove-Item -r*",
+            ""
+          ],
+          [
+            "* Remove-Item * -r*",
+            ""
+          ],
+          [
+            "Remove-Item -R*",
+            ""
+          ],
+          [
+            "Remove-Item * -R*",
+            ""
+          ],
+          [
+            "* Remove-Item -R*",
+            ""
+          ],
+          [
+            "* Remove-Item * -R*",
+            ""
+          ],
+          [
+            "remove-item -r*",
+            ""
+          ],
+          [
+            "remove-item * -r*",
+            ""
+          ],
+          [
+            "* remove-item -r*",
+            ""
+          ],
+          [
+            "* remove-item * -r*",
+            ""
+          ],
+          [
+            "remove-item -R*",
+            ""
+          ],
+          [
+            "remove-item * -R*",
+            ""
+          ],
+          [
+            "* remove-item -R*",
+            ""
+          ],
+          [
+            "* remove-item * -R*",
+            ""
+          ],
+          [
+            "ri -r*",
+            ""
+          ],
+          [
+            "ri * -r*",
+            ""
+          ],
+          [
+            "* ri -r*",
+            ""
+          ],
+          [
+            "* ri * -r*",
+            ""
+          ],
+          [
+            "ri -R*",
+            ""
+          ],
+          [
+            "ri * -R*",
+            ""
+          ],
+          [
+            "* ri -R*",
+            ""
+          ],
+          [
+            "* ri * -R*",
+            ""
+          ],
+          [
+            "rm -r*",
+            ""
+          ],
+          [
+            "rm * -r*",
+            ""
+          ],
+          [
+            "* rm -r*",
+            ""
+          ],
+          [
+            "* rm * -r*",
+            ""
+          ],
+          [
+            "rm -R*",
+            ""
+          ],
+          [
+            "rm * -R*",
+            ""
+          ],
+          [
+            "* rm -R*",
+            ""
+          ],
+          [
+            "* rm * -R*",
+            ""
+          ],
+          [
+            "rm -fr*",
+            ""
+          ],
+          [
+            "rm * -fr*",
+            ""
+          ],
+          [
+            "* rm -fr*",
+            ""
+          ],
+          [
+            "* rm * -fr*",
+            ""
+          ],
+          [
+            "rm -fR*",
+            ""
+          ],
+          [
+            "rm * -fR*",
+            ""
+          ],
+          [
+            "* rm -fR*",
+            ""
+          ],
+          [
+            "* rm * -fR*",
+            ""
+          ],
+          [
+            "rmdir -r*",
+            ""
+          ],
+          [
+            "rmdir * -r*",
+            ""
+          ],
+          [
+            "* rmdir -r*",
+            ""
+          ],
+          [
+            "* rmdir * -r*",
+            ""
+          ],
+          [
+            "rmdir -R*",
+            ""
+          ],
+          [
+            "rmdir * -R*",
+            ""
+          ],
+          [
+            "* rmdir -R*",
+            ""
+          ],
+          [
+            "* rmdir * -R*",
+            ""
+          ],
+          [
+            "rd -r*",
+            ""
+          ],
+          [
+            "rd * -r*",
+            ""
+          ],
+          [
+            "* rd -r*",
+            ""
+          ],
+          [
+            "* rd * -r*",
+            ""
+          ],
+          [
+            "rd -R*",
+            ""
+          ],
+          [
+            "rd * -R*",
+            ""
+          ],
+          [
+            "* rd -R*",
+            ""
+          ],
+          [
+            "* rd * -R*",
+            ""
+          ],
+          [
+            "del -r*",
+            ""
+          ],
+          [
+            "del * -r*",
+            ""
+          ],
+          [
+            "* del -r*",
+            ""
+          ],
+          [
+            "* del * -r*",
+            ""
+          ],
+          [
+            "del -R*",
+            ""
+          ],
+          [
+            "del * -R*",
+            ""
+          ],
+          [
+            "* del -R*",
+            ""
+          ],
+          [
+            "* del * -R*",
+            ""
+          ],
+          [
+            "erase -r*",
+            ""
+          ],
+          [
+            "erase * -r*",
+            ""
+          ],
+          [
+            "* erase -r*",
+            ""
+          ],
+          [
+            "* erase * -r*",
+            ""
+          ],
+          [
+            "erase -R*",
+            ""
+          ],
+          [
+            "erase * -R*",
+            ""
+          ],
+          [
+            "* erase -R*",
+            ""
+          ],
+          [
+            "* erase * -R*",
+            ""
+          ]
+        ],
         "body": "helper_block",
         "core": "docs/workflow/coordinator-core.md",
         "core_why": "the system prompt is never compacted: the core rules hold every turn; core-keep.js copies them into each compaction summary besides"

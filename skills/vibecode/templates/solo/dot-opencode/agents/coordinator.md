@@ -14,6 +14,85 @@ permissions:
   - {action: "generate_video", resource: "*", effect: deny}
   - {action: "websearch", resource: "*", effect: deny}  # outside facts come from a role with websearch
   - {action: "subagent", resource: "general", effect: deny}  # never `general`: each role has its own agent, with its permissions and budget
+  - {action: "edit", resource: "*", effect: deny}  # the coordinator never touches code: docs, Markdown and .work only (a live run wrote the app)
+  - {action: "edit", resource: "*.md", effect: allow}
+  - {action: "edit", resource: "docs/*", effect: allow}
+  - {action: "edit", resource: "*/docs/*", effect: allow}
+  - {action: "edit", resource: ".work/*", effect: allow}
+  - {action: "edit", resource: "*/.work/*", effect: allow}
+  - {action: "edit", resource: "*..*", effect: deny}  # no climbing out of an allowed folder
+  - {action: "shell", resource: "Remove-Item -r*", effect: deny}  # no recursive delete: a live run deleted the kit it had just deployed
+  - {action: "shell", resource: "Remove-Item * -r*", effect: deny}
+  - {action: "shell", resource: "* Remove-Item -r*", effect: deny}
+  - {action: "shell", resource: "* Remove-Item * -r*", effect: deny}
+  - {action: "shell", resource: "Remove-Item -R*", effect: deny}
+  - {action: "shell", resource: "Remove-Item * -R*", effect: deny}
+  - {action: "shell", resource: "* Remove-Item -R*", effect: deny}
+  - {action: "shell", resource: "* Remove-Item * -R*", effect: deny}
+  - {action: "shell", resource: "remove-item -r*", effect: deny}
+  - {action: "shell", resource: "remove-item * -r*", effect: deny}
+  - {action: "shell", resource: "* remove-item -r*", effect: deny}
+  - {action: "shell", resource: "* remove-item * -r*", effect: deny}
+  - {action: "shell", resource: "remove-item -R*", effect: deny}
+  - {action: "shell", resource: "remove-item * -R*", effect: deny}
+  - {action: "shell", resource: "* remove-item -R*", effect: deny}
+  - {action: "shell", resource: "* remove-item * -R*", effect: deny}
+  - {action: "shell", resource: "ri -r*", effect: deny}
+  - {action: "shell", resource: "ri * -r*", effect: deny}
+  - {action: "shell", resource: "* ri -r*", effect: deny}
+  - {action: "shell", resource: "* ri * -r*", effect: deny}
+  - {action: "shell", resource: "ri -R*", effect: deny}
+  - {action: "shell", resource: "ri * -R*", effect: deny}
+  - {action: "shell", resource: "* ri -R*", effect: deny}
+  - {action: "shell", resource: "* ri * -R*", effect: deny}
+  - {action: "shell", resource: "rm -r*", effect: deny}
+  - {action: "shell", resource: "rm * -r*", effect: deny}
+  - {action: "shell", resource: "* rm -r*", effect: deny}
+  - {action: "shell", resource: "* rm * -r*", effect: deny}
+  - {action: "shell", resource: "rm -R*", effect: deny}
+  - {action: "shell", resource: "rm * -R*", effect: deny}
+  - {action: "shell", resource: "* rm -R*", effect: deny}
+  - {action: "shell", resource: "* rm * -R*", effect: deny}
+  - {action: "shell", resource: "rm -fr*", effect: deny}
+  - {action: "shell", resource: "rm * -fr*", effect: deny}
+  - {action: "shell", resource: "* rm -fr*", effect: deny}
+  - {action: "shell", resource: "* rm * -fr*", effect: deny}
+  - {action: "shell", resource: "rm -fR*", effect: deny}
+  - {action: "shell", resource: "rm * -fR*", effect: deny}
+  - {action: "shell", resource: "* rm -fR*", effect: deny}
+  - {action: "shell", resource: "* rm * -fR*", effect: deny}
+  - {action: "shell", resource: "rmdir -r*", effect: deny}
+  - {action: "shell", resource: "rmdir * -r*", effect: deny}
+  - {action: "shell", resource: "* rmdir -r*", effect: deny}
+  - {action: "shell", resource: "* rmdir * -r*", effect: deny}
+  - {action: "shell", resource: "rmdir -R*", effect: deny}
+  - {action: "shell", resource: "rmdir * -R*", effect: deny}
+  - {action: "shell", resource: "* rmdir -R*", effect: deny}
+  - {action: "shell", resource: "* rmdir * -R*", effect: deny}
+  - {action: "shell", resource: "rd -r*", effect: deny}
+  - {action: "shell", resource: "rd * -r*", effect: deny}
+  - {action: "shell", resource: "* rd -r*", effect: deny}
+  - {action: "shell", resource: "* rd * -r*", effect: deny}
+  - {action: "shell", resource: "rd -R*", effect: deny}
+  - {action: "shell", resource: "rd * -R*", effect: deny}
+  - {action: "shell", resource: "* rd -R*", effect: deny}
+  - {action: "shell", resource: "* rd * -R*", effect: deny}
+  - {action: "shell", resource: "del -r*", effect: deny}
+  - {action: "shell", resource: "del * -r*", effect: deny}
+  - {action: "shell", resource: "* del -r*", effect: deny}
+  - {action: "shell", resource: "* del * -r*", effect: deny}
+  - {action: "shell", resource: "del -R*", effect: deny}
+  - {action: "shell", resource: "del * -R*", effect: deny}
+  - {action: "shell", resource: "* del -R*", effect: deny}
+  - {action: "shell", resource: "* del * -R*", effect: deny}
+  - {action: "shell", resource: "erase -r*", effect: deny}
+  - {action: "shell", resource: "erase * -r*", effect: deny}
+  - {action: "shell", resource: "* erase -r*", effect: deny}
+  - {action: "shell", resource: "* erase * -r*", effect: deny}
+  - {action: "shell", resource: "erase -R*", effect: deny}
+  - {action: "shell", resource: "erase * -R*", effect: deny}
+  - {action: "shell", resource: "* erase -R*", effect: deny}
+  - {action: "shell", resource: "* erase * -R*", effect: deny}
   - {action: "shell", resource: "python*roles.py set *", effect: deny}
   - {action: "shell", resource: "python*roles.py set", effect: deny}
   - {action: "shell", resource: "* python*roles.py set *", effect: deny}
