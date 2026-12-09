@@ -67,7 +67,8 @@ class Vault(unittest.TestCase):
             self.assertIn("Merge lane/x: x1.", git("log", "-1", "--format=%s"))
 
     def test_no_handover_row_merges_only_with_no_row(self):
-        """A tooling batch's report has no HANDOVER row: `--no-row` merges it without one, and nothing else does."""
+        """A batch with a BACKLOG row whose report has no HANDOVER row: `--no-row` merges it without one, and nothing
+        else does."""
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             root = Path(tmp)
 
@@ -76,6 +77,8 @@ class Vault(unittest.TestCase):
 
             git("init", "-q", "-b", "main")
             (root / "docs" / "specs").mkdir(parents=True)
+            (root / "docs" / "BACKLOG.md").write_text("# Backlog\n\n| # | Batch | Spec |\n|---|---|---|\n| 1 | `x1` | x |\n",
+                                                      encoding="utf-8")
             (root / ".gitignore").write_text(".work/\n", encoding="utf-8")
             git("add", "-A")
             git("commit", "-qm", "start")
