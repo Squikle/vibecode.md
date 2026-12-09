@@ -95,7 +95,7 @@ def golden_via(m, line, where):
 
 def check_lines(root, m):
     """(reds, warns): dangling ids, bad link types, seeds that match nothing, failed golden queries; hubs, binds to
-    missing files, open specs in no module, modules with no member."""
+    missing files, open specs that name no code file or sit in no module, modules with no member."""
     reds = [t for level, t in m.issues if level == "red"] + golden(root, m)
     warns = [t for level, t in m.issues if level == "warn"]
     degs = sorted(m.deg.values())
@@ -103,12 +103,15 @@ def check_lines(root, m):
         cut = max(HUB_MIN, degs[min(len(degs) - 1, int(len(degs) * 0.99))])
         warns += [f"hub: {short(m, n)} has {d} links (damped in every answer; split it, or keep it as a hub)"
                   for n, d in sorted(m.deg.items(), key=lambda kv: -kv[1]) if d > cut][:10]
+    open_specs = [n for n, x in sorted(m.nodes.items())
+                  if x["kind"] == "spec" and x["path"] and not x["status"].startswith(("done", "merged"))]
+    # a design-only spec may name none: a warning, never a red
+    warns += [f"open spec {n[5:]} names no code file" for n in open_specs
+              if not any(t == "touches-file" for _, t, *_ in m.adj.get(n, ()))]
     mods = sorted(n for n in m.nodes if n.startswith("mod:"))
     if mods:
         member = {o for mod in mods for o, t, label, *_ in m.adj[mod] if label == "has"}
-        warns += [f"no module: {short(m, n)}" for n, x in sorted(m.nodes.items())
-                  if x["kind"] == "spec" and x["path"] and n not in member
-                  and not x["status"].startswith(("done", "merged"))][:20]
+        warns += [f"no module: {short(m, n)}" for n in open_specs if n not in member][:20]
         warns += [f"empty module: {short(m, mod)} has no member" for mod in mods
                   if not any(label == "has" for _, t, label, *_ in m.adj[mod])]
     return reds, warns

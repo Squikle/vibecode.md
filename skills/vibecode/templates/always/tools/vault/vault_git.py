@@ -4,7 +4,7 @@ first (`edits <time>`: your edits and the app's flushes, so nothing is lost), wr
 plugin's Source Control view, `git restore` elsewhere). Stdlib + git; never raises: an error is the answer.
 
 Ignored (`.gitignore`, written once): `.vaultify/` (the build's own state), the per-device `.obsidian/workspace*.json`,
-`.trash/`, `Now.md` (rewritten by the coordinator's tools every few minutes). `core.autocrlf=false` in the repo's own
+`.trash/`, `live/` (`Now.md`, rewritten by the coordinator's tools every few minutes). `core.autocrlf=false` in the repo's own
 config: a discard puts back the exact bytes the build's digests know (CRLF would read as an edit of every note). The
 `GIT_*` variables are dropped: in a git hook they point at the project's repo, and a commit would land there.
 """
@@ -13,7 +13,7 @@ from pathlib import Path
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)     # a scheduled run opens no console window on Windows
 WHO = ["-c", "user.name=vault build", "-c", "user.email=vault-build@localhost"]   # this repo's commits only
-IGNORE = ".vaultify/\n.obsidian/workspace*.json\n.trash/\nNow.md\n"
+IGNORE = ".vaultify/\n.obsidian/workspace*.json\n.trash/\nlive/\n"
 GIT = "git"
 PARTIAL = Path(".vaultify") / "build-partial"       # ignored: a build is writing (begin .. done)
 

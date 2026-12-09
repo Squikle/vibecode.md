@@ -220,7 +220,7 @@ class Git(Vault):
         self.assertEqual(log[i + 1:], ["build src", "vault repo (tools/vault/vault_git.py)"])
         self.assertEqual(vault_git.git(self.vault, "show", "--name-only", "--format=", f"HEAD~{i}").stdout.split(), ["mine.md"])
         self.assertNotIn("git", self.build()[1])                                            # --src: off by default
-        self.assertIn("Now.md", (self.vault / ".gitignore").read_text(encoding="utf-8"))
+        self.assertIn("live/", (self.vault / ".gitignore").read_text(encoding="utf-8"))
 
     def test_a_build_that_died_is_committed_as_build_partial_by_the_next(self):
         class Dies(vaultify.Sync):

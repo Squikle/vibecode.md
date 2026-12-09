@@ -29,6 +29,39 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 - **One default Try.** `tools/work/cause.py` `try_in(batch, tree, main)`: the spec's `**Try:**`
   (`docs/specs/<id>.md`, then `done/`), else the newest report's Try it. `gate.py ship` and `merge-log.py` both ask
   it, so a spec-only Try ships (before, `gate.py ship` read the report only and refused `NO TRY`).
+- **Flow verbs (team):** `flow.py sessions` sorts the coordinator's subagent sessions RUNNING / WAITING / KEEP / WARM /
+  DONE and `--clean` archives the DONE (`sessions.py`); `flow.py prune` removes merged worktrees with `--yes`
+  (`prune.py`); `flow.py prompt <ses_id>` refuses a follow-up to a session idle over 60 min and prints the fresh prompt
+  (`cold.py`); `flow.py backlog-stale` lists the rows `needs grooming` for N days (`backlog_stale.py`);
+  `flow.py restart-oc` restarts OpenCode from a detached Python child (Windows: no console, out of OpenCode's process
+  group; macOS, Linux: its own session), or a one-time scheduler job when `SCHEDULE` is set, then tells each live
+  lane, cut session and the coordinator (`restart_oc.py`). Tests: `tools/work/tests/test_flow_<verb>.py`.
+- **`lk.py status`, `reds`, `test`:** a branch's head, gate and locks in 15 lines; one row per red or flaky test of a
+  gate log or JUnit `.xml`, known or NEW (`tools/ci/known-reds.json`); the tests per path with unittest (`--pytest`:
+  one pytest run), each in its own `.bt/<pid>-<n>`. In `lk_ci.py` and `lk_test.py`; `samediff` moved to `lk_ci.py`.
+- **`tools/work/precommit.py`:** a pre-commit hook on `main` that runs `CHECKS` (`check-docs.py`) when a commit
+  stages a `docs/` file or any `.md`; a red refuses the commit with the check's last lines.
+- **The coordinator's tools guide** `docs/workflow/tools.md` gains a line per tool above: ready as is, or what to set.
+- **Telemetry and cost from the source project,** each tool with its line in the new "Telemetry, cost" section of
+  `docs/workflow/tools.md`. `cost.py` counts only a window's own requests (`role_data.window_spend`: compactions, the
+  $ split, `--verify`). `role-telemetry.py` sorts calls by `telemetry_rules.py` (new) and flags each session's costly
+  habits (`telemetry_sessions.py`) and its step columns. `keepwarm.py --role <role>` lists this project's live
+  sessions of a role before a product lead's or an architect's spawn.
+- **Vault: Obsidian open during a build** (`tools/vault/vault_app.py`): the build writes
+  `.obsidian/snippets/wide-notes.css` once, enabled once, and reloads an Obsidian that has the vault open without
+  saving, through the Obsidian CLI; CLI off or the command missing, the hub's top says **Ctrl+P -> Reload app without
+  saving**. `vault_app.py check` shows what it sees. Tests: `test_vault_app.py`.
+- **Vault: batch properties** (`tools/vault/vault_props.py`): a batch note gets `from`, `areas`, `docs`, `files`,
+  `files_n`, `related`, `base` and `report`, read from `docs/MERGES.md`, `docs/ARCHITECTURE.md`, `docs/reports/` and
+  its land on main. Tests: `test_vault_props.py`.
+- **Vault: dangling-link check** (`tools/vault/vault_links.py`): each build counts the wikilinks that name no note,
+  heading or view (`dangling` in the JSON line, `dangling: <note> -> <link>` on stderr); the exit code is unchanged.
+- **Now: done jobs and links** (`tools/vault/vault_landed.py`): a job is `done` once main holds its branch; a job
+  with no batch note links its spec or report; the header names the State section's date. `--repo` picks the repo.
+- **`tools/work/map.py`** gets its test (`test_map.py`): a file's outline, a folder's exports, `--find`.
+- **jobs.py:** its own `<prefix>jobs` session, create-before-delete sync, one first run per new job, alert pins and
+  pushes (`"push": false`: pin only), and the `flow-mine` job.
+- **kmap:** history anchors, header paths, built H1 ids, and `recall` over files that still exist.
 - **The coordinator's tools guide,** `docs/workflow/tools.md`: one line per tool, **ready as is** or **adapt:** the
   keys to set and the check that proves them. A missing setting refuses with its fix (`test_gate.MissingSetting`).
 - **Gate slots and the line** (`tools/ci/gate.py`): a whole gate holds one of `gate_slots` (2); `run --queue` waits
@@ -47,6 +80,24 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   `gate_history.py` and `gate_ship.py` hold the rest, each at most 400 lines, each function at most 80. Behaviour is
   unchanged. A test or tool that replaced `gate.<name>` now replaces it on the file that holds it (`test_gate.py`
   gets them from `sys.modules`); `autodeploy.py`, `vault_now.py` and `merge_gate.py` import `gate_core`.
+- **A spawned session is the coordinator only by its `agent`** (`role_data.role_of` takes the parent; `reads.py`
+  passes it). A brief or title says "coordinator" only anchored: `You are the [new] coordinator`, a title starting
+  `Coordinator`; a brief naming `coordinator.md` or `coordinator-now` no longer makes one. New role: `researcher`.
+- `role-telemetry.py`'s `doc-whole-read` fires only on a doc the kit searches (DECISIONS, QUESTIONS, ROADMAP,
+  MEASUREMENTS, MERGES), no longer on any doc read whole.
+- **Two more refusals with the fix:** no `tools/work/model-prices.json` (`no price file <path>`, never priced $0); no
+  `opencode` on PATH for `cache-ttl.py`, `tokens-since.py` and `role_data.py prices`.
+- **The doc readers moved** from `tools/kmap/kmap_parse.py` to `tools/vault/vault_parse.py` and `vault_text.py`
+  (kmap, the vault and `cause.py` share them). `deploy.py` ships the two with the vault off. `cause.py` imports
+  `spec_try` on first use; without `vault_parse.py` it prints one line naming the fix and reads the report's Try only.
+- **`Now.md` moved to `<vault>/live/Now.md`;** vaultify moves an older vault's root `Now.md` there once. `live/` is
+  git-ignored in the vault's own repo (`vault_git.IGNORE`).
+- **`vaultify.py` split** under 400 lines: the logs went to `vault_logs.py`, the git reads to `vault_source.py`.
+  Its JSON line adds `moved`, `dangling`, `settings_added` and `reload`.
+- **The vault hook** logs `dangling=<n>`, prints its one line on a dangling link too, and plans around another hook
+  tool's hooks by their mark (`hook.py print`).
+- **jobs.py refuses a prefix still holding `{{`** with the fix (set `prefix` in `tools/jobs/jobs.json` to your
+  project's name and a colon).
 - **`gate.py wait <sha> [--only]`:** silent while a gate of the sha lives, then its lines (at most 15) and its exit,
   one call instead of a sleep loop; `DEAD`/`NONE` exit 1. The `RUNNING` refusal of a second `run` names it.
 - **Old reds** (`gate.py`): up to 3 NEW reds run alone 2 times at the base; red there at the same `at` with the same
@@ -120,6 +171,11 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   it lists every agent and loads every plugin; started at the top of a repository with parts, none of the part's.
   The global coordinator, started there, now says so and gives the restart line (`cd .vibecode/<part>`, then
   `opencode`) instead of working in the part; the deploy prints where to start when the target is not the repo's top.
+- **`lk.py grep <pattern> -- -i` on Python 3.10** passed `-i` as an option: 3.10's `parse_intermixed_args` reads an
+  option after `--`. The words after `--` are now cut off before argparse (`lk_args.grep_args`).
+- **A missing setting refuses with the fix:** `flow.py prompt <ses_id>` with no OpenCode database (set
+  `XDG_DATA_HOME`), `flow.py backlog-stale` with no backlog table (exit 2: set `FILE`, `HEAD`, `STATUS`), `lk.py test
+  --pytest` with no pytest in the chosen python (exit 2), `precommit.py install` with a check missing (exit 1).
 - **An agent file with a `{{...}}` left in its head is dropped by OpenCode without a word** (`model: {{M_COORD}}`:
   no `coordinator` in the agent list). The deploy now names such files with the `roles.py set <role> model=` fix.
 
@@ -147,14 +203,35 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
    session`. At the top of a repository with parts, the same ask says NONE (or the repository's own rules).
 8. **Take these 5 together:** `tools/work/merge_text.py` (new), `tools/work/cause.py`, `tools/work/integrate.py`,
    `tools/work/merge-log.py` and `try_of` in `tools/ci/gate.py`. `integrate.py` and `merge-log.py` import `merge_text`
-   and `cause`; `cause.py` imports `tools/kmap/kmap_parse.py` (`spec_try`). One merged alone fails with `ImportError`;
+   and `cause`; `cause.py` imports `tools/vault/vault_parse.py` (`spec_try`, step 10). One merged alone fails with `ImportError`;
    `gate.py ship` with an old `cause.py`, or the reverse, fails with `TypeError` (`try_in` takes the tree now). Then
    their tests: `tools/work/tests/test_merge_text.py` (new), `test_cause.py`,
    `test_integrate_args.py`, `test_integrate_vault.py`, `test_merge_log.py`, `tools/ci/tests/test_gate.py`.
 9. Merge `docs/HANDOVER.md` steps 4 and 5 and the head of `docs/DECISIONS.md`. Team: merge step 2 and 5 of
    `docs/workflow/integrator-brief.md`, `docs/workflow/lane-more.md` section 4, `docs/workflow/coordinator-more.md`
    ("Decision numbers") and `tools/work/flow-templates/resume.md`.
-10. Take `tools/ci/gate.py`, its 7 new `tools/ci/gate_*.py` files and `tools/ci/lock.py` together (`gate.py` imports
+10. Copy `tools/work/lk.py`, `lk_args.py`, `lk_ci.py`, `lk_test.py`, `precommit.py`, `docs/workflow/tools.md` and
+    `tools/work/tests/test_lk.py`, `test_lk_ci.py`, `test_precommit.py`; add `.bt/` to `.gitignore`. Then
+    `python3 -I -X utf8 tools/work/precommit.py install` once per clone. Team: also `flow.py`, `sessions.py`,
+    `prune.py`, `cold.py`, `backlog_stale.py`, `restart_oc.py` and their `tools/work/tests/test_flow_*.py`;
+    `flow.py restart-oc` needs no setting (`SCHEDULE` is optional). Each line of `docs/workflow/tools.md` names what
+    to set and its check.
+11. **Take these together:** `tools/work/role_data.py`, `role-telemetry.py`, `telemetry_rules.py` (new),
+   `telemetry_sessions.py`, `cost.py`, `reads.py`, `keepwarm.py`, `cache-ttl.py`, `tokens-since.py`, and the "Telemetry,
+   cost" section of `docs/workflow/tools.md`. `role-telemetry.py` imports `telemetry_rules`; `cost.py` needs
+   `role_data.window_spend`; `reads.py` passes `role_of` a 4th argument. One alone fails with `ImportError`,
+   `AttributeError` or `TypeError`. Then their tests: `tools/work/tests/test_role_telemetry.py`, `test_cost.py`,
+   `test_reads.py`, `test_keepwarm.py`, `test_role_value.py`, `test_opencode_calls.py`.
+12. **Take kmap and the vault together:** copy `tools/vault/vault_parse.py` and `vault_text.py` (new) with
+    `tools/kmap/*.py` and `tools/work/cause.py`; an old kmap with the new readers, or the reverse, fails with
+    `ImportError`. Then the vault: `vaultify.py`, `vault_logs.py`, `vault_source.py`, `vault_links.py`,
+    `vault_landed.py`, `vault_props.py`, `vault_app.py`, `vault_now.py`, `vault_git.py`, `hook.py`, the README and
+    `tools/vault/tests/`. Run `python3 -I -X utf8 tools/vault/hook.py install` again (it rewrites ours), add `live/` to
+    `<vault>/.gitignore`, then build once: `python3 -I -X utf8 tools/vault/vaultify.py` prints `"misses": 0`.
+13. Merge `tools/jobs/jobs.py` and `jobs.json` (keep your `prefix`), then `python3 -I -X utf8 tools/jobs/jobs.py sync`
+    to see the plan and `sync --apply` to make it. Copy `tools/work/tests/test_map.py`.
+14. Merge the kmap, map, jobs and vault lines of `docs/workflow/tools.md`.
+15. Take `tools/ci/gate.py`, its 7 new `tools/ci/gate_*.py` files and `tools/ci/lock.py` together (`gate.py` imports
     the `gate_*.py` files, they import `lock.py`; one alone fails with `ImportError`), with `tools/ci/autodeploy.py`,
     `tools/vault/vault_now.py`, `tools/work/merge_gate.py` (they import `gate_core.py` now),
     `tools/vault/tests/test_vault_log.py`, `tools/ci/tests/test_gate.py` and `tools/ci/README.md`. A change you made to
@@ -162,8 +239,6 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
     `tools/ci/ci.json`: add `gate_slots`, `gate_wait_minutes`, `precheck`, `precheck_minutes` if you want them shown
     (missing keys take the defaults). Copy `docs/workflow/tools.md`. The same `gate.py` brings `wait` and the `NO REMOTE`
     refusal of `ship`.
-11. Add `__pycache__/` to `.gitignore`: `gate.py` imports `lock.py`, so a run writes `tools/ci/__pycache__/`, and an
-    untracked file there makes the precheck skip (`scripts/tests/test_setups.py` `DeployedGate`).
 
 ## v2.3.0
 
