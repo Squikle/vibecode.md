@@ -127,7 +127,7 @@ class Scan:
     def offmap(self, seen_dir):
         """Per role: reads in sessions that asked the map, and those of a file it never returned."""
         for sid, paths in self.read_paths.items():
-            f = seen_dir / f"{re.sub(r'[^\w-]', '', sid)}.json" if seen_dir else None
+            f = seen_dir / (re.sub(r"[^\w-]", "", sid) + ".json") if seen_dir else None
             if not f or not f.is_file():
                 continue
             try:
