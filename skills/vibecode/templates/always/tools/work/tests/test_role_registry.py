@@ -501,6 +501,11 @@ class Cli(unittest.TestCase):
         self.assertTrue(rc == 0 and "budget was not checked" in out, out)
         self.assertIn("uncalibrated", out)  # a shipped budget is a seed until the owner sets their own
         self.assertNotEqual(self.roles("set", "helper", "mode=sometimes")[0], 0)
+        for word, want in (("false", False), ("true", True)):  # a bool: the string "false" is truthy, a cap left on
+            with self.subTest(cap_resume=word):
+                self.assertEqual(self.roles("set", "designer", f"budget.cap_resume={word}")[0], 0)
+                reg = json.loads(Path(self.reg).read_text(encoding="utf-8"))
+                self.assertIs(reg["roles"]["designer"]["budget"]["cap_resume"], want)
         self.assertEqual(self.roles(*self.no_db, "may", "nobody")[0], 2)
         rc, out = self.roles("show", "--no-db")
         self.assertTrue(rc == 0 and all(f"| {r} |" in out for r in REG["roles"]), out)
