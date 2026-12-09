@@ -245,7 +245,7 @@ The roles, models, schema, link tiers, decay checks, evals, background jobs and 
 
 Every role gets an opencode command in the new project, each setting its own model, so you can talk to any of them in a new session at any time:
 
-`/coordinator` · `/product <what to groom>` · `/architect <job>` · `/plan-review <pass>` · `/librarian <pass>` · `/pregroom <task>` · `/designer <job>` · `/reviewer <id> base head` · `/builder <batch>` · `/integrator <batch>` (team) · `/ask <question, or 1. .. 5. questions>`
+`/coordinator` · `/product <what to groom>` · `/architect <job>` · `/plan-review <pass>` · `/librarian <pass>` · `/pregroom <task>` · `/designer <job>` · `/reviewer <id> base head` · `/builder <batch>` · `/integrator <batch>` (team) · `/ask <question, or 1. .. 5. questions>` · `/digest [span or windows]` (the project's numbers, a window against the one before)
 
 **Each role is an agent too** (`.opencode/agents/<role>.md`, generated from `tools/work/roles.json` by `roles.py gen`), in opencode's agent list (Tab) once setup ends, each in its own fixed colour: the **coordinator soft gold** (`#d7a657`), a primary agent you can start a session as; product blue, architect violet, plan reviewer sky, pre-groomer teal, librarian tan, helper grey, builder green, reviewer red, integrator orange, designer pink. A command names its role's agent, so the session wears that colour and those permissions; a subagent role's command runs as a child session and hands its answer back. Another colour: `roles.py set <role> color=#rrggbb`. Solo has a coordinator too: it routes and keeps the backlog's order, and `/builder` builds.
 

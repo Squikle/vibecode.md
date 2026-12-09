@@ -17,6 +17,9 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   `StreamWriter` and the like a relative literal path: on Windows .NET reads it against the shell's start folder, the
   main tree, not pwsh's `cd` (the source project lost five lane writes so). The coordinator passes. 25 cases in
   `test_relpath_guard.py`.
+- **`/digest`:** `.opencode/commands/digest.md` runs `tools/work/digest.py` (sections in `digest_data.py`): spend,
+  output, tools, spawns, gates, reviews, mistakes, throughput as tables, a window beside the one before
+  (`--since 24h --vs 3d`, or `--windows <tag|date>,...`). `role_data.py` gains `request_of` and `assistant_requests`.
 
 ### Changed or broken
 
@@ -50,6 +53,8 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
    session whose first message is a task reads its start reads, then does the task.
 5. Team: copy `.opencode/plugins/relpath-guard.js`, `tools/work/relpath.mjs` and
    `tools/work/tests/test_relpath_guard.py` from the kit; restart OpenCode so it loads the plugin.
+6. Copy `.opencode/commands/digest.md`, `tools/work/digest.py`, `digest_data.py`, `role_data.py` and
+   `tools/work/tests/test_digest.py` from the kit.
 
 ## v2.3.0
 
