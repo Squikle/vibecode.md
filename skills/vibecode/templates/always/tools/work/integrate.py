@@ -7,7 +7,8 @@ Usage (from main's worktree): python3 -I -X utf8 tools/work/integrate.py <branch
   tools/work/cause.py `reports`), its HANDOVER row and its cause (merge-cause: the branch's spec, or a `From:` line
   naming a `ref` in a report or `.work/<id>/brief.md`, or the brief itself): a missing one stops with nothing merged.
   No row is fine for a report or brief that says `Row: none` on top, a batch with no BACKLOG row, or `--no-row`.
-  `--covers <id>`: a row the branch completes besides its ids, with no report of its own: its HANDOVER row comes from
+  A report's Try command with a relative path and no absolute folder to run it from stops it (RELATIVE TRY,
+  cause.py `try_refusal`). `--covers <id>`: a row the branch completes besides its ids, with no report of its own: its HANDOVER row comes from
   an id's report; its BACKLOG row and spec go like an id's.
 - A branch already in main: ALREADY MERGED, nothing done.
 - Merges only a head with a counting gate of its own (`<main tree>/.work/ci/<sha8>.json`, GREEN or KNOWN-RED, mode
@@ -54,7 +55,7 @@ _args = _ap.parse_args()
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # `python3 -I` leaves it off
 import merge_gate  # noqa: E402
-from cause import handover_rows, report_cause, reports, row_none, spec_at  # noqa: E402
+from cause import handover_rows, report_cause, reports, row_none, spec_at, try_refusal  # noqa: E402
 from merge_text import (BACKLOG_ROW, DNEW, archived, backlog_after, number_folder, numbered, renumber,  # noqa: E402
                         report_part, shelved, still_built, take_row, token_numbers, union_rows, unrowed, with_built)
 
@@ -125,6 +126,8 @@ for i in ids:
     if not spec_at(i, head, git) and not report_cause(i, common):
         sys.exit(f'NO CAUSE for {i}: no docs/specs/{i}.md on {branch}, no "From:" line naming a `ref` in its reports '
                  f"or .work/{i}/brief.md, no brief; nothing merged")
+    if why := try_refusal(texts[0]):  # a Try the owner cannot run as written
+        sys.exit(f"{why}, in {found[0]}; nothing merged")
     built_rows += take_row(i, rows, lines)
     for c in covers:
         if c not in covered and (got := next((g for t in texts if (g := handover_rows(t, c))[0]), None)):
@@ -137,6 +140,8 @@ for c in covers:
     elif not _args.no_row:
         sys.exit(f'NO HANDOVER ROW for {c} (covered): no line starting "| `{c}` |" in the reports of {", ".join(ids)}; '
                  "add it there, or run with --no-row; nothing merged")
+    else:
+        print(f"NO ROW: {c} (covered) merges with no HANDOVER row (--no-row)")
 
 # A head with no gate of its own never merges; a resumed merge was checked at its start.
 if not RESUMED and not _args.ungated and (why := merge_gate.check(git, common / ".work" / "ci", head)):
@@ -227,16 +232,34 @@ def vault_misses(numbers):
         got = subprocess.run([sys.executable, "-I", "-B", "-X", "utf8", str(tool), "--src", str(src),
                               "--vault", str(pathlib.Path(tmp) / "out" / "vault")],
                              capture_output=True, text=True, encoding="utf-8")
-    found = [l[len("miss: "):] for l in got.stderr.splitlines() if l.startswith("miss: ")]
-    try:  # vaultify prints its first 8 misses only; its JSON line counts them all
-        more = json.loads(got.stdout.strip().splitlines()[-1]).get("misses", 0) - len(found)
-    except (ValueError, IndexError, AttributeError):
-        more = 0
-    if more > 0:
-        found.append(f"and {more} more (vaultify prints its first 8)")
-    if got.returncode and not found:
-        found = ["the vault build failed: " + got.stderr.strip()[-300:]]
+        found = [l[len("miss: "):] for l in got.stderr.splitlines() if l.startswith("miss: ")]
+        try:  # vaultify prints its first 8 misses only; its JSON line counts them all
+            more = json.loads(got.stdout.strip().splitlines()[-1]).get("misses", 0) - len(found)
+        except (ValueError, IndexError, AttributeError):
+            more = 0
+        if more > 0:
+            found.append(f"and {more} more (vaultify prints its first 8)")
+        if got.returncode and not found:
+            found = ["the vault build failed: " + got.stderr.strip()[-300:]]
+        found += repeated_headings(tool.parent, src)
     return found
+
+
+def repeated_headings(vault: pathlib.Path, src: pathlib.Path) -> list:
+    """REPEATED HEADING lines: a `##` heading twice in a changed doc or the report file, where the vault's notes
+    would collide. The check is the vault's own (`vault_build.repeated_parts`); a vault without it checks nothing."""
+    sys.dont_write_bytecode = True
+    sys.path.insert(0, str(vault))
+    try:
+        from vault_build import repeated_parts
+    except ImportError:
+        return []  # an older vault: no such check
+    finally:
+        sys.path.remove(str(vault))
+    changed = git("diff", "--name-only", f"HEAD...{head}", "--", "docs").stdout.split()
+    return [f"REPEATED HEADING in {f}: '## {h}' a second time (the note '{n}')"
+            for f in sorted({f for f in changed if f.endswith(".md")} | {REPORT}) if (src / f).is_file()
+            for h, n in repeated_parts(f, (src / f).read_text(encoding="utf-8"))]
 
 
 # The vault main's next build makes, built first from the merged docs: a table row of the wrong shape (a stray cell

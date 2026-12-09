@@ -55,20 +55,27 @@ BACKLOG = ("# Backlog\n\n| # | Batch | What | Status | Waits on | Same files as 
 HANDOVER = "# Handover\n\n## 1. Built so far\n\n| Batch | What it gave |\n|---|---|\n| `old` | before |\n\n## 2. Open batches\n"
 DECISIONS = "# Decisions\n\n| # | Decision | Why | Where |\n|---|---|---|---|\n| 1 | a | b | c |\n"
 REPORT = "## x1\n\nFrom: `docs/specs/x1.md`\n\n| `x1` | it built x |\n"
+T = "DNEW-"  # split in two: no line of this file is a token a merge would number (merge_text.DNEW)
+TEMPLATE: list = []  # the repository every case copies, built by the first
 
 
 class Repo:
     """A main with a BACKLOG (x1, x2, y), a HANDOVER, DECISIONS and x1's spec; branch lane/x adds `tool.txt`, gated
-    GREEN; x1's report with its cause and its row."""
+    GREEN; x1's report with its cause and its row. Built once (`TEMPLATE`), copied per case."""
 
     def __init__(self, tmp: str):
+        if not TEMPLATE:
+            TEMPLATE.append(tempfile.TemporaryDirectory(ignore_cleanup_errors=True))
+            self.root = Path(TEMPLATE[0].name)
+            self.git("init", "-q", "-b", "main")
+            for rel, text in [("docs/BACKLOG.md", BACKLOG), ("docs/HANDOVER.md", HANDOVER),
+                              ("docs/DECISIONS.md", DECISIONS), ("docs/specs/x1.md", "# x1\n"), ("README.md", "# r\n"),
+                              (".gitignore", ".work/\n")]:
+                self.put(rel, text)
+            self.commit("start")
+            self.git("checkout", "-qb", "lane/x")
         self.root = Path(tmp)
-        self.git("init", "-q", "-b", "main")
-        for rel, text in [("docs/BACKLOG.md", BACKLOG), ("docs/HANDOVER.md", HANDOVER), ("docs/DECISIONS.md", DECISIONS),
-                          ("docs/specs/x1.md", "# x1\n"), ("README.md", "# r\n"), (".gitignore", ".work/\n")]:
-            self.put(rel, text)
-        self.commit("start")
-        self.git("checkout", "-qb", "lane/x")
+        shutil.copytree(TEMPLATE[0].name, self.root, dirs_exist_ok=True)
 
     def git(self, *a, check=True):
         return subprocess.run(["git", "-C", str(self.root), *a], capture_output=True, text=True, encoding="utf-8",
@@ -139,12 +146,31 @@ def rerun(r):
     r.integrate()
 
 
+NO_X1 = BACKLOG.replace("| 1 | `x1` | a | open | | | `docs/specs/x1.md` |\n", "")
+
+
+def no_backlog_row(r):
+    r.put("docs/BACKLOG.md", NO_X1)
+    r.commit("x1 leaves the BACKLOG")
+
+
+def tearDownModule():
+    if TEMPLATE:
+        TEMPLATE.pop().cleanup()
+
+
 class Refusals(unittest.TestCase):
     CASES = [  # (name, before integrate on main, branch files, report, args, exit code, text it prints)
         ("no report", None, None, None, (), 1, "NO REPORT"),
         ("no row", None, None, "## x1\n\nFrom: `docs/specs/x1.md`\n", (), 1, "NO HANDOVER ROW"),
         ("row none", None, None, "## x1\nRow: none\nFrom: `docs/specs/x1.md`\n", (), 0, "NO ROW: x1"),
         ("--no-row", None, None, "## x1\n\nFrom: `docs/specs/x1.md`\n", ("x1", "--no-row"), 0, "BACKLOG dropped: x1 #1"),
+        ("no BACKLOG row", no_backlog_row, {"docs/BACKLOG.md": NO_X1}, "## x1\n\nFrom: `docs/specs/x1.md`\n", (), 0,
+         "NO ROW: x1 merges with no HANDOVER row (no BACKLOG row on main or the branch)"),
+        ("covers, --no-row", None, None, REPORT, ("x1", "--covers", "x2", "--no-row"), 0,
+         "NO ROW: x2 (covered) merges with no HANDOVER row (--no-row)"),
+        ("relative try", None, None, REPORT + "\n**Try it:** run `python3 tools/x.py`\n", (), 1,
+         "RELATIVE TRY: `python3 tools/x.py` names a relative path"),
         ("no cause", x2_report, None, REPORT, ("x2",), 1, "NO CAUSE for x2"),
         ("covers no row", None, None, REPORT, ("x1", "--covers", "x2"), 1, "NO HANDOVER ROW for x2 (covered)"),
         ("no gate", no_gate, None, REPORT, (), 1, "NO GATE ON HEAD"),
@@ -153,11 +179,11 @@ class Refusals(unittest.TestCase):
          "MAIN TREE CHANGED: docs/HANDOVER.md"),
         ("unstaged other", lambda r: r.put("README.md", "# changed\n"), None, REPORT, (), 0, "LEFT ALONE: 1"),
         ("untracked in the way", blocks, None, REPORT, (), 1, "MERGE REFUSED"),
-        ("token no row", None, {"tool.txt": "see DNEW-x\n"}, REPORT, (), 1, "NO DECISION ROW for DNEW-x"),
+        ("token no row", None, {"tool.txt": f"see {T}x\n"}, REPORT, (), 1, f"NO DECISION ROW for {T}x"),
         ("conflict", both_change, {"tool.txt": "branch's\n"}, REPORT, (), 1, "CONFLICTS LEFT"),
         ("spec still built", spec_shared, None, REPORT, (), 0, "SPEC KEPT OPEN: docs/specs/x1.md"),
-        ("decisions union", both_decide, {"docs/DECISIONS.md": DECISIONS + "| DNEW-x | d | e | f |\n"}, REPORT, (), 0,
-         "DECISION: DNEW-x -> 3"),
+        ("decisions union", both_decide, {"docs/DECISIONS.md": DECISIONS + f"| {T}x | d | e | f |\n"}, REPORT, (),
+         0, f"DECISION: {T}x -> 3"),
         ("already merged", rerun, None, REPORT, (), 0, "ALREADY MERGED"),
     ]
 
@@ -184,12 +210,12 @@ class Bookkeeping(unittest.TestCase):
     def test_a_merge_does_every_shared_doc(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             r = Repo(tmp)
-            r.ready({"docs/DECISIONS.md": DECISIONS + "| DNEW-x | d | e | f |\n| NEW | g | h | i |\n",
-                     "tool.txt": "per DNEW-x\n"},
-                    REPORT + "| `x2` | it built x2 |\n\n# Tests\n\nDNEW-x holds\n")
+            r.ready({"docs/DECISIONS.md": DECISIONS + f"| {T}x | d | e | f |\n| NEW | g | h | i |\n",
+                     "tool.txt": f"per {T}x\n"},
+                    REPORT + f"| `x2` | it built x2 |\n\n# Tests\n\n{T}x holds\n")
             done = r.integrate("x1", "--covers", "x2")
             self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
-            self.assertIn("DECISION: DNEW-x -> 2", done.stdout)
+            self.assertIn(f"DECISION: {T}x -> 2", done.stdout)
             self.assertIn("decision 3: | 3 | g | h | i |", done.stdout)
             self.assertIn("| 2 | d | e | f |\n| 3 | g | h | i |", r.read("docs/DECISIONS.md"))
             self.assertEqual(r.read("tool.txt"), "per 2\n")
