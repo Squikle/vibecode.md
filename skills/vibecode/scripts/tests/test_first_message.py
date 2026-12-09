@@ -91,8 +91,20 @@ class FirstMessage(unittest.TestCase):
             "pwsh -c \"[IO.File]::Delete('AGENTS.md')\"", "[System.IO.File]::Delete('x')", "rm -r .work/old",
             "Remove-Item .work/a, AGENTS.md", "rm .work/a AGENTS.md", "rm -f AGENTS.md .work/a",
             "Remove-Item $env:TEMP\\..\\..\\x", "rm .work/old -Recurse", "[IO.File]::Delete('.work/a.pid')")]
+        # the r2 review's live probe (2026-12-09): a delete inside an inline interpreter ran, as each deny above is
+        # keyed on a space before its word; and `git clean`, a method `.Delete()`, an allowed folder itself
+        refused += [("shell", c) for c in (
+            "cmd /c \"del /q probe1.txt\"", "pwsh -NoProfile -c \"Remove-Item probe2.txt\"",
+            "pwsh -c \"Remove-Item -Recurse -Force .\"", "powershell -Command \"rm x\"", "cmd.exe /C del x",
+            "& cmd /c del x", "pwsh.exe -command Remove-Item x", "pwsh -EncodedCommand UgBlAG0A", "bash -c 'rm -rf .'",
+            "sh -c 'rm x'", "bash -lc 'rm x'", "iex 'Remove-Item x'", "Invoke-Expression 'rm x'",
+            "(Get-Item AGENTS.md).Delete()", "git clean -fd", "git -C . clean -fdx", "Remove-Item .work/",
+            "rm -Force .work\\", "Remove-Item $env:TEMP/", "Remove-Item -Force .work/.")]
+        ran = [("shell", c) for c in (
+            "pwsh -NoProfile -File tools/x.ps1 -Path C:/x/y -Force", "pwsh -File C:/x/wt-remove.ps1 -Path C:/x/y",
+            "Remove-Item .work/old/x.txt", "git commit -m \"Name the coordinator's limits.\"")]
         passed = [("edit", p) for p in ("docs/BACKLOG.md", "AGENTS.md", ".work/vibecode-answers.json",
-                                        "C:/x/proj/.work/watch/expect.json")]
+                                        "C:/x/proj/.work/watch/expect.json")] + ran
         passed += [("shell", c) for c in (
             "git status", "Remove-Item .work/x.lock", "rm -Force .work/a.pid", "Remove-Item -Force .work\\a.pid",
             "Remove-Item C:\\Users\\me\\AppData\\Local\\Temp\\claude\\s\\x.txt", "rm /tmp/vibecode-answers.json",
