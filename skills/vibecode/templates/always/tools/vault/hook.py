@@ -65,18 +65,19 @@ def where(repo, vault):
     return hooks.resolve(), Path(vault).resolve() if vault else (common.parent / ".work" / "vault").resolve()
 
 
-def ours(p):
-    return p.is_file() and MARK.encode() in p.read_bytes()[:400]
+def ours(p, mark=MARK):
+    return p.is_file() and mark.encode() in p.read_bytes()[:400]
 
 
-def plan(hooks):
-    """Per hook: (what is there, what install does): install, rewrite, chain, or refuse."""
+def plan(hooks, names=NAMES, mark=MARK, chain=CHAIN):
+    """Per hook: (what is there, what install does): install, rewrite, chain, or refuse. `names`, `mark` and `chain`:
+    another tool's hooks (`tools/work/precommit.py`)."""
     out = {}
-    for n in NAMES:
-        p, c = hooks / n, hooks / (n + CHAIN)
+    for n in names:
+        p, c = hooks / n, hooks / (n + chain)
         if not p.exists():
             out[n] = ("missing", "install")
-        elif ours(p):
+        elif ours(p, mark):
             out[n] = ("ours", "rewrite") if not c.exists() else ("ours, chained to " + c.name, "rewrite")
         elif c.exists():
             out[n] = ("not ours, and " + c.name + " is taken", "refuse")
