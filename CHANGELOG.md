@@ -44,6 +44,9 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 - **`gate.py wait <sha> [--only]`:** silent while a gate of the sha lives, then its lines (at most 15) and its exit,
   one call instead of a sleep loop; `DEAD`/`NONE` exit 1. The `RUNNING` refusal of a second `run` names it.
+- **Old reds** (`gate.py`): up to 3 NEW reds run alone 2 times at the base; red there at the same `at` with the same
+  error, each is `old` (`KNOWN-RED`) with a ready `known-reds.json` entry and `docs/QUESTIONS.md` row. `ship` refuses
+  old reds judged anywhere but at the sha's merge-base with `origin/main`. A known red may carry `at`.
 - **A lane's stop cap** (`gate.py`, opt-in per part: `stop_flag`, e.g. `--maxfail={n}`): a lane's first pass stops
   after `stop_reds` (5) reds plus the part's known reds; stopped with none new, the part runs whole once more in the
   same gate. `ci.json`'s `unit` and `e2e` parts carry an empty `stop_flag`.

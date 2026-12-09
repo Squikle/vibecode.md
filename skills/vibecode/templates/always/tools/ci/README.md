@@ -18,7 +18,7 @@ python3 tools/ci/gate.py run <sha> --queue       # all gate slots taken: wait in
 
 - **Status line:** `GATE <sha8> <VERDICT> 2m52s | types ok | unit 3593/0 | e2e 151/5 (known 4, alone 1, new 0) | shipped: no`.
   Each new red follows on its own line: part, test id, `alone g/n`, first error line, log. The classes count failed
-  tests, so `known + alone + waited + new` is the part's red count; one id failing twice in a run (two projects or
+  tests, so `known + alone + waited + old + new` is the part's red count; one id failing twice in a run (two projects or
   browsers, a loop) is one red, rerun and judged once, with `tests: 2` in the json.
 - **Verdicts** (exit 0 for the first two, 3 for `STOPPED`, else 1):
   - `GREEN`: nothing red.
@@ -73,6 +73,18 @@ python3 tools/ci/gate.py run <sha> --queue       # all gate slots taken: wait in
   ...` under the line. Stopped with none new: the part runs whole once more without the cap in the same gate (its
   known or green-alone reds say nothing of the tests it never ran) and that run is judged; the capped log stays as
   `<part>-capped.log`. A run that ends with exactly `{n}` reds counts as stopped (the gate cannot see unrun tests).
+- **Old reds (the base check):** each NEW red runs alone 2 times more by its part's `rerun`, in an export of the base
+  (the sha's merge-base with local `main`; a head on `main`: with `origin/main`), its `junit` report read each time.
+  Red there 2 of 2 at the same `at` with the same first error line: **old**, not the branch's. It leaves `new` for the
+  part's `old` (`unit 0/1 (known 0, old 1, new 0)`, so `KNOWN-RED`), with `OLD <part> <id>: ...` under the line and
+  a ready `known-reds.json` entry and `docs/QUESTIONS.md` row as its `listing` in the json. Anything less stays NEW with
+  the base's words on its line (`; at the base <sha8> run 1: green: new`): green once, another line or error, a bare
+  test timeout, a red with no `at`. A red's `at` is `<file>:<line>`, the last line of its own test file in the failure
+  text. It runs only where it can spare a re-gate: at most 3 NEW reds, no part ERROR or wide break, every red with an
+  `at`, each part with `rerun` and `junit` on this machine, and the gate's minutes at least 3 times the base runs' (the
+  `setup` plus 2 runs per red at its own time alone). `BASE <sha8>: 1 NEW red(s) run there alone, 1 old` or `BASE not
+  run: <why>` under the line; the json keeps `base_run` and, with an old red, `old_base`. Why (the source project): 65
+  of 83 NEW reds of three parts in whole gates were old, found again at each retry of 100-160 min.
 - **Options:** `--parts a b` (these parts whatever the diff), `--all`, `--base <rev>` (what the diff is measured against;
   default: ci.json's `base`, else local `main`, else `origin/main`: merges land on local main, pushed late), `--no-remote` (this machine only), `--keep` (keep the export), `--stack N` (below). Unknown
   arguments are an error.
@@ -113,7 +125,7 @@ The `bootstrap` batch fills each `cmd`. A part:
 | `name`, `cmd` | the part and its shell command, run in the sha's export (a detached worktree under `.work/ci/src/`) |
 | `paths` | globs (fnmatch, `*` crosses folders) of changed files that make it run; `["*"]` = always |
 | `junit` | glob of the JUnit XML it writes (relative to the export). Without it the part is one test: exit 0 or red |
-| `rerun` | the command for one red alone: `{id}`, `{name}`, `{classname}`, `{file}` from the report |
+| `rerun` | the command for one red alone: `{id}`, `{name}`, `{classname}`, `{file}` from the report; the base check reads its `junit` report, so it writes one |
 | `files_cmd`, `match` | `--only` with files: a file matching `match` runs `files_cmd` with `{files}`; `file:<line>` (one test by its line) matches as the file and is passed as given |
 | `order` | `true`: the fail-first order (below); needs `files_cmd`, `match`, `junit`, and a part on this machine |
 | `stop_flag` | the runner's stop flag with `{n}` (pytest `--maxfail={n}`, Playwright `--max-failures={n}`): a lane's cap (below); empty: never capped |
@@ -140,6 +152,10 @@ Most runners write JUnit with one flag: pytest `--junitxml`, vitest/jest/Playwri
   `git remote add origin <url>`, nothing done.
 - It refuses with `NOT-GATED` (no full gate of this sha; an `--only` run is not one), `NOT-GREEN`, `MOVED` (origin/main
   moved: merge it and gate again; no auto-merge), `ROADMAP` (the batch's `docs/ROADMAP.md` row is not ✅; `--no-roadmap`).
+- Old reds ship only judged at the sha's merge-base with `origin/main` as fetched (`old_base`): a gate run before the
+  fast-forward onto `main` judged them at local main's tip, where another branch's unshipped red is old too. Else
+  `NOT-GREEN: 1 old red(s) judged at <sha8>, not at origin/main's <sha8>: gate it again`. Shipped, the line names them,
+  `old=<part>:<id>`: whoever ships commits each `listing` (the entry and its row).
 - Then, in order: the merge log (`tools/work/merge-log.py` into `docs/MERGES.md`) and its commit, the push, the vault (if
   `tools/vault/` exists), the deploy (not for a docs-only diff) and its health check, the remote's fast-forward.
 - One line: `SHIP <sha8> OK pushed=.. deploy=yes|no vault=w/m remote=ok|skip [new-flaky=..]` or
@@ -162,7 +178,8 @@ owner's app by itself, so a merge nobody ships by hand is still running a minute
 
 `known-reds.json` lists the reds a merge may carry: `part`, `test` (the JUnit id `<classname>::<name>`, or with `title`
 the file or class plus part of the test's name, so a moved line still matches), `kind` (`red` or `flake`), `machines`
-(`["any"]` or names), `renderer` (optional: only parts drawing that way), `why`, `source`. A red seen on one machine or
+(`["any"]` or names), `renderer` (optional: only parts drawing that way), `at` (optional, an old red's: failing at
+another line it is not known), `why`, `source`. A red seen on one machine or
 renderer only is scoped by those and the test's title, never by its line alone. **Each one also has its `docs/QUESTIONS.md` row**; the librarian drops both once
 the test has been green for two full gates.
 

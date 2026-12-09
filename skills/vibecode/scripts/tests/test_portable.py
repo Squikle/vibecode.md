@@ -48,8 +48,9 @@ ALLOWED = {
     "T/always/dot-opencode/plugins/spawn-gate.js": 1,  # python on win32, python3 elsewhere
     "T/always/gitattributes": 2,
     "T/always/tools/ci/autodeploy.py": 7,
-    "T/always/tools/ci/gate.py": 18,  # +1: the precheck runs ci.json's `precheck` string with shell=True, as `cmd`;
-    # +1: `if a.cmd == "wait":` (the verb `wait`), which `\.cmd\b` reads as a .cmd script
+    "T/always/tools/ci/gate.py": 19,  # +1: the precheck runs ci.json's `precheck` string with shell=True, as `cmd`;
+    # +1: `if a.cmd == "wait":` (the verb `wait`), which `\.cmd\b` reads as a .cmd script; +1: the base check runs
+    # ci.json's `setup` in the base's tree with shell=True, as the gate's own setup does
     "T/always/tools/ci/lock.py": 3,
     "T/always/tools/ci/README.md": 2,
     "T/always/tools/ci/tests/test_gate.py": 2,
