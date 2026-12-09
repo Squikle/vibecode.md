@@ -33,8 +33,9 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   DONE and `--clean` archives the DONE (`sessions.py`); `flow.py prune` removes merged worktrees with `--yes`
   (`prune.py`); `flow.py prompt <ses_id>` refuses a follow-up to a session idle over 60 min and prints the fresh prompt
   (`cold.py`); `flow.py backlog-stale` lists the rows `needs grooming` for N days (`backlog_stale.py`);
-  `flow.py restart-oc` restarts OpenCode through a one-time scheduler job (`SCHEDULE`), then tells each live lane, cut
-  session and the coordinator (`restart_oc.py`). Tests: `tools/work/tests/test_flow_<verb>.py`.
+  `flow.py restart-oc` restarts OpenCode from a detached Python child (Windows: no console, out of OpenCode's process
+  group; macOS, Linux: its own session), or a one-time scheduler job when `SCHEDULE` is set, then tells each live
+  lane, cut session and the coordinator (`restart_oc.py`). Tests: `tools/work/tests/test_flow_<verb>.py`.
 - **`lk.py status`, `reds`, `test`:** a branch's head, gate and locks in 15 lines; one row per red or flaky test of a
   gate log or JUnit `.xml`, known or NEW (`tools/ci/known-reds.json`); the tests per path with unittest (`--pytest`:
   one pytest run), each in its own `.bt/<pid>-<n>`. In `lk_ci.py` and `lk_test.py`; `samediff` moved to `lk_ci.py`.
@@ -87,8 +88,7 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   option after `--`. The words after `--` are now cut off before argparse (`lk_args.grep_args`).
 - **A missing setting refuses with the fix:** `flow.py prompt <ses_id>` with no OpenCode database (set
   `XDG_DATA_HOME`), `flow.py backlog-stale` with no backlog table (exit 2: set `FILE`, `HEAD`, `STATUS`), `lk.py test
-  --pytest` with no pytest in the chosen python (exit 2), `precommit.py install` with a check missing (exit 1),
-  `flow.py restart-oc` with `SCHEDULE` empty (exit 2).
+  --pytest` with no pytest in the chosen python (exit 2), `precommit.py install` with a check missing (exit 1).
 - **An agent file with a `{{...}}` left in its head is dropped by OpenCode without a word** (`model: {{M_COORD}}`:
   no `coordinator` in the agent list). The deploy now names such files with the `roles.py set <role> model=` fix.
 
@@ -126,9 +126,9 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 10. Copy `tools/work/lk.py`, `lk_args.py`, `lk_ci.py`, `lk_test.py`, `precommit.py`, `docs/workflow/tools.md` and
     `tools/work/tests/test_lk.py`, `test_lk_ci.py`, `test_precommit.py`; add `.bt/` to `.gitignore`. Then
     `python3 -I -X utf8 tools/work/precommit.py install` once per clone. Team: also `flow.py`, `sessions.py`,
-    `prune.py`, `cold.py`, `backlog_stale.py`, `restart_oc.py` and their `tools/work/tests/test_flow_*.py`; set
-    `SCHEDULE` in `restart_oc.py` before the first `flow.py restart-oc`. Each line of `docs/workflow/tools.md` names
-    what to set and its check.
+    `prune.py`, `cold.py`, `backlog_stale.py`, `restart_oc.py` and their `tools/work/tests/test_flow_*.py`;
+    `flow.py restart-oc` needs no setting (`SCHEDULE` is optional). Each line of `docs/workflow/tools.md` names what
+    to set and its check.
 
 ## v2.3.0
 
