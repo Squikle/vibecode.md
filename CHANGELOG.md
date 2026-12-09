@@ -4,7 +4,7 @@ Versions are git tags on this repository. `deploy.py` never overwrites a file, s
 
 ## v2.3.0
 
-Not tagged yet: the tag waits for the owner's word. Synced with the source project's workflow of 2026-12-08 to 2026-12-09.
+Tagged v2.3.0 on 2026-12-09. Synced with the source project's workflow of 2026-12-08 to 2026-12-09.
 
 ### New
 
@@ -43,6 +43,9 @@ Not tagged yet: the tag waits for the owner's word. Synced with the source proje
   agent's included: spawn a role's agent by name (a big read: `helper`). To turn the gate off, delete
   `.opencode/plugins/spawn-gate.js` and restart OpenCode.
 - Every open deferral in the skill's docs got a row id, or a trigger and an owner.
+- The lane brief and `HANDOVER.md` no longer tell a builder to `git mv` its spec to `done/`: `integrate.py` moves it
+  at the merge, and a spec moved on the branch broke the backlog's link to it before review. A test in
+  `test_integrate_args.py` fails if any doc tells a lane to move it again.
 
 ### Upgrade a project deployed with v2.2.0
 
@@ -86,9 +89,6 @@ Synced with the source project's workflow of 2026-12-03 to 2026-12-08.
 
 - `autodeploy.py` starts its detached deploy without the hook's `GIT_*` variables (`clean_git_env`): a post-merge
   hook in a linked worktree aimed git at that worktree.
-- The lane brief and `HANDOVER.md` no longer tell a builder to `git mv` its spec to `done/`: `integrate.py` moves it
-  at the merge, and a spec moved on the branch broke the backlog's link to it before review. A test in
-  `test_integrate_args.py` fails if any doc tells a lane to move it again.
 
 ### Upgrade a project deployed with v2.1.0
 
