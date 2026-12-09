@@ -11,6 +11,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import vaultify  # noqa: E402
 import vault_yaml as Y  # noqa: E402
+import vault_git  # noqa: E402
 
 FILES = {
     "AGENTS.md": "# Agents\n\nRead the docs.\n",
@@ -41,7 +42,7 @@ def edit(p, old, new):
 
 
 @unittest.skipIf(shutil.which("git") is None, "git is not installed")
-class Merge(unittest.TestCase):
+class Vault(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp, True)
@@ -64,6 +65,8 @@ class Merge(unittest.TestCase):
     def warnings(self):
         return [l for l in self.hub().splitlines() if l.startswith("> [!warning]")]
 
+
+class Merge(Vault):
     def test_a_clean_merge_keeps_your_line_and_gets_the_new_one(self):
         self.build()
         self.assertEqual((self.vault / ".vaultify/base" / NOTE).read_bytes(), self.note.read_bytes())   # every write has a base
@@ -200,7 +203,44 @@ class Merge(unittest.TestCase):
         self.assertTrue(self.note.is_file())                                            # your own file now: never deleted
 
 
-class Base(Merge):
+class Git(Vault):
+    """The vault's own repo (`vault_git.py`, `--git on`): your edits are committed before a build, the build after; a build
+    that died is labelled `build-partial` by the next one."""
+
+    def log(self):
+        return vault_git.git(self.vault, "log", "--format=%s").stdout.split("\n")[:-1]
+
+    def test_your_edits_are_committed_before_the_build_and_the_build_after(self):
+        code, out = call("--src", str(self.src), "--vault", str(self.vault), "--git", "on")
+        self.assertEqual((code, out["git"][0]), (0, "clean"))
+        (self.vault / "mine.md").write_text("your note\n", encoding="utf-8")
+        call("--src", str(self.src), "--vault", str(self.vault), "--git", "on")
+        log = self.log()
+        i = next(i for i, m in enumerate(log) if m.startswith("edits "))     # a minute's tick may add a `build` on top
+        self.assertEqual(log[i + 1:], ["build src", "vault repo (tools/vault/vault_git.py)"])
+        self.assertEqual(vault_git.git(self.vault, "show", "--name-only", "--format=", f"HEAD~{i}").stdout.split(), ["mine.md"])
+        self.assertNotIn("git", self.build()[1])                                            # --src: off by default
+        self.assertIn("Now.md", (self.vault / ".gitignore").read_text(encoding="utf-8"))
+
+    def test_a_build_that_died_is_committed_as_build_partial_by_the_next(self):
+        class Dies(vaultify.Sync):
+            def put(self, rel, data):
+                if rel == vaultify.HUB:
+                    raise RuntimeError("died at the hub")
+                return super().put(rel, data)
+        real, vaultify.Sync = vaultify.Sync, Dies
+        try:
+            with self.assertRaises(RuntimeError):
+                call("--src", str(self.src), "--vault", str(self.vault), "--git", "on")
+        finally:
+            vaultify.Sync = real
+        code, out = call("--src", str(self.src), "--vault", str(self.vault), "--git", "on")
+        self.assertTrue(code == 0 and not any(s.startswith("error") for s in out["git"]))
+        self.assertEqual([m.split(" ")[0] for m in self.log()], ["build", "build-partial", "vault"])
+        self.assertFalse((self.vault / vault_git.PARTIAL).exists())
+
+
+class Base(Vault):
     """A `*.base` merges by meaning (`vault_yaml.py`): Obsidian's rewrite is no edit; a key both sides changed is named."""
     REL = "Batches.base"
 

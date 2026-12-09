@@ -62,8 +62,11 @@ id links its batch note. The full grammar and what counts as a miss: the vault R
 
 You may edit any note or view. The next build merges the new version into yours 3-way (`vault_merge.py`, against the
 copy it last wrote, kept in `.vaultify/base/`). Both sides changed the same lines: a **conflict**, your file kept, the
-new one parked in `.vaultify/conflicts/`, the hub warns; `vaultify.py --resolve <path>` takes it back. A `.base` file
-you make yourself is never touched.
+new one parked in `.vaultify/conflicts/`, the hub warns; `vaultify.py --resolve <path>` takes it back. A built `.base` merges by meaning (`vault_yaml.py`): Obsidian's
+rewrite of it is no edit; a key both sides changed is a conflict, named in `vault-alert.json`'s `clashes`. A `.base`
+file you make yourself is never touched. The vault keeps its own local git (`vault_git.py`, never pushed): your edits
+are committed before each build (`edits <time>`), the build after (`build <rev>`), so a change Obsidian writes over a
+build can be discarded; `--git off` skips it.
 
 ## A project whose events are not merges
 

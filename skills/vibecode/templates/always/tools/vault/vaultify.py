@@ -34,6 +34,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))              # `python3 -I` leaves the script's folder off sys.path
+import vault_git  # noqa: E402
 from vault_merge import NO_WINDOW, Sync, alert, alert_path, callout, h12, resolve as take_back, stable   # noqa: E402,F401
 
 HUB, NOW = "index.md", "Now.md"
@@ -434,6 +435,8 @@ def main(argv=None) -> int:
     ap.add_argument("--logs", action="append", metavar="PATH",
                     help="a local log file or folder (repeatable; replaces the default .work/coordinator-log.md, .work/log/)")
     ap.add_argument("--resolve", metavar="PATH", help="a conflict merged by hand: take the file back (`.vaultify/conflicts/`)")
+    ap.add_argument("--git", choices=("auto", "on", "off"), default="auto",
+                    help="commits in the vault's own repo, vault_git.py (auto: on, off with --src)")
     ap.add_argument("--mesh", choices=("auto", "on", "off"), default="auto",
                     help="the knowledge map's notes in <vault>/mesh/, `kmap.py export --rev` (auto: on, off with --src)")
     a = ap.parse_args(argv)  # an unknown argument exits 2
@@ -464,6 +467,10 @@ def main(argv=None) -> int:
         if last.get("rev") == rev and last.get("tool") == tool and last.get("logs", "") == logs:
             print(json.dumps({"rev": rev, "skipped": True, "written": 0, "misses": 0}))
             return 1 if alert_path(vault).is_file() else 0
+    use_git = a.git == "on" or a.git == "auto" and not a.src
+    snaps = [vault_git.edits(vault)] if use_git else []     # your edits and the app's flushes, before this build's
+    if use_git:
+        vault_git.begin(vault)                              # a crash from here on: the next snap says `build-partial`
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(a.src) if a.src else Path(tmp)
         if not a.src:
@@ -482,6 +489,8 @@ def main(argv=None) -> int:
     state.write_text(json.dumps({"rev": rev, "tool": tool, "logs": logs}) + "\n", encoding="utf-8")
     alert(vault, rev, sync.conflicts, b.miss, sync.clashes)
     meshed = mesh(a.repo, rev, vault) if a.mesh == "on" or a.mesh == "auto" and not a.src else None
+    if use_git:
+        snaps.append(vault_git.done(vault, f"build {rev}"))
     for kind, items in (("miss", b.miss), ("conflict", sync.conflicts), ("log-miss", b.log_miss)):
         for x in items[:8]:
             print(f"{kind}: {x}", file=sys.stderr)
@@ -489,7 +498,7 @@ def main(argv=None) -> int:
                       "written": sync.written, "merged": sync.merged, "conflicts": len(sync.conflicts),
                       "deleted": sync.deleted, "misses": len(b.miss), "batches": len(b.batches),
                       "log_events": sum(b.log_count.values()), "log_misses": len(b.log_miss),
-                      **({"mesh": meshed} if meshed else {})}))
+                      **({"git": snaps} if use_git else {}), **({"mesh": meshed} if meshed else {})}))
     return 1 if b.miss or sync.conflicts else 0
 
 
