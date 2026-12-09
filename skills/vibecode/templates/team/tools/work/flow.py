@@ -10,6 +10,10 @@ python3 -I -X utf8 tools/work/flow.py <verb> ...
   prompt lane|review|integrate|resume <id> [sha] [--focus "<text>"]
                                        the spawn prompt from `tools/work/flow-templates/<kind>.md` and the facts of git
                                        and `.work`; a fact not found prints as `<fill: ...>` and is named on stderr
+  broadcast "<msg>"                    one prompt per live lane (the coordinator's children, `coord-beat.py`: busy,
+                                       quiet under STEP_H, or its branch's gate live), from
+                                       `flow-templates/broadcast.md`: a change to how lanes gate, wait or lock reaches
+                                       every live lane the same turn
 Exit 0; 1 a prompt with a fact to fill or no in-flight branch; 2 usage.
 """
 import sys
@@ -21,10 +25,11 @@ import datetime, importlib.util, re, sqlite3, subprocess, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-VERBS = ("note", "status", "prompt")
+VERBS = ("note", "status", "prompt", "broadcast")
 KINDS = ("lane", "review", "integrate", "resume")
 QUIET = ("main",)                            # branches that are no batch
 FRESH_H = 48                                 # `status` without an id: branches with a commit this recent
+STEP_H = 1                                   # `broadcast`: an idle lane quiet less than this is between two steps
 FILL = re.compile(r"<fill: [^>]+>")
 sys.path.insert(0, str(HERE))  # `-I` leaves it off
 import merge_gate  # noqa: E402
@@ -207,6 +212,52 @@ def prompt(kind: str, f: dict, focus: str = "") -> str:
     return re.sub(r"\n{3,}", "\n\n", out).strip() + "\n"
 
 
+# --- broadcast ---------------------------------------------------------------------------------------------------
+
+def gate_live(work: Path, sha: str) -> bool:
+    """A gate of `sha` is running (`merge_gate.live`): its lane idles on the gate's wait for hours, yet is live."""
+    return (work / "ci").is_dir() and merge_gate.live(work / "ci", sha)
+
+
+def branch_of(title: str, trees: list[dict]) -> dict | None:
+    """The worktree whose branch is a whole `token` of a session title."""
+    return next((w for w in trees if token(w["branch"], title)), None)
+
+
+def broadcast(repo, work: Path, msg: str, kids: list[tuple] | None = None, now: float | None = None,
+              live=None) -> list[str]:
+    """`msg` as one prompt per live lane. `kids`: coord-beat's `children` of the coordinator ((id, title, updated ms,
+    busy, outcome)); a lane is live when busy, quiet under `STEP_H`, or its branch's gate is live. A lane whose branch
+    is `merged` is done; an idle one with no live gate is marked `maybe done` (a retired session costs a turn of its
+    whole context)."""
+    now = now or time.time()
+    if kids is None:
+        beat = load("coord_beat", HERE / "coord-beat.py")
+        db = beat.opencode_db()
+        parent = beat.pick_parent(None, beat.top_sessions(), db, work)
+        kids = (beat.children(db, parent) if parent else None) or []
+    live = live or (lambda sha: gate_live(work, sha))
+    trees = [w for w in worktrees(repo) if w.get("branch") and w["branch"] not in QUIET]
+    text = (HERE / "flow-templates" / "broadcast.md").read_text(encoding="utf-8")
+    blocks = []
+    for sid, title, updated, busy, _ in kids:
+        tree = branch_of(title, trees)
+        if tree and merged(repo, tree["branch"], tree["head"]):
+            continue
+        gate = live(tree["head"]) if tree else False
+        if not (busy or now - updated / 1000 < STEP_H * 3600 or gate):
+            continue
+        branch = tree["branch"] if tree else "<your branch>"
+        maybe = "" if busy or gate else f" (quiet {ago(updated / 1000, now)}, maybe done)"
+        blocks += [f"--- {sid} {title}{maybe}", text.format(
+            time=time.strftime("%H:%M", time.localtime(now)), msg=msg, lane=sid, title=title, branch=branch,
+            gate=("live" if gate else "not live") if tree else "unknown").strip()]
+    if not blocks:
+        return ["broadcast: no live lane"]
+    return [f"broadcast: {len(blocks) // 2} lane(s); send each block to its session id (the subagent tool's "
+            "sessionID), all in one turn"] + blocks
+
+
 def main(argv: list[str]) -> int:
     if not argv or argv[0] not in VERBS:
         print(__doc__.strip(), file=sys.stderr)
@@ -230,6 +281,12 @@ def main(argv: list[str]) -> int:
         rows = status(repo, work, rest[0] if rest else "")
         print("\n".join(rows) or f"status: no in-flight branch{' matching ' + rest[0] if rest else ''}")
         return 0 if rows else 1
+    if verb == "broadcast":
+        if len(rest) != 1:
+            print('usage: flow.py broadcast "<msg>"', file=sys.stderr)
+            return 2
+        print("\n".join(broadcast(repo, work, rest[0])))
+        return 0
     if len(rest) not in (2, 3) or rest[0] not in KINDS:
         print(f"usage: flow.py prompt {'|'.join(KINDS)} <id> [sha] [--focus \"<text>\"]", file=sys.stderr)
         return 2
