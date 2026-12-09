@@ -9,6 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import vaultify  # noqa: E402
+import vault_props as vq  # noqa: E402
 from vault_props import area_map, areas_of, cause_refs  # noqa: E402
 
 ARCH = ("# Architecture\n\n## Layout\n\n| Path | What lives there |\n|---|---|\n| `src/ui/` | the screens |\n"
@@ -79,8 +80,16 @@ class Build(unittest.TestCase):
                               env=self.env, timeout=60).stdout.strip()
 
     def test_a_merge_entry_names_its_cause_as_links_and_the_docs_alone_give_no_land(self):
+        """Its report part too (integrate.py's `docs/reports/built.md`): a heading starting with the id, its link to
+        the doc alone when the heading holds a character a link cannot; `alphabet` is not `alpha`, the archive is out."""
         vault = self.tmp / "v"
-        code, out, err = call("--src", str(put(self.tmp / "src", FILES)), "--vault", str(vault))
+        reports = {"docs/reports/built.md": "# Reports\n\n## alphabet soup\n\n## alpha the first\n\nx\n\n## `beta`: done\n",
+                   "docs/reports/archive/old.md": "# Old\n\n## gamma\n"}
+        code, out, err = call("--src", str(put(self.tmp / "src", {**FILES, **reports})), "--vault", str(vault))
+        self.assertEqual([front(vault, f"batches/{b}.md")[0].get("report") for b in ("alpha", "beta")],
+                         [["[[docs/reports/built#alpha the first]]"], ["[[docs/reports/built]]"]])
+        self.assertIsNone(vq.report_head("gamma", {"docs/reports/archive/old.md": reports["docs/reports/archive/old.md"]}))
+        self.assertIn("**Report:** [[docs/reports/built#alpha the first]]", front(vault, "batches/alpha.md")[1])
         self.assertEqual((code, out["misses"], out["dangling"]), (0, 0, 0), err)
         p, body = front(vault, "batches/alpha.md")
         self.assertEqual(p["from"], ["[[batches/beta]]", "[[docs/QUESTIONS]]", "Owner 2026-11-21"])

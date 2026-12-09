@@ -1,6 +1,7 @@
 """A batch note's cheap properties (`merge-cause`), from the docs and git alone: its cause (`from`, its MERGES entry's
 **From:**), the code areas, docs and files its land on main touched, the land's base, and the other batches its
-commits or MERGES text name (`related`). The land comes from `vault_source.lands`; a build from `--src` has none.
+commits or MERGES text name (`related`), its report part (`report`). The land comes from `vault_source.lands`; a
+build from `--src` has none.
 Stdlib only."""
 import re
 
@@ -11,6 +12,7 @@ REF = re.compile(r'`(docs/[\w./-]+?\.md(?:#\d+)?)`|`([A-Za-z0-9][A-Za-z0-9-]*)`|
 TICKED = re.compile(r"`([a-z0-9][a-z0-9-]+)`")
 MAP_COLS = ("File", "File or folder", "Where", "Path")     # a code map's column of files and folders
 FILES_KEPT = 40                    # a note lists this many changed paths at most; `files_n` counts them all
+BAD_HEAD = re.compile(r"[|#^\[\]:%]")  # a heading a wikilink cannot point into: the link names the doc alone
 
 
 def area_map(texts: dict) -> list:
@@ -70,6 +72,17 @@ def related(bid, texts, known, skip) -> list:
     return out
 
 
+def report_head(bid, texts):
+    """The first report part (a `## ` heading of `docs/reports/*.md` but the archive, newest file name first) whose
+    heading starts with the id: (doc, heading), else None. `integrate.py` appends each report so."""
+    pat = re.compile(rf"^`?{re.escape(bid)}`?(?![\w-])")
+    for doc in sorted((d for d in texts if d.startswith("docs/reports/") and "/archive/" not in d), reverse=True):
+        for h in re.findall(r"^## (.+?)\s*$", texts[doc], re.M):
+            if pat.match(h):
+                return doc, h
+    return None
+
+
 def linker(known, out):
     """A backticked ref -> its note's link when the vault has it (a batch, a mirrored doc), else as written."""
     def link(ref):
@@ -81,9 +94,10 @@ def linker(known, out):
     return link
 
 
-def cheap(bid, entry, land, known, out, amap):
+def cheap(bid, entry, land, known, out, amap, reports=None):
     """(properties, body lines) of a batch note. `entry`: its MERGES entry's fields (`From`, `text`); `land`: its
-    `lands` record (`files`, `base`, `ids`) or {}; `known`: every batch id; `out`: the build's notes so far."""
+    `lands` record (`files`, `base`, `ids`) or {}; `known`: every batch id; `out`: the build's notes so far;
+    `reports`: {`docs/reports/*.md`: its text}."""
     link = linker(known, out)
     cause = cause_refs(entry.get("From"))
     files = sorted(land.get("files", []))
@@ -93,7 +107,11 @@ def cheap(bid, entry, land, known, out, amap):
              "docs": [link(f"`{f}`") for f in files if f.endswith(".md") and f in out] or None,
              "files": files[:FILES_KEPT] or None, "files_n": len(files) or None,
              "related": [link(f"`{i}`") for i in rel] or None, "base": land.get("base")}
+    head = report_head(bid, reports or {})
+    if head:
+        doc, h = head
+        props["report"] = [f"[[{doc[:-3]}]]" if BAD_HEAD.search(h) else f"[[{doc[:-3]}#{h}]]"]
     lines = ["**From:** " + re.sub(r"`[^`\n]+`", lambda m: link(m.group(0)), entry["From"])] if entry.get("From") else []
-    for k, key in (("Areas", "areas"), ("Docs", "docs"), ("Related", "related")):
-        lines += [f"**{k}:** " + ", ".join(props[key])] if props[key] else []
+    for k, key in (("Areas", "areas"), ("Docs", "docs"), ("Related", "related"), ("Report", "report")):
+        lines += [f"**{k}:** " + ", ".join(props[key])] if props.get(key) else []
     return props, lines
