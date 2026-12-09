@@ -29,8 +29,21 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 - **One default Try.** `tools/work/cause.py` `try_in(batch, tree, main)`: the spec's `**Try:**`
   (`docs/specs/<id>.md`, then `done/`), else the newest report's Try it. `gate.py ship` and `merge-log.py` both ask
   it, so a spec-only Try ships (before, `gate.py ship` read the report only and refused `NO TRY`).
+- **Telemetry and cost from the source project,** each tool with its line in the new "Telemetry, cost" section of
+  `docs/workflow/tools.md`. `cost.py` counts only a window's own requests (`role_data.window_spend`: compactions, the
+  $ split, `--verify`). `role-telemetry.py` sorts calls by `telemetry_rules.py` (new) and flags each session's costly
+  habits (`telemetry_sessions.py`) and its step columns. `keepwarm.py --role <role>` lists this project's live
+  sessions of a role before a product lead's or an architect's spawn.
 
 ### Changed or broken
+
+- **A spawned session is the coordinator only by its `agent`** (`role_data.role_of` takes the parent; `reads.py`
+  passes it). A brief or title says "coordinator" only anchored: `You are the [new] coordinator`, a title starting
+  `Coordinator`; a brief naming `coordinator.md` or `coordinator-now` no longer makes one. New role: `researcher`.
+- `role-telemetry.py`'s `doc-whole-read` fires only on a doc the kit searches (DECISIONS, QUESTIONS, ROADMAP,
+  MEASUREMENTS, MERGES), no longer on any doc read whole.
+- **Two more refusals with the fix:** no `tools/work/model-prices.json` (`no price file <path>`, never priced $0); no
+  `opencode` on PATH for `cache-ttl.py`, `tokens-since.py` and `role_data.py prices`.
 
 - **New refusals,** each with nothing merged or written:
   - `integrate.py` `MAIN TREE CHANGED`: another session's staged change, or an unstaged one on a file the merge writes.
@@ -99,6 +112,12 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 9. Merge `docs/HANDOVER.md` steps 4 and 5 and the head of `docs/DECISIONS.md`. Team: merge step 2 and 5 of
    `docs/workflow/integrator-brief.md`, `docs/workflow/lane-more.md` section 4, `docs/workflow/coordinator-more.md`
    ("Decision numbers") and `tools/work/flow-templates/resume.md`.
+10. **Take these together:** `tools/work/role_data.py`, `role-telemetry.py`, `telemetry_rules.py` (new),
+   `telemetry_sessions.py`, `cost.py`, `reads.py`, `keepwarm.py`, `cache-ttl.py`, `tokens-since.py`, and the "Telemetry,
+   cost" section of `docs/workflow/tools.md`. `role-telemetry.py` imports `telemetry_rules`; `cost.py` needs
+   `role_data.window_spend`; `reads.py` passes `role_of` a 4th argument. One alone fails with `ImportError`,
+   `AttributeError` or `TypeError`. Then their tests: `tools/work/tests/test_role_telemetry.py`, `test_cost.py`,
+   `test_reads.py`, `test_keepwarm.py`, `test_role_value.py`, `test_opencode_calls.py`.
 
 ## v2.3.0
 
