@@ -543,6 +543,20 @@ class TryOf(Base):
                 self.assertEqual(gate.try_of("b1", tree, self.main), want)
 
 
+class MissingSetting(Base):
+    """`docs/workflow/tools.md`'s adapt settings: one missing says the fix, never a silent pass."""
+
+    def test_each_missing_setting_names_its_fix(self):
+        import autodeploy
+        logs = self.main / ".work" / "ci" / "x"
+        part = lambda: gate.run_part({"name": "unit", "cmd": " "}, {**self.config, "name": "pc"}, self.main, logs, "a" * 40)
+        for name, got, want in (("a part's cmd", lambda: part()["error"], "no cmd in tools/ci/ci.json"),
+                                ("ship.deploy", lambda: autodeploy.off({"autodeploy": True, "ship": {"deploy": ""}}),
+                                 "no ship.deploy in tools/ci/ci.json")):
+            with self.subTest(name):
+                self.assertIn(want, got())
+
+
 class Commands(unittest.TestCase):
     def test_printable_on_a_cp1252_console(self):
         class Cp1252:

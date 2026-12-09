@@ -8,3 +8,10 @@ One line per tool: **ready as is**, or **adapt:** the keys, paths or commands to
 - `tools/work/merge-log.py`: writes the merge's entry in `docs/MERGES.md` (what, up, Try, cause, recall); `gate.py ship` runs it · **ready as is**: the kit's `docs/MERGES.md` holds its marker line (a file without it is refused, naming the line). With no `tools/kmap/kmap.py` the entry has no `Recall:` bullet.
 - `tools/work/cause.py`: the one reader of a batch's `.work/<id>/` for the two above (the newest report, its cause, its Try, `RELATIVE TRY`) · **ready as is**: needs `tools/kmap/kmap_parse.py`, which the kit ships.
 - `tools/work/merge_text.py`: the text rules of a merge (decision tokens, DECISIONS rows, the archives) for `integrate.py` · **ready as is**.
+
+## The gate
+
+- `tools/ci/gate.py`: gates a sha on a clean checkout (one status line, a verdict a merge trusts), queues gates in `gate_slots`, stops a branch's older gate, prechecks in seconds, and ships (`ship`: merge log, push, deploy) · **adapt:** each part's `cmd` in `tools/ci/ci.json` (the bootstrap batch sets it; also `paths`, `junit`, `timeout`); optional: `ship.deploy` and `ship.health` (a redeploy and its URL), `precheck` (a check of seconds), `tools/ci/floor.txt`, this machine's `.work/ci/machine.json`. Check: `python3 -I tools/ci/gate.py run HEAD` ends `GREEN`; a part with no `cmd` is `ERROR` with `no cmd in tools/ci/ci.json (the bootstrap batch sets it)`.
+- `tools/ci/lock.py`: one run at a time of a shared test stack for a hand run (`lock.py <name> <who> -- <command>`), the same `.work/<name>.lock` the gate's `lock` parts take · **ready as is**.
+- `tools/ci/autodeploy.py`: redeploys the owner's app each time `main` moves, so an unshipped merge still runs a minute later · **adapt** (opt-in per machine): `"autodeploy": true` in `.work/ci/machine.json` and `ship.deploy` in `tools/ci/ci.json`. Check: `python3 -I tools/ci/autodeploy.py status`; on with no `ship.deploy` it says `deploy: off (no ship.deploy in tools/ci/ci.json)`.
+- `tools/ci/known-reds.json`: the reds a merge may carry, each with its `docs/QUESTIONS.md` row · **ready as is** (empty; whoever ships a new flake lists it).
