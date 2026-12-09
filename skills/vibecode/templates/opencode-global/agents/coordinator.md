@@ -21,6 +21,97 @@ permissions:  # the project coordinator's (tools/work/roles.json `coordinator`),
   - {action: "edit", resource: "*/.work/*", effect: allow}
   - {action: "edit", resource: "*vibecode-answers.json", effect: allow}  # the setup's answers file (SKILL.md)
   - {action: "edit", resource: "*..*", effect: deny}  # no climbing out of an allowed folder
+  - {action: "shell", resource: "git rm *", effect: deny}  # no `git rm`: the coordinator never deletes a tracked file
+  - {action: "shell", resource: "git rm", effect: deny}
+  - {action: "shell", resource: "* git rm *", effect: deny}
+  - {action: "shell", resource: "* git rm", effect: deny}
+  - {action: "shell", resource: "git -C * rm *", effect: deny}
+  - {action: "shell", resource: "git -C * rm", effect: deny}
+  - {action: "shell", resource: "* git -C * rm *", effect: deny}
+  - {action: "shell", resource: "* git -C * rm", effect: deny}
+  - {action: "shell", resource: "Remove-Item *", effect: deny}  # no file delete outside `.work/` and the OS temp folder: a live run (2026-12-09) removed `.gitattributes`, `.gitignore` and `AGENTS.md` one by one
+  - {action: "shell", resource: "Remove-Item", effect: deny}
+  - {action: "shell", resource: "* Remove-Item *", effect: deny}
+  - {action: "shell", resource: "* Remove-Item", effect: deny}
+  - {action: "shell", resource: "remove-item *", effect: deny}
+  - {action: "shell", resource: "remove-item", effect: deny}
+  - {action: "shell", resource: "* remove-item *", effect: deny}
+  - {action: "shell", resource: "* remove-item", effect: deny}
+  - {action: "shell", resource: "ri *", effect: deny}
+  - {action: "shell", resource: "ri", effect: deny}
+  - {action: "shell", resource: "* ri *", effect: deny}
+  - {action: "shell", resource: "* ri", effect: deny}
+  - {action: "shell", resource: "rm *", effect: deny}
+  - {action: "shell", resource: "rm", effect: deny}
+  - {action: "shell", resource: "* rm *", effect: deny}
+  - {action: "shell", resource: "* rm", effect: deny}
+  - {action: "shell", resource: "rmdir *", effect: deny}
+  - {action: "shell", resource: "rmdir", effect: deny}
+  - {action: "shell", resource: "* rmdir *", effect: deny}
+  - {action: "shell", resource: "* rmdir", effect: deny}
+  - {action: "shell", resource: "rd *", effect: deny}
+  - {action: "shell", resource: "rd", effect: deny}
+  - {action: "shell", resource: "* rd *", effect: deny}
+  - {action: "shell", resource: "* rd", effect: deny}
+  - {action: "shell", resource: "del *", effect: deny}
+  - {action: "shell", resource: "del", effect: deny}
+  - {action: "shell", resource: "* del *", effect: deny}
+  - {action: "shell", resource: "* del", effect: deny}
+  - {action: "shell", resource: "erase *", effect: deny}
+  - {action: "shell", resource: "erase", effect: deny}
+  - {action: "shell", resource: "* erase *", effect: deny}
+  - {action: "shell", resource: "* erase", effect: deny}
+  - {action: "shell", resource: "*::Delete(*", effect: deny}  # no .NET delete either (`[IO.File]::Delete`, `[IO.Directory]::Delete`)
+  - {action: "shell", resource: "Remove-Item .work/*", effect: allow}  # a lock, a pid or a scratch file under `.work/` or the OS temp folder (a `\` reads as `/`)
+  - {action: "shell", resource: "Remove-Item -Force .work/*", effect: allow}
+  - {action: "shell", resource: "Remove-Item -f .work/*", effect: allow}
+  - {action: "shell", resource: "Remove-Item $env:TEMP/*", effect: allow}
+  - {action: "shell", resource: "Remove-Item -Force $env:TEMP/*", effect: allow}
+  - {action: "shell", resource: "Remove-Item -f $env:TEMP/*", effect: allow}
+  - {action: "shell", resource: "Remove-Item $env:TMP/*", effect: allow}
+  - {action: "shell", resource: "Remove-Item -Force $env:TMP/*", effect: allow}
+  - {action: "shell", resource: "Remove-Item -f $env:TMP/*", effect: allow}
+  - {action: "shell", resource: "Remove-Item /tmp/*", effect: allow}
+  - {action: "shell", resource: "Remove-Item -Force /tmp/*", effect: allow}
+  - {action: "shell", resource: "Remove-Item -f /tmp/*", effect: allow}
+  - {action: "shell", resource: "Remove-Item $TMPDIR/*", effect: allow}
+  - {action: "shell", resource: "Remove-Item -Force $TMPDIR/*", effect: allow}
+  - {action: "shell", resource: "Remove-Item -f $TMPDIR/*", effect: allow}
+  - {action: "shell", resource: "Remove-Item C:/Users/*/AppData/Local/Temp/*", effect: allow}
+  - {action: "shell", resource: "Remove-Item -Force C:/Users/*/AppData/Local/Temp/*", effect: allow}
+  - {action: "shell", resource: "Remove-Item -f C:/Users/*/AppData/Local/Temp/*", effect: allow}
+  - {action: "shell", resource: "rm .work/*", effect: allow}
+  - {action: "shell", resource: "rm -Force .work/*", effect: allow}
+  - {action: "shell", resource: "rm -f .work/*", effect: allow}
+  - {action: "shell", resource: "rm $env:TEMP/*", effect: allow}
+  - {action: "shell", resource: "rm -Force $env:TEMP/*", effect: allow}
+  - {action: "shell", resource: "rm -f $env:TEMP/*", effect: allow}
+  - {action: "shell", resource: "rm $env:TMP/*", effect: allow}
+  - {action: "shell", resource: "rm -Force $env:TMP/*", effect: allow}
+  - {action: "shell", resource: "rm -f $env:TMP/*", effect: allow}
+  - {action: "shell", resource: "rm /tmp/*", effect: allow}
+  - {action: "shell", resource: "rm -Force /tmp/*", effect: allow}
+  - {action: "shell", resource: "rm -f /tmp/*", effect: allow}
+  - {action: "shell", resource: "rm $TMPDIR/*", effect: allow}
+  - {action: "shell", resource: "rm -Force $TMPDIR/*", effect: allow}
+  - {action: "shell", resource: "rm -f $TMPDIR/*", effect: allow}
+  - {action: "shell", resource: "rm C:/Users/*/AppData/Local/Temp/*", effect: allow}
+  - {action: "shell", resource: "rm -Force C:/Users/*/AppData/Local/Temp/*", effect: allow}
+  - {action: "shell", resource: "rm -f C:/Users/*/AppData/Local/Temp/*", effect: allow}
+  - {action: "shell", resource: "Remove-Item * * *", effect: deny}  # one path per delete and no `..`: an allowed place never carries another path
+  - {action: "shell", resource: "Remove-Item *,*", effect: deny}
+  - {action: "shell", resource: "Remove-Item .* *", effect: deny}
+  - {action: "shell", resource: "Remove-Item $* *", effect: deny}
+  - {action: "shell", resource: "Remove-Item /* *", effect: deny}
+  - {action: "shell", resource: "Remove-Item C:* *", effect: deny}
+  - {action: "shell", resource: "Remove-Item *..*", effect: deny}
+  - {action: "shell", resource: "rm * * *", effect: deny}
+  - {action: "shell", resource: "rm *,*", effect: deny}
+  - {action: "shell", resource: "rm .* *", effect: deny}
+  - {action: "shell", resource: "rm $* *", effect: deny}
+  - {action: "shell", resource: "rm /* *", effect: deny}
+  - {action: "shell", resource: "rm C:* *", effect: deny}
+  - {action: "shell", resource: "rm *..*", effect: deny}
   - {action: "shell", resource: "Remove-Item -r*", effect: deny}  # no recursive delete: a live run deleted the kit it had just deployed
   - {action: "shell", resource: "Remove-Item * -r*", effect: deny}
   - {action: "shell", resource: "* Remove-Item -r*", effect: deny}

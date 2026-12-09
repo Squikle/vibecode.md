@@ -757,7 +757,264 @@
           ]
         },
         "edit_why": "the coordinator never touches code: docs, Markdown and .work only (a live run wrote the app)",
+        "git_deny": [
+          "rm"
+        ],
+        "git_why": "no `git rm`: the coordinator never deletes a tracked file",
+        "word_deny": [
+          [
+            "Remove-Item",
+            "no file delete outside `.work/` and the OS temp folder: a live run (2026-12-09) removed `.gitattributes`, `.gitignore` and `AGENTS.md` one by one"
+          ],
+          "remove-item",
+          "ri",
+          "rm",
+          "rmdir",
+          "rd",
+          "del",
+          "erase"
+        ],
         "shell_deny": [
+          [
+            "*::Delete(*",
+            "no .NET delete either (`[IO.File]::Delete`, `[IO.Directory]::Delete`)"
+          ],
+          [
+            "Remove-Item .work/*",
+            "a lock, a pid or a scratch file under `.work/` or the OS temp folder (a `\\` reads as `/`)",
+            "allow"
+          ],
+          [
+            "Remove-Item -Force .work/*",
+            "",
+            "allow"
+          ],
+          [
+            "Remove-Item -f .work/*",
+            "",
+            "allow"
+          ],
+          [
+            "Remove-Item $env:TEMP/*",
+            "",
+            "allow"
+          ],
+          [
+            "Remove-Item -Force $env:TEMP/*",
+            "",
+            "allow"
+          ],
+          [
+            "Remove-Item -f $env:TEMP/*",
+            "",
+            "allow"
+          ],
+          [
+            "Remove-Item $env:TMP/*",
+            "",
+            "allow"
+          ],
+          [
+            "Remove-Item -Force $env:TMP/*",
+            "",
+            "allow"
+          ],
+          [
+            "Remove-Item -f $env:TMP/*",
+            "",
+            "allow"
+          ],
+          [
+            "Remove-Item /tmp/*",
+            "",
+            "allow"
+          ],
+          [
+            "Remove-Item -Force /tmp/*",
+            "",
+            "allow"
+          ],
+          [
+            "Remove-Item -f /tmp/*",
+            "",
+            "allow"
+          ],
+          [
+            "Remove-Item $TMPDIR/*",
+            "",
+            "allow"
+          ],
+          [
+            "Remove-Item -Force $TMPDIR/*",
+            "",
+            "allow"
+          ],
+          [
+            "Remove-Item -f $TMPDIR/*",
+            "",
+            "allow"
+          ],
+          [
+            "Remove-Item C:/Users/*/AppData/Local/Temp/*",
+            "",
+            "allow"
+          ],
+          [
+            "Remove-Item -Force C:/Users/*/AppData/Local/Temp/*",
+            "",
+            "allow"
+          ],
+          [
+            "Remove-Item -f C:/Users/*/AppData/Local/Temp/*",
+            "",
+            "allow"
+          ],
+          [
+            "rm .work/*",
+            "",
+            "allow"
+          ],
+          [
+            "rm -Force .work/*",
+            "",
+            "allow"
+          ],
+          [
+            "rm -f .work/*",
+            "",
+            "allow"
+          ],
+          [
+            "rm $env:TEMP/*",
+            "",
+            "allow"
+          ],
+          [
+            "rm -Force $env:TEMP/*",
+            "",
+            "allow"
+          ],
+          [
+            "rm -f $env:TEMP/*",
+            "",
+            "allow"
+          ],
+          [
+            "rm $env:TMP/*",
+            "",
+            "allow"
+          ],
+          [
+            "rm -Force $env:TMP/*",
+            "",
+            "allow"
+          ],
+          [
+            "rm -f $env:TMP/*",
+            "",
+            "allow"
+          ],
+          [
+            "rm /tmp/*",
+            "",
+            "allow"
+          ],
+          [
+            "rm -Force /tmp/*",
+            "",
+            "allow"
+          ],
+          [
+            "rm -f /tmp/*",
+            "",
+            "allow"
+          ],
+          [
+            "rm $TMPDIR/*",
+            "",
+            "allow"
+          ],
+          [
+            "rm -Force $TMPDIR/*",
+            "",
+            "allow"
+          ],
+          [
+            "rm -f $TMPDIR/*",
+            "",
+            "allow"
+          ],
+          [
+            "rm C:/Users/*/AppData/Local/Temp/*",
+            "",
+            "allow"
+          ],
+          [
+            "rm -Force C:/Users/*/AppData/Local/Temp/*",
+            "",
+            "allow"
+          ],
+          [
+            "rm -f C:/Users/*/AppData/Local/Temp/*",
+            "",
+            "allow"
+          ],
+          [
+            "Remove-Item * * *",
+            "one path per delete and no `..`: an allowed place never carries another path"
+          ],
+          [
+            "Remove-Item *,*",
+            ""
+          ],
+          [
+            "Remove-Item .* *",
+            ""
+          ],
+          [
+            "Remove-Item $* *",
+            ""
+          ],
+          [
+            "Remove-Item /* *",
+            ""
+          ],
+          [
+            "Remove-Item C:* *",
+            ""
+          ],
+          [
+            "Remove-Item *..*",
+            ""
+          ],
+          [
+            "rm * * *",
+            ""
+          ],
+          [
+            "rm *,*",
+            ""
+          ],
+          [
+            "rm .* *",
+            ""
+          ],
+          [
+            "rm $* *",
+            ""
+          ],
+          [
+            "rm /* *",
+            ""
+          ],
+          [
+            "rm C:* *",
+            ""
+          ],
+          [
+            "rm *..*",
+            ""
+          ],
           [
             "Remove-Item -r*",
             "no recursive delete: a live run deleted the kit it had just deployed"

@@ -32,7 +32,8 @@ ALLOWED = {
     "CHANGELOG.md": 16,  # +2: relpath-guard, a Windows-only trap; +1: /digest's time `--windows`
     "docs/archive/optimizations-log.md": 9,
     "S/scripts/tests/test_opencode_load.py": 1,  # USERPROFILE beside HOME: the temp home on every OS
-    "S/scripts/tests/test_first_message.py": 6,  # the delete commands the coordinator refuses, in both shells
+    "S/scripts/tests/test_first_message.py": 13,  # the delete commands the coordinator refuses or runs, both shells
+    "S/scripts/tests/enide-denies.json": 10,  # EnIde's agents' denies: both shells' deletes, python.exe
     "S/scripts/tests/test_parity.py": 1,  # EnIde's python_stub.py, a Windows Store trap, listed as not ported
     "README.md": 7,  # +2: Install's Windows lines (the pwsh heading, its Test-Path), beside the macOS ones; +1: /digest's time windows
     "S/knowledge-and-roles.md": 3,
@@ -78,7 +79,7 @@ ALLOWED = {
     "T/always/tools/work/friction.py": 15,
     "T/always/tools/work/role-telemetry.py": 2,
     "T/always/tools/work/role_data.py": 2,
-    "T/always/tools/work/roles.json": 43,
+    "T/always/tools/work/roles.json": 78,
     "T/always/tools/work/row_ledger.py": 4,
     "T/always/tools/work/telemetry_sessions.py": 3,
     "T/always/tools/work/tests/test_coord_audit.py": 10,
@@ -86,7 +87,7 @@ ALLOWED = {
     "T/always/tools/work/tests/test_friction.py": 25,
     "T/always/tools/work/tests/test_integrate_vault.py": 1,
     "T/always/tools/work/tests/test_opencode_calls.py": 3,
-    "T/always/tools/work/tests/test_role_registry.py": 47,
+    "T/always/tools/work/tests/test_role_registry.py": 48,
     "T/always/tools/work/tests/test_role_telemetry.py": 7,
     "T/always/tools/work/tests/test_role_value.py": 10,
     "T/always/tools/work/tokens-since.py": 2,
@@ -108,9 +109,9 @@ ALLOWED = {
     "T/team/docs/workflow/lane-more.md": 1,
     "T/team/tools/work/coord-audit.py": 3,
     "T/team/dot-opencode/plugins/core-keep.js": 1,
-    "T/team/dot-opencode/agents/coordinator.md": 32,
-    "T/solo/dot-opencode/agents/coordinator.md": 32,
-    "T/opencode-global/agents/coordinator.md": 32,  # the project coordinator's block: both shells' deletes, python.exe
+    "T/team/dot-opencode/agents/coordinator.md": 70,
+    "T/solo/dot-opencode/agents/coordinator.md": 70,
+    "T/opencode-global/agents/coordinator.md": 70,  # the project coordinator's block: both shells' deletes, python.exe
     "T/team/tools/work/coord-beat.py": 4,
     "T/team/tools/work/lane.py": 4,
     "T/team/tools/work/mine.py": 1,                # a session path on a Windows drive, cut like a POSIX one
