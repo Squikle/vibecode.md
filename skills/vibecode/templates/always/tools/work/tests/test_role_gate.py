@@ -1,0 +1,212 @@
+"""`tools/work/role_gate.py`: the check every `subagent` call passes (`roles.py gate`, run by the plugin
+`.opencode/plugins/spawn-gate.js`). One case per rule, each with its passing twin and the fact it logs; the re-judged
+refusals and the 15-minute friction (`--stats`). The CLI cases live in test_role_registry.py.
+`python3 -I -X utf8 -m unittest discover -s tools/work/tests -p test_role_gate.py`."""
+import copy
+import json
+import shutil
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(HERE))
+import role_gate  # noqa: E402
+import roles  # noqa: E402
+
+REG = json.loads((HERE / "roles.json").read_text(encoding="utf-8"))
+for _n, _r in REG["roles"].items():  # the deploy fills the models; here each role has its own, three share the top one
+    _r["model"] = "p/top" if _n in ("architect", "product", "designer") else f"p/{_n}"
+    _r["budget"]["cap_resume"] = _n in ("architect", "product", "designer")
+REG["budget_mode"] = "warn"
+TOP = "p/top#max"
+ASK = 'Asked: the owner 2026-12-03 10:05 "get the designer on it"'
+ASKED = ASK + "\nYou are the designer."
+YES = 'Owner yes: "ok, start the architect on the parity map"'
+
+
+class Facts:
+    """What the database would say: the top-level coordinator `top` and product lead `prod`, the child `kid` of `top`,
+    and other sessions by role and 7-day $."""
+    def __init__(self, spend=None, sessions=None, now=1000, broken=False):
+        self.week, self.size, self.broken = spend, now, broken
+        self.sessions = {"top": ("coordinator", 0), "prod": ("product", 0), "kid": ("builder", 0), **(sessions or {})}
+
+    def may(self, *a):
+        return roles.may(*a, log=lambda _line: None)
+
+    def spend(self):
+        if self.week is None:
+            raise role_gate.NoData("no database")
+        return self.week
+
+    def parent(self, sid):
+        if self.broken:
+            raise RuntimeError("database locked")
+        return {"top": (True, None), "prod": (True, None), "kid": (True, "top")}.get(sid, (False, None))
+
+    def role(self, sid):
+        return self.sessions.get(sid, (None, 0))[0]
+
+    def spent(self, sid, days):
+        return self.sessions.get(sid, (None, 0))[1]
+
+    def now_size(self):
+        return "/main/.work/coordinator-now.md", self.size
+
+
+def call(agent, session=None, caller="kid", prompt="You are a builder lane.", model=None):
+    return {"agent": agent, "session": session, "caller": caller, "prompt": prompt, "model": model}
+
+
+def reg_with(**top):
+    reg = copy.deepcopy(REG)
+    reg.update(top)
+    return reg
+
+
+OVER = {"builder": {"runs": 9, "api": 0.0, "list": 1300.0}}
+OFF = reg_with(roles={**REG["roles"], "builder": {**REG["roles"]["builder"], "mode": "off"}})
+OWN = ("You review one batch. Read docs/workflow/reviewer-brief.md and follow it exactly (read-only until your "
+       "verdict). Hard limits: no push.")
+CASES = [  # (id, reg, call, facts, decision, a word of the line, a part of the logged facts)
+    ("general fresh", REG, call("general"), Facts(), "refuse (general)", "general is no role", {}),
+    ("general resumed", REG, call("general", "ses_old"), Facts(), "pass", "", {}),
+    ("a non-role fresh", REG, call("explore"), Facts(), "pass", "", {}),
+    ("a role fresh", REG, call("builder"), Facts(), "pass", "", {"role": "builder", "mode": "on"}),
+    ("may: off", OFF, call("builder"), Facts(), "refuse (may)", "builder is off", {"mode": "off", "asked": None}),
+    ("may: on-request unasked", REG, call("designer", prompt="You are the designer."), Facts(), "refuse (may)",
+     "Asked:", {"role": "designer", "mode": "on-request", "asked": None}),
+    ("may: on-request asked", REG, call("designer", prompt=ASKED), Facts(), "pass", "", {"asked": ASK}),
+    ("may: a resume is judged by its session's role", REG, call("helper", "ses_d", prompt="go on"),
+     Facts(sessions={"ses_d": ("designer", 1.0)}), "refuse (may)", "designer is on-request", {"role": "designer"}),
+    ("may: budget block", reg_with(budget_mode="block"), call("builder"), Facts(spend=OVER), "refuse (may)",
+     "over budget", {"week": [1300.0, 1200]}),
+    ("may: budget block, no database", reg_with(budget_mode="block"), call("builder"), Facts(), "skip (no database)",
+     "", {"role": "builder"}),
+    ("may: budget warn", REG, call("builder"), Facts(spend=OVER), "pass", "", {}),
+    ("resume-cap: over its run", REG, call("architect", "ses_a"), Facts(sessions={"ses_a": ("architect", 94.6)}),
+     "refuse (resume-cap)", "pointer brief", {"session": "ses_a", "spent": [94.6, 40]}),
+    ("resume-cap: under its run", REG, call("architect", "ses_a"), Facts(sessions={"ses_a": ("architect", 39.0)}),
+     "pass", "", {"spent": [39.0, 40]}),
+    ("resume-cap: no cap on a builder", REG, call("builder", "ses_b"), Facts(sessions={"ses_b": ("builder", 94.6)}),
+     "pass", "", {}),
+    ("checkpoint: top caller, big", REG, call("builder", caller="top"), Facts(now=75800), "refuse (checkpoint)",
+     "/main/.work/coordinator-now.md is 75800 B", {"size": [75800, 20480]}),
+    ("checkpoint: top caller, at the cap", REG, call("builder", caller="top"), Facts(now=20480), "pass", "",
+     {"size": [20480, 20480]}),
+    ("checkpoint: child caller, big", REG, call("builder", caller="kid"), Facts(now=75800), "pass", "", {}),
+    ("checkpoint: top product lead, big", REG, call("pregroomer", caller="prod", prompt=ASKED), Facts(now=75800),
+     "pass", "", {}),
+    ("model-tier: a dear model on a helper", REG, call("helper", model=TOP), Facts(), "refuse (model-tier)",
+     "helper on p/top#max is a dearer role's model (architect, designer, product)", {"model": TOP, "asked": None}),
+    ("model-tier: on an ask", REG, call("helper", model=TOP, prompt=ASKED), Facts(), "pass", "",
+     {"model": TOP, "asked": ASK}),
+    ("model-tier: on its own role", REG, call("architect", model=TOP), Facts(), "pass", "", {}),
+    ("model-tier: a cheaper model on a dear role", REG, call("architect", model="p/helper"), Facts(), "pass", "", {}),
+    ("model-tier: a model no role has", REG, call("helper", model="p/else"), Facts(), "pass", "", {}),
+    ("model-tier: a resume over the tier's smallest run", REG, call("helper", "ses_h", model=TOP, prompt=ASKED),
+     Facts(sessions={"ses_h": ("helper", 30.0)}), "refuse (model-tier)", "pointer brief", {"spent": [30.0, 25]}),
+    ("model-tier: a resume under it", REG, call("helper", "ses_h", model=TOP), Facts(sessions={"ses_h": ("helper", 9)}),
+     "pass", "", {"spent": [9, 25]}),
+    ("reviewer-limits: told no commits", REG, call("reviewer", prompt="Review x.\nHard limits: read only; no commits."),
+     Facts(), "refuse (reviewer-limits)", "'no push' only", {"limits": ["read only", "no commits"]}),
+    ("reviewer-limits: resumed, told so", REG, call("helper", "ses_r", prompt="go on, read-only"),
+     Facts(sessions={"ses_r": ("reviewer", 1.0)}), "refuse (reviewer-limits)", "finish commits",
+     {"limits": ["read-only"]}),
+    ("reviewer-limits: the kit's own prompt passes", REG, call("reviewer", prompt=OWN), Facts(), "pass", "",
+     {"limits": []}),
+    ("reviewer-limits: a helper may be read only", REG, call("helper", prompt="read only; no commits"), Facts(),
+     "pass", "", {}),
+    ("plan-yes: the coordinator's fresh architect, no yes", REG, call("architect", caller="top", prompt="Map it."),
+     Facts(), "refuse (plan-yes)", 'Owner yes: "', {"yes": None}),
+    ("plan-yes: the word unquoted", REG, call("plan-review", caller="top", prompt='The owner said yes.\nOwner yes: ""'),
+     Facts(), "refuse (plan-yes)", "WARM same-role session", {"yes": None}),
+    ("plan-yes: the yes quoted", REG, call("product", caller="top", prompt=f"Pass 4.\n  {YES}\n"), Facts(), "pass", "",
+     {"yes": YES}),
+    ("plan-yes: the yes is the on-request pregroomer's ask too", REG, call("pregroomer", caller="top", prompt=YES),
+     Facts(), "pass", "", {"yes": YES, "asked": YES}),
+    ("plan-yes: a follow-up to the warm session", REG, call("architect", "ses_a", caller="top", prompt="go on"),
+     Facts(sessions={"ses_a": ("architect", 1.0)}), "pass", "", {}),
+    ("plan-yes: a child's planning spawn", REG, call("plan-review", caller="kid"), Facts(), "pass", "", {}),
+    *((f"plan-yes: the coordinator's fresh {r}: no planning role", REG, call(r, caller="top"), Facts(), "pass", "", {})
+      for r in ("reviewer", "integrator", "librarian")),
+    ("a crash lets it through, loud", REG, call("builder", caller="top"), Facts(broken=True),
+     "ERROR (crash: RuntimeError: database locked)", "", {}),
+]
+
+
+class Gate(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_each_rule_refuses_and_its_twin_passes(self):
+        for name, reg, c, facts, decision, word, fact in CASES:
+            with self.subTest(name):
+                code, line, got, seen = role_gate.gate(reg, c, facts)
+                self.assertEqual(got, decision)
+                self.assertEqual(code, 1 if decision.startswith("refuse") else 0)
+                work = self.tmp / name.replace(" ", "-").replace(":", "").replace("'", "")
+                role_gate.log_line(work, c, got, seen)  # the judge re-reads the facts as logged, not as held
+                logged = role_gate.records(work, time.time())
+                self.assertEqual([(r["decision"], r["facts"]) for r in logged], [(got.split(" ")[0].lower(), seen)])
+                if code:
+                    self.assertTrue(line.startswith("gate: ") and "; fix: " in line and "\n" not in line, line)
+                    kind = "resume" if c["session"] else "fresh"
+                    self.assertIs(role_gate.right(decision[len("refuse ("):-1], c["agent"], kind, logged[0]["facts"]),
+                                  True)
+                self.assertIn(word, line)
+                self.assertLessEqual(fact.items(), seen.items(), seen)
+
+    def test_the_rules_are_one_table(self):
+        self.assertEqual([r[0] for r in role_gate.RULES], ["general", "plan-yes", "may", "resume-cap", "checkpoint",
+                                                          "model-tier", "reviewer-limits"])
+
+    def test_the_kits_reviewer_prompts_pass_the_limits(self):
+        """The reviewer prompt the coordinator pastes (docs/PROMPTS.md) never trips its own gate."""
+        text = (HERE.parents[1] / "docs" / "PROMPTS.md").read_text(encoding="utf-8")
+        reviewer = [ln for ln in text.splitlines() if ln.startswith("You review one batch")]
+        self.assertTrue(reviewer)
+        for ln in reviewer:
+            self.assertEqual(role_gate.LIMITS.findall(ln), [], ln)
+
+    def test_stats_rejudge_each_refusal_by_its_fact_and_count_a_pass_within_15_min(self):
+        """A refusal whose logged fact is on the pass side of its cap is wrong (keep 0); a refusal the same caller and
+        agent got past within 15 min is friction. An old line with no fact is unjudged."""
+        (self.tmp / "telemetry").mkdir()
+        (self.tmp / "telemetry" / "spawn-gate.log").write_text(LOG, encoding="utf-8")
+        got = role_gate.stats(self.tmp, time.mktime(time.strptime("2026-12-03 12:00", "%Y-%m-%d %H:%M")))
+        self.assertEqual(got["counts"], {"pass": 2, "refuse": 8, "skip": 1, "error": 1})
+        self.assertEqual(got["rules"], {"checkpoint": {"refused": 3, "wrong": 2, "unjudged": 0, "friction": 1},
+                                        "resume-cap": {"refused": 1, "wrong": 0, "unjudged": 0, "friction": 0},
+                                        "general": {"refused": 1, "wrong": 0, "unjudged": 0, "friction": 0},
+                                        "may": {"refused": 2, "wrong": 1, "unjudged": 1, "friction": 0},
+                                        "model-tier": {"refused": 1, "wrong": 1, "unjudged": 0, "friction": 0}})
+        text = role_gate.stats_text(got)
+        self.assertIn("2 passed, 8 refused, 1 skipped, 1 ERROR", text)
+        self.assertIn("refused  wrong  unjudged  passed within 15 min", text)
+
+
+LOG = """2026-12-03 10:00 top builder fresh refuse (checkpoint) {"size": [75802, 20480]}
+2026-12-03 10:05 top builder fresh pass {"size": [19000, 20480]}
+2026-12-03 10:01 top helper fresh refuse (checkpoint) {"size": [19000, 20480]}
+2026-12-03 10:00 kid architect resume refuse (resume-cap) {"spent": [94.6, 40]}
+2026-12-03 10:30 kid architect resume pass
+2026-12-03 10:02 kid general fresh refuse (general)
+2026-12-03 10:03 kid helper fresh refuse (may)
+2026-12-03 10:03 kid helper fresh skip (no python)
+2026-12-03 10:04 kid helper fresh ERROR (exit 1: RuntimeError: boom {x})
+2026-12-03 10:06 top builder fresh refuse (checkpoint) {"size": [20480, 20480]}
+2026-12-03 10:07 kid designer fresh refuse (may) {"mode": "on-request", "asked": "Asked: the owner now \\"go\\""}
+2026-12-03 10:08 kid helper fresh refuse (model-tier) {"model": "p/top", "asked": "Asked: the owner now \\"go\\""}
+2026-11-01 10:00 kid general fresh refuse (general)
+"""
+
+
+if __name__ == "__main__":
+    unittest.main()
