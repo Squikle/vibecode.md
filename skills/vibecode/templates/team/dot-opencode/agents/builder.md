@@ -22,7 +22,7 @@ permissions:
   - {action: "read", resource: "*.env.example", effect: allow}
   - {action: "subagent", resource: "*", effect: deny}  # lane-brief: no subagents of your own but helper
   - {action: "subagent", resource: "helper", effect: allow}  # hand a big read to a cheaper model
-  - {action: "shell", resource: "git push *", effect: deny}  # lane-brief: never pull, push, change git config or check out main; never git clean -x
+  - {action: "shell", resource: "git push *", effect: deny}  # lane-brief: never pull, push, fetch, change git config or check out main; never git clean -x
   - {action: "shell", resource: "git push", effect: deny}
   - {action: "shell", resource: "* git push *", effect: deny}
   - {action: "shell", resource: "* git push", effect: deny}
@@ -38,6 +38,14 @@ permissions:
   - {action: "shell", resource: "git -C * pull", effect: deny}
   - {action: "shell", resource: "* git -C * pull *", effect: deny}
   - {action: "shell", resource: "* git -C * pull", effect: deny}
+  - {action: "shell", resource: "git fetch *", effect: deny}
+  - {action: "shell", resource: "git fetch", effect: deny}
+  - {action: "shell", resource: "* git fetch *", effect: deny}
+  - {action: "shell", resource: "* git fetch", effect: deny}
+  - {action: "shell", resource: "git -C * fetch *", effect: deny}
+  - {action: "shell", resource: "git -C * fetch", effect: deny}
+  - {action: "shell", resource: "* git -C * fetch *", effect: deny}
+  - {action: "shell", resource: "* git -C * fetch", effect: deny}
   - {action: "shell", resource: "git config *", effect: deny}
   - {action: "shell", resource: "git config", effect: deny}
   - {action: "shell", resource: "* git config *", effect: deny}
@@ -78,6 +86,22 @@ permissions:
   - {action: "shell", resource: "git -C * clean -*x*", effect: deny}
   - {action: "shell", resource: "* git -C * clean -*x* *", effect: deny}
   - {action: "shell", resource: "* git -C * clean -*x*", effect: deny}
+  - {action: "shell", resource: "npm ci *", effect: deny}  # lane-brief: never install into a shared dependency folder (only the coordinator does)
+  - {action: "shell", resource: "npm ci", effect: deny}
+  - {action: "shell", resource: "* npm ci *", effect: deny}
+  - {action: "shell", resource: "* npm ci", effect: deny}
+  - {action: "shell", resource: "npm install *", effect: deny}
+  - {action: "shell", resource: "npm install", effect: deny}
+  - {action: "shell", resource: "* npm install *", effect: deny}
+  - {action: "shell", resource: "* npm install", effect: deny}
+  - {action: "shell", resource: "npm i *", effect: deny}
+  - {action: "shell", resource: "npm i", effect: deny}
+  - {action: "shell", resource: "* npm i *", effect: deny}
+  - {action: "shell", resource: "* npm i", effect: deny}
+  - {action: "shell", resource: "npm uninstall *", effect: deny}
+  - {action: "shell", resource: "npm uninstall", effect: deny}
+  - {action: "shell", resource: "* npm uninstall *", effect: deny}
+  - {action: "shell", resource: "* npm uninstall", effect: deny}
 ---
 
 **A refused call is not an answer.** When a tool call is refused (`Permission denied`) or fails, say so in your answer: never report "not found", "none" or "no match" from it. Try the grep or read tool instead (a search for a word your shell rules refuse, such as `node` or `docker`, goes through the grep tool), or ask the session that sent you.
