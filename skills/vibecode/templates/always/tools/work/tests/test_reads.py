@@ -131,6 +131,20 @@ class Reads(unittest.TestCase):
         self.assertIn("| start | 30 | 18 | 15 |", out)
         self.assertIn("no text (counted 0 KB): 0 of 32 calls.", out)
 
+    def test_a_spawn_is_never_the_coordinator_by_its_title(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            build_db(Path(tmp) / "o.db", [("s0", "general", "Coordinator entry point setup", []),
+                                          ("s1", "general", "Coordinator entry point setup", [])], 0)
+            raw = sqlite3.connect(Path(tmp) / "o.db")
+            raw.execute("update session_v2 set parent_id = 's0' where id = 's1'")
+            raw.commit()
+            raw.close()
+            db = reads.connect(Path(tmp) / "o.db")
+            try:
+                self.assertEqual([reads.one(db, s, "x")["role"] for s in ("s0", "s1")], ["coordinator", "other"])
+            finally:
+                db.close()
+
     def test_merged_ids_from_merge_subjects(self):
         subjects = ["Merge branch 'coord-audit-4b'", "Merge branch 'main' into coord-audit",
                     "Merge seamless-b2: the branch's work", "Merge commit '931fbc1e'", "Merge main cea40777 into x: y"]
