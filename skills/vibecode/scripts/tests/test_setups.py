@@ -90,9 +90,18 @@ class EverySetupDeploys(unittest.TestCase):
                 reg = json.loads((tmp / name / "tools/work/roles.json").read_text(encoding="utf-8"))["roles"]
                 self.assertEqual({r: v["mode"] for r, v in reg.items()}, modes(name))
                 self.assertEqual({r: v["budget"]["week"] for r, v in reg.items()}, weeks(name))
-                self.assertEqual(SETUPS[name]["scale"] == "solo", (tmp / name / ".opencode/commands/builder.md").is_file())
+                self.assertTrue((tmp / name / ".opencode/commands/builder.md").is_file())  # solo's or a lane's
                 self.assertIn(f"setup {name}:", done.stdout)
                 team = SETUPS[name]["scale"] != "solo"
+                # the owner's entry point is in opencode's agent list (Tab) the moment setup ends, gold, as a primary
+                coord = tmp / name / ".opencode/agents/coordinator.md"
+                self.assertEqual(coord.is_file(), team)
+                if team:
+                    head = coord.read_text(encoding="utf-8").split("\n---\n", 1)[0]
+                    self.assertIn("\nmode: primary\n", head)
+                    self.assertIn('\ncolor: "#f5c518"\n', head)
+                    self.assertIn("\nagent: coordinator\n",
+                                  (tmp / name / ".opencode/commands/coordinator.md").read_text(encoding="utf-8"))
                 start = (tmp / name / "docs/PROMPTS.md").read_text(encoding="utf-8").split("## Start here")[1].split("## ")[0]
                 firsts = [l for l in start.splitlines() if l.startswith("**")]
                 self.assertEqual([l.split(" on ")[0] for l in firsts],

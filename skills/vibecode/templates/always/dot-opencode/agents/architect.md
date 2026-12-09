@@ -3,6 +3,7 @@
 description: "The architect (was: CTO) by docs/workflow/architect.md: How to build, Fit, sweeps, refactor rows; never feature code"
 mode: all
 model: {{M_ARCH}}
+color: "#a07cff"
 permissions:
   - {action: "skill", resource: "*", effect: deny}  # nothing here needs a skill (the list is ~4.9k tokens a request, measured)
   - {action: "execute", resource: "*", effect: deny}  # Code Mode; with it off its tools turn direct, so those go too

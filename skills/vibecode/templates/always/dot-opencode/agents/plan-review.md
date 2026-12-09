@@ -3,6 +3,7 @@
 description: "Reviews one planning pass by docs/workflow/plan-review.md, fresh per pass; findings only"
 mode: subagent
 model: {{M_PLANREV}}
+color: "#7fdbff"
 permissions:
   - {action: "skill", resource: "*", effect: deny}  # nothing here needs a skill (the list is ~4.9k tokens a request, measured)
   - {action: "execute", resource: "*", effect: deny}  # Code Mode; with it off its tools turn direct, so those go too

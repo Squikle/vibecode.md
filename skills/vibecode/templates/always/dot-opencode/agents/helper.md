@@ -3,6 +3,7 @@
 description: "A read, a lookup or a summary for another session (/ask); reads only"
 mode: subagent
 model: {{M_HELPER}}
+color: "#9aa5b1"
 permissions:
   - {action: "skill", resource: "*", effect: deny}  # nothing here needs a skill (the list is ~4.9k tokens a request, measured)
   - {action: "execute", resource: "*", effect: deny}  # Code Mode; with it off its tools turn direct, so those go too

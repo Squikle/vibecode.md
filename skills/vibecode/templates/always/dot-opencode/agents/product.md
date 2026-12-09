@@ -3,6 +3,7 @@
 description: "The product lead (was: planner) by docs/PLANNING.md: specs and new rows; never code"
 mode: all
 model: {{M_PRODUCT}}
+color: "#4f8bff"
 permissions:
   - {action: "skill", resource: "*", effect: deny}  # nothing here needs a skill (the list is ~4.9k tokens a request, measured)
   - {action: "execute", resource: "*", effect: deny}  # Code Mode; with it off its tools turn direct, so those go too

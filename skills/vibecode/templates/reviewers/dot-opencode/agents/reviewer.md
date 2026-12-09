@@ -3,6 +3,7 @@
 description: "Reviews one batch by docs/workflow/reviewer-brief.md, fresh per review"
 mode: subagent
 model: {{M_REVIEW}}
+color: "#ff6b6b"
 permissions:
   - {action: "skill", resource: "*", effect: deny}  # nothing here needs a skill (the list is ~4.9k tokens a request, measured)
   - {action: "execute", resource: "*", effect: deny}  # Code Mode; with it off its tools turn direct, so those go too

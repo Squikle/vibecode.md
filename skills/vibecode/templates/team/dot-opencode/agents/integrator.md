@@ -3,6 +3,7 @@
 description: "Merges READY branches into local main by docs/workflow/integrator-brief.md"
 mode: subagent
 model: {{M_INTEG}}
+color: "#ff9f43"
 permissions:
   - {action: "skill", resource: "*", effect: deny}  # nothing here needs a skill (the list is ~4.9k tokens a request, measured)
   - {action: "execute", resource: "*", effect: deny}  # Code Mode; with it off its tools turn direct, so those go too
