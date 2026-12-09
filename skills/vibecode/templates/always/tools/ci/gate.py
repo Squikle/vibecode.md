@@ -679,9 +679,9 @@ def busy(config: dict) -> str | None:
 
 # ---------------------------------------------------------------- one part
 
-def export(sha: str, config: dict) -> Path:
-    """The sha checked out alone (a detached worktree under `.work/ci/src/`): no lane's tree is touched."""
-    tree = out_dir(config) / "src" / sha[:8]
+def export(sha: str, config: dict, name: str = "") -> Path:
+    """The sha checked out alone (a detached worktree under `.work/ci/src/<name or sha8>`): no lane's tree is touched."""
+    tree = out_dir(config) / "src" / (name or sha[:8])
     if tree.exists():
         remove(tree)
     git("worktree", "add", "-q", "--detach", str(tree), sha, cwd=config["main"])
@@ -748,9 +748,22 @@ def count(items: list[dict]) -> int:
     return sum(tests(i) for i in items)
 
 
+AT = re.compile(r"([\w.\\/-]+\.\w+):(\d+)")  # a `<path>:<line>` in a failure's text
+
+
+def at_of(text: str, file: str, classname: str) -> str:
+    """A red's `at`, `<basename>:<line>`: the last `<path>:<line>` of its failure text in the test's own file (the
+    report's `file`, else the classname as a path or a dotted module: `tests.test_x.C` is `test_x.py`); "" when none.
+    The base check compares it (`classify`); a known red with `at` matches only there (`listed`)."""
+    own = ({re.split(r"[\\/]", file)[-1]} if file else
+           {re.split(r"[\\/]", classname)[-1]} | {s + ".py" for s in classname.split(".") if s})
+    hits = [f"{name}:{line}" for path, line in AT.findall(text) if (name := re.split(r"[\\/]", path)[-1]) in own]
+    return hits[-1] if hits else ""
+
+
 def parse_junit(paths: list[Path]) -> dict:
-    """Passed / failed / skipped and each red (`id` = `<classname>::<name>`, `file` when the report has one); a second
-    failed test of one id folds into its red (`fold`)."""
+    """Passed / failed / skipped and each red (`id` = `<classname>::<name>`, `file` when the report has one, `at`:
+    `at_of`); a second failed test of one id folds into its red (`fold`)."""
     out = {"passed": 0, "failed": 0, "skipped": 0, "reds": []}
     for path in paths:
         try:
@@ -763,9 +776,12 @@ def parse_junit(paths: list[Path]) -> dict:
             if bad is not None:
                 text = (bad.get("message") or bad.text or "").strip().splitlines()
                 out["failed"] += 1
-                fold(out["reds"], {"id": f"{case.get('classname', '')}::{case.get('name', '')}", "name": case.get("name", ""),
-                                   "classname": case.get("classname", ""), "file": case.get("file", ""),
-                                   "error": (text[0] if text else "failed")[:200]})
+                red = {"id": f"{case.get('classname', '')}::{case.get('name', '')}", "name": case.get("name", ""),
+                       "classname": case.get("classname", ""), "file": case.get("file", ""),
+                       "error": (text[0] if text else "failed")[:200]}
+                if at := at_of(f"{bad.get('message') or ''}\n{bad.text or ''}", red["file"], red["classname"]):
+                    red["at"] = at
+                fold(out["reds"], red)
             elif case.find("skipped") is not None:
                 out["skipped"] += 1
             else:
@@ -901,6 +917,8 @@ def listed(item: dict, part: dict, known: list[dict]) -> dict | None:
             continue
         if e.get("renderer", "any") not in ("any", part.get("renderer", "any")):
             continue
+        if e.get("at") and e["at"] != item.get("at"):  # an old red's entry: failing at another line it is not known
+            continue
         if e.get("title"):
             if e["test"] in (item["file"], item["classname"]) and e["title"] in item["name"]:
                 return e
@@ -943,6 +961,7 @@ def judge_reds(part: dict, spec: dict, config: dict, tree: Path, logs: Path, kno
         entry = listed(item, part, known)
         need = needed(entry)
         green = runs = 0
+        began = time.monotonic()
         if need and waited:
             part["unjudged"] += tests(item)
             item.update(alone="", why="unjudged: its runs alone waited for the lock")
@@ -960,6 +979,8 @@ def judge_reds(part: dict, spec: dict, config: dict, tree: Path, logs: Path, kno
                 if done.returncode != 0:
                     break
         item["alone"] = f"{green}/{runs}" if runs else ""
+        if runs:  # one run alone's seconds: what the base check costs (`base_cost`)
+            item["alone_s"] = round((time.monotonic() - began) / runs, 1)
         if need == 0:
             part["known"] += tests(item)
             item["why"] = "listed"
@@ -1017,6 +1038,155 @@ def uncapped(parts: list[dict], plan_parts: list[dict], config: dict, tree: Path
         got = run_part(spec, config, tree, logs, sha)
         rerun([got], [spec], config, tree, logs, sha, known)
         parts[k] = {**got, "capped": capped}
+
+
+# ---------------------------------------------------------------- old reds: the base check
+# A NEW red is old when it is red at the base too (`base_of`: where the sha left local `main`), in `OLD_RUNS` 2 of 2
+# runs alone there, on this machine, at the same `at` with the same first error line: not the branch's, so it moves
+# from `new` to the part's `old` with a ready `known-reds.json` entry and its `docs/QUESTIONS.md` row (`listing`), and
+# no re-gate is needed. Anything less stays NEW with its `base` words: green once there, red at another line or with
+# another error, a bare test timeout, a red with no `at`. Why (the source project): 65 of 83 NEW reds of three parts
+# in whole gates were old, found again at each retry of 100-160 min. It runs only where it can spare a re-gate and
+# costs less (`unfit`). All or nothing: every verdict is in before any red moves. A head on `main` is judged at its
+# merge-base with `origin/main`, what shipped; `ship` refuses old reds judged anywhere else.
+
+OLD_MAX = 3  # NEW reds a gate checks at the base, at most: more is the branch's own break
+WORTH = 3  # the gate's own minutes (a re-gate) at least this many times the base runs' (`base_cost`)
+OLD_RUNS = 2  # red at the base this many times of this many
+TIMEOUT_RED = re.compile(r"Test timeout of \d+ms exceeded|^Failed: Timeout")  # a first line that names no failure
+
+
+def base_of(config: dict, sha: str) -> str:
+    """The sha's merge-base with local `main`, else (a head on `main`) with `origin/main`; "" when each is the sha
+    itself or missing."""
+    for ref in ("refs/heads/main", "refs/remotes/origin/main"):
+        done = run(["git", "merge-base", sha, ref], cwd=config["main"])
+        if done.returncode == 0 and (base := done.stdout.strip()) and base != sha:
+            return base
+    return ""
+
+
+def base_cost(news: list[tuple[dict, dict]], setup_s: float) -> float:
+    """Minutes the base runs take: the setup once, `OLD_RUNS` runs per red at its own time alone (`alone_s`)."""
+    return (setup_s + OLD_RUNS * sum(item.get("alone_s", 0) for _, item in news)) / 60
+
+
+def unfit(news: list[tuple[dict, dict]], parts: list[dict], specs: dict, minutes: float, cost: float) -> str:
+    """Why the base check cannot spare a re-gate, "" when it may run: the result's `base_run.why`."""
+    if len(news) > OLD_MAX:
+        return f"{len(news)} NEW reds, more than {OLD_MAX}"
+    if bad := next((p["name"] for p in parts if p.get("error") or p.get("wide")), None):
+        return f"a part's ERROR or wide break ({bad})"
+    if lost := next((item["id"] for _, item in news if not item.get("at")), None):
+        return f"a red with no `at` line to compare ({lost})"
+    if far := next((p["name"] for p, _ in news if not specs[p["name"]].get("rerun") or not specs[p["name"]].get("junit")
+                    or specs[p["name"]].get("remote")), None):
+        return f"part {far} has no `rerun` and `junit` on this machine"
+    if minutes < WORTH * cost:
+        return f"base runs of {cost:.0f} min dearer than 1/{WORTH} of the gate's {minutes:.0f} min"
+    return ""
+
+
+def at_base(part: dict, spec: dict, config: dict, tree: Path, logs: Path, item: dict, i: int) -> list[dict]:
+    """`item` run alone `OLD_RUNS` times in the base's export `tree` by the part's `rerun`, each run read from its
+    `junit` report: `{"red": <its red>}`, `{"green": True}`, or `{"error": ...}` (failed with its red not reported)."""
+    cmd = spec["rerun"]
+    for k in ("id", "name", "classname", "file"):
+        cmd = cmd.replace("{" + k + "}", item[k])
+    runs = []
+    for n in range(OLD_RUNS):
+        check_stop()
+        for j in glob.glob(str(tree / spec["junit"])):
+            Path(j).unlink(missing_ok=True)
+        args, shell, cwd = command(spec, config, tree, fill(cmd, part))
+        done = run(args, cwd=cwd, shell=shell, env=held_env(part), timeout=spec.get("timeout", 30) * 60,
+                   log=logs / f"{part['name']}.base{i}.{n}.log")
+        got = parse_junit([Path(p) for p in sorted(glob.glob(str(tree / spec["junit"])))])
+        red = next((r for r in got["reds"] if r["id"] == item["id"]), None)
+        runs.append({"red": red} if red else {"green": True} if done.returncode == 0 else
+                    {"error": f"exit {done.returncode}, its red not in the report"})
+    return runs
+
+
+def classify(item: dict, runs: list[dict], base: str) -> dict:
+    """`{"old": bool, "why": str}` for a NEW red, given its runs alone at `base` (`at_base`). The red's id has no line,
+    so `at` is compared as it is: a test moved by an edit above it reads as NEW, never as old."""
+    if not item.get("at"):
+        return {"old": False, "why": "no `at` line to compare: stays new"}
+    if TIMEOUT_RED.search(item.get("error", "")):
+        return {"old": False, "why": "a bare test timeout names no failure to compare: stays new"}
+    if len(runs) < OLD_RUNS:
+        return {"old": False, "why": f"{len(runs)} of {OLD_RUNS} runs at the base {base[:8]}: stays new"}
+    for k, one in enumerate(runs, 1):
+        red = one.get("red")
+        why = (f"did not run: {one['error']}" if one.get("error") else "green" if not red
+               else f"red at {red.get('at') or 'no line'}, not {item['at']}" if red.get("at") != item["at"]
+               else f"red with another error: {red.get('error', '')}" if red.get("error") != item.get("error") else "")
+        if why:
+            return {"old": False, "why": f"at the base {base[:8]} run {k}: {why}: new"}
+    return {"old": True, "why": f"red at the base {base[:8]} {len(runs)} of {len(runs)} alone, at {item['at']}, "
+                                f"same error"}
+
+
+def listing(part: dict, item: dict, base: str, day: str) -> dict:
+    """An old red's `known-reds.json` entry and its `docs/QUESTIONS.md` row, both or neither, for whoever ships."""
+    entry = {"part": part["name"], "test": item["id"], "at": item["at"], "kind": "red", "machines": [part["machine"]],
+             "renderer": part.get("renderer", "any"), "why": f"red at the base {base[:8]} too: not the branch's",
+             "source": f"gate.py old red: red at the base {base[:8]} {OLD_RUNS} of {OLD_RUNS} alone ({day})"}
+    row = (f"- old red `{item['id']}` at {base[:8]} ({part['name']} on {part['machine']}): red at the base "
+           f"{OLD_RUNS} of {OLD_RUNS} alone at `{item['at']}`, first error `{item.get('error', '')}`. Listed {day}; "
+           "the fix is open.")
+    return {"entry": entry, "row": row}
+
+
+def old_reds(parts: list[dict], plan_parts: list[dict], config: dict, logs: Path, sha: str, minutes: float,
+             setup_s: float) -> dict:
+    """The gate's NEW reds judged at the base (the section's why); answers the result's `base_run`: `{}` with no NEW
+    red, `{"why": ...}` when it did not run, else `base`, `reds`, `old`, `faults`."""
+    news = [(p, item) for p in parts for item in p.get("new", [])]
+    if not news:
+        return {}
+    specs = {p["name"]: p for p in plan_parts}
+    if why := unfit(news, parts, specs, minutes, base_cost(news, setup_s)):
+        return {"why": why}
+    if not (base := base_of(config, sha)):
+        return {"why": f"no base under {sha[:8]}"}
+    say(f"old reds: {len(news)} NEW red(s) run at the base {base[:8]}")
+    verdicts, faults = [], []
+    try:
+        tree = export(base, config, f"{base[:8]}-base-{sha[:8]}")  # two gates at one base never share a tree
+    except (Exception, SystemExit) as e:
+        return {"base": base, "why": f"export of {base[:8]}: {str(e).splitlines()[0] if str(e) else e!r}"}
+    try:
+        if config.get("setup"):
+            done = run(config["setup"], cwd=str(tree), shell=True, timeout=config.get("setup_timeout", 20) * 60,
+                       log=logs / "base-setup.log")
+            if done.returncode != 0:
+                return {"base": base, "why": f"setup at the base exit {done.returncode}: {tail(logs / 'base-setup.log', 1)}"}
+        for p in {id(p): p for p, _ in news}.values():
+            lock = Lock(config, [p["lock"]], f"gate-{sha[:8]}", tag=p["name"]) if p.get("lock") else None
+            if lock and (waited := lock.take()):
+                faults.append({"part": p["name"], "waited": waited})
+                verdicts += [(p, item, {"old": False, "why": f"at the base {base[:8]}: did not run: {waited}: new"})
+                             for item in p["new"]]
+                continue
+            try:
+                for i, item in enumerate(p["new"]):
+                    verdicts.append((p, item, classify(item, at_base(p, specs[p["name"]], config, tree, logs, item, i),
+                                                       base)))
+            finally:
+                if lock:
+                    lock.release()
+    finally:
+        remove(tree)
+    day = time.strftime("%Y-%m-%d")
+    for p, item, v in verdicts:  # nothing here raises: the reds move only once all are judged
+        if v["old"]:
+            p["new"].remove(item)
+            p.setdefault("old", []).append({**item, "why": v["why"], "listing": listing(p, item, base, day)})
+        else:
+            item["base"] = v["why"]
+    return {"base": base, "reds": len(news), "old": sum(v["old"] for *_, v in verdicts), "faults": faults}
 
 
 def fresh(part: dict, known: list[dict]) -> list[dict]:
@@ -1102,7 +1272,8 @@ def part_text(p: dict) -> str:
     text = f"{p['name']} {p.get('passed', 0)}/{p.get('failed', 0)}"
     if p.get("failed"):
         bits = ([f"known {p['known']}"] + ([f"alone {p['green_alone']}"] if p["green_alone"] else [])
-                + ([f"waited {p['unjudged']}"] if "unjudged" in p else []) + [f"new {count(p['new'])}"])
+                + ([f"waited {p['unjudged']}"] if "unjudged" in p else [])
+                + ([f"old {count(p['old'])}"] if p.get("old") else []) + [f"new {count(p['new'])}"])
         text += f" ({', '.join(bits)})"
     return text
 
@@ -1136,7 +1307,14 @@ def details(r: dict) -> list[str]:
         for item in p.get("new", []):
             alone = f", alone {item['alone']}" if item.get("alone") else ""
             before = f" [{item['seen']}]" if item.get("seen") else ""  # the red history (`mark_seen`)
-            lines.append(f"  NEW {p['name']} {item['id']}{alone}: {item['error']}{before} (log {p['log']})")
+            base = f"; {item['base']}" if item.get("base") else ""  # the base check (`old_reds`)
+            lines.append(f"  NEW {p['name']} {item['id']}{alone}: {item['error']}{before}{base} (log {p['log']})")
+        for item in p.get("old", []):
+            lines.append(f"  OLD {p['name']} {item['id']}: {item['why']}; list it: its `listing` in the json")
+    if b := r.get("base_run"):
+        lines.append(f"  BASE {b['base'][:8]}: {b['reds']} NEW red(s) run there alone, {b['old']} old"
+                     + "".join(f"; {f['part']} waited: {f['waited']}" for f in b["faults"])
+                     if "reds" in b else f"  BASE not run: {b['why']}")
     return lines
 
 
@@ -1290,13 +1468,15 @@ def do_run(config: dict, plan: dict, keep: bool, queue: bool = False, name: str 
     SAY_LOG[:], STOP_AT[:] = [logs / "gate.log"], [logs / "stop"]
     if older := stop_older(config, logs, sha, name):
         say(f"stopped the older gate(s) of {name}: {', '.join(older)}")
-    parts, stopped = [], ""
+    parts, stopped, base_run, setup_s = [], "", {}, 0.0
     with gate_turn(config, sha, needs_slot(plan), queue):
         tree = export(sha, config)
         try:
             if config.get("setup"):
+                began = time.monotonic()
                 done = run(config["setup"], cwd=str(tree), shell=True, timeout=config.get("setup_timeout", 20) * 60,
                            log=logs / "setup.log")
+                setup_s = time.monotonic() - began
                 if done.returncode != 0:
                     parts.append({"name": "setup", "machine": config["name"], "where": "host", "rc": done.returncode,
                                   "error": f"setup exit {done.returncode}: {tail(logs / 'setup.log', 1)}",
@@ -1307,6 +1487,7 @@ def do_run(config: dict, plan: dict, keep: bool, queue: bool = False, name: str 
                     parts.append(run_part(p, config, tree, logs, sha))
                 rerun(parts, plan["parts"], config, tree, logs, sha, known)
                 uncapped(parts, plan["parts"], config, tree, logs, sha, known)
+                base_run = old_reds(parts, plan["parts"], config, logs, sha, (time.monotonic() - started) / 60, setup_s)
                 mark_seen(config, sha, parts)
         except Stopped as e:
             stopped = str(e)
@@ -1318,7 +1499,8 @@ def do_run(config: dict, plan: dict, keep: bool, queue: bool = False, name: str 
               "seconds": round(time.monotonic() - started), "mode": plan["mode"],
               "base": plan["base"], "options": plan["options"], "parts": parts, "skipped": plan["skipped"],
               "new_flaky": flaky, "shipped": {}, "logs": str(logs.relative_to(config["main"])).replace("\\", "/") + "/",
-              **({"stopped": stopped} if stopped else {})}
+              **({"stopped": stopped} if stopped else {}), **({"base_run": base_run} if base_run else {}),
+              **({"old_base": base_run["base"]} if base_run.get("old") else {})}
     result["line"] = status_line(result)
     data = json.dumps(result, indent=1)
     (out_dir(config) / f"{folder}.json").write_text(data, encoding="utf-8")
@@ -1573,6 +1755,13 @@ def ship(sha: str, a, config: dict) -> str:
             return f"SHIP {short} NOT-GREEN: the gate said {result['verdict']}"
         if run(["git", "merge-base", "--is-ancestor", "origin/main", sha], cwd=str(tree)).returncode != 0:
             return f"SHIP {short} MOVED: origin/main moved past the merge's base; merge it and gate again"
+        # old reds judged at local main's tip (a gate before the fast-forward onto main) may be unshipped reds of other
+        # branches: only those judged where origin/main as fetched meets the sha hold (`old_reds`)
+        if n_old := sum(len(p.get("old") or []) for p in result.get("parts") or []):
+            shipped = run(["git", "merge-base", sha, "origin/main"], cwd=str(tree)).stdout.strip()
+            if result.get("old_base") != shipped:
+                return (f"SHIP {short} NOT-GREEN: {n_old} old red(s) judged at {(result.get('old_base') or 'no base')[:8]}, "
+                        f"not at origin/main's {shipped[:8] or '(none)'}: gate it again")
         files = git("diff", "--name-only", "origin/main", sha, cwd=tree).split()
         roadmap = run(["git", "show", f"{sha}:docs/ROADMAP.md"], cwd=str(tree)).stdout
         open_rows = [l for l in roadmap.splitlines() if l.startswith("|") and f"`{a.batch}`" in l and "✅" not in l]
@@ -1620,8 +1809,10 @@ def ship(sha: str, a, config: dict) -> str:
         line = f"SHIP {short} FAIL {e.step}: {e.reason}"
     else:
         flaky = result.get("new_flaky") or []
+        old = [f"{p['name']}:{i['id']}" for p in result.get("parts") or [] for i in p.get("old") or []]
         line = (f"SHIP {short} OK pushed={pushed[:8]} deploy={deployed} vault={vault} remote={remote}"
                 + (f" new-flaky={','.join(f['part'] + ':' + f['id'] for f in flaky)} (list it in tools/ci/known-reds.json)" if flaky else "")
+                + (f" old={','.join(old)} (list each: its `listing` in .work/ci/{short}.json)" if old else "")
                 + (" (dry run: nothing changed)" if a.dry_run else ""))
         if not a.dry_run:
             result["shipped"] = {"summary": f"{pushed[:8]} deploy={deployed}", "line": line, "steps": steps}

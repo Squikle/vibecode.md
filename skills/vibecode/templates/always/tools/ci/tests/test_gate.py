@@ -812,6 +812,119 @@ class StopCap(Base):
             gate.run_part = keep
 
 
+# the base check's runner: `case.txt` in its tree says `red <line> <error>` or `green`; its one test is `x::a` in x.py
+BASE_RUN = """import sys
+from pathlib import Path
+case = Path("case.txt").read_text().split()
+out = Path(".work/junit/u.xml")
+out.parent.mkdir(parents=True, exist_ok=True)
+bad = f'<failure message="{case[2]}">x.py:{case[1]}: AssertionError</failure>' if case[0] == "red" else ""
+out.write_text(f'<testsuite><testcase classname="x" name="a" file="x.py">{bad}</testcase></testsuite>')
+sys.exit(1 if bad else 0)
+"""
+
+
+class OldReds(Base):
+    """A NEW red red at the base 2 of 2 alone, at its `at` with its error, is old: listed ready, never a re-gate."""
+
+    def test_the_at_of_a_red(self):
+        for name, attrs, text, want in (
+                ("pytest: its module's last line", 'classname="tests.test_x.C"',
+                 "assert 1 == 2\nsrc/app.py:10: in f\ntests/test_x.py:42: AssertionError", "test_x.py:42"),
+                ("Playwright: the spec's line", 'classname="login.spec.ts"',
+                 "Error: expect\n  at r\\e2e\\login.spec.ts:12:5\n  at helper.ts:3:1", "login.spec.ts:12"),
+                ("its file's, not a helper's", 'classname="t" file="tests/test_y.py"',
+                 "tests/helper.py:5: in h\ntests/test_y.py:7: in t\ntests/helper.py:9: AssertionError", "test_y.py:7"),
+                ("no line: none", 'classname="t" file="t.py"', "boom", None)):
+            with self.subTest(name):
+                path = self.main / "j.xml"
+                path.write_text(f'<testsuite><testcase {attrs} name="a"><failure>{text}</failure></testcase></testsuite>',
+                                encoding="utf-8")
+                self.assertEqual(gate.parse_junit([path])["reds"][0].get("at"), want)
+
+    def test_classify(self):
+        item = {"id": "x::a", "at": "x.py:3", "error": "boom"}
+        red = {"red": {"id": "x::a", "at": "x.py:3", "error": "boom"}}
+        for name, it, runs, want in (
+                ("red 2 of 2, same line and error: old", item, [red, red], "red at the base bbbbbbbb 2 of 2 alone"),
+                ("green once: new", item, [red, {"green": True}], "run 2: green: new"),
+                ("another line: new", item, [{"red": {**red["red"], "at": "x.py:9"}}, red], "red at x.py:9, not x.py:3"),
+                ("another error: new", item, [red, {"red": {**red["red"], "error": "bang"}}], "another error: bang"),
+                ("not run: new", item, [{"error": "exit 2, its red not in the report"}, red], "did not run: exit 2"),
+                ("one run: new", item, [red], "1 of 2 runs"),
+                ("a bare timeout: new", {**item, "error": "Test timeout of 30000ms exceeded."}, [red, red], "bare test timeout"),
+                ("no at: new", {"id": "x::a", "error": "boom"}, [red, red], "no `at` line")):
+            with self.subTest(name):
+                got = gate.classify(it, runs, "b" * 40)
+                self.assertEqual(got["old"], name.endswith("old"))
+                self.assertIn(want, got["why"])
+
+    def test_when_the_base_cannot_spare_a_regate(self):
+        spec = {"unit": {"rerun": "r", "junit": "j.xml"}}
+        red = {"id": "x::a", "at": "x.py:3", "alone_s": 60}
+        part = {"name": "unit", "new": [red]}
+        for name, news, parts, specs, minutes, want in (
+                ("fit", [(part, red)], [part], spec, 60, ""),
+                ("4 NEW reds", [(part, red)] * 4, [part], spec, 60, "4 NEW reds, more than 3"),
+                ("a part's ERROR", [(part, red)], [part, {"name": "e2e", "error": "x"}], spec, 60, "ERROR or wide break (e2e)"),
+                ("no at", [(part, {"id": "x::b"})], [part], spec, 60, "no `at` line to compare (x::b)"),
+                ("no rerun", [(part, red)], [part], {"unit": {"junit": "j.xml"}}, 60, "part unit has no `rerun`"),
+                ("a remote part", [(part, red)], [part], {"unit": {**spec["unit"], "remote": True}}, 60, "part unit"),
+                ("dearer than a third", [(part, red)], [part], spec, 5, "base runs of 2 min dearer than 1/3")):
+            with self.subTest(name):
+                got = gate.unfit(news, parts, specs, minutes, gate.base_cost(news, 0))
+                self.assertIn(want, got) if want else self.assertEqual(got, "")
+
+    def test_a_known_red_with_at_holds_at_that_line_only(self):
+        part = {"name": "unit", "machine": "pc"}
+        known = [{"test": "x::a", "at": "x.py:3"}]
+        for name, at, want in (("that line", "x.py:3", True), ("another", "x.py:9", False), ("none", None, False)):
+            with self.subTest(name):
+                item = {"id": "x::a", "file": "x.py", "classname": "x", **({"at": at} if at else {})}
+                self.assertEqual(gate.listed(item, part, known) is not None, want)
+
+    def test_reds_judged_at_the_base(self):
+        for name, at_base, moved in (("red there too: old", "red 3 boom", True),
+                                     ("green there: stays new", "green", False)):
+            with self.subTest(name):
+                root = self.main / name.split(":")[0].replace(" ", "-")
+                repo = Repo(root)
+                base = repo.commit("base", {"run.py": BASE_RUN, "case.txt": at_base, "x.py": "x"})
+                repo.git("checkout", "-q", "-b", "lane")
+                sha = repo.commit("lane", {"case.txt": "red 3 boom"})
+                logs = root / ".work" / "ci" / sha[:8]
+                logs.mkdir(parents=True)
+                item = {"id": "x::a", "name": "a", "classname": "x", "file": "x.py", "at": "x.py:3", "error": "boom",
+                        "alone_s": 1}
+                parts = [{"name": "unit", "machine": "pc", "passed": 0, "failed": 1, "known": 0, "green_alone": 0,
+                          "reds": [item], "new": [item], "log": "u.log"}]
+                plan = [{"name": "unit", "junit": ".work/junit/*.xml", "light": True,
+                         "rerun": f'"{sys.executable}" -I run.py {{id}}'}]
+                got = gate.old_reds(parts, plan, {**self.config, "main": str(root), "name": "pc"}, logs, sha, 60, 0)
+                self.assertEqual(got, {"base": base, "reds": 1, "old": int(moved), "faults": []})
+                self.assertFalse((root / ".work" / "ci" / "src" / f"{base[:8]}-base-{sha[:8]}").exists())
+                lines = gate.details({"parts": parts, "base_run": got})
+                self.assertIn(f"  BASE {base[:8]}: 1 NEW red(s) run there alone, {int(moved)} old", lines)
+                if moved:
+                    self.assertEqual((parts[0]["new"], gate.part_text(parts[0])), ([], "unit 0/1 (known 0, old 1, new 0)"))
+                    listing = parts[0]["old"][0]["listing"]
+                    self.assertEqual({k: listing["entry"][k] for k in ("part", "test", "at", "kind", "machines")},
+                                     {"part": "unit", "test": "x::a", "at": "x.py:3", "kind": "red", "machines": ["pc"]})
+                    self.assertIn(f"- old red `x::a` at {base[:8]}", listing["row"])
+                    self.assertTrue(any(l.startswith("  OLD unit x::a: red at the base") for l in lines))
+                else:
+                    self.assertEqual(parts[0]["new"][0]["base"], f"at the base {base[:8]} run 1: green: new")
+                    self.assertIn(f"; at the base {base[:8]} run 1: green: new (log u.log)", lines[0])
+
+    def test_no_base_under_main_s_own_tip(self):
+        repo = Repo(self.main)
+        sha = repo.commit("only", {"x.py": "x"})
+        item = {"id": "x::a", "at": "x.py:3", "alone_s": 1}
+        got = gate.old_reds([{"name": "unit", "new": [item]}], [{"name": "unit", "rerun": "r", "junit": "j"}],
+                            self.config, self.main, sha, 60, 0)
+        self.assertEqual(got, {"why": f"no base under {sha[:8]}"})
+
+
 class TryOf(Base):
     def test_the_ships_try_is_the_specs_then_the_reports(self):
         tools, tree = Path(SPEC.origin).resolve().parents[1], self.main / "tree"
@@ -1046,6 +1159,32 @@ class ShipTry(unittest.TestCase):
                 with contextlib.redirect_stdout(out):
                     line = gate.ship(sha, a, config)
                 self.assertIn(want, out.getvalue() + line, line)
+
+    def test_old_reds_ship_only_judged_where_origin_main_meets_the_sha(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            origin, tree = Path(tmp) / "origin.git", Path(tmp) / "tree"
+            g = lambda *a: gate.git(*a, cwd=tree)  # noqa: E731
+            gate.git("init", "-q", "--bare", "-b", "main", str(origin), cwd=tmp)
+            gate.git("clone", "-q", str(origin), str(tree), cwd=tmp)
+            g("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "start")
+            g("push", "-q", "origin", "HEAD:main")
+            shipped = g("rev-parse", "HEAD")
+            g("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x")
+            sha = g("rev-parse", "HEAD")
+            (tree / ".work/ci").mkdir(parents=True)
+            a = type("A", (), {"batch": "x", "dry_run": True, "what": "w", "up": None, "from_": None, "try_": "t",
+                               "no_roadmap": False})()
+            for name, old_base, want in (("judged at local main's tip", "f" * 40,
+                                          f"SHIP {sha[:8]} NOT-GREEN: 1 old red(s) judged at ffffffff, not at origin/main's "
+                                          f"{shipped[:8]}: gate it again"),
+                                         ("judged there", shipped, "old=unit:x::a (list each: its `listing` in")):
+                with self.subTest(name):
+                    (tree / f".work/ci/{sha[:8]}.json").write_text(json.dumps(
+                        {"sha": sha, "verdict": "KNOWN-RED", "mode": "auto", "old_base": old_base,
+                         "parts": [{"name": "unit", "old": [{"id": "x::a"}]}]}), encoding="utf-8")
+                    with contextlib.redirect_stdout(io.StringIO()):
+                        line = gate.ship(sha, a, {"main": str(tree), "docs_only": ["docs/*"], "ship": {"tree": str(tree)}})
+                    self.assertIn(want, line)
 
     def test_no_remote_refuses_with_its_fix_and_changes_nothing(self):
         for dry in (False, True):
