@@ -82,9 +82,22 @@ class FirstMessage(unittest.TestCase):
         refused += [("shell", c) for c in ("Remove-Item -Recurse -Force .vibecode", "Remove-Item x -r", "rm -rf docs",
                                            "rm -fr .opencode", "rmdir -r tools", "ls && rm -r tools",
                                            "Get-ChildItem | Remove-Item -Recurse -Force", "rm x -R")]
+        # its re-run (2026-12-09): recursive deletes refused, it removed `.gitattributes`, `.gitignore`, `AGENTS.md`
+        # one by one; a file goes only under `.work/` or the OS temp folder, and never recursively
+        refused += [("shell", c) for c in (
+            "Remove-Item -Force .gitattributes", "Remove-Item AGENTS.md", "remove-item .gitignore", "ri docs/a.md",
+            "rm AGENTS.md", "del .gitignore", "erase x", "rmdir tools", "git rm AGENTS.md", "git -C . rm -q x",
+            "ls; Remove-Item -Force AGENTS.md", "Get-ChildItem *.md | Remove-Item", "Remove-Item .work/../AGENTS.md",
+            "pwsh -c \"[IO.File]::Delete('AGENTS.md')\"", "[System.IO.File]::Delete('x')", "rm -r .work/old",
+            "Remove-Item .work/a, AGENTS.md", "rm .work/a AGENTS.md", "rm -f AGENTS.md .work/a",
+            "Remove-Item $env:TEMP\\..\\..\\x", "rm .work/old -Recurse", "[IO.File]::Delete('.work/a.pid')")]
         passed = [("edit", p) for p in ("docs/BACKLOG.md", "AGENTS.md", ".work/vibecode-answers.json",
                                         "C:/x/proj/.work/watch/expect.json")]
-        passed += [("shell", c) for c in ("git status", "Remove-Item .work/x.lock", "rm -Force .work/a.pid")]
+        passed += [("shell", c) for c in (
+            "git status", "Remove-Item .work/x.lock", "rm -Force .work/a.pid", "Remove-Item -Force .work\\a.pid",
+            "Remove-Item C:\\Users\\me\\AppData\\Local\\Temp\\claude\\s\\x.txt", "rm /tmp/vibecode-answers.json",
+            "Remove-Item $env:TEMP\\vibecode-answers.json", "git worktree remove ../demo-wt-a",
+            "git status && rm .work/x.lock", "git commit -m \"Order the backlog.\"")]
         for name, head in heads.items():
             for (action, res), want in [(x, "deny") for x in refused] + [(x, "allow") for x in passed]:
                 with self.subTest(agent=name, action=action, res=res):
@@ -101,7 +114,8 @@ def pattern(pat: str):
 
 
 def glob(pat: str, text: str) -> bool:
-    return pattern(pat).fullmatch(text) is not None
+    """opencode 2.4.1 reads a `\\` as `/` in a rule and in a resource (`shell_note` in roles.json)."""
+    return pattern(pat.replace("\\", "/")).fullmatch(text.replace("\\", "/")) is not None
 
 
 def decide(head: str, action: str, res: str, chain: bool = True) -> str:

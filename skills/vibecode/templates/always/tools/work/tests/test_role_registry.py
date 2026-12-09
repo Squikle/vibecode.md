@@ -176,7 +176,7 @@ class Rules(unittest.TestCase):
         """Every banned git subcommand goes through `git_deny`, which writes both forms (`git <v>`, `git -C <p> <v>`)."""
         for name in FILES:
             a = REG["roles"][name]["agent"]
-            self.assertFalse([p for p, _ in a.get("shell_deny", []) if "git " in p], name)
+            self.assertFalse([r[0] for r in a.get("shell_deny", []) if "git " in r[0]], name)
             for verb in a.get("git_deny", []):
                 v = verb.replace("*", "x")
                 self.assertEqual(shell(name, f"git -C C:/w {v} y"), {"deny"}, (name, verb))
@@ -363,9 +363,15 @@ class Rules(unittest.TestCase):
                 self.assertIn(f'\ncolor: "{colours[role]}"\n', head + "\n")
 
     def test_only_the_helper_has_a_shell_allowlist(self):
+        """Only the helper refuses every command first; another role's allow reopens a delete its own deny closed (the
+        coordinator: one file under `.work/` or the OS temp folder)."""
         for name in FILES:
-            allows = [res for act, res, eff in rules_of(name) if act == "shell" and eff == "allow"]
-            self.assertEqual(bool(allows), name == "helper", (name, allows))
+            rules = [(res, eff) for act, res, eff in rules_of(name) if act == "shell"]
+            self.assertEqual(("*", "deny") in rules, name == "helper", name)
+            allows = [res for res, eff in rules if eff == "allow"]
+            if name != "helper":
+                self.assertTrue(all(r.split(" ")[0] in ("Remove-Item", "rm") for r in allows), (name, allows))
+                self.assertEqual(bool(allows), name == "coordinator", (name, allows))
 
     def test_the_spawned_briefs_point_at_helper(self):
         for role in present("builder", "reviewer", "integrator"):

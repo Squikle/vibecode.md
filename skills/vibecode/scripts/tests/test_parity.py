@@ -53,8 +53,6 @@ NOT_PORTED = {
         "a `shell` automation runs it every 5 min; the kit's agents deny automation*, so a jobs.py job first"),
     "python_stub.py": ("kit-port-watch",
         "a WATCH for the Windows Store python.exe stub on PATH; coord-watch.py would need the WATCH"),
-    "merge_text.py": ("kit-port-merge",
-        "EnIde's integrate.py split at 400 lines; the kit's is 171, split when ready_check.py comes"),
     "lane-start.py": ("kit-port-spawn",
         "may a lane start: reads the pass that groomed its row (.work/plan/<pass>/pass.md); ports with spawn_check.py"),
     "ledger.py": ("kit-port-spawn",
