@@ -3,6 +3,8 @@ runs it before the call; only exit 1 with the gate's one line, `gate: <why>; fix
 
 python3 -I -X utf8 tools/work/roles.py gate --agent <a> [--session <id>] [--caller <id>] [--model <m>] --prompt-file <f>
 python3 -I -X utf8 tools/work/roles.py gate --stats      7 days: per rule its refusals, the wrong ones and the friction
+python3 -I -X utf8 tools/work/roles.py gate --check      the plugin sends `--model` and each capped role sets
+    `cap_resume`; exit 1 with the fix for each missing one (spawn_gate_check.py)
 
 The rules are one table, `RULES`, checked in order; the first refusal wins. A resume is judged by its session's role (a
 typed agent name could hide it). Each rule logs the facts it checked (a size, a spend, a mode, the `Asked:` line) and
@@ -19,6 +21,7 @@ import sys
 import time
 
 import role_data
+import spawn_gate_check
 
 NOW_CAP = 20480  # B: the coordinator's checkpoint `.work/coordinator-now.md`, read whole at each start
 RESUME_DAYS = 7  # resume-cap and model-tier count a resumed session's spend over these days
@@ -346,6 +349,8 @@ def stats_text(s):
 def run(reg_path, args, db_path, root, may):
     """Prints the gate's line, exits 1 on a refusal, else 0; every decision logged, a failed log write never changes it."""
     work = role_data.main_work(root)
+    if args == ["--check"]:
+        return spawn_gate_check.main(reg_path, root)
     if "--stats" in args:
         print(stats_text(stats(work, time.time())))
         return 0
