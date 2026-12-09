@@ -1,19 +1,22 @@
 #!/usr/bin/env python3
-"""The coordinator's running jobs -> `<vault>/Now.md`. Zero LLM, stdlib only (Windows and macOS).
+"""The coordinator's running jobs -> `<vault>/live/Now.md`. Zero LLM, stdlib only (Windows and macOS).
 
-python3 -I -X utf8 tools/vault/vault_now.py [--src <checkpoint>] [--vault <dir>] [--trees <dir>] [--if-changed]   (exit 0)
+python3 -I -X utf8 tools/vault/vault_now.py [--src <checkpoint>] [--vault <dir>] [--trees <dir>] [--repo <dir>]
+    [--if-changed]   (exit 0)
 
 Defaults: `<main tree>/.work/coordinator-now.md`, `<main tree>/.work/vault` and the lanes' worktrees `<main tree>-wt`
 (the main tree by `git rev-parse --git-common-dir`, as vaultify finds it; `tools/work/lane.py` makes the
-worktrees there). Meant for a no-model shell automation every 2 minutes, with `--if-changed`.
+worktrees there); `--repo`: the repository whose main says what merged (default: the checkpoint's
+main tree). Meant for a no-model shell automation every 2 minutes, with `--if-changed`.
 
 Reads the checkpoint's job tables (a header with a Batch column and a Next or State column; any other table is skipped),
 tolerantly: columns by header name, an extra cell joins the state, a short row is "couldn't read row N" (its line), never
 a crash. One row per job: the state (building, reviewing, gate, idle, waiting, done: in that order), the role and what the
-batch is for (its note's title), the batch linked to `batches/<id>` when that note exists, what it does now, since when,
-its last trace (Seen) and what comes next. Session and automation ids are dropped and the code names in the tag column
-read as "the <role> (<batch>)" (the owner's naming rule: roles and batch ids, never code names). The `built` line is
-the checkpoint's mtime.
+batch is for (its note's title), the batch linked to its note `batches/<id>`, else its spec or report, what it does now,
+since when, its last trace (Seen) and what comes next; `done` once main holds its branch (`vault_landed.py`). Session
+and automation ids are dropped and the code names in the tag column read as "the <role> (<batch>)" (the owner's
+naming rule: roles and batch ids, never code names). Header: the State section's date (`## State (<when>)`) and the
+checkpoint's mtime.
 
 Seen reads, never writes, the checkpoint's `.work`: the batch's progress, report and review
 files, its worktree's `progress.md` (`--trees`), and its gates' `ci/<run>/gate.pid` and verdicts. A running gate makes the
@@ -21,7 +24,8 @@ job `gate`; IDLE_MIN with no trace and no clock makes a building, reviewing or g
 
 `--if-changed` exits early when the checkpoint, this script, the vault's last build (`.vaultify/build.json`), Now.md's
 existence and each job's (state, Seen) are as they were (`.vaultify/now.json`). Every run adds one line to `vault-now.log`.
-vaultify never deletes Now.md, keeps it out of its manifest, and embeds it in the hub (`![[Now]]`)."""
+vaultify never deletes Now.md, keeps it out of its manifest, and embeds it in the hub (`![[Now]]`, by name: it sits in
+`live/`, and vaultify moves an older root `Now.md` there)."""
 import sys
 if sys.version_info < (3, 10):
     print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
@@ -31,6 +35,10 @@ import argparse, hashlib, json, os, re, subprocess, sys, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))                           # `python3 -I` leaves the script's folder off sys.path
+from vault_landed import merged, outside                     # noqa: E402
+
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 sys.path.insert(0, str(HERE.parent / "ci"))
 try:
@@ -41,6 +49,7 @@ except Exception:
 finally:
     sys.path.pop(0)
 NOW = time.time
+NOW_REL = Path("live") / "Now.md"                           # live/: what changes every run and is not built from docs
 IDLE_MIN = 30                                               # no trace and no clock for this long: idle (the watchdog's `owes`)
 KINDS = ("building", "reviewing", "gate", "idle", "waiting", "done")
 WORDS = (("done", r"\b(done|retired?|merged)\b"),
@@ -277,7 +286,7 @@ def title(vault, bid):
     return (m.group(1).replace('\\"', '"') if m else "")
 
 
-def row(job, vault, code, facts):
+def row(job, vault, code, facts, away=None):
     before, now, nxt = split(job["state"])
     since = since_of(before, now)
     state, seen = facts
@@ -289,19 +298,21 @@ def row(job, vault, code, facts):
     what = job["role"] + (f": {t}" if t else "")
     if t is not None:                                       # the link's target is a batch id; its other words are text
         link = f"[[batches/{bid}\\|{bid}]]" + (f" {plain(words, code)}" if words else "")
+    elif away:                                              # no note: its spec or report, by file uri
+        link = f"[{bid}]({away[0]}) {away[1]}" + (f" {plain(words, code)}" if words else "")
     else:
         link = plain(f"{bid or job['batch'] or '-'}, no backlog row", code)
     cols = [state, plain(what, code), link, plain(now, code), since, seen, plain(nxt, code)]
     return state, "| " + " | ".join(cols) + " |"
 
 
-def render(found, bad, facts, mtime, vault):
+def render(found, bad, facts, mtime, vault, aways=None, at=None):
     code = names(found)
-    built = [row(j, vault, code, f) for j, f in zip(found, facts)]
+    built = [row(j, vault, code, f, a) for j, f, a in zip(found, facts, aways or [None] * len(found))]
     built.sort(key=lambda r: KINDS.index(r[0]))
     built_at = time.strftime("%Y-%m-%d %H:%M", time.localtime(mtime))
     lines = ["---", "tags:", '  - "vault/now"', "---", "# Now",
-             f"_built {built_at} from the coordinator's checkpoint · {len(built)} job{'s' if len(built) != 1 else ''}_", "",
+             f"_{f'state of {at} · ' if at else ''}built {built_at} from the coordinator's checkpoint · {len(built)} job{'s' if len(built) != 1 else ''}_", "",
              "| State | Job | Batch | Now | Since | Seen | Next |", "|---|---|---|---|---|---|---|", *(r for _, r in built)]
     if bad:
         lines += ["", *(f"- couldn't read row {n}" for n in bad)]
@@ -323,7 +334,7 @@ def key(raw, vault, facts):
     for b in (raw, Path(__file__).read_bytes(), build.read_bytes() if build.is_file() else None):
         h.update(b"-" if b is None else b)
         h.update(b"\0")
-    h.update(b"now" if (vault / "Now.md").is_file() else b"none")
+    h.update(b"now" if (vault / NOW_REL).is_file() else b"none")
     h.update(json.dumps(facts).encode())
     return h.hexdigest()[:16]
 
@@ -344,6 +355,7 @@ def main(argv=None):
     ap.add_argument("--src", help="the coordinator's checkpoint (default: <main tree>/.work/coordinator-now.md)")
     ap.add_argument("--vault", help="default: <main tree>/.work/vault")
     ap.add_argument("--trees", help="the lanes' worktrees (default: <main tree>-wt)")
+    ap.add_argument("--repo", help="the repository whose main says what merged (default: the checkpoint's main tree)")
     ap.add_argument("--if-changed", action="store_true")
     a = ap.parse_args(argv)
     work = work_dir() if not (a.src and a.vault and a.trees) else None
@@ -355,20 +367,25 @@ def main(argv=None):
         found, bad = jobs(raw.decode("utf-8", "replace")) if raw is not None else ([], [])
         runs = gates(src.parent / "ci", now) if found else []
         facts = [fact(j, src.parent, trees, runs, now) for j in found]
-        state, k = vault / ".vaultify" / "now.json", key(raw, vault, facts)
+        repo, ids = Path(a.repo or src.parent.parent), [batch_of(j["batch"])[0] for j in found]
+        gone, aways = (merged(repo) if found else set()), [outside(b, repo, src.parent) for b in ids]
+        facts = [("done", f[1]) if b in gone else f for b, f in zip(ids, facts)]   # main holds its branch
+        state, k = vault / ".vaultify" / "now.json", key(raw, vault, [*facts, *aways])
         if a.if_changed and state.is_file() and json.loads(state.read_bytes()).get("key") == k:
             log(vault, f"skip seconds={time.perf_counter() - t0:.3f}")
             return 0
         if raw is None:
             raise OSError(f"no checkpoint at {src}")
-        data, n, bad = render(found, bad, facts, src.stat().st_mtime, vault)
-        out = vault / "Now.md"
+        at = re.search(r"^## State \(([^)\n]+)\)", raw.decode("utf-8", "replace"), re.M)
+        data, n, bad = render(found, bad, facts, src.stat().st_mtime, vault, aways, at and at.group(1))
+        out = vault / NOW_REL
         if not out.is_file() or out.read_bytes() != data:
+            out.parent.mkdir(parents=True, exist_ok=True)
             tmp = out.with_name("Now.md.tmp")
             tmp.write_bytes(data)
             os.replace(tmp, out)
         state.parent.mkdir(parents=True, exist_ok=True)
-        state.write_bytes((json.dumps({"key": key(raw, vault, facts)}) + "\n").encode())
+        state.write_bytes((json.dumps({"key": key(raw, vault, [*facts, *aways])}) + "\n").encode())
         log(vault, f"built jobs={n} unread={bad} seconds={time.perf_counter() - t0:.3f}")
     except Exception as e:                                  # a scheduled job: one log line, never a failure
         log(vault, f"error {type(e).__name__}: {e}")

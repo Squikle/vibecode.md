@@ -9,7 +9,9 @@ SCHEMA = 2
 KEEP_DBS = 8
 ALPHA, THETA = 0.7, 0.01        # decay per hop; a share under THETA stops
 WEAK = 0.05                     # `path`: a chain scored under this is called weak
-HISTORY = 1500                  # first-parent commits read for implemented-in and co-change (main had 972 on 2026-11-27)
+HISTORY = 1500                  # the newest first-parent commits read for co-change and a file's merge times (main had
+#                                 972 on 2026-11-27); implemented-in reads every first-parent commit that moved a spec
+#                                 into done/ or that a MERGES entry names, however old
 CO_MAX, CO_SUPPORT, CO_CONF = 25, 3, 0.5
 HUB_MIN = 30                    # a degree over max(HUB_MIN, p99) is a hub warning
 MAX_BYTES = 1_000_000           # a bigger file is a node, never parsed
@@ -38,7 +40,7 @@ CODE = {".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".py", ".css", ".html", ".
 SKIPPED = {"node_modules", "dist", "build", "__pycache__", ".venv", "venv", ".git", ".work", ".bt", "e2e-results",
            "test-results", "playwright-report", "coverage", ".workspaces"}
 LINK_TYPES = {"depends-on", "applied-by", "applies", "shares-ui", "supersedes", "conflicts", "part-of", "not"}
-# id prefixes; a test file is `file:` of kind `test`. `feat:` a feature (a project may add them), `q:` a QUESTIONS row
+# id prefixes; a test file is `file:` of kind `test`. `feat:` a feature of ROADMAP's plain view, `q:` a QUESTIONS row
 KINDS = ("mod", "spec", "dec", "area", "feat", "q", "file")
 HUBBY = ("file", "dec", "area", "q")   # kinds damped by their degree
 # base weight per edge type; CURATED links are written by a role, EXTRACTED parsed, STAT counted
@@ -70,7 +72,8 @@ MARK = {"CURATED": "!", "STAT": "*", "FOUND": "~"}
 TICK = re.compile(r"`([^`\n]{1,160})`")
 H1 = re.compile(r"^#\s+(.+?)\s*$")
 HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
-HEADER = re.compile(r"^(Status|Depends on|Same files as|Tech|Links|Review):\s*(.*?)\s*$")
+HEADER = re.compile(r"^(Status|Depends on|Same files as|Tech|Fit|Links|Review):\s*(.*?)\s*$")
+PATH_HEADS = ("Fit", "Tech")    # header lines whose backticked paths link the spec to its files, as the body's do
 RULE = re.compile(r"^\s*\d+\.\s+\*\*(.+?)\*\*")
 CITE = re.compile(r"\b(?:decisions?|DECISIONS)\s+#?(\d+(?:\s*(?:,|and|or|&|to)\s*#?\d+)*)", re.I)
 AMENDS = re.compile(r"\b(?:amends|replaces|supersedes)\s+(?:decision\s+)?#?(\d+)", re.I)
@@ -80,15 +83,12 @@ SEP = re.compile(r":?-{2,}:?")
 ID_SHAPE = re.compile(r"(?:(?:spec|mod|dec|area|feat):)?[a-z0-9][a-z0-9-]*")
 SPEC_PATH = re.compile(r"^docs/specs/(?:done/)?([\w-]+)\.md$")
 TITLE_IDS = re.compile(r"\s*\((?:`[^`]+`[,;\s]*(?:and\s+)?)+\)\s*$")   # a spec's H1 ends `(`a`, `b`)`
-# `docs/MERGES.md`: `### date time · batch · sha` and its `- **Key:** value` bullets (`tools/work/merge-log.py`)
-ENTRY = re.compile(r"^### (\d{4}-\d\d-\d\d) (\d\d:\d\d) · ([\w-]+) · (\w+)\n((?:- .*\n?)*)", re.M)
-# A spec's Try: ONE line `**Try:** <one clause>` (`docs/PLANNING.md`); `-` or a dash is none
-SPEC_TRY = re.compile(r"^\*\*Try:\*\*[ \t]*(.*?)[ \t\r]*$", re.M)      # a CRLF file leaves a `\r` before the `$`
 
 
-def run_git(root, *args):
+def run_git(root, *args, stdin=None):
     try:
-        r = subprocess.run(["git", "-C", str(root), "-c", "core.quotepath=off", *args], capture_output=True, timeout=60)
+        r = subprocess.run(["git", "-C", str(root), "-c", "core.quotepath=off", *args], capture_output=True, timeout=60,
+                           input=stdin.encode() if stdin is not None else None)
     except (OSError, subprocess.SubprocessError):   # a 1,500-commit log takes 0.3 s; a hang is no answer
         return None
     return r.stdout.decode("utf-8", "replace") if r.returncode == 0 else None
@@ -149,22 +149,6 @@ def parse_links(value):
         reason = re.search(r"\(([^)]*)\)\s*$", part)
         items += [(m.group(1), i, reason.group(1) if reason else "") for i in ids]
     return items, bad
-
-
-def merges(text):
-    """MERGES' entries, newest first: [{batch, sha, date, what}]."""
-    out = []
-    for m in ENTRY.finditer(text):
-        date, tm, bid, sha, body = m.groups()
-        what = re.search(r"^- \*\*What:\*\* (.*)$", body, re.M)
-        out.append({"batch": bid, "sha": sha, "date": f"{date}T{tm}", "what": " ".join(what.group(1).split()) if what else ""})
-    return out
-
-
-def spec_try(text):
-    """A spec's Try, or "" when it has none, a dash or two lines (one batch, one Try)."""
-    got = SPEC_TRY.findall(text)
-    return " ".join(got[0].split()) if len(got) == 1 and got[0] not in ("", "-", "\u2013", "\u2014") else ""
 
 
 def ids_in(text):

@@ -21,7 +21,7 @@ from kmap_parse import BACK, CODE, KEEP_DBS, REVERSE, SCHEMA, SKIPPED, git_top, 
 CANDIDATES, RECALL_LOG = "candidates.jsonl", "recall.jsonl"   # in the cache folder (the main tree's `.work/kmap/`)
 
 HERE = Path(__file__).resolve().parent
-OWN_CODE = sorted(HERE.glob("*.py"))
+OWN_CODE = [*sorted(HERE.glob("*.py")), HERE.parent / "vault" / "vault_parse.py", HERE.parent / "vault" / "vault_text.py"]
 
 
 def main_tree(root):

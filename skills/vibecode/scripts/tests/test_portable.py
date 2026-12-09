@@ -69,10 +69,13 @@ ALLOWED = {
     "T/always/tools/vault/hook.py": 3,
     "T/always/tools/vault/README.md": 1,
     "T/always/tools/vault/tests/test_vault_now.py": 1,
+    "T/always/tools/vault/vault_app.py": 11,   # Obsidian's config, process and CLI paths per OS
     "T/always/tools/vault/vault_git.py": 2,
+    "T/always/tools/vault/vault_landed.py": 1,
     "T/always/tools/vault/vault_merge.py": 2,
     "T/always/tools/vault/vault_now.py": 4,
-    "T/always/tools/vault/vaultify.py": 2,
+    "T/always/tools/vault/vault_source.py": 1,
+    "T/always/tools/vault/vaultify.py": 1,
     "T/always/tools/work/cache-ttl.py": 1,
     "T/always/tools/work/digest.py": 11,  # /digest's time windows (`--windows`), the `python -I` path note
     "T/always/tools/work/digest_data.py": 6,  # time windows; the shell words it counts (Select-String), a git format

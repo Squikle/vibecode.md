@@ -42,6 +42,18 @@ PORTED = {
     "docs/workflow/tools.md": ("solo", "team-2"),
     "tools/work/merge_text.py": ("solo", "team-2"),  # tools/coordinate/merge_text.py (kit-port-merge)
     "tools/work/tests/test_merge_text.py": ("solo", "team-2"),
+    # kit-port-kmap-vault; ANSWERS has the vault off, so only its two doc readers land (kmap and cause.py read them)
+    "tools/vault/vault_parse.py": ("solo", "team-2"),  # tools/vault/vault_parse.py
+    "tools/vault/vault_text.py": ("solo", "team-2"),  # tools/vault/vault_text.py
+    "tools/vault/hook.py": (),  # tools/vault/hook.py
+    "tools/vault/vault_now.py": (),  # tools/vault/vault_now.py
+    "tools/vault/vault_landed.py": (),  # tools/vault/vault_landed.py
+    "tools/vault/vault_app.py": (),  # tools/vault/vault_app.py
+    "tools/vault/vault_props.py": (),  # tools/vault/vault_props.py
+    "tools/kmap/kmap_recall.py": ("solo", "team-2"),  # tools/kmap/kmap_recall.py
+    "tools/work/map.py": ("solo", "team-2"),  # tools/map.py
+    "tools/work/tests/test_map.py": ("solo", "team-2"),
+    "tools/jobs/jobs.py": ("solo", "team-2"),  # tools/jobs/jobs.py
 }
 # The kit-port batches of EnIde's kit-parity plan (section 5, 2026-12-09): each id and the EnIde files it ports;
 # kit-port-flow also takes flow.py's two verbs no row named (section 7: the kit ships every adaptable tool)
@@ -77,8 +89,6 @@ NOT_PORTED = {
         "adds one clock-stamped line to the coordinator's ledger; ports with row_ledger.py, its row-number twin"),
     "audit_prompts.py": ("kit-port-spawn",
         "coord-audit's checks of EnIde's own prompt lessons (370, row 317)"),
-    "vault_landed.py": ("kit-port-kmap-vault",
-        "what vault_now.py knows of a batch beyond its note (main holds its branch?); ports with vault_now.py, stale"),
 }
 # doc_source.py is in neither table: the kit's find.py:55-167 holds its reader (Docs, headings, toc, section); EnIde's
 # later doc_source commits (785a8df83, 1dac97278) serve EnIde's own docs only

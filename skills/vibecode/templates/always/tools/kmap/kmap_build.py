@@ -1,19 +1,25 @@
 """The knowledge map's build from the docs: specs (header lines, the H1's ids, backticked paths and ids, decisions
-cited), `docs/BACKLOG.md` rows, `docs/DECISIONS.md` rows, `docs/MERGES.md` entries,
+cited), `docs/BACKLOG.md` rows, `docs/DECISIONS.md` rows, ROADMAP's plain view, `docs/MERGES.md` entries,
 `docs/QUESTIONS.md` rows, the code map's tables and `docs/kmap/modules.md`; the code and git through `kmap_code`.
-No model."""
+No model; the doc shapes ROADMAP and MERGES are read by the vault's own parser (`tools/vault/vault_parse.py`)."""
 import collections
 import fnmatch
 import posixpath
 import re
+import sys
 import time
+from pathlib import Path
 
 import kmap_code
 import kmap_found
 import kmap_review
-from kmap_parse import (CITE, CODE, EDGE, H1, HEADER, HEADING, KINDS, MAX_BYTES, REPLACED, RULE, SKIPPED,
-                        SPEC_PATH, TICK, TITLE_IDS, git_top, ids_in, is_test, merges, parse_links, run_git, sections,
-                        spec_try, table_rows, walk)
+from kmap_parse import (CITE, CODE, EDGE, H1, HEADER, HEADING, KINDS, MAX_BYTES, PATH_HEADS, REPLACED, RULE, SKIPPED,
+                        SPEC_PATH, TICK, TITLE_IDS, git_top, ids_in, is_test, parse_links, run_git, sections, table_rows, walk)
+
+VAULT = Path(__file__).resolve().parents[1] / "vault"
+if str(VAULT) not in sys.path:
+    sys.path.insert(0, str(VAULT))
+import vault_parse as vp  # noqa: E402  (the vault's reader of the ROADMAP and MERGES shapes)
 
 AREA_COLS = ("path", "file", "where", "folder", "file or folder", "script", "files")
 D_CITE = re.compile(r"\bD(\d{3})\b")
@@ -29,6 +35,7 @@ class Builder:
         self.nodes, self.edges, self.alias, self.issues = {}, {}, {}, []
         self.pending, self.later, self.merge_shas = [], [], {}
         self.files, self.by_base = set(), collections.defaultdict(list)
+        self.built_ids = collections.defaultdict(list)     # spec:<id> in a `done/` spec's H1 with no node -> its specs
 
     def node(self, nid, kind, l0="", path=None, status="", **extra):
         n = self.nodes.setdefault(nid, {"kind": kind, "l0": "", "path": None, "status": "", "extra": {}})
@@ -105,9 +112,16 @@ class Builder:
         self.read_backlog()
         self.read_merges()
         self.read_decisions()
+        self.read_roadmap()
         self.read_areas(paths)
         for p in specs:
             self.read_spec(p)
+        for alias, sids in sorted(self.built_ids.items()):     # one built spec: the id names it; two: no guess
+            if len(sids) == 1:
+                self.alias[alias] = sids[0]
+            else:
+                files = ", ".join(self.nodes[s]["path"] for s in sids)
+                self.issues.append(("warn", f"built spec id `{alias[5:]}` is in the H1 of two files: {files}"))
         self.read_questions()
         kmap_code.read_code(self, code)
         if self.git:
@@ -207,9 +221,16 @@ class Builder:
     def read_merges(self):
         """MERGES: a merged id is a node (its status `merged <date>` unless a row or a spec says more); its entry's sha
         is the merge commit on main, whose files `read_git` gives it as implemented-in."""
-        for e in merges(self.text("docs/MERGES.md")):
-            n = self.node(f"spec:{e['batch']}", "spec", e["what"])
-            n["status"] = n["status"] or f"merged {e['date'][:10]}"
+        self.merge_orders = []
+        text = self.text("docs/MERGES.md")
+        if not text:
+            return
+        entries, merged, self.merge_orders = vp.merges(text, lambda _: None)
+        for bid, r in merged.items():
+            n = self.node(f"spec:{bid}", "spec", (r["what"] or [""])[0])
+            if not n["status"] and r.get("date"):
+                n["status"] = f"merged {str(r['date'])[:10]}"
+        for e in entries:
             self.merge_shas.setdefault(e["sha"][:7], []).append(f"spec:{e['batch']}")
 
     def read_decisions(self):
@@ -223,6 +244,16 @@ class Builder:
             self.decision_binds.append((did, TICK.findall(cells[-1]) if len(cells) > 2 else [], number, text))
             if m := REPLACED.match(cells[1]):
                 self.later.append((f"dec:{m.group(1)}", "supersedes", did, f"docs/DECISIONS.md:{number}"))
+
+    def read_roadmap(self):
+        text = self.text("docs/ROADMAP.md")
+        if not text:
+            return
+        for f in vp.plain_view(text, [self.backlog_order, *self.merge_orders], lambda _: None):
+            fid = f"feat:{f['no']}"
+            self.node(fid, "feat", f["name"], path="docs/ROADMAP.md", status=f"{f['left']} left", state=f["state"][:160])
+            for b in f["batches"]:
+                self.later.append((f"spec:{b}", "in-feature", fid, "docs/ROADMAP.md"))
 
     def read_areas(self, paths):
         docs = ["docs/ARCHITECTURE.md"] + sorted(p for p in paths if p.startswith("docs/architecture/") and p.endswith(".md"))
@@ -266,12 +297,14 @@ class Builder:
         sid = "spec:" + SPEC_PATH.match(rel).group(1)
         lines = self.text(rel).splitlines()
         self.node(sid, "spec", fp=kmap_found.spec_fp(lines))       # a rejection is undone when it changes
-        head, rules, inside = {}, [], False
+        head, rules, inside, path_lines = {}, [], False, []
         for number, line in enumerate(lines, 1):
             if line.startswith("## "):
                 break
             if m := HEADER.match(line):
-                head[m.group(1)] = (m.group(2), number)
+                head[m.group(1)] = (m.group(2), number)       # one value per name, the last
+                if m.group(1) in PATH_HEADS:
+                    path_lines.append((number, m.group(2)))   # every one: a spec may hold a `Fit:` line per row
         for line in lines:
             if line.startswith("## "):
                 inside = line[3:].strip().lower().startswith("what must be true")
@@ -280,14 +313,18 @@ class Builder:
         title = next((H1.match(x).group(1) for x in lines[:3] if H1.match(x)), "")
         named = TITLE_IDS.search(title)
         for tok in ids_in(named.group(0)) if named else []:
-            if f"spec:{tok}" != sid:   # one spec file, several rows: each row is specified here
+            if f"spec:{tok}" == sid:
+                continue
+            if f"spec:{tok}" in self.nodes:   # one spec file, several rows: each row is specified here
                 self.later.append((f"spec:{tok}", "specified-in", sid, f"{rel}:1"))
+            elif "/done/" in rel:             # a built spec's row is gone: its id names the spec (`build`)
+                self.built_ids[f"spec:{tok}"].append(sid)
         n = self.nodes[sid]
         n["l0"] = TITLE_IDS.sub("", title)[:160] or n["l0"]
         # done/ wins; else the backlog row's status (read first); else the spec's own Status line
         n["status"] = ("done" if "/done/" in rel else n["status"] or head.get("Status", ("",))[0])[:60]
         tech = re.match(r"[\w-]*", head.get("Tech", ("",))[0]).group(0)   # `light`, `heavy`: the first word
-        tried = spec_try("\n".join(lines[:40]))
+        tried = vp.spec_try("\n".join(lines[:40]))
         n["extra"].update(rules=rules[:12], tech=tech, sections=sections(lines), lines=len(lines), tried=tried[:160])
         for field, etype in (("Depends on", "depends-on"), ("Same files as", "same-files-as")):
             value, number = head.get(field, ("", 0))
@@ -296,14 +333,15 @@ class Builder:
                 self.pending.append((sid, etype, tok, f"{rel}:{number}", False))
         self.spec_links(sid, rel, *head.get("Links", ("", 0)))
         body_start = next((i for i, x in enumerate(lines) if x.startswith("## ")), len(lines))
-        for number, line in enumerate(lines[body_start:], body_start + 1):
+        for number, line in path_lines + list(enumerate(lines[body_start:], body_start + 1)):
+            in_body = number > body_start          # a header line names files alone: no mentions, no cites
             for tok in TICK.findall(line):
                 f = self.file_of(tok) if ("/" in tok or "." in tok) else None
                 if f:
                     self.edge(sid, "touches-file", f"file:{f}", evidence=f"{rel}:{number}")
-                elif f"spec:{tok}" in self.nodes and f"spec:{tok}" != sid:
+                elif in_body and f"spec:{tok}" in self.nodes and f"spec:{tok}" != sid:
                     self.edge(sid, "mentions", f"spec:{tok}", evidence=f"{rel}:{number}")
-            for d in cited(line):
+            for d in cited(line) if in_body else ():
                 self.edge(sid, "cites", f"dec:{d}", evidence=f"{rel}:{number}")
 
     def spec_links(self, sid, rel, value, number):
