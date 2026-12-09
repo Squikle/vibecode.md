@@ -39,9 +39,9 @@ def test_recall_at_the_merge_s_first_parent(repo, tmp_path):
     cache = tmp_path / "r"
     rc, out = run(root, "recall", merge_of(root, "merge levels"), "--batch", "minimap-levels", cache=cache)
     assert rc == 0, out
-    assert re.search(r"^RECALL batch=minimap-levels sha=[0-9a-f]{8} k=20 recall=1\.0 precision=0\.05 new=0 missed=-$",
-                     out, re.M), out
-    assert re.search(r"^MERGES: 1\.00 \(1 of 1 code files in the map's top 20 at `[0-9a-f]{8}`; precision 0\.05; "
+    assert re.search(r"^RECALL batch=minimap-levels sha=[0-9a-f]{8} k=20 recall_old=1\.0 recall=1\.0 precision=0\.05 "
+                     r"new=0 missed=-$", out, re.M), out
+    assert re.search(r"^MERGES: 1\.00 \(1 of 1 existing code files in the map's top 20 at `[0-9a-f]{8}`; precision 0\.05; "
                      r"0 new\)$", out, re.M), out
     rc, out = run(root, "recall", merge_of(root, "merge routes"), "--batch", "link-routes-a", "--log", cache=cache)
     assert rc == 0 and "missed=src/ui/islands.ts" in out, out          # a row with no file of its own
@@ -80,14 +80,28 @@ def test_merge_log_adds_a_recall_bullet(tmp_path):
                           "2026-11-28 10:00"], capture_output=True, text=True, encoding="utf-8")
     assert got.returncode == 0 and "RECALL batch=x" in got.stdout, got.stdout + got.stderr
     text = (r.path / "docs/MERGES.md").read_text(encoding="utf-8")
-    assert f"- **Recall:** 0.33 (1 of 3 code files in the map's top 20 at `" in text and "; 1 new; missed `src/b.ts`)" in text, text
-    assert (r.path / ".work/kmap/recall.jsonl").is_file()
+    # the headline counts the files that existed at the parent; the jsonl keeps old + new
+    assert "- **Recall:** 0.50 (1 of 2 existing code files in the map's top 20 at `" in text, text
+    assert "; 1 new; missed `src/b.ts`)" in text, text
+    logged = json.loads((r.path / ".work/kmap/recall.jsonl").read_text(encoding="utf-8"))
+    assert (logged["recall"], logged["recall_old"], logged["hits"], logged["old"]) == (0.333, 0.5, 1, 2), logged
     (r.path / "docs/specs/done").mkdir()
     r.git("mv", "docs/specs/x.md", "docs/specs/done/x.md")      # the integrator: the spec moves in a commit past the merge
     r.commit("Merge x: the branch's work")
     b = importlib.import_module("kmap_build").Builder(r.path)
     b.build()
     assert ("spec:x", "implemented-in", "file:src/b.ts") in b.edges     # the merge's files, not the docs commit's
+    r.branch("y")                                               # a merge of only new files: logged, not measured
+    r.write("src/d.ts", "export const d = 1;\n")
+    r.commit("y")
+    r.git("checkout", "-q", "main")
+    r.git("merge", "-q", "--no-ff", "y", "-m", "Merge branch 'y'")
+    rc, out = run(r.path, "recall", r.git("rev-parse", "--short=8", "HEAD"), "--batch", "x", "--log",
+                  cache=r.path / ".work/kmap")
+    assert rc == 0 and re.search(r"^RECALL batch=x sha=\w+ not measured: only new files$", out, re.M), out
+    assert "MERGES: not measured (only new files)" in out, out
+    logged = json.loads((r.path / ".work/kmap/recall.jsonl").read_text(encoding="utf-8").splitlines()[-1])
+    assert (logged["why"], logged["recall"], logged["new"]) == ("only new files", 0.0, 1), logged
 
 
 def write(cache, lines):
