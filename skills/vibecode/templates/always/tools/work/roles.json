@@ -2,7 +2,7 @@
   "_doc": "The role registry: one entry per role, the single source of its mode, model, effort, budget, value metric and agent permissions. Edit with `python3 -I -X utf8 tools/work/roles.py set <role> key=value ...` (it regenerates); `roles.py gen` writes .opencode/agents/<role>.md (its body: `body_common`, then the role's `body` or `helper_block`), tools/work/helper.md (from `helper_block`) and the model line of each listed command; `roles.py check` (tools/work/tests/test_role_registry.py) fails on any drift. A role is in this checkout when one of its `briefs` is (none listed: always); gen and check skip the rest. `model`: the deploy fills it from your answers (`effort`, when set, is added as `#<effort>`). Budgets: $ at list prices (subscription models too); a budget with `\"seed\": true` is the kit's starting guess, not your history: `may` calls it uncalibrated until `roles.py set <role> budget.week=...` (which drops the seed) after ~10 sessions of your own (`roles.py show`). `budget_mode` `warn` (until `warn_until`, when set): `may` prints and logs an overspend but exits 0 for budget; `block` exits 1. Spend counts this project's sessions only (`projects`, role_data.project_of). `briefs`: also the files whose required commands every agent must allow (test). `git_deny` holds every banned git subcommand. Value: metrics role-telemetry.py computes; `good` is the direction that counts as good; a metric with too little data rates `unknown`. `git_deny` verbs expand to `*git <v> *`, `*git <v>`, `*git -C * <v> *` and `*git -C * <v>`; `shell_allow` makes the shell an allowlist (deny `*` first).",
   "budget_mode": "warn",
   "protect": {
-    "_doc": "Only these roles may change what drives the roles: the agent files, the commands, the registry.",
+    "_doc": "Only these roles may change what drives the roles: the agent files, the commands, the registry, the spawn gate's rules and the budget switch.",
     "may_edit": [
       "builder",
       "integrator"
@@ -11,7 +11,9 @@
       ".opencode/*",
       "*/.opencode/*",
       "tools/work/roles.json",
-      "*/tools/work/roles.json"
+      "*/tools/work/roles.json",
+      "tools/work/role_gate.py",
+      "*/tools/work/role_gate.py"
     ],
     "shell": [
       "python*roles.py set",
@@ -19,7 +21,10 @@
       "*python.exe *roles.py set",
       "*python.exe *roles.py gen",
       "*python3*.exe *roles.py set",
-      "*python3*.exe *roles.py gen"
+      "*python3*.exe *roles.py gen",
+      "python*roles.py budget",
+      "*python.exe *roles.py budget",
+      "*python3*.exe *roles.py budget"
     ]
   },
   "projects": {

@@ -3,6 +3,7 @@ the coordinator finds where it is, sets the kit up itself when nothing is there 
 start reads unasked and then acts on that message, never "ready, what next?". These check the text that carries it
 (the agents' bodies and the command); the live run is the manual check in `CHANGELOG.md`'s upgrade steps.
 Run: python3 -X utf8 -m unittest discover -s scripts/tests."""
+import functools
 import json
 import os
 import re
@@ -94,16 +95,24 @@ RULE = re.compile(r'\{action: ("(?:[^"\\]|\\.)+"), resource: ("(?:[^"\\]|\\.)*")
 CHAIN = re.compile(r"\|\||&&|[|;]")
 
 
-def decide(head: str, action: str, res: str) -> str:
+@functools.lru_cache(maxsize=None)
+def pattern(pat: str):
+    return re.compile(".*".join(map(re.escape, pat.split("*"))), re.S)
+
+
+def glob(pat: str, text: str) -> bool:
+    return pattern(pat).fullmatch(text) is not None
+
+
+def decide(head: str, action: str, res: str, chain: bool = True) -> str:
     """opencode's answer: the last rule whose action and resource match wins (none: allow); a shell chain is checked
-    one subcommand at a time, and one refused part refuses it."""
-    parts = [p.strip() for p in CHAIN.split(res)] if action == "shell" else [res]
+    one subcommand at a time, and one refused part refuses it (`chain=False`: `res` is one subcommand)."""
+    parts = [p.strip() for p in CHAIN.split(res)] if action == "shell" and chain else [res]
     got = []
     for part in parts:
         eff = "allow"
         for act, pat, e in RULE.findall(head):
-            pat = json.loads(pat)
-            if json.loads(act) == action and re.fullmatch(".*".join(map(re.escape, pat.split("*"))), part, re.S):
+            if glob(json.loads(act), action) and glob(json.loads(pat), part):
                 eff = e
         got.append(eff)
     return "deny" if "deny" in got else "allow"
