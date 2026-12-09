@@ -29,8 +29,22 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 - **One default Try.** `tools/work/cause.py` `try_in(batch, tree, main)`: the spec's `**Try:**`
   (`docs/specs/<id>.md`, then `done/`), else the newest report's Try it. `gate.py ship` and `merge-log.py` both ask
   it, so a spec-only Try ships (before, `gate.py ship` read the report only and refused `NO TRY`).
+- **The coordinator's tools guide,** `docs/workflow/tools.md`: one line per tool, **ready as is** or **adapt:** the
+  keys to set and the check that proves them. A missing setting refuses with its fix (`test_gate.MissingSetting`).
+- **Gate slots and the line** (`tools/ci/gate.py`): a whole gate holds one of `gate_slots` (2); `run --queue` waits
+  first-come in `.work/ci/line/`, at most `gate_wait_minutes` (300). `status` shows the slots and the line.
+- **Stop-older:** a whole `run` stops the live older gates of its branch (an ancestor sha; never on `main`, never
+  `--only`): they end `STOPPED`, their parts so far kept.
+- **The precheck:** a lane's whole gate is refused in seconds for a `--base` older than its fork with `main`, a
+  failing `ci.json` `precheck` command, or a sha under `main`'s `tools/ci/floor.txt`.
+- **The mass-red guard:** over max(`wide_least` 20, `wide_share` 5%) new reds in a part, one quiet whole retry
+  (`quiet_cpu`, `quiet_minutes`) instead of a run alone per red; still over: `NEW-RED`, `wide break`.
 
 ### Changed or broken
+
+- **`gate.py run` exits 3** when held (every gate slot taken and no `--queue`, or `gate_wait_minutes` in the line:
+  `GATE <sha8> HELD`) or `STOPPED`, and **6** when the precheck refuses (`GATE <sha8> PRECHECK`, nothing queued).
+  A third whole gate at once, which ran before, is now `HELD`: a script that gates in parallel passes `--queue`.
 
 - **New refusals,** each with nothing merged or written:
   - `integrate.py` `MAIN TREE CHANGED`: another session's staged change, or an unstaged one on a file the merge writes.
@@ -98,6 +112,10 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 9. Merge `docs/HANDOVER.md` steps 4 and 5 and the head of `docs/DECISIONS.md`. Team: merge step 2 and 5 of
    `docs/workflow/integrator-brief.md`, `docs/workflow/lane-more.md` section 4, `docs/workflow/coordinator-more.md`
    ("Decision numbers") and `tools/work/flow-templates/resume.md`.
+10. Merge `tools/ci/gate.py` and `tools/ci/lock.py` together (`gate.py` imports `STOP_AT`, `Stopped`, `check_stop`
+    from `lock.py`; one alone fails with `ImportError`), with `tools/ci/tests/test_gate.py` and `tools/ci/README.md`.
+    `tools/ci/ci.json`: add `gate_slots`, `gate_wait_minutes`, `precheck`, `precheck_minutes` if you want them shown
+    (missing keys take the defaults). Copy `docs/workflow/tools.md`.
 
 ## v2.3.0
 
