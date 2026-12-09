@@ -14,6 +14,176 @@ permissions:
   - {action: "generate_video", resource: "*", effect: deny}
   - {action: "websearch", resource: "*", effect: deny}  # outside facts come from a role with websearch
   - {action: "subagent", resource: "general", effect: deny}  # never `general`: each role has its own agent, with its permissions and budget
+  - {action: "edit", resource: "*", effect: deny}  # the coordinator never touches code: docs, Markdown and .work only (a live run wrote the app)
+  - {action: "edit", resource: "*.md", effect: allow}
+  - {action: "edit", resource: "docs/*", effect: allow}
+  - {action: "edit", resource: "*/docs/*", effect: allow}
+  - {action: "edit", resource: ".work/*", effect: allow}
+  - {action: "edit", resource: "*/.work/*", effect: allow}
+  - {action: "edit", resource: "*..*", effect: deny}  # no climbing out of an allowed folder
+  - {action: "shell", resource: "git rm *", effect: deny}  # no `git rm`: the coordinator never deletes a tracked file
+  - {action: "shell", resource: "git rm", effect: deny}
+  - {action: "shell", resource: "* git rm *", effect: deny}
+  - {action: "shell", resource: "* git rm", effect: deny}
+  - {action: "shell", resource: "git -C * rm *", effect: deny}
+  - {action: "shell", resource: "git -C * rm", effect: deny}
+  - {action: "shell", resource: "* git -C * rm *", effect: deny}
+  - {action: "shell", resource: "* git -C * rm", effect: deny}
+  - {action: "shell", resource: "Remove-Item *", effect: deny}  # no file delete outside `.work/` and the OS temp folder: a live run (2026-12-09) removed `.gitattributes`, `.gitignore` and `AGENTS.md` one by one
+  - {action: "shell", resource: "Remove-Item", effect: deny}
+  - {action: "shell", resource: "* Remove-Item *", effect: deny}
+  - {action: "shell", resource: "* Remove-Item", effect: deny}
+  - {action: "shell", resource: "remove-item *", effect: deny}
+  - {action: "shell", resource: "remove-item", effect: deny}
+  - {action: "shell", resource: "* remove-item *", effect: deny}
+  - {action: "shell", resource: "* remove-item", effect: deny}
+  - {action: "shell", resource: "ri *", effect: deny}
+  - {action: "shell", resource: "ri", effect: deny}
+  - {action: "shell", resource: "* ri *", effect: deny}
+  - {action: "shell", resource: "* ri", effect: deny}
+  - {action: "shell", resource: "rm *", effect: deny}
+  - {action: "shell", resource: "rm", effect: deny}
+  - {action: "shell", resource: "* rm *", effect: deny}
+  - {action: "shell", resource: "* rm", effect: deny}
+  - {action: "shell", resource: "rmdir *", effect: deny}
+  - {action: "shell", resource: "rmdir", effect: deny}
+  - {action: "shell", resource: "* rmdir *", effect: deny}
+  - {action: "shell", resource: "* rmdir", effect: deny}
+  - {action: "shell", resource: "rd *", effect: deny}
+  - {action: "shell", resource: "rd", effect: deny}
+  - {action: "shell", resource: "* rd *", effect: deny}
+  - {action: "shell", resource: "* rd", effect: deny}
+  - {action: "shell", resource: "del *", effect: deny}
+  - {action: "shell", resource: "del", effect: deny}
+  - {action: "shell", resource: "* del *", effect: deny}
+  - {action: "shell", resource: "* del", effect: deny}
+  - {action: "shell", resource: "erase *", effect: deny}
+  - {action: "shell", resource: "erase", effect: deny}
+  - {action: "shell", resource: "* erase *", effect: deny}
+  - {action: "shell", resource: "* erase", effect: deny}
+  - {action: "shell", resource: "*::Delete(*", effect: deny}  # no .NET delete either (`[IO.File]::Delete`, `[IO.Directory]::Delete`)
+  - {action: "shell", resource: "Remove-Item .work/*", effect: allow}  # a lock, a pid or a scratch file under `.work/` or the OS temp folder (a `\` reads as `/`)
+  - {action: "shell", resource: "Remove-Item -Force .work/*", effect: allow}
+  - {action: "shell", resource: "Remove-Item -f .work/*", effect: allow}
+  - {action: "shell", resource: "Remove-Item $env:TEMP/*", effect: allow}
+  - {action: "shell", resource: "Remove-Item -Force $env:TEMP/*", effect: allow}
+  - {action: "shell", resource: "Remove-Item -f $env:TEMP/*", effect: allow}
+  - {action: "shell", resource: "Remove-Item $env:TMP/*", effect: allow}
+  - {action: "shell", resource: "Remove-Item -Force $env:TMP/*", effect: allow}
+  - {action: "shell", resource: "Remove-Item -f $env:TMP/*", effect: allow}
+  - {action: "shell", resource: "Remove-Item /tmp/*", effect: allow}
+  - {action: "shell", resource: "Remove-Item -Force /tmp/*", effect: allow}
+  - {action: "shell", resource: "Remove-Item -f /tmp/*", effect: allow}
+  - {action: "shell", resource: "Remove-Item $TMPDIR/*", effect: allow}
+  - {action: "shell", resource: "Remove-Item -Force $TMPDIR/*", effect: allow}
+  - {action: "shell", resource: "Remove-Item -f $TMPDIR/*", effect: allow}
+  - {action: "shell", resource: "Remove-Item C:/Users/*/AppData/Local/Temp/*", effect: allow}
+  - {action: "shell", resource: "Remove-Item -Force C:/Users/*/AppData/Local/Temp/*", effect: allow}
+  - {action: "shell", resource: "Remove-Item -f C:/Users/*/AppData/Local/Temp/*", effect: allow}
+  - {action: "shell", resource: "rm .work/*", effect: allow}
+  - {action: "shell", resource: "rm -Force .work/*", effect: allow}
+  - {action: "shell", resource: "rm -f .work/*", effect: allow}
+  - {action: "shell", resource: "rm $env:TEMP/*", effect: allow}
+  - {action: "shell", resource: "rm -Force $env:TEMP/*", effect: allow}
+  - {action: "shell", resource: "rm -f $env:TEMP/*", effect: allow}
+  - {action: "shell", resource: "rm $env:TMP/*", effect: allow}
+  - {action: "shell", resource: "rm -Force $env:TMP/*", effect: allow}
+  - {action: "shell", resource: "rm -f $env:TMP/*", effect: allow}
+  - {action: "shell", resource: "rm /tmp/*", effect: allow}
+  - {action: "shell", resource: "rm -Force /tmp/*", effect: allow}
+  - {action: "shell", resource: "rm -f /tmp/*", effect: allow}
+  - {action: "shell", resource: "rm $TMPDIR/*", effect: allow}
+  - {action: "shell", resource: "rm -Force $TMPDIR/*", effect: allow}
+  - {action: "shell", resource: "rm -f $TMPDIR/*", effect: allow}
+  - {action: "shell", resource: "rm C:/Users/*/AppData/Local/Temp/*", effect: allow}
+  - {action: "shell", resource: "rm -Force C:/Users/*/AppData/Local/Temp/*", effect: allow}
+  - {action: "shell", resource: "rm -f C:/Users/*/AppData/Local/Temp/*", effect: allow}
+  - {action: "shell", resource: "Remove-Item * * *", effect: deny}  # one path per delete and no `..`: an allowed place never carries another path
+  - {action: "shell", resource: "Remove-Item *,*", effect: deny}
+  - {action: "shell", resource: "Remove-Item .* *", effect: deny}
+  - {action: "shell", resource: "Remove-Item $* *", effect: deny}
+  - {action: "shell", resource: "Remove-Item /* *", effect: deny}
+  - {action: "shell", resource: "Remove-Item C:* *", effect: deny}
+  - {action: "shell", resource: "Remove-Item *..*", effect: deny}
+  - {action: "shell", resource: "rm * * *", effect: deny}
+  - {action: "shell", resource: "rm *,*", effect: deny}
+  - {action: "shell", resource: "rm .* *", effect: deny}
+  - {action: "shell", resource: "rm $* *", effect: deny}
+  - {action: "shell", resource: "rm /* *", effect: deny}
+  - {action: "shell", resource: "rm C:* *", effect: deny}
+  - {action: "shell", resource: "rm *..*", effect: deny}
+  - {action: "shell", resource: "Remove-Item -r*", effect: deny}  # no recursive delete: a live run deleted the kit it had just deployed
+  - {action: "shell", resource: "Remove-Item * -r*", effect: deny}
+  - {action: "shell", resource: "* Remove-Item -r*", effect: deny}
+  - {action: "shell", resource: "* Remove-Item * -r*", effect: deny}
+  - {action: "shell", resource: "Remove-Item -R*", effect: deny}
+  - {action: "shell", resource: "Remove-Item * -R*", effect: deny}
+  - {action: "shell", resource: "* Remove-Item -R*", effect: deny}
+  - {action: "shell", resource: "* Remove-Item * -R*", effect: deny}
+  - {action: "shell", resource: "remove-item -r*", effect: deny}
+  - {action: "shell", resource: "remove-item * -r*", effect: deny}
+  - {action: "shell", resource: "* remove-item -r*", effect: deny}
+  - {action: "shell", resource: "* remove-item * -r*", effect: deny}
+  - {action: "shell", resource: "remove-item -R*", effect: deny}
+  - {action: "shell", resource: "remove-item * -R*", effect: deny}
+  - {action: "shell", resource: "* remove-item -R*", effect: deny}
+  - {action: "shell", resource: "* remove-item * -R*", effect: deny}
+  - {action: "shell", resource: "ri -r*", effect: deny}
+  - {action: "shell", resource: "ri * -r*", effect: deny}
+  - {action: "shell", resource: "* ri -r*", effect: deny}
+  - {action: "shell", resource: "* ri * -r*", effect: deny}
+  - {action: "shell", resource: "ri -R*", effect: deny}
+  - {action: "shell", resource: "ri * -R*", effect: deny}
+  - {action: "shell", resource: "* ri -R*", effect: deny}
+  - {action: "shell", resource: "* ri * -R*", effect: deny}
+  - {action: "shell", resource: "rm -r*", effect: deny}
+  - {action: "shell", resource: "rm * -r*", effect: deny}
+  - {action: "shell", resource: "* rm -r*", effect: deny}
+  - {action: "shell", resource: "* rm * -r*", effect: deny}
+  - {action: "shell", resource: "rm -R*", effect: deny}
+  - {action: "shell", resource: "rm * -R*", effect: deny}
+  - {action: "shell", resource: "* rm -R*", effect: deny}
+  - {action: "shell", resource: "* rm * -R*", effect: deny}
+  - {action: "shell", resource: "rm -fr*", effect: deny}
+  - {action: "shell", resource: "rm * -fr*", effect: deny}
+  - {action: "shell", resource: "* rm -fr*", effect: deny}
+  - {action: "shell", resource: "* rm * -fr*", effect: deny}
+  - {action: "shell", resource: "rm -fR*", effect: deny}
+  - {action: "shell", resource: "rm * -fR*", effect: deny}
+  - {action: "shell", resource: "* rm -fR*", effect: deny}
+  - {action: "shell", resource: "* rm * -fR*", effect: deny}
+  - {action: "shell", resource: "rmdir -r*", effect: deny}
+  - {action: "shell", resource: "rmdir * -r*", effect: deny}
+  - {action: "shell", resource: "* rmdir -r*", effect: deny}
+  - {action: "shell", resource: "* rmdir * -r*", effect: deny}
+  - {action: "shell", resource: "rmdir -R*", effect: deny}
+  - {action: "shell", resource: "rmdir * -R*", effect: deny}
+  - {action: "shell", resource: "* rmdir -R*", effect: deny}
+  - {action: "shell", resource: "* rmdir * -R*", effect: deny}
+  - {action: "shell", resource: "rd -r*", effect: deny}
+  - {action: "shell", resource: "rd * -r*", effect: deny}
+  - {action: "shell", resource: "* rd -r*", effect: deny}
+  - {action: "shell", resource: "* rd * -r*", effect: deny}
+  - {action: "shell", resource: "rd -R*", effect: deny}
+  - {action: "shell", resource: "rd * -R*", effect: deny}
+  - {action: "shell", resource: "* rd -R*", effect: deny}
+  - {action: "shell", resource: "* rd * -R*", effect: deny}
+  - {action: "shell", resource: "del -r*", effect: deny}
+  - {action: "shell", resource: "del * -r*", effect: deny}
+  - {action: "shell", resource: "* del -r*", effect: deny}
+  - {action: "shell", resource: "* del * -r*", effect: deny}
+  - {action: "shell", resource: "del -R*", effect: deny}
+  - {action: "shell", resource: "del * -R*", effect: deny}
+  - {action: "shell", resource: "* del -R*", effect: deny}
+  - {action: "shell", resource: "* del * -R*", effect: deny}
+  - {action: "shell", resource: "erase -r*", effect: deny}
+  - {action: "shell", resource: "erase * -r*", effect: deny}
+  - {action: "shell", resource: "* erase -r*", effect: deny}
+  - {action: "shell", resource: "* erase * -r*", effect: deny}
+  - {action: "shell", resource: "erase -R*", effect: deny}
+  - {action: "shell", resource: "erase * -R*", effect: deny}
+  - {action: "shell", resource: "* erase -R*", effect: deny}
+  - {action: "shell", resource: "* erase * -R*", effect: deny}
   - {action: "shell", resource: "python*roles.py set *", effect: deny}
   - {action: "shell", resource: "python*roles.py set", effect: deny}
   - {action: "shell", resource: "* python*roles.py set *", effect: deny}
@@ -38,10 +208,24 @@ permissions:
   - {action: "shell", resource: "*python3*.exe *roles.py gen", effect: deny}
   - {action: "shell", resource: "* *python3*.exe *roles.py gen *", effect: deny}
   - {action: "shell", resource: "* *python3*.exe *roles.py gen", effect: deny}
-  - {action: "edit", resource: ".opencode/*", effect: deny}  # Only these roles may change what drives the roles: the agent files, the commands, the registry.
+  - {action: "shell", resource: "python*roles.py budget *", effect: deny}
+  - {action: "shell", resource: "python*roles.py budget", effect: deny}
+  - {action: "shell", resource: "* python*roles.py budget *", effect: deny}
+  - {action: "shell", resource: "* python*roles.py budget", effect: deny}
+  - {action: "shell", resource: "*python.exe *roles.py budget *", effect: deny}
+  - {action: "shell", resource: "*python.exe *roles.py budget", effect: deny}
+  - {action: "shell", resource: "* *python.exe *roles.py budget *", effect: deny}
+  - {action: "shell", resource: "* *python.exe *roles.py budget", effect: deny}
+  - {action: "shell", resource: "*python3*.exe *roles.py budget *", effect: deny}
+  - {action: "shell", resource: "*python3*.exe *roles.py budget", effect: deny}
+  - {action: "shell", resource: "* *python3*.exe *roles.py budget *", effect: deny}
+  - {action: "shell", resource: "* *python3*.exe *roles.py budget", effect: deny}
+  - {action: "edit", resource: ".opencode/*", effect: deny}  # Only these roles may change what drives the roles: the agent files, the commands, the registry, the spawn gate's rules and the budget switch.
   - {action: "edit", resource: "*/.opencode/*", effect: deny}
   - {action: "edit", resource: "tools/work/roles.json", effect: deny}
   - {action: "edit", resource: "*/tools/work/roles.json", effect: deny}
+  - {action: "edit", resource: "tools/work/role_gate.py", effect: deny}
+  - {action: "edit", resource: "*/tools/work/role_gate.py", effect: deny}
 ---
 
 **A refused call is not an answer.** When a tool call is refused (`Permission denied`) or fails, say so in your answer: never report "not found", "none" or "no match" from it. Try the grep or read tool instead (a search for a word your shell rules refuse, such as `node` or `docker`, goes through the grep tool), or ask the session that sent you.
