@@ -1,6 +1,6 @@
 # opencode-global: an opt-in kit for your own OpenCode
 
-Not part of a project: `deploy.py` never copies this folder into one. `python3 -I -X utf8 deploy.py --global [--force]`
+Not part of a project: `deploy.py` never copies this folder into one. `python3 -I -X utf8 deploy.py --global [--force] --real-home` (without `--real-home` it refuses your account's own config folder)
 installs it into your OpenCode config folder (`$XDG_CONFIG_HOME/opencode`, else `~/.config/opencode`; the same path
 on Windows and macOS, from your home folder). It copies only what is missing (`--force`: overwrites the kit's own
 files), prints what to add to your configs, and **never edits `opencode.jsonc` or `cli.json`**.
