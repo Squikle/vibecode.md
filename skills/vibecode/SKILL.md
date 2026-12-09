@@ -30,7 +30,7 @@ Put the recommended option first with "(Recommended)". Keep each option to one l
 |---|---|---|
 | Paying | How is model use paid? | **Subscription with a usage cap** · **Pay per token** · **Local models too** (cheap reads go local) |
 | Pace | How much do you want built in a week? | **A few small changes** · **Several features** · **A feature a day or more** |
-| Hardware | Another machine to use? | **This machine only** (Recommended) · **A 2nd machine over SSH** for test runs and more builder sessions · **Decide later** (docs get the slot, nothing is wired) |
+| Hardware | Another machine to use? | **This machine only** (Recommended) · **A 2nd machine over SSH** for test runs and more builder sessions · **Not now** (docs get the slot, nothing is wired; `/vibecode` again wires it) |
 
 If they picked a second machine, ask one more question-tool call: its ssh host alias, the repo path there, its OS (options: macOS · Linux · Windows). Then probe it (below).
 

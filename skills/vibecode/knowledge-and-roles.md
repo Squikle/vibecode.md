@@ -5,7 +5,7 @@ The design behind four changes to the workflow: the planning roles get clear own
 - [1. What changed, in one table](#1-what-changed-in-one-table) · [2. The roles](#2-the-roles) · [3. Models](#3-models-and-when-each-runs)
 - [4. The knowledge map](#4-the-knowledge-map-kmap) · [5. Telemetry and the enforcement ladder](#5-role-telemetry-and-the-enforcement-ladder)
 - [6. Role evals](#6-role-evals) · [7. Background jobs](#7-background-jobs) · [8. Rollout](#8-phased-rollout) · [9. How the two designs were reconciled](#9-how-the-two-research-designs-were-reconciled)
-- [10. Open questions](#10-open-questions-and-the-defaults-shipped) · [11. Later: non-coding projects](#11-later-non-coding-projects)
+- [10. Open questions](#10-open-questions-and-the-defaults-shipped) · [11. Non-coding projects](#11-non-coding-projects-row-kit-noncoding)
 
 ## 1. What changed, in one table
 
@@ -70,7 +70,7 @@ sequenceDiagram
 | Architect: a single design call | `M_ARCH_QUICK`: top, high | a builder's or reviewer's question the spec does not answer |
 | Plan reviewer | `M_PLANREV`: top, high, a **different model than the author** when possible (other blind spots) | once per pass that makes a spec ready, fresh |
 | Pre-groomer | `M_PREGROOM`: top, high | one per heavy task, the owner's pick |
-| Map upkeep (later: cards, link typing) | the mid and small models; **never the premium one** | nightly or in a librarian pass, never in a merge's path |
+| Map upkeep (cards and link typing: row `kit-kmap-more`) | the mid and small models; **never the premium one** | nightly or in a librarian pass, never in a merge's path |
 
 **The premium model's real price.** On the source project's last 7 days, the same tokens cost **~1.6× on the premium model than on the top one, not the 2× of its list price**, because cached reads (most of a long session) cost the same on both (MEAS: planning pass median $21.4 vs $13.3; architect job $6.5 vs $3.6). The two planning roles were **12.4%** of the week's API-equivalent spend; putting them all on the top model would have saved ~4.6% of the total (MEAS-derived). These are the roles whose mistakes get built, reviewed and merged, so the default keeps the premium model there, behind the owner's word per pass, and moves quick calls and the review to the top model. Under a plan quota rather than API prices the binding limit may be the premium model's own cap; the same split holds.
 
@@ -161,10 +161,10 @@ kmap.py near "<words>" | path <a> <b> | impact <topic> | list <x> | miss "<neede
 | Tier | Links | How | When | Model |
 |---|---|---|---|---|
 | **A exact** | everything in 4.1 but co-change | parsers over the template's doc shapes, `git log --first-parent`, imports | each query whose state has no map yet (~1-2 s) | none |
-| **B statistics** | co-change; later per-test coverage | git history | same | none |
-| **C candidates** (later) | `shares-ui`, `conflicts`, `not`, re-typing legacy free text, module cards | candidates made by code: specs sharing 2+ non-hub files with no link, co-change pairs no doc links, MISS lines, stale cards | nightly ≤ 20 pairs, or the librarian's pass | small model for pairs, mid for cards; never the premium one |
+| **B statistics** | co-change; per-test coverage: row `kit-kmap-more` | git history | same | none |
+| **C candidates** (the miss ones: `kmap.py candidates`; the rest: row `kit-kmap-more`) | `shares-ui`, `conflicts`, `not`, re-typing legacy free text, module cards | candidates made by code: specs sharing 2+ non-hub files with no link, co-change pairs no doc links, MISS lines, stale cards | nightly ≤ 20 pairs, or the librarian's pass | small model for pairs, mid for cards; never the premium one |
 | **D curated for free** | `Links:`, `not`, modules | roles that already read the material: the product lead writing a spec, the architect writing `How to build`, a reviewer's miss | as they work | their own session |
-| **E behaviour** (later) | confirms or refutes A-D | a merge's diff against what the map predicted; MISS lines | each merge | none |
+| **E behaviour** (row `kit-kmap-more`) | confirms or refutes A-D | a merge's diff against what the map predicted; MISS lines | each merge | none |
 
 A model-made link (tier C) must quote evidence the tool finds verbatim at its sha, carries its confidence and origin, counts half, expires after 10 merges touching an end, and is audited weekly (a type under 0.7 precision is turned off). It never writes `depends-on` (the product lead's) or a decision's `supersedes`.
 
@@ -283,11 +283,11 @@ Each default is in the templates and can be changed where named.
 | 7 | Modules declared or computed? Cards tracked in git? | declared (`docs/kmap/modules.md`); cards tracked, ≤ 3 KB each, when phase 4 comes |
 | 8 | Turn the model tier on when? | after phase 2's recall baseline, and only if recall stops rising |
 | 9 | Should a link the owner adds in Obsidian become a suggestion the librarian confirms? | not yet: the export keeps the owner's edits, nothing reads them back |
-| 10 | `kmap` beside `find.py`, or one tool? | beside (relations vs words); merge as `kmap find` later if both stay used |
+| 10 | `kmap` beside `find.py`, or one tool? | beside (relations vs words); the architect merges them as `kmap find` once telemetry shows both used each week |
 
-## 11. Later: non-coding projects
+## 11. Non-coding projects (row `kit-noncoding`)
 
-The same roles, renamed outputs. A research-then-build project (say, research forums, then build a bot): the coordinator runs researchers and accepts their digests; the product lead writes research questions, scope and "what would change the owner's mind"; the architect owns the method (sources, taxonomy, data schema), later the bot's architecture; a researcher takes one question to a digest with citations; the reviewer fact-checks claims against sources; the plan reviewer is unchanged; the librarian keeps the knowledge base, which is the knowledge map with code extractors off and modules as topics.
+The same roles, renamed outputs. A research-then-build project (say, research forums, then build a bot): the coordinator runs researchers and accepts their digests; the product lead writes research questions, scope and "what would change the owner's mind"; the architect owns the method (sources, taxonomy, data schema), then the bot's architecture; a researcher takes one question to a digest with citations; the reviewer fact-checks claims against sources; the plan reviewer is unchanged; the librarian keeps the knowledge base, which is the knowledge map with code extractors off and modules as topics.
 
 - **Common, versioned with this skill:** the `AGENTS.md` rules, role briefs, the tools' core, telemetry, jobs, evals.
 - **Per project:** the map's extractors keyed by the project's doc shapes, its log lines (`SOURCE`, `CLAIM`; the vault already turns any such log into notes), its gates (a research gate: every citation resolves, every claim sourced, nothing UNVERIFIED published).
