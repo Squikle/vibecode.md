@@ -104,6 +104,8 @@ ALLOWED = {
     "T/solo/dot-opencode/agents/coordinator.md": 16,
     "T/team/tools/work/coord-beat.py": 4,
     "T/team/tools/work/lane.py": 4,
+    "T/team/tools/work/mine.py": 1,                # a session path on a Windows drive, cut like a POSIX one
+    "T/team/tools/work/tests/test_mine.py": 7,     # those Windows paths and a PowerShell command, as sessions hold them
 }
 
 
