@@ -2,9 +2,59 @@
 
 Versions are git tags on this repository. `deploy.py` never overwrites a file, so an upgrade is yours to merge (below).
 
+## v2.3.0
+
+Not tagged yet: the tag waits for the owner's word. Synced with the source project's workflow of 2026-12-08 to 2026-12-09.
+
+### New
+
+- **Every role is a coloured agent with its command.** `roles.json` gives each role a `color` (`#rrggbb`;
+  `roles.py set <role> color <hex>`, then `roles.py gen`); the coordinator is gold and the primary agent in team and
+  fleet. A subagent role's command runs as its own child session (`agent:` and `subtask: true`).
+- **The coordinator ships in every setup, solo included.** Solo gets a short `docs/workflow/coordinator.md` and
+  `coordinator-core.md`: it routes your words to the roles and builds nothing; there is no builder agent in solo.
+- **A designer role** (`docs/workflow/designer.md`, agent and `/designer`): look specs and reviews, never code.
+- **The spawn gate.** `.opencode/plugins/spawn-gate.js` runs `roles.py gate` (`tools/work/role_gate.py`) before
+  each subagent call and refuses a `general` spawn, a role that is off, or one the caller may not start; its log is
+  `.work/telemetry/spawn-gate.log` (`roles.py gate --stats`: 7 days).
+- **`lk grep` and `lk why`.** `lk.py grep <text> <paths>` builds `git grep`'s argv as a list; `lk.py why` shows a
+  saved pytest run's reds. The lookup rules now read: `map.py --find`, `lk look`, `lk grep`, a line range.
+- **The vault keeps your edits.** `tools/vault/vault_git.py` gives the vault its own local git: your edits are
+  committed before each build and the build after, so an Obsidian overwrite can be discarded. `vault_yaml.py`
+  merges `*.base` files by meaning: a key both sides changed is a conflict named in the alert.
+- **Team: `flow.py broadcast`** sends one prompt to each live lane when how lanes gate, wait or lock changes
+  (`flow-templates/broadcast.md`).
+- **Team: the routine miner and the alive alarm.** `tools/work/mine.py` ranks the shell routines you type by hand;
+  `.opencode/plugins/alive-alarm.js` (`tools/work/alive.mjs`) shows its nag and the alerts of the systems an
+  optional `tools/work/critical.json` names.
+- **Writing rules** (`docs/workflow/writing.md`, 4 KB, pointed at from `AGENTS.md`): write it final the first
+  time, no open deferral (a thing not done gets a row id, or a trigger and an owner), and the reply shapes.
+- **An opt-in reply style** for your global `AGENTS.md`: `opencode-global/reply-style.md` (its README section;
+  it is copied only where no `AGENTS.md` exists).
+- **Install commands** in `README.md`, ready to paste, for both desktop systems.
+- **Lessons folded** into the lane, coordinator and reviewer briefs: restore and mutant checks, typographic
+  characters checked by bytes, git in tests, the spawn prompt, estimates from measurements, and a reviewer table
+  of the probes that caught real bugs.
+
+### Changed or broken
+
+- The helper rule is a count: before a 3rd file you will not edit, or one over 300 lines, hand the read to `helper`.
+- Every open deferral in the skill's docs got a row id, or a trigger and an owner.
+
+### Upgrade a project deployed with v2.2.0
+
+1. Deploy this version into an empty folder with the project's answers file (as for v1.0.0, step 1 below).
+2. Copy `tools/work/role_gate.py`, `lk_args.py`, `lk_why.py`, `tools/vault/vault_git.py`, `vault_yaml.py`
+   and `.opencode/plugins/spawn-gate.js`; merge `roles.py`, `roles.json`, `lk.py`, `vault_merge.py`, `vaultify.py`,
+   `check-docs.py` and the tests `test_role_registry.py`, `test_lk.py`, `test_vault_merge.py`.
+3. Team and fleet: copy `mine.py` with `test_mine.py`, `alive.mjs`, `flow-templates/broadcast.md` and
+   `.opencode/plugins/alive-alarm.js`; merge `flow.py` and `test_flow.py`.
+4. Copy `docs/workflow/writing.md` and `designer.md` (solo: also `coordinator.md`, `coordinator-core.md`); merge
+   `AGENTS.md` and the briefs; then `roles.py gen` (it writes the agents and commands) and `check-docs.py`.
+
 ## v2.2.0
 
-Not tagged yet: the tag waits for the owner's word. Synced with the source project's workflow of 2026-12-03 to 2026-12-08.
+Synced with the source project's workflow of 2026-12-03 to 2026-12-08.
 
 ### New
 
