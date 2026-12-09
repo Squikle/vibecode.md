@@ -8,6 +8,7 @@ Every session that writes a tracked doc, a spec, a brief, a report or a ledger l
 - **One fact per line;** a table for three or more alike; paragraphs at most 3 lines; each fact once, elsewhere a pointer.
 - **No filler** (a recap, "note that"); uncertainty once: `UNVERIFIED` or "my guess".
 - **Before saving:** rewrite a line a newcomer could read two ways or not act on alone.
+- **A rule with a trigger** lists its exceptions, and none covers the trigger case; a path or glob a rule names is checked against the tree first.
 - **Over budget:** archive built or dated parts with a pointer; never squeeze facts out (`librarian.md`, "Over budget").
 - **Paths, commands, flags and values in backticks.**
 

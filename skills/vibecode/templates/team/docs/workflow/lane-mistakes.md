@@ -7,7 +7,7 @@ A start read of `lane-brief.md`; its rules hold as if written there. One line a 
 - Never write into `<main tree>`: every path is your own worktree's (`git branch --show-current` before trusting "main" facts).
 - Every write takes an absolute path: a relative one in a file tool resolves against the folder the agent started in, not your `cd`.
 - Merge `main` only for a code conflict outside `docs/`, a dependency you need, or before committing a BACKLOG row; read `git merge-tree`'s exit on the very next line, never after a pipe, and run it again after each merge of `main`.
-- A changed default, flag or on-screen text runs every test that reads it before the commit; tests read the constant, never a copy of its value.
+- A changed default, flag, threshold or on-screen text runs every test that reads it, greps the tests for its subject's names and runs each test file that imports the changed module, before the commit; tests read the constant, never a copy of its value.
 - A pattern fix greps the whole spec, its siblings and every open worktree of yours for the same pattern.
 - A timeout or setup fix goes at the level that owns it, proven with a tiny timeout; a wait loop has an iteration cap; chained long waits get a timeout of their sum.
 - "It's a flake" → it is rerun alone on head and on base (10 times or more) and names where else it is red; 0 of N alone is a fail.
@@ -20,4 +20,9 @@ A start read of `lane-brief.md`; its rules hold as if written there. One line a 
 - A test that now goes somewhere else to stay green is a change the user sees: say so in the report.
 - Leave what the owner looks at (a preview app, global plugins) as found; no global install before the merge.
 - Removing a rule: grep the docs for its words, not only its symbols; "this feature looks wrong" → doubt goes in the report, never a deletion.
+- Put an old file back with `git restore --source <sha> -- <f>`; a mutant: commit the fix, change the line, run, `git restore -- <f>`, then `git diff --numstat <f>` is empty. Never a shell pipe or a text re-encode: they join lines and drop bytes.
+- A line with a typographic dash or quote is edited by bytes (Python `read_bytes`, `replace` with its count checked), never by an edit tool that matches them loosely; read `git diff -U0` before each commit.
+- A test of a tool runs git only in its own `git init` in a temp folder, never on the real tree; a commit cut from a wider working tree runs its tests on that commit alone (a temp `git worktree add`).
+- A probe of a tool names the binary `PATH` runs (`command -v <tool>`, `<tool> --version`) in the report.
+- The report's last line is the exact `READY` line of the reply, written with the report, never after it.
 - The report's HANDOVER row is a plain line ``| `<id>` | ... |``: never inside backticks or a fence (`integrate.py` refuses it).
