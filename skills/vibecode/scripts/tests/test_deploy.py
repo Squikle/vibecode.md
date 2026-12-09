@@ -347,7 +347,7 @@ class Install(unittest.TestCase):
         self.assertEqual(agent.read_bytes(), kit.read_bytes())
         head = agent.read_text(encoding="utf-8").split("\n---\n", 1)[0] + "\n"
         self.assertIn("\nmode: primary\n", head)
-        self.assertIn('\ncolor: "#9d7634"\n', head)
+        self.assertIn('\ncolor: "#d7a657"\n', head)
         self.assertNotIn("\nmodel:", head)
         self.assertFalse((self.tmp / "config/opencode/commands/coordinator.md").exists())
         agent.write_text("mine\n", encoding="utf-8")
