@@ -176,12 +176,19 @@ class Login(unittest.TestCase):
                                          ("b", "anthropic", '{"type":"key","key":"secret"}')]), ("trial.db", [])):
             with sqlite3.connect(tmp / name) as c:
                 c.execute(schema)
+                c.execute("create table kv (key text primary key, value text, time_created integer, time_updated integer)")
                 c.executemany("insert into credential values (?, ?, 'L', ?, null, null, 1, 0, 0)", rows)
+                if rows:
+                    c.execute("insert into kv values (?, '{\"models\":[{\"id\":\"haiku\"}]}', 0, 0)",
+                              (trial.models_key("claude-agent"),))
         for provider, ok in (("claude-agent", True), ("claude-agent", True), ("anthropic", False), ("x", False)):
             self.assertEqual(trial.copy_login(tmp / "owner.db", tmp / "trial.db", provider), ok)
         with sqlite3.connect(tmp / "trial.db") as c:
             self.assertEqual(c.execute("select integration_id, value from credential").fetchall(),
                              [("claude-agent", '{"type":"external","methodID":"claude-login"}')])
+            self.assertEqual(c.execute("select key from kv").fetchall(), [(trial.models_key("claude-agent"),)])
+        self.assertEqual(trial.models_key("claude-agent"), "plugin:" + "006f00700065006e0063006f00640065002e0070007200"
+                         "6f00760069006400650072002e0063006c0061007500640065002d006100670065006e0074:models")
         self.assertFalse(trial.copy_login(tmp / "none.db", tmp / "trial.db", "claude-agent"))
 
 
