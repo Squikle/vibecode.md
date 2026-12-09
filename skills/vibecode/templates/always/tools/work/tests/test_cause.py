@@ -139,11 +139,45 @@ class Try(unittest.TestCase):
             root = Path(tmp)
             put(root, ".work/a/report.md", "## a\nno try here\n")
             put(root, ".work/b/report.md", "**Try it:** click b\n", 100)
-            self.assertEqual(cause.try_in("a, b", root), "click b")
+            self.assertEqual(cause.try_in("a, b", root, root), "click b")
             put(root, ".work/b/report-2.md", "**Try it:** click b again\n", 200)  # the newest report wins
-            self.assertEqual(cause.try_in("b", root), "click b again")
-            self.assertEqual(cause.try_in("a", root), "")
-            self.assertEqual(cause.try_in("none", root), "")
+            self.assertEqual(cause.try_in("b", root, root), "click b again")
+            self.assertEqual(cause.try_in("a", root, root), "")
+            self.assertEqual(cause.try_in("none", root, root), "")
+
+    def test_try_in_takes_the_spec_before_the_report(self):
+        """The one default Try of `gate.py ship` and merge-log.py: the spec's in the tree, else the report's in main."""
+        for name, spec, want in (("an open spec", ("docs/specs/b.md", "**Try:** the spec's"), "the spec's"),
+                                 ("a built spec", ("docs/specs/done/b.md", "**Try:** the done one"), "the done one"),
+                                 ("a spec's dash", ("docs/specs/b.md", "**Try:** -"), "the report's"),
+                                 ("a spec with no Try", ("docs/specs/b.md", "# b"), "the report's"),
+                                 ("no spec", None, "the report's")):
+            with self.subTest(name), tempfile.TemporaryDirectory() as tree, tempfile.TemporaryDirectory() as main:
+                put(Path(main), ".work/b/report.md", "**Try it:** the report's\n")
+                if spec:
+                    put(Path(tree), spec[0], f"# b\n\n{spec[1]}\n")
+                self.assertEqual(cause.try_in("b", Path(tree), Path(main)), want)
+
+
+class TryRefusal(unittest.TestCase):
+    CASES = [  # (a report, the start of integrate.py's refusal; "" passes)
+        ("**Try it:** run `python3 tools/x.py`\n", "RELATIVE TRY: `python3 tools/x.py`"),
+        ("**Try it:** run `npm run dev` then `node web/x.js`\n", "RELATIVE TRY: `node web/x.js`"),
+        ("**Try it:** run `python3 tools/x.py` from /home/me/p. Then open it.\n", ""),
+        ("## Try it\n\n1. cd ~/p\n2. `python3 tools/x.py`\n", ""),
+        ("**Try it:** run `python3 tools/x.py`. It runs from /home/me/p.\n", "RELATIVE TRY"),  # a later sentence
+        ("**Try it:** run `python3 /home/me/p/x.py --out a/b`\n", "RELATIVE TRY"),
+        ("**Try it:** run `python3 -I /home/me/p/x.py`\n", ""),
+        ("**Try it:** open https://example.com/a/b\n", ""),
+        ("**Try it:** click Save\n", ""),
+        ("no try\n", ""),
+    ]
+
+    def test_a_relative_try_and_what_passes(self):
+        for report, want in self.CASES:
+            with self.subTest(report=report[:50]):
+                got = cause.try_refusal(report)
+                self.assertTrue(got.startswith(want) and bool(got) == bool(want), got)
 
 
 if __name__ == "__main__":
