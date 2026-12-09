@@ -214,6 +214,16 @@ def build_plan(config: dict, sha: str, base: str, picked: list[str] | None, only
     if stack and not any(len(p.get("locks", [])) >= stack for p in parts):
         raise SystemExit(f"--stack {stack}: no part of this run has a lock {stack} (a `lock` list in tools/ci/ci.json); "
                          "run without --stack")
+    for p in parts:
+        if mode == "only" or p.get("order") is not True:
+            continue
+        if not ordered(p):
+            p["ordered"] = "not ordered: `order` needs `files_cmd`, `match` and `junit`, and a part on this machine"
+            continue
+        try:
+            order_part(p, config, sha, changed)
+        except (SystemExit, OSError, KeyError, TypeError, ValueError) as e:  # never fails the plan: runs whole
+            p["ordered"] = f"not ordered: {str(e)[:120]}"
     return {"sha": sha, "base": base, "since": since, "mode": mode, "files": len(changed), "parts": parts, "why": why, "skipped": skipped,
             "options": {"no_remote": bool(config.get("no_remote")), **({"stack": stack} if stack else {})}}
 
@@ -224,6 +234,8 @@ def describe(plan: dict) -> str:
         where = "remote" if p.get("remote") else "docker" if p.get("docker") else "host"
         extra = f" files={' '.join(p['files'])}" if p.get("files") else ""
         extra += f" lock={' or '.join(p['try_locks'])}" if p.get("try_locks") else ""
+        runs = f"; {' then '.join(str(len(r)) for r in p['runs'])} files" if p.get("runs") else ""
+        extra += f" order=({p['ordered']}{runs})" if p.get("ordered") else ""
         lines.append(f"  run  {p['name']} [{where}]{extra}: {plan['why'].get(p['name'], '')}")
     for s in plan["skipped"]:
         lines.append(f"  skip {s['name']}: {s['reason']}")
@@ -760,6 +772,21 @@ def parse_junit(paths: list[Path]) -> dict:
     return out
 
 
+def add_run(got: dict, one: dict) -> None:
+    """One run's report (`parse_junit`) added to the part's: an ordered part's runs make one count and one red list."""
+    for key in ("passed", "failed", "skipped"):
+        got[key] = got.get(key, 0) + one[key]
+    reds = got.setdefault("reds", [])
+    for item in one["reds"]:
+        before = next((r for r in reds if r["id"] == item["id"]), None)
+        if before:
+            before["tests"] = tests(before) + tests(item)
+        else:
+            reds.append(item)
+    if one.get("errors"):
+        got.setdefault("errors", []).extend(one["errors"])
+
+
 def run_part(part: dict, config: dict, tree: Path, logs: Path, sha: str) -> dict:
     config["_sha"] = sha
     name, started = part["name"], time.monotonic()
@@ -793,29 +820,43 @@ def run_part(part: dict, config: dict, tree: Path, logs: Path, sha: str) -> dict
         say(f"$ {name}", console=False)  # its wait is over (coord-beat's `waiting:` line drops it)
         if part.get("files"):
             cmd = part["files_cmd"].replace("{files}", " ".join(part["files"]))
-        if part.get("junit"):
-            for j in glob.glob(str(tree / part["junit"])):
-                Path(j).unlink(missing_ok=True)  # a report from an earlier run is not this run's
         if part.get("remote"):  # the remote cannot fetch the lane's commit: push it there first
             r = config["remote"]
             pushed = run(["git", "push", "-q", "-f", r["git"], f"{sha}:refs/heads/ci/{sha[:8]}"], cwd=config["main"],
                          env=git_env(), timeout=GIT_NET_S)
             if pushed.returncode != 0:
                 return {**got, "error": f"push to the remote failed: {(pushed.stderr or '').strip()[:150]}", "rc": pushed.returncode}
-        args, shell, cwd = command(part, config, tree, fill(cmd, got))
-        done = run(args, cwd=cwd, shell=shell, env=held_env(got), timeout=part.get("timeout", 30) * 60,
-                   log=logs / f"{name}.log")
-        got["rc"] = done.returncode
-        if done.returncode == -9:
-            got["error"] = f"timed out after {part.get('timeout', 30)} min"
-        elif part.get("junit") and not part.get("remote"):
+        # an ordered part (`order_part`): one run per group of files, the likeliest red first; else the one `cmd`
+        cmds = ([part["files_cmd"].replace("{files}", " ".join(fs)) for fs in part["runs"]]
+                if part.get("runs") and not part.get("files") else [cmd])
+        if len(cmds) > 1:
+            got["ordered"] = part["ordered"]
+        end_by = time.monotonic() + part.get("timeout", 30) * 60  # the part's `timeout` is for all its runs
+        for k, one in enumerate(cmds):
+            if part.get("junit"):
+                for j in glob.glob(str(tree / part["junit"])):
+                    Path(j).unlink(missing_ok=True)  # a report from an earlier run is not this run's
+            log = logs / (f"{name}.log" if k == 0 else f"{name}.run{k + 1}.log")
+            args, shell, cwd = command(part, config, tree, fill(one, got))
+            done = run(args, cwd=cwd, shell=shell, env=held_env(got), timeout=max(1.0, end_by - time.monotonic()),
+                       log=log)
+            got["rc"] = done.returncode if not got.get("rc") else got["rc"]  # the first run that failed says it
+            where = f" (run {k + 1} of {len(cmds)}, log {log.name})" if len(cmds) > 1 else ""
+            if done.returncode == -9:
+                got["error"] = f"timed out after {part.get('timeout', 30)} min{where}"
+                break
+            if not (part.get("junit") and not part.get("remote")):
+                break  # one run (ordered parts have a report): judged below
             reports = [Path(p) for p in sorted(glob.glob(str(tree / part["junit"])))]
-            got.update(parse_junit(reports))
+            one_run = parse_junit(reports)
+            add_run(got, one_run)
             if not reports:
-                got["error"] = f"exit {done.returncode} and no JUnit report at {part['junit']}"
-            elif done.returncode != 0 and not got["reds"]:
-                got["error"] = f"exit {done.returncode} with no red test"
-        else:  # no per-test report: the part is one test
+                got["error"] = f"exit {done.returncode} and no JUnit report at {part['junit']}{where}"
+                break
+            if done.returncode != 0 and not one_run["reds"]:
+                got["error"] = f"exit {done.returncode} with no red test{where}"
+                break
+        if not got.get("error") and not (part.get("junit") and not part.get("remote")):  # no per-test report: one test
             ok = done.returncode == 0
             got.update({"single": True, "passed": int(ok), "failed": int(not ok), "skipped": 0,
                         "reds": [] if ok else [{"id": name, "name": name, "classname": "", "file": "",
@@ -1343,6 +1384,67 @@ def hot(hist: dict, part: str | None = None, least: int = 1, within: set[str] | 
 def recent(results: list[dict], last: int) -> set[str]:
     """The sha8s of the last `last` gates (`gates` order: oldest first)."""
     return {g["sha"][:8] for g in results[-last:]} if last > 0 else set()
+
+
+# ---------------------------------------------------------------- the fail-first order
+# A part with `"order": true` (and `files_cmd`, `match`, `junit`) runs its test files the likeliest red first, so a
+# real red shows in its log in minutes, not at the end of an hour: first the files of its tests red in the last
+# `ORDER_GATES` gates (most gates first), then the files the diff changed, then the rest. Two runs of `files_cmd`, the
+# first two groups, then the rest: a runner may sort the files it is given (Playwright walks its test folder by name and
+# only filters by them), so only a run of their own keeps them first. Order only, no early stop: every file still
+# runs, and the verdict is the same in any order (a stop with its one red green alone would say KNOWN-RED with the
+# rest unrun). No red before and no changed file: the part runs its `cmd` whole, as without `order`.
+
+ORDER_GATES = 20
+
+
+def tracked(sha: str, root) -> list[str]:
+    return git("ls-tree", "-r", "--name-only", sha, cwd=root).splitlines()
+
+
+def file_of(red: dict, files: list[str]) -> str:
+    """The test file of a red (its history entry): the report's `file`, else the file its classname names
+    (`tests.test_x.TestY` is `tests/test_x.py`; Playwright's `login.spec.ts`); "" when none of `files` fits."""
+    want, cls = (red.get("file") or "").replace("\\", "/"), red.get("classname") or red.get("id", "").split("::")[0]
+    for f in files:
+        dotted = f.rsplit(".", 1)[0].replace("/", ".")
+        if want and (f == want or f.endswith("/" + want)):
+            return f
+        if not want and cls and (cls in (f, dotted) or f.endswith("/" + cls) or cls.startswith(dotted + ".")):
+            return f
+    return ""
+
+
+def fail_first(files: list[str], red: list[str], changed: list[str]) -> list[list[str]]:
+    """`files` as the runs that keep the order: those of `red` (most gates first) and `changed`, then the rest; the
+    same files, each once. None when nothing goes first."""
+    given = list(dict.fromkeys(files))
+    have = set(given)
+    first = [f for f in dict.fromkeys([*red, *changed]) if f in have]
+    return [run for run in (first, [f for f in given if f not in first]) if run] if first else []
+
+
+def order_part(part: dict, config: dict, sha: str, changed: list[str]) -> None:
+    """`runs` (`fail_first`) and the plan's words on an ordered part."""
+    files = [f for f in tracked(sha, config["main"]) if matches(f, part.get("match", []))]
+    results = gates(out_dir(config))
+    hist = red_history(results, skip=sha)
+    ids = hot(hist, part["name"], within=recent(results, ORDER_GATES))
+    red = [f for f in (file_of(hist[(part["name"], i)], files) for i in ids) if f]
+    mine = [f for f in changed if f in set(files)]
+    if runs := fail_first(files, red, mine):
+        first = runs[0]
+        part["runs"] = runs
+        part["ordered"] = (f"{len(set(red) & set(first))} red before, {len(set(first) - set(red))} changed first "
+                           f"of {len(files)} files")
+    else:
+        part["ordered"] = "nothing red before or changed: one run"
+
+
+def ordered(part: dict) -> bool:
+    """A part `order` applies to: `"order": true` with `files_cmd`, `match` and `junit`, on this machine."""
+    return (part.get("order") is True and bool(part.get("files_cmd")) and bool(part.get("match"))
+            and bool(part.get("junit")) and not part.get("remote"))
 
 
 def mark_seen(config: dict, sha: str, parts: list[dict]) -> None:
