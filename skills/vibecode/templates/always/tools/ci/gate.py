@@ -6,13 +6,16 @@ names the parts (test kinds), their commands, the paths that trigger each and wh
     python3 tools/ci/gate.py run [sha] [same options] [--keep]       the gate: `.work/ci/<sha8>.json` + one line
     python3 tools/ci/gate.py run [sha] --only unit tests/test_x.py   quiet (<= 15 lines), never shippable
     python3 tools/ci/gate.py run [sha] ... --stack 2                 each locked part on its 2nd lock (a `lock` list)
-    python3 tools/ci/gate.py status [sha]                            the last run's line again
+    python3 tools/ci/gate.py run [sha] --queue                       all gate slots taken: wait in the line, not HELD
+    python3 tools/ci/gate.py status [sha]                            the last run's line again, the gate slots, the line
     python3 tools/ci/gate.py ship <sha> --batch <id> --what .. [--try ..] [--up ..] [--no-roadmap] [--dry-run]
 
 Verdicts: GREEN, KNOWN-RED (every red listed in known-reds.json, or green alone 2 of 2; 3 of 3 for a listed flake),
 NEW-RED, BUSY (a heavy part skipped: the machine is busy), WAITED (a lock or a CPU slot stayed taken `wait_minutes`:
-nothing ran), ERROR (the gate or a runner broke). Exit 0 only for the
-first two. `run` while a gate of the same commit and mode lives: one RUNNING line, exit 4, its logs left whole. Stdlib only; Windows, macOS and Linux. Unknown arguments are an error (argparse), never guessed."""
+nothing ran), ERROR (the gate or a runner broke), STOPPED (a newer head of its branch gates now). Exit 0 only for the
+first two. `run` while a gate of the same commit and mode lives: one RUNNING line, exit 4, its logs left whole. Every
+gate slot taken (no `--queue`), or STOPPED: exit 3. The precheck refused: exit 6, nothing queued. Stdlib only;
+Windows, macOS and Linux. Unknown arguments are an error (argparse), never guessed."""
 import sys
 if sys.version_info < (3, 10):
     print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
@@ -24,20 +27,24 @@ import datetime
 import fnmatch
 import glob
 import json
+import math
 import os
 import platform
 import re
 import shutil
 import signal
 import subprocess
+import threading
 import time
 import urllib.request
 import xml.etree.ElementTree as ET
+from contextlib import contextmanager
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))  # `python3 -I` leaves it off
-from lock import SAY_LOG, WAIT_S, Lock, drop_if, hold_text, printable, say, since, stamp  # noqa: E402
+from lock import (SAY_LOG, STOP_AT, TOUCH_S, WAIT_S, Lock, Stopped, check_stop, drop_if, hold_text,  # noqa: E402
+                  printable, say, since, stamp)
 
 WINDOWS = os.name == "nt"
 NO_WINDOW = 0x08000000 if WINDOWS else 0
@@ -47,7 +54,9 @@ SHIPPABLE = ("GREEN", "KNOWN-RED")
 EXIT_LIVE = 4  # `run` while a gate of its folder lives: refused, nothing made, wiped or written
 VERDICTS = ("GREEN", "KNOWN-RED", "BUSY", "WAITED", "NEW-RED", "ERROR")  # the worst found wins
 DEFAULTS = {"base": "", "lock_minutes": 50, "wait_minutes": 180, "parts": [], "busy": {"processes": []},
-            "docs_only": ["docs/*", "*.md"], "ship": {}, "cpu_slots": 3, "cpu_max": 90, "software_slots": 1}
+            "docs_only": ["docs/*", "*.md"], "ship": {}, "cpu_slots": 3, "cpu_max": 90, "software_slots": 1,
+            "gate_slots": 2, "gate_wait_minutes": 300, "precheck": "", "precheck_minutes": 2,
+            "wide_least": 20, "wide_share": 0.05, "quiet_cpu": 60, "quiet_minutes": 20}
 LOG_TAIL = 40  # lines of a failed part's log kept in its error
 
 
@@ -396,12 +405,235 @@ class Slot:
             left = end - time.monotonic()
             if left <= 0:
                 return f"{self.wait_m:g} min for {where}"
+            check_stop()
             time.sleep(min(WAIT_S, left))  # inside one foreground call, not a session polling
 
     def release(self) -> None:
         if self.path and hold_text(self.path) == self.mine:
             self.path.unlink(missing_ok=True)
         self.path = None
+
+
+# ---------------------------------------------------------------- gate slots and the gate line
+# A whole gate (not `--only`) with a part that loads this machine (`loads`) runs in one of `gate_slots` (2) slots,
+# `.work/ci/gate/slot<k>`, from its first part to its end. Why (the source project, 713 gates, UNVERIFIED): a whole
+# gate took a median 31 min alone, 36 beside 1 other gate, 54 beside 2: 3 at once end no more gates an hour than 2,
+# with more load reds. With `--queue` a gate waits in the first-come line `.work/ci/line/` (a ticket named by its
+# start; a dead gate's ticket dropped), says its place when it changes, at most `gate_wait_minutes` (300); without
+# it, all slots taken is `HELD`, exit 3, nothing run. 0 slots: off.
+
+EXIT_HELD = 3  # `run` held (slots full, no --queue, or the line's limit) or stopped by a newer head
+
+
+class Held(Exception):
+    """Every gate slot taken and no `--queue`, or `gate_wait_minutes` in the line: no part ran."""
+
+
+def needs_slot(plan: dict) -> bool:
+    return plan["mode"] != "only" and any(loads(p) for p in plan["parts"])
+
+
+class Line:
+    """This gate's ticket in the gate line; `ahead` is the live tickets older than it, oldest first."""
+
+    def __init__(self, config: dict, who: str):
+        self.room = out_dir(config) / "line"
+        self.path = self.room / f"{time.time_ns():020d}-{os.getpid()}"
+        self.who = who
+
+    def join(self) -> None:
+        self.room.mkdir(parents=True, exist_ok=True)
+        self.path.write_text(f"{self.who} {stamp()}\npid {os.getpid()}", encoding="utf-8")
+
+    def ahead(self) -> list[str]:
+        out = []
+        for p in sorted(self.room.iterdir()):
+            if p.name >= self.path.name:
+                break
+            text = hold_text(p)
+            if live(p, text):
+                out.append(since(text))
+            elif text:
+                drop_if(p, text)
+        return out
+
+    def leave(self) -> None:
+        self.path.unlink(missing_ok=True)
+
+
+def touch(path: Path, stop: threading.Event) -> None:
+    """A held gate slot's time renewed: a gate longer than `SLOT_STALE_S` is never taken for dead."""
+    while not stop.wait(TOUCH_S):
+        try:
+            os.utime(path)
+        except OSError:
+            pass
+
+
+@contextmanager
+def gate_turn(config: dict, sha: str, need: bool, queue: bool):
+    """A gate slot held while the block runs (it answers the slot's path), None when not `need`ed or 0 slots. The
+    ticket leaves and the slot is freed (only its own) on every way out."""
+    limit = int(config["gate_slots"])
+    if not need or limit <= 0:
+        yield None
+        return
+    slot, start, told = Slot(config, "gate", limit, f"gate-{sha[:8]}", "gate"), time.monotonic(), None
+    line, stop = Line(config, slot.who), threading.Event()
+    slot.room.mkdir(parents=True, exist_ok=True)
+    line.join()
+    try:
+        while True:
+            others, before = slot.holders(), line.ahead()
+            if len(before) < limit - len(others) and slot.try_take():
+                break
+            held = f"{len(others)} of {limit} gate slots taken" + (f" ({', '.join(others)})" if others else "")
+            if not queue:
+                raise Held(f"{held}; run again after them, or with --queue to wait in the line")
+            waited = (time.monotonic() - start) / 60
+            if waited >= float(config["gate_wait_minutes"]):
+                raise Held(f"{waited:.0f} min in the gate line, {held}")
+            if (now := f"queued: place {len(before) + 1} in the gate line, {held}") != told:
+                say(now)
+                told = now
+            check_stop()
+            time.sleep(WAIT_S)
+        if told:
+            say(f"gate slot taken after {(time.monotonic() - start) / 60:.1f} min")
+        threading.Thread(target=touch, args=(slot.path, stop), daemon=True).start()
+        yield slot.path
+    finally:
+        stop.set()
+        line.leave()
+        slot.release()
+
+
+def gate_view(config: dict) -> str:
+    """`status`'s last line: the gate slots' holders and the live tickets in the line, oldest first."""
+    limit = int(config["gate_slots"])
+    if limit <= 0:
+        return "gate slots: off"
+    held = Slot(config, "gate", limit, "", "gate").holders()
+    room, waiting = out_dir(config) / "line", []
+    for p in sorted(room.iterdir()) if room.is_dir() else []:
+        if live(p, text := hold_text(p)):
+            waiting.append(since(text))
+    return (f"gate slots: {len(held)} of {limit} taken" + (f" ({', '.join(held)})" if held else "")
+            + f"; line: {len(waiting)} waiting" + (f" ({', '.join(waiting)})" if waiting else ""))
+
+
+# ---------------------------------------------------------------- stop-older
+# A lane that commits a fix while its gate still waits or runs would else run two gates of one branch, the older
+# one's verdict moot. `run` marks `gate.pid` with its sha and its tree's branch; a whole run then writes `stop` into
+# the folder of each live whole gate of its branch whose sha is an ancestor of its own: never on `main` (the ship
+# gate), never by or to an `--only` run. The older gate reads it (`check_stop`) in its waits and before each part,
+# and ends `GATE <sha8> STOPPED`, exit 3.
+
+SHA_LINE, BRANCH_LINE = re.compile(r"^sha (\S+)\s*$", re.M), re.compile(r"^branch (\S+)\s*$", re.M)
+
+
+def branch() -> str:
+    """The branch of the tree gate.py runs from; "" when detached."""
+    return run(["git", "symbolic-ref", "--short", "-q", "HEAD"], cwd=HERE).stdout.strip()
+
+
+def stop_older(config: dict, logs: Path, sha: str, name: str) -> list[str]:
+    """`stop` written into each live whole gate's folder of branch `name` whose sha is a strict ancestor of `sha`;
+    the sha8s stopped."""
+    if not name or name == "main" or logs.name.endswith(".only"):
+        return []
+    done = []
+    for pid in sorted(out_dir(config).glob("*/gate.pid")):
+        folder, text = pid.parent, hold_text(pid)
+        old, on = SHA_LINE.search(text), BRANCH_LINE.search(text)
+        if folder == logs or folder.name.endswith(".only") or not old or not on or on.group(1) != name:
+            continue
+        if old.group(1) != sha and live(pid, text) and run(["git", "merge-base", "--is-ancestor", old.group(1), sha],
+                                                           cwd=config["main"]).returncode == 0:
+            (folder / "stop").write_text(f"{sha[:8]} {name}", encoding="utf-8")
+            done.append(old.group(1)[:8])
+    return done
+
+
+# ---------------------------------------------------------------- the precheck
+# Before a lane's whole gate queues: refused in seconds, not after a gate's minutes (`EXIT_PRECHECK`), when
+# - `--base` is older than the sha's fork with local `main` (its plan holds main's own changes too; `origin/main` by
+#   name passes: the ship gates from it);
+# - ci.json's `precheck` command (a size or structure check of seconds) fails in this tree; skipped when the sha is
+#   not this tree's HEAD or the tree has uncommitted changes (it tests the files on disk), or on a timeout;
+# - the sha lacks the commit local `main`'s `tools/ci/floor.txt` names (its first word): it would gate with tools
+#   main has outgrown.
+# One `merge main` line, no refusal, when main has `tools/ci` commits the sha lacks. Skipped: `--only`, a sha in main.
+
+EXIT_PRECHECK = 6
+ORIGIN = "refs/remotes/origin/main"
+GIT_LOOK_S = 45
+
+
+def said(args: list[str], cwd) -> tuple[int, str]:
+    done = run(["git", *args], cwd=str(cwd), timeout=GIT_LOOK_S)
+    return done.returncode, done.stdout.strip()
+
+
+def stale(sha: str, base: str, root: Path) -> str:
+    """The fork `merge-base <sha> main` when the plan's start (`merge-base <base> <sha>`) is strictly older; ""
+    for the fork itself, a stacked base past it, a base off main, `origin/main` by name, or git that cannot say."""
+    code, fork = said(["merge-base", sha, "refs/heads/main"], root)
+    code2, since = said(["merge-base", base, sha], root)
+    if code or code2 or since == fork or said(["rev-parse", "--symbolic-full-name", base], root)[1] == ORIGIN:
+        return ""
+    return fork if said(["merge-base", "--is-ancestor", since, fork], root)[0] == 0 else ""
+
+
+def floor(sha: str, root: Path) -> str:
+    """`%h %s` of the commit main's `tools/ci/floor.txt` names that `sha` lacks; "" when none is set or held."""
+    code, text = said(["show", "refs/heads/main:tools/ci/floor.txt"], root)
+    first = next((ln.split()[0] for ln in text.splitlines() if ln.strip() and not ln.startswith("#")), "")
+    if code or not first or said(["merge-base", "--is-ancestor", first, sha], root)[0] != 1:
+        return ""
+    return said(["log", "-1", "--format=%h %s", first], root)[1] or first
+
+
+def caps(config: dict, sha: str, root: Path) -> tuple[bool, str]:
+    """ci.json's `precheck` command in `root`: (refused, its lines)."""
+    if not config.get("precheck"):
+        return False, ""
+    here, dirty = said(["rev-parse", "HEAD"], root)[1], said(["status", "--porcelain", "--untracked-files=all"], root)[1]
+    if here != sha:
+        return False, f"precheck: skipped, {sha[:8]} is not this tree's HEAD {here[:8]}"
+    if dirty:
+        return False, f"precheck: skipped, uncommitted changes in this tree ({dirty.splitlines()[0].strip()})"
+    done = run(config["precheck"], cwd=str(root), shell=True, timeout=float(config["precheck_minutes"]) * 60)
+    lines = [ln for ln in (done.stdout + "\n" + done.stderr).splitlines() if ln.strip()]
+    if done.returncode == -9:
+        return False, f"precheck: skipped, timed out after {config['precheck_minutes']:g} min"
+    if done.returncode == 0:
+        return False, f"precheck: {lines[-1] if lines else 'passed'}"
+    return True, "\n".join([f"GATE {sha[:8]} PRECHECK - `{config['precheck']}` exit {done.returncode}; nothing queued. "
+                            f"Fix it, commit, gate the new head", *lines[-10:]])
+
+
+def precheck(config: dict, sha: str, base: str, only: bool, root: Path | None = None) -> tuple[bool, str]:
+    """(refused, the lines to say) for `run <sha>` in `root` (this tree); `base` the one given (`--base` or
+    ci.json's), "" for none."""
+    root = root or HERE.parents[1]
+    if only or said(["merge-base", "--is-ancestor", sha, "refs/heads/main"], root)[0] == 0:
+        return False, ""
+    if base and (fork := stale(sha, base, root)):
+        return True, (f"GATE {sha[:8]} PRECHECK - --base {base} is older than {sha[:8]}'s fork with main {fork[:9]}: "
+                      f"its plan would run main's own changes too; nothing queued. gate.py run {sha[:8]} --base {fork[:9]}")
+    refused, lines = caps(config, sha, root)
+    if lacks := floor(sha, root):
+        return True, "\n".join(s for s in (f"GATE {sha[:8]} PRECHECK - {sha[:8]} lacks main's tools/ci floor "
+                                           f"{lacks[:90]}: it would gate with tools main has outgrown; nothing "
+                                           f"queued. merge main, then gate", lines) if s)
+    code, newer = said(["log", "--no-merges", "--format=%h %s", f"{sha}..refs/heads/main", "--", "tools/ci"], root)
+    note = (f"precheck: main has {len(newer.splitlines())} tools/ci commit(s) {sha[:8]} lacks (newest "
+            f"{newer.splitlines()[0][:90]}): this gate runs the older tools; merge main, then gate") if newer and not code else ""
+    return refused, "\n".join(s for s in (lines, note) if s)
+
+
+PRECHECK = precheck  # the tests' seam
 
 
 def fill(cmd: str, got: dict) -> str:
@@ -623,6 +855,8 @@ def rerun(parts: list[dict], plan_parts: list[dict], config: dict, tree: Path, l
         if part.get("error") or part.get("busy") or part.get("waited"):
             continue
         spec = by_name[part["name"]]
+        if wide(part, spec, config, tree, logs, sha, known):
+            continue
         lock = waited = None
         if part.get("lock") and spec.get("rerun") and any(needed(listed(r, part, known)) for r in part.get("reds", [])):
             lock = Lock(config, [part["lock"]], f"gate-{sha[:8]}", tag=part["name"])
@@ -669,6 +903,72 @@ def judge_reds(part: dict, spec: dict, config: dict, tree: Path, logs: Path, kno
             part["new"].append(item)
 
 
+# The mass-red guard: a first pass with more new reds than `threshold` (max(`wide_least` 20, `wide_share` 5% of the
+# part's tests)) is not rerun alone red by red; the whole part runs once more on a quiet machine (no other gate's CPU
+# or software slot, CPU under `quiet_cpu` 60%, waited at most `quiet_minutes` 20, then retried anyway). Still over:
+# NEW-RED `wide break`, none rerun alone. Under: its reds go on to their runs alone. Why (the source project): a
+# CPU-starved browser suite gave 40-129 "new" reds a run, each rerun alone, 110-180 min a gate; a count that large is
+# load or a wide break, never 129 separate reds, and a quiet rerun tells which. The first pass's log stays as
+# `<part>-first.log`; both runs' counts in `attempts`.
+
+def fresh(part: dict, known: list[dict]) -> list[dict]:
+    """The part's reds that need runs alone (`needed`): not listed as plain reds."""
+    return [r for r in part.get("reds", []) if needed(listed(r, part, known))]
+
+
+def threshold(part: dict, config: dict) -> int:
+    return max(int(config["wide_least"]), math.ceil(float(config["wide_share"]) * (part.get("passed", 0) + part.get("failed", 0))))
+
+
+def attempt(part: dict, known: list[dict]) -> dict:
+    out = {"passed": part.get("passed", 0), "failed": part.get("failed", 0), "new": len(fresh(part, known)),
+           "ids": [r["id"] for r in fresh(part, known)][:5], "log": part.get("log", "")}
+    return {**out, **{k: part[k] for k in ("error", "waited") if part.get(k)}}
+
+
+def quiet(config: dict, sha: str) -> str:
+    limit, top, start, told = float(config["quiet_minutes"]), float(config["quiet_cpu"]), time.monotonic(), None
+    rooms = [Slot(config, room, int(config[f"{room}_slots"]), f"gate-{sha[:8]}", "quiet") for room in ("cpu", "software")]
+    while True:
+        busy, cpu, waited = sum(len(s.holders()) for s in rooms), CPU(), (time.monotonic() - start) / 60
+        if not busy and cpu < top:
+            return f"quiet after {waited:.0f} min (CPU {cpu:g}%)"
+        if waited >= limit:
+            return f"not quiet after {limit:g} min (CPU {cpu:g}%, {busy} other runs): retried anyway"
+        if (now := f"waiting for a quiet machine to retry: CPU {cpu:g}%, {busy} other runs") != told:
+            say(now)
+            told = now
+        check_stop()
+        time.sleep(WAIT_S)
+
+
+def wide(part: dict, spec: dict, config: dict, tree: Path, logs: Path, sha: str, known: list[dict]) -> bool:
+    """The guard on one part (`rerun`'s, before any run alone): whether it judged the part here (the retry errored
+    or waited: the first pass's reds stand, unjudged; or still over: `wide`). False: judge as any part."""
+    if (n := len(fresh(part, known))) <= (limit := threshold(part, config)):
+        return False
+    first, log = attempt(part, known), logs / f"{part['name']}.log"
+    if log.exists():
+        first["log"] = first["log"][:-len(".log")] + "-first.log"
+        shutil.copyfile(log, log.with_name(f"{part['name']}-first.log"))
+    say(f"{part['name']}: {n} new reds, over {limit}: one whole quiet retry instead of {n} runs alone")
+    calm = quiet(config, sha)
+    got = run_part(spec, config, tree, logs, sha)
+    second = {**attempt(got, known), "after": calm}
+    if got.get("error") or got.get("waited"):  # no evidence: the first pass stands, never GREEN
+        key = "error" if got.get("error") else "waited"
+        part.update(attempts=[first, second], unjudged=n, **{key: "quiet retry: " + got[key]})
+        return True
+    keep = {k: part[k] for k in ("known", "green_alone", "new", "new_flaky")}
+    part.clear()
+    part.update(got, attempts=[first, second], **keep)
+    if (n := len(fresh(part, known))) <= limit:
+        return False
+    judge_reds(part, {**spec, "rerun": ""}, config, tree, logs, known, None)  # no runs alone: each not listed is new
+    part["wide"] = f"wide break: {n} new reds after a quiet retry ({first['new']} in the first pass; over {limit}, so none rerun alone)"
+    return True
+
+
 def verdict(parts: list[dict]) -> str:
     worst = 0
     for p in parts:
@@ -704,6 +1004,8 @@ def status_line(r: dict) -> str:
     bits += [f"{s['name']} off ({s['reason']})" for s in r["skipped"]]
     if r.get("new_flaky"):
         bits.append(f"new-flaky {len(r['new_flaky'])} ({', '.join(f['part'] + ' ' + f['id'] for f in r['new_flaky'])})")
+    if r.get("stopped"):
+        bits.append(f"stopped: {r['stopped']}")
     bits.append("shipped: " + ((r.get("shipped") or {}).get("summary") or "no"))
     return " | ".join(bits)
 
@@ -718,6 +1020,8 @@ def details(r: dict) -> list[str]:
             lines.append(f"  WAITED {p['name']}: {p['waited']}: {done}; run again when the holder is done")
         if p.get("moved"):
             lines.append(f"  MOVED {p['name']}: {p['moved']}")
+        if p.get("wide"):
+            lines.append(f"  WIDE {p['name']}: {p['wide']}; first pass {p['attempts'][0]['log']}")
         for item in p.get("new", []):
             alone = f", alone {item['alone']}" if item.get("alone") else ""
             lines.append(f"  NEW {p['name']} {item['id']}{alone}: {item['error']} (log {p['log']})")
@@ -738,9 +1042,10 @@ def logs_of(config: dict, plan: dict) -> Path:
     return out_dir(config) / (plan["sha"][:8] + (".only" if plan["mode"] == "only" else ""))
 
 
-def take(logs: Path) -> bool:
+def take(logs: Path, more: str = "") -> bool:
     """`run`'s mark of its folder: `gate.pid` with this pid (and `OPENCODE_SESSION_ID`: whose gate; coord-beat drops
-    the waits of a gate whose pid is gone), made exclusively, so of two runs of one commit one gets it. False while
+    the waits of a gate whose pid is gone; `more`: its `sha` and `branch` lines, which `stop_older` reads), made
+    exclusively, so of two runs of one commit one gets it. False while
     the mark's gate lives (`live`): nothing made, wiped or written. A dead gate's mark is replaced once, and only
     while it is the mark judged dead (`drop_if`): a run that took it in between wins."""
     pid = logs / "gate.pid"
@@ -759,7 +1064,7 @@ def take(logs: Path) -> bool:
             drop_if(pid, text.strip())
             continue
         with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(f"pid {os.getpid()}\n" + (f"session {sid}\n" if sid else ""))
+            f.write(f"pid {os.getpid()}\n" + (f"session {sid}\n" if sid else "") + more)
         return True
     return False
 
@@ -787,38 +1092,49 @@ def clear(logs: Path) -> None:
             old.unlink(missing_ok=True)
 
 
-def do_run(config: dict, plan: dict, keep: bool) -> dict:
-    """The run itself, its folder's mark already taken (`take`)."""
+def do_run(config: dict, plan: dict, keep: bool, queue: bool = False, name: str = "") -> dict:
+    """The run itself, its folder's mark already taken (`take`): the older gates of branch `name` stopped
+    (`stop_older`), a gate slot (`gate_turn`; `Held` raised from it), then the parts. A `stop` read in any wait or
+    before a part ends it STOPPED, the parts run so far kept."""
     sha, started = plan["sha"], time.monotonic()
     logs = logs_of(config, plan)
-    name = logs.name
+    folder = logs.name
     logs.mkdir(parents=True, exist_ok=True)
     clear(logs)
     (logs / "plan.txt").write_text(describe(plan) + "\n", encoding="utf-8")
-    SAY_LOG[:] = [logs / "gate.log"]
-    tree = export(sha, config)
-    parts = []
-    try:
-        if config.get("setup"):
-            done = run(config["setup"], cwd=str(tree), shell=True, timeout=config.get("setup_timeout", 20) * 60,
-                       log=logs / "setup.log")
-            if done.returncode != 0:
-                parts.append({"name": "setup", "machine": config["name"], "where": "host", "rc": done.returncode,
-                              "error": f"setup exit {done.returncode}: {tail(logs / 'setup.log', 1)}",
-                              "log": str((logs / 'setup.log').relative_to(config["main"])).replace("\\", "/")})
-        if not parts:
-            parts = [run_part(p, config, tree, logs, sha) for p in plan["parts"]]
-            rerun(parts, plan["parts"], config, tree, logs, sha, load_known())
-    finally:
-        if not keep:
-            remove(tree)
+    SAY_LOG[:], STOP_AT[:] = [logs / "gate.log"], [logs / "stop"]
+    if older := stop_older(config, logs, sha, name):
+        say(f"stopped the older gate(s) of {name}: {', '.join(older)}")
+    parts, stopped = [], ""
+    with gate_turn(config, sha, needs_slot(plan), queue):
+        tree = export(sha, config)
+        try:
+            if config.get("setup"):
+                done = run(config["setup"], cwd=str(tree), shell=True, timeout=config.get("setup_timeout", 20) * 60,
+                           log=logs / "setup.log")
+                if done.returncode != 0:
+                    parts.append({"name": "setup", "machine": config["name"], "where": "host", "rc": done.returncode,
+                                  "error": f"setup exit {done.returncode}: {tail(logs / 'setup.log', 1)}",
+                                  "log": str((logs / 'setup.log').relative_to(config["main"])).replace("\\", "/")})
+            if not parts:
+                for p in plan["parts"]:
+                    check_stop()
+                    parts.append(run_part(p, config, tree, logs, sha))
+                rerun(parts, plan["parts"], config, tree, logs, sha, load_known())
+        except Stopped as e:
+            stopped = str(e)
+        finally:
+            if not keep:
+                remove(tree)
     flaky = [{"part": p["name"], "id": i} for p in parts for i in p.get("new_flaky", [])]
-    result = {"sha": sha, "verdict": verdict(parts), "seconds": round(time.monotonic() - started), "mode": plan["mode"],
+    result = {"sha": sha, "verdict": "STOPPED" if stopped else verdict(parts),
+              "seconds": round(time.monotonic() - started), "mode": plan["mode"],
               "base": plan["base"], "options": plan["options"], "parts": parts, "skipped": plan["skipped"],
-              "new_flaky": flaky, "shipped": {}, "logs": str(logs.relative_to(config["main"])).replace("\\", "/") + "/"}
+              "new_flaky": flaky, "shipped": {}, "logs": str(logs.relative_to(config["main"])).replace("\\", "/") + "/",
+              **({"stopped": stopped} if stopped else {})}
     result["line"] = status_line(result)
     data = json.dumps(result, indent=1)
-    (out_dir(config) / f"{name}.json").write_text(data, encoding="utf-8")
+    (out_dir(config) / f"{folder}.json").write_text(data, encoding="utf-8")
     (logs / "result.json").write_text(data, encoding="utf-8")
     history(config, result)
     return result
@@ -925,7 +1241,7 @@ def ship(sha: str, a, config: dict) -> str:
             cause = a.from_ or cause_of(a.batch, tree, config["main"])  # the spec, then the report's From: line
             if not cause:
                 raise ShipError("cause", f"NO CAUSE: no --from, no docs/specs/{a.batch}.md, no From: line in its report")
-            try_ = a.try_ or try_of(a.batch, tree, config["main"])  # the report's Try it
+            try_ = a.try_ or try_of(a.batch, tree, config["main"])  # the spec's Try, then the report's
             if not try_:
                 raise ShipError("cause", f"NO TRY: no --try, no Try in .work/{a.batch}/report.md")
             step("merge-log", [sys.executable, "-I", "tools/work/merge-log.py", "--batch", a.batch, "--sha", short,
@@ -981,7 +1297,20 @@ def cause_of(batch: str, tree: Path, main) -> str:
 
 
 def try_of(batch: str, tree: Path, main) -> str:
-    """The ship's default `--try` (tools/work/cause.py `try_in`): the Try of `<main>/.work/<id>/report.md`."""
+    """The ship's default `--try`, in merge-log.py's order: the `**Try:**` of the spec in `tree`
+    (`docs/specs/<id>.md`, else `done/`; tools/kmap/kmap_parse.py `spec_try`), then the Try of
+    `<main>/.work/<id>/report.md` (tools/work/cause.py `try_in`); "" when neither says or the tree lacks the tool."""
+    specs = Path(tree) / "docs" / "specs"
+    sys.path.insert(0, str(Path(tree) / "tools" / "kmap"))
+    try:
+        from kmap_parse import spec_try
+    except ImportError:
+        spec_try = None
+    for path in (specs / f"{batch}.md", specs / "done" / f"{batch}.md"):
+        if spec_try and path.is_file():
+            if got := spec_try("\n".join(path.read_text(encoding="utf-8", errors="replace").splitlines()[:40])):
+                return got
+            break
     sys.path.insert(0, str(Path(tree) / "tools" / "work"))
     try:
         from cause import try_in
@@ -1035,6 +1364,8 @@ def main(argv=None) -> int:
                                                   "(without it a --only run takes a free one by itself)")
         if name == "run":
             p.add_argument("--keep", action="store_true", help="keep the export (.work/ci/src/<sha8>)")
+            p.add_argument("--queue", action="store_true", help="all gate slots taken: wait in the gate line "
+                                                                 "(gate_wait_minutes), not HELD")
         else:
             p.add_argument("--json", action="store_true")
     p = sub.add_parser("status")
@@ -1043,7 +1374,7 @@ def main(argv=None) -> int:
     p.add_argument("sha")
     p.add_argument("--batch", required=True)
     p.add_argument("--what", required=True)
-    p.add_argument("--try", dest="try_", help="the merge log's Try (default: the Try in the batch's report)")
+    p.add_argument("--try", dest="try_", help="the merge log's Try (default: the spec's Try, then the batch's report's)")
     p.add_argument("--up", help="the merge log's Up (default: from the diff and the deploy)")
     p.add_argument("--from", dest="from_", help="the merge log's From (default: the spec, the report's From: line)")
     p.add_argument("--no-roadmap", action="store_true", help="ship though the batch's ROADMAP row is not marked done")
@@ -1058,9 +1389,9 @@ def main(argv=None) -> int:
     if a.cmd == "status":
         path = out_dir(config) / f"{sha[:8]}.json"
         if not path.exists():
-            print(f"GATE {sha[:8]} NONE: no run yet ({path})")
+            print(printable(f"GATE {sha[:8]} NONE: no run yet ({path})\n{gate_view(config)}"))
             return 1
-        print(printable(show(json.loads(path.read_text(encoding="utf-8")), quiet=False)))
+        print(printable(show(json.loads(path.read_text(encoding="utf-8")), quiet=False) + "\n" + gate_view(config)))
         return 0
     if a.no_remote:
         config = {**config, "no_remote": True}
@@ -1073,13 +1404,25 @@ def main(argv=None) -> int:
     if a.cmd == "plan":
         print(json.dumps(plan, indent=1) if a.json else printable(describe(plan)))
         return 0
-    logs = logs_of(config, plan)
-    if not take(logs):  # a second run would wipe the live one's logs and its mark
-        print(printable(refused(logs, sha)))
+    refuse, said_lines = PRECHECK(config, sha, a.base or config["base"], plan["mode"] == "only")
+    if said_lines:
+        print(printable(said_lines))
+    if refuse:
+        return EXIT_PRECHECK
+    logs, name = logs_of(config, plan), branch()
+    if not take(logs, f"sha {sha}\n" + (f"branch {name}\n" if name else "")):  # a second run would wipe the live one's
+        print(printable(refused(logs, sha)))                                       # logs and its mark
         return EXIT_LIVE
-    result = do_run(config, plan, a.keep)
+    try:
+        result = do_run(config, plan, a.keep, a.queue, name)
+    except Held as e:
+        print(printable(f"GATE {sha[:8]} HELD - {e}; nothing ran"))
+        return EXIT_HELD
+    except Stopped as e:  # in the gate line, before any part
+        print(printable(f"GATE {sha[:8]} STOPPED - {e}; nothing ran"))
+        return EXIT_HELD
     print(printable(show(result, quiet=plan["mode"] == "only")))
-    return 0 if result["verdict"] in SHIPPABLE else 1
+    return 0 if result["verdict"] in SHIPPABLE else EXIT_HELD if result["verdict"] == "STOPPED" else 1
 
 
 if __name__ == "__main__":
