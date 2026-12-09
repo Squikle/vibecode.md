@@ -6,6 +6,10 @@
  "cpu_slots": 3,
  "cpu_max": 90,
  "software_slots": 1,
+ "gate_slots": 2,
+ "gate_wait_minutes": 300,
+ "precheck": "",
+ "precheck_minutes": 2,
  "setup": "",
  "docs_only": ["docs/*", "*.md"],
  "parts": [

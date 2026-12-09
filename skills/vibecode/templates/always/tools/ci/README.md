@@ -8,15 +8,16 @@ status line**. Stdlib Python only; Windows, macOS and Linux. The project's stack
 ```
 python3 tools/ci/gate.py plan <sha>              # what would run, and why (no run)
 python3 tools/ci/gate.py run <sha>               # the gate (foreground, one call, long timeout)
-python3 tools/ci/gate.py status <sha>            # the last run's line again
+python3 tools/ci/gate.py status <sha>            # the last run's line again, the gate slots, the line
 python3 tools/ci/gate.py ship <sha> --batch <id> --what "<what>" [--try "<try>"] [--dry-run]
 python3 tools/ci/gate.py run --only unit tests/test_x.py   # a lane's quiet run: <= 15 lines, never shippable
 python3 tools/ci/gate.py run <sha> --stack 2     # each locked part on the 2nd lock of its `lock` list
+python3 tools/ci/gate.py run <sha> --queue       # all gate slots taken: wait in the line, not HELD
 ```
 
 - **Status line:** `GATE <sha8> <VERDICT> 2m52s | types ok | unit 3593/0 | e2e 151/5 (known 4, alone 1, new 0) | shipped: no`.
   Each new red follows on its own line: part, test id, `alone g/n`, first error line, log.
-- **Verdicts** (exit 0 for the first two, else 1):
+- **Verdicts** (exit 0 for the first two, 3 for `STOPPED`, else 1):
   - `GREEN`: nothing red.
   - `KNOWN-RED`: every red is listed in `known-reds.json`, or green alone 2 of 2 (3 of 3 for a listed `flake`).
     An unlisted red green alone 2 of 2 is named **new-flaky** (in the line, the json and the ship's line): whoever ships
@@ -27,6 +28,31 @@ python3 tools/ci/gate.py run <sha> --stack 2     # each locked part on the 2nd l
     runs alone does the same: their reds are `unjudged` (`e2e 5/2 (known 1, waited 1, new 0)`), never NEW.
   - `BUSY`: a `heavy` part was skipped (a listed process runs). Run again later.
   - `ERROR`: the gate or a runner broke (no JUnit report, a timeout, exit non-zero with no red, no `cmd` set). Read the log.
+  - `STOPPED`: a newer head of the same branch started its gate (stop-older, below); the parts run so far are kept.
+- **Refused before any part** (nothing run, nothing judged):
+  - `GATE <sha8> HELD - ...`, exit 3: every gate slot taken and no `--queue`, or `gate_wait_minutes` in the line.
+  - `GATE <sha8> PRECHECK - ...`, exit 6, nothing queued: the precheck (below) refused, its fix on the line.
+- **Gate slots and the line:** a whole gate (not `--only`) with a local part not marked `light` holds one of `gate_slots`
+  (2) slots, `.work/ci/gate/slot<k>`, from its first part to its end. Why (the source project, 713 gates): a whole
+  gate took a median 31 min alone, 36 beside 1 other, 54 beside 2, so 3 at once end no more gates an hour than 2. With
+  `--queue` it waits first-come in `.work/ci/line/`, says its place when it changes, at most `gate_wait_minutes`
+  (300). 0 slots: off.
+- **Stop-older:** a lane that commits a fix while its gate waits or runs starts a second gate of one branch. The newer
+  whole `run` writes `stop` into the folder of each live whole gate of its branch whose sha is an ancestor of its own;
+  that gate ends `STOPPED` at its next wait or part. Never on `main`, never by or to an `--only` run.
+- **The precheck** (a lane's whole gate; skipped for `--only` and a sha already in `main`) refuses in seconds when:
+  - `--base` is older than the sha's fork with local `main` (the plan would run main's own changes too; it names the
+    `--base` to use);
+  - `ci.json`'s `precheck` command fails in this tree, within `precheck_minutes` (2); skipped when the sha is not the
+    tree's HEAD, the tree has uncommitted changes, or it times out. Empty (the default): no command;
+  - the sha lacks the commit named by the first word of `main`'s `tools/ci/floor.txt` (raise it when a `tools/ci`
+    change must reach every lane before it gates; no file: no floor).
+  A `tools/ci` commit on `main` the sha lacks is one `merge main` line, not a refusal.
+- **Mass reds:** a first pass with more new reds than max(`wide_least` 20, `wide_share` 5% of the part's tests) is not
+  rerun red by red: the whole part runs once more on a quiet machine (no other CPU or software slot held, CPU under
+  `quiet_cpu` 60%, waited at most `quiet_minutes` 20, then retried anyway). Still over: `NEW-RED` with `wide break`,
+  none rerun alone. The first pass's log stays as `<part>-first.log`. Why: a CPU-starved browser suite gave 40-129
+  "new" reds a run in the source project, 110-180 min a gate of runs alone.
 - **Options:** `--parts a b` (these parts whatever the diff), `--all`, `--base <rev>` (what the diff is measured against;
   default: ci.json's `base`, else local `main`, else `origin/main`: merges land on local main, pushed late), `--no-remote` (this machine only), `--keep` (keep the export), `--stack N` (below). Unknown
   arguments are an error.
@@ -73,7 +99,7 @@ The `bootstrap` batch fills each `cmd`. A part:
 | `docker` | run inside the compose service (`docker.compose`, `docker.service`), the export mounted at `/src`, `TMPDIR=/tmp` |
 | `remote` | run on the second machine over ssh (`remote`: `name`, `ssh`, `repo`, `git`); the sha is pushed there first. ssh never prompts (`BatchMode`) and gives up on an unreachable host in 20 s; git's pushes and fetches get the same bounds (`GIT_SSH_COMMAND`, unless you set your own) |
 
-Top level: `base`, `lock_minutes` (50: a hold older is stale), `wait_minutes` (180: a longer wait is WAITED), `cpu_slots`, `cpu_max`, `software_slots` (above; 0 slots: off), `setup` (once per export, e.g. installing dependencies), `docs_only` (globs of a
+Top level: `base`, `lock_minutes` (50: a hold older is stale), `wait_minutes` (180: a longer wait is WAITED), `cpu_slots`, `cpu_max`, `software_slots` (above; 0 slots: off), `gate_slots`, `gate_wait_minutes`, `precheck`, `precheck_minutes`, `wide_least`, `wide_share`, `quiet_cpu`, `quiet_minutes` (above), `setup` (once per export, e.g. installing dependencies), `docs_only` (globs of a
 diff that redeploys nothing), `ship.deploy` (the command that redeploys the owner's app), `ship.health` (a URL that
 must answer 200 after it). This machine's overrides go in `.work/ci/machine.json` (git-ignored, merged over `ci.json`):
 `name`, `busy`, `remote`, `ship`, `autodeploy` (below), `timeouts` per part, the slot keys.
