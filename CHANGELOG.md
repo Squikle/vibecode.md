@@ -20,8 +20,31 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 - **`/digest`:** `.opencode/commands/digest.md` runs `tools/work/digest.py` (sections in `digest_data.py`): spend,
   output, tools, spawns, gates, reviews, mistakes, throughput as tables, a window beside the one before
   (`--since 24h --vs 3d`, or `--windows <tag|date>,...`). `role_data.py` gains `request_of` and `assistant_requests`.
+- **A guarded merge.** `integrate.py` numbers each `DNEW-<branch>` decision token (a lane's decision that code and
+  docs may cite) across the merged files, keeps both sides' new DECISIONS rows, keeps main's side of a conflict in
+  HANDOVER, BACKLOG or a report file, and commits only the files it wrote. Its text rules live in the new
+  `tools/work/merge_text.py`.
+- **Two archive files the merge writes:** `docs/reports/archive/backlog-merged.md` (each dropped BACKLOG row, word
+  for word) and `docs/reports/archive/built-so-far.md` (HANDOVER's oldest "Built so far" rows, over its 30 KB budget).
+- **One default Try.** `tools/work/cause.py` `try_in(batch, tree, main)`: the spec's `**Try:**`
+  (`docs/specs/<id>.md`, then `done/`), else the newest report's Try it. `gate.py ship` and `merge-log.py` both ask
+  it, so a spec-only Try ships (before, `gate.py ship` read the report only and refused `NO TRY`).
 
 ### Changed or broken
+
+- **New refusals,** each with nothing merged or written:
+  - `integrate.py` `MAIN TREE CHANGED`: another session's staged change, or an unstaged one on a file the merge writes.
+  - `integrate.py` `NO DECISION ROW`: the branch cites a `DNEW-<branch>` token with no DECISIONS row.
+  - `integrate.py` `MERGE REFUSED`: git would not start the merge (an untracked file in the way).
+  - `integrate.py` `RELATIVE TRY`: the report's Try runs a command with a relative path and names no absolute folder
+    to run it from (`cause.py` `try_refusal`).
+  - `merge-log.py` `MERGES CHANGED`: `docs/MERGES.md` has uncommitted changes.
+  - `merge-log.py` `TOKEN IN ENTRY`: a `DNEW-<branch>` token in the entry's text.
+- **The rowless tooling batch:** an id with no BACKLOG row on main or the branch merges with no HANDOVER row
+  (`NO ROW: <id> ... (no BACKLOG row on main or the branch)`), as a `Row: none` report or `--no-row` does.
+  `--no-row` with a `--covers` id prints `NO ROW: <id> (covered)`.
+- Lane docs (`docs/HANDOVER.md` step 4, `docs/DECISIONS.md`, team `docs/workflow/lane-more.md`): a lane's new decision
+  is `DNEW-<branch>`, no longer `NEW` (`NEW` still merges, but nothing can cite it).
 
 - Lane brief, step 3: "unit" is the gate's own command (`tools/ci/ci.json`), never one folder of it, so the count a
   builder reports matches the gate's.
@@ -67,6 +90,14 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
    kit text, so only `AGENTS.md` can answer): `opencode run --agent build "Without any tool call: quote the first
    line of the project rules in your instructions, or say NONE."` It quotes `# <project>: rules for every AI
    session`. At the top of a repository with parts, the same ask says NONE (or the repository's own rules).
+8. **Take these 4 together:** `tools/work/merge_text.py` (new), `tools/work/cause.py`, `tools/work/integrate.py` and
+   `tools/work/merge-log.py`. `integrate.py` and `merge-log.py` import `merge_text` and `cause`;
+   `cause.py` imports `tools/kmap/kmap_parse.py` (`spec_try`). One merged alone fails with `ImportError`. Then merge
+   `try_of` in `tools/ci/gate.py`, and their tests: `tools/work/tests/test_merge_text.py` (new), `test_cause.py`,
+   `test_integrate_args.py`, `test_integrate_vault.py`, `test_merge_log.py`, `tools/ci/tests/test_gate.py`.
+9. Merge `docs/HANDOVER.md` steps 4 and 5 and the head of `docs/DECISIONS.md`. Team: merge step 2 and 5 of
+   `docs/workflow/integrator-brief.md`, `docs/workflow/lane-more.md` section 4, `docs/workflow/coordinator-more.md`
+   ("Decision numbers") and `tools/work/flow-templates/resume.md`.
 
 ## v2.3.0
 
