@@ -208,7 +208,7 @@ def with_command_head(text, name, r):
 
 
 def present(root, r):
-    """A role is in this checkout when one of its `briefs` is (a solo checkout has no coordinator); none: always."""
+    """A role is in this checkout when one of its `briefs` is (a solo checkout has no lanes); none: always."""
     return not r.get("briefs") or any((root / b).is_file() for b in r["briefs"])
 
 
