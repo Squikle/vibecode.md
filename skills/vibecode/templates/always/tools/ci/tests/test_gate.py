@@ -2,6 +2,7 @@
 import contextlib
 import importlib.util
 import io
+import json
 import os
 import shutil
 import subprocess
@@ -240,6 +241,78 @@ class LiveRun(Base):
         (logs / "old").mkdir()
         gate.clear(logs)
         self.assertEqual(sorted(p.name for p in logs.iterdir()), ["gate.pid"])
+
+
+class Wait(Base):
+    """`wait`: silent while its gate lives, then the run's lines and exit; a stale, dead or missing run named."""
+    SHA = "abcdef12" * 5
+
+    def setUp(self):
+        super().setUp()
+        self.out = self.main / ".work" / "ci"
+        self.now = time.time()
+
+    def mark(self, name: str, ago: float) -> None:
+        pid = self.out / name / "gate.pid"
+        pid.parent.mkdir(parents=True, exist_ok=True)
+        pid.write_text("pid 4242\n", encoding="utf-8")
+        os.utime(pid, (self.now - ago, self.now - ago))
+
+    def result(self, name: str, ago: float, verdict: str = "GREEN", text: str = "") -> None:
+        path = self.out / f"{name}.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text or json.dumps({"sha": self.SHA, "verdict": verdict, "seconds": 7, "parts": [], "skipped": [],
+                                            "logs": f".work/ci/{name}/"}), encoding="utf-8")
+        os.utime(path, (self.now - ago, self.now - ago))
+
+    def wait(self, only=False, on_sleep=None) -> tuple[str, int, int]:
+        clock, slept = [self.now - 1], []
+
+        def sleep(s):
+            slept.append(s)
+            clock[0] += s
+            if on_sleep:
+                on_sleep(len(slept))
+        line, code = gate.wait(self.out, self.SHA, only, sleep=sleep, clock=lambda: clock[0])
+        return line, code, len(slept)
+
+    def test_each_answer(self):
+        dead = lambda pid: False  # noqa: E731
+        cases = (  # name, alive, setup, on_sleep, only, (in the answer), exit, waited
+            ("a live gate, then its result", None, lambda: self.mark("abcdef12", 5),
+             lambda n: n == 3 and self.result("abcdef12", 0), False,
+             ["GATE abcdef12 GREEN 0m07s", "log: .work/ci/abcdef12/"], 0, True),
+            ("an older run's result is named", None, lambda: self.result("abcdef12", 661, "NEW-RED"), None, False,
+             ["no live gate: the result of", "11 min ago", "GATE abcdef12 NEW-RED"], 1, False),
+            ("stopped exits as run does", None, lambda: self.result("abcdef12", 0, "STOPPED"), None, False,
+             ["GATE abcdef12 STOPPED"], gate.EXIT_HELD, False),
+            ("its gate died with no result", dead, lambda: (self.result("abcdef12", 600), self.mark("abcdef12", 0)),
+             None, False, ["GATE abcdef12 DEAD", "abcdef12"], 1, False),
+            ("no gate and no run", None, lambda: None, None, False, ["GATE abcdef12 NONE: no gate and no run"], 1, True),
+            ("a json being written, then unreadable", None, lambda: self.result("abcdef12", 0, text="{"), None, False,
+             ["GATE abcdef12 UNREADABLE"], 1, True),
+            ("without --only: the later run", None,
+             lambda: (self.result("abcdef12", 60, "NEW-RED"), self.result("abcdef12.only", 0)), None, False,
+             ["GATE abcdef12 GREEN", ".work/ci/abcdef12.only/"], 0, False),
+            ("--only: that run though older", None,
+             lambda: (self.result("abcdef12", 0, "NEW-RED"), self.result("abcdef12.only", 0.5)), None, True,
+             [".work/ci/abcdef12.only/"], 0, False))
+        for name, alive, setup, on_sleep, only, said, want, waited in cases:
+            with self.subTest(name):
+                shutil.rmtree(self.out, ignore_errors=True)
+                gate.ALIVE = alive or (lambda pid: True)
+                setup()
+                line, code, slept = self.wait(only, on_sleep)
+                for text in said:
+                    self.assertIn(text, line)
+                self.assertEqual((code, slept > 0), (want, waited), line)
+                self.assertLessEqual(len(line.splitlines()), gate.QUIET_LINES)
+
+    def test_the_refusal_beside_a_live_gate_names_wait(self):
+        for name, said in (("abcdef12", "gate.py wait abcdef12`"), ("abcdef12.only", "gate.py wait abcdef12 --only`")):
+            with self.subTest(name):
+                self.mark(name, 0)
+                self.assertIn(said, gate.refused(self.out / name, self.SHA))
 
 
 class GateTurn(Base):
@@ -755,6 +828,28 @@ class ShipTry(unittest.TestCase):
                 with contextlib.redirect_stdout(out):
                     line = gate.ship(sha, a, config)
                 self.assertIn(want, out.getvalue() + line, line)
+
+    def test_no_remote_refuses_with_its_fix_and_changes_nothing(self):
+        for dry in (False, True):
+            with self.subTest(dry_run=dry), tempfile.TemporaryDirectory() as tmp:
+                tree = Path(tmp) / "tree"
+                tree.mkdir()
+                g = lambda *a: gate.git(*a, cwd=tree)  # noqa: E731
+                g("init", "-q", "-b", "main")
+                (tree / "a.txt").write_text("a\n", encoding="utf-8")
+                g("add", "a.txt")
+                g("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x")
+                sha = g("rev-parse", "HEAD")
+                (tree / ".work/ci").mkdir(parents=True)
+                (tree / f".work/ci/{sha[:8]}.json").write_text(
+                    f'{{"sha": "{sha}", "verdict": "GREEN", "mode": "auto"}}', encoding="utf-8")
+                a = type("A", (), {"batch": "x", "dry_run": dry, "what": "w", "up": None, "from_": None, "try_": "t",
+                                   "no_roadmap": False})()
+                before = g("status", "--porcelain")
+                line = gate.ship(sha, a, {"main": str(tree), "docs_only": ["docs/*"], "ship": {"tree": str(tree)}})
+                self.assertIn(f"SHIP {sha[:8]} NO REMOTE", line)
+                self.assertIn("`git remote add origin <url>`", line)
+                self.assertEqual((g("rev-parse", "HEAD"), g("status", "--porcelain")), (sha, before))
 
 
 if __name__ == "__main__":

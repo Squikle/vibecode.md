@@ -9,6 +9,7 @@ status line**. Stdlib Python only; Windows, macOS and Linux. The project's stack
 python3 tools/ci/gate.py plan <sha>              # what would run, and why (no run)
 python3 tools/ci/gate.py run <sha>               # the gate (foreground, one call, long timeout)
 python3 tools/ci/gate.py status <sha>            # the last run's line again, the gate slots, the line
+python3 tools/ci/gate.py wait <sha> [--only]     # silent while its gate lives, then its lines (<= 15) and exit
 python3 tools/ci/gate.py ship <sha> --batch <id> --what "<what>" [--try "<try>"] [--dry-run]
 python3 tools/ci/gate.py run --only unit tests/test_x.py   # a lane's quiet run: <= 15 lines, never shippable
 python3 tools/ci/gate.py run <sha> --stack 2     # each locked part on the 2nd lock of its `lock` list
@@ -72,13 +73,17 @@ python3 tools/ci/gate.py run <sha> --queue       # all gate slots taken: wait in
 - **Waits on record:** each wait and each command's start (`$ <part>`) also go to `.work/ci/<sha8>/gate.log`, the
   gate's pid (and `OPENCODE_SESSION_ID`) to `gate.pid`; `coord-beat.py` shows the live ones as its `waiting:` line,
   never those of a gate whose pid is gone. That mark is taken exclusively: a second `run` of the same commit and
-  mode while it lives prints one `RUNNING` line and exits 4, the live gate's logs left whole. Console lines print on any code page (`?` for what it lacks).
+  mode while it lives prints one `RUNNING` line naming `gate.py wait <sha8>` and exits 4, the live gate's logs left whole. Console lines print on any code page (`?` for what it lacks).
 - **Stacks:** a part whose `lock` is a list (`["e2e", "e2e2"]`: two copies of a test stack) takes the first free one,
   first tried first (`MOVED e2e: e2e held by ...: ran on e2e2` under the line); both held, the first freed. `{lock}`
   and `{stack}` (1, 2) in its commands, and `CI_LOCK`/`CI_STACK`, say which it got. `--stack N` pins the Nth (a part
   with fewer keeps its first).
 - **Results:** `.work/ci/<sha8>.json` (parts, reds, skipped, `line`, `shipped`) and the logs in `.work/ci/<sha8>/`, in the
   main checkout. Read the line or `status`; open a log only for a red you fix, and then its tail.
+- **Wait for a gate started elsewhere:** `gate.py wait <sha>`, one call instead of a sleep loop and a read of the json:
+  silent while the gate lives, then its lines (at most 15) and its exit. Without `--only` it takes the later of the
+  full and the `--only` run. A result older than the call starts `no live gate: the result of <HH:MM:SS>, <n> min ago`;
+  its gate dead with no result after its mark: `DEAD` naming its folder; neither: `NONE`; both exit 1.
 
 ## `ci.json`: the parts
 
@@ -110,6 +115,8 @@ Most runners write JUnit with one flag: pytest `--junitxml`, vitest/jest/Playwri
 ## Ship
 
 `ship` only after a **GREEN or KNOWN-RED gate of that very sha**, from the worktree that has `main` checked out at it:
+- It needs a git remote `origin` (it fetches and pushes there): with none it refuses first, `NO REMOTE`, naming
+  `git remote add origin <url>`, nothing done.
 - It refuses with `NOT-GATED` (no full gate of this sha; an `--only` run is not one), `NOT-GREEN`, `MOVED` (origin/main
   moved: merge it and gate again; no auto-merge), `ROADMAP` (the batch's `docs/ROADMAP.md` row is not ✅; `--no-roadmap`).
 - Then, in order: the merge log (`tools/work/merge-log.py` into `docs/MERGES.md`) and its commit, the push, the vault (if
