@@ -82,22 +82,33 @@ def login_env(env, model, claude_dir):
     return env
 
 
+def models_key(provider):
+    """The `kv` key where OpenCode's built-in provider plugin caches its model list (the name in UTF-16 hex)."""
+    return "plugin:" + f"opencode.provider.{provider}".encode("utf-16-be").hex() + ":models"
+
+
 def copy_login(src_db, db, provider):
     """The owner's `external` credential of `provider` into the trial's database: a marker that the provider's own
-    tool holds the login, no secret. False when the owner has none."""
+    tool holds the login, no secret. With it the provider's cached model list (names only): a new home's own fetch
+    of it failed with no log line (2026-12-09, `claude-agent`, while a `run` with the list worked). False when the
+    owner has no such credential."""
     try:
         with sqlite3.connect(f"file:{Path(src_db).as_posix()}?mode=ro", uri=True) as c:
             rows = c.execute("select label, value from credential where integration_id = ?", (provider,)).fetchall()
+            listing = c.execute("select value from kv where key = ?", (models_key(provider),)).fetchone()
     except sqlite3.Error:
         return False
     row = next(((l, v) for l, v in rows if json.loads(v).get("type") == "external"), None)
     if not row:
         return False
+    now = int(time.time() * 1000)
     with sqlite3.connect(db) as c:
         if not c.execute("select 1 from credential where integration_id = ?", (provider,)).fetchone():
-            now = int(time.time() * 1000)
             c.execute("insert into credential (id, integration_id, label, value, active, time_created, time_updated)"
                       " values (?, ?, ?, ?, 1, ?, ?)", (f"cred_trial_{provider}", provider, *row, now, now))
+        if listing and not c.execute("select 1 from kv where key = ?", (models_key(provider),)).fetchone():
+            c.execute("insert into kv (key, value, time_created, time_updated) values (?, ?, ?, ?)",
+                      (models_key(provider), listing[0], now, now))
     return True
 
 
