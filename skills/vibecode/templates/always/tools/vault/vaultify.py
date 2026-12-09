@@ -7,7 +7,7 @@ python3 -I -X utf8 tools/vault/vaultify.py [--vault <dir>] --resolve <path>   (a
 Reads only git (`git archive <rev> docs AGENTS.md`); `--src <dir>` reads a plain folder instead (tests). Writes only under
 the vault (default `<main tree>/.work/vault`, git-ignored) and `vault-alert.json` next to it: `docs/**` mirrored, one note
 per batch (`batches/`), decision (`decisions/`), open question and known red (`questions/`) and merge (`merges/`), the hub
-`index.md`, `Now.md` once as a stub (`vault_now.py` writes it; never in the manifest, never deleted), and
+`index.md`, `live/Now.md` once as a stub (`vault_now.py` writes it; never in the manifest, never deleted), and
 `.vaultify/manifest.json` (path -> hash of what it last wrote or merged), `base/` and `conflicts/` (vault_merge.py) and
 `build.json` (the rev and the hash of this folder's scripts: `--if-changed` exits at once when both match). A file is
 rewritten only when its bytes change (the `rev:` line and the hub's build time aside); one you edited since gets the new
@@ -39,7 +39,7 @@ from vault_logs import LOCAL_LOGS, LOG_KEEP, log_files, notes as log_notes, pars
 from vault_merge import NO_WINDOW, Sync, alert, alert_path, callout, h12, resolve as take_back, stable   # noqa: E402,F401
 from vault_source import default_rev, git, main_tree, source_tree  # noqa: E402,F401
 
-HUB, NOW = "index.md", "Now.md"
+HUB, NOW = "index.md", "live/Now.md"     # live/: rewritten every few minutes, git-ignored
 NOW_STUB = ('---\ntags:\n  - "vault/now"\n---\n# Now\n\nThe coordinator\'s jobs show here once '
             '`tools/vault/vault_now.py` has run (`tools/vault/README.md`).\n')
 TABLES = {  # doc -> (the header's first cells, the note folder) for each table it holds
@@ -300,6 +300,7 @@ def main(argv=None) -> int:
         b = Build(root, rev, local, home)
         b.run()
     sync = Sync(vault)
+    tidied = tidy(vault)
     for rel, data in b.out.items():
         if rel != HUB:
             sync.put(rel, data)
@@ -307,21 +308,38 @@ def main(argv=None) -> int:
     sync.put(HUB, b.out[HUB].replace(b"\n\n", b"\n\n" + warn + b"\n", 1) if warn else b.out[HUB])   # last: its warning
     sync.finish(b.out)                                                                               # names this build's
     if not (vault / NOW).exists():
+        (vault / NOW).parent.mkdir(parents=True, exist_ok=True)
         (vault / NOW).write_text(NOW_STUB, encoding="utf-8")
     state.write_text(json.dumps({"rev": rev, "tool": tool, "logs": logs}) + "\n", encoding="utf-8")
     alert(vault, rev, sync.conflicts, b.miss, sync.clashes)
     meshed = mesh(a.repo, rev, vault) if a.mesh == "on" or a.mesh == "auto" and not a.src else None
     if use_git:
         snaps.append(vault_git.done(vault, f"build {rev}"))
-    for kind, items in (("miss", b.miss), ("conflict", sync.conflicts), ("log-miss", b.log_miss)):
+    for kind, items in (("miss", b.miss), ("conflict", sync.conflicts), ("log-miss", b.log_miss), ("tidy", tidied)):
         for x in items[:8]:
             print(f"{kind}: {x}", file=sys.stderr)
     print(json.dumps({"rev": rev, "skipped": False, "seconds": round(time.perf_counter() - t0, 2), "files": len(b.out),
                       "written": sync.written, "merged": sync.merged, "conflicts": len(sync.conflicts),
-                      "deleted": sync.deleted, "misses": len(b.miss), "batches": len(b.batches),
+                      "deleted": sync.deleted, "moved": len(tidied), "misses": len(b.miss), "batches": len(b.batches),
                       "log_events": sum(b.log_count.values()), "log_misses": len(b.log_miss),
                       **({"git": snaps} if use_git else {}), **({"mesh": meshed} if meshed else {})}))
     return 1 if b.miss or sync.conflicts else 0
+
+
+
+def tidy(vault):
+    """An older vault's root `Now.md` moves to `live/` (dropped when vault_now already wrote there and the old one is
+    ours). Never touches a file it can't place. Returns what it did."""
+    done, old, new = [], vault / "Now.md", vault / NOW
+    if old.is_file():
+        if not new.exists():
+            new.parent.mkdir(parents=True, exist_ok=True)
+            old.replace(new)
+            done.append(f"Now.md -> {NOW}")
+        elif b"vault/now" in old.read_bytes()[:200]:
+            old.unlink()
+            done.append("Now.md (stale copy) deleted")
+    return done
 
 
 def vault_dir(a) -> Path:
