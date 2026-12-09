@@ -70,9 +70,10 @@ python3 tools/ci/gate.py run <sha> --queue       # all gate slots taken: wait in
   (5) plus the `known-reds.json` entries of that part, so a broken lane hears it in minutes; across ordered runs the
   cap left carries over. Never on `main` or a detached tree, a sha already in the base, a remote part, runs alone or
   the rerun below. `plan.txt` shows `stop=7`. Stopped with a new red: `NEW-RED`, and `CAP <part>: stopped at 7 reds
-  ...` under the line. Stopped with none new: the part runs whole once more without the cap in the same gate (its
-  known or green-alone reds say nothing of the tests it never ran) and that run is judged; the capped log stays as
-  `<part>-capped.log`. A run that ends with exactly `{n}` reds counts as stopped (the gate cannot see unrun tests).
+  ...` under the line. Stopped with none new, after the base check below (a red it made old counts as none new): the
+  part runs whole once more without the cap in the same gate (its known, green-alone or old reds say nothing of the
+  tests it never ran) and that run is judged, its new reds base-checked again; the capped pass's flakes and old reds
+  carry over; the capped log stays as `<part>-capped.log`. A run that ends with exactly `{n}` reds counts as stopped (the gate cannot see unrun tests).
 - **Old reds (the base check):** each NEW red runs alone 2 times more by its part's `rerun`, in an export of the base
   (the sha's merge-base with local `main`; a head on `main`: with `origin/main`), its `junit` report read each time.
   Red there 2 of 2 at the same `at` with the same first error line: **old**, not the branch's. It leaves `new` for the
