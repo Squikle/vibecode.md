@@ -2,6 +2,31 @@
 
 Versions are git tags on this repository. `deploy.py` never overwrites a file, so an upgrade is yours to merge (below).
 
+## Unreleased
+
+Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
+
+### New
+
+- **A coordinator with no model pin.** `"pin_model": false` in a role's `agent` entry in `roles.json` makes
+  `roles.py gen` write its agent file with no `model:` line, so the session keeps the model you opened it on. The
+  role's `model` still feeds `roles.py show` and the cost tables. Unset, every role keeps its pin, as before. A test
+  in `test_role_registry.py` covers both.
+
+### Changed or broken
+
+- Lane brief, step 3: "unit" is the gate's own command (`tools/ci/ci.json`), never one folder of it, so the count a
+  builder reports matches the gate's.
+- The product brief and `PLANNING.md` "Grooming": a pre-groomer's brief carries an `Asked:` line quoting the owner's
+  yes. The spawn gate refuses an on-request role without one.
+
+### Upgrade a project deployed with v2.3.0
+
+1. Merge `tools/work/roles.py` and `tools/work/tests/test_role_registry.py`. To unpin the coordinator, add
+   `"pin_model": false` to its `agent` entry in `roles.json`, then run `roles.py gen`.
+2. Team: merge step 3 of `docs/workflow/lane-brief.md`. All setups: merge step 2 of `docs/workflow/product.md` and
+   the pre-groomer line of `docs/PLANNING.md` "Grooming".
+
 ## v2.3.0
 
 Tagged v2.3.0 on 2026-12-09. Synced with the source project's workflow of 2026-12-08 to 2026-12-09.
