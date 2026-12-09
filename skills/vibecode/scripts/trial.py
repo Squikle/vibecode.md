@@ -164,6 +164,12 @@ def set_home(kit, home, proj, model, env):
     data.setdefault("permission", {})["external_directory"] = {"*": "deny", f"{proj.as_posix()}/**": "allow",
                                                        f"{home.as_posix()}/**": "allow"}
     cfg.write_text(json.dumps(data, indent=1), encoding="utf-8")
+    # an owner's machine has a git identity; without one a model fell back on the login's email that Claude Code puts
+    # in its context (run of 2026-12-09)
+    (home / ".gitconfig").write_text(f"[user]\n\tname = {GIT_ID[0]}\n\temail = {GIT_ID[1]}\n", encoding="utf-8")
+
+
+GIT_ID = ("Trial Owner", "trial-owner@example.invalid")
 
 
 def pin_models(proj, model):
@@ -292,7 +298,7 @@ def trial(a, runner, root, home, proj, db, spent):
             cmd, paste = detail
             agent, msg = st.expand(commands(proj, home)[cmd].read_text(encoding="utf-8"),
                                    paste or state["asks"][state["ask"]])
-            agent, session = agent or cmd, ""
+            session = ""  # a command with no `agent:` line runs on OpenCode's default agent, as in the TUI
             continue
         if kind in ("back", "next"):
             if kind == "next":

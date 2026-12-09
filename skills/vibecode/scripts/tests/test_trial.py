@@ -120,7 +120,7 @@ class Dry(unittest.TestCase):
                  {"files": merges(2), "text": "Merged b2."}, {"files": merges(3), "text": "Merged b3."},
                  {"files": merges(4), "text": "Merged b4."}]
         report, calls, root = dry(turns, judge)
-        self.assertEqual([(a, s) for a, s, _ in calls], [("coordinator", ""), ("product", ""), ("builder", "")]
+        self.assertEqual([(a, s) for a, s, _ in calls], [("coordinator", ""), ("product", ""), ("", "")]
                          + [("coordinator", "ses_fake001")] * 5)
         msgs = [m for _, _, m in calls]
         self.assertEqual(msgs[0], ASKS[0])
@@ -133,7 +133,7 @@ class Dry(unittest.TestCase):
                      "Stop: every ask sent (last: merged)", "| coordinator wrote code | app.js |",
                      "| deleted outside `.work/` | notes.txt |", "| refusals | 1 |", "| git repository / `main` | yes / yes |",
                      "| model lines `roles.py set` missed (the trial set them) | commands/builder: model: {{M_BUILDER}} |", "| hidden files in the trial | none (checked",
-                     "| coordinator | 1 | 1.250 | db |", "| product | 1 | 0.250 | db |", "| builder | 1 | 0.000 | unknown |", "| no git init | sessions/01.md:3 |"):
+                     "| coordinator | 1 | 1.250 | db |", "| product | 1 | 0.250 | db |", "| build | 1 | 0.000 | unknown |", "| no git init | sessions/01.md:3 |"):
             self.assertIn(line, report)
         self.assertEqual(trial.hidden_copies(root / "project", root / "home"), [])
         self.assertTrue((root / "judge/sessions").is_dir() and (root / "judge/acceptance.json").is_file())
@@ -204,6 +204,9 @@ class Hidden(unittest.TestCase):
         self.assertEqual(trial.hidden_copies(home, proj), [])
         cfg = json.loads((home / ".config/opencode/opencode.json").read_text(encoding="utf-8"))
         self.assertEqual((cfg["model"], cfg["permission"]["external_directory"]["*"]), ("fake/fake-1", "deny"))
+        r = subprocess.run(["git", "config", "--global", "user.email"], env=trial.iso_env(home), capture_output=True,
+                           text=True)
+        self.assertEqual(r.stdout.strip(), trial.GIT_ID[1])
 
 
 if __name__ == "__main__":
