@@ -161,7 +161,7 @@ flowchart TB
 |---|---|---|
 | prompt-polish, pacer, ctxpick, todo (news) | `templates/opencode-global/` (your OpenCode config, not the project) | 34, 33, 35, 47 |
 | coord-beat, review-pack | `tools/work/` | 32, 26 |
-| flow (spawn prompts filled from git and `.work`, clock-stamped log lines, in-flight status), coord-watch (zero-LLM `WATCH[key]` lines, `ack`), core-keep (the coordinator's core through compaction) | `tools/work/flow.py`, `coord-watch.py`, `core_state.py`; `.opencode/plugins/core-keep.js` | - |
+| flow (spawn prompts filled from git and `.work`, clock-stamped log lines, in-flight status), coord-watch (zero-LLM `WATCH[key]` lines, `ack`), core-keep (the coordinator's core through compaction), relpath-guard (refuses a lane's `[IO.File]` call on a relative path, which .NET reads against the main tree) | `tools/work/flow.py`, `coord-watch.py`, `core_state.py`, `relpath.mjs`; `.opencode/plugins/core-keep.js`, `relpath-guard.js` | - |
 | merge cause (`cause.py`, `merge-log.py --from`), cache-ttl, tokens-since, union, cost (per role, in 15 lines) | `tools/work/` | 46, 51 |
 | friction (environment errors lanes worked around, clustered) | `tools/work/friction.py` | 72 |
 | doubt (code files lanes looked up the reason for, or flagged) | `tools/work/doubt.py` | 74 |

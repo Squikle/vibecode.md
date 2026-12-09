@@ -12,6 +12,11 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   `roles.py gen` write its agent file with no `model:` line, so the session keeps the model you opened it on. The
   role's `model` still feeds `roles.py show` and the cost tables. Unset, every role keeps its pin, as before. A test
   in `test_role_registry.py` covers both.
+- **relpath-guard (team):** `.opencode/plugins/relpath-guard.js` with its matcher `tools/work/relpath.mjs` refuses a
+  lane's shell call that hands `[IO.File]::*`, `[IO.Directory]::*`, `[IO.Path]::GetFullPath` or a new `FileInfo`,
+  `StreamWriter` and the like a relative literal path: on Windows .NET reads it against the shell's start folder, the
+  main tree, not pwsh's `cd` (the source project lost five lane writes so). The coordinator passes. 25 cases in
+  `test_relpath_guard.py`.
 
 ### Changed or broken
 
@@ -43,6 +48,8 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
    "first message" lines of `docs/workflow/coordinator-core.md` and `.opencode/commands/coordinator.md`, then
    `python3 -I -X utf8 tools/work/roles.py gen` (it appends the core to the coordinator agent). Check by hand once: a new coordinator
    session whose first message is a task reads its start reads, then does the task.
+5. Team: copy `.opencode/plugins/relpath-guard.js`, `tools/work/relpath.mjs` and
+   `tools/work/tests/test_relpath_guard.py` from the kit; restart OpenCode so it loads the plugin.
 
 ## v2.3.0
 
