@@ -45,13 +45,14 @@ BY_BRIEF = [  # the first user message (the commands and briefs); first match wi
     ("librarian", r"workflow[\\/]librarian\.md|You are the librarian"),
     ("designer", r"workflow[\\/]designer\.md|You are the designer"),
     ("product", r"workflow[\\/]product\.md|docs[\\/]PLANNING\.md|You are the (product lead|planning session|planner)\b"),
-    ("coordinator", r"workflow[\\/]coordinator\.md|coordinator-now|You are the coordinator"),
+    ("coordinator", r"You are the (?:new )?\W*coordinator\b"),  # who it is (the command); a brief naming its file is not
+    ("researcher", r"You are the researcher\b"),
     ("helper", r"^Answer (this|these) question"),
 ]
 BY_TITLE = [("plan-review", r"^(PLANREV|Plan review)"), ("reviewer", r"^(REV|Review)"),
             ("architect", r"^(ARCH|CTO)"), ("product", r"^(PROD|PLN|PLAN|Planner)"), ("pregroomer", r"^(PREGROOM|Pre-groom|SCOUT)"),
             ("librarian", r"^(LIB|Librarian)"), ("integrator", r"^(INT\d|Integrat)"), ("designer", r"^(DES\b|Designer)"),
-            ("coordinator", r"[Cc]oordinator")]
+            ("researcher", r"^(RESEARCH|RSRCH)"), ("coordinator", r"^Coordinator")]
 COLS = ("id", "parent_id", "agent", "title", "directory", "time_created", "time_updated", "model", "cost",
         "tokens_input", "tokens_output", "tokens_reasoning", "tokens_cache_read", "tokens_cache_write")
 
