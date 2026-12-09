@@ -27,5 +27,15 @@ class Args(unittest.TestCase):
         self.assertIn("required: id", done.stderr)
 
 
+class SpecMove(unittest.TestCase):
+    def test_only_the_merge_moves_a_spec(self):
+        # integrate.py moves docs/specs/<id>.md to done/; a lane that moved it too broke the backlog's spec link
+        self.assertIn('git("mv", str(spec)', TOOL.read_text(encoding="utf-8"))
+        docs = TOOL.parents[2] / "docs"
+        told = [f"{p.relative_to(docs)}: {line.strip()[:80]}" for p in sorted(docs.rglob("*.md"))
+                for line in p.read_text(encoding="utf-8").splitlines() if "git mv" in line and "done/" in line]
+        self.assertEqual(told, [])
+
+
 if __name__ == "__main__":
     unittest.main()
