@@ -9,7 +9,7 @@ Not tagged yet: the tag waits for the owner's word. Synced with the source proje
 ### New
 
 - **Every role is a coloured agent with its command.** `roles.json` gives each role a `color` (`#rrggbb`;
-  `roles.py set <role> color <hex>`, then `roles.py gen`); the coordinator is gold and the primary agent in team and
+  `roles.py set <role> color=#rrggbb` writes it and regenerates); the coordinator is gold and the primary agent in team and
   fleet. A subagent role's command runs as its own child session (`agent:` and `subtask: true`).
 - **The coordinator ships in every setup, solo included.** Solo gets a short `docs/workflow/coordinator.md` and
   `coordinator-core.md`: it routes your words to the roles and builds nothing; there is no builder agent in solo.
