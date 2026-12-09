@@ -317,7 +317,7 @@ set up before keep their files). `--install <project folder>` also makes that fo
 
 Claude Code users may put the skill in `~/.claude/skills/` instead.
 
-**Optional, for your own OpenCode** (not per project): `python3 -I -X utf8 skills/vibecode/scripts/deploy.py --global`
+**Optional, for your own OpenCode** (not per project): `python3 -I -X utf8 skills/vibecode/scripts/deploy.py --global --real-home` (`--real-home`: yes, your account's own config; without it, `--global` refuses there, so a test that forgot to isolate writes nothing)
 installs the prompt-polish plugin, the ctxpick TUI plugin, the pacer and the todo list (`/todo`, the coordinator's
 📌 lines) into your OpenCode config folder where missing,
 then prints the `cli.json` line and a compaction config snippet to merge by hand. It never edits your configs. Details:

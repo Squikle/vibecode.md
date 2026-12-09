@@ -376,6 +376,32 @@ class Install(unittest.TestCase):
         rc, out = run(DEPLOY, "--global", "--force", env=self.env)
         self.assertEqual((rc, agent.read_bytes()), (0, kit.read_bytes()), out)
 
+    def test_global_refuses_the_accounts_own_config_without_real_home(self):
+        """Lesson 677: a run that isolated only XDG_DATA_HOME wrote into the owner's real config. In-process, with the
+        account's profile patched to a scratch folder: a broken guard writes there, never into the real one."""
+        import contextlib
+        import importlib.util
+        import io
+        from unittest import mock
+        spec = importlib.util.spec_from_file_location("kit_install_t", DEPLOY.parent / "kit_install.py")
+        k = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(k)
+        acct = self.tmp / "acct"
+        agent = acct / ".config/opencode/agents/coordinator.md"
+        for args, rc, made in (([], 2, False), (["--force"], 2, False), (["--real-home"], 0, True)):
+            with self.subTest(args=args), mock.patch.object(k, "real_home", return_value=acct), \
+                    mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(acct / ".config")}):
+                out, err = io.StringIO(), io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                    self.assertEqual(k.install_global(args), rc, out.getvalue() + err.getvalue())
+                self.assertEqual(agent.is_file(), made)
+                self.assertEqual("add --real-home" in err.getvalue(), not made, err.getvalue())
+        code = (f"import sys; sys.path.insert(0, {str(DEPLOY.parent)!r}); import kit_install as k; print(k.real_home())")
+        fake = str(self.tmp / "fakehome")
+        rc, out = run("-c", code, env={**os.environ, "HOME": fake, "USERPROFILE": fake})
+        self.assertEqual(rc, 0, out)
+        self.assertNotEqual(out.strip(), fake, "real_home() follows HOME or USERPROFILE: a test could not isolate")
+
     def test_the_project_folder_is_made_or_left_as_it_is(self):
         for name, files in (("new", {}), ("there", {"notes.txt": "mine\n"}), ("with space/deeper", {})):
             with self.subTest(name=name):

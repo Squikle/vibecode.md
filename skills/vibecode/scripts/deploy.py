@@ -19,7 +19,8 @@ Usage: python3 -I -X utf8 deploy.py --install [--upgrade] [<project folder>]
   A copy there already: prints both versions (VERSION) and changes nothing; --upgrade replaces the skill whole.
 - Makes the project folder when it is missing and writes nothing into it; one line per outcome.
 
-Usage: python3 -I -X utf8 deploy.py --global [--force]
+Usage: python3 -I -X utf8 deploy.py --global [--force] [--real-home]
+- Refuses the account's own config folder (under its profile's .config, read from the OS) without --real-home.
 - Copies templates/opencode-global's plugins/*, tui-plugins/* and scripts/* into your OpenCode config folder
   ($XDG_CONFIG_HOME/opencode, else ~/.config/opencode) only where missing (--force: overwrite the kit's own files).
 - Never edits opencode.jsonc or cli.json: prints the cli.json lines and the config snippet instead.
@@ -206,7 +207,7 @@ if sys.argv[1:2] and sys.argv[1] in LITE:
 args = [x for x in sys.argv[1:] if x != "--no-vault"]
 if len(args) != 2 or args[0].startswith("-"):
     print("usage: deploy.py <target> <answers.json> [--no-vault] | deploy.py --install [--upgrade] [<folder>]"
-          " | deploy.py --global [--force]"
+          " | deploy.py --global [--force] [--real-home]"
           " | deploy.py --lite <folder> <answers.json> | --lite-check <folder> | --lite-detach <folder>", file=sys.stderr)
     sys.exit(2)
 target = pathlib.Path(args[0]).resolve()
