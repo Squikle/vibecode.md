@@ -482,6 +482,35 @@ class Cli(unittest.TestCase):
         rc, out = self.roles("show", "--no-db")
         self.assertTrue(rc == 0 and all(f"| {r} |" in out for r in REG["roles"]), out)
 
+    def test_the_spawn_gate_refuses_general_off_and_unasked_and_logs_each(self):
+        """`roles.py gate` (the spawn-gate plugin's call): only exit 1 with a `gate: ` line refuses; a resume passes;
+        a role it cannot judge without the database is a `skip`; every decision is one log line."""
+        prompt = self.tmp / "p.txt"
+        self.roles("set", "helper", "mode=on-request")
+        self.roles("budget", "block")  # the budget is read: no database makes an allowed spawn a `skip`
+        for agent, session, text, rc, said in (
+                ("general", None, "go", 1, "gate: general is no role; fix: spawn the role's own agent"),
+                ("general", "ses_old", "go on", 0, ""),                                  # a resume keeps its agent
+                ("helper", None, "read x", 1, "gate: helper is on-request and the prompt has no `Asked:` line; fix: only on"),
+                ("helper", None, 'read x\nAsked: owner 12-08 "read it"\n', 0, ""),
+                ("someone", None, "hi", 0, "")):                                          # an agent of no role
+            with self.subTest(agent=agent, session=session, text=text):
+                prompt.write_text(text, encoding="utf-8")
+                args = ["gate", "--agent", agent, "--caller", "ses_c", "--prompt-file", str(prompt)]
+                got = self.roles(*self.no_db, *args, *(["--session", session] if session else []))[:2]
+                self.assertEqual(got[0], rc, got)
+                self.assertTrue(got[1].strip().startswith(said), got)
+        self.roles("set", "helper", "mode=off")
+        prompt.write_text('Asked: owner "x"', encoding="utf-8")
+        rc, out = self.roles(*self.no_db, "gate", "--agent", "helper", "--prompt-file", str(prompt))[:2]
+        self.assertTrue(rc == 1 and "helper is off; fix: ask the owner" in out, out)
+        log = (self.tree / ".work" / "telemetry" / "spawn-gate.log").read_text(encoding="utf-8").splitlines()
+        self.assertEqual([l.split(" ", 6)[5:6] + [l.split(" ")[4]] for l in log],
+                         [["refuse", "fresh"], ["pass", "resume"], ["refuse", "fresh"], ["skip", "fresh"],
+                          ["pass", "fresh"], ["refuse", "fresh"]])
+        rc, out = self.roles("gate", "--stats")[:2]
+        self.assertIn("2 passed, refused: general 1, may 2; 1 skipped, 0 ERROR", out)
+
     def test_a_star_beside_a_letter_is_only_a_known_path_shape(self):
         for tok, ok in (("*python3*.exe", True), ("*roles.py", True), ("*tools?up.py", True), ("python*", True),
                         ("python*roles.py", True), ("*rm.*", False), ("*del*", False), ("*python*", False),

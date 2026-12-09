@@ -10,6 +10,9 @@ python3 -I -X utf8 tools/work/roles.py may <role> [--asked]    exit 0 (may spawn
     spawn takes; a resume keeps its own), and a warning when the role's provider failed on credits in the last 24 h.
     It also exits 1, naming the fix, when the role's agent cannot start in this tree (spawn_check.py: its agent file
     missing, or the coordinator kit not `main`'s)
+python3 -I -X utf8 tools/work/roles.py gate --agent <a> [--session <id>] [--caller <id>] --prompt-file <f>   what every
+    `subagent` call passes (the plugin `.opencode/plugins/spawn-gate.js` runs it): exit 1 with one line
+    `gate: <why>; fix: <what>` on a refusal; its rules and log: tools/work/role_gate.py; `gate --stats`: 7 days
 python3 -I -X utf8 tools/work/roles.py budget warn|block [--until YYYY-MM-DD]   switches that mode
 python3 -I -X utf8 tools/work/roles.py set <role> key=value ...  edits the registry, then regenerates; keys: mode
     (on|on-request|off), model (provider/id), effort, when, color (#rrggbb), budget.run, budget.week,
@@ -37,6 +40,7 @@ import time
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))  # `python3 -I` leaves it off
 import role_data  # noqa: E402
+import role_gate  # noqa: E402
 import spawn_check  # noqa: E402
 
 ROOT = HERE.parents[1]
@@ -386,9 +390,11 @@ def main(argv=None):
         reg_path = pathlib.Path(argv[i + 1])
         del argv[i:i + 2]
     root = reg_path.resolve().parents[2] if reg_path != REGISTRY else ROOT
-    if not argv or argv[0] not in ("show", "may", "set", "gen", "check", "budget"):
+    if not argv or argv[0] not in ("show", "may", "gate", "set", "gen", "check", "budget"):
         print(__doc__)
         return 2
+    if argv[0] == "gate":  # a registry it cannot read is an ERROR that lets the call through (role_gate.run)
+        return role_gate.run(reg_path, argv[1:], db, root, lambda *a: may(*a, log=lambda line: budget_log(line, root)))
     reg = load(reg_path)
     cmd, rest = argv[0], argv[1:]
     if cmd == "gen":
