@@ -56,6 +56,10 @@ python3 tools/ci/gate.py run <sha> --queue       # all gate slots taken: wait in
   `quiet_cpu` 60%, waited at most `quiet_minutes` 20, then retried anyway). Still over: `NEW-RED` with `wide break`,
   none rerun alone. The first pass's log stays as `<part>-first.log`. Why: a CPU-starved browser suite gave 40-129
   "new" reds a run in the source project, 110-180 min a gate of runs alone.
+- **Red history:** each NEW line says what earlier gates saw of that test: `[NEW in 5 gates since 3c5a6ad0]`, or
+  `[red in 2 gates, never NEW]` (known there). Read from the per-sha results `.work/ci/<sha8>.json` (never `.only`),
+  oldest first by their `at`; the sha judged now is left out. No file of its own, nothing to set. Why (the source
+  project): 65 of 83 NEW reds of three parts had been NEW in an earlier gate too, and nothing said so.
 - **Options:** `--parts a b` (these parts whatever the diff), `--all`, `--base <rev>` (what the diff is measured against;
   default: ci.json's `base`, else local `main`, else `origin/main`: merges land on local main, pushed late), `--no-remote` (this machine only), `--keep` (keep the export), `--stack N` (below). Unknown
   arguments are an error.
