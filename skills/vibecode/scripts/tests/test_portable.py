@@ -29,7 +29,8 @@ GROUPS = {
 HIT = re.compile("|".join(f"(?:{g})" for g in GROUPS.values()))
 
 ALLOWED = {
-    "CHANGELOG.md": 21,  # +2: relpath-guard, a Windows-only trap; +1: /digest's time `--windows`; +3: kit-coord-fix's delete rule names the commands; +2: r3's wrapped deletes (cmd, pwsh)
+    "CHANGELOG.md": 22,  # +2: relpath-guard, a Windows-only trap; +1: /digest's time `--windows`; +3: kit-coord-fix's delete rule names the commands; +2: r3's wrapped deletes (cmd, pwsh);
+    # +1: restart-oc's child per OS
     "docs/archive/optimizations-log.md": 9,
     "S/scripts/tests/test_opencode_load.py": 1,  # USERPROFILE beside HOME: the temp home on every OS
     "S/scripts/tests/test_first_message.py": 21,  # the delete commands the coordinator refuses or runs, both shells
@@ -51,6 +52,7 @@ ALLOWED = {
     "T/always/dot-opencode/plugins/spawn-gate.js": 1,  # python on win32, python3 elsewhere
     "T/always/gitattributes": 2,
     "T/always/tools/ci/autodeploy.py": 7,
+    "T/always/docs/workflow/tools.md": 1,  # restart-oc's child and gate PIDs per OS
     "T/always/tools/ci/gate.py": 16,
     "T/always/tools/ci/lock.py": 3,
     "T/always/tools/ci/README.md": 2,
@@ -115,6 +117,8 @@ ALLOWED = {
     "T/opencode-global/agents/coordinator.md": 105,  # the project coordinator's block: both shells' deletes, python.exe
     "T/team/tools/work/coord-beat.py": 4,
     "T/team/tools/work/lane.py": 4,
+    "T/team/tools/work/restart_oc.py": 16,  # the child's detach per OS, tasklist for the gate PIDs, the schtasks example
+    "T/team/tools/work/tests/test_flow_restart_oc.py": 11,  # both detach paths, pythonw, schtasks, tasklist, faked
     "T/team/tools/work/mine.py": 1,                # a session path on a Windows drive, cut like a POSIX one
     "T/team/tools/work/tests/test_mine.py": 7,     # those Windows paths and a PowerShell command, as sessions hold them
     "T/team/dot-opencode/plugins/relpath-guard.js": 1,  # relpath-guard: a Windows-only trap (.NET reads a relative

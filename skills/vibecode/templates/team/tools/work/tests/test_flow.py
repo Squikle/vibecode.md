@@ -1,6 +1,8 @@
 """flow.py: a spawn prompt filled from git and `.work` (a missing fact shows as `<fill: ...>`, exit 1), a log line
 stamped by the clock, and one status line per in-flight branch. `python3 -I -X utf8 -m unittest discover -s tools/work/tests`."""
+import contextlib
 import datetime
+import io
 import json
 import os
 import shutil
@@ -23,7 +25,10 @@ def sh(repo, *args):
 
 
 @unittest.skipIf(shutil.which("git") is None, "git is not installed")
-class Flow(unittest.TestCase):
+class Repo(unittest.TestCase):
+    """A main tree, the lane `ui-fix` in a worktree with one commit, `.work/ui-fix/report.md` and its spec; the
+    `test_flow_*.py` files build on it."""
+
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp()).resolve()
         self.addCleanup(shutil.rmtree, self.tmp, True)
@@ -46,6 +51,8 @@ class Flow(unittest.TestCase):
         (self.main / "docs" / "specs").mkdir(parents=True)
         (self.main / "docs" / "specs" / "ui-fix.md").write_text("s\n", encoding="utf-8")
 
+
+class Flow(Repo):
     def test_each_prompt_is_filled_from_git_and_work(self):
         f = flow.facts(self.tree, flow.main_work(self.tree), "ui-fix")
         self.assertEqual((f["head"], f["base"], Path(f["worktree"])), (self.head[:9], self.base[:9], self.tree))
@@ -76,6 +83,26 @@ class Flow(unittest.TestCase):
         try:
             self.assertEqual(flow.main(["prompt", "lane", "no-such-branch"]), 1)
             self.assertEqual(flow.main(["prompt", "nonsense", "ui-fix"]), 2)
+        finally:
+            os.chdir(old)
+
+    def test_each_verb_reaches_its_code_and_a_usage_error_exits_2(self):
+        """One case per verb: the usage text says which code read the arguments (its own module's for `prompt
+        ses_...`, `sessions`, `prune`, `backlog-stale`)."""
+        old = Path.cwd()
+        os.chdir(self.tree)
+        try:
+            for argv, said in ((["note"], "flow.py note <TYPE>"), (["status"], ""), (["prompt", "nonsense", "ui-fix"],
+                               "flow.py prompt lane|"), (["prompt", "ses_x", "--warm"], "flow.py prompt <ses_id>"),
+                               (["broadcast"], "flow.py broadcast"), (["sessions", "--bogus"], "flow.py sessions"),
+                               (["prune", "--bogus"], "flow.py prune"), (["backlog-stale", "--days", "x"], "--days"),
+                               (["nonsense"], "replayable routines")):
+                with self.subTest(argv=argv):
+                    err = io.StringIO()
+                    with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+                        code = flow.main(argv)
+                    self.assertEqual(code, 2 if said else 0)
+                    self.assertIn(said, err.getvalue())
         finally:
             os.chdir(old)
 
