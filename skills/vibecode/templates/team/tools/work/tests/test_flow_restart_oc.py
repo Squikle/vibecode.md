@@ -178,9 +178,13 @@ class RestartOc(unittest.TestCase):
                         raise no_job
                     return mock.Mock(pid=77)
 
-                got = restart_oc.detach(["py", "--run"], win, popen)
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err):
+                    got = restart_oc.detach(["py", "--run"], win, popen)
                 self.assertEqual(seen, want)
                 self.assertEqual(got, (1, "breakaway refused") if fails == 2 else (0, "77"))
+                # in a job that refuses breakaway the child may die with it: say so, with the way out
+                self.assertEqual("set SCHEDULE" in err.getvalue(), fails == 1)
 
     def test_run_after_waits_before_it_restarts(self):
         fake = Fake()
