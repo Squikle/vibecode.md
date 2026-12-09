@@ -29,9 +29,9 @@ GROUPS = {
 HIT = re.compile("|".join(f"(?:{g})" for g in GROUPS.values()))
 
 ALLOWED = {
-    "CHANGELOG.md": 15,  # +2: relpath-guard, a Windows-only trap
+    "CHANGELOG.md": 16,  # +2: relpath-guard, a Windows-only trap; +1: /digest's time `--windows`
     "docs/archive/optimizations-log.md": 9,
-    "README.md": 6,  # +2: Install's Windows lines (the pwsh heading, its Test-Path), beside the macOS ones
+    "README.md": 7,  # +2: Install's Windows lines (the pwsh heading, its Test-Path), beside the macOS ones; +1: /digest's time windows
     "S/knowledge-and-roles.md": 3,
     "S/scripts/kit_install.py": 1,
     "S/SKILL.md": 2,
@@ -67,6 +67,10 @@ ALLOWED = {
     "T/always/tools/vault/vault_now.py": 4,
     "T/always/tools/vault/vaultify.py": 2,
     "T/always/tools/work/cache-ttl.py": 1,
+    "T/always/tools/work/digest.py": 11,  # /digest's time windows (`--windows`), the `python -I` path note
+    "T/always/tools/work/digest_data.py": 6,  # time windows; the shell words it counts (Select-String), a git format
+    "T/always/tools/work/tests/test_digest.py": 3,  # time windows
+    "T/always/dot-opencode/commands/digest.md": 1,  # time windows
     "T/always/tools/work/doubt.py": 4,
     "T/always/tools/work/friction.py": 15,
     "T/always/tools/work/role-telemetry.py": 2,
