@@ -21,6 +21,14 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   yes. The spawn gate refuses an on-request role without one.
 - **The coordinator is soft gold (`#d7a657`), no longer ochre (`#9d7634`):** the ochre read brown in the agent list.
   `roles.json`, the solo and team agent files and the global agent changed.
+- **A compaction no longer leaves the coordinator on the summary alone** (hub-v15, 2026-12-09: the core survived
+  every compaction, yet the session skipped `reply.py check`, `flow.py prompt` and the lookups). `core-keep.js` ends
+  each coordinator summary with `## First after this summary`: `coordinator.md`, `coordinator-mistakes.md` and
+  `.work/coordinator-now.md` by full path, read again before any spawn, post or reply. The team core says the same.
+- **The first message is a task, not a hello.** The coordinator core (solo, team) and `/coordinator`: the start reads
+  come unasked, then the message's ask in the same turn, never "ready, what next?". The global coordinator agent's
+  Start is 4 steps: where it is (a set-up project, `.vibecode/<part>/`, nothing), setting the kit up itself by the
+  skill `vibecode` when nothing is there, the start reads, then the first message. Test: `test_first_message.py`.
 
 ### Upgrade a project deployed with v2.3.0
 
@@ -31,6 +39,10 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 3. The coordinator's colour: `python3 -I -X utf8 tools/work/roles.py set coordinator color=#d7a657` (it regenerates
    `.opencode/agents/coordinator.md`). The global agent: `deploy.py --global --force` (it overwrites the kit's own
    files in `~/.config/opencode` only).
+4. Team: merge `.opencode/plugins/core-keep.js` and `tools/work/tests/test_core_keep.py`. Solo and team: merge the
+   "first message" lines of `docs/workflow/coordinator-core.md` and `.opencode/commands/coordinator.md`, then
+   `python3 -I -X utf8 tools/work/roles.py gen` (it appends the core to the coordinator agent). Check by hand once: a new coordinator
+   session whose first message is a task reads its start reads, then does the task.
 
 ## v2.3.0
 
