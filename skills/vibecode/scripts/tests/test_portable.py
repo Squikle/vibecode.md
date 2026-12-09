@@ -66,6 +66,7 @@ ALLOWED = {
     "T/always/tools/vault/hook.py": 3,
     "T/always/tools/vault/README.md": 1,
     "T/always/tools/vault/tests/test_vault_now.py": 1,
+    "T/always/tools/vault/vault_app.py": 11,   # Obsidian's config, process and CLI paths per OS
     "T/always/tools/vault/vault_git.py": 2,
     "T/always/tools/vault/vault_landed.py": 1,
     "T/always/tools/vault/vault_merge.py": 2,
