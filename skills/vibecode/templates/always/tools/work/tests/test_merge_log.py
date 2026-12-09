@@ -12,6 +12,7 @@ ENV = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"
        "GIT_AUTHOR_EMAIL": "t@example.com", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com"}
 MERGES = "# Merges\n\n<!-- merge-log.py adds each new entry below this line, newest first -->\n"
 SPEC = "# x\n\n**Try:** open the board\n"
+T = "DNEW-"  # split in two: no line of this file is a token a merge would number (merge_text.DNEW)
 
 
 def put(root: Path, rel: str, text: str):
@@ -31,7 +32,7 @@ class Entry(unittest.TestCase):
         ("no cause", {}, ["--try", "t", "--from", "it was needed"], 2, "NO CAUSE"),
         ("no cause found", {}, ["--try", "t"], 2, "not given, and no spec"),
         ("no try", {".work/x/report.md": "From: `parent`\n"}, [], 2, "NO TRY: no --try"),
-        ("token", {}, ["--try", "see DNEW-x", "--from", "`docs/specs/x.md`"], 2, "TOKEN IN ENTRY: DNEW-x in --try"),
+        ("token", {}, ["--try", f"see {T}x", "--from", "`docs/specs/x.md`"], 2, f"TOKEN IN ENTRY: {T}x in --try"),
         ("merges changed", {"docs/MERGES.md": MERGES + "an edit\n"}, ["--try", "t", "--from", "`x`"], 2,
          "MERGES CHANGED: docs/MERGES.md"),
     ]

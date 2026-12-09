@@ -163,5 +163,15 @@ class Handover(unittest.TestCase):
                 self.assertTrue(all(row[k] not in text for k in moved) and "## 2. Open batches" in text)
 
 
+class NoTokenInTools(unittest.TestCase):
+    def test_no_merge_tool_or_test_holds_a_literal_token(self):
+        """A kit upgrade or fix that changes one of these files merges with `NO DECISION ROW` for a token it holds
+        (integrate.py reads every changed file): a test builds its tokens from `T`."""
+        tools = Path(__file__).resolve().parents[2]
+        found = [f"{p.relative_to(tools).as_posix()}:{n}" for d in ("work", "ci") for p in sorted((tools / d).rglob("*.py"))
+                 for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1) if mt.DNEW.search(line)]
+        self.assertEqual(found, [])
+
+
 if __name__ == "__main__":
     unittest.main()
