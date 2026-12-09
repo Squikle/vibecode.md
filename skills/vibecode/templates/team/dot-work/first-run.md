@@ -23,4 +23,4 @@ Tell the owner how to try it: the spec's own Try line, word for word. Then the l
 
 ## 5
 when: once their first feedback is routed, or the second batch is merged
-Tell the owner where to look: the diagrams, `docs/workflow/workflow.html`; the week's spend, `python3 -I tools/work/roles.py show`. In `{{SKILL_BASE}}`: `SKILL.md` section 5 has compaction settings for long sessions of their own; `python3 -I -X utf8 scripts/deploy.py --global` adds the opt-in kit to their OpenCode (prompt polish, the pacer); never run it unasked. Then: the tour is over.
+Tell the owner where to look: the diagrams, `docs/workflow/workflow.html`; the week's spend, `python3 -I tools/work/roles.py show`. In `{{SKILL_BASE}}`: `SKILL.md` section 5 has compaction settings for long sessions of their own; `python3 -I -X utf8 scripts/deploy.py --global --real-home` adds the opt-in kit to their OpenCode (prompt polish, the pacer); never run it unasked. Then: the tour is over.

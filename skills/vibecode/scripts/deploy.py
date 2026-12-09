@@ -4,6 +4,7 @@ Usage: python3 -I -X utf8 deploy.py <target> <answers.json> [--no-vault]
 
 - Copies templates/<group>/** into <target> for each group whose flag is on:
   always, team (team or fleet), solo, reviewers (all or risky), e2e (e2e or perf), remote.
+- A <target> in no repository gets `git init -b main` (nothing committed); one inside a repository is kept.
 - The docs vault (tools/vault/) is on: in a repository whose top is <target> it installs its git hooks
   (tools/vault/hook.py install); else it prints the command for after `git init -b main`. `--no-vault` or `"VAULT": false`
   in the answers leaves tools/vault/ out (the gate and integrate skip it).
@@ -18,7 +19,8 @@ Usage: python3 -I -X utf8 deploy.py --install [--upgrade] [<project folder>]
   A copy there already: prints both versions (VERSION) and changes nothing; --upgrade replaces the skill whole.
 - Makes the project folder when it is missing and writes nothing into it; one line per outcome.
 
-Usage: python3 -I -X utf8 deploy.py --global [--force]
+Usage: python3 -I -X utf8 deploy.py --global [--force] [--real-home]
+- Refuses the account's own config folder (under its profile's .config, read from the OS) without --real-home.
 - Copies templates/opencode-global's plugins/*, tui-plugins/* and scripts/* into your OpenCode config folder
   ($XDG_CONFIG_HOME/opencode, else ~/.config/opencode) only where missing (--force: overwrite the kit's own files).
 - Never edits opencode.jsonc or cli.json: prints the cli.json lines and the config snippet instead.
@@ -205,7 +207,7 @@ if sys.argv[1:2] and sys.argv[1] in LITE:
 args = [x for x in sys.argv[1:] if x != "--no-vault"]
 if len(args) != 2 or args[0].startswith("-"):
     print("usage: deploy.py <target> <answers.json> [--no-vault] | deploy.py --install [--upgrade] [<folder>]"
-          " | deploy.py --global [--force]"
+          " | deploy.py --global [--force] [--real-home]"
           " | deploy.py --lite <folder> <answers.json> | --lite-check <folder> | --lite-detach <folder>", file=sys.stderr)
     sys.exit(2)
 target = pathlib.Path(args[0]).resolve()
@@ -329,15 +331,32 @@ elif "AGENTS.md" in created and (target / "CLAUDE.md").is_file():
     print("⚠️ the kit's AGENTS.md is written beside your own CLAUDE.md: OpenCode reads AGENTS.md now and no longer"
           " reads your CLAUDE.md; merge it into AGENTS.md by hand")
 left = sorted({m for c in created if not c.endswith(")") for m in re.findall(r"\{\{([A-Z_0-9]+)\}\}", (target / c).read_text(encoding="utf-8"))})
-if left:
-    print("UNFILLED placeholders:", ", ".join(left))
 dropped = sorted(c for c in created if c.startswith(".opencode") and c.endswith(".md") and "{{" in (target / c).read_text(encoding="utf-8").split("\n---", 1)[0])
-if dropped:  # measured on OpenCode 2.4.1: `debug agents` lists no agent whose head holds `{{M_COORD}}`, and says nothing
-    print("?? OpenCode skips these files without a word, a `{{...}}` is left in their head: " + ", ".join(dropped)
-          + "; set each role's model with `python3 -I -X utf8 tools/work/roles.py set <role> model=<provider/model>`")
+if left:  # a warning, not a refusal (the files are written); dropped: OpenCode 2.4.1's `debug agents` lists no agent
+    # whose head holds `{{M_COORD}}` and says nothing (measured)
+    print("UNFILLED placeholders: " + ", ".join(left) + (
+        "; OpenCode skips these files without a word, a `{{...}}` is left in their head: " + ", ".join(dropped)
+        + "; set each role's model with `python3 -I -X utf8 tools/work/roles.py set <role> model=<provider/model>`"
+        if dropped else ""))
 if a.get("M_PLANREV") and a.get("M_PLANREV") == a.get("M_PRODUCT"):  # allowed when nothing else is at hand
     print(f"WARN: the plan reviewer runs on the product lead's model ({a['M_PLANREV']}): set M_PLANREV to another model"
           " when you have one, so the review sees other blind spots")
+
+
+def git_init() -> str:
+    """A folder in no repository gets one on `main` here, not by a model's step (kit-coord-fix r2 review, finding 2):
+    the tools want `main`, and a git with no `init.defaultBranch` makes `master`. A folder inside a repository is kept."""
+    top = subprocess.run(["git", "-C", str(target), "rev-parse", "--show-toplevel"], capture_output=True, text=True)
+    if top.returncode == 0:
+        return "kept: the folder is in the repository " + top.stdout.strip()
+    r = subprocess.run(["git", "init", "-q", "-b", "main", str(target)], capture_output=True, text=True)
+    if r.returncode:  # a git older than 2.28 has no `-b`
+        r = subprocess.run(["git", "init", "-q", str(target)], capture_output=True, text=True)
+        r = r if r.returncode else subprocess.run(["git", "-C", str(target), "symbolic-ref", "HEAD", "refs/heads/main"],
+                                                  capture_output=True, text=True)
+    if r.returncode:
+        return f"`git init -b main` failed ({(r.stderr or r.stdout).strip()[-200:]}): run it by hand"
+    return "`git init -b main` done; nothing committed yet"
 
 
 def vault_hook() -> str:
@@ -388,6 +407,7 @@ def apply_setup() -> str:
 
 if setup:
     print(f"setup {a['SETUP']}: " + apply_setup())
+print("git: " + git_init())
 print("vault hook: " + vault_hook() + ("; how it works: tools/vault/README.md" if vault else ""))
 print("start OpenCode here: " + start_note())
 prompts = (target / "docs/PROMPTS.md")

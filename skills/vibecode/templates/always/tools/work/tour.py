@@ -66,7 +66,7 @@ def role_lines(ids: list[str]) -> list[str]:
         r = roles.get(rid)
         if r and r.get("mode") == "on":
             line = (r.get("agent") or {}).get("description") or r.get("when") or ""
-            line = re.sub(r" \(was: [^)]*\)| by [\w/.#-]+\.md", "", line)  # what it does, not where its brief is
+            line = re.sub(r" \(was: [^)]*\)|,? by [\w/.#-]+\.md", "", line)  # what it does, not where its brief is
             out.append(cut(f"- {rid}: {line}", ROLE_CUT))
     return out
 
