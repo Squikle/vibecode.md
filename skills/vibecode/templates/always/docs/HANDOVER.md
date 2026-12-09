@@ -35,7 +35,7 @@
 - **The smallest complete change.** Take the first that fully works: not needed at all (say so in one line) → already in this codebase (reuse it the way the code around it does) → the platform or an installed dependency → one line a reader gets at a glance → the least new code. Finish every caller, test and fixture it touches. Deletion beats addition.
 - **Rules live in the domain:** a product rule is a plain function in the domain modules `docs/ARCHITECTURE.md` names, in the product's words; UI, routes and IO call it.
 - **No speculative structure (YAGNI, KISS).** No option, wrapper, layer or seam for a case that does not exist; a new seam for the second case of a kind is the architect's call. Merge near-copies at the third copy (DRY), never by coupling things that change for different reasons.
-- **A bug fix fixes the cause:** reproduce it first, find every caller of what you change, fix it once in the shared code.
+- **A bug fix fixes the cause:** reproduce it first, find every caller of what you change (`git grep -n` finds a name in a string too), fix it once in the shared code. A fix that failed twice is researched, not tried a third time. A brief's fix shape is a guess: first find what makes the failing thing and what holds it.
 - **Errors and logs:** nothing swallowed; at a boundary fail with a message the user can act on, and log once there with the ids; never in a hot loop.
 - **Trust boundaries:** validate what comes from files, users, agents and URLs; no shell strings built from input; paths stay inside their root.
 - **A shortcut with a known limit** gets a comment: `shortcut: <the limit>, <when to upgrade>`.
@@ -66,6 +66,8 @@ The backlog row goes; a "Built so far" row and the report's section come in; `NE
 
 ## 6. Unattended runs, cutoffs and wrap-up
 
+- **Start of a session:** `git pull --ff-only` when the repository has a remote; if it cannot fast-forward, stop and tell the owner.
+- **What a later session must know goes into these docs:** no skill, memory entry, global rule or agent setting about the project lives outside its folder, so the folder can be copied or deleted whole.
 - **Unattended:** never wait for a person. Decide what is cheap to get wrong and record it; skip a part whose guess is costly and note it; skip a batch only when nothing of it can be built.
 - **A usage limit, a cutoff or a crash:** when the plan's usage limit stops the sessions, the owner types `continue` after the reset<!-- if:team --> and the coordinator resumes each session<!-- endif -->. A session resumes from its progress file and `git status`, never from memory: check for a half-done edit and a stale lock first.
 - **"Wrap up":** commit the work in progress (`WIP: ...`), write the next steps in the ledger, start nothing new<!-- if:team -->; the coordinator writes `.work/RESUME.md` with every session's head and next step<!-- endif -->.
