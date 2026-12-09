@@ -10,11 +10,14 @@ a local date `YYYY-MM-DD[THH:MM]`. The sections (`digest_data`): spend, output, 
 mistakes, throughput; each a table and one `caveat:` line. `--json`: the same data as JSON. The `/digest` command
 (`.opencode/commands/digest.md`) runs it and answers in a fixed shape.
 """
+import sys
+if sys.version_info < (3, 10):
+    print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
+    sys.exit(2)
 import argparse
 import json
 import pathlib
 import re
-import sys
 import time
 
 HERE = pathlib.Path(__file__).resolve().parent
