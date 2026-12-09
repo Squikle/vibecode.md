@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The coordinator's watchdog: zero LLM, prints `OK hh:mm` or one `WATCH[key]: ...` line per problem. Exit 0 (2 on a
 usage error). Run it beside each beat, or from any scheduler every 5 min; it reads `.work` and the opencode database
-and writes only `.work/watch/ack.json` (`ack`).
+and writes only `.work/watch/ack.json` (`ack`), `watch/ready-quiet.json` (`ready.py`) and its own beat.
 
 python3 -I -X utf8 tools/work/coord-watch.py [--parent ses_...] [--work <main tree>/.work]
 python3 -I -X utf8 tools/work/coord-watch.py ack <key> <HH:MM|+90m|+2h|+1d|YYYY-MM-DDTHH:MM|off> ["<why>"]
@@ -20,6 +20,10 @@ Problems (each one a lane that sat unseen for hours):
                  this watchdog's own beat, `watch/alive/watchdog`, is written after its lines
 - guards-owed-<N>: N owed guards of the lessons not shown built on main (`guards_owed.py`)
 - python-stub:   the first `python` on PATH is a store stub (`python_stub.py`; `main` only: tests never run it)
+- ready-<batch>: its newest report READY FOR REVIEW READY_MIN, unreviewed, no reviewer live; ready-shape-<batch>:
+                 a newest report with no READY line whose lane ended (`ready.py`, state `watch/ready-quiet.json`)
+- unrouted-<batch>: a review's verdict no line of `.work/coordinator-log.md` routed (`ready.unrouted`)
+- cause-<batch>: a READY report whose merge `integrate.py` would refuse NO CAUSE (`ready.causeless`)
 `ack` quiets a known key until a time (`off` drops it); a note instead of a time quiets it for good.
 """
 from __future__ import annotations
@@ -146,8 +150,10 @@ def parked_sessions(work: Path) -> set[str]:
     return out
 
 
-def problems(work: Path, parent, now: float, kids=None, ahead=None) -> list[str]:
-    """The WATCH lines. `kids`: the children's rows (None: unread); `ahead`: main's lead on origin/main (`ahead()`)."""
+def problems(work: Path, parent, now: float, kids=None, ahead=None, merged=None, asks=None) -> list[str]:
+    """The WATCH lines. `kids`: the children's rows (None: unread); `ahead`: main's lead on origin/main (`ahead()`);
+    `merged(rev)`: the sha or `refs/heads/<batch>` is in main (`ready.in_main`; None: never); `asks(ids)`: {id: the
+    batches whose report those children touched} (`ready.reports`; None: none)."""
     hm = lambda t: time.strftime("%H:%M", time.localtime(t))
     mins = lambda t: int((now - t) // 60)
     stamp = time.strftime("%Y-%m-%dT%H:%M", time.localtime(now))
@@ -201,6 +207,13 @@ def problems(work: Path, parent, now: float, kids=None, ahead=None) -> list[str]
     trees = 1 + sum(1 for _ in linked.iterdir()) if linked.is_dir() else 0
     if trees > TREES_MAX:
         probs.append(f"WATCH[worktrees]: {trees} worktrees (> {TREES_MAX}): `lane.py remove` the merged clean ones")
+    ready, merged = tool("ready"), merged or (lambda rev: False)
+    parked = parked_sessions(work) if parent else set()
+    ids = ready.live_ids(kids or [], parked)
+    probs += ready.lines(work, now, ready.live(kids or [], parked), merged,
+                         lambda: list((asks or (lambda sids: {}))(ids).values()),
+                         sure=bool(parent) and kids is not None)  # no children read: a seen quiet holds
+    probs += ready.unrouted(work, now, merged) + ready.causeless(work, now, merged)
     return quieted(work, now, probs + tool("guards_owed").watch(work))  # main's, one git call each
 
 
@@ -231,7 +244,10 @@ def main(argv: list[str]) -> int:
             return 2
     work = Path(opts["--work"]) if "--work" in opts else beat().main_work()
     parent = opts.get("--parent") or beat().coordinator_id(work)
-    probs = problems(work, parent, now, kids=kids(parent) if parent else [], ahead=ahead(work.parent))
+    ready = tool("ready")
+    probs = problems(work, parent, now, kids=kids(parent) if parent else [], ahead=ahead(work.parent),
+                     merged=lambda rev: ready.in_main(work.parent, rev),
+                     asks=lambda sids: ready.reports(beat().opencode_db(), sids))
     probs += quieted(work, now, tool("python_stub").lines())  # this machine's: not in `problems`
     print("\n".join(probs) if probs else f"OK {time.strftime('%H:%M', time.localtime(now))}")
     tool("alive").beat(work, "watchdog")  # after its lines: a run that crashes before them never beats
