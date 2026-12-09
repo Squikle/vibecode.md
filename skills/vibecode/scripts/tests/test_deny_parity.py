@@ -24,14 +24,8 @@ GENERIC = (("tools/coordinate/", "tools/work/"), ("web/src/", "src/"), ("api/src
            ("api/", "py/"))
 # (roles, action, a regex on the EnIde rule's resource, why the kit has none)
 ENIDE_ONLY = (
-    (("builder", "integrator"), "shell", r"\bnpm (ci|install|i|uninstall)\b",
-     "EnIde's lanes share one node_modules on its PC; a kit project links none by default, and its first lane installs"
-     " its own (the kit's AGENTS.md rule on shared dependency folders covers a project that links one)"),
     (("builder", "reviewer"), "shell", r"tools\?up\.py",
      "tools/up.py starts EnIde's board on the owner's PC; the kit has no board"),
-    (("builder",), "shell", r"\bfetch\b",
-     "the kit's lane starts with `git fetch` (templates/always/docs/HANDOVER.md, step 1); EnIde's lane reads main"
-     " from the shared object store"),
 )
 
 
