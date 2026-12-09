@@ -188,7 +188,8 @@ def job(template: list[str], at: datetime.datetime, minutes: int, win: bool = WI
 
 def detach(argv: list[str], win: bool = WIN, popen=subprocess.Popen) -> tuple[int, str]:
     """Starts `argv` out of this process tree, its streams closed: (0, its pid) or (1, why). Windows: no console, its
-    own process group, out of OpenCode's job object when that job allows it (else in it); elsewhere its own session."""
+    own process group, out of OpenCode's job object when that job allows it (else in it, with a warning); elsewhere
+    its own session."""
     kw = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL, "cwd": str(ROOT),
           "close_fds": True}
     if win:
@@ -199,9 +200,14 @@ def detach(argv: list[str], win: bool = WIN, popen=subprocess.Popen) -> tuple[in
     why = ""
     for extra in tries:
         try:
-            return 0, str(popen(argv, **kw, **extra).pid)
+            pid = popen(argv, **kw, **extra).pid
         except OSError as e:
             why = str(e)
+            continue
+        if why:  # a job that kills its processes on close ends the child with the asker
+            print(f"restart-oc: OpenCode's job refused the breakaway ({why[:120]}); the child stays in it: if OpenCode "
+                  "is not restarted, set SCHEDULE in tools/work/restart_oc.py", file=sys.stderr)
+        return 0, str(pid)
     return 1, why
 
 

@@ -81,11 +81,11 @@ NOT_PORTED = {
 }
 # doc_source.py is in neither table: the kit's find.py:55-167 holds its reader (Docs, headings, toc, section); EnIde's
 # later doc_source commits (785a8df83, 1dac97278) serve EnIde's own docs only
-# EnIde files the kit never ships, with why: EnIde-specific code only (its board, frames, Pixi, forge, its lts branch)
+# EnIde files the kit never ships, with why: EnIde-specific code only (its board, frames, Pixi, forge)
 ENIDE_ONLY = {
-    "lts_fix.py": "`flow.py lts-fix` merges `origin/lts` with `-s ours`, then runs push_lts.py: EnIde's own lts branch, "
-                  "which the kit has none of (EnIde kit-map.json `project_only`: \"this project's lts branch and "
-                  "push_lts.py\")",
+    "lts_fix.py": "`flow.py lts-fix` merges `origin/lts` with `-s ours`, then runs push_lts.py, which pushes `lts` to "
+                  "the Mac's tree and rebuilds EnIde's board there: board and machine code (EnIde kit-map.json "
+                  "`project_only`: \"this project's lts branch and push_lts.py\"); the kit ships autodeploy.py",
 }
 NO_REASON = re.compile(r"optional|not every project|no project needs|not needed", re.I)
 
