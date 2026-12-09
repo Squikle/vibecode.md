@@ -28,14 +28,16 @@ if sys.version_info < (3, 10):
     print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
     sys.exit(2)
 
-import argparse, datetime, io, json, os, re, subprocess, sys, tarfile, tempfile, time
+import argparse, json, os, re, subprocess, sys, tempfile, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))              # `python3 -I` leaves the script's folder off sys.path
 import vault_git  # noqa: E402
+from vault_logs import LOCAL_LOGS, LOG_KEEP, log_files, notes as log_notes, parse_log, slug  # noqa: E402,F401
 from vault_merge import NO_WINDOW, Sync, alert, alert_path, callout, h12, resolve as take_back, stable   # noqa: E402,F401
+from vault_source import default_rev, git, main_tree, source_tree  # noqa: E402,F401
 
 HUB, NOW = "index.md", "Now.md"
 NOW_STUB = ('---\ntags:\n  - "vault/now"\n---\n# Now\n\nThe coordinator\'s jobs show here once '
@@ -47,19 +49,6 @@ TABLES = {  # doc -> (the header's first cells, the note folder) for each table 
 }
 MERGE = re.compile(r"^### (\d{4}-\d\d-\d\d(?:[ T]\d\d:\d\d)?) \S (.+?) \S ([0-9a-f]{7,40})\s*$")
 ID = re.compile(r"`([\w.-]+)`")
-LOG_DIR = "docs/log"                        # the committed logs; the local ones come by --logs
-LOCAL_LOGS = (".work/coordinator-log.md", ".work/log")      # the default local ones, under the main tree
-LOG_KEEP = 2000                             # notes per log, the newest; its index note counts them all
-LOG_NEWEST = 30                             # events listed on a log's index note
-LOG_START = re.compile(r"^(?:[-*] +)?\d{4}-\d\d-\d\d")      # a line that means to be an event
-LOG_LINE = re.compile(r"^(?:[-*] +)?(\d{4}-\d\d-\d\d)(?:[ T](\d\d):(\d\d)(?::\d\d)?)?(?:\s+(.*?))?\s*$")
-LOG_TYPE = re.compile(r"([A-Z][A-Z0-9_-]+)(?!\w)(?:\s*:)?\s*")  # the first word in capitals is the type; none: `note`
-KV = re.compile(r'(?<![^\s(])([a-z][a-z0-9_]*)=("[^"]*"|[^\s"]+)')
-TAG = re.compile(r"(?<![\w&/#])#([A-Za-z][\w/-]*)")
-NUMBER = re.compile(r"-?(?:0|[1-9]\d{0,11})(?:\.\d+)?")
-TEXT_KEYS = {"sha", "id", "rev", "commit", "batch", "version"}   # digits there are a name, not a number
-OWN_KEYS = {"type", "date", "day", "log", "tags", "source", "rev", "batches"}  # the build's; such a key stays in the text
-FENCE = re.compile(r"^\s*(```|~~~)")
 VIEWS = {  # Bases (Obsidian 1.9+, a core plugin): file -> (folder, [(name, columns, group, sort, filters)])
     "Batches.base": ("batches", [
         ("Open", "file.name, note.title, note.status, note.waits_on", None, None, ['note.status != "merged"']),
@@ -83,11 +72,6 @@ KMAP = HERE.parent / "kmap" / "kmap.py"
 MESH_TIMEOUT = 30   # `kmap export --rev` took 2.4-2.9 s cold, the slowest cold map build seen 7 s
 
 
-def git(repo, *args) -> subprocess.CompletedProcess:
-    """In the git hook: a hang may not hold the commit (each call is an archive, a log or one blame, under 1 s)."""
-    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, creationflags=NO_WINDOW, timeout=60)
-
-
 def mesh(repo, rev, vault):
     """`tools/kmap/kmap.py export --rev` into <vault>/mesh/: the knowledge map of the same rev, every note regenerated,
     one whose node is gone deleted. The `GIT_*` variables a hook sets are dropped; "no kmap" with no `tools/kmap/`."""
@@ -108,18 +92,8 @@ def mesh(repo, rev, vault):
             "seconds": round(time.perf_counter() - t0, 2)}
 
 
-def default_rev(repo) -> str:
-    """The gate's base rule (`tools/ci/gate.py` `default_base`, kept apart: this folder also runs copied alone, as
-    `integrate.py`'s vault check): local `main`, else `origin/main`."""
-    return "main" if git(repo, "rev-parse", "--verify", "--quiet", "refs/heads/main").returncode == 0 else "origin/main"
-
-
 def tool_hash() -> str:
     return h12(b"".join(p.name.encode() + p.read_bytes() for p in sorted(HERE.glob("*.py"))))
-
-
-def slug(text: str) -> str:
-    return re.sub(r"[^\w-]+", "-", text.lower()).strip("-")[:60] or "x"
 
 
 def note(meta: dict, body: str) -> bytes:
@@ -146,81 +120,6 @@ def tables(text: str):
             i += 1
 
 
-def value(key: str, raw: str):
-    if raw.startswith('"'):
-        return raw[1:-1]
-    raw = raw.rstrip(".,;)")
-    if key in TEXT_KEYS:
-        return raw
-    if raw in ("true", "false"):
-        return raw == "true"
-    if NUMBER.fullmatch(raw):
-        return float(raw) if "." in raw else int(raw)
-    return raw
-
-
-def parse_log(text: str):
-    """A log's events and misses. An event is a line `[- ]YYYY-MM-DD [hh:mm[:ss]] [TYPE[:]] text`; the text's
-    `key=value` / `key="a value"` are its properties (numbers and true/false typed), `#tag`s its tags, backticked ids
-    its batches; indented lines under it are its body. A line that starts with a date and is none of that is a miss;
-    any other line (headings, prose, fenced code) is not an event."""
-    events, misses, fence, last = [], [], False, None
-    for n, raw in enumerate(text.splitlines(), 1):
-        if FENCE.match(raw):
-            fence, last = not fence, None
-            continue
-        line = raw.strip()
-        if fence:
-            continue
-        if not line:
-            last = None
-            continue
-        if last is not None and raw[:1] in (" ", "\t") and not LOG_START.match(line):
-            last["more"].append(line)
-            continue
-        last = None
-        if not LOG_START.match(line):
-            continue
-        m = LOG_LINE.match(line)
-        if not m:
-            misses.append((n, "not `YYYY-MM-DD [hh:mm] TYPE text`"))
-            continue
-        day, hh, mm, rest = m[1], m[2], m[3], m[4] or ""
-        try:
-            datetime.date.fromisoformat(day)
-            if hh and (int(hh) > 23 or int(mm) > 59):
-                raise ValueError
-        except ValueError:
-            misses.append((n, f"no such date or time: {line[:16]!r}"))
-            continue
-        t = LOG_TYPE.match(rest)
-        text_ = rest[t.end():] if t else rest
-        if not t and not text_:
-            misses.append((n, "a date and nothing else"))
-            continue
-        props = {}
-        for k, v in KV.findall(text_):
-            if k not in OWN_KEYS:
-                props.setdefault(k, value(k, v))
-        last = {"line": n, "raw": line, "day": day, "time": f"{hh}:{mm}" if hh else "", "word": t[1] if t else "",
-                "type": t[1].lower() if t else "note", "text": text_, "props": props,
-                "tags": sorted(set(TAG.findall(text_))), "ids": list(dict.fromkeys(ID.findall(text_))), "more": []}
-        events.append(last)
-    return events, misses
-
-
-def log_name(rel: str) -> str:
-    """`ops/deploys.md` -> `ops-deploys`: a log's name, its folder under `log/`."""
-    return slug(rel[:-3] if rel.endswith(".md") else rel).replace("_", "-") or "log"
-
-
-def log_files(given: Path):
-    """(name, file) for a log file, or each `*.md` under a log folder (named by its path there)."""
-    if given.is_file():
-        return [(log_name(given.name), given)]
-    return [(log_name(p.relative_to(given).as_posix().replace("/", "-")), p) for p in sorted(given.rglob("*.md"))]
-
-
 def base_file(folder: str, views) -> bytes:
     out = [f'filters:\n  and:\n    - file.inFolder("{folder}")\nviews:']
     for name, order, group, sort, flt in views:
@@ -234,11 +133,6 @@ def base_file(folder: str, views) -> bytes:
         if sort:
             out.append(f"    sort:\n      - property: {sort}\n        direction: DESC")
     return ("\n".join(out) + "\n").encode("utf-8")
-
-
-def alias(text: str, n: int = 90) -> str:
-    text = re.sub(r"[\[\]|]", " ", " ".join(text.split()))
-    return text if len(text) <= n else text[: n - 1].rstrip() + "…"
 
 
 class Build:
@@ -328,64 +222,8 @@ class Build:
         except (TypeError, ValueError):
             return p.as_posix()
 
-    def logs(self):
-        """Each log: one note per event, the newest LOG_KEEP, under `log/<name>/`, and its index note `log/<name>.md`
-        (counts by type, the newest events, the lines that are not events). A bad line of a committed log is a miss;
-        of a local one a `log_misses` count, shown on its index note."""
-        found = {}
-        given = [(self.root / LOG_DIR, True)] if (self.root / LOG_DIR).is_dir() else []
-        for top, committed in given + [(p, False) for p in self.local]:
-            for name, p in log_files(top):
-                rel = p.relative_to(self.root).as_posix() if committed else self.shown(p)
-                events, misses = parse_log(p.read_text(encoding="utf-8", errors="replace"))
-                lg = found.setdefault(name, {"events": [], "sources": [], "misses": []})
-                lg["sources"].append(rel)
-                lg["events"] += [{**e, "source": rel} for e in events]
-                for n, why in misses:
-                    (self.miss if committed else self.log_miss).append(f"{rel}:{n}: {why}")
-                    lg["misses"].append(f"`{rel}:{n}`: {why}")
-        for name, lg in sorted(found.items()):
-            evs = sorted(lg["events"], key=lambda e: (e["day"], e["time"]))   # stable: a file's order within a minute
-            if not evs and not lg["misses"]:
-                continue
-            named, used = [], set()
-            for e in evs:
-                when = e["day"] + ("-" + e["time"].replace(":", "") if e["time"] else "")
-                stem = f"{when}-{slug(e['type'])[:24]}-{h12(e['raw'].encode('utf-8'))[:6]}"
-                k, i = stem, 2
-                while k in used:
-                    k, i = f"{stem}-{i}", i + 1
-                used.add(k)
-                named.append((k, e))
-            for k, e in named[-LOG_KEEP:]:
-                bids = [b for b in e["ids"] if b in self.batches]
-                date = f"{e['day']} {e['time']}".strip()
-                meta = {"type": e["type"], "date": date, "day": e["day"], "log": name, "tags": e["tags"] or None,
-                        "source": e["source"], "batches": bids or None, **e["props"]}
-                body = [f"# {e['word'] or 'Note'} {date}", "", e["text"] or "(no text)"] + ([""] + e["more"] if e["more"] else [])
-                body += ["", f"- Log: [[log/{name}]]"] + (["- Batches: " + ", ".join(f"[[batches/{b}]]" for b in bids)] if bids else [])
-                self.add(f"log/{name}/{k}.md", meta, "\n".join(body))
-            counts = {}
-            for e in evs:
-                c = counts.setdefault(e["type"], [0, ""])
-                c[0], c[1] = c[0] + 1, max(c[1], f"{e['day']} {e['time']}".strip())
-            first = f"{evs[0]['day']} {evs[0]['time']}".strip() if evs else ""
-            last = f"{evs[-1]['day']} {evs[-1]['time']}".strip() if evs else ""
-            self.log_count[name] = len(evs)
-            head = (f"{len(evs)} events, {first or '-'} to {last or '-'}, from " + ", ".join(f"`{s}`" for s in lg["sources"])
-                    + (f"; a note for each of the newest {LOG_KEEP}" if len(evs) > LOG_KEEP else "") + ".")
-            body = [f"# Log: {name}", "", head, "", "Every view: [[Logs.base]]", "", "| Type | Events | Last |", "|---|---|---|"]
-            body += [f"| {t} | {c[0]} | {c[1]} |" for t, c in sorted(counts.items(), key=lambda kv: (-kv[1][0], kv[0]))]
-            body += ["", "## Newest", ""] + [f"- {e['day']} {e['time']} **{e['word'] or 'note'}** [[log/{name}/{k}|{alias(e['text']) or k}]]"
-                                             .replace("  **", " **") for k, e in reversed(named[-LOG_NEWEST:])]
-            if lg["misses"]:
-                body += ["", f"## Not events ({len(lg['misses'])})", "", "Lines that start with a date but fit no event shape "
-                         "(`tools/vault/README.md`, Logs):", ""] + [f"- {m}" for m in lg["misses"][:20]]
-            self.add(f"log/{name}.md", {"log": name, "events": len(evs), "first": first, "last": last,
-                                        "sources": lg["sources"]}, "\n".join(body))
-
     def run(self):
-        self.mirror(); self.rows(); self.specs(); self.merges(); self.logs()
+        self.mirror(); self.rows(); self.specs(); self.merges(); log_notes(self)
         for view, (folder, views) in VIEWS.items():
             self.out[view] = base_file(folder, views)
         for bid, b in sorted(self.batches.items()):
@@ -405,22 +243,6 @@ class Build:
             elif g in groups and g != "log":
                 hub += [f"## {g} ({len(groups[g])})", ""] + [f"- [[{r[:-3]}]]" for r in sorted(groups[g])[:200]] + [""]
         self.out[HUB] = ("\n".join(hub) + "\n").encode("utf-8")
-
-
-def source_tree(repo, rev: str, tmp: str):
-    top = set(git(repo, "ls-tree", "--name-only", rev).stdout.decode("utf-8", "replace").split("\n"))
-    paths = [p for p in ("docs", "AGENTS.md") if p in top]
-    if not paths:
-        raise SystemExit(f"{rev} has no docs/ and no AGENTS.md")
-    r = git(repo, "archive", "--format=tar", rev, *paths)
-    if r.returncode:
-        raise SystemExit("git archive failed: " + r.stderr.decode("utf-8", "replace").strip())
-    with tarfile.open(fileobj=io.BytesIO(r.stdout)) as tf:
-        for m in tf:
-            if m.isfile() and not m.name.startswith("/") and ".." not in Path(m.name).parts:
-                dest = Path(tmp) / m.name
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                dest.write_bytes(tf.extractfile(m).read())
 
 
 def main(argv=None) -> int:
@@ -500,11 +322,6 @@ def main(argv=None) -> int:
                       "log_events": sum(b.log_count.values()), "log_misses": len(b.log_miss),
                       **({"git": snaps} if use_git else {}), **({"mesh": meshed} if meshed else {})}))
     return 1 if b.miss or sync.conflicts else 0
-
-
-def main_tree(repo) -> Path:
-    common = git(repo, "rev-parse", "--path-format=absolute", "--git-common-dir").stdout.decode().strip()
-    return Path(common).parent if common else Path(repo)
 
 
 def vault_dir(a) -> Path:

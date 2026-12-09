@@ -9,6 +9,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HERE))
+import vault_logs  # noqa: E402
 import vaultify  # noqa: E402
 
 DOCS = {
@@ -145,8 +146,8 @@ class Build(unittest.TestCase):
     def test_the_cap_keeps_the_newest(self):
         lines = "".join(f"- 2026-11-{1 + i // 1440:02d} {i // 60 % 24:02d}:{i % 60:02d} TICK n={i}\n" for i in range(30))
         self.log.write_text(lines, encoding="utf-8")
-        old, vaultify.LOG_KEEP = vaultify.LOG_KEEP, 10
-        self.addCleanup(setattr, vaultify, "LOG_KEEP", old)
+        old, vault_logs.LOG_KEEP = vault_logs.LOG_KEEP, 10
+        self.addCleanup(setattr, vault_logs, "LOG_KEEP", old)
         _, res, _ = self.build("--logs", str(self.log))
         notes = sorted((self.vault / "log/coordinator-log").glob("*.md"))
         self.assertEqual((res["log_events"], len(notes)), (30, 10))
