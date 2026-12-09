@@ -166,10 +166,11 @@ class Audit(unittest.TestCase):
             for part in ({"name": "read"}, cmd):
                 c.execute("insert into session_part values (?,?,?,?)", ("k3", "tool", 5000, json.dumps(part)))
             # what the root session says to the owner, its text and its question; a child's text and an old one not
-            ask = {"name": "question", "state": {"input": {"questions": [{"question": "Take finding 2?",
-                                                                          "options": [{"label": "Yes"}, {"label": "No"}]}]}}}
+            q = {"question": "Take finding 2?", "options": [{"label": "Yes"}, {"label": "No"}]}
+            ask = {"name": "question", "state": {"input": {"questions": [q]}}}
             for sid, typ, t, data in [("coord", "text", 5000, {"text": "Row 9 merged."}), ("coord", "tool", 5000, ask),
-                                      ("coord", "text", 10, {"text": "old row 1"}), ("k1", "text", 5000, {"text": "row 2"})]:
+                                      ("coord", "text", 10, {"text": "old row 1"}),
+                                      ("k1", "text", 5000, {"text": "row 2"})]:
                 c.execute("insert into session_part values (?,?,?,?)", (sid, typ, t, json.dumps(data)))
             c.commit()
             c.close()
