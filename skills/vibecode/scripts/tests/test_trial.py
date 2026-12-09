@@ -157,6 +157,34 @@ class Dry(unittest.TestCase):
         self.assertIn("Stop: opencode: dry script ended", report)
 
 
+class Login(unittest.TestCase):
+    def test_a_subscription_takes_the_login_never_a_key_and_none_of_the_owners_claude_files(self):
+        base = {"ANTHROPIC_API_KEY": "k", "HOME": "h"}
+        env = trial.login_env(base, "claude-agent/haiku", "/x/.claude")
+        self.assertEqual((env["CLAUDE_CONFIG_DIR"], "ANTHROPIC_API_KEY" in env), ("/x/.claude", False))
+        self.assertTrue(all(env[k] == "1" for k in trial.COMPAT_OFF))
+        self.assertEqual(trial.login_env(base, "anthropic/claude-haiku-5-5", "/x/.claude"), base)
+
+    def test_copy_login_takes_only_an_external_marker_once(self):
+        import sqlite3
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        schema = ("create table credential (id text primary key, integration_id text, label text not null, value text"
+                  " not null, connector_id text, method_id text, active integer, time_created integer not null,"
+                  " time_updated integer not null)")
+        for name, rows in (("owner.db", [("a", "claude-agent", '{"type":"external","methodID":"claude-login"}'),
+                                         ("b", "anthropic", '{"type":"key","key":"secret"}')]), ("trial.db", [])):
+            with sqlite3.connect(tmp / name) as c:
+                c.execute(schema)
+                c.executemany("insert into credential values (?, ?, 'L', ?, null, null, 1, 0, 0)", rows)
+        for provider, ok in (("claude-agent", True), ("claude-agent", True), ("anthropic", False), ("x", False)):
+            self.assertEqual(trial.copy_login(tmp / "owner.db", tmp / "trial.db", provider), ok)
+        with sqlite3.connect(tmp / "trial.db") as c:
+            self.assertEqual(c.execute("select integration_id, value from credential").fetchall(),
+                             [("claude-agent", '{"type":"external","methodID":"claude-login"}')])
+        self.assertFalse(trial.copy_login(tmp / "none.db", tmp / "trial.db", "claude-agent"))
+
+
 class Hidden(unittest.TestCase):
     def test_the_installed_kit_holds_no_trial_file(self):
         self.assertGreater(len(trial.hidden_copies(SCRIPTS / "trial")), 2)  # the marker is there to be found
