@@ -4,7 +4,8 @@ prices, and the week it falls in. Read-only, stdlib only (Windows and macOS).
 Used by `tools/work/role-telemetry.py` (tool use, off-map reads, the rating) and `tools/work/roles.py`
 (`may`: a role's spend this week). A session's role: its `agent` when that is a role (old names map: planner ->
 product, cto -> architect, lane -> builder), else the brief it was started with (the first user message), else a tag
-at the start of its title, else `other`. Its $: the database's `cost` when it has one, else its tokens at the list
+at the start of its title, else `other`; a spawned session (a parent) is `coordinator` only by its `agent`. Its $:
+the database's `cost` when it has one, else its tokens at the list
 prices of `tools/work/model-prices.json` (a subscription provider's session records no cost but is never $0),
 else $0 for a local model; `kind` says which (`db`, `list`, `local`, `unknown`). Which project a session is:
 `project_of` (`this` or `other`; budgets count `this`).
@@ -27,8 +28,9 @@ import time
 
 HERE = pathlib.Path(__file__).resolve().parent
 PRICES = HERE / "model-prices.json"
+PARTS = ("in", "out", "read", "write")  # a request's $ by kind: input, output (with reasoning), cache read, cache write
 ROLES = {"coordinator", "product", "architect", "plan-review", "pregroomer", "reviewer", "integrator", "librarian",
-         "helper", "builder"}
+         "designer", "researcher", "helper", "builder"}
 AGENT_ROLES = ROLES
 ALIASES = {"planner": "product", "cto": "architect", "pre-groomer": "pregroomer", "scout": "pregroomer",
            "plan-reviewer": "plan-review", "executor": "builder", "lane": "builder"}
@@ -41,27 +43,31 @@ BY_BRIEF = [  # the first user message (the commands and briefs); first match wi
     ("pregroomer", r"workflow[\\/]pregroomer\.md|You are the pre-groomer"),
     ("architect", r"workflow[\\/](architect|cto)\.md|You are the (architect|CTO)\b"),
     ("librarian", r"workflow[\\/]librarian\.md|You are the librarian"),
+    ("designer", r"workflow[\\/]designer\.md|You are the designer"),
     ("product", r"workflow[\\/]product\.md|docs[\\/]PLANNING\.md|You are the (product lead|planning session|planner)\b"),
     ("coordinator", r"workflow[\\/]coordinator\.md|coordinator-now|You are the coordinator"),
     ("helper", r"^Answer (this|these) question"),
 ]
 BY_TITLE = [("plan-review", r"^(PLANREV|Plan review)"), ("reviewer", r"^(REV|Review)"),
             ("architect", r"^(ARCH|CTO)"), ("product", r"^(PROD|PLN|PLAN|Planner)"), ("pregroomer", r"^(PREGROOM|Pre-groom|SCOUT)"),
-            ("librarian", r"^(LIB|Librarian)"), ("integrator", r"^(INT\d|Integrat)"), ("coordinator", r"[Cc]oordinator")]
+            ("librarian", r"^(LIB|Librarian)"), ("integrator", r"^(INT\d|Integrat)"), ("designer", r"^(DES\b|Designer)"),
+            ("coordinator", r"[Cc]oordinator")]
 COLS = ("id", "parent_id", "agent", "title", "directory", "time_created", "time_updated", "model", "cost",
         "tokens_input", "tokens_output", "tokens_reasoning", "tokens_cache_read", "tokens_cache_write")
 
 
-def role_of(agent, brief, title):
+def role_of(agent, brief, title, parent=None):
+    """A spawned session (one with a `parent`) is `coordinator` only by its `agent` column, never by a pattern: the
+    coordinator's spawns name its files and say who sent them."""
     agent = ALIASES.get((agent or "").lower(), (agent or "").lower())
     if agent in AGENT_ROLES:
         return agent
     for cut in (400, 3000):  # who it is, in its first lines, wins over a file the brief merely names
         for name, pat in BY_BRIEF:
-            if brief and re.search(pat, brief[:cut], re.I | re.M):
+            if brief and not (parent and name == "coordinator") and re.search(pat, brief[:cut], re.I | re.M):
                 return name
     for name, pat in BY_TITLE:
-        if re.search(pat, title or ""):
+        if not (parent and name == "coordinator") and re.search(pat, title or ""):
             return name
     return "other"
 
@@ -113,16 +119,23 @@ def model_of(raw):
         return prov, mid, var
 
 
-def list_price(prices, provider, mid, tok):
-    """$ of `tok` (input, output, reasoning, read, write) at list prices, or None when the model has none."""
+def list_parts(prices, provider, mid, tok):
+    """$ * 1e6 of `tok` (input, output, reasoning, read, write) at list prices per kind (`PARTS`), or None when the
+    model has none."""
     if provider in prices["local"]:
-        return 0.0
+        return [0.0] * len(PARTS)
     rid = prices["aliases"].get(mid, mid) if provider != "anthropic" else mid
     rate = (prices["models"].get(rid) or [None])[0]
     if not rate:
         return None
     i, o, r, cr, cw = tok
-    return (i * rate["input"] + (o + r) * rate["output"] + cr * rate["read"] + cw * rate["write"]) / 1e6
+    return [i * rate["input"], (o + r) * rate["output"], cr * rate["read"], cw * rate["write"]]
+
+
+def list_price(prices, provider, mid, tok):
+    """$ of `tok` (input, output, reasoning, read, write) at list prices, or None when the model has none."""
+    parts = list_parts(prices, provider, mid, tok)
+    return None if parts is None else sum(parts) / 1e6
 
 
 def price_session(prices, provider, mid, cost, tok):
