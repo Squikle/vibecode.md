@@ -42,6 +42,10 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### Changed or broken
 
+- **`gate.py wait <sha> [--only]`:** silent while a gate of the sha lives, then its lines (at most 15) and its exit,
+  one call instead of a sleep loop; `DEAD`/`NONE` exit 1. The `RUNNING` refusal of a second `run` names it.
+- **`gate.py ship` with no git remote `origin`** refuses first, `SHIP <sha8> NO REMOTE`, naming `git remote add origin
+  <url>`; it used to end `FAIL fetch: git fetch failed`. A failed fetch now gives git's first error line.
 - **`gate.py run` exits 3** when held (every gate slot taken and no `--queue`, or `gate_wait_minutes` in the line:
   `GATE <sha8> HELD`) or `STOPPED`, and **6** when the precheck refuses (`GATE <sha8> PRECHECK`, nothing queued).
   A third whole gate at once, which ran before, is now `HELD`: a script that gates in parallel passes `--queue`.
@@ -116,7 +120,8 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 10. Merge `tools/ci/gate.py` and `tools/ci/lock.py` together (`gate.py` imports `STOP_AT`, `Stopped`, `check_stop`
     from `lock.py`; one alone fails with `ImportError`), with `tools/ci/tests/test_gate.py` and `tools/ci/README.md`.
     `tools/ci/ci.json`: add `gate_slots`, `gate_wait_minutes`, `precheck`, `precheck_minutes` if you want them shown
-    (missing keys take the defaults). Copy `docs/workflow/tools.md`.
+    (missing keys take the defaults). Copy `docs/workflow/tools.md`. The same `gate.py` brings `wait` and the `NO REMOTE`
+    refusal of `ship`.
 11. Add `__pycache__/` to `.gitignore`: `gate.py` imports `lock.py`, so a run writes `tools/ci/__pycache__/`, and an
     untracked file there makes the precheck skip (`scripts/tests/test_setups.py` `DeployedGate`).
 

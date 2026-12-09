@@ -8,6 +8,7 @@ names the parts (test kinds), their commands, the paths that trigger each and wh
     python3 tools/ci/gate.py run [sha] ... --stack 2                 each locked part on its 2nd lock (a `lock` list)
     python3 tools/ci/gate.py run [sha] --queue                       all gate slots taken: wait in the line, not HELD
     python3 tools/ci/gate.py status [sha]                            the last run's line again, the gate slots, the line
+    python3 tools/ci/gate.py wait [sha] [--only]                     silent while its gate lives, then its lines and exit
     python3 tools/ci/gate.py ship <sha> --batch <id> --what .. [--try ..] [--up ..] [--no-roadmap] [--dry-run]
 
 Verdicts: GREEN, KNOWN-RED (every red listed in known-reds.json, or green alone 2 of 2; 3 of 3 for a listed flake),
@@ -1028,8 +1029,8 @@ def details(r: dict) -> list[str]:
     return lines
 
 
-def show(r: dict, quiet: bool) -> str:
-    lines = [status_line(r), *details(r)]
+def show(r: dict, quiet: bool, note: str = "") -> str:
+    lines = [*([note] if note else []), status_line(r), *details(r)]
     if quiet:
         if len(lines) > QUIET_LINES - 1:
             lines = lines[: QUIET_LINES - 2] + [f"  ... {len(lines) - QUIET_LINES + 2} more in the log"]
@@ -1078,7 +1079,8 @@ def refused(logs: Path, sha: str) -> str:
         found, at = None, None
     since = time.strftime("%H:%M:%S", time.localtime(at)) if at is not None else "?"
     return (f"GATE {sha[:8]} RUNNING - a gate of this commit runs (pid {found.group(1) if found else '?'}, since "
-            f"{since}): its logs are {logs}; `gate.py status {sha[:8]}` once it ends")
+            f"{since}): its logs are {logs}; its result: `gate.py wait {sha[:8]}"
+            f"{' --only' if logs.name.endswith('.only') else ''}`")
 
 
 def clear(logs: Path) -> None:
@@ -1090,6 +1092,76 @@ def clear(logs: Path) -> None:
             shutil.rmtree(old, ignore_errors=True)
         else:
             old.unlink(missing_ok=True)
+
+
+LOOK_S = 5  # `wait`: a look at the run folder this often
+READ_S = 20  # `wait`: a json that does not parse is read again for this long (being written)
+START_S = 60  # `wait`: a gate started beside it marks its folder only after Python's start, the config and
+# `git rev-parse`; until then no mark newer than `wait`'s start answers NONE or DEAD
+
+
+def mtime(path: Path) -> float | None:
+    try:
+        return path.stat().st_mtime
+    except OSError:
+        return None
+
+
+def running(folder: Path, path: Path) -> bool:
+    """A gate of the run `folder` lives (its `gate.pid`, `live`) and wrote no json (`path`) as new as its mark."""
+    pid = folder / "gate.pid"
+    try:
+        text = pid.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    marked, done = mtime(pid), mtime(path)
+    return live(pid, text) and not (done is not None and marked is not None and done >= marked)
+
+
+def later(out: Path, sha: str) -> str:
+    """`wait` without `--only`: of `<sha8>` and `<sha8>.only`, the run whose mark or json is newer; `<sha8>` when
+    neither is there."""
+    def newest(name: str) -> float:
+        return max([t for t in (mtime(out / name / "gate.pid"), mtime(out / f"{name}.json")) if t is not None] or [-1])
+    return max((sha[:8], sha[:8] + ".only"), key=newest)  # a tie (neither there): the first
+
+
+def wait(out: Path, sha: str, only: bool, sleep=time.sleep, clock=time.time) -> tuple[str, int]:
+    """Silent while the run's gate lives (`running`), then its lines (`show`, quiet: at most `QUIET_LINES`) and
+    `exit_of` its json: one call instead of a sleep loop and a read of the json. Without `only` the run is the later
+    of `<sha8>` and `<sha8>.only` (`later`). A json older than `wait`'s own start gets the first line `no live gate:
+    the result of <HH:MM:SS>, <n> min ago`. Its gate dead with no newer json: one `DEAD` line naming its folder; no
+    gate and no json: `NONE`; both exit 1, once `wait` has looked for `START_S` with no mark newer than its start.
+    A json that does not parse is looked at again, for `READ_S`."""
+    name = sha[:8] + ".only" if only else later(out, sha)
+    folder, path, since, unread = out / name, out / f"{name}.json", clock(), None
+    while True:
+        if running(folder, path):
+            sleep(LOOK_S)
+            continue
+        marked, done = mtime(folder / "gate.pid"), mtime(path)
+        if done is None or (marked is not None and done < marked):  # no result of the newest mark
+            if clock() - since < START_S and (marked is None or marked < since):  # a gate starting: not marked yet
+                sleep(LOOK_S)
+                continue
+            if marked is not None:
+                return f"GATE {sha[:8]} DEAD: its gate ended with no result after it (logs: {folder})", 1
+            return f"GATE {sha[:8]} NONE: no gate and no run ({path})", 1
+        try:
+            result = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:  # being written: looked at again
+            unread = unread if unread is not None else clock()
+            if clock() - unread >= READ_S:
+                return f"GATE {sha[:8]} UNREADABLE: {path}: {str(exc).splitlines()[0] if str(exc) else exc!r}", 1
+            sleep(LOOK_S)
+            continue
+        note = "" if done >= since else (f"no live gate: the result of {time.strftime('%H:%M:%S', time.localtime(done))}"
+                                       f", {int((since - done) // 60)} min ago")
+        return show(result, quiet=True, note=note), exit_of(result)
+
+
+def exit_of(result: dict) -> int:
+    return 0 if result["verdict"] in SHIPPABLE else EXIT_HELD if result["verdict"] == "STOPPED" else 1
 
 
 def do_run(config: dict, plan: dict, keep: bool, queue: bool = False, name: str = "") -> dict:
@@ -1220,9 +1292,13 @@ def ship(sha: str, a, config: dict) -> str:
             raise ShipError(name, (done.stderr or done.stdout or f"exit {done.returncode}").strip().splitlines()[-1])
         return done.stdout
 
+    if "origin" not in run(["git", "remote"], cwd=str(tree)).stdout.split():  # ship pushes there: nothing done yet
+        return (f"SHIP {short} NO REMOTE: {tree} has no git remote `origin`, which ship fetches and pushes; add it "
+                f"(`git remote add origin <url>`), then ship again")
     try:
-        if run(["git", "fetch", "-q", "origin"], cwd=str(tree), env=git_env(), timeout=GIT_NET_S).returncode != 0:
-            raise ShipError("fetch", "git fetch failed")
+        fetched = run(["git", "fetch", "-q", "origin"], cwd=str(tree), env=git_env(), timeout=GIT_NET_S)
+        if fetched.returncode != 0:
+            raise ShipError("fetch", "git fetch failed: " + ((fetched.stderr or "").strip().splitlines() or ["?"])[0])
         if not result or result.get("sha") != sha or result.get("mode") == "only":
             return f"SHIP {short} NOT-GATED: no full gate of this sha (run `gate.py run {short}` first)"
         if result["verdict"] not in SHIPPABLE:
@@ -1359,6 +1435,9 @@ def main(argv=None) -> int:
             p.add_argument("--json", action="store_true")
     p = sub.add_parser("status")
     p.add_argument("sha", nargs="?", default="HEAD")
+    p = sub.add_parser("wait")
+    p.add_argument("sha", nargs="?", default="HEAD")
+    p.add_argument("--only", action="store_true", help="the --only run's result (default: the later of the two)")
     p = sub.add_parser("ship")
     p.add_argument("sha")
     p.add_argument("--batch", required=True)
@@ -1382,6 +1461,10 @@ def main(argv=None) -> int:
             return 1
         print(printable(show(json.loads(path.read_text(encoding="utf-8")), quiet=False) + "\n" + gate_view(config)))
         return 0
+    if a.cmd == "wait":
+        line, code = wait(out_dir(config), sha, a.only)
+        print(printable(line))
+        return code
     if a.no_remote:
         config = {**config, "no_remote": True}
     picked = [p["name"] for p in config["parts"]] if a.all else a.parts
@@ -1411,7 +1494,7 @@ def main(argv=None) -> int:
         print(printable(f"GATE {sha[:8]} STOPPED - {e}; nothing ran"))
         return EXIT_HELD
     print(printable(show(result, quiet=plan["mode"] == "only")))
-    return 0 if result["verdict"] in SHIPPABLE else EXIT_HELD if result["verdict"] == "STOPPED" else 1
+    return exit_of(result)
 
 
 if __name__ == "__main__":
