@@ -265,6 +265,30 @@ def message_spend(db, since, ids, prices=None, by_week=False):
     return out
 
 
+def request_of(data, prices):
+    """One assistant message (its JSON): (tok, $, kind), priced by its own model (`price_session`); None when it is
+    no JSON."""
+    try:
+        d = json.loads(data)
+        m, t = d.get("model") or {}, d.get("tokens") or {}
+        c = t.get("cache") or {}
+    except (TypeError, ValueError, AttributeError):
+        return None
+    tok = (t.get("input") or 0, t.get("output") or 0, t.get("reasoning") or 0, c.get("read") or 0, c.get("write") or 0)
+    return (tok, *price_session(prices, m.get("providerID") or "", m.get("id") or "", d.get("cost"), tok))
+
+
+def assistant_requests(db, since, ids, prices):
+    """(session, time, `request_of`, compaction?) of each request of `ids` after `since` (ms), in one pass: an
+    assistant message or a compaction (its summary's request)."""
+    if "time_created" not in {r[1] for r in db.execute("pragma table_info(session_message)")}:
+        return
+    for sid, created, kind, data in db.execute("select session_id, time_created, type, data from session_message where"
+                                               " type in ('assistant', 'compaction') and time_created >= ?", (since,)):
+        if sid in ids:
+            yield sid, created, request_of(data, prices), kind == "compaction"
+
+
 def first_steps(db, ids):
     """Each session's first request in tokens (input + cache read + cache write): the fixed cost of its setup."""
     got = {}

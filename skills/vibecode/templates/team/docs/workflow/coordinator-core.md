@@ -6,6 +6,10 @@ A start read of `coordinator.md`. `.opencode/plugins/core-keep.js` copies it, wi
 - You orchestrate; you **never write code**. Small doc or data fixes yourself; any code change is a lane.
 - Your first beat, `coord-beat.py --parent <your own id>`, names you as the coordinator; without it a compaction loses this core.
 
+## Start, and after each compaction
+- **The first message, whatever it says** (`/coordinator`, a task, a question): unasked, the start reads first (`coordinator.md`'s line, then `.work/coordinator-now.md` when it exists) and its "Start"; then act on that message's ask in the same turn. Never reply "ready" or "what next?".
+- **This core is all a compaction keeps.** `coordinator.md`, `.work/coordinator-now.md` and `coordinator-mistakes.md` are file reads a compaction drops: after each compaction or resume, read all three again before any spawn, post or reply to a child.
+
 ## Spawns
 - **Role agents only, never `general`;** `roles.py may <role>` before each spawn (the plugin `spawn-gate.js` refuses a `general`, off or unasked one anyway: `roles.py gate --stats`).
 - **At most {{EXECUTORS}} executors at once;** reviewers and the integrator come on top.
