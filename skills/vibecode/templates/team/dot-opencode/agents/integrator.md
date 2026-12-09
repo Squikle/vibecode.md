@@ -30,6 +30,22 @@ permissions:
   - {action: "shell", resource: "git -C * worktree remove", effect: deny}
   - {action: "shell", resource: "* git -C * worktree remove *", effect: deny}
   - {action: "shell", resource: "* git -C * worktree remove", effect: deny}
+  - {action: "shell", resource: "npm ci *", effect: deny}  # integrator-brief: never npm ci/install/uninstall (only the coordinator does)
+  - {action: "shell", resource: "npm ci", effect: deny}
+  - {action: "shell", resource: "* npm ci *", effect: deny}
+  - {action: "shell", resource: "* npm ci", effect: deny}
+  - {action: "shell", resource: "npm install *", effect: deny}
+  - {action: "shell", resource: "npm install", effect: deny}
+  - {action: "shell", resource: "* npm install *", effect: deny}
+  - {action: "shell", resource: "* npm install", effect: deny}
+  - {action: "shell", resource: "npm i *", effect: deny}
+  - {action: "shell", resource: "npm i", effect: deny}
+  - {action: "shell", resource: "* npm i *", effect: deny}
+  - {action: "shell", resource: "* npm i", effect: deny}
+  - {action: "shell", resource: "npm uninstall *", effect: deny}
+  - {action: "shell", resource: "npm uninstall", effect: deny}
+  - {action: "shell", resource: "* npm uninstall *", effect: deny}
+  - {action: "shell", resource: "* npm uninstall", effect: deny}
 ---
 
 **A refused call is not an answer.** When a tool call is refused (`Permission denied`) or fails, say so in your answer: never report "not found", "none" or "no match" from it. Try the grep or read tool instead (a search for a word your shell rules refuse, such as `node` or `docker`, goes through the grep tool), or ask the session that sent you.
