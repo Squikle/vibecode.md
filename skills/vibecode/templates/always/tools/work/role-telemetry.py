@@ -1,93 +1,67 @@
 """Which raw commands each role runs where a project tool would do, which helpers it types inline again and again,
 and which files it reads that the knowledge map never gave it. Zero model tokens: it reads the opencode database.
 
-Usage: python3 -I -X utf8 tools/work/role-telemetry.py [--db <opencode.db>] [--since 24h] [--project <text>]
+Usage: python -I -X utf8 tools/coordinate/role-telemetry.py [--db <opencode.db>] [--since 24h] [--project <text>]
                                                   [--state <file>] [--rebaseline] [--log <file>] [--json]
-                                                      [--seen-dir <dir>] [--flag-share 0.15] [--flag-min 20]
+                                                  [--seen-dir <dir>] [--ci-dir <dir>] [--flag-share 0.15] [--flag-min 20]
                                                   [--out <dir>] [--candidates <file>] [--session <id>]...
                                                   [--value [--work <dir>] [--registry <file>] [--vault <dir>]]
-       python3 -I -X utf8 tools/work/role-telemetry.py --examples <role> <rule> [--since 7d]
+       python -I -X utf8 tools/coordinate/role-telemetry.py --examples <role> <rule> [--since 7d]
   Reads `session_v2`, `session_message` and `session_part` read-only (`--db`, default `$XDG_DATA_HOME/opencode/
   opencode.db`, else `~/.local/share/opencode/opencode.db`), the sessions updated in `--since` (`90m`, `24h`, `7d`),
-  `--project`: only sessions whose directory holds that text.
+  `--project`: only sessions whose directory holds that text (`EnIde` takes the main tree and every worktree).
   `--out <dir>`: also writes `<dir>/<date>.md` and `<date>.json` (per role, per session: $, tokens, first request,
-  kmap calls against raw lookups, off-map reads, errors; `tools/work/telemetry_sessions.py`). `--candidates`:
+  kmap calls against raw lookups, off-map reads, errors; `tools/coordinate/telemetry_sessions.py`). `--candidates`:
   appends `off-map-read` links (a file read off the map twice in one session) to that JSONL. `--value`: the rating of
-  each role in `tools/work/roles.json` (`tools/work/role_value.py`) from the reviews in `--work` (default
+  each role in `tools/coordinate/roles.json` (`tools/coordinate/role_value.py`) from the reviews in `--work` (default
   the main tree's `.work`), and `--vault <dir>` writes it as `<dir>/live/Roles.md`.
 
-A session's role and $: `tools/work/role_data.py` (agent, else brief, else title tag; the database's cost, else
+A session's role and $: `tools/coordinate/role_data.py` (agent, else brief, else title tag; the database's cost, else
 list prices). Each finished
-tool call is one of: ROLE-TOOL (a `tools/**` script ran), REPLACEABLE (a raw command a project tool covers: RULES,
-each with the tool to use), ADHOC (an inline script: a here-string into an interpreter, `python -c`), RAW (any other
-shell) or BUILTIN (read, grep, edit...; a whole read of a doc that is searched by section counts as REPLACEABLE).
+tool call is one of (`tools/coordinate/telemetry_rules.py`): ROLE-TOOL (a `tools/**` script ran), REPLACEABLE (every
+lookup in the line is a command a project tool covers: RULES, each with the tool to use), MIXED (a rule's command
+beside a lookup no rule covers: its own column, never in the share), ADHOC (an inline script: a here-string into an
+interpreter, `python -c`), RAW (any other shell) or BUILTIN (read, grep, edit...; a whole read of a doc that is
+searched by section, or of the session's own big saved output, counts as REPLACEABLE).
 Inline helper definitions (`function cut {...}` typed into a shell) are counted by name: one typed in many sessions
 is a missing tool. Off-map reads: in a session that asked `kmap.py` (its `.work/kmap/seen/<session>.json`), a read of
 a doc or code file the map never returned, start reads excepted; a high share means the map lacks links or the role
-ignores it.
+ignores it. Steps (an assistant message with a tool call), per role: the share of single-call steps, the sessions over
+100 steps, `lk look` calls beside shell calls with a grep. Session smells (`telemetry_sessions.smells`; `--ci-dir`:
+the gate records, default the main tree's `.work/ci`): most of `.work/audit/toolaudit.py`'s, and 349's.
+`--session <id>`: that session's row in the table and its smells first.
 
 Flags: a role's replaceable share at or over `--flag-share` with `--flag-min` calls; a role with 3+ sessions and no
 tool call at all (a tool broke or a brief lost its line); an inline helper defined 10+ times in 3+ sessions; half or
 more of 20+ reads off the map. With `--state <file>` the first run keeps each role's share and top three rules as its
 baseline and flags no share; later runs flag a share 5 points over the baseline and a rule new in a role's top three;
-each flag alerts once, as NEW (`--rebaseline` starts over). Exit 1 when a NEW flag is in the report (no `--state`: any
+each flag alerts once, as NEW (`--rebaseline` starts over; so does a state taken with older rules, once, `BASELINE`). Exit 1 when a NEW flag is in the report (no `--state`: any
 flag), else 0, so a no-model automation can alert. `--log <file>` appends each NEW flag as a vault line
-(`... TOOLUSE flag= role= rule= n= share= hint="..."`). `--examples <role> <rule>` prints up to five of those commands,
+(`... TOOLUSE flag= role= rule= n= share= hint="..."`). `--examples <role> <rule>` prints up to five of the matching commands,
 to check a flag before acting on it (counts are upper bounds until a rule's precision is checked). It prints markdown
-to stdout and writes nothing but `--state` and `--log`. The rungs from a flag to a fix: docs/workflow/telemetry.md.
+to stdout and writes nothing but `--state` and `--log`. The rungs from a flag to a fix: tools/coordinate/telemetry.md.
 """
-import sys
-if sys.version_info < (3, 10):
-    print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
-    sys.exit(2)
-
 import argparse
 import collections
 import json
 import pathlib
 import re
+import sys
 import time
 
 HERE = pathlib.Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))  # `python3 -I` leaves it off
+sys.path.insert(0, str(HERE))  # `python -I` leaves it off
 import role_data  # noqa: E402
 import role_value  # noqa: E402
 import telemetry_sessions as ts  # noqa: E402
+from telemetry_rules import HINT, classify  # noqa: E402  (the rules, what a call is: `telemetry_rules.py`)
 
 ALIASES = role_data.ALIASES
-# (name, a raw command's pattern, the tool that covers it, the roles it applies to or None for all)
-RULES = [
-    ("code-def-grep", r"\b(git\s+grep|grep|rg|select-string|sls)\b.*(\b(function|def|class|interface)\s+\w|"
-                      r"export\s+(async\s+)?(function|const|class)\b)", "map.py --find <name>", None),
-    ("docs-grep", r"\b(git\s+grep|grep|rg|select-string|sls|findstr)\b[^|;]*(\bdocs[\\/]|BACKLOG|ROADMAP|DECISIONS|"
-                  r"QUESTIONS|HANDOVER|ARCHITECTURE|\bspecs[\\/])", "find.py <term> / kmap.py <topic>", None),
-    ("doc-whole-read", r"\b(get-content|cat|type|gc)\b\s+[^|;]*(\bdocs[\\/][^\s|;]+|AGENTS)\.md\b"
-                       r"(?![^|;]*(-tail|-totalcount|-head|-first|-skip|select-object|-last))",
-     "find.py --toc / --section", None),
-    ("status-sweep", r"\bgit\s+worktree\s+list\b|\bgit\s+log\s+-1\b.*\b(for|foreach)\b|get-childitem[^|;]*\.work",
-     "coord-beat.py", {"coordinator"}),
-    ("session-peek", r"opencode\s+(session|export)|sqlite3|opencode\.db", "session-audit.py --peek / coord-beat.py",
-     {"coordinator"}),
-    ("review-diff", r"\bgit\s+(diff|show|log)\b[^|;]*\.\.\.?", "review-pack.py <branch>", {"reviewer"}),
-    ("history-dig", r"\bgit\s+(log|blame)\b[^|;]*(-L|--follow|-S|-G|--name-only)", "a doubt: line, then one blame",
-     {"builder"}),
-    ("polling", r"start-sleep|\bsleep\s+\d|wait-process[^|;]*-timeout", "a foreground run / the background notice", None),
-    ("backlog-edit", r"(set-content|out-file|writealltext|add-content)[^|;]*BACKLOG", "order.py word (rows by id)", None),
-]
-RULES = [(n, re.compile(p, re.I), h, r) for n, p, h, r in RULES]
-HINT = {n: h for n, _, h, _ in RULES}
-SEARCHED = re.compile(r"(^|[\\/])docs[\\/](DECISIONS|QUESTIONS|ROADMAP|MEASUREMENTS|MERGES)\.md$", re.I)
-HINT["searched-doc-whole"] = "find.py --section / kmap.py <topic> --level 3"
-SEGMENT = re.compile(r"[;\n]|\|(?!\|)|&&")
-ROLE_TOOL = re.compile(r"\b(python3?|py|pwsh|powershell|bash|sh|node)(\.exe)?\b[^|;\n]*?\btools[\\/][\w./\\-]+\."
-                       r"(py|ps1|sh|mjs|js)\b|(^|[;&|]\s*)\.?[\\/]?tools[\\/][\w./\\-]+\.(ps1|sh)\b", re.I)
-ADHOC = re.compile(r"@['\"]\s*\n[\s\S]*['\"]@\s*\|\s*(python3?|node|pwsh)|\b(python3?|py)(\.exe)?\s+(-I\s+)?"
-                   r"(-X\s+\S+\s+)?-c\b|\bnode\s+-e\b|\$\w+\s*=\s*@['\"]\s*\n", re.I)
+BASELINE = "352-telemetry-precise"  # the rules a state's baseline was taken with; another one is redone once
 INLINE_FN = re.compile(r"(?:^|[;\n{])\s*function\s+([A-Za-z_][\w-]*)|(?:^|[;\n])\s*([A-Za-z_]\w*)\s*\(\)\s*\{", re.I)
-NORM = [(re.compile(r"(?:[A-Za-z]:|~)?[\\/][^\s'\"|;]+"), "<path>"), (re.compile(r"\b[0-9a-f]{7,40}\b"), "<sha>"),
-        (re.compile(r"'[^']*'|\"[^\"]*\""), "<q>"), (re.compile(r"\d+"), "N")]
 READ_KINDS = re.compile(r"\.(md|ts|tsx|js|jsx|mjs|py|css|go|rs|java|kt|cs|rb|php|vue|svelte)$", re.I)
-START_READS = re.compile(r"(^|/)(AGENTS\.md|docs/workflow/|docs/(PLANNING|HANDOVER)\.md|\.work/)", re.I)
+START_READS = re.compile(r"(^|/)(AGENTS\.md|docs/(COORDINATOR|PLANNING|ARCHITECT|CTO|PLAN-REVIEW|PREGROOM|LIBRARIAN|"
+                         r"DESIGNER|HANDOVER)\.md|tools/coordinate/[\w-]+\.md|\.work/)", re.I)
 
 
 def default_seen():
@@ -100,33 +74,6 @@ def since_ms(text):
     if not m:
         raise SystemExit(f"role-telemetry: --since {text}: want 90m, 24h or 7d")
     return int((time.time() - float(m.group(1)) * {"s": 1, "m": 60, "h": 3600, "d": 86400, "": 3600}[m.group(2)]) * 1000)
-
-
-def norm(cmd):
-    s = cmd.strip().splitlines()[0] if cmd.strip() else ""
-    for rx, rep in NORM:
-        s = rx.sub(rep, s)
-    return re.sub(r"\s+", " ", s)[:90]
-
-
-def classify(tool, inp, role):
-    """(kind, key) for one tool call."""
-    if tool not in ("shell", "bash"):
-        path = str(inp.get("path") or inp.get("filePath") or "")
-        if tool == "read" and not (inp.get("offset") or inp.get("limit")) and SEARCHED.search(path.replace("\\", "/")):
-            return "REPLACEABLE", "searched-doc-whole"
-        return "BUILTIN", tool + ("-whole" if tool == "read" and not (inp.get("offset") or inp.get("limit")) else "")
-    c = inp.get("command") or ""
-    if m := ROLE_TOOL.search(c):
-        t = re.search(r"tools[\\/]([\w./\\-]+\.(?:py|ps1|sh|mjs|js))\s*([\w-]*)", c[m.start():], re.I)
-        return "ROLE-TOOL", (t.group(1).replace("\\", "/") + " " + t.group(2)).strip() if t else norm(c)
-    segs = [s for s in SEGMENT.split(c) if s.strip()]  # one segment at a time: no match across a pipe or `;`
-    for name, rx, hint, roles in RULES:
-        if (roles is None or role in roles) and any(rx.search(s) for s in segs):
-            return "REPLACEABLE", name
-    if ADHOC.search(c):
-        return "ADHOC", norm(c)
-    return "RAW", norm(c)
 
 
 class Scan:
@@ -143,22 +90,23 @@ class Scan:
         self.off_paths = collections.defaultdict(collections.Counter)  # session -> off-map path -> reads
         self.seeds, self.offmap_n = {}, collections.Counter()          # session -> the topic it asked most
 
-    def call(self, sid, p):
+    def call(self, sid, p, step=None):
         st = p.get("state") or {}
         if st.get("status") not in ("completed", "error") or not isinstance(st.get("input"), dict):
             return
         role = self.roles[sid]
         s = self.stat[role]
         s["sessions"].add(sid)
-        tool, inp = p.get("name", "?"), st["input"]
-        kind, key = classify(tool, inp, role)
+        tool, inp, out = p.get("name", "?"), st["input"], ts.output_of(p)
+        kind, key, what = classify(tool, inp, role, len(out or ""))
         err = st.get("error")
-        ts.note_call(self.per[sid], tool, inp, st.get("status"), kind, err.get("message") if isinstance(err, dict) else err)
+        ts.note_call(self.per[sid], tool, inp, st.get("status"), kind, err.get("message") if isinstance(err, dict) else err,
+                     step, out)
         s["kinds"][kind] += 1
         if kind == "REPLACEABLE":
             s["rules"][key] += 1
             if len(self.examples[(role, key)]) < 5:
-                self.examples[(role, key)].append(str(inp.get("command") or inp.get("path") or "")[:200])
+                self.examples[(role, key)].append(what.replace("\n", " ")[:200])  # the matching command
         elif kind in ("RAW", "ADHOC"):
             s["raw"][key] += 1
         if tool in ("shell", "bash"):
@@ -175,8 +123,7 @@ class Scan:
     def offmap(self, seen_dir):
         """Per role: reads in sessions that asked the map, and those of a file it never returned."""
         for sid, paths in self.read_paths.items():
-            name = re.sub(r'[^\w-]', '', sid)  # outside the f-string: a backslash in its braces is 3.12's
-            f = seen_dir / f"{name}.json" if seen_dir else None
+            f = seen_dir / f"{re.sub(r'[^\w-]', '', sid)}.json" if seen_dir else None
             if not f or not f.is_file():
                 continue
             try:
@@ -205,13 +152,14 @@ def read_db(scan, path, since, project):
     if not {"id", "time_updated"} <= cols:
         raise SystemExit("role-telemetry: no session_v2 table with id and time_updated")
     scan.meta = role_data.sessions(db, since, project=project, scope=None)  # every project: one place for all spend
-    # this project's session counts for its role; any other as `other`
-    scan.roles = {sid: s["role"] if s["project"] == "this" else s["project"] for sid, s in scan.meta.items()}
-    for sid, data in db.execute("select session_id, data from session_part where type = 'tool' and time_created > ?"
+    # an EnIde session counts for its role; any other for its project (`vibecode`, `home`, `other`)
+    scan.roles = {sid: s["role"] if s["project"] == "enide" else s["project"] for sid, s in scan.meta.items()}
+    for sid, mid, data in db.execute("select session_id, message_id, data from session_part where"
+                                         " type = 'tool' and time_created > ?"
                                 " order by session_id, time_created", (since,)):
         if sid in scan.roles:
             try:
-                scan.call(sid, json.loads(data))
+                scan.call(sid, json.loads(data), mid)
             except (ValueError, AttributeError, TypeError):
                 continue
     return db
@@ -221,9 +169,10 @@ def summary(scan):
     out = {}
     for role, s in scan.stat.items():
         k = s["kinds"]
-        shell = k["ROLE-TOOL"] + k["REPLACEABLE"] + k["ADHOC"] + k["RAW"]
+        shell = k["ROLE-TOOL"] + k["REPLACEABLE"] + k["MIXED"] + k["ADHOC"] + k["RAW"]
         out[role] = {"sessions": len(s["sessions"]), "calls": sum(k.values()), "role_tool": k["ROLE-TOOL"],
-                     "replaceable": k["REPLACEABLE"], "adhoc": k["ADHOC"], "raw": k["RAW"], "builtin": k["BUILTIN"],
+                     "replaceable": k["REPLACEABLE"], "mixed": k["MIXED"], "adhoc": k["ADHOC"], "raw": k["RAW"],
+                     "builtin": k["BUILTIN"],
                      "share": round(k["REPLACEABLE"] / shell if shell else 0, 3),  # of its shell calls (+ such reads)
                      "rules": dict(s["rules"].most_common()), "raw_top": dict(s["raw"].most_common(5)),
                      "reads": s["reads"], "offmap": s["offmap"], "mapped_sessions": len(s["mapped"])}
@@ -273,13 +222,16 @@ def flags_of(roles, scan, a, base, session_flags=()):
 
 def report(roles, scan, flags, new, label):
     rows = [f"# Role tool use: {sum(o['sessions'] for o in roles.values())} sessions {label}", "",
-            "| Role | Sessions | tools/ runs | Replaceable | Share | Ad-hoc | Off-map reads | Top replaceable -> tool |",
-            "|---|---:|---:|---:|---:|---:|---:|---|"]
+            "| Role | Sessions | tools/ runs | Replaceable | Mixed | Share | Ad-hoc | Off-map reads | Top replaceable -> "
+            "tool | 1-call steps | 1-command lookups in a row | Over 100 steps | lk look : greps |",
+            "|---|---:|---:|---:|---:|---:|---:|---:|---|---:|---:|---:|---|"]
     for role, o in sorted(roles.items(), key=lambda kv: -kv[1]["calls"]):
         top = "; ".join(f"{n} x{c} -> {HINT[n]}" for n, c in list(o["rules"].items())[:3]) or "-"
         off = f"{o['offmap']}/{o['reads']}" if o["mapped_sessions"] else "-"
-        rows.append(f"| {role} | {o['sessions']} | {o['role_tool']} | {o['replaceable']} | {o['share']:.0%} | "
-                    f"{o['adhoc']} | {off} | {top} |")
+        rows.append(f"| {role} | {o['sessions']} | {o['role_tool']} | {o['replaceable']} | {o['mixed']} | "
+                    f"{o['share']:.0%} | {o['adhoc']} | {off} | {top} | "
+                    f"{o.get('one_call', 0) / (o.get('steps') or 1):.0%} | {o.get('lookup_steps', 0)} | "
+                    f"{o.get('over_100', 0)} | {o.get('lk_look', 0)} : {o.get('greps', 0)} |")
     helpers = sorted(((d, len(s), n, r) for n, (d, s, r) in scan.fns.items()), reverse=True)[:8]
     if helpers:
         rows += ["", "## Inline helpers typed into shells", "", "| Name | Times | Sessions | Roles |", "|---|---:|---:|---|"]
@@ -310,6 +262,7 @@ def main(argv=None):
     ap.add_argument("--log", default=None)
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--seen-dir", default=None)
+    ap.add_argument("--ci-dir", default=None)
     ap.add_argument("--flag-share", type=float, default=0.15)
     ap.add_argument("--flag-min", type=int, default=20)
     ap.add_argument("--examples", nargs=2, metavar=("ROLE", "RULE"))
@@ -334,12 +287,15 @@ def main(argv=None):
     roles = summary(scan)
     state_path = pathlib.Path(a.state) if a.state else None
     state = json.loads(state_path.read_text(encoding="utf-8")) if state_path and state_path.is_file() else {}
-    if a.rebaseline:
+    redo = bool(state) and state.get("rules") != BASELINE  # taken with older rules: redone once, logged
+    if a.rebaseline or redo:
         state = {}
     base = state.get("baseline") if state_path else None
     if state_path and not base:  # the first run is the baseline: no share is flagged against itself
         base = {r: {"share": o["share"], "top3": list(o["rules"])[:3]} for r, o in roles.items()}
-    rows = ts.rows(scan.per, scan.meta, scan.roles, role_data.first_steps(db, list(scan.meta)), scan.offmap_n)
+    ci = pathlib.Path(a.ci_dir) if a.ci_dir else default_seen().parents[1] / "ci"
+    rows = ts.rows(scan.per, scan.meta, scan.roles, role_data.first_steps(db, list(scan.meta)), scan.offmap_n, ci)
+    ts.by_role(roles, rows)
     sflags = ts.flags(rows)
     flags = flags_of(roles, scan, a, base, sflags)
     alerted = set(state.get("alerted", []))
@@ -348,7 +304,7 @@ def main(argv=None):
     js = {"roles": roles, "flags": [{"key": k, "text": t, "new": k in new} for k, t, *_ in flags],
           "session_flags": [{"key": k, "text": t, "new": k in snew} for k, t, *_ in sflags], "sessions": rows}
     md = report(roles, scan, flags, new, f"since {a.since}")
-    shown = sorted(sflags, key=lambda f: (f[0] not in snew, -f[4]))[:30]  # the rest: the JSON's `session_flags`
+    shown = sorted(sflags, key=lambda f: (f[0].split(":")[1] not in a.session, f[0] not in snew, -f[4]))[:30]  # rest: JSON
     md += f"\n\n## Session flags ({len(sflags)}, {len(snew)} new; the first 30)\n\n" + (
         "\n".join(f"- {'NEW ' if k in snew else ''}{t}" for k, t, *_ in shown) or "- none")
     md += "\n\n## Sessions\n\n" + ts.table(rows, set(a.session))
@@ -362,12 +318,14 @@ def main(argv=None):
             base.setdefault(r, {"share": o["share"], "top3": list(o["rules"])[:3]})
         state_path.parent.mkdir(parents=True, exist_ok=True)
         state_path.write_text(json.dumps({"baseline": base, "alerted": sorted(alerted | new | snew),
-                                          "at": int(time.time())}, indent=1), encoding="utf-8")
-    if a.log and new:
+                                          "at": int(time.time()), "rules": BASELINE}, indent=1), encoding="utf-8")
+    if a.log and (new or redo):
         log = pathlib.Path(a.log)
         log.parent.mkdir(parents=True, exist_ok=True)
         stamp = time.strftime("%Y-%m-%d %H:%M")
         with log.open("a", encoding="utf-8", newline="\n") as f:
+            if redo:
+                f.write(f"{stamp} TOOLUSE rebaseline rules={BASELINE}\n")
             for k, t, role, rule, n, share in flags:
                 if k in new:
                     hint = HINT.get(rule, "").replace('"', "'")
