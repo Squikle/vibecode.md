@@ -33,7 +33,7 @@ def kick():
 
 
 def rmtree(p):
-    """The vault's git objects are read-only: Windows refuses to delete them until the bit is cleared."""
+    """The vault's git objects are read-only: some file systems refuse to delete them until the bit is cleared."""
     def fix(func, path, _):
         os.chmod(path, stat.S_IWRITE)
         func(path)
