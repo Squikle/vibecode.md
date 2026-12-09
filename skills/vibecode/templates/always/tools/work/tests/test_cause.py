@@ -1,5 +1,7 @@
-"""tools/work/cause.py `report_try`, `try_in`: the ship's default `--try` is the Try of the batch's report.
+"""tools/work/cause.py: a merge's cause (`refs_of`, `cause_in`), the batch's `.work/<id>/` reading (`reports`,
+`report_cause`, `row_none`, `handover_rows`) and the ship's default `--try` (`report_try`, `try_in`).
 `python3 -I -X utf8 -m unittest discover -s tools/work/tests`."""
+import os
 import sys
 import tempfile
 import unittest
@@ -9,14 +11,122 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import cause  # noqa: E402
 
 
+def put(root: Path, rel: str, text: str, at: float | None = None) -> Path:
+    p = root / rel
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(text, encoding="utf-8")
+    if at is not None:
+        os.utime(p, (at, at))
+    return p
+
+
+class Refs(unittest.TestCase):
+    CASES = [  # (a --from text, its refs)
+        ("`docs/specs/done/x.md`", ["`docs/specs/done/x.md`"]),
+        ("`docs/DECISIONS.md#274` and `docs/QUESTIONS.md`", ["`docs/DECISIONS.md#274`", "`docs/QUESTIONS.md`"]),
+        ("`fix-it`", ["`fix-it`"]),
+        ('Owner 2026-11-24: "do it"', ['Owner 2026-11-24: "do it"']),
+        ('Ann, 2026-11-24 19:4x: “yes”', ['Ann, 2026-11-24 19:4x: “yes”']),
+        ("`web/e2e/editor.spec.ts:12`", ["`web/e2e/editor.spec.ts:12`"]),
+        ("`src/x.test.ts`", ["`src/x.test.ts`"]),
+        ("`tests/test_api.py::test_one[a]`", ["`tests/test_api.py::test_one[a]`"]),
+        ("`editor.spec.ts`", []),  # a test file with no test named
+        ("`tests/test_api.py`", []),
+        ("`src/x.ts`", []),
+        ("it was needed", []),
+        ("Owner said so", []),
+        ("", []),
+    ]
+
+    def test_each_kind_of_ref_and_each_non_ref(self):
+        for text, want in self.CASES:
+            with self.subTest(text=text):
+                self.assertEqual(cause.refs_of(text), want)
+
+    def test_has_cause_finds_a_from_line_with_a_ref(self):
+        for line, want in [("- **From:** `parent-batch`", True), ("From: nothing", False),
+                           ('From: Owner 2026-11-24: "yes"', True), ("From: Owner, 2026-11-24 19:40: “yes”", True)]:
+            with self.subTest(line=line):
+                self.assertEqual(bool(cause.HAS_CAUSE.search(line)), want)
+
+
+class Work(unittest.TestCase):
+    def test_reports_are_last_written_first_then_the_highest_n(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            put(root, ".work/a/report.md", "", 100)
+            put(root, ".work/a/report-2.md", "", 200)
+            put(root, ".work/a/report-3.md", "", 100)
+            put(root, ".work/a/review.md", "", 300)
+            self.assertEqual([p.name for p in cause.reports("a", root)], ["report-2.md", "report-3.md", "report.md"])
+            self.assertEqual(cause.reports("none", root), [])
+
+    CAUSES = [  # (files under .work/a/, the default cause)
+        ({"report.md": "From: `docs/specs/a.md`\n"}, "`docs/specs/a.md`"),
+        ({"report.md": "From: `endpoint` only\n"}, "`a` (From: `endpoint` only)"),  # a stray word is no cause
+        ({"report.md": "From: `b`\n"}, "`b`"),  # a batch with a .work/ folder
+        ({"report.md": "no line\n", "brief.md": "From: `docs/x.md`\n"}, "`docs/x.md`"),
+        ({"brief.md": "a coordinator batch\n"}, "`a` (brief .work/a/brief.md)"),
+        ({"report.md": "no line\n"}, ""),
+        ({}, ""),
+    ]
+
+    def test_the_default_cause_is_the_spec_then_the_reports_then_the_brief(self):
+        for files, want in self.CAUSES:
+            with self.subTest(files=files), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                (root / ".work" / "b").mkdir(parents=True)
+                for name, text in files.items():
+                    put(root, f".work/a/{name}", text)
+                self.assertEqual(cause.cause_in("a", root, root), want)
+                put(root, "docs/specs/done/a.md", "# a\n")
+                self.assertTrue(cause.cause_in("a", root, root).startswith("`docs/specs/done/a.md`"))
+
+    def test_row_none_reads_the_newest_report_or_the_brief(self):
+        for files, want in [({"report.md": "# a\nRow: none\n"}, True), ({"brief.md": "**Row:** `none`\n"}, True),
+                            ({"report.md": "# a\n\n\n\n\n\nRow: none\n"}, False), ({}, False)]:
+            with self.subTest(files=files), tempfile.TemporaryDirectory() as tmp:
+                for name, text in files.items():
+                    put(Path(tmp), f".work/a/{name}", text)
+                self.assertEqual(cause.row_none("a", Path(tmp)), want)
+
+    ROWS = [  # (a report, the HANDOVER rows of `op` it gives)
+        ("| `op` | it built x |\n", ["| `op` | it built x |"]),
+        ("| op | bare |\n", ["| op | bare |"]),
+        ("```\n| `op` | fenced |\n```\n", []),
+        ("HANDOVER row: `| `op` | wrapped |`\n", ["| `op` | wrapped |"]),
+        ("- **HANDOVER line:** | `op` | labelled |\n", ["| `op` | labelled |"]),
+        ("other: | `op` | prose |\n", []),
+        ("| `op-b` | a longer id |\n", []),
+        ("## HANDOVER row\n\n38 `op` merged: it built x.\n", ["| `op` | it built x |"]),
+        ("## Notes\n\nop: it built x\n", []),
+    ]
+
+    def test_handover_rows_of_each_form(self):
+        for rep, want in self.ROWS:
+            with self.subTest(rep=rep):
+                self.assertEqual(cause.handover_rows(rep, "op")[0], want)
+
+    def test_spec_at_asks_the_revs_tree(self):
+        class Done:
+            def __init__(self, rc):
+                self.returncode = rc
+        for have, want in [({"main:docs/specs/done/a.md"}, True), ({"main:docs/specs/a.md"}, True), (set(), False)]:
+            with self.subTest(have=have):
+                self.assertEqual(cause.spec_at("a", "main", lambda *a, check: Done(0 if a[2] in have else 1)), want)
+
+
 class Try(unittest.TestCase):
     def test_report_try_forms(self):
         for report, want in [
             ("## x\n**Try it:** open /board, drag a card\n", "open /board, drag a card"),
-            ("## x\n**Try it**\n\n- open /board\n- drag\n", "open /board"),
+            ("## x\n**Try it**\n\n- open /board\n- drag\n", "open /board; drag"),
+            ("## Try it\n\n1. open /board\n\n2. drag\n   it moves\n", "1. open /board 2. drag it moves"),
             ("## Try it\n```\nnpm run dev\n```\n", "`npm run dev`"),
             ("- **Try:** the new filter\n", "the new filter"),
             ("## Try on the board\nclick Save\n", "click Save"),
+            ("### Try\nTry: click Save\n", "click Save"),
+            ("Try: click Save\n", "click Save"),
             ("## x\n**What changed** a\n**Trying** b\n", ""),
             ("**Try it**\n", ""),
             ("", ""),
@@ -26,12 +136,14 @@ class Try(unittest.TestCase):
 
     def test_try_in_takes_the_first_report_with_one(self):
         with tempfile.TemporaryDirectory() as tmp:
-            for i, text in (("a", "## a\nno try here\n"), ("b", "**Try it:** click b\n")):
-                (Path(tmp) / ".work" / i).mkdir(parents=True)
-                (Path(tmp) / ".work" / i / "report.md").write_text(text, encoding="utf-8")
-            self.assertEqual(cause.try_in("a, b", Path(tmp)), "click b")
-            self.assertEqual(cause.try_in("a", Path(tmp)), "")
-            self.assertEqual(cause.try_in("none", Path(tmp)), "")
+            root = Path(tmp)
+            put(root, ".work/a/report.md", "## a\nno try here\n")
+            put(root, ".work/b/report.md", "**Try it:** click b\n", 100)
+            self.assertEqual(cause.try_in("a, b", root), "click b")
+            put(root, ".work/b/report-2.md", "**Try it:** click b again\n", 200)  # the newest report wins
+            self.assertEqual(cause.try_in("b", root), "click b again")
+            self.assertEqual(cause.try_in("a", root), "")
+            self.assertEqual(cause.try_in("none", root), "")
 
 
 if __name__ == "__main__":
