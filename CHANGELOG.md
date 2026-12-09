@@ -34,8 +34,8 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   saving, through the Obsidian CLI; CLI off or the command missing, the hub's top says **Ctrl+P -> Reload app without
   saving**. `vault_app.py check` shows what it sees. Tests: `test_vault_app.py`.
 - **Vault: batch properties** (`tools/vault/vault_props.py`): a batch note gets `from`, `areas`, `docs`, `files`,
-  `files_n`, `related` and `base`, read from `docs/MERGES.md`, `docs/ARCHITECTURE.md` and its land on main. Tests:
-  `test_vault_props.py`.
+  `files_n`, `related`, `base` and `report`, read from `docs/MERGES.md`, `docs/ARCHITECTURE.md`, `docs/reports/` and
+  its land on main. Tests: `test_vault_props.py`.
 - **Vault: dangling-link check** (`tools/vault/vault_links.py`): each build counts the wikilinks that name no note,
   heading or view (`dangling` in the JSON line, `dangling: <note> -> <link>` on stderr); the exit code is unchanged.
 - **Now: done jobs and links** (`tools/vault/vault_landed.py`): a job is `done` once main holds its branch; a job

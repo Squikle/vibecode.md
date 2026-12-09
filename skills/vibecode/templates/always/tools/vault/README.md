@@ -193,6 +193,7 @@ Read from the docs and git only (no model, no network, no `.work`; `vault_props.
 | `docs`, `files`, `files_n` | the docs it changed (linked), its first 40 changed files, their count |
 | `related` | other batch ids its commits or MERGES text name, its cause left out |
 | `base` | its land's first parent |
+| `report` | its part of `docs/reports/*.md` (`integrate.py` appends each report as a `##` part; the archive left out): the first heading, newest file first, that starts with its id; linked to the heading, or to the doc when the heading holds `|#^[]:%` |
 
 Its land: the MERGES entry's sha, else the newest first-parent commit whose subject names it (`Merge <id>: ...`,
 `Merge branch '<id>'`). A build from `--src` reads no git: `from` only.

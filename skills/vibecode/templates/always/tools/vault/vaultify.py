@@ -239,9 +239,11 @@ class Build:
             self.out[view] = base_file(folder, views)
         amap = vq.area_map({r: (self.root / r).read_text(encoding="utf-8", errors="replace") for r in self.out
                             if r == "docs/ARCHITECTURE.md" or r.startswith("docs/architecture/")})
+        reports = {r: (self.root / r).read_text(encoding="utf-8", errors="replace") for r in self.out
+                   if r.startswith("docs/reports/") and (self.root / r).is_file()}
         for bid, b in sorted(self.batches.items()):
             props, lines = vq.cheap(bid, self.entries.get(bid, {}), self.land_of(b.get("sha") or self.landed.get(bid)),
-                                    set(self.batches), self.out, amap)
+                                    set(self.batches), self.out, amap, reports)
             links = [f"- Spec: [[{b['spec']}]]" if b.get("spec") else "", f"- Merged: {b['merged']} ({b['sha']})"
                      if b.get("merged") else ""]
             self.add(f"batches/{bid}.md", {k: v for k, v in b.items() if k != "id"} | {"id": bid} | props,
