@@ -1,6 +1,8 @@
 """keepwarm.py over a tiny opencode database built here with a fixed `--now`: each verdict rule is one case; the set's
 create lines; the same database and clock give the same bytes.
 `python3 -I -X utf8 -m unittest discover -s tools/work/tests`."""
+import contextlib
+import io
 import json
 import sqlite3
 import sys
@@ -13,7 +15,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE))
 import keepwarm  # noqa: E402
-from test_role_telemetry import build_db  # noqa: E402
+from test_role_telemetry import NAME, build_db  # noqa: E402
 
 NOW = 1_796_000_000_000
 MIN = 60_000
@@ -117,6 +119,64 @@ class KeepWarm(unittest.TestCase):
     def test_another_provider_is_warmed_only_when_named(self):
         local = [ln for ln in keepwarm.report(self.args + ["--provider", "local"]).splitlines() if " s-local " in ln]
         self.assertTrue(local[0].startswith("ping "), local)
+
+
+HOME = f"C:/w/{NAME}"
+ROLE_SESSIONS = {  # id: (agent, title, directory, archived, idle min of the last turn or None)
+    "p-old": ("product", "PROD old pass", HOME, False, 90),
+    "p-new": ("general", "PROD pass 3", f"C:/w/{NAME}-wt/main", False, 4),
+    "p-quiet": ("product", "PROD no turn yet", HOME, False, None),
+    "p-gone": ("product", "PROD archived", HOME, True, 2),
+    "p-other": ("product", "PROD of another project", "C:/w/Other", False, 1),
+    "a-one": ("general", "ARCH fit 319", HOME, False, 30),
+}
+
+
+class ByRole(unittest.TestCase):
+    """`--role`: before a product lead's or an architect's spawn, the live sessions of that role in this project."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        path = Path(cls.tmp.name) / "opencode.db"
+        build_db(path, {}, NOW)
+        db = sqlite3.connect(path)
+        db.execute("alter table session_v2 add column time_archived integer")
+        for sid, (agent, title, folder, archived, idle) in ROLE_SESSIONS.items():
+            db.execute("insert into session_v2 (id, parent_id, agent, title, directory, time_updated, time_archived)"
+                       " values (?, null, ?, ?, ?, ?, ?)", (sid, agent, title, folder, NOW, NOW if archived else None))
+            db.execute("insert into session_message values (?, ?, 'user', 0, ?, ?)", (f"{sid}-u", sid, NOW, "{}"))
+            if idle is not None:
+                d = turn(idle)
+                db.execute("insert into session_message values (?, ?, 'assistant', 1, ?, ?)",
+                           (f"{sid}-1", sid, d["time"]["created"], json.dumps(d)))
+        db.commit()
+        db.close()
+        cls.args = ["--db", str(path), "--now", str(NOW)]
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def test_a_role_lists_its_live_sessions_newest_first(self):
+        for role, want in [("product", ["p-new", "p-old", "p-quiet"]),  # no turn last; archived, other projects out
+                           ("planner", ["p-new", "p-old", "p-quiet"]),  # the role's old name
+                           ("architect", ["a-one"]),                    # by its title tag (`role_data.role_of`)
+                           ("librarian", [])]:
+            with self.subTest(role):
+                out = keepwarm.report(self.args + ["--role", role]).splitlines()
+                self.assertEqual([ln.split()[0] for ln in out] if want else out, want or ["none"])
+                if role == "product":
+                    self.assertTrue("idle 4" in out[0] and "ctx 150k" in out[0] and "PROD pass 3" in out[0], out)
+                    self.assertTrue(out[2].endswith("idle -  ctx -"), out)
+
+    def test_an_unknown_role_and_a_second_list_are_refused(self):
+        for extra, said in [(["--role", "nobody"], "--role nobody: one of"),
+                            (["--role", "product", "--children", PARENT], "--role lists alone")]:
+            with self.subTest(said), contextlib.redirect_stderr(io.StringIO()) as err:
+                with self.assertRaises(SystemExit):
+                    keepwarm.report(self.args + extra)
+                self.assertIn(said, err.getvalue())
 
 
 if __name__ == "__main__":
