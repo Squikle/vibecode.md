@@ -1020,10 +1020,11 @@ def mark_stop(plan: dict, config: dict, name: str, known: list[dict]) -> None:
 
 
 def uncapped(parts: list[dict], plan_parts: list[dict], config: dict, tree: Path, logs: Path, sha: str,
-             known: list[dict]) -> None:
+             known: list[dict]) -> list[str]:
     """Each part stopped at its cap with no new red, run whole once more without it and judged again; the capped
-    log kept as `<part>-capped.log`."""
-    by_name = {p["name"]: p for p in plan_parts}
+    log kept as `<part>-capped.log`, its flakes and its old reds (the base check's, same id and `at`) carried into
+    the whole run. Answers the names of the parts it ran."""
+    by_name, ran = {p["name"]: p for p in plan_parts}, []
     for k, part in enumerate(parts):
         if not part.get("stopped") or part.get("new") or any(part.get(x) for x in ("error", "waited", "busy", "wide")):
             continue
@@ -1037,7 +1038,38 @@ def uncapped(parts: list[dict], plan_parts: list[dict], config: dict, tree: Path
         spec = {key: v for key, v in by_name[part["name"]].items() if key != "stop"}
         got = run_part(spec, config, tree, logs, sha)
         rerun([got], [spec], config, tree, logs, sha, known)
+        old = {(i["id"], i.get("at")): i for i in part.get("old", [])}
+        if carried := [i for i in got.get("new", []) if (i["id"], i.get("at")) in old]:
+            got["new"] = [i for i in got["new"] if i not in carried]
+            got["old"] = [old[i["id"], i.get("at")] for i in carried]
+        got["new_flaky"] = list(dict.fromkeys(part.get("new_flaky", []) + got.get("new_flaky", [])))
         parts[k] = {**got, "capped": capped}
+        ran.append(part["name"])
+    return ran
+
+
+def judged(parts: list[dict], plan_parts: list[dict], config: dict, tree: Path, logs: Path, sha: str,
+           known: list[dict], minutes, setup_s: float) -> dict:
+    """The reds of a gate's parts judged: alone (`rerun`), at the base (`old_reds`), then each part stopped at its
+    cap and left with no NEW red run whole (`uncapped`): a cap stopped by reds the base check made old must not ship
+    the tests it never ran (review r2, `5fb89980`). The whole runs' new reds get their own base check. Answers the
+    result's `base_run`."""
+    rerun(parts, plan_parts, config, tree, logs, sha, known)
+    first = old_reds(parts, plan_parts, config, logs, sha, minutes(), setup_s)
+    if not (ran := uncapped(parts, plan_parts, config, tree, logs, sha, known)):
+        return first
+    return joined(first, old_reds(parts, plan_parts, config, logs, sha, minutes(), setup_s, names=ran))
+
+
+def joined(a: dict, b: dict) -> dict:
+    """Two base checks' `base_run`s as one: counts summed when both ran; one that did not run adds its why as `also`."""
+    if not a or not b:
+        return a or b
+    if "reds" in a and "reds" in b:
+        return {"base": a["base"], "reds": a["reds"] + b["reds"], "old": a["old"] + b["old"],
+                "faults": a["faults"] + b["faults"]}
+    ran, other = (a, b) if "reds" in a else (b, a)
+    return {**ran, "also": other["why"]} if "reds" in ran else {"why": f"{a['why']}; then {b['why']}"}
 
 
 # ---------------------------------------------------------------- old reds: the base check
@@ -1140,10 +1172,10 @@ def listing(part: dict, item: dict, base: str, day: str) -> dict:
 
 
 def old_reds(parts: list[dict], plan_parts: list[dict], config: dict, logs: Path, sha: str, minutes: float,
-             setup_s: float) -> dict:
-    """The gate's NEW reds judged at the base (the section's why); answers the result's `base_run`: `{}` with no NEW
-    red, `{"why": ...}` when it did not run, else `base`, `reds`, `old`, `faults`."""
-    news = [(p, item) for p in parts for item in p.get("new", [])]
+             setup_s: float, names: list[str] | None = None) -> dict:
+    """The gate's NEW reds (of the parts `names`, else all) judged at the base (the section's why); answers the
+    result's `base_run`: `{}` with no NEW red, `{"why": ...}` when it did not run, else `base`, `reds`, `old`, `faults`."""
+    news = [(p, item) for p in parts if names is None or p["name"] in names for item in p.get("new", [])]
     if not news:
         return {}
     specs = {p["name"]: p for p in plan_parts}
@@ -1314,6 +1346,7 @@ def details(r: dict) -> list[str]:
     if b := r.get("base_run"):
         lines.append(f"  BASE {b['base'][:8]}: {b['reds']} NEW red(s) run there alone, {b['old']} old"
                      + "".join(f"; {f['part']} waited: {f['waited']}" for f in b["faults"])
+                     + (f"; a second check not run: {b['also']}" if b.get("also") else "")
                      if "reds" in b else f"  BASE not run: {b['why']}")
     return lines
 
@@ -1485,9 +1518,8 @@ def do_run(config: dict, plan: dict, keep: bool, queue: bool = False, name: str 
                 for p in plan["parts"]:
                     check_stop()
                     parts.append(run_part(p, config, tree, logs, sha))
-                rerun(parts, plan["parts"], config, tree, logs, sha, known)
-                uncapped(parts, plan["parts"], config, tree, logs, sha, known)
-                base_run = old_reds(parts, plan["parts"], config, logs, sha, (time.monotonic() - started) / 60, setup_s)
+                base_run = judged(parts, plan["parts"], config, tree, logs, sha, known,
+                                  lambda: (time.monotonic() - started) / 60, setup_s)
                 mark_seen(config, sha, parts)
         except Stopped as e:
             stopped = str(e)

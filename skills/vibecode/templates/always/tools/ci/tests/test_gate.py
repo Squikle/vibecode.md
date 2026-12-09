@@ -811,6 +811,59 @@ class StopCap(Base):
         finally:
             gate.run_part = keep
 
+    def test_a_capped_part_whose_reds_turn_old_runs_whole(self):
+        """Review r2's `5fb89980`: `stop_reds` 1, a red old at the base stopped the run before `t::unrun`. Once the base
+        check makes it old the part runs whole: `t::unrun` is judged (NEW-RED, never KNOWN-RED), the old red is carried,
+        not run at the base again, and the capped pass's flake is kept."""
+        old, unrun = {"id": "t::old", "at": "t.py:3", "error": "boom"}, {"id": "t::unrun", "at": "u.py:5", "error": "bang"}
+        capped = {"name": "unit", "machine": "pc", "passed": 0, "failed": 2, "stopped": 2,
+                  "reds": [dict(old), {"id": "t::flaky"}], "log": "u.log"}
+        whole = {"name": "unit", "machine": "pc", "passed": 7, "failed": 2, "reds": [dict(old), dict(unrun)], "log": "u.log"}
+        specs, at_base = [], []
+
+        def rerun(parts, *a):
+            for p in parts:
+                p.update(known=0, green_alone=0, new=[dict(r) for r in p["reds"] if r["id"] != "t::flaky"],
+                         new_flaky=[r["id"] for r in p["reds"] if r["id"] == "t::flaky"])
+
+        def old_reds(parts, plan_parts, config, logs, sha, minutes, setup_s, names=None):
+            news = [(p, i) for p in parts if names is None or p["name"] in names for i in p.get("new", [])]
+            at_base.append([i["id"] for _, i in news])
+            for p, i in news:
+                if i["id"] == "t::old":
+                    p["new"].remove(i)
+                    p.setdefault("old", []).append({**i, "why": "red at the base", "listing": {}})
+            return {"base": "b" * 40, "reds": len(news), "old": sum(i["id"] == "t::old" for _, i in news), "faults": []} if news else {}
+
+        keep = gate.run_part, gate.rerun, gate.old_reds
+        gate.run_part, gate.rerun, gate.old_reds = lambda spec, *a: specs.append(spec) or dict(whole), rerun, old_reds
+        try:
+            parts = [dict(capped)]
+            got = gate.judged(parts, [{"name": "unit", "stop": 1, "stop_flag": "--maxfail={n}"}], self.config, self.main,
+                              self.main, "a" * 40, [], lambda: 60, 0)
+        finally:
+            gate.run_part, gate.rerun, gate.old_reds = keep
+        self.assertEqual([("stop" in s) for s in specs], [False])
+        self.assertEqual(at_base, [["t::old"], ["t::unrun"]])
+        self.assertEqual(([i["id"] for i in parts[0]["new"]], [i["id"] for i in parts[0]["old"]]), (["t::unrun"], ["t::old"]))
+        self.assertEqual((gate.verdict(parts), parts[0]["new_flaky"]), ("NEW-RED", ["t::flaky"]))
+        self.assertEqual(got, {"base": "b" * 40, "reds": 2, "old": 1, "faults": []})
+
+    def test_two_base_checks_read_as_one(self):
+        b, wait = "b" * 40, {"part": "unit", "waited": "9 min"}
+        ran = {"base": b, "reds": 1, "old": 1, "faults": []}
+        for name, first, second, want, line in (
+                ("both ran: summed", ran, {**ran, "old": 0, "faults": [wait]}, {**ran, "reds": 2, "faults": [wait]},
+                 "  BASE bbbbbbbb: 2 NEW red(s) run there alone, 1 old; unit waited: 9 min"),
+                ("no second", ran, {}, ran, "  BASE bbbbbbbb: 1 NEW red(s) run there alone, 1 old"),
+                ("the second not run", ran, {"why": "4 NEW reds"}, {**ran, "also": "4 NEW reds"},
+                 "  BASE bbbbbbbb: 1 NEW red(s) run there alone, 1 old; a second check not run: 4 NEW reds"),
+                ("neither ran", {"why": "x"}, {"why": "y"}, {"why": "x; then y"}, "  BASE not run: x; then y")):
+            with self.subTest(name):
+                got = gate.joined(first, second)
+                self.assertEqual(got, want)
+                self.assertIn(line, gate.details({"parts": [], "base_run": got}))
+
 
 # the base check's runner: `case.txt` in its tree says `red <line> <error>` or `green`; its one test is `x::a` in x.py
 BASE_RUN = """import sys
