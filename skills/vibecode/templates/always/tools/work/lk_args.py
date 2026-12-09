@@ -6,12 +6,20 @@ pattern is no revision (`fatal: unable to resolve revision`) and a quote in it i
 `-E`: an extended regex. With `-e`, every word is a path; a pattern that starts with `-` goes after `--`, the options
 before it. Rows cut at `lk.CAP` (`--all`: every row), a long one at `lk.WIDTH`. No hit exits 1; a missing or
 untracked path exits 2 (`git grep` skips an untracked file, so a no-hit there would be false).
+
+`lk test` runs from `<tree>/<--in>`, so a path given from the tree (`<in>/tests/x.py`), from that folder, or bare (the
+one tracked test file of that name) is mapped to its path from there (`test_paths`); `x.py:case` is `x.py::case`.
+`ran: <paths>` is its first line; a path that is nowhere exits 2 with the nearest test files (`lost`).
 """
 import argparse
+import re
 from pathlib import Path
 
 GREP = ["grep", "-n", "-I", "--no-color"]
 GLOB = set("*?[:")  # a pathspec, not a file to check
+VALUED = {"-k", "-m", "-p", "-o", "-W", "-c", "-n", "-s", "-t", "--basetemp", "--rootdir", "--confcutdir"}
+OWN = {"--repo": "repo", "--in": "inside", "--python": "python"}  # `lk test`'s own options with a value
+CASE = re.compile(r"^(.+?\.py):(\w.*)$")  # `x.py:case`: `::` with one colon
 
 
 def grep_parser() -> argparse.ArgumentParser:
@@ -62,3 +70,56 @@ def grep(argv: list[str], kit) -> int:
     rows = [kit.clip(r) for r in done.stdout.decode("utf-8", errors="replace").splitlines()]
     print("\n".join(kit.capped(rows, args.all) or ["no hits"]))
     return 0 if rows else 1
+
+
+def path_at(args: list[str]) -> list[int]:
+    """The places of the path args: not an option, not an option's value (`-k test_x.py` stays)."""
+    return [k for k, arg in enumerate(args) if not arg.startswith("-") and (k == 0 or args[k - 1] not in VALUED)]
+
+
+def test_path(arg: str, run: Path, prefix: str, tracked: list[str]) -> str:
+    """`arg` as a path from `run` (the tree's `prefix` folder): `<prefix>/x`, `./x` and `x` give `x`; a bare name the
+    one tracked file that ends in it; `x.py:case` gives `x.py::case`. One that is nowhere stays as given."""
+    file, sep, case = arg.partition("::")
+    if not sep and (one := CASE.match(arg)):
+        file, sep, case = one[1], "::", one[2]
+    if Path(file).is_absolute():
+        return file + sep + case
+    rel = file.replace("\\", "/").removeprefix("./")
+    rel = rel[len(prefix) + 1:] if prefix and rel.startswith(prefix + "/") else rel
+    named = [t for t in tracked if t.endswith("/" + rel)]
+    found = rel if (run / rel).exists() else named[0] if len(named) == 1 else None
+    return found + sep + case if found else arg
+
+
+def test_paths(args: list[str], run: Path, prefix: str, tracked: list[str]) -> list[str]:
+    at = set(path_at(args))
+    return [test_path(arg, run, prefix, tracked) if k in at else arg for k, arg in enumerate(args)]
+
+
+def lost(args: list[str], run: Path, nearest, tracked: list[str]) -> str | None:
+    """`no such test path: <arg>; nearest: ...` for the first path arg that is not there."""
+    for arg in (args[k] for k in path_at(args)):
+        if not (run / arg.partition("::")[0]).exists():  # an absolute path joins as itself
+            near = nearest(arg.partition("::")[0], tracked)
+            return f"no such test path: {arg}" + (f"; nearest: {', '.join(near)}" if near else "")
+    return None
+
+
+def ran(args: list[str]) -> str:
+    """`lk test`'s first line: the paths the runner got, as they are from its folder."""
+    return "ran: " + (" ".join(args[k] for k in path_at(args)) or "(no path: the runner's own discovery)")
+
+
+def test_split(argv: list[str]) -> tuple[dict[str, str | None], set[str], list[str]]:
+    """`lk test`'s own options out of the runner's args: `(options, flags, rest)`."""
+    options, flags, rest = dict.fromkeys(OWN.values()), set(), []
+    items = iter(argv)
+    for arg in items:
+        if arg in OWN:
+            options[OWN[arg]] = next(items, None)
+        elif arg in ("--all", "--why", "--pytest"):
+            flags.add(arg)
+        else:
+            rest.append(arg)
+    return options, flags, rest

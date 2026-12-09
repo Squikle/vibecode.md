@@ -10,13 +10,19 @@ rows, cut at 30 lines. Every cut answer stays under 4 KB.
 `lk tail <file> [-n N] [--grep re]`: the last N lines (or the last N that match), each with its number.
 `lk samediff <tested> <new> [--paths <path>...]`: `SAME <bytes> <hash>` (exit 0) when `git diff main <new>` is byte for
 byte `git diff $(git merge-base main <tested>) <tested>`, else `DIFFERENT ...` with the first file (exit 1): whether a
-branch that merged `main` after its test still holds the diff that was tested.
+branch that merged `main` after its test still holds the diff that was tested (`lk_ci.py`).
+`lk status <branch|worktree|sha>`: a branch's state in at most 15 lines: main, the merge, the gate's plan, result, run
+and locks (`lk_ci.py`).
+`lk reds <log|junit.xml>...`: one row per red: its id, known or NEW (`tools/ci/known-reds.json`), its error (`lk_ci.py`).
+`lk test [<paths and args>] [--in <folder>] [--python <exe>] [--pytest] [--why]`: unittest (or pytest) runs, a line per
+run, then each red with its reason; each run in its own temp folder under `<tree>/.bt` (`lk_test.py`).
 `lk grep <pattern> [paths...] [-A n] [-E] [-e <pattern>]...`: `git grep -n`, its argv a list, options first (`lk_args.py`).
 `lk why <pytest output> [--why]`: one row per red of a saved pytest run, `FAILED|ERROR <id> - <reason>`; `--why`: the first
 red's `E` and `file:line` lines (`lk_why.py`).
 
 Each caps its output at CAP lines (`--all`: every line) and says what it left out (`+K more`); a long line ends in `…`.
-It prints to stdout and writes nothing. Bad input exits 2 with one line on stderr (a missing path with the nearest that
+It prints to stdout and writes nothing (`lk test`: its temp folders under `<tree>/.bt`).
+Bad input exits 2 with one line on stderr (a missing path with the nearest that
 exist); `look`, `grep`, `tail --grep` and `why` with no hit exit 1. Stdlib only.
 """
 import sys
@@ -26,7 +32,6 @@ if sys.version_info < (3, 10):
 
 import argparse
 import difflib
-import hashlib
 import importlib.util
 import re
 import subprocess
@@ -34,7 +39,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))  # `python3 -I` leaves it off
-import lk_args, lk_why  # noqa: E401,E402
+import lk_args, lk_ci, lk_test, lk_why  # noqa: E401,E402
 
 CAP = 40  # lines of any answer without --all
 WIDTH = 200  # characters of a line before its `…`
@@ -322,45 +327,9 @@ def cut(rows: list[tuple[str, int, str]], cap: int, hint: str) -> list[tuple[str
                     else f"+{len(dropped)} more lines (--all)", 0, "")]
 
 
-# --- samediff
-
-
-def diff_of(repo: Path, old: str, new: str, paths) -> bytes:
-    done = git(repo, "diff", "--no-color", "--no-ext-diff", "--full-index", old, new, "--", *paths)
-    if done.returncode:
-        raise Bad(f"git diff: {said(done)}")
-    return done.stdout
-
-
-def by_file(diff: bytes) -> dict[str, bytes]:
-    chunks = re.split(rb"(?m)^(?=diff --git )", diff)
-    return {c.split(b"\n", 1)[0].decode("utf-8", errors="replace").split(" a/", 1)[-1].split(" b/", 1)[0]: c
-            for c in chunks if c.startswith(b"diff --git ")}
-
-
-def same_line(repo: Path, tested: str, new: str, paths) -> tuple[bool, str]:
-    """Whether main's diff to `new` is byte for byte the tested sha's own diff to its merge base."""
-    shas = {ref: sha_of(repo, ref) for ref in (tested, new, MAIN)}
-    if unknown := [ref for ref, sha in shas.items() if not sha]:
-        raise Bad(f"unknown sha or ref: {', '.join(unknown)}")
-    base = git_out(repo, "merge-base", shas[MAIN], shas[tested])
-    before, after = diff_of(repo, base, shas[tested], paths), diff_of(repo, shas[MAIN], shas[new], paths)
-    digest = lambda data: hashlib.sha256(data).hexdigest()[:HASH_CHARS]  # noqa: E731
-    if before == after:
-        return True, f"SAME {len(after)} {digest(after)}"
-    old, now = by_file(before), by_file(after)
-    first = next((f for f in sorted(set(old) | set(now)) if old.get(f) != now.get(f)), "?")
-    return False, f"DIFFERENT a={len(before)}/{digest(before)} b={len(after)}/{digest(after)} first: {first}"
-
-
-def samediff(args) -> int:
-    same, line = same_line(top_of(args.repo), args.tested, args.new, args.paths)
-    print(line)
-    return 0 if same else 1
-
-
 def parser() -> argparse.ArgumentParser:
-    top = argparse.ArgumentParser(prog="lk", description="The lanes' kit: look, grep, tail, why, samediff.")
+    top = argparse.ArgumentParser(prog="lk", description="The lanes' kit: look, grep, tail, why, samediff, status, "
+                                                             "reds, test.")
     sub = top.add_subparsers(dest="command", required=True)
     one = sub.add_parser("look", help="grep hits under their declarations")
     one.add_argument("pattern")
@@ -379,17 +348,13 @@ def parser() -> argparse.ArgumentParser:
     one.add_argument("--grep")
     one.add_argument("--all", action="store_true")
     one.set_defaults(run=tail)
-    one = sub.add_parser("samediff", help="is the diff still the one tested")
-    one.add_argument("tested")
-    one.add_argument("new")
-    one.add_argument("--paths", nargs="+", default=[])
-    one.add_argument("--repo")
-    one.set_defaults(run=samediff)
     one = sub.add_parser("why", help="one row per red of a saved pytest run")
     one.add_argument("file")
     one.add_argument("--why", action="store_true", help="the first red's E and file:line lines")
     one.add_argument("--all", action="store_true")
     one.set_defaults(run=why)
+    lk_ci.add(sub, sys.modules[__name__])
+    sub.add_parser("test", help="unittest (or --pytest) runs from the tree, each red with its reason")
     sub.add_parser("grep", help="git grep, its argv built as a list: options first, the pattern after -e")
     return top
 
@@ -397,8 +362,9 @@ def parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     try:
-        if argv[:1] == ["grep"]:  # its own parser: options and words intermixed
-            return lk_args.grep(argv[1:], sys.modules[__name__])
+        if argv[:1] in (["grep"], ["test"]):  # their own parsers: options and words intermixed
+            run = lk_args.grep if argv[0] == "grep" else lk_test.test
+            return run(argv[1:], sys.modules[__name__])
         args = parser().parse_args(argv)
         return args.run(args)
     except Bad as error:
