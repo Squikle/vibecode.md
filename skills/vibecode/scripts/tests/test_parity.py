@@ -37,14 +37,13 @@ PORTED = {
     "tools/work/lk_test.py": ("solo", "team-2"),  # tools/lane/lk.py's test
     "tools/work/tests/test_lk_ci.py": ("solo", "team-2"),
     "docs/workflow/tools.md": ("solo", "team-2"),
+    "tools/work/merge_text.py": ("solo", "team-2"),  # tools/coordinate/merge_text.py (kit-port-merge)
 }
 # EnIde file: (row, why the kit has none yet)
 NOT_PORTED = {
     "guards_owed.py": ("kit-flow-more",
                       "the owed-guard sweep; the kit's coord-audit.py check_lessons already flags a lesson with no guard"),
     "ready_check.py": ("kit-flow-more", "needs merge_text.py and EnIde's gate records (.work/ci/<sha8>.json)"),
-    "merge_text.py": ("kit-flow-more",
-                     "EnIde's integrate.py split at 400 lines; the kit's is 171, split when ready_check.py comes"),
     "ready.py": ("kit-flow-more",
                 "a READY no reviewer took, read from the coordinator's children: ports with sessions.py"),
     "alive.py": ("kit-flow-more",
