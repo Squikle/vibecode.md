@@ -37,6 +37,7 @@ ALLOWED = {
     "S/SKILL.md": 2,
     "T/always/AGENTS.md": 2,
     "T/always/dot-opencode/agents/architect.md": 16,
+    "T/always/dot-opencode/agents/designer.md": 16,
     "T/always/dot-opencode/agents/helper.md": 160,
     "T/always/dot-opencode/agents/librarian.md": 16,
     "T/always/dot-opencode/agents/plan-review.md": 16,
@@ -98,6 +99,8 @@ ALLOWED = {
     "T/team/docs/workflow/lane-more.md": 1,
     "T/team/tools/work/coord-audit.py": 3,
     "T/team/dot-opencode/plugins/core-keep.js": 1,
+    "T/team/dot-opencode/agents/coordinator.md": 16,
+    "T/solo/dot-opencode/agents/coordinator.md": 16,
     "T/team/tools/work/coord-beat.py": 4,
     "T/team/tools/work/lane.py": 4,
 }

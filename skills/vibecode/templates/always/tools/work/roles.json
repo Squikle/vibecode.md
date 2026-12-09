@@ -739,7 +739,7 @@
           "general"
         ],
         "subagent_why": "never `general`: each role has its own agent, with its permissions and budget",
-        "description": "The coordinator by docs/workflow/coordinator.md: routes the owner's words, runs the lanes; never code",
+        "description": "The coordinator by docs/workflow/coordinator.md: the owner's entry point; routes their words, keeps the backlog's order; never code",
         "websearch": false,
         "webfetch": true,
         "body": "helper_block",

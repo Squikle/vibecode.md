@@ -93,15 +93,13 @@ class EverySetupDeploys(unittest.TestCase):
                 self.assertTrue((tmp / name / ".opencode/commands/builder.md").is_file())  # solo's or a lane's
                 self.assertIn(f"setup {name}:", done.stdout)
                 team = SETUPS[name]["scale"] != "solo"
-                # the owner's entry point is in opencode's agent list (Tab) the moment setup ends, gold, as a primary
-                coord = tmp / name / ".opencode/agents/coordinator.md"
-                self.assertEqual(coord.is_file(), team)
-                if team:
-                    head = coord.read_text(encoding="utf-8").split("\n---\n", 1)[0]
-                    self.assertIn("\nmode: primary\n", head)
-                    self.assertIn('\ncolor: "#f5c518"\n', head)
-                    self.assertIn("\nagent: coordinator\n",
-                                  (tmp / name / ".opencode/commands/coordinator.md").read_text(encoding="utf-8"))
+                # every setup, solo too: the owner's entry point is in opencode's agent list (Tab) the moment setup
+                # ends, gold, as a primary, and its command runs as it
+                head = (tmp / name / ".opencode/agents/coordinator.md").read_text(encoding="utf-8").split("\n---\n", 1)[0]
+                self.assertIn("\nmode: primary\n", head)
+                self.assertIn('\ncolor: "#f5c518"\n', head)
+                self.assertIn("\nagent: coordinator\n",
+                              (tmp / name / ".opencode/commands/coordinator.md").read_text(encoding="utf-8"))
                 start = (tmp / name / "docs/PROMPTS.md").read_text(encoding="utf-8").split("## Start here")[1].split("## ")[0]
                 firsts = [l for l in start.splitlines() if l.startswith("**")]
                 self.assertEqual([l.split(" on ")[0] for l in firsts],
@@ -124,7 +122,7 @@ class HandOff(unittest.TestCase):
             self.assertIn(f"Open a new session in `<target>` and type `{cmd}`:", reply)
         self.assertLessEqual(len([l for l in reply.splitlines() if l.startswith("- ")]), 12)
         for rel in ("templates/team/docs/workflow/coordinator.md", "templates/team/dot-work/first-run.md",
-                    "templates/solo/dot-work/first-run.md"):  # the coordinator's Start for good; the tour's step 1
+                    "templates/solo/docs/workflow/coordinator.md", "templates/solo/dot-work/first-run.md"):  # the coordinator's Start for good; the tour's step 1
             self.assertIn(HAND + "`/product`:", (SKILL / rel).read_text(encoding="utf-8"))
 
     def test_the_tables_keys_are_the_answers_keys(self):
