@@ -23,6 +23,7 @@ import role_data  # noqa: E402
 TOOL = HERE / "roles.py"
 TEMPLATE = ROOT.name == "always" and (ROOT.parent / "team").is_dir()  # the kit's own copy: its groups, unfilled
 RULE = re.compile(r'\{action: ("(?:[^"\\]|\\.)+"), resource: ("(?:[^"\\]|\\.)*"), effect: (\w+)\}')  # JSON strings
+ALLOW_WORDS = ("Remove-Item", "rm", "pwsh", "pwsh.exe", "powershell", "powershell.exe")  # the coordinator's allows
 PREFIXES = ("", "C:/x/git.exe ")  # an `.exe` command had text before it (2026-11-28), none on 2026-12-01 (`shell_note`)
 RUNS = ("",)  # a read that must run: the command starts with its program (2026-12-01), so no prefix form
 CHAIN = re.compile(r"\|\||&&|[|;]")
@@ -176,7 +177,7 @@ class Rules(unittest.TestCase):
         """Every banned git subcommand goes through `git_deny`, which writes both forms (`git <v>`, `git -C <p> <v>`)."""
         for name in FILES:
             a = REG["roles"][name]["agent"]
-            self.assertFalse([r[0] for r in a.get("shell_deny", []) if "git " in r[0]], name)
+            self.assertFalse([r[0] for r in a.get("shell_rules", []) if "git " in r[0]], name)
             for verb in a.get("git_deny", []):
                 v = verb.replace("*", "x")
                 self.assertEqual(shell(name, f"git -C C:/w {v} y"), {"deny"}, (name, verb))
@@ -364,13 +365,13 @@ class Rules(unittest.TestCase):
 
     def test_only_the_helper_has_a_shell_allowlist(self):
         """Only the helper refuses every command first; another role's allow reopens a delete its own deny closed (the
-        coordinator: one file under `.work/` or the OS temp folder)."""
+        coordinator: one file under `.work/` or the OS temp folder; a script by `pwsh -File`, its interpreters denied)."""
         for name in FILES:
             rules = [(res, eff) for act, res, eff in rules_of(name) if act == "shell"]
             self.assertEqual(("*", "deny") in rules, name == "helper", name)
             allows = [res for res, eff in rules if eff == "allow"]
             if name != "helper":
-                self.assertTrue(all(r.split(" ")[0] in ("Remove-Item", "rm") for r in allows), (name, allows))
+                self.assertTrue(all(r.split(" ")[0] in ALLOW_WORDS for r in allows), (name, allows))
                 self.assertEqual(bool(allows), name == "coordinator", (name, allows))
 
     def test_the_spawned_briefs_point_at_helper(self):
