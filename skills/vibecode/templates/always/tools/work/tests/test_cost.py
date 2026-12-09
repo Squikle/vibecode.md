@@ -234,6 +234,12 @@ class Cost(unittest.TestCase):
             cost.main(["--db", str(Path(self.tmp.name) / "none.db")], now=NOW / 1000)
         self.assertIn("no opencode database", str(e.exception.code))
 
+    def test_no_price_file(self):  # never priced as $0: refused, naming the file to restore
+        with self.assertRaises(SystemExit) as e:
+            cost.role_data.load_prices(Path(self.tmp.name) / "model-prices.json")
+        self.assertIn("no price file", str(e.exception.code))
+        self.assertIn("tools/work/model-prices.json", str(e.exception.code))
+
     def test_role_lists_sessions_heaviest_first(self):
         many = {f"b{i}": s("builder", 10, (i + 1) * 1_000_000, title=f"lane {i}") for i in range(5)}
         many["old"] = s("builder", 10, 10_000_000, title="warm", born=24 * 10)  # started before the window, written in it
