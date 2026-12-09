@@ -31,6 +31,8 @@ PORTED = {
     "tools/work/tests/test_flow_prune.py": ("team-2",),
     "tools/work/tests/test_flow_cold.py": ("team-2",),
     "tools/work/tests/test_flow_backlog_stale.py": ("team-2",),
+    "tools/work/restart_oc.py": ("team-2",),  # tools/flow/restart_oc.py
+    "tools/work/tests/test_flow_restart_oc.py": ("team-2",),
     "tools/work/precommit.py": ("solo", "team-2"),  # tools/docs/precommit.py
     "tools/work/tests/test_precommit.py": ("solo", "team-2"),
     "tools/work/lk_ci.py": ("solo", "team-2"),  # tools/lane/lk.py's status, reds
