@@ -10,8 +10,8 @@ per batch (`batches/`; its cause, areas, files and report part: `vault_props.py`
 question and known red (`questions/`) and merge (`merges/`), the hub `index.md`, `live/Now.md` once as a stub
 (`vault_now.py` writes it; never in the manifest, never deleted), `.obsidian/snippets/wide-notes.css` once
 (`vault_app.py`, which then reloads an Obsidian open on the vault without saving), and `.vaultify/manifest.json` (path
--> hash of what it last wrote or merged), `base/` and `conflicts/` (vault_merge.py) and `build.json` (the rev and the hash of this folder's scripts: `--if-changed` exits at once when both match). A file is
-rewritten only when its bytes change (the `rev:` line and the hub's build time aside); one you edited since gets the new
+-> hash of what it last wrote or merged), `base/` and `conflicts/` (vault_merge.py) and `build.json` (the rev and the
+hash of this folder's scripts: `--if-changed` exits at once when both match). A file is rewritten only when its bytes change (the `rev:` line and the hub's build time aside); one you edited since gets the new
 docs by a 3-way merge, or is a conflict: left as it is, parked, counted, shown at the hub's top and in the alert.
 Parsed shapes are the template's: the tables of BACKLOG, DECISIONS and QUESTIONS, MERGES' `### date · batch · sha`
 entries, and `docs/specs/**/<id>.md`. A row of a parsed doc that fits no shape is a miss (`miss:` lines on stderr):
