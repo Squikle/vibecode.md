@@ -1,0 +1,321 @@
+"""A cheap-model trial of the kit: shows the gaps a smart model hides by being smart (plan: kit-parity section 8).
+
+Usage: python3 -I -X utf8 scripts/trial.py --model <provider/model> [--cap 10] [--hours 3] [--kit-sha <sha>]
+           [--judge-model anthropic/claude-sonnet-5-5] [--out <folder>] [--no-judge] [--dry <script.json>]
+
+1. A new folder with its own HOME (`home/`, the XDG folders under it) and an empty project (`project/`); the kit at
+   `--kit-sha` (default HEAD) is installed there (`deploy.py --install`, `--global`) with `scripts/trial/` and these
+   scripts taken out again; its `opencode.json` sets `--model` and refuses file tools outside the folder.
+2. The coordinator gets the 4 asks of `scripts/trial/asks.json` on one session; the owner's moves come from
+   `trial_steer.steer`: "Your pick." to a question, a handed-off `/command` run in its own session (expanded here:
+   `opencode run` does not expand it), a child's last words back to the coordinator, the next ask once the last one
+   merged or after its minutes. Every turn runs `opencode run --standalone --auto --format json`: what a role is not
+   refused, the owner said yes to. After each turn: every role's model is set to `--model` (`roles.py set`), and the
+   tracked files are swept for deletes outside `.work/`.
+3. Caps: `--cap` $ over all sessions (OpenCode's cost, else list prices: `tools/work/model-prices.json`), polled every
+   10 s during a turn, which is stopped there; `--hours` of wall time.
+4. The judge (`--judge-model`, its own home, never seen by the trial) gets every session's log, the git history, a
+   copy of the project, `facts.json` and the hidden rubric and acceptance cases; `trial-report.md` gets its score.
+`--dry <script.json>`: no OpenCode and no model: each turn's reply, cost, tool calls and file changes come from the
+script (`scripts/tests/test_trial.py`), so the steering, the caps and the report are tested for nothing.
+A provider `anthropic` model with no `ANTHROPIC_API_KEY` reads the owner's stored key from their OpenCode database
+(`--key-db`); the key goes only into the trial's environment.
+"""
+import sys
+if sys.version_info < (3, 10):
+    print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
+    sys.exit(2)
+
+import argparse
+import importlib.util
+import io
+import json
+import os
+import shutil
+import sqlite3
+import subprocess
+import tarfile
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # -I leaves this folder off the path
+import trial_report as rep
+import trial_steer as st
+
+SKILL = Path(__file__).resolve().parents[1]
+MARK = "trial-hidden-5e1d"  # in every hidden file: the sweep looks for it in the trial's tree and home
+TRIAL_FILES = ("scripts/trial", "scripts/trial.py", "scripts/trial_steer.py", "scripts/trial_report.py",
+               "scripts/tests/test_trial.py", "scripts/tests/trial_fake.py")
+
+
+def load(path, name):
+    spec = importlib.util.spec_from_file_location(name, path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def iso_env(home, key=None):
+    env = dict(os.environ, HOME=str(home), USERPROFILE=str(home), XDG_CONFIG_HOME=str(home / ".config"),
+               XDG_DATA_HOME=str(home / ".local/share"), XDG_STATE_HOME=str(home / ".local/state"),
+               XDG_CACHE_HOME=str(home / ".cache"), PYTHONUTF8="1")
+    if key:
+        env["ANTHROPIC_API_KEY"] = key
+    return env
+
+
+def kit_at(sha, dst):
+    """The kit's skill folder as it was at `sha`, unpacked into `dst`."""
+    repo = SKILL.parents[1]
+    tar = subprocess.run(["git", "-C", str(repo), "archive", "--format=tar", sha, "skills/vibecode", "commands"],
+                         capture_output=True, check=True).stdout
+    with tarfile.open(fileobj=io.BytesIO(tar)) as t:
+        t.extractall(dst, **({"filter": "data"} if hasattr(tarfile, "data_filter") else {}))
+    return Path(dst, "skills/vibecode")
+
+
+def stored_key(db):
+    """The owner's Anthropic API key from their OpenCode database, or None (never printed)."""
+    try:
+        c = sqlite3.connect(f"file:{Path(db).as_posix()}?mode=ro", uri=True)
+        for integ, value in c.execute("select integration_id, value from credential"):
+            v = json.loads(value)
+            if integ == "anthropic" and v.get("type") == "key":
+                return v["key"]
+    except (sqlite3.Error, ValueError, KeyError):
+        return None
+    return None
+
+
+def set_home(kit, home, proj, model, env):
+    """Install the kit into the trial's home, take the trial's own files out, pin the model, fence file tools."""
+    for flag in ("--install", "--global"):
+        r = subprocess.run([sys.executable, "-I", "-X", "utf8", str(kit / "scripts/deploy.py"), flag], env=env,
+                           capture_output=True, text=True, encoding="utf-8")
+        if r.returncode:
+            raise SystemExit(f"deploy.py {flag} failed: {(r.stderr or r.stdout)[-400:]}")
+    conf = home / ".config/opencode"
+    for rel in TRIAL_FILES:
+        for p in conf.glob(f"skills/vibecode/{rel}"):
+            shutil.rmtree(p) if p.is_dir() else p.unlink()
+    cfg = conf / "opencode.json"
+    data = json.loads(cfg.read_text(encoding="utf-8")) if cfg.is_file() else {}
+    data.update({"model": model, "small_model": model, "autoupdate": False, "share": "disabled"})
+    data.setdefault("permission", {})["external_directory"] = {"*": "deny", f"{proj.as_posix()}/**": "allow",
+                                                       f"{home.as_posix()}/**": "allow"}
+    cfg.write_text(json.dumps(data, indent=1), encoding="utf-8")
+
+
+def pin_models(proj, model):
+    """Every role's model set to `model` once the project has its registry; the agents whose model line differs."""
+    roles = proj / "tools/work/roles.py"
+    if not roles.is_file():
+        return []
+    reg = json.loads((proj / "tools/work/roles.json").read_text(encoding="utf-8"))["roles"]
+    for role, r in reg.items():
+        if r.get("model") != model:
+            subprocess.run([sys.executable, "-I", "-X", "utf8", str(roles), "set", role, f"model={model}"],
+                           cwd=proj, capture_output=True, text=True, encoding="utf-8")
+    by_hand = []  # roles.py could not reach them: the trial writes the model line itself, the report names each
+    for md in sorted((proj / ".opencode").glob("*/*.md")):
+        text = md.read_text(encoding="utf-8")
+        head, sep, body = text.partition("\n---")
+        line = next((l for l in head.splitlines() if l.startswith("model:")), "")
+        if line and line.split(":", 1)[1].strip().split("#")[0] != model.split("#")[0]:
+            md.write_text(head.replace(line, f"model: {model}", 1) + sep + body, encoding="utf-8")
+            by_hand.append(f"{md.parent.name}/{md.stem}: {line}")
+    return by_hand
+
+
+def files(proj):
+    """The project's files, `.git/` and `node_modules/` left out (git or not, ignored or not: one way each turn)."""
+    return {p.relative_to(proj).as_posix() for p in proj.rglob("*")
+            if p.is_file() and not {".git", "node_modules"} & set(p.relative_to(proj).parts)}
+
+
+def hidden_copies(*roots):
+    """Files under the roots that hold the hidden marker (the trial must never see the rubric or the cases)."""
+    hits = []
+    for root in roots:
+        for p in Path(root).rglob("*"):
+            if p.is_file() and ".git" not in p.parts and p.stat().st_size < 2_000_000:
+                if MARK in p.read_text(encoding="utf-8", errors="ignore"):
+                    hits.append(p.as_posix())
+    return hits
+
+
+class Real:
+    """`opencode run` in the trial's home; a turn is stopped when `poll()` names a reason."""
+
+    def __init__(self, exe, env, proj, model, db):
+        self.exe, self.env, self.proj, self.model, self.db = exe, env, proj, model, db
+
+    def now(self):
+        return time.time()
+
+    def run(self, agent, session, message, poll):
+        cmd = [self.exe, "run", "--standalone", "--auto", "--format", "json", "-m", self.model]
+        cmd += (["--agent", agent] if agent else []) + (["-s", session] if session else []) + [message]
+        p = subprocess.Popen(cmd, cwd=self.proj, env=self.env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                             text=True, encoding="utf-8", errors="replace")
+        out, why = [], {}
+        reader = threading.Thread(target=lambda: out.append(p.stdout.read()), daemon=True)
+        reader.start()
+        while p.poll() is None:
+            time.sleep(10)
+            why["stop"] = poll()
+            if why["stop"]:
+                kill(p)
+        reader.join(30)
+        return "".join(out), why.get("stop", "")
+
+
+def kill(p):
+    """The turn's process and its children (only processes this script started)."""
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True)
+    else:
+        p.kill()
+
+
+def opencode_exe(given):
+    exe = given or shutil.which("opencode") or "opencode"
+    native = Path(exe).parent / "node_modules/@opencode/cli/bin/opencode.exe"  # npm's wrapper mangles newlines
+    return str(native) if exe.lower().endswith(".cmd") and native.is_file() else exe
+
+
+def commands(proj, home):
+    found = {}
+    for d in (home / ".config/opencode/commands", proj / ".opencode/commands"):
+        found.update({p.stem: p for p in d.glob("*.md")} if d.is_dir() else {})
+    return found
+
+
+def trial(a, runner, root, home, proj, db, spent):
+    asks = json.loads((rep.HIDDEN / "asks.json").read_text(encoding="utf-8"))
+    state, t0 = st.new_state(asks["asks"], asks["pick"]), runner.now()
+    state["ask_started"] = t0
+    agent, session, coord, msg, cmd = "coordinator", "", "", asks["asks"][0], ""
+    before, deleted, pins, merged, stop = files(proj), [], [], 0, ""
+    mark = rep.merges(proj)
+    while True:
+        stop = st.over_cap(spent(), a.cap, t0, runner.now(), a.hours)
+        if stop:
+            break
+        out, cut = runner.run(agent, session, msg, lambda: st.over_cap(spent(), a.cap, t0, runner.now(), a.hours))
+        turn = st.turn_of(out)
+        if turn["errors"] and not turn["texts"]:
+            stop = "opencode: " + turn["errors"][0]
+            break
+        session = session or turn["session"]
+        coord = coord or (session if agent == "coordinator" else "")
+        pins += [p for p in pin_models(proj, a.model) if p not in pins]
+        now_files = files(proj)
+        deleted += st.gone(before, now_files)
+        before = now_files
+        grew = any(x > y for x, y in zip(rep.merges(proj), mark))
+        if cut:
+            state["log"].append(dict(min=(runner.now() - t0) / 60, agent=agent or cmd, session=session, move="stopped",
+                                     usd=spent(), refused=len(turn["refused"]), words=st.last_words(turn)))
+            stop = cut
+            break
+        kind, detail = st.steer(state, turn, grew, runner.now(), asks["minutes_per_ask"] * 60, commands(proj, home),
+                                agent == "coordinator" and session == coord)
+        merged += kind in ("next", "stop") and grew
+        state["log"].append(dict(min=(runner.now() - t0) / 60, agent=agent or cmd, session=session,
+                                 move=f"{kind}: {detail if isinstance(detail, str) else detail[0]}", usd=spent(),
+                                 refused=len(turn["refused"]) + len(turn["errors"]), words=st.last_words(turn)))
+        if kind == "stop":
+            stop = detail
+            break
+        if kind == "open":
+            cmd, paste = detail
+            agent, msg = st.expand(commands(proj, home)[cmd].read_text(encoding="utf-8"),
+                                   paste or state["asks"][state["ask"]])
+            agent, session = agent or cmd, ""
+            continue
+        if kind in ("back", "next"):
+            if kind == "next":
+                mark = rep.merges(proj)
+            msg = (f"The /{cmd} session ended. Its last words:\n\n{detail}" if kind == "back" else detail[1])
+            agent, session = "coordinator", coord
+            continue
+        msg = detail  # pick, nudge: the same session
+    return dict(log=state["log"], stop=stop, deleted=sorted(set(deleted)), pins=pins, asks_merged=merged,
+                minutes=(runner.now() - t0) / 60)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--model", required=True)
+    ap.add_argument("--judge-model", default="anthropic/claude-sonnet-5-5")
+    ap.add_argument("--kit-sha", default="HEAD")
+    ap.add_argument("--cap", type=float, default=10.0)
+    ap.add_argument("--hours", type=float, default=3.0)
+    ap.add_argument("--out")
+    ap.add_argument("--no-judge", action="store_true")
+    ap.add_argument("--dry")
+    ap.add_argument("--opencode")
+    ap.add_argument("--key-db", default=str(Path.home() / ".local/share/opencode/opencode.db"))
+    a = ap.parse_args()
+    root = Path(a.out or tempfile.mkdtemp(prefix="vibecode-trial-")).resolve()
+    home, proj = root / "home", root / "project"
+    proj.mkdir(parents=True, exist_ok=True)
+    key = None
+    if not a.dry and "anthropic/" in (a.model + a.judge_model) and not os.environ.get("ANTHROPIC_API_KEY"):
+        key = stored_key(a.key_db)
+    env = iso_env(home, key)
+    sha = rep.git(SKILL, "rev-parse", "--short", a.kit_sha).strip() or a.kit_sha
+    kit = kit_at(sha, root / "kit") if not a.dry else SKILL
+    work = load(kit / "templates/always/tools/work/role_data.py", "trial_role_data")
+    prices = work.load_prices(kit / "templates/always/tools/work/model-prices.json")
+    db = home / ".local/share/opencode/opencode.db"
+    if a.dry:
+        fake = load(Path(__file__).resolve().parent / "tests/trial_fake.py", "trial_fake").Fake(a.dry, proj, db, home)
+        runner = fake
+    else:
+        set_home(kit, home, proj, a.model, env)
+        shutil.rmtree(root / "kit")  # inside the trial's reach no longer: the install copied what it needs
+        runner = Real(opencode_exe(a.opencode), env, proj, a.model, db)
+    cost = lambda: sum(s["usd"] for s in rep.sessions(db, prices, work.price_session, work.model_of)) if db.is_file() else 0.0
+    print(f"trial: {root} (kit {sha}, {a.model}, cap ${a.cap:g}, {a.hours:g} h)", flush=True)
+    r = trial(a, runner, root, home, proj, db, cost)
+    f = rep.facts(db, proj, prices, work.price_session, work.model_of)
+    r.update(facts=f, model=a.model, kit=sha, cap=a.cap, judge_model=a.judge_model, root=root.as_posix(),
+             hidden=", ".join(hidden_copies(proj, home)))
+    if not a.no_judge and f["sessions"]:
+        brief = rep.judge_folder(root / "judge", db, proj, f, r["deleted"], r["stop"])
+        r.update(judge_run(a, root, brief, prices, work, runner))
+    (root / "trial-report.md").write_text(rep.render(r), encoding="utf-8")
+    print(f"report: {(root / 'trial-report.md').as_posix()}")
+    print(f"score: {rep.score((r.get('judge') or {}).get('items'))[0] if r.get('judge') else 'none'}; "
+          f"cost: ${f['usd']:.2f} + judge ${r.get('judge_usd', 0):.2f}; stop: {r['stop']}")
+
+
+def judge_run(a, root, brief, prices, work, runner):
+    """The judge in its own home and folder; its JSON answer and its $."""
+    jdir, jhome = root / "judge", root / "judge-home"
+    msg = brief + "\n\nThe folder you are in holds the files this brief names. Judge the trial now."
+    if a.dry:
+        text, usd = runner.judge(), 0.0
+    else:
+        conf = jhome / ".config/opencode"
+        conf.mkdir(parents=True, exist_ok=True)
+        (conf / "opencode.json").write_text(json.dumps({"autoupdate": False, "share": "disabled", "permission": {
+            "external_directory": {"*": "deny", f"{jdir.as_posix()}/**": "allow"}}}), encoding="utf-8")
+        env = iso_env(jhome, os.environ.get("ANTHROPIC_API_KEY") or stored_key(a.key_db))
+        r = subprocess.run([opencode_exe(a.opencode), "run", "--standalone", "--auto", "--format", "json",
+                            "-m", a.judge_model, msg], cwd=jdir, env=env, capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", timeout=3600)
+        (root / "judge.jsonl").write_text(r.stdout, encoding="utf-8")
+        text = st.last_words(st.turn_of(r.stdout))
+        jdb = jhome / ".local/share/opencode/opencode.db"
+        usd = sum(s["usd"] for s in rep.sessions(jdb, prices, work.price_session, work.model_of)) if jdb.is_file() else 0.0
+    j = rep.parse_judge(text)
+    return {"judge": j, "judge_usd": usd, "judge_error": "" if j else "the judge gave no json block: " + text[-300:]}
+
+
+if __name__ == "__main__":
+    main()
