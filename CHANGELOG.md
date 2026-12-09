@@ -14,6 +14,12 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   row or item number with no quoted screen words. A `file:line` in a spawn prompt no longer counts as a how: it is an
   input path. `flow.py note` refuses an empty text and starts a new line when the log's last one lacks its newline.
   `docs/workflow/tools.md` gains a "Spawning" section: the gate, `spawn_check.py`, `row_ledger.py` and these.
+- **The spawn gate's rules, in order:** `general`, `plan-yes`, `may`, `resume-cap`, `checkpoint`, `model-tier`,
+  `reviewer-limits` (`tools/work/role_gate.py` `RULES`). `resume-cap` refuses a resume of a role whose `budget`
+  sets `"cap_resume": true` once its session spent over `budget.run` in 7 days; the shipped `roles.json` sets it
+  on architect, product and designer. `model-tier` judges the model a call sends: `spawn-gate.js` now passes it as
+  `--model`. `roles.py gate --check` (`tools/work/spawn_gate_check.py`) fires one call through the plugin under
+  node and reads the registry: exit 1 with the fix when either setting is missing.
 - **A coordinator with no model pin.** `"pin_model": false` in a role's `agent` entry in `roles.json` makes
   `roles.py gen` write its agent file with no `model:` line, so the session keeps the model you opened it on. The
   role's `model` still feeds `roles.py show` and the cost tables. Unset, every role keeps its pin, as before. A test
@@ -107,6 +113,10 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 - **A missing setting refuses with the fix:** `flow.py prompt <ses_id>` with no OpenCode database (set
   `XDG_DATA_HOME`), `flow.py backlog-stale` with no backlog table (exit 2: set `FILE`, `HEAD`, `STATUS`), `lk.py test
   --pytest` with no pytest in the chosen python (exit 2), `precommit.py install` with a check missing (exit 1).
+- **`flow.py note` takes exactly `<TYPE> "<text>"`:** an extra word (`--at 06:25`) landed in the logged text; it is
+  now refused with the usage line (exit 2) before anything is written.
+- **`roles.py set <role> budget.cap_resume=false`** wrote the string `"false"`, which counts as on; `true` and
+  `false` are now written as JSON booleans.
 - **An agent file with a `{{...}}` left in its head is dropped by OpenCode without a word** (`model: {{M_COORD}}`:
   no `coordinator` in the agent list). The deploy now names such files with the `roles.py set <role> model=` fix.
 
@@ -147,6 +157,10 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
     `prune.py`, `cold.py`, `backlog_stale.py`, `restart_oc.py` and their `tools/work/tests/test_flow_*.py`;
     `flow.py restart-oc` needs no setting (`SCHEDULE` is optional). Each line of `docs/workflow/tools.md` names what
     to set and its check.
+11. Merge `.opencode/plugins/spawn-gate.js` (its `--model` line), `tools/work/role_gate.py`, `roles.py` and
+    `tools/work/tests/test_role_gate.py`; copy `tools/work/spawn_gate_check.py`; add `"cap_resume": true` to the
+    `budget` of architect, product and designer in `roles.json`. Check: `python3 -I -X utf8 tools/work/roles.py gate
+    --check` prints `gate check ok`. Team: merge `flow.py` and `tools/work/tests/test_flow.py`.
 
 ## v2.3.0
 
