@@ -711,7 +711,7 @@
     "coordinator": {
       "mode": "on",
       "model": "{{M_COORD}}",
-      "color": "#f5c518",
+      "color": "#9d7634",
       "when": "the owner's entry point; runs `roles.py may <role>` before every spawn",
       "budget": {
         "run": 60,

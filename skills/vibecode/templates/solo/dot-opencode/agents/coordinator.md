@@ -3,7 +3,7 @@
 description: "The coordinator by docs/workflow/coordinator.md: the owner's entry point; routes their words, keeps the backlog's order; never code"
 mode: primary
 model: {{M_COORD}}
-color: "#f5c518"
+color: "#9d7634"
 permissions:
   - {action: "skill", resource: "*", effect: deny}  # nothing here needs a skill (the list is ~4.9k tokens a request, measured)
   - {action: "execute", resource: "*", effect: deny}  # Code Mode; with it off its tools turn direct, so those go too
