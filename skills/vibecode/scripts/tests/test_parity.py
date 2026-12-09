@@ -24,6 +24,16 @@ PORTED = {
     ".opencode/plugins/relpath-guard.js": ("team-2",),  # .opencode/plugins/relpath-guard.ts
     "tools/work/relpath.mjs": ("team-2",),
     "tools/work/tests/test_relpath_guard.py": ("team-2",),
+    "tools/work/role_gate.py": ("solo", "team-2"),  # tools/coordinate/role_gate.py
+    "tools/work/tests/test_role_gate.py": ("solo", "team-2"),
+    "tools/work/spawn_check.py": ("solo", "team-2"),  # tools/coordinate/spawn_check.py
+    "tools/work/row_ledger.py": ("solo", "team-2"),  # tools/coordinate/row_ledger.py
+    "tools/work/lane-start.py": ("team-2",),  # tools/coordinate/lane-start.py
+    "tools/work/tests/test_lane_start.py": ("team-2",),
+    "tools/work/audit_prompts.py": ("solo", "team-2"),  # tools/coordinate/audit_prompts.py
+    "tools/work/tests/test_audit_prompts.py": ("solo", "team-2"),
+    # tools/coordinate/ledger.py: covered by `flow.py note` (team-2), the coordinator log's one clock-stamped writer;
+    # its test's cases are test_flow.py's test_the_log_line_never_joins_the_last_one
 }
 # The kit-port batches of EnIde's kit-parity plan (section 5, 2026-12-09): each id and the EnIde files it ports;
 # kit-port-flow also takes flow.py's two verbs no row named (section 7: the kit ships every adaptable tool)
@@ -53,12 +63,6 @@ NOT_PORTED = {
         "a `shell` automation runs it every 5 min; the kit's agents deny automation*, so a jobs.py job first"),
     "python_stub.py": ("kit-port-watch",
         "a WATCH for the Windows Store python.exe stub on PATH; coord-watch.py would need the WATCH"),
-    "lane-start.py": ("kit-port-spawn",
-        "may a lane start: reads the pass that groomed its row (.work/plan/<pass>/pass.md); ports with spawn_check.py"),
-    "ledger.py": ("kit-port-spawn",
-        "adds one clock-stamped line to the coordinator's ledger; ports with row_ledger.py, its row-number twin"),
-    "audit_prompts.py": ("kit-port-spawn",
-        "coord-audit's checks of EnIde's own prompt lessons (370, row 317)"),
     "cold.py": ("kit-port-flow",
         "rides on `flow.py prompt <ses_id>`; the kit's flow.py prompt takes a row id only"),
     "sessions.py": ("kit-port-flow",

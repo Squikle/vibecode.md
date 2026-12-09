@@ -8,6 +8,12 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### New
 
+- **The spawn path's checks.** `tools/work/lane-start.py <id>` (team) answers `START` or `WAIT` before a lane's spawn,
+  from the `**ROWS:**` and `**PLANNED:**` lines the product lead now writes in `pass.md`. `tools/work/audit_prompts.py`
+  gives `coord-audit.py` two checks: a role's brief with no `Brief:` closing line, and a text to the owner that names a
+  row or item number with no quoted screen words. A `file:line` in a spawn prompt no longer counts as a how: it is an
+  input path. `flow.py note` refuses an empty text and starts a new line when the log's last one lacks its newline.
+  `docs/workflow/tools.md` gains a "Spawning" section: the gate, `spawn_check.py`, `row_ledger.py` and these.
 - **A coordinator with no model pin.** `"pin_model": false` in a role's `agent` entry in `roles.json` makes
   `roles.py gen` write its agent file with no `model:` line, so the session keeps the model you opened it on. The
   role's `model` still feeds `roles.py show` and the cost tables. Unset, every role keeps its pin, as before. A test

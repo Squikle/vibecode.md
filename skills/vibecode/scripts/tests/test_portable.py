@@ -29,7 +29,7 @@ GROUPS = {
 HIT = re.compile("|".join(f"(?:{g})" for g in GROUPS.values()))
 
 ALLOWED = {
-    "CHANGELOG.md": 16,  # +2: relpath-guard, a Windows-only trap; +1: /digest's time `--windows`
+    "CHANGELOG.md": 19,  # +2: relpath-guard, a Windows-only trap; +1: /digest's time `--windows`; +3: the delete denies
     "docs/archive/optimizations-log.md": 9,
     "S/scripts/tests/test_opencode_load.py": 1,  # USERPROFILE beside HOME: the temp home on every OS
     "S/scripts/tests/test_first_message.py": 13,  # the delete commands the coordinator refuses or runs, both shells
