@@ -20,7 +20,7 @@ GATE = re.compile(r"\b(?:ready (?:after|once)|not started before|waits? (?:for|w
 PROSE = re.compile(r"^\*\*(?:On the board|Nothing visible|Under the hood)[^*]*:\*\* `([\w-]+)`(?: \([^)]*\))?: (.+)")
 # An old-shape merge's cause, after its table or line: `- **From** `<id>`: <refs>`
 OLD_FROM = re.compile(r"^- \*\*From\*\* `([\w-]+)`: (.+)$", re.M)
-ENTRY = re.compile(r"^### (\d{4}-\d\d-\d\d) (\d\d:\d\d) · ([\w-]+) · (\w+)\n((?:- .*\n?)*)", re.M)
+ENTRY = re.compile(r"^### (\d{4}-\d\d-\d\d) (\d\d:\d\d) · ([\w-]+) · (\w+)\n\n?((?:- .*\n?)*)", re.M)
 
 
 # A spec's Try: ONE line `**Try:** <one clause>` (`docs/PLANNING.md` section 4); `-` or a dash is none
@@ -164,7 +164,7 @@ def old_shape(need, text, orders, miss):
             "feats": [{**f, "source": "docs/ROADMAP.md#The plain view"}
                       for f in plain_view(text.get("docs/ROADMAP.md", ""), [list(rows)] + orders, miss)],
             "decisions": [{**d, "source": f"docs/DECISIONS.md#{d['area']}"} for d in decisions(need("docs/DECISIONS.md"), miss)],
-            "questions": questions(text.get("docs/QUESTIONS.md", ""), miss)}
+            "questions": questions(text["docs/QUESTIONS.md"], miss) if "docs/QUESTIONS.md" in text else []}
 
 
 def span(a, b, orders):
@@ -234,15 +234,15 @@ def _add(merged, bid, **kv):
 def merges(text, miss):
     """MERGES: the new `### date time · id · sha` entries, the old `### Since` tables of what merged, the `Built` tables.
     Returns (entries, merged id -> {what, try, date, theme, sha, from}, the Built tables' id orders)."""
-    entries, merged, orders = [], {}, []
+    entries, merged, orders, text = [], {}, [], text.replace("\r\n", "\n")     # a file written with CRLF reads alike
     for m in ENTRY.finditer(text):
         date, tm, bid, sha, body = m.groups()
         f = dict(re.findall(r"- \*\*(\w+):\*\* (.*)", body))
         entries.append({"date": date, "time": tm, "batch": bid, "sha": sha, "f": f, "src": m.group(0)})
         _add(merged, bid, what=f.get("What", ""), date=f"{date}T{tm}", sha=sha, version=f.get("Version"), **{"try": f.get("Try", ""), "from": f.get("From")})
-    for h in re.findall(r"^### \d{4}-\d\d-\d\d .*$", text, re.M):
-        if not re.match(r"### \S+ \d\d:\d\d · [\w-]+ · \w+$", h):
-            miss(f"MERGES header: {h[:70]}")
+    for m in re.finditer(r"^### \d{4}-\d\d-\d\d .*$", text, re.M):
+        if not re.match(r"### \S+ \d\d:\d\d · [\w-]+ · \w+$", m.group(0)):
+            miss(f"docs/MERGES.md:{text.count(chr(10), 0, m.start()) + 1}: not `### date time · id · sha`: {m.group(0)[:70]}")
     top = head = kind = None
     table, lines = [], text.splitlines()
     for n, l in enumerate(lines):

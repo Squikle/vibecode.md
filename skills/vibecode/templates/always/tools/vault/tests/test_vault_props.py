@@ -18,10 +18,12 @@ FILES = {
     "AGENTS.md": "# Agents\n\nRead the docs.\n",
     "docs/ARCHITECTURE.md": ARCH,
     "docs/architecture/api.md": "# Api\n\n| Part | Where | Runs |\n|---|---|---|\n| Routes | `api/routes.py` | it |\n",
-    "docs/BACKLOG.md": ("# Backlog\n\n| # | Batch | Status | What |\n|---|---|---|---|\n| 1 | `alpha` The first | open | a "
-                        "thing |\n| 2 | `beta` The second | open | another |\n"),
+    "docs/BACKLOG.md": ("# Backlog\n\n| # | Batch | Status | What |\n|---|---|---|---|\n| 1 | `alpha` The first | ready | a "
+                        "thing |\n| 2 | `beta` The second | ready | another |\n"),
     "docs/HANDOVER.md": "# Handover\n\nThe loop.\n",
-    "docs/QUESTIONS.md": "# Questions\n\nNone open.\n",
+    "docs/QUESTIONS.md": ("# Questions\n\n## Open questions\n\n| Question | Choice taken | Where to change it | Asked by |\n"
+                          "|---|---|---|---|\n\n## Known red and flaky tests\n\n| Test | Machine | State | Since | Owner batch |\n"
+                          "|---|---|---|---|---|\n"),
     "docs/MERGES.md": ("# Merges\n\n### 2026-01-02 10:00 · alpha · 185a7f18\n\n- **What:** a thing\n- **From:** `beta`, "
                        "`docs/QUESTIONS.md`, Owner 2026-11-21: \"make it so\"\n"),
 }
