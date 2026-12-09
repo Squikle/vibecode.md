@@ -80,6 +80,7 @@ class FirstRunNote(unittest.TestCase):
             self.assertEqual(rc, 0, out)
             self.assertLessEqual(len(out.rstrip("\n").encode()), 700, f"step {i}")
             self.assertIn(text, out, f"step {i}: the text is never cut")
+            self.assertNotRegex(out, r",\s*,", f"step {i}: a cut brief left its comma (r2 review, nit 8)")
         rc, out = run(p / "tools/work/tour.py", "done", cwd=p)
         self.assertIn("tour is over", out)
         self.assertFalse((p / ".work/first-run.md").exists())
@@ -117,6 +118,24 @@ class MainBranch(unittest.TestCase):
             text = doc.read_text(encoding="utf-8")
             self.assertIn("`git init -b main`", text, doc.name)
             self.assertNotIn("`git init`", text, doc.name)
+
+    def test_a_folder_in_no_repository_gets_one_on_main_and_one_inside_is_kept(self):
+        """kit-coord-fix r2 review, finding 2: deploy.py makes the repository itself, no model step."""
+        tmp = Path(tempfile.mkdtemp())
+        try:
+            (tmp / "a.json").write_text(json.dumps({"PROJECT": "demo", "SCALE": "solo", "VAULT": False}), "utf-8")
+            (tmp / "p").mkdir()
+            rc, out = run(DEPLOY, tmp / "p", tmp / "a.json")
+            self.assertEqual(rc, 0, out)
+            self.assertIn("git: `git init -b main` done", out)
+            self.assertTrue((tmp / "p/.git").is_dir(), out)
+            self.assertEqual((tmp / "p/.git/HEAD").read_text(encoding="utf-8").strip(), "ref: refs/heads/main")
+            rc, out = run(DEPLOY, tmp / "p/sub", tmp / "a.json")
+            self.assertEqual(rc, 0, out)
+            self.assertIn("git: kept: the folder is in the repository", out)
+            self.assertFalse((tmp / "p/sub/.git").exists(), out)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
 
 
 CARD = ".opencode/skills/this-project/SKILL.md"
