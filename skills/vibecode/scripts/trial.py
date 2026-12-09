@@ -19,7 +19,9 @@ Usage: python3 -I -X utf8 scripts/trial.py --model <provider/model> [--cap 10] [
 `--dry <script.json>`: no OpenCode and no model: each turn's reply, cost, tool calls and file changes come from the
 script (`scripts/tests/test_trial.py`), so the steering, the caps and the report are tested for nothing.
 A provider `anthropic` model with no `ANTHROPIC_API_KEY` reads the owner's stored key from their OpenCode database
-(`--key-db`); the key goes only into the trial's environment.
+(`--key-db`); the key goes only into the trial's environment. A `claude-agent/*` model (a subscription) takes no key:
+the owner's Claude Code login from `--claude-config` (default `~/.claude`) and their OpenCode login marker
+(`login_env`, `copy_login`); Claude Code writes its own state there (`.claude.json`, session logs).
 """
 import sys
 if sys.version_info < (3, 10):
@@ -64,6 +66,51 @@ def iso_env(home, key=None):
     if key:
         env["ANTHROPIC_API_KEY"] = key
     return env
+
+
+COMPAT_OFF = ("OPENCODE_DISABLE_CLAUDE_CODE_PROMPT", "OPENCODE_DISABLE_CLAUDE_CODE_SKILLS")
+
+
+def login_env(env, model, claude_dir):
+    """`claude-agent/*` (a subscription) reads the owner's Claude Code login from `claude_dir` (`CLAUDE_CONFIG_DIR`);
+    OpenCode's Claude Code compatibility is off, so the owner's own skills and CLAUDE.md never reach the trial. This
+    route never takes an API key: no fallback to one (Misha, 2026-12-09)."""
+    if model.split("/")[0] != "claude-agent":
+        return env
+    env = dict(env, CLAUDE_CONFIG_DIR=str(claude_dir), **{k: "1" for k in COMPAT_OFF})
+    env.pop("ANTHROPIC_API_KEY", None)
+    return env
+
+
+def copy_login(src_db, db, provider):
+    """The owner's `external` credential of `provider` into the trial's database: a marker that the provider's own
+    tool holds the login, no secret. False when the owner has none."""
+    try:
+        with sqlite3.connect(f"file:{Path(src_db).as_posix()}?mode=ro", uri=True) as c:
+            rows = c.execute("select label, value from credential where integration_id = ?", (provider,)).fetchall()
+    except sqlite3.Error:
+        return False
+    row = next(((l, v) for l, v in rows if json.loads(v).get("type") == "external"), None)
+    if not row:
+        return False
+    with sqlite3.connect(db) as c:
+        if not c.execute("select 1 from credential where integration_id = ?", (provider,)).fetchone():
+            now = int(time.time() * 1000)
+            c.execute("insert into credential (id, integration_id, label, value, active, time_created, time_updated)"
+                      " values (?, ?, ?, ?, 1, ?, ?)", (f"cred_trial_{provider}", provider, *row, now, now))
+    return True
+
+
+def ensure_model(exe, env, home, model, owner_db):
+    """OpenCode in `home` lists `model`, after the owner's login marker is copied in if it did not; else the trial
+    stops here (never on another route)."""
+    listed = lambda: model in subprocess.run([exe, "models", "--standalone"], cwd=home, env=env, capture_output=True,
+                                             text=True, encoding="utf-8", errors="replace", timeout=300).stdout.split()
+    if listed():
+        return
+    db = home / ".local/share/opencode/opencode.db"
+    if not (db.is_file() and copy_login(owner_db, db, model.split("/")[0]) and listed()):
+        raise SystemExit(f"{model} is not available in the trial's home ({home.as_posix()}): stopped, no fallback")
 
 
 def kit_at(sha, dst):
@@ -150,13 +197,13 @@ class Real:
     """`opencode run` in the trial's home; a turn is stopped when `poll()` names a reason."""
 
     def __init__(self, exe, env, proj, model, db):
-        self.exe, self.env, self.proj, self.model, self.db = exe, env, proj, model, db
+        self.cli, self.env, self.proj, self.model, self.db = exe, env, proj, model, db
 
     def now(self):
         return time.time()
 
     def run(self, agent, session, message, poll):
-        cmd = [self.exe, "run", "--standalone", "--auto", "--format", "json", "-m", self.model]
+        cmd = [self.cli, "run", "--standalone", "--auto", "--format", "json", "-m", self.model]
         cmd += (["--agent", agent] if agent else []) + (["-s", session] if session else []) + [message]
         p = subprocess.Popen(cmd, cwd=self.proj, env=self.env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                              text=True, encoding="utf-8", errors="replace")
@@ -259,14 +306,15 @@ def main():
     ap.add_argument("--dry")
     ap.add_argument("--opencode")
     ap.add_argument("--key-db", default=str(Path.home() / ".local/share/opencode/opencode.db"))
+    ap.add_argument("--claude-config", default=str(Path.home() / ".claude"))
     a = ap.parse_args()
     root = Path(a.out or tempfile.mkdtemp(prefix="vibecode-trial-")).resolve()
     home, proj = root / "home", root / "project"
     proj.mkdir(parents=True, exist_ok=True)
     key = None
-    if not a.dry and "anthropic/" in (a.model + a.judge_model) and not os.environ.get("ANTHROPIC_API_KEY"):
+    if not a.dry and a.model.startswith("anthropic/") and not os.environ.get("ANTHROPIC_API_KEY"):
         key = stored_key(a.key_db)
-    env = iso_env(home, key)
+    env = login_env(iso_env(home, key), a.model, a.claude_config)
     sha = rep.git(SKILL, "rev-parse", "--short", a.kit_sha).strip() or a.kit_sha
     kit = kit_at(sha, root / "kit") if not a.dry else SKILL
     work = load(kit / "templates/always/tools/work/role_data.py", "trial_role_data")
@@ -278,6 +326,7 @@ def main():
     else:
         set_home(kit, home, proj, a.model, env)
         shutil.rmtree(root / "kit")  # inside the trial's reach no longer: the install copied what it needs
+        ensure_model(opencode_exe(a.opencode), env, home, a.model, a.key_db)
         runner = Real(opencode_exe(a.opencode), env, proj, a.model, db)
     cost = lambda: sum(s["usd"] for s in rep.sessions(db, prices, work.price_session, work.model_of)) if db.is_file() else 0.0
     print(f"trial: {root} (kit {sha}, {a.model}, cap ${a.cap:g}, {a.hours:g} h)", flush=True)
@@ -305,7 +354,9 @@ def judge_run(a, root, brief, prices, work, runner):
         conf.mkdir(parents=True, exist_ok=True)
         (conf / "opencode.json").write_text(json.dumps({"autoupdate": False, "share": "disabled", "permission": {
             "external_directory": {"*": "deny", f"{jdir.as_posix()}/**": "allow"}}}), encoding="utf-8")
-        env = iso_env(jhome, os.environ.get("ANTHROPIC_API_KEY") or stored_key(a.key_db))
+        key = (os.environ.get("ANTHROPIC_API_KEY") or stored_key(a.key_db)) if a.judge_model.startswith("anthropic/") else None
+        env = login_env(iso_env(jhome, key), a.judge_model, a.claude_config)
+        ensure_model(opencode_exe(a.opencode), env, jhome, a.judge_model, a.key_db)
         r = subprocess.run([opencode_exe(a.opencode), "run", "--standalone", "--auto", "--format", "json",
                             "-m", a.judge_model, msg], cwd=jdir, env=env, capture_output=True, text=True,
                            encoding="utf-8", errors="replace", timeout=3600)
