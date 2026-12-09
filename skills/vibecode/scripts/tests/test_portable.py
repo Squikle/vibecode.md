@@ -43,6 +43,7 @@ ALLOWED = {
     "T/always/dot-opencode/agents/plan-review.md": 16,
     "T/always/dot-opencode/agents/pregroomer.md": 16,
     "T/always/dot-opencode/agents/product.md": 16,
+    "T/always/dot-opencode/plugins/spawn-gate.js": 1,  # python on win32, python3 elsewhere
     "T/always/gitattributes": 2,
     "T/always/tools/ci/autodeploy.py": 7,
     "T/always/tools/ci/gate.py": 16,

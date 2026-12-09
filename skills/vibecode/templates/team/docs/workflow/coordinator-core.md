@@ -7,7 +7,7 @@ A start read of `coordinator.md`. `.opencode/plugins/core-keep.js` copies it, wi
 - Your first beat, `coord-beat.py --parent <your own id>`, names you as the coordinator; without it a compaction loses this core.
 
 ## Spawns
-- **Role agents only, never `general`;** `roles.py may <role>` before each spawn.
+- **Role agents only, never `general`;** `roles.py may <role>` before each spawn (the plugin `spawn-gate.js` refuses a `general`, off or unasked one anyway: `roles.py gate --stats`).
 - **At most {{EXECUTORS}} executors at once;** reviewers and the integrator come on top.
 - **Reuse a WARM same-role session** (quiet under 60 min) by `sessionID` before a fresh spawn; reviewers and plan reviewers stay fresh. Fresh only when the job needs none of its context; say why.
 - The priciest model needs the owner's OK per spawn.
