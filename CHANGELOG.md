@@ -29,8 +29,35 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 - **One default Try.** `tools/work/cause.py` `try_in(batch, tree, main)`: the spec's `**Try:**`
   (`docs/specs/<id>.md`, then `done/`), else the newest report's Try it. `gate.py ship` and `merge-log.py` both ask
   it, so a spec-only Try ships (before, `gate.py ship` read the report only and refused `NO TRY`).
+- **Vault: Obsidian open during a build** (`tools/vault/vault_app.py`): the build writes
+  `.obsidian/snippets/wide-notes.css` once, enabled once, and reloads an Obsidian that has the vault open without
+  saving, through the Obsidian CLI; CLI off or the command missing, the hub's top says **Ctrl+P -> Reload app without
+  saving**. `vault_app.py check` shows what it sees. Tests: `test_vault_app.py`.
+- **Vault: batch properties** (`tools/vault/vault_props.py`): a batch note gets `from`, `areas`, `docs`, `files`,
+  `files_n`, `related` and `base`, read from `docs/MERGES.md`, `docs/ARCHITECTURE.md` and its land on main. Tests:
+  `test_vault_props.py`.
+- **Vault: dangling-link check** (`tools/vault/vault_links.py`): each build counts the wikilinks that name no note,
+  heading or view (`dangling` in the JSON line, `dangling: <note> -> <link>` on stderr); the exit code is unchanged.
+- **Now: done jobs and links** (`tools/vault/vault_landed.py`): a job is `done` once main holds its branch; a job
+  with no batch note links its spec or report; the header names the State section's date. `--repo` picks the repo.
+- **`tools/work/map.py`** gets its test (`test_map.py`): a file's outline, a folder's exports, `--find`.
+- **jobs.py:** its own `<prefix>jobs` session, create-before-delete sync, one first run per new job, alert pins and
+  pushes (`"push": false`: pin only), and the `flow-mine` job.
+- **kmap:** history anchors, header paths, built H1 ids, and `recall` over files that still exist.
 
 ### Changed or broken
+
+- **The doc readers moved** from `tools/kmap/kmap_parse.py` to `tools/vault/vault_parse.py` and `vault_text.py`
+  (kmap, the vault and `cause.py` share them). `deploy.py` ships the two with the vault off. `cause.py` imports
+  `spec_try` on first use; without `vault_parse.py` it prints one line naming the fix and reads the report's Try only.
+- **`Now.md` moved to `<vault>/live/Now.md`;** vaultify moves an older vault's root `Now.md` there once. `live/` is
+  git-ignored in the vault's own repo (`vault_git.IGNORE`).
+- **`vaultify.py` split** under 400 lines: the logs went to `vault_logs.py`, the git reads to `vault_source.py`.
+  Its JSON line adds `moved`, `dangling`, `settings_added` and `reload`.
+- **The vault hook** logs `dangling=<n>`, prints its one line on a dangling link too, and plans around another hook
+  tool's hooks by their mark (`hook.py print`).
+- **jobs.py refuses a prefix still holding `{{`** with the fix (set `prefix` in `tools/jobs/jobs.json` to your
+  project's name and a colon).
 
 - **New refusals,** each with nothing merged or written:
   - `integrate.py` `MAIN TREE CHANGED`: another session's staged change, or an unstaged one on a file the merge writes.
@@ -98,13 +125,22 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
    session`. At the top of a repository with parts, the same ask says NONE (or the repository's own rules).
 8. **Take these 5 together:** `tools/work/merge_text.py` (new), `tools/work/cause.py`, `tools/work/integrate.py`,
    `tools/work/merge-log.py` and `try_of` in `tools/ci/gate.py`. `integrate.py` and `merge-log.py` import `merge_text`
-   and `cause`; `cause.py` imports `tools/kmap/kmap_parse.py` (`spec_try`). One merged alone fails with `ImportError`;
+   and `cause`; `cause.py` imports `tools/vault/vault_parse.py` (`spec_try`, step 10). One merged alone fails with `ImportError`;
    `gate.py ship` with an old `cause.py`, or the reverse, fails with `TypeError` (`try_in` takes the tree now). Then
    their tests: `tools/work/tests/test_merge_text.py` (new), `test_cause.py`,
    `test_integrate_args.py`, `test_integrate_vault.py`, `test_merge_log.py`, `tools/ci/tests/test_gate.py`.
 9. Merge `docs/HANDOVER.md` steps 4 and 5 and the head of `docs/DECISIONS.md`. Team: merge step 2 and 5 of
    `docs/workflow/integrator-brief.md`, `docs/workflow/lane-more.md` section 4, `docs/workflow/coordinator-more.md`
    ("Decision numbers") and `tools/work/flow-templates/resume.md`.
+10. **Take kmap and the vault together:** copy `tools/vault/vault_parse.py` and `vault_text.py` (new) with
+    `tools/kmap/*.py` and `tools/work/cause.py`; an old kmap with the new readers, or the reverse, fails with
+    `ImportError`. Then the vault: `vaultify.py`, `vault_logs.py`, `vault_source.py`, `vault_links.py`,
+    `vault_landed.py`, `vault_props.py`, `vault_app.py`, `vault_now.py`, `vault_git.py`, `hook.py`, the README and
+    `tools/vault/tests/`. Run `python3 -I -X utf8 tools/vault/hook.py install` again (it rewrites ours), add `live/` to
+    `<vault>/.gitignore`, then build once: `python3 -I -X utf8 tools/vault/vaultify.py` prints `"misses": 0`.
+11. Merge `tools/jobs/jobs.py` and `jobs.json` (keep your `prefix`), then `python3 -I -X utf8 tools/jobs/jobs.py sync`
+    to see the plan and `sync --apply` to make it. Copy `tools/work/tests/test_map.py`.
+12. Merge the kmap, map, jobs and vault lines of `docs/workflow/tools.md`.
 
 ## v2.3.0
 
