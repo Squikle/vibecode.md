@@ -92,7 +92,8 @@ class Flow(Repo):
         old = Path.cwd()
         os.chdir(self.tree)
         try:
-            for argv, said in ((["note"], "flow.py note <TYPE>"), (["status"], ""), (["prompt", "nonsense", "ui-fix"],
+            for argv, said in ((["note"], "flow.py note <TYPE>"), (["note", "MERGE", "x", "--at", "06:25"],
+                               "one quoted text"), (["status"], ""), (["prompt", "nonsense", "ui-fix"],
                                "flow.py prompt lane|"), (["prompt", "ses_x", "--warm"], "flow.py prompt <ses_id>"),
                                (["broadcast"], "flow.py broadcast"), (["sessions", "--bogus"], "flow.py sessions"),
                                (["prune", "--bogus"], "flow.py prune"), (["backlog-stale", "--days", "x"], "--days"),
@@ -103,6 +104,7 @@ class Flow(Repo):
                         code = flow.main(argv)
                     self.assertEqual(code, 2 if said else 0)
                     self.assertIn(said, err.getvalue())
+            self.assertFalse((self.work / "coordinator-log.md").exists())  # a refused note wrote nothing
         finally:
             os.chdir(old)
 

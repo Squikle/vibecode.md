@@ -4,7 +4,8 @@ filled from git and `.work`, never from memory.
 
 python3 -I -X utf8 tools/work/flow.py <verb> ...
   note <TYPE> "<text>"                 one log line in `.work/coordinator-log.md`, stamped by the clock:
-                                       `YYYY-MM-DD hh:mm TYPE text` (TYPE a verb: SPAWN, VERDICT, MERGED...)
+                                       `YYYY-MM-DD hh:mm TYPE text` (TYPE a verb: SPAWN, VERDICT, MERGED...); any
+                                       other argument is refused (exit 2) before anything is written
   status [id]                          one line per in-flight branch (a worktree's, not in main, a commit in the last
                                        48 h unless named): head, gate, its newest session
   prompt lane|review|integrate|resume <id> [sha] [--focus "<text>"]
@@ -292,10 +293,10 @@ def main(argv: list[str]) -> int:
         focus, rest = rest[i + 1], rest[:i] + rest[i + 2:]
     work = main_work(repo)
     if verb == "note":
-        if len(rest) < 2:
-            print('usage: flow.py note <TYPE> "<text>"', file=sys.stderr)
+        if len(rest) != 2:  # an extra word (`--at 06:25`) would land in the text: refused before anything is written
+            print('usage: flow.py note <TYPE> "<text>"  (one quoted text; the time is the clock\'s)', file=sys.stderr)
             return 2
-        print(note(rest[0], " ".join(rest[1:]), work))
+        print(note(rest[0], rest[1], work))
         return 0
     if verb == "status":
         rows = status(repo, work, rest[0] if rest else "")
