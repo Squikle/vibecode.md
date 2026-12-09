@@ -15,8 +15,11 @@ step 4. The project's own rules win over this file.
 
 1. **Where you are:** list the session's folder (top level) and its git top.
    - A set-up project: `tools/work/roles.json` or an `AGENTS.md` that names a coordinator brief. Step 3.
-   - Parts: `.vibecode/<part>/` folders holding `tools/work/roles.json`. One: work in it (each command runs there).
-     Several: the one the message names, else ask which in one question. Step 3.
+   - Parts: `.vibecode/<part>/` folders holding `tools/work/roles.json`, this session started above them. OpenCode
+     loads a part's agents, commands, plugins (core-keep among them) and `AGENTS.md` only in a session started in
+     that part's folder, so this one has none of them. Say so first, with the restart line: `cd .vibecode/<part>`,
+     then `opencode` (the part the message names, else one line per part). Skip steps 2 and 3; step 4 only for
+     what needs no kit role (a question): no spawn, no merge, no write in the part.
    - Nothing set up (an empty folder, or code with no kit): step 2.
 2. **Nothing set up: set it up yourself;** the owner never runs init. Load the skill `vibecode` and follow it in this
    folder, with the first message as the idea when it describes one (an answer the message gives is not asked
