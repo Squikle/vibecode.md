@@ -29,7 +29,7 @@ GROUPS = {
 HIT = re.compile("|".join(f"(?:{g})" for g in GROUPS.values()))
 
 ALLOWED = {
-    "CHANGELOG.md": 13,
+    "CHANGELOG.md": 15,  # +2: relpath-guard, a Windows-only trap
     "docs/archive/optimizations-log.md": 9,
     "README.md": 6,  # +2: Install's Windows lines (the pwsh heading, its Test-Path), beside the macOS ones
     "S/knowledge-and-roles.md": 3,
@@ -107,6 +107,9 @@ ALLOWED = {
     "T/team/tools/work/lane.py": 4,
     "T/team/tools/work/mine.py": 1,                # a session path on a Windows drive, cut like a POSIX one
     "T/team/tools/work/tests/test_mine.py": 7,     # those Windows paths and a PowerShell command, as sessions hold them
+    "T/team/dot-opencode/plugins/relpath-guard.js": 1,  # relpath-guard: a Windows-only trap (.NET reads a relative
+    "T/team/tools/work/relpath.mjs": 6,                 # path against the process folder); its matcher and its
+    "T/team/tools/work/tests/test_relpath_guard.py": 13,  # 25 cases are Windows paths by nature
 }
 
 
