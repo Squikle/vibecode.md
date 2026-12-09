@@ -6,10 +6,11 @@ python3 -I -X utf8 tools/vault/vaultify.py [--vault <dir>] --resolve <path>   (a
 
 Reads only git (`git archive <rev> docs AGENTS.md`); `--src <dir>` reads a plain folder instead (tests). Writes only under
 the vault (default `<main tree>/.work/vault`, git-ignored) and `vault-alert.json` next to it: `docs/**` mirrored, one note
-per batch (`batches/`), decision (`decisions/`), open question and known red (`questions/`) and merge (`merges/`), the hub
-`index.md`, `live/Now.md` once as a stub (`vault_now.py` writes it; never in the manifest, never deleted), and
-`.vaultify/manifest.json` (path -> hash of what it last wrote or merged), `base/` and `conflicts/` (vault_merge.py) and
-`build.json` (the rev and the hash of this folder's scripts: `--if-changed` exits at once when both match). A file is
+per batch (`batches/`; its cause, areas, files and report part: `vault_props.py`), decision (`decisions/`), open
+question and known red (`questions/`) and merge (`merges/`), the hub `index.md`, `live/Now.md` once as a stub
+(`vault_now.py` writes it; never in the manifest, never deleted), `.obsidian/snippets/wide-notes.css` once
+(`vault_app.py`, which then reloads an Obsidian open on the vault without saving), and `.vaultify/manifest.json` (path
+-> hash of what it last wrote or merged), `base/` and `conflicts/` (vault_merge.py) and `build.json` (the rev and the hash of this folder's scripts: `--if-changed` exits at once when both match). A file is
 rewritten only when its bytes change (the `rev:` line and the hub's build time aside); one you edited since gets the new
 docs by a 3-way merge, or is a conflict: left as it is, parked, counted, shown at the hub's top and in the alert.
 Parsed shapes are the template's: the tables of BACKLOG, DECISIONS and QUESTIONS, MERGES' `### date · batch · sha`
