@@ -67,6 +67,7 @@ ALLOWED = {
     "T/always/tools/vault/README.md": 1,
     "T/always/tools/vault/tests/test_vault_now.py": 1,
     "T/always/tools/vault/vault_git.py": 2,
+    "T/always/tools/vault/vault_landed.py": 1,
     "T/always/tools/vault/vault_merge.py": 2,
     "T/always/tools/vault/vault_now.py": 4,
     "T/always/tools/vault/vault_source.py": 1,
