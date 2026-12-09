@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+"""The critical systems' heartbeats: `beat` at the end of every run, `alerts` for each one stale or missing. The
+registry is the optional `tools/work/critical.json` = {"systems": [{"name", "max_min", "restart", "os"?: [...]}]}; no
+file: no systems, no ALERT. Its twin for the plugin is `alive.mjs` (the same lines, `tests/test_alive.py`).
+
+python3 -I -X utf8 tools/work/alive.py [--work <main tree>/.work]   (the lines, or `OK hh:mm`)
+"""
+from __future__ import annotations
+
+import sys
+if sys.version_info < (3, 10):
+    print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
+    sys.exit(2)
+
+import importlib.util
+import json
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+ALIVE = Path("watch") / "alive"  # under the main tree's .work
+USAGE = "usage: alive.py [--work <main tree>/.work]"
+
+
+def systems(root: Path = ROOT, platform: str = sys.platform) -> list[dict]:
+    """[{name, max_min, restart}] for this platform; [] when the registry is not there."""
+    try:
+        reg = json.loads((Path(root) / "tools" / "work" / "critical.json").read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return []
+    return [s for s in reg.get("systems") or [] if not s.get("os") or platform in s["os"]]
+
+
+def beat(work, name: str) -> None:
+    """The heartbeat: `<work>/watch/alive/<name>`, its time the run's end. Never raises (a run's beat is no failure)."""
+    p = Path(work) / ALIVE / name
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(time.strftime("%Y-%m-%dT%H:%M:%S") + "\n", encoding="utf-8")
+    except OSError as e:
+        print(f"alive: no beat for {name} ({e})", file=sys.stderr)
+
+
+def ago(minutes_: int) -> str:
+    return f"{minutes_} min" if minutes_ < 120 else f"{minutes_ // 60} h {minutes_ % 60} min"
+
+
+def alerts(work, now: float, root: Path = ROOT, platform: str = sys.platform, skip=()) -> list[str]:
+    """One `ALERT critical off` line per system whose beat is older than its max age or missing; `now` in seconds.
+    `skip`: the caller's own name (a watchdog that beats after it prints never reports itself)."""
+    try:
+        known = systems(root, platform)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+        return [f"ALERT critical off: the registry tools/work/critical.json can't be read ({e})"]
+    out = []
+    for s in known:
+        if s["name"] in skip:
+            continue
+        try:
+            age = int((now - (Path(work) / ALIVE / s["name"]).stat().st_mtime) // 60)
+        except OSError:
+            out.append(f"ALERT critical off: {s['name']}, no beat yet; restart: {s['restart']}")
+            continue
+        if age > s["max_min"]:
+            out.append(f"ALERT critical off: {s['name']}, last beat {ago(age)} ago; restart: {s['restart']}")
+    return out
+
+
+def main_work() -> Path:
+    """`coord-beat.py`'s reading of "the main tree's .work"."""
+    spec = importlib.util.spec_from_file_location("coord_beat", HERE / "coord-beat.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.main_work()
+
+
+def main(argv: list[str]) -> int:
+    if argv and (argv[0] != "--work" or len(argv) != 2):
+        print(USAGE, file=sys.stderr)
+        return 2
+    work = Path(argv[1]) if argv else main_work()
+    now = time.time()
+    print("\n".join(alerts(work, now)) or f"OK {time.strftime('%H:%M', time.localtime(now))}")
+    return 0
+
+
+if __name__ == "__main__":
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.exit(main(sys.argv[1:]))

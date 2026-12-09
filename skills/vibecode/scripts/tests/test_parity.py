@@ -23,11 +23,14 @@ PORTED = {
     ".opencode/plugins/relpath-guard.js": ("team-2",),  # .opencode/plugins/relpath-guard.ts
     "tools/work/relpath.mjs": ("team-2",),
     "tools/work/tests/test_relpath_guard.py": ("team-2",),
+    "tools/work/alive.py": ("team-2",),  # tools/coordinate/alive.py, the registry's `jobs` part cut
+    "tools/work/tests/test_alive.py": ("team-2",),
+    "tools/work/guards_owed.py": ("team-2",),  # tools/coordinate/guards_owed.py, on guard-debt.py's lessons
+    "tools/work/python_stub.py": ("team-2",),  # tools/coordinate/python_stub.py
+    "tools/work/tests/test_guards_owed.py": ("team-2",),
 }
 # EnIde file: (row, why the kit has none yet)
 NOT_PORTED = {
-    "guards_owed.py": ("kit-flow-more",
-                      "the owed-guard sweep; the kit's coord-audit.py check_lessons already flags a lesson with no guard"),
     "ready_check.py": ("kit-flow-more", "needs merge_text.py and EnIde's gate records (.work/ci/<sha8>.json)"),
     "merge_text.py": ("kit-flow-more",
                      "EnIde's integrate.py split at 400 lines; the kit's is 171, split when ready_check.py comes"),
@@ -37,16 +40,12 @@ NOT_PORTED = {
     "prune.py": ("kit-flow-more", "`--yes` removes worktrees, over sessions.py: ports after it"),
     "ready.py": ("kit-flow-more",
                 "a READY no reviewer took, read from the coordinator's children: ports with sessions.py"),
-    "alive.py": ("kit-flow-more",
-                "the Python `beat` of a run; the kit ships the plugin side only (alive.mjs, alive-alarm.js)"),
     "eta.py": ("kit-flow-more", "portable, not built in kit-coord-fix (cut to its 4 gaps)"),
     "ledger.py": ("kit-flow-more", "portable, not built in kit-coord-fix (cut to its 4 gaps)"),
     "lane-start.py": ("kit-flow-more", "portable, not built in kit-coord-fix (cut to its 4 gaps)"),
     "backlog_stale.py": ("kit-flow-more", "portable, not built in kit-coord-fix (cut to its 4 gaps)"),
     "watchdog.py": ("kit-flow-more",
                    "a `shell` automation runs it every 5 min; the kit's agents deny automation*, so a jobs.py job first"),
-    "python_stub.py": ("kit-flow-more",
-                      "a WATCH for the Windows Store python.exe stub on PATH; coord-watch.py would need the WATCH"),
     "audit_prompts.py": ("kit-docs-hook", "coord-audit's checks of EnIde's own prompt lessons (370, row 317)"),
     "precommit.py": ("kit-docs-hook", "portable, not built in kit-coord-fix (cut to its 4 gaps)"),
     "vault_landed.py": ("kit-docs-hook", "portable, not built in kit-coord-fix (cut to its 4 gaps)"),
