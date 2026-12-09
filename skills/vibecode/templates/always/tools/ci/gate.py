@@ -1046,7 +1046,8 @@ def details(r: dict) -> list[str]:
             lines.append(f"  WIDE {p['name']}: {p['wide']}; first pass {p['attempts'][0]['log']}")
         for item in p.get("new", []):
             alone = f", alone {item['alone']}" if item.get("alone") else ""
-            lines.append(f"  NEW {p['name']} {item['id']}{alone}: {item['error']} (log {p['log']})")
+            before = f" [{item['seen']}]" if item.get("seen") else ""  # the red history (`mark_seen`)
+            lines.append(f"  NEW {p['name']} {item['id']}{alone}: {item['error']}{before} (log {p['log']})")
     return lines
 
 
@@ -1214,13 +1215,14 @@ def do_run(config: dict, plan: dict, keep: bool, queue: bool = False, name: str 
                     check_stop()
                     parts.append(run_part(p, config, tree, logs, sha))
                 rerun(parts, plan["parts"], config, tree, logs, sha, load_known())
+                mark_seen(config, sha, parts)
         except Stopped as e:
             stopped = str(e)
         finally:
             if not keep:
                 remove(tree)
     flaky = [{"part": p["name"], "id": i} for p in parts for i in p.get("new_flaky", [])]
-    result = {"sha": sha, "verdict": "STOPPED" if stopped else verdict(parts),
+    result = {"sha": sha, "at": round(time.time()), "verdict": "STOPPED" if stopped else verdict(parts),
               "seconds": round(time.monotonic() - started), "mode": plan["mode"],
               "base": plan["base"], "options": plan["options"], "parts": parts, "skipped": plan["skipped"],
               "new_flaky": flaky, "shipped": {}, "logs": str(logs.relative_to(config["main"])).replace("\\", "/") + "/",
@@ -1264,6 +1266,98 @@ def history(config: dict, r: dict) -> None:
             f.write((HISTORY if f.tell() == 0 else "") + text)
     except (OSError, KeyError, TypeError) as e:
         say(f"gate history not written: {e}")
+
+
+# ---------------------------------------------------------------- the red history
+# Per (part, test id): the gates it was red in and NEW in, the first sha it was NEW at, derived from the per-sha
+# results `.work/ci/<sha8>.json` the gate already writes: no file of its own, none rewritten by many gates. A NEW
+# line says `NEW in 5 gates since 3c5a6ad0`, so a red found again at every retry reads apart from a fresh one. Why
+# (the source project): 65 of 83 NEW reds of three parts were NEW in an earlier gate too, and nothing said so. A sha
+# counts once (a rerun overwrites its file); gates are ordered by the result's `at` (its end), never the file's
+# time, which `ship` moves when it writes `shipped`. A reader: it judges nothing.
+
+GATE_JSON = re.compile(r"^[0-9a-f]{8}\.json$")  # `<sha8>.json`: never `.only`, `machine.json` or the rest
+
+
+def gates(folder: Path) -> list[dict]:
+    """The gates' results in `folder`, oldest first by `at` (the file's time for a result with none); a file not read
+    or not a gate's (no `sha` or `parts`) is left out."""
+    out = []
+    for path in Path(folder).glob("*.json"):
+        if not GATE_JSON.match(path.name):
+            continue
+        try:
+            data, written = json.loads(path.read_text(encoding="utf-8")), path.stat().st_mtime
+        except (OSError, ValueError):
+            continue
+        if isinstance(data, dict) and data.get("sha") and isinstance(data.get("parts"), list):
+            at = data.get("at")
+            out.append({**data, "at": at if isinstance(at, (int, float)) and not isinstance(at, bool) else written})
+    return sorted(out, key=lambda g: (g["at"], g["sha"]))
+
+
+def red_history(results: list[dict], skip: str = "") -> dict[tuple[str, str], dict]:
+    """Per `(part, id)`: `red` (the gates it was red in, known or not), `new` (those it was NEW in), `first` (the sha8
+    of its first NEW gate, "" if never), `last`, `shas` (its red gates' sha8s, oldest first). `skip`: a sha (8
+    characters at least) left out, the gate judged now."""
+    if skip and len(skip) < 8:  # a shorter prefix would skip many gates
+        raise ValueError(f"skip {skip!r}: give at least 8 characters of the sha")
+    out: dict[tuple[str, str], dict] = {}
+    for result in results:
+        sha = result["sha"][:8]
+        if skip and result["sha"].startswith(skip[:8]):
+            continue
+        for part in result["parts"]:
+            new = {i["id"] for i in part.get("new", []) if isinstance(i, dict) and i.get("id")}
+            items = {i["id"]: i for i in [*part.get("reds", []), *part.get("new", [])] if isinstance(i, dict) and i.get("id")}
+            for test in sorted(items):
+                h = out.setdefault((part["name"], test), {"part": part["name"], "id": test, "red": 0, "new": 0,
+                                                          "first": "", "last": "", "shas": [],
+                                                          "file": items[test].get("file", ""),
+                                                          "classname": items[test].get("classname", "")})
+                h.update(red=h["red"] + 1, last=sha, shas=[*h["shas"], sha])
+                if test in new:
+                    h.update(new=h["new"] + 1, first=h["first"] or sha)
+    return out
+
+
+def seen(hist: dict, part: str, test: str) -> str:
+    """A NEW red's words: `NEW in 5 gates since 3c5a6ad0`, `red in 2 gates, never NEW` (known there), or "" for a
+    red no earlier gate had."""
+    h = hist.get((part, test))
+    if not h:
+        return ""
+    if h["new"]:
+        return f"NEW in {h['new']} gate{'s' if h['new'] > 1 else ''} since {h['first']}"
+    return f"red in {h['red']} gate{'s' if h['red'] > 1 else ''}, never NEW"
+
+
+def hot(hist: dict, part: str | None = None, least: int = 1, within: set[str] | None = None) -> list[str]:
+    """The ids red in at least `least` gates (of `part`, or any), most gates first; `within`: only those red in one of
+    these sha8s (`recent`)."""
+    rows = [h for h in hist.values() if (part is None or h["part"] == part) and h["red"] >= least
+            and (within is None or within & set(h["shas"]))]
+    return [h["id"] for h in sorted(rows, key=lambda h: (-h["red"], -h["new"], h["id"]))]
+
+
+def recent(results: list[dict], last: int) -> set[str]:
+    """The sha8s of the last `last` gates (`gates` order: oldest first)."""
+    return {g["sha"][:8] for g in results[-last:]} if last > 0 else set()
+
+
+def mark_seen(config: dict, sha: str, parts: list[dict]) -> None:
+    """Each NEW red's `seen` words from the earlier gates (this sha's own result left out). Never fails the gate."""
+    if not any(p.get("new") for p in parts):
+        return
+    try:
+        hist = red_history(gates(out_dir(config)), skip=sha)
+    except (OSError, KeyError, TypeError, ValueError) as e:
+        say(f"red history not read: {e}")
+        return
+    for p in parts:
+        for item in p.get("new", []):
+            if words := seen(hist, p["name"], item["id"]):
+                item["seen"] = words
 
 
 # ---------------------------------------------------------------- ship

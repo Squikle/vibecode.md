@@ -616,6 +616,53 @@ class Fold(Base):
                 self.assertEqual(gate.part_text(part), want)
 
 
+class RedHistory(Base):
+    """The red history read from the per-sha results: a NEW line says how often it was red and NEW before."""
+
+    def result(self, sha: str, at, reds=(), new=(), name: str | None = None) -> None:
+        folder = self.main / ".work" / "ci"
+        folder.mkdir(parents=True, exist_ok=True)
+        part = {"name": "unit", "reds": [{"id": r} for r in [*reds, *new]], "new": [{"id": r} for r in new]}
+        body = {"sha": sha, "parts": [part], **({"at": at} if at is not None else {})}
+        (folder / (name or f"{sha[:8]}.json")).write_text(json.dumps(body), encoding="utf-8")
+
+    def test_gates_order_and_what_counts(self):
+        self.result("b" * 40, 200, new=["t::a"])
+        self.result("a" * 40, 100, new=["t::a", "t::b"])
+        self.result("c" * 40, 300, reds=["t::a", "t::c"])
+        self.result("d" * 40, 50, new=["t::x"], name="dddddddd.only.json")  # a lane's run: never a gate
+        (self.main / ".work" / "ci" / "eeeeeeee.json").write_text("{not json", encoding="utf-8")
+        (self.main / ".work" / "ci" / "ffffffff.json").write_text('{"sha": "f"}', encoding="utf-8")
+        results = gate.gates(self.main / ".work" / "ci")
+        self.assertEqual([g["sha"][:8] for g in results], ["aaaaaaaa", "bbbbbbbb", "cccccccc"])
+        hist = gate.red_history(results)
+        for test, want in (("t::a", "NEW in 2 gates since aaaaaaaa"), ("t::b", "NEW in 1 gate since aaaaaaaa"),
+                           ("t::c", "red in 1 gate, never NEW"), ("t::z", "")):
+            with self.subTest(test):
+                self.assertEqual(gate.seen(hist, "unit", test), want)
+        self.assertEqual(hist[("unit", "t::a")]["shas"], ["aaaaaaaa", "bbbbbbbb", "cccccccc"])
+        self.assertEqual(gate.hot(hist, "unit"), ["t::a", "t::b", "t::c"])
+        self.assertEqual(gate.hot(hist, "unit", within=gate.recent(results, 1)), ["t::a", "t::c"])
+        self.assertEqual(gate.red_history(results, skip="c" * 8)[("unit", "t::a")]["red"], 2)
+        with self.assertRaises(ValueError):
+            gate.red_history(results, skip="cccc")
+
+    def test_a_result_with_no_at_sorts_by_its_file_time(self):
+        self.result("a" * 40, None, new=["t::a"])
+        os.utime(self.main / ".work" / "ci" / "aaaaaaaa.json", (10, 10))
+        self.result("b" * 40, 5, new=["t::a"])
+        self.assertEqual([g["sha"][:8] for g in gate.gates(self.main / ".work" / "ci")], ["bbbbbbbb", "aaaaaaaa"])
+
+    def test_the_new_line_says_it_and_the_gate_itself_is_left_out(self):
+        self.result("a" * 40, 100, new=["t::a"])
+        self.result("c" * 40, 200, new=["t::a", "t::b"])  # the sha judged now: its old result does not count
+        parts = [{"name": "unit", "log": "u.log", "new": [{"id": "t::a", "error": "boom"}, {"id": "t::b", "error": "x"}]}]
+        gate.mark_seen(self.config, "c" * 40, parts)
+        lines = gate.details({"parts": parts})
+        self.assertIn("  NEW unit t::a: boom [NEW in 1 gate since aaaaaaaa] (log u.log)", lines)
+        self.assertIn("  NEW unit t::b: x (log u.log)", lines)
+
+
 class TryOf(Base):
     def test_the_ships_try_is_the_specs_then_the_reports(self):
         tools, tree = Path(SPEC.origin).resolve().parents[1], self.main / "tree"

@@ -44,6 +44,8 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 - **`gate.py wait <sha> [--only]`:** silent while a gate of the sha lives, then its lines (at most 15) and its exit,
   one call instead of a sleep loop; `DEAD`/`NONE` exit 1. The `RUNNING` refusal of a second `run` names it.
+- **The red history on each NEW line** (`gate.py` `red_history`): `[NEW in 5 gates since 3c5a6ad0]` or `[red in 2
+  gates, never NEW]`, read from the gates' own `.work/ci/<sha8>.json` (each now holds its end time `at`). Nothing to set.
 - **One red per test id** (`gate.py` `fold`): an id failing twice in a run (two projects or browsers, a loop) is one
   red, rerun and judged once, `tests: 2` in the json; the line's `known`/`alone`/`waited`/`new` count failed tests,
   so they add up to the part's reds. Before, each failure was its own red and its own runs alone.
