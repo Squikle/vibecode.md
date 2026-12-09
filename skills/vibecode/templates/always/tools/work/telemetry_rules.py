@@ -1,8 +1,9 @@
-"""The rules of `tools/coordinate/role-telemetry.py`: what one tool call is (`classify()`), and the shell parsing they
+"""The rules of `tools/work/role-telemetry.py`: what one tool call is (`classify()`), and the shell parsing they
 share with `telemetry_sessions.py`. A rule matches one command of a shell line and names it; a line is REPLACEABLE
-only when every lookup command in it matches a rule, else MIXED (row 352, `telemetry-precise`). A command is a
+only when every lookup command in it matches a rule, else MIXED. A command is a
 pipeline: split on `;`, newlines, `&&` and `||` outside quotes; a `{...}` block stays inside its command (a loop is
 one command, its body none of its own) and a here-string's body is dropped."""
+import functools
 import re
 
 SEGMENT = re.compile(r"[;\n]|\|(?!\|)|&&")
@@ -27,12 +28,11 @@ REV = re.compile(r"(?:[0-9a-f]{6,40}|HEAD|@|(?:origin/)?[\w-]+|\$\w+)(?:[~^]\d*)
 STATS = {"--stat", "--name-only", "--shortstat", "--name-status", "--numstat", "--dirstat"}
 DEF = re.compile(r"\^?\s*(?:export\s+(?:default\s+)?(?:async\s+)?(?:function\*?|const|class|interface|type|enum)|"
                  r"(?:async\s+)?(?:function\*?|def|class|interface))\s+[\w$]+\s*(?:\\b|\\?\()?", re.I)
-WIDE = {"", ".", "web", "api", "web/src", "api/src"}           # code-def-grep: no path narrower than these
 SWEEPS = {"docs", "docs/specs"}                                 # docs-grep: a sweep of these, not one named doc
-SEARCHED = re.compile(r"(^|[\\/])docs[\\/](DECISIONS|DESIGN|QUESTIONS|ROADMAP|roadmap-themes|MEASUREMENTS|MERGES)\.md$", re.I)
+SEARCHED = re.compile(r"(^|[\\/])docs[\\/](DECISIONS|QUESTIONS|ROADMAP|MEASUREMENTS|MERGES)\.md$", re.I)
 RANGE = re.compile(r"-(tail|totalcount|head|first|last|skip|index)\b|\bselect(-object)?\b", re.I)
 OWN = re.compile(r"/scratchpad/|/opencode/shell/.*\.out$", re.I)
-OWN_MAX = 12000      # chars of a whole read of a session's own saved output (rule 9)
+OWN_MAX = 12000      # chars of a whole read of a session's own saved output
 ROLE_TOOL = re.compile(r"\b(python3?|py|pwsh|powershell|bash|sh|node)(\.exe)?\b[^|;\n]*?\btools[\\/][\w./\\-]+\."
                        r"(py|ps1|sh|mjs|js)\b|(^|[;&|]\s*)\.?[\\/]?tools[\\/][\w./\\-]+\.(ps1|sh)\b", re.I)
 ADHOC = re.compile(r"@['\"]\s*\n[\s\S]*['\"]@\s*\|\s*(python3?|node|pwsh)|\b(python3?|py)(\.exe)?\s+(-I\s+)?"
@@ -66,10 +66,24 @@ def commands(cmd):
     return out
 
 
+@functools.cache
+def checkout():
+    """A path's checkout prefix: the main tree's folder `<name>/` or a worktree's `<name>-wt/<branch>/`."""
+    import role_data  # its folder: the one `tools/work/` sits in
+    name = re.escape(role_data.main_work(role_data.HERE.parents[1]).parent.name)
+    return re.compile(rf"^(?:[a-z]:)?/(?:.*/)?{name}(?:-wt/[^/]+)?/", re.I)
+
+
+def wide(p):
+    """code-def-grep: a path no narrower than a top folder or its source root (`src`, `app/src`): two parts at most,
+    none of them a file."""
+    return p in ("", ".") or (p.count("/") <= 1 and "." not in p.rsplit("/", 1)[-1])
+
+
 def path_of(p):
     """A path operand as the repository sees it: `/`, no quotes, no worktree prefix, no trailing glob or `/`."""
     p = re.sub(r"^\$\w+/", "", p.strip("'\"").replace("\\", "/"))
-    p = re.sub(r"^(?:[a-z]:)?/(?:.*/)?EnIde(?:-wt/[^/]+)?/", "", p, flags=re.I)
+    p = checkout().sub("", p)
     return re.sub(r"(/\*[^/]*|/\*\*)*/?$", "", p)
 
 
@@ -112,9 +126,9 @@ def sweeps_docs(stages):
 
 
 def one_def(stages):
-    """code-def-grep: one definition name (no alternation) over no path narrower than `web/src` or `api/src`."""
+    """code-def-grep: one definition name (no alternation) over no path narrower than `wide()`."""
     pat, paths = search_args(stages[0])
-    return bool(pat) and "|" not in pat and bool(DEF.fullmatch(pat)) and all(p in WIDE for p in paths)
+    return bool(pat) and "|" not in pat and bool(DEF.fullmatch(pat)) and all(wide(p) for p in paths)
 
 
 def whole_range(stages):
@@ -137,15 +151,14 @@ def whole_searched(stages):
 
 # (name, a command's pattern, the tool that covers it, the roles it applies to or None for all, a check or None)
 RULES = [
-    ("code-def-grep", SEARCH_AT.pattern, "tools/map.py --find <name>", None, one_def),
+    ("code-def-grep", SEARCH_AT.pattern, "map.py --find <name>", None, one_def),
     ("docs-grep", SEARCH_AT.pattern, "find.py <term> / kmap.py <topic>", None, sweeps_docs),
     ("doc-whole-read", READ_AT.pattern, "find.py --toc / --section", None, whole_searched),
     ("status-sweep", r"^\s*git\s+worktree\s+list\b|^\s*(?:foreach|for)\b[\s\S]*\bgit\s+log\s+-1\b|"
                      r"\|\s*(?:%|foreach-object)\s*\{[\s\S]*\bgit\s+log\s+-1\b", "coord-beat.py", {"coordinator"}, None),
-    ("session-peek", r"opencode\s+(session|export)|sqlite3|opencode\.db", "coord-beat.py", {"coordinator"}, None),
-    ("review-diff", DIFF_AT.pattern, "review-pack.py <branch>", {"reviewer"}, whole_range),
-    ("raw-pytest", r"\b(-m\s+pytest|pytest(\.exe)?\s)", "lk.py test <files>", {"builder", "reviewer", "integrator"},
+    ("session-peek", r"opencode\s+(session|export)|sqlite3|opencode\.db", "session-audit.py --peek / coord-beat.py", {"coordinator"},
      None),
+    ("review-diff", DIFF_AT.pattern, "review-pack.py <branch>", {"reviewer"}, whole_range),
     ("polling", r"start-sleep|\bsleep\s+\d|wait-process[^|;]*-timeout", "a foreground run / the background notice",
      None, None),
     ("backlog-edit", r"(set-content|out-file|writealltext|add-content)[^|;]*BACKLOG", "order.py word (rows by id)",
@@ -195,7 +208,7 @@ def classify(tool, inp, role, out_len=0):
 
 
 def lookup_target(tool, inp):
-    """What a call looks up when it is one read-only command (rule 8): a read's file name, the `grep` or `glob` tool's
+    """What a call looks up when it is one read-only command: a read's file name, the `grep` or `glob` tool's
     pattern, a one-command shell search's pattern or a `Get-Content`'s file name (a `cd` before it aside); else None."""
     if tool == "read":
         return re.split(r"[\\/]", str(inp.get("path") or inp.get("filePath") or ""))[-1] or None

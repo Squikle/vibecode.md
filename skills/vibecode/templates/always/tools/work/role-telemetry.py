@@ -1,24 +1,24 @@
 """Which raw commands each role runs where a project tool would do, which helpers it types inline again and again,
 and which files it reads that the knowledge map never gave it. Zero model tokens: it reads the opencode database.
 
-Usage: python -I -X utf8 tools/coordinate/role-telemetry.py [--db <opencode.db>] [--since 24h] [--project <text>]
+Usage: python3 -I -X utf8 tools/work/role-telemetry.py [--db <opencode.db>] [--since 24h] [--project <text>]
                                                   [--state <file>] [--rebaseline] [--log <file>] [--json]
                                                   [--seen-dir <dir>] [--ci-dir <dir>] [--flag-share 0.15] [--flag-min 20]
                                                   [--out <dir>] [--candidates <file>] [--session <id>]...
                                                   [--value [--work <dir>] [--registry <file>] [--vault <dir>]]
-       python -I -X utf8 tools/coordinate/role-telemetry.py --examples <role> <rule> [--since 7d]
+       python3 -I -X utf8 tools/work/role-telemetry.py --examples <role> <rule> [--since 7d]
   Reads `session_v2`, `session_message` and `session_part` read-only (`--db`, default `$XDG_DATA_HOME/opencode/
   opencode.db`, else `~/.local/share/opencode/opencode.db`), the sessions updated in `--since` (`90m`, `24h`, `7d`),
-  `--project`: only sessions whose directory holds that text (`EnIde` takes the main tree and every worktree).
+  `--project`: only sessions whose directory holds that text (the main tree's folder name takes it and every worktree).
   `--out <dir>`: also writes `<dir>/<date>.md` and `<date>.json` (per role, per session: $, tokens, first request,
-  kmap calls against raw lookups, off-map reads, errors; `tools/coordinate/telemetry_sessions.py`). `--candidates`:
+  kmap calls against raw lookups, off-map reads, errors; `tools/work/telemetry_sessions.py`). `--candidates`:
   appends `off-map-read` links (a file read off the map twice in one session) to that JSONL. `--value`: the rating of
-  each role in `tools/coordinate/roles.json` (`tools/coordinate/role_value.py`) from the reviews in `--work` (default
+  each role in `tools/work/roles.json` (`tools/work/role_value.py`) from the reviews in `--work` (default
   the main tree's `.work`), and `--vault <dir>` writes it as `<dir>/live/Roles.md`.
 
-A session's role and $: `tools/coordinate/role_data.py` (agent, else brief, else title tag; the database's cost, else
+A session's role and $: `tools/work/role_data.py` (agent, else brief, else title tag; the database's cost, else
 list prices). Each finished
-tool call is one of (`tools/coordinate/telemetry_rules.py`): ROLE-TOOL (a `tools/**` script ran), REPLACEABLE (every
+tool call is one of (`tools/work/telemetry_rules.py`): ROLE-TOOL (a `tools/**` script ran), REPLACEABLE (every
 lookup in the line is a command a project tool covers: RULES, each with the tool to use), MIXED (a rule's command
 beside a lookup no rule covers: its own column, never in the share), ADHOC (an inline script: a here-string into an
 interpreter, `python -c`), RAW (any other shell) or BUILTIN (read, grep, edit...; a whole read of a doc that is
@@ -28,7 +28,7 @@ is a missing tool. Off-map reads: in a session that asked `kmap.py` (its `.work/
 a doc or code file the map never returned, start reads excepted; a high share means the map lacks links or the role
 ignores it. Steps (an assistant message with a tool call), per role: the share of single-call steps, the sessions over
 100 steps, `lk look` calls beside shell calls with a grep. Session smells (`telemetry_sessions.smells`; `--ci-dir`:
-the gate records, default the main tree's `.work/ci`): most of `.work/audit/toolaudit.py`'s, and 349's.
+the gate records, default the main tree's `.work/ci`): the habits that cost steps, with their limits.
 `--session <id>`: that session's row in the table and its smells first.
 
 Flags: a role's replaceable share at or over `--flag-share` with `--flag-min` calls; a role with 3+ sessions and no
@@ -39,29 +39,33 @@ each flag alerts once, as NEW (`--rebaseline` starts over; so does a state taken
 flag), else 0, so a no-model automation can alert. `--log <file>` appends each NEW flag as a vault line
 (`... TOOLUSE flag= role= rule= n= share= hint="..."`). `--examples <role> <rule>` prints up to five of the matching commands,
 to check a flag before acting on it (counts are upper bounds until a rule's precision is checked). It prints markdown
-to stdout and writes nothing but `--state` and `--log`. The rungs from a flag to a fix: tools/coordinate/telemetry.md.
+to stdout and writes nothing but `--state` and `--log`. The rungs from a flag to a fix: docs/workflow/telemetry.md.
 """
+import sys
+if sys.version_info < (3, 10):
+    print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
+    sys.exit(2)
+
 import argparse
 import collections
 import json
 import pathlib
 import re
-import sys
 import time
 
 HERE = pathlib.Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))  # `python -I` leaves it off
+sys.path.insert(0, str(HERE))  # `python3 -I` leaves it off
 import role_data  # noqa: E402
 import role_value  # noqa: E402
 import telemetry_sessions as ts  # noqa: E402
 from telemetry_rules import HINT, classify  # noqa: E402  (the rules, what a call is: `telemetry_rules.py`)
 
 ALIASES = role_data.ALIASES
-BASELINE = "352-telemetry-precise"  # the rules a state's baseline was taken with; another one is redone once
+BASELINE = "telemetry-precise"  # the rules a state's baseline was taken with; another one is redone once
 INLINE_FN = re.compile(r"(?:^|[;\n{])\s*function\s+([A-Za-z_][\w-]*)|(?:^|[;\n])\s*([A-Za-z_]\w*)\s*\(\)\s*\{", re.I)
 READ_KINDS = re.compile(r"\.(md|ts|tsx|js|jsx|mjs|py|css|go|rs|java|kt|cs|rb|php|vue|svelte)$", re.I)
-START_READS = re.compile(r"(^|/)(AGENTS\.md|docs/(COORDINATOR|PLANNING|ARCHITECT|CTO|PLAN-REVIEW|PREGROOM|LIBRARIAN|"
-                         r"DESIGNER|HANDOVER)\.md|tools/coordinate/[\w-]+\.md|\.work/)", re.I)
+START_READS = re.compile(r"(^|/)(AGENTS\.md|docs/workflow/|docs/(PLANNING|HANDOVER)\.md|tools/work/[\w-]+\.md|\.work/)",
+                         re.I)
 
 
 def default_seen():
@@ -152,8 +156,8 @@ def read_db(scan, path, since, project):
     if not {"id", "time_updated"} <= cols:
         raise SystemExit("role-telemetry: no session_v2 table with id and time_updated")
     scan.meta = role_data.sessions(db, since, project=project, scope=None)  # every project: one place for all spend
-    # an EnIde session counts for its role; any other for its project (`vibecode`, `home`, `other`)
-    scan.roles = {sid: s["role"] if s["project"] == "enide" else s["project"] for sid, s in scan.meta.items()}
+    # this project's session counts for its role; any other as `other`
+    scan.roles = {sid: s["role"] if s["project"] == "this" else s["project"] for sid, s in scan.meta.items()}
     for sid, mid, data in db.execute("select session_id, message_id, data from session_part where"
                                          " type = 'tool' and time_created > ?"
                                 " order by session_id, time_created", (since,)):
