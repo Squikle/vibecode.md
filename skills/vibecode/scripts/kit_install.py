@@ -66,7 +66,7 @@ def install_global(args: list) -> int:
         return 2
     force, kit, home = bool(args), base / "opencode-global", config_home()
     done, kept, tui = [], [], []
-    for sub in ("plugins", "tui-plugins", "scripts"):
+    for sub in ("agents", "plugins", "tui-plugins", "scripts"):
         for src in sorted((kit / sub).iterdir()) if (kit / sub).is_dir() else []:
             dst = home / sub / src.name
             if sub == "tui-plugins":
@@ -88,6 +88,9 @@ def install_global(args: list) -> int:
         print("\nTUI plugins: add to \"plugins\" in " + (home / "cli.json").as_posix() + " (deploy never edits it):")
         print("  \"plugins\": [" + ", ".join(json.dumps(t) for t in tui) + "]")
         print("then restart the TUI. ctxpick's CLI (bin/) needs node >= 23.6.")
+    if (kit / "agents" / "coordinator.md").is_file():
+        print("\ncoordinator: an agent in every folder (Tab); default_agent is left as it is.")
+        print("  A project's own .opencode/agents/coordinator.md replaces it there.")
     print("\nprompt-polish: set POLISH_MODEL and ONLY_PROVIDERS at the top of plugins/prompt-polish/index.js.")
     print("rtk (not vendored): install rtk, then `rtk init -g --opencode`.")
     if (kit / "plugins" / "pacer").is_dir():

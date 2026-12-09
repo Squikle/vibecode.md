@@ -338,6 +338,25 @@ class Install(unittest.TestCase):
         self.assertIn("run it from a clone", out)
         self.assertTrue((self.skill / "scripts/deploy.py").is_file())
 
+    def test_global_puts_the_coordinator_agent_in_every_folder_and_keeps_an_edited_one(self):
+        """`--global`: the coordinator is a global agent (not a command), primary, coloured, with no model line; a
+        rerun keeps the owner's edit, `--force` restores the kit's."""
+        agent, kit = self.tmp / "config/opencode/agents/coordinator.md", KIT / "skills/vibecode/templates/opencode-global/agents/coordinator.md"
+        rc, out = run(DEPLOY, "--global", env=self.env)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(agent.read_bytes(), kit.read_bytes())
+        head = agent.read_text(encoding="utf-8").split("\n---\n", 1)[0] + "\n"
+        self.assertIn("\nmode: primary\n", head)
+        self.assertIn('\ncolor: "#9d7634"\n', head)
+        self.assertNotIn("\nmodel:", head)
+        self.assertFalse((self.tmp / "config/opencode/commands/coordinator.md").exists())
+        agent.write_text("mine\n", encoding="utf-8")
+        rc, out = run(DEPLOY, "--global", env=self.env)
+        self.assertEqual((rc, agent.read_text(encoding="utf-8")), (0, "mine\n"), out)
+        self.assertIn("agents/coordinator.md", out.split("kept", 1)[1])
+        rc, out = run(DEPLOY, "--global", "--force", env=self.env)
+        self.assertEqual((rc, agent.read_bytes()), (0, kit.read_bytes()), out)
+
     def test_the_project_folder_is_made_or_left_as_it_is(self):
         for name, files in (("new", {}), ("there", {"notes.txt": "mine\n"}), ("with space/deeper", {})):
             with self.subTest(name=name):

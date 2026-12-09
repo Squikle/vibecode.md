@@ -9,7 +9,7 @@ Tagged v2.3.0 on 2026-12-09. Synced with the source project's workflow of 2026-1
 ### New
 
 - **Every role is a coloured agent with its command.** `roles.json` gives each role a `color` (`#rrggbb`;
-  `roles.py set <role> color=#rrggbb` writes it and regenerates); the coordinator is gold and the primary agent in every
+  `roles.py set <role> color=#rrggbb` writes it and regenerates); the coordinator is ochre (`#9d7634`) and the primary agent in every
   setup. A subagent role's command runs as its own child session (`agent:` and `subtask: true`).
 - **The coordinator ships in every setup, solo included.** Solo gets a short `docs/workflow/coordinator.md` and
   `coordinator-core.md`: it routes your words to the roles and builds nothing; there is no builder agent in solo.
@@ -31,6 +31,9 @@ Tagged v2.3.0 on 2026-12-09. Synced with the source project's workflow of 2026-1
   time, no open deferral (a thing not done gets a row id, or a trigger and an owner), and the reply shapes.
 - **An opt-in reply style** for your global `AGENTS.md`: `opencode-global/reply-style.md` (its README section;
   it is copied only where no `AGENTS.md` exists).
+- **A coordinator in every folder:** `deploy.py --global` copies `opencode-global/agents/coordinator.md` to your
+  OpenCode config's `agents/`. It reads a project's `AGENTS.md` and coordinator brief when there are some, else works
+  as a plain coordinator; a project's own `.opencode/agents/coordinator.md` replaces it. `default_agent` is not set.
 - **Install commands** in `README.md`, ready to paste, for both desktop systems.
 - **Lessons folded** into the lane, coordinator and reviewer briefs: restore and mutant checks, typographic
   characters checked by bytes, git in tests, the spawn prompt, estimates from measurements, and a reviewer table
