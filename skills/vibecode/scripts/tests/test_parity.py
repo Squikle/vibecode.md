@@ -28,9 +28,7 @@ PORTED = {
 NOT_PORTED = {
     "guards_owed.py": ("kit-flow-more",
                       "the owed-guard sweep; the kit's coord-audit.py check_lessons already flags a lesson with no guard"),
-    "ready_check.py": ("kit-flow-more", "needs merge_text.py and EnIde's gate records (.work/ci/<sha8>.json)"),
-    "merge_text.py": ("kit-flow-more",
-                     "EnIde's integrate.py split at 400 lines; the kit's is 171, split when ready_check.py comes"),
+    "ready_check.py": ("kit-flow-more", "needs EnIde's gate records (.work/ci/<sha8>.json)"),
     "cold.py": ("kit-flow-more", "rides on `flow.py prompt <ses_id>`; the kit's flow.py prompt takes a row id only"),
     "sessions.py": ("kit-flow-more",
                    "`--clean` deletes the coordinator's subagent sessions: a destructive tool, ports with its own tests"),
