@@ -925,9 +925,10 @@ def ship(sha: str, a, config: dict) -> str:
             cause = a.from_ or cause_of(a.batch, tree, config["main"])  # the spec, then the report's From: line
             if not cause:
                 raise ShipError("cause", f"NO CAUSE: no --from, no docs/specs/{a.batch}.md, no From: line in its report")
-            try_ = a.try_ or try_of(a.batch, tree, config["main"])  # the report's Try it
+            try_ = a.try_ or try_of(a.batch, tree, config["main"])  # the spec's Try, else the report's
             if not try_:
-                raise ShipError("cause", f"NO TRY: no --try, no Try in .work/{a.batch}/report.md")
+                raise ShipError("cause", f"NO TRY: no --try, no **Try:** in docs/specs/{a.batch}.md, no Try in "
+                                         f".work/{a.batch}/'s reports")
             step("merge-log", [sys.executable, "-I", "tools/work/merge-log.py", "--batch", a.batch, "--sha", short,
                                "--what", a.what, "--up", up, "--try", try_, "--from", cause])
             step("commit", ["git", "commit", "-q", "-m", f"Merge log: {a.batch}", "--", "docs/MERGES.md"])
@@ -981,13 +982,14 @@ def cause_of(batch: str, tree: Path, main) -> str:
 
 
 def try_of(batch: str, tree: Path, main) -> str:
-    """The ship's default `--try` (tools/work/cause.py `try_in`): the Try of `<main>/.work/<id>/report.md`."""
+    """The ship's default `--try` (tools/work/cause.py `try_in`, merge-log.py's reader too): the spec's `**Try:**` in
+    `tree`, else the Try of `<main>/.work/<id>/`'s newest report."""
     sys.path.insert(0, str(Path(tree) / "tools" / "work"))
     try:
         from cause import try_in
     except ImportError:
         return ""
-    return try_in(batch, Path(main))
+    return try_in(batch, Path(tree), Path(main))
 
 
 def healthy(url: str) -> None:
@@ -1043,7 +1045,7 @@ def main(argv=None) -> int:
     p.add_argument("sha")
     p.add_argument("--batch", required=True)
     p.add_argument("--what", required=True)
-    p.add_argument("--try", dest="try_", help="the merge log's Try (default: the Try in the batch's report)")
+    p.add_argument("--try", dest="try_", help="the merge log's Try (default: the spec's **Try:**, else the batch's report's)")
     p.add_argument("--up", help="the merge log's Up (default: from the diff and the deploy)")
     p.add_argument("--from", dest="from_", help="the merge log's From (default: the spec, the report's From: line)")
     p.add_argument("--no-roadmap", action="store_true", help="ship though the batch's ROADMAP row is not marked done")
