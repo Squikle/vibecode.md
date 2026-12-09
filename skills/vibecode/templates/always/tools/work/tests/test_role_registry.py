@@ -152,7 +152,8 @@ class Rules(unittest.TestCase):
                 self.assertEqual(decide(role, "question", "*"), "allow" if r["agent"].get("question") else "deny")
                 self.assertEqual(decide(role, "websearch", "x"),
                                  "allow" if role in ("architect", "product", "librarian", "designer") else "deny")
-                self.assertIn(f"model: {roles.model_line(r)}", text)
+                want = [f"model: {roles.model_line(r)}"] if r["agent"].get("pin_model", True) else []
+                self.assertEqual(re.findall(r"(?m)^model: .*$", text.split("\n---\n", 1)[0]), want)
                 self.assertEqual("## Hand reads to `helper`" in text, role != "helper")  # every role hands reads over
                 self.assertIn("**A refused call is not an answer.**", text)  # a refusal never reads as "not found"
 
@@ -333,6 +334,18 @@ class Rules(unittest.TestCase):
                 with self.subTest(command=c):
                     self.assertEqual(f"agent: {role}\n" in head, bool(r["agent"].get("file")))
                     self.assertEqual("subtask: true\n" in head, r["agent"].get("mode") == "subagent")
+
+    def test_pin_model_false_leaves_the_model_to_the_session(self):
+        """`agent.pin_model: false` writes no `model:` line, so the session keeps the model the owner opened it on (a
+        coordinator whose owner picks per session); unset, the role's pin. `model` still feeds `show` and the costs."""
+        r = json.loads(json.dumps(REG["roles"]["architect"]))
+        for pin, want in ((None, [f"model: {roles.model_line(r)}"]), (False, [])):
+            with self.subTest(pin_model=pin):
+                r["agent"].pop("pin_model", None)
+                if pin is not None:
+                    r["agent"]["pin_model"] = pin
+                head = roles.agent_file(REG, "architect", r, root=TREE).split("\n---\n", 1)[0]
+                self.assertEqual(re.findall(r"(?m)^model: .*$", head), want)
 
     def test_every_agent_file_has_its_roles_own_colour(self):
         """Each role keeps one colour in opencode's UI (`color` in its agent file; opencode otherwise picks one): no
