@@ -1,0 +1,16 @@
+# The coordinator's tools: what each does, and what to set per project
+
+One line per tool: what it does for you · **ready as is**, or **adapt:** the settings, then the check that proves them.
+A tool with a setting missing refuses with the fix; it never runs half-set. Each port batch adds its own lines here.
+`(team)`: a team setup ships it, solo does not. Run each from the tree: `python3 -I -X utf8 tools/work/<tool> ...`.
+
+## Flow and docs (batch `kit-port-flow`)
+
+- `flow.py sessions` (team): the coordinator's subagent sessions as RUNNING / WAITING / KEEP / WARM / DONE; `--clean` archives the DONE ones (reversible) · **adapt:** `opencode` on PATH; `.work/watch/coordinator-id` (`coord-beat.py` writes it on its first beat) or `--parent <id>`; OpenCode's data outside `~/.local/share/opencode`: set `XDG_DATA_HOME`. Check: `flow.py sessions` prints rows, not `sessions: no coordinator id`.
+- `flow.py prune` (team): each worktree as REMOVE / LIST / KEEP; `--yes` removes the merged ones (`git worktree remove`, `git branch -d`, logged in `.work/flow/prune.log`) · **adapt:** what `flow.py sessions` needs (a live lane's tree is kept by its session). Check: `flow.py prune` has no `no sessions:` line; while it has one, `--yes` exits 1.
+- `flow.py prompt <ses_id>` (team, `cold.py`): before a follow-up, RUNNING, WARM, or COLD (idle over 60 min) with the fresh prompt instead; `--warm "<why>"` sends anyway, logged · **adapt:** OpenCode's data outside `~/.local/share/opencode`: set `XDG_DATA_HOME`. Check: `flow.py prompt <a live session id>` prints RUNNING or WARM, not `no opencode database`.
+- `flow.py backlog-stale [--days N]` (team): the `docs/BACKLOG.md` rows `needs grooming` now and N days ago (7 by default), oldest first · **ready as is** on the kit's `docs/BACKLOG.md` table; another backlog: set `FILE`, `HEAD` and `STATUS` in `tools/work/backlog_stale.py`. Check: `flow.py backlog-stale` exits 0, not 2 with `no ... table`.
+- `lk.py status <branch|folder|sha>`: a branch's head, ahead/behind main, its merge with main, the gate's plan, its newest gate result and live run, each machine lock; 15 lines at most · **ready as is** (reads `tools/ci/gate.py` and `<main tree>/.work/ci`). Check: `lk.py status main` prints the head line.
+- `lk.py reds <log or .xml>...`: one row per red or flaky test: known or NEW, the first error line, the retries · **ready as is**; reds known on a machine go in `tools/ci/known-reds.json` (the gate's file). Check: `lk.py reds <a log>` marks a listed red `known`.
+- `lk.py test [paths] [--pytest]`: the tests per path with unittest (`--pytest`: one pytest run), each in its own temp folder `.bt/<pid>-<n>`, then each red with its reason · **ready as is** for unittest; **adapt** for pytest: pytest installed in `--python <exe>` (default: this python); tests outside the tree's top: `--in <folder>`. Check: `lk.py test --pytest <a test file>` prints no `no pytest in`.
+- `precommit.py`: on `main`, a commit that stages a `docs/` file or any `.md` runs the docs checks first; a red refuses it with the check's last lines · **adapt:** `CHECKS` in `tools/work/precommit.py` (default `tools/work/check-docs.py`), then `precommit.py install` once per clone. Check: `precommit.py print` exits 0 and shows `pre-commit: ours`; a missing check refuses the install with the fix.

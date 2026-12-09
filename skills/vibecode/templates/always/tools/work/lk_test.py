@@ -3,7 +3,7 @@ tests from `<tree>/<folder>` (the tree's top by default) with `<exe>` (this pyth
 first on `PYTHONPATH`, each run in a new temp folder `<tree>/.bt/<pid>-<n>` (`TMP`, `TEMP`, `TMPDIR`; pytest's
 `--basetemp`), removed when it passes. unittest by default: a run per path (a folder: `discover -s` it; a file:
 `discover -s` its folder `-p` it; `x.py::case`: `-k case`), its other args on each. `--pytest`: one pytest run with
-every arg. A line per run, then each red with its reason (`--why`: the first red's `file:line` and error lines).
+every arg (a python without pytest exits 2 with the fix). A line per run, then each red with its reason (`--why`: the first red's `file:line` and error lines).
 Paths are mapped by `lk_args.test_paths`; a path that is nowhere exits 2 with the nearest test files.
 """
 import os
@@ -41,7 +41,7 @@ def basetemp(root: Path, n: int = 1) -> Path:
 
 
 def removed(path: Path) -> str | None:
-    """`path` gone, a read-only file (git's objects, on Windows) made writable first; else why it stayed."""
+    """`path` gone, a read-only file (git's objects, on some systems) made writable first; else why it stayed."""
     def writable(func, name, _):
         os.chmod(name, stat.S_IWRITE)
         func(name)
@@ -140,6 +140,10 @@ def test(argv: list[str], kit) -> int:
     # a `src` folder here goes first: a shared venv's editable install would import another tree's
     paths = ([str(run / "src")] if (run / "src").is_dir() else []) + \
         [p for p in os.environ.get("PYTHONPATH", "").split(os.pathsep) if p]
+    if pytest and subprocess.run([str(python), "-c", "import pytest"], cwd=run, capture_output=True,
+                                 env=dict(os.environ, PYTHONPATH=os.pathsep.join(paths))).returncode:
+        raise kit.Bad(f"no pytest in {python}: `{python} -m pip install pytest`, or name one that has it: --python "
+                      "<exe>; or drop --pytest (unittest)")
     rows, code = [lk_args.ran(rest)], 0
     for n, (label, args) in enumerate(runs, 1):
         temp = basetemp(tree, n)

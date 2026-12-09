@@ -68,6 +68,12 @@ class Check(test_flow.Repo):
                 self.assertEqual(warm in log.read_text(encoding="utf-8") if warm else log.exists(), bool(warm))
                 self.assertEqual(cold.check(self.tree, self.work, "ses_nosuch00001", "", db=db, now=NOW)[0], 1)
 
+    def test_no_database_refuses_with_the_fix(self):
+        got, text = cold.check(self.tree, self.work, "ses_cold0000001", "", db=self.work / "none.db", now=NOW)
+        self.assertEqual(got, 1)
+        self.assertIn("no opencode database at ", text)
+        self.assertIn("set XDG_DATA_HOME to the folder that holds opencode/opencode.db", text)
+
     def test_usage_needs_one_session_id(self):
         for argv in ([], ["ui-fix"], ["ses_a", "ses_b"], ["ses_a", "--warm"], ["ses_a", "--warm", " "]):
             with self.subTest(argv=argv):

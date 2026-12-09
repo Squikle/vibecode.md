@@ -5,10 +5,10 @@ first runs `CHECKS`; a red refuses it with the check's last lines. Stdlib only.
 python3 -I tools/work/precommit.py install [--python <exe>]   (once per clone; every worktree shares the hooks)
 python3 -I tools/work/precommit.py remove | print
 
-`install` writes `pre-commit` (POSIX sh, marked `docs-precommit`) into `git rev-parse --git-path hooks` by
-`tools/vault/hook.py`'s plan: a hook not ours is chained (`pre-commit.docs-chained`), run first, and its refusal
-stands. The hook reads the branch from the HEAD file with shell builtins: in any worktree but main's it starts no
-process. `--python` (default: this one) runs the checks. `git commit --no-verify` skips the hook; a tool's own
+`install` writes `pre-commit` (POSIX sh, marked `docs-precommit`) into `git rev-parse --git-path hooks`: a hook not
+ours is chained (`pre-commit.docs-chained`), run first, and its refusal stands; that slot taken, it refuses.
+The hook reads the branch from the HEAD file with shell builtins: in any worktree but main's it starts no process.
+`--python` (default: this one) runs the checks. `git commit --no-verify` skips the hook; a tool's own
 bookkeeping commit on main passes it, and `git merge` runs `pre-merge-commit`, not this hook.
 `run` (what the hook calls): no staged docs file, exit 0; else each of `CHECKS` from the tree's top, exit 1 on the
 first red. A run over `TIMEOUT_S`, or a check that is not in the tree, lets the commit through with one stderr line.
@@ -24,10 +24,6 @@ import os
 import subprocess
 import time
 from pathlib import Path
-
-HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent / "vault"))
-import hook  # noqa: E402  (the vault's hooks: the hooks folder, the install plan, the mark)
 
 MARK = "docs-precommit"
 NAME = "pre-commit"
@@ -55,6 +51,33 @@ exec '{py}' -I "$t" run </dev/null
 """
 
 
+def git(repo, *args) -> str:
+    r = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, encoding="utf-8", timeout=30)
+    if r.returncode:
+        raise SystemExit(f"git {' '.join(args)} failed: {r.stderr.strip()}")
+    return r.stdout.strip()
+
+
+def hooks_of(repo) -> Path:
+    """Git's hooks folder (core.hooksPath aside), shared by every worktree."""
+    top = git(repo, "rev-parse", "--show-toplevel")
+    return (Path(top) / git(top, "rev-parse", "--path-format=absolute", "--git-path", "hooks")).resolve()
+
+
+def ours(p: Path) -> bool:
+    return p.is_file() and MARK.encode() in p.read_bytes()[:400]
+
+
+def plan(hooks: Path) -> tuple[str, str]:
+    """(what is there, what install does): install, rewrite, chain, or refuse."""
+    p, c = hooks / NAME, hooks / (NAME + CHAIN)
+    if not p.exists():
+        return "missing", "install"
+    if ours(p):
+        return ("ours, chained to " + c.name if c.exists() else "ours"), "rewrite"
+    return ("not ours, and " + c.name + " is taken", "refuse") if c.exists() else ("not ours", "chain it to " + c.name)
+
+
 def docs(names: list[str]) -> list[str]:
     """The staged paths the checks read: under `docs/`, or any `.md`."""
     return [n for n in names if n.startswith("docs/") or n.endswith(".md")]
@@ -65,21 +88,20 @@ def missing(top: Path) -> list[str]:
 
 
 def install(a) -> int:
-    hooks, _ = hook.where(a.repo, None)
-    py = Path(a.python)
-    steps = hook.plan(hooks, (NAME,), MARK, CHAIN)
-    print(f"hooks: {hooks}\npython: {py}\n" + "\n".join(f"{n}: {now}, would {do}" for n, (now, do) in steps.items()))
-    lost = missing(Path(hook.git(a.repo, "rev-parse", "--show-toplevel")))
+    hooks, py = hooks_of(a.repo), Path(a.python)
+    now, do = plan(hooks)
+    print(f"hooks: {hooks}\npython: {py}\n{NAME}: {now}, would {do}")
+    lost = missing(Path(git(a.repo, "rev-parse", "--show-toplevel")))
     if lost:
         print(f"refused: no {', '.join(lost)} in this tree: set CHECKS in tools/work/precommit.py to the docs checks "
               "this project has, then install again; nothing changed")
-    if a.cmd == "print" or lost:
+    if a.verb == "print" or lost:
         return 1 if lost else 0
-    if steps[NAME][1] == "refuse" or "'" in str(py):
-        print(f"refused: {steps[NAME][0]}, or a quote in {py}; nothing changed")
+    if do == "refuse" or "'" in str(py):
+        print(f"refused: {now}, or a quote in {py}; nothing changed")
         return 1
     hooks.mkdir(parents=True, exist_ok=True)
-    if steps[NAME][1].startswith("chain"):
+    if do.startswith("chain"):
         os.replace(hooks / NAME, hooks / (NAME + CHAIN))  # a rename keeps its mode and bytes
     (hooks / NAME).write_bytes(SH.format(mark=MARK, name=NAME, chain=CHAIN, py=py.as_posix()).encode("utf-8"))
     (hooks / NAME).chmod(0o755)
@@ -88,9 +110,9 @@ def install(a) -> int:
 
 
 def remove(a) -> int:
-    hooks, _ = hook.where(a.repo, None)
+    hooks = hooks_of(a.repo)
     p, c = hooks / NAME, hooks / (NAME + CHAIN)
-    if not hook.ours(p, MARK):
+    if not ours(p):
         print("not installed: nothing changed")
         return 0
     p.unlink()
@@ -103,7 +125,7 @@ def remove(a) -> int:
 def run(a) -> int:
     """In git's hook, on main: the checks when a docs file is staged. Git's own `GIT_INDEX_FILE` reads what is staged;
     the checks get no `GIT_*`. They read the files on disk, so an unstaged edit counts too."""
-    top = Path(hook.git(a.repo, "rev-parse", "--show-toplevel"))
+    top = Path(git(a.repo, "rev-parse", "--show-toplevel"))
     names = subprocess.run(["git", "-C", str(top), "diff", "--cached", "--name-only", "-z"], capture_output=True,
                            text=True, encoding="utf-8", timeout=30).stdout.split("\0")
     if not docs(names):
@@ -135,14 +157,14 @@ def run(a) -> int:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="The docs check before a docs commit on main "
                                              "(install, remove, print, run).")
-    sub = ap.add_subparsers(dest="cmd", required=True)
-    for cmd in ("install", "remove", "print", "run"):
-        p = sub.add_parser(cmd)
+    sub = ap.add_subparsers(dest="verb", required=True)
+    for verb in ("install", "remove", "print", "run"):
+        p = sub.add_parser(verb)
         p.add_argument("--repo", default=".", help="a path in the repository (default: here)")
-        if cmd in ("install", "print"):
+        if verb in ("install", "print"):
             p.add_argument("--python", default=sys.executable, help="the python the hook runs (default: this one)")
     a = ap.parse_args(argv)
-    return {"install": install, "print": install, "remove": remove, "run": run}[a.cmd](a)
+    return {"install": install, "print": install, "remove": remove, "run": run}[a.verb](a)
 
 
 if __name__ == "__main__":

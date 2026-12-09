@@ -226,6 +226,15 @@ class Test(Base):
         argv = (self.repo / "api" / "argv.txt").read_text(encoding="utf-8")
         self.assertIn(f"--basetemp {self.repo.resolve() / '.bt' / f'{os.getpid()}-1'}", argv)
 
+    def test_pytest_missing_exits_2_with_the_fix(self):
+        gone = self.dir / "gone" / "pytest"
+        gone.mkdir(parents=True)
+        (gone / "__init__.py").write_text("raise ImportError('no pytest here')\n", encoding="utf-8")
+        with mock.patch.dict(os.environ, {"PYTHONPATH": str(gone.parent)}):
+            code, out, err = self.run_test("--pytest", "test_b.py")
+        self.assertEqual((code, out), (2, []))
+        self.assertIn("-m pip install pytest`, or name one that has it: --python <exe>; or drop --pytest", err)
+
     def test_a_path_that_is_nowhere_exits_2_with_the_nearest(self):
         code, out, err = self.run_test("tests/test_c.py")
         self.assertEqual((code, out), (2, []))

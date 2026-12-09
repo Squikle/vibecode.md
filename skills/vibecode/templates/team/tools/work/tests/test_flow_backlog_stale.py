@@ -106,6 +106,19 @@ class BacklogStale(unittest.TestCase):
                 self.assertTrue(lines[0].startswith(first), lines)
                 self.assertEqual(lines[1:], [f"  {n:>4}  {day(ago)}  {title}" for n, ago, title in rest])
 
+    def test_no_backlog_table_refuses_with_the_fix(self):
+        for text in (None, "# Backlog\n\n| Id | Title |\n|---|---|\n"):
+            with self.subTest(text=text):
+                if text:
+                    (self.repo / backlog_stale.FILE).parent.mkdir(parents=True, exist_ok=True)
+                    (self.repo / backlog_stale.FILE).write_text(text, encoding="utf-8")
+                out, err = io.StringIO(), io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                    self.assertEqual(backlog_stale.main([], self.repo, NOW), 2)
+                self.assertEqual(out.getvalue(), "")
+                self.assertIn("table in docs/BACKLOG.md: set FILE and STATUS in tools/work/backlog_stale.py",
+                              err.getvalue())
+
     def test_the_watch_line_counts_the_rows_in_its_key(self):
         """The count is in the key, so an ack of `backlog-stale-1` never hides a second stale row."""
         for days_ago, want in ((2, []), (20, ["WATCH[backlog-stale-1]"])):  # the second commit is older: HEAD

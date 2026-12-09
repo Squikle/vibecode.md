@@ -20,10 +20,14 @@ A worktree is the first that holds:
 """
 from __future__ import annotations
 
+import sys
+if sys.version_info < (3, 10):
+    print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
+    sys.exit(2)
+
 import functools
 import os
 import subprocess
-import sys
 import time
 from pathlib import Path
 
