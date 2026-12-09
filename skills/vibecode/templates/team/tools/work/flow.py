@@ -89,14 +89,20 @@ def ago(t: float, now: float) -> str:
 # --- note --------------------------------------------------------------------------------------------------------
 
 def note(kind: str, text: str, work: Path, now: datetime.datetime | None = None) -> str:
-    """Appends `YYYY-MM-DD hh:mm TYPE text`: the clock's time, never one typed from memory."""
+    """Appends `YYYY-MM-DD hh:mm TYPE text`: the clock's time, never one typed from memory (a line typed from a
+    summary carries the summary's time); the text says when an earlier event happened. A log whose last line has no
+    newline gets one first, so the new line never joins it."""
     kind = kind.strip().upper()
     if not re.fullmatch(r"[A-Z][A-Z-]*", kind):
         raise SystemExit(f"note: TYPE is one word in capitals (SPAWN, VERDICT, MERGED), not {kind!r}")
+    if not text.split():
+        raise SystemExit(f"note: {kind} needs a text: what happened, and when if it was earlier")
     line = f"{(now or datetime.datetime.now()):%Y-%m-%d %H:%M} {kind} {' '.join(text.split())}"
     work.mkdir(parents=True, exist_ok=True)
-    with open(work / "coordinator-log.md", "a", encoding="utf-8") as f:
-        f.write(line + "\n")
+    log = work / "coordinator-log.md"
+    old = log.read_bytes() if log.is_file() else b""
+    with open(log, "a", encoding="utf-8", newline="") as f:
+        f.write(("\n" if old and not old.endswith(b"\n") else "") + line + "\n")
     return line
 
 
