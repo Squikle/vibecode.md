@@ -16,7 +16,7 @@ python3 -I -X utf8 tools/work/roles.py gate --agent <a> [--session <id>] [--call
 python3 -I -X utf8 tools/work/roles.py budget warn|block [--until YYYY-MM-DD]   switches that mode
 python3 -I -X utf8 tools/work/roles.py set <role> key=value ...  edits the registry, then regenerates; keys: mode
     (on|on-request|off), model (provider/id), effort, when, color (#rrggbb), budget.run, budget.week,
-    value.<n>.threshold
+    budget.cap_resume (true|false: `gate` refuses a resume over budget.run in 7 days), value.<n>.threshold
 python3 -I -X utf8 tools/work/roles.py gen      writes what the registry drives: `.opencode/agents/<role>.md`
     (model unless its `agent.pin_model` is false, colour, tools, permissions; the kit's own `dot-opencode/`),
     `tools/work/helper.md` and the head of each
@@ -270,6 +270,8 @@ def gen(reg, root=ROOT):
 
 
 def parse_value(v):
+    if v in ("true", "false"):  # budget.cap_resume
+        return v == "true"
     try:
         return float(v) if "." in v else int(v)
     except ValueError:
