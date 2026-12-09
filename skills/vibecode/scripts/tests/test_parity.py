@@ -41,6 +41,7 @@ PORTED = {
     "tools/work/tests/test_lk_ci.py": ("solo", "team-2"),
     "docs/workflow/tools.md": ("solo", "team-2"),
     "tools/work/merge_text.py": ("solo", "team-2"),  # tools/coordinate/merge_text.py (kit-port-merge)
+    "tools/work/tests/test_merge_text.py": ("solo", "team-2"),
 }
 # The kit-port batches of EnIde's kit-parity plan (section 5, 2026-12-09): each id and the EnIde files it ports;
 # kit-port-flow also takes flow.py's two verbs no row named (section 7: the kit ships every adaptable tool)
