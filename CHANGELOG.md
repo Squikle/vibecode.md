@@ -44,6 +44,9 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 - **`gate.py wait <sha> [--only]`:** silent while a gate of the sha lives, then its lines (at most 15) and its exit,
   one call instead of a sleep loop; `DEAD`/`NONE` exit 1. The `RUNNING` refusal of a second `run` names it.
+- **One red per test id** (`gate.py` `fold`): an id failing twice in a run (two projects or browsers, a loop) is one
+  red, rerun and judged once, `tests: 2` in the json; the line's `known`/`alone`/`waited`/`new` count failed tests,
+  so they add up to the part's reds. Before, each failure was its own red and its own runs alone.
 - **`gate.py ship` with no git remote `origin`** refuses first, `SHIP <sha8> NO REMOTE`, naming `git remote add origin
   <url>`; it used to end `FAIL fetch: git fetch failed`. A failed fetch now gives git's first error line.
 - **`gate.py run` exits 3** when held (every gate slot taken and no `--queue`, or `gate_wait_minutes` in the line:

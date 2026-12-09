@@ -17,7 +17,9 @@ python3 tools/ci/gate.py run <sha> --queue       # all gate slots taken: wait in
 ```
 
 - **Status line:** `GATE <sha8> <VERDICT> 2m52s | types ok | unit 3593/0 | e2e 151/5 (known 4, alone 1, new 0) | shipped: no`.
-  Each new red follows on its own line: part, test id, `alone g/n`, first error line, log.
+  Each new red follows on its own line: part, test id, `alone g/n`, first error line, log. The classes count failed
+  tests, so `known + alone + waited + new` is the part's red count; one id failing twice in a run (two projects or
+  browsers, a loop) is one red, rerun and judged once, with `tests: 2` in the json.
 - **Verdicts** (exit 0 for the first two, 3 for `STOPPED`, else 1):
   - `GREEN`: nothing red.
   - `KNOWN-RED`: every red is listed in `known-reds.json`, or green alone 2 of 2 (3 of 3 for a listed `flake`).
