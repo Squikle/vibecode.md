@@ -15,6 +15,11 @@
       "every": "24 hours",
       "alert_exit": [1],
       "run": ["tools/work/coord-audit.py", "--days", "1", "--out", "{work}/audit", "--alert"]
+    },
+    {
+      "name": "watchdog",
+      "every": "5 minutes",
+      "run": ["tools/work/watchdog.py"]
     }
   ]
 }

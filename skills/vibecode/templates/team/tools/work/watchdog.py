@@ -1,0 +1,124 @@
+"""The coordinator's watchdog: no model, no MCP server. The `watchdog` job of `tools/jobs/jobs.json` runs it every
+5 min (`jobs.py sync --apply` makes the automation; an automation's body is a shell command, never a model call).
+
+python3 -I -X utf8 tools/work/watchdog.py [<coordinator session> [<other parent> ...]] [--dry]
+
+It runs `coord-watch.py` once per parent (an adopted child keeps its first parent), keeps the first `WATCH[<key>]`
+line of each key, and sends them to the first parent (none given: the coordinator `.work/watch/coordinator-id`
+names) through `opencode api POST /api/session/<id>/prompt` (direct HTTP to the server answers 401; `opencode api`
+carries the auth) only when a key is new, or every `REPEAT_S` while any stays.
+State: `<main tree>/.work/watch/watchdog-state.json`. `--dry`: print the message, send and write nothing.
+Exit 0; 2 usage, no coordinator, or a failed send (the old state kept, so the next run sends again).
+"""
+from __future__ import annotations
+
+import sys
+if sys.version_info < (3, 10):
+    print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
+    sys.exit(2)
+
+import importlib.util
+import json
+import subprocess
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+REPEAT_S = 2 * 3600        # an unchanged set of keys is said again after this
+WATCH_S, SEND_S = 170, 60
+NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # no console flash every 5 min where consoles flash
+ACT = ("Act on each (docs/workflow/coordinator.md): move a waiter, wake or restart the lane, kill an orphan you "
+       "started; accept a known one with `coord-watch.py ack <key> <until>`; keep .work/watch/expect.json current.")
+
+
+def load(name: str, path: Path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def beat():
+    """`coord-beat.py`: `main_work`, `coordinator_id`."""
+    return load("coord_beat", HERE / "coord-beat.py")
+
+
+def coordinator_id(work: Path) -> str | None:
+    return beat().coordinator_id(work)
+
+
+def run(cmd: list[str], timeout: int) -> tuple[int, str]:
+    """(exit, stdout + stderr); a hung or missing tool is a line of the text, never fatal."""
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout,
+                           creationflags=NOWIN)
+        return r.returncode, r.stdout + r.stderr
+    except (OSError, subprocess.SubprocessError) as e:
+        return 1, f"WATCH[watchdog-error]: {Path(cmd[min(3, len(cmd) - 1)]).name}: {e}\n"
+
+
+def collect(parents: list[str], work: Path) -> str:
+    py = [sys.executable, "-I", "-X", "utf8"]
+    return "".join(run(py + [str(HERE / "coord-watch.py"), "--work", str(work), "--parent", p], WATCH_S)[1] + "\n"
+                   for p in parents)
+
+
+def send(sid: str, text: str) -> tuple[bool, str]:
+    """One prompt into session `sid` through the background server."""
+    exe = load("jobs", HERE.parent / "jobs" / "jobs.py").opencode()  # the binary, not npm's shim: a JSON body keeps its quotes
+    if not exe:
+        return False, "no `opencode` on PATH"
+    code, out = run([exe, "api", "POST", f"/api/session/{sid}/prompt", "-d", json.dumps({"text": text})], SEND_S)
+    head = out[:200].lower()
+    return code == 0 and "error" not in head and "401" not in head, out[:300]
+
+
+def pick(text: str) -> tuple[list[str], list[str]]:
+    """(the first line of each key, the sorted keys) of the `WATCH[<key>]` lines."""
+    lines: dict[str, str] = {}
+    for line in text.splitlines():
+        if line.startswith("WATCH[") and "]" in line:
+            lines.setdefault(line[6:line.index("]")], line)
+    return list(lines.values()), sorted(lines)
+
+
+def due(state: dict, keys: list[str], now: float) -> bool:
+    fresh = any(k not in state.get("keys", []) for k in keys)
+    return bool(keys) and (fresh or now - state.get("last", 0) >= REPEAT_S)
+
+
+def main(argv: list[str], collect=collect, send=send, now: float | None = None, state: Path | None = None,
+         work: Path | None = None) -> int:
+    dry = "--dry" in argv
+    if any(a.startswith("--") and a != "--dry" for a in argv):
+        print(__doc__.split("\n\n")[1], file=sys.stderr)
+        return 2
+    work = work or beat().main_work()
+    parents = list(dict.fromkeys(a for a in argv if not a.startswith("--"))) or [p for p in [coordinator_id(work)] if p]
+    if not parents:
+        print("watchdog: no coordinator given and none named in .work/watch/coordinator-id", file=sys.stderr)
+        return 2
+    now = time.time() if now is None else now
+    state = state or work / "watch" / "watchdog-state.json"
+    old = json.loads(state.read_text(encoding="utf-8")) if state.exists() else {"keys": [], "last": 0}
+    lines, keys = pick(collect(parents, work))
+    say = due(old, keys, now)
+    new = {"keys": keys, "last": (now if say else old.get("last", 0)) if keys else 0}
+    if say:
+        msg = "[watch]\n" + "\n".join(lines) + "\n" + ACT
+        if dry:
+            print(msg)
+        else:
+            ok, out = send(parents[0], msg)
+            if not ok:
+                print(f"watchdog: send to {parents[0]} failed: {out}", file=sys.stderr)
+                return 2
+    if not dry:
+        state.parent.mkdir(parents=True, exist_ok=True)
+        state.write_text(json.dumps(new), encoding="utf-8")
+    print(f"watchdog: {len(keys)} keys, sent={say and not dry}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

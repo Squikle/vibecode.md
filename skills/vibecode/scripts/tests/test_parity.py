@@ -30,6 +30,8 @@ PORTED = {
     "tools/work/tests/test_guards_owed.py": ("team-2",),
     "tools/work/ready.py": ("team-2",),  # tools/coordinate/ready.py, the log `.work/coordinator-log.md`
     "tools/work/tests/test_coord_watch_ready.py": ("team-2",),  # api/tests/test_coord_watch_ready.py, test_coord_ready.py
+    "tools/work/watchdog.py": ("team-2",),  # tools/coordinate/watchdog.py, run by jobs.json's `watchdog` job
+    "tools/work/tests/test_watchdog.py": ("team-2",),
 }
 # EnIde file: (row, why the kit has none yet)
 NOT_PORTED = {
@@ -44,8 +46,6 @@ NOT_PORTED = {
     "ledger.py": ("kit-flow-more", "portable, not built in kit-coord-fix (cut to its 4 gaps)"),
     "lane-start.py": ("kit-flow-more", "portable, not built in kit-coord-fix (cut to its 4 gaps)"),
     "backlog_stale.py": ("kit-flow-more", "portable, not built in kit-coord-fix (cut to its 4 gaps)"),
-    "watchdog.py": ("kit-flow-more",
-                   "a `shell` automation runs it every 5 min; the kit's agents deny automation*, so a jobs.py job first"),
     "audit_prompts.py": ("kit-docs-hook", "coord-audit's checks of EnIde's own prompt lessons (370, row 317)"),
     "precommit.py": ("kit-docs-hook", "portable, not built in kit-coord-fix (cut to its 4 gaps)"),
     "vault_landed.py": ("kit-docs-hook", "portable, not built in kit-coord-fix (cut to its 4 gaps)"),
