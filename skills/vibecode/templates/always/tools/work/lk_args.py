@@ -40,6 +40,14 @@ def grep_parser() -> argparse.ArgumentParser:
     return top
 
 
+def grep_args(argv: list[str]) -> argparse.Namespace:
+    """The words after the first `--` are words, cut off here: 3.10's `parse_intermixed_args` reads `-i` there as -i."""
+    cut = argv.index("--") if "--" in argv else len(argv)
+    args = grep_parser().parse_intermixed_args(argv[:cut])
+    args.words += argv[cut + 1:]
+    return args
+
+
 def split(args) -> tuple[list[str], list[str]]:
     """`(patterns, paths)`: the first word is the pattern unless `-e` gave them."""
     return (args.patterns, args.words) if args.patterns else (args.words[:1], args.words[1:])
@@ -54,7 +62,7 @@ def grep_argv(args) -> list[str]:
 
 def grep(argv: list[str], kit) -> int:
     """`lk grep`; `kit` is `lk` itself (its `git`, `clip`, `capped`, `Bad`, `no_path`, `said`)."""
-    args = grep_parser().parse_intermixed_args(argv)
+    args = grep_args(argv)
     patterns, paths = split(args)
     if not patterns:
         raise kit.Bad("lk grep needs a pattern (or -e <pattern>)")
