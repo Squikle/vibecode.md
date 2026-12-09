@@ -7,7 +7,8 @@ name works in place of Owner). The default (`default_cause`): the batch's spec, 
 `From:` line of its lane's report. Used by merge-log.py (which refuses a text with no ref), `gate.py ship` (the
 default when `--from` is not given) and integrate.py (refuses early), so a batch nobody can trace back never merges.
 The one reader of a batch's `.work/<id>/`: `reports` (the newest `report-N.md` first), `report_cause` (the reports'
-`From:`, the brief's, the brief itself), `row_none` (`Row: none`), `handover_rows`, `try_in` (the ship's `--try`).
+`From:`, the brief's, the brief itself), `row_none` (`Row: none`), `handover_rows`, `try_in` (the default Try of
+`gate.py ship` and merge-log.py: the spec's, else the report's), `try_refusal` (integrate.py's `RELATIVE TRY`).
 """
 import sys
 if sys.version_info < (3, 10):
@@ -16,6 +17,9 @@ if sys.version_info < (3, 10):
 
 import re
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "kmap"))  # `python3 -I` leaves it off
+from kmap_parse import spec_try  # noqa: E402  (the one reading of a spec's Try line)
 
 WORD = r'[A-Z][\w-]*,? \d{4}-\d\d-\d\d(?: \d\d:\d[\dx])?: ["“][^"”]*["”]'
 TEST = (r"(?:[\w.-]+/)*[\w.-]+\.(?:spec|test)\.[jt]sx?:\d+|(?:[\w.-]+/)*[\w.-]+\.test\.[jt]sx?"
@@ -175,9 +179,46 @@ def list_of(lines: list[str]) -> str:
     return " ".join(items)
 
 
-def try_in(batch: str, main: Path) -> str:
-    """The Try of the first id's newest report that has one, then the next id's; "" when none does."""
-    return next((got for i in ids_of(batch) for p in reports(i, main) if (got := report_try(read(p)))), "")
+def spec_try_in(batch: str, tree: Path) -> str:
+    """The one-line `**Try:** ..` of the batch's spec in `tree`, open (`docs/specs/<id>.md`) or built (`done/`); ""
+    when it has none."""
+    for p in (Path(tree) / "docs" / "specs" / f"{batch}.md", Path(tree) / "docs" / "specs" / "done" / f"{batch}.md"):
+        if p.is_file():
+            return spec_try(read(p))
+    return ""
+
+
+def try_in(batch: str, tree: Path, main: Path) -> str:
+    """The ship's and merge-log.py's default Try, the one reader of both: per id in order, its spec's Try in `tree`,
+    else its newest report's in `main`'s `.work/<id>/` that has one; "" when no id has one."""
+    return next((got for i in ids_of(batch) if (got := spec_try_in(i, tree) or next(
+        (t for p in reports(i, main) if (t := report_try(read(p)))), ""))), "")
+
+
+# A Try command with a relative path runs from wherever the owner's terminal is (their home folder once): the Try
+# names the absolute folder to run it from, before the command or in its sentence.
+CMD = re.compile(r"`((?:python3?|py|node|npx|npm|bash|sh|docker)\s[^`]*)`")  # a command span of the Try
+REL = re.compile(r"(?:^|\s)(?![-\"'])(?![A-Za-z]:[\\/])(?![\\/~$%])(?![\w+.-]*://)[\w.-]+[\\/]\S*")
+ABS_DIR = re.compile(r"(?:\bfrom|\bin|\bcd)\s+`?(?:[A-Za-z]:[\\/]|~[\\/]|/(?:Users|home)/)", re.I)  # where to run it
+SENTENCE = re.compile(r"\.\s|\n")  # a Try's sentence ends here: its folder comes before the command or in its sentence
+
+
+def try_refusal(report: str) -> str:
+    """Why integrate.py refuses a report's Try, or "": a Try command with a relative path and no absolute folder to
+    run it from (`python3 tools/x.py` run from the owner's home folder)."""
+    try_ = report_try(report)
+    for m in CMD.finditer(try_):
+        if REL.search(m.group(1).split(None, 1)[1]) and not ABS_DIR.search(upto(try_, m.end())):
+            return (f"RELATIVE TRY: `{m.group(1)}` names a relative path and the Try names no absolute folder to run it "
+                    f"from (`from <absolute folder>`, `cd <absolute folder>`)")
+    return ""
+
+
+def upto(text: str, end: int) -> str:
+    """`text` up to the end of the sentence holding a command span ending at `end`: a folder named before the command
+    (`cd <folder>`; a step or bullet before it) or in its sentence counts, one in a later sentence never does."""
+    after = SENTENCE.search(text, end)
+    return text[:after.start() if after else len(text)]
 
 
 if __name__ == "__main__":  # self-check: python3 -I tools/work/cause.py

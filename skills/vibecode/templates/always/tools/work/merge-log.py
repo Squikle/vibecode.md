@@ -9,8 +9,8 @@ The entry goes right after the marker line in the file's header. The file stays 
 `Owner YYYY-MM-DD: "<quote>"` (tools/work/cause.py); with none of them the entry is refused in one line. Put it in
 single quotes: in double quotes a backtick is PowerShell's escape and bash's command substitution. Left out, it is the
 batch's spec, else a `From:` line of its reports or brief in the main tree's `.work/<id>/` (cause.py `cause_in`).
-`--try` left out: the one-line `**Try:** ..` of `docs/specs/<id>.md` (or `done/`), else the newest report's Try it;
-none: refused (`NO TRY:`). A `DNEW-<branch>` token in --what, --try or --from is refused (`TOKEN IN ENTRY:`): pass
+`--try` left out: the one-line `**Try:** ..` of `docs/specs/<id>.md` (or `done/`), else the newest report's Try it
+(cause.py `try_in`, which `gate.py ship` asks too); none: refused (`NO TRY:`). A `DNEW-<branch>` token in --what, --try or --from is refused (`TOKEN IN ENTRY:`): pass
 the number integrate.py printed (`DECISION: <token> -> <n>`).
 In a git checkout a MERGES file already changed there is refused first, nothing written (`MERGES CHANGED:`): the
 ship commits it by its path and would take another session's edit.
@@ -34,18 +34,6 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # `python3 -I` leaves it off
 from cause import cause_in, refs_of, try_in  # noqa: E402
 from merge_text import DNEW  # noqa: E402
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "kmap"))
-from kmap_parse import spec_try as try_of  # noqa: E402  (the one reading of a spec's Try line)
-
-
-def spec_try(specs: Path, batch: str) -> str:
-    """The batch's spec Try, open (`specs/<id>.md`) or built (`specs/done/<id>.md`); "" when there is none."""
-    for p in (specs / f"{batch}.md", specs / "done" / f"{batch}.md"):
-        if p.is_file():
-            return try_of(p.read_bytes().decode("utf-8"))
-    return ""
-
 
 DEFAULT_FILE = Path(__file__).resolve().parents[2] / "docs" / "MERGES.md"
 MARKER = "<!-- merge-log.py adds each new entry below this line, newest first -->"
@@ -160,7 +148,7 @@ def main(argv: list[str] | None = None) -> int:
                          f"`tests/x.py::name`) or Owner YYYY-MM-DD: \"quote\" "
                          f"({one_line(from_)[:60] or 'not given, and no spec, From: line or brief'}); nothing added\n")
         return 2
-    try_ = a.try_ or spec_try(a.file.parent / "specs", a.batch) or try_in(a.batch, work)
+    try_ = a.try_ or try_in(a.batch, a.file.resolve().parents[1], work)  # the spec's, else the report's (cause.py)
     if not try_:
         sys.stderr.write(f"NO TRY: no --try, docs/specs/{a.batch}.md (or done/) has no one-line `**Try:** ..`, and no "
                          f"report in .work/{a.batch}/ has a Try line; nothing added\n")
