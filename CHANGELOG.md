@@ -117,6 +117,8 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
     from `lock.py`; one alone fails with `ImportError`), with `tools/ci/tests/test_gate.py` and `tools/ci/README.md`.
     `tools/ci/ci.json`: add `gate_slots`, `gate_wait_minutes`, `precheck`, `precheck_minutes` if you want them shown
     (missing keys take the defaults). Copy `docs/workflow/tools.md`.
+11. Add `__pycache__/` to `.gitignore`: `gate.py` imports `lock.py`, so a run writes `tools/ci/__pycache__/`, and an
+    untracked file there makes the precheck skip (`scripts/tests/test_setups.py` `DeployedGate`).
 
 ## v2.3.0
 
