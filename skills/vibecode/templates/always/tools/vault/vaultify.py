@@ -37,9 +37,10 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))              # `python3 -I` leaves the script's folder off sys.path
 import vault_git  # noqa: E402
 import vault_links  # noqa: E402
+import vault_props as vq  # noqa: E402
 from vault_logs import LOCAL_LOGS, LOG_KEEP, log_files, notes as log_notes, parse_log, slug  # noqa: E402,F401
 from vault_merge import NO_WINDOW, Sync, alert, alert_path, callout, h12, resolve as take_back, stable   # noqa: E402,F401
-from vault_source import default_rev, git, main_tree, source_tree  # noqa: E402,F401
+from vault_source import default_rev, git, lands, main_tree, source_tree  # noqa: E402,F401
 
 HUB, NOW = "index.md", "live/Now.md"     # live/: rewritten every few minutes, git-ignored
 NOW_STUB = ('---\ntags:\n  - "vault/now"\n---\n# Now\n\nThe coordinator\'s jobs show here once '
@@ -138,8 +139,9 @@ def base_file(folder: str, views) -> bytes:
 
 
 class Build:
-    def __init__(self, root: Path, rev: str, local=(), home=None):
+    def __init__(self, root: Path, rev: str, local=(), home=None, land=({}, {})):
         self.root, self.rev, self.out, self.miss, self.batches = root, rev, {}, [], {}
+        self.land_at, self.landed, self.entries = *land, {}       # vault_source.lands; MERGES fields per id
         self.local, self.home, self.log_miss, self.log_count = list(local), home, [], {}
 
     def add(self, rel: str, meta: dict, body: str):
@@ -217,6 +219,11 @@ class Build:
                      f"# {batch} ({sha[:8]})\n\n" + "\n".join(f"- **{k}:** {v}" for k, v in fields.items()))
             for bid in ID.findall(batch) or re.split(r",? and |, ", batch):
                 self.batch(bid.strip(), merged=when, sha=sha[:8], status="merged")
+                self.entries.setdefault(bid.strip(), {"From": fields.get("From"), "text": "\n".join(body)})
+
+    def land_of(self, sha):
+        """Its land on main: the MERGES entry's sha, else the newest first-parent commit whose subject names it."""
+        return (self.land_at.get(sha[:8]) or next((v for k, v in self.land_at.items() if k.startswith(sha)), {})) if sha else {}
 
     def shown(self, p: Path) -> str:
         try:
@@ -228,11 +235,16 @@ class Build:
         self.mirror(); self.rows(); self.specs(); self.merges(); log_notes(self)
         for view, (folder, views) in VIEWS.items():
             self.out[view] = base_file(folder, views)
+        amap = vq.area_map({r: (self.root / r).read_text(encoding="utf-8", errors="replace") for r in self.out
+                            if r == "docs/ARCHITECTURE.md" or r.startswith("docs/architecture/")})
         for bid, b in sorted(self.batches.items()):
+            props, lines = vq.cheap(bid, self.entries.get(bid, {}), self.land_of(b.get("sha") or self.landed.get(bid)),
+                                    set(self.batches), self.out, amap)
             links = [f"- Spec: [[{b['spec']}]]" if b.get("spec") else "", f"- Merged: {b['merged']} ({b['sha']})"
                      if b.get("merged") else ""]
-            self.add(f"batches/{bid}.md", {k: v for k, v in b.items() if k != "id"} | {"id": bid},
-                     f"# {bid}: {b.get('title', '')}\n\n{b.get('what', '')}\n\n" + "\n".join(x for x in links if x))
+            self.add(f"batches/{bid}.md", {k: v for k, v in b.items() if k != "id"} | {"id": bid} | props,
+                     f"# {bid}: {b.get('title', '')}\n\n{b.get('what', '')}\n\n" + "\n".join(x for x in links if x)
+                     + "".join("\n\n" + x for x in lines))
         groups = {}
         for rel in self.out:
             if rel.endswith(".md"):
@@ -299,7 +311,7 @@ def main(argv=None) -> int:
         root = Path(a.src) if a.src else Path(tmp)
         if not a.src:
             source_tree(a.repo, rev, tmp)
-        b = Build(root, rev, local, home)
+        b = Build(root, rev, local, home, ({}, {}) if a.src else lands(a.repo, rev))
         b.run()
     lost = vault_links.dangling(b.out)
     sync = Sync(vault)
