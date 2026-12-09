@@ -94,10 +94,10 @@ class EverySetupDeploys(unittest.TestCase):
                 self.assertIn(f"setup {name}:", done.stdout)
                 team = SETUPS[name]["scale"] != "solo"
                 # every setup, solo too: the owner's entry point is in opencode's agent list (Tab) the moment setup
-                # ends, ochre, as a primary, and its command runs as it
+                # ends, soft gold, as a primary, and its command runs as it
                 head = (tmp / name / ".opencode/agents/coordinator.md").read_text(encoding="utf-8").split("\n---\n", 1)[0]
                 self.assertIn("\nmode: primary\n", head)
-                self.assertIn('\ncolor: "#9d7634"\n', head)
+                self.assertIn('\ncolor: "#d7a657"\n', head)
                 self.assertIn("\nagent: coordinator\n",
                               (tmp / name / ".opencode/commands/coordinator.md").read_text(encoding="utf-8"))
                 start = (tmp / name / "docs/PROMPTS.md").read_text(encoding="utf-8").split("## Start here")[1].split("## ")[0]
