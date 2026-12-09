@@ -97,6 +97,12 @@ class Plugin(unittest.TestCase):
                     self.assertTrue(text.startswith("core-keep: this is the coordinator's session"), text[:80])
                     self.assertIn("## Coordinator core", text)
                     self.assertIn("state not read: no python", text)
+                    # the core alone let a coordinator run on the summary (hub-v15, 2026-12-09): the summary ends
+                    # with the files to read again, each by its full path, before anything else
+                    first = text.split("\n## First after this summary\n")[1]
+                    for f in ("docs/workflow/coordinator.md", "docs/workflow/coordinator-mistakes.md",
+                              ".work/coordinator-now.md"):
+                        self.assertIn(f, first.replace("\\", "/"))
 
 
 if __name__ == "__main__":

@@ -1,13 +1,13 @@
 # opencode-global: an opt-in kit for your own OpenCode
 
-Not part of a project: `deploy.py` never copies this folder into one. `python3 -I -X utf8 deploy.py --global [--force]`
+Not part of a project: `deploy.py` never copies this folder into one. `python3 -I -X utf8 deploy.py --global [--force] --real-home` (without `--real-home` it refuses your account's own config folder)
 installs it into your OpenCode config folder (`$XDG_CONFIG_HOME/opencode`, else `~/.config/opencode`; the same path
 on Windows and macOS, from your home folder). It copies only what is missing (`--force`: overwrites the kit's own
 files), prints what to add to your configs, and **never edits `opencode.jsonc` or `cli.json`**.
 
 | Part | Goes to | Kind | What it saves |
 |---|---|---|---|
-| `agents/coordinator.md` | `agents/coordinator.md` | a primary agent, in the agent list (Tab) in every folder; no model line (your default model) | a coordinator in any folder: it reads the project's `AGENTS.md` and coordinator brief when there are some, else works as a plain coordinator; a project's own `.opencode/agents/coordinator.md` replaces it; `default_agent` is never set |
+| `agents/coordinator.md` | `agents/coordinator.md` | a primary agent, in the agent list (Tab) in every folder; no model line (your default model) | a coordinator in any folder: on the first message it finds where it is (a set-up project; the top of a repository with `.vibecode/<part>/` folders, where OpenCode loads none of a part's files, so it gives the restart line into the part; nothing), sets the kit up itself by the skill `vibecode` when nothing is there, reads the project's `AGENTS.md` and coordinator brief unasked, then acts on that message (no brief: a plain coordinator); a project's own `.opencode/agents/coordinator.md` replaces it; `default_agent` is never set |
 | `plugins/prompt-polish/` | `plugins/prompt-polish/` | server plugin + TUI part (`/polish` pop-up), one folder, no `cli.json` line | misread prompts: a cheap model fixes typos and translates before the main model reads it |
 | `tui-plugins/ctxpick/` | `tui-plugins/ctxpick/` (outside `plugins/`) | TUI plugin, listed in `cli.json` | context re-read every turn after a compaction |
 | `opencode.snippet.jsonc` | printed, you merge it | config | compaction at ~70% of a per-model `limit.input`, a small kept tail, lane aliases |
