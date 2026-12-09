@@ -55,6 +55,7 @@ export default {
         writeFileSync(file, String(e.input?.prompt ?? ""), "utf8")
         const args = ["--agent", String(e.input?.agent ?? ""), "--caller", String(e.sessionID ?? ""), "--prompt-file", file]
         if (e.input?.sessionID) args.push("--session", String(e.input.sessionID))
+        if (e.input?.model) args.push("--model", String(e.input.model))
         said = await gate(args).finally(() => rmSync(dir, { recursive: true, force: true }))
       } catch (x) {
         said = { code: "shim", out: "", err: String(x?.message ?? x) }

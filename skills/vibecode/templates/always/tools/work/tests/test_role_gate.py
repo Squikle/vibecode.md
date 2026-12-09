@@ -2,7 +2,9 @@
 `.opencode/plugins/spawn-gate.js`). One case per rule, each with its passing twin and the fact it logs; the re-judged
 refusals and the 15-minute friction (`--stats`). The CLI cases live in test_role_registry.py.
 `python3 -I -X utf8 -m unittest discover -s tools/work/tests -p test_role_gate.py`."""
+import contextlib
 import copy
+import io
 import json
 import shutil
 import sys
@@ -15,11 +17,11 @@ HERE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HERE))
 import role_gate  # noqa: E402
 import roles  # noqa: E402
+import spawn_gate_check  # noqa: E402
 
 REG = json.loads((HERE / "roles.json").read_text(encoding="utf-8"))
 for _n, _r in REG["roles"].items():  # the deploy fills the models; here each role has its own, three share the top one
     _r["model"] = "p/top" if _n in ("architect", "product", "designer") else f"p/{_n}"
-    _r["budget"]["cap_resume"] = _n in ("architect", "product", "designer")
 REG["budget_mode"] = "warn"
 # the deploy's setup sets each role's mode and budget.week: pin the ones the cases read
 REG["roles"]["builder"].update(mode="on", budget={**REG["roles"]["builder"]["budget"], "week": 1200})
@@ -194,6 +196,57 @@ class Gate(unittest.TestCase):
         text = role_gate.stats_text(got)
         self.assertIn("2 passed, 8 refused, 1 skipped, 1 ERROR", text)
         self.assertIn("refused  wrong  unjudged  passed within 15 min", text)
+
+
+class Check(unittest.TestCase):
+    """`roles.py gate --check` on the shipped files: the plugin sends `--model` (run through node when it is on
+    PATH) and the capped roles set `cap_resume`; the twin with both missing refuses with each fix."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    def check(self, reg_path, root, node=None):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = spawn_gate_check.main(reg_path, root, node)
+        return code, out.getvalue()
+
+    def test_the_shipped_registry_caps_the_planning_roles_resumes(self):
+        shipped = json.loads((HERE / "roles.json").read_text(encoding="utf-8"))["roles"]
+        self.assertEqual({r: shipped[r]["budget"].get("cap_resume") for r in spawn_gate_check.CAPPED},
+                         dict.fromkeys(spawn_gate_check.CAPPED, True))
+
+    def test_the_shipped_plugin_and_registry_pass(self):
+        code, out = self.check(HERE / "roles.json", HERE.parents[1])
+        self.assertEqual(code, 0, out)
+        self.assertIn("cap_resume: architect true, product true, designer true", out)
+        if shutil.which("node"):
+            self.assertIn("sends --model (run through node)", out)
+
+    def test_a_missing_setting_refuses_with_its_fix(self):
+        plugin = spawn_gate_check.plugin_of(HERE.parents[1]).read_text(encoding="utf-8")
+        line = '        if (e.input?.model) args.push("--model", String(e.input.model))\n'
+        self.assertEqual(plugin.count(line), 1)
+        (self.tmp / ".opencode" / "plugins").mkdir(parents=True)
+        (self.tmp / ".opencode" / "plugins" / "spawn-gate.js").write_text(plugin.replace(line, ""), encoding="utf-8")
+        reg = copy.deepcopy(json.loads((HERE / "roles.json").read_text(encoding="utf-8")))
+        del reg["roles"]["designer"]["budget"]["cap_resume"]
+        reg["roles"]["product"]["budget"]["cap_resume"] = False  # a choice, not a miss
+        (self.tmp / "roles.json").write_text(json.dumps(reg), encoding="utf-8")
+        for how, node in (("run", None), ("read", "")):
+            if how == "run" and not shutil.which("node"):
+                continue
+            with self.subTest(how):
+                code, out = self.check(self.tmp / "roles.json", self.tmp, node)
+                self.assertEqual(code, 1)
+                self.assertEqual([ln.split(";")[0] for ln in out.splitlines()], [
+                    "gate check: spawn-gate.js " + ("called roles.py gate without --model p/probe#check"
+                                                    if how == "run" else "never sends --model"),
+                    "gate check: designer has no budget.cap_resume in tools/work/roles.json, so its resumes are "
+                    "never capped"])
+                self.assertIn('fix: add `if (e.input?.model) args.push("--model"', out)
+                self.assertIn("roles.py set designer budget.cap_resume=true", out)
 
 
 LOG = """2026-12-03 10:00 top builder fresh refuse (checkpoint) {"size": [75802, 20480]}
