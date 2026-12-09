@@ -23,7 +23,10 @@ def sh(repo, *args):
 
 
 @unittest.skipIf(shutil.which("git") is None, "git is not installed")
-class Flow(unittest.TestCase):
+class Repo(unittest.TestCase):
+    """A main tree, the lane `ui-fix` in a worktree with one commit, `.work/ui-fix/report.md` and its spec; the
+    `test_flow_*.py` files build on it."""
+
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp()).resolve()
         self.addCleanup(shutil.rmtree, self.tmp, True)
@@ -46,6 +49,8 @@ class Flow(unittest.TestCase):
         (self.main / "docs" / "specs").mkdir(parents=True)
         (self.main / "docs" / "specs" / "ui-fix.md").write_text("s\n", encoding="utf-8")
 
+
+class Flow(Repo):
     def test_each_prompt_is_filled_from_git_and_work(self):
         f = flow.facts(self.tree, flow.main_work(self.tree), "ui-fix")
         self.assertEqual((f["head"], f["base"], Path(f["worktree"])), (self.head[:9], self.base[:9], self.tree))
