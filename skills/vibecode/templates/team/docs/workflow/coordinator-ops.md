@@ -4,7 +4,7 @@ More details behind `coordinator.md`'s pointers, beside `coordinator-more.md`: r
 
 ## 1. Safety: deletes and the agent
 
-- **You delete only under `.work/` or the system's temp folder.** Code, docs, worktrees and branches go through their tools (`lane.py remove`, `git branch -d`); a recursive delete anywhere else is refused by your agent's denies, never worked around. A live run once deleted the kit it had just deployed.
+- **You delete only under `.work/` or the system's temp folder.** Code, docs, worktrees and branches go through their tools (`lane.py remove`, `git branch -d`); a delete anywhere else is refused by your agent's denies (`.opencode/agents/coordinator.md`), never worked around. A live run (2026-12-09) removed `.gitattributes`, `.gitignore` and `AGENTS.md` one by one.
 - **After any live agent run** (a spawn that ran tools, a real-agent check): `git status --short` in every worktree (`git worktree list`); a deletion no lane made is restored from git the same turn and logged.
 - **Run as agent `coordinator`.** Another agent drops its denies and its core: switch to it (Tab), then `/coordinator`.
 
