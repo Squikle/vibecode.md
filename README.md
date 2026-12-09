@@ -236,6 +236,7 @@ The roles, models, schema, link tiers, decay checks, evals, background jobs and 
 | **Executor** | builds one batch (or a chain) in its own worktree, test-first, by a short "How to build" list in the spirit of [ponytail](https://github.com/DietrichGebert/ponytail): the smallest complete change, reuse first, deletion beats addition | top, medium (high when it needs thinking) |
 | **Reviewer** | reads the diff against the spec before the slow tests; on green fixes its own minors and runs the gate (`READY TO MERGE`); tags blockers and majors by cause and structure problems `[smell]` for the architect; a delta review of docs or tools only runs on a mid model | top (mid for such a delta), high, fresh per review |
 | **Integrator** | short-lived (~4 merges or 150k context): merges reviewed batches from its brief, a queue file and the report, never the specs; runs the gate, ships (push, vault, redeploy after code merges; with autodeploy on the app follows `main` by itself), writes the roadmap's "What's new" and a doc size line | mid, high |
+| **Designer** (on request) | the look lead: a look spec (every state, sizes from the scale, motion, contrast) or a look review of a built thing; never feature code | top, high |
 | **Lookup helper** | `/ask` (agent `helper`, read-only; every role may hand it a big read with a small answer): finds a fact in the docs or code with `grep` and answers in 10 lines with `file:line`; up to 5 numbered questions in one call, each answered under its number | small, low |
 
 **Renamed:** the planner is now the product lead (`/product`, `docs/workflow/product.md`) and the CTO the architect (`/architect`, `docs/workflow/architect.md`). An answers file with the old keys `M_PLANNER` and `M_CTO` still deploys; projects set up before keep their files (deploy never overwrites).
@@ -244,7 +245,9 @@ The roles, models, schema, link tiers, decay checks, evals, background jobs and 
 
 Every role gets an opencode command in the new project, each setting its own model, so you can talk to any of them in a new session at any time:
 
-`/coordinator` · `/product <what to groom>` · `/architect <job>` · `/plan-review <pass>` · `/librarian <pass>` · `/pregroom <task>` · `/reviewer <id> base head` · `/builder <batch>` (solo) · `/ask <question, or 1. .. 5. questions>`
+`/coordinator` · `/product <what to groom>` · `/architect <job>` · `/plan-review <pass>` · `/librarian <pass>` · `/pregroom <task>` · `/designer <job>` · `/reviewer <id> base head` · `/builder <batch>` · `/integrator <batch>` (team) · `/ask <question, or 1. .. 5. questions>`
+
+**Each role is an agent too** (`.opencode/agents/<role>.md`, generated from `tools/work/roles.json` by `roles.py gen`), in opencode's agent list (Tab) once setup ends, each in its own fixed colour: the **coordinator gold** (`#f5c518`), a primary agent you can start a session as; product blue, architect violet, plan reviewer sky, pre-groomer teal, librarian tan, helper grey, builder green, reviewer red, integrator orange, designer pink. A command names its role's agent, so the session wears that colour and those permissions; a subagent role's command runs as a child session and hands its answer back. Another colour: `roles.py set <role> color=#rrggbb`. Solo has no coordinator (one building session, `/builder`).
 
 ## Keeping tokens low
 
@@ -285,15 +288,31 @@ and open a new terminal. Its `python3` lives in that folder
 ([Using Python on Windows](https://docs.python.org/3/using/windows.html)); the full installer, deprecated since
 3.14, documents none. A tool started by an older Python stops with one line naming the version it found.
 
-Then, in a clone of this repository (its newest tag), copy the skill and the command into your OpenCode config folder
-(`$XDG_CONFIG_HOME/opencode`, else `~/.config/opencode`), the same command on every OS:
+Then clone this repository at its newest tag and copy the skill and the command into your OpenCode config folder
+(`$XDG_CONFIG_HOME/opencode`, else `~/.config/opencode`). This sets up no project: you run `/vibecode` later, in the
+folder you pick. Copy and paste:
+
+**Windows** (pwsh):
 
 ```
-python3 -I -X utf8 skills/vibecode/scripts/deploy.py --install [<project folder>]
+$kit = "$HOME/vibecode.md"
+if (Test-Path $kit) { git -C $kit fetch --tags } else { git clone https://github.com/Squikle/vibecode.md $kit }
+$tag = (git -C $kit tag --sort=-v:refname)[0]; git -C $kit -c advice.detachedHead=false checkout $tag
+python3 -I -X utf8 "$kit/skills/vibecode/scripts/deploy.py" --install
 ```
 
-It prints what it copied and where, and makes the project folder when you name one (empty until `/vibecode`). A copy
-there already: it prints both versions (`skills/vibecode/VERSION`) and changes nothing; `--upgrade` replaces it whole.
+**macOS** (zsh; Linux: the same in bash):
+
+```
+kit=~/vibecode.md
+if [ -d "$kit" ]; then git -C "$kit" fetch --tags; else git clone https://github.com/Squikle/vibecode.md "$kit"; fi
+tag=$(git -C "$kit" tag --sort=-v:refname | head -n 1); git -C "$kit" -c advice.detachedHead=false checkout "$tag"
+python3 -I -X utf8 "$kit/skills/vibecode/scripts/deploy.py" --install
+```
+
+It prints what it copied and where. A copy there already: it prints both versions (`skills/vibecode/VERSION`) and
+changes nothing; **to upgrade**, run the same lines with `--install --upgrade` (it replaces the skill whole; projects
+set up before keep their files). `--install <project folder>` also makes that folder, empty until `/vibecode`.
 [Start here](#start-here-paste-this-into-any-agent-session-that-has-a-shell) has an agent do all of this for you.
 
 Claude Code users may put the skill in `~/.claude/skills/` instead.

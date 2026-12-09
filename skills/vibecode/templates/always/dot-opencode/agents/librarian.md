@@ -3,6 +3,7 @@
 description: "Keeps the docs true and short by docs/workflow/librarian.md; docs only"
 mode: subagent
 model: {{M_DOCS}}
+color: "#c49a6c"
 permissions:
   - {action: "skill", resource: "*", effect: deny}  # nothing here needs a skill (the list is ~4.9k tokens a request, measured)
   - {action: "execute", resource: "*", effect: deny}  # Code Mode; with it off its tools turn direct, so those go too

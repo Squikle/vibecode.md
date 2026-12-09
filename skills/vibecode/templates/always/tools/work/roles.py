@@ -12,10 +12,12 @@ python3 -I -X utf8 tools/work/roles.py may <role> [--asked]    exit 0 (may spawn
     missing, or the coordinator kit not `main`'s)
 python3 -I -X utf8 tools/work/roles.py budget warn|block [--until YYYY-MM-DD]   switches that mode
 python3 -I -X utf8 tools/work/roles.py set <role> key=value ...  edits the registry, then regenerates; keys: mode
-    (on|on-request|off), model (provider/id), effort, when, budget.run, budget.week, value.<n>.threshold
+    (on|on-request|off), model (provider/id), effort, when, color (#rrggbb), budget.run, budget.week,
+    value.<n>.threshold
 python3 -I -X utf8 tools/work/roles.py gen      writes what the registry drives: `.opencode/agents/<role>.md`
-    (model, tools, permissions; the kit's own `dot-opencode/`), `tools/work/helper.md` and the `model:` line of
-    each command it lists
+    (model, colour, tools, permissions; the kit's own `dot-opencode/`), `tools/work/helper.md` and the head of each
+    command it lists (`model:`; `agent: <role>` when the role has an agent file; a `mode: subagent` role's also
+    `subtask: true`: a child session)
 python3 -I -X utf8 tools/work/roles.py check    exit 1 on any drift between the registry and those files
 A role is in this checkout when one of its `briefs` is (none listed: always); gen and check skip the rest.
 
@@ -79,7 +81,7 @@ def word_rules(words, effect="deny"):
 
 
 def agent_rules(reg, name, a):
-    rules = [rule(act, "*", "deny", why) for act, why in reg["common_deny"]]
+    rules = [rule(act, "*", "deny", why) for act, why in reg["common_deny"] if act not in a.get("keep", [])]
     if not a.get("websearch", False):
         rules.append(rule("websearch", "*", "deny", "outside facts come from a role with websearch"))
     if not a.get("webfetch", True):
@@ -87,7 +89,11 @@ def agent_rules(reg, name, a):
     if not a.get("question", False):
         rules += [rule(act, res, eff, why) for act, res, eff, why in reg["unattended"]]
     sub = a.get("subagent", [])
-    rules.append(rule("subagent", "*", "deny", a.get("subagent_why", "")))
+    if "subagent_deny" in a:  # a role that spawns every other one (the coordinator): only these denied
+        rules += [rule("subagent", s, "deny", a.get("subagent_why", "") if i == 0 else "")
+                  for i, s in enumerate(a["subagent_deny"])]
+    else:
+        rules.append(rule("subagent", "*", "deny", a.get("subagent_why", "")))
     rules += [rule("subagent", s, "allow", "hand a big read to a cheaper model" if s == "helper" else "")
               for s in sub]
     edit, why = a.get("edit", "any"), a.get("edit_why", "")
@@ -143,11 +149,15 @@ def body_of(reg, a):
     return reg["helper_block"] if b == "helper_block" else b
 
 
-def agent_file(reg, name, r):
+def agent_file(reg, name, r, root=ROOT):
     a = r["agent"]
+    color = [f"color: {json.dumps(r['color'])}"] if r.get("color") else []  # the role's colour in opencode's UI
     lines = ["---", HEADER, f"description: {json.dumps(a['description'])}", f"mode: {a['mode']}",
-             f"model: {model_line(r)}", "permissions:"] + agent_rules(reg, name, a) + ["---", ""]
-    body = reg.get("body_common", []) + body_of(reg, a)  # the shared part first: every role gets it
+             f"model: {model_line(r)}", *color, "permissions:"] + agent_rules(reg, name, a) + ["---", ""]
+    # `core`: a tracked file appended whole (the coordinator's `docs/workflow/coordinator-core.md`): the system prompt
+    # is never compacted, so its rules hold every turn; core-keep.js copies it into each compaction summary besides
+    core = ["", (root / a["core"]).read_text(encoding="utf-8").strip()] if a.get("core") else []
+    body = reg.get("body_common", []) + body_of(reg, a) + core  # the shared part first: every role gets it
     return "\n".join(lines + body + ([""] if body else []))
 
 
@@ -183,16 +193,17 @@ def short(r):
 
 
 def with_command_head(text, name, r):
-    """A command's `model:` line; a `mode: subagent` role's command also gets `agent: <role>` and `subtask: true`, so
+    """A command's `model:` line, and `agent: <role>` when the role has an agent file (its colour and permissions);
+    a `mode: subagent` role's command also gets `subtask: true`, so
     opencode runs it as a child session and the caller keeps its own model (`/ask` had switched a coordinator's own
     session to the small model). A primary role's command makes the session it is typed in that role: no subtask."""
     text = re.sub(r"(?m)^model: .*$", lambda _: f"model: {model_line(r)}", text, count=1)
-    if r["agent"].get("mode") != "subagent":
+    if not r["agent"].get("file"):
         return text
     _, head, body = text.split("---\n", 2)
     lines = [l for l in head.splitlines() if not l.startswith(("agent:", "subtask:"))]
     at = next((i for i, l in enumerate(lines) if l.startswith("model:")), len(lines))
-    lines[at:at] = [f"agent: {name}", "subtask: true"]
+    lines[at:at] = [f"agent: {name}"] + (["subtask: true"] if r["agent"].get("mode") == "subagent" else [])
     return "---\n" + "\n".join(lines) + "\n---\n" + body
 
 
@@ -210,7 +221,7 @@ def expected(reg, root=ROOT):
         if not present(root, r):
             continue
         if r["agent"].get("file"):
-            want[agents / f"{name}.md"] = agent_file(reg, name, r)
+            want[agents / f"{name}.md"] = agent_file(reg, name, r, root)
         for c in r.get("commands", []):
             p = config_dir(root) / "commands" / f"{c}.md"
             if p in want or p.is_file():  # a command this checkout's setup did not ship is not drift
@@ -270,8 +281,10 @@ def set_keys(reg, role, pairs):
             raise SystemExit(f"roles: mode must be one of {', '.join(MODES)}")
         if key == "model" and "/" not in val:
             raise SystemExit("roles: model is provider/id, e.g. anthropic/claude-opus-5-5")
+        if key == "color" and not re.fullmatch(r"#[0-9a-fA-F]{6}", val):
+            raise SystemExit("roles: color is a six-digit hex, e.g. #f5c518")
         node, parts = r, key.split(".")
-        if parts[0] not in ("mode", "model", "effort", "when", "budget", "value"):
+        if parts[0] not in ("mode", "model", "effort", "when", "color", "budget", "value"):
             raise SystemExit(f"roles: {key}: not a key set can change")
         for k in parts[:-1]:
             node = node[int(k)] if isinstance(node, list) else node.setdefault(k, {})

@@ -31,7 +31,7 @@ HIT = re.compile("|".join(f"(?:{g})" for g in GROUPS.values()))
 ALLOWED = {
     "CHANGELOG.md": 13,
     "docs/archive/optimizations-log.md": 9,
-    "README.md": 4,
+    "README.md": 6,  # +2: Install's Windows lines (the pwsh heading, its Test-Path), beside the macOS ones
     "S/knowledge-and-roles.md": 3,
     "S/scripts/kit_install.py": 1,
     "S/SKILL.md": 2,

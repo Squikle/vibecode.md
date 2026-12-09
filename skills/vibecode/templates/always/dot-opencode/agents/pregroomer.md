@@ -3,6 +3,7 @@
 description: "Pre-grooms one task for the product lead by docs/workflow/pregroomer.md"
 mode: subagent
 model: {{M_PREGROOM}}
+color: "#2ec4b6"
 permissions:
   - {action: "skill", resource: "*", effect: deny}  # nothing here needs a skill (the list is ~4.9k tokens a request, measured)
   - {action: "execute", resource: "*", effect: deny}  # Code Mode; with it off its tools turn direct, so those go too

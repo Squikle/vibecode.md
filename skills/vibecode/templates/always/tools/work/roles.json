@@ -246,6 +246,7 @@
     "product": {
       "mode": "on",
       "model": "{{M_PRODUCT}}",
+      "color": "#4f8bff",
       "when": "the owner's feedback or tasks to groom (xhigh for a first plan)",
       "budget": {
         "run": 30,
@@ -298,6 +299,7 @@
     "architect": {
       "mode": "on",
       "model": "{{M_ARCH}}",
+      "color": "#a07cff",
       "when": "each planning pass's gate (heavy rows: How to build; light: Fit); sweeps at a clean stage (#xhigh); a design call",
       "budget": {
         "run": 40,
@@ -348,6 +350,7 @@
     "plan-review": {
       "mode": "on",
       "model": "{{M_PLANREV}}",
+      "color": "#7fdbff",
       "when": "once per planning pass that makes a spec ready, fresh, after the architect's gate",
       "budget": {
         "run": 5,
@@ -403,6 +406,7 @@
     "pregroomer": {
       "mode": "on-request",
       "model": "{{M_PREGROOM}}",
+      "color": "#2ec4b6",
       "when": "one per heavy task, the owner's pick in the product lead's one question per pass",
       "budget": {
         "run": 6,
@@ -453,6 +457,7 @@
     "librarian": {
       "mode": "on",
       "model": "{{M_DOCS}}",
+      "color": "#c49a6c",
       "when": "a clean stage after the architect, or a doc over its budget",
       "budget": {
         "run": 15,
@@ -495,6 +500,7 @@
     "helper": {
       "mode": "on",
       "model": "{{M_HELPER}}",
+      "color": "#9aa5b1",
       "when": "a read, a lookup or a summary for another session (/ask)",
       "budget": {
         "run": 0.5,
@@ -705,6 +711,7 @@
     "coordinator": {
       "mode": "on",
       "model": "{{M_COORD}}",
+      "color": "#f5c518",
       "when": "the owner's entry point; runs `roles.py may <role>` before every spawn",
       "budget": {
         "run": 60,
@@ -719,8 +726,25 @@
         }
       ],
       "agent": {
-        "file": false,
-        "why": "the owner's own session, on the model they pick; it needs every tool"
+        "file": true,
+        "mode": "primary",
+        "question": true,
+        "keep": [
+          "searxng_*",
+          "automation*",
+          "opencode_*"
+        ],
+        "keep_why": "the coordinator runs the jobs (automation*) and removes worktrees (opencode_*)",
+        "subagent_deny": [
+          "general"
+        ],
+        "subagent_why": "never `general`: each role has its own agent, with its permissions and budget",
+        "description": "The coordinator by docs/workflow/coordinator.md: routes the owner's words, runs the lanes; never code",
+        "websearch": false,
+        "webfetch": true,
+        "body": "helper_block",
+        "core": "docs/workflow/coordinator-core.md",
+        "core_why": "the system prompt is never compacted: the core rules hold every turn; core-keep.js copies them into each compaction summary besides"
       },
       "commands": [
         "coordinator"
@@ -732,6 +756,7 @@
     "builder": {
       "mode": "on",
       "model": "{{M_EXEC}}",
+      "color": "#3ddc84",
       "when": "a ready row: a lane the coordinator spawns",
       "budget": {
         "run": 15,
@@ -776,7 +801,9 @@
         "body": "helper_block",
         "word_deny": []
       },
-      "commands": [],
+      "commands": [
+        "builder"
+      ],
       "briefs": [
         "docs/workflow/lane-brief.md"
       ]
@@ -784,6 +811,7 @@
     "reviewer": {
       "mode": "on",
       "model": "{{M_REVIEW}}",
+      "color": "#ff6b6b",
       "when": "a lane's light-GREEN line or READY: one fresh reviewer per round",
       "budget": {
         "run": 3,
@@ -828,6 +856,7 @@
     "integrator": {
       "mode": "on",
       "model": "{{M_INTEG}}",
+      "color": "#ff9f43",
       "when": "READY branches to merge; a model only on a conflict, NEW-RED, FAIL or ERROR twice",
       "budget": {
         "run": 5,
@@ -860,7 +889,9 @@
         "git_why": "integrator-brief: the integrator never removes a worktree",
         "word_deny": []
       },
-      "commands": [],
+      "commands": [
+        "integrator"
+      ],
       "briefs": [
         "docs/workflow/integrator-brief.md"
       ]
@@ -891,6 +922,7 @@
     "designer": {
       "mode": "on-request",
       "model": "{{M_REVIEW}}",
+      "color": "#ff6fd8",
       "when": "a look spec or a look review the product lead or the coordinator asks for",
       "budget": {
         "run": 25,
@@ -905,11 +937,30 @@
         }
       ],
       "agent": {
-        "file": false,
-        "why": "the kit ships no look brief, so no .opencode/agents/designer.md (a source project's merge log may name it as missing in the templates: it stays out by design): a project that writes one gives the designer an agent file with it (never feature code)"
+        "file": true,
+        "mode": "all",
+        "question": false,
+        "subagent": [
+          "helper"
+        ],
+        "edit": {
+          "only": [
+            ".work/design/*",
+            "*/.work/design/*"
+          ]
+        },
+        "edit_why": "docs/workflow/designer.md: never feature code; it writes its spec or review, the product lead tracks it",
+        "description": "The look lead by docs/workflow/designer.md: look specs and reviews; never feature code",
+        "websearch": true,
+        "webfetch": true,
+        "body": "helper_block"
       },
-      "commands": [],
-      "briefs": []
+      "commands": [
+        "designer"
+      ],
+      "briefs": [
+        "docs/workflow/designer.md"
+      ]
     }
   }
 }

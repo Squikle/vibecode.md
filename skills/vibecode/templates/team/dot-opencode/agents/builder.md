@@ -3,6 +3,7 @@
 description: "A builder lane: one batch at a time in its own worktree, by docs/workflow/lane-brief.md, unattended"
 mode: subagent
 model: {{M_EXEC}}
+color: "#3ddc84"
 permissions:
   - {action: "skill", resource: "*", effect: deny}  # nothing here needs a skill (the list is ~4.9k tokens a request, measured)
   - {action: "execute", resource: "*", effect: deny}  # Code Mode; with it off its tools turn direct, so those go too

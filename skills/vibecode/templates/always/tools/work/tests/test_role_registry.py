@@ -151,7 +151,7 @@ class Rules(unittest.TestCase):
                 r = REG["roles"][role]
                 self.assertEqual(decide(role, "question", "*"), "allow" if r["agent"].get("question") else "deny")
                 self.assertEqual(decide(role, "websearch", "x"),
-                                 "allow" if role in ("architect", "product", "librarian") else "deny")
+                                 "allow" if role in ("architect", "product", "librarian", "designer") else "deny")
                 self.assertIn(f"model: {roles.model_line(r)}", text)
                 self.assertEqual("## Hand reads to `helper`" in text, role != "helper")  # every role hands reads over
                 self.assertIn("**A refused call is not an answer.**", text)  # a refusal never reads as "not found"
@@ -322,17 +322,29 @@ class Rules(unittest.TestCase):
     def test_a_subagent_roles_command_runs_as_its_child_session(self):
         """A command with no `agent:` runs in the calling session on the command's model (`/ask` switched a
         coordinator's own session to the small model): a subagent role's command names its agent and `subtask: true`;
-        a primary role's command makes the session it is typed in that role, so it has neither."""
+        a primary role's command makes the session it is typed in that role (its agent: colour, permissions), so it
+        names its agent with no `subtask:`."""
         for role, r in REG["roles"].items():
             for c in r.get("commands", []):
                 p = TREE / ".opencode" / "commands" / f"{c}.md"
                 if not p.is_file():
                     continue
                 head = p.read_text(encoding="utf-8").split("---\n")[1]
-                sub = r["agent"].get("mode") == "subagent"
                 with self.subTest(command=c):
-                    self.assertEqual(f"agent: {role}\n" in head, sub)
-                    self.assertEqual("subtask: true\n" in head, sub)
+                    self.assertEqual(f"agent: {role}\n" in head, bool(r["agent"].get("file")))
+                    self.assertEqual("subtask: true\n" in head, r["agent"].get("mode") == "subagent")
+
+    def test_every_agent_file_has_its_roles_own_colour(self):
+        """Each role keeps one colour in opencode's UI (`color` in its agent file; opencode otherwise picks one): no
+        two roles share one, and the coordinator is gold, so the owner's entry point stands out."""
+        colours = {n: r.get("color") for n, r in REG["roles"].items() if r["agent"].get("file")}
+        self.assertEqual(colours["coordinator"], "#f5c518")
+        self.assertEqual(len(set(colours.values())), len(colours), colours)
+        for role in FILES:
+            head = (TREE / ".opencode" / "agents" / f"{role}.md").read_text(encoding="utf-8").split("\n---\n", 1)[0]
+            with self.subTest(role=role):
+                self.assertRegex(colours[role] or "", r"^#[0-9a-f]{6}$")
+                self.assertIn(f'\ncolor: "{colours[role]}"\n', head + "\n")
 
     def test_only_the_helper_has_a_shell_allowlist(self):
         for name in FILES:
