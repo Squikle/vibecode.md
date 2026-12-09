@@ -44,6 +44,9 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 - **`gate.py wait <sha> [--only]`:** silent while a gate of the sha lives, then its lines (at most 15) and its exit,
   one call instead of a sleep loop; `DEAD`/`NONE` exit 1. The `RUNNING` refusal of a second `run` names it.
+- **A lane's stop cap** (`gate.py`, opt-in per part: `stop_flag`, e.g. `--maxfail={n}`): a lane's first pass stops
+  after `stop_reds` (5) reds plus the part's known reds; stopped with none new, the part runs whole once more in the
+  same gate. `ci.json`'s `unit` and `e2e` parts carry an empty `stop_flag`.
 - **Fail-first order** (`gate.py`, opt-in per part: `"order": true` with `files_cmd`, `match`, `junit`): the files of
   the last 20 gates' reds and of the diff run first, as their own run, then the rest; one count, one red list.
   `gate.py plan` shows it as `order=(...)`.

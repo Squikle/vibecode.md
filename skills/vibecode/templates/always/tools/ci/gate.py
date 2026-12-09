@@ -57,7 +57,7 @@ VERDICTS = ("GREEN", "KNOWN-RED", "BUSY", "WAITED", "NEW-RED", "ERROR")  # the w
 DEFAULTS = {"base": "", "lock_minutes": 50, "wait_minutes": 180, "parts": [], "busy": {"processes": []},
             "docs_only": ["docs/*", "*.md"], "ship": {}, "cpu_slots": 3, "cpu_max": 90, "software_slots": 1,
             "gate_slots": 2, "gate_wait_minutes": 300, "precheck": "", "precheck_minutes": 2,
-            "wide_least": 20, "wide_share": 0.05, "quiet_cpu": 60, "quiet_minutes": 20}
+            "wide_least": 20, "wide_share": 0.05, "quiet_cpu": 60, "quiet_minutes": 20, "stop_reds": 5}
 LOG_TAIL = 40  # lines of a failed part's log kept in its error
 
 
@@ -234,6 +234,7 @@ def describe(plan: dict) -> str:
         where = "remote" if p.get("remote") else "docker" if p.get("docker") else "host"
         extra = f" files={' '.join(p['files'])}" if p.get("files") else ""
         extra += f" lock={' or '.join(p['try_locks'])}" if p.get("try_locks") else ""
+        extra += f" stop={p['stop']}" if p.get("stop") else ""
         runs = f"; {' then '.join(str(len(r)) for r in p['runs'])} files" if p.get("runs") else ""
         extra += f" order=({p['ordered']}{runs})" if p.get("ordered") else ""
         lines.append(f"  run  {p['name']} [{where}]{extra}: {plan['why'].get(p['name'], '')}")
@@ -833,6 +834,8 @@ def run_part(part: dict, config: dict, tree: Path, logs: Path, sha: str) -> dict
             got["ordered"] = part["ordered"]
         end_by = time.monotonic() + part.get("timeout", 30) * 60  # the part's `timeout` is for all its runs
         for k, one in enumerate(cmds):
+            if part.get("stop"):  # a lane's first pass (`mark_stop`): the cap left after the runs before
+                one = f"{one} {part['stop_flag'].replace('{n}', str(part['stop'] - got.get('failed', 0)))}"
             if part.get("junit"):
                 for j in glob.glob(str(tree / part["junit"])):
                     Path(j).unlink(missing_ok=True)  # a report from an earlier run is not this run's
@@ -855,6 +858,9 @@ def run_part(part: dict, config: dict, tree: Path, logs: Path, sha: str) -> dict
                 break
             if done.returncode != 0 and not one_run["reds"]:
                 got["error"] = f"exit {done.returncode} with no red test{where}"
+                break
+            if part.get("stop") and got["failed"] >= part["stop"]:
+                got["stopped"] = part["stop"]  # the runner may have left tests unrun: `uncapped` judges that
                 break
         if not got.get("error") and not (part.get("junit") and not part.get("remote")):  # no per-test report: one test
             ok = done.returncode == 0
@@ -974,6 +980,45 @@ def judge_reds(part: dict, spec: dict, config: dict, tree: Path, logs: Path, kno
 # load or a wide break, never 129 separate reds, and a quiet rerun tells which. The first pass's log stays as
 # `<part>-first.log`; both runs' counts in `attempts`.
 
+# ---------------------------------------------------------------- the lane's stop cap
+# A lane's first pass of a part with `stop_flag` (pytest `--maxfail={n}`, Playwright `--max-failures={n}`) stops at
+# `stop_reds` (5) reds plus the known-reds entries that part may meet, so a broken lane hears it in minutes, not after
+# the whole suite; a cap of 5 alone stopped a part with 5 or more listed reds on every gate. Never on `main` (or a
+# detached tree), a sha already in the base, a remote part, runs alone or the whole rerun. A part stopped with no new
+# red runs whole once more without the cap, in the same gate (`uncapped`): its known or green-alone reds say nothing of
+# the tests it never ran. (The source project ERRORs it and asks for another gate.)
+
+def mark_stop(plan: dict, config: dict, name: str, known: list[dict]) -> None:
+    """`stop` on each part a lane's first pass caps."""
+    n = int(config.get("stop_reds", 0))
+    if n <= 0 or name in ("", "main") or plan.get("since") == plan["sha"]:
+        return
+    for p in plan["parts"]:
+        if p.get("stop_flag") and p.get("junit") and not p.get("remote"):
+            p["stop"] = n + sum(1 for e in known if e.get("part") in (None, "any", p["name"]))
+
+
+def uncapped(parts: list[dict], plan_parts: list[dict], config: dict, tree: Path, logs: Path, sha: str,
+             known: list[dict]) -> None:
+    """Each part stopped at its cap with no new red, run whole once more without it and judged again; the capped
+    log kept as `<part>-capped.log`."""
+    by_name = {p["name"]: p for p in plan_parts}
+    for k, part in enumerate(parts):
+        if not part.get("stopped") or part.get("new") or any(part.get(x) for x in ("error", "waited", "busy", "wide")):
+            continue
+        check_stop()
+        log = logs / f"{part['name']}.log"
+        capped = {"stopped": part["stopped"], "failed": part.get("failed", 0), "log": part.get("log", "")}
+        if log.exists():
+            capped["log"] = capped["log"][:-len(".log")] + "-capped.log"
+            shutil.copyfile(log, log.with_name(f"{part['name']}-capped.log"))
+        say(f"{part['name']}: stopped at {part['stopped']} reds, none new: runs whole once more, no cap")
+        spec = {key: v for key, v in by_name[part["name"]].items() if key != "stop"}
+        got = run_part(spec, config, tree, logs, sha)
+        rerun([got], [spec], config, tree, logs, sha, known)
+        parts[k] = {**got, "capped": capped}
+
+
 def fresh(part: dict, known: list[dict]) -> list[dict]:
     """The part's reds that need runs alone (`needed`): not listed as plain reds."""
     return [r for r in part.get("reds", []) if needed(listed(r, part, known))]
@@ -1085,6 +1130,9 @@ def details(r: dict) -> list[str]:
             lines.append(f"  MOVED {p['name']}: {p['moved']}")
         if p.get("wide"):
             lines.append(f"  WIDE {p['name']}: {p['wide']}; first pass {p['attempts'][0]['log']}")
+        if p.get("stopped") and p.get("new"):
+            lines.append(f"  CAP {p['name']}: stopped at {p['stopped']} reds (a lane's first pass); the tests after "
+                         "them never ran")
         for item in p.get("new", []):
             alone = f", alone {item['alone']}" if item.get("alone") else ""
             before = f" [{item['seen']}]" if item.get("seen") else ""  # the red history (`mark_seen`)
@@ -1236,6 +1284,8 @@ def do_run(config: dict, plan: dict, keep: bool, queue: bool = False, name: str 
     folder = logs.name
     logs.mkdir(parents=True, exist_ok=True)
     clear(logs)
+    known = load_known()
+    mark_stop(plan, config, name, known)
     (logs / "plan.txt").write_text(describe(plan) + "\n", encoding="utf-8")
     SAY_LOG[:], STOP_AT[:] = [logs / "gate.log"], [logs / "stop"]
     if older := stop_older(config, logs, sha, name):
@@ -1255,7 +1305,8 @@ def do_run(config: dict, plan: dict, keep: bool, queue: bool = False, name: str 
                 for p in plan["parts"]:
                     check_stop()
                     parts.append(run_part(p, config, tree, logs, sha))
-                rerun(parts, plan["parts"], config, tree, logs, sha, load_known())
+                rerun(parts, plan["parts"], config, tree, logs, sha, known)
+                uncapped(parts, plan["parts"], config, tree, logs, sha, known)
                 mark_seen(config, sha, parts)
         except Stopped as e:
             stopped = str(e)
