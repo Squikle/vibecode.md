@@ -63,9 +63,21 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 - **The coordinator deletes no file outside `.work/` and the OS temp folder** (live runs, 2026-12-09: it wiped the kit
   it had deployed with `Remove-Item -Recurse`, then removed `.gitattributes`, `.gitignore`, `AGENTS.md` one by one).
   Its agents (global, solo, team) refuse `Remove-Item`, `rm`, `del`, `erase`, `rmdir`, `git rm`, `::Delete(` and every
-  recursive delete; `Remove-Item`/`rm` of one path under `.work/` or the temp folder runs. A `shell_deny` entry takes a
-  3rd item, `"allow"`. Edits: Markdown, `docs/` and `.work/` only. Upgrade: merge the `coordinator` entry of
-  `tools/work/roles.json` and `roles.py`'s `shell_deny` line, then `python3 -I -X utf8 tools/work/roles.py gen`.
+  recursive delete; `Remove-Item`/`rm` of one path under `.work/` or the temp folder runs, never the folder itself.
+  A delete inside an inline interpreter is refused too (a live probe ran `cmd /c "del /q x"`): `cmd`, `pwsh` and
+  `powershell` whole, `bash`/`sh`/`zsh -c`, `iex`, `git clean`, `.Delete(`; a script still runs by `pwsh -File`. Known
+  limits and false refusals are named in the rule's comment. `shell_deny` is renamed `shell_rules` (it holds allows):
+  an entry takes a 3rd item, `"allow"`. Edits: Markdown, `docs/` and `.work/` only. Upgrade: merge the `coordinator`
+  entry of `tools/work/roles.json` and `roles.py`'s `shell_rules` line, then `python3 -I -X utf8 tools/work/roles.py gen`.
+- **A lane installs and fetches nothing (team):** the builder's and the integrator's agents refuse `npm ci`, `npm
+  install`, `npm i`, `npm uninstall`; the builder's `git fetch` too (the coordinator keeps `main` current;
+  `HANDOVER.md` step 1 and `lane-brief.md` say so). Upgrade: merge both `agent` entries, then `roles.py gen`.
+- **The deploy makes the repository itself:** a target in no repository gets `git init -b main` (its `git:` line); one
+  inside a repository is kept. `SKILL.md` step 3 keeps only the first commit.
+- **`deploy.py --global` refuses your account's own config folder** without `--real-home` (the profile is read from
+  the OS, not from HOME: a test that isolated only `XDG_DATA_HOME` wrote `tui-plugins/ctxpick` into a real config).
+- **Smaller:** one `UNFILLED placeholders:` line also names the agent files OpenCode drops; the tour's role clauses
+  lose the comma a cut brief pointer left (`worktree,, unattended`); a deployed `.gitignore` ignores `__pycache__/`.
 - **What OpenCode loads is now tested, not assumed** (`scripts/tests/test_opencode_load.py`, the installed `opencode`,
   skipped without it). Measured on OpenCode 2.4.1: started in the tree (a root install, or in `.vibecode/<part>/`),
   it lists every agent and loads every plugin; started at the top of a repository with parts, none of the part's.
@@ -81,7 +93,7 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 2. Team: merge step 3 of `docs/workflow/lane-brief.md`. All setups: merge step 2 of `docs/workflow/product.md` and
    the pre-groomer line of `docs/PLANNING.md` "Grooming".
 3. The coordinator's colour: `python3 -I -X utf8 tools/work/roles.py set coordinator color=#d7a657` (it regenerates
-   `.opencode/agents/coordinator.md`). The global agent: `deploy.py --global --force` (it overwrites the kit's own
+   `.opencode/agents/coordinator.md`). The global agent: `deploy.py --global --force --real-home` (it overwrites the kit's own
    files in `~/.config/opencode` only).
 4. Team: merge `.opencode/plugins/core-keep.js` and `tools/work/tests/test_core_keep.py`. Solo and team: merge the
    "first message" lines of `docs/workflow/coordinator-core.md` and `.opencode/commands/coordinator.md`, then
