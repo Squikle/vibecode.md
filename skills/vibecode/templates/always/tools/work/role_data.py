@@ -38,7 +38,7 @@ BY_BRIEF = [  # the first user message (the commands and briefs); first match wi
     ("plan-review", r"workflow[\\/]plan-review\.md|You review one planning pass"),
     ("reviewer", r"reviewer-brief|You review one batch"),
     ("integrator", r"integrator-brief|You are the integrator"),
-    ("builder", r"lane-brief|builder lane\b|You are the building session|You are (executor|lane)\b|"
+    ("builder", r"lane-brief|builder lane\b|You are the building session|You are (executor|lane)\b|\blane\W{0,4}\w*\W{0,4},? a builder\b|"
                 r"You(?: a|')re the builder\b|You are \W*\w+\W*, the builder\b"),
     ("pregroomer", r"workflow[\\/]pregroomer\.md|You are the pre-groomer"),
     ("architect", r"workflow[\\/](architect|cto)\.md|You are the (architect|CTO)\b"),
@@ -82,11 +82,11 @@ def main_work(root):
     root = pathlib.Path(root)
     try:
         out = subprocess.run(["git", "-C", str(root), "rev-parse", "--show-toplevel", "--git-common-dir"],
-                             capture_output=True, text=True)
+                             capture_output=True, text=True, timeout=30)  # a watchdog calls it: a hung git must not hang it
         lines = out.stdout.split("\n") if out.returncode == 0 else []
         top_ok = len(lines) > 1 and pathlib.Path(lines[0]).resolve() == root.resolve()  # not a folder inside a checkout
         common = pathlib.Path(lines[1].strip()) if top_ok and lines[1].strip() else None
-    except OSError:
+    except (OSError, subprocess.SubprocessError):
         common = None
     if common:
         common = common if common.is_absolute() else root / common
@@ -193,13 +193,13 @@ def project_of(s, by_id=None, rules=None, depth=0):
 
 
 def sessions(db, since, until=None, project="", prices=None, scope="this"):
-    """The sessions updated after `since` (ms): one dict each, with its role, project, model, tokens and $ (`usd`,
+    """The sessions updated at or after `since` (ms): one dict each, with its role, project, model, tokens and $ (`usd`,
     split into `api_usd` paid and `list_usd` a subscription's tokens at list prices). `scope`: one project's
     sessions only (default this one's: budgets and `may`), None for all; `project`: a folder text filter."""
     prices = prices or load_prices()
     have = {r[1] for r in db.execute("pragma table_info(session_v2)")}
     pick = ", ".join(c if c in have else f"null as {c}" for c in COLS)
-    rows = db.execute(f"select {pick} from session_v2 where time_updated > ?" + (" and time_updated <= ?" if until else ""),
+    rows = db.execute(f"select {pick} from session_v2 where time_updated >= ?" + (" and time_updated <= ?" if until else ""),
                       (since, until) if until else (since,)).fetchall()
     out = {}
     for row in rows:
@@ -230,7 +230,7 @@ def sessions(db, since, until=None, project="", prices=None, scope="this"):
                 todo.add(r[2])
     rules = project_rules()
     for s in out.values():
-        s["role"] = role_of(s["agent"], s["brief"], s["title"])
+        s["role"] = role_of(s["agent"], s["brief"], s["title"], s["parent"])
         s["project"] = project_of(s, by_id, rules)
     return {k: s for k, s in out.items() if s["project"] == scope} if scope else out
 
@@ -249,38 +249,9 @@ def first_user(db, sid):
     return None
 
 
-def message_spend(db, since, ids, prices=None, by_week=False):
-    """{session: {"api": $, "list": $}} (or {session: {week: ...}}) from its own requests after `since` (ms), so a
-    session started before Monday counts only this week's part; each request priced by its own model."""
-    prices = prices or load_prices()
-    out = {}
-    have = {r[1] for r in db.execute("pragma table_info(session_message)")}
-    if "time_created" not in have:
-        return out
-    for sid, created, data in db.execute("select session_id, time_created, data from session_message where type = "
-                                         "'assistant' and time_created >= ?", (since,)):
-        if sid not in ids:
-            continue
-        try:
-            d = json.loads(data)
-        except ValueError:
-            continue
-        m, t = d.get("model") or {}, d.get("tokens") or {}
-        c = t.get("cache") or {}
-        tok = (t.get("input") or 0, t.get("output") or 0, t.get("reasoning") or 0, c.get("read") or 0, c.get("write") or 0)
-        usd, kind = price_session(prices, m.get("providerID") or "", m.get("id") or "", d.get("cost"), tok)
-        if kind == "unknown":
-            continue
-        slot = out.setdefault(sid, {})
-        if by_week:
-            slot = slot.setdefault(time.strftime("%G-W%V", time.localtime(created / 1000)), {})
-        slot["api" if kind == "db" else "list"] = slot.get("api" if kind == "db" else "list", 0.0) + usd
-    return out
-
-
 def request_of(data, prices):
-    """One assistant message (its JSON): (tok, $, kind), priced by its own model (`price_session`); None when it is
-    no JSON."""
+    """One assistant message (its JSON): (tok, $, kind, $ per `PARTS`), priced by its own model (`price_session`);
+    the parts are the list prices' shares of that $. None when it is no JSON."""
     try:
         d = json.loads(data)
         m, t = d.get("model") or {}, d.get("tokens") or {}
@@ -288,18 +259,59 @@ def request_of(data, prices):
     except (TypeError, ValueError, AttributeError):
         return None
     tok = (t.get("input") or 0, t.get("output") or 0, t.get("reasoning") or 0, c.get("read") or 0, c.get("write") or 0)
-    return (tok, *price_session(prices, m.get("providerID") or "", m.get("id") or "", d.get("cost"), tok))
+    prov, mid = m.get("providerID") or "", m.get("id") or ""
+    usd, kind = price_session(prices, prov, mid, d.get("cost"), tok)
+    parts = list_parts(prices, prov, mid, tok) or []
+    whole = sum(parts)
+    return tok, usd, kind, [p * usd / whole for p in parts] if whole else [0.0] * len(PARTS)
 
 
 def assistant_requests(db, since, ids, prices):
     """(session, time, `request_of`, compaction?) of each request of `ids` after `since` (ms), in one pass: an
-    assistant message or a compaction (its summary's request)."""
+    assistant message or a compaction (its summary's request; `session_v2`'s totals hold both, `tools/work/cost.py --verify`)."""
     if "time_created" not in {r[1] for r in db.execute("pragma table_info(session_message)")}:
         return
     for sid, created, kind, data in db.execute("select session_id, time_created, type, data from session_message where"
                                                " type in ('assistant', 'compaction') and time_created >= ?", (since,)):
         if sid in ids:
             yield sid, created, request_of(data, prices), kind == "compaction"
+
+
+def window_spend(db, since, ids, prices=None):
+    """{session: {steps, compactions, tok, usd, unpriced, in_usd, out_usd, read_usd, write_usd}} for each of `ids`,
+    from its own requests after `since` (ms): a session born before the window counts only its part, one with none is
+    all 0. A compaction adds its tokens and $ but no step. A request no price covers counts in `unpriced`, not in $."""
+    prices = prices or load_prices()
+    out = {sid: {"steps": 0, "compactions": 0, "tok": (0,) * 5, "usd": 0.0, "unpriced": 0,
+                 **{f"{p}_usd": 0.0 for p in PARTS}} for sid in ids}
+    for sid, _, req, compaction in assistant_requests(db, since, ids, prices):
+        w = out[sid]
+        w["compactions" if compaction else "steps"] += 1
+        tok, usd, kind, parts = req or ((0,) * 5, 0.0, "unknown", ())  # no JSON: unpriced too
+        w["tok"] = tuple(a + b for a, b in zip(w["tok"], tok))
+        if kind == "unknown":
+            w["unpriced"] += 1
+            continue
+        w["usd"] += usd
+        for p, v in zip(PARTS, parts):
+            w[f"{p}_usd"] += v
+    return out
+
+
+def message_spend(db, since, ids, prices=None, by_week=False):
+    """{session: {"api": $, "list": $}} (or {session: {week: ...}}) from its own requests after `since` (ms), so a
+    session started before Monday counts only this week's part; each request priced by its own model."""
+    prices = prices or load_prices()
+    out = {}
+    for sid, created, req, _ in assistant_requests(db, since, ids, prices):
+        if req is None or req[2] == "unknown":
+            continue
+        _, usd, kind, _ = req
+        slot = out.setdefault(sid, {})
+        if by_week:
+            slot = slot.setdefault(time.strftime("%G-W%V", time.localtime(created / 1000)), {})
+        slot["api" if kind == "db" else "list"] = slot.get("api" if kind == "db" else "list", 0.0) + usd
+    return out
 
 
 def first_steps(db, ids):
@@ -370,7 +382,8 @@ def main(argv):
         print(__doc__)
         return 2
     exe = shutil.which("opencode") or "opencode"  # Windows: `opencode.cmd`, which a list without a shell misses
-    out = subprocess.run([exe, "api", "model.list"], capture_output=True, text=True, encoding="utf-8").stdout
+    out = subprocess.run([exe, "api", "model.list"], capture_output=True, text=True, encoding="utf-8",
+                         timeout=120).stdout
     live = json.JSONDecoder().raw_decode(out[out.find("["):])[0] if "[" in out else []
     have = load_prices()["models"]
     for m in live:
