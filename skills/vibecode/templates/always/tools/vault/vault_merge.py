@@ -1,13 +1,19 @@
-"""The vault's write step: every file vaultify builds (notes, the hub) reaches the vault, the owner's edits too.
+"""The vault's write step: every file vaultify builds (notes, the hub, `*.base`) reaches the vault, the owner's edits too.
 
 `.vaultify/base/<rel>` holds the bytes this script last wrote at `rel` (a vault older than the base copies seeds it from a
 file whose hash is still the manifest's). A file equal to its base is overwritten. An edited one gets the new docs by a
 3-way `git merge-file <yours> <base> <new>` (LF for the merge, your CRLF put back): a clean merge is written (`merged`), a
-conflict leaves your file alone and parks the new version at `.vaultify/conflicts/<rel>` (`conflicts`). An edited file
+conflict leaves your file alone and parks the new version at `.vaultify/conflicts/<rel>` (`conflicts`). A `*.base` merges
+by meaning first (`vault_yaml.py`): Obsidian's rewrite of a base is no edit, a key both sides changed is a conflict
+named in the alert's `clashes`. An edited file
 with no base, or one whose source vanished, is a conflict too: never kept silently. `vault-alert.json` next to the vault
 lists the conflicts and the misses, and is deleted when both are empty; `resolve` takes a hand-merged file back."""
 import hashlib, json, re, subprocess, tempfile, time
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # `python3 -I` leaves it off
+from vault_yaml import Unsupported, dump, load, merge3 as merge_tree  # noqa: E402
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)     # a scheduled run opens no console window on Windows
 VOLATILE = re.compile(rb"(?m)^rev: .*\n|^Built \d{4}-\d\d-\d\d \d\d:\d\d")
@@ -20,6 +26,14 @@ def h12(data: bytes) -> str:
 def stable(data: bytes) -> bytes:
     """A file's bytes without its `rev:` line and the hub's build time: a new rev alone rewrites nothing."""
     return VOLATILE.sub(b"", data)
+
+
+def same_tree(a, b):
+    """Two `*.base` texts that read as the same data (Obsidian's rewrite of a base is no edit)."""
+    try:
+        return load(a.decode("utf-8")) == load(b.decode("utf-8"))
+    except (Unsupported, UnicodeDecodeError):
+        return False
 
 
 def save(p, data):
@@ -54,7 +68,7 @@ class Sync:
         s.vault, s.meta = vault, vault / ".vaultify"
         mp = s.meta / "manifest.json"
         s.old = json.loads(mp.read_bytes().decode("utf-8")) if mp.is_file() else {}
-        s.new, s.conflicts = {}, []
+        s.new, s.conflicts, s.clashes = {}, [], {}
         s.written = s.merged = s.deleted = 0
 
     def base(s, rel):
@@ -62,7 +76,43 @@ class Sync:
 
     def untouched(s, rel, cur):
         bp = s.base(rel)
-        return stable(cur) == stable(bp.read_bytes()) if bp.is_file() else s.old.get(rel) == h12(cur)
+        if not bp.is_file():
+            return s.old.get(rel) == h12(cur)
+        base = bp.read_bytes()
+        return stable(cur) == stable(base) or rel.endswith(".base") and same_tree(cur, base)
+
+    def put_tree(s, rel, cur, base, data):
+        """A `*.base` you edited, merged by meaning (`vault_yaml.py`): Obsidian's rewrite alone is no edit, a view or
+        key you changed stays yours, one the docs changed comes in, one both changed is a conflict (its paths in
+        `s.clashes`). False when a file is not the YAML subset a base uses: the line merge decides."""
+        try:
+            c, b, n = (load(x.decode("utf-8")) for x in (cur, base, data))
+        except (Unsupported, UnicodeDecodeError):
+            return False
+        p, bp = s.vault / rel, s.base(rel)
+        if c == n:
+            s.new[rel] = h12(cur)
+            save(bp, data)
+            return True
+        if c == b:
+            s.write(rel, data)
+            return True
+        if n == b:
+            if rel in s.old:
+                s.new[rel] = s.old[rel]
+            return True
+        merged, clash = merge_tree(c, b, n)
+        if clash:
+            s.clashes[rel] = clash
+            s.conflict(rel, data)
+            return True
+        out = dump(merged).encode("utf-8")
+        if b"\r\n" in cur:
+            out = out.replace(b"\n", b"\r\n")
+        p.write_bytes(out)
+        save(bp, data)
+        s.new[rel], s.merged = h12(out), s.merged + 1
+        return True
 
     def write(s, rel, data):
         p = s.vault / rel
@@ -93,6 +143,8 @@ class Sync:
         if not bp.is_file():
             return s.conflict(rel, data)                     # edited, or never ours, and nothing to merge against
         base = bp.read_bytes()
+        if rel.endswith(".base") and s.put_tree(rel, cur, base, data):
+            return None
         if stable(base) == stable(cur):
             return s.write(rel, data)
         if stable(base) == stable(data):                     # the docs did not change since: your edit stands
@@ -153,12 +205,16 @@ def alert_path(vault):
     return vault.parent / "vault-alert.json"
 
 
-def alert(vault, rev, conflicts, misses):
-    """Write `vault-alert.json` when anything failed to land, delete it when nothing did."""
+def alert(vault, rev, conflicts, misses, clashes=None):
+    """Write `vault-alert.json` when anything failed to land, delete it when nothing did. `clashes`: a conflicting
+    base's keys both sides changed (`Sync.put_tree`), so you know what to merge."""
     p = alert_path(vault)
     if conflicts or misses:
         body = {"rev": rev, "time": time.strftime("%Y-%m-%d %H:%M"), "vault": str(vault), "conflicts": sorted(conflicts),
                 "misses": list(misses)}
+        clashes = {r: c for r, c in (clashes or {}).items() if r in conflicts}
+        if clashes:
+            body["clashes"] = clashes
         save(p, (json.dumps(body, ensure_ascii=False, indent=1) + "\n").encode("utf-8"))
     elif p.is_file():
         p.unlink()
@@ -231,6 +287,6 @@ def resolve(vault, given):
         a = json.loads(ap.read_bytes().decode("utf-8"))
         a["conflicts"] = [c for c in a.get("conflicts", []) if c != rel]
         left = len(a["conflicts"])
-        alert(vault, a.get("rev", "?"), a["conflicts"], a.get("misses", []))
+        alert(vault, a.get("rev", "?"), a["conflicts"], a.get("misses", []), a.get("clashes"))
     (meta / "build.json").unlink(missing_ok=True)
     return 0, {"resolved": rel, "conflicts": left}
