@@ -29,15 +29,17 @@ GROUPS = {
 HIT = re.compile("|".join(f"(?:{g})" for g in GROUPS.values()))
 
 ALLOWED = {
-    "CHANGELOG.md": 19,  # +2: relpath-guard, a Windows-only trap; +1: /digest's time `--windows`; +3: the delete denies
+    "CHANGELOG.md": 22,  # +2: relpath-guard, a Windows-only trap; +1: /digest's time `--windows`; +3: kit-coord-fix's delete rule names the commands; +2: r3's wrapped deletes (cmd, pwsh);
+    # +1: restart-oc's child per OS
     "docs/archive/optimizations-log.md": 9,
     "S/scripts/tests/test_opencode_load.py": 1,  # USERPROFILE beside HOME: the temp home on every OS
-    "S/scripts/tests/test_first_message.py": 13,  # the delete commands the coordinator refuses or runs, both shells
+    "S/scripts/tests/test_first_message.py": 21,  # the delete commands the coordinator refuses or runs, both shells
     "S/scripts/tests/enide-denies.json": 10,  # EnIde's agents' denies: both shells' deletes, python.exe
     "S/scripts/tests/test_parity.py": 1,  # EnIde's python_stub.py, a Windows Store trap, listed as not ported
     "README.md": 7,  # +2: Install's Windows lines (the pwsh heading, its Test-Path), beside the macOS ones; +1: /digest's time windows
     "S/knowledge-and-roles.md": 3,
-    "S/scripts/kit_install.py": 1,
+    "S/scripts/kit_install.py": 5,  # +4: real_home() reads the profile from the OS (Windows' shell32, else pwd), lesson 677
+    "S/scripts/tests/test_deploy.py": 2,  # real_home() ignores HOME and USERPROFILE: a test sets both
     "S/SKILL.md": 2,
     "T/always/AGENTS.md": 2,
     "T/always/dot-opencode/agents/architect.md": 24,
@@ -50,6 +52,7 @@ ALLOWED = {
     "T/always/dot-opencode/plugins/spawn-gate.js": 1,  # python on win32, python3 elsewhere
     "T/always/gitattributes": 2,
     "T/always/tools/ci/autodeploy.py": 7,
+    "T/always/docs/workflow/tools.md": 1,  # restart-oc's child and gate PIDs per OS
     "T/always/tools/ci/gate.py": 16,
     "T/always/tools/ci/lock.py": 3,
     "T/always/tools/ci/README.md": 2,
@@ -79,7 +82,7 @@ ALLOWED = {
     "T/always/tools/work/friction.py": 15,
     "T/always/tools/work/role-telemetry.py": 2,
     "T/always/tools/work/role_data.py": 2,
-    "T/always/tools/work/roles.json": 78,
+    "T/always/tools/work/roles.json": 96,  # +18: the coordinator's cmd, pwsh and powershell denies and -File allows
     "T/always/tools/work/row_ledger.py": 4,
     "T/always/tools/work/telemetry_sessions.py": 3,
     "T/always/tools/work/tests/test_coord_audit.py": 10,
@@ -87,7 +90,7 @@ ALLOWED = {
     "T/always/tools/work/tests/test_friction.py": 25,
     "T/always/tools/work/tests/test_integrate_vault.py": 1,
     "T/always/tools/work/tests/test_opencode_calls.py": 3,
-    "T/always/tools/work/tests/test_role_registry.py": 48,
+    "T/always/tools/work/tests/test_role_registry.py": 49,
     "T/always/tools/work/tests/test_role_telemetry.py": 7,
     "T/always/tools/work/tests/test_role_value.py": 10,
     "T/always/tools/work/tokens-since.py": 2,
@@ -109,11 +112,13 @@ ALLOWED = {
     "T/team/docs/workflow/lane-more.md": 1,
     "T/team/tools/work/coord-audit.py": 3,
     "T/team/dot-opencode/plugins/core-keep.js": 1,
-    "T/team/dot-opencode/agents/coordinator.md": 70,
-    "T/solo/dot-opencode/agents/coordinator.md": 70,
-    "T/opencode-global/agents/coordinator.md": 70,  # the project coordinator's block: both shells' deletes, python.exe
+    "T/team/dot-opencode/agents/coordinator.md": 105,
+    "T/solo/dot-opencode/agents/coordinator.md": 105,
+    "T/opencode-global/agents/coordinator.md": 105,  # the project coordinator's block: both shells' deletes, python.exe
     "T/team/tools/work/coord-beat.py": 4,
     "T/team/tools/work/lane.py": 4,
+    "T/team/tools/work/restart_oc.py": 16,  # the child's detach per OS, tasklist for the gate PIDs, the schtasks example
+    "T/team/tools/work/tests/test_flow_restart_oc.py": 11,  # both detach paths, pythonw, schtasks, tasklist, faked
     "T/team/tools/work/mine.py": 1,                # a session path on a Windows drive, cut like a POSIX one
     "T/team/tools/work/tests/test_mine.py": 7,     # those Windows paths and a PowerShell command, as sessions hold them
     "T/team/dot-opencode/plugins/relpath-guard.js": 1,  # relpath-guard: a Windows-only trap (.NET reads a relative

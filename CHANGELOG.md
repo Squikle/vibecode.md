@@ -35,6 +35,19 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 - **One default Try.** `tools/work/cause.py` `try_in(batch, tree, main)`: the spec's `**Try:**`
   (`docs/specs/<id>.md`, then `done/`), else the newest report's Try it. `gate.py ship` and `merge-log.py` both ask
   it, so a spec-only Try ships (before, `gate.py ship` read the report only and refused `NO TRY`).
+- **Flow verbs (team):** `flow.py sessions` sorts the coordinator's subagent sessions RUNNING / WAITING / KEEP / WARM /
+  DONE and `--clean` archives the DONE (`sessions.py`); `flow.py prune` removes merged worktrees with `--yes`
+  (`prune.py`); `flow.py prompt <ses_id>` refuses a follow-up to a session idle over 60 min and prints the fresh prompt
+  (`cold.py`); `flow.py backlog-stale` lists the rows `needs grooming` for N days (`backlog_stale.py`);
+  `flow.py restart-oc` restarts OpenCode from a detached Python child (Windows: no console, out of OpenCode's process
+  group; macOS, Linux: its own session), or a one-time scheduler job when `SCHEDULE` is set, then tells each live
+  lane, cut session and the coordinator (`restart_oc.py`). Tests: `tools/work/tests/test_flow_<verb>.py`.
+- **`lk.py status`, `reds`, `test`:** a branch's head, gate and locks in 15 lines; one row per red or flaky test of a
+  gate log or JUnit `.xml`, known or NEW (`tools/ci/known-reds.json`); the tests per path with unittest (`--pytest`:
+  one pytest run), each in its own `.bt/<pid>-<n>`. In `lk_ci.py` and `lk_test.py`; `samediff` moved to `lk_ci.py`.
+- **`tools/work/precommit.py`:** a pre-commit hook on `main` that runs `CHECKS` (`check-docs.py`) when a commit
+  stages a `docs/` file or any `.md`; a red refuses the commit with the check's last lines.
+- **The coordinator's tools guide** `docs/workflow/tools.md` gains a line per tool above: ready as is, or what to set.
 
 ### Changed or broken
 
@@ -69,14 +82,31 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 - **The coordinator deletes no file outside `.work/` and the OS temp folder** (live runs, 2026-12-09: it wiped the kit
   it had deployed with `Remove-Item -Recurse`, then removed `.gitattributes`, `.gitignore`, `AGENTS.md` one by one).
   Its agents (global, solo, team) refuse `Remove-Item`, `rm`, `del`, `erase`, `rmdir`, `git rm`, `::Delete(` and every
-  recursive delete; `Remove-Item`/`rm` of one path under `.work/` or the temp folder runs. A `shell_deny` entry takes a
-  3rd item, `"allow"`. Edits: Markdown, `docs/` and `.work/` only. Upgrade: merge the `coordinator` entry of
-  `tools/work/roles.json` and `roles.py`'s `shell_deny` line, then `python3 -I -X utf8 tools/work/roles.py gen`.
+  recursive delete; `Remove-Item`/`rm` of one path under `.work/` or the temp folder runs, never the folder itself.
+  A delete inside an inline interpreter is refused too (a live probe ran `cmd /c "del /q x"`): `cmd`, `pwsh` and
+  `powershell` whole, `bash`/`sh`/`zsh -c`, `iex`, `git clean`, `.Delete(`; a script still runs by `pwsh -File`. Known
+  limits and false refusals are named in the rule's comment. `shell_deny` is renamed `shell_rules` (it holds allows):
+  an entry takes a 3rd item, `"allow"`. Edits: Markdown, `docs/` and `.work/` only. Upgrade: merge the `coordinator`
+  entry of `tools/work/roles.json` and `roles.py`'s `shell_rules` line, then `python3 -I -X utf8 tools/work/roles.py gen`.
+- **A lane installs and fetches nothing (team):** the builder's and the integrator's agents refuse `npm ci`, `npm
+  install`, `npm i`, `npm uninstall`; the builder's `git fetch` too (the coordinator keeps `main` current;
+  `HANDOVER.md` step 1 and `lane-brief.md` say so). Upgrade: merge both `agent` entries, then `roles.py gen`.
+- **The deploy makes the repository itself:** a target in no repository gets `git init -b main` (its `git:` line); one
+  inside a repository is kept. `SKILL.md` step 3 keeps only the first commit.
+- **`deploy.py --global` refuses your account's own config folder** without `--real-home` (the profile is read from
+  the OS, not from HOME: a test that isolated only `XDG_DATA_HOME` wrote `tui-plugins/ctxpick` into a real config).
+- **Smaller:** one `UNFILLED placeholders:` line also names the agent files OpenCode drops; the tour's role clauses
+  lose the comma a cut brief pointer left (`worktree,, unattended`); a deployed `.gitignore` ignores `__pycache__/`.
 - **What OpenCode loads is now tested, not assumed** (`scripts/tests/test_opencode_load.py`, the installed `opencode`,
   skipped without it). Measured on OpenCode 2.4.1: started in the tree (a root install, or in `.vibecode/<part>/`),
   it lists every agent and loads every plugin; started at the top of a repository with parts, none of the part's.
   The global coordinator, started there, now says so and gives the restart line (`cd .vibecode/<part>`, then
   `opencode`) instead of working in the part; the deploy prints where to start when the target is not the repo's top.
+- **`lk.py grep <pattern> -- -i` on Python 3.10** passed `-i` as an option: 3.10's `parse_intermixed_args` reads an
+  option after `--`. The words after `--` are now cut off before argparse (`lk_args.grep_args`).
+- **A missing setting refuses with the fix:** `flow.py prompt <ses_id>` with no OpenCode database (set
+  `XDG_DATA_HOME`), `flow.py backlog-stale` with no backlog table (exit 2: set `FILE`, `HEAD`, `STATUS`), `lk.py test
+  --pytest` with no pytest in the chosen python (exit 2), `precommit.py install` with a check missing (exit 1).
 - **An agent file with a `{{...}}` left in its head is dropped by OpenCode without a word** (`model: {{M_COORD}}`:
   no `coordinator` in the agent list). The deploy now names such files with the `roles.py set <role> model=` fix.
 
@@ -87,7 +117,7 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 2. Team: merge step 3 of `docs/workflow/lane-brief.md`. All setups: merge step 2 of `docs/workflow/product.md` and
    the pre-groomer line of `docs/PLANNING.md` "Grooming".
 3. The coordinator's colour: `python3 -I -X utf8 tools/work/roles.py set coordinator color=#d7a657` (it regenerates
-   `.opencode/agents/coordinator.md`). The global agent: `deploy.py --global --force` (it overwrites the kit's own
+   `.opencode/agents/coordinator.md`). The global agent: `deploy.py --global --force --real-home` (it overwrites the kit's own
    files in `~/.config/opencode` only).
 4. Team: merge `.opencode/plugins/core-keep.js` and `tools/work/tests/test_core_keep.py`. Solo and team: merge the
    "first message" lines of `docs/workflow/coordinator-core.md` and `.opencode/commands/coordinator.md`, then
@@ -111,6 +141,12 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 9. Merge `docs/HANDOVER.md` steps 4 and 5 and the head of `docs/DECISIONS.md`. Team: merge step 2 and 5 of
    `docs/workflow/integrator-brief.md`, `docs/workflow/lane-more.md` section 4, `docs/workflow/coordinator-more.md`
    ("Decision numbers") and `tools/work/flow-templates/resume.md`.
+10. Copy `tools/work/lk.py`, `lk_args.py`, `lk_ci.py`, `lk_test.py`, `precommit.py`, `docs/workflow/tools.md` and
+    `tools/work/tests/test_lk.py`, `test_lk_ci.py`, `test_precommit.py`; add `.bt/` to `.gitignore`. Then
+    `python3 -I -X utf8 tools/work/precommit.py install` once per clone. Team: also `flow.py`, `sessions.py`,
+    `prune.py`, `cold.py`, `backlog_stale.py`, `restart_oc.py` and their `tools/work/tests/test_flow_*.py`;
+    `flow.py restart-oc` needs no setting (`SCHEDULE` is optional). Each line of `docs/workflow/tools.md` names what
+    to set and its check.
 
 ## v2.3.0
 
