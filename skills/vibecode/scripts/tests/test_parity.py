@@ -24,6 +24,18 @@ PORTED = {
     ".opencode/plugins/relpath-guard.js": ("team-2",),  # .opencode/plugins/relpath-guard.ts
     "tools/work/relpath.mjs": ("team-2",),
     "tools/work/tests/test_relpath_guard.py": ("team-2",),
+    # kit-port-kmap-vault; ANSWERS has the vault off, so only its two doc readers land (kmap and cause.py read them)
+    "tools/vault/vault_parse.py": ("solo", "team-2"),  # tools/vault/vault_parse.py
+    "tools/vault/vault_text.py": ("solo", "team-2"),  # tools/vault/vault_text.py
+    "tools/vault/hook.py": (),  # tools/vault/hook.py
+    "tools/vault/vault_now.py": (),  # tools/vault/vault_now.py
+    "tools/vault/vault_landed.py": (),  # tools/vault/vault_landed.py
+    "tools/vault/vault_app.py": (),  # tools/vault/vault_app.py
+    "tools/vault/vault_props.py": (),  # tools/vault/vault_props.py
+    "tools/kmap/kmap_recall.py": ("solo", "team-2"),  # tools/kmap/kmap_recall.py
+    "tools/work/map.py": ("solo", "team-2"),  # tools/map.py
+    "tools/work/tests/test_map.py": ("solo", "team-2"),
+    "tools/jobs/jobs.py": ("solo", "team-2"),  # tools/jobs/jobs.py
 }
 # The kit-port batches of EnIde's kit-parity plan (section 5, 2026-12-09): each id and the EnIde files it ports;
 # kit-port-flow also takes flow.py's two verbs no row named (section 7: the kit ships every adaptable tool)
