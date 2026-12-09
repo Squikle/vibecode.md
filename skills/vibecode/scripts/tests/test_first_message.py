@@ -5,6 +5,7 @@ start reads unasked and then acts on that message, never "ready, what next?". Th
 Run: python3 -X utf8 -m unittest discover -s scripts/tests."""
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -63,6 +64,49 @@ class FirstMessage(unittest.TestCase):
                 cmd = (part / ".opencode/commands/coordinator.md").read_text(encoding="utf-8")
                 prompt = cmd.split("\n---\n", 1)[1].replace("$ARGUMENTS", FIRST)  # what opencode sends
                 self.assertLess(prompt.index("act on what I ask below"), prompt.index(FIRST))
+
+    def test_no_coordinator_agent_writes_code_or_deletes_a_folder(self):
+        """A live run (2026-12-09): the global coordinator set the kit up, wrote the app itself, then ran
+        `Get-ChildItem | Remove-Item -Recurse -Force` on the kit; "never code" was text only. Each coordinator agent
+        (global, solo, team) refuses it in its permissions, read as opencode reads them (the last match wins)."""
+        env = {**os.environ, "XDG_CONFIG_HOME": str(self.tmp / "config")}
+        done = subprocess.run([sys.executable, "-I", "-X", "utf8", SKILL / "scripts/deploy.py", "--global"], env=env,
+                              cwd=self.tmp, capture_output=True, text=True, encoding="utf-8", timeout=120)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        heads = {"global": body(self.tmp / "config/opencode/agents/coordinator.md")[0]}
+        for name in ("solo", "team"):
+            heads[name] = body(SKILL / f"templates/{name}/dot-opencode/agents/coordinator.md")[0]
+        refused = [("edit", p) for p in ("index.html", "tip-calculator.js", "src/app.py", "C:/x/proj/web/a.ts",
+                                         ".opencode/agents/coordinator.md", "docs/../app.js")]
+        refused += [("shell", c) for c in ("Remove-Item -Recurse -Force .vibecode", "Remove-Item x -r", "rm -rf docs",
+                                           "rm -fr .opencode", "rmdir -r tools", "ls && rm -r tools",
+                                           "Get-ChildItem | Remove-Item -Recurse -Force", "rm x -R")]
+        passed = [("edit", p) for p in ("docs/BACKLOG.md", "AGENTS.md", ".work/vibecode-answers.json",
+                                        "C:/x/proj/.work/watch/expect.json")]
+        passed += [("shell", c) for c in ("git status", "Remove-Item .work/x.lock", "rm -Force .work/a.pid")]
+        for name, head in heads.items():
+            for (action, res), want in [(x, "deny") for x in refused] + [(x, "allow") for x in passed]:
+                with self.subTest(agent=name, action=action, res=res):
+                    self.assertEqual(decide(head, action, res), want)
+
+
+RULE = re.compile(r'\{action: ("(?:[^"\\]|\\.)+"), resource: ("(?:[^"\\]|\\.)*"), effect: (\w+)\}')  # JSON strings
+CHAIN = re.compile(r"\|\||&&|[|;]")
+
+
+def decide(head: str, action: str, res: str) -> str:
+    """opencode's answer: the last rule whose action and resource match wins (none: allow); a shell chain is checked
+    one subcommand at a time, and one refused part refuses it."""
+    parts = [p.strip() for p in CHAIN.split(res)] if action == "shell" else [res]
+    got = []
+    for part in parts:
+        eff = "allow"
+        for act, pat, e in RULE.findall(head):
+            pat = json.loads(pat)
+            if json.loads(act) == action and re.fullmatch(".*".join(map(re.escape, pat.split("*"))), part, re.S):
+                eff = e
+        got.append(eff)
+    return "deny" if "deny" in got else "allow"
 
 
 if __name__ == "__main__":
