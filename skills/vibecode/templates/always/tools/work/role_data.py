@@ -29,9 +29,8 @@ import time
 HERE = pathlib.Path(__file__).resolve().parent
 PRICES = HERE / "model-prices.json"
 PARTS = ("in", "out", "read", "write")  # a request's $ by kind: input, output (with reasoning), cache read, cache write
-ROLES = {"coordinator", "product", "architect", "plan-review", "pregroomer", "reviewer", "integrator", "librarian",
-         "designer", "researcher", "helper", "builder"}
-AGENT_ROLES = ROLES
+AGENT_ROLES = ROLES = {"coordinator", "product", "architect", "plan-review", "pregroomer", "reviewer",
+                       "integrator", "librarian", "designer", "researcher", "helper", "builder"}
 ALIASES = {"planner": "product", "cto": "architect", "pre-groomer": "pregroomer", "scout": "pregroomer",
            "plan-reviewer": "plan-review", "executor": "builder", "lane": "builder"}
 BY_BRIEF = [  # the first user message (the commands and briefs); first match wins
@@ -47,8 +46,7 @@ BY_BRIEF = [  # the first user message (the commands and briefs); first match wi
     ("product", r"workflow[\\/]product\.md|docs[\\/]PLANNING\.md|You are the (product lead|planning session|planner)\b"),
     ("coordinator", r"You are the (?:new )?\W*coordinator\b"),  # who it is (the command); a brief naming its file is not
     ("researcher", r"You are the researcher\b"),
-    ("helper", r"^Answer (this|these) question"),
-]
+    ("helper", r"^Answer (this|these) question")]
 BY_TITLE = [("plan-review", r"^(PLANREV|Plan review)"), ("reviewer", r"^(REV|Review)"),
             ("architect", r"^(ARCH|CTO)"), ("product", r"^(PROD|PLN|PLAN|Planner)"), ("pregroomer", r"^(PREGROOM|Pre-groom|SCOUT)"),
             ("librarian", r"^(LIB|Librarian)"), ("integrator", r"^(INT\d|Integrat)"), ("designer", r"^(DES\b|Designer)"),
@@ -89,10 +87,8 @@ def main_work(root):
         common = pathlib.Path(lines[1].strip()) if top_ok and lines[1].strip() else None
     except (OSError, subprocess.SubprocessError):
         common = None
-    if common:
-        common = common if common.is_absolute() else root / common
-        if common.name == ".git":
-            return common.resolve().parent / ".work"
+    if common and common.name == ".git":  # `root / common` is `common` when that is absolute
+        return (root / common).resolve().parent / ".work"
     return root / ".work"
 
 
@@ -104,7 +100,9 @@ def connect(path=None):
 
 
 def load_prices(path=None):
-    return json.loads(pathlib.Path(path or PRICES).read_text(encoding="utf-8"))
+    if not (p := pathlib.Path(path or PRICES)).is_file():  # never priced as $0
+        raise SystemExit(f"no price file {p}: restore it from the kit's tools/work/model-prices.json")
+    return json.loads(p.read_text(encoding="utf-8"))
 
 
 def model_of(raw):
@@ -382,9 +380,10 @@ def main(argv):
     if argv[:1] != ["prices"]:
         print(__doc__)
         return 2
-    exe = shutil.which("opencode") or "opencode"  # Windows: `opencode.cmd`, which a list without a shell misses
-    out = subprocess.run([exe, "api", "model.list"], capture_output=True, text=True, encoding="utf-8",
-                         timeout=120).stdout
+    exe = shutil.which("opencode")  # Windows: `opencode.cmd`, which a list without a shell misses
+    if not exe:
+        return print("no `opencode` on PATH: install OpenCode or add its folder to PATH", file=sys.stderr) or 2
+    out = subprocess.run([exe, "api", "model.list"], capture_output=True, text=True, encoding="utf-8", timeout=120).stdout
     live = json.JSONDecoder().raw_decode(out[out.find("["):])[0] if "[" in out else []
     have = load_prices()["models"]
     for m in live:
