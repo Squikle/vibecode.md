@@ -1115,8 +1115,13 @@ def unfit(news: list[tuple[dict, dict]], parts: list[dict], specs: dict, minutes
                     or specs[p["name"]].get("remote")), None):
         return f"part {far} has no `rerun` and `junit` on this machine"
     if minutes < WORTH * cost:
-        return f"base runs of {cost:.0f} min dearer than 1/{WORTH} of the gate's {minutes:.0f} min"
+        return f"base runs of {spent(cost)} dearer than 1/{WORTH} of the gate's {spent(minutes)}"
     return ""
+
+
+def spent(minutes: float) -> str:
+    """`2 min`, or `40 s` under a minute (a 3 s gate never reads `0 min`)."""
+    return f"{minutes:.0f} min" if minutes >= 1 else f"{minutes * 60:.0f} s"
 
 
 def at_base(part: dict, spec: dict, config: dict, tree: Path, logs: Path, item: dict, i: int) -> list[dict]:
@@ -1614,28 +1619,34 @@ def red_history(results: list[dict], skip: str = "") -> dict[tuple[str, str], di
         if skip and result["sha"].startswith(skip[:8]):
             continue
         for part in result["parts"]:
-            new = {i["id"] for i in part.get("new", []) if isinstance(i, dict) and i.get("id")}
-            items = {i["id"]: i for i in [*part.get("reds", []), *part.get("new", [])] if isinstance(i, dict) and i.get("id")}
+            new, old = ({i["id"] for i in part.get(k, []) if isinstance(i, dict) and i.get("id")} for k in ("new", "old"))
+            items = {i["id"]: i for i in [*part.get("reds", []), *part.get("new", []), *part.get("old", [])]
+                     if isinstance(i, dict) and i.get("id")}
             for test in sorted(items):
                 h = out.setdefault((part["name"], test), {"part": part["name"], "id": test, "red": 0, "new": 0,
-                                                          "first": "", "last": "", "shas": [],
+                                                          "old": 0, "first": "", "last": "", "shas": [],
                                                           "file": items[test].get("file", ""),
                                                           "classname": items[test].get("classname", "")})
                 h.update(red=h["red"] + 1, last=sha, shas=[*h["shas"], sha])
                 if test in new:
                     h.update(new=h["new"] + 1, first=h["first"] or sha)
+                if test in old:
+                    h["old"] += 1
     return out
 
 
 def seen(hist: dict, part: str, test: str) -> str:
-    """A NEW red's words: `NEW in 5 gates since 3c5a6ad0`, `red in 2 gates, never NEW` (known there), or "" for a
-    red no earlier gate had."""
+    """A NEW red's words: `NEW in 5 gates since 3c5a6ad0`, `old in 5 gates` (red at the base each time), `red in 2
+    gates, never NEW` (known there, `, old in 1` when the base check judged it old in some), or "" for a red no earlier
+    gate had."""
     h = hist.get((part, test))
     if not h:
         return ""
     if h["new"]:
         return f"NEW in {h['new']} gate{'s' if h['new'] > 1 else ''} since {h['first']}"
-    return f"red in {h['red']} gate{'s' if h['red'] > 1 else ''}, never NEW"
+    if h.get("old", 0) == h["red"]:
+        return f"old in {h['red']} gate{'s' if h['red'] > 1 else ''}"
+    return f"red in {h['red']} gate{'s' if h['red'] > 1 else ''}, never NEW" + (f", old in {h['old']}" if h.get("old") else "")
 
 
 def hot(hist: dict, part: str | None = None, least: int = 1, within: set[str] | None = None) -> list[str]:

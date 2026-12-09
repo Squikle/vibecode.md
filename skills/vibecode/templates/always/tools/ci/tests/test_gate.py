@@ -647,6 +647,20 @@ class RedHistory(Base):
         with self.assertRaises(ValueError):
             gate.red_history(results, skip="cccc")
 
+    def test_a_red_judged_old_says_so(self):
+        """Review r2 nit 8: a red the base check made old in every gate reads `old in N gates`, not `never NEW`."""
+        folder = self.main / ".work" / "ci"
+        folder.mkdir(parents=True, exist_ok=True)
+        for sha, at, old in (("1" * 40, 400, ["t::o", "t::m"]), ("2" * 40, 500, ["t::o"])):
+            (folder / f"{sha[:8]}.json").write_text(json.dumps({"sha": sha, "at": at, "parts": [
+                {"name": "unit", "reds": [{"id": i} for i in old], "new": [], "old": [{"id": i} for i in old]}]}),
+                encoding="utf-8")
+        self.result("3" * 40, 600, reds=["t::m"])
+        hist = gate.red_history(gate.gates(folder))
+        for test, want in (("t::o", "old in 2 gates"), ("t::m", "red in 2 gates, never NEW, old in 1")):
+            with self.subTest(test):
+                self.assertEqual(gate.seen(hist, "unit", test), want)
+
     def test_a_result_with_no_at_sorts_by_its_file_time(self):
         self.result("a" * 40, None, new=["t::a"])
         os.utime(self.main / ".work" / "ci" / "aaaaaaaa.json", (10, 10))
@@ -923,7 +937,9 @@ class OldReds(Base):
                 ("no at", [(part, {"id": "x::b"})], [part], spec, 60, "no `at` line to compare (x::b)"),
                 ("no rerun", [(part, red)], [part], {"unit": {"junit": "j.xml"}}, 60, "part unit has no `rerun`"),
                 ("a remote part", [(part, red)], [part], {"unit": {**spec["unit"], "remote": True}}, 60, "part unit"),
-                ("dearer than a third", [(part, red)], [part], spec, 5, "base runs of 2 min dearer than 1/3")):
+                ("dearer than a third", [(part, red)], [part], spec, 5, "base runs of 2 min dearer than 1/3"),
+                ("a gate under a minute: seconds", [(part, {**red, "alone_s": 2})], [part], spec, 0.05,
+                 "base runs of 4 s dearer than 1/3 of the gate's 3 s")):
             with self.subTest(name):
                 got = gate.unfit(news, parts, specs, minutes, gate.base_cost(news, 0))
                 self.assertIn(want, got) if want else self.assertEqual(got, "")
