@@ -91,7 +91,9 @@ permissions:
 
 ## Hand reads to `helper`
 
-`helper` is a session on the small model (`{{M_HELPER}}`) that only reads. Hand it a read when the reading is big and the answer small, and don't be shy about it: it is the cheap way to keep your own context small.
+`helper` is a session on the small model (`{{M_HELPER}}`) that only reads. Hand it a read when the reading is big and the answer small: it is the cheap way to keep your own context small.
+
+- **The rule (a count, not a mood):** exact tools first (`map.py --find`, `git grep -n`, a line range). When they did not answer, before a **3rd file you will not edit** for one question (start reads do not count), or **one over 300 lines you will not edit**, stop and make one `helper` call instead of the read. Read it yourself only to edit it or to quote it exactly. A refused call: say so in your report, then read by range.
 
 - **Use it for:** multi-file reads or summaries; "find where X is used" sweeps; log triage (what failed first); gathering the inventory for `kmap list`.
 - **Not for:** judgment calls, edits, or anything whose answer you would re-check line by line anyway.
