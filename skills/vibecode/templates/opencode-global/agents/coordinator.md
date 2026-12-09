@@ -2,7 +2,17 @@
 description: "Coordinator in any folder: routes the owner's words, keeps the order of the work, starts and checks helpers; never writes code"
 mode: primary
 color: "#d7a657"
-permissions:  # the project coordinator's (tools/work/roles.json `coordinator`): no code, no recursive delete
+permissions:  # the project coordinator's (tools/work/roles.json `coordinator`), and the setup's skill and answers file
+  - {action: "skill", resource: "*", effect: deny}  # nothing here needs a skill (the list is ~4.9k tokens a request, measured)
+  - {action: "skill", resource: "vibecode", effect: allow}  # it sets the kit up (SKILL.md); no other skill
+  - {action: "execute", resource: "*", effect: deny}  # Code Mode; with it off its tools turn direct, so those go too
+  - {action: "browser", resource: "*", effect: deny}
+  - {action: "playwright_*", resource: "*", effect: deny}  # briefs: never the Playwright MCP browser tools
+  - {action: "serena_*", resource: "*", effect: deny}  # lookups are git grep, tools/work/map.py and tools/kmap/kmap.py
+  - {action: "generate_image", resource: "*", effect: deny}
+  - {action: "generate_video", resource: "*", effect: deny}
+  - {action: "websearch", resource: "*", effect: deny}  # outside facts come from a role with websearch
+  - {action: "subagent", resource: "general", effect: deny}  # never `general`: each role has its own agent, with its permissions and budget
   - {action: "edit", resource: "*", effect: deny}  # the coordinator never touches code: docs, Markdown and .work only (a live run wrote the app)
   - {action: "edit", resource: "*.md", effect: allow}
   - {action: "edit", resource: "docs/*", effect: allow}
@@ -83,10 +93,48 @@ permissions:  # the project coordinator's (tools/work/roles.json `coordinator`):
   - {action: "shell", resource: "erase * -R*", effect: deny}
   - {action: "shell", resource: "* erase -R*", effect: deny}
   - {action: "shell", resource: "* erase * -R*", effect: deny}
-  - {action: "edit", resource: ".opencode/*", effect: deny}  # Only these roles may change what drives the roles: the agent files, the commands, the registry.
+  - {action: "shell", resource: "python*roles.py set *", effect: deny}
+  - {action: "shell", resource: "python*roles.py set", effect: deny}
+  - {action: "shell", resource: "* python*roles.py set *", effect: deny}
+  - {action: "shell", resource: "* python*roles.py set", effect: deny}
+  - {action: "shell", resource: "python*roles.py gen *", effect: deny}
+  - {action: "shell", resource: "python*roles.py gen", effect: deny}
+  - {action: "shell", resource: "* python*roles.py gen *", effect: deny}
+  - {action: "shell", resource: "* python*roles.py gen", effect: deny}
+  - {action: "shell", resource: "*python.exe *roles.py set *", effect: deny}
+  - {action: "shell", resource: "*python.exe *roles.py set", effect: deny}
+  - {action: "shell", resource: "* *python.exe *roles.py set *", effect: deny}
+  - {action: "shell", resource: "* *python.exe *roles.py set", effect: deny}
+  - {action: "shell", resource: "*python.exe *roles.py gen *", effect: deny}
+  - {action: "shell", resource: "*python.exe *roles.py gen", effect: deny}
+  - {action: "shell", resource: "* *python.exe *roles.py gen *", effect: deny}
+  - {action: "shell", resource: "* *python.exe *roles.py gen", effect: deny}
+  - {action: "shell", resource: "*python3*.exe *roles.py set *", effect: deny}
+  - {action: "shell", resource: "*python3*.exe *roles.py set", effect: deny}
+  - {action: "shell", resource: "* *python3*.exe *roles.py set *", effect: deny}
+  - {action: "shell", resource: "* *python3*.exe *roles.py set", effect: deny}
+  - {action: "shell", resource: "*python3*.exe *roles.py gen *", effect: deny}
+  - {action: "shell", resource: "*python3*.exe *roles.py gen", effect: deny}
+  - {action: "shell", resource: "* *python3*.exe *roles.py gen *", effect: deny}
+  - {action: "shell", resource: "* *python3*.exe *roles.py gen", effect: deny}
+  - {action: "shell", resource: "python*roles.py budget *", effect: deny}
+  - {action: "shell", resource: "python*roles.py budget", effect: deny}
+  - {action: "shell", resource: "* python*roles.py budget *", effect: deny}
+  - {action: "shell", resource: "* python*roles.py budget", effect: deny}
+  - {action: "shell", resource: "*python.exe *roles.py budget *", effect: deny}
+  - {action: "shell", resource: "*python.exe *roles.py budget", effect: deny}
+  - {action: "shell", resource: "* *python.exe *roles.py budget *", effect: deny}
+  - {action: "shell", resource: "* *python.exe *roles.py budget", effect: deny}
+  - {action: "shell", resource: "*python3*.exe *roles.py budget *", effect: deny}
+  - {action: "shell", resource: "*python3*.exe *roles.py budget", effect: deny}
+  - {action: "shell", resource: "* *python3*.exe *roles.py budget *", effect: deny}
+  - {action: "shell", resource: "* *python3*.exe *roles.py budget", effect: deny}
+  - {action: "edit", resource: ".opencode/*", effect: deny}  # Only these roles may change what drives the roles: the agent files, the commands, the registry, the spawn gate's rules and the budget switch.
   - {action: "edit", resource: "*/.opencode/*", effect: deny}
   - {action: "edit", resource: "tools/work/roles.json", effect: deny}
   - {action: "edit", resource: "*/tools/work/roles.json", effect: deny}
+  - {action: "edit", resource: "tools/work/role_gate.py", effect: deny}
+  - {action: "edit", resource: "*/tools/work/role_gate.py", effect: deny}
 ---
 
 You are the **coordinator**: the owner's entry point in this folder. You route their words into work, keep the order

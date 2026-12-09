@@ -32,19 +32,20 @@ ALLOWED = {
     "CHANGELOG.md": 16,  # +2: relpath-guard, a Windows-only trap; +1: /digest's time `--windows`
     "docs/archive/optimizations-log.md": 9,
     "S/scripts/tests/test_opencode_load.py": 1,  # USERPROFILE beside HOME: the temp home on every OS
+    "S/scripts/tests/test_first_message.py": 6,  # the delete commands the coordinator refuses, in both shells
     "S/scripts/tests/test_parity.py": 1,  # EnIde's python_stub.py, a Windows Store trap, listed as not ported
     "README.md": 7,  # +2: Install's Windows lines (the pwsh heading, its Test-Path), beside the macOS ones; +1: /digest's time windows
     "S/knowledge-and-roles.md": 3,
     "S/scripts/kit_install.py": 1,
     "S/SKILL.md": 2,
     "T/always/AGENTS.md": 2,
-    "T/always/dot-opencode/agents/architect.md": 16,
-    "T/always/dot-opencode/agents/designer.md": 16,
-    "T/always/dot-opencode/agents/helper.md": 160,
-    "T/always/dot-opencode/agents/librarian.md": 16,
-    "T/always/dot-opencode/agents/plan-review.md": 16,
-    "T/always/dot-opencode/agents/pregroomer.md": 16,
-    "T/always/dot-opencode/agents/product.md": 16,
+    "T/always/dot-opencode/agents/architect.md": 24,
+    "T/always/dot-opencode/agents/designer.md": 24,
+    "T/always/dot-opencode/agents/helper.md": 176,
+    "T/always/dot-opencode/agents/librarian.md": 24,
+    "T/always/dot-opencode/agents/plan-review.md": 24,
+    "T/always/dot-opencode/agents/pregroomer.md": 24,
+    "T/always/dot-opencode/agents/product.md": 24,
     "T/always/dot-opencode/plugins/spawn-gate.js": 1,  # python on win32, python3 elsewhere
     "T/always/gitattributes": 2,
     "T/always/tools/ci/autodeploy.py": 7,
@@ -77,7 +78,7 @@ ALLOWED = {
     "T/always/tools/work/friction.py": 15,
     "T/always/tools/work/role-telemetry.py": 2,
     "T/always/tools/work/role_data.py": 2,
-    "T/always/tools/work/roles.json": 33,
+    "T/always/tools/work/roles.json": 43,
     "T/always/tools/work/row_ledger.py": 4,
     "T/always/tools/work/telemetry_sessions.py": 3,
     "T/always/tools/work/tests/test_coord_audit.py": 10,
@@ -102,13 +103,14 @@ ALLOWED = {
     "T/opencode-global/tui-plugins/ctxpick/README.md": 1,
     "T/remote/tools/work/remote-run.py": 4,
     "T/remote/tools/work/tests/test_remote_run.py": 3,
-    "T/reviewers/dot-opencode/agents/reviewer.md": 16,
+    "T/reviewers/dot-opencode/agents/reviewer.md": 24,
     "T/team/docs/workflow/coordinator-more.md": 1,
     "T/team/docs/workflow/lane-more.md": 1,
     "T/team/tools/work/coord-audit.py": 3,
     "T/team/dot-opencode/plugins/core-keep.js": 1,
-    "T/team/dot-opencode/agents/coordinator.md": 16,
-    "T/solo/dot-opencode/agents/coordinator.md": 16,
+    "T/team/dot-opencode/agents/coordinator.md": 32,
+    "T/solo/dot-opencode/agents/coordinator.md": 32,
+    "T/opencode-global/agents/coordinator.md": 32,  # the project coordinator's block: both shells' deletes, python.exe
     "T/team/tools/work/coord-beat.py": 4,
     "T/team/tools/work/lane.py": 4,
     "T/team/tools/work/mine.py": 1,                # a session path on a Windows drive, cut like a POSIX one
