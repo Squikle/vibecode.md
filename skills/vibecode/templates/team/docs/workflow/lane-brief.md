@@ -12,7 +12,7 @@ All from your own worktree (this brief too, never the main checkout's copy). The
 - A spec's `## How to build` (the architect's) is followed; a deviation is one line in the report; a design question it does not answer goes to the coordinator for the architect.
 
 ## Cheap reads
-- `AGENTS.md` sections 3 and 5 hold the lookup, saved-output and no-polling rules. Plus: each brief and big doc once, in one call; `git grep -n -E "a|b"` for uses. More: `lane-more.md#1`.
+- `AGENTS.md` sections 3 and 5 hold the lookup, saved-output and no-polling rules. Plus: each brief and big doc once, in one call; `lk.py grep -E "a|b" <paths>` for uses. More: `lane-more.md#1`.
 
 ## Hard rules
 - Each later batch of your queue: `git checkout -b <next-id>` **from the branch you just finished**, unless the coordinator names another base. Never check out, merge into or push `main`; never `git pull`/`push`; never change git config. `git fetch` is fine.

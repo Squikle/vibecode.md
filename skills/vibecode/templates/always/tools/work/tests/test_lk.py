@@ -229,5 +229,120 @@ class SameDiff(Base):
         self.assertIn("unknown", err)
 
 
+class Grep(Base):
+    """`lk grep`: the argv a list, so a quote, a `(` or an option after the pattern breaks nothing."""
+
+    def setUp(self):
+        super().setUp()
+        commit(self.repo, {"web/g.ts": "one\nsay \"hi\"\na.b(c)\n-> d\n", "api/g.py": "a.b(c)\nx\ny\n"})
+
+    def test_builds_its_argv_options_first_and_each_pattern_after_e(self):
+        for argv, want in (
+                (["x"], ["-F", "-e", "x", "--"]),
+                (["x", "web", "-A", "2"], ["-F", "-A", "2", "-e", "x", "--", "web"]),  # an option after it goes first
+                (["-E", "a|b", "web", "api"], ["-E", "-e", "a|b", "--", "web", "api"]),
+                (["-e", "a", "-e", "b", "web"], ["-F", "-e", "a", "-e", "b", "--", "web"]),  # with -e every word is a path
+                (["--", "-> d", "-i"], ["-F", "-e", "-> d", "--", "-i"]),  # after `--`, words only
+                (["x", "-w", "-l", "-C", "1"], ["-F", "-w", "-l", "-C", "1", "-e", "x", "--"]),
+                (["-n", "x", "web"], ["-F", "-e", "x", "--", "web"])):  # `-n` from habit: always on
+            with self.subTest(argv=argv):
+                args = lk.lk_args.grep_parser().parse_intermixed_args(argv)
+                self.assertEqual(lk.lk_args.grep_argv(args), lk.lk_args.GREP + want)
+
+    def test_finds_what_a_hand_quoted_git_grep_missed(self):
+        for argv, want in (
+                (["a.b(c)", "web/g.ts", "api/g.py"], ["api/g.py:1:a.b(c)", "web/g.ts:3:a.b(c)"]),  # fixed: no regex
+                (["say \"hi\"", "web"], ["web/g.ts:2:say \"hi\""]),  # a quote is just a character
+                (["x", "api/g.py", "-A", "1"], ["api/g.py:2:x", "api/g.py-3-y"]),
+                (["-E", "^(one|x)$", "web/g.ts", "api/g.py"], ["api/g.py:2:x", "web/g.ts:1:one"]),
+                (["-e", "one", "-e", "-> d", "web/g.ts"], ["web/g.ts:1:one", "web/g.ts:4:-> d"])):
+            with self.subTest(argv=argv):
+                self.assertEqual(run("grep", *argv, "--repo", self.repo), (0, want, ""))
+
+    def test_caps_its_rows_and_cuts_a_long_line(self):
+        commit(self.repo, {"web/m.ts": ("hit " + "q" * 300 + "\n") * 50})
+        code, out, _ = run("grep", "hit", "--repo", self.repo)
+        self.assertEqual((code, len(out), out[-1]), (0, lk.CAP, "+11 more lines (--all)"))
+        self.assertEqual(max(map(len, out)), lk.WIDTH)
+        self.assertTrue(out[0].endswith("…"))
+        self.assertEqual(len(run("grep", "hit", "--repo", self.repo, "--all")[1]), 50)
+
+    def test_no_hit_exits_1_and_bad_input_2(self):
+        (self.repo / "run.log").write_text("x\n")
+        for argv, code, said in ((["nowhere_at_all"], 1, ""), (["x", "apii"], 2, "no such path"),
+                                 (["x", "run.log"], 2, "not tracked: run.log"), ([], 2, "a pattern")):
+            with self.subTest(argv=argv):
+                got, out, err = run("grep", *argv, "--repo", self.repo)
+                self.assertEqual((got, out), (code, ["no hits"] if code == 1 else []))
+                self.assertIn(said, err)
+
+
+HEAD = "_" * 30
+BLOCK = [HEAD + " test_one " + HEAD, "    def test_one():", ">       assert x == 2", "E       assert 1 == 2",
+         "tests/test_a.py:6: AssertionError"]
+SECOND = [HEAD + " test_two[a b] " + HEAD, ">       assert v == 'c'", "E       assert 'a b' == 'c'",
+          "tests/test_a.py:11: AssertionError"]
+SUMMARY = ["=" * 20 + " short test summary info " + "=" * 20, "FAILED tests/test_a.py::test_one - assert 1 == 2",
+           "FAILED tests/test_a.py::test_two[a b] - assert 'a b' == 'c'", "2 failed in 0.06s"]
+TWO = ["FF", "=" * 30 + " FAILURES " + "=" * 30] + BLOCK + SECOND + SUMMARY
+
+
+class Why(unittest.TestCase):
+    """`lk why`: a saved pytest run's reds, one row each; `--why`: the first one's E and file:line lines."""
+
+    def rows(self, lines, every=False, why=False):
+        return lk.lk_why.red_rows(lines, every, why, lk.clip, lk.ERROR_CHARS)
+
+    def test_a_summary_line_gives_the_whole_id_and_the_reason_after_its_first_dash(self):
+        for line, red in (
+                ("FAILED tests/test_a.py::test_one - assert 1 == 2", ("FAILED", "tests/test_a.py::test_one", "assert 1 == 2")),
+                ("FAILED tests/test_a.py::test_one", ("FAILED", "tests/test_a.py::test_one", "")),
+                ("FAILED tests/test_a.py::test_two[a b] - x - y", ("FAILED", "tests/test_a.py::test_two[a b]", "x - y")),
+                ("ERROR tests/test_a.py::test_three - RuntimeError: setup broke",
+                 ("ERROR", "tests/test_a.py::test_three", "RuntimeError: setup broke"))):
+            with self.subTest(line=line):
+                self.assertEqual(lk.lk_why.reds(["..", line, "1 failed in 0.01s"]), [red])
+
+    def test_a_reason_is_cut_and_more_than_15_reds_are_counted(self):
+        rows = self.rows([f"FAILED t.py::test_{n} - " + "x" * 300 for n in range(17)])
+        self.assertEqual(rows[0], "  FAILED t.py::test_0 - " + lk.clip("x" * 300, lk.ERROR_CHARS))
+        self.assertEqual((len(rows), rows[-1]), (lk.lk_why.IDS_SHOWN + 1, "  +2 more (--all)"))
+
+    def test_why_gives_the_first_reds_lines_then_counts_the_others(self):
+        self.assertEqual(self.rows(TWO, why=True), [
+            "  FAILED tests/test_a.py::test_one - assert 1 == 2", "    E       assert 1 == 2",
+            "    tests/test_a.py:6: AssertionError", "  +1 more reds"])
+        self.assertEqual(self.rows(TWO, every=True, why=True)[3:],
+                         ["  FAILED tests/test_a.py::test_two[a b] - assert 'a b' == 'c'"])
+
+    def test_why_cuts_the_block_and_each_line(self):
+        many = TWO[:3] + [f"E       line {n} " + "y" * 300 for n in range(40)] + TWO[3:]
+        kind, block = lk.lk_why.block(many)
+        self.assertEqual((kind, len(block)), ("FAILED", lk.lk_why.WHY_LINES))
+        rows = self.rows(many, why=True)
+        self.assertEqual((len(rows), rows[1]), (lk.lk_why.WHY_LINES + 2, "    " + lk.clip(block[0])))
+
+    def test_why_takes_the_section_that_stands_first_and_its_red(self):
+        errors = ["=" * 30 + " ERRORS " + "=" * 30, HEAD + " ERROR at setup of test_three " + HEAD,
+                  ">       raise RuntimeError('setup broke')", "E       RuntimeError: setup broke",
+                  "tests/test_a.py:16: RuntimeError"]
+        lines = TWO[:1] + errors + TWO[1:-1] + ["ERROR tests/test_a.py::test_three - RuntimeError: setup broke", "2 failed"]
+        self.assertEqual(self.rows(lines, why=True), [
+            "  ERROR tests/test_a.py::test_three - RuntimeError: setup broke", "    E       RuntimeError: setup broke",
+            "    tests/test_a.py:16: RuntimeError", "  +2 more reds"])
+
+    def test_no_red_adds_nothing_and_the_command_exits_1(self):
+        self.assertEqual(self.rows(["..", "3 passed in 0.01s"], why=True), [])
+        self.assertEqual(lk.lk_why.block(["3 passed in 0.01s"]), ("", []))
+        self.assertEqual(lk.lk_why.reds(["ERROR    app:test_a.py:4 db down - retry"]), [])  # a red's captured log
+        with tempfile.TemporaryDirectory() as d:
+            log = Path(d) / "run.log"
+            log.write_text("\n".join(TWO) + "\n", encoding="utf-8")
+            self.assertEqual(run("why", log)[:2], (0, ["  FAILED tests/test_a.py::test_one - assert 1 == 2",
+                                                         "  FAILED tests/test_a.py::test_two[a b] - assert 'a b' == 'c'"]))
+            log.write_text("3 passed\n", encoding="utf-8")
+            self.assertEqual(run("why", log)[0], 1)
+
+
 if __name__ == "__main__":
     unittest.main()

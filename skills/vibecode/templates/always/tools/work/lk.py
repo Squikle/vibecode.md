@@ -11,10 +11,13 @@ rows, cut at 30 lines. Every cut answer stays under 4 KB.
 `lk samediff <tested> <new> [--paths <path>...]`: `SAME <bytes> <hash>` (exit 0) when `git diff main <new>` is byte for
 byte `git diff $(git merge-base main <tested>) <tested>`, else `DIFFERENT ...` with the first file (exit 1): whether a
 branch that merged `main` after its test still holds the diff that was tested.
+`lk grep <pattern> [paths...] [-A n] [-E] [-e <pattern>]...`: `git grep -n`, its argv a list, options first (`lk_args.py`).
+`lk why <pytest output> [--why]`: one row per red of a saved pytest run, `FAILED|ERROR <id> - <reason>`; `--why`: the first
+red's `E` and `file:line` lines (`lk_why.py`).
 
 Each caps its output at CAP lines (`--all`: every line) and says what it left out (`+K more`); a long line ends in `…`.
 It prints to stdout and writes nothing. Bad input exits 2 with one line on stderr (a missing path with the nearest that
-exist); `look` and `tail --grep` with no hit exit 1. Stdlib only.
+exist); `look`, `grep`, `tail --grep` and `why` with no hit exit 1. Stdlib only.
 """
 import sys
 if sys.version_info < (3, 10):
@@ -30,6 +33,8 @@ import subprocess
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))  # `python3 -I` leaves it off
+import lk_args, lk_why  # noqa: E401,E402
 
 CAP = 40  # lines of any answer without --all
 WIDTH = 200  # characters of a line before its `…`
@@ -41,6 +46,7 @@ HASH_CHARS = 12
 INDENT = 7  # the width of a line number in `look`
 FLAT = 30  # lines of `look --flat` and `look --count`
 HEAD_FILES = 10  # files in the counts head of a cut `look`
+ERROR_CHARS = 120  # a red's reason in `why`
 BUDGET = 4000  # bytes of a cut `look` answer: 30 lines at WIDTH would be 6 KB
 GIT_S = 120
 MAIN = "main"
@@ -58,6 +64,12 @@ class Bad(Exception):
 
 def clip(text: str, width: int = WIDTH) -> str:
     return text if len(text) <= width else text[:width - 1] + "…"
+
+
+def capped(rows: list[str], every: bool) -> list[str]:
+    if every or len(rows) <= CAP:
+        return rows
+    return rows[:CAP - 1] + [f"+{len(rows) - CAP + 1} more lines (--all)"]
 
 
 def read_lines(path: Path) -> list[str]:
@@ -165,6 +177,16 @@ def tail(args) -> int:
         head = f"{path}: {len(numbered)} lines matching /{args.grep}/"
     print("\n".join([head] + [f"{k}: {clip(line)}" for k, line in shown]))
     return 0
+
+
+# --- why
+
+
+def why(args) -> int:
+    path = a_file(args.file)
+    rows = lk_why.red_rows(read_lines(path), args.all, args.why, clip, ERROR_CHARS)
+    print("\n".join(rows) if rows else f"{path}: no FAILED or ERROR line")
+    return 0 if rows else 1
 
 
 # --- look
@@ -338,7 +360,7 @@ def samediff(args) -> int:
 
 
 def parser() -> argparse.ArgumentParser:
-    top = argparse.ArgumentParser(prog="lk", description="The lanes' kit: look, tail, samediff.")
+    top = argparse.ArgumentParser(prog="lk", description="The lanes' kit: look, grep, tail, why, samediff.")
     sub = top.add_subparsers(dest="command", required=True)
     one = sub.add_parser("look", help="grep hits under their declarations")
     one.add_argument("pattern")
@@ -363,12 +385,20 @@ def parser() -> argparse.ArgumentParser:
     one.add_argument("--paths", nargs="+", default=[])
     one.add_argument("--repo")
     one.set_defaults(run=samediff)
+    one = sub.add_parser("why", help="one row per red of a saved pytest run")
+    one.add_argument("file")
+    one.add_argument("--why", action="store_true", help="the first red's E and file:line lines")
+    one.add_argument("--all", action="store_true")
+    one.set_defaults(run=why)
+    sub.add_parser("grep", help="git grep, its argv built as a list: options first, the pattern after -e")
     return top
 
 
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     try:
+        if argv[:1] == ["grep"]:  # its own parser: options and words intermixed
+            return lk_args.grep(argv[1:], sys.modules[__name__])
         args = parser().parse_args(argv)
         return args.run(args)
     except Bad as error:
