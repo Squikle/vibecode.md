@@ -21,6 +21,10 @@ for _n, _r in REG["roles"].items():  # the deploy fills the models; here each ro
     _r["model"] = "p/top" if _n in ("architect", "product", "designer") else f"p/{_n}"
     _r["budget"]["cap_resume"] = _n in ("architect", "product", "designer")
 REG["budget_mode"] = "warn"
+# the deploy's setup sets each role's mode and budget.week: pin the ones the cases read
+REG["roles"]["builder"].update(mode="on", budget={**REG["roles"]["builder"]["budget"], "week": 1200})
+for _n in ("designer", "pregroomer"):
+    REG["roles"][_n]["mode"] = "on-request"
 TOP = "p/top#max"
 ASK = 'Asked: the owner 2026-12-03 10:05 "get the designer on it"'
 ASKED = ASK + "\nYou are the designer."
