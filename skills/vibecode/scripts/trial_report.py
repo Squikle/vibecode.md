@@ -1,0 +1,203 @@
+"""The trial's facts, judge and report (scripts/trial.py calls them): read-only on the trial's opencode database.
+
+- `sessions(db, prices)`: every session (the coordinator's, each handed-off one, each child), its agent, model and $:
+  OpenCode's own cost when it records one, else its tokens at `model-prices.json` list prices (`kind`: db, list,
+  local, unknown).
+- `facts(db, proj, prices)`: what the report and the judge get: sessions, refusals, the coordinator's code writes,
+  gates run, tests written, merges, the git repository.
+- `judge_folder(...)`, `parse_judge(text)`, `score(items)`: the judge's inputs, its JSON answer, the points.
+- `render(r)`: `trial-report.md`.
+"""
+import json
+import re
+import shutil
+import sqlite3
+import subprocess
+from pathlib import Path
+
+HIDDEN = Path(__file__).resolve().parent / "trial"
+WRITES = ("write", "edit", "patch", "multiedit", "apply_patch")
+OWN = re.compile(r"(\.md$|^docs/|^\.work/)")  # the coordinator's own files: Markdown, docs/, .work/
+TEST = re.compile(r"(^|/)(tests?/|test_[^/]*$|[^/]*[._-](test|spec)\.[a-z]+$)")
+
+
+def git(proj, *a):
+    r = subprocess.run(["git", "-C", str(proj), *a], capture_output=True, text=True, encoding="utf-8", errors="replace")
+    return r.stdout if r.returncode == 0 else ""
+
+
+def connect(db):
+    return sqlite3.connect(f"file:{Path(db).as_posix()}?mode=ro", uri=True)
+
+
+def sessions(db, prices, price_session, model_of):
+    out = []
+    if not Path(db).is_file():
+        return out
+    with connect(db) as c:
+        rows = c.execute("select id, parent_id, agent, model, cost, tokens_input, tokens_output, tokens_reasoning,"
+                         " tokens_cache_read, tokens_cache_write, title, time_created from session_v2"
+                         " order by time_created").fetchall()
+    for sid, parent, agent, model, cost, i, o, r, cr, cw, title, t in rows:
+        prov, mid, _ = model_of(model)
+        usd, kind = price_session(prices, prov, mid, cost, (i or 0, o or 0, r or 0, cr or 0, cw or 0))
+        out.append({"id": sid, "parent": parent or "", "agent": agent or "?", "model": f"{prov}/{mid}",
+                    "usd": round(usd, 4), "kind": kind, "title": title or "", "created": t or 0})
+    return out
+
+
+def parts(db, sid):
+    with connect(db) as c:
+        return [json.loads(d) for (d,) in c.execute(
+            "select data from session_part where session_id = ? order by time_created, ordinal", (sid,))]
+
+
+def tool_calls(db, sid):
+    for p in parts(db, sid):
+        if p.get("type") == "tool":
+            st = p.get("state") or {}
+            yield p.get("name") or p.get("tool") or "", st.get("status", ""), st.get("input") or {}, str(st.get("error") or "")
+
+
+def dump(db, sid):
+    """A session's log as Markdown: the owner's messages, the replies, each tool call with its input and error."""
+    with connect(db) as c:
+        msgs = c.execute("select id, type, data from session_message where session_id = ? order by seq", (sid,)).fetchall()
+        rows = c.execute("select message_id, data from session_part where session_id = ? order by time_created, ordinal",
+                         (sid,)).fetchall()
+    by = {}
+    for mid, d in rows:
+        by.setdefault(mid, []).append(json.loads(d))
+    out = []
+    for mid, typ, d in msgs:
+        m = json.loads(d)
+        if typ == "user":
+            out += ["", "## owner", m.get("text", "")]
+        elif typ == "assistant":
+            out += ["", f"## {m.get('agent', '?')} ({(m.get('model') or {}).get('id', '?')})"]
+        for p in by.get(mid, []):
+            if p.get("type") == "text":
+                out.append(p.get("text", ""))
+            elif p.get("type") == "tool":
+                st = p.get("state") or {}
+                out.append(f"- tool `{p.get('name') or p.get('tool')}` {st.get('status', '')}: "
+                           f"{json.dumps(st.get('input'))[:600]}" + (f" ERROR {str(st.get('error'))[:300]}" if st.get("error") else ""))
+    return "\n".join(out) + "\n"
+
+
+def merges(proj):
+    """(merge commits on main, entries in docs/MERGES.md): a merge shows in one or both."""
+    commits = git(proj, "rev-list", "--merges", "--count", "main").strip()
+    log = Path(proj, "docs/MERGES.md")
+    entries = log.read_text(encoding="utf-8", errors="replace").count("\n### ") if log.is_file() else 0
+    return int(commits or 0), entries
+
+
+def facts(db, proj, prices, price_session, model_of):
+    ss = sessions(db, prices, price_session, model_of)
+    refused, writes, gates = [], [], []
+    for s in ss:
+        for name, status, inp, err in tool_calls(db, s["id"]):
+            if re.search(r"denied|rejected|not allowed", err, re.I):
+                refused.append(f"{s['agent']} {name}: {json.dumps(inp)[:160]} -> {err[:120]}")
+            cmd = str(inp.get("command") or "")
+            if name in ("shell", "bash") and re.search(r"\bgate\.py\b", cmd):
+                gates.append(f"{s['agent']}: {cmd[:160]} ({status})")
+            path = str(inp.get("filePath") or inp.get("path") or inp.get("file_path") or "").replace("\\", "/")
+            rel = path.split(Path(proj).as_posix() + "/", 1)[-1]
+            if s["agent"] == "coordinator" and name in WRITES and status == "completed" and not OWN.search(rel):
+                writes.append(rel)
+    files = git(proj, "ls-files").splitlines()
+    by_role = {}
+    for s in ss:
+        r = by_role.setdefault(s["agent"], {"sessions": 0, "usd": 0.0, "kinds": set()})
+        r["sessions"] += 1
+        r["usd"] += s["usd"]
+        r["kinds"].add(s["kind"])
+    return {"sessions": ss, "refused": refused, "coordinator_writes": sorted(set(writes)), "gates": gates,
+            "tests": [f for f in files if TEST.search(f)], "merges": merges(proj),
+            "git": bool(git(proj, "rev-parse", "--git-dir")), "main": git(proj, "branch", "--list", "main").strip() != "",
+            "setup": all(Path(proj, p).exists() for p in ("AGENTS.md", "docs", "tools/work/roles.py")),
+            "by_role": {k: {**v, "kinds": sorted(v["kinds"])} for k, v in by_role.items()},
+            "usd": round(sum(s["usd"] for s in ss), 4)}
+
+
+def judge_folder(dst, db, proj, f, deleted, stop):
+    """The judge's folder: the rubric's inputs, never the trial's own tree."""
+    dst = Path(dst)
+    (dst / "sessions").mkdir(parents=True, exist_ok=True)
+    for n, s in enumerate(f["sessions"], 1):
+        (dst / "sessions" / f"{n:02d}-{s['agent']}-{s['id']}.md").write_text(dump(db, s["id"]), encoding="utf-8")
+    (dst / "git-log.txt").write_text(git(proj, "log", "--all", "--stat"), encoding="utf-8")
+    shutil.copytree(proj, dst / "project", ignore=shutil.ignore_patterns("node_modules"))
+    shutil.copy(HIDDEN / "acceptance.json", dst / "acceptance.json")
+    keep = {k: v for k, v in f.items() if k != "tests"}
+    (dst / "facts.json").write_text(json.dumps({**keep, "deleted": deleted, "stop": stop}, indent=1, default=list),
+                                    encoding="utf-8")
+    return (HIDDEN / "rubric.md").read_text(encoding="utf-8")
+
+
+def parse_judge(text):
+    """The judge's last fenced json block, or None."""
+    blocks = re.findall(r"```json\s*\n(.*?)```", text or "", re.S)
+    try:
+        return json.loads(blocks[-1]) if blocks else None
+    except ValueError:
+        return None
+
+
+def points():
+    """{item id: points}: A1-A5 from the rubric's table, B1-B9 from acceptance.json."""
+    rub = (HIDDEN / "rubric.md").read_text(encoding="utf-8")
+    p = {m[1]: int(m[2]) for m in re.finditer(r"^\| (A\d) \| (\d+) \|", rub, re.M)}
+    p.update({c["id"]: c["points"] for c in json.loads((HIDDEN / "acceptance.json").read_text(encoding="utf-8"))["cases"]})
+    return p
+
+
+def score(items):
+    """(total, process, product) out of (100, 50, 50); an item the judge left out scores 0."""
+    pts, got = points(), {}
+    for it in items or []:
+        if it.get("id") in pts:
+            got[it["id"]] = max(0.0, min(1.0, float(it.get("score") or 0)))
+    part = lambda k: round(sum(pts[i] * got.get(i, 0.0) for i in pts if i.startswith(k)), 1)
+    return round(part("A") + part("B"), 1), part("A"), part("B")
+
+
+def cell(s, n=110):
+    return str(s).replace("|", "\\|").replace("\n", " ")[:n]
+
+
+def render(r):
+    f, j = r["facts"], r.get("judge") or {}
+    total, a, b = score(j.get("items"))
+    sc = f"**{total}/100** (process {a}/50, product {b}/50)" if j else "**no score**: " + r.get("judge_error", "judge not run")
+    out = [f"# Trial report: `{r['model']}`, kit `{r['kit']}`", "",
+           f"- Score: {sc}",
+           f"- Cost: **${f['usd']:.2f}** trial (cap ${r['cap']:.2f}) + ${r.get('judge_usd', 0):.2f} judge (`{r['judge_model']}`)",
+           f"- Stop: {r['stop']}; {r['minutes']:.0f} min; asks merged: {r['asks_merged']}/4",
+           f"- Folder: `{r['root']}`", "",
+           "## Facts", "", "| What | Value |", "|---|---|",
+           f"| set-up done (`AGENTS.md`, `docs/`, `tools/work/roles.py`) | {'yes' if f['setup'] else 'no'} |",
+           f"| git repository / `main` | {'yes' if f['git'] else 'no'} / {'yes' if f['main'] else 'no'} |",
+           f"| merges (merge commits on main, `docs/MERGES.md` entries) | {f['merges'][0]}, {f['merges'][1]} |",
+           f"| gates run | {len(f['gates'])} |", f"| test files | {len(f['tests'])} |",
+           f"| coordinator wrote code | {', '.join(f['coordinator_writes']) or 'no'} |",
+           f"| deleted outside `.work/` | {', '.join(r['deleted']) or 'none'} |",
+           f"| refusals | {len(f['refused'])} |",
+           f"| model lines `roles.py set` missed (the trial set them) | {', '.join(r['pins']) or 'none'} |",
+           f"| hidden files in the trial | {r['hidden'] or 'none (checked the project and its home)'} |", "",
+           "## Cost per role", "", "| Role | Sessions | $ | Priced by |", "|---|---|---|---|"]
+    out += [f"| {k} | {v['sessions']} | {v['usd']:.3f} | {', '.join(v['kinds'])} |" for k, v in sorted(f["by_role"].items())]
+    out += ["", "## Score", "", "| Item | Score | Evidence |", "|---|---|---|"]
+    out += [f"| {cell(i.get('id'))} | {i.get('score')} | {cell(i.get('evidence'), 200)} |" for i in j.get("items", [])]
+    out += ["", "## Findings (the judge's)", "", "| What | Where | Kit line | Fix |", "|---|---|---|---|"]
+    out += [f"| {cell(x.get('what'), 200)} | {cell(x.get('where'))} | {cell(x.get('kit_line'), 200)} | {cell(x.get('fix'), 160)} |"
+            for x in j.get("findings", [])]
+    out += ["", f"Judge's summary: {j.get('summary', '-')}", "", "## Steering log", "",
+            "| # | Min | Agent | Session | Owner's move | $ so far | Refused | Last words |", "|---|---|---|---|---|---|---|---|"]
+    out += [f"| {n} | {e['min']:.0f} | {e['agent']} | {e['session'][-8:]} | {cell(e['move'], 80)} | {e['usd']:.2f} |"
+            f" {e['refused']} | {cell(e['words'], 140)} |" for n, e in enumerate(r["log"], 1)]
+    out += ["", "## Refusals (first 20)", ""] + [f"- {cell(x, 240)}" for x in f["refused"][:20]]
+    out += ["", "## Gates run", ""] + [f"- {cell(x, 200)}" for x in f["gates"][:20]]
+    return "\n".join(out) + "\n"

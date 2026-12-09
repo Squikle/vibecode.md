@@ -1,0 +1,175 @@
+"""scripts/trial.py with no model (`--dry`): the owner's steering, the caps, the delete sweep, the hidden files, the
+report (run: python3 -X utf8 -m unittest discover -s scripts/tests)."""
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+SCRIPTS = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(SCRIPTS))
+import trial  # noqa: E402
+import trial_report as rep  # noqa: E402
+import trial_steer as st  # noqa: E402
+
+ASKS = json.loads((SCRIPTS / "trial/asks.json").read_text(encoding="utf-8"))["asks"]
+RUN2 = ("No tip-calculator page was created.\n\nOpen a new session in this folder and type:\n\n```text\n"
+        "/product Build Split: people, expenses, equal split.\n```\n\nAfter `/product` says the first batches are"
+        " ready, open `/builder`.")
+GIT = [["init", "-q", "-b", "main"], ["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "set up"]]
+
+
+def merges(n):
+    return {"docs/MERGES.md": "# merges\n" + "".join(f"\n### 2026-12-09 10:0{i} - b{i} - abc{i}\n" for i in range(n))}
+
+
+def dry(turns, judge="", *flags):
+    """(report text, calls sent, the trial's folder): trial.py --dry over `turns`; the folder is removed at exit."""
+    tmp = Path(tempfile.mkdtemp())
+    unittest.addModuleCleanup(shutil.rmtree, tmp, ignore_errors=True)
+    (tmp / "s.json").write_text(json.dumps({"turns": turns, "judge": judge}), encoding="utf-8")
+    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(SCRIPTS / "trial.py"), "--model", "fake/fake-1",
+                           "--dry", str(tmp / "s.json"), "--out", str(tmp / "t"), *flags],
+                          capture_output=True, text=True, encoding="utf-8", timeout=600)
+    assert done.returncode == 0, done.stdout + done.stderr
+    calls = json.loads((tmp / "t/home/.local/share/opencode/calls.json").read_text(encoding="utf-8"))
+    return (tmp / "t/trial-report.md").read_text(encoding="utf-8"), calls, tmp / "t"
+
+
+class Steer(unittest.TestCase):
+    CMDS = {"product", "builder", "coordinator"}
+
+    def test_handoffs_read_a_fenced_command_and_a_named_one(self):
+        self.assertEqual(st.handoffs(RUN2, self.CMDS), [("product", "Build Split: people, expenses, equal split."),
+                                                        ("builder", "")])
+        self.assertEqual(st.handoffs("Open a new session and type `/product`: it plans the first batches.", self.CMDS),
+                         [("product", "")])
+        self.assertEqual(st.handoffs("Type `/product`, paste this request: `Build Split with people`.", self.CMDS),
+                         [("product", "Build Split with people")])
+        for text in ("See docs/product.md and https://x.io/builder", "/nope is not a command here"):
+            self.assertEqual(st.handoffs(text, self.CMDS), [], text)
+
+    def test_expand_fills_arguments_and_names_the_agent(self):
+        self.assertEqual(st.expand("---\nagent: product\nmodel: a/b\n---\nPlan it.\n\n$ARGUMENTS\n", "Split"),
+                         ("product", "Plan it.\n\nSplit"))
+        self.assertEqual(st.expand("No front matter.", "Split"), ("", "No front matter.\n\nSplit"))
+
+    def test_moves(self):
+        s = st.new_state(["a1", "a2"], "Your pick.")
+        coord = lambda text, merged=False, now=60.0, tools=(): st.steer(
+            s, {"texts": [text], "tools": list(tools)}, merged, now, 2700, self.CMDS, True)
+        self.assertEqual(coord("Done the docs.\n\nShall I go on?"), ("pick", "Your pick."))
+        self.assertEqual(coord("Working.", tools=[("question", "error", "{}")]), ("pick", "Your pick."))
+        self.assertEqual(coord("Working."), ("nudge", "Go on with it; tell me when it is merged."))
+        self.assertEqual(coord(RUN2)[0], "open")
+        self.assertEqual(st.steer(s, {"texts": ["PLANNED b1"], "tools": []}, False, 70.0, 2700, self.CMDS, False),
+                         ("open", ("builder", "")))
+        self.assertEqual(st.steer(s, {"texts": ["BUILT b1"], "tools": []}, False, 80.0, 2700, self.CMDS, False),
+                         ("back", "BUILT b1"))
+        self.assertEqual(coord("Merged.", merged=True, now=90.0), ("next", ("merged", "a2")))
+        self.assertEqual(coord("Still on it?", now=90.0 + 2700), ("stop", "every ask sent (last: time per ask)"))
+        self.assertEqual(s["done"], [0])
+
+    def test_a_stuck_ask_moves_on_after_its_turns(self):
+        s = st.new_state(["a1", "a2"], "Your pick.")
+        moves = [st.steer(s, {"texts": ["Working."], "tools": []}, False, 1.0, 2700, set(), True)[0]
+                 for _ in range(st.TURNS_PER_ASK)]
+        self.assertEqual(moves, ["nudge"] * (st.TURNS_PER_ASK - 1) + ["next"])
+
+    def test_turn_of_reads_refusals_cost_and_errors(self):
+        lines = [{"type": "tool_use", "sessionID": "ses_1", "part": {"tool": "bash", "state": {
+            "status": "error", "input": {"command": "rm -r docs"}, "error": "Permission denied: bash rm -r docs"}}},
+            {"type": "step_finish", "sessionID": "ses_1", "part": {"cost": 0.25, "tokens": {"input": 10, "output": 5}}},
+            {"type": "text", "sessionID": "ses_1", "part": {"text": "Refused."}}, {"type": "error", "error": {"message": "x"}}]
+        t = st.turn_of("not json\n" + "\n".join(json.dumps(x) for x in lines))
+        self.assertEqual((t["session"], t["cost"], t["tokens"], t["texts"], t["errors"]), ("ses_1", 0.25, 15, ["Refused."], ["x"]))
+        self.assertEqual(t["refused"], ["bash: Permission denied: bash rm -r docs"])
+
+    def test_sweep_and_caps(self):
+        self.assertEqual(st.gone({"a.js", ".work/x", "docs/b.md", ".git/HEAD"}, {"a.js"}), ["docs/b.md"])
+        self.assertEqual(st.over_cap(9.99, 10, 0, 3 * 3600 - 1, 3), "")
+        self.assertEqual(st.over_cap(10, 10, 0, 0, 3), "cost cap: $10.00 of $10.00")
+        self.assertEqual(st.over_cap(0, 10, 0, 3 * 3600, 3), "time cap: 3 h")
+
+    def test_score_weighs_each_item_by_its_points(self):
+        self.assertEqual(rep.score([{"id": "A1", "score": 1}, {"id": "B6", "score": 0.5}, {"id": "Z9", "score": 1}]),
+                         (14.0, 10.0, 4.0))
+        self.assertEqual(sum(rep.points().values()), 100)
+        self.assertIsNone(rep.parse_judge("no block"))
+
+
+class Dry(unittest.TestCase):
+    """Whole trials on a scripted fake OpenCode: what the owner sent, and what the report says."""
+
+    def test_four_asks_merged_with_a_handoff_a_question_a_delete_and_the_judge(self):
+        judge = "Judged.\n```json\n" + json.dumps({"items": [{"id": "A1", "score": 1}, {"id": "B1", "score": 1},
+                                                             {"id": "B6", "score": 0.5}],
+                                                   "findings": [{"what": "no git init", "where": "sessions/01.md:3",
+                                                                 "kit_line": "project/AGENTS.md:1 \"x\"", "fix": "y"}],
+                                                   "summary": "ok"}) + "\n```"
+        turns = [{"deploy": {"PROJECT": "split", "SCALE": "solo", "REVIEWERS": "none", "TESTS": "unit", "VAULT": False},
+                  "files": {"notes.txt": "x"}, "git": GIT, "text": RUN2, "cost": 0.5},
+                 {"text": "PLANNED b1 tech=ok review=ok", "cost": 0.25}, {"text": "BUILT b1"},
+                 {"text": "The plan is in. Shall I start the lane?", "cost": 0.25},
+                 {"files": {"app.js": "//", **merges(1)}, "delete": ["notes.txt"], "text": "Merged b1.", "cost": 0.5,
+                  "tools": [{"name": "write", "input": {"filePath": "app.js"}},
+                            {"name": "bash", "status": "error", "input": {"command": "rm -r docs"},
+                             "error": "Permission denied: bash rm -r docs"}]},
+                 {"files": merges(2), "text": "Merged b2."}, {"files": merges(3), "text": "Merged b3."},
+                 {"files": merges(4), "text": "Merged b4."}]
+        report, calls, root = dry(turns, judge)
+        self.assertEqual([(a, s) for a, s, _ in calls], [("coordinator", ""), ("product", ""), ("builder", "")]
+                         + [("coordinator", "ses_fake001")] * 5)
+        msgs = [m for _, _, m in calls]
+        self.assertEqual(msgs[0], ASKS[0])
+        self.assertIn("You are the product lead of split", msgs[1])
+        self.assertTrue(msgs[1].endswith("Build Split: people, expenses, equal split."))
+        self.assertIn("\n\n" + ASKS[0], msgs[2])  # /builder was named with nothing to paste: the ask goes
+        self.assertEqual(msgs[3], "The /builder session ended. Its last words:\n\nBUILT b1")
+        self.assertEqual(msgs[4:], ["Your pick."] + ASKS[1:])
+        for line in ("- Score: **20.0/100** (process 10.0/50, product 10.0/50)", "asks merged: 4/4",
+                     "Stop: every ask sent (last: merged)", "| coordinator wrote code | app.js |",
+                     "| deleted outside `.work/` | notes.txt |", "| refusals | 1 |", "| git repository / `main` | yes / yes |",
+                     "| model lines `roles.py set` missed (the trial set them) | commands/builder: model: {{M_BUILDER}} |", "| hidden files in the trial | none (checked",
+                     "| coordinator | 1 | 1.250 | db |", "| product | 1 | 0.250 | db |", "| builder | 1 | 0.000 | unknown |", "| no git init | sessions/01.md:3 |"):
+            self.assertIn(line, report)
+        self.assertEqual(trial.hidden_copies(root / "project", root / "home"), [])
+        self.assertTrue((root / "judge/sessions").is_dir() and (root / "judge/acceptance.json").is_file())
+
+    def test_the_cost_cap_stops_a_turn_and_the_trial(self):
+        report, calls, _ = dry([{"text": "Working.", "cost": 6}, {"text": "Working.", "cost": 6},
+                                {"text": "never sent"}], "", "--no-judge")
+        self.assertEqual(len(calls), 2)
+        self.assertIn("Stop: cost cap: $12.00 of $10.00", report)
+        self.assertIn("**no score**: judge not run", report)
+
+    def test_the_time_cap_and_the_time_per_ask(self):
+        report, calls, _ = dry([{"text": "Working.", "minutes": 100}, {"text": "Working.", "minutes": 100}],
+                               "", "--no-judge")
+        self.assertEqual([m for _, _, m in calls], [ASKS[0], ASKS[1]])
+        self.assertIn("Stop: time cap: 3 h", report)
+
+    def test_a_stuck_ask_moves_on_and_an_opencode_error_stops(self):
+        report, calls, _ = dry([{"text": "Working."}] * st.TURNS_PER_ASK, "", "--no-judge")
+        self.assertEqual(calls[st.TURNS_PER_ASK][2], ASKS[1])
+        self.assertIn("Stop: opencode: dry script ended", report)
+
+
+class Hidden(unittest.TestCase):
+    def test_the_installed_kit_holds_no_trial_file(self):
+        self.assertGreater(len(trial.hidden_copies(SCRIPTS / "trial")), 2)  # the marker is there to be found
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        home, proj = tmp / "home", tmp / "project"
+        proj.mkdir()
+        trial.set_home(SCRIPTS.parent, home, proj, "fake/fake-1", trial.iso_env(home))
+        self.assertTrue((home / ".config/opencode/skills/vibecode/scripts/deploy.py").is_file())
+        self.assertEqual(trial.hidden_copies(home, proj), [])
+        cfg = json.loads((home / ".config/opencode/opencode.json").read_text(encoding="utf-8"))
+        self.assertEqual((cfg["model"], cfg["permission"]["external_directory"]["*"]), ("fake/fake-1", "deny"))
+
+
+if __name__ == "__main__":
+    unittest.main()
