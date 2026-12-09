@@ -16,6 +16,10 @@ Problems (each one a lane that sat unseen for hours):
 - parked-<item>: an item set aside in `.work/watch/parked.json` ([{"item", "why", "due": "2026-01-02T09:00"}]) past due
 - unshipped:     main ahead of origin/main, its oldest unpushed first-parent commit UNSHIPPED_MIN old or more
 - worktrees:     over TREES_MAX worktrees
+- off-<name>:    a critical system's heartbeat stale or missing (`alive.py`, optional `tools/work/critical.json`);
+                 this watchdog's own beat, `watch/alive/watchdog`, is written after its lines
+- guards-owed-<N>: N owed guards of the lessons not shown built on main (`guards_owed.py`)
+- python-stub:   the first `python` on PATH is a store stub (`python_stub.py`; `main` only: tests never run it)
 `ack` quiets a known key until a time (`off` drops it); a note instead of a time quiets it for good.
 """
 from __future__ import annotations
@@ -42,12 +46,17 @@ USAGE = ("usage: coord-watch.py [--parent ses_<id>] [--work <main tree>/.work]\n
          "       coord-watch.py ack <key> <HH:MM|+90m|+2h|+1d|YYYY-MM-DDTHH:MM|off> [\"<why>\"]")
 
 
-def beat():
-    """`coord-beat.py`, beside this file: the main tree's `.work`, the children, the parked gates."""
-    spec = importlib.util.spec_from_file_location("coord_beat", HERE / "coord-beat.py")
+def tool(name: str, file: str | None = None):
+    """A tool beside this file, by its module name (`file`: its file name when that differs)."""
+    spec = importlib.util.spec_from_file_location(name, HERE / (file or f"{name}.py"))
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
+
+
+def beat():
+    """`coord-beat.py`: the main tree's `.work`, the children, the parked gates."""
+    return tool("coord_beat", "coord-beat.py")
 
 
 # --- ack -----------------------------------------------------------------------------------------------------------
@@ -142,7 +151,8 @@ def problems(work: Path, parent, now: float, kids=None, ahead=None) -> list[str]
     hm = lambda t: time.strftime("%H:%M", time.localtime(t))
     mins = lambda t: int((now - t) // 60)
     stamp = time.strftime("%Y-%m-%dT%H:%M", time.localtime(now))
-    probs = []
+    name = lambda line: (re.match(r"ALERT critical off: ([\w.-]+),", line) or [0, "registry"])[1]
+    probs = [f"WATCH[off-{name(line)}]: {line}" for line in tool("alive").alerts(work, now, skip=("watchdog",))]
     try:
         expect = json.loads((work / "watch" / "expect.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -191,7 +201,7 @@ def problems(work: Path, parent, now: float, kids=None, ahead=None) -> list[str]
     trees = 1 + sum(1 for _ in linked.iterdir()) if linked.is_dir() else 0
     if trees > TREES_MAX:
         probs.append(f"WATCH[worktrees]: {trees} worktrees (> {TREES_MAX}): `lane.py remove` the merged clean ones")
-    return quieted(work, now, probs)
+    return quieted(work, now, probs + tool("guards_owed").watch(work))  # main's, one git call each
 
 
 def main(argv: list[str]) -> int:
@@ -222,7 +232,9 @@ def main(argv: list[str]) -> int:
     work = Path(opts["--work"]) if "--work" in opts else beat().main_work()
     parent = opts.get("--parent") or beat().coordinator_id(work)
     probs = problems(work, parent, now, kids=kids(parent) if parent else [], ahead=ahead(work.parent))
+    probs += quieted(work, now, tool("python_stub").lines())  # this machine's: not in `problems`
     print("\n".join(probs) if probs else f"OK {time.strftime('%H:%M', time.localtime(now))}")
+    tool("alive").beat(work, "watchdog")  # after its lines: a run that crashes before them never beats
     return 0
 
 

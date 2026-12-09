@@ -32,7 +32,6 @@ ALLOWED = {
     "CHANGELOG.md": 16,  # +2: relpath-guard, a Windows-only trap; +1: /digest's time `--windows`
     "docs/archive/optimizations-log.md": 9,
     "S/scripts/tests/test_opencode_load.py": 1,  # USERPROFILE beside HOME: the temp home on every OS
-    "S/scripts/tests/test_parity.py": 1,  # EnIde's python_stub.py, a Windows Store trap, listed as not ported
     "README.md": 7,  # +2: Install's Windows lines (the pwsh heading, its Test-Path), beside the macOS ones; +1: /digest's time windows
     "S/knowledge-and-roles.md": 3,
     "S/scripts/kit_install.py": 1,
@@ -111,6 +110,10 @@ ALLOWED = {
     "T/solo/dot-opencode/agents/coordinator.md": 16,
     "T/team/tools/work/coord-beat.py": 4,
     "T/team/tools/work/lane.py": 4,
+    "T/team/tools/work/alive.py": 2,               # a system's `os` list, matched against sys.platform
+    "T/team/tools/work/guards_owed.py": 1,         # `*.sh` among the code globs it greps
+    "T/team/tools/work/python_stub.py": 3,         # the Windows store stub it watches for, by name
+    "T/team/tools/work/tests/test_guards_owed.py": 2,  # a fake `python`: a .cmd file on Windows, a script elsewhere
     "T/team/tools/work/mine.py": 1,                # a session path on a Windows drive, cut like a POSIX one
     "T/team/tools/work/tests/test_mine.py": 7,     # those Windows paths and a PowerShell command, as sessions hold them
     "T/team/dot-opencode/plugins/relpath-guard.js": 1,  # relpath-guard: a Windows-only trap (.NET reads a relative
