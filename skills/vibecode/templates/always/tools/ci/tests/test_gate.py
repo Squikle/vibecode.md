@@ -594,6 +594,28 @@ class Wide(Base):
         self.assertEqual(gate.quiet(self.config, "a" * 40), "not quiet after 0.001 min (CPU 97%, 0 other runs): retried anyway")
 
 
+class Fold(Base):
+    """One id failing twice in a run is one red, judged once; the classes count failed tests."""
+
+    CASE = '<testcase classname="{c}" name="{n}"><failure message="boom {k}"/></testcase>'
+
+    def test_a_second_failure_of_one_id_folds_and_still_counts(self):
+        junit = self.main / "unit.xml"
+        cases = [("t.a", "opens", 1), ("t.a", "opens", 2), ("t.b", "closes", 3)]
+        junit.write_text("<testsuite>" + "".join(self.CASE.format(c=c, n=n, k=k) for c, n, k in cases)
+                         + '<testcase classname="t.c" name="ok"/></testsuite>', encoding="utf-8")
+        got = gate.parse_junit([junit])
+        self.assertEqual((got["failed"], got["passed"], [r["id"] for r in got["reds"]]), (3, 1, ["t.a::opens", "t.b::closes"]))
+        self.assertEqual([gate.tests(r) for r in got["reds"]], [2, 1])
+        self.assertEqual(got["reds"][0]["error"], "boom 1")
+        for name, known, want in (("listed", [{"test": "t.a::opens"}], "unit 1/3 (known 2, new 1)"),
+                                  ("not listed", [], "unit 1/3 (known 0, new 3)")):
+            with self.subTest(name):
+                part = {"name": "unit", "machine": "here", **json.loads(json.dumps(got))}
+                gate.rerun([part], [{"name": "unit"}], self.config, self.main, self.main, "a" * 40, known)
+                self.assertEqual(gate.part_text(part), want)
+
+
 class TryOf(Base):
     def test_the_ships_try_is_the_specs_then_the_reports(self):
         tools, tree = Path(SPEC.origin).resolve().parents[1], self.main / "tree"

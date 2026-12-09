@@ -715,8 +715,29 @@ def command(part: dict, config: dict, tree: Path, cmd: str) -> tuple[list[str] |
     return (cmd, True, str(tree))
 
 
+def fold(reds: list[dict], item: dict) -> None:
+    """`item` appended to `reds`, or, when a red of its id is there, counted into it (`tests`): one id failing twice
+    (two projects or browsers, a loop) is one red, judged and rerun once, its failed tests all counted."""
+    for red in reds:
+        if red["id"] == item["id"]:
+            red["tests"] = tests(red) + 1
+            return
+    reds.append(item)
+
+
+def tests(item: dict) -> int:
+    """The failed tests one red stands for."""
+    return item.get("tests", 1)
+
+
+def count(items: list[dict]) -> int:
+    """The failed tests of a class of reds: the status line's `known + alone + waited + new` is the part's `failed`."""
+    return sum(tests(i) for i in items)
+
+
 def parse_junit(paths: list[Path]) -> dict:
-    """Passed / failed / skipped and each red (`id` = `<classname>::<name>`, `file` when the report has one)."""
+    """Passed / failed / skipped and each red (`id` = `<classname>::<name>`, `file` when the report has one); a second
+    failed test of one id folds into its red (`fold`)."""
     out = {"passed": 0, "failed": 0, "skipped": 0, "reds": []}
     for path in paths:
         try:
@@ -729,9 +750,9 @@ def parse_junit(paths: list[Path]) -> dict:
             if bad is not None:
                 text = (bad.get("message") or bad.text or "").strip().splitlines()
                 out["failed"] += 1
-                out["reds"].append({"id": f"{case.get('classname', '')}::{case.get('name', '')}", "name": case.get("name", ""),
-                                    "classname": case.get("classname", ""), "file": case.get("file", ""),
-                                    "error": (text[0] if text else "failed")[:200]})
+                fold(out["reds"], {"id": f"{case.get('classname', '')}::{case.get('name', '')}", "name": case.get("name", ""),
+                                   "classname": case.get("classname", ""), "file": case.get("file", ""),
+                                   "error": (text[0] if text else "failed")[:200]})
             elif case.find("skipped") is not None:
                 out["skipped"] += 1
             else:
@@ -876,7 +897,7 @@ def judge_reds(part: dict, spec: dict, config: dict, tree: Path, logs: Path, kno
         need = needed(entry)
         green = runs = 0
         if need and waited:
-            part["unjudged"] += 1
+            part["unjudged"] += tests(item)
             item.update(alone="", why="unjudged: its runs alone waited for the lock")
             continue
         if need and spec.get("rerun"):
@@ -893,10 +914,10 @@ def judge_reds(part: dict, spec: dict, config: dict, tree: Path, logs: Path, kno
                     break
         item["alone"] = f"{green}/{runs}" if runs else ""
         if need == 0:
-            part["known"] += 1
+            part["known"] += tests(item)
             item["why"] = "listed"
         elif runs >= need and green == runs:
-            part["green_alone"] += 1
+            part["green_alone"] += tests(item)
             item["why"] = f"green alone {green} of {runs}"
             if entry is None:
                 part["new_flaky"].append(item["id"])
@@ -995,7 +1016,7 @@ def part_text(p: dict) -> str:
     text = f"{p['name']} {p.get('passed', 0)}/{p.get('failed', 0)}"
     if p.get("failed"):
         bits = ([f"known {p['known']}"] + ([f"alone {p['green_alone']}"] if p["green_alone"] else [])
-                + ([f"waited {p['unjudged']}"] if "unjudged" in p else []) + [f"new {len(p['new'])}"])
+                + ([f"waited {p['unjudged']}"] if "unjudged" in p else []) + [f"new {count(p['new'])}"])
         text += f" ({', '.join(bits)})"
     return text
 
@@ -1220,7 +1241,7 @@ def history_lines(r: dict, stamp: str) -> list[str]:
     """The gate's history in the vault's log shape: `- date time TYPE key=value ...`."""
     q = lambda s: " ".join(str(s).replace('"', "'").split())[:160]
     parts = ", ".join(f"{p['name']} {p.get('passed', 0)}/{p.get('failed', 0)}" for p in r["parts"])
-    new = sum(len(p.get("new", [])) for p in r["parts"])
+    new = sum(count(p.get("new", [])) for p in r["parts"])
     lines = [f'- {stamp} GATE verdict={r["verdict"]} sha={r["sha"][:8]} mode={r["mode"]} seconds={r["seconds"]} '
              f'new={new} flaky={len(r.get("new_flaky", []))} parts="{q(parts)}"']
     for p in r["parts"]:
