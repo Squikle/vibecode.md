@@ -349,9 +349,9 @@ class Rules(unittest.TestCase):
 
     def test_every_agent_file_has_its_roles_own_colour(self):
         """Each role keeps one colour in opencode's UI (`color` in its agent file; opencode otherwise picks one): no
-        two roles share one, and the coordinator is ochre, so the owner's entry point stands out."""
+        two roles share one, and the coordinator is soft gold (`#d7a657`, the owner's pick 2026-12-09: the ochre read brown), so the owner's entry point stands out."""
         colours = {n: r.get("color") for n, r in REG["roles"].items() if r["agent"].get("file")}
-        self.assertEqual(colours["coordinator"], "#9d7634")
+        self.assertEqual(colours["coordinator"], "#d7a657")
         self.assertEqual(len(set(colours.values())), len(colours), colours)
         for role in FILES:
             head = (TREE / ".opencode" / "agents" / f"{role}.md").read_text(encoding="utf-8").split("\n---\n", 1)[0]

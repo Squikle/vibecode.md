@@ -19,6 +19,8 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   builder reports matches the gate's.
 - The product brief and `PLANNING.md` "Grooming": a pre-groomer's brief carries an `Asked:` line quoting the owner's
   yes. The spawn gate refuses an on-request role without one.
+- **The coordinator is soft gold (`#d7a657`), no longer ochre (`#9d7634`):** the ochre read brown in the agent list.
+  `roles.json`, the solo and team agent files and the global agent changed.
 
 ### Upgrade a project deployed with v2.3.0
 
@@ -26,6 +28,9 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
    `"pin_model": false` to its `agent` entry in `roles.json`, then run `roles.py gen`.
 2. Team: merge step 3 of `docs/workflow/lane-brief.md`. All setups: merge step 2 of `docs/workflow/product.md` and
    the pre-groomer line of `docs/PLANNING.md` "Grooming".
+3. The coordinator's colour: `python3 -I -X utf8 tools/work/roles.py set coordinator color=#d7a657` (it regenerates
+   `.opencode/agents/coordinator.md`). The global agent: `deploy.py --global --force` (it overwrites the kit's own
+   files in `~/.config/opencode` only).
 
 ## v2.3.0
 
