@@ -521,7 +521,7 @@ class Wide(Base):
         self.assertEqual(gate.quiet(self.config, "a" * 40), "not quiet after 0.001 min (CPU 97%, 0 other runs): retried anyway")
 
 
-class ShipTry(Base):
+class TryOf(Base):
     def test_the_ships_try_is_the_specs_then_the_reports(self):
         tools, tree = Path(SPEC.origin).resolve().parents[1], self.main / "tree"
         for sub, name in (("kmap", "kmap_parse.py"), ("work", "cause.py")):
@@ -694,6 +694,53 @@ class ThisOs(unittest.TestCase):
         self.assertEqual(len(seen), 1)
         self.assertFalse([k for k in seen[0] if k.upper().startswith("GIT_")])
         self.assertEqual(seen[0]["KIT_HOOK_TEST"], "kept")
+
+
+class ShipTry(unittest.TestCase):
+    """`ship --dry-run`'s merge-log step takes the default Try from tools/work/cause.py `try_in`, merge-log.py's reader:
+    the spec's `**Try:**`, else the report's."""
+    CASES = [  # (name, the spec's text or None, the report's or None, what the ship line or merge-log step holds)
+        ("spec only", "# x\n\n**Try:** open the spec's page\n", None, "--try open the spec's page --from"),
+        ("spec before report", "# x\n\n**Try:** the spec's\n", "**Try it:** the report's\n", "--try the spec's --from"),
+        ("report only", "# x\n", "From: `docs/specs/x.md`\n\n**Try it:** the report's\n", "--try the report's --from"),
+        ("neither", "# x\n", None, "FAIL cause: NO TRY"),
+    ]
+
+    def test_the_spec_try_then_the_reports(self):
+        tools = Path(__file__).resolve().parents[2]
+        for name, spec, report, want in self.CASES:
+            with self.subTest(name), tempfile.TemporaryDirectory() as tmp:
+                origin, tree = Path(tmp) / "origin.git", Path(tmp) / "tree"
+                g = lambda *a: gate.git(*a, cwd=tree)  # noqa: E731
+                gate.git("init", "-q", "--bare", "-b", "main", str(origin), cwd=tmp)
+                gate.git("clone", "-q", str(origin), str(tree), cwd=tmp)
+                for rel, text in [("tools/work/cause.py", (tools / "work/cause.py").read_text(encoding="utf-8")),
+                                  ("tools/kmap/kmap_parse.py", (tools / "kmap/kmap_parse.py").read_text(encoding="utf-8")),
+                                  ("tools/work/merge-log.py", "# the step's tool: a dry run never runs it\n"),
+                                  ("docs/MERGES.md", "# Merges\n"), ("docs/specs/x.md", spec)]:
+                    (tree / rel).parent.mkdir(parents=True, exist_ok=True)
+                    (tree / rel).write_text(text, encoding="utf-8")
+                g("add", "-A")
+                g("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "start")
+                g("push", "-q", "origin", "HEAD:main")
+                (tree / "a.txt").write_text("a\n", encoding="utf-8")
+                g("add", "a.txt")
+                g("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x")
+                sha = g("rev-parse", "HEAD")
+                if report:
+                    (tree / ".work/x").mkdir(parents=True)
+                    (tree / ".work/x/report.md").write_text(report, encoding="utf-8")
+                config = {"main": str(tree), "docs_only": ["docs/*"], "ship": {"tree": str(tree)}}
+                (tree / ".work/ci").mkdir(parents=True, exist_ok=True)
+                (tree / f".work/ci/{sha[:8]}.json").write_text(
+                    f'{{"sha": "{sha}", "verdict": "GREEN", "mode": "auto"}}', encoding="utf-8")
+                a = type("A", (), {"batch": "x", "dry_run": True, "what": "w", "up": None, "from_": None, "try_": None,
+                                   "no_roadmap": False})()
+                out = io.StringIO()
+                sys.modules.pop("cause", None)  # the tree's own cause.py, as a ship imports it
+                with contextlib.redirect_stdout(out):
+                    line = gate.ship(sha, a, config)
+                self.assertIn(want, out.getvalue() + line, line)
 
 
 if __name__ == "__main__":
