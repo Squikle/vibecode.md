@@ -28,6 +28,8 @@ PORTED = {
     "tools/work/guards_owed.py": ("team-2",),  # tools/coordinate/guards_owed.py, on guard-debt.py's lessons
     "tools/work/python_stub.py": ("team-2",),  # tools/coordinate/python_stub.py
     "tools/work/tests/test_guards_owed.py": ("team-2",),
+    "tools/work/ready.py": ("team-2",),  # tools/coordinate/ready.py, the log `.work/coordinator-log.md`
+    "tools/work/tests/test_coord_watch_ready.py": ("team-2",),  # api/tests/test_coord_watch_ready.py, test_coord_ready.py
 }
 # EnIde file: (row, why the kit has none yet)
 NOT_PORTED = {
@@ -38,8 +40,6 @@ NOT_PORTED = {
     "sessions.py": ("kit-flow-more",
                    "`--clean` deletes the coordinator's subagent sessions: a destructive tool, ports with its own tests"),
     "prune.py": ("kit-flow-more", "`--yes` removes worktrees, over sessions.py: ports after it"),
-    "ready.py": ("kit-flow-more",
-                "a READY no reviewer took, read from the coordinator's children: ports with sessions.py"),
     "eta.py": ("kit-flow-more", "portable, not built in kit-coord-fix (cut to its 4 gaps)"),
     "ledger.py": ("kit-flow-more", "portable, not built in kit-coord-fix (cut to its 4 gaps)"),
     "lane-start.py": ("kit-flow-more", "portable, not built in kit-coord-fix (cut to its 4 gaps)"),
