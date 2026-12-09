@@ -18,7 +18,8 @@ python3 -I -X utf8 tools/work/roles.py set <role> key=value ...  edits the regis
     (on|on-request|off), model (provider/id), effort, when, color (#rrggbb), budget.run, budget.week,
     value.<n>.threshold
 python3 -I -X utf8 tools/work/roles.py gen      writes what the registry drives: `.opencode/agents/<role>.md`
-    (model, colour, tools, permissions; the kit's own `dot-opencode/`), `tools/work/helper.md` and the head of each
+    (model unless its `agent.pin_model` is false, colour, tools, permissions; the kit's own `dot-opencode/`),
+    `tools/work/helper.md` and the head of each
     command it lists (`model:`; `agent: <role>` when the role has an agent file; a `mode: subagent` role's also
     `subtask: true`: a child session)
 python3 -I -X utf8 tools/work/roles.py check    exit 1 on any drift between the registry and those files
@@ -156,8 +157,10 @@ def body_of(reg, a):
 def agent_file(reg, name, r, root=ROOT):
     a = r["agent"]
     color = [f"color: {json.dumps(r['color'])}"] if r.get("color") else []  # the role's colour in opencode's UI
+    # `pin_model: false`: no model line, the session keeps the model it was opened on; `model` still feeds show/costs
+    model = [f"model: {model_line(r)}"] if a.get("pin_model", True) else []
     lines = ["---", HEADER, f"description: {json.dumps(a['description'])}", f"mode: {a['mode']}",
-             f"model: {model_line(r)}", *color, "permissions:"] + agent_rules(reg, name, a) + ["---", ""]
+             *model, *color, "permissions:"] + agent_rules(reg, name, a) + ["---", ""]
     # `core`: a tracked file appended whole (the coordinator's `docs/workflow/coordinator-core.md`): the system prompt
     # is never compacted, so its rules hold every turn; core-keep.js copies it into each compaction summary besides
     core = ["", (root / a["core"]).read_text(encoding="utf-8").strip()] if a.get("core") else []
