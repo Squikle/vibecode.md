@@ -9,9 +9,13 @@ so a session idle longer re-reads its whole context on the follow-up (a cold res
 """
 from __future__ import annotations
 
+import sys
+if sys.version_info < (3, 10):
+    print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
+    sys.exit(2)
+
 import re
 import sqlite3
-import sys
 import time
 from pathlib import Path
 
@@ -63,7 +67,10 @@ def check(repo, work: Path, sid: str, warm: str = "", db: Path | None = None,
     now = now or time.time()
     if db is None:
         db = flow.load("coord_beat", HERE / "coord-beat.py").opencode_db()
-    s = session(Path(db), sid) if db else None
+    if not db or not Path(db).is_file():
+        return 1, (f"flow prompt: no opencode database at {db}: set XDG_DATA_HOME to the folder that holds "
+                   "opencode/opencode.db\n")
+    s = session(Path(db), sid)
     if not s:
         return 1, f"flow prompt: no session {sid} in the opencode database ({db})\n"
     state, m = verdict(s, now)

@@ -23,6 +23,20 @@ PORTED = {
     ".opencode/plugins/relpath-guard.js": ("team-2",),  # .opencode/plugins/relpath-guard.ts
     "tools/work/relpath.mjs": ("team-2",),
     "tools/work/tests/test_relpath_guard.py": ("team-2",),
+    "tools/work/sessions.py": ("team-2",),  # tools/flow/sessions.py
+    "tools/work/prune.py": ("team-2",),  # tools/flow/prune.py
+    "tools/work/cold.py": ("team-2",),  # tools/flow/cold.py
+    "tools/work/backlog_stale.py": ("team-2",),  # tools/flow/backlog_stale.py
+    "tools/work/tests/test_flow_sessions.py": ("team-2",),
+    "tools/work/tests/test_flow_prune.py": ("team-2",),
+    "tools/work/tests/test_flow_cold.py": ("team-2",),
+    "tools/work/tests/test_flow_backlog_stale.py": ("team-2",),
+    "tools/work/precommit.py": ("solo", "team-2"),  # tools/docs/precommit.py
+    "tools/work/tests/test_precommit.py": ("solo", "team-2"),
+    "tools/work/lk_ci.py": ("solo", "team-2"),  # tools/lane/lk.py's status, reds
+    "tools/work/lk_test.py": ("solo", "team-2"),  # tools/lane/lk.py's test
+    "tools/work/tests/test_lk_ci.py": ("solo", "team-2"),
+    "docs/workflow/tools.md": ("solo", "team-2"),
 }
 # EnIde file: (row, why the kit has none yet)
 NOT_PORTED = {
@@ -31,10 +45,6 @@ NOT_PORTED = {
     "ready_check.py": ("kit-flow-more", "needs merge_text.py and EnIde's gate records (.work/ci/<sha8>.json)"),
     "merge_text.py": ("kit-flow-more",
                      "EnIde's integrate.py split at 400 lines; the kit's is 171, split when ready_check.py comes"),
-    "cold.py": ("kit-flow-more", "rides on `flow.py prompt <ses_id>`; the kit's flow.py prompt takes a row id only"),
-    "sessions.py": ("kit-flow-more",
-                   "`--clean` deletes the coordinator's subagent sessions: a destructive tool, ports with its own tests"),
-    "prune.py": ("kit-flow-more", "`--yes` removes worktrees, over sessions.py: ports after it"),
     "ready.py": ("kit-flow-more",
                 "a READY no reviewer took, read from the coordinator's children: ports with sessions.py"),
     "alive.py": ("kit-flow-more",
@@ -42,13 +52,11 @@ NOT_PORTED = {
     "eta.py": ("kit-flow-more", "portable, not built in kit-coord-fix (cut to its 4 gaps)"),
     "ledger.py": ("kit-flow-more", "portable, not built in kit-coord-fix (cut to its 4 gaps)"),
     "lane-start.py": ("kit-flow-more", "portable, not built in kit-coord-fix (cut to its 4 gaps)"),
-    "backlog_stale.py": ("kit-flow-more", "portable, not built in kit-coord-fix (cut to its 4 gaps)"),
     "watchdog.py": ("kit-flow-more",
                    "a `shell` automation runs it every 5 min; the kit's agents deny automation*, so a jobs.py job first"),
     "python_stub.py": ("kit-flow-more",
                       "a WATCH for the Windows Store python.exe stub on PATH; coord-watch.py would need the WATCH"),
     "audit_prompts.py": ("kit-docs-hook", "coord-audit's checks of EnIde's own prompt lessons (370, row 317)"),
-    "precommit.py": ("kit-docs-hook", "portable, not built in kit-coord-fix (cut to its 4 gaps)"),
     "vault_landed.py": ("kit-docs-hook", "portable, not built in kit-coord-fix (cut to its 4 gaps)"),
 }
 

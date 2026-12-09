@@ -27,9 +27,8 @@ class Precommit(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.dir = Path(self.tmp.name)
         self.repo = self.dir / "r"
-        for rel in ("work/precommit.py", "vault/hook.py"):
-            (self.repo / "tools" / rel).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy(TOOLS / rel, self.repo / "tools" / rel)
+        (self.repo / "tools" / "work").mkdir(parents=True)  # alone: a tree with no tools/vault (VAULT off) has it too
+        shutil.copy(TOOLS / "work" / "precommit.py", self.repo / "tools" / "work" / "precommit.py")
         for rel, text in {"tools/work/check-docs.py": CHECK, "docs/a.md": "ok\n", "notes.md": "ok\n",
                           "code.py": "x = 1\n"}.items():
             (self.repo / rel).parent.mkdir(parents=True, exist_ok=True)

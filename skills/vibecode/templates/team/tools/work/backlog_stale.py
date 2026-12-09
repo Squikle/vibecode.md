@@ -21,6 +21,7 @@ STATUS = 3    # the cell: `| # | Batch | What | Status | Waits on | Same files a
 ROW = re.compile(r"^\| (\d+) \|")
 HEADER = re.compile(r"^[0-9a-f]{40} \d+ \d+")
 FILE = "docs/BACKLOG.md"
+HEAD = "| # | Batch | What | Status |"
 USAGE = "usage: flow.py backlog-stale [--days N]"
 GIT_S = 30    # a watchdog calls this each run: a hung git never stops its other keys
 
@@ -80,6 +81,12 @@ def stale(repo: Path, now: float, days: float = DAYS) -> list[tuple[str, str, st
     return [(str(n), time.strftime("%Y-%m-%d", time.localtime(w)), t) for w, n, t in sorted(rows)]
 
 
+def table(repo: Path) -> bool:
+    """`FILE` has the table `STATUS` counts in: no table, no row is ever stale, so the command refuses."""
+    f = repo / FILE
+    return f.is_file() and any(line.startswith(HEAD) for line in f.read_text(encoding="utf-8").splitlines())
+
+
 def watch(repo: Path, now: float) -> list[str]:
     """The watchdog's line while a row is stale; the count is in its key, so `coord-watch.py ack backlog-stale-<N>
     <until>` quiets these N and a new stale row brings it back."""
@@ -96,7 +103,12 @@ def main(argv: list[str], repo: Path | None = None, now: float | None = None) ->
         return 2
     else:
         days = DAYS
-    rows = stale(repo or ROOT, now or time.time(), days)
+    repo = repo or ROOT
+    if not table(repo):
+        print(f"backlog-stale: no `{HEAD}` table in {FILE}: set FILE and STATUS in tools/work/backlog_stale.py to "
+              "this project's backlog, its Status cell's index", file=sys.stderr)
+        return 2
+    rows = stale(repo, now or time.time(), days)
     print(f"backlog-stale {len(rows)}: docs/BACKLOG.md rows `needs grooming` now and {days} days ago (date: the row's "
           "last edit by then): groom, merge or retire each, with why")
     for n, day, title in rows:
