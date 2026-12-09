@@ -60,6 +60,12 @@ python3 tools/ci/gate.py run <sha> --queue       # all gate slots taken: wait in
   `[red in 2 gates, never NEW]` (known there). Read from the per-sha results `.work/ci/<sha8>.json` (never `.only`),
   oldest first by their `at`; the sha judged now is left out. No file of its own, nothing to set. Why (the source
   project): 65 of 83 NEW reds of three parts had been NEW in an earlier gate too, and nothing said so.
+- **Fail-first order** (a part with `"order": true`): its tracked files matching `match` run as two runs of
+  `files_cmd`: first the files of its tests red in the last 20 gates (most gates first) and the files the diff changed,
+  then the rest, so a real red shows in minutes. Its own run, since a runner may sort the files it is given. Every file
+  still runs: one count, one red list, the part's `timeout` for both; run 2 logs to `<part>.run2.log`. Nothing red
+  before and nothing changed: its `cmd`, once. `plan` shows it: `order=(1 red before, 2 changed first of 140 files; 3
+  then 137 files)`; a part missing a key says `not ordered: ...` and runs whole.
 - **Options:** `--parts a b` (these parts whatever the diff), `--all`, `--base <rev>` (what the diff is measured against;
   default: ci.json's `base`, else local `main`, else `origin/main`: merges land on local main, pushed late), `--no-remote` (this machine only), `--keep` (keep the export), `--stack N` (below). Unknown
   arguments are an error.
@@ -102,6 +108,7 @@ The `bootstrap` batch fills each `cmd`. A part:
 | `junit` | glob of the JUnit XML it writes (relative to the export). Without it the part is one test: exit 0 or red |
 | `rerun` | the command for one red alone: `{id}`, `{name}`, `{classname}`, `{file}` from the report |
 | `files_cmd`, `match` | `--only` with files: a file matching `match` runs `files_cmd` with `{files}`; `file:<line>` (one test by its line) matches as the file and is passed as given |
+| `order` | `true`: the fail-first order (below); needs `files_cmd`, `match`, `junit`, and a part on this machine |
 | `timeout` | minutes; past it the part's process tree is killed and the part is ERROR |
 | `lock` | a machine lock name (the same `.work/<name>.lock` a hand run takes with `tools/ci/lock.py`, the one module both use), or a list of them (stacks, above); waits up to `wait_minutes` |
 | `heavy` | BUSY instead of a run while a process in `busy.processes` runs (a game, a render, another benchmark) |

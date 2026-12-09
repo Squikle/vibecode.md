@@ -663,6 +663,86 @@ class RedHistory(Base):
         self.assertIn("  NEW unit t::b: x (log u.log)", lines)
 
 
+EMIT = """import sys
+from pathlib import Path
+out = Path(".work/junit/r.xml")
+out.parent.mkdir(parents=True, exist_ok=True)
+log = Path("order.txt")
+log.write_text((log.read_text() if log.exists() else "") + " ".join(sys.argv[1:]) + "\\n")
+cases = "".join(f'<testcase classname="{f}" name="t" file="{f}">' + ('<failure message="boom"/>' if "bad" in f else "")
+                + "</testcase>" for f in sys.argv[1:])
+out.write_text(f"<testsuite>{cases}</testsuite>")
+sys.exit(1 if any("bad" in f for f in sys.argv[1:]) else 0)
+"""
+
+
+class Order(Base):
+    """`"order": true`: the files of the last gates' reds and of the diff run first, as their own run; the rest after."""
+
+    def test_fail_first(self):
+        files = ["t/a.py", "t/b.py", "t/c.py", "t/d.py"]
+        for name, red, changed, want in (
+                ("red then changed then rest", ["t/c.py"], ["t/b.py"], [["t/c.py", "t/b.py"], ["t/a.py", "t/d.py"]]),
+                ("each once", ["t/b.py"], ["t/b.py", "x.md"], [["t/b.py"], ["t/a.py", "t/c.py", "t/d.py"]]),
+                ("all first: one run", files, [], [files]),
+                ("nothing first: the plain cmd", [], ["x.md"], [])):
+            with self.subTest(name):
+                self.assertEqual(gate.fail_first(files, red, changed), want)
+
+    def test_file_of_a_red(self):
+        files = ["tests/test_x.py", "e2e/login.spec.ts"]
+        for name, red, want in (("its file", {"file": "e2e/login.spec.ts"}, "e2e/login.spec.ts"),
+                                ("a relative file", {"file": "login.spec.ts"}, "e2e/login.spec.ts"),
+                                ("a dotted classname", {"classname": "tests.test_x.TestY"}, "tests/test_x.py"),
+                                ("none fits", {"classname": "other.Thing"}, "")):
+            with self.subTest(name):
+                self.assertEqual(gate.file_of(red, files), want)
+
+    def test_the_plan_puts_last_reds_and_the_diff_first(self):
+        repo = Repo(self.main)
+        tests = {f"t/{n}.py": "x" for n in "abcd"}
+        base = repo.commit("base", {**tests, "emit.py": EMIT})
+        sha = repo.commit("lane", {"t/b.py": "y", "README": "z"})
+        folder = self.main / ".work" / "ci"
+        folder.mkdir(parents=True)
+        (folder / "11111111.json").write_text(json.dumps({"sha": "1" * 40, "at": 5, "parts": [
+            {"name": "unit", "reds": [{"id": "t/d.py::t", "file": "t/d.py"}], "new": []}]}), encoding="utf-8")
+        part = {"name": "unit", "order": True, "match": ["t/*.py"], "junit": ".work/junit/*.xml", "light": True,
+                "cmd": f'"{sys.executable}" -I emit.py t/a.py t/b.py t/c.py t/d.py',
+                "files_cmd": f'"{sys.executable}" -I emit.py {{files}}'}
+        config = {**self.config, "parts": [part], "name": "pc"}
+        here = os.getcwd()
+        os.chdir(self.main)  # the plan's git runs where `gate.py` runs: the main tree
+        try:
+            plan = gate.build_plan(config, sha, base, None, None)
+            whole = gate.build_plan({**config, "parts": [{**part, "order": False}]}, sha, base, None, None)
+            unset = gate.build_plan({**config, "parts": [{**part, "junit": ""}]}, sha, base, None, None)
+        finally:
+            os.chdir(here)
+        got = plan["parts"][0]
+        self.assertEqual(got["runs"], [["t/d.py", "t/b.py"], ["t/a.py", "t/c.py"]])
+        self.assertIn("order=(1 red before, 1 changed first of 4 files; 2 then 2 files)", gate.describe(plan))
+        self.assertNotIn("runs", whole["parts"][0])
+        self.assertNotIn("runs", unset["parts"][0])
+        self.assertIn("order=(not ordered: `order` needs `files_cmd`, `match` and `junit`", gate.describe(unset))
+
+    def run_ordered(self, runs: list[list[str]]) -> dict:
+        (self.main / "emit.py").write_text(EMIT, encoding="utf-8")
+        logs = self.main / ".work" / "ci" / "x"
+        logs.mkdir(parents=True)
+        part = {"name": "unit", "junit": ".work/junit/*.xml", "light": True, "cmd": "never",
+                "files_cmd": f'"{sys.executable}" -I emit.py {{files}}', "runs": runs, "ordered": "words"}
+        return gate.run_part(part, {**self.config, "name": "pc"}, self.main, logs, "a" * 40)
+
+    def test_the_runs_add_up_to_one_part(self):
+        got = self.run_ordered([["t/bad1.py", "t/b.py"], ["t/a.py", "t/bad2.py"]])
+        self.assertEqual((self.main / "order.txt").read_text().split("\n")[:2], ["t/bad1.py t/b.py", "t/a.py t/bad2.py"])
+        self.assertEqual((got["passed"], got["failed"], [r["id"] for r in got["reds"]], got.get("error")),
+                         (2, 2, ["t/bad1.py::t", "t/bad2.py::t"], None))
+        self.assertEqual((got["rc"], got["ordered"]), (1, "words"))
+        self.assertTrue((self.main / ".work" / "ci" / "x" / "unit.run2.log").exists())
+
+
 class TryOf(Base):
     def test_the_ships_try_is_the_specs_then_the_reports(self):
         tools, tree = Path(SPEC.origin).resolve().parents[1], self.main / "tree"
