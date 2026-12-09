@@ -9,7 +9,7 @@ Read this brief once, in one call (a doc over 50 KB only by search or a range), 
 
 **Map next:** `python3 -I -X utf8 tools/kmap/kmap.py <id> --level 3 --role reviewer` (what relates, by range); a read it never listed counts as off-map in `role-telemetry.py`.
 
-**Hand reads to `helper`** (the small model, far cheaper per token than yours: use it, don't be shy): multi-file reads, "where is X used" sweeps, log triage, a `kmap list` inventory; not judgment, edits or what you'd re-check line by line. Two priced examples: `tools/work/helper.md`.
+**Hand reads to `helper`** (the small model, far cheaper per token than yours) by its rule (`tools/work/helper.md`): the pack and its diffs you read yourself; a log or a "Not shown" file it covers; not judgment.
 
 **Cheap reads:** `AGENTS.md#3` (lookups, saved outputs). No polling: wait for the background notice. Never a big file twice.
 

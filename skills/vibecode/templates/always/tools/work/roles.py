@@ -182,8 +182,18 @@ def short(r):
     return model_line(r).split("/", 1)[-1]
 
 
-def with_command_model(text, r):
-    return re.sub(r"(?m)^model: .*$", lambda _: f"model: {model_line(r)}", text, count=1)
+def with_command_head(text, name, r):
+    """A command's `model:` line; a `mode: subagent` role's command also gets `agent: <role>` and `subtask: true`, so
+    opencode runs it as a child session and the caller keeps its own model (`/ask` had switched a coordinator's own
+    session to the small model). A primary role's command makes the session it is typed in that role: no subtask."""
+    text = re.sub(r"(?m)^model: .*$", lambda _: f"model: {model_line(r)}", text, count=1)
+    if r["agent"].get("mode") != "subagent":
+        return text
+    _, head, body = text.split("---\n", 2)
+    lines = [l for l in head.splitlines() if not l.startswith(("agent:", "subtask:"))]
+    at = next((i for i, l in enumerate(lines) if l.startswith("model:")), len(lines))
+    lines[at:at] = [f"agent: {name}", "subtask: true"]
+    return "---\n" + "\n".join(lines) + "\n---\n" + body
 
 
 def present(root, r):
@@ -204,7 +214,7 @@ def expected(reg, root=ROOT):
         for c in r.get("commands", []):
             p = config_dir(root) / "commands" / f"{c}.md"
             if p in want or p.is_file():  # a command this checkout's setup did not ship is not drift
-                want[p] = with_command_model(want.get(p) or p.read_text(encoding="utf-8"), r)
+                want[p] = with_command_head(want.get(p) or p.read_text(encoding="utf-8"), name, r)
     return want
 
 

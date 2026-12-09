@@ -319,6 +319,21 @@ class Rules(unittest.TestCase):
         for where, text in texts.items():
             self.assertIsNone(lit.search(re.sub(r"`[^`]*`", "", text)), where)  # a code span: a filled-in model id
 
+    def test_a_subagent_roles_command_runs_as_its_child_session(self):
+        """A command with no `agent:` runs in the calling session on the command's model (`/ask` switched a
+        coordinator's own session to the small model): a subagent role's command names its agent and `subtask: true`;
+        a primary role's command makes the session it is typed in that role, so it has neither."""
+        for role, r in REG["roles"].items():
+            for c in r.get("commands", []):
+                p = TREE / ".opencode" / "commands" / f"{c}.md"
+                if not p.is_file():
+                    continue
+                head = p.read_text(encoding="utf-8").split("---\n")[1]
+                sub = r["agent"].get("mode") == "subagent"
+                with self.subTest(command=c):
+                    self.assertEqual(f"agent: {role}\n" in head, sub)
+                    self.assertEqual("subtask: true\n" in head, sub)
+
     def test_only_the_helper_has_a_shell_allowlist(self):
         for name in FILES:
             allows = [res for act, res, eff in rules_of(name) if act == "shell" and eff == "allow"]
@@ -328,6 +343,16 @@ class Rules(unittest.TestCase):
         for role in present("builder", "reviewer", "integrator"):
             first = REG["roles"][role]["briefs"][0]
             self.assertIn("tools/work/helper.md", (TREE / first).read_text(encoding="utf-8"), first)
+
+    def test_every_brief_points_at_the_helper_rule_instead_of_restating_it(self):
+        """The helper rule is a count (`tools/work/helper.md`); a brief that restated it as "use it, don't be shy" let a
+        session read 5 files itself before it thought of a helper."""
+        lines = [(f.name, l) for f in TREE.glob("docs/**/*.md") for l in f.read_text(encoding="utf-8").splitlines()
+                 if "**Hand reads to `helper`**" in l]
+        for name, line in lines:
+            self.assertTrue("rule" in line and "`tools/work/helper.md`" in line and "shy" not in line, (name, line))
+        text = (TREE / "tools" / "work" / "helper.md").read_text(encoding="utf-8")
+        self.assertIn("**3rd file you will not edit**", text)
 
     def test_edits_stay_in_their_lane(self):
         for role, mine, theirs in (
@@ -511,10 +536,15 @@ class Cli(unittest.TestCase):
         line = f"model: {roles.model_line(REG['roles']['architect'])}"
         f.write_text(f.read_text(encoding="utf-8").replace(line, line + "x"), encoding="utf-8")
         (self.tree / ".opencode" / "agents" / "stray.md").write_text("---\n---\n", encoding="utf-8")
+        ask = self.tree / ".opencode" / "commands" / "ask.md"
+        ask.write_text(ask.read_text(encoding="utf-8").replace("subtask: true\n", ""), encoding="utf-8")
         rc, out = self.roles("check")
         self.assertEqual(rc, 1, out)
         self.assertIn("drift: .opencode/agents/architect.md", out)
         self.assertIn("stray.md (not in the registry)", out)
+        self.assertIn("drift: .opencode/commands/ask.md", out)
+        self.assertEqual(self.roles("gen")[0], 0)
+        self.assertIn("subtask: true\n", ask.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":
