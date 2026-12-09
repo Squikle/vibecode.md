@@ -29,7 +29,8 @@ GROUPS = {
 HIT = re.compile("|".join(f"(?:{g})" for g in GROUPS.values()))
 
 ALLOWED = {
-    "CHANGELOG.md": 19,  # +2: relpath-guard, a Windows-only trap; +1: /digest's time `--windows`; +3: Remove-Item
+    "CHANGELOG.md": 20,  # +2: relpath-guard, a Windows-only trap; +1: /digest's time `--windows`; +3: Remove-Item;
+    # +1: restart-oc's child per OS
     "docs/archive/optimizations-log.md": 9,
     "S/scripts/tests/test_opencode_load.py": 1,  # USERPROFILE beside HOME: the temp home on every OS
     "S/scripts/tests/test_first_message.py": 13,  # the delete commands the coordinator refuses or runs, both shells
@@ -50,6 +51,7 @@ ALLOWED = {
     "T/always/dot-opencode/plugins/spawn-gate.js": 1,  # python on win32, python3 elsewhere
     "T/always/gitattributes": 2,
     "T/always/tools/ci/autodeploy.py": 7,
+    "T/always/docs/workflow/tools.md": 1,  # restart-oc's child and gate PIDs per OS
     "T/always/tools/ci/gate.py": 16,
     "T/always/tools/ci/lock.py": 3,
     "T/always/tools/ci/README.md": 2,
