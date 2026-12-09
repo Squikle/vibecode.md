@@ -33,6 +33,9 @@ Not tagged yet: the tag waits for the owner's word. Synced with the source proje
 
 - `autodeploy.py` starts its detached deploy without the hook's `GIT_*` variables (`clean_git_env`): a post-merge
   hook in a linked worktree aimed git at that worktree.
+- The lane brief and `HANDOVER.md` no longer tell a builder to `git mv` its spec to `done/`: `integrate.py` moves it
+  at the merge, and a spec moved on the branch broke the backlog's link to it before review. A test in
+  `test_integrate_args.py` fails if any doc tells a lane to move it again.
 
 ### Upgrade a project deployed with v2.1.0
 
