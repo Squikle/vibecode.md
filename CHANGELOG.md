@@ -47,16 +47,6 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   $ split, `--verify`). `role-telemetry.py` sorts calls by `telemetry_rules.py` (new) and flags each session's costly
   habits (`telemetry_sessions.py`) and its step columns. `keepwarm.py --role <role>` lists this project's live
   sessions of a role before a product lead's or an architect's spawn.
-
-### Changed or broken
-
-- **A spawned session is the coordinator only by its `agent`** (`role_data.role_of` takes the parent; `reads.py`
-  passes it). A brief or title says "coordinator" only anchored: `You are the [new] coordinator`, a title starting
-  `Coordinator`; a brief naming `coordinator.md` or `coordinator-now` no longer makes one. New role: `researcher`.
-- `role-telemetry.py`'s `doc-whole-read` fires only on a doc the kit searches (DECISIONS, QUESTIONS, ROADMAP,
-  MEASUREMENTS, MERGES), no longer on any doc read whole.
-- **Two more refusals with the fix:** no `tools/work/model-prices.json` (`no price file <path>`, never priced $0); no
-  `opencode` on PATH for `cache-ttl.py`, `tokens-since.py` and `role_data.py prices`.
 - **Vault: Obsidian open during a build** (`tools/vault/vault_app.py`): the build writes
   `.obsidian/snippets/wide-notes.css` once, enabled once, and reloads an Obsidian that has the vault open without
   saving, through the Obsidian CLI; CLI off or the command missing, the hub's top says **Ctrl+P -> Reload app without
@@ -72,9 +62,26 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 - **jobs.py:** its own `<prefix>jobs` session, create-before-delete sync, one first run per new job, alert pins and
   pushes (`"push": false`: pin only), and the `flow-mine` job.
 - **kmap:** history anchors, header paths, built H1 ids, and `recall` over files that still exist.
+- **The coordinator's tools guide,** `docs/workflow/tools.md`: one line per tool, **ready as is** or **adapt:** the
+  keys to set and the check that proves them. A missing setting refuses with its fix (`test_gate.MissingSetting`).
+- **Gate slots and the line** (`tools/ci/gate.py`): a whole gate holds one of `gate_slots` (2); `run --queue` waits
+  first-come in `.work/ci/line/`, at most `gate_wait_minutes` (300). `status` shows the slots and the line.
+- **Stop-older:** a whole `run` stops the live older gates of its branch (an ancestor sha; never on `main`, never
+  `--only`): they end `STOPPED`, their parts so far kept.
+- **The precheck:** a lane's whole gate is refused in seconds for a `--base` older than its fork with `main`, a
+  failing `ci.json` `precheck` command, or a sha under `main`'s `tools/ci/floor.txt`.
+- **The mass-red guard:** over max(`wide_least` 20, `wide_share` 5%) new reds in a part, one quiet whole retry
+  (`quiet_cpu`, `quiet_minutes`) instead of a run alone per red; still over: `NEW-RED`, `wide break`.
 
 ### Changed or broken
 
+- **A spawned session is the coordinator only by its `agent`** (`role_data.role_of` takes the parent; `reads.py`
+  passes it). A brief or title says "coordinator" only anchored: `You are the [new] coordinator`, a title starting
+  `Coordinator`; a brief naming `coordinator.md` or `coordinator-now` no longer makes one. New role: `researcher`.
+- `role-telemetry.py`'s `doc-whole-read` fires only on a doc the kit searches (DECISIONS, QUESTIONS, ROADMAP,
+  MEASUREMENTS, MERGES), no longer on any doc read whole.
+- **Two more refusals with the fix:** no `tools/work/model-prices.json` (`no price file <path>`, never priced $0); no
+  `opencode` on PATH for `cache-ttl.py`, `tokens-since.py` and `role_data.py prices`.
 - **The doc readers moved** from `tools/kmap/kmap_parse.py` to `tools/vault/vault_parse.py` and `vault_text.py`
   (kmap, the vault and `cause.py` share them). `deploy.py` ships the two with the vault off. `cause.py` imports
   `spec_try` on first use; without `vault_parse.py` it prints one line naming the fix and reads the report's Try only.
@@ -86,6 +93,27 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   tool's hooks by their mark (`hook.py print`).
 - **jobs.py refuses a prefix still holding `{{`** with the fix (set `prefix` in `tools/jobs/jobs.json` to your
   project's name and a colon).
+- **`gate.py wait <sha> [--only]`:** silent while a gate of the sha lives, then its lines (at most 15) and its exit,
+  one call instead of a sleep loop; `DEAD`/`NONE` exit 1. The `RUNNING` refusal of a second `run` names it.
+- **Old reds** (`gate.py`): up to 3 NEW reds run alone 2 times at the base; red there at the same `at` with the same
+  error, each is `old` (`KNOWN-RED`) with a ready `known-reds.json` entry and `docs/QUESTIONS.md` row. `ship` refuses
+  old reds judged anywhere but at the sha's merge-base with `origin/main`. A known red may carry `at`.
+- **A lane's stop cap** (`gate.py`, opt-in per part: `stop_flag`, e.g. `--maxfail={n}`): a lane's first pass stops
+  after `stop_reds` (5) reds plus the part's known reds; stopped with none new (after the base check: old reds count
+  as none new), the part runs whole once more in the same gate. `ci.json`'s `unit` and `e2e` parts carry an empty `stop_flag`.
+- **Fail-first order** (`gate.py`, opt-in per part: `"order": true` with `files_cmd`, `match`, `junit`): the files of
+  the last 20 gates' reds and of the diff run first, as their own run, then the rest; one count, one red list.
+  `gate.py plan` shows it as `order=(...)`.
+- **The red history on each NEW line** (`gate.py` `red_history`): `[NEW in 5 gates since 3c5a6ad0]` or `[red in 2
+  gates, never NEW]`, read from the gates' own `.work/ci/<sha8>.json` (each now holds its end time `at`). Nothing to set.
+- **One red per test id** (`gate.py` `fold`): an id failing twice in a run (two projects or browsers, a loop) is one
+  red, rerun and judged once, `tests: 2` in the json; the line's `known`/`alone`/`waited`/`new` count failed tests,
+  so they add up to the part's reds. Before, each failure was its own red and its own runs alone.
+- **`gate.py ship` with no git remote `origin`** refuses first, `SHIP <sha8> NO REMOTE`, naming `git remote add origin
+  <url>`; it used to end `FAIL fetch: git fetch failed`. A failed fetch now gives git's first error line.
+- **`gate.py run` exits 3** when held (every gate slot taken and no `--queue`, or `gate_wait_minutes` in the line:
+  `GATE <sha8> HELD`) or `STOPPED`, and **6** when the precheck refuses (`GATE <sha8> PRECHECK`, nothing queued).
+  A third whole gate at once, which ran before, is now `HELD`: a script that gates in parallel passes `--queue`.
 
 - **New refusals,** each with nothing merged or written:
   - `integrate.py` `MAIN TREE CHANGED`: another session's staged change, or an unstaged one on a file the merge writes.
@@ -198,6 +226,11 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 13. Merge `tools/jobs/jobs.py` and `jobs.json` (keep your `prefix`), then `python3 -I -X utf8 tools/jobs/jobs.py sync`
     to see the plan and `sync --apply` to make it. Copy `tools/work/tests/test_map.py`.
 14. Merge the kmap, map, jobs and vault lines of `docs/workflow/tools.md`.
+15. Merge `tools/ci/gate.py` and `tools/ci/lock.py` together (`gate.py` imports `STOP_AT`, `Stopped`, `check_stop`
+    from `lock.py`; one alone fails with `ImportError`), with `tools/ci/tests/test_gate.py` and `tools/ci/README.md`.
+    `tools/ci/ci.json`: add `gate_slots`, `gate_wait_minutes`, `precheck`, `precheck_minutes` if you want them shown
+    (missing keys take the defaults). Copy `docs/workflow/tools.md`. The same `gate.py` brings `wait` and the `NO REMOTE`
+    refusal of `ship`.
 
 ## v2.3.0
 
