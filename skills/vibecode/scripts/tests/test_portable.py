@@ -69,6 +69,7 @@ ALLOWED = {
     "T/always/tools/vault/vault_git.py": 2,
     "T/always/tools/vault/vault_merge.py": 2,
     "T/always/tools/vault/vault_now.py": 4,
+    "T/always/tools/vault/vault_source.py": 1,
     "T/always/tools/vault/vaultify.py": 1,
     "T/always/tools/work/cache-ttl.py": 1,
     "T/always/tools/work/digest.py": 11,  # /digest's time windows (`--windows`), the `python -I` path note

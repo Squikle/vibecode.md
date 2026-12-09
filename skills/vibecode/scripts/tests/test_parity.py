@@ -74,8 +74,6 @@ NOT_PORTED = {
     "doc_source.py": ("kit-port-flow",
         "the docs reader under find.py (git cat-file, sections, tables of contents); the kit's find.py holds an old "
         "copy"),
-    "vault_landed.py": ("kit-port-kmap-vault",
-        "what vault_now.py knows of a batch beyond its note (main holds its branch?); ports with vault_now.py, stale"),
     "restart_oc.py": ("kit-port-flow",
         "`flow.py restart-oc`: an OpenCode restart no session babysits, through a one-time scheduled task; the kit's "
         "version needs one per OS (no PowerShell)"),
