@@ -110,6 +110,33 @@ class Flow(unittest.TestCase):
             with self.subTest(title=title):
                 self.assertEqual(flow.token("ui-fix", title), want)
 
+    def test_broadcast_prints_one_prompt_per_live_lane(self):
+        now = 1_800_000_000.0
+        for title, busy, quiet_h, live, branch in (
+                ("build x", True, 30, False, "<your branch>"),           # a busy child, whatever it builds
+                ("build ui-fix", False, 0.5, False, "ui-fix"),            # between two steps
+                ("build ui-fix", False, 5, True, "ui-fix"),               # idle on its gate's wait, the gate live
+                ("build ui-fix", False, 5, False, None),                  # done and quiet
+                ("build pre-ui-fix", False, 0.5, False, "<your branch>"),  # `ui-fix` is no whole token of it
+                ("Distill the lessons", False, 0.5, False, "<your branch>")):
+            with self.subTest(title=title, quiet_h=quiet_h, live=live):
+                kids = [("ses_lane0000001", title, (now - quiet_h * 3600) * 1000, busy, None)]
+                got = flow.broadcast(self.tree, self.work, "gate runs need --queue now", kids=kids, now=now,
+                                     live=lambda sha: live)
+                text = "\n".join(got)
+                if branch is None:
+                    self.assertEqual(got, ["broadcast: no live lane"])
+                    continue
+                self.assertTrue(got[0].startswith("broadcast: 1 lane") and got[1].startswith(f"--- ses_lane0000001 {title}"))
+                self.assertTrue("gate runs need --queue now" in text and f"branch `{branch}`" in text and f"ACK {branch}" in text)
+                self.assertEqual(got[1].endswith(", maybe done)"), not busy and not live)
+                if branch == "ui-fix":
+                    self.assertIn(f"gate {'live' if live else 'not live'}", text)
+        sh(self.main, "merge", "-q", "--no-ff", "-m", "Merge ui-fix", "ui-fix")
+        kids = [("ses_lane0000001", "build ui-fix", now * 1000, True, None)]
+        self.assertEqual(flow.broadcast(self.tree, self.work, "m", kids=kids, now=now), ["broadcast: no live lane"])
+        self.assertFalse(flow.gate_live(self.work, self.head))                          # no `.work/ci`: no gate
+
 
 if __name__ == "__main__":
     unittest.main()

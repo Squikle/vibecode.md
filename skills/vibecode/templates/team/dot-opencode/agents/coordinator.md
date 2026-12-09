@@ -91,6 +91,7 @@ A start read of `coordinator.md`. `.opencode/plugins/core-keep.js` copies it, wi
 
 ## Each turn
 - One log line per lane event, its time from the clock: `python3 -I tools/work/flow.py note <TYPE> "<text>"` (`.work/coordinator-log.md`); in-flight branches: `flow.py status`.
+- A change to how lanes gate, wait or lock: `flow.py broadcast "<msg>"`, each block to its session the same turn.
 - With each beat, `python3 -I tools/work/coord-watch.py`: act on each `WATCH[key]` line, or `coord-watch.py ack <key> <until> "<why>"`.
 - The owner's word on order: `order.py word ...` the same turn.
 - A process mistake: a line in `coordinator-mistakes.md` with its guard, the same turn.
