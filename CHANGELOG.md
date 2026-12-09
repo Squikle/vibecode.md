@@ -12,6 +12,14 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   `roles.py gen` write its agent file with no `model:` line, so the session keeps the model you opened it on. The
   role's `model` still feeds `roles.py show` and the cost tables. Unset, every role keeps its pin, as before. A test
   in `test_role_registry.py` covers both.
+- **relpath-guard (team):** `.opencode/plugins/relpath-guard.js` with its matcher `tools/work/relpath.mjs` refuses a
+  lane's shell call that hands `[IO.File]::*`, `[IO.Directory]::*`, `[IO.Path]::GetFullPath` or a new `FileInfo`,
+  `StreamWriter` and the like a relative literal path: on Windows .NET reads it against the shell's start folder, the
+  main tree, not pwsh's `cd` (the source project lost five lane writes so). The coordinator passes. 25 cases in
+  `test_relpath_guard.py`.
+- **`/digest`:** `.opencode/commands/digest.md` runs `tools/work/digest.py` (sections in `digest_data.py`): spend,
+  output, tools, spawns, gates, reviews, mistakes, throughput as tables, a window beside the one before
+  (`--since 24h --vs 3d`, or `--windows <tag|date>,...`). `role_data.py` gains `request_of` and `assistant_requests`.
 - **A guarded merge.** `integrate.py` numbers each `DNEW-<branch>` decision token (a lane's decision that code and
   docs may cite) across the merged files, keeps both sides' new DECISIONS rows, keeps main's side of a conflict in
   HANDOVER, BACKLOG or a report file, and commits only the files it wrote. Its text rules live in the new
@@ -42,6 +50,29 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   builder reports matches the gate's.
 - The product brief and `PLANNING.md` "Grooming": a pre-groomer's brief carries an `Asked:` line quoting the owner's
   yes. The spawn gate refuses an on-request role without one.
+- **The coordinator is soft gold (`#d7a657`), no longer ochre (`#9d7634`):** the ochre read brown in the agent list.
+  `roles.json`, the solo and team agent files and the global agent changed.
+- **A compaction no longer leaves the coordinator on the summary alone** (hub-v15, 2026-12-09: the core survived
+  every compaction, yet the session skipped `reply.py check`, `flow.py prompt` and the lookups). `core-keep.js` ends
+  each coordinator summary with `## First after this summary`: `coordinator.md`, `coordinator-mistakes.md` and
+  `.work/coordinator-now.md` by full path, read again before any spawn, post or reply. The team core says the same.
+- **The first message is a task, not a hello.** The coordinator core (solo, team) and `/coordinator`: the start reads
+  come unasked, then the message's ask in the same turn, never "ready, what next?". The global coordinator agent's
+  Start is 4 steps: where it is (a set-up project, `.vibecode/<part>/`, nothing), setting the kit up itself by the
+  skill `vibecode` when nothing is there, the start reads, then the first message. Test: `test_first_message.py`.
+- **The coordinator deletes no file outside `.work/` and the OS temp folder** (live runs, 2026-12-09: it wiped the kit
+  it had deployed with `Remove-Item -Recurse`, then removed `.gitattributes`, `.gitignore`, `AGENTS.md` one by one).
+  Its agents (global, solo, team) refuse `Remove-Item`, `rm`, `del`, `erase`, `rmdir`, `git rm`, `::Delete(` and every
+  recursive delete; `Remove-Item`/`rm` of one path under `.work/` or the temp folder runs. A `shell_deny` entry takes a
+  3rd item, `"allow"`. Edits: Markdown, `docs/` and `.work/` only. Upgrade: merge the `coordinator` entry of
+  `tools/work/roles.json` and `roles.py`'s `shell_deny` line, then `python3 -I -X utf8 tools/work/roles.py gen`.
+- **What OpenCode loads is now tested, not assumed** (`scripts/tests/test_opencode_load.py`, the installed `opencode`,
+  skipped without it). Measured on OpenCode 2.4.1: started in the tree (a root install, or in `.vibecode/<part>/`),
+  it lists every agent and loads every plugin; started at the top of a repository with parts, none of the part's.
+  The global coordinator, started there, now says so and gives the restart line (`cd .vibecode/<part>`, then
+  `opencode`) instead of working in the part; the deploy prints where to start when the target is not the repo's top.
+- **An agent file with a `{{...}}` left in its head is dropped by OpenCode without a word** (`model: {{M_COORD}}`:
+  no `coordinator` in the agent list). The deploy now names such files with the `roles.py set <role> model=` fix.
 
 ### Upgrade a project deployed with v2.3.0
 
@@ -49,13 +80,29 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
    `"pin_model": false` to its `agent` entry in `roles.json`, then run `roles.py gen`.
 2. Team: merge step 3 of `docs/workflow/lane-brief.md`. All setups: merge step 2 of `docs/workflow/product.md` and
    the pre-groomer line of `docs/PLANNING.md` "Grooming".
-3. **Take these 5 together:** `tools/work/merge_text.py` (new), `tools/work/cause.py`, `tools/work/integrate.py`,
+3. The coordinator's colour: `python3 -I -X utf8 tools/work/roles.py set coordinator color=#d7a657` (it regenerates
+   `.opencode/agents/coordinator.md`). The global agent: `deploy.py --global --force` (it overwrites the kit's own
+   files in `~/.config/opencode` only).
+4. Team: merge `.opencode/plugins/core-keep.js` and `tools/work/tests/test_core_keep.py`. Solo and team: merge the
+   "first message" lines of `docs/workflow/coordinator-core.md` and `.opencode/commands/coordinator.md`, then
+   `python3 -I -X utf8 tools/work/roles.py gen` (it appends the core to the coordinator agent). Check by hand once: a new coordinator
+   session whose first message is a task reads its start reads, then does the task.
+5. Team: copy `.opencode/plugins/relpath-guard.js`, `tools/work/relpath.mjs` and
+   `tools/work/tests/test_relpath_guard.py` from the kit; restart OpenCode so it loads the plugin.
+6. Copy `.opencode/commands/digest.md`, `tools/work/digest.py`, `digest_data.py`, `role_data.py` and
+   `tools/work/tests/test_digest.py` from the kit.
+7. Step 3's `deploy.py --global --force` also brings the global agent's parts line (from the repo's top it sends you
+   into the part). Check by hand once that the rules reach the model, in the project's folder (`build` carries no
+   kit text, so only `AGENTS.md` can answer): `opencode run --agent build "Without any tool call: quote the first
+   line of the project rules in your instructions, or say NONE."` It quotes `# <project>: rules for every AI
+   session`. At the top of a repository with parts, the same ask says NONE (or the repository's own rules).
+8. **Take these 5 together:** `tools/work/merge_text.py` (new), `tools/work/cause.py`, `tools/work/integrate.py`,
    `tools/work/merge-log.py` and `try_of` in `tools/ci/gate.py`. `integrate.py` and `merge-log.py` import `merge_text`
    and `cause`; `cause.py` imports `tools/kmap/kmap_parse.py` (`spec_try`). One merged alone fails with `ImportError`;
    `gate.py ship` with an old `cause.py`, or the reverse, fails with `TypeError` (`try_in` takes the tree now). Then
    their tests: `tools/work/tests/test_merge_text.py` (new), `test_cause.py`,
    `test_integrate_args.py`, `test_integrate_vault.py`, `test_merge_log.py`, `tools/ci/tests/test_gate.py`.
-4. Merge `docs/HANDOVER.md` steps 4 and 5 and the head of `docs/DECISIONS.md`. Team: merge step 2 and 5 of
+9. Merge `docs/HANDOVER.md` steps 4 and 5 and the head of `docs/DECISIONS.md`. Team: merge step 2 and 5 of
    `docs/workflow/integrator-brief.md`, `docs/workflow/lane-more.md` section 4, `docs/workflow/coordinator-more.md`
    ("Decision numbers") and `tools/work/flow-templates/resume.md`.
 

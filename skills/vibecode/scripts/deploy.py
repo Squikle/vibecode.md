@@ -331,6 +331,10 @@ elif "AGENTS.md" in created and (target / "CLAUDE.md").is_file():
 left = sorted({m for c in created if not c.endswith(")") for m in re.findall(r"\{\{([A-Z_0-9]+)\}\}", (target / c).read_text(encoding="utf-8"))})
 if left:
     print("UNFILLED placeholders:", ", ".join(left))
+dropped = sorted(c for c in created if c.startswith(".opencode") and c.endswith(".md") and "{{" in (target / c).read_text(encoding="utf-8").split("\n---", 1)[0])
+if dropped:  # measured on OpenCode 2.4.1: `debug agents` lists no agent whose head holds `{{M_COORD}}`, and says nothing
+    print("?? OpenCode skips these files without a word, a `{{...}}` is left in their head: " + ", ".join(dropped)
+          + "; set each role's model with `python3 -I -X utf8 tools/work/roles.py set <role> model=<provider/model>`")
 if a.get("M_PLANREV") and a.get("M_PLANREV") == a.get("M_PRODUCT"):  # allowed when nothing else is at hand
     print(f"WARN: the plan reviewer runs on the product lead's model ({a['M_PLANREV']}): set M_PLANREV to another model"
           " when you have one, so the review sees other blind spots")
@@ -350,6 +354,16 @@ def vault_hook() -> str:
     r = subprocess.run([sys.executable, "-I", str(hook), "install", "--repo", str(target)], capture_output=True, text=True)
     last = (r.stdout.strip().splitlines() or [r.stderr.strip() or f"exit {r.returncode}"])[-1]
     return last + ("" if r.returncode == 0 else " (see `python3 -I tools/vault/hook.py print`)")
+
+
+def start_note() -> str:
+    """OpenCode loads `.opencode/` (agents, commands, plugins) and `AGENTS.md` from the folder it starts in and above,
+    never below (`scripts/tests/test_opencode_load.py`): a target under its repository's top says where to start."""
+    top = subprocess.run(["git", "-C", str(target), "rev-parse", "--show-toplevel"], capture_output=True, text=True)
+    if top.returncode or os.path.normcase(str(pathlib.Path(top.stdout.strip()).resolve())) == os.path.normcase(str(target)):
+        return str(target)
+    return (f"{target}, not the repository's top {top.stdout.strip()}: a session started at the top loads none of"
+            f" this folder's agents, commands, plugins or AGENTS.md (`cd {target}`, then `opencode`)")
 
 
 def apply_setup() -> str:
@@ -375,6 +389,7 @@ def apply_setup() -> str:
 if setup:
     print(f"setup {a['SETUP']}: " + apply_setup())
 print("vault hook: " + vault_hook() + ("; how it works: tools/vault/README.md" if vault else ""))
+print("start OpenCode here: " + start_note())
 prompts = (target / "docs/PROMPTS.md")
 if prompts.exists():
     t = prompts.read_text(encoding="utf-8")

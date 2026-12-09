@@ -29,20 +29,24 @@ GROUPS = {
 HIT = re.compile("|".join(f"(?:{g})" for g in GROUPS.values()))
 
 ALLOWED = {
-    "CHANGELOG.md": 13,
+    "CHANGELOG.md": 16,  # +2: relpath-guard, a Windows-only trap; +1: /digest's time `--windows`
     "docs/archive/optimizations-log.md": 9,
-    "README.md": 6,  # +2: Install's Windows lines (the pwsh heading, its Test-Path), beside the macOS ones
+    "S/scripts/tests/test_opencode_load.py": 1,  # USERPROFILE beside HOME: the temp home on every OS
+    "S/scripts/tests/test_first_message.py": 13,  # the delete commands the coordinator refuses or runs, both shells
+    "S/scripts/tests/enide-denies.json": 10,  # EnIde's agents' denies: both shells' deletes, python.exe
+    "S/scripts/tests/test_parity.py": 1,  # EnIde's python_stub.py, a Windows Store trap, listed as not ported
+    "README.md": 7,  # +2: Install's Windows lines (the pwsh heading, its Test-Path), beside the macOS ones; +1: /digest's time windows
     "S/knowledge-and-roles.md": 3,
     "S/scripts/kit_install.py": 1,
     "S/SKILL.md": 2,
     "T/always/AGENTS.md": 2,
-    "T/always/dot-opencode/agents/architect.md": 16,
-    "T/always/dot-opencode/agents/designer.md": 16,
-    "T/always/dot-opencode/agents/helper.md": 160,
-    "T/always/dot-opencode/agents/librarian.md": 16,
-    "T/always/dot-opencode/agents/plan-review.md": 16,
-    "T/always/dot-opencode/agents/pregroomer.md": 16,
-    "T/always/dot-opencode/agents/product.md": 16,
+    "T/always/dot-opencode/agents/architect.md": 24,
+    "T/always/dot-opencode/agents/designer.md": 24,
+    "T/always/dot-opencode/agents/helper.md": 176,
+    "T/always/dot-opencode/agents/librarian.md": 24,
+    "T/always/dot-opencode/agents/plan-review.md": 24,
+    "T/always/dot-opencode/agents/pregroomer.md": 24,
+    "T/always/dot-opencode/agents/product.md": 24,
     "T/always/dot-opencode/plugins/spawn-gate.js": 1,  # python on win32, python3 elsewhere
     "T/always/gitattributes": 2,
     "T/always/tools/ci/autodeploy.py": 7,
@@ -67,11 +71,15 @@ ALLOWED = {
     "T/always/tools/vault/vault_now.py": 4,
     "T/always/tools/vault/vaultify.py": 2,
     "T/always/tools/work/cache-ttl.py": 1,
+    "T/always/tools/work/digest.py": 11,  # /digest's time windows (`--windows`), the `python -I` path note
+    "T/always/tools/work/digest_data.py": 6,  # time windows; the shell words it counts (Select-String), a git format
+    "T/always/tools/work/tests/test_digest.py": 3,  # time windows
+    "T/always/dot-opencode/commands/digest.md": 1,  # time windows
     "T/always/tools/work/doubt.py": 4,
     "T/always/tools/work/friction.py": 15,
     "T/always/tools/work/role-telemetry.py": 2,
     "T/always/tools/work/role_data.py": 2,
-    "T/always/tools/work/roles.json": 33,
+    "T/always/tools/work/roles.json": 78,
     "T/always/tools/work/row_ledger.py": 4,
     "T/always/tools/work/telemetry_sessions.py": 3,
     "T/always/tools/work/tests/test_coord_audit.py": 10,
@@ -79,7 +87,7 @@ ALLOWED = {
     "T/always/tools/work/tests/test_friction.py": 25,
     "T/always/tools/work/tests/test_integrate_vault.py": 1,
     "T/always/tools/work/tests/test_opencode_calls.py": 3,
-    "T/always/tools/work/tests/test_role_registry.py": 47,
+    "T/always/tools/work/tests/test_role_registry.py": 48,
     "T/always/tools/work/tests/test_role_telemetry.py": 7,
     "T/always/tools/work/tests/test_role_value.py": 10,
     "T/always/tools/work/tokens-since.py": 2,
@@ -96,17 +104,21 @@ ALLOWED = {
     "T/opencode-global/tui-plugins/ctxpick/README.md": 1,
     "T/remote/tools/work/remote-run.py": 4,
     "T/remote/tools/work/tests/test_remote_run.py": 3,
-    "T/reviewers/dot-opencode/agents/reviewer.md": 16,
+    "T/reviewers/dot-opencode/agents/reviewer.md": 24,
     "T/team/docs/workflow/coordinator-more.md": 1,
     "T/team/docs/workflow/lane-more.md": 1,
     "T/team/tools/work/coord-audit.py": 3,
     "T/team/dot-opencode/plugins/core-keep.js": 1,
-    "T/team/dot-opencode/agents/coordinator.md": 16,
-    "T/solo/dot-opencode/agents/coordinator.md": 16,
+    "T/team/dot-opencode/agents/coordinator.md": 70,
+    "T/solo/dot-opencode/agents/coordinator.md": 70,
+    "T/opencode-global/agents/coordinator.md": 70,  # the project coordinator's block: both shells' deletes, python.exe
     "T/team/tools/work/coord-beat.py": 4,
     "T/team/tools/work/lane.py": 4,
     "T/team/tools/work/mine.py": 1,                # a session path on a Windows drive, cut like a POSIX one
     "T/team/tools/work/tests/test_mine.py": 7,     # those Windows paths and a PowerShell command, as sessions hold them
+    "T/team/dot-opencode/plugins/relpath-guard.js": 1,  # relpath-guard: a Windows-only trap (.NET reads a relative
+    "T/team/tools/work/relpath.mjs": 6,                 # path against the process folder); its matcher and its
+    "T/team/tools/work/tests/test_relpath_guard.py": 13,  # 25 cases are Windows paths by nature
 }
 
 
