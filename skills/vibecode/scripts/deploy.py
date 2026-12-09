@@ -6,7 +6,8 @@ Usage: python3 -I -X utf8 deploy.py <target> <answers.json> [--no-vault]
   always, team (team or fleet), solo, reviewers (all or risky), e2e (e2e or perf), remote.
 - The docs vault (tools/vault/) is on: in a repository whose top is <target> it installs its git hooks
   (tools/vault/hook.py install); else it prints the command for after `git init -b main`. `--no-vault` or `"VAULT": false`
-  in the answers leaves tools/vault/ out (the gate and integrate skip it).
+  in the answers leaves tools/vault/ out (the gate and integrate skip it) but its two doc readers, `vault_parse.py` and
+  `vault_text.py`, which kmap and cause.py use.
 - Fills {{KEY}} from the answers (missing keys stay visible as {{KEY}}).
 - Keeps <!-- if:flag --> ... <!-- endif --> blocks only when the flag is on; `if:!flag` negates; blocks may nest.
 - Never overwrites a file; templates named `gitignore` / `gitattributes` are appended to the dotfiles line by line.
@@ -274,6 +275,7 @@ def fill(text: str) -> str:
 
 
 created, skipped = [], []
+READERS = ("vault_parse.py", "vault_text.py")  # the docs' readers kmap and cause.py share: kept with the vault off
 NOTE = pathlib.Path(".work", "first-run.md")  # the first-run tour's note (tools/work/tour.py): a fresh deploy only
 worked = (target / "docs/BACKLOG.md").is_file() or (target / ".work/coordinator-log.md").is_file()
 for group in ["always", "team", "solo", "reviewers", "e2e", "remote"]:
@@ -282,7 +284,7 @@ for group in ["always", "team", "solo", "reviewers", "e2e", "remote"]:
         continue
     for src in sorted(p for p in root.rglob("*") if p.is_file() and "__pycache__" not in p.parts):  # a local test run leaves .pyc
         rel = src.relative_to(root)
-        if not vault and rel.parts[:2] == ("tools", "vault"):  # the gate and integrate skip a missing tools/vault/
+        if not vault and rel.parts[:2] == ("tools", "vault") and rel.name not in READERS:  # the gate skips it
             continue
         text = fill(src.read_text(encoding="utf-8"))
         if rel.name in ("gitignore", "gitattributes"):
@@ -345,7 +347,7 @@ def vault_hook() -> str:
     import subprocess
     hook = target / "tools" / "vault" / "hook.py"
     if not vault:
-        return "off (--no-vault or \"VAULT\": false): no tools/vault/, no hooks"
+        return "off (--no-vault or \"VAULT\": false): tools/vault/ holds only its two doc readers, no hooks"
     if not hook.is_file():
         return "no tools/vault/hook.py: skipped"
     top = subprocess.run(["git", "-C", str(target), "rev-parse", "--show-toplevel"], capture_output=True, text=True)

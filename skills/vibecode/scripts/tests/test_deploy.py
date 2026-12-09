@@ -106,6 +106,20 @@ class FirstRunNote(unittest.TestCase):
                     shutil.rmtree(tmp, ignore_errors=True)
 
 
+class VaultOff(unittest.TestCase):
+    """`VAULT: false` leaves the vault out but keeps its two doc readers: kmap and cause.py read specs through them."""
+
+    def test_the_readers_stay_and_kmap_and_cause_import(self):
+        def look(p):
+            have = sorted(x.name for x in (p / "tools/vault").iterdir())
+            code = ("import sys; sys.path[:0] = ['tools/work', 'tools/kmap']; import cause, kmap_build; "
+                    "print(cause.spec_reader()('**Try:** click it'))")
+            return have, run("-c", code, cwd=p)
+        have, (rc, out) = deploy(look)
+        self.assertEqual(have, ["vault_parse.py", "vault_text.py"])
+        self.assertEqual((rc, out), (0, "click it\n"))
+
+
 class MainBranch(unittest.TestCase):
     """The workflow's tools want `main`; a git with no init.defaultBranch (the Mac's) made `master` on a real run."""
 
