@@ -1,2 +1,4 @@
 .work/
 .serena/
+__pycache__/
+*.pyc

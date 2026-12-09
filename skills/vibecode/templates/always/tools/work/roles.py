@@ -112,7 +112,7 @@ def agent_rules(reg, name, a):
     prot = reg.get("protect", {})
     guarded = name not in prot.get("may_edit", [])
     denies = git_rules(a.get("git_deny", []), a.get("git_why", "")) + word_rules(a.get("word_deny", []))
-    denies += [rule("shell", r[0], r[2] if r[2:] else "deny", r[1]) for r in a.get("shell_deny", [])]  # a 3rd: allow
+    denies += [rule("shell", r[0], r[2] if r[2:] else "deny", r[1]) for r in a.get("shell_rules", [])]  # a 3rd: allow
     denies += word_rules(prot["shell"]) if guarded else []
     if a.get("shell_allow"):  # an allowlist: the docs advise it over deny patterns for a read-only role
         rules.append(rule("shell", "*", "deny", "an allowlist: only these commands"))

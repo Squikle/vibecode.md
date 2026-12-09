@@ -21,7 +21,7 @@ permissions:
   - {action: "edit", resource: ".work/*", effect: allow}
   - {action: "edit", resource: "*/.work/*", effect: allow}
   - {action: "edit", resource: "*..*", effect: deny}  # no climbing out of an allowed folder
-  - {action: "shell", resource: "git rm *", effect: deny}  # no `git rm`: the coordinator never deletes a tracked file
+  - {action: "shell", resource: "git rm *", effect: deny}  # no `git rm`, no `git clean`: the coordinator never deletes a tracked or an untracked file
   - {action: "shell", resource: "git rm", effect: deny}
   - {action: "shell", resource: "* git rm *", effect: deny}
   - {action: "shell", resource: "* git rm", effect: deny}
@@ -29,7 +29,15 @@ permissions:
   - {action: "shell", resource: "git -C * rm", effect: deny}
   - {action: "shell", resource: "* git -C * rm *", effect: deny}
   - {action: "shell", resource: "* git -C * rm", effect: deny}
-  - {action: "shell", resource: "Remove-Item *", effect: deny}  # no file delete outside `.work/` and the OS temp folder: a live run (2026-12-09) removed `.gitattributes`, `.gitignore` and `AGENTS.md` one by one
+  - {action: "shell", resource: "git clean *", effect: deny}
+  - {action: "shell", resource: "git clean", effect: deny}
+  - {action: "shell", resource: "* git clean *", effect: deny}
+  - {action: "shell", resource: "* git clean", effect: deny}
+  - {action: "shell", resource: "git -C * clean *", effect: deny}
+  - {action: "shell", resource: "git -C * clean", effect: deny}
+  - {action: "shell", resource: "* git -C * clean *", effect: deny}
+  - {action: "shell", resource: "* git -C * clean", effect: deny}
+  - {action: "shell", resource: "Remove-Item *", effect: deny}  # no file delete outside `.work/` and the OS temp folder: a live run (2026-12-09) removed `.gitattributes`, `.gitignore` and `AGENTS.md` one by one; a commit message or a search holding a bare delete word is refused too (`git commit -m "Drop the del row"`, `git log --grep " rm "`): reword it
   - {action: "shell", resource: "Remove-Item", effect: deny}
   - {action: "shell", resource: "* Remove-Item *", effect: deny}
   - {action: "shell", resource: "* Remove-Item", effect: deny}
@@ -61,6 +69,66 @@ permissions:
   - {action: "shell", resource: "erase", effect: deny}
   - {action: "shell", resource: "* erase *", effect: deny}
   - {action: "shell", resource: "* erase", effect: deny}
+  - {action: "shell", resource: "cmd *", effect: deny}  # no delete inside an inline interpreter either: a live probe (kit-coord-fix r2 review, 2026-12-09) ran `cmd /c "del /q x"` and `pwsh -NoProfile -c "Remove-Item x"`, as every delete deny is keyed on a space before its word; so `cmd`, `pwsh` and `powershell` go whole (a script still runs by `-File`, below), and `bash`/`sh`/`zsh` with `-c`. A command whose text holds one of these words is refused too. Known limits, no rule: another case (`CMD /C`), `python -c "os.remove(...)"`, `Start-Process`, a script written under `.work/` and run by `-File`, `Move-Item` out of `.work/` then a delete, a tab between two paths (shell_note)
+  - {action: "shell", resource: "cmd", effect: deny}
+  - {action: "shell", resource: "* cmd *", effect: deny}
+  - {action: "shell", resource: "* cmd", effect: deny}
+  - {action: "shell", resource: "cmd.exe *", effect: deny}
+  - {action: "shell", resource: "cmd.exe", effect: deny}
+  - {action: "shell", resource: "* cmd.exe *", effect: deny}
+  - {action: "shell", resource: "* cmd.exe", effect: deny}
+  - {action: "shell", resource: "pwsh *", effect: deny}
+  - {action: "shell", resource: "pwsh", effect: deny}
+  - {action: "shell", resource: "* pwsh *", effect: deny}
+  - {action: "shell", resource: "* pwsh", effect: deny}
+  - {action: "shell", resource: "pwsh.exe *", effect: deny}
+  - {action: "shell", resource: "pwsh.exe", effect: deny}
+  - {action: "shell", resource: "* pwsh.exe *", effect: deny}
+  - {action: "shell", resource: "* pwsh.exe", effect: deny}
+  - {action: "shell", resource: "powershell *", effect: deny}
+  - {action: "shell", resource: "powershell", effect: deny}
+  - {action: "shell", resource: "* powershell *", effect: deny}
+  - {action: "shell", resource: "* powershell", effect: deny}
+  - {action: "shell", resource: "powershell.exe *", effect: deny}
+  - {action: "shell", resource: "powershell.exe", effect: deny}
+  - {action: "shell", resource: "* powershell.exe *", effect: deny}
+  - {action: "shell", resource: "* powershell.exe", effect: deny}
+  - {action: "shell", resource: "bash -c *", effect: deny}
+  - {action: "shell", resource: "bash -c", effect: deny}
+  - {action: "shell", resource: "* bash -c *", effect: deny}
+  - {action: "shell", resource: "* bash -c", effect: deny}
+  - {action: "shell", resource: "bash -lc *", effect: deny}
+  - {action: "shell", resource: "bash -lc", effect: deny}
+  - {action: "shell", resource: "* bash -lc *", effect: deny}
+  - {action: "shell", resource: "* bash -lc", effect: deny}
+  - {action: "shell", resource: "bash * -c *", effect: deny}
+  - {action: "shell", resource: "bash * -c", effect: deny}
+  - {action: "shell", resource: "* bash * -c *", effect: deny}
+  - {action: "shell", resource: "* bash * -c", effect: deny}
+  - {action: "shell", resource: "sh -c *", effect: deny}
+  - {action: "shell", resource: "sh -c", effect: deny}
+  - {action: "shell", resource: "* sh -c *", effect: deny}
+  - {action: "shell", resource: "* sh -c", effect: deny}
+  - {action: "shell", resource: "sh * -c *", effect: deny}
+  - {action: "shell", resource: "sh * -c", effect: deny}
+  - {action: "shell", resource: "* sh * -c *", effect: deny}
+  - {action: "shell", resource: "* sh * -c", effect: deny}
+  - {action: "shell", resource: "zsh -c *", effect: deny}
+  - {action: "shell", resource: "zsh -c", effect: deny}
+  - {action: "shell", resource: "* zsh -c *", effect: deny}
+  - {action: "shell", resource: "* zsh -c", effect: deny}
+  - {action: "shell", resource: "zsh * -c *", effect: deny}
+  - {action: "shell", resource: "zsh * -c", effect: deny}
+  - {action: "shell", resource: "* zsh * -c *", effect: deny}
+  - {action: "shell", resource: "* zsh * -c", effect: deny}
+  - {action: "shell", resource: "Invoke-Expression *", effect: deny}
+  - {action: "shell", resource: "Invoke-Expression", effect: deny}
+  - {action: "shell", resource: "* Invoke-Expression *", effect: deny}
+  - {action: "shell", resource: "* Invoke-Expression", effect: deny}
+  - {action: "shell", resource: "iex *", effect: deny}
+  - {action: "shell", resource: "iex", effect: deny}
+  - {action: "shell", resource: "* iex *", effect: deny}
+  - {action: "shell", resource: "* iex", effect: deny}
   - {action: "shell", resource: "*::Delete(*", effect: deny}  # no .NET delete either (`[IO.File]::Delete`, `[IO.Directory]::Delete`)
   - {action: "shell", resource: "Remove-Item .work/*", effect: allow}  # a lock, a pid or a scratch file under `.work/` or the OS temp folder (a `\` reads as `/`)
   - {action: "shell", resource: "Remove-Item -Force .work/*", effect: allow}
@@ -184,6 +252,19 @@ permissions:
   - {action: "shell", resource: "erase * -R*", effect: deny}
   - {action: "shell", resource: "* erase -R*", effect: deny}
   - {action: "shell", resource: "* erase * -R*", effect: deny}
+  - {action: "shell", resource: "pwsh -File *", effect: allow}  # a script still runs (`pwsh -File .work\machines.ps1`, wt-remove.ps1)
+  - {action: "shell", resource: "pwsh -NoProfile -File *", effect: allow}
+  - {action: "shell", resource: "pwsh.exe -File *", effect: allow}
+  - {action: "shell", resource: "pwsh.exe -NoProfile -File *", effect: allow}
+  - {action: "shell", resource: "powershell -File *", effect: allow}
+  - {action: "shell", resource: "powershell -NoProfile -File *", effect: allow}
+  - {action: "shell", resource: "powershell.exe -File *", effect: allow}
+  - {action: "shell", resource: "powershell.exe -NoProfile -File *", effect: allow}
+  - {action: "shell", resource: "*.Delete(*", effect: deny}  # no .NET delete by its method either (`(Get-Item x).Delete()`)
+  - {action: "shell", resource: "Remove-Item */", effect: deny}  # never an allowed folder itself (`.work/`, the temp folder: an empty tail) nor a folder in it
+  - {action: "shell", resource: "Remove-Item */.", effect: deny}
+  - {action: "shell", resource: "rm */", effect: deny}
+  - {action: "shell", resource: "rm */.", effect: deny}
   - {action: "shell", resource: "python*roles.py set *", effect: deny}
   - {action: "shell", resource: "python*roles.py set", effect: deny}
   - {action: "shell", resource: "* python*roles.py set *", effect: deny}
