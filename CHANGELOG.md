@@ -104,10 +104,11 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
    kit text, so only `AGENTS.md` can answer): `opencode run --agent build "Without any tool call: quote the first
    line of the project rules in your instructions, or say NONE."` It quotes `# <project>: rules for every AI
    session`. At the top of a repository with parts, the same ask says NONE (or the repository's own rules).
-8. **Take these 4 together:** `tools/work/merge_text.py` (new), `tools/work/cause.py`, `tools/work/integrate.py` and
-   `tools/work/merge-log.py`. `integrate.py` and `merge-log.py` import `merge_text` and `cause`;
-   `cause.py` imports `tools/kmap/kmap_parse.py` (`spec_try`). One merged alone fails with `ImportError`. Then merge
-   `try_of` in `tools/ci/gate.py`, and their tests: `tools/work/tests/test_merge_text.py` (new), `test_cause.py`,
+8. **Take these 5 together:** `tools/work/merge_text.py` (new), `tools/work/cause.py`, `tools/work/integrate.py`,
+   `tools/work/merge-log.py` and `try_of` in `tools/ci/gate.py`. `integrate.py` and `merge-log.py` import `merge_text`
+   and `cause`; `cause.py` imports `tools/kmap/kmap_parse.py` (`spec_try`). One merged alone fails with `ImportError`;
+   `gate.py ship` with an old `cause.py`, or the reverse, fails with `TypeError` (`try_in` takes the tree now). Then
+   their tests: `tools/work/tests/test_merge_text.py` (new), `test_cause.py`,
    `test_integrate_args.py`, `test_integrate_vault.py`, `test_merge_log.py`, `tools/ci/tests/test_gate.py`.
 9. Merge `docs/HANDOVER.md` steps 4 and 5 and the head of `docs/DECISIONS.md`. Team: merge step 2 and 5 of
    `docs/workflow/integrator-brief.md`, `docs/workflow/lane-more.md` section 4, `docs/workflow/coordinator-more.md`
