@@ -3,6 +3,11 @@
 One call per sha: it runs what the diff needs on a clean checkout of that sha, reruns each red alone, and prints **one
 status line**. Stdlib Python only; Windows, macOS and Linux. The project's stack lives in `ci.json`, not in the code.
 
+`gate.py` is the command; its code sits in 7 files beside it, each importing only those before it: `gate_core.py`
+(config, `run`, `git`, pid liveness), `gate_slots.py` (slots, the gate line, precheck), `gate_part.py` (one part, its
+JUnit), `gate_base.py` (the base check), `gate_reds.py` (reruns, the cap, the verdict), `gate_history.py` (the history
+log, fail-first order), `gate_ship.py` (`take`, `wait`, `ship`). Copy or upgrade them together with `lock.py`.
+
 ## How it is called
 
 ```

@@ -34,8 +34,9 @@ HERE = Path(__file__).resolve().parent
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 sys.path.insert(0, str(HERE.parent / "ci"))
 try:
-    import gate                                             # the gate's one pid-liveness rule (`gate.runs`)
-    ALIVE, STARTED, RUNS, STALE_S = gate.ALIVE, gate.STARTED, gate.runs, gate.SLOT_STALE_S  # tests give their own
+    import gate_core                                        # the gate's one pid-liveness rule (`runs`)
+    # tests give their own
+    ALIVE, STARTED, RUNS, STALE_S = gate_core.ALIVE, gate_core.STARTED, gate_core.runs, gate_core.SLOT_STALE_S
 except Exception:
     ALIVE, STARTED, RUNS, STALE_S = (lambda pid: False), (lambda pid: None), (lambda *a: False), 6 * 3600
 finally:

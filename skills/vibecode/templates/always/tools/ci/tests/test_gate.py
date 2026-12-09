@@ -15,7 +15,11 @@ from pathlib import Path
 SPEC = importlib.util.spec_from_file_location("gate", Path(__file__).resolve().parents[1] / "gate.py")
 gate = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(gate)
-lock = sys.modules["lock"]  # gate.py's own import: its `Lock` waits by `lock.WAIT_S`
+lock = sys.modules["lock"]  # gate.py's own import: its `Lock` and the gate files wait by `lock.WAIT_S`
+# the gate's files, as gate.py imported them: a test gives its own function to the file that holds the name
+core, gate_slots, gate_part, gate_base, gate_reds, gate_history, gate_ship = (
+    sys.modules[m] for m in ("gate_core", "gate_slots", "gate_part", "gate_base", "gate_reds", "gate_history",
+                             "gate_ship"))
 
 
 GIT_ID = ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"]
@@ -50,13 +54,13 @@ class Base(unittest.TestCase):
                        "cpu_slots": 3, "software_slots": 1, "gate_slots": 1, "gate_wait_minutes": 0.001,
                        "precheck": "", "precheck_minutes": 1, "wide_least": 20, "wide_share": 0.05,
                        "quiet_cpu": 60, "quiet_minutes": 0.001}
-        self.hooks = (gate.CPU, gate.ALIVE, gate.STARTED, gate.WAIT_S, lock.WAIT_S)
-        gate.CPU, gate.ALIVE, gate.STARTED, gate.WAIT_S, lock.WAIT_S = (lambda: 10.0), (lambda pid: True), (lambda pid: None), 0.01, 0.01
-        gate.SAY_LOG[:], gate.STOP_AT[:] = [], []
+        self.hooks = (core.CPU, core.ALIVE, core.STARTED, lock.WAIT_S)
+        core.CPU, core.ALIVE, core.STARTED, lock.WAIT_S = (lambda: 10.0), (lambda pid: True), (lambda pid: None), 0.01
+        lock.SAY_LOG[:], lock.STOP_AT[:] = [], []
 
     def tearDown(self):
-        gate.CPU, gate.ALIVE, gate.STARTED, gate.WAIT_S, lock.WAIT_S = self.hooks
-        gate.SAY_LOG[:], gate.STOP_AT[:] = [], []
+        core.CPU, core.ALIVE, core.STARTED, lock.WAIT_S = self.hooks
+        lock.SAY_LOG[:], lock.STOP_AT[:] = [], []
         self.tmp.cleanup()
 
     def slot_file(self, room: str, k: int, text: str) -> Path:
@@ -69,20 +73,20 @@ class Base(unittest.TestCase):
 class Slots(Base):
     def test_dead_pid_and_reused_pid(self):
         path = self.slot_file("cpu", 1, "gate-aaaa 2026-01-01T00:00:00\npid 4242")
-        self.assertTrue(gate.live(path, gate.hold_text(path)))
-        gate.STARTED = lambda pid: time.time() + 60  # started after the slot was written: another process now
-        self.assertFalse(gate.live(path, gate.hold_text(path)))
-        gate.STARTED, gate.ALIVE = (lambda pid: None), (lambda pid: False)
-        self.assertFalse(gate.live(path, gate.hold_text(path)))
+        self.assertTrue(core.live(path, lock.hold_text(path)))
+        core.STARTED = lambda pid: time.time() + 60  # started after the slot was written: another process now
+        self.assertFalse(core.live(path, lock.hold_text(path)))
+        core.STARTED, core.ALIVE = (lambda pid: None), (lambda pid: False)
+        self.assertFalse(core.live(path, lock.hold_text(path)))
 
     def test_one_liveness_rule_reads_a_crlf_pid_file(self):
         """`runs` is the slots' and `gate.pid`'s one rule; a file read as bytes keeps Windows' `\\r`."""
         t = time.time()
-        self.assertTrue(gate.runs("pid 4242\r\nsession s\r\n", t - 10, t))
-        self.assertFalse(gate.runs("pid 4242\r\n", t - 10, t, alive=lambda pid: False))
-        self.assertFalse(gate.runs("pid 4242\r\n", t - 10, t, started=lambda pid: t))          # the pid reused
-        self.assertFalse(gate.runs("pid 4242\n", t - gate.SLOT_STALE_S - 1, t))                # too old
-        self.assertTrue(gate.runs("who\n", t - 5, t) and not gate.runs("who\n", t - 120, t))   # no pid yet
+        self.assertTrue(core.runs("pid 4242\r\nsession s\r\n", t - 10, t))
+        self.assertFalse(core.runs("pid 4242\r\n", t - 10, t, alive=lambda pid: False))
+        self.assertFalse(core.runs("pid 4242\r\n", t - 10, t, started=lambda pid: t))          # the pid reused
+        self.assertFalse(core.runs("pid 4242\n", t - core.SLOT_STALE_S - 1, t))                # too old
+        self.assertTrue(core.runs("who\n", t - 5, t) and not core.runs("who\n", t - 120, t))   # no pid yet
 
     def test_the_default_base_is_local_main(self):
         import subprocess
@@ -91,63 +95,64 @@ class Slots(Base):
         git = lambda *a: subprocess.run(["git", "-C", str(repo), *a], capture_output=True, check=True)
         git("init", "-q", "-b", "trunk")
         git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x")
-        self.assertEqual(gate.default_base(str(repo)), "origin/main")                      # no local main
+        self.assertEqual(core.default_base(str(repo)), "origin/main")                      # no local main
         git("branch", "main")
-        self.assertEqual(gate.default_base(str(repo)), "main")
-        first = gate.git("rev-parse", "HEAD", cwd=str(repo))
-        self.assertEqual(gate.merge_base(first, "main", cwd=str(repo)), gate.EMPTY_TREE)  # a root commit in main
+        self.assertEqual(core.default_base(str(repo)), "main")
+        first = core.git("rev-parse", "HEAD", cwd=str(repo))
+        self.assertEqual(core.merge_base(first, "main", cwd=str(repo)), core.EMPTY_TREE)  # a root commit in main
         git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "y")
-        tip = gate.git("rev-parse", "HEAD", cwd=str(repo))
-        self.assertEqual(gate.merge_base(tip, "main", cwd=str(repo)), first)    # a lane ahead of main: the fork
+        tip = core.git("rev-parse", "HEAD", cwd=str(repo))
+        self.assertEqual(core.merge_base(tip, "main", cwd=str(repo)), first)    # a lane ahead of main: the fork
         git("branch", "-f", "main", tip)
-        self.assertEqual(gate.merge_base(tip, "main", cwd=str(repo)), first)    # already in main: its first parent
+        self.assertEqual(core.merge_base(tip, "main", cwd=str(repo)), first)    # already in main: its first parent
 
     def test_full_slots_wait_then_waited(self):
         self.slot_file("cpu", 1, f"gate-aaaa 2026-01-01T00:00:00\npid {os.getpid()}")
-        slot = gate.Slot(self.config, "cpu", 1, "gate-bbbb", "unit", top=90)
+        slot = gate_slots.Slot(self.config, "cpu", 1, "gate-bbbb", "unit", top=90)
         waited = slot.take(time.monotonic() + 0.05)
         self.assertIn("1 of 1 cpu slots", waited)
         self.assertIsNone(slot.path)
 
     def test_dead_slot_taken_over(self):
         self.slot_file("cpu", 1, "gate-aaaa 2026-01-01T00:00:00\npid 4242")
-        gate.ALIVE = lambda pid: False
-        slot = gate.Slot(self.config, "cpu", 1, "gate-bbbb", "unit")
+        core.ALIVE = lambda pid: False
+        slot = gate_slots.Slot(self.config, "cpu", 1, "gate-bbbb", "unit")
         self.assertIsNone(slot.take(time.monotonic() + 1))
-        self.assertTrue(gate.hold_text(slot.path).startswith("gate-bbbb"))
+        self.assertTrue(lock.hold_text(slot.path).startswith("gate-bbbb"))
         slot.release()
         self.assertFalse(slot.path and slot.path.exists())
 
     def test_cpu_holds_back_only_beside_another_run(self):
-        gate.CPU = lambda: 97.0
-        first = gate.Slot(self.config, "cpu", 3, "gate-aaaa", "unit", top=90)
+        core.CPU = lambda: 97.0
+        first = gate_slots.Slot(self.config, "cpu", 3, "gate-aaaa", "unit", top=90)
         self.assertIsNone(first.take(time.monotonic() + 1))  # the first run is never held back
-        second = gate.Slot(self.config, "cpu", 3, "gate-bbbb", "unit", top=90)
+        second = gate_slots.Slot(self.config, "cpu", 3, "gate-bbbb", "unit", top=90)
         self.assertIn("the CPU under 90%", second.take(time.monotonic() + 0.05))
         first.release()
 
     def test_release_frees_only_its_own(self):
-        slot = gate.Slot(self.config, "cpu", 1, "gate-aaaa", "unit")
+        slot = gate_slots.Slot(self.config, "cpu", 1, "gate-aaaa", "unit")
         self.assertIsNone(slot.take(time.monotonic() + 1))
         path = slot.path
         path.write_text("gate-cccc later\npid 1", encoding="utf-8")
         slot.release()
-        self.assertEqual(gate.hold_text(path), "gate-cccc later\npid 1")
+        self.assertEqual(lock.hold_text(path), "gate-cccc later\npid 1")
 
     def test_who_takes_a_slot(self):
-        self.assertTrue(gate.loads({"name": "unit"}))
-        self.assertFalse(gate.loads({"name": "types", "light": True}))
-        self.assertFalse(gate.loads({"name": "mac", "remote": True}))  # another machine's run is not this one's load
-        self.assertTrue(gate.software({"name": "e2e", "renderer": "software"}))
-        self.assertFalse(gate.software({"name": "e2e", "renderer": "gpu"}))
-        self.assertFalse(gate.software({"name": "mac", "renderer": "software", "remote": True}))
+        self.assertTrue(gate_slots.loads({"name": "unit"}))
+        self.assertFalse(gate_slots.loads({"name": "types", "light": True}))
+        # another machine's run is not this one's load
+        self.assertFalse(gate_slots.loads({"name": "mac", "remote": True}))
+        self.assertTrue(gate_slots.software({"name": "e2e", "renderer": "software"}))
+        self.assertFalse(gate_slots.software({"name": "e2e", "renderer": "gpu"}))
+        self.assertFalse(gate_slots.software({"name": "mac", "renderer": "software", "remote": True}))
 
     def test_waits_go_to_the_gate_log(self):
         log = self.main / "gate.log"
-        gate.SAY_LOG[:] = [log]
+        lock.SAY_LOG[:] = [log]
         self.slot_file("software", 1, f"gate-aaaa 2026-01-01T00:00:00\npid {os.getpid()}")
-        gate.Slot(self.config, "software", 1, "gate-bbbb", "e2e").take(time.monotonic() + 0.03)
-        gate.say("$ e2e", console=False)
+        gate_slots.Slot(self.config, "software", 1, "gate-bbbb", "e2e").take(time.monotonic() + 0.03)
+        lock.say("$ e2e", console=False)
         text = log.read_text(encoding="utf-8")
         self.assertIn("e2e: waiting for 1 of 1 software slots, held by gate-aaaa since 2026-01-01T00:00:00", text)
         self.assertTrue(text.endswith("$ e2e\n"))
@@ -171,26 +176,26 @@ class LiveRun(Base):
             if raised:
                 raise raised
             return {"verdict": "PASS"}
-        hooks = (gate.load, gate.git, gate.build_plan, gate.do_run, gate.PRECHECK, gate.branch)
-        gate.load, gate.git = (lambda path: {**self.config, "base": "main", "parts": []}), (lambda *a: "abcdef12" * 5)
+        hooks = (core.load, core.git, gate.build_plan, gate.do_run, gate_slots.PRECHECK, gate_slots.branch)
+        core.load, core.git = (lambda path: {**self.config, "base": "main", "parts": []}), (lambda *a: "abcdef12" * 5)
         gate.build_plan = lambda *a: {"sha": "abcdef12" * 5, "mode": "auto"}
-        gate.do_run, gate.PRECHECK, gate.branch = do_run, (lambda *a: checked), (lambda: "lane")
+        gate.do_run, gate_slots.PRECHECK, gate_slots.branch = do_run, (lambda *a: checked), (lambda: "lane")
         out = io.StringIO()
         try:
             with contextlib.redirect_stdout(out):
                 code = gate.main(["run"])
         finally:
-            gate.load, gate.git, gate.build_plan, gate.do_run, gate.PRECHECK, gate.branch = hooks
+            core.load, core.git, gate.build_plan, gate.do_run, gate_slots.PRECHECK, gate_slots.branch = hooks
         return code, out.getvalue(), bool(ran)
 
     def test_a_run_refused_before_or_in_its_turn(self):
         """Each refusal's exit and line; the precheck's before the mark, the rest after it (its sha and branch)."""
-        cases = (("the precheck", (True, "GATE abcdef12 PRECHECK - too long"), None, gate.EXIT_PRECHECK,
+        cases = (("the precheck", (True, "GATE abcdef12 PRECHECK - too long"), None, gate_slots.EXIT_PRECHECK,
                   "GATE abcdef12 PRECHECK - too long", False),
-                 ("every gate slot taken", (False, ""), gate.Held("1 of 1 gate slots taken"), gate.EXIT_HELD,
+                 ("every gate slot taken", (False, ""), gate_slots.Held("1 of 1 gate slots taken"), gate_slots.EXIT_HELD,
                   "GATE abcdef12 HELD - 1 of 1 gate slots taken; nothing ran", True),
-                 ("stopped in the line", (False, ""), gate.Stopped("a newer head bbbbbbbb of lane gates now"),
-                  gate.EXIT_HELD, "GATE abcdef12 STOPPED - a newer head bbbbbbbb of lane gates now", True))
+                 ("stopped in the line", (False, ""), lock.Stopped("a newer head bbbbbbbb of lane gates now"),
+                  gate_slots.EXIT_HELD, "GATE abcdef12 STOPPED - a newer head bbbbbbbb of lane gates now", True))
         for name, checked, raised, want, said, marked in cases:
             with self.subTest(name):
                 shutil.rmtree(self.main / ".work", ignore_errors=True)
@@ -205,41 +210,41 @@ class LiveRun(Base):
     def test_a_run_beside_a_live_gate_of_its_commit_is_refused_and_wipes_nothing(self):
         logs = self.planted("pid 4242\nsession s\n")
         code, out, ran = self.run_main()
-        self.assertEqual((code, ran), (gate.EXIT_LIVE, False))
+        self.assertEqual((code, ran), (core.EXIT_LIVE, False))
         self.assertIn("GATE abcdef12 RUNNING", out)
         self.assertIn("pid 4242", out)
         self.assertEqual((logs / "gate.log").read_text(encoding="utf-8"), "the live gate's log\n")
         self.assertEqual((logs / "gate.pid").read_text(encoding="utf-8"), "pid 4242\nsession s\n")
 
     def test_a_dead_gates_mark_is_taken_over(self):
-        gate.ALIVE = lambda pid: False
+        core.ALIVE = lambda pid: False
         logs = self.planted("pid 4242\n")
-        self.assertTrue(gate.take(logs))
+        self.assertTrue(gate_ship.take(logs))
         self.assertIn(f"pid {os.getpid()}", (logs / "gate.pid").read_text(encoding="utf-8"))
 
     def test_a_mark_taken_after_it_was_judged_dead_stays(self):
         logs = self.planted("pid 4242\n")
-        live = gate.live
+        live = core.live
 
         def judged_dead(path, text):  # another run replaces the dead mark between this run's read and its drop
             path.write_text("pid 4343\n", encoding="utf-8")
             return False
-        gate.live = judged_dead
+        core.live = judged_dead
         try:
-            self.assertFalse(gate.take(logs))
+            self.assertFalse(gate_ship.take(logs))
         finally:
-            gate.live = live
+            core.live = live
         self.assertEqual((logs / "gate.pid").read_text(encoding="utf-8"), "pid 4343\n")
 
     def test_the_mark_is_made_once(self):
         logs = self.main / ".work" / "ci" / "abcdef12"
-        self.assertTrue(gate.take(logs))
-        self.assertFalse(gate.take(logs))  # its own live mark: a second taker is refused
+        self.assertTrue(gate_ship.take(logs))
+        self.assertFalse(gate_ship.take(logs))  # its own live mark: a second taker is refused
 
     def test_the_run_clears_its_folder_but_keeps_its_mark(self):
         logs = self.planted(f"pid {os.getpid()}\n")
         (logs / "old").mkdir()
-        gate.clear(logs)
+        gate_ship.clear(logs)
         self.assertEqual(sorted(p.name for p in logs.iterdir()), ["gate.pid"])
 
 
@@ -273,7 +278,7 @@ class Wait(Base):
             clock[0] += s
             if on_sleep:
                 on_sleep(len(slept))
-        line, code = gate.wait(self.out, self.SHA, only, sleep=sleep, clock=lambda: clock[0])
+        line, code = gate_ship.wait(self.out, self.SHA, only, sleep=sleep, clock=lambda: clock[0])
         return line, code, len(slept)
 
     def test_each_answer(self):
@@ -285,7 +290,7 @@ class Wait(Base):
             ("an older run's result is named", None, lambda: self.result("abcdef12", 661, "NEW-RED"), None, False,
              ["no live gate: the result of", "11 min ago", "GATE abcdef12 NEW-RED"], 1, False),
             ("stopped exits as run does", None, lambda: self.result("abcdef12", 0, "STOPPED"), None, False,
-             ["GATE abcdef12 STOPPED"], gate.EXIT_HELD, False),
+             ["GATE abcdef12 STOPPED"], gate_slots.EXIT_HELD, False),
             ("its gate died with no result", dead, lambda: (self.result("abcdef12", 600), self.mark("abcdef12", 0)),
              None, False, ["GATE abcdef12 DEAD", "abcdef12"], 1, False),
             ("no gate and no run", None, lambda: None, None, False, ["GATE abcdef12 NONE: no gate and no run"], 1, True),
@@ -300,19 +305,19 @@ class Wait(Base):
         for name, alive, setup, on_sleep, only, said, want, waited in cases:
             with self.subTest(name):
                 shutil.rmtree(self.out, ignore_errors=True)
-                gate.ALIVE = alive or (lambda pid: True)
+                core.ALIVE = alive or (lambda pid: True)
                 setup()
                 line, code, slept = self.wait(only, on_sleep)
                 for text in said:
                     self.assertIn(text, line)
                 self.assertEqual((code, slept > 0), (want, waited), line)
-                self.assertLessEqual(len(line.splitlines()), gate.QUIET_LINES)
+                self.assertLessEqual(len(line.splitlines()), core.QUIET_LINES)
 
     def test_the_refusal_beside_a_live_gate_names_wait(self):
         for name, said in (("abcdef12", "gate.py wait abcdef12`"), ("abcdef12.only", "gate.py wait abcdef12 --only`")):
             with self.subTest(name):
                 self.mark(name, 0)
-                self.assertIn(said, gate.refused(self.out / name, self.SHA))
+                self.assertIn(said, gate_slots.refused(self.out / name, self.SHA))
 
 
 class GateTurn(Base):
@@ -330,21 +335,22 @@ class GateTurn(Base):
                                  ("light parts", {"mode": "auto", "parts": [{"name": "types", "light": True}]}, False),
                                  ("remote parts", {"mode": "all", "parts": [{"name": "mac", "remote": True}]}, False)):
             with self.subTest(name):
-                self.assertEqual(gate.needs_slot(plan), need)
+                self.assertEqual(gate_slots.needs_slot(plan), need)
 
     def test_a_free_slot_is_held_to_the_end_then_freed(self):
-        with gate.gate_turn(self.config, "a" * 40, True, False) as path:
-            self.assertTrue(gate.hold_text(path).startswith("gate-aaaaaaaa"))
-            self.assertIn("gate slots: 1 of 1 taken (gate-aaaaaaaa since", gate.gate_view(self.config))
+        with gate_slots.gate_turn(self.config, "a" * 40, True, False) as path:
+            self.assertTrue(lock.hold_text(path).startswith("gate-aaaaaaaa"))
+            self.assertIn("gate slots: 1 of 1 taken (gate-aaaaaaaa since", gate_slots.gate_view(self.config))
         self.assertFalse(path.exists())
         self.assertEqual(list((self.main / ".work" / "ci" / "line").iterdir()), [])
-        self.assertEqual(gate.gate_view(self.config), "gate slots: 0 of 1 taken; line: 0 waiting")
+        self.assertEqual(gate_slots.gate_view(self.config), "gate slots: 0 of 1 taken; line: 0 waiting")
 
     def test_no_slot_when_not_needed_or_off(self):
         for name, need, slots in (("not needed", False, 1), ("0 slots", True, 0)):
-            with self.subTest(name), gate.gate_turn({**self.config, "gate_slots": slots}, "a" * 40, need, False) as path:
+            config = {**self.config, "gate_slots": slots}
+            with self.subTest(name), gate_slots.gate_turn(config, "a" * 40, need, False) as path:
                 self.assertIsNone(path)
-        self.assertEqual(gate.gate_view({**self.config, "gate_slots": 0}), "gate slots: off")
+        self.assertEqual(gate_slots.gate_view({**self.config, "gate_slots": 0}), "gate slots: off")
 
     def test_held(self):
         """Each refusal: no part ran, its ticket gone, no slot of its own left."""
@@ -359,41 +365,41 @@ class GateTurn(Base):
             with self.subTest(name):
                 shutil.rmtree(self.main / ".work", ignore_errors=True)
                 log = self.main / f"{len(name)}.log"
-                gate.SAY_LOG[:] = [log]
+                lock.SAY_LOG[:] = [log]
                 if full:
                     self.slot_file("gate", 1, f"gate-bbbbbbbb {mine}")
                 if ahead:
                     self.ticket("00000000000000000001-1", f"gate-cccccccc {mine}")
-                with self.assertRaises(gate.Held) as e, gate.gate_turn(self.config, "a" * 40, True, queue):
+                with self.assertRaises(gate_slots.Held) as e, gate_slots.gate_turn(self.config, "a" * 40, True, queue):
                     self.fail("ran")
                 for bit in said:
                     self.assertIn(bit, str(e.exception))
                 self.assertEqual(told is not None and told in log.read_text(encoding="utf-8"), told is not None)
                 left = sorted(p.name for p in (self.main / ".work" / "ci" / "line").iterdir())
                 self.assertEqual(left, ["00000000000000000001-1"] if ahead else [])
-                self.assertEqual(gate.hold_text(self.main / ".work" / "ci" / "gate" / "slot1").split(" ")[0],
+                self.assertEqual(lock.hold_text(self.main / ".work" / "ci" / "gate" / "slot1").split(" ")[0],
                                  "gate-bbbbbbbb" if full else "")
 
     def test_a_dead_ticket_ahead_is_dropped(self):
-        gate.ALIVE = lambda pid: pid != 4242
+        core.ALIVE = lambda pid: pid != 4242
         dead = self.ticket("00000000000000000001-1", "gate-cccccccc 2026-01-01T00:00:00\npid 4242")
-        with gate.gate_turn(self.config, "a" * 40, True, True) as path:
+        with gate_slots.gate_turn(self.config, "a" * 40, True, True) as path:
             self.assertTrue(path.exists())
         self.assertFalse(dead.exists())
 
     def test_a_stop_ends_every_wait(self):
         stop = self.main / "stop"
         stop.write_text("bbbbbbbb lane", encoding="utf-8")
-        gate.STOP_AT[:] = [stop]
+        lock.STOP_AT[:] = [stop]
         for room in ("gate", "cpu"):
             self.slot_file(room, 1, f"gate-x 2026-01-01T00:00:00\npid {os.getpid()}")
         long = {**self.config, "gate_wait_minutes": 5, "wait_minutes": 5, "quiet_minutes": 5, "cpu_slots": 1}
-        waits = {"the gate line": lambda: gate.gate_turn(long, "a" * 40, True, True).__enter__(),
-                 "a CPU slot": lambda: gate.Slot(long, "cpu", 1, "gate-a", "unit").take(time.monotonic() + 300),
-                 "a quiet machine": lambda: gate.quiet(long, "a" * 40)}
+        waits = {"the gate line": lambda: gate_slots.gate_turn(long, "a" * 40, True, True).__enter__(),
+                 "a CPU slot": lambda: gate_slots.Slot(long, "cpu", 1, "gate-a", "unit").take(time.monotonic() + 300),
+                 "a quiet machine": lambda: gate_reds.quiet(long, "a" * 40)}
         for name, wait in waits.items():
             with self.subTest(name):
-                with self.assertRaises(gate.Stopped) as e:
+                with self.assertRaises(lock.Stopped) as e:
                     wait()
                 self.assertEqual(str(e.exception), "a newer head bbbbbbbb of lane gates now")
 
@@ -419,15 +425,15 @@ class StopOlder(Base):
 
     def test_a_newer_head_stops_its_branchs_older_gate(self):
         older = self.plant(self.old[:8], self.old)
-        self.assertEqual(gate.stop_older(self.config, self.main / ".work" / "ci" / self.new[:8], self.new, "lane"),
+        self.assertEqual(gate_slots.stop_older(self.config, self.main / ".work" / "ci" / self.new[:8], self.new, "lane"),
                          [self.old[:8]])
-        self.assertEqual(gate.hold_text(older / "stop"), f"{self.new[:8]} lane")
-        gate.STOP_AT[:] = [older / "stop"]
-        with self.assertRaises(gate.Stopped):
-            gate.check_stop()
+        self.assertEqual(lock.hold_text(older / "stop"), f"{self.new[:8]} lane")
+        lock.STOP_AT[:] = [older / "stop"]
+        with self.assertRaises(lock.Stopped):
+            lock.check_stop()
 
     def test_what_is_never_stopped(self):
-        gate.ALIVE = lambda pid: pid != 4242
+        core.ALIVE = lambda pid: pid != 4242
         cases = (("the ship gate on main", self.old[:8], self.old, "main", None, self.new[:8], "main"),
                  ("by an --only run", self.old[:8], self.old, "lane", None, self.new[:8] + ".only", "lane"),
                  ("an --only gate", self.old[:8] + ".only", self.old, "lane", None, self.new[:8], "lane"),
@@ -440,7 +446,7 @@ class StopOlder(Base):
             with self.subTest(name):
                 shutil.rmtree(self.main / ".work", ignore_errors=True)
                 planted = self.plant(folder, sha, on, pid)
-                self.assertEqual(gate.stop_older(self.config, self.main / ".work" / "ci" / mine, self.new, at), [])
+                self.assertEqual(gate_slots.stop_older(self.config, self.main / ".work" / "ci" / mine, self.new, at), [])
                 self.assertFalse((planted / "stop").exists())
 
     def test_a_stop_read_before_a_part_ends_the_gate_stopped(self):
@@ -453,13 +459,13 @@ class StopOlder(Base):
             ran.append(spec["name"])
             (logs / "stop").write_text("bbbbbbbb lane", encoding="utf-8")
             return {"name": spec["name"], "machine": "here", "passed": 1, "failed": 0}
-        hooks = (gate.export, gate.remove, gate.run_part, gate.describe, gate.load_known)
-        gate.export, gate.remove, gate.run_part = (lambda *a: self.main), (lambda *a: None), part
-        gate.describe, gate.load_known = (lambda plan: "plan"), (lambda: [])
+        hooks = (gate_slots.export, gate_slots.remove, gate_part.run_part, gate.describe, gate_reds.load_known)
+        gate_slots.export, gate_slots.remove, gate_part.run_part = (lambda *a: self.main), (lambda *a: None), part
+        gate.describe, gate_reds.load_known = (lambda plan: "plan"), (lambda: [])
         try:
             result = gate.do_run(self.config, plan, False, False, "lane")
         finally:
-            gate.export, gate.remove, gate.run_part, gate.describe, gate.load_known = hooks
+            gate_slots.export, gate_slots.remove, gate_part.run_part, gate.describe, gate_reds.load_known = hooks
         self.assertEqual((result["verdict"], ran), ("STOPPED", ["types"]))
         self.assertIn("| stopped: a newer head bbbbbbbb of lane gates now |", result["line"])
         self.assertTrue(result["line"].startswith("GATE abcdef12 STOPPED "))
@@ -477,7 +483,7 @@ class Precheck(Base):
         self.lane = self.repo.commit("l1", {"b.txt": "1"})
 
     def check(self, sha=None, base="", only=False, **config) -> tuple[bool, str]:
-        return gate.precheck({**self.config, **config}, sha or self.lane, base, only, self.repo.root)
+        return gate_slots.precheck({**self.config, **config}, sha or self.lane, base, only, self.repo.root)
 
     def test_refused(self):
         red = f'"{sys.executable}" -c "import sys; print(\'a.py: 900 lines, over 800\'); sys.exit(1)"'
@@ -542,10 +548,10 @@ class Wide(Base):
         self.logs = self.main / "logs"
         self.logs.mkdir()
         (self.logs / "unit.log").write_text("first pass", encoding="utf-8")
-        self.keep = gate.run_part
+        self.keep = gate_part.run_part
 
     def tearDown(self):
-        gate.run_part = self.keep
+        gate_part.run_part = self.keep
         super().tearDown()
 
     def part(self, reds: int, **more) -> dict:
@@ -558,14 +564,14 @@ class Wide(Base):
             if retry is None:
                 self.fail("retried under the threshold")
             return retry
-        gate.run_part = run_part
-        gate.rerun([first], [{"name": "unit"}], self.config, self.main, self.logs, "a" * 40, [])
+        gate_part.run_part = run_part
+        gate_reds.rerun([first], [{"name": "unit"}], self.config, self.main, self.logs, "a" * 40, [])
         return first
 
     def test_the_threshold(self):
         for passed, failed, want in ((10, 5, 20), (1000, 10, 51), (0, 0, 20)):
             with self.subTest(tests=passed + failed):
-                self.assertEqual(gate.threshold({"passed": passed, "failed": failed}, self.config), want)
+                self.assertEqual(gate_reds.threshold({"passed": passed, "failed": failed}, self.config), want)
 
     def test_each_outcome(self):
         cases = (("under the threshold", 20, None, "NEW-RED", 20, False, None),
@@ -576,7 +582,8 @@ class Wide(Base):
         for name, reds, retry, verdict, new, wide, error in cases:
             with self.subTest(name):
                 part = self.judged(self.part(reds), retry)
-                self.assertEqual((gate.verdict([part]), len(part["new"]), bool(part.get("wide"))), (verdict, new, wide))
+                self.assertEqual((gate_reds.verdict([part]), len(part["new"]), bool(part.get("wide"))),
+                                 (verdict, new, wide))
                 self.assertEqual(part.get("error"), error)
                 self.assertEqual(len(part.get("attempts", [])), 0 if retry is None else 2)
                 if retry is not None:
@@ -584,14 +591,15 @@ class Wide(Base):
                     self.assertEqual((self.logs / "unit-first.log").read_text(encoding="utf-8"), "first pass")
                 if wide:
                     self.assertTrue(part["wide"].startswith("wide break: 25 new reds after a quiet retry (30 in the first pass; over 20"))
-                    self.assertIn("WIDE unit: wide break: 25", "\n".join(gate.details({"parts": [part]})))
+                    self.assertIn("WIDE unit: wide break: 25", "\n".join(gate_reds.details({"parts": [part]})))
                 if error:
                     self.assertEqual(part["unjudged"], 30)
 
     def test_the_quiet_wait(self):
-        self.assertEqual(gate.quiet(self.config, "a" * 40), "quiet after 0 min (CPU 10%)")
-        gate.CPU = lambda: 97.0
-        self.assertEqual(gate.quiet(self.config, "a" * 40), "not quiet after 0.001 min (CPU 97%, 0 other runs): retried anyway")
+        self.assertEqual(gate_reds.quiet(self.config, "a" * 40), "quiet after 0 min (CPU 10%)")
+        core.CPU = lambda: 97.0
+        self.assertEqual(gate_reds.quiet(self.config, "a" * 40),
+                         "not quiet after 0.001 min (CPU 97%, 0 other runs): retried anyway")
 
 
 class Fold(Base):
@@ -604,16 +612,16 @@ class Fold(Base):
         cases = [("t.a", "opens", 1), ("t.a", "opens", 2), ("t.b", "closes", 3)]
         junit.write_text("<testsuite>" + "".join(self.CASE.format(c=c, n=n, k=k) for c, n, k in cases)
                          + '<testcase classname="t.c" name="ok"/></testsuite>', encoding="utf-8")
-        got = gate.parse_junit([junit])
+        got = gate_part.parse_junit([junit])
         self.assertEqual((got["failed"], got["passed"], [r["id"] for r in got["reds"]]), (3, 1, ["t.a::opens", "t.b::closes"]))
-        self.assertEqual([gate.tests(r) for r in got["reds"]], [2, 1])
+        self.assertEqual([gate_part.tests(r) for r in got["reds"]], [2, 1])
         self.assertEqual(got["reds"][0]["error"], "boom 1")
         for name, known, want in (("listed", [{"test": "t.a::opens"}], "unit 1/3 (known 2, new 1)"),
                                   ("not listed", [], "unit 1/3 (known 0, new 3)")):
             with self.subTest(name):
                 part = {"name": "unit", "machine": "here", **json.loads(json.dumps(got))}
-                gate.rerun([part], [{"name": "unit"}], self.config, self.main, self.main, "a" * 40, known)
-                self.assertEqual(gate.part_text(part), want)
+                gate_reds.rerun([part], [{"name": "unit"}], self.config, self.main, self.main, "a" * 40, known)
+                self.assertEqual(gate_reds.part_text(part), want)
 
 
 class RedHistory(Base):
@@ -633,19 +641,19 @@ class RedHistory(Base):
         self.result("d" * 40, 50, new=["t::x"], name="dddddddd.only.json")  # a lane's run: never a gate
         (self.main / ".work" / "ci" / "eeeeeeee.json").write_text("{not json", encoding="utf-8")
         (self.main / ".work" / "ci" / "ffffffff.json").write_text('{"sha": "f"}', encoding="utf-8")
-        results = gate.gates(self.main / ".work" / "ci")
+        results = gate_history.gates(self.main / ".work" / "ci")
         self.assertEqual([g["sha"][:8] for g in results], ["aaaaaaaa", "bbbbbbbb", "cccccccc"])
-        hist = gate.red_history(results)
+        hist = gate_history.red_history(results)
         for test, want in (("t::a", "NEW in 2 gates since aaaaaaaa"), ("t::b", "NEW in 1 gate since aaaaaaaa"),
                            ("t::c", "red in 1 gate, never NEW"), ("t::z", "")):
             with self.subTest(test):
-                self.assertEqual(gate.seen(hist, "unit", test), want)
+                self.assertEqual(gate_history.seen(hist, "unit", test), want)
         self.assertEqual(hist[("unit", "t::a")]["shas"], ["aaaaaaaa", "bbbbbbbb", "cccccccc"])
-        self.assertEqual(gate.hot(hist, "unit"), ["t::a", "t::b", "t::c"])
-        self.assertEqual(gate.hot(hist, "unit", within=gate.recent(results, 1)), ["t::a", "t::c"])
-        self.assertEqual(gate.red_history(results, skip="c" * 8)[("unit", "t::a")]["red"], 2)
+        self.assertEqual(gate_history.hot(hist, "unit"), ["t::a", "t::b", "t::c"])
+        self.assertEqual(gate_history.hot(hist, "unit", within=gate_history.recent(results, 1)), ["t::a", "t::c"])
+        self.assertEqual(gate_history.red_history(results, skip="c" * 8)[("unit", "t::a")]["red"], 2)
         with self.assertRaises(ValueError):
-            gate.red_history(results, skip="cccc")
+            gate_history.red_history(results, skip="cccc")
 
     def test_a_red_judged_old_says_so(self):
         """Review r2 nit 8: a red the base check made old in every gate reads `old in N gates`, not `never NEW`."""
@@ -656,23 +664,24 @@ class RedHistory(Base):
                 {"name": "unit", "reds": [{"id": i} for i in old], "new": [], "old": [{"id": i} for i in old]}]}),
                 encoding="utf-8")
         self.result("3" * 40, 600, reds=["t::m"])
-        hist = gate.red_history(gate.gates(folder))
+        hist = gate_history.red_history(gate_history.gates(folder))
         for test, want in (("t::o", "old in 2 gates"), ("t::m", "red in 2 gates, never NEW, old in 1")):
             with self.subTest(test):
-                self.assertEqual(gate.seen(hist, "unit", test), want)
+                self.assertEqual(gate_history.seen(hist, "unit", test), want)
 
     def test_a_result_with_no_at_sorts_by_its_file_time(self):
         self.result("a" * 40, None, new=["t::a"])
         os.utime(self.main / ".work" / "ci" / "aaaaaaaa.json", (10, 10))
         self.result("b" * 40, 5, new=["t::a"])
-        self.assertEqual([g["sha"][:8] for g in gate.gates(self.main / ".work" / "ci")], ["bbbbbbbb", "aaaaaaaa"])
+        self.assertEqual([g["sha"][:8] for g in gate_history.gates(self.main / ".work" / "ci")],
+                         ["bbbbbbbb", "aaaaaaaa"])
 
     def test_the_new_line_says_it_and_the_gate_itself_is_left_out(self):
         self.result("a" * 40, 100, new=["t::a"])
         self.result("c" * 40, 200, new=["t::a", "t::b"])  # the sha judged now: its old result does not count
         parts = [{"name": "unit", "log": "u.log", "new": [{"id": "t::a", "error": "boom"}, {"id": "t::b", "error": "x"}]}]
-        gate.mark_seen(self.config, "c" * 40, parts)
-        lines = gate.details({"parts": parts})
+        gate_history.mark_seen(self.config, "c" * 40, parts)
+        lines = gate_reds.details({"parts": parts})
         self.assertIn("  NEW unit t::a: boom [NEW in 1 gate since aaaaaaaa] (log u.log)", lines)
         self.assertIn("  NEW unit t::b: x (log u.log)", lines)
 
@@ -706,7 +715,7 @@ class Order(Base):
                 ("all first: one run", files, [], [files]),
                 ("nothing first: the plain cmd", [], ["x.md"], [])):
             with self.subTest(name):
-                self.assertEqual(gate.fail_first(files, red, changed), want)
+                self.assertEqual(gate_history.fail_first(files, red, changed), want)
 
     def test_file_of_a_red(self):
         files = ["tests/test_x.py", "e2e/login.spec.ts"]
@@ -715,7 +724,7 @@ class Order(Base):
                                 ("a dotted classname", {"classname": "tests.test_x.TestY"}, "tests/test_x.py"),
                                 ("none fits", {"classname": "other.Thing"}, "")):
             with self.subTest(name):
-                self.assertEqual(gate.file_of(red, files), want)
+                self.assertEqual(gate_history.file_of(red, files), want)
 
     def test_the_plan_puts_last_reds_and_the_diff_first(self):
         repo = Repo(self.main)
@@ -751,7 +760,7 @@ class Order(Base):
         logs.mkdir(parents=True, exist_ok=True)
         part = {"name": "unit", "junit": ".work/junit/*.xml", "light": True, "cmd": "never",
                 "files_cmd": f'"{sys.executable}" -I emit.py {{files}}', "runs": runs, "ordered": "words", **more}
-        return gate.run_part(part, {**self.config, "name": "pc"}, self.main, logs, "a" * 40)
+        return gate_part.run_part(part, {**self.config, "name": "pc"}, self.main, logs, "a" * 40)
 
     def test_the_runs_add_up_to_one_part(self):
         got = self.run_ordered([["t/bad1.py", "t/b.py"], ["t/a.py", "t/bad2.py"]])
@@ -780,10 +789,10 @@ class StopCap(Base):
                 ("stop_reds 0: off", "lane-x", {}, {"stop_reds": 0}, None)):
             with self.subTest(name):
                 plan = {"sha": "a" * 40, "since": "b" * 40, "parts": [{**part, **more}]}
-                gate.mark_stop(plan, {**gate.DEFAULTS, **cfg}, branch, known)
+                gate_reds.mark_stop(plan, {**core.DEFAULTS, **cfg}, branch, known)
                 self.assertEqual(plan["parts"][0].get("stop"), want)
         merged = {"sha": "a" * 40, "since": "a" * 40, "parts": [dict(part)]}
-        gate.mark_stop(merged, gate.DEFAULTS, "lane-x", known)
+        gate_reds.mark_stop(merged, core.DEFAULTS, "lane-x", known)
         self.assertNotIn("stop", merged["parts"][0])
 
     def test_the_cap_carries_over_the_ordered_runs(self):
@@ -802,8 +811,8 @@ class StopCap(Base):
         (logs / "unit.log").write_text("capped pass", encoding="utf-8")
         whole = {"name": "unit", "machine": "pc", "passed": 9, "failed": 0, "reds": [], "log": ".work/ci/x/unit.log"}
         specs = []
-        keep = gate.run_part
-        gate.run_part = lambda spec, *a: specs.append(spec) or dict(whole)
+        keep = gate_part.run_part
+        gate_part.run_part = lambda spec, *a: specs.append(spec) or dict(whole)
         try:
             for name, new, want in (("none new: whole, no cap", [], "unit 9/0"),
                                     ("a new red: stands, said", [{"id": "t::x"}], None)):
@@ -811,19 +820,20 @@ class StopCap(Base):
                     specs.clear()
                     parts = [{"name": "unit", "machine": "pc", "passed": 1, "failed": 2, "stopped": 2, "new": new,
                               "reds": [], "log": ".work/ci/x/unit.log"}]
-                    gate.uncapped(parts, [{"name": "unit", "stop": 2, "stop_flag": "--cap={n}"}], self.config,
-                                  self.main, logs, "a" * 40, [])
+                    gate_reds.uncapped(parts, [{"name": "unit", "stop": 2, "stop_flag": "--cap={n}"}], self.config,
+                                       self.main, logs, "a" * 40, [])
                     if want:
                         self.assertEqual([("stop" in s) for s in specs], [False])
-                        self.assertEqual(gate.part_text(parts[0]), want)
+                        self.assertEqual(gate_reds.part_text(parts[0]), want)
                         self.assertEqual(parts[0]["capped"], {"stopped": 2, "failed": 2, "log": ".work/ci/x/unit-capped.log"})
                         self.assertEqual((logs / "unit-capped.log").read_text(encoding="utf-8"), "capped pass")
                     else:
                         self.assertEqual(specs, [])
                         self.assertIn("  CAP unit: stopped at 2 reds (a lane's first pass); the tests after them never ran",
-                                      gate.details({"parts": [{**parts[0], "new": [{"id": "t::x", "error": "e"}]}]}))
+                                      gate_reds.details({"parts": [{**parts[0],
+                                                                    "new": [{"id": "t::x", "error": "e"}]}]}))
         finally:
-            gate.run_part = keep
+            gate_part.run_part = keep
 
     def test_a_capped_part_whose_reds_turn_old_runs_whole(self):
         """Review r2's `5fb89980`: `stop_reds` 1, a red old at the base stopped the run before `t::unrun`. Once the base
@@ -849,18 +859,19 @@ class StopCap(Base):
                     p.setdefault("old", []).append({**i, "why": "red at the base", "listing": {}})
             return {"base": "b" * 40, "reds": len(news), "old": sum(i["id"] == "t::old" for _, i in news), "faults": []} if news else {}
 
-        keep = gate.run_part, gate.rerun, gate.old_reds
-        gate.run_part, gate.rerun, gate.old_reds = lambda spec, *a: specs.append(spec) or dict(whole), rerun, old_reds
+        keep = gate_part.run_part, gate_reds.rerun, gate_base.old_reds
+        gate_part.run_part, gate_reds.rerun, gate_base.old_reds = (
+            lambda spec, *a: specs.append(spec) or dict(whole), rerun, old_reds)
         try:
             parts = [dict(capped)]
-            got = gate.judged(parts, [{"name": "unit", "stop": 1, "stop_flag": "--maxfail={n}"}], self.config, self.main,
-                              self.main, "a" * 40, [], lambda: 60, 0)
+            got = gate_reds.judged(parts, [{"name": "unit", "stop": 1, "stop_flag": "--maxfail={n}"}], self.config,
+                                   self.main, self.main, "a" * 40, [], lambda: 60, 0)
         finally:
-            gate.run_part, gate.rerun, gate.old_reds = keep
+            gate_part.run_part, gate_reds.rerun, gate_base.old_reds = keep
         self.assertEqual([("stop" in s) for s in specs], [False])
         self.assertEqual(at_base, [["t::old"], ["t::unrun"]])
         self.assertEqual(([i["id"] for i in parts[0]["new"]], [i["id"] for i in parts[0]["old"]]), (["t::unrun"], ["t::old"]))
-        self.assertEqual((gate.verdict(parts), parts[0]["new_flaky"]), ("NEW-RED", ["t::flaky"]))
+        self.assertEqual((gate_reds.verdict(parts), parts[0]["new_flaky"]), ("NEW-RED", ["t::flaky"]))
         self.assertEqual(got, {"base": "b" * 40, "reds": 2, "old": 1, "faults": []})
 
     def test_two_base_checks_read_as_one(self):
@@ -874,9 +885,9 @@ class StopCap(Base):
                  "  BASE bbbbbbbb: 1 NEW red(s) run there alone, 1 old; a second check not run: 4 NEW reds"),
                 ("neither ran", {"why": "x"}, {"why": "y"}, {"why": "x; then y"}, "  BASE not run: x; then y")):
             with self.subTest(name):
-                got = gate.joined(first, second)
+                got = gate_reds.joined(first, second)
                 self.assertEqual(got, want)
-                self.assertIn(line, gate.details({"parts": [], "base_run": got}))
+                self.assertIn(line, gate_reds.details({"parts": [], "base_run": got}))
 
 
 # the base check's runner: `case.txt` in its tree says `red <line> <error>` or `green`; its one test is `x::a` in x.py
@@ -907,7 +918,7 @@ class OldReds(Base):
                 path = self.main / "j.xml"
                 path.write_text(f'<testsuite><testcase {attrs} name="a"><failure>{text}</failure></testcase></testsuite>',
                                 encoding="utf-8")
-                self.assertEqual(gate.parse_junit([path])["reds"][0].get("at"), want)
+                self.assertEqual(gate_part.parse_junit([path])["reds"][0].get("at"), want)
 
     def test_classify(self):
         item = {"id": "x::a", "at": "x.py:3", "error": "boom"}
@@ -922,7 +933,7 @@ class OldReds(Base):
                 ("a bare timeout: new", {**item, "error": "Test timeout of 30000ms exceeded."}, [red, red], "bare test timeout"),
                 ("no at: new", {"id": "x::a", "error": "boom"}, [red, red], "no `at` line")):
             with self.subTest(name):
-                got = gate.classify(it, runs, "b" * 40)
+                got = gate_base.classify(it, runs, "b" * 40)
                 self.assertEqual(got["old"], name.endswith("old"))
                 self.assertIn(want, got["why"])
 
@@ -941,7 +952,7 @@ class OldReds(Base):
                 ("a gate under a minute: seconds", [(part, {**red, "alone_s": 2})], [part], spec, 0.05,
                  "base runs of 4 s dearer than 1/3 of the gate's 3 s")):
             with self.subTest(name):
-                got = gate.unfit(news, parts, specs, minutes, gate.base_cost(news, 0))
+                got = gate_base.unfit(news, parts, specs, minutes, gate_base.base_cost(news, 0))
                 self.assertIn(want, got) if want else self.assertEqual(got, "")
 
     def test_a_known_red_with_at_holds_at_that_line_only(self):
@@ -950,7 +961,7 @@ class OldReds(Base):
         for name, at, want in (("that line", "x.py:3", True), ("another", "x.py:9", False), ("none", None, False)):
             with self.subTest(name):
                 item = {"id": "x::a", "file": "x.py", "classname": "x", **({"at": at} if at else {})}
-                self.assertEqual(gate.listed(item, part, known) is not None, want)
+                self.assertEqual(core.listed(item, part, known) is not None, want)
 
     def test_reds_judged_at_the_base(self):
         for name, at_base, moved in (("red there too: old", "red 3 boom", True),
@@ -969,13 +980,14 @@ class OldReds(Base):
                           "reds": [item], "new": [item], "log": "u.log"}]
                 plan = [{"name": "unit", "junit": ".work/junit/*.xml", "light": True,
                          "rerun": f'"{sys.executable}" -I run.py {{id}}'}]
-                got = gate.old_reds(parts, plan, {**self.config, "main": str(root), "name": "pc"}, logs, sha, 60, 0)
+                got = gate_base.old_reds(parts, plan, {**self.config, "main": str(root), "name": "pc"}, logs, sha, 60, 0)
                 self.assertEqual(got, {"base": base, "reds": 1, "old": int(moved), "faults": []})
                 self.assertFalse((root / ".work" / "ci" / "src" / f"{base[:8]}-base-{sha[:8]}").exists())
-                lines = gate.details({"parts": parts, "base_run": got})
+                lines = gate_reds.details({"parts": parts, "base_run": got})
                 self.assertIn(f"  BASE {base[:8]}: 1 NEW red(s) run there alone, {int(moved)} old", lines)
                 if moved:
-                    self.assertEqual((parts[0]["new"], gate.part_text(parts[0])), ([], "unit 0/1 (known 0, old 1, new 0)"))
+                    self.assertEqual((parts[0]["new"], gate_reds.part_text(parts[0])),
+                                     ([], "unit 0/1 (known 0, old 1, new 0)"))
                     listing = parts[0]["old"][0]["listing"]
                     self.assertEqual({k: listing["entry"][k] for k in ("part", "test", "at", "kind", "machines")},
                                      {"part": "unit", "test": "x::a", "at": "x.py:3", "kind": "red", "machines": ["pc"]})
@@ -989,8 +1001,8 @@ class OldReds(Base):
         repo = Repo(self.main)
         sha = repo.commit("only", {"x.py": "x"})
         item = {"id": "x::a", "at": "x.py:3", "alone_s": 1}
-        got = gate.old_reds([{"name": "unit", "new": [item]}], [{"name": "unit", "rerun": "r", "junit": "j"}],
-                            self.config, self.main, sha, 60, 0)
+        got = gate_base.old_reds([{"name": "unit", "new": [item]}], [{"name": "unit", "rerun": "r", "junit": "j"}],
+                                 self.config, self.main, sha, 60, 0)
         self.assertEqual(got, {"why": f"no base under {sha[:8]}"})
 
 
@@ -1013,7 +1025,7 @@ class TryOf(Base):
                 if where:
                     (specs / where).parent.mkdir(parents=True, exist_ok=True)
                     (specs / where).write_text(f"# b1\n\n{text}\n", encoding="utf-8")
-                self.assertEqual(gate.try_of("b1", tree, self.main), want)
+                self.assertEqual(gate_ship.try_of("b1", tree, self.main), want)
 
 
 class MissingSetting(Base):
@@ -1022,7 +1034,8 @@ class MissingSetting(Base):
     def test_each_missing_setting_names_its_fix(self):
         import autodeploy
         logs = self.main / ".work" / "ci" / "x"
-        part = lambda: gate.run_part({"name": "unit", "cmd": " "}, {**self.config, "name": "pc"}, self.main, logs, "a" * 40)
+        part = lambda: gate_part.run_part({"name": "unit", "cmd": " "}, {**self.config, "name": "pc"}, self.main, logs,
+                                          "a" * 40)
         for name, got, want in (("a part's cmd", lambda: part()["error"], "no cmd in tools/ci/ci.json"),
                                 ("ship.deploy", lambda: autodeploy.off({"autodeploy": True, "ship": {"deploy": ""}}),
                                  "no ship.deploy in tools/ci/ci.json")):
@@ -1034,24 +1047,24 @@ class Commands(unittest.TestCase):
     def test_printable_on_a_cp1252_console(self):
         class Cp1252:
             encoding = "cp1252"
-        self.assertEqual(gate.printable("GREEN → ✓ café", Cp1252()), "GREEN ? ? café")
+        self.assertEqual(lock.printable("GREEN → ✓ café", Cp1252()), "GREEN ? ? café")
 
     def test_docker_tmpdir_and_bounded_ssh(self):
-        args, _, _ = gate.command({"docker": True}, {"docker": {}}, Path("tree"), "make test")
+        args, _, _ = core.command({"docker": True}, {"docker": {}}, Path("tree"), "make test")
         self.assertEqual(args[args.index("TMPDIR=/tmp") - 1], "-e")
         self.assertLess(args.index("TMPDIR=/tmp"), args.index("ci"))  # a `run` option: before the service
-        args, _, _ = gate.command({"remote": True}, {"remote": {"ssh": "box"}, "_sha": "a" * 40}, Path("tree"), "make")
+        args, _, _ = core.command({"remote": True}, {"remote": {"ssh": "box"}, "_sha": "a" * 40}, Path("tree"), "make")
         self.assertIn("BatchMode=yes", args)
         self.assertIn("ConnectTimeout=20", args)
         self.assertLess(args.index("ConnectTimeout=20"), args.index("box"))
 
     def test_git_over_ssh_is_bounded(self):
-        cmd = gate.git_env({"PATH": "x"})["GIT_SSH_COMMAND"]
+        cmd = core.git_env({"PATH": "x"})["GIT_SSH_COMMAND"]
         self.assertTrue(cmd.startswith("ssh ") and "BatchMode=yes" in cmd and "ConnectTimeout=20" in cmd)
-        self.assertEqual(gate.git_env({"GIT_SSH_COMMAND": "mine"})["GIT_SSH_COMMAND"], "mine")
+        self.assertEqual(core.git_env({"GIT_SSH_COMMAND": "mine"})["GIT_SSH_COMMAND"], "mine")
         calls = {}
         step = lambda name, args, **kw: calls.setdefault(name, kw) and ""
-        self.assertEqual(gate.remote_ff({"remote": {"git": "box:repo", "ssh": "box"}}, step, "abcd1234"), "ok")
+        self.assertEqual(gate_ship.remote_ff({"remote": {"git": "box:repo", "ssh": "box"}}, step, "abcd1234"), "ok")
         self.assertIn("GIT_SSH_COMMAND", calls["remote-push"]["env"])
 
 
@@ -1059,33 +1072,33 @@ class Locks(Base):
     def test_drop_if_keeps_a_hold_taken_since(self):
         path = self.main / "x.lock"
         path.write_text("new 2", encoding="utf-8")
-        self.assertFalse(gate.drop_if(path, "old 1"))
-        self.assertEqual(gate.hold_text(path), "new 2")
-        self.assertTrue(gate.drop_if(path, "new 2"))
+        self.assertFalse(lock.drop_if(path, "old 1"))
+        self.assertEqual(lock.hold_text(path), "new 2")
+        self.assertTrue(lock.drop_if(path, "new 2"))
         self.assertFalse(path.exists())
         self.assertEqual([p.name for p in self.main.iterdir()], [])
 
     def test_stale_lock_taken_over_and_release_frees_only_its_own(self):
-        lock = gate.Lock(self.config, ["e2e"], "gate-aaaa", tag="e2e")
-        path = lock.paths[0]
+        held = lock.Lock(self.config, ["e2e"], "gate-aaaa", tag="e2e")
+        path = held.paths[0]
         path.write_text("old 1", encoding="utf-8")  # one format on every OS (lock.py)
         os.utime(path, (time.time() - 3600 * 2,) * 2)
-        self.assertIsNone(lock.take(time.monotonic() + 1))
-        self.assertTrue(gate.hold_text(path).startswith("gate-aaaa"))
-        lock.stop.set()
+        self.assertIsNone(held.take(time.monotonic() + 1))
+        self.assertTrue(lock.hold_text(path).startswith("gate-aaaa"))
+        held.stop.set()
         path.write_text("other 3", encoding="utf-8")
-        lock.release()
-        self.assertEqual(gate.hold_text(path), "other 3")
+        held.release()
+        self.assertEqual(lock.hold_text(path), "other 3")
 
     def test_full_gate_takes_any_free_stack(self):
         self.config.update({"parts": [{"name": "e2e", "lock": ["e2e", "e2e2"], "paths": ["*"]}]})
-        keep = gate.changed_files, gate.merge_base
-        gate.changed_files, gate.merge_base = (lambda sha, since: ["a.py"]), (lambda sha, base: "e" * 40)
+        keep = core.changed_files, core.merge_base
+        core.changed_files, core.merge_base = (lambda sha, since: ["a.py"]), (lambda sha, base: "e" * 40)
         try:
             full = gate.build_plan(self.config, "f" * 40, "origin/main", None, None)
             pinned = gate.build_plan(self.config, "f" * 40, "origin/main", None, None, stack=2)
         finally:
-            gate.changed_files, gate.merge_base = keep
+            core.changed_files, core.merge_base = keep
         self.assertIn("since eeeeeeee (origin/main)", gate.describe(full).splitlines()[0])
         self.assertEqual(full["parts"][0]["try_locks"], ["e2e", "e2e2"])
         self.assertEqual(pinned["parts"][0]["try_locks"], ["e2e2"])
@@ -1097,8 +1110,8 @@ class History(Base):
                       "new": [{"id": "a::opens", "name": "opens the menu", "file": "e2e/a.spec.ts"}]}]}
 
     def test_each_run_appends_its_lines_under_one_header(self):
-        gate.history(self.config, self.RUN)
-        gate.history(self.config, self.RUN)
+        gate_history.history(self.config, self.RUN)
+        gate_history.history(self.config, self.RUN)
         text = (self.main / ".work" / "log" / "gate.md").read_text(encoding="utf-8")
         self.assertEqual(text.count("# Gate runs"), 1)
         self.assertEqual(text.count(" GATE verdict=NEW-RED sha=c389b513 mode=full seconds=241 new=1 flaky=0"), 2)
@@ -1109,8 +1122,8 @@ class History(Base):
         (self.main / ".work" / "log").write_text("a file where the folder goes", encoding="utf-8")
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
-            gate.history(self.config, self.RUN)
-            gate.history({}, self.RUN)
+            gate_history.history(self.config, self.RUN)
+            gate_history.history({}, self.RUN)
         self.assertEqual(err.getvalue().count("gate history not written"), 2)
 
 
@@ -1124,19 +1137,19 @@ class Run(unittest.TestCase):
             child = f"import os, time; open({str(pid)!r}, 'w').write(str(os.getpid())); time.sleep(60)"
             parent = f"import subprocess, sys, time; subprocess.Popen([sys.executable, '-c', {child!r}]); time.sleep(60)"
             started = time.monotonic()
-            done = gate.run([sys.executable, "-c", parent], timeout=3)
+            done = core.run([sys.executable, "-c", parent], timeout=3)
             self.assertEqual((done.returncode, done.stderr), (-9, "timed out"))
             self.assertLess(time.monotonic() - started, 20)
             for _ in range(50):
-                if not gate.alive(int(pid.read_text())):
+                if not core.alive(int(pid.read_text())):
                     break
                 time.sleep(0.1)
-            self.assertFalse(gate.alive(int(pid.read_text())))
+            self.assertFalse(core.alive(int(pid.read_text())))
 
     def test_an_empty_stdin_never_waits(self):
         import subprocess
         import sys
-        done = gate.run([sys.executable, "-c", "import sys; print(len(sys.stdin.read()))"], timeout=20,
+        done = core.run([sys.executable, "-c", "import sys; print(len(sys.stdin.read()))"], timeout=20,
                         stdin=subprocess.DEVNULL)
         self.assertEqual((done.returncode, done.stdout.strip()), (0, "0"))
 
@@ -1145,10 +1158,10 @@ class ThisOs(unittest.TestCase):
     """The calls that branch by OS, run on the OS the suite runs on (Windows, macOS, Linux)."""
 
     def test_the_cpu_load_is_a_percent(self):
-        self.assertTrue(0 <= gate.cpu_percent(0.2) <= 100)
+        self.assertTrue(0 <= core.cpu_percent(0.2) <= 100)
 
     def test_the_process_list_holds_this_interpreter(self):
-        self.assertTrue(any("python" in name for name in gate.processes()), sorted(gate.processes())[:20])
+        self.assertTrue(any("python" in name for name in core.processes()), sorted(core.processes())[:20])
 
     def test_a_spawned_command_runs_on_after_the_call(self):
         sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -1198,9 +1211,9 @@ class ShipTry(unittest.TestCase):
         for name, spec, report, want in self.CASES:
             with self.subTest(name), tempfile.TemporaryDirectory() as tmp:
                 origin, tree = Path(tmp) / "origin.git", Path(tmp) / "tree"
-                g = lambda *a: gate.git(*a, cwd=tree)  # noqa: E731
-                gate.git("init", "-q", "--bare", "-b", "main", str(origin), cwd=tmp)
-                gate.git("clone", "-q", str(origin), str(tree), cwd=tmp)
+                g = lambda *a: core.git(*a, cwd=tree)  # noqa: E731
+                core.git("init", "-q", "--bare", "-b", "main", str(origin), cwd=tmp)
+                core.git("clone", "-q", str(origin), str(tree), cwd=tmp)
                 for rel, text in [("tools/work/cause.py", (tools / "work/cause.py").read_text(encoding="utf-8")),
                                   ("tools/kmap/kmap_parse.py", (tools / "kmap/kmap_parse.py").read_text(encoding="utf-8")),
                                   ("tools/work/merge-log.py", "# the step's tool: a dry run never runs it\n"),
@@ -1226,15 +1239,15 @@ class ShipTry(unittest.TestCase):
                 out = io.StringIO()
                 sys.modules.pop("cause", None)  # the tree's own cause.py, as a ship imports it
                 with contextlib.redirect_stdout(out):
-                    line = gate.ship(sha, a, config)
+                    line = gate_ship.ship(sha, a, config)
                 self.assertIn(want, out.getvalue() + line, line)
 
     def test_old_reds_ship_only_judged_where_origin_main_meets_the_sha(self):
         with tempfile.TemporaryDirectory() as tmp:
             origin, tree = Path(tmp) / "origin.git", Path(tmp) / "tree"
-            g = lambda *a: gate.git(*a, cwd=tree)  # noqa: E731
-            gate.git("init", "-q", "--bare", "-b", "main", str(origin), cwd=tmp)
-            gate.git("clone", "-q", str(origin), str(tree), cwd=tmp)
+            g = lambda *a: core.git(*a, cwd=tree)  # noqa: E731
+            core.git("init", "-q", "--bare", "-b", "main", str(origin), cwd=tmp)
+            core.git("clone", "-q", str(origin), str(tree), cwd=tmp)
             g("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "start")
             g("push", "-q", "origin", "HEAD:main")
             shipped = g("rev-parse", "HEAD")
@@ -1252,7 +1265,8 @@ class ShipTry(unittest.TestCase):
                         {"sha": sha, "verdict": "KNOWN-RED", "mode": "auto", "old_base": old_base,
                          "parts": [{"name": "unit", "old": [{"id": "x::a"}]}]}), encoding="utf-8")
                     with contextlib.redirect_stdout(io.StringIO()):
-                        line = gate.ship(sha, a, {"main": str(tree), "docs_only": ["docs/*"], "ship": {"tree": str(tree)}})
+                        line = gate_ship.ship(sha, a, {"main": str(tree), "docs_only": ["docs/*"],
+                                                       "ship": {"tree": str(tree)}})
                     self.assertIn(want, line)
 
     def test_no_remote_refuses_with_its_fix_and_changes_nothing(self):
@@ -1260,7 +1274,7 @@ class ShipTry(unittest.TestCase):
             with self.subTest(dry_run=dry), tempfile.TemporaryDirectory() as tmp:
                 tree = Path(tmp) / "tree"
                 tree.mkdir()
-                g = lambda *a: gate.git(*a, cwd=tree)  # noqa: E731
+                g = lambda *a: core.git(*a, cwd=tree)  # noqa: E731
                 g("init", "-q", "-b", "main")
                 (tree / "a.txt").write_text("a\n", encoding="utf-8")
                 g("add", "a.txt")
@@ -1272,7 +1286,7 @@ class ShipTry(unittest.TestCase):
                 a = type("A", (), {"batch": "x", "dry_run": dry, "what": "w", "up": None, "from_": None, "try_": "t",
                                    "no_roadmap": False})()
                 before = g("status", "--porcelain")
-                line = gate.ship(sha, a, {"main": str(tree), "docs_only": ["docs/*"], "ship": {"tree": str(tree)}})
+                line = gate_ship.ship(sha, a, {"main": str(tree), "docs_only": ["docs/*"], "ship": {"tree": str(tree)}})
                 self.assertIn(f"SHIP {sha[:8]} NO REMOTE", line)
                 self.assertIn("`git remote add origin <url>`", line)
                 self.assertEqual((g("rev-parse", "HEAD"), g("status", "--porcelain")), (sha, before))

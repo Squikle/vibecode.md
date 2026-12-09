@@ -42,6 +42,11 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### Changed or broken
 
+- **`gate.py` split into 8 files** (it was 2,003 lines): `gate.py` keeps the command (`build_plan`, `describe`,
+  `do_run`, `main`); `gate_core.py`, `gate_slots.py`, `gate_part.py`, `gate_base.py`, `gate_reds.py`,
+  `gate_history.py` and `gate_ship.py` hold the rest, each at most 400 lines, each function at most 80. Behaviour is
+  unchanged. A test or tool that replaced `gate.<name>` now replaces it on the file that holds it (`test_gate.py`
+  gets them from `sys.modules`); `autodeploy.py`, `vault_now.py` and `merge_gate.py` import `gate_core`.
 - **`gate.py wait <sha> [--only]`:** silent while a gate of the sha lives, then its lines (at most 15) and its exit,
   one call instead of a sleep loop; `DEAD`/`NONE` exit 1. The `RUNNING` refusal of a second `run` names it.
 - **Old reds** (`gate.py`): up to 3 NEW reds run alone 2 times at the base; red there at the same `at` with the same
@@ -149,8 +154,11 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 9. Merge `docs/HANDOVER.md` steps 4 and 5 and the head of `docs/DECISIONS.md`. Team: merge step 2 and 5 of
    `docs/workflow/integrator-brief.md`, `docs/workflow/lane-more.md` section 4, `docs/workflow/coordinator-more.md`
    ("Decision numbers") and `tools/work/flow-templates/resume.md`.
-10. Merge `tools/ci/gate.py` and `tools/ci/lock.py` together (`gate.py` imports `STOP_AT`, `Stopped`, `check_stop`
-    from `lock.py`; one alone fails with `ImportError`), with `tools/ci/tests/test_gate.py` and `tools/ci/README.md`.
+10. Take `tools/ci/gate.py`, its 7 new `tools/ci/gate_*.py` files and `tools/ci/lock.py` together (`gate.py` imports
+    the `gate_*.py` files, they import `lock.py`; one alone fails with `ImportError`), with `tools/ci/autodeploy.py`,
+    `tools/vault/vault_now.py`, `tools/work/merge_gate.py` (they import `gate_core.py` now),
+    `tools/vault/tests/test_vault_log.py`, `tools/ci/tests/test_gate.py` and `tools/ci/README.md`. A change you made to
+    the old `gate.py`: carry it into the file that now holds its function (`tools/ci/README.md` lists them).
     `tools/ci/ci.json`: add `gate_slots`, `gate_wait_minutes`, `precheck`, `precheck_minutes` if you want them shown
     (missing keys take the defaults). Copy `docs/workflow/tools.md`. The same `gate.py` brings `wait` and the `NO REMOTE`
     refusal of `ship`.
