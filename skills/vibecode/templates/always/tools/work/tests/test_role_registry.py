@@ -176,7 +176,7 @@ class Rules(unittest.TestCase):
         """Every banned git subcommand goes through `git_deny`, which writes both forms (`git <v>`, `git -C <p> <v>`)."""
         for name in FILES:
             a = REG["roles"][name]["agent"]
-            self.assertFalse([p for p, _ in a.get("shell_deny", []) if "git " in p], name)
+            self.assertFalse([r[0] for r in a.get("shell_deny", []) if "git " in r[0]], name)
             for verb in a.get("git_deny", []):
                 v = verb.replace("*", "x")
                 self.assertEqual(shell(name, f"git -C C:/w {v} y"), {"deny"}, (name, verb))
@@ -324,8 +324,11 @@ class Rules(unittest.TestCase):
         """A command with no `agent:` runs in the calling session on the command's model (`/ask` switched a
         coordinator's own session to the small model): a subagent role's command names its agent and `subtask: true`;
         a primary role's command makes the session it is typed in that role (its agent: colour, permissions), so it
-        names its agent with no `subtask:`."""
+        names its agent with no `subtask:`. A role this checkout lacks (solo: no lane brief, so no builder agent; its
+        `/builder` runs in the owner's own session) is skipped."""
         for role, r in REG["roles"].items():
+            if not roles.present(TREE, r):
+                continue
             for c in r.get("commands", []):
                 p = TREE / ".opencode" / "commands" / f"{c}.md"
                 if not p.is_file():
@@ -360,9 +363,15 @@ class Rules(unittest.TestCase):
                 self.assertIn(f'\ncolor: "{colours[role]}"\n', head + "\n")
 
     def test_only_the_helper_has_a_shell_allowlist(self):
+        """Only the helper refuses every command first; another role's allow reopens a delete its own deny closed (the
+        coordinator: one file under `.work/` or the OS temp folder)."""
         for name in FILES:
-            allows = [res for act, res, eff in rules_of(name) if act == "shell" and eff == "allow"]
-            self.assertEqual(bool(allows), name == "helper", (name, allows))
+            rules = [(res, eff) for act, res, eff in rules_of(name) if act == "shell"]
+            self.assertEqual(("*", "deny") in rules, name == "helper", name)
+            allows = [res for res, eff in rules if eff == "allow"]
+            if name != "helper":
+                self.assertTrue(all(r.split(" ")[0] in ("Remove-Item", "rm") for r in allows), (name, allows))
+                self.assertEqual(bool(allows), name == "coordinator", (name, allows))
 
     def test_the_spawned_briefs_point_at_helper(self):
         for role in present("builder", "reviewer", "integrator"):
@@ -404,17 +413,17 @@ class Rules(unittest.TestCase):
             self.assertEqual(decide("reviewer", "edit", "C:/p/x-wt/y/.opencode/agents/reviewer.md"), "deny")
 
 
-def week_db(path, usd):
+def week_db(path, usd, agent="builder"):
     name = role_data.main_work(ROOT).parent.name  # what `projects.folder` takes as this project by default
     db = sqlite3.connect(path)
     db.executescript("create table session_v2 (id text, agent text, title text, directory text, time_created integer,"
                      " time_updated integer, model text, cost real);"
                      "create table session_message (id text, session_id text, type text, seq integer, data text);")
     now = int(time.time() * 1000)
-    db.execute("insert into session_v2 values ('s1', 'builder', 'X', ?, ?, ?, '{\"providerID\":\"anthropic\"}', ?)",
-               (f"C:/p/{name}-wt/x", now, now, usd))
-    db.execute("insert into session_v2 values ('s2', 'builder', 'Y', 'D:/elsewhere', ?, ?,"
-               " '{\"providerID\":\"anthropic\"}', 999)", (now, now))  # another project's: never counted
+    db.execute("insert into session_v2 values ('s1', ?, 'X', ?, ?, ?, '{\"providerID\":\"anthropic\"}', ?)",
+               (agent, f"C:/p/{name}-wt/x", now, now, usd))
+    db.execute("insert into session_v2 values ('s2', ?, 'Y', 'D:/elsewhere', ?, ?,"
+               " '{\"providerID\":\"anthropic\"}', 999)", (agent, now, now))  # another project's: never counted
     db.commit()
     db.close()
     return path
@@ -532,10 +541,12 @@ class Cli(unittest.TestCase):
 
     def test_may_names_the_agent_and_warns_after_a_credit_failure(self):
         """A resume keeps its own agent, so `may` names the one a fresh spawn takes; one credit failure fails every
-        session on that provider, so a role on it gets a warning until a reply there runs again."""
+        session on that provider, so a role on it gets a warning until a reply there runs again. The lane role is one
+        this tree has an agent for (solo: the reviewer)."""
+        lane = present("builder", "reviewer")[0]
         self.roles("set", "researcher", "model=paid/m-1", "mode=on")
-        self.roles("set", "builder", "model=other/m-2")
-        for replies, role, warned in (([True], "researcher", True), ([True], "builder", False),
+        self.roles("set", lane, "model=other/m-2")
+        for replies, role, warned in (([True], "researcher", True), ([True], lane, False),
                                       ([True, False], "researcher", False), ([], "researcher", False)):
             db = self.tmp / f"c{len(replies)}{role}.db"
             c = sqlite3.connect(db)
@@ -552,24 +563,25 @@ class Cli(unittest.TestCase):
             c.close()
             rc, out = self.roles("--db", str(db), "may", role)
             self.assertEqual(rc, 0, out)
-            self.assertIn("agent: builder" if role == "builder" else "agent: general (no project agent file)", out)
+            self.assertIn(f"agent: {lane}" if role == lane else "agent: general (no project agent file)", out)
             self.assertEqual("failed on credits" in out, warned, (replies, role, out))
 
     def test_a_spent_budget_warns_and_blocks_on_word(self):
-        spent = ["--db", str(week_db(self.tmp / "w.db", 12.5))]
-        self.roles("set", "builder", "mode=on", "budget.week=10")
+        lane = present("builder", "reviewer")[0]  # a lane role this tree has an agent for (solo: the reviewer)
+        spent = ["--db", str(week_db(self.tmp / "w.db", 12.5, lane))]
+        self.roles("set", lane, "mode=on", "budget.week=10")
         self.assertEqual(json.loads(Path(self.reg).read_text(encoding="utf-8"))["budget_mode"], "warn")
-        rc, out = self.roles(*spent, "may", "builder")
+        rc, out = self.roles(*spent, "may", lane)
         self.assertEqual(rc, 0, out)
         self.assertNotIn("uncalibrated", out)  # set budget.week: the owner's own number
-        self.assertIn("over budget: builder $12.50 of $10/week (API $12.50, list $0.00, 1 runs)", out)
-        self.assertIn("over budget: builder $12.50",
+        self.assertIn(f"over budget: {lane} $12.50 of $10/week (API $12.50, list $0.00, 1 runs)", out)
+        self.assertIn(f"over budget: {lane} $12.50",
                       (self.tree / ".work" / "telemetry" / "budget.log").read_text(encoding="utf-8"))
         self.assertEqual(self.roles("budget", "block")[0], 0)
-        rc, out = self.roles(*spent, "may", "builder")
+        rc, out = self.roles(*spent, "may", lane)
         self.assertTrue(rc == 1 and "ask the owner" in out, out)
-        self.roles("set", "builder", "budget.week=100")
-        self.assertEqual(self.roles(*spent, "may", "builder")[0], 0)
+        self.roles("set", lane, "budget.week=100")
+        self.assertEqual(self.roles(*spent, "may", lane)[0], 0)
         rc, out = self.roles(*spent, "show")
         self.assertIn("| 1 | 12 | 0 |", out)  # s2 (another project's, $999) is not counted
 

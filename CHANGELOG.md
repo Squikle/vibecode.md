@@ -72,6 +72,12 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   come unasked, then the message's ask in the same turn, never "ready, what next?". The global coordinator agent's
   Start is 4 steps: where it is (a set-up project, `.vibecode/<part>/`, nothing), setting the kit up itself by the
   skill `vibecode` when nothing is there, the start reads, then the first message. Test: `test_first_message.py`.
+- **The coordinator deletes no file outside `.work/` and the OS temp folder** (live runs, 2026-12-09: it wiped the kit
+  it had deployed with `Remove-Item -Recurse`, then removed `.gitattributes`, `.gitignore`, `AGENTS.md` one by one).
+  Its agents (global, solo, team) refuse `Remove-Item`, `rm`, `del`, `erase`, `rmdir`, `git rm`, `::Delete(` and every
+  recursive delete; `Remove-Item`/`rm` of one path under `.work/` or the temp folder runs. A `shell_deny` entry takes a
+  3rd item, `"allow"`. Edits: Markdown, `docs/` and `.work/` only. Upgrade: merge the `coordinator` entry of
+  `tools/work/roles.json` and `roles.py`'s `shell_deny` line, then `python3 -I -X utf8 tools/work/roles.py gen`.
 - **What OpenCode loads is now tested, not assumed** (`scripts/tests/test_opencode_load.py`, the installed `opencode`,
   skipped without it). Measured on OpenCode 2.4.1: started in the tree (a root install, or in `.vibecode/<part>/`),
   it lists every agent and loads every plugin; started at the top of a repository with parts, none of the part's.
