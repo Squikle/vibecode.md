@@ -75,18 +75,18 @@ ALLOWED = {
     "T/always/dot-opencode/commands/digest.md": 1,  # time windows
     "T/always/tools/work/doubt.py": 4,
     "T/always/tools/work/friction.py": 15,
-    "T/always/tools/work/role-telemetry.py": 2,
     "T/always/tools/work/role_data.py": 2,
     "T/always/tools/work/roles.json": 33,
     "T/always/tools/work/row_ledger.py": 4,
-    "T/always/tools/work/telemetry_sessions.py": 3,
+    "T/always/tools/work/telemetry_rules.py": 5,  # the shell words its rules sort calls by (pwsh, findstr.exe, Get-Content)
+    "T/always/tools/work/telemetry_sessions.py": 4,  # the shell words it counts (Select-String, Set-Content), a strftime
     "T/always/tools/work/tests/test_coord_audit.py": 10,
     "T/always/tools/work/tests/test_doubt.py": 10,
     "T/always/tools/work/tests/test_friction.py": 25,
     "T/always/tools/work/tests/test_integrate_vault.py": 1,
     "T/always/tools/work/tests/test_opencode_calls.py": 3,
     "T/always/tools/work/tests/test_role_registry.py": 47,
-    "T/always/tools/work/tests/test_role_telemetry.py": 7,
+    "T/always/tools/work/tests/test_role_telemetry.py": 47,  # sessions' real commands it sorts: pwsh words, C:/ paths
     "T/always/tools/work/tests/test_role_value.py": 10,
     "T/always/tools/work/tokens-since.py": 2,
     "T/opencode-global/pacer.md": 2,

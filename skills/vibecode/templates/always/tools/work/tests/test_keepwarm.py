@@ -121,13 +121,13 @@ class KeepWarm(unittest.TestCase):
         self.assertTrue(local[0].startswith("ping "), local)
 
 
-HOME = f"C:/w/{NAME}"
+HOME = f"/w/{NAME}"
 ROLE_SESSIONS = {  # id: (agent, title, directory, archived, idle min of the last turn or None)
     "p-old": ("product", "PROD old pass", HOME, False, 90),
-    "p-new": ("general", "PROD pass 3", f"C:/w/{NAME}-wt/main", False, 4),
+    "p-new": ("general", "PROD pass 3", f"/w/{NAME}-wt/main", False, 4),
     "p-quiet": ("product", "PROD no turn yet", HOME, False, None),
     "p-gone": ("product", "PROD archived", HOME, True, 2),
-    "p-other": ("product", "PROD of another project", "C:/w/Other", False, 1),
+    "p-other": ("product", "PROD of another project", "/w/Other", False, 1),
     "a-one": ("general", "ARCH fit 319", HOME, False, 30),
 }
 
