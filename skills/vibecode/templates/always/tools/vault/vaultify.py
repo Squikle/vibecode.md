@@ -14,7 +14,8 @@ rewritten only when its bytes change (the `rev:` line and the hub's build time a
 docs by a 3-way merge, or is a conflict: left as it is, parked, counted, shown at the hub's top and in the alert.
 Parsed shapes are the template's: the tables of BACKLOG, DECISIONS and QUESTIONS, MERGES' `### date · batch · sha`
 entries, and `docs/specs/**/<id>.md`. A row of a parsed doc that fits no shape is a miss (`miss:` lines on stderr):
-the librarian fixes the row or this script. Prints one JSON line (`written`, `merged`, `conflicts`, `deleted`, `misses`,
+the librarian fixes the row or this script. A wikilink that names nothing is `dangling` (`vault_links.py`; `dangling:`
+lines, never the exit code). Prints one JSON line (`written`, `merged`, `conflicts`, `deleted`, `misses`, `dangling`,
 ...); exit 1 when misses or conflicts > 0, 2 on bad arguments. `tools/ci/gate.py ship` and `tools/vault/hook.py` run it.
 Logs (`--logs <file or folder>`, repeatable): one line per event, `- YYYY-MM-DD [hh:mm] [TYPE] text key=value`, each a
 note under `log/<log>/` with its fields as properties (README "Logs"). The committed ones, `docs/log/**/*.md`, are read
@@ -35,6 +36,7 @@ HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))              # `python3 -I` leaves the script's folder off sys.path
 import vault_git  # noqa: E402
+import vault_links  # noqa: E402
 from vault_logs import LOCAL_LOGS, LOG_KEEP, log_files, notes as log_notes, parse_log, slug  # noqa: E402,F401
 from vault_merge import NO_WINDOW, Sync, alert, alert_path, callout, h12, resolve as take_back, stable   # noqa: E402,F401
 from vault_source import default_rev, git, main_tree, source_tree  # noqa: E402,F401
@@ -299,6 +301,7 @@ def main(argv=None) -> int:
             source_tree(a.repo, rev, tmp)
         b = Build(root, rev, local, home)
         b.run()
+    lost = vault_links.dangling(b.out)
     sync = Sync(vault)
     tidied = tidy(vault)
     for rel, data in b.out.items():
@@ -315,12 +318,14 @@ def main(argv=None) -> int:
     meshed = mesh(a.repo, rev, vault) if a.mesh == "on" or a.mesh == "auto" and not a.src else None
     if use_git:
         snaps.append(vault_git.done(vault, f"build {rev}"))
-    for kind, items in (("miss", b.miss), ("conflict", sync.conflicts), ("log-miss", b.log_miss), ("tidy", tidied)):
+    for kind, items in (("miss", b.miss), ("dangling", lost), ("conflict", sync.conflicts), ("log-miss", b.log_miss),
+                        ("tidy", tidied)):
         for x in items[:8]:
             print(f"{kind}: {x}", file=sys.stderr)
     print(json.dumps({"rev": rev, "skipped": False, "seconds": round(time.perf_counter() - t0, 2), "files": len(b.out),
                       "written": sync.written, "merged": sync.merged, "conflicts": len(sync.conflicts),
-                      "deleted": sync.deleted, "moved": len(tidied), "misses": len(b.miss), "batches": len(b.batches),
+                      "deleted": sync.deleted, "moved": len(tidied), "misses": len(b.miss), "dangling": len(lost),
+                      "batches": len(b.batches),
                       "log_events": sum(b.log_count.values()), "log_misses": len(b.log_miss),
                       **({"git": snaps} if use_git else {}), **({"mesh": meshed} if meshed else {})}))
     return 1 if b.miss or sync.conflicts else 0
