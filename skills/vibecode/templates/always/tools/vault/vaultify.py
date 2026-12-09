@@ -480,7 +480,7 @@ def main(argv=None) -> int:
     if not (vault / NOW).exists():
         (vault / NOW).write_text(NOW_STUB, encoding="utf-8")
     state.write_text(json.dumps({"rev": rev, "tool": tool, "logs": logs}) + "\n", encoding="utf-8")
-    alert(vault, rev, sync.conflicts, b.miss)
+    alert(vault, rev, sync.conflicts, b.miss, sync.clashes)
     meshed = mesh(a.repo, rev, vault) if a.mesh == "on" or a.mesh == "auto" and not a.src else None
     for kind, items in (("miss", b.miss), ("conflict", sync.conflicts), ("log-miss", b.log_miss)):
         for x in items[:8]:

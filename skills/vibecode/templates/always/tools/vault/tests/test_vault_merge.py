@@ -4,12 +4,13 @@ the new version in `.vaultify/conflicts/`, exits 1, writes `vault-alert.json` ne
 hub; `--resolve` takes a hand-merged file back; an edited file with no base is a conflict; an old vault seeds its base.
 
 python3 -I -X utf8 -m unittest discover -s tools/vault/tests      (stdlib only; needs git on PATH)"""
-import io, json, shutil, sys, tempfile, unittest
+import copy, io, json, shutil, sys, tempfile, unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import vaultify  # noqa: E402
+import vault_yaml as Y  # noqa: E402
 
 FILES = {
     "AGENTS.md": "# Agents\n\nRead the docs.\n",
@@ -197,6 +198,60 @@ class Merge(unittest.TestCase):
         code, out = self.build()
         self.assertEqual((code, out["conflicts"]), (0, 0))
         self.assertTrue(self.note.is_file())                                            # your own file now: never deleted
+
+
+class Base(Merge):
+    """A `*.base` merges by meaning (`vault_yaml.py`): Obsidian's rewrite is no edit; a key both sides changed is named."""
+    REL = "Batches.base"
+
+    def tree(self, p):
+        return Y.load(p.read_text(encoding="utf-8"))
+
+    def test_obsidians_rewrite_is_no_edit_and_your_view_stays_while_the_docs_come_in(self):
+        self.build()
+        p, bp = self.vault / self.REL, self.vault / ".vaultify/base" / self.REL
+        yours = self.tree(p)
+        p.write_bytes(Y.dump(yours).replace("property: note.status", "property: 'note.status'").encode("utf-8"))  # same data, new bytes
+        self.assertEqual(self.build()[0], 0)
+        self.assertEqual(self.tree(p), yours)
+        old = copy.deepcopy(yours)
+        old["views"][0]["order"].remove("note.waits_on")                      # the docs added a column since
+        yours["views"][1]["groupBy"]["property"] = "note.title"               # you regrouped a view
+        p.write_bytes(Y.dump(yours).encode("utf-8"))
+        bp.write_bytes(Y.dump(old).encode("utf-8"))
+        code, out = self.build()
+        got = self.tree(p)
+        self.assertEqual((code, out["merged"], out["conflicts"]), (0, 1, 0))
+        self.assertEqual((got["views"][1]["groupBy"]["property"], got["views"][0]["order"][-1]), ("note.title", "note.waits_on"))
+
+    def test_a_key_both_sides_changed_is_parked_and_named_in_the_alert(self):
+        self.build()
+        p, bp = self.vault / self.REL, self.vault / ".vaultify/base" / self.REL
+        yours = self.tree(p)
+        old = copy.deepcopy(yours)
+        yours["views"][1]["groupBy"]["property"] = "yours.group"
+        old["views"][1]["groupBy"]["property"] = "the.old.builds.group"
+        p.write_bytes(Y.dump(yours).encode("utf-8"))
+        bp.write_bytes(Y.dump(old).encode("utf-8"))
+        mine = p.read_bytes()
+        code, out = self.build()
+        self.assertEqual((code, out["conflicts"], p.read_bytes()), (1, 1, mine))
+        self.assertTrue((self.vault / ".vaultify/conflicts" / self.REL).is_file())
+        alert = json.loads(self.alert.read_text(encoding="utf-8"))
+        self.assertEqual(alert["clashes"], {self.REL: [".views[By status].groupBy.property"]})
+
+    def test_columns_both_sides_changed_merge_unless_both_reordered(self):
+        for cur, new, want in (
+                (["a", "b", "yours", "c"], ["a", "b", "c", "new"], ["a", "b", "yours", "c", "new"]),  # both add: both stay
+                (["a", "c"], ["a", "b", "c", "new"], ["a", "c", "new"]),                         # you drop b, the build adds
+                (["c", "a", "b"], ["a", "c", "new"], ["c", "new", "a"]),     # your order, b dropped, new after its neighbour c
+                (["a", "b", "c", "yours"], ["c", "b", "a"], ["c", "yours", "b", "a"]),          # the build's order, yours after c
+                (["b", "a", "c"], ["a", "c", "b"], None)):                                       # both reorder: a conflict
+            with self.subTest(cur=cur, new=new):
+                merged, clash = Y.merge3({"order": cur}, {"order": ["a", "b", "c"]}, {"order": new})
+                self.assertEqual((clash, merged["order"]) if want else clash, ([], want) if want else [".order"])
+        self.assertEqual(Y.load(Y.dump({"no": Y.Q("no"), "k": "no", "n": Y.Q("1"), "s": "3 Planned, can start"})),
+                         {"no": "no", "k": "no", "n": "1", "s": "3 Planned, can start"})        # YAML 1.1's `no` stays text
 
 
 if __name__ == "__main__":
