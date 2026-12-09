@@ -88,7 +88,7 @@ ALLOWED = {
     "T/opencode-global/plugins/news/tui.js": 1,
     "T/opencode-global/plugins/pacer/index.js": 1,
     "T/opencode-global/plugins/pacer/pacer.py": 8,
-    "T/opencode-global/README.md": 2,
+    "T/opencode-global/README.md": 3,  # + the reply-style copy line for pwsh
     "T/opencode-global/scripts/metrics/metrics.py": 1,
     "T/opencode-global/tests/news/core.test.js": 1,
     "T/opencode-global/tests/news/server.test.js": 2,

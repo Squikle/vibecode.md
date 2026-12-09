@@ -13,6 +13,7 @@ files), prints what to add to your configs, and **never edits `opencode.jsonc` o
 | rtk | its own install | server plugin | ~58% of `git log`, ~46% of `git status` output |
 | `plugins/pacer/` | `plugins/pacer/` | server plugin + TUI part (`/pacer`), one folder, no `cli.json` line | model calls: wake-ups in a busy session wait and go out as one call; usage paced against the plan's limits |
 | `plugins/news/` | `plugins/news/` | server plugin + TUI part (`/todo`), one folder, no `cli.json` line | your attention: what waits on you is a list with a footer count, not something to dig out of a long chat; 0 model tokens |
+| `reply-style.md` | never copied: you copy it as `AGENTS.md` (below) | your global rules for every session | replies you must dig through: the answer on line 1, `Next:` last, plain words, `Off your words:`, `UNVERIFIED`, 📌 pins |
 | `scripts/metrics/` | `scripts/metrics/` | a script for a no-model shell automation | usage questions answered from a chart page, not by an agent's reads; 0 model tokens |
 
 ## prompt-polish
@@ -114,6 +115,19 @@ upstream: https://github.com/Squikle/ctxpick (994c991); update by recopying
 A third-party command rewriter (its own license; not vendored here). Install the `rtk` binary by its own docs, then
 `rtk init -g --opencode` writes its OpenCode plugin into `plugins/`. Briefs say when to prefix `rtk` (`git log`,
 `git status`); never for `git diff`/`show` or pipes.
+
+## reply-style
+
+`reply-style.md` is a global `AGENTS.md`: how every session replies to you, in any project. `--global` never copies
+it, and nothing writes over an `AGENTS.md` you have. With none in your OpenCode config folder, copy it there (from
+the kit's folder):
+
+**Windows** (pwsh): `$d = "$HOME/.config/opencode/AGENTS.md"; if (-not (Test-Path $d)) { Copy-Item skills/vibecode/templates/opencode-global/reply-style.md $d }`
+
+**macOS** (zsh): `d=~/.config/opencode/AGENTS.md; [ -e "$d" ] || cp skills/vibecode/templates/opencode-global/reply-style.md "$d"`
+
+With one there already: paste the sections you want into it. It speaks as "me" (you); edit it to your taste. A
+project's `AGENTS.md` adds to it: its writing rules (`docs/workflow/writing.md`) and each brief's reply shape.
 
 ## The snippet
 
