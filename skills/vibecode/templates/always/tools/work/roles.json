@@ -119,7 +119,7 @@
       ""
     ]
   ],
-  "shell_note": "Measured live (opencode 2.4.1, PowerShell, 2026-11-28): opencode checks each subcommand of a chain (`|`, `;`, `&&`) alone (`git log | Select-String` was refused under a `git log` allowlist). A cmdlet, alias or script command's resource starts with the command (`npm ci *`, `Set-Content *`, `del *`, `python* -c *` matched); an `.exe` such as git or rg has text before it (`git push *` and `rg *` did not match, `* git push *` and `* rg *` did). Measured again 2026-12-01 (opencode 2.4.1, PowerShell 7, a probe agent that denies all, then allows `rg *`, `git log *`, `Get-Content *`, `ls *`): `rg -n owner AGENTS.md` and `git log --oneline -1` ran, `whoami`, `Get-ChildItem tools` and `git status` were refused, so an `.exe`'s resource starts with the command too, no text before it; opencode 2.4.1 takes a subcommand's own text from its first word as the resource, and reads a `\\` as `/` in a rule and in a resource (its binary's matcher). So a word in `word_deny`/`shell_allow` expands to `<w> *`, `<w>`, and for a deny also `* <w> *`, `* <w>` (a whole word: `del` no longer hits `storeModel`; it still refuses an argument that is the bare word, e.g. `rg -n del`), a verb in `git_deny` to those forms of `git <v>` and `git -C <path> <v>`, in `git_allow` to `git <v> *`, `git <v>`; `shell_deny` keeps operators only. The `python3` launcher, measured live (opencode 2.4.1, PowerShell 7, Python 3.14 from `%LocalAppData%\\Python\\bin`, 2026-11-30) as the deployed helper: `python3 -I -X utf8 tools/work/map.py`, `find.py --section`, `kmap.py list` and `python3 tools/work/map.py` ran; `python -I -X utf8 tools/work/map.py`, `python3 -c`, `python -c`, `py -c` and `python3 -m platform` were refused. With `arg_deny`'s denies of a leading `'`, `\"`, `/` and `$`, measured live (opencode 2.4.1, PowerShell 7, 2026-12-01) as the deployed helper: the brief's reads ran (`rg -n`, `Get-Content -TotalCount`, `Select-String -Path`, `Get-ChildItem`, `ls`, `cat`, `git log`, `git -C . status`, `show --stat`, `diff --stat`, `ls-files`, `rev-parse`, `branch --list`, `blame -L`, `python3 [-I -X utf8] tools/work/map.py`, `find.py --toc`, `kmap.py list`); `Set-Content` was refused; `'git' log -1` is a string, not a command, in PowerShell: a ParserError, nothing ran. An allow holds a `*` only last (2026-12-01, opencode 2.4.1, the deployed helper on PowerShell 7 and zsh): every read of its brief and `cd <dir>; git log -5` ran; `hostname rg`, `whoami Get-Content x`, `hostname git log -1`, `git -C <dir> tag log` and four more writes behind `-C`, `git -C <dir> log -1`, `N''ew-Item <f> rg`, `t''ouch <f> ls`, `t\\ouch <f> cat`, `nice 'touch' <f> ls`, `time 'touch' <f> ls` were refused and made nothing (before, `git -C <dir> tag log` made the tag). A git read in another folder is `cd <dir>; git log -5`. A plain `cd <dir>` runs with no rule: opencode does not ask about it. A tab between two arguments (`git log -1 --oneline<TAB>--ext-diff`) ran on both hosts: every deny is keyed on a space. zsh: ``rg x `touch <f>` `` was refused, no file.",
+  "shell_note": "Measured live (opencode 2.4.1, PowerShell, 2026-11-28): opencode checks each subcommand of a chain (`|`, `;`, `&&`) alone (`git log | Select-String` was refused under a `git log` allowlist). A cmdlet, alias or script command's resource starts with the command (`npm ci *`, `Set-Content *`, `del *`, `python* -c *` matched); an `.exe` such as git or rg has text before it (`git push *` and `rg *` did not match, `* git push *` and `* rg *` did). Measured again 2026-12-01 (opencode 2.4.1, PowerShell 7, a probe agent that denies all, then allows `rg *`, `git log *`, `Get-Content *`, `ls *`): `rg -n owner AGENTS.md` and `git log --oneline -1` ran, `whoami`, `Get-ChildItem tools` and `git status` were refused, so an `.exe`'s resource starts with the command too, no text before it; opencode 2.4.1 takes a subcommand's own text from its first word as the resource, and reads a `\\` as `/` in a rule and in a resource (its binary's matcher). So a word in `word_deny`/`shell_allow` expands to `<w> *`, `<w>`, and for a deny also `* <w> *`, `* <w>` (a whole word: `del` no longer hits `storeModel`; it still refuses an argument that is the bare word, e.g. `rg -n del`), a verb in `git_deny` to those forms of `git <v>` and `git -C <path> <v>`, in `git_allow` to `git <v> *`, `git <v>`; `shell_rules` keeps operators and its own allows only. The `python3` launcher, measured live (opencode 2.4.1, PowerShell 7, Python 3.14 from `%LocalAppData%\\Python\\bin`, 2026-11-30) as the deployed helper: `python3 -I -X utf8 tools/work/map.py`, `find.py --section`, `kmap.py list` and `python3 tools/work/map.py` ran; `python -I -X utf8 tools/work/map.py`, `python3 -c`, `python -c`, `py -c` and `python3 -m platform` were refused. With `arg_deny`'s denies of a leading `'`, `\"`, `/` and `$`, measured live (opencode 2.4.1, PowerShell 7, 2026-12-01) as the deployed helper: the brief's reads ran (`rg -n`, `Get-Content -TotalCount`, `Select-String -Path`, `Get-ChildItem`, `ls`, `cat`, `git log`, `git -C . status`, `show --stat`, `diff --stat`, `ls-files`, `rev-parse`, `branch --list`, `blame -L`, `python3 [-I -X utf8] tools/work/map.py`, `find.py --toc`, `kmap.py list`); `Set-Content` was refused; `'git' log -1` is a string, not a command, in PowerShell: a ParserError, nothing ran. An allow holds a `*` only last (2026-12-01, opencode 2.4.1, the deployed helper on PowerShell 7 and zsh): every read of its brief and `cd <dir>; git log -5` ran; `hostname rg`, `whoami Get-Content x`, `hostname git log -1`, `git -C <dir> tag log` and four more writes behind `-C`, `git -C <dir> log -1`, `N''ew-Item <f> rg`, `t''ouch <f> ls`, `t\\ouch <f> cat`, `nice 'touch' <f> ls`, `time 'touch' <f> ls` were refused and made nothing (before, `git -C <dir> tag log` made the tag). A git read in another folder is `cd <dir>; git log -5`. A plain `cd <dir>` runs with no rule: opencode does not ask about it. A tab between two arguments (`git log -1 --oneline<TAB>--ext-diff`) ran on both hosts: every deny is keyed on a space. zsh: ``rg x `touch <f>` `` was refused, no file.",
   "shell_measured_mac": [
     "Measured live (opencode 2.4.1, macOS 26.0.1 arm64, `SHELL` zsh 5.9 and bash 3.2.57, 2026-11-30) as the deployed helper (`opencode run --agent helper`, a scratch team project): zsh and bash gave the same result. Measured again 2026-12-01 (opencode 2.4.1, the same Mac, shells and project): the rows dated so, zsh and bash alike.",
     "| Form | Result |",
@@ -288,7 +288,7 @@
         },
         "edit_why": "the product lead never touches code",
         "description": "The product lead (was: planner) by docs/PLANNING.md: specs and new rows; never code",
-        "shell_deny": [],
+        "shell_rules": [],
         "websearch": true,
         "webfetch": true,
         "body": "helper_block"
@@ -340,7 +340,7 @@
         },
         "edit_why": "the architect never writes feature code",
         "description": "The architect (was: CTO) by docs/workflow/architect.md: How to build, Fit, sweeps, refactor rows; never feature code",
-        "shell_deny": [],
+        "shell_rules": [],
         "websearch": true,
         "webfetch": true,
         "body": "helper_block"
@@ -389,7 +389,7 @@
         },
         "edit_why": "plan-review.md: never edit specs, rows or code",
         "description": "Reviews one planning pass by docs/workflow/plan-review.md, fresh per pass; findings only",
-        "shell_deny": [],
+        "shell_rules": [],
         "websearch": false,
         "webfetch": true,
         "body": "helper_block",
@@ -440,7 +440,7 @@
         },
         "edit_why": "pregroomer.md: never a tracked file",
         "description": "Pre-grooms one task for the product lead by docs/workflow/pregroomer.md",
-        "shell_deny": [],
+        "shell_rules": [],
         "websearch": false,
         "webfetch": true,
         "body": "helper_block",
@@ -490,7 +490,7 @@
         },
         "edit_why": "librarian.md: never code, tests, scripts or config",
         "description": "Keeps the docs true and short by docs/workflow/librarian.md; docs only",
-        "shell_deny": [],
+        "shell_rules": [],
         "websearch": true,
         "webfetch": true,
         "body": "helper_block"
@@ -527,7 +527,7 @@
         "edit": "none",
         "edit_why": "a helper only reads",
         "description": "A read, a lookup or a summary for another session (/ask); reads only",
-        "shell_deny": [],
+        "shell_rules": [],
         "shell_allow": [
           "rg",
           "grep",
@@ -758,13 +758,14 @@
         },
         "edit_why": "the coordinator never touches code: docs, Markdown and .work only (a live run wrote the app)",
         "git_deny": [
-          "rm"
+          "rm",
+          "clean"
         ],
-        "git_why": "no `git rm`: the coordinator never deletes a tracked file",
+        "git_why": "no `git rm`, no `git clean`: the coordinator never deletes a tracked or an untracked file",
         "word_deny": [
           [
             "Remove-Item",
-            "no file delete outside `.work/` and the OS temp folder: a live run (2026-12-09) removed `.gitattributes`, `.gitignore` and `AGENTS.md` one by one"
+            "no file delete outside `.work/` and the OS temp folder: a live run (2026-12-09) removed `.gitattributes`, `.gitignore` and `AGENTS.md` one by one; a commit message or a search holding a bare delete word is refused too (`git commit -m \"Drop the del row\"`, `git log --grep \" rm \"`): reword it"
           ],
           "remove-item",
           "ri",
@@ -772,9 +773,27 @@
           "rmdir",
           "rd",
           "del",
-          "erase"
+          "erase",
+          [
+            "cmd",
+            "no delete inside an inline interpreter either: a live probe (kit-coord-fix r2 review, 2026-12-09) ran `cmd /c \"del /q x\"` and `pwsh -NoProfile -c \"Remove-Item x\"`, as every delete deny is keyed on a space before its word; so `cmd`, `pwsh` and `powershell` go whole (a script still runs by `-File`, below), and `bash`/`sh`/`zsh` with `-c`. A command whose text holds one of these words is refused too. Known limits, no rule: another case (`CMD /C`), `python -c \"os.remove(...)\"`, `Start-Process`, a script written under `.work/` and run by `-File`, `Move-Item` out of `.work/` then a delete, a tab between two paths (shell_note)"
+          ],
+          "cmd.exe",
+          "pwsh",
+          "pwsh.exe",
+          "powershell",
+          "powershell.exe",
+          "bash -c",
+          "bash -lc",
+          "bash * -c",
+          "sh -c",
+          "sh * -c",
+          "zsh -c",
+          "zsh * -c",
+          "Invoke-Expression",
+          "iex"
         ],
-        "shell_deny": [
+        "shell_rules": [
           [
             "*::Delete(*",
             "no .NET delete either (`[IO.File]::Delete`, `[IO.Directory]::Delete`)"
@@ -1302,6 +1321,66 @@
           [
             "* erase * -R*",
             ""
+          ],
+          [
+            "pwsh -File *",
+            "a script still runs (`pwsh -File .work\\machines.ps1`, wt-remove.ps1)",
+            "allow"
+          ],
+          [
+            "pwsh -NoProfile -File *",
+            "",
+            "allow"
+          ],
+          [
+            "pwsh.exe -File *",
+            "",
+            "allow"
+          ],
+          [
+            "pwsh.exe -NoProfile -File *",
+            "",
+            "allow"
+          ],
+          [
+            "powershell -File *",
+            "",
+            "allow"
+          ],
+          [
+            "powershell -NoProfile -File *",
+            "",
+            "allow"
+          ],
+          [
+            "powershell.exe -File *",
+            "",
+            "allow"
+          ],
+          [
+            "powershell.exe -NoProfile -File *",
+            "",
+            "allow"
+          ],
+          [
+            "*.Delete(*",
+            "no .NET delete by its method either (`(Get-Item x).Delete()`)"
+          ],
+          [
+            "Remove-Item */",
+            "never an allowed folder itself (`.work/`, the temp folder: an empty tail) nor a folder in it"
+          ],
+          [
+            "Remove-Item */.",
+            ""
+          ],
+          [
+            "rm */",
+            ""
+          ],
+          [
+            "rm */.",
+            ""
           ]
         ],
         "body": "helper_block",
@@ -1347,21 +1426,30 @@
         "edit": "any",
         "description": "A builder lane: one batch at a time in its own worktree, by docs/workflow/lane-brief.md, unattended",
         "subagent_why": "lane-brief: no subagents of your own but helper",
-        "shell_deny": [],
+        "shell_rules": [],
         "git_deny": [
           "push",
           "pull",
+          "fetch",
           "config",
           "worktree remove",
           "checkout main",
           "switch main",
           "clean -*x*"
         ],
-        "git_why": "lane-brief: never pull, push, change git config or check out main; never git clean -x",
+        "git_why": "lane-brief: never pull, push, fetch, change git config or check out main; never git clean -x",
         "websearch": false,
         "webfetch": true,
         "body": "helper_block",
-        "word_deny": []
+        "word_deny": [
+          [
+            "npm ci",
+            "lane-brief: never install into a shared dependency folder (only the coordinator does)"
+          ],
+          "npm install",
+          "npm i",
+          "npm uninstall"
+        ]
       },
       "commands": [
         "builder"
@@ -1396,7 +1484,7 @@
         ],
         "edit": "any",
         "description": "Reviews one batch by docs/workflow/reviewer-brief.md, fresh per review",
-        "shell_deny": [],
+        "shell_rules": [],
         "git_deny": [
           "push",
           "reset",
@@ -1441,7 +1529,7 @@
         ],
         "edit": "any",
         "description": "Merges READY branches into local main by docs/workflow/integrator-brief.md",
-        "shell_deny": [],
+        "shell_rules": [],
         "websearch": false,
         "webfetch": true,
         "body": "helper_block",
@@ -1449,7 +1537,15 @@
           "worktree remove"
         ],
         "git_why": "integrator-brief: the integrator never removes a worktree",
-        "word_deny": []
+        "word_deny": [
+          [
+            "npm ci",
+            "integrator-brief: never npm ci/install/uninstall (only the coordinator does)"
+          ],
+          "npm install",
+          "npm i",
+          "npm uninstall"
+        ]
       },
       "commands": [
         "integrator"
