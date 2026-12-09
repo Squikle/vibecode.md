@@ -18,7 +18,8 @@ const PYTHON = process.env.CORE_KEEP_PYTHON || (process.platform === "win32" ? "
 const WAIT_MS = 12000
 const KEEP = "core-keep: this is the coordinator's session. Begin the summary with the two blocks below, copied " +
   "verbatim under `## Coordinator core` and `## Live state`: they are its standing rules and where it stands. " +
-  "Then write the rest of the summary as usual."
+  "Then write the rest of the summary as usual, and end it with the block under `## First after this summary`, " +
+  "copied verbatim."
 
 // `<main tree>/.work`: a worktree's `.git` file points at its gitdir, whose `commondir` is the main tree's `.git`.
 export function mainWork(root) {
@@ -37,6 +38,12 @@ export function mainWork(root) {
 }
 
 const WORK = mainWork(ROOT)
+// The core alone let a coordinator run on the summary and skip its briefs (hub-v15, 2026-12-09): the summary ends
+// with the files a compaction dropped, by full path, to read again before anything else.
+const AGAIN = [join(ROOT, "docs", "workflow", "coordinator.md"), join(ROOT, "docs", "workflow", "coordinator-mistakes.md"),
+  join(WORK, "coordinator-now.md")]
+const FIRST = "## First after this summary\n\nBefore any spawn, post or reply to a child, read these again (a " +
+  "compaction dropped them; the last one when it exists): " + AGAIN.map((p) => "`" + p + "`").join(", ") + "."
 const agentName = (a) => (typeof a === "string" ? a : String(a?.id ?? a?.name ?? ""))
 
 export function coordinatorId(work = WORK) {
@@ -77,7 +84,7 @@ function state(sessionID) {
 export async function onCompaction(d, id = coordinatorId) {
   try {
     if (agentName(d.agent) !== "coordinator" && (!d.sessionID || d.sessionID !== id())) return
-    const text = [KEEP, "## Coordinator core", core(), await state(String(d.sessionID))].join("\n\n")
+    const text = [KEEP, "## Coordinator core", core(), await state(String(d.sessionID)), FIRST].join("\n\n")
     d.messages.push({ role: "user", content: [{ type: "text", text }] })
   } catch (e) {
     console.error(`[core-keep] ${e?.message ?? e}`)
