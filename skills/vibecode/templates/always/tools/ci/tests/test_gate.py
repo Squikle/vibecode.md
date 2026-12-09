@@ -360,7 +360,8 @@ class ShipTry(unittest.TestCase):
                 gate.git("init", "-q", "--bare", "-b", "main", str(origin), cwd=tmp)
                 gate.git("clone", "-q", str(origin), str(tree), cwd=tmp)
                 for rel, text in [("tools/work/cause.py", (tools / "work/cause.py").read_text(encoding="utf-8")),
-                                  ("tools/kmap/kmap_parse.py", (tools / "kmap/kmap_parse.py").read_text(encoding="utf-8")),
+                                  ("tools/vault/vault_parse.py", (tools / "vault/vault_parse.py").read_text(encoding="utf-8")),
+                                  ("tools/vault/vault_text.py", (tools / "vault/vault_text.py").read_text(encoding="utf-8")),
                                   ("tools/work/merge-log.py", "# the step's tool: a dry run never runs it\n"),
                                   ("docs/MERGES.md", "# Merges\n"), ("docs/specs/x.md", spec)]:
                     (tree / rel).parent.mkdir(parents=True, exist_ok=True)
