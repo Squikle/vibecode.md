@@ -13,7 +13,9 @@ import time
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import kit_tree
+
+sys.path.insert(0, str(kit_tree.WORK))
 import prune  # noqa: E402
 
 NOW = float(int(time.time()))

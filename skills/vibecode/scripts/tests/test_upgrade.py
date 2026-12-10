@@ -1,6 +1,7 @@
 """deploy.py upgrade and status (scripts/kit_upgrade.py): each output word, the exit codes, the project's state left
 byte-equal, every template classed (run: python3 -X utf8 -m unittest discover -s scripts/tests)."""
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -17,6 +18,15 @@ ANSWERS = {"PROJECT": "demo", "SCALE": "team", "REVIEWERS": "all", "TESTS": "uni
            "M_REVIEW": "top/model", "M_INTEG": "mid/model", "M_HELPER": "small/model"}
 CODE, DOC, AGENT = "tools/work/roles.py", "AGENTS.md", ".opencode/agents/reviewer.md"
 PARK = f".work/kit-upgrade/{ku.version()}/"
+PROFILE = ".opencode/owner-profile.md"  # machine-local: owner_profile.py sync writes it where the global lacks the rules
+
+
+def home_env(home: Path, rules: str | None) -> dict:
+    """A fake home whose global rules file holds `rules` (None: no file), so no test reads or writes the owner's."""
+    if rules is not None:
+        write(home, ".config/opencode/AGENTS.md", rules)
+    env = {k: v for k, v in os.environ.items() if not k.startswith("OPENCODE_DISABLE_CLAUDE_CODE")}
+    return dict(env, HOME=str(home), USERPROFILE=str(home), XDG_CONFIG_HOME=str(home / ".config"))
 
 
 def tree(p: Path) -> dict:
@@ -182,8 +192,13 @@ class Upgrade(unittest.TestCase):
         rc, out = run(DEPLOY, "upgrade", p, self.tmp / "a.json")
         self.assertEqual((rc, tree(p)), (0, old), out)
         self.assertTrue(any(l.startswith(("DIFFERS", "ADDED")) for l in out.splitlines()), out)
-        rc, out = run(DEPLOY, "upgrade", p, self.tmp / "a.json", "--apply", "--take-kit")
+        rc, out = run(DEPLOY, "upgrade", p, self.tmp / "a.json", "--apply", "--take-kit",
+                      env=home_env(self.tmp / "bare-home", None))
         self.assertEqual(rc, 0, out)
+        self.assertEqual((p / PROFILE).read_bytes(), self.kit_text("docs/workflow/owner-profile.md"), out)
+        rules = "- Off your words: x\n- Line 1 = the answer\n"  # 2 of the 3 markers: the global has the rules
+        rc, out2 = run(DEPLOY, "upgrade", p, "--apply", env=home_env(self.tmp / "ruled-home", rules))
+        self.assertEqual((rc, (p / PROFILE).exists()), (0, False), out2)
         now = tree(p)
         self.assertEqual({k: now.get(k) for k in keep}, keep)  # the project's state, byte for byte
         docs = []

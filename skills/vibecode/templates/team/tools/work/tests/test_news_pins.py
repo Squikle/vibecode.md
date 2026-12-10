@@ -16,7 +16,9 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-WORK = Path(__file__).resolve().parents[1]
+import kit_tree
+
+WORK = kit_tree.WORK
 T0 = time.mktime(time.strptime("2026-01-02 19:00", "%Y-%m-%d %H:%M"))  # local, as the log's stamps
 NOW = T0 + 3 * 3600
 LOG = """2026-01-02 18:50 ASKED the owner about box-ip and old-pin
