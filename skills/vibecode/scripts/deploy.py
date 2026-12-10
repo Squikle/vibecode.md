@@ -426,8 +426,8 @@ if setup:
 print("git: " + git_init())
 print("vault hook: " + vault_hook() + ("; how it works: tools/vault/README.md" if vault else ""))
 print("start OpenCode here: " + start_note())
-if jobs_note():
-    print(jobs_note())
+if note := jobs_note():
+    print(note)
 prompts = (target / "docs/PROMPTS.md")
 if prompts.exists():
     t = prompts.read_text(encoding="utf-8")

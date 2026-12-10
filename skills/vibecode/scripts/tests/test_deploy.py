@@ -136,6 +136,7 @@ class JobsSync(unittest.TestCase):
                     self.assertIn(sync, (tmp / "p/.work/first-run.md").read_text(encoding="utf-8"))
                 finally:
                     shutil.rmtree(tmp, ignore_errors=True)
+        self.assertIn(f"`{sync}`", (DEPLOY.parents[1] / "SKILL.md").read_text(encoding="utf-8"))  # §6 step 4
 
 
 class VaultOff(unittest.TestCase):
