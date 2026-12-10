@@ -110,7 +110,9 @@ class Jobs(unittest.TestCase):
     def test_sync_refuses_the_unfilled_prefix_with_the_fix(self):
         """The template's `{{PROJECT}}:` would name every automation `{{PROJECT}}:<job>`: sync says what to set."""
         man = jobs.load()
-        self.assertEqual(man["prefix"], "{{PROJECT}}:")
+        if not man["prefix"].startswith("{{"):  # a deployed tree: the deploy filled it, as it fills this file's tokens
+            man["prefix"] = "{{" + "PROJECT}}:"
+        self.assertEqual(man["prefix"], "{{" + "PROJECT}}:")
         patch, calls = fake_server([])
         with patch, self.assertRaises(SystemExit) as e:
             jobs.sync(man, False, self.tmp)

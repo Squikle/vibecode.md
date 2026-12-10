@@ -24,6 +24,7 @@ import telemetry_sessions  # noqa: E402
 
 REG = json.loads((HERE / "roles.json").read_text(encoding="utf-8"))
 NAME = role_data.main_work(ROOT).parent.name  # this project's name, as roles.json `projects` takes it by default
+UP = f"C:/not-{NAME}"  # a parent folder: the old `C:/p` was this project itself when it was deployed as `p`
 
 COLS = ("id text, parent_id text, agent text, title text, directory text, time_created integer, time_updated integer,"
         " model text, cost real, tokens_input integer, tokens_output integer, tokens_reasoning integer,"
@@ -46,8 +47,8 @@ def build(path, big):
                      " time_created integer, data text);")
     now = int(time.time() * 1000)
     lane = [tool("shell", command="git grep -n foo -- src")] * 15 + [
-        tool("read", path=str(big)), tool("read", path=f"C:/p/{NAME}-wt/x/docs/DESIGN.md"),
-        tool("read", path=f"C:/p/{NAME}-wt/x/docs/DESIGN.md"),
+        tool("read", path=str(big)), tool("read", path=f"{UP}/{NAME}-wt/x/docs/DESIGN.md"),
+        tool("read", path=f"{UP}/{NAME}-wt/x/docs/DESIGN.md"),
         tool("shell", "error", "boom 1", command="git frob 1"), tool("shell", "error", "boom 2", command="git frob 2")]
     opus = '{"providerID":"anthropic","id":"claude-opus-5-5"}'
     rows = {"s-cl": ("general", f"You are **ABC**, a builder lane on {NAME}.",
@@ -137,16 +138,16 @@ class Value(unittest.TestCase):
         rules = role_data.project_rules(reg)
         for title, folder, brief, want in (
                 ("a chat of the owner's", "C:/Windows/System32", None, "other"),
-                ("a lane of another app", "C:/p/other-app", None, "other"),
-                ("a lane here", f"C:/p/{NAME}-wt/x", None, "this"),
-                ("PROBE p-split 1", f"C:/p/{NAME}-wt/x", None, "other"),        # tooling, though in this folder
+                ("a lane of another app", f"{UP}/other-app", None, "other"),
+                ("a lane here", f"{UP}/{NAME}-wt/x", None, "this"),
+                ("PROBE p-split 1", f"{UP}/{NAME}-wt/x", None, "other"),        # tooling, though in this folder
                 ("a spawn", "D:/elsewhere", f"You review one batch of {NAME}.", "this")):
             s = {"id": "x", "title": title, "directory": folder, "brief": brief, "parent": None}
             self.assertEqual(role_data.project_of(s, rules=rules), want, title)
 
     def test_a_candidate_names_the_file_in_the_repo(self):
         for path, want in ((str(ROOT / "tools" / "work" / "roles.py"), "tools/work/roles.py"),  # this checkout
-                           ("C:/p/x-wt/other/tools/work/test_x.py", "tools/work/test_x.py"),    # another worktree's
+                           (f"{UP}/x-wt/other/tools/work/test_x.py", "tools/work/test_x.py"),    # another worktree's
                            ("C:/elsewhere/notes.md", "C:/elsewhere/notes.md")):                # outside: as read
             self.assertEqual(telemetry_sessions.rel(path, ROOT), want, path)
 
