@@ -320,8 +320,10 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   `alias g=git`, `set g=git`, `doskey g=git`).
   The coordinator's `checkout` takes `main`, `-` or `-b <new>` only: switch branches with `git switch <branch>`. A
   crash on a call that names git refuses it. Guard: `tools/work/tests/test_git_argv.py`.
-- **Still open (no rule reads them):** a script run from a file, `Start-Process`, pwsh `-EncodedCommand`, another
-  program's own git call (`python -c "subprocess.run(['git', ...])"`), a copy of `git` under another name, an
+- **Still open (no rule reads them):** a script run from a file, `Start-Process` with its program in a splat
+  (`$x=@{FilePath='git';...}; Start-Process @x`; `Start-Process git` is refused), `[Diagnostics.Process]::Start('git',
+  ...)`, pwsh `-EncodedCommand`, another program's own git call (`python -c "subprocess.run(['git', ...])"`, `perl -e
+  "system('git', ...)"`, `node -e "execFileSync('git', [...])"`), a copy of `git` under another name, an
   alias already in a config file when its name is a git command's, and a git name built without the word `git`:
   `& ('g'+'it') checkout -- x`, `iex ([char]103+'it ...')`, `& $env:G` set outside the call.
 - **`roles.py show` lists this tree's roles only** (no `build` in team, no `builder` in solo), and solo's `build`
