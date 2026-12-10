@@ -37,6 +37,7 @@ class Placeholders(unittest.TestCase):
     `/builder` kept `{{M_BUILDER}}`'s model through every `set` (gap 4)."""
 
     def test_a_model_sits_only_in_a_role_or_a_model_line(self):
+        self.assertIn("M_BUILDER", KEYS)  # the scan read the templates: an empty one passes anything
         bad = []
         for p in sorted(TEMPLATES.rglob("*")):
             if not p.is_file() or "tests" in p.parts:
