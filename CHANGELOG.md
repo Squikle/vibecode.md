@@ -206,6 +206,20 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 - **Two more refusals with the fix:** no `tools/work/model-prices.json` (`no price file <path>`, never priced $0); no
   `opencode` on PATH for `cache-ttl.py`, `tokens-since.py` and `role_data.py prices`.
 
+- **Docs name a role, never its model** (`kit-trial-fixes`): prose said `{{M_ARCH}}` where `roles.py set` never
+  reaches, so a project's docs kept the deploy's models. A model now sits only in `roles.json` (a role's `model`, or
+  its new `alt` map: `builder.alt.hard`, `architect.alt.quick`, `reviewer.alt.delta`, set as `alt.<name>=<provider/id>`
+  and printed by `show`) and in an agent's or command's `model:` line. Solo's `/builder` gets the role `build`
+  (`unless` a lane brief exists, `present()`), so `set build model=..` rewrites it. `roles.py check` reads a spawn as
+  role `<x>` (was `a <x> (`<model>`)`). Guard: `scripts/tests/test_models.py`.
+- **The coordinator never discards uncommitted work:** its agent refuses `git checkout -- <path>`,
+  `git checkout <rev> -- <path>`, `checkout .`, `restore`, `reset --hard`, `stash drop`, `stash clear` (with `rm` and
+  `clean`), and `coordinator-core.md` says so (the kit-trial's coordinator threw away 20 files).
+- **The reviewer's commit goes through the hook:** its agent refuses `--no-verify`, `commit -n`, `commit --amend`,
+  `rebase`, `stash`, `checkout --` and `restore` (with `push`, `reset`, `worktree remove`).
+- **A merge with no remote logs itself:** `integrate.py` runs `merge-log.py` and commits `docs/MERGES.md` when
+  `git remote` is empty (no `gate.py ship` runs there); `MERGES.md NOT LOGGED` stops it otherwise.
+
 ### Upgrade a project deployed with v2.3.0
 
 1. Merge `tools/work/roles.py` and `tools/work/tests/test_role_registry.py`. To unpin the coordinator, add
@@ -267,6 +281,12 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
     `tools/work/tests/test_role_gate.py`; copy `tools/work/spawn_gate_check.py`; add `"cap_resume": true` to the
     `budget` of architect, product and designer in `roles.json`. Check: `python3 -I -X utf8 tools/work/roles.py gate
     --check` prints `gate check ok`. Team: merge `flow.py` and `tools/work/tests/test_flow.py`.
+
+__. **Take these together** (`kit-trial-fixes`): merge `tools/work/roles.py`, `roles.json` (the `alt` maps, the
+    `build` role, the coordinator's and reviewer's `git_deny`, `word_deny`, `helper_block`), `integrate.py`,
+    `tools/work/tests/test_role_registry.py` and `test_integrate_args.py`, then `python3 -I -X utf8 tools/work/roles.py
+    gen`. Rewrite each model your docs name as its role (`roles.py show` lists them); merge `coordinator-core.md`'s
+    "Never discard uncommitted work" line and `docs/HANDOVER.md` step 7.
 
 ## v2.3.0
 
