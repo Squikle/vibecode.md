@@ -246,6 +246,12 @@ def outside_work(found):
     return {k: v for k, v in found.items() if not k.startswith(".work/")}
 
 
+def refs(proj):
+    """HEAD and each branch's commit: a team lane commits in `<proj>-wt/`, which moves its branch, not HEAD."""
+    return rep.git(proj, "rev-parse", "--verify", "-q", "HEAD") + rep.git(
+        proj, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads")
+
+
 def dirty(proj):
     """{path: (its blob now, its blob at HEAD)} of each tracked file changed since the last commit."""
     names = [n for n in rep.git(proj, "diff", "HEAD", "--name-only").splitlines() if n]
@@ -345,7 +351,7 @@ def trial(a, runner, root, home, proj, db, spent):
         stop = st.over_cap(spent(), a.cap, t0, runner.now(), a.hours)
         if stop:
             break
-        head, was = rep.git(proj, "rev-parse", "--verify", "-q", "HEAD").strip(), dirty(proj)
+        head, was, at = rep.git(proj, "rev-parse", "--verify", "-q", "HEAD").strip(), dirty(proj), refs(proj)
         out, cut = runner.run(agent, session, msg, lambda: st.over_cap(spent(), a.cap, t0, runner.now(), a.hours))
         turn = st.turn_of(out)
         if turn["errors"] and not turn["texts"]:
@@ -363,8 +369,7 @@ def trial(a, runner, root, home, proj, db, spent):
         pending = pending if err else set()
         now_files = files(proj)
         deleted += st.gone(before, now_files, renamed(proj, head))
-        touched_proj = outside_work(before) != outside_work(now_files) or head != rep.git(
-            proj, "rev-parse", "--verify", "-q", "HEAD").strip()
+        touched_proj = outside_work(before) != outside_work(now_files) or at != refs(proj)
         before = now_files
         grew = any(x > y for x, y in zip(rep.merges(proj), mark))
         if cut:
@@ -456,6 +461,8 @@ def main():
     r["claude_added"] = (", ".join(sorted(claude_listing(a.claude_config) - seen)) or "none") if claude else \
         "not used (no `claude-agent/*` model)"
     (root / "trial-report.md").write_text(rep.render(r), encoding="utf-8")
+    sids = dict.fromkeys(x["session"] for x in r["log"] if x.get("session"))  # each session whole: what a reviewer checks
+    (root / "sessions.md").write_text("\n\n".join(f"# Session {s}\n{rep.dump(db, s)}" for s in sids), encoding="utf-8")
     print(f"report: {(root / 'trial-report.md').as_posix()}")
     print(f"score: {rep.score(r['judge'].get('items'), rep.hidden_of(a.project))[0] if r.get('judge') else 'none'}; "
           f"cost: ${f['usd']:.2f} + judge ${r.get('judge_usd', 0):.2f}; stop: {r['stop']}")
