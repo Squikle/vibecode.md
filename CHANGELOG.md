@@ -25,6 +25,13 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   `ready-check <id>` (`ready_check.py`: a batch's report, rows and `ready_tests` in one call; a
   team lane runs it before `gate.py run`). `tools/work/eta.py` estimates rows in hours from measured merge times.
   `docs/workflow/tools.md` gains a "Watching" section; `ready-check` needs `ready_tests` in `tools/ci/ci.json`.
+- **The owner profile, where a machine lacks the owner's rules.** `docs/workflow/owner-profile.md` (at most 4,800 B)
+  is the owner's reply rules; `tools/work/owner_profile.py sync` copies it to the gitignored `.opencode/owner-profile.md`,
+  which `.opencode/opencode.json` `instructions` loads, when the global rules file OpenCode reads
+  (`~/.config/opencode/AGENTS.md`, else `~/.claude/CLAUDE.md`) holds fewer than 2 of `Off your words:`,
+  `Line 1 = the answer`, `📌 [tag]`; with 2, it removes the copy. It only reads the global. `deploy.py`,
+  `deploy.py upgrade --apply` and the coordinator's start run it. `templates/opencode-global/reply-style.md` is the
+  same text without its 2 fallback lines.
 - **`deploy.py upgrade <folder> [--take-kit] [--keep-mine] [--apply]` and `deploy.py status <folder>`.** `deploy.py`
   writes the record `tools/work/kit.json` (the kit's version, the answers, each file's sha256 as deployed); `upgrade`
   replaces the kit's files the project left as deployed, adds and removes them, parks the kit's text of an edited one
@@ -384,6 +391,11 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 22. Merge the "never write code" and "A refused edit" lines of `docs/workflow/coordinator-core.md` (solo, team), then
    `python3 -I -X utf8 tools/work/roles.py gen` (it appends the core to the coordinator agent). The global
    coordinator's same line comes with `deploy.py --global --force` (step 7).
+23. **The owner profile:** `upgrade --apply` adds `docs/workflow/owner-profile.md` and `tools/work/owner_profile.py`,
+    then runs `owner_profile.py sync`. Merge the `instructions` line of `.opencode/opencode.json` and the reply line of
+    `AGENTS.md` section 1; `.gitignore` gets `.opencode/owner-profile.md`. Check: `python3 -I -X utf8
+    tools/work/owner_profile.py sync` prints `owner profile on` with no `WARN`, or `owner profile off` where the
+    machine's global rules hold them.
 
 ## v2.3.0
 
