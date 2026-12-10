@@ -815,7 +815,7 @@ def run_part(part: dict, config: dict, tree: Path, logs: Path, sha: str) -> dict
         return {**got, "busy": True, "reason": why}
     cmd = part.get("cmd", "").strip()
     if not cmd:
-        return {**got, "error": "no cmd in tools/ci/ci.json (the bootstrap batch sets it)"}
+        return {**got, "error": "no cmd in tools/ci/ci.json (docs/BACKLOG.md's first batch sets it)"}
     who, slots = f"gate-{sha[:8]}", []
     lock = Lock(config, part["try_locks"], who, tag=name) if part.get("try_locks") else None
     end = time.monotonic() + config["wait_minutes"] * 60  # one wait clock: software slot, then lock, then CPU slot

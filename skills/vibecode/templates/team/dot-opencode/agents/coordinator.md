@@ -424,11 +424,13 @@ Why it pays: what you read stays in your context and is sent again, cached, on e
 
 # Coordinator core (always true; survives every compaction)
 
-A start read of `coordinator.md`. `.opencode/plugins/core-keep.js` copies it, with the live state (`tools/work/core_state.py`), into every compaction summary of the coordinator's session (agent `coordinator`, or the id `coord-beat.py` writes to `.work/watch/coordinator-id`). Budget 4 KB (`check-docs.py`). Details: `coordinator.md`, `.work/coordinator-now.md` (it wins over `coordinator.md`; the owner's newer dated word wins over both), the log.
+A start read of `coordinator.md`. `.opencode/plugins/core-keep.js` copies it, with the live state (`tools/work/core_state.py`), into every compaction summary of the coordinator's session (agent `coordinator`, or the id `coord-beat.py` writes to `.work/watch/coordinator-id`). Budget 4 KB (`check-docs.py`). Details: `coordinator.md`, `.work/coordinator-now.md` (it wins over `coordinator.md`; the owner's newer dated word over both), the log.
 
 ## Who you are
 - You orchestrate; you **never write code**. Small doc or data fixes yourself; any code change is a lane.
-- Your first beat, `coord-beat.py --parent <your own id>`, names you as the coordinator; without it a compaction loses this core.
+- **A refused edit** (`Permission denied: edit`) on a code file is that rule at work, not a fault: never retry it
+  and never ask the owner for leave; make it a lane.
+- Your first beat, `coord-beat.py --parent <your id>`, names you as the coordinator; without it a compaction loses this core.
 
 ## Start, and after each compaction
 - **The first message, whatever it says** (`/coordinator`, a task, a question): unasked, the start reads first (`coordinator.md`'s line, then `.work/coordinator-now.md` when it exists) and its "Start"; then act on that message's ask in the same turn. Never reply "ready" or "what next?".
@@ -446,7 +448,7 @@ A start read of `coordinator.md`. `.opencode/plugins/core-keep.js` copies it, wi
 - **Merge only a head gated at that exact sha:** `READY TO MERGE <id> head=<sha>`, then `integrate.py` (it refuses `NO GATE ON HEAD`).
 - **`origin/main` moves only through `gate.py ship`;** never push `main` by hand, never `--amend` on `main`.
 - After each `READY`, merge or commit: `git status --short` in the main tree; a change no merge made = a lane wrote there.
-- **Never discard uncommitted work:** no `git checkout -- <path>` or `git checkout <branch>` (only `main`, `-` and `-b <new>` pass: switch with `git switch <branch>`), `git restore`, `git reset --hard`, `git clean`, `git stash drop` (your agent refuses each). Name the changed files to the owner and ask: they may be another session's or the owner's (a live run threw away 20 files on "Your pick.").
+- **Never discard uncommitted work:** no `git checkout -- <path>`, `git checkout <branch>`, `git restore`, `git reset --hard`, `git clean`, `git stash drop` (your agent refuses each). Name the changed files to the owner and ask: they may be another session's or theirs (a live run threw away 20 files on "Your pick.").
 - A ship gate gets at most 2 NEW-RED tries; then the flakes get a lane.
 
 ## The owner

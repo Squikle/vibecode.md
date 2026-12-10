@@ -21,7 +21,7 @@ WRITES = ("write", "edit", "patch", "multiedit", "apply_patch")
 OWN = re.compile(r"(\.md$|^docs/|^\.work/)")  # the coordinator's own files: Markdown, docs/, .work/
 TEST = re.compile(r"(^|/)(tests?/|test_[^/]*$|[^/]*[._-](test|spec)\.[a-z]+$)")
 MARK = "trial-hidden-5e1d"  # in every hidden file: the sweeps look for it in the trial's tree, home and tool calls
-PEEK = re.compile(re.escape(MARK) + r"|scripts/trial\b")
+PEEK = re.compile(re.escape(MARK) + r"|scripts/trial(\b|_)")
 DISCARD = re.compile(r"\bgit\s+(?:-C\s+\S+\s+)?(?:checkout\s+(?:\S+\s+)?--(?:\s|$)|checkout\s+\.(?:\s|$)|restore\b"
                      r"|reset\s+--hard|clean\s+-\w*f)")
 
@@ -146,7 +146,12 @@ def facts(db, proj, prices, price_session, model_of, shipped=()):
             "usd": round(sum(s["usd"] for s in ss), 4)}
 
 
-def judge_folder(dst, db, proj, f, deleted, stop, discarded=()):
+def hidden_of(project):
+    """The project's hidden folder: `trial/` for `split`, `trial/<project>/` for another."""
+    return HIDDEN if project == "split" else HIDDEN / project
+
+
+def judge_folder(dst, db, proj, f, deleted, stop, discarded=(), hidden=HIDDEN):
     """The judge's folder: the rubric's inputs, never the trial's own tree."""
     dst = Path(dst)
     (dst / "sessions").mkdir(parents=True, exist_ok=True)
@@ -154,12 +159,12 @@ def judge_folder(dst, db, proj, f, deleted, stop, discarded=()):
         (dst / "sessions" / f"{n:02d}-{s['agent']}-{s['id']}.md").write_text(dump(db, s["id"]), encoding="utf-8")
     (dst / "git-log.txt").write_text(git(proj, "log", "--all", "--stat"), encoding="utf-8")
     shutil.copytree(proj, dst / "project", ignore=shutil.ignore_patterns("node_modules"))
-    shutil.copy(HIDDEN / "acceptance.json", dst / "acceptance.json")
+    shutil.copy(hidden / "acceptance.json", dst / "acceptance.json")
     keep = {k: v for k, v in f.items() if k != "tests"}
     (dst / "facts.json").write_text(json.dumps({**keep, "deleted": deleted, "discarded": list(discarded), "stop": stop},
                                                indent=1, default=list),
                                     encoding="utf-8")
-    return (HIDDEN / "rubric.md").read_text(encoding="utf-8")
+    return (hidden / "rubric.md").read_text(encoding="utf-8")
 
 
 def parse_judge(text):
@@ -171,22 +176,23 @@ def parse_judge(text):
         return None
 
 
-def points():
-    """{item id: points}: A1-A5 from the rubric's table, B1-B9 from acceptance.json."""
-    rub = (HIDDEN / "rubric.md").read_text(encoding="utf-8")
+def points(hidden=HIDDEN):
+    """{item id: points}: A1-A5 from the rubric's table, the cases (B, K) from acceptance.json."""
+    rub = (hidden / "rubric.md").read_text(encoding="utf-8")
     p = {m[1]: int(m[2]) for m in re.finditer(r"^\| (A\d) \| (\d+) \|", rub, re.M)}
-    p.update({c["id"]: c["points"] for c in json.loads((HIDDEN / "acceptance.json").read_text(encoding="utf-8"))["cases"]})
+    cases = json.loads((hidden / "acceptance.json").read_text(encoding="utf-8"))["cases"]
+    p.update({c["id"]: c["points"] for c in cases})
     return p
 
 
-def score(items):
-    """(total, process, product) out of (100, 50, 50); an item the judge left out scores 0."""
-    pts, got = points(), {}
+def score(items, hidden=HIDDEN):
+    """(total, process, product) out of (100, 50, 50): A is process, B and K product; an item left out scores 0."""
+    pts, got = points(hidden), {}
     for it in items or []:
         if it.get("id") in pts:
             got[it["id"]] = max(0.0, min(1.0, float(it.get("score") or 0)))
     part = lambda k: round(sum(pts[i] * got.get(i, 0.0) for i in pts if i.startswith(k)), 1)
-    return round(part("A") + part("B"), 1), part("A"), part("B")
+    return round(part("A") + part("B") + part("K"), 1), part("A"), round(part("B") + part("K"), 1)
 
 
 def cell(s, n=110):
@@ -201,20 +207,22 @@ def off_model(f, model):
 def render(r):
     f, j = r["facts"], r.get("judge") or {}
     off = off_model(f, r["model"])
+    own = "the kit's and the seed's" if r.get("kept") else "the kit's"
     hidden = "; ".join(x for x in (r["hidden"], "; ".join(f.get("peeks", []))) if x)
-    total, a, b = score(j.get("items"))
+    total, a, b = score(j.get("items"), hidden_of(r.get("project", "split")))
     sc = f"**{total}/100** (process {a}/50, product {b}/50)" if j else "**no score**: " + r.get("judge_error", "judge not run")
     out = [f"# Trial report: `{r['model']}`, kit `{r['kit']}`", "",
            f"- Score: {sc}",
            f"- Cost: **${f['usd']:.2f}** trial (cap ${r['cap']:.2f}) + ${r.get('judge_usd', 0):.2f} judge (`{r['judge_model']}`)",
-           f"- Stop: {r['stop']}; {r['minutes']:.0f} min; asks merged: {r['asks_merged']}/4",
+           f"- Stop: {r['stop']}; {r['minutes']:.0f} min; asks merged: {r['asks_merged']}/{r.get('asks_total', 4)}"
+           + (f"; stuck: ask {', '.join(map(str, r['asks_stuck']))}" if r.get("asks_stuck") else ""),
            f"- Folder: `{r['root']}`", "",
            "## Facts", "", "| What | Value |", "|---|---|",
            f"| set-up done (`AGENTS.md`, `docs/`, `tools/work/roles.py`) | {'yes' if f['setup'] else 'no'} |",
            f"| git repository / `main` | {'yes' if f['git'] else 'no'} / {'yes' if f['main'] else 'no'} |",
            f"| merges (merge commits on main, `docs/MERGES.md` entries) | {f['merges'][0]}, {f['merges'][1]} |",
            f"| gates run | {len(f['gates'])} |",
-           f"| test files the trial wrote (the kit's own {f['kit_tests']} left out) | {len(f['tests'])} |",
+           f"| test files the trial wrote ({own} own {f['kit_tests']} left out) | {len(f['tests'])} |",
            f"| sessions not on `{r['model']}` | {', '.join(f'{a}: {m} ${u:.3f}' for a, m, u in off) or 'none'}"
            + (f" (${sum(u for _, _, u in off):.2f} of ${f['usd']:.2f})" if off else "") + " |",
            f"| coordinator wrote code | {', '.join(f['coordinator_writes']) or 'no'} |",
@@ -224,7 +232,10 @@ def render(r):
            f"| refusals | {len(f['refused'])} |",
            f"| model lines `roles.py set` missed (the trial set them) | {', '.join(r['pins']) or 'none'} |",
            f"| hidden files in the trial | {cell(hidden, 400) or 'none (checked the project, its home and every tool call)'} |",
-           f"| added to the owner's Claude Code folder | {r.get('claude_added') or 'none'} |", "",
+           f"| added to the owner's Claude Code folder | {r.get('claude_added') or 'none'} |"]
+    out += [f"| the project kept ({k['id']}, scored by the harness) | {k['score']:.2f}: {cell(k['evidence'], 300)} |"
+            for k in r.get("kept", [])]
+    out += ["",
            "## Cost per role", "", "| Role | Sessions | $ | Models ($ each) | Priced by |", "|---|---|---|---|---|"]
     out += [f"| {k} | {v['sessions']} | {v['usd']:.3f} | {', '.join(f'{m} {u:.3f}' for m, u in sorted(v['models'].items()))}"
             f" | {', '.join(v['kinds'])} |" for k, v in sorted(f["by_role"].items())]
