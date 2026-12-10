@@ -55,7 +55,8 @@ class Decisions(unittest.TestCase):
         self.assertEqual(miss, [])
         self.assertEqual([(d["n"], d["text"], d["binds"], d["more"]) for d in kit],
                          [(1, "Use X", "", [("Why", "it is fast"), ("Where", "`src/x`")])])
-        self.assertEqual([(d["n"], d["text"], d["binds"], d["more"], d["area"]) for d in old], [(4, "Use X", "`alpha`", [], "Data"), (5, "Use Y", "", [], "Data")])
+        self.assertEqual([(d["n"], d["text"], d["binds"], d["more"], d["area"]) for d in old],
+                         [(4, "Use X", "`alpha`", [], "Data"), (5, "Use Y", "", [], "Data")])
 
     def test_a_row_with_no_number_or_off_its_header_is_a_miss(self):
         for doc, row, want in ((KIT_DECISIONS, "| two | Use Z | - | - |", "DECISIONS row: | two | Use Z | - | - |"),
