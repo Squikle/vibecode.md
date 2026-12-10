@@ -25,9 +25,9 @@ SWEEP_S = 2 * MAX_AGE_S  # an entry past this is deleted by the next gate that s
 TMP_S = 3600  # a temp file this old is a dead writer's
 JUDGE_ONLY = ("known-reds.json", "blind-ok.json")  # in `tools/ci`: a change judges anew, runs nothing
 NOT_GREEN = ("reds", "failed", "error", "waited", "busy", "stopped", "capped", "old", "new", "known", "unjudged",
-             "reused", "carried")
-VOLATILE = ("stop", "runs", "ordered", "try_locks", "carried", "carried_files", "carry_run", "carry_whole")
-# a part's keys set per gate: the cap, the order, `--stack`, the carry
+             "reused", "carried", "picked")
+VOLATILE = ("stop", "runs", "ordered", "try_locks", "carried", "carried_files", "carry_run", "carry_whole", "picked",
+            "pick_text")  # a part's keys set per gate: the cap, the order, `--stack`, the carry, the pick
 
 
 def code_hash(root: Path = core.HERE) -> str:
@@ -158,7 +158,7 @@ class Cache:
                                            "reused": f"carried {c['from']}, {c['files']} files"}
 
     def mark(self, parts: list[dict]) -> None:
-        """Each part's `carry` key (a later head carries from it) and a run part's carry from its plan."""
+        """Each part's `carry` key (a later head carries from it), and a run part's carry and pick from its plan."""
         planned = {p["name"]: p for p in self.plan.get("parts", [])}
         for part in parts:
             if key := self.carry_keys.get(part.get("name")):
@@ -166,6 +166,8 @@ class Cache:
             spec = planned.get(part.get("name"), {})  # a whole carry not read back (a cache fault) ran whole
             if part.get("name") not in self.hits and spec.get("carried") and "carry_whole" not in spec:
                 part.update(carried=spec["carried"], carried_files=spec["carried_files"])
+            if part.get("name") not in self.hits and spec.get("picked"):
+                part["picked"] = spec["picked"]  # it ran these files only: never stored, carried only from
 
     def find(self, looks: list[str]) -> dict | None:
         for name in looks:
@@ -220,7 +222,7 @@ def sources(results: list[dict], name: str, key: str, sha: str, cwd, now: float)
         p = next((x for x in r.get("parts", []) if isinstance(x, dict) and x.get("name") == name), None)
         if (p is None or r["sha"] == sha or r.get("mode") == "only" or r.get("verdict") == "STOPPED"
                 or p.get("carry") != key or "passed" not in p or any(p.get(k) for k in CARRY_OFF)
-                or not 0 <= now - float(r.get("at") or 0) < MAX_AGE_S):
+                or not -1 <= now - float(r.get("at") or 0) < MAX_AGE_S):  # `at`: rounded to the second
             continue
         if core.run(["git", "merge-base", "--is-ancestor", r["sha"], sha], cwd=cwd).returncode == 0:
             out.append((r, p))
@@ -250,7 +252,8 @@ def split(part: dict, want: list[str], found: list[tuple[dict, dict]], cwd, sha:
     """The files of `want` to run, and those carried with the sha8 they ran at (the newest source that ran each)."""
     run, carried, seen = [], {}, {}
     for f in want:
-        at = next(((r, p) for r, p in found if f not in (p.get("carried_files") or {})), None)
+        at = next(((r, p) for r, p in found if f not in (p.get("carried_files") or {})
+                   and f in (p.get("picked") or [f])), None)  # the newest that ran it
         if at is None:
             run.append(f)
             continue
@@ -269,7 +272,7 @@ def split(part: dict, want: list[str], found: list[tuple[dict, dict]], cwd, sha:
 def carry_part(part: dict, plan: dict, config: dict, ctx: dict, results: list[dict], files: list[str]) -> None:
     found = sources(results, part["name"], key_of(ctx, config, plan, part, "full"), plan["sha"], config["main"],
                     ctx["now"])
-    want = [f for f in files if core.matches(f, part["match"])] if found else []
+    want = [f for f in part.get("picked") or files if core.matches(f, part["match"])] if found else []
     run, carried = split(part, want, found, config["main"], plan["sha"]) if want else ([], {})
     if not carried:
         return

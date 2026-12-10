@@ -171,7 +171,7 @@ def fail_first(files: list[str], red: list[str], changed: list[str]) -> list[lis
 
 def order_part(part: dict, config: dict, sha: str, changed: list[str]) -> None:
     """`runs` (`fail_first`) and the plan's words on an ordered part."""
-    files = [f for f in tracked(sha, config["main"]) if core.matches(f, part.get("match", []))]
+    files = part.get("picked") or [f for f in tracked(sha, config["main"]) if core.matches(f, part.get("match", []))]
     results = gates(core.out_dir(config))
     hist = red_history(results, skip=sha)
     ids = hot(hist, part["name"], within=recent(results, ORDER_GATES))

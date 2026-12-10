@@ -18,6 +18,11 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   same gate code and config) touched, plus the files red there; the rest are carried green from that gate.
   `gate.py plan` names the files run and the sha carried from; the line shows `unit 41/0 (carried 3c5a6ad0, 2
   files)`. A changed non-test file of the part's `inputs` reruns every file. Off with `--fresh` or `"cache": false`.
+- **A gate runs only the test files the diff reaches.** `tools/ci/gate_pick.py`: a part's new `pick` names the
+  project's map file (`whole` globs, `map` rows of source globs to test globs, `imports` for Python test files); a
+  changed test file runs itself, a changed source file the tests its rows, its name or its importers give. A file no
+  rule takes, no map or an empty pick runs the part whole. `gate.py plan` names the picked files. Tests:
+  `tools/ci/tests/test_gate_pick.py`.
 - **A coordinator with no model pin.** `"pin_model": false` in a role's `agent` entry in `roles.json` makes
   `roles.py gen` write its agent file with no `model:` line, so the session keeps the model you opened it on. The
   role's `model` still feeds `roles.py show` and the cost tables. Unset, every role keeps its pin, as before. A test

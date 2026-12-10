@@ -97,6 +97,7 @@ class Carry(Base):
         entry = json.loads(path.read_text(encoding="utf-8"))
         for name, sha, config, change, picked, only, want in (
                 ("carries", fix, self.config, {}, None, None, True),
+                ("its `at` rounded up", fix, self.config, {"at": time.time() + 0.5}, None, None, True),
                 ("13 h old", fix, self.config, {"at": time.time() - 13 * 3600}, None, None, False),
                 ("another config", fix, {**self.config, "parts": [{**self.part, "timeout": 6}]}, {}, None, None, False),
                 ("--fresh", fix, {**self.config, "cache": "fresh"}, {}, None, None, False),

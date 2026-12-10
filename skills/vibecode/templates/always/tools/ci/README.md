@@ -3,11 +3,11 @@
 One call per sha: it runs what the diff needs on a clean checkout of that sha, reruns each red alone, and prints **one
 status line**. Stdlib Python only; Windows, macOS and Linux. The project's stack lives in `ci.json`, not in the code.
 
-`gate.py` is the command; its code sits in 8 files beside it, each importing only those before it: `gate_core.py`
+`gate.py` is the command; its code sits in 9 files beside it, each importing only those before it: `gate_core.py`
 (config, `run`, `git`, pid liveness), `gate_slots.py` (slots, the gate line, precheck), `gate_part.py` (one part, its
 JUnit), `gate_base.py` (the base check), `gate_reds.py` (reruns, the cap, the verdict), `gate_history.py` (the history
-log, fail-first order), `gate_cache.py` (part reuse, the carry), `gate_ship.py` (`take`, `wait`, `ship`). Copy or
-upgrade them together with `lock.py`.
+log, fail-first order), `gate_pick.py` (the test pick), `gate_cache.py` (part reuse, the carry), `gate_ship.py`
+(`take`, `wait`, `ship`). Copy or upgrade them together with `lock.py`.
 
 ## How it is called
 
@@ -87,6 +87,16 @@ python3 tools/ci/gate.py run <sha> --fresh       # reuse no part; what runs gree
   pass's. A carried file keeps the sha it ran at, so a third head carries it from there. Never on `--only`, a sha in
   the base, `--fresh` or `"cache": false`. Why (the source project): a lane's fix re-gate ran the whole part to rerun
   one red test file.
+- **Pick** (`gate_pick.py`; a part with `pick`, `files_cmd`, `match` and `junit`, run on this machine): an `auto`
+  gate runs only the test files the diff reaches, by the project's map file (the part's `pick`, read at the gated sha):
+  `{"whole": [globs], "map": [{"paths": [globs], "tests": [globs]}], "imports": true}`. A changed test file runs
+  itself; a changed file of the part's `inputs` (else `paths`) runs the tests of each `map` row it matches, each test
+  file named by a part of its path (`src/ui/legend.py` runs `tests/test_legend.py` and `e2e/legend.spec.ts`), and
+  with `imports` each Python test file importing it. A `whole` hit, a file no rule takes, no map, a map error or an
+  empty pick runs the part whole, never empty. `plan` names it: `pick=(3 of 41 files: tests/test_ui.py ...)` or
+  `pick=(no rule takes src/x.c: runs whole)`. The order then sorts the picked files; the cap and the base check run on
+  them unchanged. A picked part did not run whole, so reuse never stores it; a carry takes only files it ran.
+  `--parts` and `--only` never pick. Why (the source project): its API tests ran whole for every diff.
 - **Fail-first order** (a part with `"order": true`): its tracked files matching `match` run as two runs of
   `files_cmd`: first the files of its tests red in the last 20 gates (most gates first) and the files the diff changed,
   then the rest, so a real red shows in minutes. Its own run, since a runner may sort the files it is given. Every file
@@ -157,6 +167,7 @@ The `bootstrap` batch fills each `cmd`. A part:
 | `rerun` | the command for one red alone: `{id}`, `{name}`, `{classname}`, `{file}` from the report; the base check reads its `junit` report, so it writes one |
 | `files_cmd`, `match` | `--only` with files: a file matching `match` runs `files_cmd` with `{files}`; `file:<line>` (one test by its line) matches as the file and is passed as given |
 | `order` | `true`: the fail-first order (below); needs `files_cmd`, `match`, `junit`, and a part on this machine |
+| `pick` | the map file's path in the repository (`tools/ci/pick.json`): the test pick (above); unset: no pick |
 | `stop_flag` | the runner's stop flag with `{n}` (pytest `--maxfail={n}`, Playwright `--max-failures={n}`): a lane's cap (below); empty: never capped |
 | `timeout` | minutes; past it the part's process tree is killed and the part is ERROR |
 | `lock` | a machine lock name (the same `.work/<name>.lock` a hand run takes with `tools/ci/lock.py`, the one module both use), or a list of them (stacks, above); waits up to `wait_minutes` |

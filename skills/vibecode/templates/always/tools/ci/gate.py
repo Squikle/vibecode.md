@@ -35,6 +35,7 @@ import gate_slots  # noqa: E402
 import gate_part  # noqa: E402
 import gate_reds  # noqa: E402
 import gate_history  # noqa: E402
+import gate_pick  # noqa: E402
 import gate_cache  # noqa: E402
 import gate_ship  # noqa: E402
 from lock import SAY_LOG, STOP_AT, Stopped, check_stop, printable, say, since  # noqa: E402
@@ -98,6 +99,8 @@ def build_plan(config: dict, sha: str, base: str, picked: list[str] | None, only
         raise SystemExit(f"--stack {stack}: no part of this run has a lock {stack} (a `lock` list in tools/ci/ci.json); "
                          "run without --stack")
     for p in parts:
+        if mode == "auto" and p.get("pick"):
+            gate_pick.pick_part(p, config, sha, changed)  # before the order: it sorts the picked files
         if mode == "only" or p.get("order") is not True:
             continue
         if not gate_history.ordered(p):
@@ -123,7 +126,7 @@ def describe(plan: dict) -> str:
         extra += f" stop={p['stop']}" if p.get("stop") else ""
         runs = f"; {' then '.join(str(len(r)) for r in p['runs'])} files" if p.get("runs") else ""
         extra += f" order=({p['ordered']}{runs})" if p.get("ordered") else ""
-        extra += gate_cache.carry_text(p)
+        extra = gate_pick.pick_text(p) + extra + gate_cache.carry_text(p)
         lines.append(f"  run  {p['name']} [{where}]{extra}: {plan['why'].get(p['name'], '')}")
     for s in plan["skipped"]:
         lines.append(f"  skip {s['name']}: {s['reason']}")
