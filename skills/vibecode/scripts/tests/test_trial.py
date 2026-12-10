@@ -370,6 +370,11 @@ class Hidden(unittest.TestCase):
         trial.set_home(SCRIPTS.parent, home, proj, "fake/fake-1", login.iso_env(home))
         self.assertTrue((home / ".config/opencode/skills/vibecode/scripts/deploy.py").is_file())
         self.assertEqual(trial.hidden_copies(home, proj), [])
+        # the files with no marker (trial_login.py): each one is listed, and none is installed
+        ours = (*SCRIPTS.glob("trial*"), *SCRIPTS.glob("tests/*trial*"))
+        self.assertEqual({p.relative_to(SCRIPTS.parent).as_posix() for p in ours} - set(trial.TRIAL_FILES), set())
+        kit = home / ".config/opencode/skills/vibecode"
+        self.assertEqual([rel for rel in trial.TRIAL_FILES if (kit / rel).exists()], [])
         cfg = json.loads((home / ".config/opencode/opencode.json").read_text(encoding="utf-8"))
         self.assertEqual((cfg["model"], cfg["permission"]["external_directory"]["*"]), ("fake/fake-1", "deny"))
         r = subprocess.run(["git", "config", "--global", "user.email"], env=login.iso_env(home), capture_output=True,
