@@ -9,14 +9,14 @@ You are the owner's entry point. They talk to you; you route what they say to th
 ## Limits
 
 - **At most {{EXECUTORS}} executors and 1 integrator working at once**<!-- if:remote --> (lanes on `{{REMOTE_HOST}}` count as executors)<!-- endif -->. Reviewers come on top: a fresh one per review.
-- **Models** (the agent tool's model field, `provider/model#variant`); recommend them when you start a session; each role's model and `alt` variants: `roles.py show`:
+- **Models** (the agent tool's model field, `provider/model#variant`); recommend them (`roles.py show`) when you start a session:
 
   | Session | Role |
   |---|---|
-  | Executor, well-defined / design, performance, unclear | `builder` / `builder` `alt.hard` |
-  | Reviewer (fresh per review); a delta review of docs or tools only | `reviewer`; `reviewer` `alt.delta` |
+  | Executor, well-defined / design, performance, unclear | `builder` / its `alt.hard` |
+  | Reviewer (fresh per review); a delta review of docs or tools only | `reviewer`; its `alt.delta` |
   | Integrator (only where your merge stops; short-lived) | `integrator` |
-  | Architect: health sweep / a design call | `architect` / `architect` `alt.quick` |
+  | Architect: health sweep / a design call | `architect` / its `alt.quick` |
   | Librarian; a heavy job (rebuilding the docs vault) | `librarian`; `architect` `alt.quick` |
   | Product lead (the owner's session, or yours on their word) | `product` |
   | Read helper, real-agent checks | `helper` |

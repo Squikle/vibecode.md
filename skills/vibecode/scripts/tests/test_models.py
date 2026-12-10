@@ -82,7 +82,7 @@ class Refusals(unittest.TestCase):
 
     DISCARD = ["git checkout -- .opencode tools/work/roles.json", "git checkout HEAD -- x", "git checkout .",
                "git restore x", "git reset --hard", "git clean -fd", "git stash drop", "git stash clear",
-               "git -C C:/w checkout -- x", "cd w && git restore x"]
+               "git -C ../w checkout -- x", "cd w && git restore x"]
     REVIEW = ["git commit --no-verify -m x", "git commit -n -m x", "git commit --amend", "git push",
               "git rebase -i main", "git stash", "git restore x", "cd w && git commit --no-verify -m x"]
 
