@@ -30,6 +30,7 @@ HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 import gate_core as core  # noqa: E402
+import lock  # noqa: E402
 import autodeploy  # noqa: E402  (its detached spawn, its lock and its log trim: one way to run in the background)
 
 DEBOUNCE_S = 20
@@ -137,7 +138,7 @@ def run(config: dict, tree, runner=core.run, sleep=time.sleep, wait: float = 0, 
                 f["pending"].unlink(missing_ok=True)
                 once(config, tree, runner)
         finally:
-            f["lock"].unlink(missing_ok=True)
+            lock.drop(f["lock"])
     return 1 if any(m["word"] != "ok" for m in read_state(config).get("mirrors", {}).values()) else 0
 
 

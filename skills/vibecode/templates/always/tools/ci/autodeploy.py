@@ -25,6 +25,7 @@ HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 import gate_core as core  # noqa: E402  (load, run, git, matches; importing it runs nothing)
+import lock  # noqa: E402  (drop: a lock delete a reader refused is tried again)
 
 IDLE = ["tests/*", "test/*", "tools/ci/*", "tools/work/*", "tools/vault/*"]
 STALE_S = 30 * 60          # a lock older than this is a dead run's (a deploy times out at 20 min)
@@ -192,7 +193,7 @@ def run(config: dict, tree: Path, deploy=deploy_cmd, check=healthy, wait: bool =
                 f["pending"].unlink(missing_ok=True)
                 once(config, tree, deploy, check)
         finally:
-            f["lock"].unlink(missing_ok=True)
+            lock.drop(f["lock"])
     return 1 if read_state(config).get("word") == "FAIL" else 0
 
 
