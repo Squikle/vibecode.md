@@ -110,6 +110,24 @@ class AgyAdapter(unittest.TestCase):
         self.assertIn("write_file(/w/lane/.git)", pol["deny"])
         self.assertIn(f"write_file({Path('/w/lane')})", pol["allow"])
 
+    def test_a_model_has_a_profile_and_one_with_none_takes_the_default(self):
+        """Misha 2026-12-10: calibrate per model. A Gemini lane gets a smaller budget and `medium` effort; agy
+        records compaction as having no headless key; the measured cost shows on `roles.py provider`."""
+        gem = provider.profile("gemini-4-carbon-high")
+        self.assertEqual((gem["steps"], gem["brief_kb"], gem["compact"], gem["effort"]), (40, 8, None, "medium"))
+        self.assertEqual(gem["cost"][0]["5h"], 45)
+        self.assertEqual(provider.profile("some-new-model"), provider.PROFILE)
+        self.assertEqual((AGY.effort("gemini-4-carbon-high"), AGY.effort("gemini-9"), AGY.effort("claude-x")),
+                         ("medium", "medium", None))
+        with mock.patch.dict(provider.PROFILES, {"gemini-x": {"effort": "low"}}):
+            self.assertEqual(AGY.effort("gemini-x"), "low")  # the profile wins over the Gemini default
+        line = provider.profile_line(AGY, "gemini-4-carbon-high")
+        for part in ("40 steps", "brief up to 8 KB", "compaction no headless key (agy: only `/compact`",
+                     "effort medium", "5h 45%, week 11%"):
+            self.assertIn(part, line)
+        self.assertEqual(AGY.argv("agy", "p", "m", "s", 60, "l", "low")[-2:], ["--effort", "low"])
+        self.assertEqual(AGY.drop("", "x"), "agy usage drop: unread")
+
     def test_argv_runs_headless_with_the_policy_and_a_timeout(self):
         a = AGY.argv("agy", "do it", "m", "s.json", 60, "l.log")
         self.assertEqual(a[:3], ["agy", "-p", "do it"])

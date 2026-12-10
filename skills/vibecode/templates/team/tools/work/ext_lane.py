@@ -6,11 +6,13 @@ When the CLI exits, this launcher, outside the agent, commits the lane's changes
 
 python3 -I -X utf8 tools/work/ext_lane.py <id> --worktree <dir> --brief <file> [--provider P] [--model M]
     [--effort E] [--timeout S] from a background shell. --provider defaults to roles.json's `provider`; --model to
-    the builder's model for it; --effort to the adapter's default for the model (`agy`: `medium` for a Gemini model).
+    the builder's model for it; --effort to the model's profile (`provider.PROFILES`), whose step budget the prompt
+    names and whose brief cap refuses a bigger brief (exit 2, naming the fix).
     Under the main tree's `.work/<id>/` it writes `<cli>-settings.json` (the policy), `builder.json` (the digest's
     tag: provider and model), `<cli>-<n>.json` and `<cli>-<n>.err` (the CLI's reply and stderr),
     `transcript-<n>.jsonl` (the CLI's per-step transcript, for the review), `usage-before.json` and
-    `usage-after.json`, `gate-<n>.log` and `report.md` (the worktree's `.bt/lane/report.md`, the one place the lane
+    `usage-after.json`, `cost.json` (the model, effort, minutes and the drop per bucket, to calibrate the
+    profile), `gate-<n>.log` and `report.md` (the worktree's `.bt/lane/report.md`, the one place the lane
     writes it, plus the usage drop per bucket and the verdict).
     Last line: `READY FOR REVIEW <id> base=<sha> head=<sha>` (the CLI succeeded, a new commit, the gate passed), or
     `LANE FAILED <id> <why> soft-denied=<n> base=<sha> head=<sha>` (exit 1), or `LANE FAILED <id> wrote outside:
@@ -35,6 +37,7 @@ import json
 import pathlib
 import shutil
 import subprocess
+import time
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))  # `python3 -I` leaves it off
@@ -94,9 +97,9 @@ def outside(before, after):
     return said
 
 
-def prompt(bid, worktree, brief):
+def prompt(bid, worktree, brief, steps):
     return (f"You are the builder lane for batch {bid}, working in {worktree}. Your brief is {brief}: read it and do "
-            f"it. Write only inside this folder. Do not commit and never push: after you exit the launcher commits "
+            f"it in at most {steps} tool steps. Write only inside this folder. Do not commit and never push: after you exit the launcher commits "
             f"your changes with the message you write to {LANE.as_posix()}/commit.txt (imperative, at most two "
             f"sentences), then runs the gate; a red gate fails the lane. Write your report to "
             f"{LANE.as_posix()}/report.md (the launcher copies it to .work/{bid}/report.md and adds the verdict "
@@ -134,6 +137,12 @@ def run(a, call=None):
     if not model:
         print(f"ext_lane: the builder has no {prov} model: --model M, or roles.py provider {prov} <model>")
         return 2
+    prof, brief = provider.profile(model), pathlib.Path(a.brief).resolve()
+    size = brief.stat().st_size if brief.is_file() else 0
+    if size > prof["brief_kb"] * 1024:
+        print(f"ext_lane: the brief is {size / 1024:.1f} KB, over {model}'s {prof['brief_kb']} KB cap: split the job, "
+              f"or raise its `brief_kb` in tools/work/provider.py PROFILES")
+        return 2
     wt = pathlib.Path(a.worktree).resolve()
     out = main_tree(wt) / ".work" / a.id
     out.mkdir(parents=True, exist_ok=True)
@@ -145,16 +154,19 @@ def run(a, call=None):
     trees = protected(wt)
     spent = adapter.usage(exe, call)
     (out / "usage-before.json").write_text(spent, encoding="utf-8")
-    before = {t: snapshot(t) for t in trees}
-    p = call(adapter.argv(exe, prompt(a.id, wt, pathlib.Path(a.brief).resolve()), model, settings, a.timeout,
-                          out / f"{prov}-{n}.log", a.effort or adapter.effort(model)),
-             cwd=wt, capture_output=True, text=True, encoding="utf-8")
+    before, effort, start = {t: snapshot(t) for t in trees}, a.effort or adapter.effort(model), time.time()
+    p = call(adapter.argv(exe, prompt(a.id, wt, brief, prof["steps"]), model, settings, a.timeout,
+                          out / f"{prov}-{n}.log", effort), cwd=wt, capture_output=True, text=True, encoding="utf-8")
+    minutes = round((time.time() - start) / 60, 1)
     wrote = outside(before, {t: snapshot(t) for t in trees})
     (out / f"{prov}-{n}.json").write_text(p.stdout or "", encoding="utf-8")
     (out / f"{prov}-{n}.err").write_text(p.stderr or "", encoding="utf-8")
     adapter.transcript(p.stdout or "", out / f"transcript-{n}.jsonl")
     left = adapter.usage(exe, call)
     (out / "usage-after.json").write_text(left, encoding="utf-8")
+    a0, a1 = adapter.buckets(spent), adapter.buckets(left)
+    (out / "cost.json").write_text(json.dumps({"model": model, "effort": effort, "minutes": minutes, "drop": {
+        k: round(100 * (a0[k] - a1[k]), 1) for k in a0 if k in a1}}) + "\n", encoding="utf-8")
     ok, status, denied = adapter.outcome(p.stdout or "", p.stderr or "")
     why = None if ok else f"status={status}"
     if not wrote and ok:
