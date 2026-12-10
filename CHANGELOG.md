@@ -101,6 +101,8 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   a model column per role, uncommitted changes thrown back to the last commit and the discarding git calls (rubric
   A4), tool calls that touched the hidden trial files, and what the run added to the Claude Code folder. Each turn's
   model pins are committed as `Trial Harness`. No upgrade step: a project gets nothing.
+- **`review-pack.py` has a test** (reviewers): `tools/work/tests/test_review_pack.py` covers the pack's parts,
+  its pages, the batch folder it picks, its refusals and its cap order, on a scratch repository.
 
 ### Changed or broken
 
