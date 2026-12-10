@@ -14,14 +14,16 @@ Usage: python3 -I -X utf8 deploy.py upgrade <folder> [<answers.json>] [--take-ki
   tools/) and moves the old file to .work/kit-upgrade/<version>/old/<path>; --keep-mine records the kit's text as
   deployed, so the file reads EDITED from then on. Neither: it stays DIFFERS, counted behind. A generated agent with no
   record is replaced too, the old one moved to old/.
-- No flag: prints the plan and changes nothing; --apply writes it and the new record.
+- No flag: prints the plan and changes nothing; --apply writes it and the new record, then syncs the owner
+  profile (tools/work/owner_profile.py sync).
 - status: `KIT <project's version> (kit <this kit's>): N behind, N edited, N missing` and the names; exit 1 when
   behind or missing is over 0, or with no record. Behind: UPDATED, REMOVED, ADDED and DIFFERS; edited: EDITED, the
   kit's text parked to merge by hand.
 - Called from code: `main(argv) -> int` (argv as deploy.py's: `["upgrade", folder, "--apply"]`);
   `plan(target, answers=None) -> (rows, record, answers, files, warning)`, a row `(word, path, note)`;
   `apply(target, rows, record, answers, files, take_kit, keep=False)` writes the plan and the new record. A step that
-  must follow an upgrade (a profile sync) hooks in at `main()`, after `apply()` and the re-plan.
+  must follow an upgrade (the owner profile's sync) runs in `main()`, after `apply()` and the re-plan: a code caller
+  of `apply()` alone calls `sync_profile(target)`.
 """
 import hashlib, json, pathlib, re, shutil, subprocess, sys, tempfile
 
@@ -302,6 +304,16 @@ def apply(target: pathlib.Path, rows: list, rec: dict | None, a: dict, new: dict
     write_record(target, record_of(a, ours, kept))
 
 
+def sync_profile(target: pathlib.Path) -> str | None:
+    """`tools/work/owner_profile.py sync` in the project: the owner's reply rules where this machine's global lacks them."""
+    tool = target / "tools" / "work" / "owner_profile.py"
+    if not tool.is_file():
+        return None
+    r = subprocess.run([sys.executable, "-I", "-X", "utf8", str(tool), "sync"], capture_output=True, text=True,
+                       encoding="utf-8", errors="replace")
+    return (r.stdout or r.stderr).strip()
+
+
 def main(argv: list) -> int:
     verb, rest = argv[0], argv[1:]
     opts = {x for x in rest if x.startswith("--")}
@@ -346,5 +358,6 @@ def main(argv: list) -> int:
     if apply_it:
         apply(target, rows, rec, a, new, take, keep)
         rows, rec, a, new, warn = plan(target)
+        print(sync_profile(target) or "owner profile: no tools/work/owner_profile.py")
     print(status_line(rows, rec))
     return 0

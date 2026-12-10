@@ -13,6 +13,7 @@ Usage: python3 -I -X utf8 deploy.py <target> <answers.json> [--no-vault]
 - Keeps <!-- if:flag --> ... <!-- endif --> blocks only when the flag is on; `if:!flag` negates; blocks may nest.
 - Never overwrites a file; templates named `gitignore` / `gitattributes` are appended to the dotfiles line by line.
 - Writes the record tools/work/kit.json: the kit's version, the answers used, each written file's sha256.
+- Runs tools/work/owner_profile.py sync: the owner's reply rules where this machine's global rules lack them.
 - Prints what it created and skipped, then docs/PROMPTS.md's "Start here" part.
 - templates/opencode-global is never copied into a project.
 
@@ -387,6 +388,7 @@ if setup:
 old = json.loads((target / kit_upgrade.RECORD).read_text(encoding="utf-8")) if (target / kit_upgrade.RECORD).is_file() else {}
 kit_upgrade.write_record(target, kit_upgrade.record_of(  # as on disk: `roles.py set` rewrote some (`deploy.py status` reads it)
     a, {p: (target / p).read_text(encoding="utf-8") for p in written}, old.get("files")))
+print(kit_upgrade.sync_profile(target) or "owner profile: no tools/work/owner_profile.py")
 print("git: " + git_init())
 print("vault hook: " + vault_hook() + ("; how it works: tools/vault/README.md" if vault else ""))
 print("start OpenCode here: " + start_note())

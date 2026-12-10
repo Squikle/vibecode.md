@@ -16,7 +16,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import kit_tree
+
+sys.path.insert(0, str(kit_tree.WORK))
 import restart_oc  # noqa: E402
 
 NOW = time.mktime((2026, 12, 3, 14, 0, 30, 0, 0, -1))

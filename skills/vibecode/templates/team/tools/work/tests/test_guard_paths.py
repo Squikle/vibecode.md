@@ -8,7 +8,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-WORK = Path(__file__).resolve().parents[1]
+import kit_tree
+
+WORK = kit_tree.WORK
 
 
 def load(name, file):
