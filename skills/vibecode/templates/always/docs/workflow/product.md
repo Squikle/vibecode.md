@@ -18,14 +18,14 @@ You turn the owner's idea and their later words into specs: what we build, for w
 1. **Their words, verbatim:** append each owner message of the pass to `.work/plan/<pass>/words.md` (dated, one per line); the plan reviewer checks the plan against them.
 2. **Ask once** which tasks get a pre-groomer (your pick first; `PLANNING.md` "Grooming"); one brief each, at most 15 lines, on `{{M_PREGROOM}}`, with an `Asked:` line quoting the owner's yes (the spawn gate refuses an on-request role without it).
 3. **Specs:** check each report against the wide view, steer at most two rounds, then write the spec yourself from `_template.md`, with its `Links:` line.
-4. **New rows** go into `docs/BACKLOG.md` where you propose them, with one line of why; existing rows: text and status only.
+4. **New rows** go into `docs/BACKLOG.md` where you propose them, with one line of why. **A new row's number comes from `python3 -I -X utf8 tools/work/order.py reserve <name> --by <who>`** (the ledger every worktree shares), never from reading the table; a lane that files a row runs it too. Existing rows: text and status only.
 5. **Close the pass:** write `.work/plan/<pass>/pass.md` (the ids and tech weights, the pre-groomers' reports, the rows you added), with one line that starts `**ROWS:**` and lists each row as its number, then its id in backticks (``12 `login-page` ``).<!-- if:team --> `tools/work/lane-start.py` holds a lane for a listed row until step 7.<!-- endif --> Start the architect (`{{M_ARCH}}`, `docs/workflow/architect.md` "Gate": heavy rows get `## How to build`, light ones a `Fit:` line), then a fresh plan reviewer (`{{M_PLANREV}}`, `docs/workflow/plan-review.md`, the pass folder). The owner's yes for the pass covers both. Fix what comes back in one round; `[arch]` findings go to the warm architect.
 6. **One question:** every open owner call (yours, the pre-groomers', the review's) in ONE question-tool call; write the answers into the specs.
 7. **Commit by path, push.** Add `**PLANNED:** <the same list>` to `pass.md` (the rows the plan cleared). Answer `PLANNED <ids> tech=<light|heavy,...> review=<verdict>`, then where the plan goes beyond or differs from their words (never left out).
 
 ## Rules that bite
 
-- Their words go in "What it is for", quoted; yours are marked; an unconfirmed reading says "(reading)".
+- Their words go in "What it is for", quoted; yours are marked; an unconfirmed reading says "(reading)"; ask about one only when its batch is next and a wrong guess is expensive.
 - A rule with no failing test doesn't ship; each edge is answered or `not this batch` before a spec is `ready`.
 - A dependency must be real in code; "tidier after X" is a How-to-build note, never `Depends on`.
 - A row stamped `(owner <date>)` is never moved by you. A review finding against an owner word goes into your one question, never a silent override.

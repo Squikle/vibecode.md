@@ -99,6 +99,10 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   `review-pack.py` (reviewers) reads row lines from `docs/roadmap-themes.md` too. `docs/PROMPTS.md` names the commands
   that run as a child session; the architect's, designer's and pre-groomer's briefs gain a `**Scope:**` line (start from
   the brief, widen with a one-line reason); the product lead's gains the own-output and helper lines.
+  `docs/PREVIEWS.md` (new) lists what is coming in build order, one line per spec with a Preview (`docs/ROADMAP.md`
+  and the Preview rule point at it). A new row's number comes from `order.py reserve` (the product
+  lead's step 4). The designer's look spec opens with an identity line, tables per control and per motion, and the
+  owner picks between A and B.
 
 ### Changed or broken
 
@@ -285,7 +289,8 @@ __. Team: **take these together:** `tools/work/coord-beat.py`, `beat_lines.py` a
     `tools/work/tests/test_coord_beat.py` (new); the new `coord-beat.py` imports both, so it alone fails with
     `ImportError`. All setups: merge `tools/work/order.py`, `role_gate.py` and their tests, the helper lines of
     `docs/workflow/{architect,librarian,plan-review,pregroomer}.md`, the architect's guard-debt signal, the regrooming
-    line of `docs/PLANNING.md` and `docs/workflow/tools.md`; `docs/PROMPTS.md` line 3, the `**Scope:**` lines of
+    line and the Preview rule of `docs/PLANNING.md`, `docs/workflow/tools.md`, `docs/workflow/designer.md` and line 3 of
+    `docs/ROADMAP.md`; copy `docs/PREVIEWS.md` (new); `docs/PROMPTS.md` line 3, the `**Scope:**` lines of
     `docs/workflow/{architect,designer,pregroomer}.md`, `docs/workflow/product.md`, the budget table of
     `docs/workflow/librarian.md` and `tools/work/tests/test_check_docs.py`. Team: merge `tools/work/coord-audit.py` and
     its test. Reviewers: merge `tools/work/review-pack.py`. Check: `python3 -I -X utf8 tools/work/coord-beat.py

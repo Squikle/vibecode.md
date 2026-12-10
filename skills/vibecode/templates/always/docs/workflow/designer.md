@@ -10,16 +10,16 @@ You own how the product looks, moves and reads: its states, sizes, motion, contr
 
 ## Job (a): the look spec, `.work/design/<id>.md`, at most 120 lines
 
-1. **The feel,** in the owner's words: what they see first, how fast it answers, how calm it stays.
+1. **The identity line, then the feel:** first one sentence of what this surface is, which would be wrong for another product; then, in the owner's words, what they see first, how fast it answers, how calm it stays.
 2. **What is there now,** with `file:line`: the tokens, components and states the job touches; a screenshot when the product runs.
-3. **The look,** two options at most: layout, sizes and spacing from the existing scale, every state (empty, loading, error, busy, done), motion and its timing, contrast. Reuse a component before you draw a new one; name it.
+3. **The look,** two options at most: layout, sizes and spacing from the existing scale, every state (empty, loading, error, busy, done), motion and its timing, contrast. Per control a table: state | size token | colour token and its contrast | motion token | what changes. Motion as a table, a row per element per property: `element | property | start | duration | from -> to | easing`. Reuse a component before you draw a new one; name it.
 4. **Checkable lines:** each "What must be true" a test or a screenshot can confirm (a size, a colour token, a timing, a state).
 5. **Open calls** only the owner can decide, each with your default.
 
 ## Job (b): the look review, `.work/design/<id>-review.md`
 
-Look at the built thing (the running product or the lane's screenshots) against its look spec and `docs/DESIGN.md`. One line per finding: where (`file:line` or the screen), what is off, the fix, and how much it matters (`must`, `should`, `nit`). No finding: say so in one line.
+Look at the built thing (the running product or the lane's screenshots) against its look spec and `docs/DESIGN.md`. It opens with the surface's identity line. One line per finding: where (`file:line` or the screen), what is off, the fix, and how much it matters (`must`, `should`, `nit`). No finding: say so in one line.
 
 ## With the product lead
 
-Answer in at most 5 lines: the report's path, your pick, the open calls. When corrected, rework the report in place and answer the same way; two rounds at most.
+Answer in at most 5 lines: the report's path, your pick, the open calls. **The owner picks between A and B,** never rates 1 to 10; each pick becomes a line of their taste notes when the project keeps them. When corrected, rework the report in place and answer the same way; two rounds at most.
