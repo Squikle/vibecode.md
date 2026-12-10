@@ -1,0 +1,330 @@
+"""Render the templates for a project, and upgrade a deployed project to this kit (deploy.py upgrade | status).
+
+Usage: python3 -I -X utf8 deploy.py upgrade <folder> [<answers.json>] [--take-kit] [--keep-mine] [--apply]
+       python3 -I -X utf8 deploy.py status <folder> [<answers.json>]
+- <folder>: the project's root (or its `.vibecode/<part>`), where deploy.py wrote the record tools/work/kit.json: the kit's
+  version, the answers used and the sha256 of each file as deployed. The answers file is needed only with no record.
+- Each template's class, by its deployed path, is in setups.json `classes`: `owned` files are the kit's; `state` files are
+  the project's and are never opened.
+- An owned file untouched since deploy (its sha equals the record's) is replaced (UPDATED); one the kit dropped is removed
+  (REMOVED); a new one is written (ADDED). An edited one stays: the kit's text goes to .work/kit-upgrade/<version>/<path>
+  (EDITED). .gitignore and .gitattributes only get the kit's missing lines.
+- Origin unknown (no record: 2.3.0 and older; or a file the record lacks, as after a redeploy over an old project): a
+  differing owned file is DIFFERS and the kit's text is parked as above; --take-kit replaces the code ones (.opencode/,
+  tools/) and moves the old file to .work/kit-upgrade/<version>/old/<path>; --keep-mine records the kit's text as
+  deployed, so the file reads EDITED from then on. Neither: it stays DIFFERS, counted behind. A generated agent with no
+  record is replaced too, the old one moved to old/.
+- No flag: prints the plan and changes nothing; --apply writes it and the new record.
+- status: `KIT <project's version> (kit <this kit's>): N behind, N edited, N missing` and the names; exit 1 when
+  behind or missing is over 0, or with no record. Behind: UPDATED, REMOVED, ADDED and DIFFERS; edited: EDITED, the
+  kit's text parked to merge by hand.
+- Called from code: `main(argv) -> int` (argv as deploy.py's: `["upgrade", folder, "--apply"]`);
+  `plan(target, answers=None) -> (rows, record, answers, files, warning)`, a row `(word, path, note)`;
+  `apply(target, rows, record, answers, files, take_kit, keep=False)` writes the plan and the new record. A step that
+  must follow an upgrade (a profile sync) hooks in at `main()`, after `apply()` and the re-plan.
+"""
+import hashlib, json, pathlib, re, shutil, subprocess, sys, tempfile
+
+SKILL = pathlib.Path(__file__).resolve().parent.parent
+BASE = SKILL / "templates"
+RECORD = "tools/work/kit.json"
+GROUPS = ("always", "team", "solo", "reviewers", "e2e", "remote")  # deploy order: the first group's file wins
+READERS = ("vault_parse.py", "vault_text.py")  # the docs' readers kmap and cause.py share: kept with the vault off
+LINES = (".gitignore", ".gitattributes")  # the kit's lines are appended, the file is never replaced
+CODE = (".opencode/", "tools/")  # what --take-kit replaces on an install with no record; the other owned files are docs
+CARD = ".opencode/skills/this-project/SKILL.md"  # a lite card grown by a full deploy sets the `card` flag
+BLOCK = re.compile(r"<!-- if:(!?\w+) -->\r?\n?((?:(?!<!-- if:).)*?)<!-- endif -->\r?\n?", re.S)  # innermost first
+WORDS = ("ADDED", "UPDATED", "REMOVED", "EDITED", "DIFFERS")
+GENERATED = (".opencode/agents/", "tools/work/helper.md")  # roles.py gen writes them whole from the registry: never EDITED
+HEAD = (b"model:", b"agent:", b"subtask:")  # a command's head lines roles.py gen sets from the registry
+
+
+def version() -> str:
+    return (SKILL / "VERSION").read_text(encoding="utf-8").strip()
+
+
+def classes() -> dict:
+    return json.loads((SKILL / "setups.json").read_text(encoding="utf-8"))["classes"]
+
+
+def class_of(path: str, cls: dict) -> str | None:
+    """The class of a deployed path: the longest entry that names it (an entry ending in / is a folder); None: no class."""
+    best = (0, None)
+    for name in ("owned", "state"):
+        for e in cls[name]:
+            if (path == e or e.endswith("/") and path.startswith(e)) and len(e) > best[0]:
+                best = (len(e), name)
+    return best[1]
+
+
+def answers_of(a: dict) -> dict:
+    """The answers as deploy.py fills them: old role keys, the newer roles' fallbacks, the derived keys."""
+    a = dict(a)
+    # Older answer files name two roles by their old names (planner -> product lead, CTO -> architect) or lack the newer
+    # roles: fall back to the old key, then to the reviewer's model (top, high) or the integrator's.
+    for new, old in (("M_PRODUCT", "M_PLANNER"), ("M_ARCH", "M_CTO")):
+        if not a.get(new) and a.get(old):
+            a[new] = a[old]
+    for k, fallback in (("M_PRODUCT", "M_REVIEW"), ("M_ARCH", "M_REVIEW"), ("M_ARCH_QUICK", "M_REVIEW"),
+                        ("M_PLANREV", "M_REVIEW"), ("M_PREGROOM", "M_REVIEW"), ("M_DOCS", "M_INTEG")):
+        if not a.get(k):
+            a[k] = a.get(fallback) or a.get("M_ARCH") or a.get("M_BUILDER", "")
+    a.setdefault("M_REVIEW_DELTA", a.get("M_INTEG") or a.get("M_REVIEW", ""))  # a delta review of docs or tools: the mid model
+    a.setdefault("SKILL_BASE", SKILL.as_posix())  # the first-run note names the installed skill's folder
+    a.setdefault("REVIEW_STEP", {"all": "every batch", "risky": "batches marked `Review: yes` in their spec",
+                                 "none": "no batch"}[a.get("REVIEWERS", "all")])
+    return a
+
+
+def flags_of(a: dict, card: bool) -> dict:
+    scale, rev, tests = a.get("SCALE", "team"), a.get("REVIEWERS", "all"), a.get("TESTS", "e2e")
+    return {
+        "always": True,
+        "team": scale in ("team", "fleet"),
+        "fleet": scale == "fleet",
+        "solo": scale == "solo",
+        "reviewers": rev in ("all", "risky"),
+        "reviewers_all": rev == "all",
+        "reviewers_risky": rev == "risky",
+        "e2e": tests in ("e2e", "perf") or bool(a.get("REMOTE")),  # a second machine keeps the if:e2e lines that print the lock command
+        "perf": tests == "perf",
+        "remote": bool(a.get("REMOTE")),
+        "cap": a.get("USAGE") == "cap",
+        "local": a.get("USAGE") == "local",
+        "vault": a.get("VAULT", True) is not False,
+        "card": card,
+    }
+
+
+def fill(text: str, a: dict, flags: dict) -> str:
+    def on(flag: str) -> bool:
+        return not flags.get(flag[1:], False) if flag.startswith("!") else flags.get(flag, False)
+    while True:
+        new = BLOCK.sub(lambda m: m.group(2) if on(m.group(1)) else "", text)
+        if new == text:
+            break
+        text = new
+    return re.sub(r"\{\{([A-Z_0-9]+)\}\}", lambda m: str(a.get(m.group(1), m.group(0))), text)
+
+
+def deployed(group: str, rel: pathlib.PurePath) -> str:
+    """A template's path in the project: dot-<x>/ is .<x>/ (so opencode never loads the templates as config), gitignore
+    and gitattributes are the dotfiles."""
+    parts = list(rel.parts)
+    if parts[-1] in ("gitignore", "gitattributes"):
+        parts[-1] = "." + parts[-1]
+    if parts[0].startswith("dot-"):
+        parts[0] = "." + parts[0][4:]
+    return "/".join(parts)
+
+
+def templates(group: str):
+    root = BASE / group
+    if root.exists():  # a local test run leaves .pyc
+        yield from sorted(p.relative_to(root) for p in root.rglob("*") if p.is_file() and "__pycache__" not in p.parts)
+
+
+def render(a: dict, card: bool = False) -> dict:
+    """Each file the kit deploys for these answers: {deployed path: text}; .gitignore and .gitattributes hold every
+    group's lines."""
+    flags, out = flags_of(a, card), {}
+    for group in GROUPS:
+        if not flags[group]:  # e2e has no file now: its flag keeps the if:e2e doc lines
+            continue
+        for rel in templates(group):
+            if not flags["vault"] and rel.parts[:2] == ("tools", "vault") and rel.name not in READERS:
+                continue
+            path, text = deployed(group, rel), fill((BASE / group / rel).read_text(encoding="utf-8"), a, flags)
+            if path.rsplit("/", 1)[-1] in LINES and path in out:
+                out[path] += "\n" + text
+            else:
+                out.setdefault(path, text)
+    return out
+
+
+def sha(data: bytes, path: str = "") -> str:
+    """A file's sha256 as the record keeps it: CRLF read as LF (a checkout's line ends), a command without the head lines
+    `roles.py set` changes (a model set after the deploy is not an edit)."""
+    data = data.replace(b"\r\n", b"\n")
+    if path.startswith(".opencode/commands/") and data.startswith(b"---\n"):
+        head, sep, body = data[4:].partition(b"\n---\n")
+        if sep:
+            data = b"---\n" + b"\n".join(l for l in head.split(b"\n") if not l.startswith(HEAD)) + sep + body
+    return hashlib.sha256(data).hexdigest()
+
+
+def generated(new: dict, target: pathlib.Path) -> tuple:
+    """({path: text}, warning): what this kit's roles.py gen writes from the project's tools/work/roles.json (its agents,
+    its commands' heads, opencode.json's `general`, helper.md), run on the rendered files in a scratch folder. The
+    registry is read, never written."""
+    reg = target / "tools" / "work" / "roles.json"
+    if "tools/work/roles.py" not in new or not reg.is_file():
+        return {}, ""
+    with tempfile.TemporaryDirectory() as tmp:
+        t = pathlib.Path(tmp)
+        for path, text in new.items():
+            (t / path).parent.mkdir(parents=True, exist_ok=True)
+            (t / path).write_text(text, encoding="utf-8", newline="\n")
+        shutil.copyfile(reg, t / "tools" / "work" / "roles.json")
+        r = subprocess.run([sys.executable, "-I", "-X", "utf8", str(t / "tools/work/roles.py"), "gen"], cwd=t,
+                           capture_output=True, text=True, encoding="utf-8")
+        if r.returncode:
+            return {}, (f"WARN: this kit's roles.py gen failed on the project's tools/work/roles.json"
+                        f" ({(r.stderr or r.stdout).strip()[-200:]}): its agents and commands are compared as templates")
+        wrote = set(re.findall(r"^wrote (\S+)$", r.stdout, re.M)) | {p for p in new if p.startswith(GENERATED)}
+        return {p: (t / p).read_text(encoding="utf-8") for p in wrote if (t / p).is_file()}, ""
+
+
+def record_of(a: dict, written: dict, files: dict | None = None) -> dict:
+    """The record deploy.py and upgrade write: the kit's version, the answers used, each file's sha as deployed."""
+    files, a = dict(files or {}), {k: v for k, v in a.items() if k != "SKILL_BASE"}  # the machine's path: not tracked
+    files.update({p: sha(t.encode("utf-8"), p) for p, t in written.items() if p.rsplit("/", 1)[-1] not in LINES})
+    return {"_doc": "Written by the vibecode kit's deploy.py: `deploy.py status <this folder>` compares the project with"
+                    " the kit, `deploy.py upgrade <this folder>` plans the upgrade. Edit `answers` (for example"
+                    " \"VAULT\") and run the upgrade with --apply to switch an optional tool.",
+            "version": version(), "answers": a, "files": dict(sorted(files.items()))}
+
+
+def write_record(target: pathlib.Path, rec: dict) -> None:
+    path = target / RECORD
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(rec, indent=1, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
+
+
+def has_card(target: pathlib.Path) -> bool:
+    card = target / CARD
+    return card.is_file() and "vibecode/scale" in card.read_text(encoding="utf-8", errors="replace")
+
+
+def plan(target: pathlib.Path, answers: dict | None = None):
+    """(rows, record, answers, the kit's files, a warning): a row is (word, path, note) per owned file; no state file is
+    read but the registry, by roles.py gen."""
+    rec = json.loads((target / RECORD).read_text(encoding="utf-8")) if (target / RECORD).is_file() else None
+    a = answers_of(answers if answers is not None else rec["answers"])
+    new, cls, files, rows = render(a, has_card(target)), classes(), (rec or {}).get("files", {}), []
+    gen, warn = generated(new, target)
+    new.update(gen)
+    for path, text in sorted(new.items()):
+        if class_of(path, cls) != "owned":
+            continue
+        dst = target / path
+        if path.rsplit("/", 1)[-1] in LINES:
+            have = dst.read_text(encoding="utf-8").splitlines() if dst.is_file() else []
+            add = [l for l in dict.fromkeys(text.splitlines()) if l and l not in have]
+            rows.append(("UPDATED", path, f"{len(add)} lines added") if add else ("SAME", path, ""))
+        elif not dst.is_file():
+            rows.append(("ADDED", path, "missing" if path in files else ""))
+        elif (got := sha(dst.read_bytes(), path)) == sha(text.encode("utf-8"), path):
+            rows.append(("SAME", path, ""))
+        elif path in gen and path.startswith(GENERATED):
+            rows.append(("UPDATED", path, "generated from tools/work/roles.json"))
+        elif path not in files:  # no record, or none for this file: kept by a plain --apply, or a redeploy skipped it
+            rows.append(("DIFFERS", path, "origin unknown"))
+        else:
+            rows.append(("UPDATED" if files.get(path) == got else "EDITED", path, ""))
+    for path in sorted(set(files) - set(new)):
+        dst = target / path
+        if class_of(path, cls) != "owned" or not dst.is_file():
+            continue
+        rows.append(("REMOVED", path, "") if sha(dst.read_bytes(), path) == files[path] else ("EDITED", path, "dropped by the kit"))
+    return rows, rec, a, new, warn
+
+
+def counts(rows: list) -> tuple:
+    behind = [p for w, p, n in rows if w in ("UPDATED", "REMOVED", "DIFFERS") or w == "ADDED" and n != "missing"]
+    edited = [p for w, p, n in rows if w == "EDITED"]
+    missing = [p for w, p, n in rows if n == "missing"]
+    return behind, edited, missing
+
+
+def status_line(rows: list, rec: dict | None) -> str:
+    behind, edited, missing = counts(rows)
+    unknown = [p for w, p, n in rows if w == "DIFFERS"]
+    take = "upgrade --take-kit --apply takes the kit's code, " if any(p.startswith(CODE) for p in unknown) else ""
+    return (f"KIT {rec['version'] if rec else 'none'} (kit {version()}): {len(behind)} behind, {len(edited)} edited,"
+            f" {len(missing)} missing" + ("" if rec else "; no record tools/work/kit.json: run upgrade with the answers file")
+            + (f"; {len(unknown)} of origin unknown: {take}upgrade --keep-mine --apply keeps yours" if unknown else ""))
+
+
+def moved(word: str, path: str, note: str, rec: dict | None, take_kit: bool) -> bool:
+    """Whether apply() moves the project's file to old/ before writing the kit's: a code file of origin unknown taken by
+    --take-kit, or a generated one with no record."""
+    return (word == "DIFFERS" and take_kit and path.startswith(CODE)
+            or word == "UPDATED" and rec is None and note.startswith("generated"))
+
+
+def apply(target: pathlib.Path, rows: list, rec: dict | None, a: dict, new: dict, take_kit: bool,
+          keep: bool = False) -> None:
+    """Write the plan's rows and the new record. take_kit: replace code of origin unknown; keep: record the kit's text
+    for each file of origin unknown, so it reads EDITED from then on. Neither: it stays out of the record (DIFFERS)."""
+    park = target / ".work" / "kit-upgrade" / version()
+    for word, path, note in rows:
+        dst, text = target / path, new.get(path)
+        if word == "UPDATED" and path.rsplit("/", 1)[-1] in LINES:
+            have = dst.read_text(encoding="utf-8").splitlines() if dst.is_file() else []
+            add = [l for l in dict.fromkeys(text.splitlines()) if l and l not in have]
+            dst.write_text("\n".join(have + add) + "\n", encoding="utf-8", newline="\n")
+        elif word in ("ADDED", "UPDATED") or word == "DIFFERS" and take_kit and path.startswith(CODE):
+            if moved(word, path, note, rec, take_kit) and dst.is_file():
+                (park / "old" / path).parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(dst), str(park / "old" / path))
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.write_text(text, encoding="utf-8", newline="\n")
+        elif word == "REMOVED":
+            dst.unlink()
+        elif word in ("EDITED", "DIFFERS") and text is not None:
+            (park / path).parent.mkdir(parents=True, exist_ok=True)
+            (park / path).write_text(text, encoding="utf-8", newline="\n")
+    cls = classes()
+    kept = {p: s for p, s in (rec or {}).get("files", {}).items() if class_of(p, cls) != "owned"}  # state: as deploy wrote it
+    unknown = {p for w, p, n in rows if w == "DIFFERS" and not keep and not moved(w, p, n, rec, take_kit)}
+    ours = {p: t for p, t in new.items() if class_of(p, cls) == "owned" and p not in unknown}
+    write_record(target, record_of(a, ours, kept))
+
+
+def main(argv: list) -> int:
+    verb, rest = argv[0], argv[1:]
+    opts = {x for x in rest if x.startswith("--")}
+    pos = [x for x in rest if not x.startswith("--")]
+    allowed = {"--apply", "--take-kit", "--keep-mine"} if verb == "upgrade" else set()
+    if not 1 <= len(pos) <= 2 or opts - allowed:
+        print("usage: deploy.py upgrade <folder> [<answers.json>] [--take-kit] [--keep-mine] [--apply]"
+              " | deploy.py status <folder> [<answers.json>]", file=sys.stderr)
+        return 2
+    target = pathlib.Path(pos[0]).resolve()
+    answers = json.loads(pathlib.Path(pos[1]).read_text(encoding="utf-8")) if len(pos) == 2 else None
+    if not (target / RECORD).is_file() and answers is None:
+        if not (target / "tools" / "work").is_dir():
+            print(f"no kit deploy at {target}: no tools/work/", file=sys.stderr)
+            return 2
+        print(f"KIT none (kit {version()}): no record tools/work/kit.json (deployed by 2.3.0 or older);"
+              f" run: deploy.py upgrade {pos[0]} <answers.json>")
+        return 2 if verb == "upgrade" else 1
+    rows, rec, a, new, warn = plan(target, answers)
+    if warn:
+        print(warn)
+    if verb == "status":
+        print(status_line(rows, rec))
+        for name, paths in zip(("behind", "edited", "missing"), counts(rows)):
+            if paths:
+                print(f"{name}: " + ", ".join(paths))
+        behind, _, missing = counts(rows)
+        return 1 if behind or missing or rec is None else 0
+    apply_it = "--apply" in opts
+    print("applied:" if apply_it else "plan only, nothing changed (--apply writes it):")
+    park, take, keep = f".work/kit-upgrade/{version()}/", "--take-kit" in opts, "--keep-mine" in opts
+    for word, path, note in rows:
+        if word == "SAME":
+            continue
+        if moved(word, path, note, rec, take):
+            note = ", ".join(x for x in (note, f"the old file moved to {park}old/{path}") if x)
+        elif word in ("EDITED", "DIFFERS") and path in new:
+            kept = "kept as yours" if keep and word == "DIFFERS" else "kept"
+            note = ", ".join(x for x in (note, f"{kept}; the kit's text: {park}{path}") if x)
+        print(f"{word} {path}" + (f" ({note})" if note else ""))
+    print(f"SAME {sum(w == 'SAME' for w, p, n in rows)}")
+    if apply_it:
+        apply(target, rows, rec, a, new, take, keep)
+        rows, rec, a, new, warn = plan(target)
+    print(status_line(rows, rec))
+    return 0
