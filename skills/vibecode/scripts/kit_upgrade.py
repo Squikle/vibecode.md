@@ -11,7 +11,8 @@ Usage: python3 -I -X utf8 deploy.py upgrade <folder> [<answers.json>] [--take-ki
   (EDITED). .gitignore and .gitattributes only get the kit's missing lines.
 - No record (2.3.0 and older): a differing owned file is DIFFERS (origin unknown) and the kit's text is parked as above;
   --take-kit replaces the code ones (.opencode/, tools/) and moves the old file to .work/kit-upgrade/<version>/old/<path>.
-- No flag: prints the plan and changes nothing; --apply writes it and the new record.
+- No flag: prints the plan and changes nothing; --apply writes it and the new record, then syncs the owner profile
+  (tools/work/owner_profile.py sync).
 - status: `KIT <project's version> (kit <this kit's>): N behind, N edited, N missing` and the names; exit 1 when behind or
   missing is over 0, or with no record.
 """
@@ -259,6 +260,16 @@ def apply(target: pathlib.Path, rows: list, rec: dict | None, a: dict, new: dict
     write_record(target, record_of(a, {p: t for p, t in new.items() if class_of(p, cls) == "owned"}, kept))
 
 
+def sync_profile(target: pathlib.Path) -> str | None:
+    """`tools/work/owner_profile.py sync` in the project: the owner's reply rules where this machine's global lacks them."""
+    tool = target / "tools" / "work" / "owner_profile.py"
+    if not tool.is_file():
+        return None
+    r = subprocess.run([sys.executable, "-I", "-X", "utf8", str(tool), "sync"], capture_output=True, text=True,
+                       encoding="utf-8", errors="replace")
+    return (r.stdout or r.stderr).strip()
+
+
 def main(argv: list) -> int:
     verb, rest = argv[0], argv[1:]
     opts = {x for x in rest if x.startswith("--")}
@@ -302,5 +313,6 @@ def main(argv: list) -> int:
     if apply_it:
         apply(target, rows, rec, a, new, "--take-kit" in opts)
         rows, rec, a, new, warn = plan(target)
+        print(sync_profile(target) or "owner profile: no tools/work/owner_profile.py")
     print(status_line(rows, rec))
     return 0
