@@ -242,7 +242,7 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### Upgrade a project deployed with v2.3.0
 
-19. **The record, first:** `deploy.py upgrade <folder> <answers.json>` lists each kit file that differs (`DIFFERS`) or is
+0. **The record, first:** `deploy.py upgrade <folder> <answers.json>` lists each kit file that differs (`DIFFERS`) or is
    new (`ADDED`); `--apply` adds the new ones, parks the kit's text of each differing one in
    `.work/kit-upgrade/<version>/`, moves your generated agents to `.work/kit-upgrade/<version>/old/` and writes
    `tools/work/kit.json`. A differing file stays `DIFFERS` (behind) until you choose: `--take-kit --apply` replaces the
