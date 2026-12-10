@@ -6,7 +6,9 @@ checked out:
 - a `WATCH[<key>]`: the key in main's code (`CODE`);
 - a batch id after inbox, row, lane or batch: a `Merge <id>` commit subject, or the id in main's code (a tool names
   its batch);
-- a path: a tracked file.
+- a path: a tracked file;
+- a `commit <sha>` (a coordinator's own commit added the guard, a line in a brief): the sha in `REF`'s
+  history, and each `'phrase'` of the guard in one of its paths at `REF`.
 `missing`: one of those not there; `built`: a verb, key or batch found and none missing; `unclear`: only paths that
 exist (the guard is a line in them), or no name, unless main's code says `lesson <n>'s guard` (`CITED`: a check in a
 brief or a gate names no verb): then `built`. `cited`: the later lessons naming its number (`guard-debt.rank`: how
@@ -36,6 +38,9 @@ LESSONS = "coordinator-now.md"
 TICK = re.compile(r"`([^`\n]+)`")
 VERB = re.compile(r"^(?:python\S*(?: -\S+)* )?(?:tools/work/)?flow(?:\.py)? ([a-z][a-z-]*)\b")
 KEY = re.compile(r"^WATCH\[([a-z0-9-]+)\]")
+SHA = re.compile(r"^[0-9a-f]{7,40}$")
+COMMIT = re.compile(r"\bcommit\s*$", re.I)
+PHRASE = re.compile(r"(?<!\w)'([^'\n]+)'(?!\w)")  # `line in <file> 'Never ... unless'`
 AFTER = re.compile(r"\b(?:inbox|row|lane|batch)\s*$", re.I)
 BATCH = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)+$")
 FILE = re.compile(r"^(?:[\w.-]+/)+[\w.-]*$|^[\w-]+(?:\.[\w-]+)*\.(?:py|tsx?|m?js|md|json|sh|toml)$")
@@ -63,7 +68,7 @@ class Guard:
 
     def __init__(self, lesson: str, line: int, text: str, names: list, status: str = "unclear", cited: int = 0):
         self.lesson, self.line, self.text = lesson, line, text  # line: 1-based, in the lessons file
-        self.names, self.status, self.cited = names, status, cited  # names: (kind, name), kind verb/key/batch/file
+        self.names, self.status, self.cited = names, status, cited  # names: (kind, name), kinds: `names()`
 
 
 class NoMain(Exception):
@@ -85,19 +90,24 @@ def names(text: str) -> list[tuple[str, str]]:
         tok = re.sub(r":\d+(?:-\d+)?$", "", m[1].strip())
         if v := VERB.match(tok):
             out.append(("verb", v[1]))
+        elif SHA.match(tok) and COMMIT.search(text[:m.start()]):
+            out.append(("commit", tok))
         elif k := KEY.match(tok):
             out.append(("key", k[1]))
         elif BATCH.match(tok) and AFTER.search(text[:m.start()]):
             out.append(("batch", tok))
         elif FILE.match(tok) and not tok.startswith((".", "~", "origin/")):  # `.work`, untracked, a remote ref
             out.append(("file", tok))
+    if any(kind == "commit" for kind, _ in out):
+        out += [("phrase", p[1]) for p in PHRASE.finditer(text)]
     return out
 
 
 def owed(text: str) -> list[Guard]:
     """Each lesson whose guard is a promise, in file order, with how often later lessons name it."""
     gd = debt()
-    rows = [{**r, "cls": "to-do" if r["guard"] and gd.TODO.search(r["guard"]) else "code"} for r in gd.parse(text) or []]
+    rows = [{**r, "cls": "to-do" if r["guard"] and gd.TODO.search(r["guard"]) else "code"}
+            for r in gd.parse(text) or []]
     return [Guard(r["n"], r["line"], r["guard"], names(r["guard"]), cited=r["repeats"])
             for r in sorted(gd.rank(rows), key=lambda r: r["line"])]
 
@@ -116,17 +126,23 @@ def judge(guards: list[Guard], repo: Path) -> list[Guard]:
                .splitlines()) if words else set()
     cites = set(re.findall(r"\d+", git(repo, "grep", "-o", "-h", "-i", "-E", CITED, REF, "--", *CODE)))
 
-    def there(kind: str, name: str) -> bool:
+    def there(kind: str, name: str, g: Guard) -> bool:
         if kind == "verb":
             return name in verbs
+        if kind == "commit":  # an ancestor of REF: their merge-base is the commit itself
+            full = git(repo, "rev-parse", "-q", "--verify", f"{name}^{{commit}}").strip()
+            return bool(full) and git(repo, "merge-base", full, REF).strip() == full
+        if kind == "phrase":
+            return any(name in git(repo, "show", f"{REF}:{f}") for k, f in g.names if k == "file")
         if kind == "file":
             return name in files or name in bases or any(f.startswith(name.rstrip("/") + "/") for f in files)
         merged = kind == "batch" and re.search(rf"^Merge (?:branch ')?{re.escape(name)}\b", subjects, re.M)
         return bool(merged) or name in hits
 
     for g in guards:
-        seen = [(kind, there(kind, name)) for kind, name in g.names]
-        g.names = [f"{shown(kind, name)} {'found' if ok else 'missing'}" for (kind, name), (_, ok) in zip(g.names, seen)]
+        seen = [(kind, there(kind, name, g)) for kind, name in g.names]
+        g.names = [f"{shown(kind, name)} {'found' if ok else 'missing'}"
+                   for (kind, name), (_, ok) in zip(g.names, seen)]
         g.status = "missing" if any(not ok for _, ok in seen) else \
             "built" if any(ok and kind != "file" for kind, ok in seen) else "unclear"
         if g.status == "unclear" and g.lesson in cites:
@@ -135,7 +151,8 @@ def judge(guards: list[Guard], repo: Path) -> list[Guard]:
 
 
 def shown(kind: str, name: str) -> str:
-    return {"verb": f"flow.py {name}", "key": f"WATCH[{name}]"}.get(kind, name)
+    return {"verb": f"flow.py {name}", "key": f"WATCH[{name}]", "commit": f"commit {name}", "phrase": f"'{name}'"
+            }.get(kind, name)
 
 
 def sweep(lessons: Path, repo: Path) -> list[Guard]:
