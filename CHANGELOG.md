@@ -28,6 +28,9 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   gate's `heavy` part it holds runs after the rest, then whole once the ship gate ends, or is WAITED past
   `wait_minutes`, never GREEN. `uncapped` and the base check wait the same way. Tests:
   `tools/ci/tests/test_gate_hold.py`.
+- **A part's reds run alone right after its pass.** `tools/ci/gate_line.py`: the remote machine's parts run in a
+  line beside this machine's, and each part's runs alone follow its own first pass, not the last part's. The base
+  check and the cap's whole rerun stay after all parts. Tests: `tools/ci/tests/test_gate_line.py`.
 - **A coordinator with no model pin.** `"pin_model": false` in a role's `agent` entry in `roles.json` makes
   `roles.py gen` write its agent file with no `model:` line, so the session keeps the model you opened it on. The
   role's `model` still feeds `roles.py show` and the cost tables. Unset, every role keeps its pin, as before. A test

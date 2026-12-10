@@ -150,11 +150,10 @@ def uncapped(parts: list[dict], plan_parts: list[dict], config: dict, tree: Path
 
 def judged(parts: list[dict], plan_parts: list[dict], config: dict, tree: Path, logs: Path, sha: str,
            known: list[dict], minutes, setup_s: float) -> dict:
-    """The reds of a gate's parts judged: alone (`rerun`), at the base (`old_reds`), then each part stopped at its
-    cap and left with no NEW red run whole (`uncapped`): a cap stopped by reds the base check made old must not ship
-    the tests it never ran (review r2, `5fb89980`). The whole runs' new reds get their own base check. Answers the
-    result's `base_run`."""
-    rerun(parts, plan_parts, config, tree, logs, sha, known)
+    """The reds of a gate's parts, each judged alone (`rerun`) in its line right after its pass (`gate_line.py`),
+    judged at the base (`old_reds`), then each part stopped at its cap and left with no NEW red run whole
+    (`uncapped`): a cap stopped by reds the base check made old must not ship the tests it never ran (review r2,
+    `5fb89980`). The whole runs' new reds get their own base check. Answers the result's `base_run`."""
     first = gate_base.old_reds(parts, plan_parts, config, logs, sha, minutes(), setup_s)
     if not (ran := uncapped(parts, plan_parts, config, tree, logs, sha, known)):
         return first

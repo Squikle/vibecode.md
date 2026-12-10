@@ -864,6 +864,7 @@ class StopCap(Base):
             lambda spec, *a: specs.append(spec) or dict(whole), rerun, old_reds)
         try:
             parts = [dict(capped)]
+            gate_reds.rerun(parts, [], self.config, self.main, self.main, "a" * 40, [])  # in its line (`gate_line`)
             got = gate_reds.judged(parts, [{"name": "unit", "stop": 1, "stop_flag": "--maxfail={n}"}], self.config,
                                    self.main, self.main, "a" * 40, [], lambda: 60, 0)
         finally:

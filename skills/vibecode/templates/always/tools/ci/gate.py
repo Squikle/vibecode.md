@@ -33,13 +33,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))  # `python3 -I` leaves 
 import gate_core as core  # noqa: E402
 import gate_slots  # noqa: E402
 import gate_hold  # noqa: E402
-import gate_part  # noqa: E402
 import gate_reds  # noqa: E402
+import gate_line  # noqa: E402
 import gate_history  # noqa: E402
 import gate_pick  # noqa: E402
 import gate_cache  # noqa: E402
 import gate_ship  # noqa: E402
-from lock import SAY_LOG, STOP_AT, Stopped, check_stop, printable, say, since  # noqa: E402
+from lock import SAY_LOG, STOP_AT, Stopped, printable, say, since  # noqa: E402
 
 
 def build_plan(config: dict, sha: str, base: str, picked: list[str] | None, only: list[str] | None,
@@ -137,7 +137,8 @@ def describe(plan: dict) -> str:
 def do_run(config: dict, plan: dict, keep: bool, queue: bool = False, name: str = "") -> dict:
     """The run itself, its folder's mark already taken (`take`): the older gates of branch `name` stopped
     (`stop_older`), a gate slot (`gate_turn`) and the ship gate's hold (`gate_hold.hold`; `Held` raised from
-    either), then the parts, a held heavy part last. A `stop` read in any wait or
+    either), then the parts in their machines' lines, each judged alone right after its pass (`gate_line.run`),
+    then the base check. A `stop` read in any wait or
     before a part ends it STOPPED, the parts run so far kept."""
     sha, started = plan["sha"], time.monotonic()
     logs = gate_reds.logs_of(config, plan)
@@ -169,16 +170,7 @@ def do_run(config: dict, plan: dict, keep: bool, queue: bool = False, name: str 
                                   "error": f"setup exit {done.returncode}: {core.tail(logs / 'setup.log', 1)}",
                                   "log": str((logs / 'setup.log').relative_to(config["main"])).replace("\\", "/")})
             if not parts:
-                later = []  # a heavy part a ship gate holds: run after the rest (`gate_hold.py`)
-                for p in plan["parts"]:
-                    check_stop()
-                    if p["name"] not in cache.hits and gate_hold.deferred(p, config):
-                        later.append(p)
-                        continue
-                    parts.append(cache.hits.get(p["name"]) or gate_part.run_part(p, config, tree, logs, sha))
-                for p in later:
-                    check_stop()
-                    parts.append(gate_part.run_part(p, config, tree, logs, sha))
+                gate_line.run(plan, config, tree, logs, known, cache.hits, parts)
                 base_run = gate_reds.judged(parts, plan["parts"], config, tree, logs, sha, known,
                                             lambda: (time.monotonic() - started) / 60, setup_s)
                 gate_history.mark_seen(config, sha, parts)

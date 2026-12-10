@@ -3,9 +3,9 @@
 One call per sha: it runs what the diff needs on a clean checkout of that sha, reruns each red alone, and prints **one
 status line**. Stdlib Python only; Windows, macOS and Linux. The project's stack lives in `ci.json`, not in the code.
 
-`gate.py` is the command; its code sits in 10 files beside it, each importing only those before it: `gate_core.py`
+`gate.py` is the command; its code sits in 11 files beside it, each importing only those before it: `gate_core.py`
 (config, `run`, `git`, pid liveness), `gate_slots.py` (slots, the gate line, precheck), `gate_hold.py` (the ship
-gate's hold), `gate_part.py` (one part, its JUnit), `gate_base.py` (the base check), `gate_reds.py` (reruns, the cap, the verdict), `gate_history.py` (the history
+gate's hold), `gate_part.py` (one part, its JUnit), `gate_base.py` (the base check), `gate_reds.py` (reruns, the cap, the verdict), `gate_line.py` (the run loop), `gate_history.py` (the history
 log, fail-first order), `gate_pick.py` (the test pick), `gate_cache.py` (part reuse, the carry), `gate_ship.py`
 (`take`, `wait`, `ship`). Copy or upgrade them together with `lock.py`.
 
@@ -67,6 +67,11 @@ python3 tools/ci/gate.py run <sha> --fresh       # reuse no part; what runs gree
   `[red in 2 gates, never NEW]` (known there). Read from the per-sha results `.work/ci/<sha8>.json` (never `.only`),
   oldest first by their `at`; the sha judged now is left out. No file of its own, nothing to set. Why (the source
   project): 65 of 83 NEW reds of three parts had been NEW in an earlier gate too, and nothing said so.
+- **Lines** (`gate_line.py`): each machine's parts run in a line of their own, the remote machine's (`remote`
+  parts) in a thread beside this one's, each in the plan's order; each part's reds run alone (and its mass-red retry)
+  right after its own first pass in its line, not after every part's. The base check and the cap's whole rerun stay
+  after all parts. With no remote part: one line, the same order, logs and verdict as one loop. Why (the source
+  project): every rerun waited for the second machine's browser suite, 21-25 min of wall time per whole gate.
 - **Reuse** (`gate_cache.py`): a part that ran whole and `GREEN` on this machine under 12 h ago, on the same
   inputs (the blob ids of the sha's tracked files matching its `inputs`, else its `paths`), with the same
   `tools/ci` code (`known-reds.json` and `blind-ok.json` left out), compose file, config, plan options and planned
