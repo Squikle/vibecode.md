@@ -4,9 +4,9 @@ One call per sha: it runs what the diff needs on a clean checkout of that sha, r
 status line**. Stdlib Python only; Windows, macOS and Linux. The project's stack lives in `ci.json`, not in the code.
 
 `gate.py` is the command; its code sits in 8 files beside it, each importing only those before it: `gate_core.py`
-(config, `run`, `git`, pid liveness), `gate_cache.py` (part reuse), `gate_slots.py` (slots, the gate line,
-precheck), `gate_part.py` (one part, its JUnit), `gate_base.py` (the base check), `gate_reds.py` (reruns, the cap, the
-verdict), `gate_history.py` (the history log, fail-first order), `gate_ship.py` (`take`, `wait`, `ship`). Copy or
+(config, `run`, `git`, pid liveness), `gate_slots.py` (slots, the gate line, precheck), `gate_part.py` (one part, its
+JUnit), `gate_base.py` (the base check), `gate_reds.py` (reruns, the cap, the verdict), `gate_history.py` (the history
+log, fail-first order), `gate_cache.py` (part reuse, the carry), `gate_ship.py` (`take`, `wait`, `ship`). Copy or
 upgrade them together with `lock.py`.
 
 ## How it is called
@@ -76,6 +76,17 @@ python3 tools/ci/gate.py run <sha> --fresh       # reuse no part; what runs gree
   cache never holds a judgement. An `--only` run may reuse a whole run's part, never the other way. One file a key
   in `.work/ci/cache/`, written whole (temp file, rename), swept after 24 h; a cache fault is a miss.
   `--fresh`: reads nothing, stores what runs; `"cache": false`: off.
+- **Carry** (`gate_cache.py`; a part with `files_cmd`, `match` and `junit`, run on this machine): a lane's later head
+  runs only the test files its fix touched and carries the rest from the newest earlier gate of the lane that ran
+  them. A file is carried when that gate's sha is an ancestor of this one, under 12 h old, with the same `tools/ci`
+  code, compose file, config and planned part; its part ran whole (no error, wait, BUSY, stop, cap, wide break,
+  unjudged red or reuse); the file held no red there; and the diff since touches neither the file nor a non-test file
+  of the part's `inputs` (one does: every file runs). `plan` names it: `carry=(1 run: tests/t_b.py; 2 carried from
+  3c5a6ad0)`; the line: `unit 41/0 (carried 3c5a6ad0, 2 files)`. All carried: no run, the counts of the gate it came
+  from. Only green files carry, so no judgement is carried; the reds of the files that run are judged as any first
+  pass's. A carried file keeps the sha it ran at, so a third head carries it from there. Never on `--only`, a sha in
+  the base, `--fresh` or `"cache": false`. Why (the source project): a lane's fix re-gate ran the whole part to rerun
+  one red test file.
 - **Fail-first order** (a part with `"order": true`): its tracked files matching `match` run as two runs of
   `files_cmd`: first the files of its tests red in the last 20 gates (most gates first) and the files the diff changed,
   then the rest, so a real red shows in minutes. Its own run, since a runner may sort the files it is given. Every file

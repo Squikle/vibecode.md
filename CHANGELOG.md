@@ -13,6 +13,11 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   `origin/main`, does not run again; the line shows `unit 3593/0 (reused 3c5a6ad0 41m)`. Only green parts are
   stored, so a reuse never carries a red or a judgement. `gate.py run --fresh` reuses nothing; `"cache": false` in
   `ci.json` turns it off. Tests: `tools/ci/tests/test_gate_cache.py`.
+- **A lane's fix re-gate runs only what the fix touched.** `tools/ci/gate_cache.py`'s carry: a part with
+  `files_cmd`, `match` and `junit` runs the test files the diff since the lane's last gate (under 12 h, an ancestor,
+  same gate code and config) touched, plus the files red there; the rest are carried green from that gate.
+  `gate.py plan` names the files run and the sha carried from; the line shows `unit 41/0 (carried 3c5a6ad0, 2
+  files)`. A changed non-test file of the part's `inputs` reruns every file. Off with `--fresh` or `"cache": false`.
 - **A coordinator with no model pin.** `"pin_model": false` in a role's `agent` entry in `roles.json` makes
   `roles.py gen` write its agent file with no `model:` line, so the session keeps the model you opened it on. The
   role's `model` still feeds `roles.py show` and the cost tables. Unset, every role keeps its pin, as before. A test

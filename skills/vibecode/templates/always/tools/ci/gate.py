@@ -31,11 +31,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # `python3 -I` leaves it off
 import gate_core as core  # noqa: E402
-import gate_cache  # noqa: E402
 import gate_slots  # noqa: E402
 import gate_part  # noqa: E402
 import gate_reds  # noqa: E402
 import gate_history  # noqa: E402
+import gate_cache  # noqa: E402
 import gate_ship  # noqa: E402
 from lock import SAY_LOG, STOP_AT, Stopped, check_stop, printable, say, since  # noqa: E402
 
@@ -107,8 +107,11 @@ def build_plan(config: dict, sha: str, base: str, picked: list[str] | None, only
             gate_history.order_part(p, config, sha, changed)
         except (SystemExit, OSError, KeyError, TypeError, ValueError) as e:  # never fails the plan: runs whole
             p["ordered"] = f"not ordered: {str(e)[:120]}"
-    return {"sha": sha, "base": base, "since": since, "mode": mode, "files": len(changed), "parts": parts, "why": why, "skipped": skipped,
+    plan = {"sha": sha, "base": base, "since": since, "mode": mode, "files": len(changed), "parts": parts, "why": why,
+            "skipped": skipped,
             "options": {"no_remote": bool(config.get("no_remote")), **({"stack": stack} if stack else {})}}
+    gate_cache.carry(plan, config)
+    return plan
 
 
 def describe(plan: dict) -> str:
@@ -120,6 +123,7 @@ def describe(plan: dict) -> str:
         extra += f" stop={p['stop']}" if p.get("stop") else ""
         runs = f"; {' then '.join(str(len(r)) for r in p['runs'])} files" if p.get("runs") else ""
         extra += f" order=({p['ordered']}{runs})" if p.get("ordered") else ""
+        extra += gate_cache.carry_text(p)
         lines.append(f"  run  {p['name']} [{where}]{extra}: {plan['why'].get(p['name'], '')}")
     for s in plan["skipped"]:
         lines.append(f"  skip {s['name']}: {s['reason']}")
@@ -165,6 +169,7 @@ def do_run(config: dict, plan: dict, keep: bool, queue: bool = False, name: str 
                 base_run = gate_reds.judged(parts, plan["parts"], config, tree, logs, sha, known,
                                             lambda: (time.monotonic() - started) / 60, setup_s)
                 gate_history.mark_seen(config, sha, parts)
+                cache.mark(parts)
                 cache.keep(parts)
         except Stopped as e:
             stopped = str(e)

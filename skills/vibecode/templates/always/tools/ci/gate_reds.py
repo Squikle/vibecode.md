@@ -244,8 +244,9 @@ def duration(s: float) -> str:
 
 
 def part_text(p: dict) -> str:
-    text = part_words(p)
-    return f"{text} ({p['reused']})" if p.get("reused") else text
+    text, c = part_words(p), p.get("carried")
+    return (f"{text} ({p['reused']})" if p.get("reused") else
+            f"{text} (carried {c['from']}, {c['files']} files)" if c else text)
 
 
 def part_words(p: dict) -> str:
