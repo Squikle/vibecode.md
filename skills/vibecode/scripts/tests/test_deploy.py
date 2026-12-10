@@ -107,6 +107,38 @@ class FirstRunNote(unittest.TestCase):
                     shutil.rmtree(tmp, ignore_errors=True)
 
 
+class JobsSync(unittest.TestCase):
+    """A fresh team deploy names `jobs.py sync --apply`: until it ran, the alive check says `no beat yet` for each job
+    and the alive alarm puts those lines in every prompt (kit-port-watch r2 review, finding 1); solo has no alarm."""
+
+    def test_a_team_deploy_prints_the_jobs_step_its_alarm_names(self):
+        sync = "python3 -I -X utf8 tools/jobs/jobs.py sync --apply"
+        for scale in ("team", "solo"):
+            with self.subTest(scale=scale):
+                tmp = Path(tempfile.mkdtemp())
+                try:
+                    (tmp / "a.json").write_text(json.dumps({"PROJECT": "demo", "SCALE": scale, "VAULT": False}),
+                                                encoding="utf-8")
+                    rc, out = run(DEPLOY, tmp / "p", tmp / "a.json")
+                    self.assertEqual(rc, 0, out)
+                    step = [l for l in out.splitlines() if l.startswith("background jobs: ")]
+                    if scale == "solo":
+                        self.assertEqual(step, [])
+                        continue
+                    self.assertEqual(len(step), 1, out)
+                    self.assertIn(f"run `{sync}` in {tmp / 'p'} once", step[0])
+                    rc, alarm = run(tmp / "p/tools/work/alive.py", "--work", tmp / "p/.work", cwd=tmp / "p")
+                    lines = alarm.splitlines()
+                    self.assertEqual(rc, 0, alarm)
+                    self.assertGreater(len(lines), 0)
+                    for line in lines:  # each one the step clears, and the step is the one it names
+                        self.assertRegex(line, rf"^ALERT critical off: [\w-]+, no beat yet; restart: {re.escape(sync)}$")
+                    self.assertIn(sync, (tmp / "p/.work/first-run.md").read_text(encoding="utf-8"))
+                finally:
+                    shutil.rmtree(tmp, ignore_errors=True)
+        self.assertIn(f"`{sync}`", (DEPLOY.parents[1] / "SKILL.md").read_text(encoding="utf-8"))  # §6 step 4
+
+
 class VaultOff(unittest.TestCase):
     """`VAULT: false` leaves the vault out but keeps its two doc readers: kmap and cause.py read specs through them."""
 

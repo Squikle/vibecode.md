@@ -11,8 +11,10 @@ Shapes (`docs/workflow/lane-brief.md`, `reviewer-brief.md`, `coordinator-more.md
 base=<sha> head=<sha>`, `DONE <id> head=<sha>`, `READY TO MERGE <id> head=<sha>`, `PAUSED <id> <sha> <where>`,
 `ALREADY BUILT <id> by <commit>`, and a reviewer's `CHANGES NEEDED` verdict line. Text after the fields is kept out
 of the check; `*`, backticks and a leading bullet or emoji are dropped. Refused: a broken shape, a sha that is no commit
-in `--repo` (default: this tree; worktrees share one object store), `base` not under `head`, another id. Only warned
-(`warn`): more lines than the brief allows, `--repo` no repository or git unusable.
+in `--repo` (default: this tree; worktrees share one object store), `base` not under `head`, another row's id (a
+number and a name `docs/BACKLOG.md` pairs are one row). Only warned (`warn`): more lines than the brief allows, a
+builder's reply with no `Brief: ok` / `Brief: limited by "..."` line after its shape (found, it goes to `brief`;
+`Next:` and other lines may follow it, text after the quote too), `--repo` no repository or git unusable.
 """
 import sys
 if sys.version_info < (3, 10):
@@ -34,11 +36,14 @@ SHAPES = {  # kind: (the words it starts with, its full form, the shape to answe
     "built": ("ALREADY BUILT", rf"ALREADY BUILT (?P<id>\S+) by {SHA.format('by')}\b", "ALREADY BUILT <id> by <commit>"),
     "done": ("DONE", rf"DONE (?P<id>\S+) head={SHA.format('head')}\b", "DONE <id> head=<sha>"),
 }
-ROLES = {  # role: kinds it may answer, whether the shape is the first line, max lines
-    "builder": {"kinds": ("review", "done", "built", "paused"), "first": True, "lines": 8},
-    "reviewer": {"kinds": ("merge", "paused"), "first": False, "lines": 8},
+ROLES = {  # role: kinds it may answer, whether the shape is the first line, kinds that need a `Brief:` line, max lines
+    "builder": {"kinds": ("review", "done", "built", "paused"), "first": True, "brief": ("review", "done", "built"),
+                "lines": 8},
+    "reviewer": {"kinds": ("merge", "paused"), "first": False, "brief": (), "lines": 8},
 }
+BRIEF = re.compile(r'Brief: (ok\b|limited by ".+")')
 CHANGES = re.compile(r"(Verdict:\s*)?CHANGES NEEDED")
+ROW = re.compile(r"^\| (\d+) \| `([^`]+)`", re.M)  # a `docs/BACKLOG.md` row: its number, its name
 
 
 def plain(line):
@@ -72,12 +77,26 @@ def commits(repo, found, errors):
     return []
 
 
+def read_backlog(root=ROOT):
+    try:
+        return (root / "docs" / "BACKLOG.md").read_text(encoding="utf-8")
+    except OSError:
+        return ""
+
+
+def same_row(got, want, root=ROOT):
+    """`got` names row `want`: equal, or `docs/BACKLOG.md` pairs the number with the name."""
+    if got == want:
+        return True
+    return any({got, want} == {n, name} for n, name in ROW.findall(read_backlog(root)))
+
+
 def parse(role, text, want_id=None, repo=ROOT):
     """(0, the JSON dict) or (1, the refusal line)."""
     rule = ROLES[role]
     lines = [plain(l) for l in text.strip().splitlines() if l.strip()]
-    errors, warn, found, kind = [], [], None, None
-    for line in lines[:1] if rule["first"] else lines:
+    errors, warn, found, kind, at = [], [], None, None, 0
+    for at, line in enumerate(lines[:1] if rule["first"] else lines):
         k = next((k for k in rule["kinds"] if line.startswith(SHAPES[k][0])), None)
         if k:
             kind, m = k, re.match(SHAPES[k][1], line)
@@ -93,13 +112,17 @@ def parse(role, text, want_id=None, repo=ROOT):
         errors.append(f"{where} must be {shapes}" + (" (or a CHANGES NEEDED verdict line)" if role == "reviewer" else ""))
     if len(lines) > rule["lines"]:
         warn.append(f"{len(lines)} lines, the brief allows {rule['lines']}")
-    if found and want_id and found["id"] != want_id:
+    brief = next((m.group(1) for l in lines[at + 1:] if (m := BRIEF.match(l))), None) if kind in rule["brief"] else None
+    if kind in rule["brief"] and brief is None:
+        warn.append('no `Brief: ok` or `Brief: limited by "<the brief\'s line>"` line')
+    if found and want_id and not same_row(found["id"], want_id):
         errors.append(f"id {found['id']}, not {want_id}")
     if found and not errors:
         warn += commits(repo, found, errors)
     if errors:
         return 1, f"REPLY REFUSED: {'; '.join(errors)}. Answer again: {SHAPES[kind][2] if kind else shapes}"
-    return 0, {"kind": kind, "role": role, **found, **({"warn": warn} if warn else {})}
+    return 0, {"kind": kind, "role": role, **found, **({"brief": brief} if brief else {}),
+               **({"warn": warn} if warn else {})}
 
 
 def main(argv=None):

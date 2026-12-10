@@ -19,11 +19,16 @@ GOOD = [
     ("builder", "PAUSED 7 {h} step 3 of the plan", {"kind": "paused", "sha": "{h}", "where": "step 3 of the plan"}),
     ("reviewer", "Verdict: GREEN WITH NOTES\n2 minors fixed\nREADY TO MERGE 7 head={h}", {"kind": "merge", "head": "{h}"}),
     ("reviewer", "Verdict: CHANGES NEEDED, 1 major\n1. the check never runs", {"kind": "changes"}),
-    ("builder", "\u2705 READY FOR REVIEW 7 base={b} head={h}\n- Brief: ok\nNext: run z", {"kind": "review", "id": "7"}),
+    ("builder", "\u2705 READY FOR REVIEW 7 base={b} head={h}\n- Brief: ok\nNext: run z", {"kind": "review", "brief": "ok"}),
+    ("builder", "READY FOR REVIEW 7 base={b} head={h}\n- Brief: limited by \"x\" (did y instead)\nNext: run z",
+     {"kind": "review", "brief": 'limited by "x"'}),
+    ("builder", "ALREADY BUILT 7 by {h}\nBrief: ok", {"kind": "built", "brief": "ok", "by": "{h}"}),
 ]
 WARNED = [  # off the brief, but no reason to answer again
     ("builder", "READY FOR REVIEW 7 base={b} head={h}\n" + "x\n" * 9, "10 lines, the brief allows 8", None),
-    ("builder", "READY FOR REVIEW 7 base={b} head={h}", "no git repository", "not a repo"),
+    ("builder", "READY FOR REVIEW 7 base={b} head={h}\nBrief: ok", "no git repository", "not a repo"),
+    ("builder", "READY FOR REVIEW 7 base={b} head={h}\nall done", "no `Brief: ok`", None),  # no Brief line
+    ("builder", "DONE 7 head={h}", "no `Brief: ok`", None),
 ]
 BAD = [
     ("builder", "READY FOR REVIEW 7 base={b}", "head="),                       # no head
@@ -87,6 +92,23 @@ class Reply(unittest.TestCase):
                 self.assertEqual(rc, 1, out)
                 self.assertTrue(out.startswith("REPLY REFUSED: ") and "Answer again: " in out and "\n" not in out, out)
                 self.assertIn(said, out)
+
+    def test_a_row_answered_by_its_name_is_the_row(self):
+        """`docs/BACKLOG.md` pairs the number with the name: a copy of the tool in a tree with its own BACKLOG."""
+        with tempfile.TemporaryDirectory() as tree:
+            (Path(tree) / "tools" / "work").mkdir(parents=True)
+            (Path(tree) / "docs").mkdir()
+            (Path(tree) / "docs" / "BACKLOG.md").write_text("| 7 | `feat-a` the row |\n", encoding="utf-8")
+            tool = Path(tree) / "tools" / "work" / "reply.py"
+            tool.write_bytes(TOOL.read_bytes())
+            for said, rc in [("feat-a", 0), ("feat-b", 1)]:
+                done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(tool), "check", "builder", "--repo",
+                                       str(self.root), "--id", "7", "-"], capture_output=True, text=True,
+                                      input=f"READY FOR REVIEW {said} base={self.b} head={self.h}\nBrief: ok",
+                                      encoding="utf-8", timeout=60)
+                self.assertEqual(done.returncode, rc, done.stdout)
+                if rc == 0:
+                    self.assertEqual(json.loads(done.stdout)["id"], "feat-a")
 
     def test_usage_and_an_unknown_role_exit_2(self):
         self.assertEqual(self.check("nobody", "READY TO MERGE 7 head=x")[0], 2)
