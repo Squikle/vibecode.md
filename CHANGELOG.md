@@ -391,7 +391,8 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 23. Copy `tools/work/lk.py`, `lk_ci.py`, `lk_test.py` and `tools/work/tests/test_lk_paths.py`, with
     `tools/kmap/tests/test_kmap_paths.py` and `tools/vault/tests/test_vault_paths.py`. Team: copy
     `tools/work/guard-debt.py`, `guards_owed.py` and `tools/work/tests/test_guard_paths.py`. Check:
-    `python3 -I -m unittest discover -s tools/work/tests -p "test_*_paths.py"` ends `OK`.
+    `python3 -I -m unittest discover -s tools/work/tests -p "test_*_paths.py"`, then the same with
+    `-s tools/kmap/tests` and with `-s tools/vault/tests`: each ends `OK`.
 
 ## v2.3.0
 
