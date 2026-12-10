@@ -135,7 +135,8 @@ class Upgrade(unittest.TestCase):
         write(p, AGENT, "my agent\n")
         steps = [(["upgrade", p, self.tmp / "a.json", "--apply"], 1, "2 behind, 0 edited, 0 missing; 2 of origin unknown",
                   [(CODE, b"mine\n"), (DOC, b"mine\n"), (AGENT, "kit"), (PARK + "old/" + AGENT, b"my agent\n")]),
-                 (["upgrade", p, "--take-kit", "--apply"], 1, "1 behind, 0 edited, 0 missing; 1 of origin unknown",
+                 (["upgrade", p, "--take-kit", "--apply"], 1,
+                  "1 behind, 0 edited, 0 missing; 1 of origin unknown: upgrade --keep-mine --apply keeps yours",
                   [(CODE, "kit"), (PARK + "old/" + CODE, b"mine\n"), (DOC, b"mine\n"), (PARK + DOC, "kit:" + DOC)]),
                  (["upgrade", p, "--keep-mine", "--apply"], 0, "0 behind, 1 edited, 0 missing", [(DOC, b"mine\n")])]
         for args, rc_status, counted, after in steps:

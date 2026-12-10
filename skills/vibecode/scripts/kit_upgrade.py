@@ -239,11 +239,11 @@ def counts(rows: list) -> tuple:
 
 def status_line(rows: list, rec: dict | None) -> str:
     behind, edited, missing = counts(rows)
-    unknown = sum(w == "DIFFERS" for w, p, n in rows)
+    unknown = [p for w, p, n in rows if w == "DIFFERS"]
+    take = "upgrade --take-kit --apply takes the kit's code, " if any(p.startswith(CODE) for p in unknown) else ""
     return (f"KIT {rec['version'] if rec else 'none'} (kit {version()}): {len(behind)} behind, {len(edited)} edited,"
             f" {len(missing)} missing" + ("" if rec else "; no record tools/work/kit.json: run upgrade with the answers file")
-            + (f"; {unknown} of origin unknown: upgrade --take-kit --apply takes the kit's code, --keep-mine --apply"
-               " keeps yours" if unknown else ""))
+            + (f"; {len(unknown)} of origin unknown: {take}upgrade --keep-mine --apply keeps yours" if unknown else ""))
 
 
 def moved(word: str, path: str, note: str, rec: dict | None, take_kit: bool) -> bool:
