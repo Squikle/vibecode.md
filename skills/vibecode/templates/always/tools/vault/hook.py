@@ -10,7 +10,8 @@ by `git commit` after a conflict and on the merge-log commit. Each acts only whe
 the tree's own `tools/vault/hook.py run`: `vaultify --rev HEAD --if-changed` (the commit that just landed), one line per run
 in `<vault>/../vault-hook.log` (a miss's details indented under it), one line on git's stderr only on a miss, a dangling
 link or an error, exit 0 always.
-Then the app follows: `tools/ci/autodeploy.py kick` (a detached redeploy, opt-in per machine; see that file).
+Then the app and the mirrors follow: `tools/ci/autodeploy.py kick` (a detached redeploy) and
+`tools/ci/push_lts.py kick` (main pushed to `lts`), each opt-in per machine; see those files.
 A hook that is not ours is moved to `<name>.vault-chained` and run first, with git's arguments; its exit code is kept.
 When that slot is taken the install refuses and changes nothing. `remove` deletes ours and puts the chained one back.
 Default vault: `<main tree>/.work/vault` (the parent of the git common dir). `print` shows the plan and writes nothing.
@@ -180,12 +181,14 @@ def run(a):
     if say:
         print(say, file=sys.stderr)
     follow("autodeploy", "deploy")
+    follow("push_lts", "lts")
     return 0
 
 
 def follow(module, word):
-    """What follows main: the tree's own `tools/ci/<module>.py` kick (autodeploy: the app). Each is opt-in per machine
-    there and returns at once. A tree without it does nothing; an error is one stderr line, never a failed git."""
+    """What follows main: the tree's own `tools/ci/<module>.py` kick (autodeploy: the app; push_lts: `lts`). Each is
+    opt-in per machine there and returns at once. A tree without it does nothing; an error is one stderr line, never a
+    failed git."""
     t = HERE.parent / "ci" / f"{module}.py"
     if not t.is_file():
         return

@@ -256,6 +256,22 @@ owner's app by itself, so a merge nobody ships by hand is still running a minute
   exit 1 on FAIL. State and log: `.work/deploy/` in the main checkout. `run` deploys now, in the foreground.
 - Off (the default): `kick` prints `deploy: off on this machine` and does nothing.
 
+## `lts` follows main (opt-in per machine)
+
+`"lts": {"to": ["origin"]}` in `.work/ci/machine.json`: every move of `main` is pushed to `lts` on each mirror in `to`
+(a git remote's name or a URL; `"branch"` names another branch), so a machine that reads `lts` gets main with no one
+asking (`push_lts.py`).
+- The vault hook calls `python3 -I tools/ci/push_lts.py kick` on main, after autodeploy's: it marks the move, starts a
+  detached runner (it waits 20 s, so a merge and its docs commit go as one) and returns at once.
+- Each push is `git push --no-follow-tags <to> <main's sha>:refs/heads/lts`: fast-forward only, never `--force`, no
+  fetch. A mirror whose `lts` moved on its own is `refused(..)` for a person to settle; one that does not answer is
+  `down(..)`; the next move catches up.
+- `python3 -I tools/ci/push_lts.py status`: one line per mirror (`lts origin ok <sha8> <hh:mm>`), exit 1 when one is
+  not `ok`. `run`: push now, in the foreground. `run --dry`: the git commands a run gives; none run.
+- `python3 -I tools/ci/push_lts.py lag`: `WATCH[lts-lag] <to> lts is not main's <sha8> for <n> min ...` per mirror
+  behind a main that stood 15 min or more; nothing else. State and log: `.work/lts/` in the main checkout.
+- Off (the default): `kick` and `lag` do nothing; `run` refuses, naming the entry to add.
+
 ## Hosts: parts on other machines
 
 `hosts` in `.work/ci/machine.json` lists the machines a part can run on: `{"name": "box", "ssh": "<ssh target>",

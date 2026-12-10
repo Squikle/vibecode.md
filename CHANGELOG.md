@@ -44,6 +44,9 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 - **A suite cut among hosts.** `"split": ["box", "box2"]` on a part runs its test files as one part per host, each
   share sized by the host's `tests_per_min`; a missing host or rate refuses with its fix. `--no-remote` runs it whole
   here. Tests: `tools/ci/tests/test_shares.py`.
+- **`lts` follows main.** `"lts": {"to": ["origin"]}` in `.work/ci/machine.json`: the vault hook pushes each move of
+  main to `lts` on each mirror, fast-forward only; `push_lts.py status`, `run [--dry]`, `lag` (a `WATCH[lts-lag]` line).
+  With no setting `run` refuses with the entry to add. Tests: `tools/ci/tests/test_push_lts.py`.
 - **A coordinator with no model pin.** `"pin_model": false` in a role's `agent` entry in `roles.json` makes
   `roles.py gen` write its agent file with no `model:` line, so the session keeps the model you opened it on. The
   role's `model` still feeds `roles.py show` and the cost tables. Unset, every role keeps its pin, as before. A test
