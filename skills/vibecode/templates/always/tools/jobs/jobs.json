@@ -1,5 +1,5 @@
 {
-  "_doc": "The background jobs every machine runs, checked in (tools/jobs/jobs.py). `every`: an opencode automation interval. `run`: a Python script under the repo and its arguments, so Windows and macOS run the same command; `{work}` is the main tree's .work, `{root}` this checkout. `os`: the platforms it runs on (sys.platform), all when absent; a job whose script this checkout lacks (coord-audit and flow-mine on a solo deploy) is left out. `alert_exit`: exit codes that mean an alert, not a failure (role-telemetry's 1: a NEW flag): `jobs.py run` prints ALERT, pins it in {work}/jobs/alerts.md, pushes it to the coordinator (not with `\"push\": false`: pin only) and exits 0. Automations are named `<prefix><name>` (the project's name); `jobs.py sync` creates, replaces and deletes only those.",
+  "_doc": "The background jobs every machine runs, checked in (tools/jobs/jobs.py). `every`: an opencode automation interval. `run`: a Python script under the repo and its arguments, so Windows and macOS run the same command; `{work}` is the main tree's .work, `{root}` this checkout. `os`: the platforms it runs on (sys.platform), all when absent; a job whose script this checkout lacks (coord-audit, flow-mine and watchdog on a solo deploy) is left out. `alert_exit`: exit codes that mean an alert, not a failure (role-telemetry's 1: a NEW flag): `jobs.py run` prints ALERT, pins it in {work}/jobs/alerts.md, pushes it to the coordinator (not with `\"push\": false`: pin only) and exits 0. Automations are named `<prefix><name>` (the project's name); `jobs.py sync` creates, replaces and deletes only those.",
   "prefix": "{{PROJECT}}:",
   "jobs": [
     {
@@ -21,6 +21,11 @@
       "name": "flow-mine",
       "every": "24 hours",
       "run": ["tools/work/mine.py", "--days", "7", "--work", "{work}"]
+    },
+    {
+      "name": "watchdog",
+      "every": "5 minutes",
+      "run": ["tools/work/watchdog.py"]
     }
   ]
 }
