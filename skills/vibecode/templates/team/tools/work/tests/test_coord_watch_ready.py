@@ -1,6 +1,6 @@
 """`ready.py` through `coord-watch.py`'s `problems`: a READY batch with no reviewer (`ready-<batch>`), a report with no
 READY line (`ready-shape-<batch>`), a review's verdict no log line routed (`unrouted-<batch>`) and a READY report whose
-merge would say NO CAUSE (`cause-<batch>`), on a scratch `.work`. `python3 -I -X utf8 -m unittest discover -s tools/work/tests`."""
+merge would say NO CAUSE (`cause-<batch>`) or another refusal (`ready-try-<batch>`,\n`ready-base-<batch>`), on a scratch `.work`. `python3 -I -X utf8 -m unittest discover -s tools/work/tests`."""
 import importlib.util
 import json
 import os
@@ -25,6 +25,8 @@ CN, RTM = "CHANGES NEEDED feat-a\n\n1. major ...\n", "READY TO MERGE feat-a head
 U = ["unrouted-feat-a"]
 LANE = "Lane: two batches (a)"  # a lane carries several batches: its title need not name this one
 ABS = "From: `/home/x/proj/.work/feat-z/review.md` (probe 4)\n\n## feat-a\n\nREADY FOR REVIEW feat-a base=1 head={}\n"
+TRY = "From: `feat-a`\n{row}\n## feat-a\n\nTry: {try_}\n\nREADY FOR REVIEW feat-a base={base} head={head}\n"
+OK_TRY = "from `/home/x/proj-wt/feat-a` run `python3 tools/x.py`."
 
 
 def write(path: Path, text: str, minutes: float = 0):
@@ -59,6 +61,9 @@ class Ready(unittest.TestCase):
         self.git("init", "-q", "-b", "main")
         self.git("config", "user.email", "t@t"), self.git("config", "user.name", "t")
         self.git("config", "commit.gpgsign", "false")
+        exclude = self.work.parent / ".git" / "info" / "exclude"  # `.work/` is ignored in a real main tree
+        exclude.parent.mkdir(parents=True, exist_ok=True)
+        exclude.write_text(".work/\n", encoding="utf-8")
 
     def test_a_ready_batch_with_no_reviewer(self):
         """A newest report says `READY FOR REVIEW` on a line of its own, no review is as new, no reviewer of the
@@ -271,6 +276,44 @@ class Ready(unittest.TestCase):
                 self.assertEqual(keys(got), want, got)
                 if want:
                     self.assertIn("NO CAUSE", got[0])
+
+    def test_a_ready_line_integrate_would_refuse_or_with_a_stale_base(self):
+        """From the READY line on, as `cause-`: integrate.py's Try refusal (`cause.try_refusal`) or NO HANDOVER ROW
+        (`ready-try-<batch>`), and a `base=` that is not `git merge-base <head> main`, so the review's diff from it
+        would hold main's merged commits (`ready-base-<batch>`); a batch in main says nothing."""
+        for try_, row, backlog, base, merged, want in [
+            (OK_TRY, True, True, "fork", False, []),
+            ("run `python3 tools/x.py`.", True, True, "fork", False, ["ready-try-feat-a"]),  # RELATIVE TRY
+            (OK_TRY, False, True, "fork", False, ["ready-try-feat-a"]),  # no row, no `Row: none`, a BACKLOG row
+            (OK_TRY, False, False, "fork", False, []),                  # ... no BACKLOG row: a tooling batch
+            (OK_TRY, True, True, "start", False, ["ready-base-feat-a"]),  # its cut point under a merged main
+            (OK_TRY, True, True, "later", False, ["ready-base-feat-a"]),  # main's tip, never merged in
+            ("run `python3 tools/x.py`.", True, True, "start", True, []),  # merged: done
+        ]:
+            with self.subTest(try_=try_[:5], row=row, backlog=backlog, base=base, merged=merged):
+                self.fresh()
+                self.repo()
+                root = self.work.parent
+                write(root / "docs" / "BACKLOG.md", f"| 7 | `{'feat-a' if backlog else 'feat-b'}` | a row |\n")
+                self.git("add", "-A"), self.git("commit", "-q", "-m", "start")
+                shas = {"start": self.git("rev-parse", "HEAD").strip()}
+                self.git("commit", "-q", "--allow-empty", "-m", "main moves")
+                shas["fork"] = self.git("rev-parse", "HEAD").strip()
+                self.git("checkout", "-q", "-b", "feat-a")
+                write(root / "tools" / "x.py", "x\n")
+                self.git("add", "tools"), self.git("commit", "-q", "-m", "the branch")
+                head = self.git("rev-parse", "HEAD").strip()
+                self.git("checkout", "-q", "main"), self.git("commit", "-q", "--allow-empty", "-m", "later")
+                shas["later"] = self.git("rev-parse", "HEAD").strip()
+                write(self.work / "feat-a" / "report.md", TRY.format(row="Row: none\n" if row else "", try_=try_,
+                                                                     base=shas[base][:9], head=head[:9]), 1)
+                got = self.problems(merged=lambda rev: merged)
+                self.assertEqual(keys(got), want, got)
+                if want:
+                    self.assertIn(str(self.work / "feat-a" / "report.md"), got[0])
+                if want == ["ready-base-feat-a"]:
+                    self.assertIn(f"merge-base {head[:9]} main", got[0])
+                    self.assertIn(shas["fork"][:9], got[0])
 
     def test_a_merged_batch_with_its_branch_pruned_is_quiet(self):
         """`in_main` reads a pruned branch as merged when main's log names it so; both alarms ask `ready.done`."""
