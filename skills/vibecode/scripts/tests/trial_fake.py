@@ -4,8 +4,9 @@ writes (`session_v2`, `session_message`, `session_part`: only the columns the tr
 The script: {"turns": [turn, ...], "judge": "<the judge's reply>"}. A turn: "text" (the reply), "cost" ($ of this
 turn), "minutes" (the fake clock moves on, default 1), "agent" (default: the one asked; none leaves it empty, as OpenCode does for its default agent), "tools":
 [{"name", "status", "input", "error"}], "deploy" (answers: `deploy.py <project> <answers>` runs), "files"
-({path: text} written), "delete" ([path]), "git" ([[args]] run in the project), "error" (an OpenCode error, no reply).
-After the last turn every run returns the error "dry script ended".
+({path: text} written), "delete" ([path]), "git" ([[args]] run in the project), "error" (an OpenCode error, no reply),
+"model" (the session's `provider/id`, default `fake/fake-1`). After the last turn every run returns the error "dry
+script ended". The judge "RAISE" makes the judge step fail.
 """
 import json
 import sqlite3
@@ -37,6 +38,8 @@ class Fake:
         return self.clock
 
     def judge(self):
+        if self.s.get("judge") == "RAISE":
+            raise RuntimeError("the judge step failed (dry script)")
         return self.s.get("judge", "")
 
     def run(self, agent, session, message, poll):
@@ -80,7 +83,8 @@ class Fake:
                 c.execute("update session_v2 set cost = cost + ? where id = ?", (t.get("cost", 0), sid))
             else:
                 c.execute("insert into session_v2 values (?,?,?,?,?,0,0,0,0,0,?,?)", (
-                    sid, t.get("parent", ""), agent, json.dumps({"id": "fake-1", "providerID": "fake"}),
+                    sid, t.get("parent", ""), agent, json.dumps(dict(zip(("providerID", "id"),
+                                                                     t.get("model", "fake/fake-1").split("/", 1)))),
                     t.get("cost", 0), agent, self.seq))
             u, m = f"msg{self.seq}u", f"msg{self.seq}a"
             c.execute("insert into session_message values (?,?,?,?,?)", (u, sid, "user", 2 * self.seq,

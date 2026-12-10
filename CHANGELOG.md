@@ -29,6 +29,13 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 - **One default Try.** `tools/work/cause.py` `try_in(batch, tree, main)`: the spec's `**Try:**`
   (`docs/specs/<id>.md`, then `done/`), else the newest report's Try it. `gate.py ship` and `merge-log.py` both ask
   it, so a spec-only Try ships (before, `gate.py ship` read the report only and refused `NO TRY`).
+- **The cheap-model trial (kit only, never deployed):** `scripts/trial.py` runs the kit on one `--model` in a temp
+  home against `scripts/trial/asks.json`, steered by `trial_steer.py`, and scores it by `trial/rubric.md`
+  (`trial_report.py`). The next ask goes after a merge or 45 minutes, never after a count of turns. The report counts
+  only the tests the trial wrote (the kit's deployed ones left out), lists each session not on `--model` with its $,
+  a model column per role, uncommitted changes thrown back to the last commit and the discarding git calls (rubric
+  A4), tool calls that touched the hidden trial files, and what the run added to the Claude Code folder. Each turn's
+  model pins are committed as `Trial Harness`. No upgrade step: a project gets nothing.
 
 ### Changed or broken
 

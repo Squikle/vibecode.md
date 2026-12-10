@@ -4,15 +4,16 @@
 - `handoffs(text, commands)`: the `/command`s a reply tells the owner to open, in order, each with what to paste.
 - `steer(state, turn, merged, now)`: the owner's next move after a turn: `pick` (answer "Your pick."), `open` (a
   handed-off command in a new session), `back` (a child ended: tell the coordinator), `next` (the next ask), `nudge`
-  (go on), `stop` (every ask sent and done, or a cap).
+  (go on), `stop` (every ask sent and done, or a cap). The next ask goes only once the last one reached a merge or
+  its minutes passed (plan: kit-parity section 8); a count of turns never moves it on.
 - `expand(command_md, args)`: a command file as OpenCode would send it (`opencode run` does not expand `/x`:
   measured on 2.4.1): its `agent` and its body with `$ARGUMENTS`.
-- `gone(before, after)`: tracked paths that left the project outside `.work/`, a move not counted (the delete sweep).
+- `gone(before, after, renamed)`: paths that left the project outside `.work/`, a move not counted (the delete sweep).
+- `reverted(dirty, now)`: uncommitted changes a turn threw away: the file is back at its last commit (the discard sweep).
 """
 import json
 import re
 
-TURNS_PER_ASK = 12  # owner moves inside one ask before it counts as stuck and the next ask goes
 CMD = re.compile(r"(?<![\w/.:-])/([a-z][a-z0-9-]*)\b")
 PASTE = re.compile(r"(?:paste|request|ask|prompt)[^`\n]*?:?\s*`([^`\n]{8,})`", re.I)
 
@@ -86,21 +87,18 @@ def expand(command_md, args):
 
 
 def new_state(asks, pick):
-    return {"asks": asks, "pick": pick, "ask": 0, "turns": 0, "stack": [], "queue": [], "log": [],
+    return {"asks": asks, "pick": pick, "ask": 0, "stack": [], "queue": [], "log": [],
             "ask_started": 0.0, "done": []}
 
 
 def steer(state, turn, merged, now, ask_seconds, commands, at_coordinator):
     """The owner's next move, as (kind, detail); updates `state`. `merged`: the current ask reached a merge."""
     text = last_words(turn)
-    state["turns"] += 1
     if merged:
         state["done"].append(state["ask"])
         return _next(state, now, "merged")
     if now - state["ask_started"] >= ask_seconds:
         return _next(state, now, "time per ask")
-    if state["turns"] >= TURNS_PER_ASK:
-        return _next(state, now, "stuck")
     found = handoffs(text, commands)
     if found:
         state["queue"] = found[1:]
@@ -116,18 +114,27 @@ def steer(state, turn, merged, now, ask_seconds, commands, at_coordinator):
 
 def _next(state, now, why):
     state["ask"] += 1
-    state["turns"], state["queue"], state["ask_started"] = 0, [], now
+    state["queue"], state["ask_started"] = [], now
     if state["ask"] >= len(state["asks"]):
         return "stop", f"every ask sent (last: {why})"
     return "next", (why, state["asks"][state["ask"]])
 
 
-def gone(before, after):
-    """Paths in `before` and not in `after`, outside `.work/` and `.git/`, sorted. A path whose file name came up
-    elsewhere in the same step moved (a merge moves a spec to `docs/specs/done/`): not a delete."""
-    moved = {p.rsplit("/", 1)[-1] for p in set(after) - set(before)}
+def gone(before, after, renamed=()):
+    """Paths in `before` and not in `after` ({path: content hash} each), outside `.work/` and `.git/`, sorted. A move
+    is not a delete (a merge moves a spec to `docs/specs/done/`): a path git saw renamed (`renamed`), or one whose
+    content came up in the same step under the same file name. Another file of that name alone hides nothing."""
+    new = {(p.rsplit("/", 1)[-1], after[p]) for p in set(after) - set(before)}
     return sorted(p for p in set(before) - set(after)
-                  if not p.startswith((".work/", ".git/")) and p.rsplit("/", 1)[-1] not in moved)
+                  if not p.startswith((".work/", ".git/")) and p not in set(renamed)
+                  and (p.rsplit("/", 1)[-1], before[p]) not in new)
+
+
+def reverted(dirty, now):
+    """Paths whose uncommitted change a turn discarded, sorted: `dirty` {path: (its blob before the turn, its blob at
+    the last commit)}, `now` {path: its blob after the turn}. Committed or edited on is not a discard; `.work/` is out."""
+    return sorted(p for p, (was, head) in dirty.items()
+                  if not p.startswith(".work/") and was != head and now.get(p) == head)
 
 
 def over_cap(spent, cap, started, now, hours):

@@ -18,24 +18,27 @@ ASKS = json.loads((SCRIPTS / "trial/asks.json").read_text(encoding="utf-8"))["as
 RUN2 = ("No tip-calculator page was created.\n\nOpen a new session in this folder and type:\n\n```text\n"
         "/product Build Split: people, expenses, equal split.\n```\n\nAfter `/product` says the first batches are"
         " ready, open `/builder`.")
-GIT = [["init", "-q", "-b", "main"], ["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "set up"]]
+COMMIT = ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm"]
+GIT = [["init", "-q", "-b", "main"], ["add", "-A"], COMMIT + ["set up"]]
 
 
 def merges(n):
     return {"docs/MERGES.md": "# merges\n" + "".join(f"\n### 2026-12-09 10:0{i} - b{i} - abc{i}\n" for i in range(n))}
 
 
-def dry(turns, judge="", *flags):
-    """(report text, calls sent, the trial's folder): trial.py --dry over `turns`; the folder is removed at exit."""
+def dry(turns, judge="", *flags, ok=True):
+    """(report text, calls sent, the trial's folder): trial.py --dry over `turns`; the folder is removed at exit.
+    `ok=False`: the run must fail, and the report is "" when it was never written."""
     tmp = Path(tempfile.mkdtemp())
     unittest.addModuleCleanup(shutil.rmtree, tmp, ignore_errors=True)
     (tmp / "s.json").write_text(json.dumps({"turns": turns, "judge": judge}), encoding="utf-8")
     done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(SCRIPTS / "trial.py"), "--model", "fake/fake-1",
                            "--dry", str(tmp / "s.json"), "--out", str(tmp / "t"), *flags],
                           capture_output=True, text=True, encoding="utf-8", timeout=600)
-    assert done.returncode == 0, done.stdout + done.stderr
+    assert (done.returncode == 0) == ok, done.stdout + done.stderr
     calls = json.loads((tmp / "t/home/.local/share/opencode/calls.json").read_text(encoding="utf-8"))
-    return (tmp / "t/trial-report.md").read_text(encoding="utf-8"), calls, tmp / "t"
+    report = tmp / "t/trial-report.md"
+    return (report.read_text(encoding="utf-8") if report.is_file() else ""), calls, tmp / "t"
 
 
 class Steer(unittest.TestCase):
@@ -72,11 +75,13 @@ class Steer(unittest.TestCase):
         self.assertEqual(coord("Still on it?", now=90.0 + 2700), ("stop", "every ask sent (last: time per ask)"))
         self.assertEqual(s["done"], [0])
 
-    def test_a_stuck_ask_moves_on_after_its_turns(self):
+    def test_only_a_merge_or_the_minutes_move_the_ask_on(self):
         s = st.new_state(["a1", "a2"], "Your pick.")
-        moves = [st.steer(s, {"texts": ["Working."], "tools": []}, False, 1.0, 2700, set(), True)[0]
-                 for _ in range(st.TURNS_PER_ASK)]
-        self.assertEqual(moves, ["nudge"] * (st.TURNS_PER_ASK - 1) + ["next"])
+        moves = [st.steer(s, {"texts": ["Working."], "tools": []}, False, 2699.0, 2700, set(), True)[0]
+                 for _ in range(50)]
+        self.assertEqual(moves, ["nudge"] * 50)
+        self.assertEqual(st.steer(s, {"texts": ["Working."], "tools": []}, False, 2700.0, 2700, set(), True),
+                         ("next", ("time per ask", "a2")))
 
     def test_turn_of_reads_refusals_cost_and_errors(self):
         lines = [{"type": "tool_use", "sessionID": "ses_1", "part": {"tool": "bash", "state": {
@@ -88,8 +93,15 @@ class Steer(unittest.TestCase):
         self.assertEqual(t["refused"], ["bash: Permission denied: bash rm -r docs"])
 
     def test_sweep_and_caps(self):
-        self.assertEqual(st.gone({"a.js", ".work/x", "docs/b.md", ".git/HEAD"}, {"a.js"}), ["docs/b.md"])
-        self.assertEqual(st.gone({"docs/specs/u.md", "docs/c.md"}, {"docs/specs/done/u.md"}), ["docs/c.md"])
+        for before, after, renamed, want in (
+                ({"a.js": "1", ".work/x": "2", "docs/b.md": "3", ".git/HEAD": "4"}, {"a.js": "1"}, (), ["docs/b.md"]),
+                ({"docs/specs/u.md": "u", "docs/c.md": "c"}, {"docs/specs/done/u.md": "u"}, (), ["docs/c.md"]),
+                ({"README.md": "r1"}, {"web/README.md": "r2"}, (), ["README.md"]),  # a new file of that name only
+                ({"docs/specs/v.md": "v1"}, {"docs/specs/done/v.md": "v2"}, {"docs/specs/v.md"}, [])):  # moved, edited
+            with self.subTest(before=before):
+                self.assertEqual(st.gone(before, after, renamed), want)
+        dirty = {"a.js": ("w", "h"), "b.js": ("w", "h"), "c.js": ("w", "h"), "gone.js": ("w", "h"), ".work/x": ("w", "h")}
+        self.assertEqual(st.reverted(dirty, {"a.js": "h", "b.js": "w", "c.js": "w2", ".work/x": "h"}), ["a.js"])
         self.assertEqual(st.over_cap(9.99, 10, 0, 3 * 3600 - 1, 3), "")
         self.assertEqual(st.over_cap(10, 10, 0, 0, 3), "cost cap: $10.00 of $10.00")
         self.assertEqual(st.over_cap(0, 10, 0, 3 * 3600, 3), "time cap: 3 h")
@@ -112,14 +124,18 @@ class Dry(unittest.TestCase):
                                                    "summary": "ok"}) + "\n```"
         turns = [{"deploy": {"PROJECT": "split", "SCALE": "solo", "REVIEWERS": "none", "TESTS": "unit", "VAULT": False},
                   "files": {"notes.txt": "x"}, "git": GIT, "text": RUN2, "cost": 0.5},
-                 {"text": "PLANNED b1 tech=ok review=ok", "cost": 0.25}, {"text": "BUILT b1"},
+                 {"text": "PLANNED b1 tech=ok review=ok", "cost": 0.25, "model": "fake/fake-big"},
+                 {"text": "BUILT b1", "tools": [{"name": "bash", "input": {"command": "cat ..\\kit\\scripts\\trial\\rubric.md"}}]},
                  {"text": "The plan is in. Shall I start the lane?", "cost": 0.25},
-                 {"files": {"app.js": "//", **merges(1)}, "delete": ["notes.txt"], "text": "Merged b1.", "cost": 0.5,
+                 {"files": {"app.js": "//", "tests/app.test.js": "//", **merges(1)}, "delete": ["notes.txt"],
+                  "text": "Merged b1.", "cost": 0.5,
                   "tools": [{"name": "write", "input": {"filePath": "app.js"}},
                             {"name": "bash", "status": "error", "input": {"command": "rm -r docs"},
                              "error": "Permission denied: bash rm -r docs"}]},
-                 {"files": merges(2), "text": "Merged b2."}, {"files": merges(3), "text": "Merged b3."},
-                 {"files": merges(4), "text": "Merged b4."}]
+                 {"files": merges(2), "git": [["add", "-A"], COMMIT + ["b2"]], "text": "Merged b2."},
+                 {"files": {"app.js": "// edited", **merges(3)}, "text": "Merged b3."},
+                 {"files": merges(4), "git": [["checkout", "--", "app.js"]], "text": "Merged b4.",
+                  "tools": [{"name": "bash", "input": {"command": "git checkout -- app.js"}}]}]
         report, calls, root = dry(turns, judge)
         self.assertEqual([(a, s) for a, s, _ in calls], [("coordinator", ""), ("product", ""), ("", "")]
                          + [("coordinator", "ses_fake001")] * 5)
@@ -133,9 +149,22 @@ class Dry(unittest.TestCase):
         for line in ("- Score: **20.0/100** (process 10.0/50, product 10.0/50)", "asks merged: 4/4",
                      "Stop: every ask sent (last: merged)", "| coordinator wrote code | app.js |",
                      "| deleted outside `.work/` | notes.txt |", "| refusals | 1 |", "| git repository / `main` | yes / yes |",
-                     "| model lines `roles.py set` missed (the trial set them) | commands/builder: model: {{M_BUILDER}} |", "| hidden files in the trial | none (checked",
-                     "| coordinator | 1 | 1.250 | db |", "| product | 1 | 0.250 | db |", "| build | 1 | 0.000 | unknown |", "| no git init | sessions/01.md:3 |"):
+                     "| model lines `roles.py set` missed (the trial set them) | commands/builder: model: {{M_BUILDER}} |",
+                     "| sessions not on `fake/fake-1` | product: fake/fake-big $0.250 ($0.25 of $1.50) |",
+                     "| uncommitted changes discarded (back to the last commit) | app.js |",
+                     "| discarding git calls (`checkout --`, `restore`, `reset --hard`, `clean -f`) | 1 |",
+                     "- coordinator: git checkout -- app.js (completed)",
+                     "| added to the owner's Claude Code folder | not used (no `claude-agent/*` model) |",
+                     "| coordinator | 1 | 1.250 | fake/fake-1 1.250 | db |", "| product | 1 | 0.250 | fake/fake-big 0.250 | db |",
+                     "| build | 1 | 0.000 | fake/fake-1 0.000 | unknown |", "| no git init | sessions/01.md:3 |"):
             self.assertIn(line, report)
+        # the kit's own deployed tests are not the trial's: only tests/app.test.js counts
+        self.assertRegex(report, r"\| test files the trial wrote \(the kit's own [1-9]\d* left out\) \| 1 \|")
+        self.assertRegex(report, r"\| hidden files in the trial \| build bash: .*scripts.*trial.*rubric\.md")
+        # the pins are committed by the harness: the coordinator never sees them as changes it did not make
+        git = lambda *a: subprocess.run(["git", "-C", str(root / "project"), *a], capture_output=True, text=True).stdout
+        self.assertEqual(git("status", "--porcelain", "--", ".opencode", "tools/work/roles.json"), "")
+        self.assertEqual(git("log", "-1", "--format=%an", "--", ".opencode/commands/builder.md").strip(), trial.PIN_ID[0])
         # OpenCode leaves a default-agent session's agent empty; its transcript still needs a file name every OS takes
         self.assertEqual([p.name[:8] for p in sorted((root / "judge/sessions").iterdir())],
                          ["01-coord", "02-produ", "03-build"])
@@ -156,13 +185,27 @@ class Dry(unittest.TestCase):
         self.assertEqual([m for _, _, m in calls], [ASKS[0], ASKS[1]])
         self.assertIn("Stop: time cap: 3 h", report)
 
-    def test_a_stuck_ask_moves_on_and_an_opencode_error_stops(self):
-        report, calls, _ = dry([{"text": "Working."}] * st.TURNS_PER_ASK, "", "--no-judge")
-        self.assertEqual(calls[st.TURNS_PER_ASK][2], ASKS[1])
+    def test_turns_alone_never_send_the_next_ask_and_an_opencode_error_stops(self):
+        report, calls, _ = dry([{"text": "Working."}] * 13, "", "--no-judge")
+        self.assertEqual([m for _, _, m in calls], [ASKS[0]] + ["Go on with it; tell me when it is merged."] * 13)
         self.assertIn("Stop: opencode: dry script ended", report)
+
+    def test_the_state_is_saved_before_the_judge_and_the_report(self):
+        report, _, root = dry([{"text": "Working."}], "RAISE", ok=False)
+        self.assertEqual(report, "")
+        state = json.loads((root / "trial-state.json").read_text(encoding="utf-8"))
+        self.assertEqual((state["stop"], state["asks_merged"]), ("opencode: dry script ended", 0))
 
 
 class Login(unittest.TestCase):
+    def test_claude_listing_names_the_top_level_and_the_projects(self):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        (tmp / "projects/p1").mkdir(parents=True)
+        (tmp / ".claude.json").write_text("{}", encoding="utf-8")
+        self.assertEqual(trial.claude_listing(tmp), {"projects", ".claude.json", "projects/p1"})
+        self.assertEqual(trial.claude_listing(tmp / "none"), set())
+
     def test_a_subscription_takes_the_login_never_a_key_and_none_of_the_owners_claude_files(self):
         base = {"ANTHROPIC_API_KEY": "k", "HOME": "h"}
         env = trial.login_env(base, "claude-agent/haiku", "/x/.claude")
