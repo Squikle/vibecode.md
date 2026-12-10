@@ -64,6 +64,8 @@ PORTED = {
     "tools/work/tests/test_coord_watch_ready.py": ("team-2",),  # api/tests/test_coord_watch_ready.py, test_coord_ready.py
     "tools/work/watchdog.py": ("team-2",),  # tools/coordinate/watchdog.py, run by jobs.json's `watchdog` job
     "tools/work/tests/test_watchdog.py": ("team-2",),
+    "tools/work/eta.py": ("team-2",),  # tools/coordinate/eta.py, the kit's `Waits on` column
+    "tools/work/tests/test_eta.py": ("team-2",),  # api/tests/test_coord_pace.py's eta part
 }
 # The kit-port batches of EnIde's kit-parity plan (section 5, 2026-12-09): each id and the EnIde files it ports;
 # kit-port-flow also takes flow.py's two verbs no row named (section 7: the kit ships every adaptable tool)
@@ -81,8 +83,6 @@ PLAN = {
 NOT_PORTED = {
     "ready_check.py": ("kit-port-watch",
         "needs merge_text.py and EnIde's gate records (.work/ci/<sha8>.json)"),
-    "eta.py": ("kit-port-watch",
-        "an estimate from measured merge times (the order, the gate's results, the pacer): a coordinator WATCH tool"),
     "lane-start.py": ("kit-port-spawn",
         "may a lane start: reads the pass that groomed its row (.work/plan/<pass>/pass.md); ports with spawn_check.py"),
     "ledger.py": ("kit-port-spawn",
