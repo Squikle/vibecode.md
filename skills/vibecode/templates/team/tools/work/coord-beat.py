@@ -39,8 +39,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))  # `python -I` leaves it off
-from beat_lines import (DAY_MS, ago, alerts, coordinator_id, gate_skips, helper_refused, main_status,  # noqa: E402
-                        name_coordinator, queue, review, stray)
+from beat_lines import (COORDINATOR_ID, DAY_MS, ago, alerts, coordinator_id, gate_skips,  # noqa: E402,F401
+                        helper_refused, main_status, name_coordinator, queue, review, stray)  # COORDINATOR_ID: tests
 from beat_waits import gone, waiting, waits  # noqa: E402,F401  (`waits`, `gone`: coord-watch.py)
 MAX_LINES = 25
 GATES, KIDS = 5, 8  # gate rows, child rows
