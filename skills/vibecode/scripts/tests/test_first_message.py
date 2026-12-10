@@ -43,6 +43,9 @@ class FirstMessage(unittest.TestCase):
                      "3. **Start reads, unasked", "4. **Act on the first message", 'never "ready'):
             self.assertIn(step, start)
         self.assertLess(start.index("1. **"), start.index("2. **"), start.index("3. **"))
+        # review of kit-coord-first-ask, finding 3: the global coordinator has the same edit deny as a project's
+        self.assertIn("a refused edit (`Permission denied: edit`) is this rule: never retried, never asked leave for",
+                      " ".join(start.split()))
 
     def test_a_deployed_part_reads_unasked_and_acts_on_the_first_message(self):
         for name, team in (("solo", False), ("team-2", True)):
@@ -62,9 +65,29 @@ class FirstMessage(unittest.TestCase):
                 self.assertIn("then act on that message's ask in the same turn", text)
                 self.assertIn('Never reply "ready" or "what next?"', text)
                 self.assertEqual("**This core is all a compaction keeps.**" in text, team)
+                # a live run (2026-12-10) on a project deployed before its first ask: the coordinator skipped its
+                # start reads, wrote the feature's tests itself, was refused 15 times and asked the owner for leave;
+                # the route and the meaning of a refused edit live in the core, which every turn holds
+                flat = " ".join(text.split())  # a rule wrapped over lines reads as one
+                self.assertIn("**A refused edit**", flat)
+                self.assertIn("never retry it and never ask the owner for leave", flat)
+                self.assertIn("any code change is a lane" if team else "type `/product <their words>`", flat)
                 cmd = (part / ".opencode/commands/coordinator.md").read_text(encoding="utf-8")
                 prompt = cmd.split("\n---\n", 1)[1].replace("$ARGUMENTS", FIRST)  # what opencode sends
                 self.assertLess(prompt.index("act on what I ask below"), prompt.index(FIRST))
+
+    def test_each_start_step_that_runs_a_script_names_its_interpreter(self):
+        """A `.py` has no exec bit and no shebang: a bare `tools/work/x.py` does not run as written, and a cheap model
+        copies the command it sees (kit-owner-profile r1, finding 1). No exception: the fleet coordinator.md's room
+        under its 12 KB cap for team's line is `test_deploy.DeployedDocsFit`'s (kit-owner-profile r3)."""
+        for setup in ("solo", "team"):
+            text = (SKILL / f"templates/{setup}/docs/workflow/coordinator.md").read_text(encoding="utf-8")
+            start = text.split("\n## Start (and every resume)\n", 1)[1].split("\n## ", 1)[0]
+            spans = re.findall(r"`([^`\n]+)`", start)
+            with self.subTest(setup=setup):
+                self.assertTrue(any(".py" in s for s in spans), "the start runs no script: the section moved?")
+                bare = [s for s in spans if re.search(r"(^|[;&|]\s*)[\w./-]+\.py(\s|$)", s)]  # also after `cd x &&`
+                self.assertEqual(bare, [])
 
     def test_no_coordinator_agent_writes_code_or_deletes_a_folder(self):
         """A live run (2026-12-09): the global coordinator set the kit up, wrote the app itself, then ran

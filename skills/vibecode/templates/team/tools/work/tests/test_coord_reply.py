@@ -9,7 +9,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-TOOL = Path(__file__).resolve().parents[1] / "reply.py"
+import kit_tree
+
+TOOL = kit_tree.WORK / "reply.py"
 
 GOOD = [
     ("builder", "READY FOR REVIEW 7 base={b} head={h}\n- x\nGATE GREEN", {"kind": "review", "id": "7"}),
