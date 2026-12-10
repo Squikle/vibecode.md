@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import test_gate  # noqa: F401  (puts tools/ci on the path)
 import push_lts
@@ -119,6 +120,28 @@ class Mirror(unittest.TestCase):
                                            "(last: down("), late[0])
         self.assertEqual(push_lts.dry(self.config, self.tree)[1],
                          f"  git push --no-follow-tags {self.bare.as_posix()} {state['main']}:refs/heads/lts")
+
+    def test_a_refused_delete_of_the_run_lock_is_tried_again(self):
+        """A reader with the lock open can make its delete refused: each background `run` still ends with its exit
+        code and frees the lock, never a traceback with the lock left until `autodeploy.STALE_S`."""
+        real, deploy = Path.unlink, push_lts.autodeploy
+        runs = {"autodeploy": (deploy, lambda: deploy.run(self.config, self.tree, deploy=lambda c, t: (0, []),
+                                                           check=lambda c: True)),
+                "push_lts": (push_lts, lambda: push_lts.run(self.config, self.tree))}
+        for name, (tool, run) in runs.items():
+            with self.subTest(name):
+                held, count = tool.files(self.config)["lock"], [0]
+
+                def unlink(p, missing_ok=False):
+                    if p == held and count[0] < 2:
+                        count[0] += 1
+                        raise PermissionError(13, "in use by another process", str(p))
+                    return real(p, missing_ok=missing_ok)
+
+                tool.mark(self.config)
+                with mock.patch.object(Path, "unlink", unlink):
+                    self.assertEqual(run(), 0)
+                self.assertEqual((count[0], held.exists()), (2, False))
 
 
 if __name__ == "__main__":
