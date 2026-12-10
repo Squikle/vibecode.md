@@ -11,6 +11,7 @@ from pathlib import Path
 
 import gate_core as core
 import gate_slots
+import gate_hold
 import gate_part
 from lock import Lock, check_stop, say
 
@@ -145,7 +146,8 @@ def old_reds(parts: list[dict], plan_parts: list[dict], config: dict, logs: Path
                 return {"base": base, "why": f"setup at the base exit {done.returncode}: {core.tail(logs / 'base-setup.log', 1)}"}
         for p in {id(p): p for p, _ in news}.values():
             lock = Lock(config, [p["lock"]], f"gate-{sha[:8]}", tag=p["name"]) if p.get("lock") else None
-            if lock and (waited := lock.take()):
+            waited = gate_hold.pause(config, tag=p["name"]) if specs[p["name"]].get("heavy") else None
+            if waited or (lock and (waited := lock.take())):
                 faults.append({"part": p["name"], "waited": waited})
                 verdicts += [(p, item, {"old": False, "why": f"at the base {base[:8]}: did not run: {waited}: new"})
                              for item in p["new"]]

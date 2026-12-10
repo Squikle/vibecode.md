@@ -32,6 +32,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # `python3 -I` leaves it off
 import gate_core as core  # noqa: E402
 import gate_slots  # noqa: E402
+import gate_hold  # noqa: E402
 import gate_part  # noqa: E402
 import gate_reds  # noqa: E402
 import gate_history  # noqa: E402
@@ -135,7 +136,8 @@ def describe(plan: dict) -> str:
 
 def do_run(config: dict, plan: dict, keep: bool, queue: bool = False, name: str = "") -> dict:
     """The run itself, its folder's mark already taken (`take`): the older gates of branch `name` stopped
-    (`stop_older`), a gate slot (`gate_turn`; `Held` raised from it), then the parts. A `stop` read in any wait or
+    (`stop_older`), a gate slot (`gate_turn`) and the ship gate's hold (`gate_hold.hold`; `Held` raised from
+    either), then the parts, a held heavy part last. A `stop` read in any wait or
     before a part ends it STOPPED, the parts run so far kept."""
     sha, started = plan["sha"], time.monotonic()
     logs = gate_reds.logs_of(config, plan)
@@ -152,7 +154,8 @@ def do_run(config: dict, plan: dict, keep: bool, queue: bool = False, name: str 
     cache = gate_cache.Cache(config, plan)
     if cache.hits:
         say(f"reused: {', '.join(f'{n} ({p['reused']})' for n, p in cache.hits.items())}")
-    with gate_slots.gate_turn(config, sha, gate_slots.needs_slot(plan), queue):
+    with gate_slots.gate_turn(config, sha, gate_slots.needs_slot(plan), queue), \
+            gate_hold.hold(config, plan, queue, skip=cache.hits):
         todo = [p for p in plan["parts"] if p["name"] not in cache.hits]
         tree = gate_slots.export(sha, config) if todo else None
         try:
@@ -166,9 +169,16 @@ def do_run(config: dict, plan: dict, keep: bool, queue: bool = False, name: str 
                                   "error": f"setup exit {done.returncode}: {core.tail(logs / 'setup.log', 1)}",
                                   "log": str((logs / 'setup.log').relative_to(config["main"])).replace("\\", "/")})
             if not parts:
+                later = []  # a heavy part a ship gate holds: run after the rest (`gate_hold.py`)
                 for p in plan["parts"]:
                     check_stop()
+                    if p["name"] not in cache.hits and gate_hold.deferred(p, config):
+                        later.append(p)
+                        continue
                     parts.append(cache.hits.get(p["name"]) or gate_part.run_part(p, config, tree, logs, sha))
+                for p in later:
+                    check_stop()
+                    parts.append(gate_part.run_part(p, config, tree, logs, sha))
                 base_run = gate_reds.judged(parts, plan["parts"], config, tree, logs, sha, known,
                                             lambda: (time.monotonic() - started) / 60, setup_s)
                 gate_history.mark_seen(config, sha, parts)

@@ -23,6 +23,11 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   changed test file runs itself, a changed source file the tests its rows, its name or its importers give. A file no
   rule takes, no map or an empty pick runs the part whole. `gate.py plan` names the picked files. Tests:
   `tools/ci/tests/test_gate_pick.py`.
+- **A ship gate and a lane's gate take turns on heavy parts.** `tools/ci/gate_hold.py`: a whole `run` of local
+  `main`'s head marks `.work/ci/ship-gate` and first waits for the gates with a heavy part begun before it; another
+  gate's `heavy` part it holds runs after the rest, then whole once the ship gate ends, or is WAITED past
+  `wait_minutes`, never GREEN. `uncapped` and the base check wait the same way. Tests:
+  `tools/ci/tests/test_gate_hold.py`.
 - **A coordinator with no model pin.** `"pin_model": false` in a role's `agent` entry in `roles.json` makes
   `roles.py gen` write its agent file with no `model:` line, so the session keeps the model you opened it on. The
   role's `model` still feeds `roles.py show` and the cost tables. Unset, every role keeps its pin, as before. A test

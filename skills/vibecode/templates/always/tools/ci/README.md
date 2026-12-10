@@ -3,9 +3,9 @@
 One call per sha: it runs what the diff needs on a clean checkout of that sha, reruns each red alone, and prints **one
 status line**. Stdlib Python only; Windows, macOS and Linux. The project's stack lives in `ci.json`, not in the code.
 
-`gate.py` is the command; its code sits in 9 files beside it, each importing only those before it: `gate_core.py`
-(config, `run`, `git`, pid liveness), `gate_slots.py` (slots, the gate line, precheck), `gate_part.py` (one part, its
-JUnit), `gate_base.py` (the base check), `gate_reds.py` (reruns, the cap, the verdict), `gate_history.py` (the history
+`gate.py` is the command; its code sits in 10 files beside it, each importing only those before it: `gate_core.py`
+(config, `run`, `git`, pid liveness), `gate_slots.py` (slots, the gate line, precheck), `gate_hold.py` (the ship
+gate's hold), `gate_part.py` (one part, its JUnit), `gate_base.py` (the base check), `gate_reds.py` (reruns, the cap, the verdict), `gate_history.py` (the history
 log, fail-first order), `gate_pick.py` (the test pick), `gate_cache.py` (part reuse, the carry), `gate_ship.py`
 (`take`, `wait`, `ship`). Copy or upgrade them together with `lock.py`.
 
@@ -97,6 +97,16 @@ python3 tools/ci/gate.py run <sha> --fresh       # reuse no part; what runs gree
   `pick=(no rule takes src/x.c: runs whole)`. The order then sorts the picked files; the cap and the base check run on
   them unchanged. A picked part did not run whole, so reuse never stores it; a carry takes only files it ran.
   `--parts` and `--only` never pick. Why (the source project): its API tests ran whole for every diff.
+- **Hold** (`gate_hold.py`; a `heavy` part, run on this machine): a ship gate (a whole `run`, not `--only`, of local
+  `main`'s head) and any other gate never run their heavy parts at once; the gate begun first goes first. A ship gate
+  holds `.work/ci/ship-gate` (`<sha8> <time>`, its pid, its start) from its start to its end and, before its first
+  part, waits for each gate with a heavy part begun before it (`.work/ci/hold/`), at most `wait_minutes`
+  (`gate_wait_minutes` with `--queue`), else `HELD`, nothing run. Another gate's heavy part held by it runs after the
+  rest (the log: `held: perf waits for the ship gate 3c5a6ad0 since <time>`), then waits at most `wait_minutes` and
+  runs as planned, or is `WAITED`: never fewer tests, never GREEN while held. `uncapped`, the wide rerun and the base
+  check's runs of a heavy part wait the same way. A dead gate's marker or ticket is dropped at the next look.
+  `python3 tools/ci/gate_hold.py` prints the ship gate running now. Why (the source project): a lane's chained gates
+  ran their browser suites inside a ship gate and starved its suite into a 60-min timeout.
 - **Fail-first order** (a part with `"order": true`): its tracked files matching `match` run as two runs of
   `files_cmd`: first the files of its tests red in the last 20 gates (most gates first) and the files the diff changed,
   then the rest, so a real red shows in minutes. Its own run, since a runner may sort the files it is given. Every file
@@ -171,7 +181,7 @@ The `bootstrap` batch fills each `cmd`. A part:
 | `stop_flag` | the runner's stop flag with `{n}` (pytest `--maxfail={n}`, Playwright `--max-failures={n}`): a lane's cap (below); empty: never capped |
 | `timeout` | minutes; past it the part's process tree is killed and the part is ERROR |
 | `lock` | a machine lock name (the same `.work/<name>.lock` a hand run takes with `tools/ci/lock.py`, the one module both use), or a list of them (stacks, above); waits up to `wait_minutes` |
-| `heavy` | BUSY instead of a run while a process in `busy.processes` runs (a game, a render, another benchmark) |
+| `heavy` | BUSY instead of a run while a process in `busy.processes` runs (a game, a render, another benchmark); never at once with a ship gate's heavy parts (Hold, above) |
 | `light` | takes no CPU slot (a type check, a lint: little CPU) |
 | `renderer` | a browser part's: `software` (takes a software slot), `gpu`, or `any` (no browser; the default). A known red's `renderer` limits it to those parts |
 | `docker` | run inside the compose service (`docker.compose`, `docker.service`), the export mounted at `/src`, `TMPDIR=/tmp` |

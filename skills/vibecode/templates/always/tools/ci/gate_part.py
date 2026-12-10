@@ -12,6 +12,7 @@ from pathlib import Path
 
 import gate_core as core
 import gate_slots
+import gate_hold
 from lock import Lock, say
 
 
@@ -140,8 +141,10 @@ def run_part(part: dict, config: dict, tree: Path, logs: Path, sha: str) -> dict
     if not cmd:
         return {**got, "error": "no cmd in tools/ci/ci.json (the bootstrap batch sets it)"}
     who, slots = f"gate-{sha[:8]}", []
+    end = time.monotonic() + config["wait_minutes"] * 60  # one wait clock: ship gate, software slot, lock, CPU slot
+    if part.get("heavy") and not part.get("remote") and (waited := gate_hold.pause(config, end, name)):
+        return {**got, "waited": waited}
     lock = Lock(config, part["try_locks"], who, tag=name) if part.get("try_locks") else None
-    end = time.monotonic() + config["wait_minutes"] * 60  # one wait clock: software slot, then lock, then CPU slot
     try:
         # nothing ran on a WAITED: no red, and no time off the part's own `timeout`
         if gate_slots.software(part) and config["software_slots"] > 0:
