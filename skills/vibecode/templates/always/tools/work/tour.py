@@ -91,6 +91,13 @@ def end(why: str) -> str:
     return OVER.format(why=why)
 
 
+def when(s: str) -> datetime.datetime:
+    """`fromisoformat` reading on 3.10 what 3.11 reads too: a `Z` suffix, a fraction of any length; else ValueError."""
+    s = re.sub(r"\.(\d+)", lambda m: "." + (m[1] + "00000")[:6], re.sub(r"[Zz]$", "+00:00", s), count=1)
+    t = datetime.datetime.fromisoformat(s)
+    return t.astimezone().replace(tzinfo=None) if t.tzinfo else t  # the note's clock: local, no zone
+
+
 def run(verb: str, now: datetime.datetime) -> str:
     if not NOTE.is_file():
         return ""
@@ -104,7 +111,10 @@ def run(verb: str, now: datetime.datetime) -> str:
         state["starts"] += 1
         if state["first"] == "-":
             state["first"] = now.strftime("%Y-%m-%dT%H:%M")
-        age = now - datetime.datetime.fromisoformat(state["first"])
+        try:
+            age = now - when(state["first"])
+        except ValueError:  # a hand-edited first=: the clock starts again at this start, never a crash
+            state["first"], age = now.strftime("%Y-%m-%dT%H:%M"), datetime.timedelta(0)
         if state["starts"] > MAX_STARTS or age >= datetime.timedelta(days=MAX_DAYS):
             return end("expired")
     if state["done"] >= len(steps):
@@ -117,7 +127,7 @@ def main(argv: list[str]) -> int:
     now, args = datetime.datetime.now(), list(argv)
     if "--now" in args:
         i = args.index("--now")
-        now, args = datetime.datetime.fromisoformat(args[i + 1]), args[:i] + args[i + 2:]
+        now, args = when(args[i + 1]), args[:i] + args[i + 2:]
     if len(args) > 1 or (args and args[0] not in ("done", "skip")):
         print("usage: tour.py [done | skip] [--now YYYY-MM-DDTHH:MM]", file=sys.stderr)
         return 2
