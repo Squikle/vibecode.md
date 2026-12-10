@@ -1,32 +1,74 @@
 """An existing project's gate at deploy: the set-up's commands fill `tools/ci/ci.json`, and the first row fits."""
 import json
+import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from test_deploy import deploy  # noqa: E402
+from test_deploy import DEPLOY, deploy, run  # noqa: E402
+
+CMD = 'pytest -q -k "a or b" tests\\unit'  # quotes and a backslash stay valid JSON
+ANSWERS = {"PROJECT": "demo", "SCALE": "solo", "REVIEWERS": "none", "TESTS": "unit", "VAULT": False,
+           "M_REVIEW": "top/model", "M_INTEG": "mid/model", "M_HELPER": "small/model"}
+
+
+def seen(p):
+    """unit's cmd and junit, row 1, and where the docs say `bootstrap` or the project's own commands."""
+    ci = json.loads((p / "tools/ci/ci.json").read_text(encoding="utf-8"))
+    unit = {x["name"]: x for x in ci["parts"]}["unit"]
+    backlog, planning, roadmap, handover = ((p / "docs" / f).read_text(encoding="utf-8") for f in
+                                            ("BACKLOG.md", "PLANNING.md", "ROADMAP.md", "HANDOVER.md"))
+    return (unit["cmd"], unit["junit"], [r for r in ("`bootstrap`", "`gate`") if f"| 1 | {r}" in backlog],
+            "**Batch 1 is always `bootstrap`:**" in planning, "`bootstrap` [#1]" in roadmap,
+            "the commands the project already runs" in handover,
+            "\n\n| What | Command |" in handover and "\n\n<!-- How to write this file" in roadmap, "{{" in backlog + planning)
 
 
 class ExistingGate(unittest.TestCase):
     """The re-smoke of 2026-12-10: on an existing project every builder stopped at `no cmd in tools/ci/ci.json`. The
     set-up's `GATE_TYPES`/`GATE_UNIT` fill the gate; an existing project gets no `bootstrap`, and a `gate` row only
-    when a command is missing. (Telling an existing folder from a new one: `test_trial.py`, on the seed.)"""
+    when a command is missing."""
 
     def test_the_gate_and_the_first_row_by_project(self):
-        cmd = 'pytest -q -k "a or b" tests\\unit'  # quotes and a backslash stay valid JSON
-        for name, extra, unit, junit, row in (
-                ("new", {}, "", ".work/junit/unit*.xml", "`bootstrap`"),
-                ("existing, no commands", {"EXISTING": True}, "", ".work/junit/unit*.xml", "`gate`"),
-                ("existing, its commands", {"EXISTING": True, "GATE_TYPES": "ruff check .", "GATE_UNIT": cmd},
-                 cmd, "", None)):
-            def seen(p):
-                ci = json.loads((p / "tools/ci/ci.json").read_text(encoding="utf-8"))
-                parts = {x["name"]: x for x in ci["parts"]}
-                backlog = (p / "docs/BACKLOG.md").read_text(encoding="utf-8")
-                rows = [r for r in ("`bootstrap`", "`gate`") if f"| 1 | {r}" in backlog]
-                planning = (p / "docs/PLANNING.md").read_text(encoding="utf-8")
-                return (parts["unit"]["cmd"], parts["unit"]["junit"], rows,
-                        "**Batch 1 is always `bootstrap`:**" in planning, "{{" in backlog + planning)
-            with self.subTest(name):
-                self.assertEqual(deploy(seen, **extra), (unit, junit, [row] if row else [], name == "new", False))
+        junit = ".work/junit/unit*.xml"
+        for name, extra, unit, unit_junit, row in (
+                ("new", {}, "", junit, "`bootstrap`"),
+                ("the string false", {"EXISTING": "false"}, "", junit, "`bootstrap`"),
+                ("existing, no commands", {"EXISTING": True}, "", junit, "`gate`"),
+                ("existing, types only", {"EXISTING": True, "GATE_TYPES": "ruff check ."}, "", junit, "`gate`"),
+                ("existing, its commands", {"EXISTING": True, "GATE_TYPES": "ruff check .", "GATE_UNIT": CMD},
+                 CMD, "", None)):
+            new = row == "`bootstrap`"
+            with self.subTest(name):  # the blank lines around the if-blocks stay in both
+                self.assertEqual(deploy(seen, **extra),
+                                 (unit, unit_junit, [row] if row else [], new, new, not new, True, False))
+
+    def test_with_no_answer_a_folder_with_code_is_existing(self):
+        """A new repository's README and LICENSE, or a lone document, is not code (review of kit-existing-ci, 1)."""
+        for names, existing in (((), False), (("README.md", "LICENSE"), False), (("idea.pdf",), False),
+                                (("src/",), True), (("package.json",), True), (("Makefile",), True),
+                                (("go.mod",), True)):
+            with self.subTest(names):
+                tmp = Path(tempfile.mkdtemp())
+                self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+                (tmp / "p").mkdir()
+                for n in names:
+                    (tmp / "p" / n).mkdir() if n.endswith("/") else (tmp / "p" / n).write_text("x\n", encoding="utf-8")
+                (tmp / "a.json").write_text(json.dumps(ANSWERS), encoding="utf-8")
+                rc, out = run(DEPLOY, tmp / "p", tmp / "a.json")
+                self.assertEqual(rc, 0, out)
+                self.assertEqual(seen(tmp / "p")[2], ["`gate`" if existing else "`bootstrap`"])
+
+    def test_two_upgrades_leave_the_gate_commands_as_answered(self):
+        """The record keeps the raw answers: an escaped one would be escaped again at each upgrade."""
+        def twice(p):
+            runs = [run(DEPLOY, "upgrade", p, "--apply") for _ in range(2)] + [run(DEPLOY, "status", p)]
+            parts = json.loads((p / "tools/ci/ci.json").read_text(encoding="utf-8"))["parts"]
+            rec = json.loads((p / "tools/work/kit.json").read_text(encoding="utf-8"))["answers"]
+            return [x["cmd"] for x in parts if x["name"] in ("types", "unit")] + [rec["GATE_TYPES"], rec["GATE_UNIT"]], \
+                runs[-1][1]
+        cmds, status = deploy(twice, EXISTING=True, GATE_TYPES='ruff check "src"', GATE_UNIT=CMD)
+        self.assertEqual(cmds, ['ruff check "src"', CMD] * 2)
+        self.assertIn("0 behind", status)

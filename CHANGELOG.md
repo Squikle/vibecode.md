@@ -210,8 +210,11 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 - **The gate runs an existing project's own checks from the deploy** (a trial on a Python project, 2026-12-10: every
   builder stopped at `no cmd in tools/ci/ci.json`, behind a `bootstrap` row written for a new project). The answers
   `GATE_TYPES` and `GATE_UNIT` fill the `types` and `unit` parts of `tools/ci/ci.json` (with no JUnit path: one
-  result per part). A folder with code in it (`EXISTING`, else found by `deploy.py`) gets no `bootstrap` row,
-  ROADMAP row or "Batch 1 is always `bootstrap`" line; a gate command left empty makes its first row `gate`. Tests:
+  result per part). A folder with code in it (the set-up's `EXISTING`, a JSON boolean; no answer: a top-level folder
+  or a file not a dotfile, a document, a README or a LICENSE, `kit_upgrade.looks_existing`) gets no `bootstrap` row,
+  ROADMAP row or "Batch 1 is always `bootstrap`" line; a gate command left empty makes its first row `gate`, which may
+  add the stack's smallest test command with one smoke test and sets `unit`'s `junit` to its report or empties it.
+  The record keeps the raw commands, so an upgrade renders `ci.json` the same. Tests:
   `test_existing_gate.py`, and `test_trial.py` runs the gate on the seed after its deploy.
 - **A new ask goes to `/product`, and a refused edit is the rule, not a fault** (a trial on a project deployed before
   its first ask, 2026-12-10: the solo coordinator skipped its start reads, wrote the feature's tests itself, was

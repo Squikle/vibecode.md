@@ -57,6 +57,17 @@ def class_of(path: str, cls: dict) -> str | None:
     return best[1]
 
 
+NOT_CODE = re.compile(r"(?i)(readme|licen[cs]e|unlicense|copying|notice|authors|contributors|changelog)([.-].*)?$"
+                      r"|.*\.(md|txt|rst|pdf|docx?|odt|rtf|png|jpe?g|gif|svg)$")
+
+
+def looks_existing(target: pathlib.Path) -> bool:
+    """No `EXISTING` answer: code is there when the folder holds a top-level folder or a file that is not a dotfile, a
+    document or a README, LICENSE and the like (a new repository's README and LICENSE are no code)."""
+    return target.is_dir() and any(p.is_dir() or not NOT_CODE.match(p.name)
+                                   for p in target.iterdir() if not p.name.startswith("."))
+
+
 def answers_of(a: dict) -> dict:
     """The answers as deploy.py fills them: old role keys, the newer roles' fallbacks, the derived keys."""
     a = dict(a)
@@ -71,11 +82,13 @@ def answers_of(a: dict) -> dict:
             a[k] = a.get(fallback) or a.get("M_ARCH") or a.get("M_BUILDER", "")
     a.setdefault("M_REVIEW_DELTA", a.get("M_INTEG") or a.get("M_REVIEW", ""))  # a delta review of docs or tools: the mid model
     a.setdefault("SKILL_BASE", SKILL.as_posix())  # the first-run note names the installed skill's folder
-    # the project's own gate commands (SKILL.md section 6) as JSON string bodies for tools/ci/ci.json, made from the
-    # raw answers each time (a record's answers come back here); one per part, so no JUnit path with them
+    # the gate's commands (set-up answers GATE_TYPES, GATE_UNIT) as JSON string bodies for tools/ci/ci.json; derived
+    # each time from the raw answer the record keeps, so an upgrade renders them the same; no JUnit file: one test
     for k in ("GATE_TYPES", "GATE_UNIT"):
-        a[k + "_JSON"] = json.dumps(str(a.get(k, "")).strip())[1:-1]
-    a.setdefault("GATE_JUNIT", "" if a["GATE_UNIT_JSON"] else ".work/junit/unit*.xml")
+        a[k] = str(a.get(k, "")).strip()
+        a[k + "_JSON"] = json.dumps(a[k])[1:-1]
+    a["GATE_JUNIT"] = "" if a["GATE_UNIT"] else ".work/junit/unit*.xml"
+    a["EXISTING"] = str(a.get("EXISTING", "")).strip().lower() not in ("", "false", "no", "0", "none")  # "false" too
     a.setdefault("REVIEW_STEP", {"all": "every batch", "risky": "batches marked `Review: yes` in their spec",
                                  "none": "no batch"}[a.get("REVIEWERS", "all")])
     return a
