@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""The critical systems' heartbeats: `beat` at the end of every run, `alerts` for each one stale or missing. The
-registry is the optional `tools/work/critical.json` = {"systems": [{"name", "max_min", "restart", "os"?: [...]}]}; no
-file: no systems, no ALERT. Its twin for the plugin is `alive.mjs` (the same lines, `tests/test_alive.py`).
+"""The critical systems' heartbeats: `beat` at the end of every run, `alerts` for each one stale or missing. Watched:
+every job of `tools/jobs/jobs.json` this checkout runs (`jobs.py run` beats each), its max age every + max(60 min,
+every / 4); then the systems of the optional `tools/work/critical.json` = {"systems": [{"name", "max_min", "restart",
+"os"?: [...]}], "jobs"?: {"manifest", "grace_min", "grace_part", "restart"}} (`jobs`: overrides of `JOBS`). Its twin for
+the plugin is `alive.mjs` (the same lines, `tests/test_alive.py`).
 
 python3 -I -X utf8 tools/work/alive.py [--work <main tree>/.work]   (the lines, or `OK hh:mm`)
 """
@@ -14,6 +16,7 @@ if sys.version_info < (3, 10):
 
 import importlib.util
 import json
+import re
 import time
 from pathlib import Path
 
@@ -21,15 +24,41 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 ALIVE = Path("watch") / "alive"  # under the main tree's .work
 USAGE = "usage: alive.py [--work <main tree>/.work]"
+JOBS = {"manifest": "tools/jobs/jobs.json", "grace_min": 60, "grace_part": 4,
+        "restart": "python3 -I -X utf8 tools/jobs/jobs.py sync --apply"}
+UNIT = {"minute": 1, "hour": 60, "day": 1440}
+
+
+def minutes(every: str) -> int:
+    """An automation interval (`4 hours`) in minutes."""
+    m = re.fullmatch(r"\s*(\d+)\s*(minute|hour|day)s?\s*", every)
+    if not m:
+        raise ValueError(f"an interval alive.py can't read: {every!r}")
+    return int(m.group(1)) * UNIT[m.group(2)]
+
+
+def optional(path: Path, none):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return none
 
 
 def systems(root: Path = ROOT, platform: str = sys.platform) -> list[dict]:
-    """[{name, max_min, restart}] for this platform; [] when the registry is not there."""
-    try:
-        reg = json.loads((Path(root) / "tools" / "work" / "critical.json").read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        return []
-    return [s for s in reg.get("systems") or [] if not s.get("os") or platform in s["os"]]
+    """[{name, max_min, restart}] for this platform: the registry's own, then each job whose script this checkout has
+    (`jobs.py`'s `jobs_here`); no registry: the jobs alone, no manifest: no jobs."""
+    root = Path(root)
+    here = lambda s: not s.get("os") or platform in s["os"]  # noqa: E731
+    reg = optional(root / "tools" / "work" / "critical.json", {})
+    out = [s for s in reg.get("systems") or [] if here(s)]
+    jobs = {**JOBS, **(reg.get("jobs") or {})}
+    man = optional(root / jobs["manifest"], None)
+    for j in [] if man is None else man["jobs"]:
+        if here(j) and (root / j["run"][0]).is_file():
+            every = minutes(j["every"])
+            out.append({"name": j["name"], "max_min": every + max(jobs["grace_min"], every // jobs["grace_part"]),
+                        "restart": jobs["restart"]})
+    return out
 
 
 def beat(work, name: str) -> None:
@@ -52,7 +81,7 @@ def alerts(work, now: float, root: Path = ROOT, platform: str = sys.platform, sk
     try:
         known = systems(root, platform)
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
-        return [f"ALERT critical off: the registry tools/work/critical.json can't be read ({e})"]
+        return [f"ALERT critical off: the jobs manifest or tools/work/critical.json can't be read ({e})"]
     out = []
     for s in known:
         if s["name"] in skip:

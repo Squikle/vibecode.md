@@ -44,10 +44,16 @@ class Ready(unittest.TestCase):
         self.work = Path(tempfile.mkdtemp()) / ".work"
         (self.work / "watch").mkdir(parents=True)
         self.addCleanup(shutil.rmtree, self.work.parent, True)
+        self.beat_jobs()
+
+    def beat_jobs(self):
+        for s in watch.tool("alive").systems():  # the deployed jobs, each beat now: no `off-<job>`
+            watch.tool("alive").beat(self.work, s["name"])
 
     def fresh(self):
         shutil.rmtree(self.work.parent, True)
         (self.work / "watch").mkdir(parents=True)
+        self.beat_jobs()
 
     def problems(self, parent="ses_boss", now=NOW, **kw):
         kw.setdefault("kids", [])
