@@ -151,6 +151,8 @@ def run_part(part: dict, config: dict, tree: Path, logs: Path, sha: str) -> dict
            "where": "remote" if part.get("remote") else "docker" if part.get("docker") else "host",
            "log": str((logs / f"{name}.log").relative_to(config["main"])).replace("\\", "/")}
     got["renderer"] = part.get("renderer", "any")
+    if part.get("of"):  # a share of a split part (`shares.py`): its known reds and suite are that part's
+        got["of"] = part["of"]
     if part.get("heavy") and (why := gate_slots.busy(config)):
         return {**got, "busy": True, "reason": why}
     cmd = part.get("cmd", "").strip()

@@ -62,6 +62,7 @@ PORTED = {
     "tools/ci/nightly.py": ("solo", "team-2"),  # tools/ci/nightly.py
     "tools/ci/hosts.py": ("solo", "team-2"),  # tools/ci/ci_helper.py, ci_helper_files.py, ci_place.py, helper/*
     "tools/ci/skips.py": ("solo", "team-2"),  # tools/ci/ci_skips.py, blind-ok.json
+    "tools/ci/shares.py": ("solo", "team-2"),  # tools/ci/ci_devices.py
 }
 # The kit-port batches of EnIde's kit-parity plan (section 5, 2026-12-09): each id and the EnIde files it ports;
 # kit-port-flow also takes flow.py's two verbs no row named (section 7: the kit ships every adaptable tool)
@@ -76,7 +77,8 @@ PLAN = {
     "kit-port-kmap-vault": ("hook.py", "vault_now.py", "vault_landed.py", "map.py"),
     "kit-port-gate-2": ("ci_cache.py", "ci_cache_store.py", "ci_carry.py", "ci_pytest_pick.py", "specs.json",
                         "ci_hold.py", "ci_pipeline.py", "ci_flow.py", "nightly.py", "ci_helper.py",
-                        "ci_helper_files.py", "ci_place.py", "ci_skips.py", "blind-ok.json"),
+                        "ci_helper_files.py", "ci_place.py", "ci_skips.py", "blind-ok.json",
+                        "ci_devices.py"),
 }
 # EnIde file: (the plan row that ports it, why the kit has none yet: a real dependency, never "optional")
 NOT_PORTED = {

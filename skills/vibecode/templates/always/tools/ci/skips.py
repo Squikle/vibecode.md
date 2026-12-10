@@ -37,11 +37,18 @@ def blind(parts: list[dict], specs: list[dict], ok: set[str], changed) -> dict |
     given = suites(specs)
     if not given:
         return None
-    ran = {p["name"]: p for p in parts if "skipped_ids" in p and not any(p.get(k) for k in ("error", "waited", "busy"))}
+    ran, failed = {}, set()
+    for p in parts:  # a split part's shares (`shares.py`) are one arm: their skips joined, all of them run
+        if "skipped_ids" in p and not any(p.get(k) for k in ("error", "waited", "busy")):
+            arm = ran.setdefault(p.get("of") or p["name"], {"name": p.get("of") or p["name"], "skipped_ids": []})
+            arm["skipped_ids"] += p["skipped_ids"]
+        else:
+            failed.add(p.get("of") or p["name"])
+    ran = {n: p for n, p in ran.items() if n not in failed}
     out, unsure, files = [], [], None
     for suite, names in sorted(given.items()):
         arms = [ran[n] for n in names if n in ran]
-        if not arms and not any(p["name"] in names for p in parts):
+        if not arms and not any((p.get("of") or p["name"]) in names for p in parts):
             continue  # not planned this gate: nothing to tell
         if len(arms) < len(names):
             unsure.append(suite)

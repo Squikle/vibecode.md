@@ -41,6 +41,7 @@ import gate_pick  # noqa: E402
 import gate_cache  # noqa: E402
 import gate_ship  # noqa: E402
 import hosts  # noqa: E402
+import shares  # noqa: E402
 import skips  # noqa: E402
 from lock import SAY_LOG, STOP_AT, Stopped, printable, say, since  # noqa: E402
 
@@ -94,6 +95,7 @@ def build_plan(config: dict, sha: str, base: str, picked: list[str] | None, only
         if p.get("remote") and (config.get("no_remote") or not config.get("remote")):
             parts.remove(p)
             skipped.append({"name": p["name"], "off": True, "reason": "--no-remote" if config.get("no_remote") else "no remote in the config"})
+    shares.split(parts, config, sha, why)  # a part's files cut among hosts: one part per host
     hosts.resolve(parts, config, skipped)
     for p in parts:
         if p.get("lock"):

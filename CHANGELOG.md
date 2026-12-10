@@ -41,6 +41,9 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   the sha's tree goes there over ssh, its JUnit comes back; `gate.py hosts` checks each host, and a missing or
   unreachable one refuses with its fix, never a run here. Parts sharing a `suite` name a test each of them skipped as
   BLIND (`blind-ok.json` lists the accepted ones). Tests: `tools/ci/tests/test_hosts.py`.
+- **A suite cut among hosts.** `"split": ["box", "box2"]` on a part runs its test files as one part per host, each
+  share sized by the host's `tests_per_min`; a missing host or rate refuses with its fix. `--no-remote` runs it whole
+  here. Tests: `tools/ci/tests/test_shares.py`.
 - **A coordinator with no model pin.** `"pin_model": false` in a role's `agent` entry in `roles.json` makes
   `roles.py gen` write its agent file with no `model:` line, so the session keeps the model you opened it on. The
   role's `model` still feeds `roles.py show` and the cost tables. Unset, every role keeps its pin, as before. A test

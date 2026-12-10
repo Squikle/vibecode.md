@@ -312,7 +312,7 @@ def tail(path: Path, n: int) -> str:
 
 def listed(item: dict, part: dict, known: list[dict]) -> dict | None:
     for e in known:
-        if e.get("part") not in (None, "any", part["name"]):
+        if e.get("part") not in (None, "any", part["name"], part.get("of")):
             continue
         if not {part["machine"], "any"} & set(e.get("machines", ["any"])):
             continue

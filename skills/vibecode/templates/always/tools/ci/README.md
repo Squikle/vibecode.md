@@ -199,6 +199,7 @@ The `bootstrap` batch fills each `cmd`. A part:
 | `docker` | run inside the compose service (`docker.compose`, `docker.service`), the export mounted at `/src`, `TMPDIR=/tmp` |
 | `remote` | run on the second machine over ssh (`remote`: `name`, `ssh`, `repo`, `git`); the sha is pushed there first. ssh never prompts (`BatchMode`) and gives up on an unreachable host in 20 s; git's pushes and fetches get the same bounds (`GIT_SSH_COMMAND`, unless you set your own) |
 | `host` | run on that host of `hosts` (Hosts, below): the sha's tree is sent, its `junit` comes back |
+| `split` | host names: the part's test files cut among them, one part per host (Split, below); needs `files_cmd`, `match`, `junit` |
 | `suite` | parts running one test suite on different machines share it: a test each of them skipped is BLIND (below) |
 
 Top level: `base`, `lock_minutes` (50: a hold older is stale), `wait_minutes` (180: a longer wait is WAITED), `cpu_slots`, `cpu_max`, `software_slots` (above; 0 slots: off), `gate_slots`, `gate_wait_minutes`, `precheck`, `precheck_minutes`, `wide_least`, `wide_share`, `quiet_cpu`, `quiet_minutes`, `stop_reds` (above; 0: no cap), `cache` (reuse, above; `false`: off), `nightly` (below), `setup` (once per export, e.g. installing dependencies), `docs_only` (globs of a
@@ -269,6 +270,18 @@ owner's app by itself, so a merge nobody ships by hand is still running a minute
 - A host's part is a remote part: no stop cap, no base check, no reuse, no CPU slot here.
 - An old single `remote` reads as a host for `gate.py hosts` (its `repo` is the folder); its parts keep the push and
   worktree above.
+
+## Split: one part's files over several hosts
+
+A part with `"split": ["box", "box2"]` becomes `<part>-box` and `<part>-box2` (`shares.py`), each a host part running
+its share of the part's files through `files_cmd`: its `--only` files, else every tracked file its `match` takes.
+- A share follows each host's `tests_per_min` in its `hosts` entry: a file weighs its size in bytes, heaviest first,
+  each to the host that would end it soonest. A host with no `tests_per_min` counts as the mean of those given, else 1.
+- The plan line says each share: `run  unit-box [box]: 41 of 120 files`. A host cut to no file is left out.
+- Known reds listed for the part hold on its shares; for blind tests its shares are one part (each must have run).
+- Refused, with its fix: a host not in `hosts`, a `tests_per_min` of no number over 0, a part with no `files_cmd`,
+  `match` or `junit`, no file matching, a share's name already a part. `--no-remote` runs the part whole here, and its
+  plan line says so.
 
 ## Blind tests
 
