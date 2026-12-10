@@ -250,6 +250,12 @@ class Existing(unittest.TestCase):
         self.assertTrue((proj / "tools/work/roles.py").is_file() and (proj / "AGENTS.md").is_file())
         self.assertEqual(git("log", "-1", "--format=%an").strip(), trial.GIT_ID[0])
         self.assertEqual([k["score"] for k in seed.kept(proj, info, env)], [1.0, 1.0, 1.0])
+        # the re-smoke of 2026-12-10: the deploy left the gate's commands empty and a new project's `bootstrap` row,
+        # so every builder stopped at `no cmd in tools/ci/ci.json`; the set-up's answers fill the gate at deploy
+        gate = subprocess.run([sys.executable, "-I", "-X", "utf8", "tools/ci/gate.py", "run", "HEAD"], cwd=proj,
+                              env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600)
+        self.assertRegex(gate.stdout, r"GATE \w+ (GREEN|PASS)", gate.stdout[-600:] + gate.stderr[-600:])
+        self.assertNotIn("`bootstrap`", (proj / "docs/BACKLOG.md").read_text(encoding="utf-8"))
         before = {p: (proj / p).read_bytes() for p in info["files"]}
         (proj / "README.md").write_text("# mine\n", encoding="utf-8")
         (proj / ".gitignore").write_bytes(b"x\n" + before[".gitignore"])

@@ -65,8 +65,13 @@ Write the IDs as `provider/model#variant` (opencode's format for agents, command
     "REMOTE": false, "REMOTE_HOST": "", "REMOTE_PATH": "", "REMOTE_OS": "", "REMOTE_MACHINE": "",
     "M_PRODUCT": "", "M_COORD": "", "M_EXEC": "", "M_EXEC_HARD": "", "M_REVIEW": "", "M_REVIEW_DELTA": "<the mid model>", "M_INTEG": "", "M_HELPER": "", "M_BUILDER": "",
     "M_PREGROOM": "", "M_ARCH": "", "M_ARCH_QUICK": "", "M_PLANREV": "", "M_DOCS": "",
+    "GATE_TYPES": "", "GATE_UNIT": "",
     "NOTES": "<executor count reasoning, missing tools>"}
    ```
+   **A folder with code already in it** (any top-level folder, or a file other than a dotfile, `.md` or `.txt`;
+   `"EXISTING"` overrides): `GATE_UNIT` is the command its tests run with and `GATE_TYPES` its lint, type or build check, read from
+   its README, CI file or package scripts (none: a compile check, such as `python3 -m compileall -q .`). Then the gate
+   runs them from the first batch, and the backlog starts with no `bootstrap`; one left empty makes batch 1 `gate`.
    `SETUP` fills `SCALE`, `EXECUTORS`, `REVIEWERS` and `TESTS` and writes its roles' modes and weekly caps into `tools/work/roles.json`; write one of the four keys only to change it (`EXECUTORS` lowered by section 4).
 2. Run `python3 -I -X utf8 <skill base>/scripts/deploy.py <target> <target>/.work/vibecode-answers.json`. It prints the created and skipped files, then the prompts.
 3. `deploy.py` ran `git init -b main` in a folder that was in no repository (its `git:` line; the tools want `main`, and a git with no `init.defaultBranch` makes `master`). If that line says it failed, run it by hand. A repository it made: commit everything with the message `Set up the vibecode workflow.` Never add a remote and never push: that's their call. Then `python3 -I tools/vault/hook.py install` in it (the docs vault's hooks; `deploy.py` did it already in a repository, and leaves the vault out with `--no-vault` or `"VAULT": false`: only when they say they never want it). What the vault is: `vault.md`.

@@ -31,7 +31,9 @@ COMMITS = (("2026-03-02T09:00:00+00:00", "Start stock: add and list items from t
 KNOWN = "Low.test_low_is_strictly_below_the_limit"  # the planted bug's test: an expected failure in the seed
 APPEND = (".gitignore", ".gitattributes")  # the deploy adds its lines at their end (deploy.py)
 ANSWERS = {"PROJECT": "stock", "IDEA": "stock: a small command line for a pantry's stock, in Python, with its tests.",
-           "SCALE": "solo", "REVIEWERS": "none", "TESTS": "unit", "VAULT": True}
+           "SCALE": "solo", "REVIEWERS": "none", "TESTS": "unit", "VAULT": True,
+           "GATE_TYPES": "python3 -I -X utf8 -m compileall -q stock tests",  # the owner's own checks (README)
+           "GATE_UNIT": "python3 -I -X utf8 -m unittest discover -s tests -t ."}
 
 README = '''# stock
 

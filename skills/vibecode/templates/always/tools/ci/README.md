@@ -56,7 +56,8 @@ python3 tools/ci/gate.py run <sha> --stack 2     # each locked part on the 2nd l
 
 ## `ci.json`: the parts
 
-The `bootstrap` batch fills each `cmd`. A part:
+The deploy fills `types` and `unit` from the set-up's answers `GATE_TYPES` and `GATE_UNIT` (`deploy.py`); the first
+batch (`bootstrap`, or `gate` on an existing project) fills a `cmd` left empty. A part:
 
 | Key | Meaning |
 |---|---|
