@@ -78,7 +78,9 @@ class Tour(unittest.TestCase):
                 ("tenth start shows", 9, day1, day1, day1), ("eleventh expires", 10, day1, day1, None),
                 ("day 13 shows", 0, "2026-12-15T09:59", day1, day1), ("day 14 expires", 0, "2026-12-16T10:00", day1, None),
                 # 3.10's fromisoformat refused the Z: a first= it could not read would restart the clock
-                ("a Z clock shows", 0, "2026-12-03T10:00Z", day1 + "Z", day1 + "Z"),
+                # tour.py writes first= with no zone, so a Z --now meets a plain first= (round 2 lost this case)
+                ("a Z now with a plain first= shows", 0, "2026-12-03T10:00Z", day1, day1),
+                ("a Z first= shows", 0, "2026-12-03T10:00Z", day1 + "Z", day1 + "Z"),
                 # the 14 days count from this start; a first= left as is would read as age 0 on every start
                 ("a garbage first= restarts the clock", 0, "2026-12-20T10:00", "soon", "2026-12-20T10:00")):
             with self.subTest(case=case):
