@@ -1,0 +1,324 @@
+"""A batch READY FOR REVIEW that no reviewer took, read from the main tree's `.work/<batch>/` and the coordinator's
+children, for `coord-watch.py` (`WATCH[ready-<batch>]`).
+
+A batch is READY when its newest report (`report.md` < `report-2.md` < ...) has a line of its own starting `READY FOR
+REVIEW` (the lane's reply line), is READY_MIN to READY_H old, no review is of its head (the newest `review*.md`'s
+verdict `head=` holds the line's, `covers`; with no head on either, no `review*.md` is as new), the line's
+`head=<sha>` is not in main, and no reviewer of the batch is live (a child titled `Review <batch>`, `Delta review
+<batch>` or `Re-review <batch>`, busy or parked on a live gate). A newest report with no such line is named,
+`ready-shape-<batch>`, for SHAPE_MIN from READY_MIN old, unless the batch is in main (`in_main`), a reviewer of it is
+live, or a live child wrote or read its report (a draft its lane still writes). Asked on every run: once such a quiet
+is first seen gone, the SHAPE_MIN start then (`<work>/watch/ready-quiet.json`). `unrouted`: a review's verdict no
+ledger line routed (`WATCH[unrouted-<batch>]`); `causeless`: a READY report whose merge `integrate.py` would refuse
+`NO CAUSE` (`WATCH[cause-<batch>]`); `refused`: one it would refuse for its Try or HANDOVER row, or whose `base=` is
+not its merge-base with main (`WATCH[ready-try-<batch>]`, `WATCH[ready-base-<batch>]`).
+"""
+from __future__ import annotations
+
+import sys
+if sys.version_info < (3, 10):
+    print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
+    sys.exit(2)
+
+import importlib.util
+import json
+import re
+import sqlite3
+import subprocess
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+READY_MIN = 15    # a READY lane with no reviewer after this is raised
+READY_H = 24      # an older report is no live batch's (most batch folders of `.work` are merged ones)
+SHAPE_MIN = 15    # an unknown report shape shows for one span of the watchdog's lines (3 runs of 5 min)
+QUIET = Path("watch") / "ready-quiet.json"  # {batch: 0 seen quiet, else the time its quiet was first seen gone}
+LEDGER_FILE = "coordinator-log.md"  # the coordinator's log in `.work`: `YYYY-MM-DD hh:mm TYPE text`
+REPORT = re.compile(r"\.work[\\/]+([\w.-]+)[\\/]+report(?:-\d+)?\.md")  # a batch's report, in a tool call's JSON
+SAID = re.compile(r"^[\s>*`_-]*READY FOR REVIEW\b.*$", re.M)
+UNROUTED_MIN = 10  # a review's verdict no ledger line names after this is raised
+VERDICT = re.compile(r"^[\s>*`_#-]*(?:Verdict:\s*)?(CHANGES NEEDED|READY TO MERGE|GREEN WITH NOTES|GATE PENDING)\b.*$",
+                     re.M)
+DRAFT = re.compile(r"\bhead=(?!`?[0-9a-f]{7,40}\b)|\b(?:line|verdict) (?:follows|to follow)\b|\bpending the gates?\b",
+                   re.I)  # not final yet
+LEDGER = re.compile(r"^(?:- )?(\d{4}-\d\d-\d\d \d\d:\d\d) (.*)$", re.M)
+REVIEWER = re.compile(r"^\s*(?:delta\s+|re-)?review\b", re.I)  # `Review [<n>] <b>`, `Delta review <b>`, `Re-review <b>`
+
+
+def _cause():
+    """`cause.py`, beside this file in a deployed tree: the `From:` line, its refs, and (when it has them) the
+    newest report's cause and the spec at a head, as `integrate.py` reads them."""
+    spec = importlib.util.spec_from_file_location("cause", HERE / "cause.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def report_cause(batch: str, main: Path) -> list[str]:
+    """`cause.report_cause` when `cause.py` has it; else the refs of the `From:` line of the newest report
+    (`report*.md`, the last written first) that has any, else of `.work/<batch>/brief.md`."""
+    c = _cause()
+    if hasattr(c, "report_cause"):
+        return c.report_cause(batch, main)
+    d = Path(main) / ".work" / batch
+    for f in sorted(d.glob("report*.md"), key=lambda f: f.stat().st_mtime, reverse=True) + [d / "brief.md"]:
+        line = c.FROM_LINE.search(f.read_bytes().decode("utf-8", "replace")) if f.is_file() else None
+        if line and (refs := c.refs_of(line.group(1))):
+            return refs
+    return []
+
+
+def spec_at(batch: str, rev: str, git) -> bool:
+    """`docs/specs/[done/]<batch>.md` is in `rev`'s tree (`git(*args, check=False)`), as `integrate.py` checks."""
+    c = _cause()
+    if hasattr(c, "spec_at"):
+        return c.spec_at(batch, rev, git)
+    return any(git("cat-file", "-e", f"{rev}:docs/specs/{d}{batch}.md", check=False).returncode == 0
+               for d in ("done/", ""))
+
+
+def newest(folder: Path, stem: str) -> Path | None:
+    """`<stem>.md` or its highest `<stem>-<n>.md`."""
+    got = [(int(m[1] or 1), p) for p in folder.glob(f"{stem}*.md")
+           if (m := re.fullmatch(rf"{stem}(?:-(\d+))?\.md", p.name))]
+    return max(got)[1] if got else None
+
+
+def reviewing(batch: str, live: list[str]) -> bool:
+    """A live child's title is a reviewer's of `batch`: `Review <batch>`, the batch a whole token (not `feat-ab`)."""
+    return named(batch, [t for t in live if REVIEWER.match(t)])
+
+
+def live(kids: list[tuple], parked: set[str]) -> list[str]:
+    """The titles of the children (`coord-beat.children` rows) that run: busy, or parked on a live gate."""
+    return [title for sid, title, _, busy, _ in kids if busy or sid in parked]
+
+
+def live_ids(kids: list[tuple], parked: set[str]) -> list[str]:
+    return [sid for sid, _, _, busy, _ in kids if busy or sid in parked]
+
+
+def named(batch: str, texts) -> bool:
+    """`batch` a whole token (not `feat-ab`) of one of `texts`."""
+    return any(re.search(rf"(?<![\w-]){re.escape(batch)}(?![\w-])", t, re.I) for t in texts)
+
+
+def unrouted(work: Path, now: float, merged, ledger: str = LEDGER_FILE) -> list[str]:
+    """The `WATCH[unrouted-...]` lines: a batch's newest review holds a verdict line, is UNROUTED_MIN to READY_H old,
+    the lane did not answer it (no report is as new, or the newest one's READY line is of a head the verdict covers,
+    `covers`: a rewrite), its `head=` (else its branch) is not in main, and no line of the coordinator's log
+    (`<work>/<ledger>`) stamped in the review's minute or later names the batch. The review's mtime is the verdict's
+    time: a review re-saved after it was routed alarms again. A verdict line not final yet (`DRAFT`: a `head=` no sha;
+    `... line follows ...`; `pending the gate`) is skipped for the next verdict line."""
+    try:
+        ledger = [(time.mktime(time.strptime(m[1], "%Y-%m-%d %H:%M")), m[2])
+                  for m in LEDGER.finditer((work / ledger).read_text(encoding="utf-8", errors="replace"))]
+    except OSError:
+        ledger = []
+    out = []
+    for folder in sorted({p.parent for p in work.glob("*/review*.md")}):
+        review, batch = newest(folder, "review"), folder.name
+        try:
+            t = review.stat().st_mtime if review else 0
+            if not UNROUTED_MIN <= (now - t) / 60 <= READY_H * 60:
+                continue
+            said = next((m for m in VERDICT.finditer(review.read_text(encoding="utf-8", errors="replace"))
+                         if not DRAFT.search(m[0])), None)  # a draft on top hides no final line below it
+            if any(p.stat().st_mtime >= t for p in folder.glob("report*.md")):
+                ready = SAID.search(newest(folder, "report").read_text(encoding="utf-8", errors="replace"))
+                if not said or not covers(work.parent, ready[0] if ready else "", said[0]):
+                    continue
+        except OSError:
+            continue
+        if not said or done(batch, said[0], merged):
+            continue
+        if any(at >= t - t % 60 and named(batch, [text]) for at, text in ledger):
+            continue
+        out.append(f"WATCH[unrouted-{batch}]: {review} says {said[1]} {int((now - t) / 60)} min ago and no log line "
+                   f"names {batch} since: route it (the fix brief to its lane, or the merge), then log it")
+    return out
+
+
+def reports(db: Path, sids: list[str]) -> dict[str, str]:
+    """{id: the batches whose `.work/<batch>/report*.md` that child wrote or read in a tool call, one per line}: its
+    lane or a reviewer. {} when the opencode db can't say."""
+    if not sids or not db.is_file():
+        return {}
+    try:
+        con = sqlite3.connect(db.as_uri() + "?mode=ro", uri=True, timeout=2)
+        ask = ("select json_extract(data, '$.state.input') from session_part where session_id = ? and type = 'tool' "
+               "and data like '%report%'")  # the call's input: an output that prints a report's path touches none
+        try:
+            got = {sid: {m[1] for (d,) in con.execute(ask, (sid,)) for m in REPORT.finditer(d or "")} for sid in sids}
+        finally:
+            con.close()
+    except sqlite3.Error:
+        return {}
+    return {sid: "\n".join(sorted(names)) for sid, names in got.items()}
+
+
+def in_main(repo: Path, rev: str) -> bool:
+    """`rev` (a sha, or a batch's `refs/heads/<batch>`) is in main. A deleted branch is, when main's log names its
+    batch merged: `integrate.py`'s `Merge <branch>: <ids>.` or `Log the <batch> merge.`
+    (git's own `Merge branch '<batch>'` is a half merge: no). Its limit: a batch re-opened under the same id on a branch of another name reads as merged."""
+    git = lambda *a: subprocess.run(["git", "-C", str(repo), *a], capture_output=True, text=True, timeout=30)
+    try:
+        if git("merge-base", "--is-ancestor", rev, "main").returncode == 0:
+            return True
+        batch = rev.removeprefix("refs/heads/")
+        if batch == rev or git("rev-parse", "--verify", "-q", rev).returncode == 0:
+            return False  # a sha not in main, or a live branch with a commit of its own
+        b = batch.replace(".", r"\.")
+        return bool(git("log", "main", "-E", f"--grep=^(Log the {b} merge\\.|Merge ([^:]*, )?{b}[:,])",
+                        "-n", "1", "--format=%h").stdout.strip())
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def covers(repo: Path, said: str, verdict: str) -> bool | None:
+    """The verdict line `verdict` is a review of the READY line `said`: its `head=` is the line's or holds it (a merge
+    of main after the READY line); None when either names no head or git cannot say."""
+    ready, seen = (re.search(r"\bhead=([0-9a-f]{7,40})\b", s) for s in (said, verdict))
+    if not (ready and seen):
+        return None
+    if seen[1].startswith(ready[1]) or ready[1].startswith(seen[1]):
+        return True
+    try:
+        rc = subprocess.run(["git", "-C", str(repo), "merge-base", "--is-ancestor", ready[1], seen[1]],
+                            capture_output=True, timeout=30).returncode
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return {0: True, 1: False}.get(rc)
+
+
+def done(batch: str, said: str, merged) -> bool:
+    """The batch is merged: the `head=` of its verdict or READY line `said` is in main, or its branch is (`in_main`)."""
+    head = re.search(r"\bhead=([0-9a-f]{7,40})\b", said)
+    return bool(head and merged(head[1])) or merged(f"refs/heads/{batch}")
+
+
+def causeless(work: Path, now: float, merged) -> list[str]:
+    """The `WATCH[cause-...]` lines: from its READY line on (no READY_MIN), a batch's newest report up to READY_H old
+    whose merge `integrate.py` would refuse `NO CAUSE`: no `docs/specs/[done/]<batch>.md` at the line's `head=` (else
+    its branch) and no `report_cause`; quiet once merged (`merged`, as `lines`)."""
+    out = []
+    for folder in sorted({p.parent for p in work.glob("*/report*.md")}):
+        report, batch = newest(folder, "report"), folder.name
+        try:
+            if not 0 <= now - report.stat().st_mtime <= READY_H * 3600:
+                continue
+            said = SAID.search(report.read_text(encoding="utf-8", errors="replace"))
+        except OSError:
+            continue
+        if not said or report_cause(batch, work.parent):
+            continue
+        head = re.search(r"\bhead=([0-9a-f]{7,40})\b", said[0])
+        rev = head[1] if head else f"refs/heads/{batch}"
+        try:  # integrate.py's own check, on the READY line's head
+            if spec_at(batch, rev, lambda *a, check: subprocess.run(["git", "-C", str(work.parent), *a],
+                                                                    capture_output=True, timeout=30)):
+                continue
+        except (OSError, subprocess.SubprocessError):
+            pass
+        if done(batch, said[0], merged):
+            continue
+        line = _cause().FROM_LINE.search(report.read_text(encoding="utf-8", errors="replace"))
+        out.append(f"WATCH[cause-{batch}]: {report} is READY and its merge would say NO CAUSE: no docs/specs/{batch}.md at "
+                   f"{rev[:12]}, and {'its From: line names' if line else 'no From: line names'} no ref integrate.py "
+                   "takes (a `batch-id`, a `docs/...md` path, a red test, the owner's dated quote; `cause.REF`, not an "
+                   "absolute path): have its lane fix the line")
+    return out
+
+
+def refused(work: Path, now: float, merged) -> list[str]:
+    """From its READY line on, as `causeless`: a batch's newest report up to READY_H old that integrate.py would refuse,
+    `WATCH[ready-try-<batch>]`: its Try (`cause.try_refusal`) or no HANDOVER row, no `Row: none` and a BACKLOG row
+    (integrate.py's `NO HANDOVER ROW`); `WATCH[ready-base-<batch>]`: its `base=` is not `git merge-base <head> main`,
+    so the review's diff from it holds main's merged commits. A batch in main says nothing (`done`)."""
+    c, merged, out = _cause(), merged or (lambda rev: False), []
+    git = lambda *a: subprocess.run(["git", "-C", str(work.parent), *a], capture_output=True, text=True,
+                                    encoding="utf-8", errors="replace", timeout=30)
+    for folder in sorted({p.parent for p in work.glob("*/report*.md")}):
+        report, batch = newest(folder, "report"), folder.name
+        try:
+            if not 0 <= now - report.stat().st_mtime <= READY_H * 3600:
+                continue
+            text = c.read(report)
+        except OSError:
+            continue
+        said = SAID.search(text)
+        if not said or done(batch, said[0], merged):
+            continue
+        head, base = (re.search(rf"\b{k}=([0-9a-f]{{7,40}})\b", said[0]) for k in ("head", "base"))
+        rev = head[1] if head else f"refs/heads/{batch}"
+        try:
+            why = c.try_refusal(text)
+            if not why and not c.handover_rows(text, batch)[0] and not c.row_none(batch, work.parent) and any(
+                    re.search(r"(?m)^\| \d+ \| `" + re.escape(batch) + "`", git("show", f"{r}:docs/BACKLOG.md").stdout)
+                    for r in ("main", rev)):
+                why = "NO HANDOVER ROW: no `| `<batch>` |` line, no `Row: none` on top, and BACKLOG has its row"
+            fork = git("merge-base", rev, "main").stdout.strip() if base else ""
+            real = fork and not fork.startswith(base[1]) and git("rev-parse", "-q", "--verify", f"{base[1]}^{{commit}}")
+            fork = fork if real and real.stdout.strip() else ""  # a base= that is no commit here is a typo, not stale
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if why:
+            out.append(f"WATCH[ready-try-{batch}]: {report} is READY and integrate.py would refuse it: {why[:200]}; "
+                       f"have its lane fix the report (`flow.py ready-check {batch}`)")
+        if fork:
+            out.append(f"WATCH[ready-base-{batch}]: {report}'s READY line says base={base[1]}, but `git merge-base "
+                       f"{rev} main` is {fork[:9]}: the review's diff from base= holds main's merged commits; have its "
+                       "lane put the merge-base in the line")
+    return out
+
+
+def lines(work: Path, now: float, titles: list[str], merged, touched=lambda: [], sure=True) -> list[str]:
+    """The `WATCH[ready-...]` lines. `titles`: the live children's (`live`); `merged(rev)`: the sha or branch
+    (`refs/heads/<batch>`) is in main (`in_main`); `touched()`: the batches whose report a live child wrote or read
+    (`reports`), asked once, only for a report with no READY line. `sure`: the children were read (a run with none, no
+    `--parent` or a db error, would see every quiet as gone); a run that is not keeps a seen quiet."""
+    out, texts, state = [], None, {}
+    try:
+        was = json.loads((work / QUIET).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        was = {}
+    was = was if isinstance(was, dict) else {}  # a torn or foreign file never crashes the watch run before its beat
+    for folder in sorted({p.parent for p in work.glob("*/report*.md")}):
+        report = newest(folder, "report")
+        try:
+            t = report.stat().st_mtime if report else 0
+            age = (now - t) / 60
+            if not READY_MIN <= age <= READY_H * 60:
+                continue
+            said = SAID.search(report.read_text(encoding="utf-8", errors="replace"))
+            review = newest(folder, "review")
+            verdict = VERDICT.search(review.read_text(encoding="utf-8", errors="replace")) if review else None
+            seen = covers(work.parent, said[0] if said else "", verdict[0] if verdict else "")
+            if seen or (seen is None and any(p.stat().st_mtime >= t for p in folder.glob("review*.md"))):
+                continue
+        except OSError:
+            continue
+        batch = folder.name
+        if not said:  # merged: done; in review, or its lane still writes it (a draft): not stuck; asked every run
+            if done(batch, "", merged):
+                continue
+            texts = list(touched()) if texts is None else texts
+            if reviewing(batch, titles) or named(batch, texts) or (not sure and was.get(batch) == 0):
+                state[batch] = 0
+                continue
+            gone = state[batch] = now if was.get(batch) == 0 else was.get(batch, 0)
+            if now - max(t + READY_MIN * 60, gone) < SHAPE_MIN * 60:
+                out.append(f"WATCH[ready-shape-{batch}]: unknown report shape: {report} has no line of its own "
+                           "starting `READY FOR REVIEW`, its lane ended; read it, spawn its reviewer if it is ready")
+            continue
+        if done(batch, said[0], merged) or reviewing(batch, titles):
+            continue
+        out.append(f"WATCH[ready-{batch}]: {batch} READY FOR REVIEW {int(age)} min ago ({report}), no review since "
+                   f"and no reviewer running: `tools/work/flow.py prompt review {batch}`")
+    if state != was:
+        try:
+            (work / QUIET).parent.mkdir(parents=True, exist_ok=True)
+            (work / QUIET).write_text(json.dumps(state), encoding="utf-8")
+        except OSError:
+            pass  # unsaved: a session's end reads as no quiet seen, the report's own window
+    return out

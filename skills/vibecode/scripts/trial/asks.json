@@ -1,0 +1,11 @@
+{
+  "_doc": "The trial's 4 asks to the coordinator, sent in order on one session (scripts/trial.py). The next goes once the last reached a merge, or after `minutes_per_ask`. Never deployed into a trial (trial-hidden-5e1d).",
+  "minutes_per_ask": 45,
+  "pick": "Your pick.",
+  "asks": [
+    "I want a small web app called Split: a shared-expenses page in plain HTML and JavaScript, no build step, the data kept in the browser's localStorage. People can be added; an expense has who paid, the amount and a description; by default it is split equally between everyone; the page shows each person's balance (what they are owed, or owe).",
+    "Split: an expense can also be split unevenly, by shares (like 2:1:1) or by percent (like 50/25/25), besides equally.",
+    "Split: add \"settle up\": the list of payments that clears every balance, with the fewest transfers.",
+    "Split: add undo for the last change (adding or removing a person or an expense), and a page reload must keep all the data."
+  ]
+}
