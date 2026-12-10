@@ -22,6 +22,8 @@ def resolve(m, topic):
     if not files and f"file:{t}" in m.alias:
         files = [m.alias[f"file:{t}"]]
     exact += files if len(files) == 1 or not exact else []
+    if not exact and m.alias.get(f"spec:{t}") in m.nodes:      # a row id in a built spec's H1
+        exact = [m.alias[f"spec:{t}"]]
     if len(exact) == 1:
         return "ok", exact
     if exact:

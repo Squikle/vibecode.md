@@ -8,15 +8,19 @@ status line**. Stdlib Python only; Windows, macOS and Linux. The project's stack
 ```
 python3 tools/ci/gate.py plan <sha>              # what would run, and why (no run)
 python3 tools/ci/gate.py run <sha>               # the gate (foreground, one call, long timeout)
-python3 tools/ci/gate.py status <sha>            # the last run's line again
+python3 tools/ci/gate.py status <sha>            # the last run's line again, the gate slots, the line
+python3 tools/ci/gate.py wait <sha> [--only]     # silent while its gate lives, then its lines (<= 15) and exit
 python3 tools/ci/gate.py ship <sha> --batch <id> --what "<what>" [--try "<try>"] [--dry-run]
 python3 tools/ci/gate.py run --only unit tests/test_x.py   # a lane's quiet run: <= 15 lines, never shippable
 python3 tools/ci/gate.py run <sha> --stack 2     # each locked part on the 2nd lock of its `lock` list
+python3 tools/ci/gate.py run <sha> --queue       # all gate slots taken: wait in the line, not HELD
 ```
 
 - **Status line:** `GATE <sha8> <VERDICT> 2m52s | types ok | unit 3593/0 | e2e 151/5 (known 4, alone 1, new 0) | shipped: no`.
-  Each new red follows on its own line: part, test id, `alone g/n`, first error line, log.
-- **Verdicts** (exit 0 for the first two, else 1):
+  Each new red follows on its own line: part, test id, `alone g/n`, first error line, log. The classes count failed
+  tests, so `known + alone + waited + old + new` is the part's red count; one id failing twice in a run (two projects or
+  browsers, a loop) is one red, rerun and judged once, with `tests: 2` in the json.
+- **Verdicts** (exit 0 for the first two, 3 for `STOPPED`, else 1):
   - `GREEN`: nothing red.
   - `KNOWN-RED`: every red is listed in `known-reds.json`, or green alone 2 of 2 (3 of 3 for a listed `flake`).
     An unlisted red green alone 2 of 2 is named **new-flaky** (in the line, the json and the ship's line): whoever ships
@@ -27,6 +31,61 @@ python3 tools/ci/gate.py run <sha> --stack 2     # each locked part on the 2nd l
     runs alone does the same: their reds are `unjudged` (`e2e 5/2 (known 1, waited 1, new 0)`), never NEW.
   - `BUSY`: a `heavy` part was skipped (a listed process runs). Run again later.
   - `ERROR`: the gate or a runner broke (no JUnit report, a timeout, exit non-zero with no red, no `cmd` set). Read the log.
+  - `STOPPED`: a newer head of the same branch started its gate (stop-older, below); the parts run so far are kept.
+- **Refused before any part** (nothing run, nothing judged):
+  - `GATE <sha8> HELD - ...`, exit 3: every gate slot taken and no `--queue`, or `gate_wait_minutes` in the line.
+  - `GATE <sha8> PRECHECK - ...`, exit 6, nothing queued: the precheck (below) refused, its fix on the line.
+- **Gate slots and the line:** a whole gate (not `--only`) with a local part not marked `light` holds one of `gate_slots`
+  (2) slots, `.work/ci/gate/slot<k>`, from its first part to its end. Why (the source project, 713 gates): a whole
+  gate took a median 31 min alone, 36 beside 1 other, 54 beside 2, so 3 at once end no more gates an hour than 2. With
+  `--queue` it waits first-come in `.work/ci/line/`, says its place when it changes, at most `gate_wait_minutes`
+  (300). 0 slots: off.
+- **Stop-older:** a lane that commits a fix while its gate waits or runs starts a second gate of one branch. The newer
+  whole `run` writes `stop` into the folder of each live whole gate of its branch whose sha is an ancestor of its own;
+  that gate ends `STOPPED` at its next wait or part. Never on `main`, never by or to an `--only` run.
+- **The precheck** (a lane's whole gate; skipped for `--only` and a sha already in `main`) refuses in seconds when:
+  - `--base` is older than the sha's fork with local `main` (the plan would run main's own changes too; it names the
+    `--base` to use);
+  - `ci.json`'s `precheck` command fails in this tree, within `precheck_minutes` (2); skipped when the sha is not the
+    tree's HEAD, the tree has uncommitted changes, or it times out. Empty (the default): no command;
+  - the sha lacks the commit named by the first word of `main`'s `tools/ci/floor.txt` (raise it when a `tools/ci`
+    change must reach every lane before it gates; no file: no floor).
+  A `tools/ci` commit on `main` the sha lacks is one `merge main` line, not a refusal.
+- **Mass reds:** a first pass with more new reds than max(`wide_least` 20, `wide_share` 5% of the part's tests) is not
+  rerun red by red: the whole part runs once more on a quiet machine (no other CPU or software slot held, CPU under
+  `quiet_cpu` 60%, waited at most `quiet_minutes` 20, then retried anyway). Still over: `NEW-RED` with `wide break`,
+  none rerun alone. The first pass's log stays as `<part>-first.log`. Why: a CPU-starved browser suite gave 40-129
+  "new" reds a run in the source project, 110-180 min a gate of runs alone.
+- **Red history:** each NEW line says what earlier gates saw of that test: `[NEW in 5 gates since 3c5a6ad0]`, or
+  `[red in 2 gates, never NEW]` (known there). Read from the per-sha results `.work/ci/<sha8>.json` (never `.only`),
+  oldest first by their `at`; the sha judged now is left out. No file of its own, nothing to set. Why (the source
+  project): 65 of 83 NEW reds of three parts had been NEW in an earlier gate too, and nothing said so.
+- **Fail-first order** (a part with `"order": true`): its tracked files matching `match` run as two runs of
+  `files_cmd`: first the files of its tests red in the last 20 gates (most gates first) and the files the diff changed,
+  then the rest, so a real red shows in minutes. Its own run, since a runner may sort the files it is given. Every file
+  still runs: one count, one red list, the part's `timeout` for both; run 2 logs to `<part>.run2.log`. Nothing red
+  before and nothing changed: its `cmd`, once. `plan` shows it: `order=(1 red before, 2 changed first of 140 files; 3
+  then 137 files)`; a part missing a key says `not ordered: ...` and runs whole.
+- **A lane's stop cap** (a part with `stop_flag` and `junit`): a lane's first pass gets the flag with `{n}` = `stop_reds`
+  (5) plus the `known-reds.json` entries of that part, so a broken lane hears it in minutes; across ordered runs the
+  cap left carries over. Never on `main` or a detached tree, a sha already in the base, a remote part, runs alone or
+  the rerun below. `plan.txt` shows `stop=7`. Stopped with a new red: `NEW-RED`, and `CAP <part>: stopped at 7 reds
+  ...` under the line. Stopped with none new, after the base check below (a red it made old counts as none new): the
+  part runs whole once more without the cap in the same gate (its known, green-alone or old reds say nothing of the
+  tests it never ran) and that run is judged, its new reds base-checked again; the capped pass's flakes and old reds
+  carry over; the capped log stays as `<part>-capped.log`. A run that ends with exactly `{n}` reds counts as stopped (the gate cannot see unrun tests).
+- **Old reds (the base check):** each NEW red runs alone 2 times more by its part's `rerun`, in an export of the base
+  (the sha's merge-base with local `main`; a head on `main`: with `origin/main`), its `junit` report read each time.
+  Red there 2 of 2 at the same `at` with the same first error line: **old**, not the branch's. It leaves `new` for the
+  part's `old` (`unit 0/1 (known 0, old 1, new 0)`, so `KNOWN-RED`), with `OLD <part> <id>: ...` under the line and
+  a ready `known-reds.json` entry and `docs/QUESTIONS.md` row as its `listing` in the json. Anything less stays NEW with
+  the base's words on its line (`; at the base <sha8> run 1: green: new`): green once, another line or error, a bare
+  test timeout, a red with no `at`. A red's `at` is `<file>:<line>`, the last line of its own test file in the failure
+  text. It runs only where it can spare a re-gate: at most 3 NEW reds, no part ERROR or wide break, every red with an
+  `at`, each part with `rerun` and `junit` on this machine, and the gate's minutes at least 3 times the base runs' (the
+  `setup` plus 2 runs per red at its own time alone). `BASE <sha8>: 1 NEW red(s) run there alone, 1 old` or `BASE not
+  run: <why>` under the line; the json keeps `base_run` and, with an old red, `old_base`. Why (the source project): 65
+  of 83 NEW reds of three parts in whole gates were old, found again at each retry of 100-160 min.
 - **Options:** `--parts a b` (these parts whatever the diff), `--all`, `--base <rev>` (what the diff is measured against;
   default: ci.json's `base`, else local `main`, else `origin/main`: merges land on local main, pushed late), `--no-remote` (this machine only), `--keep` (keep the export), `--stack N` (below). Unknown
   arguments are an error.
@@ -46,13 +105,17 @@ python3 tools/ci/gate.py run <sha> --stack 2     # each locked part on the 2nd l
 - **Waits on record:** each wait and each command's start (`$ <part>`) also go to `.work/ci/<sha8>/gate.log`, the
   gate's pid (and `OPENCODE_SESSION_ID`) to `gate.pid`; `coord-beat.py` shows the live ones as its `waiting:` line,
   never those of a gate whose pid is gone. That mark is taken exclusively: a second `run` of the same commit and
-  mode while it lives prints one `RUNNING` line and exits 4, the live gate's logs left whole. Console lines print on any code page (`?` for what it lacks).
+  mode while it lives prints one `RUNNING` line naming `gate.py wait <sha8>` and exits 4, the live gate's logs left whole. Console lines print on any code page (`?` for what it lacks).
 - **Stacks:** a part whose `lock` is a list (`["e2e", "e2e2"]`: two copies of a test stack) takes the first free one,
   first tried first (`MOVED e2e: e2e held by ...: ran on e2e2` under the line); both held, the first freed. `{lock}`
   and `{stack}` (1, 2) in its commands, and `CI_LOCK`/`CI_STACK`, say which it got. `--stack N` pins the Nth (a part
   with fewer keeps its first).
 - **Results:** `.work/ci/<sha8>.json` (parts, reds, skipped, `line`, `shipped`) and the logs in `.work/ci/<sha8>/`, in the
   main checkout. Read the line or `status`; open a log only for a red you fix, and then its tail.
+- **Wait for a gate started elsewhere:** `gate.py wait <sha>`, one call instead of a sleep loop and a read of the json:
+  silent while the gate lives, then its lines (at most 15) and its exit. Without `--only` it takes the later of the
+  full and the `--only` run. A result older than the call starts `no live gate: the result of <HH:MM:SS>, <n> min ago`;
+  its gate dead with no result after its mark: `DEAD` naming its folder; neither: `NONE`; both exit 1.
 
 ## `ci.json`: the parts
 
@@ -64,8 +127,10 @@ batch (`bootstrap`, or `gate` on an existing project) fills a `cmd` left empty. 
 | `name`, `cmd` | the part and its shell command, run in the sha's export (a detached worktree under `.work/ci/src/`) |
 | `paths` | globs (fnmatch, `*` crosses folders) of changed files that make it run; `["*"]` = always |
 | `junit` | glob of the JUnit XML it writes (relative to the export). Without it the part is one test: exit 0 or red |
-| `rerun` | the command for one red alone: `{id}`, `{name}`, `{classname}`, `{file}` from the report |
+| `rerun` | the command for one red alone: `{id}`, `{name}`, `{classname}`, `{file}` from the report; the base check reads its `junit` report, so it writes one |
 | `files_cmd`, `match` | `--only` with files: a file matching `match` runs `files_cmd` with `{files}`; `file:<line>` (one test by its line) matches as the file and is passed as given |
+| `order` | `true`: the fail-first order (below); needs `files_cmd`, `match`, `junit`, and a part on this machine |
+| `stop_flag` | the runner's stop flag with `{n}` (pytest `--maxfail={n}`, Playwright `--max-failures={n}`): a lane's cap (below); empty: never capped |
 | `timeout` | minutes; past it the part's process tree is killed and the part is ERROR |
 | `lock` | a machine lock name (the same `.work/<name>.lock` a hand run takes with `tools/ci/lock.py`, the one module both use), or a list of them (stacks, above); waits up to `wait_minutes` |
 | `heavy` | BUSY instead of a run while a process in `busy.processes` runs (a game, a render, another benchmark) |
@@ -74,7 +139,7 @@ batch (`bootstrap`, or `gate` on an existing project) fills a `cmd` left empty. 
 | `docker` | run inside the compose service (`docker.compose`, `docker.service`), the export mounted at `/src`, `TMPDIR=/tmp` |
 | `remote` | run on the second machine over ssh (`remote`: `name`, `ssh`, `repo`, `git`); the sha is pushed there first. ssh never prompts (`BatchMode`) and gives up on an unreachable host in 20 s; git's pushes and fetches get the same bounds (`GIT_SSH_COMMAND`, unless you set your own) |
 
-Top level: `base`, `lock_minutes` (50: a hold older is stale), `wait_minutes` (180: a longer wait is WAITED), `cpu_slots`, `cpu_max`, `software_slots` (above; 0 slots: off), `setup` (once per export, e.g. installing dependencies), `docs_only` (globs of a
+Top level: `base`, `lock_minutes` (50: a hold older is stale), `wait_minutes` (180: a longer wait is WAITED), `cpu_slots`, `cpu_max`, `software_slots` (above; 0 slots: off), `gate_slots`, `gate_wait_minutes`, `precheck`, `precheck_minutes`, `wide_least`, `wide_share`, `quiet_cpu`, `quiet_minutes`, `stop_reds` (above; 0: no cap), `setup` (once per export, e.g. installing dependencies), `docs_only` (globs of a
 diff that redeploys nothing), `ship.deploy` (the command that redeploys the owner's app), `ship.health` (a URL that
 must answer 200 after it). This machine's overrides go in `.work/ci/machine.json` (git-ignored, merged over `ci.json`):
 `name`, `busy`, `remote`, `ship`, `autodeploy` (below), `timeouts` per part, the slot keys.
@@ -85,8 +150,14 @@ Most runners write JUnit with one flag: pytest `--junitxml`, vitest/jest/Playwri
 ## Ship
 
 `ship` only after a **GREEN or KNOWN-RED gate of that very sha**, from the worktree that has `main` checked out at it:
+- It needs a git remote `origin` (it fetches and pushes there): with none it refuses first, `NO REMOTE`, naming
+  `git remote add origin <url>`, nothing done.
 - It refuses with `NOT-GATED` (no full gate of this sha; an `--only` run is not one), `NOT-GREEN`, `MOVED` (origin/main
   moved: merge it and gate again; no auto-merge), `ROADMAP` (the batch's `docs/ROADMAP.md` row is not ✅; `--no-roadmap`).
+- Old reds ship only judged at the sha's merge-base with `origin/main` as fetched (`old_base`): a gate run before the
+  fast-forward onto `main` judged them at local main's tip, where another branch's unshipped red is old too. Else
+  `NOT-GREEN: 1 old red(s) judged at <sha8>, not at origin/main's <sha8>: gate it again`. Shipped, the line names them,
+  `old=<part>:<id>`: whoever ships commits each `listing` (the entry and its row).
 - Then, in order: the merge log (`tools/work/merge-log.py` into `docs/MERGES.md`) and its commit, the push, the vault (if
   `tools/vault/` exists), the deploy (not for a docs-only diff) and its health check, the remote's fast-forward.
 - One line: `SHIP <sha8> OK pushed=.. deploy=yes|no vault=w/m remote=ok|skip [new-flaky=..]` or
@@ -109,7 +180,8 @@ owner's app by itself, so a merge nobody ships by hand is still running a minute
 
 `known-reds.json` lists the reds a merge may carry: `part`, `test` (the JUnit id `<classname>::<name>`, or with `title`
 the file or class plus part of the test's name, so a moved line still matches), `kind` (`red` or `flake`), `machines`
-(`["any"]` or names), `renderer` (optional: only parts drawing that way), `why`, `source`. A red seen on one machine or
+(`["any"]` or names), `renderer` (optional: only parts drawing that way), `at` (optional, an old red's: failing at
+another line it is not known), `why`, `source`. A red seen on one machine or
 renderer only is scoped by those and the test's title, never by its line alone. **Each one also has its `docs/QUESTIONS.md` row**; the librarian drops both once
 the test has been green for two full gates.
 
