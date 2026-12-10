@@ -41,6 +41,7 @@ Newest first. **Every merge adds one dated part** (`### Since <date>, <time>`); 
 |---|---|---|---|
 <!-- if:!existing -->| 📋 | `bootstrap` [#1] | the app starts, with its tests and one command for the gate | run it |
 <!-- endif -->
+
 <!-- How to write this file (product lead, coordinator, integrator):
 - One table per theme, themes in build order; a row per batch: mark, `id` [#n] (merged rows drop the number), what you get (the user's view, one sentence), try (steps they can follow; "—" if nothing to see).
 - Product lead: adds rows for new specs in their theme, writes the build-order line and a "Planned" line in the newest part.
