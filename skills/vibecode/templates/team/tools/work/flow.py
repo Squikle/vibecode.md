@@ -22,6 +22,8 @@ python3 -I -X utf8 tools/work/flow.py <verb> ...
   backlog-stale [--days N]             BACKLOG rows `needs grooming` now and N days ago: `backlog_stale.py`
   restart-oc [--in <min>] [--dry]      OpenCode restarted by a one-time scheduler job, then each live lane, cut
                                        session and the coordinator told: `restart_oc.py`
+  pins [--days N] [--all] [--store <f>] open pins of this project, flagged when a later log line or a merge may have
+                                       settled them: `news_pins.py`
 Exit 0; 1 a prompt with a fact to fill, no in-flight branch, or the verb's own refusal; 2 usage.
 """
 import sys
@@ -34,7 +36,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 VERBS = ("note", "status", "prompt", "broadcast")
-OWN = ("sessions", "prune", "backlog-stale", "restart-oc")  # verbs with a module of their own: `<verb with _>.py`
+OWN = ("sessions", "prune", "backlog-stale", "restart-oc", "pins")  # verbs with their own module: `<verb with _>.py`
+FILE = {"pins": "news_pins"}  # an OWN verb whose module has another name
 KINDS = ("lane", "review", "integrate", "resume")
 QUIET = ("main",)                            # branches that are no batch
 FRESH_H = 48                                 # `status` without an id: branches with a commit this recent
@@ -271,7 +274,7 @@ def main(argv: list[str]) -> int:
     if argv[:1] == ["prompt"] and argv[1:2] and argv[1].startswith("ses_"):
         return load("cold", HERE / "cold.py").main(list(argv[1:]))
     if argv[:1] and argv[0] in OWN:
-        name = argv[0].replace("-", "_")
+        name = FILE.get(argv[0], argv[0].replace("-", "_"))
         return load(name, HERE / f"{name}.py").main(list(argv[1:]))
     if not argv or argv[0] not in VERBS:
         print(__doc__.strip(), file=sys.stderr)

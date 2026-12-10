@@ -4,6 +4,7 @@ import importlib.util
 import json
 import os
 import shutil
+import subprocess
 import tempfile
 import time
 import unittest
@@ -60,6 +61,21 @@ class Watch(unittest.TestCase):
         self.assertEqual([p[6:p.index("]")] for p in got],
                          ["verdict-0123abcd", "parked-flaky-login", "unshipped", "worktrees"])
         self.assertIn("unit 2", got[0])
+
+    def test_the_main_tree_s_stray_change_shows_and_quiets(self):
+        """`tree_watch.py`'s line comes through `problems`, so an ack quiets it as any other key."""
+        repo = self.work.parent
+        run = lambda *a: subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", *a],
+                                        check=True, capture_output=True)
+        run("init", "-q", "-b", "main")
+        (repo / ".gitignore").write_text(".work/\n", encoding="utf-8")
+        run("add", "-A")
+        run("commit", "-q", "-m", "base")
+        (repo / "stray.md").write_text("a lane's relative-path write\n", encoding="utf-8")
+        os.utime(repo / "stray.md", (NOW - 30 * 60,) * 2)
+        self.assertEqual(self.keys(kids=[]), ["main-dirty"])
+        watch.put_ack(self.work, "main-dirty", "2026-01-02T12:30")
+        self.assertEqual(self.keys(kids=[]), [])
 
     def test_an_ack_quiets_a_key_until_its_time(self):
         kids = [("ses_quiet001", "lane a", MS(80), True, None)]

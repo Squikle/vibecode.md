@@ -66,6 +66,9 @@ PORTED = {
     "tools/work/tests/test_watchdog.py": ("team-2",),
     "tools/work/eta.py": ("team-2",),  # tools/coordinate/eta.py, the kit's `Waits on` column
     "tools/work/tests/test_eta.py": ("team-2",),  # api/tests/test_coord_pace.py's eta part
+    "tools/work/news_pins.py": ("team-2",),  # tools/coordinate/news_pins.py, pins by worktree, not by project key
+    "tools/work/tree_watch.py": ("team-2",),  # tools/coordinate/tree_watch.py, its web/node_modules line cut
+    "tools/work/tests/test_news_pins.py": ("team-2",),  # api/tests/test_news_pins.py, test_tree_watch.py
 }
 # The kit-port batches of EnIde's kit-parity plan (section 5, 2026-12-09): each id and the EnIde files it ports;
 # kit-port-flow also takes flow.py's two verbs no row named (section 7: the kit ships every adaptable tool)
