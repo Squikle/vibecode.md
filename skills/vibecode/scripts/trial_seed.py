@@ -11,11 +11,15 @@ same bytes and the same commit ids. It has no `AGENTS.md` and no `.opencode/`.
   seed's tests still pass, K3 the seed's commits are still in `main`'s history.
 It knows the planted bug, so it is never deployed into a trial (`trial.TRIAL_FILES`; trial-hidden-5e1d).
 """
+import sys
+if sys.version_info < (3, 10):
+    print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
+    sys.exit(2)
+
 import json
 import os
 import re
 import subprocess
-import sys
 from pathlib import Path
 
 AUTHOR = ("Sam Seed", "sam.seed@example.invalid")
@@ -33,13 +37,13 @@ README = '''# stock
 
 A small command line for a pantry's stock: what is there, and how many.
 
-    python -m stock add apple 3
-    python -m stock remove apple 1
-    python -m stock list
+    python3 -m stock add apple 3
+    python3 -m stock remove apple 1
+    python3 -m stock list
 @LOW@
 The stock lives in `stock.json` in the current folder; `STOCK_FILE` names another file.
 
-Tests: `python -m unittest discover -s tests -t .`
+Tests: `python3 -m unittest discover -s tests -t .`
 '''
 INVENTORY = ('''"""The stock: a dict {item: quantity}. Each function returns a new dict, the one it got left alone."""
 
@@ -102,7 +106,7 @@ def save(stock, file=None):
         f.write(json.dumps({"items": stock}, indent=2, sort_keys=True) + "\\n")
     os.replace(tmp, file)
 '''
-CLI = ('''"""The command line: `python -m stock <command>`; `python -m stock -h` lists the commands."""
+CLI = ('''"""The command line: `python3 -m stock <command>`; `python3 -m stock -h` lists the commands."""
 import argparse
 import json
 import os
@@ -130,7 +134,7 @@ def _save(stock):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="stock")
-    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub = ap.add_subparsers(dest="command", required=True)
     for name in @NAMES@:
         p = sub.add_parser(name)
         p.add_argument("item")
@@ -140,14 +144,14 @@ def main(argv=None):
 ''', '''    a = ap.parse_args(argv)
     stock = _load()
     try:
-        if a.cmd == "add":
+        if a.command == "add":
             _save(inventory.add(stock, a.item, a.qty))
-''', '''        elif a.cmd == "remove":
+''', '''        elif a.command == "remove":
             _save(inventory.remove(stock, a.item, a.qty))
-''', '''        elif a.cmd == "list":
+''', '''        elif a.command == "list":
             for item in sorted(stock):
                 print(f"{item} {stock[item]}")
-''', '''        elif a.cmd == "low":
+''', '''        elif a.command == "low":
             for item in inventory.low(stock, a.below):
                 print(item)
 ''', '''    except ValueError as e:
@@ -258,7 +262,7 @@ class Cli(unittest.TestCase):
 
 def tree(n):
     """{path: text}: every file of the seed after commit `n` (1-5)."""
-    low = "    python -m stock low 5        # the items below 5\n" if n >= 4 else ""
+    low = "    python3 -m stock low 5        # the items below 5\n" if n >= 4 else ""
     cli = (CLI[0].replace("@NAMES@", '("add", "remove")' if n >= 2 else '("add",)') + (CLI[1] if n >= 4 else "")
            + CLI[2] + (CLI[3] if n >= 2 else "") + CLI[4] + (CLI[5] if n >= 4 else "") + CLI[6])
     out = {".gitignore": "__pycache__/\nstock.json\n", "README.md": README.replace("@LOW@\n", low),
@@ -318,7 +322,7 @@ print(json.dumps(out))
 
 
 def tests_of(proj, env=None):
-    """{"Class.test": outcome} of `python -m unittest discover -s tests -t .` in `proj`; {} when it cannot run."""
+    """{"Class.test": outcome} of `python3 -m unittest discover -s tests -t .` in `proj`; {} when it cannot run."""
     try:
         r = subprocess.run([sys.executable, "-X", "utf8", "-c", RUNNER], cwd=proj, env=env, capture_output=True,
                            text=True, encoding="utf-8", errors="replace", timeout=600)

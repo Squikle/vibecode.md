@@ -183,6 +183,11 @@ def set_home(kit, home, proj, model, env):
 GIT_ID = ("Trial Owner", "trial-owner@example.invalid")
 
 
+def installed(home):
+    """The kit `set_home` installed: what an owner deploys a project from."""
+    return home / ".config/opencode/skills/vibecode"
+
+
 def pin_models(proj, model):
     """Every role's model set to `model` once the project has its registry; the agents whose model line differs."""
     roles = proj / "tools/work/roles.py"
@@ -422,7 +427,8 @@ def main():
         runner = fake
     else:
         set_home(kit, home, proj, a.model, env)
-    seeded = seed.over(kit, proj, a.model, env, GIT_ID) if a.project == "existing" else None
+    owner_kit = kit if a.dry else installed(home)
+    seeded = seed.over(owner_kit, proj, a.model, env, GIT_ID) if a.project == "existing" else None
     kit_files |= set(seeded["files"] if seeded else ())
     if not a.dry:
         shutil.rmtree(root / "kit")  # inside the trial's reach no longer: the install copied what it needs
