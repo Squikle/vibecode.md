@@ -2,10 +2,12 @@
 children, for `coord-watch.py` (`WATCH[ready-<batch>]`).
 
 A batch is READY when its newest report (`report.md` < `report-2.md` < ...) has a line of its own starting `READY FOR
-REVIEW` (the lane's reply line), is READY_MIN to READY_H old, no review is of its head (the newest `review*.md`'s
-verdict `head=` holds the line's, `covers`; with no head on either, no `review*.md` is as new), the line's
-`head=<sha>` is not in main, and no reviewer of the batch is live (a child titled `Review <batch>`, `Delta review
-<batch>` or `Re-review <batch>`, busy or parked on a live gate). A newest report with no such line is named,
+REVIEW` (the lane's reply line; the last final one, `ready_line`: a round appends its own, a draft is none), is
+READY_MIN to READY_H old, no review is of its head (the newest `review*.md`'s verdict `head=`, else its `Reviewed:`
+line's head, holds the line's, `covers`; with no head on either, no `review*.md` is as new), the batch is not done
+(`done`: its `head=` or branch in main, or a line `CLOSED <batch>`), and no reviewer of the batch is live (a child
+titled `Review <batch>`, `Delta review <batch>` or `Re-review <batch>`, busy, parked on a live gate, or idle on a
+background shell of its own, `shelled`). A newest report with no such line is named,
 `ready-shape-<batch>`, for SHAPE_MIN from READY_MIN old, unless the batch is in main (`in_main`), a reviewer of it is
 live, or a live child wrote or read its report (a draft its lane still writes). Asked on every run: once such a quiet
 is first seen gone, the SHAPE_MIN start then (`<work>/watch/ready-quiet.json`). `unrouted`: a review's verdict no
@@ -37,12 +39,14 @@ LEDGER_FILE = "coordinator-log.md"  # the coordinator's log in `.work`: `YYYY-MM
 REPORT = re.compile(r"\.work[\\/]+([\w.-]+)[\\/]+report(?:-\d+)?\.md")  # a batch's report, in a tool call's JSON
 SAID = re.compile(r"^[\s>*`_-]*READY FOR REVIEW\b.*$", re.M)
 UNROUTED_MIN = 10  # a review's verdict no ledger line names after this is raised
-VERDICT = re.compile(r"^[\s>*`_#-]*(?:Verdict:\s*)?(CHANGES NEEDED|READY TO MERGE|GREEN WITH NOTES|GATE PENDING)\b.*$",
-                     re.M)
+VERDICT = re.compile(r"^[\s>*`_#-]*(?:Verdict:\s*[*_]*)?(CHANGES NEEDED|READY TO MERGE|GREEN WITH NOTES|GATE PENDING)\b"
+                     r".*$", re.M)  # `Verdict: **CHANGES NEEDED`: the stars after the word too
 DRAFT = re.compile(r"\bhead=(?!`?[0-9a-f]{7,40}\b)|\b(?:line|verdict) (?:follows|to follow)\b|\bpending the gates?\b",
                    re.I)  # not final yet
+REVIEWED = re.compile(r"^[\s>*_-]*Reviewed:.*?\bhead[ =]`?([0-9a-f]{7,40})\b", re.M)  # `Reviewed: base `b`, head `h``
 LEDGER = re.compile(r"^(?:- )?(\d{4}-\d\d-\d\d \d\d:\d\d) (.*)$", re.M)
 REVIEWER = re.compile(r"^\s*(?:delta\s+|re-)?review\b", re.I)  # `Review [<n>] <b>`, `Delta review <b>`, `Re-review <b>`
+JOB_MIN = 240  # a running shell `job` row older than this is a lost one, not a live wait
 
 
 def _cause():
@@ -82,6 +86,12 @@ def newest(folder: Path, stem: str) -> Path | None:
     got = [(int(m[1] or 1), p) for p in folder.glob(f"{stem}*.md")
            if (m := re.fullmatch(rf"{stem}(?:-(\d+))?\.md", p.name))]
     return max(got)[1] if got else None
+
+
+def ready_line(text: str):
+    """The READY line: the last final one (a round appends its own under the reviewed one), a draft (`DRAFT`:
+    `head=` no sha) none."""
+    return next((m for m in reversed(list(SAID.finditer(text))) if not DRAFT.search(m[0])), None)
 
 
 def reviewing(batch: str, live: list[str]) -> bool:
@@ -125,7 +135,7 @@ def unrouted(work: Path, now: float, merged, ledger: str = LEDGER_FILE) -> list[
             said = next((m for m in VERDICT.finditer(review.read_text(encoding="utf-8", errors="replace"))
                          if not DRAFT.search(m[0])), None)  # a draft on top hides no final line below it
             if any(p.stat().st_mtime >= t for p in folder.glob("report*.md")):
-                ready = SAID.search(newest(folder, "report").read_text(encoding="utf-8", errors="replace"))
+                ready = ready_line(newest(folder, "report").read_text(encoding="utf-8", errors="replace"))
                 if not said or not covers(work.parent, ready[0] if ready else "", said[0]):
                     continue
         except OSError:
@@ -155,6 +165,25 @@ def reports(db: Path, sids: list[str]) -> dict[str, str]:
     except sqlite3.Error:
         return {}
     return {sid: "\n".join(sorted(names)) for sid, names in got.items()}
+
+
+def shelled(db: Path, sids: list[str], now_ms: float | None = None) -> set[str]:
+    """The children of `sids` idle on a background shell of their own (a reviewer waiting on its suites read as
+    ended): a `running` shell row in the opencode db's `job` table, which holds live jobs only (a session part's
+    `running` stays after its shell ends), younger than JOB_MIN. None when the db can't say."""
+    if not sids or not db.is_file():
+        return set()
+    since = (time.time() * 1000 if now_ms is None else now_ms) - JOB_MIN * 60_000
+    try:
+        con = sqlite3.connect(db.as_uri() + "?mode=ro", uri=True, timeout=2)
+        try:
+            return {sid for (sid,) in con.execute(
+                f"select session_id from job where kind = 'shell' and status = 'running' and time_created >= ? and "
+                f"session_id in ({','.join('?' * len(sids))})", (since, *sids))}
+        finally:
+            con.close()
+    except sqlite3.Error:
+        return set()
 
 
 def in_main(repo: Path, rev: str) -> bool:
@@ -191,8 +220,11 @@ def covers(repo: Path, said: str, verdict: str) -> bool | None:
     return {0: True, 1: False}.get(rc)
 
 
-def done(batch: str, said: str, merged) -> bool:
-    """The batch is merged: the `head=` of its verdict or READY line `said` is in main, or its branch is (`in_main`)."""
+def done(batch: str, said: str, merged, text: str = "") -> bool:
+    """The batch is merged: the `head=` of its verdict or READY line `said` is in main, or its branch is (`in_main`);
+    or closed: its report `text` has a line `CLOSED <batch>` (the coordinator's, for a batch dropped unmerged)."""
+    if re.search(rf"(?m)^[\s>*`_-]*CLOSED {re.escape(batch)}(?![\w-])", text):
+        return True
     head = re.search(r"\bhead=([0-9a-f]{7,40})\b", said)
     return bool(head and merged(head[1])) or merged(f"refs/heads/{batch}")
 
@@ -207,9 +239,10 @@ def causeless(work: Path, now: float, merged) -> list[str]:
         try:
             if not 0 <= now - report.stat().st_mtime <= READY_H * 3600:
                 continue
-            said = SAID.search(report.read_text(encoding="utf-8", errors="replace"))
+            text = _cause().read(report)
         except OSError:
             continue
+        said = ready_line(text)
         if not said or report_cause(batch, work.parent):
             continue
         head = re.search(r"\bhead=([0-9a-f]{7,40})\b", said[0])
@@ -220,9 +253,9 @@ def causeless(work: Path, now: float, merged) -> list[str]:
                 continue
         except (OSError, subprocess.SubprocessError):
             pass
-        if done(batch, said[0], merged):
+        if done(batch, said[0], merged, text):
             continue
-        line = _cause().FROM_LINE.search(report.read_text(encoding="utf-8", errors="replace"))
+        line = _cause().FROM_LINE.search(text)
         out.append(f"WATCH[cause-{batch}]: {report} is READY and its merge would say NO CAUSE: no docs/specs/{batch}.md at "
                    f"{rev[:12]}, and {'its From: line names' if line else 'no From: line names'} no ref integrate.py "
                    "takes (a `batch-id`, a `docs/...md` path, a red test, the owner's dated quote; `cause.REF`, not an "
@@ -246,8 +279,8 @@ def refused(work: Path, now: float, merged) -> list[str]:
             text = c.read(report)
         except OSError:
             continue
-        said = SAID.search(text)
-        if not said or done(batch, said[0], merged):
+        said = ready_line(text)
+        if not said or done(batch, said[0], merged, text):
             continue
         head, base = (re.search(rf"\b{k}=([0-9a-f]{{7,40}})\b", said[0]) for k in ("head", "base"))
         rev = head[1] if head else f"refs/heads/{batch}"
@@ -290,17 +323,19 @@ def lines(work: Path, now: float, titles: list[str], merged, touched=lambda: [],
             age = (now - t) / 60
             if not READY_MIN <= age <= READY_H * 60:
                 continue
-            said = SAID.search(report.read_text(encoding="utf-8", errors="replace"))
+            said = ready_line(text := _cause().read(report))
             review = newest(folder, "review")
-            verdict = VERDICT.search(review.read_text(encoding="utf-8", errors="replace")) if review else None
-            seen = covers(work.parent, said[0] if said else "", verdict[0] if verdict else "")
+            judged = _cause().read(review) if review else ""
+            verdict = VERDICT.search(judged)  # its head=, else the `Reviewed:` line's
+            judged = verdict[0] + (f" head={r[1]}" if (r := REVIEWED.search(judged)) else "") if verdict else ""
+            seen = covers(work.parent, said[0] if said else "", judged)
             if seen or (seen is None and any(p.stat().st_mtime >= t for p in folder.glob("review*.md"))):
                 continue
         except OSError:
             continue
         batch = folder.name
         if not said:  # merged: done; in review, or its lane still writes it (a draft): not stuck; asked every run
-            if done(batch, "", merged):
+            if done(batch, "", merged, text):
                 continue
             texts = list(touched()) if texts is None else texts
             if reviewing(batch, titles) or named(batch, texts) or (not sure and was.get(batch) == 0):
@@ -311,7 +346,7 @@ def lines(work: Path, now: float, titles: list[str], merged, touched=lambda: [],
                 out.append(f"WATCH[ready-shape-{batch}]: unknown report shape: {report} has no line of its own "
                            "starting `READY FOR REVIEW`, its lane ended; read it, spawn its reviewer if it is ready")
             continue
-        if done(batch, said[0], merged) or reviewing(batch, titles):
+        if done(batch, said[0], merged, text) or reviewing(batch, titles):
             continue
         out.append(f"WATCH[ready-{batch}]: {batch} READY FOR REVIEW {int(age)} min ago ({report}), no review since "
                    f"and no reviewer running: `tools/work/flow.py prompt review {batch}`")

@@ -71,6 +71,49 @@ class Ready(unittest.TestCase):
         exclude.parent.mkdir(parents=True, exist_ok=True)
         exclude.write_text(".work/\n", encoding="utf-8")
 
+    def test_an_idle_closed_or_reviewed_batch_raises_no_false_ready(self):
+        """watch-false-ready: a READY batch is not stuck when its reviewer waits idle on a background shell of its own
+        (a `running` shell row of the opencode db's `job` table, younger than `ready.JOB_MIN`), its report has a line
+        `CLOSED <batch>`, its review names the head on a `Reviewed:` line under `Verdict: **...`, or its only READY
+        line is a draft its lane still writes; a new round's final READY line after a reviewed one still alarms."""
+        r1 = "From: `feat-a`\n\n## feat-a\n\nREADY FOR REVIEW feat-a base=1111111 head={a}\n"
+        seen = "Verdict: **CHANGES NEEDED: 1 major.**\nReviewed: base `1111111`, head `{a}`.\n"
+        draft = "From: `feat-a`\n\n## feat-a\n\nREADY FOR REVIEW feat-a head=<sha after the gate>\n"
+        sid = "ses_0000review01"
+        for name, report, review, kid, job, want in [
+            ("bg-shell", r1, None, ("Review feat-a", False), 30, []),
+            ("stale-job", r1, None, ("Review feat-a", False), 300, ["ready-feat-a"]),  # older than JOB_MIN: lost
+            ("closed", r1 + "\nCLOSED feat-a: dropped\n", None, None, None, []),
+            ("draft", draft, None, (LANE, True), None, []),
+            ("reviewed", r1, seen, None, None, []),
+            ("new-round", r1 + "\n## Round 2\n\nREADY FOR REVIEW feat-a base=1111111 head={b}\n", seen, None, None,
+             ["ready-feat-a"]),
+        ]:
+            with self.subTest(name):
+                self.fresh()
+                self.repo()
+                self.git("commit", "-q", "--allow-empty", "-m", "base")
+                self.git("checkout", "-q", "-b", "feat-a")
+                heads = {}
+                for h in ("a", "b"):
+                    self.git("commit", "-q", "--allow-empty", "-m", h)
+                    heads[h] = self.git("rev-parse", "HEAD").strip()[:9]
+                self.git("checkout", "-q", "main")
+                write(self.work / "feat-a" / "report.md", report.format(**heads), 20)
+                if review:
+                    write(self.work / "feat-a" / "review.md", review.format(**heads), 30)
+                db = self.work.parent / "oc.db"
+                con = sqlite3.connect(db)
+                con.execute("create table job (id text, session_id text, kind text, status text, time_created integer)")
+                if job:
+                    con.execute("insert into job values ('sh_1', ?, 'shell', 'running', ?)", (sid, (NOW - job * 60) * 1000))
+                con.commit(), con.close()
+                kids = [(sid, kid[0], (NOW - 60) * 1000, kid[1], "succeeded")] if kid else []
+                got = self.problems(kids=kids, merged=lambda rev: ready.in_main(self.work.parent, rev),
+                                    asks=lambda sids: {s: "feat-a" for s in sids},
+                                    shells=lambda sids: ready.shelled(db, sids, NOW * 1000))
+                self.assertEqual([k for k in keys(got) if not k.startswith("unrouted-")], want, got)
+
     def test_a_ready_batch_with_no_reviewer(self):
         """A newest report says `READY FOR REVIEW` on a line of its own, no review is as new, no reviewer of the
         batch runs: `ready-<batch>` from 15 min on; an older shape (no READY line) is listed once, as `ready-shape`."""

@@ -21,8 +21,10 @@ Problems (each one a lane that sat unseen for hours):
                  this watchdog's own beat, `watch/alive/watchdog`, is written after its lines
 - guards-owed-<N>: N owed guards of the lessons not shown built on main (`guards_owed.py`)
 - python-stub:   the first `python` on PATH is a store stub (`python_stub.py`; `main` only: tests never run it)
-- ready-<batch>: its newest report READY FOR REVIEW READY_MIN, unreviewed, no reviewer live; ready-shape-<batch>:
-                 a newest report with no READY line whose lane ended (`ready.py`, state `watch/ready-quiet.json`)
+- ready-<batch>: its newest report's last final READY line READY_MIN old, unreviewed, not done (merged or a line
+                 `CLOSED <batch>`), no reviewer live (busy, on a gate or idle on its own background shell,
+                 `ready.shelled`); ready-shape-<batch>: a newest report with no final READY line whose lane ended
+                 (`ready.py`, state `watch/ready-quiet.json`)
 - unrouted-<batch>: a review's verdict no line of `.work/coordinator-log.md` routed (`ready.unrouted`)
 - cause-<batch>: a READY report whose merge `integrate.py` would refuse NO CAUSE (`ready.causeless`)
 - ready-try-<batch>, ready-base-<batch>: a READY report `integrate.py` would refuse (its Try, its HANDOVER row), or
@@ -158,11 +160,13 @@ def parked_sessions(work: Path) -> set[str]:
     return out
 
 
-def problems(work: Path, parent, now: float, kids=None, ahead=None, merged=None, asks=None, again=None) -> list[str]:
+def problems(work: Path, parent, now: float, kids=None, ahead=None, merged=None, asks=None, again=None,
+             shells=None) -> list[str]:
     """The WATCH lines. `kids`: the children's rows (None: unread); `ahead`: main's lead on origin/main (`ahead()`);
     `merged(rev)`: the sha or `refs/heads/<batch>` is in main (`ready.in_main`; None: never); `asks(ids)`: {id: the
     batches whose report those children touched} (`ready.reports`; None: none); `again()`: a wait before a free lock
-    is called idle (`lock_watch.watch`; None: none)."""
+    is called idle (`lock_watch.watch`; None: none); `shells(ids)`: those idle on a background shell of their own
+    (`ready.shelled`; None: none)."""
     hm = lambda t: time.strftime("%H:%M", time.localtime(t))
     mins = lambda t: int((now - t) // 60)
     stamp = time.strftime("%Y-%m-%dT%H:%M", time.localtime(now))
@@ -217,7 +221,7 @@ def problems(work: Path, parent, now: float, kids=None, ahead=None, merged=None,
     if trees > TREES_MAX:
         probs.append(f"WATCH[worktrees]: {trees} worktrees (> {TREES_MAX}): `lane.py remove` the merged clean ones")
     ready, merged = tool("ready"), merged or (lambda rev: False)
-    parked = parked_sessions(work) if parent else set()
+    parked = (parked_sessions(work) if parent else set()) | (shells or (lambda ids: set()))([k[0] for k in kids or []])
     ids = ready.live_ids(kids or [], parked)
     probs += ready.lines(work, now, ready.live(kids or [], parked), merged,
                          lambda: list((asks or (lambda sids: {}))(ids).values()),
@@ -262,7 +266,8 @@ def main(argv: list[str]) -> int:
     ready = tool("ready")
     probs = problems(work, parent, now, kids=kids(parent) if parent else [], ahead=ahead(work.parent),
                      merged=lambda rev: ready.in_main(work.parent, rev),
-                     asks=lambda sids: ready.reports(beat().opencode_db(), sids), again=lambda: time.sleep(20))
+                     asks=lambda sids: ready.reports(beat().opencode_db(), sids), again=lambda: time.sleep(20),
+                     shells=lambda sids: ready.shelled(beat().opencode_db(), sids))
     probs += quieted(work, now, tool("python_stub").lines())  # this machine's: not in `problems`
     print("\n".join(probs) if probs else f"OK {time.strftime('%H:%M', time.localtime(now))}")
     tool("alive").beat(work, "watchdog")  # after its lines: a run that crashes before them never beats
