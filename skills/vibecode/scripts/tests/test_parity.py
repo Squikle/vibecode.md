@@ -24,6 +24,34 @@ PORTED = {
     ".opencode/plugins/relpath-guard.js": ("team-2",),  # .opencode/plugins/relpath-guard.ts
     "tools/work/relpath.mjs": ("team-2",),
     "tools/work/tests/test_relpath_guard.py": ("team-2",),
+    "tools/work/role_gate.py": ("solo", "team-2"),  # tools/coordinate/role_gate.py
+    "tools/work/tests/test_role_gate.py": ("solo", "team-2"),
+    "tools/work/spawn_check.py": ("solo", "team-2"),  # tools/coordinate/spawn_check.py
+    "tools/work/row_ledger.py": ("solo", "team-2"),  # tools/coordinate/row_ledger.py
+    "tools/work/lane-start.py": ("team-2",),  # tools/coordinate/lane-start.py
+    "tools/work/tests/test_lane_start.py": ("team-2",),
+    "tools/work/audit_prompts.py": ("solo", "team-2"),  # tools/coordinate/audit_prompts.py
+    "tools/work/tests/test_audit_prompts.py": ("solo", "team-2"),
+    # tools/coordinate/ledger.py: covered by `flow.py note` (team-2), the coordinator log's one clock-stamped writer;
+    # its test's cases are test_flow.py's test_the_log_line_never_joins_the_last_one
+    "tools/work/sessions.py": ("team-2",),  # tools/flow/sessions.py
+    "tools/work/prune.py": ("team-2",),  # tools/flow/prune.py
+    "tools/work/cold.py": ("team-2",),  # tools/flow/cold.py
+    "tools/work/backlog_stale.py": ("team-2",),  # tools/flow/backlog_stale.py
+    "tools/work/tests/test_flow_sessions.py": ("team-2",),
+    "tools/work/tests/test_flow_prune.py": ("team-2",),
+    "tools/work/tests/test_flow_cold.py": ("team-2",),
+    "tools/work/tests/test_flow_backlog_stale.py": ("team-2",),
+    "tools/work/restart_oc.py": ("team-2",),  # tools/flow/restart_oc.py
+    "tools/work/tests/test_flow_restart_oc.py": ("team-2",),
+    "tools/work/precommit.py": ("solo", "team-2"),  # tools/docs/precommit.py
+    "tools/work/tests/test_precommit.py": ("solo", "team-2"),
+    "tools/work/lk_ci.py": ("solo", "team-2"),  # tools/lane/lk.py's status, reds
+    "tools/work/lk_test.py": ("solo", "team-2"),  # tools/lane/lk.py's test
+    "tools/work/tests/test_lk_ci.py": ("solo", "team-2"),
+    "docs/workflow/tools.md": ("solo", "team-2"),
+    "tools/work/merge_text.py": ("solo", "team-2"),  # tools/coordinate/merge_text.py (kit-port-merge)
+    "tools/work/tests/test_merge_text.py": ("solo", "team-2"),
     # kit-port-kmap-vault; ANSWERS has the vault off, so only its two doc readers land (kmap and cause.py read them)
     "tools/vault/vault_parse.py": ("solo", "team-2"),  # tools/vault/vault_parse.py
     "tools/vault/vault_text.py": ("solo", "team-2"),  # tools/vault/vault_text.py
@@ -48,7 +76,7 @@ PLAN = {
     "kit-port-spawn": ("role_gate.py", "spawn_check.py", "lane-start.py", "ledger.py", "row_ledger.py",
                        "audit_prompts.py"),
     "kit-port-flow": ("flow.py", "prune.py", "cold.py", "sessions.py", "backlog_stale.py", "precommit.py", "find.py",
-                      "doc_source.py", "restart_oc.py", "lts_fix.py"),
+                      "doc_source.py", "restart_oc.py"),
     "kit-port-kmap-vault": ("hook.py", "vault_now.py", "vault_landed.py", "map.py"),
     "kit-port-vault-2": ("vault_build.py", "vault_views.py"),
 }
@@ -68,36 +96,15 @@ NOT_PORTED = {
         "a `shell` automation runs it every 5 min; the kit's agents deny automation*, so a jobs.py job first"),
     "python_stub.py": ("kit-port-watch",
         "a WATCH for the Windows Store python.exe stub on PATH; coord-watch.py would need the WATCH"),
-    "lane-start.py": ("kit-port-spawn",
-        "may a lane start: reads the pass that groomed its row (.work/plan/<pass>/pass.md); ports with spawn_check.py"),
-    "ledger.py": ("kit-port-spawn",
-        "adds one clock-stamped line to the coordinator's ledger; ports with row_ledger.py, its row-number twin"),
-    "audit_prompts.py": ("kit-port-spawn",
-        "coord-audit's checks of EnIde's own prompt lessons (370, row 317)"),
-    "cold.py": ("kit-port-flow",
-        "rides on `flow.py prompt <ses_id>`; the kit's flow.py prompt takes a row id only"),
-    "sessions.py": ("kit-port-flow",
-        "`--clean` deletes the coordinator's subagent sessions: a destructive tool, ports with its own tests"),
-    "prune.py": ("kit-port-flow",
-        "`--yes` removes worktrees, over sessions.py: ports after it"),
-    "backlog_stale.py": ("kit-port-flow",
-        "`flow.py backlog-stale`: rows still `needs grooming` after N days, by git blame; a flow.py verb, ports with "
-        "it"),
-    "precommit.py": ("kit-port-flow",
-        "runs the docs checks before a docs commit on main (a git hook); the kit runs test_check_docs.py in the gate "
-        "only"),
-    "doc_source.py": ("kit-port-flow",
-        "the docs reader under find.py (git cat-file, sections, tables of contents); the kit's find.py holds an old "
-        "copy"),
-    "restart_oc.py": ("kit-port-flow",
-        "`flow.py restart-oc`: an OpenCode restart no session babysits, through a one-time scheduled task; the kit's "
-        "version needs one per OS (no PowerShell)"),
-    "lts_fix.py": ("kit-port-flow",
-        "`flow.py lts-fix`: `git merge -s ours origin/lts`, then push_lts.py; ports with the gate's LTS push (kit-"
-        "port-gate)"),
 }
+# doc_source.py is in neither table: the kit's find.py:55-167 holds its reader (Docs, headings, toc, section); EnIde's
+# later doc_source commits (785a8df83, 1dac97278) serve EnIde's own docs only
 # EnIde files the kit never ships, with why: EnIde-specific code only (its board, frames, Pixi, forge)
-ENIDE_ONLY = {}
+ENIDE_ONLY = {
+    "lts_fix.py": "`flow.py lts-fix` merges `origin/lts` with `-s ours`, then runs push_lts.py, which pushes `lts` to "
+                  "the Mac's tree and rebuilds EnIde's board there: board and machine code (EnIde kit-map.json "
+                  "`project_only`: \"this project's lts branch and push_lts.py\"); the kit ships autodeploy.py",
+}
 NO_REASON = re.compile(r"optional|not every project|no project needs|not needed", re.I)
 
 

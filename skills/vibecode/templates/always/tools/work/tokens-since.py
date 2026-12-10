@@ -18,7 +18,8 @@ import shutil
 import subprocess
 
 COMPACT_AT = 125_000
-OPENCODE = shutil.which("opencode") or "opencode"  # Windows: `opencode.cmd`, which a list without a shell misses
+OPENCODE = shutil.which("opencode")  # Windows: `opencode.cmd`, which a list without a shell misses
+NO_OPENCODE = "no `opencode` on PATH: install OpenCode or add its folder to PATH"
 
 
 def created(m: dict) -> float:
@@ -48,6 +49,9 @@ def main(args: list[str]) -> int:
         args = args[2:]
     if not args or any("=" not in a for a in args):
         print(__doc__.strip().splitlines()[2], file=sys.stderr)
+        return 2
+    if not OPENCODE:
+        print(NO_OPENCODE, file=sys.stderr)
         return 2
     since = since or window_start(datetime.datetime.now(datetime.timezone.utc), anchor).isoformat()
     t0 = datetime.datetime.fromisoformat(since).timestamp() * 1000
