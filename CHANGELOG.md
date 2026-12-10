@@ -80,7 +80,7 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   `GATE_TYPES` and `GATE_UNIT` fill the `types` and `unit` parts of `tools/ci/ci.json` (with no JUnit path: one
   result per part). A folder with code in it (`EXISTING`, else found by `deploy.py`) gets no `bootstrap` row,
   ROADMAP row or "Batch 1 is always `bootstrap`" line; a gate command left empty makes its first row `gate`. Tests:
-  `test_deploy.py` `ExistingGate`, and `test_trial.py` runs the gate on the seed after its deploy.
+  `test_existing_gate.py`, and `test_trial.py` runs the gate on the seed after its deploy.
 - **A new ask goes to `/product`, and a refused edit is the rule, not a fault** (a trial on a project deployed before
   its first ask, 2026-12-10: the solo coordinator skipped its start reads, wrote the feature's tests itself, was
   refused 15 times and asked the owner to allow edits). The solo core: a feature, change or fix not in
