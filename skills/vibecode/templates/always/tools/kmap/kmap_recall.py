@@ -76,7 +76,7 @@ def measure(m, topic, old, new, k):
             "recall_builder": round(builder / total, 3) if total else None,
             "recall_old": round(hits[k] / len(old), 3) if old else None, "precision": round(hits[k] / k, 3),
             **{f"recall@{kk}": round(hits[kk] / total, 3) if total else None for kk in KS},
-            "files": total, "new": len(new), "missed": sorted(old - set(top[:k]))}
+            "hits": hits[k], "old": len(old), "files": total, "new": len(new), "missed": sorted(old - set(top[:k]))}
 
 
 def one(repo, sha, batch, cache=None, k=RECALL_K, found=True):
@@ -93,25 +93,26 @@ def one(repo, sha, batch, cache=None, k=RECALL_K, found=True):
         return {**res, "why": "no spec or row at the parent"}, m, (old, new)
     if not old | new:
         return {**res, "why": "no code files"}, m, (old, new)
-    return {**res, **measure(m, topic, old, new, k)}, m, (old, new)
+    r = {**res, **measure(m, topic, old, new, k)}
+    # a map at the parent cannot hold a file the merge made: no headline, but the jsonl keeps `recall` for the trend
+    return ({**r, "why": "only new files"} if not old else r), m, (old, new)
 
 
 def line(r):
     if "why" in r:
         return f"RECALL batch={r['batch']} sha={r['sha']} not measured: {r['why']}"
     missed = ",".join(r["missed"][:8]) + (f",+{len(r['missed']) - 8}" if len(r["missed"]) > 8 else "")
-    return (f"RECALL batch={r['batch']} sha={r['sha']} k={r['k']} recall={r['recall']} precision={r['precision']} "
-            f"new={r['new']} missed={missed or '-'}")
+    return (f"RECALL batch={r['batch']} sha={r['sha']} k={r['k']} recall_old={r['recall_old']} recall={r['recall']} "
+            f"precision={r['precision']} new={r['new']} missed={missed or '-'}")
 
 
 def merges_line(r):
-    """The MERGES entry's `Recall:` bullet."""
+    """The MERGES entry's `Recall:` bullet: its headline counts the files that existed at the merge's first parent."""
     if "why" in r:
         return f"not measured ({r['why']})"
-    hit = round(r["recall"] * r["files"])
     missed = ", ".join(f"`{p}`" for p in r["missed"][:3]) + (f" +{len(r['missed']) - 3}" if len(r["missed"]) > 3 else "")
-    return (f"{r['recall']:.2f} ({hit} of {r['files']} code files in the map's top {r['k']} at `{r['base']}`; precision "
-            f"{r['precision']:.2f}; {r['new']} new" + (f"; missed {missed}" if missed else "") + ")")
+    return (f"{r['recall_old']:.2f} ({r['hits']} of {r['old']} existing code files in the map's top {r['k']} at "
+            f"`{r['base']}`; precision {r['precision']:.2f}; {r['new']} new" + (f"; missed {missed}" if missed else "") + ")")
 
 
 def candidates_of(r, m, files):
@@ -195,7 +196,7 @@ def replay(root, a, cache, folder):
         seen.add((merge, spec))
         r, m, files = one(root, sha, spec, cache, a.k, found=False)
         print(line(r), flush=True)
-        if "why" in r:
+        if "files" not in r:            # unmeasured; a merge of only new files stays in the baseline, as before
             continue
         r["ct"] = int(run_git(root, "show", "-s", "--format=%ct", merge) or 0)
         rows.append(r)

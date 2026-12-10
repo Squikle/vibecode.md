@@ -2,10 +2,13 @@
 one cold resume), `cold` (the cache is gone; a ping now only adds its own cost) or `don't ping` (with the reason); then
 the whole set of keep-warm automations to create at once. The coordinator deletes and creates them with OpenCode's
 `automation` tool (`docs/workflow/coordinator-more.md`, keep-alive); this script only decides. Read-only, stdlib
-only; it reads `session_v2` and of `session_message` a turn's times, tokens and provider, never its text.
+only; it reads `session_v2` and of `session_message` a turn's times, tokens and provider, never its text (`--role`
+reads a session's first message to tell its role, `role_data.role_of`, and prints none of it).
 
 `python3 -I -X utf8 tools/work/keepwarm.py [<id>...] [--children <id>] [--need <id>=<hours>|unknown[@<p>]]...
 [--why <id>=<queue item or running work>]... [--provider <id>] [--now <ms>] [--db <path>]`
+`python3 -I -X utf8 tools/work/keepwarm.py --role <role>`: before a product lead's or an architect's spawn, this
+project's live sessions of that role (id, agent, title, minutes idle, context), newest first, or `none`.
 
 - `--need`: the session's predicted resume, in hours from now, and `p`, the chance it is resumed at all (default 1).
 - `--why`: what will bring it work (its queue, a gate it waits on, a merge it is stacked on); none: `don't ping`.
@@ -49,9 +52,11 @@ def sessions(db, ids, children):
     rows = {r[0]: r for r in db.execute(
         f"select id, agent, title from session_v2 where id in ({','.join('?' * len(ids))})", ids)} if ids else {}
     out = [rows.get(i, (i, "-", "")) for i in ids]
-    if children:
-        out += db.execute("select id, agent, title from session_v2 where parent_id = ? and coalesce(time_archived, 0)"
-                          " = 0 order by id", (children,)).fetchall()
+    if children:  # an older database has no `time_archived`: every child counts as live (as `by_role`)
+        live = " and coalesce(time_archived, 0) = 0" if "time_archived" in {
+            r[1] for r in db.execute("pragma table_info(session_v2)")} else ""
+        out += db.execute(f"select id, agent, title from session_v2 where parent_id = ?{live} order by id",
+                          (children,)).fetchall()
     seen = set()
     return [r for r in out if not (r[0] in seen or seen.add(r[0]))]
 
@@ -152,11 +157,20 @@ def report(argv=None):
     ap.add_argument("--need", action="append", default=[], help="<id>=<hours>|unknown[@<p>]: the predicted resume")
     ap.add_argument("--why", action="append", default=[], help="<id>=<text>: the queue item or running work")
     ap.add_argument("--provider", default=WARM_PROVIDER, help="the provider the cache times hold for")
+    ap.add_argument("--role", help="list every session of this project and role that is not archived, newest first, "
+                    "and decide nothing (the spawn check of a product lead or an architect)")
     ap.add_argument("--now", type=int, help="the clock in ms (tests)")
     ap.add_argument("--db", help="the opencode database (default: the user's)")
     a = ap.parse_args(argv)
     need, why = parse_need(a.need), keyed(a.why, "--why")
     now = a.now if a.now is not None else int(time.time() * 1000)
+    if a.role is not None:
+        role = role_data.ALIASES.get(a.role.lower(), a.role.lower())
+        if role not in role_data.ROLES:
+            ap.error(f"--role {a.role}: one of {', '.join(sorted(role_data.ROLES))}")
+        if a.ids or a.children or a.need or a.why:
+            ap.error("--role lists alone: no ids, --children, --need or --why beside it")
+        return by_role(a.db, role, now)
     db = role_data.connect(a.db)
     try:
         rows = []
@@ -172,6 +186,28 @@ def report(argv=None):
     out += the_set(rows, now)
     out.append(", ".join(f"{v} {sum(r[0] == v for r in rows)}" for v in ORDER))
     return "\n".join(out) + "\n"
+
+
+def by_role(path, role, now):
+    """Each session of this project and `role` (`role_data.sessions`, its role by `role_of`) not archived: id, agent,
+    title, minutes idle, context; the newest turn first, a session with no turn last; `none` when there is none."""
+    db = role_data.connect(path)
+    try:
+        have = {r[1] for r in db.execute("pragma table_info(session_v2)")}
+        gone = {r[0] for r in db.execute("select id from session_v2 where coalesce(time_archived, 0) != 0")} \
+            if "time_archived" in have else set()
+        rows = []
+        for sid, s in role_data.sessions(db, 0).items():
+            if s["role"] == role and sid not in gone:
+                turns = last_turns(db, sid)
+                when = (turns[0].get("time") or {}) if turns else {}
+                when = when.get("completed") or when.get("created")
+                rows.append((now - when if when else None, sid, s["agent"] or "-", s["title"][:40], context_k(turns)))
+    finally:
+        db.close()
+    rows.sort(key=lambda r: (r[0] is None, r[0] or 0, r[1]))
+    return "".join(f"{sid}  {agent}  {title}  idle {dash(idle, MIN_MS)}  ctx {dash(ctx)}{'' if ctx is None else 'k'}\n"
+                   for idle, sid, agent, title, ctx in rows) or "none\n"
 
 
 def dash(v, unit=1):

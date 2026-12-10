@@ -243,10 +243,11 @@ class Grep(Base):
                 (["-E", "a|b", "web", "api"], ["-E", "-e", "a|b", "--", "web", "api"]),
                 (["-e", "a", "-e", "b", "web"], ["-F", "-e", "a", "-e", "b", "--", "web"]),  # with -e every word is a path
                 (["--", "-> d", "-i"], ["-F", "-e", "-> d", "--", "-i"]),  # after `--`, words only
+                (["-w", "x", "--", "-l"], ["-F", "-w", "-e", "x", "--", "-l"]),
                 (["x", "-w", "-l", "-C", "1"], ["-F", "-w", "-l", "-C", "1", "-e", "x", "--"]),
                 (["-n", "x", "web"], ["-F", "-e", "x", "--", "web"])):  # `-n` from habit: always on
             with self.subTest(argv=argv):
-                args = lk.lk_args.grep_parser().parse_intermixed_args(argv)
+                args = lk.lk_args.grep_args(argv)
                 self.assertEqual(lk.lk_args.grep_argv(args), lk.lk_args.GREP + want)
 
     def test_finds_what_a_hand_quoted_git_grep_missed(self):

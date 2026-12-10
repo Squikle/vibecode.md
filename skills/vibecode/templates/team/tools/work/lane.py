@@ -54,7 +54,7 @@ def new(root: Path, wt: Path, a: argparse.Namespace) -> int:
     for rel in a.link:
         src, dst = root / rel, wt / rel
         if not src.is_dir():
-            print(f"lane.py: no {src} to link", file=sys.stderr)
+            print(f"lane.py: no {src} to link, skipped: pass a dependency folder that exists in the main tree", file=sys.stderr)
             continue
         link(src, dst)
     print(f"lane {a.name} at {wt} on {a.branch} (from {a.base})")

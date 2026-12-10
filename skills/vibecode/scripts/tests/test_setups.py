@@ -131,5 +131,38 @@ class HandOff(unittest.TestCase):
         self.assertEqual(sorted(k["key"] for k in TABLE["keys"]), sorted(set(re.findall(r'"(M_[A-Z_]+)"', answers))))
 
 
+class DeployedGate(unittest.TestCase):
+    def test_a_gate_run_leaves_the_tree_clean_so_its_precheck_runs(self):
+        """`gate.py` imports `lock.py`: run without -B (the docs' command) Python writes `tools/ci/__pycache__/`. The
+        deployed `.gitignore` must hide it, else the precheck sees an untracked file and skips."""
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        (tmp / "a.json").write_text(json.dumps({"PROJECT": "demo", "SETUP": "team-2", "VAULT": False, "USAGE": "tokens"}),
+                                    encoding="utf-8")
+        app = tmp / "app"
+        done = subprocess.run([sys.executable, "-I", "-X", "utf8", SKILL / "scripts/deploy.py", app, tmp / "a.json"],
+                              capture_output=True, text=True, encoding="utf-8", timeout=180)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        ci = app / "tools/ci/ci.json"
+        config = json.loads(ci.read_text(encoding="utf-8"))
+        config["precheck"] = f'"{sys.executable}" -c "import sys; print(\'precheck ran\'); sys.exit(1)"'
+        ci.write_text(json.dumps(config, indent=1), encoding="utf-8")
+
+        def git(*args):
+            return subprocess.run(["git", "-C", str(app), "-c", "user.name=t", "-c", "user.email=t@t", "-c",
+                                   "commit.gpgsign=false", *args], capture_output=True, text=True, check=True).stdout
+        git("init", "-q", "-b", "main")
+        git("add", "-A")
+        git("commit", "-q", "-m", "deploy")
+        git("checkout", "-q", "-b", "lane")  # a sha already in main skips its precheck
+        git("commit", "-q", "--allow-empty", "-m", "lane")
+        run = subprocess.run([sys.executable, "-I", "-X", "utf8", "tools/ci/gate.py", "run", "HEAD"], cwd=app,
+                             capture_output=True, text=True, encoding="utf-8", timeout=180)
+        self.assertTrue((app / "tools/ci/__pycache__").is_dir(), "the run wrote no bytecode: the test proves nothing")
+        self.assertEqual(git("status", "--porcelain", "--untracked-files=all"), "")
+        self.assertEqual(run.returncode, 6, run.stdout + run.stderr)
+        self.assertIn("precheck ran", run.stdout + run.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

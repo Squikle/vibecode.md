@@ -25,6 +25,10 @@ import subprocess
 import time
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # `python3 -I` leaves it off
+import audit_prompts  # noqa: E402
+from audit_prompts import check_briefs, check_owner, check_prompts, finding, words  # noqa: E402,F401
+
 XDG = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
 DB = XDG / "opencode" / "opencode.db"
 METRICS = Path(os.environ.get("METRICS_DATA") or XDG / "metrics")
@@ -34,9 +38,7 @@ NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # a scheduled run opens 
 # Thresholds (value, seed). seed = the kit's guess, not yet tuned on a week of your own digests: tune each in place.
 LIMITS = {
     "general": (0, True),           # any child spawned as `general`: it carries no role's permissions
-    "prompt_words": (300, True),    # a spawn prompt past this is a brief pasted in
-    "prompt_over": (0.25, True),    # share of spawn prompts over prompt_words
-    "prompt_how": (0.10, True),     # share with a code fence or file:line (the brief holds the how)
+    **audit_prompts.LIMITS,         # the messages' checks: spawn prompts, a brief's last line, the owner by number
     "helper_share": (0.10, True),   # min share of read calls made by `helper` sessions
     "gate_error": (0.05, True),     # max ERROR share of gate runs
     "rounds": (5, True),            # max full (auto) gates of one run to a pass: rounds to green
@@ -50,13 +52,7 @@ KMAP_CALL = re.compile(r'(?:^|[;&|\n{(])\s*&?\s*["\']?(?:[^\s;"\'\[]*[\\/])?(?:p
                        r'(?:\s+-\w+(?:\s+utf8)?)*\s+["\']?(?:[^\s;"\']*[\\/])?kmap\.py["\']?([^;|\n}]*)', re.I)
 KMAP_OPT = {"--level", "--depth", "--budget", "--role", "--types", "--session", "--cache", "--root"}  # take a value
 KMAP_NOT = {"miss", "check", "build", "stats", "export", "recall", "candidates"}  # kmap.py calls not "what relates"
-HOW = re.compile(r"```|\b[\w\-/\\]+\.\w{1,5}:\d+")
 UNGUARDED = re.compile(r"\s*(none|debt|to-?do|candidate)", re.I)  # the guard itself is only a promise
-
-
-def finding(check, value, limit, trip, evidence, guard):
-    return {"check": check, "value": value, "limit": limit[0], "seed": limit[1],
-            "trip": bool(trip), "evidence": evidence, "guard": guard}
 
 
 def check_general(children):
@@ -66,30 +62,6 @@ def check_general(children):
     return finding("children as general", f"{len(gen)}/{len(children)}", lim, len(gen) > lim[0],
                    ", ".join(c.get("tag") or c["id"] for c in gen[:5]),
                    "spawn under the agent `roles.py may <role>` names (its `agent:` line)")
-
-
-def words(text):
-    return len(text.split())
-
-
-def check_prompts(prompts):
-    """prompts: [{'id', 'tag', 'text'}], each child's first user message."""
-    lw = LIMITS["prompt_words"][0]
-    over = [p for p in prompts if words(p["text"]) > lw]
-    how = [p for p in prompts if HOW.search(p["text"])]
-    n = max(len(prompts), 1)
-    ws = sorted(words(p["text"]) for p in prompts) or [0]
-    out = [finding(f"spawn prompts over {lw} words", round(len(over) / n, 2), LIMITS["prompt_over"],
-                   len(over) / n > LIMITS["prompt_over"][0],
-                   f"{len(over)}/{len(prompts)}; median {ws[len(ws) // 2]}, max {ws[-1]}; "
-                   + ", ".join(f"{p.get('tag') or p['id']} {words(p['text'])}" for p in
-                               sorted(over, key=lambda p: -words(p["text"]))[:3]),
-                   "a prompt linter in the spawn path: word cap, the brief holds the how")]
-    out.append(finding("spawn prompts with how (fence, file:line)", round(len(how) / n, 2),
-                       LIMITS["prompt_how"], len(how) / n > LIMITS["prompt_how"][0],
-                       f"{len(how)}/{len(prompts)}: " + ", ".join(p.get("tag") or p["id"] for p in how[:5]),
-                       "the same linter: no code fence or file:line in a spawn prompt"))
-    return out
 
 
 def check_helper(reads):
@@ -201,6 +173,8 @@ def check_main_dirty(status, tree, err=""):
 def run_checks(data):
     out = [check_general(data["children"])]
     out += check_prompts(data["prompts"])
+    out.append(check_briefs(data["prompts"]))
+    out.append(check_owner(data.get("owner", [])))
     out.append(check_helper(data["reads"]))
     out.append(check_gates(data["gates"]))
     out.append(check_rounds(sorted(data["gates"], key=lambda g: g.get("t") or 0)))
@@ -271,7 +245,7 @@ def load_db(path, since_ms, where):
                           (sid,)).fetchone()
             text = (json.loads(r[0]).get("text") or "") if r else ""
             if r:
-                prompts.append({"id": sid, "tag": tag, "text": text})
+                prompts.append({"id": sid, "tag": tag, "agent": ag, "text": text})
             q = sum(len(kmap_queries(((json.loads(d).get("state") or {}).get("input") or {}).get("command") or ""))
                     for (d,) in c.execute("select data from session_part where session_id=? and type='tool' "
                                           "and data like '%kmap.py%'", (sid,)))
@@ -286,6 +260,28 @@ def load_db(path, since_ms, where):
         return kids, prompts, dict(reads), lanes
     finally:
         c.close()
+
+
+def owner_texts(path, since_ms, where):
+    """[{'id', 'text'}]: what a session with no parent said to the owner (a `text` part) and asked them (a `question`
+    tool's questions with their options, ' / ' between), since since_ms, in a folder matching where."""
+    c = sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True, timeout=5)
+    out = []
+    try:
+        for sid, typ, d in c.execute("select p.session_id, p.type, p.data from session_part p join session_v2 s on "
+                                     "s.id = p.session_id where s.parent_id is null and s.directory like ? and "
+                                     "p.time_created > ? and (p.type = 'text' or (p.type = 'tool' and "
+                                     "json_extract(p.data, '$.name') = 'question'))", (where, since_ms)):
+            j = json.loads(d)
+            if typ == "text":
+                out.append({"id": sid, "text": j.get("text") or ""})
+                continue
+            for q in ((j.get("state") or {}).get("input") or {}).get("questions") or []:
+                out.append({"id": sid, "text": " / ".join([q.get("question") or ""]
+                                                          + [o.get("label") or "" for o in q.get("options") or []])})
+    finally:
+        c.close()
+    return out
 
 
 def main_tree(cwd=None) -> Path:
@@ -318,6 +314,7 @@ def load(days, now, main, db=DB, lessons=None):
     since = now - days * 86400
     kids, prompts, reads, lanes = load_db(db, since * 1000, f"%{main.name}%") if Path(db).is_file() \
         else ([], [], {}, [])
+    owner = owner_texts(db, since * 1000, f"%{main.name}%") if Path(db).is_file() else []
     names = sorted(os.listdir(METRICS)) if METRICS.is_dir() else []
     gates = [g for f in names if f.startswith("gates.") for g in jsonl(METRICS / f, since)]
     try:
@@ -326,7 +323,7 @@ def load(days, now, main, db=DB, lessons=None):
         text = ""
     # every lesson, not the window's: an unpaid guard stays listed until it runs
     return {"children": kids, "prompts": prompts, "reads": reads, "gates": gates, "lessons": parse_lessons(text),
-            "kmap": lanes, "main": main_status(main)}
+            "kmap": lanes, "main": main_status(main), "owner": owner}
 
 
 def main(argv=None):
