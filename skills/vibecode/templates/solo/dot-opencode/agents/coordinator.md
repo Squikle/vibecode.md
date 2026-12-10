@@ -93,6 +93,46 @@ permissions:
   - {action: "shell", resource: "git -C * stash clear", effect: deny}
   - {action: "shell", resource: "* git -C * stash clear *", effect: deny}
   - {action: "shell", resource: "* git -C * stash clear", effect: deny}
+  - {action: "shell", resource: "git checkout -f *", effect: deny}
+  - {action: "shell", resource: "git checkout -f", effect: deny}
+  - {action: "shell", resource: "* git checkout -f *", effect: deny}
+  - {action: "shell", resource: "* git checkout -f", effect: deny}
+  - {action: "shell", resource: "git -C * checkout -f *", effect: deny}
+  - {action: "shell", resource: "git -C * checkout -f", effect: deny}
+  - {action: "shell", resource: "* git -C * checkout -f *", effect: deny}
+  - {action: "shell", resource: "* git -C * checkout -f", effect: deny}
+  - {action: "shell", resource: "git switch -f *", effect: deny}
+  - {action: "shell", resource: "git switch -f", effect: deny}
+  - {action: "shell", resource: "* git switch -f *", effect: deny}
+  - {action: "shell", resource: "* git switch -f", effect: deny}
+  - {action: "shell", resource: "git -C * switch -f *", effect: deny}
+  - {action: "shell", resource: "git -C * switch -f", effect: deny}
+  - {action: "shell", resource: "* git -C * switch -f *", effect: deny}
+  - {action: "shell", resource: "* git -C * switch -f", effect: deny}
+  - {action: "shell", resource: "git switch --discard-changes *", effect: deny}
+  - {action: "shell", resource: "git switch --discard-changes", effect: deny}
+  - {action: "shell", resource: "* git switch --discard-changes *", effect: deny}
+  - {action: "shell", resource: "* git switch --discard-changes", effect: deny}
+  - {action: "shell", resource: "git -C * switch --discard-changes *", effect: deny}
+  - {action: "shell", resource: "git -C * switch --discard-changes", effect: deny}
+  - {action: "shell", resource: "* git -C * switch --discard-changes *", effect: deny}
+  - {action: "shell", resource: "* git -C * switch --discard-changes", effect: deny}
+  - {action: "shell", resource: "git read-tree *", effect: deny}
+  - {action: "shell", resource: "git read-tree", effect: deny}
+  - {action: "shell", resource: "* git read-tree *", effect: deny}
+  - {action: "shell", resource: "* git read-tree", effect: deny}
+  - {action: "shell", resource: "git -C * read-tree *", effect: deny}
+  - {action: "shell", resource: "git -C * read-tree", effect: deny}
+  - {action: "shell", resource: "* git -C * read-tree *", effect: deny}
+  - {action: "shell", resource: "* git -C * read-tree", effect: deny}
+  - {action: "shell", resource: "git update-ref *", effect: deny}
+  - {action: "shell", resource: "git update-ref", effect: deny}
+  - {action: "shell", resource: "* git update-ref *", effect: deny}
+  - {action: "shell", resource: "* git update-ref", effect: deny}
+  - {action: "shell", resource: "git -C * update-ref *", effect: deny}
+  - {action: "shell", resource: "git -C * update-ref", effect: deny}
+  - {action: "shell", resource: "* git -C * update-ref *", effect: deny}
+  - {action: "shell", resource: "* git -C * update-ref", effect: deny}
   - {action: "shell", resource: "Remove-Item *", effect: deny}  # no file delete outside `.work/` and the OS temp folder: a live run (2026-12-09) removed `.gitattributes`, `.gitignore` and `AGENTS.md` one by one; a commit message or a search holding a bare delete word is refused too (`git commit -m "Drop the del row"`, `git log --grep " rm "`): reword it
   - {action: "shell", resource: "Remove-Item", effect: deny}
   - {action: "shell", resource: "* Remove-Item *", effect: deny}
