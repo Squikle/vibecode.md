@@ -25,6 +25,9 @@ python3 -I -X utf8 tools/work/flow.py <verb> ...
                                        session and the coordinator told: `restart_oc.py`
   pins [--days N] [--all] [--store <f>] open pins of this project, flagged when a later log line or a merge may have
                                        settled them: `news_pins.py`
+  ready-check <id> [--branch <b>] [--head <rev>] [--base <rev>] [--tree <folder>]
+                                       a batch's report and quick rule checks, each PASS or FAIL with its fix, before
+                                       `gate.py run` or a reviewer's spawn: `ready_check.py`
 Exit 0; 1 a prompt with a fact to fill, no in-flight branch, or the verb's own refusal; 2 usage.
 """
 import sys
@@ -37,7 +40,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 VERBS = ("note", "status", "prompt", "broadcast")
-OWN = ("sessions", "prune", "backlog-stale", "restart-oc", "pins")  # verbs with their own module: `<verb with _>.py`
+OWN = ("sessions", "prune", "backlog-stale", "restart-oc", "pins", "ready-check")  # own module: `<verb with _>.py`
 FILE = {"pins": "news_pins"}  # an OWN verb whose module has another name
 KINDS = ("lane", "review", "integrate", "resume")
 QUIET = ("main",)                            # branches that are no batch
