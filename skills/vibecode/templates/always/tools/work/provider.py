@@ -37,6 +37,8 @@ class Agy:
         # every recursive delete: RE2 has no look-ahead to spare the worktree's own paths
         r"command(regex:(?i).*\b(rm|Remove-Item|ri|rmdir|rd|del|erase)\b.*(\s-[a-zA-Z]*[rR][a-zA-Z]*|\s-Recurse|\s/[sS])\b.*)",
     ]
+    efforts = ("none", "low", "medium", "high", "xhigh", "max")  # `agy --help` 1.5.28
+    brain = pathlib.Path.home() / ".gemini" / "antigravity-cli" / "brain"  # <conversation id>/.system_generated/logs/
     allow_cmds = ["command(git)", "command(python)", "command(python3)", "command(node)", "command(npm)", "command(npx)"]
 
     def exe(self):
@@ -62,10 +64,51 @@ class Agy:
         allow = self.allow_cmds + [f"command({sys.executable})", f"write_file({pathlib.Path(worktree)})"]
         return {"permissions": {"deny": deny, "allow": allow}}
 
-    def argv(self, exe, prompt, model, settings, timeout, log):
+    def argv(self, exe, prompt, model, settings, timeout, log, effort=None):
         return [str(exe), "-p", prompt, "--model", model, "--mode", "auto", "--output-format", "json",
                 "--settings", str(settings), "--print-timeout", f"{timeout}s", "--disable-slash-commands",
-                "--log-file", str(log)]
+                "--log-file", str(log)] + (["--effort", effort] if effort else [])
+
+    def effort(self, model):
+        """`medium` for a Gemini model (a `high` run took 45% of the 5-hour window per small job, EnIde
+        2026-12-10), else the CLI's own default."""
+        return "medium" if str(model).startswith("gemini-") else None
+
+    def usage(self, exe, call=None):
+        """`agy usage --json`'s text, "" when agy can't say."""
+        try:
+            return (call or subprocess.run)([str(exe), "usage", "--json"], capture_output=True, text=True,
+                                            encoding="utf-8", errors="replace", timeout=60).stdout or ""
+        except (OSError, subprocess.SubprocessError):
+            return ""
+
+    @staticmethod
+    def buckets(text):
+        """{"<group> <window>": remaining fraction} of `agy usage --json`, {} when unreadable."""
+        try:
+            groups = json.loads(text)["command"]["data"]["groups"]
+            return {f"{g['name']} {b['window']}": float(b["remaining_fraction"]) for g in groups for b in g["buckets"]}
+        except (ValueError, KeyError, TypeError):
+            return {}
+
+    def drop(self, before, after):
+        """The report's usage line: each bucket's drop in points of its window (negative: it reset meanwhile)."""
+        a, b = self.buckets(before), self.buckets(after)
+        said = [f"{k} {100 * (a[k] - b[k]):.1f}%" for k in a if k in b]
+        return "agy usage drop: " + (", ".join(said) if said else "unread")
+
+    def transcript(self, reply, dest):
+        """Copy the run's per-step transcript (the reply's `conversation_id`) to `dest`; False when none."""
+        try:
+            data = json.loads(reply)
+        except ValueError:
+            return False
+        cid = data.get("conversation_id") if isinstance(data, dict) else None
+        src = self.brain / str(cid) / ".system_generated" / "logs" / "transcript.jsonl"
+        if not cid or not src.is_file():
+            return False
+        shutil.copyfile(src, dest)
+        return True
 
     def outcome(self, stdout, stderr):
         """(succeeded, status, soft-denied count) from the CLI's JSON reply and its stderr."""
