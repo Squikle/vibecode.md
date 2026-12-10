@@ -44,7 +44,7 @@ one (the source project had ~490 of them).
 | `.work/log/gate.md` | `tools/ci/gate.py run`: a `GATE` line per run, `RED` / `FLAKY` per new red or flaky test | ✅ | `log/gate/`; views "Reds by test", "Flaky by test" |
 | `.work/log/<name>.md` | anything local: a script, an agent | ✅ | `log/<name>/` |
 | `docs/log/**/*.md` | anything the team shares (research notes, deploys) | ✅, committed; a bad line stops the merge | `log/<name>/` |
-| `.work/coordinator-now.md` (the checkpoint) | the coordinator | ❌ rewritten, compacted | `Now.md` (`vault_now.py`, every 2 min) |
+| `.work/coordinator-now.md` (the checkpoint) | the coordinator | ❌ rewritten, compacted | `live/Now.md` (`vault_now.py`, every 2 min) |
 
 A log line: `[- ]YYYY-MM-DD [hh:mm] TYPE text key=value key="a value" #tag`, with an optional indented body. TYPE is a
 verb or a kind (SPAWN, VERDICT, GATE, SOURCE), never a name; `key=value` becomes a typed property; a backticked batch

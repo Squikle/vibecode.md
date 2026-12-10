@@ -115,7 +115,8 @@ class OpencodeLoad(unittest.TestCase):
         tree.mkdir()
         subprocess.run(["git", "init", "-q", "-b", "main"], cwd=tree, check=True)
         said = self.deploy(tree, {k: v for k, v in ANSWERS.items() if k != "M_COORD"})
-        self.assertRegex(said, r"\?\? OpenCode skips these files without a word.*agents[\\/]coordinator\.md")
+        self.assertRegex(said, r"\nUNFILLED placeholders: [^\n]*M_COORD[^\n]*; OpenCode skips these files without a"
+                               r" word[^\n]*agents[\\/]coordinator\.md")  # one line names both (r2 review, nit 7)
         self.assertIn("{{M_COORD}}", (tree / ".opencode/agents/coordinator.md").read_text(encoding="utf-8"))
         agents = self.load(tree)["agents"]
         self.assertIn("builder", agents)

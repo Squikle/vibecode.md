@@ -135,15 +135,19 @@ def py_scan(b, src, text, modules):
     return outline[:60], [x for x in out if x]
 
 
-def read_git(b):
-    """Also each file's last FILE_MERGES merge times (`extra.merged`, newest first): a found link, a collecting pair
-    and a rejection count the merges that touched their own ends, never main's merges at large (137 commits a day)."""
-    repo, rev = b.history or (b.root, "HEAD")
-    out = run_git(repo, "log", "--first-parent", f"-n{HISTORY}", "--diff-merges=first-parent",
-                  "--name-status", "-M", "--format=@@%H %ct %P", rev)
+def git_log(repo, *args, stdin=None):
+    """`git log` with each commit's files, a merge's against its first parent (`-m` on a git without
+    `--diff-merges`)."""
+    fmt = ("--name-status", "-M", "--format=@@%H %ct %P")
+    out = run_git(repo, "log", "--diff-merges=first-parent", *fmt, *args, stdin=stdin)
     if out is None:
-        out = run_git(repo, "log", "--first-parent", f"-n{HISTORY}", "-m", "--name-status", "-M",
-                      "--format=@@%H %ct %P", rev) or ""
+        out = run_git(repo, "log", "-m", *fmt, *args, stdin=stdin) or ""
+    return out
+
+
+def parse_log(b, out, aliases=True):
+    """A `git_log` as commits, newest first: their specs moved into `done/` and their files still in the tree; a
+    rename makes the old path an alias of the new one (`aliases`)."""
     commits, cur = [], None
     for line in out.splitlines():
         if line.startswith("@@"):
@@ -153,23 +157,41 @@ def read_git(b):
         elif line.strip() and cur is not None:
             parts = line.split("\t")
             status, path = parts[0], parts[-1]
-            if status.startswith("R") and len(parts) == 3 and path in b.files:
+            if aliases and status.startswith("R") and len(parts) == 3 and path in b.files:
                 b.alias[f"file:{parts[1]}"] = f"file:{path}"
             if path.startswith("docs/specs/done/") and path.endswith(".md") and status[:1] in "RA":
                 cur["done"].append("spec:" + path.rsplit("/", 1)[-1][:-3])
             if path in b.files and status[:1] != "D":
                 cur["files"].append(path)
+    return commits
+
+
+def link_impl(b, c, before):
+    """The specs `c` moved into `done/` or a MERGES entry names were implemented in its files; `before` is its first
+    parent's commit, or None."""
+    merged = b.merge_shas.get(c["sha"][:7], [])
+    impl = sorted(set(c["files"]))
+    if c["done"] and not c["merge"] and before and before["merge"]:
+        impl = sorted(set(impl + before["files"]))   # integrate.py moves the spec in a commit past its merge
+    weight = EDGE["implemented-in"] * min(1.0, (IMPL_FULL / max(1, len(impl))) ** 0.5)
+    for sid in c["done"] + merged:
+        if sid in b.nodes:
+            for f in impl:
+                b.edge(sid, "implemented-in", f"file:{f}", evidence=f"commit {c['sha'][:8]}", weight=weight)
+
+
+def read_git(b):
+    """The newest HISTORY first-parent commits give co-change, renames and each file's last FILE_MERGES merge times
+    (`extra.merged`, newest first: a found link, a collecting pair and a rejection count the merges that touched their
+    own ends, never main's merges at large, 137 commits a day); implemented-in reads them and `read_anchors`."""
+    repo, rev = b.history or (b.root, "HEAD")
+    commits = parse_log(b, git_log(repo, "--first-parent", f"-n{HISTORY}", rev))
+    last = commits[-1] if len(commits) == HISTORY else None
+    edge = last if last and last["done"] and not last["merge"] else None   # its merge is past the window: an anchor
     seen, pairs = collections.Counter(), collections.Counter()
     for at, c in enumerate(commits):
-        merged = b.merge_shas.get(c["sha"][:7], [])
-        impl = sorted(set(c["files"]))
-        if c["done"] and not c["merge"] and at + 1 < len(commits) and commits[at + 1]["merge"]:
-            impl = sorted(set(impl + commits[at + 1]["files"]))   # integrate.py moves the spec in a commit past its merge
-        weight = EDGE["implemented-in"] * min(1.0, (IMPL_FULL / max(1, len(impl))) ** 0.5)
-        for sid in c["done"] + merged:
-            if sid in b.nodes:
-                for f in impl:
-                    b.edge(sid, "implemented-in", f"file:{f}", evidence=f"commit {c['sha'][:8]}", weight=weight)
+        if c is not edge:
+            link_impl(b, c, commits[at + 1] if at + 1 < len(commits) else None)
         fs = sorted(set(c["files"]))
         for f in fs if c["merge"] else ():
             times = b.nodes[f"file:{f}"]["extra"].setdefault("merged", [])
@@ -181,6 +203,28 @@ def read_git(b):
     for (x, y), n in pairs.items():
         if n >= CO_SUPPORT and n / min(seen[x], seen[y]) >= CO_CONF:
             b.edge(f"file:{x}", "co-changes", f"file:{y}", "STAT", f"{n} commits")
+    read_anchors(b, repo, rev, {c["sha"] for c in commits if c is not edge})
+
+
+def read_anchors(b, repo, rev, window):
+    """Implemented-in past the window: every first-parent commit that moved a spec into `done/` or that a MERGES
+    entry names, with a plain mover's first parent; one path-limited log, then one read of just those commits, their
+    shas on standard input (1,000 shas on a command line pass the smallest limit, 32 KB)."""
+    chain = [ln.split() for ln in (run_git(repo, "rev-list", "--first-parent", "--parents", rev) or "").splitlines()]
+    if len(chain) <= len(window):
+        return
+    moved = set((run_git(repo, "log", "--first-parent", "--diff-filter=AR", "--format=%H", rev, "--",
+                         "docs/specs/done/") or "").split())
+    anchors = [(sha, parents[0] if sha in moved and len(parents) == 1 else None) for sha, *parents in chain
+               if sha not in window and (sha in moved or sha[:7] in b.merge_shas)]
+    if not anchors:
+        return
+    want = sorted({s for pair in anchors for s in pair if s})
+    got = {c["sha"]: c for c in parse_log(b, git_log(repo, "--no-walk", "--stdin", stdin="\n".join(want) + "\n"),
+                                          aliases=False)}
+    for sha, before in anchors:
+        if sha in got:
+            link_impl(b, got[sha], got.get(before))
 
 
 def read_binds(b):

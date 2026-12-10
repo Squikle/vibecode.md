@@ -13,8 +13,11 @@ its vault check).
 python3 -I -X utf8 tools/vault/vaultify.py      # [--rev <rev>] [--vault <dir>] [--logs <file|folder>]... [--if-changed]
 ```
 
-One JSON line: `written`, `merged`, `conflicts`, `deleted`, `misses` (a doc row or committed log line of a shape it does
-not know: details on stderr), `batches`, `log_events`, `log_misses`, `seconds`; exit 1 on a miss or a conflict.
+One JSON line: `written`, `merged`, `conflicts`, `deleted`, `moved`, `misses` (a doc row or committed log line of a
+shape it does not know: details on stderr), `dangling` (below), `batches`, `log_events`, `log_misses`,
+`settings_added`, `reload` (Obsidian open during a build, below), `seconds`; exit 1 on a miss or a conflict.
+`dangling`: the build's self-check (`vault_links.py`): a wikilink in a built note that names no note, heading or
+view; each on stderr as `dangling: <note> -> <link>`, never changing the exit.
 Then `mesh/`: the knowledge map of the same rev (`tools/kmap/kmap.py export --rev`; `--mesh off` skips it, `--src`
 too): one note per module, spec and area, **all regenerated** each build, a gone node's note deleted, so edit the
 source in git, never a `mesh/` note. The JSON line's `mesh` is `{written, same, deleted, seconds}` or one error word,
@@ -109,16 +112,22 @@ A note you edited whose source vanished is a conflict too (resolve it: the file 
 
 ## Now: the coordinator's jobs
 
-`vault_now.py` writes `Now.md` from `.work/coordinator-now.md`'s job tables (a header with a Batch column and a Next or
-State column): one row per job, in order (building, reviewing, gate, idle, waiting, done), linked to its batch note,
-with its last sign of life (Seen), in roles and batch ids only: session ids dropped, code names read as "the <role> (<batch>)". The hub embeds it (`![[Now]]`);
-vaultify writes a stub once and never touches it again. It never fails (exit 0; one line per run in
-`.work/vault-now.log`). Refresh it every 2 minutes (Fresh between merges, above):
+`vault_now.py` writes `<vault>/live/Now.md` from `.work/coordinator-now.md`'s job tables (a header with a Batch column
+and a Next or State column): one row per job, in order (building, reviewing, gate, idle, waiting, done), linked to
+its batch note, else its spec or `.work/<id>/report.md` by file link, with its last sign of life (Seen), in roles and
+batch ids only: session ids dropped, code names read as "the <role> (<batch>)". The header names the State section's
+date (`## State (<date>)`) beside the file's time. The hub embeds it (`![[Now]]`); vaultify writes a stub once, never
+touches it again, and moves an older vault's root `Now.md` into `live/`. `live/` is rewritten every few minutes and
+git-ignored in the vault's own repo. It never fails (exit 0; one line per run in `.work/vault-now.log`). Refresh it
+every 2 minutes (Fresh between merges, above):
 
 ```
-python3 -I -X utf8 tools/vault/vault_now.py --if-changed      # [--src <checkpoint>] [--vault <dir>] [--trees <worktrees>]
+python3 -I -X utf8 tools/vault/vault_now.py --if-changed      # [--src <checkpoint>] [--vault <dir>] [--trees <worktrees>] [--repo <path>]
 ```
 
+- **Done:** a job is `done` once main holds its batch's branch (`vault_landed.py`: a `Merge branch '<id>'` on main's
+  first-parent line unless that branch has work main lacks, or a branch tip main holds; `--repo`, default the
+  checkpoint's main tree).
 - **Seen:** the newest of the batch's `progress.md`, `report.md`, `review*.md` in the main tree's `.work`, its
   `progress.md` in `<trees>/<wt>/.work/<batch>/` (`--trees`, default `<main tree>-wt`), and its gates
   (`.work/ci/<sha8>[.only]/gate.pid` of its session, Head sha or a sha in its current step: `ended` at the verdict,
@@ -133,15 +142,61 @@ python3 -I -X utf8 tools/vault/vault_now.py --if-changed      # [--src <checkpoi
 `deploy.py` installs it in a git repository; else once per clone (every worktree shares the hooks):
 
 ```
-python3 -I tools/vault/hook.py print      # the plan: hooks dir, vault, python, log; writes nothing
-python3 -I tools/vault/hook.py install    # post-merge + post-commit; a hook that is not ours is chained, not replaced
-python3 -I tools/vault/hook.py remove     # ours out, a chained one back
+python3 -I -X utf8 tools/vault/hook.py print      # the plan: hooks dir, vault, python, log; writes nothing
+python3 -I -X utf8 tools/vault/hook.py install    # post-merge + post-commit; a hook that is not ours is chained, not replaced
+python3 -I -X utf8 tools/vault/hook.py remove     # ours out, a chained one back
 ```
 
-They act only on `main` (a lane's commit starts no process), build `HEAD --if-changed`, log one line per run in
-`.work/vault-hook.log` (with `mesh=<written>/<seconds>s`), print one line only on a miss, a conflict or an error,
-and never fail git: every git and kmap call has a timeout (`tools/kmap/tests/test_hook_timeouts.py`). The integrator's
-`gate.py ship` also runs it and reports `vault=<written>/<misses>`.
+- **What fires it:** `post-merge` on a merge, a `git pull --ff-only` or a `git merge --ff-only`; `post-commit` on a
+  merge finished by `git commit` after a conflict and on the merge-log commit. The integrator's `gate.py ship` also
+  runs it and reports `vault=<written>/<misses>`.
+- **Only on main:** each hook acts only when the worktree's branch is `main`; on a lane it reads the HEAD file with
+  shell builtins and starts no process.
+- **What it runs:** that tree's `tools/vault/hook.py run`: vaultify `--rev HEAD --if-changed` (the commit that just
+  landed), in the foreground, with the hook's `GIT_*` variables dropped (they name the outer repo: kept, the vault's own
+  repo would commit into it).
+- **It never fails git:** exit 0 always; every git and kmap call has a timeout (`tools/kmap/tests/test_hook_timeouts.py`).
+  One line per run in `.work/vault-hook.log` (with `mesh=<written>/<seconds>s`, `dangling=<n>`; the newer half kept past
+  256 KB); git prints one `vault: ...` line only on a conflict, a miss, a dangling link or an error, its traceback in
+  the log.
+- **Someone else's hook:** a hook that is not ours moves to `<name>.vault-chained` and runs first with git's arguments
+  (its exit code is kept). When that name is taken the install refuses and changes nothing. `core.hooksPath` is
+  honoured.
+- **Options:** `--vault <dir>` (default `<main tree>/.work/vault`), `--python <exe>` (default the python that ran
+  `install`), `--repo <path>`. Moved the clone or the python? Run `install` again: it rewrites ours.
+
+## Obsidian open during a build
+
+The build writes `.obsidian/snippets/wide-notes.css` (notes 30% wider, tables full width) once, enabled in
+`appearance.json` in that run only: a snippet you turn off stays off, a file there is never rewritten. Obsidian keeps
+its settings in memory and writes them back when it closes, over a new file. So when a build changed `.obsidian/*`
+while Obsidian has this vault open (`vault_app.py`), it reloads the app **without saving** (`app:reload`) after its
+last write, through the Obsidian CLI (1.12.7+ installer; on once in Settings -> General -> Command line interface:
+https://obsidian.md/help/cli). UNVERIFIED: that `app:reload` is that command's ID (only a third-party list says so),
+so a build first asks `commands filter=app:reload`; not listed, the CLI off, or the reload failing: the hub's top says
+**Ctrl+P -> Reload app without saving**, until a build finds the app closed or reloads it. The reload drops typing
+not yet autosaved (~2 s); the build saves the active note first. The JSON line's `reload`: `none`, `closed`,
+`reloaded` or `manual: <why>`.
+
+```
+python3 -I -X utf8 tools/vault/vault_app.py check      # what it sees: open (exit 1) or closed (exit 0), the CLI
+```
+
+## Batch properties
+
+Read from the docs and git only (no model, no network, no `.work`; `vault_props.py`), each linked:
+
+| Property | From |
+|---|---|
+| `from` | the `**From:**` line of its `docs/MERGES.md` entry: batch ids, docs, the owner's dated word as `<Name> <day>`; `unknown` stays unknown |
+| `areas` | the files of its land on main (first parent) by the File/Where/Path column of `docs/ARCHITECTURE.md` (and `docs/architecture/*.md`), longest path wins |
+| `docs`, `files`, `files_n` | the docs it changed (linked), its first 40 changed files, their count |
+| `related` | other batch ids its commits or MERGES text name, its cause left out |
+| `base` | its land's first parent |
+| `report` | its part of `docs/reports/*.md` (`integrate.py` appends each report as a `##` part; the archive left out): the first heading, newest file first, that starts with its id; linked to the heading, or to the doc when the heading holds `|#^[]:%` |
+
+Its land: the MERGES entry's sha, else the newest first-parent commit whose subject names it (`Merge <id>: ...`,
+`Merge branch '<id>'`). A build from `--src` reads no git: `from` only.
 
 ## A miss
 
