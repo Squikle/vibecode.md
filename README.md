@@ -349,7 +349,7 @@ asked twice; the card stays), or detach. Its sizes: `deploy.py --lite-check <fol
 After `--install --upgrade`, from the project's root (or its `.vibecode/<part>`):
 
 ```
-python3 -I -X utf8 <kit>/skills/vibecode/scripts/deploy.py upgrade . [--take-kit] [--apply]
+python3 -I -X utf8 <kit>/skills/vibecode/scripts/deploy.py upgrade . [--take-kit] [--keep-mine] [--apply]
 python3 -I -X utf8 <kit>/skills/vibecode/scripts/deploy.py status .
 ```
 
@@ -363,10 +363,11 @@ python3 -I -X utf8 <kit>/skills/vibecode/scripts/deploy.py status .
   `ARCHITECTURE.md`, `docs/specs/`, `docs/kmap/`, `.work/`, the lessons, `ci.json`, `known-reds.json`, `jobs.json`,
   `roles.json`. `.gitignore` and `.gitattributes` only get the kit's missing lines. The classes: `setups.json` `classes`.
 - **No record (deployed by 2.3.0 or older):** add the answers file (`upgrade . <answers.json>`). A differing file is
-  `DIFFERS (origin unknown)`, its kit text parked; `--take-kit` replaces the code ones (`.opencode/`, `tools/`) and
-  moves yours to `.work/kit-upgrade/<version>/old/`. Docs are never replaced.
-- **An optional tool** (`classes.optional`, now the vault): set its answer in `kit.json`, then `upgrade . --apply`.
-- **Check:** `status`: `KIT 2.4.0 (kit 2.4.0): 0 behind, 2 edited, 0 missing` and the names; exit 1 if behind or missing.
+  `DIFFERS (origin unknown)`, its kit text parked, and counts as behind until `--take-kit` (replaces the code ones,
+  `.opencode/`, `tools/`; yours go to `.work/kit-upgrade/<version>/old/`, as the generated agents do) or `--keep-mine`.
+- **Optional:** only the vault: set `VAULT` in `kit.json`, then `upgrade . --apply` (its git hooks stay, inert).
+- **Check:** `status`: `KIT 2.4.0 (kit 2.4.0): 0 behind, 2 edited, 0 missing`; exit 1 if behind or missing. Edited:
+  the kit's text, parked in `.work/kit-upgrade/<version>/`, is still yours to merge.
 
 ## Template flags
 

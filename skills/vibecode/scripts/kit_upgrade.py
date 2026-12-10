@@ -1,6 +1,6 @@
 """Render the templates for a project, and upgrade a deployed project to this kit (deploy.py upgrade | status).
 
-Usage: python3 -I -X utf8 deploy.py upgrade <folder> [<answers.json>] [--take-kit] [--apply]
+Usage: python3 -I -X utf8 deploy.py upgrade <folder> [<answers.json>] [--take-kit] [--keep-mine] [--apply]
        python3 -I -X utf8 deploy.py status <folder> [<answers.json>]
 - <folder>: the project's root (or its `.vibecode/<part>`), where deploy.py wrote the record tools/work/kit.json: the kit's
   version, the answers used and the sha256 of each file as deployed. The answers file is needed only with no record.
@@ -9,12 +9,20 @@ Usage: python3 -I -X utf8 deploy.py upgrade <folder> [<answers.json>] [--take-ki
 - An owned file untouched since deploy (its sha equals the record's) is replaced (UPDATED); one the kit dropped is removed
   (REMOVED); a new one is written (ADDED). An edited one stays: the kit's text goes to .work/kit-upgrade/<version>/<path>
   (EDITED). .gitignore and .gitattributes only get the kit's missing lines.
-- No record (2.3.0 and older): a differing owned file is DIFFERS (origin unknown) and the kit's text is parked as above;
-  --take-kit replaces the code ones (.opencode/, tools/) and moves the old file to .work/kit-upgrade/<version>/old/<path>.
-- No flag: prints the plan and changes nothing; --apply writes it and the new record, then syncs the owner profile
-  (tools/work/owner_profile.py sync).
-- status: `KIT <project's version> (kit <this kit's>): N behind, N edited, N missing` and the names; exit 1 when behind or
-  missing is over 0, or with no record.
+- Origin unknown (no record: 2.3.0 and older; or a file the record lacks, as after a redeploy over an old project): a
+  differing owned file is DIFFERS and the kit's text is parked as above; --take-kit replaces the code ones (.opencode/,
+  tools/) and moves the old file to .work/kit-upgrade/<version>/old/<path>; --keep-mine records the kit's text as
+  deployed, so the file reads EDITED from then on. Neither: it stays DIFFERS, counted behind. A generated agent with no
+  record is replaced too, the old one moved to old/.
+- No flag: prints the plan and changes nothing; --apply writes it and the new record, then syncs the owner
+  profile (tools/work/owner_profile.py sync).
+- status: `KIT <project's version> (kit <this kit's>): N behind, N edited, N missing` and the names; exit 1 when
+  behind or missing is over 0, or with no record. Behind: UPDATED, REMOVED, ADDED and DIFFERS; edited: EDITED, the
+  kit's text parked to merge by hand.
+- Called from code: `main(argv) -> int` (argv as deploy.py's: `["upgrade", folder, "--apply"]`);
+  `plan(target, answers=None) -> (rows, record, answers, files, warning)`, a row `(word, path, note)`;
+  `apply(target, rows, record, answers, files, take_kit, keep=False)` writes the plan and the new record. The owner
+  profile's sync runs in `main()` after `apply()`: a code caller of `apply()` alone calls `sync_profile(target)`.
 """
 import hashlib, json, pathlib, re, shutil, subprocess, sys, tempfile
 
@@ -170,7 +178,7 @@ def generated(new: dict, target: pathlib.Path) -> tuple:
 
 def record_of(a: dict, written: dict, files: dict | None = None) -> dict:
     """The record deploy.py and upgrade write: the kit's version, the answers used, each file's sha as deployed."""
-    files = dict(files or {})
+    files, a = dict(files or {}), {k: v for k, v in a.items() if k != "SKILL_BASE"}  # the machine's path: not tracked
     files.update({p: sha(t.encode("utf-8"), p) for p, t in written.items() if p.rsplit("/", 1)[-1] not in LINES})
     return {"_doc": "Written by the vibecode kit's deploy.py: `deploy.py status <this folder>` compares the project with"
                     " the kit, `deploy.py upgrade <this folder>` plans the upgrade. Edit `answers` (for example"
@@ -211,7 +219,7 @@ def plan(target: pathlib.Path, answers: dict | None = None):
             rows.append(("SAME", path, ""))
         elif path in gen and path.startswith(GENERATED):
             rows.append(("UPDATED", path, "generated from tools/work/roles.json"))
-        elif rec is None:
+        elif path not in files:  # no record, or none for this file: kept by a plain --apply, or a redeploy skipped it
             rows.append(("DIFFERS", path, "origin unknown"))
         else:
             rows.append(("UPDATED" if files.get(path) == got else "EDITED", path, ""))
@@ -224,19 +232,32 @@ def plan(target: pathlib.Path, answers: dict | None = None):
 
 
 def counts(rows: list) -> tuple:
-    behind = [p for w, p, n in rows if w in ("UPDATED", "REMOVED") or w == "ADDED" and n != "missing"]
-    edited = [p for w, p, n in rows if w in ("EDITED", "DIFFERS")]
+    behind = [p for w, p, n in rows if w in ("UPDATED", "REMOVED", "DIFFERS") or w == "ADDED" and n != "missing"]
+    edited = [p for w, p, n in rows if w == "EDITED"]
     missing = [p for w, p, n in rows if n == "missing"]
     return behind, edited, missing
 
 
 def status_line(rows: list, rec: dict | None) -> str:
     behind, edited, missing = counts(rows)
+    unknown = [p for w, p, n in rows if w == "DIFFERS"]
+    take = "upgrade --take-kit --apply takes the kit's code, " if any(p.startswith(CODE) for p in unknown) else ""
     return (f"KIT {rec['version'] if rec else 'none'} (kit {version()}): {len(behind)} behind, {len(edited)} edited,"
-            f" {len(missing)} missing" + ("" if rec else "; no record tools/work/kit.json: run upgrade with the answers file"))
+            f" {len(missing)} missing" + ("" if rec else "; no record tools/work/kit.json: run upgrade with the answers file")
+            + (f"; {len(unknown)} of origin unknown: {take}upgrade --keep-mine --apply keeps yours" if unknown else ""))
 
 
-def apply(target: pathlib.Path, rows: list, rec: dict | None, a: dict, new: dict, take_kit: bool) -> None:
+def moved(word: str, path: str, note: str, rec: dict | None, take_kit: bool) -> bool:
+    """Whether apply() moves the project's file to old/ before writing the kit's: a code file of origin unknown taken by
+    --take-kit, or a generated one with no record."""
+    return (word == "DIFFERS" and take_kit and path.startswith(CODE)
+            or word == "UPDATED" and rec is None and note.startswith("generated"))
+
+
+def apply(target: pathlib.Path, rows: list, rec: dict | None, a: dict, new: dict, take_kit: bool,
+          keep: bool = False) -> None:
+    """Write the plan's rows and the new record. take_kit: replace code of origin unknown; keep: record the kit's text
+    for each file of origin unknown, so it reads EDITED from then on. Neither: it stays out of the record (DIFFERS)."""
     park = target / ".work" / "kit-upgrade" / version()
     for word, path, note in rows:
         dst, text = target / path, new.get(path)
@@ -245,7 +266,7 @@ def apply(target: pathlib.Path, rows: list, rec: dict | None, a: dict, new: dict
             add = [l for l in dict.fromkeys(text.splitlines()) if l and l not in have]
             dst.write_text("\n".join(have + add) + "\n", encoding="utf-8", newline="\n")
         elif word in ("ADDED", "UPDATED") or word == "DIFFERS" and take_kit and path.startswith(CODE):
-            if word == "DIFFERS":
+            if moved(word, path, note, rec, take_kit) and dst.is_file():
                 (park / "old" / path).parent.mkdir(parents=True, exist_ok=True)
                 shutil.move(str(dst), str(park / "old" / path))
             dst.parent.mkdir(parents=True, exist_ok=True)
@@ -257,7 +278,9 @@ def apply(target: pathlib.Path, rows: list, rec: dict | None, a: dict, new: dict
             (park / path).write_text(text, encoding="utf-8", newline="\n")
     cls = classes()
     kept = {p: s for p, s in (rec or {}).get("files", {}).items() if class_of(p, cls) != "owned"}  # state: as deploy wrote it
-    write_record(target, record_of(a, {p: t for p, t in new.items() if class_of(p, cls) == "owned"}, kept))
+    unknown = {p for w, p, n in rows if w == "DIFFERS" and not keep and not moved(w, p, n, rec, take_kit)}
+    ours = {p: t for p, t in new.items() if class_of(p, cls) == "owned" and p not in unknown}
+    write_record(target, record_of(a, ours, kept))
 
 
 def sync_profile(target: pathlib.Path) -> str | None:
@@ -274,9 +297,9 @@ def main(argv: list) -> int:
     verb, rest = argv[0], argv[1:]
     opts = {x for x in rest if x.startswith("--")}
     pos = [x for x in rest if not x.startswith("--")]
-    allowed = {"--apply", "--take-kit"} if verb == "upgrade" else set()
+    allowed = {"--apply", "--take-kit", "--keep-mine"} if verb == "upgrade" else set()
     if not 1 <= len(pos) <= 2 or opts - allowed:
-        print("usage: deploy.py upgrade <folder> [<answers.json>] [--take-kit] [--apply]"
+        print("usage: deploy.py upgrade <folder> [<answers.json>] [--take-kit] [--keep-mine] [--apply]"
               " | deploy.py status <folder> [<answers.json>]", file=sys.stderr)
         return 2
     target = pathlib.Path(pos[0]).resolve()
@@ -300,18 +323,19 @@ def main(argv: list) -> int:
         return 1 if behind or missing or rec is None else 0
     apply_it = "--apply" in opts
     print("applied:" if apply_it else "plan only, nothing changed (--apply writes it):")
-    park = f".work/kit-upgrade/{version()}/"
+    park, take, keep = f".work/kit-upgrade/{version()}/", "--take-kit" in opts, "--keep-mine" in opts
     for word, path, note in rows:
         if word == "SAME":
             continue
-        if word in ("EDITED", "DIFFERS") and path in new:
-            moved = "--take-kit" in opts and word == "DIFFERS" and path.startswith(CODE)
-            note = ", ".join(x for x in (note, f"the old file moved to {park}old/{path}" if moved else
-                                         f"kept; the kit's text: {park}{path}") if x)
+        if moved(word, path, note, rec, take):
+            note = ", ".join(x for x in (note, f"the old file moved to {park}old/{path}") if x)
+        elif word in ("EDITED", "DIFFERS") and path in new:
+            kept = "kept as yours" if keep and word == "DIFFERS" else "kept"
+            note = ", ".join(x for x in (note, f"{kept}; the kit's text: {park}{path}") if x)
         print(f"{word} {path}" + (f" ({note})" if note else ""))
     print(f"SAME {sum(w == 'SAME' for w, p, n in rows)}")
     if apply_it:
-        apply(target, rows, rec, a, new, "--take-kit" in opts)
+        apply(target, rows, rec, a, new, take, keep)
         rows, rec, a, new, warn = plan(target)
         print(sync_profile(target) or "owner profile: no tools/work/owner_profile.py")
     print(status_line(rows, rec))
