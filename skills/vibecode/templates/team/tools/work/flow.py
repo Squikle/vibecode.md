@@ -4,7 +4,8 @@ filled from git and `.work`, never from memory.
 
 python3 -I -X utf8 tools/work/flow.py <verb> ...
   note <TYPE> "<text>"                 one log line in `.work/coordinator-log.md`, stamped by the clock:
-                                       `YYYY-MM-DD hh:mm TYPE text` (TYPE a verb: SPAWN, VERDICT, MERGED...)
+                                       `YYYY-MM-DD hh:mm TYPE text` (TYPE a verb: SPAWN, VERDICT, MERGED...); any
+                                       other argument is refused (exit 2) before anything is written
   status [id]                          one line per in-flight branch (a worktree's, not in main, a commit in the last
                                        48 h unless named): head, gate, its newest session
   prompt lane|review|integrate|resume <id> [sha] [--focus "<text>"]
@@ -101,14 +102,20 @@ def ago(t: float, now: float) -> str:
 # --- note --------------------------------------------------------------------------------------------------------
 
 def note(kind: str, text: str, work: Path, now: datetime.datetime | None = None) -> str:
-    """Appends `YYYY-MM-DD hh:mm TYPE text`: the clock's time, never one typed from memory."""
+    """Appends `YYYY-MM-DD hh:mm TYPE text`: the clock's time, never one typed from memory (a line typed from a
+    summary carries the summary's time); the text says when an earlier event happened. A log whose last line has no
+    newline gets one first, so the new line never joins it."""
     kind = kind.strip().upper()
     if not re.fullmatch(r"[A-Z][A-Z-]*", kind):
         raise SystemExit(f"note: TYPE is one word in capitals (SPAWN, VERDICT, MERGED), not {kind!r}")
+    if not text.split():
+        raise SystemExit(f"note: {kind} needs a text: what happened, and when if it was earlier")
     line = f"{(now or datetime.datetime.now()):%Y-%m-%d %H:%M} {kind} {' '.join(text.split())}"
     work.mkdir(parents=True, exist_ok=True)
-    with open(work / "coordinator-log.md", "a", encoding="utf-8") as f:
-        f.write(line + "\n")
+    log = work / "coordinator-log.md"
+    old = log.read_bytes() if log.is_file() else b""
+    with open(log, "a", encoding="utf-8", newline="") as f:
+        f.write(("\n" if old and not old.endswith(b"\n") else "") + line + "\n")
     return line
 
 
@@ -289,10 +296,10 @@ def main(argv: list[str]) -> int:
         focus, rest = rest[i + 1], rest[:i] + rest[i + 2:]
     work = main_work(repo)
     if verb == "note":
-        if len(rest) < 2:
-            print('usage: flow.py note <TYPE> "<text>"', file=sys.stderr)
+        if len(rest) != 2:  # an extra word (`--at 06:25`) would land in the text: refused before anything is written
+            print('usage: flow.py note <TYPE> "<text>"  (one quoted text; the time is the clock\'s)', file=sys.stderr)
             return 2
-        print(note(rest[0], " ".join(rest[1:]), work))
+        print(note(rest[0], rest[1], work))
         return 0
     if verb == "status":
         rows = status(repo, work, rest[0] if rest else "")

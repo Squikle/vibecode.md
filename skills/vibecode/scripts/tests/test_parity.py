@@ -24,6 +24,16 @@ PORTED = {
     ".opencode/plugins/relpath-guard.js": ("team-2",),  # .opencode/plugins/relpath-guard.ts
     "tools/work/relpath.mjs": ("team-2",),
     "tools/work/tests/test_relpath_guard.py": ("team-2",),
+    "tools/work/role_gate.py": ("solo", "team-2"),  # tools/coordinate/role_gate.py
+    "tools/work/tests/test_role_gate.py": ("solo", "team-2"),
+    "tools/work/spawn_check.py": ("solo", "team-2"),  # tools/coordinate/spawn_check.py
+    "tools/work/row_ledger.py": ("solo", "team-2"),  # tools/coordinate/row_ledger.py
+    "tools/work/lane-start.py": ("team-2",),  # tools/coordinate/lane-start.py
+    "tools/work/tests/test_lane_start.py": ("team-2",),
+    "tools/work/audit_prompts.py": ("solo", "team-2"),  # tools/coordinate/audit_prompts.py
+    "tools/work/tests/test_audit_prompts.py": ("solo", "team-2"),
+    # tools/coordinate/ledger.py: covered by `flow.py note` (team-2), the coordinator log's one clock-stamped writer;
+    # its test's cases are test_flow.py's test_the_log_line_never_joins_the_last_one
     "tools/work/sessions.py": ("team-2",),  # tools/flow/sessions.py
     "tools/work/prune.py": ("team-2",),  # tools/flow/prune.py
     "tools/work/cold.py": ("team-2",),  # tools/flow/cold.py
@@ -84,14 +94,6 @@ PLAN = {
 }
 # EnIde file: (the plan row that ports it, why the kit has none yet: a real dependency, never "optional")
 NOT_PORTED = {
-    "ready_check.py": ("kit-port-watch",
-        "needs merge_text.py and EnIde's gate records (.work/ci/<sha8>.json)"),
-    "lane-start.py": ("kit-port-spawn",
-        "may a lane start: reads the pass that groomed its row (.work/plan/<pass>/pass.md); ports with spawn_check.py"),
-    "ledger.py": ("kit-port-spawn",
-        "adds one clock-stamped line to the coordinator's ledger; ports with row_ledger.py, its row-number twin"),
-    "audit_prompts.py": ("kit-port-spawn",
-        "coord-audit's checks of EnIde's own prompt lessons (370, row 317)"),
 }
 # doc_source.py is in neither table: the kit's find.py:55-167 holds its reader (Docs, headings, toc, section); EnIde's
 # later doc_source commits (785a8df83, 1dac97278) serve EnIde's own docs only

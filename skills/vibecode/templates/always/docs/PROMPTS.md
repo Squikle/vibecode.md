@@ -75,7 +75,7 @@ You are executor <E#> of {{PROJECT}}. Read AGENTS.md and docs/workflow/lane-brie
 ```
 <!-- if:reviewers -->**Reviewer** (fresh each time):
 ```text
-You review one batch of {{PROJECT}}. Read docs/workflow/reviewer-brief.md and follow it exactly (read-only). Batch <id>; executor's worktree <path>; diff <base>...<head>; spec docs/specs/<id>.md (or done/). Round <n> (round 2: only the delta <old head>...<new head>). Write .work/<id>/review.md (round 2: review-2.md). Then, by the brief, fix your own minors and answer READY TO MERGE. At most 8 lines.
+You review one batch of {{PROJECT}}. Read docs/workflow/reviewer-brief.md and follow it exactly (read-only until your verdict). Batch <id>; executor's worktree <path>; diff <base>...<head>; spec docs/specs/<id>.md (or done/). Round <n> (round 2: only the delta <old head>...<new head>). Write .work/<id>/review.md (round 2: review-2.md). Then, by the brief, fix your own minors and answer READY TO MERGE. At most 8 lines.
 ```
 <!-- endif -->**Integrator:**
 ```text
