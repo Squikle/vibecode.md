@@ -56,7 +56,7 @@ class When(unittest.TestCase):
         self.assertIn("--since 'soon': not an ISO time", err.getvalue())
 
     def test_pacer_usage_reads_a_z_reset_and_drops_a_bad_one(self):
-        """`usage()`'s windows: the line that crashed on 3.10 (`fromisoformat` on the API's `Z`)."""
+        """`usage()`'s `five_hour`/`seven_day` limits: the line that crashed on 3.10 (`fromisoformat` on the API's `Z`)."""
         body = {"five_hour": {"utilization": 5, "resets_at": "2026-11-24T19:50:00Z"}, "seven_day": {"resets_at": "soon"}}
         pacer = MODS["pacer"]
         with mock.patch.object(pacer, "token", return_value="t"), \
