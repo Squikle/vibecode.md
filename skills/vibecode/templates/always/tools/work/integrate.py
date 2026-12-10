@@ -186,7 +186,7 @@ if not RESUMED:
         said = (r.stderr + r.stdout).strip()
         print(said, file=sys.stderr)
         sys.exit(f"MERGE REFUSED: {said.splitlines()[-1] if said else f'git exit {r.returncode}'}; nothing merged")
-conflicts = git("diff", "--name-only", "--diff-filter=U").stdout.split()
+conflicts = changed("--diff-filter=U")  # one path per NUL: a space is no cut
 for f in conflicts:
     if f in SHARED:
         git("checkout", "--ours", f)
@@ -195,7 +195,7 @@ for f in conflicts:
         (top / f).write_bytes(dec.encode("utf-8"))
         git("add", f)
         print("DECISIONS: both sides' new rows kept, main's first")
-left = git("diff", "--name-only", "--diff-filter=U").stdout.split()
+left = changed("--diff-filter=U")
 if left:
     print("CONFLICTS LEFT:\n  " + "\n  ".join(left))
     sys.exit(1)
@@ -256,9 +256,8 @@ def repeated_headings(vault: pathlib.Path, src: pathlib.Path) -> list:
         return []  # an older vault: no such check
     finally:
         sys.path.remove(str(vault))
-    changed = git("diff", "--name-only", f"HEAD...{head}", "--", "docs").stdout.split()
     return [f"REPEATED HEADING in {f}: '## {h}' a second time (the note '{n}')"
-            for f in sorted({f for f in changed if f.endswith(".md")} | {REPORT}) if (src / f).is_file()
+            for f in sorted({f for f in changed(f"HEAD...{head}", "--", "docs") if f.endswith(".md")} | {REPORT}) if (src / f).is_file()
             for h, n in repeated_parts(f, (src / f).read_text(encoding="utf-8"))]
 
 

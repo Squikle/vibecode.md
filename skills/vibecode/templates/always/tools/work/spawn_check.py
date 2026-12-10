@@ -23,10 +23,10 @@ def problems(root, agent):
     if agent and not (root / ".opencode" / "agents" / f"{agent}.md").is_file():
         out.append(f'no .opencode/agents/{agent}.md in {root}: a spawn here runs as general ("Unknown agent: {agent}")')
     try:
-        diff = git(root, "diff", "--name-only", "HEAD", MAIN, "--", *KIT)
+        diff = git(root, "diff", "--name-only", "-z", "HEAD", MAIN, "--", *KIT)
     except (OSError, subprocess.TimeoutExpired) as e:
         return out + [f"cannot compare {root} with {MAIN} (lk.MAIN): {e}"]
-    names = diff.stdout.split()
+    names = [n for n in diff.stdout.split("\0") if n]  # one path per NUL: a space is no cut
     if diff.returncode:
         out.append(f"cannot compare {root} with {MAIN} (lk.MAIN): {diff.stderr.strip() or 'git failed'}")
     elif names:

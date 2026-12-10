@@ -182,7 +182,7 @@ def ship(sha: str, a, config: dict) -> str:
             raise ShipError("fetch", "git fetch failed: " + ((fetched.stderr or "").strip().splitlines() or ["?"])[0])
         if refused := not_ready(sha, a, tree, result):
             return refused
-        files = core.git("diff", "--name-only", "origin/main", sha, cwd=tree).split()
+        files = core.changed_files(sha, "origin/main", cwd=tree)
         code = [f for f in files if not core.matches(f, config["docs_only"])]
         cfg = config.get("ship") or {}
         up = a.up or ((f"yes, redeployed and healthy" if cfg.get("deploy") else "no deploy configured") if code else "no, docs only")

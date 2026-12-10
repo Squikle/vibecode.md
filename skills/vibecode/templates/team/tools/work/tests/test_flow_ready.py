@@ -54,6 +54,22 @@ class Ready(unittest.TestCase):
         self.git("commit", "-q", "--allow-empty", "-m", msg)
         return self.git("rev-parse", "HEAD")
 
+    def test_a_spaced_or_em_dash_path_is_one_file_of_the_diff(self):
+        """ship-split-paths: `checks` cut `git diff --name-only` with `.split()`, so a path with a space was several
+        files and an em-dash path a quoted one; read with `-z`, one path per NUL, in a project whose own folder has a
+        space and an em dash, each is one file."""
+        self.repo = self.tmp / "a project — x"
+        self.repo.mkdir()
+        self.git("init", "-q", "-b", "main")
+        for k, v in (("user.email", "t@example.com"), ("user.name", "t"), ("commit.gpgsign", "false")):
+            self.git("config", k, v)
+        base = self.commit({"README.md": "x\n"}, "base")
+        self.git("checkout", "-q", "-b", "rc")
+        spaced = ["docs/How it works/a note.md", "docs/a — b.md"]
+        head = self.commit({p: p for p in spaced}, "spaced")
+        got = {name: said for name, said, _ in rc.checks("rc", head, base, None, self.main)}
+        self.assertEqual(got["diff"], f"PASS {len(spaced)} files")
+
     def test_the_report_checks_name_what_a_merge_refuses(self):
         for report, fails in [
             (GOOD, set()),

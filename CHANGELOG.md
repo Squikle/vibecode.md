@@ -312,6 +312,13 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   on both, so the pacer crashed on a `resets_at` ending in `Z`. Each caller (`pacer.py`, `kmap_found.py`, `tour.py`,
   `tokens-since.py`) has its own `when()`. A bad value: the pacer shows `?` for that reset; kmap counts the evidence
   at 0; the tour restarts its clock; `tokens-since.py --since` exits 2 naming the forms it reads.
+- **No false `ready-<batch>` from coord-watch** (team): a reviewer idle on its own background shell (`ready.shelled`:
+  a `running` shell row of the opencode db's `job` table, under `JOB_MIN` 240 min) is live; a line `CLOSED <batch>`
+  makes the batch done; a review's `Reviewed: ... head <sha>` line covers that head; a draft READY line
+  (`head=<sha after the gate>`) is none, and a new round's last final READY line is the one read.
+- **A path with a space or an em dash is one file** to `gate.py` (plan, ship, cache, history, shares),
+  `autodeploy.py`, `integrate.py`, `spawn_check.py`, `reads.py`, `ready_check.py` and `review-pack.py`: each git path
+  list is read with `-z`. `.split()` cut a spaced path into words, and git quoted a non-ASCII one.
 
 ### Upgrade a project deployed with v2.3.0
 
@@ -410,6 +417,12 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
     --selftest` prints `SELFTEST OK`.
 20. Copy `tools/kmap/kmap_found.py`, `tools/work/tour.py`, `tokens-since.py` and `tools/work/tests/test_tour.py`;
     `deploy.py --global --force --real-home` brings the pacer's `pacer.py`.
+21. Merge `tools/ci/gate_core.py`, `gate_ship.py`, `gate_cache.py`, `gate_history.py`, `shares.py`, `autodeploy.py`,
+    `tools/work/integrate.py`, `spawn_check.py`, `reads.py`, the `gate.py` and `ready.py` lines of
+    `docs/workflow/tools.md`, and copy `tools/work/tests/test_spaced_paths.py` (new). Team: merge
+    `tools/work/ready.py`, `coord-watch.py`, `ready_check.py` and their tests (`test_coord_watch_ready.py`,
+    `test_flow_ready.py`). Reviewers: merge `tools/work/review-pack.py`. Check:
+    `python3 -I -X utf8 -m unittest discover -s tools/work/tests -p test_spaced_paths.py` ends `OK`.
 
 ## v2.3.0
 
