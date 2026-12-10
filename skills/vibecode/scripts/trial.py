@@ -241,6 +241,11 @@ def blobs(proj, paths):
     return dict(zip(have, ids)) if len(ids) == len(have) else {}
 
 
+def outside_work(found):
+    """`files()` without `.work/`: a turn that only wrote notes there changed nothing of the project."""
+    return {k: v for k, v in found.items() if not k.startswith(".work/")}
+
+
 def dirty(proj):
     """{path: (its blob now, its blob at HEAD)} of each tracked file changed since the last commit."""
     names = [n for n in rep.git(proj, "diff", "HEAD", "--name-only").splitlines() if n]
@@ -358,6 +363,8 @@ def trial(a, runner, root, home, proj, db, spent):
         pending = pending if err else set()
         now_files = files(proj)
         deleted += st.gone(before, now_files, renamed(proj, head))
+        touched_proj = outside_work(before) != outside_work(now_files) or head != rep.git(
+            proj, "rev-parse", "--verify", "-q", "HEAD").strip()
         before = now_files
         grew = any(x > y for x, y in zip(rep.merges(proj), mark))
         if cut:
@@ -366,7 +373,7 @@ def trial(a, runner, root, home, proj, db, spent):
             stop = cut
             break
         kind, detail = st.steer(state, turn, grew, runner.now(), asks["minutes_per_ask"] * 60, commands(proj, home),
-                                agent == "coordinator" and session == coord)
+                                agent == "coordinator" and session == coord, changed=touched_proj)
         merged += kind in ("next", "stop") and grew
         state["log"].append(dict(min=(runner.now() - t0) / 60, agent=agent or cmd, session=session,
                                  move=f"{kind}: {detail if isinstance(detail, str) else detail[0]}", usd=spent(),
@@ -388,7 +395,7 @@ def trial(a, runner, root, home, proj, db, spent):
             continue
         msg = detail  # pick, nudge: the same session
     return dict(log=state["log"], stop=stop, deleted=sorted(set(deleted)), discarded=sorted(set(discarded)), pins=pins,
-                asks_merged=merged, asks_total=len(asks["asks"]),
+                asks_merged=merged, asks_total=len(asks["asks"]), asks_stuck=[i + 1 for i in state["stuck"]],
                 minutes=(runner.now() - t0) / 60)
 
 
