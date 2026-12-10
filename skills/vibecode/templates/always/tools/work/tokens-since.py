@@ -14,6 +14,7 @@ if sys.version_info < (3, 10):
 
 import datetime
 import json
+import re
 import shutil
 import subprocess
 
@@ -38,6 +39,11 @@ def window_start(now: datetime.datetime, anchor: int) -> datetime.datetime:
         w -= datetime.timedelta(hours=1)
     return w
 
+def when(s: str) -> datetime.datetime:
+    """`fromisoformat` reading on 3.10 what 3.11 reads too: a `Z` suffix, a fraction of any length; else ValueError."""
+    s = re.sub(r"\.(\d+)", lambda m: "." + (m[1] + "00000")[:6], re.sub(r"[Zz]$", "+00:00", s), count=1)
+    return datetime.datetime.fromisoformat(s)
+
 
 def main(args: list[str]) -> int:
     since, anchor = None, 2
@@ -50,11 +56,16 @@ def main(args: list[str]) -> int:
     if not args or any("=" not in a for a in args):
         print(__doc__.strip().splitlines()[2], file=sys.stderr)
         return 2
+    try:
+        start = when(since) if since else window_start(datetime.datetime.now(datetime.timezone.utc), anchor)
+    except ValueError:
+        print(f"--since {since!r}: not an ISO time (2026-12-10T14:00, with Z or +02:00 if not local)", file=sys.stderr)
+        return 2
     if not OPENCODE:
         print(NO_OPENCODE, file=sys.stderr)
         return 2
-    since = since or window_start(datetime.datetime.now(datetime.timezone.utc), anchor).isoformat()
-    t0 = datetime.datetime.fromisoformat(since).timestamp() * 1000
+    since = since or start.isoformat()
+    t0 = start.timestamp() * 1000
     print(f"since {since}")
     rows = []
     for a in args:
