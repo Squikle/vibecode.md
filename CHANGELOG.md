@@ -257,6 +257,10 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   MEASUREMENTS, MERGES), no longer on any doc read whole.
 - **Two more refusals with the fix:** no `tools/work/model-prices.json` (`no price file <path>`, never priced $0); no
   `opencode` on PATH for `cache-ttl.py`, `tokens-since.py` and `role_data.py prices`.
+- **ISO times read on 3.10 as on 3.11:** a `Z` suffix and a fraction of any length. 3.10's `fromisoformat` raised
+  on both, so the pacer crashed on a `resets_at` ending in `Z`. Each caller (`pacer.py`, `kmap_found.py`, `tour.py`,
+  `tokens-since.py`) has its own `when()`. A bad value: the pacer shows `?` for that reset; kmap counts the evidence
+  at 0; the tour restarts its clock; `tokens-since.py --since` exits 2 naming the forms it reads.
 
 ### Upgrade a project deployed with v2.3.0
 
@@ -346,6 +350,8 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
     `docs/workflow/librarian.md` and `tools/work/tests/test_check_docs.py`. Team: merge `tools/work/coord-audit.py` and
     its test. Reviewers: merge `tools/work/review-pack.py`. Check: `python3 -I -X utf8 tools/work/coord-beat.py
     --selftest` prints `SELFTEST OK`.
+20. Copy `tools/kmap/kmap_found.py`, `tools/work/tour.py`, `tokens-since.py` and `tools/work/tests/test_tour.py`;
+    `deploy.py --global --force --real-home` brings the pacer's `pacer.py`.
 
 ## v2.3.0
 

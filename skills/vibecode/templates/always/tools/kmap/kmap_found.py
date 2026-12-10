@@ -33,9 +33,15 @@ def iso(ct):
     return datetime.datetime.fromtimestamp(int(ct)).astimezone().isoformat(timespec="seconds")
 
 
+def when(s: str) -> datetime.datetime:
+    """`fromisoformat` reading on 3.10 what 3.11 reads too: a `Z` suffix, a fraction of any length; else ValueError."""
+    s = re.sub(r"\.(\d+)", lambda m: "." + (m[1] + "00000")[:6], re.sub(r"[Zz]$", "+00:00", s), count=1)
+    return datetime.datetime.fromisoformat(s)
+
+
 def epoch(at):
     try:
-        return datetime.datetime.fromisoformat(at).timestamp()
+        return when(at).timestamp()
     except (TypeError, ValueError):
         return 0.0
 
