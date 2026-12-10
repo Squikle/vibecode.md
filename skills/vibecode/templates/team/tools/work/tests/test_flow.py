@@ -92,7 +92,8 @@ class Flow(Repo):
         old = Path.cwd()
         os.chdir(self.tree)
         try:
-            for argv, said in ((["note"], "flow.py note <TYPE>"), (["status"], ""), (["prompt", "nonsense", "ui-fix"],
+            for argv, said in ((["note"], "flow.py note <TYPE>"), (["note", "MERGE", "x", "--at", "06:25"],
+                               "one quoted text"), (["status"], ""), (["prompt", "nonsense", "ui-fix"],
                                "flow.py prompt lane|"), (["prompt", "ses_x", "--warm"], "flow.py prompt <ses_id>"),
                                (["broadcast"], "flow.py broadcast"), (["sessions", "--bogus"], "flow.py sessions"),
                                (["prune", "--bogus"], "flow.py prune"), (["backlog-stale", "--days", "x"], "--days"),
@@ -103,6 +104,7 @@ class Flow(Repo):
                         code = flow.main(argv)
                     self.assertEqual(code, 2 if said else 0)
                     self.assertIn(said, err.getvalue())
+            self.assertFalse((self.work / "coordinator-log.md").exists())  # a refused note wrote nothing
         finally:
             os.chdir(old)
 
@@ -123,6 +125,23 @@ class Flow(Repo):
         self.assertEqual((self.work / "coordinator-log.md").read_text(encoding="utf-8"), line + "\n")
         with self.assertRaises(SystemExit):
             flow.note("two words", "x", self.work)
+
+    def test_the_log_line_never_joins_the_last_one(self):
+        """The twin of the source's ledger test: a log with no newline at its end, an empty one, a missing one."""
+        at = datetime.datetime(2026, 12, 1, 6, 25)
+        for before, want in [(None, ""), ("", ""), ("old line", "old line\n"), ("old line\n", "old line\n"),
+                             ("old\r\nline\r\n", "old\r\nline\r\n")]:
+            with self.subTest(before=before):
+                log = self.work / "coordinator-log.md"
+                log.unlink(missing_ok=True)
+                if before is not None:
+                    log.write_bytes(before.encode("utf-8"))
+                flow.note("MERGED", "ui-fix (the event at 22:30)", self.work, at)
+                self.assertEqual(log.read_bytes().decode("utf-8"),
+                                 want + "2026-12-01 06:25 MERGED ui-fix (the event at 22:30)\n")
+        for text in ("", "  \n "):
+            with self.subTest(text=text), self.assertRaises(SystemExit):
+                flow.note("MERGED", text, self.work)
 
     def test_status_lists_the_branch_in_flight_until_it_merges(self):
         db = self.tmp / "none.db"
