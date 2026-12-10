@@ -16,7 +16,8 @@ sys.path.insert(0, str(HERE))
 import jobs  # noqa: E402
 
 UNFILLED = "{{" + "PROJECT}}:"  # built at run time: deploy.py fills a literal marker in this file too
-MAN = {**jobs.load(), "prefix": "demo:"}  # the template's `UNFILLED`, as deploy.py fills it
+TEMPLATE = ROOT.name == "always" and (ROOT.parent / "team").is_dir()  # the kit's own copy: jobs.json unfilled
+MAN = {**jobs.load(), "prefix": "demo:"}  # the template's prefix (`UNFILLED`), filled as deploy.py fills it
 PRE = MAN["prefix"]
 TEL = PRE + "role-telemetry"
 HERE_JOBS = [j for j in MAN["jobs"] if (ROOT / j["run"][0]).is_file()]  # coord-audit, flow-mine: the team group's
@@ -115,6 +116,12 @@ class Jobs(unittest.TestCase):
             jobs.sync({**jobs.load(), "prefix": UNFILLED}, False, self.tmp)
         self.assertIn("set it to your project's name", str(e.exception))
         self.assertEqual(calls, [])
+
+    @unittest.skipUnless(TEMPLATE, "a project's jobs.json holds its own prefix, filled or renamed")
+    def test_the_template_ships_the_unfilled_prefix(self):
+        """A fixed prefix would be every project's: sync deletes by prefix, so two projects would delete each
+        other's jobs, and the refusal above would never fire."""
+        self.assertEqual(jobs.load()["prefix"], UNFILLED)
 
     def test_a_refused_create_deletes_nothing(self):
         """The old jobs go only after every new one exists, so a refused create (a permission miss) keeps them."""
