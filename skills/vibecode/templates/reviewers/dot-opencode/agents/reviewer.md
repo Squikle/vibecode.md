@@ -94,10 +94,77 @@ permissions:
   - {action: "shell", resource: "git -C * stash", effect: deny}
   - {action: "shell", resource: "* git -C * stash *", effect: deny}
   - {action: "shell", resource: "* git -C * stash", effect: deny}
+  - {action: "shell", resource: "git clean *", effect: deny}
+  - {action: "shell", resource: "git clean", effect: deny}
+  - {action: "shell", resource: "* git clean *", effect: deny}
+  - {action: "shell", resource: "* git clean", effect: deny}
+  - {action: "shell", resource: "git -C * clean *", effect: deny}
+  - {action: "shell", resource: "git -C * clean", effect: deny}
+  - {action: "shell", resource: "* git -C * clean *", effect: deny}
+  - {action: "shell", resource: "* git -C * clean", effect: deny}
+  - {action: "shell", resource: "git checkout . *", effect: deny}
+  - {action: "shell", resource: "git checkout .", effect: deny}
+  - {action: "shell", resource: "* git checkout . *", effect: deny}
+  - {action: "shell", resource: "* git checkout .", effect: deny}
+  - {action: "shell", resource: "git -C * checkout . *", effect: deny}
+  - {action: "shell", resource: "git -C * checkout .", effect: deny}
+  - {action: "shell", resource: "* git -C * checkout . *", effect: deny}
+  - {action: "shell", resource: "* git -C * checkout .", effect: deny}
+  - {action: "shell", resource: "git checkout * -- *", effect: deny}
+  - {action: "shell", resource: "git checkout * --", effect: deny}
+  - {action: "shell", resource: "* git checkout * -- *", effect: deny}
+  - {action: "shell", resource: "* git checkout * --", effect: deny}
+  - {action: "shell", resource: "git -C * checkout * -- *", effect: deny}
+  - {action: "shell", resource: "git -C * checkout * --", effect: deny}
+  - {action: "shell", resource: "* git -C * checkout * -- *", effect: deny}
+  - {action: "shell", resource: "* git -C * checkout * --", effect: deny}
+  - {action: "shell", resource: "git checkout -f *", effect: deny}
+  - {action: "shell", resource: "git checkout -f", effect: deny}
+  - {action: "shell", resource: "* git checkout -f *", effect: deny}
+  - {action: "shell", resource: "* git checkout -f", effect: deny}
+  - {action: "shell", resource: "git -C * checkout -f *", effect: deny}
+  - {action: "shell", resource: "git -C * checkout -f", effect: deny}
+  - {action: "shell", resource: "* git -C * checkout -f *", effect: deny}
+  - {action: "shell", resource: "* git -C * checkout -f", effect: deny}
+  - {action: "shell", resource: "git switch -f *", effect: deny}
+  - {action: "shell", resource: "git switch -f", effect: deny}
+  - {action: "shell", resource: "* git switch -f *", effect: deny}
+  - {action: "shell", resource: "* git switch -f", effect: deny}
+  - {action: "shell", resource: "git -C * switch -f *", effect: deny}
+  - {action: "shell", resource: "git -C * switch -f", effect: deny}
+  - {action: "shell", resource: "* git -C * switch -f *", effect: deny}
+  - {action: "shell", resource: "* git -C * switch -f", effect: deny}
+  - {action: "shell", resource: "git switch --discard-changes *", effect: deny}
+  - {action: "shell", resource: "git switch --discard-changes", effect: deny}
+  - {action: "shell", resource: "* git switch --discard-changes *", effect: deny}
+  - {action: "shell", resource: "* git switch --discard-changes", effect: deny}
+  - {action: "shell", resource: "git -C * switch --discard-changes *", effect: deny}
+  - {action: "shell", resource: "git -C * switch --discard-changes", effect: deny}
+  - {action: "shell", resource: "* git -C * switch --discard-changes *", effect: deny}
+  - {action: "shell", resource: "* git -C * switch --discard-changes", effect: deny}
+  - {action: "shell", resource: "git branch -f *", effect: deny}
+  - {action: "shell", resource: "git branch -f", effect: deny}
+  - {action: "shell", resource: "* git branch -f *", effect: deny}
+  - {action: "shell", resource: "* git branch -f", effect: deny}
+  - {action: "shell", resource: "git -C * branch -f *", effect: deny}
+  - {action: "shell", resource: "git -C * branch -f", effect: deny}
+  - {action: "shell", resource: "* git -C * branch -f *", effect: deny}
+  - {action: "shell", resource: "* git -C * branch -f", effect: deny}
+  - {action: "shell", resource: "git update-ref *", effect: deny}
+  - {action: "shell", resource: "git update-ref", effect: deny}
+  - {action: "shell", resource: "* git update-ref *", effect: deny}
+  - {action: "shell", resource: "* git update-ref", effect: deny}
+  - {action: "shell", resource: "git -C * update-ref *", effect: deny}
+  - {action: "shell", resource: "git -C * update-ref", effect: deny}
+  - {action: "shell", resource: "* git -C * update-ref *", effect: deny}
+  - {action: "shell", resource: "* git -C * update-ref", effect: deny}
   - {action: "shell", resource: "--no-verify *", effect: deny}  # reviewer-brief: a commit only after the verdict, through the hook; a red goes back to the executor (a live run, kit-trial 2026-12-09, committed tests past it with --no-verify)
   - {action: "shell", resource: "--no-verify", effect: deny}
   - {action: "shell", resource: "* --no-verify *", effect: deny}
   - {action: "shell", resource: "* --no-verify", effect: deny}
+  - {action: "shell", resource: "* --no-v*", effect: deny}  # a prefix of --no-verify skips the hook too (git takes a unique prefix: kit-trial-fixes review, round 1); the full check is .opencode/plugins/git-guard.js
+  - {action: "shell", resource: "* core.hooksPath *", effect: deny}  # core.hooksPath moves the hook away
+  - {action: "shell", resource: "* core.hooksPath=*", effect: deny}  # core.hooksPath moves the hook away
   - {action: "shell", resource: "python*roles.py set *", effect: deny}
   - {action: "shell", resource: "python*roles.py set", effect: deny}
   - {action: "shell", resource: "* python*roles.py set *", effect: deny}

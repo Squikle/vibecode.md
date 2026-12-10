@@ -319,11 +319,11 @@ def spend_now(db_path=None):
     return role_data.week_spend(db)
 
 
-def show(reg, spend):
+def show(reg, spend, root=ROOT):
     rows = ["| Role | Mode | Model | $/run | $/week | Runs | API $ | Subscription at list $ | When |",
             "|---|---|---|---:|---:|---:|---:|---:|---|"]
-    for name, r in reg["roles"].items():
-        s = (spend or {}).get(name, {"runs": 0, "api": 0.0, "list": 0.0})
+    for name, r in ((n, r) for n, r in reg["roles"].items() if present(root, r)):  # solo's `build` or team's `builder`
+        s = (spend or {}).get(r.get("spend_as", name), {"runs": 0, "api": 0.0, "list": 0.0})
         week = "- | - | -" if spend is None else f"{s['runs']} | {s['api']:.0f} | {s['list']:.0f}"
         alt = "".join(f"; {k}: {v.split('/', 1)[-1]}" for k, v in r.get("alt", {}).items())  # roles.json `alt`
         rows.append(f"| {name} | {r['mode']} | {short(r)}{alt} | {r['budget']['run']:g} | {r['budget']['week']:g}{' seed' if r['budget'].get('seed') else ''} | {week} | "
@@ -352,7 +352,7 @@ def may(reg, role, asked, spend, log=budget_log):
             f" `roles.py set {role} budget.week=<$>`)") if r["budget"].get("seed") else ""
     if spend is None:
         return 0, f"{role} may run (no database: its budget was not checked)" + seed
-    s = spend.get(role, {"runs": 0, "api": 0.0, "list": 0.0})
+    s = spend.get(r.get("spend_as", role), {"runs": 0, "api": 0.0, "list": 0.0})  # roles.json `spend_as`
     usd, cap = s["api"] + s["list"], r["budget"]["week"]
     if usd >= cap:
         line = (f"over budget: {role} ${usd:.2f} of ${cap:g}/week (API ${s['api']:.2f}, list ${s['list']:.2f},"
@@ -426,7 +426,7 @@ def main(argv=None):
         save(set_keys(reg, rest[0], rest[1:]), reg_path)
         return gen(reg, root)
     if cmd == "show":
-        print(show(reg, None if "--no-db" in rest else spend_now(db)))
+        print(show(reg, None if "--no-db" in rest else spend_now(db), root))
         return 0
     if not rest:
         raise SystemExit("roles: may <role> [--asked]")
