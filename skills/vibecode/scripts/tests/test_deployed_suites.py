@@ -45,17 +45,18 @@ def run(cmd, cwd, env):
 
 
 def suite_run(cmd, cwd, env):
-    """A suite's exit code (None: past TIMEOUT, then killed with its children), its output so far, its seconds."""
+    """A suite's exit code (None: past TIMEOUT, then killed with its children), its stdout and stderr so far (apart:
+    a test's buffered stdout would land after unittest's `Ran` line), its seconds."""
     start = time.monotonic()
-    p = subprocess.Popen(cmd, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+    p = subprocess.Popen(cmd, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                          encoding="utf-8", errors="replace")
     try:
-        out, _ = p.communicate(timeout=TIMEOUT)
-        return p.returncode, out, time.monotonic() - start
+        out, err = p.communicate(timeout=TIMEOUT)
+        return p.returncode, out, err, time.monotonic() - start
     except subprocess.TimeoutExpired:
         kill(p)
-        out, _ = p.communicate()
-        return None, out, time.monotonic() - start
+        out, err = p.communicate()
+        return None, out, err, time.monotonic() - start
 
 
 class DeployedSuites(unittest.TestCase):
@@ -79,11 +80,11 @@ class DeployedSuites(unittest.TestCase):
             return part, suite_run(py + ["-m", "unittest", "discover", "-v", "-s", t, "-t", t], app, env)
         with concurrent.futures.ThreadPoolExecutor(len(parts)) as pool:
             results = list(pool.map(suite, parts))
-        for part, (code, out, took) in results:
+        for part, (code, out, err, took) in results:
             with self.subTest(part=part):
-                tail = out.strip().splitlines()
-                if code is None:  # slow is not red: only a red it already showed fails it
-                    reds = [line for line in out.splitlines() if RED.search(line)]
+                tail = (out + err).strip().splitlines()
+                if code is None:  # slow is not red: only a red it already showed (unittest's stderr) fails it
+                    reds = [line for line in err.splitlines() if RED.search(line)]
                     self.assertEqual(reds, [], f"red before the {TIMEOUT} s limit:\n" + "\n".join(tail[-40:]))
                     self.skipTest(f"no red in {took:.0f} s, then past the {TIMEOUT} s limit (a loaded machine): "
                                   f"run tools/{part}/tests alone in a deployed tree")
