@@ -50,9 +50,10 @@ class Lane(unittest.TestCase):
         sh(t / "proj", "worktree", "add", "-q", "-b", "b1", str(t / "proj-wt" / "b1"), "main")
         return t, t / "proj-wt" / "b1"
 
-    def lane(self, t, wt, files, gate=0, commit_in=None):
+    def lane(self, t, wt, files, gate=0, commit_in=None, brief=""):
         """The launcher with a fake CLI that writes `files` (paths from `t`) and commits in `commit_in`, and a fake
         gate that exits `gate`; (exit, last line, every argv called)."""
+        (t / "brief.md").write_text(brief, encoding="utf-8")
         seen, usages = [], [USAGE.format(five=0.75, week=0.9)] * 2 + [USAGE.format(five=0.3, week=0.875)]
 
         def call(argv, **kw):
@@ -92,6 +93,17 @@ class Lane(unittest.TestCase):
         self.assertIn("\nagy usage drop: Gemini Models 5h 45.0%, Gemini Models weekly 2.5%\n", report)
         self.assertEqual((out / "transcript-1.jsonl").read_text(encoding="utf-8"), '{"step": 1}\n')
         self.assertTrue((out / "usage-before.json").is_file() and (out / "usage-after.json").is_file())
+        self.assertIn("in at most 40 tool steps", cli[2])  # the model's profile
+        cost = json.loads((out / "cost.json").read_text(encoding="utf-8"))
+        self.assertEqual((cost["model"], cost["effort"], cost["drop"]), ("gemini-4-carbon-high", "medium", {
+            "Gemini Models 5h": 45.0, "Gemini Models weekly": 2.5}))
+
+    def test_a_brief_over_the_models_cap_is_refused_with_its_fix(self):
+        t, wt = self.trees()
+        code, line, seen = self.lane(t, wt, {}, brief="x" * (8 * 1024 + 1))
+        self.assertEqual(code, 2)
+        self.assertIn("over gemini-4-carbon-high's 8 KB cap: split the job, or raise its `brief_kb`", line)
+        self.assertFalse(any(a[1] == "-p" for a in seen))
 
     def test_a_lane_fails_on_a_red_gate_a_missing_message_or_a_write_outside(self):
         inside = {f"proj-wt/b1/{k}": v for k, v in LANE.items()}

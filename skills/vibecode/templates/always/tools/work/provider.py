@@ -20,6 +20,37 @@ PACER = pathlib.Path.home() / ".config" / "opencode" / "plugins" / "pacer" / "pa
 LANE = "python3 -I -X utf8 tools/work/ext_lane.py <id> --worktree <dir> --brief <file>"
 DENY_GIT = ("push", "send-pack", "update-ref", "commit")  # a push without the word; `main`'s ref; the launcher commits
 
+# A profile per model: what a lane on it may take and what a job costs. `steps`: the tool-step budget its prompt
+# names; `brief_kb`: the largest brief the launcher hands it; `compact`: the context fraction at which the CLI
+# compacts, used only where the adapter has a headless key for it (`Adapter.compact`); `effort`: `--effort`;
+# `cost`: measured jobs, points of the 5-hour and weekly windows each used (`usage-before.json`, `usage-after.json`;
+# every lane's own goes to `.work/<id>/cost.json`). `steps` and `brief_kb` are first picks to calibrate from `cost`.
+PROFILE = {"steps": 60, "brief_kb": 16, "compact": None, "effort": None, "cost": []}  # a model with no row
+PROFILES = {
+    "gemini-4-carbon-high": {"steps": 40, "brief_kb": 8, "compact": None, "effort": "medium", "cost": [
+        {"date": "2026-12-10", "job": "one small job, 20 min, at effort high", "5h": 45, "week": 11,
+         "cache_reads": 10_300_000}]},
+    "claude-opus-5-5-high": {"steps": 30, "brief_kb": 8, "compact": None, "effort": None, "cost": [
+        {"date": "2026-12-10", "job": "7.5 min through agy, ended on a 429", "5h": 100, "week": 48,
+         "input": 206_000, "cache_reads": 4_550_000}]},  # Google's whole "Claude and GPT" 5-hour pool
+}
+
+
+def profile(model):
+    return {**PROFILE, **PROFILES.get(model, {})}
+
+
+def profile_line(adapter, model):
+    """`roles.py provider`'s line for the builder's model: its budget, its compaction on this CLI, its cost."""
+    p = profile(model)
+    if adapter is None or not adapter.compact:
+        compact = "no headless key" + (f" ({adapter.compact_source})" if adapter else "")
+    else:
+        compact = f"at {p['compact']:.0%}" if p["compact"] else "the CLI's own"
+    cost = "; ".join(f"{c['job']}: 5h {c['5h']}%, week {c['week']}%" for c in p["cost"]) or "not measured"
+    return (f"roles: {model} profile: {p['steps']} steps, brief up to {p['brief_kb']} KB, compaction {compact}, "
+            f"effort {p['effort'] or 'the CLI default'}; cost {cost}")
+
 
 class Agy:
     """Google Antigravity's CLI, `agy -p` headless. Settings: `{"permissions": {"allow", "deny"}}`, Deny > Ask >
@@ -38,6 +69,8 @@ class Agy:
         r"command(regex:(?i).*\b(rm|Remove-Item|ri|rmdir|rd|del|erase)\b.*(\s-[a-zA-Z]*[rR][a-zA-Z]*|\s-Recurse|\s/[sS])\b.*)",
     ]
     efforts = ("none", "low", "medium", "high", "xhigh", "max")  # `agy --help` 1.5.28
+    compact = False  # no headless compaction key
+    compact_source = "agy: only `/compact`, and a lane runs with `--disable-slash-commands` (docs/settings, 2026-12-10)"
     brain = pathlib.Path.home() / ".gemini" / "antigravity-cli" / "brain"  # <conversation id>/.system_generated/logs/
     allow_cmds = ["command(git)", "command(python)", "command(python3)", "command(node)", "command(npm)", "command(npx)"]
 
@@ -70,9 +103,9 @@ class Agy:
                 "--log-file", str(log)] + (["--effort", effort] if effort else [])
 
     def effort(self, model):
-        """`medium` for a Gemini model (a `high` run took 45% of the 5-hour window per small job, EnIde
-        2026-12-10), else the CLI's own default."""
-        return "medium" if str(model).startswith("gemini-") else None
+        """The model's profile effort; `medium` for a Gemini model with none (a `high` run took 45% of the 5-hour
+        window per small job, EnIde 2026-12-10); else the CLI's own default."""
+        return profile(model)["effort"] or ("medium" if str(model).startswith("gemini-") else None)
 
     def usage(self, exe, call=None):
         """`agy usage --json`'s text, "" when agy can't say."""
@@ -178,6 +211,7 @@ def cmd(reg, rest, save, call=None):
         a = ADAPTERS[prov]
         print(f"roles: builders on {prov} ({model}); a lane starts with {LANE}")
         print(f"roles: {prov} as a model proxy: {'allowed' if a.model_proxy else 'no'} ({a.proxy_source})")
+        print(profile_line(a, model))
     text = limits_text(call)
     if text:
         print(text)
