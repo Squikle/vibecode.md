@@ -1,0 +1,195 @@
+"""`flow.py ready-check` (`ready_check.py`): a report's shape, a hand-numbered decision, the regate a merge of main
+needs, and the quick tests, each the check its merge or gate runs, on scratch repos.
+`python3 -I -X utf8 -m unittest discover -s tools/work/tests`."""
+import importlib.util
+import json
+import os
+import shutil
+import stat
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+WORK = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location("ready_check", WORK / "ready_check.py")
+rc = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(rc)
+
+GOOD = ('From: `rc`; Owner 2026-01-02 19:4x: "check it first"\nRow: none\n\n## rc\n\n'
+        "Try on the board: from `/home/x/proj` run `python3 tools/work/flow.py ready-check rc`\n\n"
+        "| `rc` | one call says what a merge would refuse |\n")
+DEC = "# Decisions\n\n| # | Decision |\n|---|---|\n| 1 | one |\n| 2 | two |\n\n## Rejected, do not try again\n"
+TOKEN = "| " + "DNEW-" + "rc | a token |\n"  # split: no line of this file is a token a merge would number
+CONFIG = {"docs_only": ["docs/*", "*.md"], "ready_tests": [["tests"]]}
+
+
+def rmtree(path: Path) -> None:
+    shutil.rmtree(path, onerror=lambda f, p, e: (os.chmod(p, stat.S_IWRITE), f(p)))
+
+
+class Ready(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(rmtree, self.tmp)
+        self.repo, self.main = self.tmp / "repo", self.tmp / "main"
+        (self.main / ".work" / "rc").mkdir(parents=True)
+        self.repo.mkdir()
+        self.git("init", "-q", "-b", "main")
+        for k, v in (("user.email", "t@example.com"), ("user.name", "t"), ("commit.gpgsign", "false")):
+            self.git("config", k, v)
+        git = rc.git
+        rc.git = lambda *a, check=False: subprocess.run(["git", "-C", str(self.repo), *a], capture_output=True,
+                                                        text=True, encoding="utf-8", check=check)
+        self.addCleanup(setattr, rc, "git", git)
+
+    def git(self, *a) -> str:
+        return subprocess.run(["git", "-C", str(self.repo), *a], capture_output=True, text=True, check=True).stdout.strip()
+
+    def commit(self, files: dict, msg: str) -> str:
+        for rel, text in files.items():
+            (self.repo / rel).parent.mkdir(parents=True, exist_ok=True)
+            (self.repo / rel).write_text(text, encoding="utf-8")
+        self.git("add", "-A")
+        self.git("commit", "-q", "--allow-empty", "-m", msg)
+        return self.git("rev-parse", "HEAD")
+
+    def test_the_report_checks_name_what_a_merge_refuses(self):
+        for report, fails in [
+            (GOOD, set()),
+            (GOOD.replace('`rc`; Owner 2026-01-02', 'Owner, 2026-01-02'), set()),      # a dated quote alone
+            (GOOD.replace('`rc`; Owner 2026-01-02 19:4x: "check it first"', 'Owner (paraphrase)'), {"from"}),
+            ("## rc\n\n" + GOOD, {"from", "row"}),                                    # a title on top
+            (GOOD.replace("Row: none", "Row: 412").replace("| `rc` |", "rc:"), {"row-line"}),
+            (GOOD.replace("Row: none", "Row: 412"), set()),
+            (GOOD.replace("Row: none\n", ""), {"row"}),
+            (GOOD.replace("Try on the board:", "Base `ca4acea`. Try on the board:"), {"try", "try-lines"}),
+            (GOOD + "A `Try on the board:` mid-line in backticks is prose.\n", set()),
+            (GOOD.replace("from `/home/x/proj` run", "run"), {"integrate-try"}),     # RELATIVE TRY
+        ]:
+            with self.subTest(report=report[:60], fails=fails):
+                got = rc.report_checks("rc", report, self.main)
+                self.assertEqual({name for name, why, _ in got if why}, fails, got)
+                self.assertEqual([n for n, *_ in got], ["from", "row", "row-line", "try", "try-lines", "integrate-try"])
+
+    def test_checks_read_the_heads_diff_from_its_base_and_ask_for_their_settings(self):
+        """A head in its base FAILs `diff`; no report FAILs `report`; no tree FAILs `tests`; a config with no
+        `ready_tests` FAILs `tests` with the key to set (a missing setting never passes silently)."""
+        base = self.commit({"tools/ci/ci.json": json.dumps(CONFIG)}, "base")
+        head = self.commit({"src/a.py": "x\n"}, "head")
+        bare = self.commit({"tools/ci/ci.json": "{}"}, "no ready_tests")
+        (self.main / ".work" / "rc" / "report.md").write_text(GOOD, encoding="utf-8")
+        for at, since, tree, fails in [(head, base, None, {"tests"}), (head, head, None, {"diff", "tests"}),
+                                       (bare, base, self.repo, {"tests"})]:
+            with self.subTest(at=at[:7], since=since[:7], tree=tree):
+                got = {name: said for name, said, _ in rc.checks("rc", at, since, tree, self.main)}
+                self.assertEqual({n for n, s in got.items() if s.startswith("FAIL")}, fails, got)
+                self.assertIn("no worktree" if tree is None else "no `ready_tests`", got["tests"])
+        (self.main / ".work" / "rc" / "report.md").unlink()
+        got = {name: said for name, said, _ in rc.checks("rc", head, base, None, self.main)}
+        self.assertTrue(got["report"].startswith("FAIL no "), got)
+
+    def test_the_tree_s_quick_tests_and_its_dirt(self):
+        base = self.commit({"tools/ci/ci.json": json.dumps(CONFIG)}, "base")
+        head = self.commit({"src/a.py": "x\n"}, "head")
+        ran, real = [], rc.run_tests
+        self.addCleanup(setattr, rc, "run_tests", real)
+        for red, dirt, fails in [("", False, set()), ("FAIL: test_x", False, {"tests"}), ("", True, {"tree"})]:
+            with self.subTest(red=red, dirt=dirt):
+                rc.run_tests = lambda tree, args: ran.append(args) or (red, "" if red else "tests 3 tests: OK")
+                if dirt:
+                    (self.repo / "src" / "a.py").write_text("y\n", encoding="utf-8")
+                got = {name: said for name, said, _ in rc.checks("rc", head, base, self.repo, self.main)}
+                self.assertEqual({n for n, s in got.items() if s.startswith("FAIL") and n != "report"}, fails, got)
+        self.assertEqual(ran, [["tests"]] * 3)
+
+    def test_a_hand_numbered_decision_fails(self):
+        """Two lanes wrote one number by hand; the second clashed at its merge: a numbered DECISIONS row the head adds
+        over its fork from main (`git merge-base main <head>`, whatever the base says) fails; `| DNEW-<branch> |`
+        passes, and a row reworded keeps its number."""
+        for lane, main, fails in [
+            (TOKEN, None, ""),
+            ("| 3 | by hand |\n", None, "adds row 3 by hand (its fork's last: 2)"),
+            ("| 2 | again |\n", None, "adds row 2 by hand (its fork's last: 2)"),   # a number main has: a clash
+            ("", None, ""),
+            (TOKEN, "| 3 | main's |\n", ""),  # main merged into the branch: main's 3 is no hand row
+        ]:
+            with self.subTest(lane=lane, main=main):
+                self.tearDown_repo()
+                base = self.commit({"docs/DECISIONS.md": DEC}, "base")
+                self.git("checkout", "-q", "-b", "rc")
+                head = self.commit({"docs/DECISIONS.md": DEC.replace("| 2 | two |\n", "| 2 | two, reworded |\n" + lane)},
+                                   "lane")
+                if main:
+                    self.git("checkout", "-q", "main")
+                    self.commit({"docs/DECISIONS.md": DEC.replace("| 2 | two |\n", "| 2 | two |\n" + main)}, "main's")
+                    self.git("checkout", "-q", "rc")
+                    self.git("merge", "-q", "-X", "theirs", "main", "-m", "merge main")
+                    head = self.git("rev-parse", "HEAD")
+                got = {name: said for name, said, _ in rc.checks("rc", head, base, None, self.main)}
+                self.assertEqual(got["decisions"], f"FAIL docs/DECISIONS.md {fails}" if fails else "PASS", got)
+
+    def tearDown_repo(self):
+        """A fresh repo in place for the next subtest."""
+        rmtree(self.repo)
+        self.repo.mkdir()
+        self.git("init", "-q", "-b", "main")
+        for k, v in (("user.email", "t@example.com"), ("user.name", "t"), ("commit.gpgsign", "false")):
+            self.git("config", k, v)
+
+    def test_ready_check_says_whether_main_since_the_gated_base_needs_a_regate(self):
+        """A gated head merges as is when main since its gate's base (`since` of `.work/ci/<sha8>.json`) touched only
+        `docs_only` files (`tools/ci/ci.json`) the branch's own diff does not touch (a doc both touch shares its
+        budget); else TODO: merge main and regate."""
+        for main_files, mine, gated, said in [
+            (["docs/x.md", "README.md"], ["src/a.py"], True, "PASS main since the gated base"),
+            ([], ["src/a.py"], True, "PASS main since the gated base"),
+            (["src/b.py", "docs/x.md"], ["src/a.py"], True, "TODO main since the gated base"),
+            (["docs/x.md"], ["docs/x.md"], True, "TODO main since the gated base"),
+            (["docs/x.md"], ["src/a.py"], False, "TODO no whole gate of"),
+        ]:
+            with self.subTest(main_files=main_files, mine=mine, gated=gated):
+                self.tearDown_repo()
+                shutil.rmtree(self.main / ".work" / "ci", ignore_errors=True)
+                base = self.commit({"seed.txt": "x\n"}, "base")
+                self.git("checkout", "-q", "-b", "rc")
+                head = self.commit({"src/a.py": "x\n"}, "lane")
+                self.git("checkout", "-q", "main")
+                self.commit({f: "x\n" for f in main_files}, "main moves")
+                if gated:
+                    (self.main / ".work" / "ci").mkdir(parents=True)
+                    (self.main / ".work" / "ci" / f"{head[:8]}.json").write_text(json.dumps({"since": base}),
+                                                                                 encoding="utf-8")
+                got = rc.regate(head, self.main, mine, CONFIG["docs_only"])
+                self.assertTrue(got.startswith(said), got)
+                self.assertEqual("no regate needed" in got, got.startswith("PASS"), got)
+                self.assertEqual("merge main and regate" in got, said.startswith("TODO main"), got)
+
+    def test_the_command_prints_each_check_and_exits_by_them(self):
+        """`flow.py ready-check <id>`: one line per check, a fix under each FAIL, the last line its verdict."""
+        self.commit({"tools/ci/ci.json": json.dumps(CONFIG)}, "base")
+        self.git("checkout", "-q", "-b", "rc")
+        self.commit({"src/a.py": "x\n"}, "head")
+        self.git("checkout", "-q", "main")
+        root = rc.ROOT
+        rc.ROOT = self.repo
+        self.addCleanup(setattr, rc, "ROOT", root)
+        (self.repo / ".work" / "rc").mkdir(parents=True)
+        (self.repo / ".work" / "rc" / "report.md").write_text(GOOD, encoding="utf-8")
+        out = subprocess.run(["git", "--version"], capture_output=True, text=True).stdout  # git is there
+        self.assertTrue(out)
+        import contextlib
+        import io
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
+            code = rc.main(["rc"])
+        lines = buf.getvalue().splitlines()
+        self.assertEqual(code, 1, lines)  # no worktree at the head: `tests` FAILs
+        self.assertTrue(lines[0].startswith("READY-CHECK rc head="), lines)
+        self.assertTrue(any(line.startswith("FAIL tests") for line in lines), lines)
+        self.assertTrue(lines[-1].startswith("READY-CHECK rc FAIL 1"), lines)
+        self.assertEqual(rc.main(["--nope"]), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

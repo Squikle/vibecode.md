@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The coordinator's watchdog: zero LLM, prints `OK hh:mm` or one `WATCH[key]: ...` line per problem. Exit 0 (2 on a
 usage error). Run it beside each beat, or from any scheduler every 5 min; it reads `.work` and the opencode database
-and writes only `.work/watch/ack.json` (`ack`).
+and writes only `.work/watch/ack.json` (`ack`), `watch/ready-quiet.json` (`ready.py`) and its own beat.
 
 python3 -I -X utf8 tools/work/coord-watch.py [--parent ses_...] [--work <main tree>/.work]
 python3 -I -X utf8 tools/work/coord-watch.py ack <key> <HH:MM|+90m|+2h|+1d|YYYY-MM-DDTHH:MM|off> ["<why>"]
@@ -16,6 +16,22 @@ Problems (each one a lane that sat unseen for hours):
 - parked-<item>: an item set aside in `.work/watch/parked.json` ([{"item", "why", "due": "2026-01-02T09:00"}]) past due
 - unshipped:     main ahead of origin/main, its oldest unpushed first-parent commit UNSHIPPED_MIN old or more
 - worktrees:     over TREES_MAX worktrees
+- off-<name>:    a heartbeat stale or missing (`alive.py`): each job of `tools/jobs/jobs.json` this checkout runs,
+                 and each system of the optional `tools/work/critical.json`;
+                 this watchdog's own beat, `watch/alive/watchdog`, is written after its lines
+- guards-owed-<N>: N owed guards of the lessons not shown built on main (`guards_owed.py`)
+- python-stub:   the first `python` on PATH is a store stub (`python_stub.py`; `main` only: tests never run it)
+- ready-<batch>: its newest report READY FOR REVIEW READY_MIN, unreviewed, no reviewer live; ready-shape-<batch>:
+                 a newest report with no READY line whose lane ended (`ready.py`, state `watch/ready-quiet.json`)
+- unrouted-<batch>: a review's verdict no line of `.work/coordinator-log.md` routed (`ready.unrouted`)
+- cause-<batch>: a READY report whose merge `integrate.py` would refuse NO CAUSE (`ready.causeless`)
+- ready-try-<batch>, ready-base-<batch>: a READY report `integrate.py` would refuse (its Try, its HANDOVER row), or
+                 whose `base=` is not its merge-base with main (`ready.refused`)
+- main-dirty, pins-stale-<N>: the main tree changed with no merge running; open pins a log line or a merge may have
+                 settled (`tree_watch.py`, `news_pins.py`)
+- hold-, lock-hog-, gate-slot<k>, wait-, idle-: a lock held long, a gate slot hung, a gate part that waits
+                 (`lock_watch.py`); vault: `.work/vault-alert.json` (a vault conflict or miss, `tools/vault`)
+- backlog-stale-<N>: N BACKLOG rows `needs grooming` now and 7 days ago (`backlog_stale.py`)
 `ack` quiets a known key until a time (`off` drops it); a note instead of a time quiets it for good.
 """
 from __future__ import annotations
@@ -42,12 +58,17 @@ USAGE = ("usage: coord-watch.py [--parent ses_<id>] [--work <main tree>/.work]\n
          "       coord-watch.py ack <key> <HH:MM|+90m|+2h|+1d|YYYY-MM-DDTHH:MM|off> [\"<why>\"]")
 
 
-def beat():
-    """`coord-beat.py`, beside this file: the main tree's `.work`, the children, the parked gates."""
-    spec = importlib.util.spec_from_file_location("coord_beat", HERE / "coord-beat.py")
+def tool(name: str, file: str | None = None):
+    """A tool beside this file, by its module name (`file`: its file name when that differs)."""
+    spec = importlib.util.spec_from_file_location(name, HERE / (file or f"{name}.py"))
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
+
+
+def beat():
+    """`coord-beat.py`: the main tree's `.work`, the children, the parked gates."""
+    return tool("coord_beat", "coord-beat.py")
 
 
 # --- ack -----------------------------------------------------------------------------------------------------------
@@ -137,12 +158,16 @@ def parked_sessions(work: Path) -> set[str]:
     return out
 
 
-def problems(work: Path, parent, now: float, kids=None, ahead=None) -> list[str]:
-    """The WATCH lines. `kids`: the children's rows (None: unread); `ahead`: main's lead on origin/main (`ahead()`)."""
+def problems(work: Path, parent, now: float, kids=None, ahead=None, merged=None, asks=None, again=None) -> list[str]:
+    """The WATCH lines. `kids`: the children's rows (None: unread); `ahead`: main's lead on origin/main (`ahead()`);
+    `merged(rev)`: the sha or `refs/heads/<batch>` is in main (`ready.in_main`; None: never); `asks(ids)`: {id: the
+    batches whose report those children touched} (`ready.reports`; None: none); `again()`: a wait before a free lock
+    is called idle (`lock_watch.watch`; None: none)."""
     hm = lambda t: time.strftime("%H:%M", time.localtime(t))
     mins = lambda t: int((now - t) // 60)
     stamp = time.strftime("%Y-%m-%dT%H:%M", time.localtime(now))
-    probs = []
+    name = lambda line: (re.match(r"ALERT critical off: ([\w.-]+),", line) or [0, "registry"])[1]
+    probs = [f"WATCH[off-{name(line)}]: {line}" for line in tool("alive").alerts(work, now, skip=("watchdog",))]
     try:
         expect = json.loads((work / "watch" / "expect.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -191,6 +216,19 @@ def problems(work: Path, parent, now: float, kids=None, ahead=None) -> list[str]
     trees = 1 + sum(1 for _ in linked.iterdir()) if linked.is_dir() else 0
     if trees > TREES_MAX:
         probs.append(f"WATCH[worktrees]: {trees} worktrees (> {TREES_MAX}): `lane.py remove` the merged clean ones")
+    ready, merged = tool("ready"), merged or (lambda rev: False)
+    parked = parked_sessions(work) if parent else set()
+    ids = ready.live_ids(kids or [], parked)
+    probs += ready.lines(work, now, ready.live(kids or [], parked), merged,
+                         lambda: list((asks or (lambda sids: {}))(ids).values()),
+                         sure=bool(parent) and kids is not None)  # no children read: a seen quiet holds
+    probs += ready.unrouted(work, now, merged) + ready.causeless(work, now, merged)
+    probs += ready.refused(work, now, merged)
+    probs += tool("guards_owed").watch(work) + tool("tree_watch").watch(work, now)  # main's, a few git calls each
+    probs += tool("lock_watch").watch(work, now, beat().waits(work / "ci", now * 1000), again)
+    probs += tool("backlog_stale").watch(work.parent, now)
+    if (work / "vault-alert.json").exists():
+        probs.append("WATCH[vault]: .work/vault-alert.json exists (a vault conflict or miss): `tools/vault/README.md`")
     return quieted(work, now, probs)
 
 
@@ -221,8 +259,13 @@ def main(argv: list[str]) -> int:
             return 2
     work = Path(opts["--work"]) if "--work" in opts else beat().main_work()
     parent = opts.get("--parent") or beat().coordinator_id(work)
-    probs = problems(work, parent, now, kids=kids(parent) if parent else [], ahead=ahead(work.parent))
+    ready = tool("ready")
+    probs = problems(work, parent, now, kids=kids(parent) if parent else [], ahead=ahead(work.parent),
+                     merged=lambda rev: ready.in_main(work.parent, rev),
+                     asks=lambda sids: ready.reports(beat().opencode_db(), sids), again=lambda: time.sleep(20))
+    probs += quieted(work, now, tool("python_stub").lines())  # this machine's: not in `problems`
     print("\n".join(probs) if probs else f"OK {time.strftime('%H:%M', time.localtime(now))}")
+    tool("alive").beat(work, "watchdog")  # after its lines: a run that crashes before them never beats
     return 0
 
 
