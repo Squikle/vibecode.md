@@ -135,6 +135,10 @@ class Dry(unittest.TestCase):
                      "| model lines `roles.py set` missed (the trial set them) | commands/builder: model: {{M_BUILDER}} |", "| hidden files in the trial | none (checked",
                      "| coordinator | 1 | 1.250 | db |", "| product | 1 | 0.250 | db |", "| build | 1 | 0.000 | unknown |", "| no git init | sessions/01.md:3 |"):
             self.assertIn(line, report)
+        # OpenCode leaves a default-agent session's agent empty; its transcript still needs a file name every OS takes
+        self.assertEqual([p.name[:8] for p in sorted((root / "judge/sessions").iterdir())],
+                         ["01-coord", "02-produ", "03-build"])
+        self.assertEqual(json.loads((root / "trial-state.json").read_text(encoding="utf-8"))["asks_merged"], 4)
         self.assertEqual(trial.hidden_copies(root / "project", root / "home"), [])
         self.assertTrue((root / "judge/sessions").is_dir() and (root / "judge/acceptance.json").is_file())
 
