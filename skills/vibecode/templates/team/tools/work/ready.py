@@ -233,13 +233,13 @@ def causeless(work: Path, now: float, merged) -> list[str]:
     """The `WATCH[cause-...]` lines: from its READY line on (no READY_MIN), a batch's newest report up to READY_H old
     whose merge `integrate.py` would refuse `NO CAUSE`: no `docs/specs/[done/]<batch>.md` at the line's `head=` (else
     its branch) and no `report_cause`; quiet once merged (`merged`, as `lines`)."""
-    out = []
+    c, out = _cause(), []  # outside the try: a missing cause.py fails the run, never reads as no alarm
     for folder in sorted({p.parent for p in work.glob("*/report*.md")}):
         report, batch = newest(folder, "report"), folder.name
         try:
             if not 0 <= now - report.stat().st_mtime <= READY_H * 3600:
                 continue
-            text = _cause().read(report)
+            text = c.read(report)
         except OSError:
             continue
         said = ready_line(text)
@@ -255,7 +255,7 @@ def causeless(work: Path, now: float, merged) -> list[str]:
             pass
         if done(batch, said[0], merged, text):
             continue
-        line = _cause().FROM_LINE.search(text)
+        line = c.FROM_LINE.search(text)
         out.append(f"WATCH[cause-{batch}]: {report} is READY and its merge would say NO CAUSE: no docs/specs/{batch}.md at "
                    f"{rev[:12]}, and {'its From: line names' if line else 'no From: line names'} no ref integrate.py "
                    "takes (a `batch-id`, a `docs/...md` path, a red test, the owner's dated quote; `cause.REF`, not an "
@@ -310,7 +310,7 @@ def lines(work: Path, now: float, titles: list[str], merged, touched=lambda: [],
     (`refs/heads/<batch>`) is in main (`in_main`); `touched()`: the batches whose report a live child wrote or read
     (`reports`), asked once, only for a report with no READY line. `sure`: the children were read (a run with none, no
     `--parent` or a db error, would see every quiet as gone); a run that is not keeps a seen quiet."""
-    out, texts, state = [], None, {}
+    c, out, texts, state = _cause(), [], None, {}  # outside the try: a missing cause.py fails, never mutes every alarm
     try:
         was = json.loads((work / QUIET).read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -323,9 +323,9 @@ def lines(work: Path, now: float, titles: list[str], merged, touched=lambda: [],
             age = (now - t) / 60
             if not READY_MIN <= age <= READY_H * 60:
                 continue
-            said = ready_line(text := _cause().read(report))
+            said = ready_line(text := c.read(report))
             review = newest(folder, "review")
-            judged = _cause().read(review) if review else ""
+            judged = c.read(review) if review else ""
             verdict = VERDICT.search(judged)  # its head=, else the `Reviewed:` line's
             judged = verdict[0] + (f" head={r[1]}" if (r := REVIEWED.search(judged)) else "") if verdict else ""
             seen = covers(work.parent, said[0] if said else "", judged)

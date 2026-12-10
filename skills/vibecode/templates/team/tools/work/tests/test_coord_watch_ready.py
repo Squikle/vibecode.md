@@ -11,6 +11,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import kit_tree
 
@@ -230,6 +231,16 @@ class Ready(unittest.TestCase):
                 self.assertEqual(run(30, "ses_c", []), ["ready-shape-feat-a"])  # gone: 15 min from now
                 (self.work / "watch" / "ready-quiet.json").write_text("[]", encoding="utf-8")
                 self.assertEqual(ready.lines(self.work, NOW + 35 * 60, [], lambda rev: False), [])
+
+    def test_a_missing_cause_py_fails_loudly(self):
+        """Every READY alarm reads its report through `cause.py`: without it the run fails, never reads as quiet."""
+        write(self.work / "feat-a" / "report.md", READY, 60)  # in both windows: the read is reached
+        empty = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, empty, True)
+        for name, call in (("lines", lambda: ready.lines(self.work, NOW, [], lambda rev: False)),
+                           ("causeless", lambda: ready.causeless(self.work, NOW, lambda rev: False))):
+            with self.subTest(name), mock.patch.object(ready, "HERE", empty), self.assertRaises(FileNotFoundError):
+                call()
 
     def test_a_report_named_only_in_a_tool_s_output_is_not_touched(self):
         db = self.work / "opencode.db"
