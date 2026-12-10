@@ -28,6 +28,9 @@ Problems (each one a lane that sat unseen for hours):
                  whose `base=` is not its merge-base with main (`ready.refused`)
 - main-dirty, pins-stale-<N>: the main tree changed with no merge running; open pins a log line or a merge may have
                  settled (`tree_watch.py`, `news_pins.py`)
+- hold-, lock-hog-, gate-slot<k>, wait-, idle-: a lock held long, a gate slot hung, a gate part that waits
+                 (`lock_watch.py`); vault: `.work/vault-alert.json` (a vault conflict or miss, `tools/vault`)
+- backlog-stale-<N>: N BACKLOG rows `needs grooming` now and 7 days ago (`backlog_stale.py`)
 `ack` quiets a known key until a time (`off` drops it); a note instead of a time quiets it for good.
 """
 from __future__ import annotations
@@ -154,10 +157,11 @@ def parked_sessions(work: Path) -> set[str]:
     return out
 
 
-def problems(work: Path, parent, now: float, kids=None, ahead=None, merged=None, asks=None) -> list[str]:
+def problems(work: Path, parent, now: float, kids=None, ahead=None, merged=None, asks=None, again=None) -> list[str]:
     """The WATCH lines. `kids`: the children's rows (None: unread); `ahead`: main's lead on origin/main (`ahead()`);
     `merged(rev)`: the sha or `refs/heads/<batch>` is in main (`ready.in_main`; None: never); `asks(ids)`: {id: the
-    batches whose report those children touched} (`ready.reports`; None: none)."""
+    batches whose report those children touched} (`ready.reports`; None: none); `again()`: a wait before a free lock
+    is called idle (`lock_watch.watch`; None: none)."""
     hm = lambda t: time.strftime("%H:%M", time.localtime(t))
     mins = lambda t: int((now - t) // 60)
     stamp = time.strftime("%Y-%m-%dT%H:%M", time.localtime(now))
@@ -220,6 +224,10 @@ def problems(work: Path, parent, now: float, kids=None, ahead=None, merged=None,
     probs += ready.unrouted(work, now, merged) + ready.causeless(work, now, merged)
     probs += ready.refused(work, now, merged)
     probs += tool("guards_owed").watch(work) + tool("tree_watch").watch(work, now)  # main's, a few git calls each
+    probs += tool("lock_watch").watch(work, now, beat().waits(work / "ci", now * 1000), again)
+    probs += tool("backlog_stale").watch(work.parent, now)
+    if (work / "vault-alert.json").exists():
+        probs.append("WATCH[vault]: .work/vault-alert.json exists (a vault conflict or miss): `tools/vault/README.md`")
     return quieted(work, now, probs)
 
 
@@ -253,7 +261,7 @@ def main(argv: list[str]) -> int:
     ready = tool("ready")
     probs = problems(work, parent, now, kids=kids(parent) if parent else [], ahead=ahead(work.parent),
                      merged=lambda rev: ready.in_main(work.parent, rev),
-                     asks=lambda sids: ready.reports(beat().opencode_db(), sids))
+                     asks=lambda sids: ready.reports(beat().opencode_db(), sids), again=lambda: time.sleep(20))
     probs += quieted(work, now, tool("python_stub").lines())  # this machine's: not in `problems`
     print("\n".join(probs) if probs else f"OK {time.strftime('%H:%M', time.localtime(now))}")
     tool("alive").beat(work, "watchdog")  # after its lines: a run that crashes before them never beats
