@@ -15,7 +15,9 @@ ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
 import jobs  # noqa: E402
 
-MAN = {**jobs.load(), "prefix": "demo:"}  # the template's `{{PROJECT}}:`, as deploy.py fills it
+UNFILLED = "{{" + "PROJECT}}:"  # built at run time: deploy.py fills a literal marker in this file too
+TEMPLATE = ROOT.name == "always" and (ROOT.parent / "team").is_dir()  # the kit's own copy: jobs.json unfilled
+MAN = {**jobs.load(), "prefix": "demo:"}  # the template's prefix (`UNFILLED`), filled as deploy.py fills it
 PRE = MAN["prefix"]
 TEL = PRE + "role-telemetry"
 HERE_JOBS = [j for j in MAN["jobs"] if (ROOT / j["run"][0]).is_file()]  # coord-audit, flow-mine: the team group's
@@ -108,14 +110,18 @@ class Jobs(unittest.TestCase):
                 self.assertEqual([ln.rsplit(" ", 1)[1] for ln in out.splitlines() if ln.startswith("first run: ")], new)
 
     def test_sync_refuses_the_unfilled_prefix_with_the_fix(self):
-        """The template's `{{PROJECT}}:` would name every automation `{{PROJECT}}:<job>`: sync says what to set."""
-        man = jobs.load()
-        self.assertEqual(man["prefix"], "{{PROJECT}}:")
+        """The template's `UNFILLED` prefix would name every automation `UNFILLED<job>`: sync says what to set."""
         patch, calls = fake_server([])
         with patch, self.assertRaises(SystemExit) as e:
-            jobs.sync(man, False, self.tmp)
+            jobs.sync({**jobs.load(), "prefix": UNFILLED}, False, self.tmp)
         self.assertIn("set it to your project's name", str(e.exception))
         self.assertEqual(calls, [])
+
+    @unittest.skipUnless(TEMPLATE, "a project's jobs.json holds its own prefix, filled or renamed")
+    def test_the_template_ships_the_unfilled_prefix(self):
+        """A fixed prefix would be every project's: sync deletes by prefix, so two projects would delete each
+        other's jobs, and the refusal above would never fire."""
+        self.assertEqual(jobs.load()["prefix"], UNFILLED)
 
     def test_a_refused_create_deletes_nothing(self):
         """The old jobs go only after every new one exists, so a refused create (a permission miss) keeps them."""
