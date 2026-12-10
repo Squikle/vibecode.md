@@ -16,6 +16,25 @@ def config_home() -> pathlib.Path:
     return pathlib.Path(os.environ.get("XDG_CONFIG_HOME") or pathlib.Path.home() / ".config") / "opencode"
 
 
+def real_home() -> pathlib.Path:
+    """The account's own profile folder, from the OS, never from HOME or USERPROFILE (a test sets those)."""
+    if os.name == "nt":
+        import ctypes
+        buf = ctypes.create_unicode_buffer(260)
+        if ctypes.windll.shell32.SHGetFolderPathW(None, 0x28, None, 0, buf) == 0:  # CSIDL_PROFILE
+            return pathlib.Path(buf.value)
+        return pathlib.Path.home()
+    import pwd
+    return pathlib.Path(pwd.getpwuid(os.getuid()).pw_dir)
+
+
+def in_real_config(home: pathlib.Path) -> bool:
+    """True when `home` is under the account's own `.config`: lesson 677 (2026-12-09), a reviewer's isolated run set
+    only XDG_DATA_HOME, and `--global` wrote `tui-plugins/ctxpick` into the owner's real config."""
+    real = os.path.normcase(str((real_home() / ".config").resolve()))
+    return os.path.normcase(str(home.resolve())).startswith(real + os.sep) or os.path.normcase(str(home.resolve())) == real
+
+
 def version_of(skill: pathlib.Path) -> str:
     v = skill / "VERSION"
     return v.read_text(encoding="utf-8").strip() if v.is_file() else f"before {FIRST_VERSION}"
@@ -61,10 +80,15 @@ def install(args: list) -> int:
 
 
 def install_global(args: list) -> int:
-    if any(x != "--force" for x in args) or len(args) > 1:
-        print("usage: deploy.py --global [--force]", file=sys.stderr)
+    if any(x not in ("--force", "--real-home") for x in args) or len(set(args)) != len(args):
+        print("usage: deploy.py --global [--force] [--real-home]", file=sys.stderr)
         return 2
-    force, kit, home = bool(args), base / "opencode-global", config_home()
+    force, kit, home = "--force" in args, base / "opencode-global", config_home()
+    if in_real_config(home) and "--real-home" not in args:
+        print(f"refused: {home.as_posix()} is your account's own OpenCode config; a test or a trial sets"
+              " XDG_CONFIG_HOME (or HOME and USERPROFILE) to a scratch folder. Installing for real: add --real-home",
+              file=sys.stderr)
+        return 2
     done, kept, tui = [], [], []
     for sub in ("agents", "plugins", "tui-plugins", "scripts"):
         for src in sorted((kit / sub).iterdir()) if (kit / sub).is_dir() else []:

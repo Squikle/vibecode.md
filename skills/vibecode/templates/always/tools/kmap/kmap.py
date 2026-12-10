@@ -20,15 +20,16 @@
 `kmap.py list <area|module|folder> [--kind file|spec|test|symbol] [--group] [--level 0|1]`: "what is in X": every
   member, unranked and never cut, by sub-folder or module with `--group`, one-liners at level 1, names only past 150.
 `kmap.py near "<words>"`: the closest names. `kmap.py path <a> <b>`: how two things connect, or that they don't.
-`kmap.py impact <topic>`: what links to it (importers, tests, specs, decisions, modules).
+`kmap.py impact <topic>`: what links to it (importers, tests, specs, decisions, modules, features).
 `kmap.py miss <topic> <what I found> [--why "<my words>"]`: a link the map lacked, as a `self-report` candidate
   (weak: it becomes a link only with a mechanical source behind the same pair, or the architect's yes).
 `kmap.py check`: red on a dangling id or a bad type in a curated link, a module seed that matches nothing, a failed
-  golden query (`docs/kmap/golden.md`); hubs, binds to missing files and open specs in no module are warnings. Exit 1
-  on red.
+  golden query (`docs/kmap/golden.md`); hubs, binds to missing files, open specs that name no code file or sit in no
+  module, a built spec id in two H1s are warnings. Exit 1 on red.
 `kmap.py recall <sha> [--batch id] [--k 20] [--log]`: the map at the merge's first parent (built from that tree, no
-  checkout) against the code files the merge changed: one `RECALL batch= sha= k= recall= precision= new= missed=` line
-  and a `MERGES:` line (`merge-log.py` adds it to the entry); `--log` appends `<cache>/recall.jsonl` and the merge's
+  checkout) against the code files the merge changed: one `RECALL batch= sha= k= recall_old= recall= precision= new=
+  missed=` line (`recall_old` over the files that existed at the parent, `recall` over old + new; only new files: not
+  measured) and a `MERGES:` line (`merge-log.py` adds it to the entry); `--log` appends `<cache>/recall.jsonl` and the merge's
   candidates. `--replay N`: the last N merges with a spec, each at its parent, and the baseline's means and medians.
 `kmap.py candidates [--top N] [--review] [--accept <ids>] [--reject <ids>]`: the miss candidates of `<cache>/candidates.jsonl`
   by pair and score; 3 independent mechanical evidences, or a self-report and one mechanical, make a `found` link
@@ -44,7 +45,7 @@ checkout's `.work/kmap/`) and `--no-git` (build from the files alone, as the gat
 Sources, read from the worktree as it is: specs (`docs/specs/**`: the `Depends on:`, `Same files as:` and `Links:`
 header lines, the ids in the H1, backticked paths and ids, "decision 12"), `docs/BACKLOG.md` rows (status, `Waits for`,
 the `Spec` column), `docs/DECISIONS.md` rows (the last column binds files and specs; "amends 12"; `→ 12`),
-`docs/MERGES.md` entries (merged ids; their commit's files), `docs/QUESTIONS.md` rows
+ROADMAP's plain view (features), `docs/MERGES.md` entries (merged ids; their commit's files), `docs/QUESTIONS.md` rows
 that name a spec or a file, the tables of `docs/ARCHITECTURE.md` and `docs/architecture/*.md` (an area maps its files),
 `docs/kmap/modules.md` (declared modules and their seeds: ids, paths, globs, `spec:` globs), code (TS/JS relative
 imports, Python imports by `ast`, tests by name and import), and git's first-parent history. Exit 0 an answer, 2 bad

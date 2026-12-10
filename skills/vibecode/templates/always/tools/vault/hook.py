@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """The vault rebuilds when `main` moves: git hooks that run vaultify. Stdlib only (Windows and macOS).
 
-python3 -I tools/vault/hook.py install [--vault <dir>] [--python <exe>]   (once per clone; every worktree shares the hooks)
-python3 -I tools/vault/hook.py remove | print
+python3 -I -X utf8 tools/vault/hook.py install [--vault <dir>] [--python <exe>]   (once per clone; every worktree shares the hooks)
+python3 -I -X utf8 tools/vault/hook.py remove | print
 
 `install` writes `post-merge` and `post-commit` (POSIX sh, marked `vaultify-git-hook`) into `git rev-parse --git-path hooks`,
 so `core.hooksPath` is honoured. post-merge fires on a merge, a `pull`, a `merge --ff-only`; post-commit on a merge finished
 by `git commit` after a conflict and on the merge-log commit. Each acts only when the worktree's branch is `main`, and runs
 the tree's own `tools/vault/hook.py run`: `vaultify --rev HEAD --if-changed` (the commit that just landed), one line per run
-in `<vault>/../vault-hook.log` (a miss's details indented under it), one line on git's stderr only on a miss or an error, exit 0 always.
+in `<vault>/../vault-hook.log` (a miss's details indented under it), one line on git's stderr only on a miss, a dangling
+link or an error, exit 0 always.
 Then the app follows: `tools/ci/autodeploy.py kick` (a detached redeploy, opt-in per machine; see that file).
 A hook that is not ours is moved to `<name>.vault-chained` and run first, with git's arguments; its exit code is kept.
 When that slot is taken the install refuses and changes nothing. `remove` deletes ours and puts the chained one back.
@@ -65,18 +66,19 @@ def where(repo, vault):
     return hooks.resolve(), Path(vault).resolve() if vault else (common.parent / ".work" / "vault").resolve()
 
 
-def ours(p):
-    return p.is_file() and MARK.encode() in p.read_bytes()[:400]
+def ours(p, mark=MARK):
+    return p.is_file() and mark.encode() in p.read_bytes()[:400]
 
 
-def plan(hooks):
-    """Per hook: (what is there, what install does): install, rewrite, chain, or refuse."""
+def plan(hooks, names=NAMES, mark=MARK):
+    """Per hook: (what is there, what install does): install, rewrite, chain, or refuse. Another hook tool plans
+    its own hooks (`names`) by its own `mark`."""
     out = {}
-    for n in NAMES:
+    for n in names:
         p, c = hooks / n, hooks / (n + CHAIN)
         if not p.exists():
             out[n] = ("missing", "install")
-        elif ours(p):
+        elif ours(p, mark):
             out[n] = ("ours", "rewrite") if not c.exists() else ("ours, chained to " + c.name, "rewrite")
         elif c.exists():
             out[n] = ("not ours, and " + c.name + " is taken", "refuse")
@@ -152,18 +154,19 @@ def run(a):
         with redirect_stdout(out), redirect_stderr(err):
             vaultify.main(["--repo", ".", "--rev", "HEAD", "--vault", str(vault), "--if-changed"])
         res = json.loads(out.getvalue().strip().splitlines()[-1])
-        bad, clash = res.get("misses", 0), res.get("conflicts", 0)
+        bad, clash = res.get("misses", 0) + res.get("dangling", 0), res.get("conflicts", 0)
         word = "skip" if res.get("skipped") else "conflict" if clash else "miss" if bad else "ok"
         lines = [f"{stamp} {a.name} {res['rev']} {word} " + " ".join(f"{k}={res[k]}" for k in (
-            "written", "merged", "conflicts", "deleted", "misses", "seconds") if k in res)
+            "written", "merged", "conflicts", "deleted", "misses", "dangling", "seconds") if k in res)
             + (f" mesh={res['mesh']['written']}/{res['mesh']['seconds']}s" if isinstance(res.get("mesh"), dict)
                else f" mesh={str(res['mesh'])[:60]}" if res.get("mesh") else "")]
         lines += ["  " + l for l in err.getvalue().splitlines()]
         if clash:                                           # your edits kept, the new docs parked: the coordinator sees it
             say = (f"vault: {clash} conflict{'s' if clash != 1 else ''} (your edits kept, the new docs in "
-                   f"{vault / '.vaultify' / 'conflicts'}), {bad} miss: see {vault.parent / 'vault-alert.json'}")
+                   f"{vault / '.vaultify' / 'conflicts'}), {res.get('misses', 0)} miss: see {vault.parent / 'vault-alert.json'}")
         elif bad:
-            say = f"vault: {res.get('misses', 0)} miss: see {log} (the librarian fixes the doc row or vaultify)"
+            say = (f"vault: {res.get('misses', 0)} miss, {res.get('dangling', 0)} dangling: see {log} (the librarian fixes the "
+                   "doc row or vaultify)")
     except BaseException as e:                              # SystemExit from git included: a hook never fails git
         if isinstance(e, KeyboardInterrupt):
             return 0
@@ -176,24 +179,23 @@ def run(a):
         say = (say or "vault: ok") + f" (no log: {e})"
     if say:
         print(say, file=sys.stderr)
-    deploy()
+    follow("autodeploy", "deploy")
     return 0
 
 
-def deploy():
-    """The app follows main: the tree's own `tools/ci/autodeploy.py` kick (opt-in per machine there; it returns at
-    once). A tree without it does nothing; an error is one stderr line, never a failed git."""
-    t = HERE.parent / "ci" / "autodeploy.py"
+def follow(module, word):
+    """What follows main: the tree's own `tools/ci/<module>.py` kick (autodeploy: the app). Each is opt-in per machine
+    there and returns at once. A tree without it does nothing; an error is one stderr line, never a failed git."""
+    t = HERE.parent / "ci" / f"{module}.py"
     if not t.is_file():
         return
     try:
         if str(t.parent) not in sys.path:
             sys.path.insert(0, str(t.parent))
-        import autodeploy
-        autodeploy.kick()
+        __import__(module).kick()
     except BaseException as e:                              # SystemExit included: a hook never fails git
         if not isinstance(e, KeyboardInterrupt):
-            print(f"deploy: error {type(e).__name__}: {str(e)[:120]}", file=sys.stderr)
+            print(f"{word}: error {type(e).__name__}: {str(e)[:120]}", file=sys.stderr)
 
 
 def main(argv=None):

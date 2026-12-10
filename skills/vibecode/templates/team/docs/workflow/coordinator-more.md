@@ -16,7 +16,7 @@ The details behind `coordinator.md`'s pointers: read a section once when one poi
 - **The rowless path:** a docs or tools pass with no rows, report or `NEW` decision whose head already holds `origin/main` skips `integrate.py`: `gate.py run <head>` → `git merge --ff-only <head>` in the main worktree → `gate.py ship <head>`. An ff that refuses has changed nothing: stop, never `reset`.
 - **One integrator on the main worktree at a time;** a new one only after the last retired; you don't merge while one holds it.
 - **A chain merges as one;** so does a stacked pair where the first alone is red: back to back, one ship after both.
-- **Decision numbers:** `integrate.py` numbers only `NEW` rows; a lane that numbered its own can clash with main's. Before the merge, check `docs/DECISIONS.md` for a repeat; renumber the lane's, commit messages too.
+- **Decision numbers:** `integrate.py` numbers only `DNEW-<branch>` tokens and `NEW` rows; a lane that numbered its own can clash with main's. Before the merge, check `docs/DECISIONS.md` for a repeat; renumber the lane's, commit messages too.
 - **A clean merge-tree is no semantic check:** grep what main added since the lane was cut for new cases of its pattern; a source-scan unit test holds them all.
 - **A report's shas are the merged ones:** after a rebase, a rollback commit it names gets its new sha.
 - **A row built in several lanes** merges lane by lane, `--batch <row>-a`, `<row>-b`, ...; only the last lane merges as `<row>`, so ship checks its ROADMAP mark only then.

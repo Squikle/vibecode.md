@@ -10,11 +10,19 @@ python3 -I -X utf8 tools/work/flow.py <verb> ...
   prompt lane|review|integrate|resume <id> [sha] [--focus "<text>"]
                                        the spawn prompt from `tools/work/flow-templates/<kind>.md` and the facts of git
                                        and `.work`; a fact not found prints as `<fill: ...>` and is named on stderr
+  prompt <ses_id> [--warm "<why>"]     a follow-up to that session: RUNNING, WARM, or COLD (idle over 60 min) and the
+                                       fresh prompt, exit 1; --warm sends anyway, logged: `cold.py`
   broadcast "<msg>"                    one prompt per live lane (the coordinator's children, `coord-beat.py`: busy,
                                        quiet under STEP_H, or its branch's gate live), from
                                        `flow-templates/broadcast.md`: a change to how lanes gate, wait or lock reaches
                                        every live lane the same turn
-Exit 0; 1 a prompt with a fact to fill or no in-flight branch; 2 usage.
+  sessions [--clean] [--restore <id>]  the coordinator's children RUNNING/WAITING/KEEP/WARM/DONE; --clean archives the
+                                       DONE: `sessions.py`
+  prune [--yes] [--keep a,b] [--all]   worktrees REMOVE (merged, clean, not live) / LIST (stale, dirty): `prune.py`
+  backlog-stale [--days N]             BACKLOG rows `needs grooming` now and N days ago: `backlog_stale.py`
+  restart-oc [--in <min>] [--dry]      OpenCode restarted by a one-time scheduler job, then each live lane, cut
+                                       session and the coordinator told: `restart_oc.py`
+Exit 0; 1 a prompt with a fact to fill, no in-flight branch, or the verb's own refusal; 2 usage.
 """
 import sys
 if sys.version_info < (3, 10):
@@ -26,6 +34,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 VERBS = ("note", "status", "prompt", "broadcast")
+OWN = ("sessions", "prune", "backlog-stale", "restart-oc")  # verbs with a module of their own: `<verb with _>.py`
 KINDS = ("lane", "review", "integrate", "resume")
 QUIET = ("main",)                            # branches that are no batch
 FRESH_H = 48                                 # `status` without an id: branches with a commit this recent
@@ -259,6 +268,11 @@ def broadcast(repo, work: Path, msg: str, kids: list[tuple] | None = None, now: 
 
 
 def main(argv: list[str]) -> int:
+    if argv[:1] == ["prompt"] and argv[1:2] and argv[1].startswith("ses_"):
+        return load("cold", HERE / "cold.py").main(list(argv[1:]))
+    if argv[:1] and argv[0] in OWN:
+        name = argv[0].replace("-", "_")
+        return load(name, HERE / f"{name}.py").main(list(argv[1:]))
     if not argv or argv[0] not in VERBS:
         print(__doc__.strip(), file=sys.stderr)
         return 2

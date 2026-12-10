@@ -3,6 +3,7 @@ in a deployed tree) or listed here with its reason and the row that would port i
 from the second table to the first; a NOT_PORTED name found in the templates fails, so the tables cannot go stale.
 Run: python3 -X utf8 -m unittest discover -s scripts/tests."""
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -23,6 +24,37 @@ PORTED = {
     ".opencode/plugins/relpath-guard.js": ("team-2",),  # .opencode/plugins/relpath-guard.ts
     "tools/work/relpath.mjs": ("team-2",),
     "tools/work/tests/test_relpath_guard.py": ("team-2",),
+    "tools/work/sessions.py": ("team-2",),  # tools/flow/sessions.py
+    "tools/work/prune.py": ("team-2",),  # tools/flow/prune.py
+    "tools/work/cold.py": ("team-2",),  # tools/flow/cold.py
+    "tools/work/backlog_stale.py": ("team-2",),  # tools/flow/backlog_stale.py
+    "tools/work/tests/test_flow_sessions.py": ("team-2",),
+    "tools/work/tests/test_flow_prune.py": ("team-2",),
+    "tools/work/tests/test_flow_cold.py": ("team-2",),
+    "tools/work/tests/test_flow_backlog_stale.py": ("team-2",),
+    "tools/work/restart_oc.py": ("team-2",),  # tools/flow/restart_oc.py
+    "tools/work/tests/test_flow_restart_oc.py": ("team-2",),
+    "tools/work/precommit.py": ("solo", "team-2"),  # tools/docs/precommit.py
+    "tools/work/tests/test_precommit.py": ("solo", "team-2"),
+    "tools/work/lk_ci.py": ("solo", "team-2"),  # tools/lane/lk.py's status, reds
+    "tools/work/lk_test.py": ("solo", "team-2"),  # tools/lane/lk.py's test
+    "tools/work/tests/test_lk_ci.py": ("solo", "team-2"),
+    "docs/workflow/tools.md": ("solo", "team-2"),
+    "tools/work/merge_text.py": ("solo", "team-2"),  # tools/coordinate/merge_text.py (kit-port-merge)
+    "tools/work/tests/test_merge_text.py": ("solo", "team-2"),
+    # kit-port-kmap-vault; ANSWERS has the vault off, so only its two doc readers land (kmap and cause.py read them)
+    "tools/vault/vault_parse.py": ("solo", "team-2"),  # tools/vault/vault_parse.py
+    "tools/vault/vault_text.py": ("solo", "team-2"),  # tools/vault/vault_text.py
+    "tools/vault/hook.py": (),  # tools/vault/hook.py
+    "tools/vault/vault_now.py": (),  # tools/vault/vault_now.py
+    "tools/vault/vault_landed.py": (),  # tools/vault/vault_landed.py
+    "tools/vault/vault_app.py": (),  # tools/vault/vault_app.py
+    "tools/vault/vault_props.py": (),  # tools/vault/vault_props.py
+    "tools/kmap/kmap_recall.py": ("solo", "team-2"),  # tools/kmap/kmap_recall.py
+    "tools/work/map.py": ("solo", "team-2"),  # tools/map.py
+    "tools/work/tests/test_map.py": ("solo", "team-2"),
+    "tools/jobs/jobs.py": ("solo", "team-2"),  # tools/jobs/jobs.py
+    # kit-port-watch
     "tools/work/alive.py": ("team-2",),  # tools/coordinate/alive.py, the registry's `jobs` part cut
     "tools/work/tests/test_alive.py": ("team-2",),
     "tools/work/guards_owed.py": ("team-2",),  # tools/coordinate/guards_owed.py, on guard-debt.py's lessons
@@ -33,23 +65,40 @@ PORTED = {
     "tools/work/watchdog.py": ("team-2",),  # tools/coordinate/watchdog.py, run by jobs.json's `watchdog` job
     "tools/work/tests/test_watchdog.py": ("team-2",),
 }
-# EnIde file: (row, why the kit has none yet)
-NOT_PORTED = {
-    "ready_check.py": ("kit-flow-more", "needs merge_text.py and EnIde's gate records (.work/ci/<sha8>.json)"),
-    "merge_text.py": ("kit-flow-more",
-                     "EnIde's integrate.py split at 400 lines; the kit's is 171, split when ready_check.py comes"),
-    "cold.py": ("kit-flow-more", "rides on `flow.py prompt <ses_id>`; the kit's flow.py prompt takes a row id only"),
-    "sessions.py": ("kit-flow-more",
-                   "`--clean` deletes the coordinator's subagent sessions: a destructive tool, ports with its own tests"),
-    "prune.py": ("kit-flow-more", "`--yes` removes worktrees, over sessions.py: ports after it"),
-    "eta.py": ("kit-flow-more", "portable, not built in kit-coord-fix (cut to its 4 gaps)"),
-    "ledger.py": ("kit-flow-more", "portable, not built in kit-coord-fix (cut to its 4 gaps)"),
-    "lane-start.py": ("kit-flow-more", "portable, not built in kit-coord-fix (cut to its 4 gaps)"),
-    "backlog_stale.py": ("kit-flow-more", "portable, not built in kit-coord-fix (cut to its 4 gaps)"),
-    "audit_prompts.py": ("kit-docs-hook", "coord-audit's checks of EnIde's own prompt lessons (370, row 317)"),
-    "precommit.py": ("kit-docs-hook", "portable, not built in kit-coord-fix (cut to its 4 gaps)"),
-    "vault_landed.py": ("kit-docs-hook", "portable, not built in kit-coord-fix (cut to its 4 gaps)"),
+# The kit-port batches of EnIde's kit-parity plan (section 5, 2026-12-09): each id and the EnIde files it ports;
+# kit-port-flow also takes flow.py's two verbs no row named (section 7: the kit ships every adaptable tool)
+PLAN = {
+    "kit-port-watch": ("coord-watch.py", "watchdog.py", "ready.py", "ready_check.py", "guards_owed.py", "alive.py",
+                       "python_stub.py", "eta.py", "reply.py"),
+    "kit-port-merge": ("integrate.py", "merge-log.py", "merge_text.py", "cause.py"),
+    "kit-port-spawn": ("role_gate.py", "spawn_check.py", "lane-start.py", "ledger.py", "row_ledger.py",
+                       "audit_prompts.py"),
+    "kit-port-flow": ("flow.py", "prune.py", "cold.py", "sessions.py", "backlog_stale.py", "precommit.py", "find.py",
+                      "doc_source.py", "restart_oc.py"),
+    "kit-port-kmap-vault": ("hook.py", "vault_now.py", "vault_landed.py", "map.py"),
 }
+# EnIde file: (the plan row that ports it, why the kit has none yet: a real dependency, never "optional")
+NOT_PORTED = {
+    "ready_check.py": ("kit-port-watch",
+        "needs merge_text.py and EnIde's gate records (.work/ci/<sha8>.json)"),
+    "eta.py": ("kit-port-watch",
+        "an estimate from measured merge times (the order, the gate's results, the pacer): a coordinator WATCH tool"),
+    "lane-start.py": ("kit-port-spawn",
+        "may a lane start: reads the pass that groomed its row (.work/plan/<pass>/pass.md); ports with spawn_check.py"),
+    "ledger.py": ("kit-port-spawn",
+        "adds one clock-stamped line to the coordinator's ledger; ports with row_ledger.py, its row-number twin"),
+    "audit_prompts.py": ("kit-port-spawn",
+        "coord-audit's checks of EnIde's own prompt lessons (370, row 317)"),
+}
+# doc_source.py is in neither table: the kit's find.py:55-167 holds its reader (Docs, headings, toc, section); EnIde's
+# later doc_source commits (785a8df83, 1dac97278) serve EnIde's own docs only
+# EnIde files the kit never ships, with why: EnIde-specific code only (its board, frames, Pixi, forge)
+ENIDE_ONLY = {
+    "lts_fix.py": "`flow.py lts-fix` merges `origin/lts` with `-s ours`, then runs push_lts.py, which pushes `lts` to "
+                  "the Mac's tree and rebuilds EnIde's board there: board and machine code (EnIde kit-map.json "
+                  "`project_only`: \"this project's lts branch and push_lts.py\"); the kit ships autodeploy.py",
+}
+NO_REASON = re.compile(r"optional|not every project|no project needs|not needed", re.I)
 
 
 def deploy(tmp: Path, setup: str) -> Path:
@@ -72,11 +121,17 @@ class Parity(unittest.TestCase):
 
     def test_no_listed_gap_is_already_shipped_and_each_says_why(self):
         shipped = {f.name for f in (SKILL / "templates").rglob("*") if f.is_file()}
-        self.assertEqual(sorted(set(NOT_PORTED) & shipped), [])
+        self.assertEqual(sorted((set(NOT_PORTED) | set(ENIDE_ONLY)) & shipped), [])
         for name, (row, why) in NOT_PORTED.items():
             with self.subTest(name=name):
-                self.assertRegex(row, r"^kit-[a-z-]+$")
+                self.assertIn(name, PLAN.get(row, ()), f"{row} is not the plan row that ports {name}")
                 self.assertGreater(len(why), 40)
+                self.assertNotRegex(why, NO_REASON)
+        for name, why in ENIDE_ONLY.items():
+            with self.subTest(name=name):
+                self.assertNotIn(name, [f for files in PLAN.values() for f in files])
+                self.assertGreater(len(why), 40)
+                self.assertNotRegex(why, NO_REASON)
 
 
 if __name__ == "__main__":

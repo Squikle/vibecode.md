@@ -20,8 +20,114 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 - **`/digest`:** `.opencode/commands/digest.md` runs `tools/work/digest.py` (sections in `digest_data.py`): spend,
   output, tools, spawns, gates, reviews, mistakes, throughput as tables, a window beside the one before
   (`--since 24h --vs 3d`, or `--windows <tag|date>,...`). `role_data.py` gains `request_of` and `assistant_requests`.
+- **A guarded merge.** `integrate.py` numbers each `DNEW-<branch>` decision token (a lane's decision that code and
+  docs may cite) across the merged files, keeps both sides' new DECISIONS rows, keeps main's side of a conflict in
+  HANDOVER, BACKLOG or a report file, and commits only the files it wrote. Its text rules live in the new
+  `tools/work/merge_text.py`.
+- **Two archive files the merge writes:** `docs/reports/archive/backlog-merged.md` (each dropped BACKLOG row, word
+  for word) and `docs/reports/archive/built-so-far.md` (HANDOVER's oldest "Built so far" rows, over its 30 KB budget).
+- **One default Try.** `tools/work/cause.py` `try_in(batch, tree, main)`: the spec's `**Try:**`
+  (`docs/specs/<id>.md`, then `done/`), else the newest report's Try it. `gate.py ship` and `merge-log.py` both ask
+  it, so a spec-only Try ships (before, `gate.py ship` read the report only and refused `NO TRY`).
+- **Flow verbs (team):** `flow.py sessions` sorts the coordinator's subagent sessions RUNNING / WAITING / KEEP / WARM /
+  DONE and `--clean` archives the DONE (`sessions.py`); `flow.py prune` removes merged worktrees with `--yes`
+  (`prune.py`); `flow.py prompt <ses_id>` refuses a follow-up to a session idle over 60 min and prints the fresh prompt
+  (`cold.py`); `flow.py backlog-stale` lists the rows `needs grooming` for N days (`backlog_stale.py`);
+  `flow.py restart-oc` restarts OpenCode from a detached Python child (Windows: no console, out of OpenCode's process
+  group; macOS, Linux: its own session), or a one-time scheduler job when `SCHEDULE` is set, then tells each live
+  lane, cut session and the coordinator (`restart_oc.py`). Tests: `tools/work/tests/test_flow_<verb>.py`.
+- **`lk.py status`, `reds`, `test`:** a branch's head, gate and locks in 15 lines; one row per red or flaky test of a
+  gate log or JUnit `.xml`, known or NEW (`tools/ci/known-reds.json`); the tests per path with unittest (`--pytest`:
+  one pytest run), each in its own `.bt/<pid>-<n>`. In `lk_ci.py` and `lk_test.py`; `samediff` moved to `lk_ci.py`.
+- **`tools/work/precommit.py`:** a pre-commit hook on `main` that runs `CHECKS` (`check-docs.py`) when a commit
+  stages a `docs/` file or any `.md`; a red refuses the commit with the check's last lines.
+- **The coordinator's tools guide** `docs/workflow/tools.md` gains a line per tool above: ready as is, or what to set.
+- **Telemetry and cost from the source project,** each tool with its line in the new "Telemetry, cost" section of
+  `docs/workflow/tools.md`. `cost.py` counts only a window's own requests (`role_data.window_spend`: compactions, the
+  $ split, `--verify`). `role-telemetry.py` sorts calls by `telemetry_rules.py` (new) and flags each session's costly
+  habits (`telemetry_sessions.py`) and its step columns. `keepwarm.py --role <role>` lists this project's live
+  sessions of a role before a product lead's or an architect's spawn.
+- **Vault: Obsidian open during a build** (`tools/vault/vault_app.py`): the build writes
+  `.obsidian/snippets/wide-notes.css` once, enabled once, and reloads an Obsidian that has the vault open without
+  saving, through the Obsidian CLI; CLI off or the command missing, the hub's top says **Ctrl+P -> Reload app without
+  saving**. `vault_app.py check` shows what it sees. Tests: `test_vault_app.py`.
+- **Vault: batch properties** (`tools/vault/vault_props.py`): a batch note gets `from`, `areas`, `docs`, `files`,
+  `files_n`, `related`, `base` and `report`, read from `docs/MERGES.md`, `docs/ARCHITECTURE.md`, `docs/reports/` and
+  its land on main. Tests: `test_vault_props.py`.
+- **Vault: dangling-link check** (`tools/vault/vault_links.py`): each build counts the wikilinks that name no note,
+  heading or view (`dangling` in the JSON line, `dangling: <note> -> <link>` on stderr); the exit code is unchanged.
+- **Now: done jobs and links** (`tools/vault/vault_landed.py`): a job is `done` once main holds its branch; a job
+  with no batch note links its spec or report; the header names the State section's date. `--repo` picks the repo.
+- **`tools/work/map.py`** gets its test (`test_map.py`): a file's outline, a folder's exports, `--find`.
+- **jobs.py:** its own `<prefix>jobs` session, create-before-delete sync, one first run per new job, alert pins and
+  pushes (`"push": false`: pin only), and the `flow-mine` job.
+- **kmap:** history anchors, header paths, built H1 ids, and `recall` over files that still exist.
+- **The coordinator's tools guide,** `docs/workflow/tools.md`: one line per tool, **ready as is** or **adapt:** the
+  keys to set and the check that proves them. A missing setting refuses with its fix (`test_gate.MissingSetting`).
+- **Gate slots and the line** (`tools/ci/gate.py`): a whole gate holds one of `gate_slots` (2); `run --queue` waits
+  first-come in `.work/ci/line/`, at most `gate_wait_minutes` (300). `status` shows the slots and the line.
+- **Stop-older:** a whole `run` stops the live older gates of its branch (an ancestor sha; never on `main`, never
+  `--only`): they end `STOPPED`, their parts so far kept.
+- **The precheck:** a lane's whole gate is refused in seconds for a `--base` older than its fork with `main`, a
+  failing `ci.json` `precheck` command, or a sha under `main`'s `tools/ci/floor.txt`.
+- **The mass-red guard:** over max(`wide_least` 20, `wide_share` 5%) new reds in a part, one quiet whole retry
+  (`quiet_cpu`, `quiet_minutes`) instead of a run alone per red; still over: `NEW-RED`, `wide break`.
 
 ### Changed or broken
+
+- **A spawned session is the coordinator only by its `agent`** (`role_data.role_of` takes the parent; `reads.py`
+  passes it). A brief or title says "coordinator" only anchored: `You are the [new] coordinator`, a title starting
+  `Coordinator`; a brief naming `coordinator.md` or `coordinator-now` no longer makes one. New role: `researcher`.
+- `role-telemetry.py`'s `doc-whole-read` fires only on a doc the kit searches (DECISIONS, QUESTIONS, ROADMAP,
+  MEASUREMENTS, MERGES), no longer on any doc read whole.
+- **Two more refusals with the fix:** no `tools/work/model-prices.json` (`no price file <path>`, never priced $0); no
+  `opencode` on PATH for `cache-ttl.py`, `tokens-since.py` and `role_data.py prices`.
+- **The doc readers moved** from `tools/kmap/kmap_parse.py` to `tools/vault/vault_parse.py` and `vault_text.py`
+  (kmap, the vault and `cause.py` share them). `deploy.py` ships the two with the vault off. `cause.py` imports
+  `spec_try` on first use; without `vault_parse.py` it prints one line naming the fix and reads the report's Try only.
+- **`Now.md` moved to `<vault>/live/Now.md`;** vaultify moves an older vault's root `Now.md` there once. `live/` is
+  git-ignored in the vault's own repo (`vault_git.IGNORE`).
+- **`vaultify.py` split** under 400 lines: the logs went to `vault_logs.py`, the git reads to `vault_source.py`.
+  Its JSON line adds `moved`, `dangling`, `settings_added` and `reload`.
+- **The vault hook** logs `dangling=<n>`, prints its one line on a dangling link too, and plans around another hook
+  tool's hooks by their mark (`hook.py print`).
+- **jobs.py refuses a prefix still holding `{{`** with the fix (set `prefix` in `tools/jobs/jobs.json` to your
+  project's name and a colon).
+- **`gate.py wait <sha> [--only]`:** silent while a gate of the sha lives, then its lines (at most 15) and its exit,
+  one call instead of a sleep loop; `DEAD`/`NONE` exit 1. The `RUNNING` refusal of a second `run` names it.
+- **Old reds** (`gate.py`): up to 3 NEW reds run alone 2 times at the base; red there at the same `at` with the same
+  error, each is `old` (`KNOWN-RED`) with a ready `known-reds.json` entry and `docs/QUESTIONS.md` row. `ship` refuses
+  old reds judged anywhere but at the sha's merge-base with `origin/main`. A known red may carry `at`.
+- **A lane's stop cap** (`gate.py`, opt-in per part: `stop_flag`, e.g. `--maxfail={n}`): a lane's first pass stops
+  after `stop_reds` (5) reds plus the part's known reds; stopped with none new (after the base check: old reds count
+  as none new), the part runs whole once more in the same gate. `ci.json`'s `unit` and `e2e` parts carry an empty `stop_flag`.
+- **Fail-first order** (`gate.py`, opt-in per part: `"order": true` with `files_cmd`, `match`, `junit`): the files of
+  the last 20 gates' reds and of the diff run first, as their own run, then the rest; one count, one red list.
+  `gate.py plan` shows it as `order=(...)`.
+- **The red history on each NEW line** (`gate.py` `red_history`): `[NEW in 5 gates since 3c5a6ad0]` or `[red in 2
+  gates, never NEW]`, read from the gates' own `.work/ci/<sha8>.json` (each now holds its end time `at`). Nothing to set.
+- **One red per test id** (`gate.py` `fold`): an id failing twice in a run (two projects or browsers, a loop) is one
+  red, rerun and judged once, `tests: 2` in the json; the line's `known`/`alone`/`waited`/`new` count failed tests,
+  so they add up to the part's reds. Before, each failure was its own red and its own runs alone.
+- **`gate.py ship` with no git remote `origin`** refuses first, `SHIP <sha8> NO REMOTE`, naming `git remote add origin
+  <url>`; it used to end `FAIL fetch: git fetch failed`. A failed fetch now gives git's first error line.
+- **`gate.py run` exits 3** when held (every gate slot taken and no `--queue`, or `gate_wait_minutes` in the line:
+  `GATE <sha8> HELD`) or `STOPPED`, and **6** when the precheck refuses (`GATE <sha8> PRECHECK`, nothing queued).
+  A third whole gate at once, which ran before, is now `HELD`: a script that gates in parallel passes `--queue`.
+
+- **New refusals,** each with nothing merged or written:
+  - `integrate.py` `MAIN TREE CHANGED`: another session's staged change, or an unstaged one on a file the merge writes.
+  - `integrate.py` `NO DECISION ROW`: the branch cites a `DNEW-<branch>` token with no DECISIONS row.
+  - `integrate.py` `MERGE REFUSED`: git would not start the merge (an untracked file in the way).
+  - `integrate.py` `RELATIVE TRY`: the report's Try runs a command with a relative path and names no absolute folder
+    to run it from (`cause.py` `try_refusal`).
+  - `merge-log.py` `MERGES CHANGED`: `docs/MERGES.md` has uncommitted changes.
+  - `merge-log.py` `TOKEN IN ENTRY`: a `DNEW-<branch>` token in the entry's text.
+- **The rowless tooling batch:** an id with no BACKLOG row on main or the branch merges with no HANDOVER row
+  (`NO ROW: <id> ... (no BACKLOG row on main or the branch)`), as a `Row: none` report or `--no-row` does.
+  `--no-row` with a `--covers` id prints `NO ROW: <id> (covered)`.
+- Lane docs (`docs/HANDOVER.md` step 4, `docs/DECISIONS.md`, team `docs/workflow/lane-more.md`): a lane's new decision
+  is `DNEW-<branch>`, no longer `NEW` (`NEW` still merges, but nothing can cite it).
 
 - Lane brief, step 3: "unit" is the gate's own command (`tools/ci/ci.json`), never one folder of it, so the count a
   builder reports matches the gate's.
@@ -37,11 +143,34 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   come unasked, then the message's ask in the same turn, never "ready, what next?". The global coordinator agent's
   Start is 4 steps: where it is (a set-up project, `.vibecode/<part>/`, nothing), setting the kit up itself by the
   skill `vibecode` when nothing is there, the start reads, then the first message. Test: `test_first_message.py`.
+- **The coordinator deletes no file outside `.work/` and the OS temp folder** (live runs, 2026-12-09: it wiped the kit
+  it had deployed with `Remove-Item -Recurse`, then removed `.gitattributes`, `.gitignore`, `AGENTS.md` one by one).
+  Its agents (global, solo, team) refuse `Remove-Item`, `rm`, `del`, `erase`, `rmdir`, `git rm`, `::Delete(` and every
+  recursive delete; `Remove-Item`/`rm` of one path under `.work/` or the temp folder runs, never the folder itself.
+  A delete inside an inline interpreter is refused too (a live probe ran `cmd /c "del /q x"`): `cmd`, `pwsh` and
+  `powershell` whole, `bash`/`sh`/`zsh -c`, `iex`, `git clean`, `.Delete(`; a script still runs by `pwsh -File`. Known
+  limits and false refusals are named in the rule's comment. `shell_deny` is renamed `shell_rules` (it holds allows):
+  an entry takes a 3rd item, `"allow"`. Edits: Markdown, `docs/` and `.work/` only. Upgrade: merge the `coordinator`
+  entry of `tools/work/roles.json` and `roles.py`'s `shell_rules` line, then `python3 -I -X utf8 tools/work/roles.py gen`.
+- **A lane installs and fetches nothing (team):** the builder's and the integrator's agents refuse `npm ci`, `npm
+  install`, `npm i`, `npm uninstall`; the builder's `git fetch` too (the coordinator keeps `main` current;
+  `HANDOVER.md` step 1 and `lane-brief.md` say so). Upgrade: merge both `agent` entries, then `roles.py gen`.
+- **The deploy makes the repository itself:** a target in no repository gets `git init -b main` (its `git:` line); one
+  inside a repository is kept. `SKILL.md` step 3 keeps only the first commit.
+- **`deploy.py --global` refuses your account's own config folder** without `--real-home` (the profile is read from
+  the OS, not from HOME: a test that isolated only `XDG_DATA_HOME` wrote `tui-plugins/ctxpick` into a real config).
+- **Smaller:** one `UNFILLED placeholders:` line also names the agent files OpenCode drops; the tour's role clauses
+  lose the comma a cut brief pointer left (`worktree,, unattended`); a deployed `.gitignore` ignores `__pycache__/`.
 - **What OpenCode loads is now tested, not assumed** (`scripts/tests/test_opencode_load.py`, the installed `opencode`,
   skipped without it). Measured on OpenCode 2.4.1: started in the tree (a root install, or in `.vibecode/<part>/`),
   it lists every agent and loads every plugin; started at the top of a repository with parts, none of the part's.
   The global coordinator, started there, now says so and gives the restart line (`cd .vibecode/<part>`, then
   `opencode`) instead of working in the part; the deploy prints where to start when the target is not the repo's top.
+- **`lk.py grep <pattern> -- -i` on Python 3.10** passed `-i` as an option: 3.10's `parse_intermixed_args` reads an
+  option after `--`. The words after `--` are now cut off before argparse (`lk_args.grep_args`).
+- **A missing setting refuses with the fix:** `flow.py prompt <ses_id>` with no OpenCode database (set
+  `XDG_DATA_HOME`), `flow.py backlog-stale` with no backlog table (exit 2: set `FILE`, `HEAD`, `STATUS`), `lk.py test
+  --pytest` with no pytest in the chosen python (exit 2), `precommit.py install` with a check missing (exit 1).
 - **An agent file with a `{{...}}` left in its head is dropped by OpenCode without a word** (`model: {{M_COORD}}`:
   no `coordinator` in the agent list). The deploy now names such files with the `roles.py set <role> model=` fix.
 
@@ -52,7 +181,7 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 2. Team: merge step 3 of `docs/workflow/lane-brief.md`. All setups: merge step 2 of `docs/workflow/product.md` and
    the pre-groomer line of `docs/PLANNING.md` "Grooming".
 3. The coordinator's colour: `python3 -I -X utf8 tools/work/roles.py set coordinator color=#d7a657` (it regenerates
-   `.opencode/agents/coordinator.md`). The global agent: `deploy.py --global --force` (it overwrites the kit's own
+   `.opencode/agents/coordinator.md`). The global agent: `deploy.py --global --force --real-home` (it overwrites the kit's own
    files in `~/.config/opencode` only).
 4. Team: merge `.opencode/plugins/core-keep.js` and `tools/work/tests/test_core_keep.py`. Solo and team: merge the
    "first message" lines of `docs/workflow/coordinator-core.md` and `.opencode/commands/coordinator.md`, then
@@ -67,6 +196,41 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
    kit text, so only `AGENTS.md` can answer): `opencode run --agent build "Without any tool call: quote the first
    line of the project rules in your instructions, or say NONE."` It quotes `# <project>: rules for every AI
    session`. At the top of a repository with parts, the same ask says NONE (or the repository's own rules).
+8. **Take these 5 together:** `tools/work/merge_text.py` (new), `tools/work/cause.py`, `tools/work/integrate.py`,
+   `tools/work/merge-log.py` and `try_of` in `tools/ci/gate.py`. `integrate.py` and `merge-log.py` import `merge_text`
+   and `cause`; `cause.py` imports `tools/vault/vault_parse.py` (`spec_try`, step 10). One merged alone fails with `ImportError`;
+   `gate.py ship` with an old `cause.py`, or the reverse, fails with `TypeError` (`try_in` takes the tree now). Then
+   their tests: `tools/work/tests/test_merge_text.py` (new), `test_cause.py`,
+   `test_integrate_args.py`, `test_integrate_vault.py`, `test_merge_log.py`, `tools/ci/tests/test_gate.py`.
+9. Merge `docs/HANDOVER.md` steps 4 and 5 and the head of `docs/DECISIONS.md`. Team: merge step 2 and 5 of
+   `docs/workflow/integrator-brief.md`, `docs/workflow/lane-more.md` section 4, `docs/workflow/coordinator-more.md`
+   ("Decision numbers") and `tools/work/flow-templates/resume.md`.
+10. Copy `tools/work/lk.py`, `lk_args.py`, `lk_ci.py`, `lk_test.py`, `precommit.py`, `docs/workflow/tools.md` and
+    `tools/work/tests/test_lk.py`, `test_lk_ci.py`, `test_precommit.py`; add `.bt/` to `.gitignore`. Then
+    `python3 -I -X utf8 tools/work/precommit.py install` once per clone. Team: also `flow.py`, `sessions.py`,
+    `prune.py`, `cold.py`, `backlog_stale.py`, `restart_oc.py` and their `tools/work/tests/test_flow_*.py`;
+    `flow.py restart-oc` needs no setting (`SCHEDULE` is optional). Each line of `docs/workflow/tools.md` names what
+    to set and its check.
+11. **Take these together:** `tools/work/role_data.py`, `role-telemetry.py`, `telemetry_rules.py` (new),
+   `telemetry_sessions.py`, `cost.py`, `reads.py`, `keepwarm.py`, `cache-ttl.py`, `tokens-since.py`, and the "Telemetry,
+   cost" section of `docs/workflow/tools.md`. `role-telemetry.py` imports `telemetry_rules`; `cost.py` needs
+   `role_data.window_spend`; `reads.py` passes `role_of` a 4th argument. One alone fails with `ImportError`,
+   `AttributeError` or `TypeError`. Then their tests: `tools/work/tests/test_role_telemetry.py`, `test_cost.py`,
+   `test_reads.py`, `test_keepwarm.py`, `test_role_value.py`, `test_opencode_calls.py`.
+12. **Take kmap and the vault together:** copy `tools/vault/vault_parse.py` and `vault_text.py` (new) with
+    `tools/kmap/*.py` and `tools/work/cause.py`; an old kmap with the new readers, or the reverse, fails with
+    `ImportError`. Then the vault: `vaultify.py`, `vault_logs.py`, `vault_source.py`, `vault_links.py`,
+    `vault_landed.py`, `vault_props.py`, `vault_app.py`, `vault_now.py`, `vault_git.py`, `hook.py`, the README and
+    `tools/vault/tests/`. Run `python3 -I -X utf8 tools/vault/hook.py install` again (it rewrites ours), add `live/` to
+    `<vault>/.gitignore`, then build once: `python3 -I -X utf8 tools/vault/vaultify.py` prints `"misses": 0`.
+13. Merge `tools/jobs/jobs.py` and `jobs.json` (keep your `prefix`), then `python3 -I -X utf8 tools/jobs/jobs.py sync`
+    to see the plan and `sync --apply` to make it. Copy `tools/work/tests/test_map.py`.
+14. Merge the kmap, map, jobs and vault lines of `docs/workflow/tools.md`.
+15. Merge `tools/ci/gate.py` and `tools/ci/lock.py` together (`gate.py` imports `STOP_AT`, `Stopped`, `check_stop`
+    from `lock.py`; one alone fails with `ImportError`), with `tools/ci/tests/test_gate.py` and `tools/ci/README.md`.
+    `tools/ci/ci.json`: add `gate_slots`, `gate_wait_minutes`, `precheck`, `precheck_minutes` if you want them shown
+    (missing keys take the defaults). Copy `docs/workflow/tools.md`. The same `gate.py` brings `wait` and the `NO REMOTE`
+    refusal of `ship`.
 
 ## v2.3.0
 
