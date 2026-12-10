@@ -479,13 +479,14 @@ class Cli(unittest.TestCase):
 
     def test_check_fails_on_a_spawned_role_the_registry_lacks(self):
         """A doc that spawns `a <role> (`<its model>`)` names a role: one missing from the registry runs unguarded.
-        Both shapes, built at run time (deploy.py would fill a literal marker here): the template's unfilled
-        `M_INTEG` marker and a model the registry holds, as a deployed doc has it."""
+        Both shapes, each refused by one half of the rule alone, in place and deployed: a model marker no role
+        holds (built at run time: deploy.py would fill a literal one here), and a concrete model the registry holds
+        (set first: in place the registry's models are markers)."""
+        self.assertEqual(self.roles("set", FILES[0], "model=x/y")[0], 0)
         self.assertEqual(self.roles("check")[0], 0)
-        model = next(iter(json.loads(Path(self.reg).read_text(encoding="utf-8"))["roles"].values()))["model"]
         doc = self.tree / "docs" / "workflow" / "x.md"
-        doc.write_text("A big question goes to a sculptor (`{{" + "M_INTEG}}`).\n"
-                       f"A small one goes to a carver (`{model}`).\n", encoding="utf-8")
+        doc.write_text("A big question goes to a sculptor (`{{" + "M_UNHELD}}`).\n"
+                       "A small one goes to a carver (`x/y`).\n", encoding="utf-8")
         rc, out = self.roles("check")[:2]
         self.assertEqual(rc, 1)
         self.assertIn("a sculptor", out)
