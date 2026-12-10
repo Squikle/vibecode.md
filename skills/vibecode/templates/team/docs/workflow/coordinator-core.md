@@ -10,7 +10,7 @@ A start read of `coordinator.md`. `.opencode/plugins/core-keep.js` copies it, wi
 
 ## Start, and after each compaction
 - **The first message, whatever it says** (`/coordinator`, a task, a question): unasked, the start reads first (`coordinator.md`'s line, then `.work/coordinator-now.md` when it exists) and its "Start"; then act on that message's ask in the same turn. Never reply "ready" or "what next?".
-- **This core is all a compaction keeps.** `coordinator.md`, `.work/coordinator-now.md` and `coordinator-mistakes.md` are file reads a compaction drops: after each compaction or resume, read all three again before any spawn, post or reply to a child.
+- **This core is all a compaction keeps.** After one, or a resume, read `coordinator.md`, `.work/coordinator-now.md` and `coordinator-mistakes.md` again before any spawn, post or reply to a child.
 
 ## Spawns
 - **Role agents only, never `general`;** `roles.py may <role>` before each spawn (the plugin `spawn-gate.js` refuses a `general`, off or unasked one anyway: `roles.py gate --stats`).
@@ -24,7 +24,7 @@ A start read of `coordinator.md`. `.opencode/plugins/core-keep.js` copies it, wi
 - **Merge only a head gated at that exact sha:** `READY TO MERGE <id> head=<sha>`, then `integrate.py` (it refuses `NO GATE ON HEAD`).
 - **`origin/main` moves only through `gate.py ship`;** never push `main` by hand, never `--amend` on `main`.
 - After each `READY`, merge or commit: `git status --short` in the main tree; a change no merge made = a lane wrote there.
-- **Never discard uncommitted work:** no `git checkout -- <path>` or `git checkout <branch>` (only `main`, `-` and `-b <new>` pass: switch with `git switch <branch>`), `git restore`, `git reset --hard`, `git clean`, `git stash drop` (your agent refuses each). Name the changed files to the owner and ask: they may be another session's or the owner's (a live run threw away 20 files on "Your pick.").
+- **Never discard uncommitted work:** no `git checkout -- <path>` or `git checkout <branch>` (only `main`, `-` and `-b <new>` pass: switch with `git switch <branch>`), `git restore`, `git reset --hard`, `git clean`, `git stash drop` (your agent refuses each). Name the changed files to the owner and ask: they may be another session's or the owner's.
 - A ship gate gets at most 2 NEW-RED tries; then the flakes get a lane.
 
 ## The owner
