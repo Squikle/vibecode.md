@@ -120,6 +120,7 @@ class Lane(Hold):
                 (self.main / "ran.txt").unlink(missing_ok=True)
                 self.ship_marker(begun)
                 marker = core.out_dir(self.config) / gate_hold.NAME
+                gate_hold.deferred = self.deferred  # an earlier subtest's timer never frees this one's marker
                 if free:  # the ship gate ends once the lane's gate has put its part off
                     gate_hold.deferred = lambda *a: self.deferred(*a) and threading.Timer(
                         0.3, lambda: marker.unlink(missing_ok=True)).start() is None
