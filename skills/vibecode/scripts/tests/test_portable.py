@@ -35,7 +35,6 @@ ALLOWED = {
     "S/scripts/tests/test_opencode_load.py": 1,  # USERPROFILE beside HOME: the temp home on every OS
     "S/scripts/tests/test_first_message.py": 21,  # the delete commands the coordinator refuses or runs, both shells
     "S/scripts/tests/enide-denies.json": 10,  # EnIde's agents' denies: both shells' deletes, python.exe
-    "S/scripts/tests/test_parity.py": 1,  # EnIde's python_stub.py, a Windows Store trap, listed as not ported
     "README.md": 7,  # +2: Install's Windows lines (the pwsh heading, its Test-Path), beside the macOS ones; +1: /digest's time windows
     "S/knowledge-and-roles.md": 3,
     "S/scripts/kit_install.py": 5,  # +4: real_home() reads the profile from the OS (Windows' shell32, else pwd), lesson 677
@@ -127,6 +126,11 @@ ALLOWED = {
     "T/team/tools/work/lane.py": 4,
     "T/team/tools/work/restart_oc.py": 16,  # the child's detach per OS, tasklist for the gate PIDs, the schtasks example
     "T/team/tools/work/tests/test_flow_restart_oc.py": 11,  # both detach paths, pythonw, schtasks, tasklist, faked
+    "T/team/tools/work/alive.py": 2,               # a system's `os` list, matched against sys.platform
+    "T/team/tools/work/guards_owed.py": 1,         # `*.sh` among the code globs it greps
+    "T/team/tools/work/python_stub.py": 3,         # the Windows store stub it watches for, by name
+    "T/team/tools/work/watchdog.py": 2,            # CREATE_NO_WINDOW by getattr (0 off Windows): no console flash
+    "T/team/tools/work/tests/test_guards_owed.py": 2,  # a fake `python`: a .cmd file on Windows, a script elsewhere
     "T/team/tools/work/mine.py": 1,                # a session path on a Windows drive, cut like a POSIX one
     "T/team/tools/work/tests/test_mine.py": 7,     # those Windows paths and a PowerShell command, as sessions hold them
     "T/team/dot-opencode/plugins/relpath-guard.js": 1,  # relpath-guard: a Windows-only trap (.NET reads a relative

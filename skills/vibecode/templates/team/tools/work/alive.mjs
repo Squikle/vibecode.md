@@ -2,22 +2,55 @@
 // system of your own that stopped beating, and the routine miner's `SCRIPT?` lines (`tools/work/mine.py`). A few small
 // JSON reads and one stat per system, synchronous: well under 1 ms a turn.
 //
-// Systems (optional): `tools/work/critical.json` = {"systems": [{"name", "max_min", "restart", "os"?: ["linux", "darwin"]}]};
-// each one's job touches `<main tree>/.work/watch/alive/<name>` when it runs (a beat). No file: no ALERT lines.
+// Watched: every job of `tools/jobs/jobs.json` this checkout runs, its max age every + max(60 min, every / 4), then the
+// systems of the optional `tools/work/critical.json` = {"systems": [{"name", "max_min", "restart", "os"?: [...]}],
+// "jobs"?: overrides of JOBS}; each touches `<main tree>/.work/watch/alive/<name>` when it runs (a beat). The twin of
+// `tools/work/alive.py`.
 import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
 
 const json = (path) => JSON.parse(readFileSync(path, "utf8"))
 
-export function systems(root, platform = process.platform) {
-  let reg
+export const JOBS = { manifest: "tools/jobs/jobs.json", grace_min: 60, grace_part: 4,
+  restart: "python3 -I -X utf8 tools/jobs/jobs.py sync --apply" }
+const UNIT = { minute: 1, hour: 60, day: 1440 }
+
+export function minutes(every) {
+  const m = /^\s*(\d+)\s*(minute|hour|day)s?\s*$/.exec(every)
+  if (!m) throw new Error(`an interval alive.mjs can't read: ${JSON.stringify(every)}`)
+  return Number(m[1]) * UNIT[m[2]]
+}
+
+function optional(path, none) {
   try {
-    reg = json(join(root, "tools", "work", "critical.json"))
+    return json(path)
   } catch (e) {
-    if (e?.code === "ENOENT") return []
+    if (e?.code === "ENOENT") return none
     throw e
   }
-  return (reg.systems ?? []).filter((s) => !s.os || s.os.includes(platform))
+}
+
+const isFile = (path) => {
+  try {
+    return statSync(path).isFile()
+  } catch {
+    return false
+  }
+}
+
+export function systems(root, platform = process.platform) {
+  const here = (s) => !s.os || s.os.includes(platform)
+  const reg = optional(join(root, "tools", "work", "critical.json"), {})
+  const out = (reg.systems ?? []).filter(here)
+  const jobs = { ...JOBS, ...(reg.jobs ?? {}) }
+  const man = optional(join(root, jobs.manifest), null)
+  for (const j of man === null ? [] : man.jobs) {
+    if (!here(j) || !isFile(join(root, j.run[0]))) continue
+    const every = minutes(j.every)
+    out.push({ name: j.name, max_min: every + Math.max(jobs.grace_min, Math.floor(every / jobs.grace_part)),
+      restart: jobs.restart })
+  }
+  return out
 }
 
 const ago = (m) => (m < 120 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`)
@@ -27,7 +60,7 @@ export function alerts(work, nowMs, root, platform = process.platform) {
   try {
     known = systems(root, platform)
   } catch (e) {
-    return [`ALERT critical off: the registry tools/work/critical.json can't be read (${e.message})`]
+    return [`ALERT critical off: the jobs manifest or tools/work/critical.json can't be read (${e.message})`]
   }
   const out = []
   for (const s of known) {

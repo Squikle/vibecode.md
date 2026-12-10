@@ -21,8 +21,9 @@ Usage: python3 -I -X utf8 deploy.py upgrade <folder> [<answers.json>] [--take-ki
   kit's text parked to merge by hand.
 - Called from code: `main(argv) -> int` (argv as deploy.py's: `["upgrade", folder, "--apply"]`);
   `plan(target, answers=None) -> (rows, record, answers, files, warning)`, a row `(word, path, note)`;
-  `apply(target, rows, record, answers, files, take_kit, keep=False)` writes the plan and the new record. The owner
-  profile's sync runs in `main()` after `apply()`: a code caller of `apply()` alone calls `sync_profile(target)`.
+  `apply(target, rows, record, answers, files, take_kit, keep=False)` writes the plan and the new record. A step that
+  must follow an upgrade (the owner profile's sync) runs in `main()`, after `apply()` and the re-plan: a code caller
+  of `apply()` alone calls `sync_profile(target)`.
 """
 import hashlib, json, pathlib, re, shutil, subprocess, sys, tempfile
 
