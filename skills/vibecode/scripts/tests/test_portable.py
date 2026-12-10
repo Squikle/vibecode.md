@@ -39,6 +39,7 @@ ALLOWED = {
     "README.md": 7,  # +2: Install's Windows lines (the pwsh heading, its Test-Path), beside the macOS ones; +1: /digest's time windows
     "S/knowledge-and-roles.md": 3,
     "S/scripts/kit_install.py": 5,  # +4: real_home() reads the profile from the OS (Windows' shell32, else pwd), lesson 677
+    "S/scripts/tests/test_upgrade.py": 1,  # a fake home for owner_profile.py sync: USERPROFILE beside HOME
     "S/scripts/tests/test_deploy.py": 2,  # real_home() ignores HOME and USERPROFILE: a test sets both
     "S/SKILL.md": 2,
     "T/always/AGENTS.md": 2,
@@ -95,6 +96,7 @@ ALLOWED = {
     "T/always/tools/work/tests/test_friction.py": 25,
     "T/always/tools/work/tests/test_integrate_vault.py": 1,
     "T/always/tools/work/tests/test_opencode_calls.py": 3,
+    "T/always/tools/work/tests/test_owner_profile.py": 2,  # a fake home: USERPROFILE, a Windows path pattern
     "T/always/tools/work/tests/test_role_registry.py": 49,
     "T/always/tools/work/tests/test_role_telemetry.py": 47,  # sessions' real commands it sorts: pwsh words, C:/ paths
     "T/always/tools/work/tests/test_role_value.py": 10,
