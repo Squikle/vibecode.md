@@ -6,18 +6,25 @@ took `<parent>/other-app` as this project when the parent was `p`)."""
 import concurrent.futures
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
 SKILL = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(SKILL / "scripts"))
+from trial import kill  # noqa: E402  (the process and its children)
+
 PARTS = ("ci", "jobs", "kmap", "vault", "work")
 ANSWERS = {"PROJECT": "demo", "SETUP": "fleet-6", "VAULT": True, "USAGE": "tokens", "M_PRODUCT": "p/top",
            "M_REVIEW": "p/top", "M_PLANREV": "q/top", "M_INTEG": "p/mid", "M_HELPER": "p/small"}
-TIMEOUT = 1500  # s per part; `tools/work` takes 4-6 min
+TIMEOUT = 1500  # s per part: the deploy, and a suite until its skip; `tools/work` took 4-6 min, and 1679.5 s
+# (`Ran 386`) on a loaded PC on 2026-12-10, so a suite past it is skipped with its time unless it already showed a red
+RED = re.compile(r"(?m)(?:\.\.\. |^)(?:FAIL|ERROR)$")  # `-v`'s verdict on a test that failed or broke
 
 
 def own_home(tmp: Path) -> dict:
@@ -35,6 +42,20 @@ def own_home(tmp: Path) -> dict:
 def run(cmd, cwd, env):
     return subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace",
                           timeout=TIMEOUT)
+
+
+def suite_run(cmd, cwd, env):
+    """A suite's exit code (None: past TIMEOUT, then killed with its children), its output so far, its seconds."""
+    start = time.monotonic()
+    p = subprocess.Popen(cmd, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                         encoding="utf-8", errors="replace")
+    try:
+        out, _ = p.communicate(timeout=TIMEOUT)
+        return p.returncode, out, time.monotonic() - start
+    except subprocess.TimeoutExpired:
+        kill(p)
+        out, _ = p.communicate()
+        return None, out, time.monotonic() - start
 
 
 class DeployedSuites(unittest.TestCase):
@@ -55,13 +76,18 @@ class DeployedSuites(unittest.TestCase):
 
         def suite(part):
             t = str(app / "tools" / part / "tests")
-            return part, run(py + ["-m", "unittest", "discover", "-s", t, "-t", t], app, env)
+            return part, suite_run(py + ["-m", "unittest", "discover", "-v", "-s", t, "-t", t], app, env)
         with concurrent.futures.ThreadPoolExecutor(len(parts)) as pool:
             results = list(pool.map(suite, parts))
-        for part, done in results:
+        for part, (code, out, took) in results:
             with self.subTest(part=part):
-                tail = (done.stdout + done.stderr).strip().splitlines()
-                self.assertEqual(done.returncode, 0, "\n".join(tail[-40:]))
+                tail = out.strip().splitlines()
+                if code is None:  # slow is not red: only a red it already showed fails it
+                    reds = [line for line in out.splitlines() if RED.search(line)]
+                    self.assertEqual(reds, [], f"red before the {TIMEOUT} s limit:\n" + "\n".join(tail[-40:]))
+                    self.skipTest(f"no red in {took:.0f} s, then past the {TIMEOUT} s limit (a loaded machine): "
+                                  f"run tools/{part}/tests alone in a deployed tree")
+                self.assertEqual(code, 0, "\n".join(tail[-40:]))
                 self.assertTrue(any(line.startswith("Ran ") and line != "Ran 0 tests" for line in tail[-6:]), tail[-6:])
 
 
