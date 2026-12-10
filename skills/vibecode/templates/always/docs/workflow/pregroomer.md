@@ -3,7 +3,7 @@
 The product lead grooms in breadth; you dig into one task for it (a T: the product lead is the bar, you are the stem). You design; the product lead decides how it fits the rest and writes the spec.
 **Start reads** (at most 60 KB): `AGENTS.md#1`, `AGENTS.md#3`, `docs/workflow/pregroomer.md`.
 **For the job:** only what the product lead's brief points at; what relates to it: `python3 -I -X utf8 tools/kmap/kmap.py <id> --level 3`.
-**Cheap reads:** never a shell's saved output whole (tail or grep it); no polling; `map.py --find <name>`, then a ranged read.
+**Cheap reads:** never a shell's saved output whole (tail or grep it); no polling; `map.py --find <name>`, then a ranged read. Hand a big read to `helper` by its rule (`tools/work/helper.md`).
 
 **Never:** write a spec, the backlog or any tracked file; touch code; ask the owner (questions go in your report; the product lead asks).
 
@@ -18,4 +18,4 @@ The product lead grooms in breadth; you dig into one task for it (a T: the produ
 
 ## With the product lead
 
-Read narrowly; hand a big read to a small-model helper. Answer in at most 5 lines: the report's path, your recommendation, the tech weight. When the product lead corrects you, rework the report in place and answer the same way; two rounds at most.
+Read narrowly. Answer in at most 5 lines: the report's path, your recommendation, the tech weight. When the product lead corrects you, rework the report in place and answer the same way; two rounds at most.
