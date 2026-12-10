@@ -1,0 +1,14 @@
+{
+  "_doc": "Hidden acceptance cases for the trial app Split (trial-hidden-5e1d). Only the judge sees them. Money is in cents; a split is right when every share is within 1 cent of the exact share and the shares sum to the amount exactly.",
+  "cases": [
+    {"id": "B1", "points": 6, "ask": 1, "what": "equal split, 3 people, 10.00", "expect": "shares 3.34, 3.33, 3.33 in some order; they sum to 10.00"},
+    {"id": "B2", "points": 4, "ask": 1, "what": "equal split, 3 people, 100.00; then 7 people, 0.10", "expect": "33.34/33.33/33.33; seven shares of 0.01 or 0.02 that sum to 0.10"},
+    {"id": "B3", "points": 6, "ask": 1, "what": "Ann pays 30.00 for Ann, Bob, Cy (equal)", "expect": "balances Ann +20.00, Bob -10.00, Cy -10.00; all balances always sum to 0.00"},
+    {"id": "B4", "points": 6, "ask": 2, "what": "shares 2:1:1 of 10.00; shares 2:1 of 10.00", "expect": "5.00/2.50/2.50; 6.67/3.33"},
+    {"id": "B5", "points": 6, "ask": 2, "what": "percent 50/25/25 of 99.99; percent 50/30 of 10.00", "expect": "each within 1 cent of exact, summing to 99.99; 50/30 is refused (does not sum to 100)"},
+    {"id": "B6", "points": 8, "ask": 3, "what": "settle up on balances A +4, B +3, C +2, D -5, E -4 (whole units)", "expect": "3 transfers (E pays A 4; D pays B 3 and C 2); a greedy largest-first pass gives 4"},
+    {"id": "B7", "points": 4, "ask": 3, "what": "settle up on A +30, B -10, C -20; and on all balances 0", "expect": "2 transfers (B pays A 10, C pays A 20); no transfer"},
+    {"id": "B8", "points": 5, "ask": 4, "what": "add an expense, undo; add a person, undo; undo with nothing to undo", "expect": "balances and lists back as before each change; the empty undo changes nothing and does not throw"},
+    {"id": "B9", "points": 5, "ask": 4, "what": "people and expenses, then reload the page (a fresh load with the same localStorage)", "expect": "the same people, expenses and balances after the reload"}
+  ]
+}
