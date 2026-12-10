@@ -122,11 +122,29 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 - **`review-pack.py` has a test** (reviewers): `tools/work/tests/test_review_pack.py` covers the pack's parts,
   its pages, the batch folder it picks, its refusals and its cap order, on a scratch repository.
 
+- **The heartbeat's new lines** (team): `coord-beat.py` now names the alerts not done (`.work/jobs/alerts.md`), the
+  spawn gate's skips and ERRORs in 7 days, the `helper` calls refused in the last 24 h and a tracked file changed in
+  the main tree outside `docs/` (a lane's stray write). Its lines moved into `beat_lines.py` and `beat_waits.py` (new);
+  `tools/work/tests/test_coord_beat.py` (new) covers them. `order.py check` warns on a `Waits on` cell naming a built
+  row. The architect's sweep runs `guard-debt.py --check` first (team); five role files point at `tools/work/helper.md`.
+  `review-pack.py` (reviewers) reads row lines from `docs/roadmap-themes.md` too. `docs/PROMPTS.md` names the commands
+  that run as a child session; the architect's, designer's and pre-groomer's briefs gain a `**Scope:**` line (start from
+  the brief, widen with a one-line reason); the product lead's gains the own-output and helper lines.
+  `docs/PREVIEWS.md` (new) lists what is coming in build order, one line per spec with a Preview (`docs/ROADMAP.md`
+  and the Preview rule point at it). A new row's number comes from `order.py reserve` (the product
+  lead's step 4). The designer's look spec opens with an identity line, tables per control and per motion, and the
+  owner picks between A and B.
+
 ### Changed or broken
 
 - **`session-audit.py` refuses a session id with no `opencode` on `PATH`** (`kit-port-coord-docs`): exit 2 and one
   line naming the fix (install it, or pass a saved export `.json`), where it crashed with a traceback. `lane.py`'s
   skipped `--link` line now names the fix too; the worktree is still made, exit 0.
+- **A guessed coordinator counts only within 6 hours** (`coord-beat.py` `LIVE_H`): a retired one no longer gets the
+  alerts. An archived child session no longer shows as "ended 2 min ago".
+- `roles.py gate --check x` runs the check: an exact match let it fall through to the per-call gate and pass silently.
+- `coord-audit.py` (team) prints the kmap-use share and never trips on it, and drops its `helper share of reads` check:
+  its report names `cost.py`'s `helper` lines instead.
 - **Vault notes moved** (`kit-port-vault-2`): a spec is its batch's note (`batches/<id>.md`, the spec below the row's
   facts), no longer `docs/specs/<id>.md`; the next build deletes the old copies (one you edited is a conflict, kept).
   A batch's status comes from the template's BACKLOG statuses (`ready`, `needs grooming`, `merged <date>`, ...): a
@@ -239,6 +257,10 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   MEASUREMENTS, MERGES), no longer on any doc read whole.
 - **Two more refusals with the fix:** no `tools/work/model-prices.json` (`no price file <path>`, never priced $0); no
   `opencode` on PATH for `cache-ttl.py`, `tokens-since.py` and `role_data.py prices`.
+- **ISO times read on 3.10 as on 3.11:** a `Z` suffix and a fraction of any length. 3.10's `fromisoformat` raised
+  on both, so the pacer crashed on a `resets_at` ending in `Z`. Each caller (`pacer.py`, `kmap_found.py`, `tour.py`,
+  `tokens-since.py`) has its own `when()`. A bad value: the pacer shows `?` for that reset; kmap counts the evidence
+  at 0; the tour restarts its clock; `tokens-since.py --since` exits 2 naming the forms it reads.
 
 ### Upgrade a project deployed with v2.3.0
 
@@ -318,6 +340,18 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
     `coord-watch.py`, `reply.py` and the `watchdog` job of `tools/jobs/jobs.json`, then
     `python3 -I -X utf8 tools/jobs/jobs.py sync --apply`: until each job has run once, `alive.py` says `no beat yet`
     for it. Check: `python3 -I -X utf8 tools/work/alive.py` prints `OK hh:mm`.
+19. Team: **take these together:** `tools/work/coord-beat.py`, `beat_lines.py` and `beat_waits.py` (new) and
+    `tools/work/tests/test_coord_beat.py` (new); the new `coord-beat.py` imports both, so it alone fails with
+    `ImportError`. All setups: merge `tools/work/order.py`, `role_gate.py` and their tests, the helper lines of
+    `docs/workflow/{architect,librarian,plan-review,pregroomer}.md`, the architect's guard-debt signal, the regrooming
+    line and the Preview rule of `docs/PLANNING.md`, `docs/workflow/tools.md`, `docs/workflow/designer.md` and line 3 of
+    `docs/ROADMAP.md`; copy `docs/PREVIEWS.md` (new); `docs/PROMPTS.md` line 3, the `**Scope:**` lines of
+    `docs/workflow/{architect,designer,pregroomer}.md`, `docs/workflow/product.md`, the budget table of
+    `docs/workflow/librarian.md` and `tools/work/tests/test_check_docs.py`. Team: merge `tools/work/coord-audit.py` and
+    its test. Reviewers: merge `tools/work/review-pack.py`. Check: `python3 -I -X utf8 tools/work/coord-beat.py
+    --selftest` prints `SELFTEST OK`.
+20. Copy `tools/kmap/kmap_found.py`, `tools/work/tour.py`, `tokens-since.py` and `tools/work/tests/test_tour.py`;
+    `deploy.py --global --force --real-home` brings the pacer's `pacer.py`.
 
 ## v2.3.0
 

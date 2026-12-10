@@ -349,7 +349,7 @@ def stats_text(s):
 def run(reg_path, args, db_path, root, may):
     """Prints the gate's line, exits 1 on a refusal, else 0; every decision logged, a failed log write never changes it."""
     work = role_data.main_work(root)
-    if args == ["--check"]:
+    if "--check" in args:  # an exact match let `--check x` fall through and pass silently
         return spawn_gate_check.main(reg_path, root)
     if "--stats" in args:
         print(stats_text(stats(work, time.time())))
