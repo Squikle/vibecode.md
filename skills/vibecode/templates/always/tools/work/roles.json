@@ -771,9 +771,18 @@
           "restore",
           "reset --hard",
           "stash drop",
-          "stash clear"
+          "stash clear",
+          "checkout -f",
+          "switch -f",
+          "switch --discard-changes",
+          "read-tree",
+          "update-ref"
         ],
         "git_why": "no `git rm`, no `git clean`: the coordinator never deletes a tracked or an untracked file; nor discards uncommitted work (`checkout -- <path>`, `restore`, `reset --hard`, `stash drop`): a live run (kit-trial, 2026-12-09) ran `git checkout -- .opencode tools/work/roles.json` on \"Your pick.\" and lost 20 files",
+        "git_argv": [
+          "discard",
+          "delete"
+        ],
         "word_deny": [
           [
             "Remove-Item",
@@ -1532,7 +1541,16 @@
         ],
         "edit": "any",
         "description": "Reviews one batch by docs/workflow/reviewer-brief.md, fresh per review",
-        "shell_rules": [],
+        "shell_rules": [
+          [
+            "* --no-v*",
+            "a prefix of --no-verify skips the hook too (git takes a unique prefix: kit-trial-fixes review, round 1); the full check is .opencode/plugins/git-guard.js"
+          ],
+          [
+            "*hooksPath*",
+            "core.hooksPath moves the hook away"
+          ]
+        ],
         "git_deny": [
           "push",
           "reset",
@@ -1542,9 +1560,22 @@
           "rebase",
           "checkout --",
           "restore",
-          "stash"
+          "stash",
+          "clean",
+          "checkout .",
+          "checkout * --",
+          "checkout -f",
+          "switch -f",
+          "switch --discard-changes",
+          "branch -f",
+          "update-ref"
         ],
         "git_why": "reviewer-brief: never push; a review never resets, rewrites or discards the executor's commits or work, nor removes a worktree",
+        "git_argv": [
+          "discard",
+          "hooks",
+          "history"
+        ],
         "websearch": false,
         "webfetch": true,
         "body": "helper_block",
