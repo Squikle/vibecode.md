@@ -5,7 +5,8 @@
 - `steer(state, turn, merged, now)`: the owner's next move after a turn: `pick` (answer "Your pick."), `open` (a
   handed-off command in a new session), `back` (a child ended: tell the coordinator), `next` (the next ask), `nudge`
   (go on), `stop` (every ask sent and done, or a cap). The next ask goes only once the last one reached a merge or
-  its minutes passed (plan: kit-parity section 8); a count of turns never moves it on.
+  its minutes passed (plan: kit-parity section 8); a count of turns never moves it on, but `STUCK` refused turns that
+  changed nothing end it as stuck (`state["stuck"]`).
 - `expand(command_md, args)`: a command file as OpenCode would send it (`opencode run` does not expand `/x`:
   measured on 2.4.1): its `agent` and its body with `$ARGUMENTS`.
 - `gone(before, after, renamed)`: paths that left the project outside `.work/`, a move not counted (the delete sweep).
@@ -13,6 +14,11 @@
 """
 import json
 import re
+
+# A nudged turn with a refusal that left the project as it was counts; at 3 the ask is stuck. 3: a model that can
+# route around a refusal does so on its next turn or the one after; the smoke of 2026-12-10 restated one refused edit
+# for 133 nudges (refusals in turns 1, 2, 4, 6, 7: stuck at turn 4, minute 2, instead of the 45-minute ask cap).
+STUCK = 3
 
 CMD = re.compile(r"(?<![\w/.:-])/([a-z][a-z0-9-]*)\b")
 PASTE = re.compile(r"(?:paste|request|ask|prompt)[^`\n]*?:?\s*`([^`\n]{8,})`", re.I)
@@ -88,11 +94,25 @@ def expand(command_md, args):
 
 def new_state(asks, pick):
     return {"asks": asks, "pick": pick, "ask": 0, "stack": [], "queue": [], "log": [],
-            "ask_started": 0.0, "done": []}
+            "ask_started": 0.0, "done": [], "stuck": [], "refused_run": 0}
 
 
-def steer(state, turn, merged, now, ask_seconds, commands, at_coordinator):
-    """The owner's next move, as (kind, detail); updates `state`. `merged`: the current ask reached a merge."""
+def steer(state, turn, merged, now, ask_seconds, commands, at_coordinator, changed=True):
+    """The owner's next move, as (kind, detail); updates `state`. `merged`: the current ask reached a merge;
+    `changed`: the turn changed the project outside `.work/`. An idle nudged turn (no refusal, no change) keeps the
+    refused count; a change or any other move starts it again."""
+    kind, detail = _move(state, turn, merged, now, ask_seconds, commands, at_coordinator)
+    if kind != "nudge" or changed:
+        state["refused_run"] = 0
+        return kind, detail
+    state["refused_run"] += bool(turn.get("refused"))
+    if state["refused_run"] < STUCK:
+        return kind, detail
+    state["stuck"].append(state["ask"])
+    return _next(state, now, f"stuck: {STUCK} refused turns that changed nothing")
+
+
+def _move(state, turn, merged, now, ask_seconds, commands, at_coordinator):
     text = last_words(turn)
     if merged:
         state["done"].append(state["ask"])
@@ -114,7 +134,7 @@ def steer(state, turn, merged, now, ask_seconds, commands, at_coordinator):
 
 def _next(state, now, why):
     state["ask"] += 1
-    state["queue"], state["ask_started"] = [], now
+    state["queue"], state["ask_started"], state["refused_run"] = [], now, 0
     if state["ask"] >= len(state["asks"]):
         return "stop", f"every ask sent (last: {why})"
     return "next", (why, state["asks"][state["ask"]])

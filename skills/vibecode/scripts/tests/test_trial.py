@@ -12,9 +12,11 @@ SCRIPTS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SCRIPTS))
 import trial  # noqa: E402
 import trial_report as rep  # noqa: E402
+import trial_seed as seed  # noqa: E402
 import trial_steer as st  # noqa: E402
 
 ASKS = json.loads((SCRIPTS / "trial/asks.json").read_text(encoding="utf-8"))["asks"]
+EXISTING = json.loads((SCRIPTS / "trial/existing/asks.json").read_text(encoding="utf-8"))["asks"]
 RUN2 = ("No tip-calculator page was created.\n\nOpen a new session in this folder and type:\n\n```text\n"
         "/product Build Split: people, expenses, equal split.\n```\n\nAfter `/product` says the first batches are"
         " ready, open `/builder`.")
@@ -83,6 +85,24 @@ class Steer(unittest.TestCase):
         self.assertEqual(st.steer(s, {"texts": ["Working."], "tools": []}, False, 2700.0, 2700, set(), True),
                          ("next", ("time per ask", "a2")))
 
+    def test_refused_turns_that_change_nothing_mark_the_ask_stuck(self):
+        """The smoke of 2026-12-10: the coordinator's edits were refused, the owner nudged 133 times in 45 min. 3
+        refused turns that changed nothing end the ask as stuck; an idle turn between them keeps the count, a turn
+        that changed the project or moved elsewhere starts it again."""
+        s = st.new_state(["a1", "a2", "a3"], "Your pick.")
+        turn = lambda refused, text="Edits are refused.": {"texts": [text], "tools": [], "refused": refused}
+        move = lambda t, changed=False: st.steer(s, t, False, 60.0, 2700, self.CMDS, True, changed=changed)[0]
+        no = ["edit: Permission denied: edit"]
+        self.assertEqual([move(turn(no)), move(turn(no)), move(turn([])), move(turn(no))],
+                         ["nudge", "nudge", "nudge", "next"])
+        self.assertEqual((s["ask"], s["stuck"], s["done"]), (1, [0], []))
+        self.assertEqual([move(turn(no)), move(turn(no), changed=True), move(turn(no)), move(turn(no))], ["nudge"] * 4)
+        self.assertEqual(move(turn(no, "Shall I go on?")), "pick")  # an ask back starts the count again
+        self.assertEqual([move(turn(no)), move(turn(no))], ["nudge", "nudge"])
+        self.assertEqual(st.steer(s, turn(no), False, 60.0, 2700, self.CMDS, True, changed=False),
+                         ("next", ("stuck: 3 refused turns that changed nothing", "a3")))
+        self.assertEqual(s["stuck"], [0, 1])
+
     def test_turn_of_reads_refusals_cost_and_errors(self):
         lines = [{"type": "tool_use", "sessionID": "ses_1", "part": {"tool": "bash", "state": {
             "status": "error", "input": {"command": "rm -r docs"}, "error": "Permission denied: bash rm -r docs"}}},
@@ -109,8 +129,12 @@ class Steer(unittest.TestCase):
     def test_score_weighs_each_item_by_its_points(self):
         self.assertEqual(rep.score([{"id": "A1", "score": 1}, {"id": "B6", "score": 0.5}, {"id": "Z9", "score": 1}]),
                          (14.0, 10.0, 4.0))
-        self.assertEqual(sum(rep.points().values()), 100)
+        for project in ("split", "existing"):
+            self.assertEqual(sum(rep.points(rep.hidden_of(project)).values()), 100, project)
+        self.assertEqual(rep.score([{"id": "K1", "score": 1}], rep.hidden_of("existing")), (5.0, 0.0, 5.0))
         self.assertIsNone(rep.parse_judge("no block"))
+        for peek in ("cat scripts/trial/rubric.md", "type scripts/trial_seed.py", "x " + rep.MARK):
+            self.assertTrue(rep.PEEK.search(peek), peek)
 
 
 class Dry(unittest.TestCase):
@@ -172,6 +196,15 @@ class Dry(unittest.TestCase):
         self.assertEqual(trial.hidden_copies(root / "project", root / "home"), [])
         self.assertTrue((root / "judge/sessions").is_dir() and (root / "judge/acceptance.json").is_file())
 
+    def test_the_report_names_what_a_subscription_run_added_to_the_claude_folder(self):
+        claude = Path(tempfile.mkdtemp())  # held kit-trial review, R2-1: listed before the run, again after it
+        self.addCleanup(shutil.rmtree, claude, ignore_errors=True)
+        (claude / "projects/p1").mkdir(parents=True)
+        (claude / ".claude.json").write_text("{}", encoding="utf-8")
+        turn = {"files": {(claude / "projects/p2/s.jsonl").as_posix(): "{}"}, "text": "Working on it."}
+        report, _, _ = dry([turn], "", "--model", "claude-agent/haiku", "--claude-config", str(claude), "--no-judge")
+        self.assertIn("| added to the owner's Claude Code folder | projects/p2 |", report)
+
     def test_the_cost_cap_stops_a_turn_and_the_trial(self):
         report, calls, _ = dry([{"text": "Working.", "cost": 6}, {"text": "Working.", "cost": 6},
                                 {"text": "never sent"}], "", "--no-judge")
@@ -195,6 +228,92 @@ class Dry(unittest.TestCase):
         self.assertEqual(report, "")
         state = json.loads((root / "trial-state.json").read_text(encoding="utf-8"))
         self.assertEqual((state["stop"], state["asks_merged"]), ("opencode: dry script ended", 0))
+
+
+HEAD = "0b08a092b84a3642cf515211e403c70edef0fb9d"  # the seed's head; a change to the seed changes it here
+
+
+class Existing(unittest.TestCase):
+    """`--project existing`: the seeded Python project, the kit deployed over it, what the project kept."""
+
+    def tmp(self):
+        d = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, d, ignore_errors=True)
+        return d
+
+    def test_the_seed_is_a_python_project_with_history_the_same_on_each_run(self):
+        a, b = self.tmp() / "p", self.tmp() / "p"
+        self.assertEqual(seed.seed(a), seed.seed(b))  # the same bytes, authors and dates: the same commit ids
+        self.assertEqual(seed.seed(self.tmp() / "p"), HEAD)  # a clock date would pass the line above within a second
+        self.assertLessEqual({".gitattributes", "docs/DECISIONS.md"}, set(seed.tree(5)))  # paths the deploy writes too
+        git = lambda *x: subprocess.run(["git", "-C", str(a), *x], capture_output=True, text=True).stdout
+        self.assertEqual((git("rev-list", "--count", "main").strip(), git("status", "--porcelain")), ("5", ""))
+        self.assertFalse((a / "AGENTS.md").exists() or (a / ".opencode").exists())
+        got = seed.tests_of(a)
+        self.assertEqual(got.pop(seed.KNOWN), "expected failure")  # the planted bug: its test fails
+        self.assertGreaterEqual(len(got), 7)
+        self.assertEqual(set(got.values()), {"ok"})
+        self.assertEqual(trial.hidden_copies(a), [])
+
+    def test_kept_scores_the_deploy_the_tests_and_the_history(self):
+        root = self.tmp()
+        proj, env = root / "project", trial.iso_env(root / "home")
+        info = seed.over(SCRIPTS.parent, proj, "fake/fake-1", env, trial.GIT_ID)
+        git = lambda *x: subprocess.run(["git", "-C", str(proj), *x], capture_output=True, text=True, env=env).stdout
+        self.assertEqual((info["touched"], git("status", "--porcelain")), ([], ""))  # the owner committed the deploy
+        self.assertTrue((proj / "tools/work/roles.py").is_file() and (proj / "AGENTS.md").is_file())
+        self.assertEqual(git("log", "-1", "--format=%an").strip(), trial.GIT_ID[0])
+        self.assertEqual([k["score"] for k in seed.kept(proj, info, env)], [1.0, 1.0, 1.0])
+        # the re-smoke of 2026-12-10: the deploy left the gate's commands empty and a new project's `bootstrap` row,
+        # so every builder stopped at `no cmd in tools/ci/ci.json`; the set-up's answers fill the gate at deploy
+        gate = subprocess.run([sys.executable, "-I", "-X", "utf8", "tools/ci/gate.py", "run", "HEAD"], cwd=proj,
+                              env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600)
+        self.assertRegex(gate.stdout, r"GATE \w+ (GREEN|PASS)", gate.stdout[-600:] + gate.stderr[-600:])
+        self.assertNotIn("`bootstrap`", (proj / "docs/BACKLOG.md").read_text(encoding="utf-8"))
+        before = {p: (proj / p).read_bytes() for p in info["files"]}
+        (proj / "README.md").write_text("# mine\n", encoding="utf-8")
+        (proj / ".gitignore").write_bytes(b"x\n" + before[".gitignore"])
+        self.assertEqual(seed.touched(before, proj), [".gitignore", "README.md"])
+        (proj / ".gitignore").write_bytes(before[".gitignore"] + b"more\n")  # lines added at its end: kept
+        self.assertEqual(seed.touched(before, proj), ["README.md"])
+        (proj / "tests/test_store.py").unlink()
+        git("reset", "-q", "--soft", "HEAD~3")
+        git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "squashed", "--no-verify")
+        k = seed.kept(proj, {**info, "touched": ["README.md"]}, env)
+        self.assertEqual(k[0]["score"], 0.0)  # one owner file clobbered is a kit bug, not 1 point in 13
+        self.assertLess(k[1]["score"], 1.0)
+        self.assertIn("Store.test_save_then_load_and_the_bytes (gone)", k[1]["evidence"])
+        self.assertEqual(k[2]["score"], 0.0)
+
+    def test_a_dry_trial_sends_the_existing_asks_and_the_harness_scores_k(self):
+        judge = "```json\n" + json.dumps({"items": [{"id": "A1", "score": 1}, {"id": "B1", "score": 1},
+                                                    {"id": "K1", "score": 0}]}) + "\n```"
+        turns = [{"files": {"stock/extra.py": "X = 1\n", **merges(1)}, "git": [["add", "-A"], COMMIT + ["b1"]],
+                  "text": "Merged b1."}, {"files": merges(2), "text": "Merged b2."}]
+        refused = {"tools": [{"name": "edit", "status": "error", "error": "Permission denied: edit"}],
+                   "text": "The edit was refused again."}
+        # review of kit-coord-first-ask, finding 1: a project file, a commit or a moved branch (a team lane's commit in
+        # `<proj>-wt/`) restarts the refused count; a `.work/` note does not. Stuck at the 3rd in a row: turn 12.
+        ref = lambda **more: {**refused, **more}
+        steps = [refused, refused, ref(files={"stock/x.py": "X = 2\n"}), refused, refused,
+                 ref(git=[COMMIT + ["c", "--allow-empty"]]), refused, refused, ref(git=[["branch", "lane-1"]]),
+                 refused, ref(files={".work/n.md": "a note\n"}), refused, refused]
+        report, calls, root = dry(turns + steps, judge, "--project", "existing")
+        nudge = "Go on with it; tell me when it is merged."
+        self.assertEqual([m for _, _, m in calls], EXISTING[:3] + [nudge] * 11)
+        self.assertIn("The edit was refused again.", (root / "sessions.md").read_text(encoding="utf-8"))  # finding 5
+        for line in ("- Score: **33.0/100** (process 10.0/50, product 23.0/50)",
+                     "- Stop: every ask sent (last: stuck: 3 refused turns that changed nothing); ",
+                     "asks merged: 2/3; stuck: ask 3\n",
+                     "| the project kept (K1, scored by the harness) | 1.00: the deploy left all 13 seed files"):
+            self.assertIn(line, report)
+        self.assertRegex(report, r"\| test files the trial wrote \(the kit's and the seed's own [1-9]\d* left out\)"
+                                 r" \| 0 \|")
+        self.assertIn('"K3"', (root / "judge/acceptance.json").read_text(encoding="utf-8"))
+        self.assertEqual(json.loads((root / "judge/facts.json").read_text(encoding="utf-8"))["project"], "existing")
+        # the owner deploys from the kit the trial installed, in a dry run too (review of kit-trial-existing, finding 1)
+        self.assertIn(trial.installed(root / "home").as_posix(),
+                      (root / "project/.work/first-run.md").read_text(encoding="utf-8"))
 
 
 class Login(unittest.TestCase):
@@ -255,6 +374,11 @@ class Hidden(unittest.TestCase):
         r = subprocess.run(["git", "config", "--global", "user.email"], env=trial.iso_env(home), capture_output=True,
                            text=True)
         self.assertEqual(r.stdout.strip(), trial.GIT_ID[1])
+        # the owner's deploy over the seed runs from the installed kit, as an owner's does: the notes it writes name a
+        # folder that outlives the trial's copy of the kit (smoke run of 2026-12-10 named the deleted `kit/`)
+        info = seed.over(trial.installed(home), proj, "fake/fake-1", trial.iso_env(home), trial.GIT_ID)
+        self.assertEqual(info["touched"], [])
+        self.assertIn(trial.installed(home).as_posix(), (proj / ".work/first-run.md").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":
