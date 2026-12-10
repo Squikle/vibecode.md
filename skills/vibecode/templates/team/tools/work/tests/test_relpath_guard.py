@@ -9,7 +9,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-WORK = Path(__file__).resolve().parents[1]
+import kit_tree
+
+WORK = kit_tree.WORK
 MJS = WORK / "relpath.mjs"
 PLUGIN = WORK.parents[1] / ".opencode" / "plugins" / "relpath-guard.js"
 NODE = shutil.which("node")

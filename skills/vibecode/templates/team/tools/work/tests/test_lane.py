@@ -7,7 +7,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-LANE_PY = Path(__file__).resolve().parents[1] / "lane.py"
+import kit_tree
+
+LANE_PY = kit_tree.WORK / "lane.py"
 GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
 
 
