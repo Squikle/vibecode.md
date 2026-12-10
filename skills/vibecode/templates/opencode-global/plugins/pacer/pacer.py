@@ -5,6 +5,7 @@ Credentials are read-only: it reads the OAuth access token, never prints, writes
 
   python3 pacer.py status            one line: usage, pace lines, mode, lane cap (writes state.json)
   python3 pacer.py status --json     machine mode for the pacer plugin: one JSON object, writes nothing
+  python3 pacer.py limits [--json]   every set-up subscription's limits (Claude, Google `agy`): the sidebar panel
   python3 pacer.py claim [--dir D]   RETIRED (v3): the plugin's /pacer toggle replaces claim.json
   python3 pacer.py tick [--send]     RETIRED (v3): the plugin sends; kept only for the legacy tick tests
 
@@ -99,7 +100,8 @@ def reset_at(ra):
         return None
 
 
-def usage():
+def claude_raw():
+    """(the plan's raw usage JSON, None) or (None, why): the one Claude reader (pacing, `limits`, the panel)."""
     t = token()
     if not t:
         return None, "no valid token (missing or expired; Claude Code refreshes it, never us)"
@@ -112,6 +114,13 @@ def usage():
         return None, f"usage HTTP {e.code}"
     except (OSError, ValueError) as e:
         return None, f"usage error {type(e).__name__}"
+    return d, None
+
+
+def usage():
+    d, err = claude_raw()
+    if err:
+        return None, err
 
     def win(k):
         v = d.get(k) or {}
@@ -121,6 +130,67 @@ def usage():
     scoped = [l for l in d.get("limits") or [] if l.get("kind") == "weekly_scoped"]
     return {"h5": win("five_hour"), "d7": win("seven_day"),
             "scoped": {((l.get("scope") or {}).get("model") or {}).get("display_name") or "?": l.get("percent") for l in scoped}}, None
+
+
+AGY = shutil.which("agy") or (os.path.join(os.environ["LOCALAPPDATA"], "agy", "bin", "agy.exe")
+                              if os.environ.get("LOCALAPPDATA") else "")  # the Windows installer's place, off PATH
+
+
+def window(name, left, reset):
+    return {"window": name, "left_pct": round(left, 1), "reset": reset}
+
+
+def claude_groups(d):
+    """Claude's windows as the API returns them: a missing or null window is no row (a weekly-only plan)."""
+    wins = [window(w, 100 - float(v.get("utilization") or 0), v.get("resets_at"))
+            for k, w in (("five_hour", "5h"), ("seven_day", "weekly")) if (v := (d or {}).get(k))]
+    groups = [{"name": "All models", "windows": wins}] if wins else []
+    for lim in (d or {}).get("limits") or []:
+        if lim.get("kind") == "weekly_scoped":
+            name = ((lim.get("scope") or {}).get("model") or {}).get("display_name") or "?"
+            groups.append({"name": name, "windows": [window("weekly", 100 - float(lim.get("percent") or 0),
+                                                            lim.get("resets_at"))]})
+    return groups
+
+
+def google_groups(d):
+    """`agy usage --json`: one group per model group, one window per bucket (weekly, 5h); [] unless SUCCESS."""
+    if (d or {}).get("status") != "SUCCESS":
+        return []
+    return [{"name": g.get("name") or "?",
+             "windows": [window(b.get("window") or "?", 100 * float(b.get("remaining_fraction") or 0),
+                                b.get("reset_time")) for b in g.get("buckets") or []]}
+            for g in ((d.get("command") or {}).get("data") or {}).get("groups") or []]
+
+
+def agy_raw():
+    """`agy usage --json` parsed; None when agy is not installed or says nothing readable."""
+    if not AGY or not os.path.isfile(AGY):
+        return None
+    try:
+        p = subprocess.run([AGY, "usage", "--json"], capture_output=True, text=True, encoding="utf-8", timeout=30)
+        return json.loads(p.stdout)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+def limits():
+    """Every set-up subscription's limits, by provider then model group; a provider not set up is left out."""
+    out = [{"name": n, "groups": g} for n, g in (("Claude", claude_groups(claude_raw()[0])),
+                                                 ("Google", google_groups(agy_raw()))) if g]
+    return {"at": int(time.time()), "providers": out}
+
+
+def cmd_limits(a):
+    lim = limits()
+    if a.json:
+        print(json.dumps(lim))
+        return 0
+    for p in lim["providers"]:
+        print(p["name"])
+        for g in p["groups"]:
+            print(f"  {g['name']}: " + ", ".join(f"{w['window']} {w['left_pct']:g}% left" for w in g["windows"]))
+    return 0
 
 
 def week_on():
@@ -310,12 +380,14 @@ def main():
     p.add_argument("--json", action="store_true")
     p = sub.add_parser("claim")
     p.add_argument("--dir")
+    p = sub.add_parser("limits")
+    p.add_argument("--json", action="store_true")
     p = sub.add_parser("tick")
     p.add_argument("--send", action="store_true")
     a = ap.parse_args()
     if not getattr(a, "json", False):
         DATA.mkdir(parents=True, exist_ok=True)  # --json writes nothing, so it creates nothing either
-    return {"status": cmd_status, "claim": cmd_claim, "tick": cmd_tick}[a.cmd](a)
+    return {"status": cmd_status, "claim": cmd_claim, "tick": cmd_tick, "limits": cmd_limits}[a.cmd](a)
 
 
 if __name__ == "__main__":

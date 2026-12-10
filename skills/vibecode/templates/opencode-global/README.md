@@ -57,7 +57,7 @@ upstream: https://github.com/Squikle/ctxpick (994c991); update by recopying
   default, or from the last reply) and flushes them as one turn; `/now <prompt>` skips the wait. Pacing reads the
   plan's usage every 5 min and advises a lane cap.
 - One folder: the server part (`index.js`, `pacer.py`) and the TUI part (`tui.js`, `tui-core.js`, `footer.jsx`,
-  `rpc.js`) load from beside each other, so no `cli.json` line. Restart OpenCode, then the TUI. Needs python3.
+  `limits.jsx`, `rpc.js`) load from beside each other, so no `cli.json` line. Restart OpenCode, then the TUI. Needs python3.
 - macOS, measured once (2026-11-30, macOS 26.0.1): with no `~/.claude/.credentials.json`, `pacer.py` `token()` reads
   the login keychain from the GUI session; over ssh the keychain refuses (`security` rc 36), so no token there.
 - Off Windows, UNVERIFIED (no test runs it): a wake-up's detached `opencode run` (`send()`).
