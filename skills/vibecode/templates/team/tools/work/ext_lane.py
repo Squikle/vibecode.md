@@ -4,16 +4,26 @@ headless in the batch's worktree, under its adapter's policy (tools/work/provide
 to the worktree's `.git`, the shared git directory, the main tree (`.work/` included) or the `main` worktree.
 When the CLI exits, this launcher, outside the agent, commits the lane's changes and runs the gate.
 
-python3 -I -X utf8 tools/work/ext_lane.py <id> --worktree <dir> --brief <file> [--provider P] [--model M] [--timeout S]
-    from a background shell. --provider defaults to roles.json's `provider`; --model to the builder's model for it.
+python3 -I -X utf8 tools/work/ext_lane.py <id> --worktree <dir> --brief <file> [--provider P] [--model M]
+    [--effort E] [--timeout S] from a background shell. --provider defaults to roles.json's `provider`; --model to
+    the builder's model for it; --effort to the adapter's default for the model (`agy`: `medium` for a Gemini model).
     Under the main tree's `.work/<id>/` it writes `<cli>-settings.json` (the policy), `builder.json` (the digest's
-    tag: provider and model), `<cli>-<n>.json` and `<cli>-<n>.err` (the CLI's reply and stderr), `report.md`
-    (copied from the worktree's `.bt/lane/report.md`, the one place the lane writes it) and `gate-<n>.log`.
+    tag: provider and model), `<cli>-<n>.json` and `<cli>-<n>.err` (the CLI's reply and stderr),
+    `transcript-<n>.jsonl` (the CLI's per-step transcript, for the review), `usage-before.json` and
+    `usage-after.json`, `gate-<n>.log` and `report.md` (the worktree's `.bt/lane/report.md`, the one place the lane
+    writes it, plus the usage drop per bucket and the verdict).
     Last line: `READY FOR REVIEW <id> base=<sha> head=<sha>` (the CLI succeeded, a new commit, the gate passed), or
-    `LANE FAILED <id> <why> soft-denied=<n> base=<sha> head=<sha>` (exit 1). The CLI missing or signed out, or the
-    provider `opencode` (a `subagent` builder): exit 2, one line naming the fix.
+    `LANE FAILED <id> <why> soft-denied=<n> base=<sha> head=<sha>` (exit 1), or `LANE FAILED <id> wrote outside:
+    <tree> <paths>`. The CLI missing or signed out, or the provider `opencode` (a `subagent` builder): exit 2, one
+    line naming the fix.
 The CLI's exit code says nothing: a refused action is soft-denied and the run still exits 0, so the verdict reads
 the reply's status, the new commit and the gate.
+
+The CLI's own sandbox is no guard: `agy --mode auto` approves a command's `BypassSandbox` retry by itself, even
+with `--sandbox` and a `write_file` deny on the target (EnIde's probes, 2026-12-10). The guard is this launcher's
+detector: `HEAD` and `git status` of the main tree and the `main` worktree before and after the CLI; any change
+fails the lane. Its limits: it sees a write after the fact; it misses git-ignored paths; another session's commit or
+edit in those trees during the run fails the lane too (read the paths before blaming the lane).
 """
 import sys
 if sys.version_info < (3, 10):
@@ -30,6 +40,9 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))  # `python3 -I` leaves it off
 import provider  # noqa: E402
 import roles  # noqa: E402
+
+LANE = pathlib.Path(".bt") / "lane"  # the lane's own files: report.md, commit.txt
+SHOWN = 5  # paths named per tree in a `wrote outside` line
 
 
 def git(tree, *args):
@@ -49,22 +62,59 @@ def guarded(worktree):
     return [main, main / ".work", main / ".git", wt.parent / "main", wt / ".git"]
 
 
+def protected(worktree):
+    """The trees the detector watches: the main checkout and the `main` worktree beside the lane's, if there."""
+    trees = [main_tree(worktree), pathlib.Path(worktree).resolve().parent / "main"]
+    return [t for t in dict.fromkeys(trees) if (t / ".git").exists()]
+
+
+def snapshot(tree):
+    """(HEAD, {path: (status, mtime ns)}) of a tree's changed, new and deleted files: a file already changed before
+    the run and written again shows by its mtime. `--no-optional-locks`: no index write in a tree others use."""
+    out = subprocess.run(["git", "--no-optional-locks", "-C", str(tree), "status", "--porcelain=v1", "-z",
+                          "--untracked-files=all", "--no-renames"], capture_output=True, check=True).stdout
+    files = {}
+    for entry in out.decode("utf-8", "replace").split("\0"):
+        if entry:
+            p = pathlib.Path(tree) / entry[3:]
+            files[entry[3:]] = (entry[:2], p.stat().st_mtime_ns if p.exists() else None)
+    return git(tree, "rev-parse", "HEAD"), files
+
+
+def outside(before, after):
+    """`<tree> <paths>` for each tree whose snapshot changed; a moved HEAD reads `HEAD <old>..<new>`."""
+    said = []
+    for tree, (head, files) in before.items():
+        head2, files2 = after[tree]
+        paths = ([f"HEAD {head[:9]}..{head2[:9]}"] if head2 != head else []) + \
+            sorted(p for p in files.keys() | files2.keys() if files.get(p) != files2.get(p))
+        if paths:
+            more = f" +{len(paths) - SHOWN}" if len(paths) > SHOWN else ""
+            said.append(f"{tree} {', '.join(paths[:SHOWN])}{more}")
+    return said
+
+
 def prompt(bid, worktree, brief):
     return (f"You are the builder lane for batch {bid}, working in {worktree}. Your brief is {brief}: read it and do "
-            f"it, but never run git commit or git push: when you exit, the launcher commits your changes and runs "
-            f"the gate. Write your report to .bt/lane/report.md in this folder (the launcher copies it to "
-            f".work/{bid}/report.md). End with `DONE {bid}`, or `BLOCKED {bid}: <why>`.")
+            f"it. Write only inside this folder. Do not commit and never push: after you exit the launcher commits "
+            f"your changes with the message you write to {LANE.as_posix()}/commit.txt (imperative, at most two "
+            f"sentences), then runs the gate; a red gate fails the lane. Write your report to "
+            f"{LANE.as_posix()}/report.md (the launcher copies it to .work/{bid}/report.md and adds the verdict "
+            f"line). If you cannot finish, end the report with `BLOCKED {bid}: <why>`.")
 
 
-def commit(wt, bid, report):
-    """Stage everything but `.bt/` and commit it as the lane; True when a commit was made."""
-    git(wt, "add", "-A", "--", ".", ":!.bt")
-    if not git(wt, "diff", "--cached", "--name-only"):
-        return False
-    title = next((ln.strip("# ").strip() for ln in report.splitlines() if ln.strip()), "") if report else ""
-    git(wt, "-c", "user.name=ext-lane", "-c", "user.email=ext-lane@localhost", "commit", "-q", "-m",
-        f"{bid}: {title or 'the lane work'}"[:200])
-    return True
+def commit(wt):
+    """Commit the worktree's changes (`.bt/` aside) with `.bt/lane/commit.txt`'s message; a reason when it can't."""
+    msg = wt / LANE / "commit.txt"
+    if not git(wt, "status", "--porcelain", "--", ".", ":!.bt"):
+        return None  # nothing to commit: the verdict's `no new commit` says it
+    if not msg.is_file() or not msg.read_text(encoding="utf-8").strip():
+        return f"no {LANE.as_posix()}/commit.txt"
+    git(wt, "add", "-A", "--", ".")  # an exclude pathspec (`:!.bt`) exits 1 when `.bt/` is git-ignored
+    git(wt, "rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", ".bt")  # a tree that does not ignore it
+    p = subprocess.run(["git", "-C", str(wt), "-c", "user.name=ext-lane", "-c", "user.email=ext-lane@localhost",
+                        "commit", "-q", "-F", str(msg)], capture_output=True, text=True)
+    return None if p.returncode == 0 else f"commit failed: {(p.stderr or p.stdout).strip()[:200]}"
 
 
 def run(a, call=None):
@@ -92,31 +142,43 @@ def run(a, call=None):
     (out / "builder.json").write_text(json.dumps({"provider": prov, "model": model}) + "\n", encoding="utf-8")
     n = len(list(out.glob(f"{prov}-[0-9]*.json"))) + 1
     base = git(wt, "merge-base", "HEAD", "main")
+    trees = protected(wt)
+    spent = adapter.usage(exe, call)
+    (out / "usage-before.json").write_text(spent, encoding="utf-8")
+    before = {t: snapshot(t) for t in trees}
     p = call(adapter.argv(exe, prompt(a.id, wt, pathlib.Path(a.brief).resolve()), model, settings, a.timeout,
-                          out / f"{prov}-{n}.log"), cwd=wt, capture_output=True, text=True, encoding="utf-8")
+                          out / f"{prov}-{n}.log", a.effort or adapter.effort(model)),
+             cwd=wt, capture_output=True, text=True, encoding="utf-8")
+    wrote = outside(before, {t: snapshot(t) for t in trees})
     (out / f"{prov}-{n}.json").write_text(p.stdout or "", encoding="utf-8")
     (out / f"{prov}-{n}.err").write_text(p.stderr or "", encoding="utf-8")
-    report = wt / ".bt" / "lane" / "report.md"
-    text = report.read_text(encoding="utf-8", errors="replace") if report.is_file() else ""
-    if text:
-        shutil.copyfile(report, out / "report.md")
+    adapter.transcript(p.stdout or "", out / f"transcript-{n}.jsonl")
+    left = adapter.usage(exe, call)
+    (out / "usage-after.json").write_text(left, encoding="utf-8")
     ok, status, denied = adapter.outcome(p.stdout or "", p.stderr or "")
     why = None if ok else f"status={status}"
-    if ok:
-        commit(wt, a.id, text)
+    if not wrote and ok:
+        why = commit(wt)
     head = git(wt, "rev-parse", "HEAD")
-    if not why and head == base:
+    if not wrote and not why and head == base:
         why = "no new commit"
-    if not why:
+    if not wrote and not why:
         g = call([sys.executable, "-I", "-X", "utf8", str(wt / "tools" / "ci" / "gate.py"), "run", head,
                   "--base", base, "--queue"], cwd=wt, capture_output=True, text=True, encoding="utf-8")
         (out / f"gate-{n}.log").write_text((g.stdout or "") + (g.stderr or ""), encoding="utf-8")
         last = ((g.stdout or "").strip().splitlines() or ["no output"])[-1]
         why = None if g.returncode == 0 else f"gate: {last}"
-    line = (f"READY FOR REVIEW {a.id} base={base} head={head}" if not why
-            else f"LANE FAILED {a.id} {why} soft-denied={denied} base={base} head={head}")
+    if wrote:
+        line = f"LANE FAILED {a.id} wrote outside: {'; '.join(wrote)}"
+    elif why:
+        line = f"LANE FAILED {a.id} {why} soft-denied={denied} base={base} head={head}"
+    else:
+        line = f"READY FOR REVIEW {a.id} base={base} head={head}"
+    report = wt / LANE / "report.md"
+    said = report.read_text(encoding="utf-8", errors="replace").rstrip() + "\n\n" if report.is_file() else ""
+    (out / "report.md").write_text(said + adapter.drop(spent, left) + "\n\n" + line + "\n", encoding="utf-8")
     print(line)
-    return 0 if not why else 1
+    return 0 if line.startswith("READY") else 1
 
 
 def main(args=None, call=None):
@@ -126,6 +188,7 @@ def main(args=None, call=None):
     ap.add_argument("--brief", required=True)
     ap.add_argument("--provider", choices=provider.PROVIDERS)
     ap.add_argument("--model")
+    ap.add_argument("--effort", help="the CLI's reasoning effort (agy: none|low|medium|high|xhigh|max)")
     ap.add_argument("--timeout", type=int, default=5400, help="the CLI's own timeout, seconds")
     return run(ap.parse_args(args), call)
 
