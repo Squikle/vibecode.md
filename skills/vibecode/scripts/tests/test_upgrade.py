@@ -125,14 +125,42 @@ class Upgrade(unittest.TestCase):
                 rc, out = run(DEPLOY, *args)
                 self.assertEqual(rc, rc_want, out)
 
+    def test_a_plain_apply_leaves_take_kit_open(self):
+        """No record: a plain --apply keeps each differing file DIFFERS (behind: status exits 1), so a later --take-kit
+        still takes the code; --keep-mine keeps a doc, which reads EDITED. A generated agent is moved to old/."""
+        p = self.tmp / "plain"
+        shutil.copytree(self.tmp / "fresh", p)
+        no_record(p)
+        write(p, DOC, "mine\n")
+        write(p, AGENT, "my agent\n")
+        steps = [(["upgrade", p, self.tmp / "a.json", "--apply"], 1, "2 behind, 0 edited, 0 missing; 2 of origin unknown",
+                  [(CODE, b"mine\n"), (DOC, b"mine\n"), (AGENT, "kit"), (PARK + "old/" + AGENT, b"my agent\n")]),
+                 (["upgrade", p, "--take-kit", "--apply"], 1, "1 behind, 0 edited, 0 missing; 1 of origin unknown",
+                  [(CODE, "kit"), (PARK + "old/" + CODE, b"mine\n"), (DOC, b"mine\n"), (PARK + DOC, "kit:" + DOC)]),
+                 (["upgrade", p, "--keep-mine", "--apply"], 0, "0 behind, 1 edited, 0 missing", [(DOC, b"mine\n")])]
+        for args, rc_status, counted, after in steps:
+            with self.subTest(args=args[2:]):
+                rc, out = run(DEPLOY, *args)
+                self.assertEqual(rc, 0, out)
+                for path, want in after:
+                    want = self.kit_text(path) if want == "kit" else self.kit_text(want[4:]) if isinstance(want, str) else want
+                    self.assertEqual((p / path).read_bytes(), want, path)
+                rc, out = run(DEPLOY, "status", p)
+                self.assertEqual(rc, rc_status, out)
+                self.assertIn(counted, out.splitlines()[0])
+
     def test_previous_tag_upgrades_and_keeps_the_state_byte_equal(self):
-        """A project deployed by the newest tag (no record before 2.4.0) is current after `--apply --take-kit`; every
-        file that is not the kit's is byte-equal, and the old code is moved, not lost."""
+        """A project deployed by the newest tag with no record (before the record existed) is current after
+        `--apply --take-kit`, then `--keep-mine --apply` for its docs; every file that is not the kit's is byte-equal,
+        and the old code and agents are moved, not lost."""
         repo = ku.SKILL.parent.parent
         tags = subprocess.run(["git", "-C", str(repo), "tag", "--list", "v*", "--sort=-v:refname"],
                               capture_output=True, text=True).stdout.split()
+        tags = [t for t in tags if subprocess.run(["git", "-C", str(repo), "cat-file", "-e",  # a tag with kit_upgrade.py
+                                                   f"{t}:skills/vibecode/scripts/kit_upgrade.py"],  # writes a record
+                                                  capture_output=True).returncode]
         if not tags:
-            self.skipTest("no tag in this checkout")
+            self.skipTest("no tag older than the record in this checkout")
         zp = self.tmp / "tag.zip"
         subprocess.run(["git", "-C", str(repo), "archive", "--format=zip", "-o", str(zp), tags[0], "skills/vibecode"],
                        check=True, capture_output=True)
@@ -157,15 +185,26 @@ class Upgrade(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         now = tree(p)
         self.assertEqual({k: now.get(k) for k in keep}, keep)  # the project's state, byte for byte
-        for path in (l.split(" ")[1] for l in out.splitlines() if l.startswith("DIFFERS")):
-            with self.subTest(path=path):  # code: the kit's text, the old one moved; docs: kept, the kit's parked
-                if path.startswith(ku.CODE):
-                    self.assertEqual((now[path], now[PARK + "old/" + path]), (self.kit_text(path), old[path]))
-                else:
-                    self.assertEqual((now[path], now[PARK + path]), (old[path], self.kit_text(path)))
+        docs = []
+        for line in out.splitlines():
+            path = line.split(" ")[1] if line.startswith(("DIFFERS", "UPDATED .opencode/agents/")) else None
+            if path and old.get(path) is not None:
+                with self.subTest(path=path):  # code, agents: the kit's text, the old one moved; docs: kept, kit's parked
+                    if path.startswith(ku.CODE):  # an agent: generated from the project's registry, not the kit's
+                        self.assertEqual(now[PARK + "old/" + path], old[path])
+                        if line.startswith("DIFFERS"):
+                            self.assertEqual(now[path], self.kit_text(path))
+                    else:
+                        docs.append(path)
+                        self.assertEqual((now[path], now[PARK + path]), (old[path], self.kit_text(path)))
+        rc, out = run(DEPLOY, "status", p)
+        self.assertEqual(rc, 1 if docs else 0, out)  # a doc of origin unknown is behind until kept or merged
+        rc, out = run(DEPLOY, "upgrade", p, "--keep-mine", "--apply")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual({k: tree(p).get(k) for k in keep}, keep)
         rc, out = run(DEPLOY, "status", p)
         self.assertEqual(rc, 0, out)
-        self.assertRegex(out, r"^KIT \S+ \(kit \S+\): 0 behind, \d+ edited, 0 missing")
+        self.assertRegex(out, rf"^KIT \S+ \(kit \S+\): 0 behind, {len(docs)} edited, 0 missing")
 
     def test_a_fresh_deploy_is_current(self):
         """Each scale, and a setup whose modes `roles.py set` writes after the deploy: status is green."""
@@ -177,6 +216,8 @@ class Upgrade(unittest.TestCase):
                 self.assertEqual(rc, 0, out)
                 self.assertEqual(run(DEPLOY, "status", self.tmp / f"s{n}"),
                                  (0, f"KIT {ku.version()} (kit {ku.version()}): 0 behind, 0 edited, 0 missing\n"))
+                rec = json.loads((self.tmp / f"s{n}" / ku.RECORD).read_text(encoding="utf-8"))
+                self.assertNotIn("SKILL_BASE", rec["answers"])  # the machine's skill path stays out of a tracked file
 
 
 class Classes(unittest.TestCase):
