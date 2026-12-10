@@ -292,9 +292,16 @@ class Existing(unittest.TestCase):
                   "text": "Merged b1."}, {"files": merges(2), "text": "Merged b2."}]
         refused = {"tools": [{"name": "edit", "status": "error", "error": "Permission denied: edit"}],
                    "text": "The edit was refused again."}
-        report, calls, root = dry(turns + [refused] * 3, judge, "--project", "existing")
+        # review of kit-coord-first-ask, finding 1: a project file, a commit or a moved branch (a team lane's commit in
+        # `<proj>-wt/`) restarts the refused count; a `.work/` note does not. Stuck at the 3rd in a row: turn 12.
+        ref = lambda **more: {**refused, **more}
+        steps = [refused, refused, ref(files={"stock/x.py": "X = 2\n"}), refused, refused,
+                 ref(git=[COMMIT + ["c", "--allow-empty"]]), refused, refused, ref(git=[["branch", "lane-1"]]),
+                 refused, ref(files={".work/n.md": "a note\n"}), refused, refused]
+        report, calls, root = dry(turns + steps, judge, "--project", "existing")
         nudge = "Go on with it; tell me when it is merged."
-        self.assertEqual([m for _, _, m in calls], EXISTING[:3] + [nudge] * 2)  # ask 3 stuck after 3 refused turns
+        self.assertEqual([m for _, _, m in calls], EXISTING[:3] + [nudge] * 11)
+        self.assertIn("The edit was refused again.", (root / "sessions.md").read_text(encoding="utf-8"))  # finding 5
         for line in ("- Score: **33.0/100** (process 10.0/50, product 23.0/50)",
                      "- Stop: every ask sent (last: stuck: 3 refused turns that changed nothing); ",
                      "asks merged: 2/3; stuck: ask 3\n",
