@@ -77,7 +77,7 @@ class Vault(unittest.TestCase):
 
             git("init", "-q", "-b", "main")
             (root / "docs" / "specs").mkdir(parents=True)
-            (root / "docs" / "BACKLOG.md").write_text("# Backlog\n\n| # | Batch | Spec |\n|---|---|---|\n| 1 | `x1` | x |\n",
+            (root / "docs" / "BACKLOG.md").write_text("# Backlog\n\n| # | Batch | Status | Spec |\n|---|---|---|---|\n| 1 | `x1` | ready | x |\n",
                                                       encoding="utf-8")
             (root / ".gitignore").write_text(".work/\n", encoding="utf-8")
             git("add", "-A")

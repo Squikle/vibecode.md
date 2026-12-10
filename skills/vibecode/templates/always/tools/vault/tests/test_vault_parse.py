@@ -15,7 +15,7 @@ KIT_BACKLOG = ("# Backlog\n\n| # | Batch | What | Status | Waits on | Same files
 OLD_BACKLOG = ("# Backlog\n\n| # | Batch | Area | Status | Waits for | Spec |\n|---|---|---|---|---|---|\n"
                "| 1 | `alpha` The first | ui | ready | `beta` | `docs/specs/alpha.md` |\n")
 KIT_DECISIONS = ("# Decisions\n\n| # | Decision | Why | Where |\n|---|---|---|---|\n| 1 | Use X | it is fast | `src/x` |\n"
-                 "| DNEW-alpha | Use Y | later | `src/y` |\n")
+                 "| DNEW-alpha | Use Y | later | `src/y` |\n| NEW | Use W | later | - |\n")  # a lane's two tokens
 OLD_DECISIONS = "# Decisions\n\n## Data\n\n| # | Decision | Binds |\n|---|---|---|\n| 4 | Use X | `alpha` |\n"
 KIT_QUESTIONS = ("# Questions\n\n## Open questions (the choice taken until they answer)\n\n"
                  "| Question | Choice taken | Where to change it | Asked by |\n|---|---|---|---|\n"
@@ -56,10 +56,12 @@ class Decisions(unittest.TestCase):
                          [(1, "Use X", "", [("Why", "it is fast"), ("Where", "`src/x`")])])
         self.assertEqual([(d["n"], d["text"], d["binds"], d["more"], d["area"]) for d in old], [(4, "Use X", "`alpha`", [], "Data")])
 
-    def test_a_row_with_no_number_is_a_miss(self):
-        miss = []
-        vp.decisions(KIT_DECISIONS + "| two | Use Z | - | - |\n", miss.append)
-        self.assertEqual(miss, ["DECISIONS row: | two | Use Z | - | - |"])
+    def test_a_row_with_no_number_or_off_its_header_is_a_miss(self):
+        for row, want in (("| two | Use Z | - | - |", "DECISIONS row: | two | Use Z | - | - |"),
+                          ("| NEW | Use Z | - | - | stray |", "docs/DECISIONS.md:8: 5 cells, the header has 4")):
+            miss = []
+            vp.decisions(KIT_DECISIONS + row + "\n", miss.append)
+            self.assertEqual(miss, [want])
 
 
 class Questions(unittest.TestCase):

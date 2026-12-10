@@ -32,6 +32,8 @@ PORTED = {
     "tools/vault/vault_landed.py": (),  # tools/vault/vault_landed.py
     "tools/vault/vault_app.py": (),  # tools/vault/vault_app.py
     "tools/vault/vault_props.py": (),  # tools/vault/vault_props.py
+    "tools/vault/vault_build.py": (),  # tools/vault/vault_build.py (kit-port-vault-2)
+    "tools/vault/vault_views.py": (),  # tools/vault/vault_views.py (kit-port-vault-2)
     "tools/kmap/kmap_recall.py": ("solo", "team-2"),  # tools/kmap/kmap_recall.py
     "tools/work/map.py": ("solo", "team-2"),  # tools/map.py
     "tools/work/tests/test_map.py": ("solo", "team-2"),
@@ -48,6 +50,7 @@ PLAN = {
     "kit-port-flow": ("flow.py", "prune.py", "cold.py", "sessions.py", "backlog_stale.py", "precommit.py", "find.py",
                       "doc_source.py", "restart_oc.py", "lts_fix.py"),
     "kit-port-kmap-vault": ("hook.py", "vault_now.py", "vault_landed.py", "map.py"),
+    "kit-port-vault-2": ("vault_build.py", "vault_views.py"),
 }
 # EnIde file: (the plan row that ports it, why the kit has none yet: a real dependency, never "optional")
 NOT_PORTED = {
