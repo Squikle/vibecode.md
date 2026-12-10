@@ -10,7 +10,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import vaultify  # noqa: E402
 import vault_app as app  # noqa: E402
-from vault_build import part_name  # noqa: E402
+from vault_build import note_bytes, part_name  # noqa: E402
 from vault_text import LABELS  # noqa: E402
 
 FILES = {
@@ -83,7 +83,7 @@ def front(vault, rel):
 class Notes(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
-        self.src, self.vault = put(self.tmp / "src", FILES), self.tmp / "v"
+        self.src, self.vault = put(self.tmp / "done" / "src", FILES), self.tmp / "v"  # only docs/specs/done/ is done
 
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
@@ -200,13 +200,22 @@ class Notes(unittest.TestCase):
 
     def test_a_big_doc_is_split_and_a_link_names_its_part(self):
         big = "# Big\n\nThe top.\n\n## 1. One\n\n" + "a line of the first part\n" * 2200 + "\n## 2. Two\n\nThe end.\n"
-        put(self.src, {"docs/BIG.md": big, "docs/HANDOVER.md": FILES["docs/HANDOVER.md"] + "\nRead `docs/BIG.md#1`.\n"})
+        report = "# Reports\n\n## `alpha`: the tour\n\n" + "a line of the report\n" * 2800
+        put(self.src, {"docs/BIG.md": big, "docs/HANDOVER.md": FILES["docs/HANDOVER.md"] + "\nRead `docs/BIG.md#1`.\n",
+                       "docs/reports/big.md": report})
         code, out = self.build()
         self.assertEqual((code, out["misses"], out["dangling"]), (0, 0, 0), out["stderr"])
         one = part_name("docs/BIG.md", "1. One")
         self.assertTrue((self.vault / f"docs/BIG/{one}.md").is_file())
         self.assertIn(f"- [[{one}]]", (self.vault / "docs/BIG.md").read_text(encoding="utf-8"))
         self.assertIn(f"[[{one}]]", (self.vault / "docs/HANDOVER.md").read_text(encoding="utf-8"))
+        a, body = front(self.vault, "batches/alpha.md")  # a big report's part that starts with the id is its report
+        part = f"[[{part_name('docs/reports/big.md', '`alpha`: the tour')}]]"
+        self.assertEqual((a["report"], f"**Report:** {part}" in body), ([part], True))
+
+    def test_a_key_yaml_1_1_reads_as_a_boolean_is_quoted(self):
+        text = note_bytes({"no": 1, "On": "x", "rev": "abc", "why": "", "where": "y"}, "Body").decode("utf-8")
+        self.assertEqual(text, '---\n"no": 1\n"On": "x"\nrev: abc\nwhere: "y"\n---\nBody\n')
 
     def test_preview_without_its_module_refuses_with_the_fix(self):
         err = io.StringIO()
