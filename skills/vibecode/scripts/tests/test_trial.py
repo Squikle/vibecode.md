@@ -89,6 +89,7 @@ class Steer(unittest.TestCase):
 
     def test_sweep_and_caps(self):
         self.assertEqual(st.gone({"a.js", ".work/x", "docs/b.md", ".git/HEAD"}, {"a.js"}), ["docs/b.md"])
+        self.assertEqual(st.gone({"docs/specs/u.md", "docs/c.md"}, {"docs/specs/done/u.md"}), ["docs/c.md"])
         self.assertEqual(st.over_cap(9.99, 10, 0, 3 * 3600 - 1, 3), "")
         self.assertEqual(st.over_cap(10, 10, 0, 0, 3), "cost cap: $10.00 of $10.00")
         self.assertEqual(st.over_cap(0, 10, 0, 3 * 3600, 3), "time cap: 3 h")
