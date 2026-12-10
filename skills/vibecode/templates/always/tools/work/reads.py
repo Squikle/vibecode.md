@@ -222,9 +222,9 @@ def pick(db, since, lanes, merged):
 
 def one(db, sid, name):
     """A named session with its role (as `role_data` decides it), without listing every session."""
-    r = db.execute("select agent, title from session_v2 where id = ?", (sid,)).fetchone()
+    r = db.execute("select agent, title, parent_id from session_v2 where id = ?", (sid,)).fetchone()
     brief = role_data.first_user(db, sid)
-    return {"id": sid, "role": role_data.role_of(r[0], brief, r[1]) if r else "?", "title": name, "brief": brief}
+    return {"id": sid, "role": role_data.role_of(r[0], brief, r[1], r[2]) if r else "?", "title": name, "brief": brief}
 
 
 def median(ts, key):

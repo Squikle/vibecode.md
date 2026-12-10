@@ -30,6 +30,20 @@ TOUCH_S = 60  # how often a held lock's time is renewed: a run longer than the s
 STALE_MIN = 50
 
 SAY_LOG: list[Path] = []  # the running gate's `gate.log` (its waits and each command's start, read by coord-beat)
+STOP_AT: list[Path] = []  # the running gate's `stop` file, written by a newer head's gate of its branch (`check_stop`)
+
+
+class Stopped(Exception):
+    """A gate a newer head of its branch stopped (gate.py `stop_older`): no part runs after it, its verdict moot."""
+
+
+def check_stop() -> None:
+    """In each of a gate's waits and before each part: `Stopped` once its `stop` file holds `<newer sha8> <branch>`.
+    Read, never signalled: a part running then finishes first (a killed client would leave its container running)."""
+    for path in STOP_AT:
+        if words := hold_text(path).split():
+            newer, name = (words + ["?", "?"])[:2]
+            raise Stopped(f"a newer head {newer} of {name} gates now")
 
 
 def printable(text: str, stream=None) -> str:
@@ -163,6 +177,7 @@ class Lock:
             left = end - time.monotonic()
             if left <= 0:
                 return f"{self.wait_s / 60:g} min for {held}"
+            check_stop()
             time.sleep(min(WAIT_S, left))  # a lock wait inside one foreground call, not a session polling
 
     def fresh(self) -> None:

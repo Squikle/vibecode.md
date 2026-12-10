@@ -501,19 +501,25 @@ class Cli(unittest.TestCase):
         self.assertTrue(rc == 0 and "budget was not checked" in out, out)
         self.assertIn("uncalibrated", out)  # a shipped budget is a seed until the owner sets their own
         self.assertNotEqual(self.roles("set", "helper", "mode=sometimes")[0], 0)
+        for word, want in (("false", False), ("true", True)):  # a bool: the string "false" is truthy, a cap left on
+            with self.subTest(cap_resume=word):
+                self.assertEqual(self.roles("set", "designer", f"budget.cap_resume={word}")[0], 0)
+                reg = json.loads(Path(self.reg).read_text(encoding="utf-8"))
+                self.assertIs(reg["roles"]["designer"]["budget"]["cap_resume"], want)
         self.assertEqual(self.roles(*self.no_db, "may", "nobody")[0], 2)
         rc, out = self.roles("show", "--no-db")
         self.assertTrue(rc == 0 and all(f"| {r} |" in out for r in REG["roles"]), out)
 
     def test_the_spawn_gate_refuses_general_off_and_unasked_and_logs_each(self):
-        """`roles.py gate` (the spawn-gate plugin's call): only exit 1 with a `gate: ` line refuses; a resume passes;
-        a role it cannot judge without the database is a `skip`; every decision is one log line."""
+        """`roles.py gate` (the spawn-gate plugin's call): only exit 1 with a `gate: ` line refuses; a call it cannot
+        judge without the database (a resume's role, the caller's) is a `skip`; every decision is one log line. Each
+        rule's cases: test_role_gate.py."""
         prompt = self.tmp / "p.txt"
         self.roles("set", "helper", "mode=on-request")
         self.roles("budget", "block")  # the budget is read: no database makes an allowed spawn a `skip`
         for agent, session, text, rc, said in (
                 ("general", None, "go", 1, "gate: general is no role; fix: spawn the role's own agent"),
-                ("general", "ses_old", "go on", 0, ""),                                  # a resume keeps its agent
+                ("general", "ses_old", "go on", 0, ""),                     # a resume keeps its agent: a skip
                 ("helper", None, "read x", 1, "gate: helper is on-request and the prompt has no `Asked:` line; fix: only on"),
                 ("helper", None, 'read x\nAsked: owner 12-08 "read it"\n', 0, ""),
                 ("someone", None, "hi", 0, "")):                                          # an agent of no role
@@ -529,10 +535,12 @@ class Cli(unittest.TestCase):
         self.assertTrue(rc == 1 and "helper is off; fix: ask the owner" in out, out)
         log = (self.tree / ".work" / "telemetry" / "spawn-gate.log").read_text(encoding="utf-8").splitlines()
         self.assertEqual([l.split(" ", 6)[5:6] + [l.split(" ")[4]] for l in log],
-                         [["refuse", "fresh"], ["pass", "resume"], ["refuse", "fresh"], ["skip", "fresh"],
-                          ["pass", "fresh"], ["refuse", "fresh"]])
+                         [["refuse", "fresh"], ["skip", "resume"], ["refuse", "fresh"], ["skip", "fresh"],
+                          ["skip", "fresh"], ["refuse", "fresh"]])
         rc, out = self.roles("gate", "--stats")[:2]
-        self.assertIn("2 passed, refused: general 1, may 2; 1 skipped, 0 ERROR", out)
+        self.assertIn("0 passed, 3 refused, 3 skipped, 0 ERROR", out)
+        self.assertRegex(out, r"(?m)^general +1 +0 +0 +0$")
+        self.assertRegex(out, r"(?m)^may +2 +0 +0 +0$")
 
     def test_a_star_beside_a_letter_is_only_a_known_path_shape(self):
         for tok, ok in (("*python3*.exe", True), ("*roles.py", True), ("*tools?up.py", True), ("python*", True),

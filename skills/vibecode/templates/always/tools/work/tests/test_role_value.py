@@ -115,7 +115,8 @@ class Value(unittest.TestCase):
         self.assertEqual((s["s-cl"]["search"], s["s-cl"]["kmap"], s["s-cl"]["first"], s["s-cl"]["errors"]),
                          (15, 0, 9004, 2))
         self.assertEqual(s["s-cl"]["big_reads"], [[str(self.env / "big.md").replace("\\", "/"), 60]])
-        self.assertEqual({f["key"].split(":")[0] for f in js["session_flags"]}, {"lookups", "bigread", "errloop"})
+        self.assertEqual({f["key"].split(":")[0] for f in js["session_flags"]},   # its planted grep runs 3+ times
+                         {"lookups", "bigread", "errloop", "same-cmd"})
         day = time.strftime("%Y-%m-%d")
         self.assertTrue((self.env / "out" / f"{day}.md").is_file())
         self.assertTrue(json.loads((self.env / "out" / f"{day}.json").read_text(encoding="utf-8")))
