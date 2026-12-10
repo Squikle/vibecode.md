@@ -338,7 +338,8 @@ step 4. The project's own rules win over this file.
    "Start". Drop nothing it asked, and never "ready, what next?".
    - **A build ask (a feature, a page, a fix) is never yours, also right after setup:** route it as the brief's "What
      goes where" says. Solo: give the owner the line to type in a new session (`/product <their words>` for an idea,
-     `/builder` to build the top row). Team: the product lead or the lane the brief starts.
+     `/builder` to build the top row). Team: the product lead or the lane the brief starts; a refused edit
+     (`Permission denied: edit`) is this rule: never retried, never asked leave for.
    - **Never undo the setup:** no file the kit deployed is deleted; a part the owner wants gone is theirs to delete.
 
 ## The plain coordinator

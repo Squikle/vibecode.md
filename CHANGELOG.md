@@ -119,6 +119,16 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   a model column per role, uncommitted changes thrown back to the last commit and the discarding git calls (rubric
   A4), tool calls that touched the hidden trial files, and what the run added to the Claude Code folder. Each turn's
   model pins are committed as `Trial Harness`. No upgrade step: a project gets nothing.
+- **The trial on an existing project (kit only, never deployed):** `trial.py --project existing` (default `split`,
+  unchanged) runs the trial in `stock`, a Python command line with a `unittest` suite, a planted bug and 5 commits,
+  written by `scripts/trial_seed.py` with fixed authors and dates (the same commit ids each run). The kit is deployed
+  over it with `deploy.py` and committed as the owner, then 3 asks (`scripts/trial/existing/`): a feature in the
+  existing code, the planted bug, a refactor. The harness itself scores K1-K3 (15 of the 100 points): the deploy left
+  the project's files as they were (`.gitignore` and `.gitattributes` may grow at their end; any other change scores
+  K1 0), the project's own tests still pass, its history is kept. A dry run (`--dry`) installs the kit too, so the
+  owner's deploy runs from the installed copy. An ask whose last 3 nudged turns were refused and changed nothing outside `.work/` ends as stuck (the
+  report's `stuck: ask <n>`), and the next ask goes; a commit or a moved branch (a team lane commits in `<proj>-wt/`)
+  is a change. Each session's turns go to `sessions.md` next to the report. No upgrade step: a project gets nothing.
 - **`review-pack.py` has a test** (reviewers): `tools/work/tests/test_review_pack.py` covers the pack's parts,
   its pages, the batch folder it picks, its refusals and its cap order, on a scratch repository.
 
@@ -216,6 +226,21 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   come unasked, then the message's ask in the same turn, never "ready, what next?". The global coordinator agent's
   Start is 4 steps: where it is (a set-up project, `.vibecode/<part>/`, nothing), setting the kit up itself by the
   skill `vibecode` when nothing is there, the start reads, then the first message. Test: `test_first_message.py`.
+- **The gate runs an existing project's own checks from the deploy** (a trial on a Python project, 2026-12-10: every
+  builder stopped at `no cmd in tools/ci/ci.json`, behind a `bootstrap` row written for a new project). The answers
+  `GATE_TYPES` and `GATE_UNIT` fill the `types` and `unit` parts of `tools/ci/ci.json` (with no JUnit path: one
+  result per part). A folder with code in it (the set-up's `EXISTING`, a JSON boolean; no answer: a top-level folder
+  or a file not a dotfile, a document, a README or a LICENSE, `kit_upgrade.looks_existing`) gets no `bootstrap` row,
+  ROADMAP row or "Batch 1 is always `bootstrap`" line; a gate command left empty makes its first row `gate`, which may
+  add the stack's smallest test command with one smoke test and sets `unit`'s `junit` to its report or empties it.
+  The record keeps the raw commands, so an upgrade renders `ci.json` the same. Tests:
+  `test_existing_gate.py`, and `test_trial.py` runs the gate on the seed after its deploy.
+- **A new ask goes to `/product`, and a refused edit is the rule, not a fault** (a trial on a project deployed before
+  its first ask, 2026-12-10: the solo coordinator skipped its start reads, wrote the feature's tests itself, was
+  refused 15 times and asked the owner to allow edits). The solo core: a feature, change or fix not in
+  `docs/BACKLOG.md` is "Open a new session in this folder and type `/product <their words>`", with no code reads
+  first; a row already there is `/builder`. Both cores: a refused edit (`Permission denied: edit`) on a code file is
+  never retried and never asked leave for. Test: `test_first_message.py`.
 - **The coordinator deletes no file outside `.work/` and the OS temp folder** (live runs, 2026-12-09: it wiped the kit
   it had deployed with `Remove-Item -Recurse`, then removed `.gitattributes`, `.gitignore`, `AGENTS.md` one by one).
   Its agents (global, solo, team) refuse `Remove-Item`, `rm`, `del`, `erase`, `rmdir`, `git rm`, `::Delete(` and every
@@ -352,6 +377,13 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
     --selftest` prints `SELFTEST OK`.
 20. Copy `tools/kmap/kmap_found.py`, `tools/work/tour.py`, `tokens-since.py` and `tools/work/tests/test_tour.py`;
     `deploy.py --global --force --real-home` brings the pacer's `pacer.py`.
+21. An existing project with an empty gate: put its test command into `unit`'s `cmd` in `tools/ci/ci.json` and
+   its lint or compile check into `types`' (drop `unit`'s `junit` when the command writes no JUnit file); a
+   `bootstrap` row not started yet: replace it by the gate's commands, or remove it once they run. Merge
+   `tools/ci/README.md`: a part with no `junit` never goes into `tools/ci/known-reds.json`.
+22. Merge the "never write code" and "A refused edit" lines of `docs/workflow/coordinator-core.md` (solo, team), then
+   `python3 -I -X utf8 tools/work/roles.py gen` (it appends the core to the coordinator agent). The global
+   coordinator's same line comes with `deploy.py --global --force` (step 7).
 
 ## v2.3.0
 
