@@ -51,5 +51,16 @@ class SourceProjectStories(unittest.TestCase):
                 self.assertEqual("naming tour.py" in out, rc == 1, out)
 
 
+class HelperLine(unittest.TestCase):
+    """Each planning role that reads code or logs points at the helper's rule, so a big read goes to the cheap model."""
+
+    def test_each_reading_role_names_the_helper_rule(self):
+        docs = Path(__file__).resolve().parents[3] / "docs" / "workflow"
+        for name in ("architect", "librarian", "plan-review", "pregroomer", "designer", "product"):
+            with self.subTest(name=name):
+                self.assertIn("`helper` by its rule (`tools/work/helper.md`)",
+                              (docs / f"{name}.md").read_text(encoding="utf-8"))
+
+
 if __name__ == "__main__":
     unittest.main()

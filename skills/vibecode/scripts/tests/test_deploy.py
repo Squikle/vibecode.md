@@ -11,6 +11,9 @@ import unittest
 from pathlib import Path
 
 DEPLOY = Path(__file__).resolve().parents[1] / "deploy.py"
+BASE = DEPLOY.parents[2].as_posix()  # the clone's skills folder: deploy.py's SKILL_BASE, which the tour names
+REF_BASE = "/home/owner/vibecode.md/skills"  # 30 characters, the length the tour's 700 bytes were set at
+LONG_BASE = "/home/owner/" + "deep/" * 18 + "vibecode.md/skills"  # a clone 108 characters deep
 
 
 def run(*args, cwd=None, env=None):
@@ -63,9 +66,12 @@ class DeployedDocsFit(unittest.TestCase):
 class FirstRunNote(unittest.TestCase):
     """Rules 13, 15, 18, 19: a fresh deploy writes the note; its tour fits, names what exists, and goes at the end."""
 
-    def walk(self, p):
+    def walk(self, p, base=BASE):
+        """The caps count the install path at REF_BASE's length, so the clone's own folder (a deep worktree) never
+        turns them red or green."""
         note = (p / ".work/first-run.md").read_text(encoding="utf-8")
-        self.assertLessEqual(len(note.encode()), 4096)
+        self.assertIn(base, note)
+        self.assertLessEqual(len(note.replace(base, REF_BASE).encode()), 4096)
         self.assertNotIn("{{", note)
         roles = json.loads((p / "tools/work/roles.json").read_text(encoding="utf-8"))["roles"]
         steps = re.split(r"^## \d+\n", note, flags=re.M)[1:]
@@ -78,7 +84,7 @@ class FirstRunNote(unittest.TestCase):
                 self.assertIn(rid, roles, f"step {i}")
             rc, out = run(p / "tools/work/tour.py", *(["done"] if i > 1 else []), cwd=p)
             self.assertEqual(rc, 0, out)
-            self.assertLessEqual(len(out.rstrip("\n").encode()), 700, f"step {i}")
+            self.assertLessEqual(len(out.rstrip("\n").replace(base, REF_BASE).encode()), 700, f"step {i}")
             self.assertIn(text, out, f"step {i}: the text is never cut")
             self.assertNotRegex(out, r",\s*,", f"step {i}: a cut brief left its comma (r2 review, nit 8)")
         rc, out = run(p / "tools/work/tour.py", "done", cwd=p)
@@ -90,6 +96,9 @@ class FirstRunNote(unittest.TestCase):
         for scale, steps in (("team", 5), ("fleet", 5), ("solo", 4)):
             with self.subTest(scale=scale):
                 self.assertEqual(deploy(self.walk, SCALE=scale, REVIEWERS="all"), steps)
+        with self.subTest(clone="108 characters deep"):
+            self.assertEqual(deploy(lambda p: self.walk(p, LONG_BASE), SCALE="team", REVIEWERS="all",
+                                    SKILL_BASE=LONG_BASE), 5)
 
     def test_a_folder_with_a_backlog_or_a_coordinators_log_gets_no_note(self):
         for rel in ("docs/BACKLOG.md", ".work/coordinator-log.md"):
