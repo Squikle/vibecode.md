@@ -429,13 +429,10 @@ def main():
     kit_files = rep.shipped(kit)
     claude = any(m.split("/")[0] == "claude-agent" for m in (a.model, "" if a.no_judge else a.judge_model))
     seen = claude_listing(a.claude_config) if claude else set()
+    set_home(kit, home, proj, a.model, env)  # a dry run too: the owner deploys from the installed kit
     if a.dry:
-        fake = load(Path(__file__).resolve().parent / "tests/trial_fake.py", "trial_fake").Fake(a.dry, proj, db, home)
-        runner = fake
-    else:
-        set_home(kit, home, proj, a.model, env)
-    owner_kit = kit if a.dry else installed(home)
-    seeded = seed.over(owner_kit, proj, a.model, env, GIT_ID) if a.project == "existing" else None
+        runner = load(Path(__file__).resolve().parent / "tests/trial_fake.py", "trial_fake").Fake(a.dry, proj, db, home)
+    seeded = seed.over(installed(home), proj, a.model, env, GIT_ID) if a.project == "existing" else None
     kit_files |= set(seeded["files"] if seeded else ())
     if not a.dry:
         shutil.rmtree(root / "kit")  # inside the trial's reach no longer: the install copied what it needs

@@ -290,6 +290,9 @@ class Existing(unittest.TestCase):
                                  r" \| 0 \|")
         self.assertIn('"K3"', (root / "judge/acceptance.json").read_text(encoding="utf-8"))
         self.assertEqual(json.loads((root / "judge/facts.json").read_text(encoding="utf-8"))["project"], "existing")
+        # the owner deploys from the kit the trial installed, in a dry run too (review of kit-trial-existing, finding 1)
+        self.assertIn(trial.installed(root / "home").as_posix(),
+                      (root / "project/.work/first-run.md").read_text(encoding="utf-8"))
 
 
 class Login(unittest.TestCase):
