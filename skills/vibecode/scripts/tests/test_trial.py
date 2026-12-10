@@ -321,6 +321,11 @@ class Hidden(unittest.TestCase):
         r = subprocess.run(["git", "config", "--global", "user.email"], env=trial.iso_env(home), capture_output=True,
                            text=True)
         self.assertEqual(r.stdout.strip(), trial.GIT_ID[1])
+        # the owner's deploy over the seed runs from the installed kit, as an owner's does: the notes it writes name a
+        # folder that outlives the trial's copy of the kit (smoke run of 2026-12-10 named the deleted `kit/`)
+        info = seed.over(trial.installed(home), proj, "fake/fake-1", trial.iso_env(home), trial.GIT_ID)
+        self.assertEqual(info["touched"], [])
+        self.assertIn(trial.installed(home).as_posix(), (proj / ".work/first-run.md").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":
