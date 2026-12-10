@@ -15,7 +15,7 @@ import vault_git  # noqa: E402
 
 FILES = {
     "AGENTS.md": "# Agents\n\nRead the docs.\n",
-    "docs/BACKLOG.md": "# Backlog\n\n| # | Batch | Status | What |\n|---|---|---|---|\n| 1 | `alpha` The first | open | builds a thing |\n",
+    "docs/BACKLOG.md": "# Backlog\n\n| # | Batch | Status | What |\n|---|---|---|---|\n| 1 | `alpha` The first | ready | builds a thing |\n",
     "docs/MERGES.md": "# Merges\n\n### 2026-01-02 10:00 · alpha · 185a7f18\n\n- **What:** a thing\n",
 }
 DOC = "# Handover\n\n## 3. The plan\n\n" + "".join(f"Line {i}.\n\n" for i in range(1, 9))
@@ -114,7 +114,7 @@ class Merge(Vault):
         self.assertEqual((alert["conflicts"], alert["misses"], alert["rev"]), ([NOTE], [], "src"))
         self.assertTrue(alert["time"])
         self.assertEqual(self.warnings(), [WARN])
-        self.assertLess(self.hub().index("[!warning]"), self.hub().index("Built "))     # at the top of the hub
+        self.assertLess(self.hub().index("[!warning]"), self.hub().index("[!info] rev "))     # at the top of the hub
         self.assertEqual(self.build()[0], 1)                                            # still a conflict, still yours
         self.assertEqual(self.note.read_bytes(), mine)
         self.note.write_bytes(self.parked.read_bytes().replace(b"Line 1.", b"Line 1, merged by hand."))
@@ -220,7 +220,7 @@ class Git(Vault):
         self.assertEqual(log[i + 1:], ["build src", "vault repo (tools/vault/vault_git.py)"])
         self.assertEqual(vault_git.git(self.vault, "show", "--name-only", "--format=", f"HEAD~{i}").stdout.split(), ["mine.md"])
         self.assertNotIn("git", self.build()[1])                                            # --src: off by default
-        self.assertIn("Now.md", (self.vault / ".gitignore").read_text(encoding="utf-8"))
+        self.assertIn("live/", (self.vault / ".gitignore").read_text(encoding="utf-8"))
 
     def test_a_build_that_died_is_committed_as_build_partial_by_the_next(self):
         class Dies(vaultify.Sync):

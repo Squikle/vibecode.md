@@ -51,7 +51,7 @@ class SpecMove(unittest.TestCase):
 ENV = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "GIT_AUTHOR_NAME": "t",
        "GIT_AUTHOR_EMAIL": "t@example.com", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com"}
 BACKLOG = ("# Backlog\n\n| # | Batch | What | Status | Waits on | Same files as | Spec |\n|---|---|---|---|---|---|---|\n"
-           "| 1 | `x1` | a | open | | | `docs/specs/x1.md` |\n| 2 | `x2` | b | open | | | |\n| 3 | `y` | c | open | | | |\n")
+           "| 1 | `x1` | a | ready | | | `docs/specs/x1.md` |\n| 2 | `x2` | b | ready | | | |\n| 3 | `y` | c | ready | | | |\n")
 HANDOVER = "# Handover\n\n## 1. Built so far\n\n| Batch | What it gave |\n|---|---|\n| `old` | before |\n\n## 2. Open batches\n"
 DECISIONS = "# Decisions\n\n| # | Decision | Why | Where |\n|---|---|---|---|\n| 1 | a | b | c |\n"
 REPORT = "## x1\n\nFrom: `docs/specs/x1.md`\n\n| `x1` | it built x |\n"
@@ -128,7 +128,7 @@ def x2_report(r):
 
 
 def spec_shared(r):
-    r.put("docs/BACKLOG.md", BACKLOG.replace("| c | open | | | |", "| c | open | | | `docs/specs/x1.md` part 2 |"))
+    r.put("docs/BACKLOG.md", BACKLOG.replace("| c | ready | | | |", "| c | ready | | | `docs/specs/x1.md` part 2 |"))
     r.commit("y builds x1's spec too")
 
 
@@ -146,7 +146,7 @@ def rerun(r):
     r.integrate()
 
 
-NO_X1 = BACKLOG.replace("| 1 | `x1` | a | open | | | `docs/specs/x1.md` |\n", "")
+NO_X1 = BACKLOG.replace("| 1 | `x1` | a | ready | | | `docs/specs/x1.md` |\n", "")
 
 
 def no_backlog_row(r):
@@ -219,7 +219,7 @@ class Bookkeeping(unittest.TestCase):
             self.assertIn("decision 3: | 3 | g | h | i |", done.stdout)
             self.assertIn("| 2 | d | e | f |\n| 3 | g | h | i |", r.read("docs/DECISIONS.md"))
             self.assertEqual(r.read("tool.txt"), "per 2\n")
-            self.assertIn("| 1 | `y` | c | open | | | |", r.read("docs/BACKLOG.md"))
+            self.assertIn("| 1 | `y` | c | ready | | | |", r.read("docs/BACKLOG.md"))
             self.assertNotIn("`x1`", r.read("docs/BACKLOG.md"))
             arch = r.read("docs/reports/archive/backlog-merged.md")
             self.assertIn("| 1 | `x1` |", arch)

@@ -44,6 +44,8 @@ class Vault(unittest.TestCase):
             git("checkout", "-qb", "lane/x")
             (root / "docs" / "specs" / "x1.md").write_text("# x1\n", encoding="utf-8")
             dec.write_text(TABLE + "| NEW | d | e | f | stray |\n", encoding="utf-8")  # a cell too many
+            notes = root / "docs" / "notes.md"
+            notes.write_text("# Notes\n\n## A\n\none\n\n## a\n\ntwo\n", encoding="utf-8")  # one note name, twice
             git("add", "-A")
             git("commit", "-qm", "x1")
             git("checkout", "-q", "main")
@@ -55,10 +57,12 @@ class Vault(unittest.TestCase):
             done = integrate()
             self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
             self.assertIn("VAULT MISS: docs/DECISIONS.md:6: 5 cells, the header has 4", done.stderr)
+            self.assertIn("VAULT MISS: REPEATED HEADING in docs/notes.md: '## a' a second time", done.stderr)
             self.assertIn("nothing committed", done.stderr)
             self.assertEqual(len(git("log", "--oneline").splitlines()), 1)
 
             dec.write_text(TABLE + "| NEW | d | e | f |\n", encoding="utf-8")
+            notes.write_text("# Notes\n\n## A\n\none\n\n## B\n\ntwo\n", encoding="utf-8")
             git("add", "-A")
             done = integrate()
             self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
@@ -77,7 +81,7 @@ class Vault(unittest.TestCase):
 
             git("init", "-q", "-b", "main")
             (root / "docs" / "specs").mkdir(parents=True)
-            (root / "docs" / "BACKLOG.md").write_text("# Backlog\n\n| # | Batch | Spec |\n|---|---|---|\n| 1 | `x1` | x |\n",
+            (root / "docs" / "BACKLOG.md").write_text("# Backlog\n\n| # | Batch | Status | Spec |\n|---|---|---|---|\n| 1 | `x1` | ready | x |\n",
                                                       encoding="utf-8")
             (root / ".gitignore").write_text(".work/\n", encoding="utf-8")
             git("add", "-A")

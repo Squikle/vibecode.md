@@ -189,6 +189,42 @@ def test_build_reads_every_source(repo):
     assert [t for level, t in b.issues if level == "red"] == []
 
 
+def test_implemented_in_outlives_the_history_window(repo, monkeypatch):
+    """A window of 1 commit leaves out both the merge to done/ and the MERGES entry's commit: their files still link;
+    co-change reads the window alone."""
+    root, _ = repo
+    monkeypatch.setattr(importlib.import_module("kmap_code"), "HISTORY", 1)
+    b = kmap_build.Builder(root)
+    b.build()
+    assert ("spec:minimap-levels", "implemented-in", "file:src/model/levels.ts") in b.edges
+    assert ("spec:link-routes-a", "implemented-in", "file:src/ui/islands.ts") in b.edges
+    assert ("file:src/model/minimap.ts", "co-changes", "file:src/ui/Minimap.tsx") not in b.edges
+
+
+@kit.cases((1,), (2,), (9,))
+def test_a_plain_mover_gets_its_merge_files_wherever_the_window_ends(tmp_path, monkeypatch, history):
+    """integrate.py moves the spec in a plain commit past its merge: the merge's files link with the mover past the
+    window (1), as its last commit (2) or inside it (9)."""
+    r = kit.Repo(tmp_path / "proj")
+    for rel, text in FILES.items():
+        r.write(rel, text.replace("\r\n", "\n"))
+    r.commit("one")
+    r.branch("shift")
+    r.write("src/model/minimap.ts", FILES["src/model/minimap.ts"] + "// shifted\n")
+    r.commit("shift: 1.4x")
+    r.git("checkout", "-q", "main")
+    r.git("merge", "-q", "--no-ff", "shift", "-m", "merge shift")
+    (r.path / "docs/specs/done").mkdir()
+    r.git("mv", "docs/specs/minimap-shift.md", "docs/specs/done/minimap-shift.md")
+    r.commit("integrate: minimap-shift done")
+    r.write("src/ui/split.ts", FILES["src/ui/split.ts"] + "// later\n")
+    r.commit("later")
+    monkeypatch.setattr(importlib.import_module("kmap_code"), "HISTORY", history)
+    b = kmap_build.Builder(r.path)
+    b.build()
+    assert ("spec:minimap-shift", "implemented-in", "file:src/model/minimap.ts") in b.edges
+
+
 def test_query_ranks_and_blocks_and_says_what_is_left(repo):
     root, _ = repo
     rc, out = run(root, "minimap-shift")
@@ -410,6 +446,44 @@ def test_level3_symbols_and_their_lines(path, text, want):
     lines = importlib.import_module("kmap_lines")
     assert lines.symbols(path, text) == want
     assert lines.score("mapContainer", {"mapContainer"}, set()) == 3 and lines.score("shiftLevel", set(), {"level"}) == 1
+
+
+OWN = {  # header paths, a built spec's H1 ids, specs that name no code file
+    "docs/specs/header-paths.md": "# Header paths (`header-paths`)\n\nStatus: ready\nDepends on: `pair-two`.\n"
+                                  "Tech: light: `src/ui/split.ts`, as `scope-a`.\nFit: row one, `src/model/levels.ts:1`.\n"
+                                  "Fit: row two, `islands.ts`; `src/gone.ts` is no file.\n\n## What must be true\n\n"
+                                  "1. **Nothing named here.**\n",
+    "docs/specs/done/pair.md": "# Two rows (`pair-one`, `pair-two`)\n\nStatus: built\n\n## What must be true\n\n"
+                               "1. **x.** `src/ui/split.ts`\n",
+    **{f"docs/specs/done/twin-{c}.md": f"# Twin {c} (`twin-x`, `twin-{c}`)\n\nStatus: built\n" for c in "ab"},
+}
+
+
+def test_header_paths_built_h1_ids_and_specs_that_name_no_file(tmp_path):
+    """`Fit:` and `Tech:` paths link the spec, each line its own evidence (two `Fit:` lines: both); an id in one built
+    spec's H1 names that spec, in two names nothing and warns once; an open spec that names no code file warns."""
+    root = tmp_path / "own"
+    for rel, text in {**FILES, **OWN}.items():
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text(text, encoding="utf-8", newline="\n")
+    b = kmap_build.Builder(root, git=False)
+    b.build()
+    rel = "docs/specs/header-paths.md"
+    got = {(d, ev) for (s, t, d), (_, _, ev) in b.edges.items() if s == "spec:header-paths" and t == "touches-file"}
+    assert got == {("file:src/ui/split.ts", f"{rel}:5"), ("file:src/model/levels.ts", f"{rel}:6"),
+                   ("file:src/ui/islands.ts", f"{rel}:7")}, got
+    assert ("spec:header-paths", "mentions", "spec:scope-a") not in b.edges       # a header line names files alone
+    assert b.edges[("spec:header-paths", "depends-on", "spec:pair")][1] == "CURATED"
+    assert (b.alias["spec:pair-one"], b.alias["spec:pair-two"]) == ("spec:pair", "spec:pair")
+    assert "spec:twin-x" not in b.alias
+    rc, out = run(root, "check")
+    assert rc == 0 and "dangling" not in out, out
+    assert [ln for ln in out.splitlines() if "twin-x" in ln] == [
+        "WARN built spec id `twin-x` is in the H1 of two files: docs/specs/done/twin-a.md, docs/specs/done/twin-b.md"], out
+    assert sorted(re.findall(r"^WARN open spec (\S+) names no code file$", out, re.M)) == ["link-routes", "scope-a"], out
+    for topic in ("spec:pair-one", "pair-two"):                                 # the id answers the built spec
+        rc, out = run(root, topic, "--level", "0")
+        assert rc == 0 and "Two rows" in out, out
 
 
 def test_links_grammar():

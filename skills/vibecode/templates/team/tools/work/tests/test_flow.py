@@ -1,6 +1,8 @@
 """flow.py: a spawn prompt filled from git and `.work` (a missing fact shows as `<fill: ...>`, exit 1), a log line
 stamped by the clock, and one status line per in-flight branch. `python3 -I -X utf8 -m unittest discover -s tools/work/tests`."""
+import contextlib
 import datetime
+import io
 import json
 import os
 import shutil
@@ -23,7 +25,10 @@ def sh(repo, *args):
 
 
 @unittest.skipIf(shutil.which("git") is None, "git is not installed")
-class Flow(unittest.TestCase):
+class Repo(unittest.TestCase):
+    """A main tree, the lane `ui-fix` in a worktree with one commit, `.work/ui-fix/report.md` and its spec; the
+    `test_flow_*.py` files build on it."""
+
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp()).resolve()
         self.addCleanup(shutil.rmtree, self.tmp, True)
@@ -46,6 +51,8 @@ class Flow(unittest.TestCase):
         (self.main / "docs" / "specs").mkdir(parents=True)
         (self.main / "docs" / "specs" / "ui-fix.md").write_text("s\n", encoding="utf-8")
 
+
+class Flow(Repo):
     def test_each_prompt_is_filled_from_git_and_work(self):
         f = flow.facts(self.tree, flow.main_work(self.tree), "ui-fix")
         self.assertEqual((f["head"], f["base"], Path(f["worktree"])), (self.head[:9], self.base[:9], self.tree))
@@ -79,6 +86,28 @@ class Flow(unittest.TestCase):
         finally:
             os.chdir(old)
 
+    def test_each_verb_reaches_its_code_and_a_usage_error_exits_2(self):
+        """One case per verb: the usage text says which code read the arguments (its own module's for `prompt
+        ses_...`, `sessions`, `prune`, `backlog-stale`)."""
+        old = Path.cwd()
+        os.chdir(self.tree)
+        try:
+            for argv, said in ((["note"], "flow.py note <TYPE>"), (["note", "MERGE", "x", "--at", "06:25"],
+                               "one quoted text"), (["status"], ""), (["prompt", "nonsense", "ui-fix"],
+                               "flow.py prompt lane|"), (["prompt", "ses_x", "--warm"], "flow.py prompt <ses_id>"),
+                               (["broadcast"], "flow.py broadcast"), (["sessions", "--bogus"], "flow.py sessions"),
+                               (["prune", "--bogus"], "flow.py prune"), (["backlog-stale", "--days", "x"], "--days"),
+                               (["nonsense"], "replayable routines")):
+                with self.subTest(argv=argv):
+                    err = io.StringIO()
+                    with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+                        code = flow.main(argv)
+                    self.assertEqual(code, 2 if said else 0)
+                    self.assertIn(said, err.getvalue())
+            self.assertFalse((self.work / "coordinator-log.md").exists())  # a refused note wrote nothing
+        finally:
+            os.chdir(old)
+
     def test_a_gate_shows_its_verdict_and_why_it_does_not_count(self):
         ci = self.work / "ci"
         ci.mkdir()
@@ -96,6 +125,23 @@ class Flow(unittest.TestCase):
         self.assertEqual((self.work / "coordinator-log.md").read_text(encoding="utf-8"), line + "\n")
         with self.assertRaises(SystemExit):
             flow.note("two words", "x", self.work)
+
+    def test_the_log_line_never_joins_the_last_one(self):
+        """The twin of the source's ledger test: a log with no newline at its end, an empty one, a missing one."""
+        at = datetime.datetime(2026, 12, 1, 6, 25)
+        for before, want in [(None, ""), ("", ""), ("old line", "old line\n"), ("old line\n", "old line\n"),
+                             ("old\r\nline\r\n", "old\r\nline\r\n")]:
+            with self.subTest(before=before):
+                log = self.work / "coordinator-log.md"
+                log.unlink(missing_ok=True)
+                if before is not None:
+                    log.write_bytes(before.encode("utf-8"))
+                flow.note("MERGED", "ui-fix (the event at 22:30)", self.work, at)
+                self.assertEqual(log.read_bytes().decode("utf-8"),
+                                 want + "2026-12-01 06:25 MERGED ui-fix (the event at 22:30)\n")
+        for text in ("", "  \n "):
+            with self.subTest(text=text), self.assertRaises(SystemExit):
+                flow.note("MERGED", text, self.work)
 
     def test_status_lists_the_branch_in_flight_until_it_merges(self):
         db = self.tmp / "none.db"
