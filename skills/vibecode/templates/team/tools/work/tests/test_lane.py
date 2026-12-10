@@ -55,12 +55,21 @@ class Lane(unittest.TestCase):
         self.assertIn("not a link", done.stderr)
         self.assertEqual((wt / "deps" / "node_modules" / "own.txt").read_text(encoding="utf-8"), "mine")
 
-    def test_a_missing_shared_folder_is_said_and_skipped(self):
-        root = self.repo("nolink")
-        done = self.lane(root, "new", "l3", "b3", "--from", "HEAD", "--link", "web/node_modules")
-        self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertIn("no ", done.stderr)
-        self.assertFalse((root.parent / "proj-wt" / "l3" / "web").exists())
+    def test_a_wrong_link_is_said_and_skipped_and_the_others_still_link(self):
+        """(--link, what is there): a missing folder, a file; a right --link beside it is still linked."""
+        for n, (rel, make) in enumerate((("web/node_modules", None), ("deps/a-file", "file"))):
+            with self.subTest(link=rel):
+                root = self.repo(f"nolink{n}")
+                if make:
+                    (root / rel).write_text("x", encoding="utf-8")
+                done = self.lane(root, "new", "l3", "b3", "--from", "HEAD", "--link", rel, "--link", "deps/node_modules")
+                self.assertEqual(done.returncode, 0, done.stderr)
+                said = [l for l in done.stderr.splitlines() if l.startswith("lane.py")]  # git says "Preparing worktree" there too
+                self.assertEqual(said, [f"lane.py: no {root / rel} to link, skipped: pass a"
+                                                            " dependency folder that exists in the main tree"])
+                wt = root.parent / "proj-wt" / "l3"
+                self.assertFalse((wt / rel).exists())
+                self.assertEqual((wt / "deps" / "node_modules" / "pkg.txt").read_text(encoding="utf-8"), "shared")
 
 
 if __name__ == "__main__":

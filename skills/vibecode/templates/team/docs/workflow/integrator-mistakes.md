@@ -15,3 +15,4 @@ A start read of `integrator-brief.md`; its rules hold as if written there. One l
 - A listed flake that fails a ship's rerun is a red that turn, with the count of lanes it failed in.
 - An item one lane defers to another goes on the other lane's merge checklist.
 - A push to a public repository checks the commit emails too (`git log --format='%ae %ce'`, and taggers).
+- A wrong commit already on `main` (a merge-log entry or any other) gets a fix commit; never `--amend`, rebase or reset: `main` may be pushed or mirrored already, and a rewrite breaks the next fast-forward. Pass `merge-log.py`'s final `--what` the first time; read the entry's text before committing.
