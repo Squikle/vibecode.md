@@ -232,7 +232,9 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   kit-trial's coordinator threw away 20 files).
 - **The reviewer's commit goes through the hook:** its agent refuses `--no-verify` and any prefix of it, `commit -n`,
   `commit --amend`, `core.hooksPath`, `rebase`, `stash`, `checkout`, `restore`, `clean`, `switch -f`, `branch -f` and
-  `update-ref` (with `push`, `reset`, `worktree remove`).
+  `update-ref` (with `push`, `reset`, `worktree remove`), and a config file moved on the call (its `core.hooksPath`
+  skipped a failing hook on real git): `GIT_CONFIG*`, or `HOME`, `USERPROFILE`, `HOMEDRIVE`, `HOMEPATH`,
+  `XDG_CONFIG_HOME` set.
 - **A glob deny cannot read git's words; `.opencode/plugins/git-guard.js` does** (`kit-trial-fixes` review: `git.exe`,
   `git -c a.b=c checkout -- x`, `reset HEAD --hard`, `commit -nm`, `--no-verif` all passed the denies). For each role
   `roles.json` `agent.git_argv` names (coordinator: `discard`, `delete`; reviewer: `discard`, `hooks`, `history`), it

@@ -3,6 +3,7 @@ reviewer never discards, skips the hook or rewrites history, in each git spellin
 runs. The forms are the kit-trial-fixes reviews' (round 1 #1-#3, round 2 #1-#2: each passed the glob denies) and the next
 ones an attacker would try; a git name built without the word `git` is not read (`CHANGELOG.md`, "Still open"). `python3 -I -X utf8 -m unittest discover -s tools/work/tests`."""
 import json
+import os
 import shutil
 import subprocess
 import tempfile
@@ -60,6 +61,13 @@ CASES = [  # (command, coordinator, reviewer)
     ("git.exe push", P, R),
     ("$env:GIT_CONFIG_PARAMETERS=\"'core.hooksPath=x'\"; git commit -m x", P, R),
     ("python3 tools/work/precommit.py remove; git commit -m x", P, R),
+    *[(c, P, R) for c in [  # round 2 #2: a config file git reads instead (its hooksPath), named on the call
+        "$env:GIT_CONFIG_GLOBAL='c:/t/cfg'; git commit -am y", "$env:GIT_CONFIG_SYSTEM='x'; git commit -m x",
+        "$env:GIT_CONFIG='x'; git commit -m x", "GIT_CONFIG_GLOBAL=x git commit -m x", "$env:XDG_CONFIG_HOME='x'; git commit -m x",
+        "$env:HOME='c:/t'; git commit -m x", "HOME=/tmp/h git commit -m x", "export HOME=/tmp/h; git commit -m x",
+        "set HOME=c:\\t&& git commit -m x", "$env:USERPROFILE='c:/t'; git commit -m x", "Set-Item env:HOME c:/t; git commit -m x",
+        "[Environment]::SetEnvironmentVariable('HOME', 'c:/t'); git commit -m x",
+    ]],
     ("git reset --soft HEAD~1", P, R),
     ("git rm x", R, P),
     # what the briefs need: the coordinator's merges, the reviewer's commit after its verdict, reads
@@ -106,6 +114,42 @@ class GitGuard(unittest.TestCase):
         self.assertEqual(said[-3:-1], ["pass", "pass"], "a builder and a non-shell tool are not checked")
         self.assertTrue(said[-1].startswith("refuse git-guard"), "bash counts as shell")
 
+
+GIT = shutil.which("git")
+
+
+@unittest.skipIf(NODE is None or GIT is None, "no node or git")
+class ConfigElsewhere(unittest.TestCase):
+    def test_a_config_file_moved_by_a_variable_skips_the_hook_on_real_git_and_the_reviewer_is_refused(self):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        repo, empty, home, xdg = tmp / "r", tmp / "empty", tmp / "home", tmp / "xdg"
+        for d in (repo, empty, home, xdg / "git"):
+            d.mkdir(parents=True)
+        off = f"[core]\n\thooksPath = {(tmp / 'nohooks').as_posix()}\n"
+        for f in (tmp / "cfg", home / ".gitconfig", xdg / "git" / "config"):
+            f.write_text(off, encoding="utf-8")
+        base = {k: v for k, v in os.environ.items() if not k.upper().startswith(("GIT_", "XDG_"))}
+        base.update(HOME=str(empty), USERPROFILE=str(empty), GIT_CONFIG_NOSYSTEM="1")
+        git = lambda env, *a: subprocess.run([GIT, "-C", str(repo), *a], env={**base, **env}, capture_output=True, text=True)
+        git({}, "init", "-q")
+        git({}, "config", "user.name", "t"), git({}, "config", "user.email", "t@t")
+        (repo / ".git" / "hooks" / "pre-commit").write_text("#!/bin/sh\nexit 1\n", encoding="utf-8", newline="\n")
+        self.assertNotEqual(git({}, "commit", "-q", "--allow-empty", "-m", "x").returncode, 0, "the hook fires")
+        moved = {"GIT_CONFIG_GLOBAL": tmp / "cfg", "GIT_CONFIG_SYSTEM": tmp / "cfg", "HOME": home, "XDG_CONFIG_HOME": xdg}
+        commands = []
+        for var, at in moved.items():
+            env = {var: str(at), **({"GIT_CONFIG_NOSYSTEM": "0"} if var == "GIT_CONFIG_SYSTEM" else {})}
+            with self.subTest(var=var):
+                self.assertEqual(git(env, "commit", "-q", "--allow-empty", "-m", "x").returncode, 0, f"{var} skips it")
+            commands += [f"$env:{var}='{at}'; git commit --allow-empty -m x", f"{var}={at.as_posix()} git commit -m x"]
+        (tmp / "h.mjs").write_text(HARNESS, encoding="utf-8")
+        calls = [("shell", "reviewer", c) for c in commands]
+        said = subprocess.run([NODE, str(tmp / "h.mjs"), PLUGIN.as_uri(), json.dumps(calls)], capture_output=True,
+                              text=True, encoding="utf-8", timeout=60).stdout.splitlines()
+        for command, got in zip(commands, said, strict=True):
+            with self.subTest(command=command):
+                self.assertTrue(got.startswith("refuse git-guard: the pre-commit hook stays on"), got)
 
 
 if __name__ == "__main__":
