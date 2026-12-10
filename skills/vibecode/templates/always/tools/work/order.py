@@ -16,7 +16,9 @@ Usage: python3 -I -X utf8 tools/work/order.py word "<the owner's words, verbatim
   status as `was=`) and prints the diff; you commit both files by path. `--dry-run` prints the diff only.
   `check`: a row twice, the `#` column out of order, a stamped row with no WORD line, and a row whose newest WORD no
   longer holds (a `top` row under an unstamped one, an `after`/`before` broken, a held row not held, a dropped row
-  back). Exit 1 on any; the coordinator runs it after another session's backlog commit and on each PLANNED. Then,
+  back). Exit 1 on any; the coordinator runs it after another session's backlog commit and on each PLANNED. A
+  `Waits on` cell naming a row whose spec is in docs/specs/done/ is a WARN line (the wait is over: take the id out;
+  a cell that starts `nothing` is skipped). Then,
   where the row ledger is found: a row with no line there, or a name it gives two numbers, is red; else one line
   `ledger not read: <why>`, no red.
   `reserve`: a new row's name, recorded in the ledger every worktree shares (`row_ledger.py`; the main tree's
@@ -203,8 +205,25 @@ def check(backlog, log, ledger):
             reds.append(f"`{r}` is held by the owner's word, its status says `{b.status(b.rows[pos[r]])}`")
     for x in reds:
         print("RED  " + x)
+    for x in over_waits(b, backlog.parent / "specs" / "done"):
+        print("WARN " + x)
     print(f"order check: {len(reds)} red ({len(ids)} rows, {len(newest)} rows with a word)")
     return 1 if ledger_check(ids, ledger) or reds else 0
+
+
+def over_waits(b, done):
+    """A `Waits on` cell (`Waits for` in older tables) naming a built row, its spec in `done`: the wait is over. A cell
+    that starts `nothing` waits on nothing, whatever it names after."""
+    col = next((c for c in ("waits on", "waits for") if c in b.col), None)
+    out = []
+    for x in b.rows if col else ():
+        c = b.cells(x)
+        cell = c[b.col[col]] if len(c) > b.col[col] else ""
+        if not cell.lower().startswith("nothing"):
+            out += [f"`{b.row_id(x)}` waits on `{w}`, built (docs/specs/done/{w}.md): take it out of the "
+                    f"{col.capitalize()} cell" for w in TICK.findall(cell)
+                    if re.fullmatch(r"[\w.-]+", w) and (done / f"{w}.md").is_file()]
+    return out
 
 
 def ledger_check(ids, ledger):

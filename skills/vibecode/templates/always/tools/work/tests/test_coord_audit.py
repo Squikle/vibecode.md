@@ -55,9 +55,6 @@ class Audit(unittest.TestCase):
             (ca.check_general, ([{"id": "a", "agent": "builder"}],), False, "0/1"),
             (ca.check_general, ([{"id": "a", "agent": "general", "tag": "L1"}, {"id": "b", "agent": "reviewer"}],),
              True, "1/2"),
-            (ca.check_helper, ({"helper": 30, "builder": 70},), False, 0.3),
-            (ca.check_helper, ({"helper": 1, "builder": 99},), True, 0.01),
-            (ca.check_helper, ({},), False, 0.0),
             (ca.check_gates, ([{"v": "GREEN"}] * 19 + [{"v": "ERROR", "sha": "s"}],), False, 0.05),
             (ca.check_gates, ([{"v": "GREEN"}] * 9 + [{"v": "ERROR", "sha": "s"}],), True, 0.1),
             (ca.check_gates, ([],), False, 0.0),
@@ -96,11 +93,12 @@ class Audit(unittest.TestCase):
                 self.assertEqual(ca.kmap_queries(cmd), want)
 
     def test_kmap_use_and_main_dirty(self):
+        """kmap use is printed, never a trip: whether lanes must ask the map is an open call, not a nightly fault."""
         lane = lambda tag, q, spec=True, agent="builder", kmap=False: \
             {"tag": tag, "agent": agent, "spec": spec, "kmap": kmap, "queries": q}
         for lanes, trip, value in [
             ([lane("A", 1), lane("B", 0)], False, "1/2"),
-            ([lane("A", 0), lane("B", 0), lane("C", 1)], True, "1/3"),
+            ([lane("A", 0), lane("B", 0), lane("C", 1)], False, "1/3"),  # under 0.5: shown, no trip
             ([lane("K", 0, kmap=True), lane("R", 0, agent="reviewer"), lane("N", 0, spec=False)], False, "0/0"),
             ([lane("REVR", 0, agent="general"), lane("INT9", 0, agent="general"), lane("A", 1)], False, "1/1"),
         ]:
@@ -176,14 +174,15 @@ class Audit(unittest.TestCase):
             c.close()
             owner = ca.owner_texts(db, 1000, "%proj%")
             self.assertEqual(sorted(m["text"] for m in owner), ["Row 9 merged.", "Take finding 2? / Yes / No"])
-            kids, prompts, reads, lanes = ca.load_db(db, 1000, "%proj%")
+            kids, prompts, lanes = ca.load_db(db, 1000, "%proj%")
             self.assertEqual(([k["agent"] for k in kids], len(prompts)), (["general", "helper", "builder"], 3))
-            self.assertEqual(reads, {"general": 2, "helper": 2, "builder": 1})
             self.assertEqual([(x["tag"], x["spec"], x["queries"]) for x in lanes],
                              [("K1", False, 0), ("K2", False, 0), ("K3", True, 1)])
-        data = {"children": kids, "prompts": prompts, "reads": reads, "gates": [{"v": "GREEN"}], "lessons": [],
+        data = {"children": kids, "prompts": prompts, "gates": [{"v": "GREEN"}], "lessons": [],
                 "kmap": lanes, "main": ("C:/wt/main", "", "")}
         md = ca.render(ca.run_checks(data), 1, 1.0)
+        self.assertNotIn("helper_share", ca.LIMITS)  # the helper's use is cost.py's `helper` lines, no audit check
+        self.assertIn("The helper's use: `python3 -I -X utf8 tools/work/cost.py`, its `helper` lines.", md.splitlines())
         self.assertEqual(md.splitlines()[-1], "TIER2 TRIP 3: children as general; spawn prompts over 300 words; "
                                               "briefs with no Brief: line", md)
         data["owner"] = owner

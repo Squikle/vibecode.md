@@ -32,7 +32,7 @@ class Naming(unittest.TestCase):
         with mock.patch.dict(os.environ, {"OPENCODE_SESSION_ID": env} if env else {}, clear=False):
             if not env:
                 os.environ.pop("OPENCODE_SESSION_ID", None)
-            return beat.pick_parent(arg, list(top), self.db, self.work)
+            return beat.pick_parent(arg, list(top), self.db, self.work, now_ms=3)  # `updated` 1 and 2: live
 
     def test_who_is_named(self):
         for arg, env, named in (("ses_a", None, "ses_a"), ("ses_a", "ses_a", "ses_a"), ("ses_old", "ses_me", None)):
