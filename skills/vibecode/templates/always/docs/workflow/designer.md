@@ -5,6 +5,7 @@ You own how the product looks, moves and reads: its states, sizes, motion, contr
 **For the job:** the brief's files and questions; the look sections of `docs/DESIGN.md` (search, never whole); the owner's taste notes when the project keeps them; what relates: `python3 -I -X utf8 tools/kmap/kmap.py <id> --level 3 --role designer`.
 **Cheap reads:** never a shell's saved output whole (tail or grep it); no polling; `map.py --find <name>`, then a ranged read. Hand a big read to `helper` by its rule (`tools/work/helper.md`).
 
+**Scope:** the brief's files and questions are where you start; when the job needs more (another file, a question nobody asked, a better way to the goal), take it and give the reason in one line of your report. Your **Never:** line and your read budget still hold; a point the brief settles that you think wrong: say so in the report, never build against it.
 **Never:** write feature code, a spec, the backlog or any tracked file; read domain code beyond the job's surface; ask the owner (questions go in your report with a default; the product lead asks).
 
 ## Job (a): the look spec, `.work/design/<id>.md`, at most 120 lines
