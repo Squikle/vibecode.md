@@ -11,10 +11,11 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 - **The watch tools (team).** `coord-watch.py` gains keys from new modules: `ready.py` (a READY no reviewer took, an
   unreadable report, an unrouted verdict, a READY `integrate.py` would refuse), `lock_watch.py` (locks, gate slots,
   waiting parts), `tree_watch.py` (`main-dirty`, `pins-stale-<N>`), `alive.py` (`off-<name>`, from the optional
-  `tools/work/critical.json`), `python_stub.py` and `guards_owed.py`. `tools/work/watchdog.py` runs it every 5 min
-  from the `watchdog` job of `tools/jobs/jobs.json` and sends its lines to the coordinator. `reply.py` gains its
-  `Brief:` line warning and BACKLOG row pairing. `flow.py` gains `pins`
-  (`news_pins.py`) and `ready-check <id>` (`ready_check.py`: a batch's report, rows and `ready_tests` in one call; a
+  `tools/work/critical.json`, and from every job of `tools/jobs/jobs.json`: a beat older than every + max(60 min,
+  every / 4)), `python_stub.py` and `guards_owed.py` (a `commit <sha>` guard too). `tools/work/watchdog.py` runs it
+  every 5 min from the `watchdog` job of `tools/jobs/jobs.json` and sends its lines to the coordinator. `reply.py`
+  gains its `Brief:` line warning and BACKLOG row pairing. `flow.py` gains `pins` (`news_pins.py`) and
+  `ready-check <id>` (`ready_check.py`: a batch's report, rows and `ready_tests` in one call; a
   team lane runs it before `gate.py run`). `tools/work/eta.py` estimates rows in hours from measured merge times.
   `docs/workflow/tools.md` gains a "Watching" section; `ready-check` needs `ready_tests` in `tools/ci/ci.json`.
 - **The spawn path's checks.** `tools/work/lane-start.py <id>` (team) answers `START` or `WAIT` before a lane's spawn,
@@ -260,6 +261,11 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
     `tools/work/tests/test_role_gate.py`; copy `tools/work/spawn_gate_check.py`; add `"cap_resume": true` to the
     `budget` of architect, product and designer in `roles.json`. Check: `python3 -I -X utf8 tools/work/roles.py gate
     --check` prints `gate check ok`. Team: merge `flow.py` and `tools/work/tests/test_flow.py`.
+__. Team: copy `tools/work/alive.py`, `alive.mjs`, `watchdog.py`, `ready.py`, `ready_check.py`, `guards_owed.py`,
+    `python_stub.py`, `lock_watch.py`, `tree_watch.py`, `news_pins.py`, `eta.py` and their tests; merge
+    `coord-watch.py`, `reply.py` and the `watchdog` job of `tools/jobs/jobs.json`, then
+    `python3 -I -X utf8 tools/jobs/jobs.py sync --apply`: until each job has run once, `alive.py` says `no beat yet`
+    for it. Check: `python3 -I -X utf8 tools/work/alive.py` prints `OK hh:mm`.
 
 ## v2.3.0
 
