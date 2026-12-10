@@ -4,6 +4,7 @@ batch, a map row per touched file, and the diffs over pages. Every test builds a
 model or the network. Run: python3 -I -X utf8 -m unittest discover -s tools/work/tests."""
 import importlib.util
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -14,14 +15,19 @@ from pathlib import Path
 WORK_DIR = Path(__file__).resolve().parents[1]
 # deployed, map.py sits beside the script; in the kit's templates it comes from the always layer
 MAP = next(p for p in (WORK_DIR / "map.py", WORK_DIR.parents[2] / "always/tools/work/map.py") if p.exists())
-COPY = Path(tempfile.mkdtemp()) / "tools" / "work"
-COPY.mkdir(parents=True)
-shutil.copy2(WORK_DIR / "review-pack.py", COPY)
-shutil.copy2(MAP, COPY)
-SCRIPT = COPY / "review-pack.py"
-_spec = importlib.util.spec_from_file_location("review_pack", SCRIPT)
-pack = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(pack)
+COPY = SCRIPT = pack = None  # setUpModule's: a scratch tools/work, so a `-k` run that picks none leaks no folder
+
+
+def setUpModule():
+    global COPY, SCRIPT, pack
+    COPY = Path(tempfile.mkdtemp()) / "tools" / "work"
+    COPY.mkdir(parents=True)
+    shutil.copy2(WORK_DIR / "review-pack.py", COPY)
+    shutil.copy2(MAP, COPY)
+    SCRIPT = COPY / "review-pack.py"
+    spec = importlib.util.spec_from_file_location("review_pack", SCRIPT)
+    pack = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(pack)
 
 
 def tearDownModule():
@@ -35,6 +41,7 @@ TOOLS_MAP = "# The map\n\n| Area | File | Job |\n|---|---|---|\n| T | `tools/a.p
 A_PY = "def one():\n    return 1\n\n\ndef two():\n    return 2\n\n\nclass Three:\n    def go(self):\n        return 3\n"
 REPORT = ("## rp-batch\n\nintro line\n\n### What changed\n- the pack is one file\n\n### Try on the board\n"
           "- run review-pack.py\n\n### Skipped\n- the long part nobody needs\n")
+GATE = "GATE %s KNOWN-RED 1m15s | unit ok | api 9/1"  # the status line the kit's gate.py writes as `line`
 
 
 def git(repo: Path, *args: str) -> str:
@@ -78,7 +85,8 @@ class Scratch(unittest.TestCase):
         git(repo, "commit", "-q", "-m", "rp-batch: big moves, a new doc")
         self.head = git(repo, "rev-parse", "HEAD")
         write(work, "rp-batch/report.md", REPORT)
-        write(work, f"ci/{self.head[:8]}.json", json.dumps({"sha": self.head, "verdict": "KNOWN-RED", "parts": [
+        write(work, f"ci/{self.head[:8]}.json", json.dumps({
+            "sha": self.head, "verdict": "KNOWN-RED", "line": GATE % self.head[:8], "parts": [
             {"name": "unit", "passed": 1, "failed": 0},
             {"name": "api", "machine": "pc", "passed": 9, "failed": 1,
              "reds": [{"id": "tests/test_x.py::test_y", "why": "listed", "error": "assert 2 == 0"}]}]}))
@@ -105,7 +113,7 @@ class Contents(Scratch):
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertTrue(done.stdout.startswith(f"PACK rp-batch {self.head[:8]}") and "pack.md" in done.stdout)
         s8 = self.head[:8]
-        for part in (f"GATE {s8} KNOWN-RED", f"red api/pc tests/test_x.py::test_y listed: assert 2 == 0",
+        for part in (GATE % s8, f"red api/pc tests/test_x.py::test_y listed: assert 2 == 0",
                      "rp-batch: two says 22", "rp-batch: big moves, a new doc", "3 files changed",
                      str(self.work / "rp-batch" / "report.md"), "- the pack is one file", "- run review-pack.py",
                      "## Spec: docs/specs/rp-batch.md\n- one pack", "| x | `rp-batch` [#9] | the pack | run it |",
@@ -113,7 +121,7 @@ class Contents(Scratch):
                      "job: the a tool: one and two", "-    return 2\n+    return 22"):
             with self.subTest(present=part):
                 self.assertIn(part, text)
-        for part in ("the long part nobody needs", "skip me", "`other`"):
+        for part in ("the long part nobody needs", "skip me", "`other`", "uncommitted"):
             with self.subTest(absent=part):
                 self.assertNotIn(part, text)
 
@@ -124,14 +132,24 @@ class Contents(Scratch):
                       (self.work / "rp-batch" / "pack.md").read_text(encoding="utf-8"))
 
     def test_the_gate_line_comes_from_the_newest_result_or_says_how_to_get_one(self):
-        s8 = self.head[:8]
-        (self.work / "ci" / f"{s8}.json").rename(self.work / "ci" / f"{s8}.only.json")
-        _, text = self.make()
-        self.assertIn(f"GATE {s8} KNOWN-RED", text)
-        self.assertIn(".only.json", text)
-        (self.work / "ci" / f"{s8}.only.json").unlink()
+        """`.json` and `.only.json` both there: the newer one's; a result with no `line` (an older gate) gets one."""
+        s8, ci = self.head[:8], self.work / "ci"
+        full, only = ci / f"{s8}.json", ci / f"{s8}.only.json"
+        write(self.work, f"ci/{s8}.only.json", json.dumps({"sha": self.head, "verdict": "GREEN", "parts": []}))
+        for newer, older, says in ((only, full, f"GATE {s8} GREEN\n({only})"), (full, only, f"{GATE % s8}\n({full})")):
+            os.utime(older, (1_700_000_000, 1_700_000_000))
+            os.utime(newer, (1_700_000_100, 1_700_000_100))
+            with self.subTest(newer=newer.name):
+                self.assertIn(says, self.make()[1])
+        full.unlink()
+        only.unlink()
         _, text = self.make()
         self.assertIn(f"no gate result for {s8}: `python3 tools/ci/gate.py run {s8}`", text)
+
+    def test_uncommitted_files_in_the_branch_s_worktree_are_named(self):
+        write(self.repo, "tools/scratch.py", "x = 1\n")
+        _, text = self.make()
+        self.assertIn("1 uncommitted files in ", text.split("## Builder report", 1)[0])
 
 
 class Paging(Scratch):
@@ -259,9 +277,21 @@ class Parts(unittest.TestCase):
         p = pack.Pages(1200, "t")
         self.assertTrue(p.diff("### a.py (+40 -0)", ["+" + "x" * 15] * 40))
         left = p.room()
-        self.assertFalse(p.diff("### t.py (+20 -0)", ["+" + "y" * 15] * 20, whole=True, reserve=left - 200))
+        # need 357 fits the room 367 alone; with the reserve (167) it does not
+        self.assertFalse(p.diff("### t.py (+20 -0)", ["+" + "y" * 14] * 20, whole=True, reserve=left - 200))
         self.assertTrue(p.diff("### t.py (+20 -0)", ["+" + "y" * 5] * 20, whole=True, reserve=left - 200))
         self.assertEqual(len(p.texts()), 1)
+
+    def test_page_one_keeps_room_for_the_page_names_filled_in_last(self):
+        """`pack.md` names the pages once they are counted: a page 1 filled to its room still fits the cap."""
+        p = pack.Pages(600, "t")
+        p.lines([f"{pack.PAGES}: read each", *["z"] * 900])
+        got = p.texts()
+        self.assertGreater(len(got), 2)
+        self.assertIn(f"`pack-{len(got)}.md` beside it", got[0])
+        for n, page in enumerate(got, 1):
+            with self.subTest(page=n):
+                self.assertLessEqual(len(page), 600)
 
 
 if __name__ == "__main__":
