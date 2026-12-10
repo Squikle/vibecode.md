@@ -43,7 +43,9 @@
 
 ## 4. Running and testing
 
-The `bootstrap` batch fills this section with exact commands.
+<!-- if:!existing -->The `bootstrap` batch fills this section with exact commands.
+<!-- endif --><!-- if:existing -->The first batch fills this section with the commands the project already runs; the gate's are in `tools/ci/ci.json`.
+<!-- endif -->
 
 | What | Command |
 |---|---|

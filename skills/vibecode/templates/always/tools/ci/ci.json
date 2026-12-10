@@ -1,5 +1,5 @@
 {
- "_doc": "The gate's parts (tools/ci/README.md). The bootstrap batch fills in each empty cmd; a part with no cmd is an ERROR. An empty base: local main, else origin/main.",
+ "_doc": "The gate's parts (tools/ci/README.md). The set-up's GATE_TYPES and GATE_UNIT fill types and unit; the first batch fills an empty cmd; a part with no cmd is an ERROR. An empty base: local main, else origin/main.",
  "base": "",
  "lock_minutes": 50,
  "wait_minutes": 180,
@@ -13,8 +13,8 @@
  "setup": "",
  "docs_only": ["docs/*", "*.md"],
  "parts": [
-  {"name": "types", "cmd": "", "paths": ["*"], "light": true, "timeout": 10},
-  {"name": "unit", "cmd": "", "paths": ["*"], "junit": ".work/junit/unit*.xml", "stop_flag": "", "timeout": 20}<!-- if:e2e -->,
+  {"name": "types", "cmd": "{{GATE_TYPES_JSON}}", "paths": ["*"], "light": true, "timeout": 10},
+  {"name": "unit", "cmd": "{{GATE_UNIT_JSON}}", "paths": ["*"], "junit": "{{GATE_JUNIT}}", "stop_flag": "", "timeout": 20}<!-- if:e2e -->,
   {"name": "e2e", "cmd": "", "paths": ["*"], "junit": ".work/junit/e2e*.xml", "stop_flag": "", "lock": "e2e", "renderer": "any", "timeout": 60}<!-- endif --><!-- if:perf -->,
   {"name": "perf", "cmd": "", "paths": ["*"], "lock": "e2e", "heavy": true, "timeout": 30}<!-- endif -->
  ],

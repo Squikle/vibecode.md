@@ -119,13 +119,14 @@ python3 tools/ci/gate.py run <sha> --queue       # all gate slots taken: wait in
 
 ## `ci.json`: the parts
 
-The `bootstrap` batch fills each `cmd`. A part:
+The deploy fills `types` and `unit` from the set-up's answers `GATE_TYPES` and `GATE_UNIT` (`deploy.py`); the first
+batch (`bootstrap`, or `gate` on an existing project) fills a `cmd` left empty. A part:
 
 | Key | Meaning |
 |---|---|
 | `name`, `cmd` | the part and its shell command, run in the sha's export (a detached worktree under `.work/ci/src/`) |
 | `paths` | globs (fnmatch, `*` crosses folders) of changed files that make it run; `["*"]` = always |
-| `junit` | glob of the JUnit XML it writes (relative to the export). Without it the part is one test: exit 0 or red |
+| `junit` | glob of the JUnit XML it writes (relative to the export). Without it the part is one test: exit 0 or red; never list such a part in `known-reds.json`: its one red would hide every later one (fix it, or give it a `junit`) |
 | `rerun` | the command for one red alone: `{id}`, `{name}`, `{classname}`, `{file}` from the report; the base check reads its `junit` report, so it writes one |
 | `files_cmd`, `match` | `--only` with files: a file matching `match` runs `files_cmd` with `{files}`; `file:<line>` (one test by its line) matches as the file and is passed as given |
 | `order` | `true`: the fail-first order (below); needs `files_cmd`, `match`, `junit`, and a part on this machine |
