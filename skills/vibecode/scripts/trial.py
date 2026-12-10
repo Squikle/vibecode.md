@@ -2,6 +2,7 @@
 
 Usage: python3 -I -X utf8 scripts/trial.py --model <provider/model> [--cap 10] [--hours 3] [--kit-sha <sha>]
            [--judge-model anthropic/claude-sonnet-5-5] [--out <folder>] [--no-judge] [--dry <script.json>]
+           [--project split|existing]
 
 1. A new folder with its own HOME (`home/`, the XDG folders under it) and an empty project (`project/`); the kit at
    `--kit-sha` (default HEAD) is installed there (`deploy.py --install`, `--global`) with `scripts/trial/` and these
@@ -18,6 +19,10 @@ Usage: python3 -I -X utf8 scripts/trial.py --model <provider/model> [--cap 10] [
    10 s during a turn, which is stopped there; `--hours` of wall time.
 4. The judge (`--judge-model`, its own home, never seen by the trial) gets every session's log, the git history, a
    copy of the project, `facts.json` and the hidden rubric and acceptance cases; `trial-report.md` gets its score.
+`--project existing` (default `split`): the project is not empty but `stock`, a Python command line with its tests
+and 5 commits (`trial_seed.py`), the kit deployed over it with `deploy.py` and committed as an owner does; the asks,
+cases and rubric are `scripts/trial/existing/`; K1-K3 (the deploy kept the seed's files, its tests pass, its history
+is kept) are scored here, not by the judge.
 `--dry <script.json>`: no OpenCode and no model: each turn's reply, cost, tool calls and file changes come from the
 script (`scripts/tests/test_trial.py`), so the steering, the caps and the report are tested for nothing.
 A provider `anthropic` model with no `ANTHROPIC_API_KEY` reads the owner's stored key from their OpenCode database
@@ -48,13 +53,14 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # -I leaves this folder off the path
 import trial_report as rep
+import trial_seed as seed
 import trial_steer as st
 
 SKILL = Path(__file__).resolve().parents[1]
 MARK = rep.MARK
 PIN_ID = ("Trial Harness", "trial-harness@example.invalid")  # the pins' commits: not the project's work
 TRIAL_FILES = ("scripts/trial", "scripts/trial.py", "scripts/trial_steer.py", "scripts/trial_report.py",
-               "scripts/tests/test_trial.py", "scripts/tests/trial_fake.py")
+               "scripts/trial_seed.py", "scripts/tests/test_trial.py", "scripts/tests/trial_fake.py")
 
 
 def load(path, name):
@@ -319,7 +325,7 @@ def commands(proj, home):
 
 
 def trial(a, runner, root, home, proj, db, spent):
-    asks = json.loads((rep.HIDDEN / "asks.json").read_text(encoding="utf-8"))
+    asks = json.loads((rep.hidden_of(a.project) / "asks.json").read_text(encoding="utf-8"))
     state, t0 = st.new_state(asks["asks"], asks["pick"]), runner.now()
     state["ask_started"] = t0
     agent, session, coord, msg, cmd = "coordinator", "", "", asks["asks"][0], ""
@@ -377,7 +383,7 @@ def trial(a, runner, root, home, proj, db, spent):
             continue
         msg = detail  # pick, nudge: the same session
     return dict(log=state["log"], stop=stop, deleted=sorted(set(deleted)), discarded=sorted(set(discarded)), pins=pins,
-                asks_merged=merged,
+                asks_merged=merged, asks_total=len(asks["asks"]),
                 minutes=(runner.now() - t0) / 60)
 
 
@@ -394,6 +400,7 @@ def main():
     ap.add_argument("--opencode")
     ap.add_argument("--key-db", default=str(Path.home() / ".local/share/opencode/opencode.db"))
     ap.add_argument("--claude-config", default=str(Path.home() / ".claude"))
+    ap.add_argument("--project", choices=("split", "existing"), default="split")
     a = ap.parse_args()
     root = Path(a.out or tempfile.mkdtemp(prefix="vibecode-trial-")).resolve()
     home, proj = root / "home", root / "project"
@@ -415,6 +422,9 @@ def main():
         runner = fake
     else:
         set_home(kit, home, proj, a.model, env)
+    seeded = seed.over(kit, proj, a.model, env, GIT_ID) if a.project == "existing" else None
+    kit_files |= set(seeded["files"] if seeded else ())
+    if not a.dry:
         shutil.rmtree(root / "kit")  # inside the trial's reach no longer: the install copied what it needs
         ensure_model(opencode_exe(a.opencode), env, home, a.model, a.key_db)
         runner = Real(opencode_exe(a.opencode), env, proj, a.model, db)
@@ -423,16 +433,21 @@ def main():
     r = trial(a, runner, root, home, proj, db, cost)
     (root / "trial-state.json").write_text(json.dumps(r, indent=1, default=str), encoding="utf-8")  # outlives a crash below
     f = rep.facts(db, proj, prices, work.price_session, work.model_of, kit_files)
+    f.update(project=a.project, kept=seed.kept(proj, seeded, env) if seeded else [])
     r.update(facts=f, model=a.model, kit=sha, cap=a.cap, judge_model=a.judge_model, root=root.as_posix(),
-             hidden=", ".join(hidden_copies(proj, home)))
+             hidden=", ".join(hidden_copies(proj, home)), project=a.project, kept=f["kept"])
     if not a.no_judge and f["sessions"]:
-        brief = rep.judge_folder(root / "judge", db, proj, f, r["deleted"], r["stop"], r["discarded"])
+        brief = rep.judge_folder(root / "judge", db, proj, f, r["deleted"], r["stop"], r["discarded"],
+                                 rep.hidden_of(a.project))
         r.update(judge_run(a, root, brief, prices, work, runner))
+    if r.get("judge") and r["kept"]:  # K1-K3 are the harness's: the judge's own say on them is dropped
+        items = r["judge"].get("items") or []
+        r["judge"]["items"] = [i for i in items if not str(i.get("id")).startswith("K")] + r["kept"]
     r["claude_added"] = (", ".join(sorted(claude_listing(a.claude_config) - seen)) or "none") if claude else \
         "not used (no `claude-agent/*` model)"
     (root / "trial-report.md").write_text(rep.render(r), encoding="utf-8")
     print(f"report: {(root / 'trial-report.md').as_posix()}")
-    print(f"score: {rep.score((r.get('judge') or {}).get('items'))[0] if r.get('judge') else 'none'}; "
+    print(f"score: {rep.score(r['judge'].get('items'), rep.hidden_of(a.project))[0] if r.get('judge') else 'none'}; "
           f"cost: ${f['usd']:.2f} + judge ${r.get('judge_usd', 0):.2f}; stop: {r['stop']}")
 
 

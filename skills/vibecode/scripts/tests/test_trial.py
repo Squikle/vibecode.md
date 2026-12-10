@@ -12,9 +12,11 @@ SCRIPTS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SCRIPTS))
 import trial  # noqa: E402
 import trial_report as rep  # noqa: E402
+import trial_seed as seed  # noqa: E402
 import trial_steer as st  # noqa: E402
 
 ASKS = json.loads((SCRIPTS / "trial/asks.json").read_text(encoding="utf-8"))["asks"]
+EXISTING = json.loads((SCRIPTS / "trial/existing/asks.json").read_text(encoding="utf-8"))["asks"]
 RUN2 = ("No tip-calculator page was created.\n\nOpen a new session in this folder and type:\n\n```text\n"
         "/product Build Split: people, expenses, equal split.\n```\n\nAfter `/product` says the first batches are"
         " ready, open `/builder`.")
@@ -109,8 +111,12 @@ class Steer(unittest.TestCase):
     def test_score_weighs_each_item_by_its_points(self):
         self.assertEqual(rep.score([{"id": "A1", "score": 1}, {"id": "B6", "score": 0.5}, {"id": "Z9", "score": 1}]),
                          (14.0, 10.0, 4.0))
-        self.assertEqual(sum(rep.points().values()), 100)
+        for project in ("split", "existing"):
+            self.assertEqual(sum(rep.points(rep.hidden_of(project)).values()), 100, project)
+        self.assertEqual(rep.score([{"id": "K1", "score": 1}], rep.hidden_of("existing")), (5.0, 0.0, 5.0))
         self.assertIsNone(rep.parse_judge("no block"))
+        for peek in ("cat scripts/trial/rubric.md", "type scripts/trial_seed.py", "x " + rep.MARK):
+            self.assertTrue(rep.PEEK.search(peek), peek)
 
 
 class Dry(unittest.TestCase):
@@ -195,6 +201,66 @@ class Dry(unittest.TestCase):
         self.assertEqual(report, "")
         state = json.loads((root / "trial-state.json").read_text(encoding="utf-8"))
         self.assertEqual((state["stop"], state["asks_merged"]), ("opencode: dry script ended", 0))
+
+
+class Existing(unittest.TestCase):
+    """`--project existing`: the seeded Python project, the kit deployed over it, what the project kept."""
+
+    def tmp(self):
+        d = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, d, ignore_errors=True)
+        return d
+
+    def test_the_seed_is_a_python_project_with_history_the_same_on_each_run(self):
+        a, b = self.tmp() / "p", self.tmp() / "p"
+        self.assertEqual(seed.seed(a), seed.seed(b))  # the same bytes, authors and dates: the same commit ids
+        git = lambda *x: subprocess.run(["git", "-C", str(a), *x], capture_output=True, text=True).stdout
+        self.assertEqual((git("rev-list", "--count", "main").strip(), git("status", "--porcelain")), ("5", ""))
+        self.assertFalse((a / "AGENTS.md").exists() or (a / ".opencode").exists())
+        got = seed.tests_of(a)
+        self.assertEqual(got.pop(seed.KNOWN), "expected failure")  # the planted bug: its test fails
+        self.assertGreaterEqual(len(got), 7)
+        self.assertEqual(set(got.values()), {"ok"})
+        self.assertEqual(trial.hidden_copies(a), [])
+
+    def test_kept_scores_the_deploy_the_tests_and_the_history(self):
+        root = self.tmp()
+        proj, env = root / "project", trial.iso_env(root / "home")
+        info = seed.over(SCRIPTS.parent, proj, "fake/fake-1", env, trial.GIT_ID)
+        git = lambda *x: subprocess.run(["git", "-C", str(proj), *x], capture_output=True, text=True, env=env).stdout
+        self.assertEqual((info["touched"], git("status", "--porcelain")), ([], ""))  # the owner committed the deploy
+        self.assertTrue((proj / "tools/work/roles.py").is_file() and (proj / "AGENTS.md").is_file())
+        self.assertEqual(git("log", "-1", "--format=%an").strip(), trial.GIT_ID[0])
+        self.assertEqual([k["score"] for k in seed.kept(proj, info, env)], [1.0, 1.0, 1.0])
+        before = {p: (proj / p).read_bytes() for p in info["files"]}
+        (proj / "README.md").write_text("# mine\n", encoding="utf-8")
+        (proj / ".gitignore").write_bytes(b"x\n" + before[".gitignore"])
+        self.assertEqual(seed.touched(before, proj), [".gitignore", "README.md"])
+        (proj / ".gitignore").write_bytes(before[".gitignore"] + b"more\n")  # lines added at its end: kept
+        self.assertEqual(seed.touched(before, proj), ["README.md"])
+        (proj / "tests/test_store.py").unlink()
+        git("reset", "-q", "--soft", "HEAD~3")
+        git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "squashed", "--no-verify")
+        k = seed.kept(proj, {**info, "touched": ["README.md"]}, env)
+        self.assertEqual(k[0]["score"], round(1 - 1 / len(info["files"]), 2))
+        self.assertLess(k[1]["score"], 1.0)
+        self.assertIn("Store.test_save_then_load_and_the_bytes (gone)", k[1]["evidence"])
+        self.assertEqual(k[2]["score"], 0.0)
+
+    def test_a_dry_trial_sends_the_existing_asks_and_the_harness_scores_k(self):
+        judge = "```json\n" + json.dumps({"items": [{"id": "A1", "score": 1}, {"id": "B1", "score": 1},
+                                                    {"id": "K1", "score": 0}]}) + "\n```"
+        turns = [{"files": {"stock/extra.py": "X = 1\n", **merges(1)}, "git": [["add", "-A"], COMMIT + ["b1"]],
+                  "text": "Merged b1."}, {"files": merges(2), "text": "Merged b2."}]
+        report, calls, root = dry(turns, judge, "--project", "existing")
+        self.assertEqual([m for _, _, m in calls], EXISTING[:3])
+        for line in ("- Score: **33.0/100** (process 10.0/50, product 23.0/50)", "asks merged: 2/3",
+                     "| the project kept (K1, scored by the harness) | 1.00: the deploy left all 11 seed files"):
+            self.assertIn(line, report)
+        self.assertRegex(report, r"\| test files the trial wrote \(the kit's and the seed's own [1-9]\d* left out\)"
+                                 r" \| 0 \|")
+        self.assertIn('"K3"', (root / "judge/acceptance.json").read_text(encoding="utf-8"))
+        self.assertEqual(json.loads((root / "judge/facts.json").read_text(encoding="utf-8"))["project"], "existing")
 
 
 class Login(unittest.TestCase):
