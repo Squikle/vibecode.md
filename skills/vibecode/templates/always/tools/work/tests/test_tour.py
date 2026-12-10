@@ -73,10 +73,14 @@ class Tour(unittest.TestCase):
                 self.assertEqual(self.tour(*verb), "")
 
     def test_it_expires_after_ten_starts_or_fourteen_days(self):
-        for case, starts, now in (("tenth start shows", 9, "2026-12-02T10:00"), ("eleventh expires", 10, "2026-12-02T10:00"),
-                                  ("day 13 shows", 0, "2026-12-15T09:59"), ("day 14 expires", 0, "2026-12-16T10:00")):
+        day1 = "2026-12-02T10:00"
+        for case, starts, now, first in (
+                ("tenth start shows", 9, day1, day1), ("eleventh expires", 10, day1, day1),
+                ("day 13 shows", 0, "2026-12-15T09:59", day1), ("day 14 expires", 0, "2026-12-16T10:00", day1),
+                ("a Z clock shows", 0, "2026-12-03T10:00Z", day1),  # 3.10's fromisoformat refused the Z
+                ("a garbage first= restarts the clock", 0, "2026-12-20T10:00", "soon")):
             with self.subTest(case=case):
-                self.note.write_text(NOTE.replace("starts=0 first=-", f"starts={starts} first=2026-12-02T10:00"),
+                self.note.write_text(NOTE.replace("starts=0 first=-", f"starts={starts} first={first}"),
                                      encoding="utf-8")
                 out = self.tour(now=now)
                 self.assertEqual("expired" in out, case.endswith("expires"), out)
