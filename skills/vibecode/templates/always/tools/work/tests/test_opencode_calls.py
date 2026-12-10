@@ -27,6 +27,15 @@ class Export(unittest.TestCase):
                 self.assertEqual(got.read_text(encoding="utf-8").strip() if got.exists() else "",
                                  "session export ses_abc")
 
+    def test_no_opencode_on_path_is_refused_with_the_fix(self):
+        for tool, args in (("cache-ttl.py", ["ses_abc"]), ("tokens-since.py", ["lane=ses_abc"]),
+                           ("role_data.py", ["prices"])):
+            with self.subTest(tool=tool), tempfile.TemporaryDirectory() as tmp:
+                done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(WORK / tool), *args], capture_output=True,
+                                      text=True, encoding="utf-8", env={**os.environ, "PATH": tmp}, timeout=60)
+                self.assertEqual(done.returncode, 2, done.stderr)
+                self.assertIn("no `opencode` on PATH: install OpenCode or add its folder to PATH", done.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

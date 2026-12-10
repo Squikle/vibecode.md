@@ -9,11 +9,12 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HERE))
+import vault_logs  # noqa: E402
 import vaultify  # noqa: E402
 
 DOCS = {
     "AGENTS.md": "# Agents\n",
-    "docs/BACKLOG.md": "# Backlog\n\n| # | Batch | Status | What |\n|---|---|---|---|\n| 1 | `alpha` The first | open | a thing |\n",
+    "docs/BACKLOG.md": "# Backlog\n\n| # | Batch | Status | What |\n|---|---|---|---|\n| 1 | `alpha` The first | ready | a thing |\n",
 }
 LOG = """# The coordinator's log
 
@@ -48,7 +49,8 @@ def call(*args):
 def front(p: Path) -> dict:
     text = p.read_text(encoding="utf-8")
     head = text.split("---\n")[1]
-    return {k: (v if k == "rev" else json.loads(v)) for k, v in (ln.split(": ", 1) for ln in head.splitlines())}
+    pairs = (ln.split(": ", 1) for ln in head.splitlines())     # a key YAML 1.1 reads as a boolean (`n`) is quoted
+    return {json.loads(k) if k.startswith('"') else k: (v if k == "rev" else json.loads(v)) for k, v in pairs}
 
 
 class Parse(unittest.TestCase):
@@ -145,8 +147,8 @@ class Build(unittest.TestCase):
     def test_the_cap_keeps_the_newest(self):
         lines = "".join(f"- 2026-11-{1 + i // 1440:02d} {i // 60 % 24:02d}:{i % 60:02d} TICK n={i}\n" for i in range(30))
         self.log.write_text(lines, encoding="utf-8")
-        old, vaultify.LOG_KEEP = vaultify.LOG_KEEP, 10
-        self.addCleanup(setattr, vaultify, "LOG_KEEP", old)
+        old, vault_logs.LOG_KEEP = vault_logs.LOG_KEEP, 10
+        self.addCleanup(setattr, vault_logs, "LOG_KEEP", old)
         _, res, _ = self.build("--logs", str(self.log))
         notes = sorted((self.vault / "log/coordinator-log").glob("*.md"))
         self.assertEqual((res["log_events"], len(notes)), (30, 10))

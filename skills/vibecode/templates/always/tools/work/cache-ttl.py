@@ -16,7 +16,8 @@ import shutil
 import subprocess
 
 BUCKETS = ["<5m", "5-15m", "15-60m", ">60m"]
-OPENCODE = shutil.which("opencode") or "opencode"  # Windows: `opencode.cmd`, which a list without a shell misses
+OPENCODE = shutil.which("opencode")  # Windows: `opencode.cmd`, which a list without a shell misses
+NO_OPENCODE = "no `opencode` on PATH: install OpenCode or add its folder to PATH"
 
 
 def bucket(gap_min: float) -> str:
@@ -26,6 +27,9 @@ def bucket(gap_min: float) -> str:
 def main(sids: list[str]) -> int:
     if not sids:
         print(__doc__.strip().splitlines()[2], file=sys.stderr)
+        return 2
+    if not OPENCODE:
+        print(NO_OPENCODE, file=sys.stderr)
         return 2
     counts = {}
     for sid in sids:

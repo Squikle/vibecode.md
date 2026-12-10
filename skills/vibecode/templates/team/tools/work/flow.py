@@ -4,17 +4,26 @@ filled from git and `.work`, never from memory.
 
 python3 -I -X utf8 tools/work/flow.py <verb> ...
   note <TYPE> "<text>"                 one log line in `.work/coordinator-log.md`, stamped by the clock:
-                                       `YYYY-MM-DD hh:mm TYPE text` (TYPE a verb: SPAWN, VERDICT, MERGED...)
+                                       `YYYY-MM-DD hh:mm TYPE text` (TYPE a verb: SPAWN, VERDICT, MERGED...); any
+                                       other argument is refused (exit 2) before anything is written
   status [id]                          one line per in-flight branch (a worktree's, not in main, a commit in the last
                                        48 h unless named): head, gate, its newest session
   prompt lane|review|integrate|resume <id> [sha] [--focus "<text>"]
                                        the spawn prompt from `tools/work/flow-templates/<kind>.md` and the facts of git
                                        and `.work`; a fact not found prints as `<fill: ...>` and is named on stderr
+  prompt <ses_id> [--warm "<why>"]     a follow-up to that session: RUNNING, WARM, or COLD (idle over 60 min) and the
+                                       fresh prompt, exit 1; --warm sends anyway, logged: `cold.py`
   broadcast "<msg>"                    one prompt per live lane (the coordinator's children, `coord-beat.py`: busy,
                                        quiet under STEP_H, or its branch's gate live), from
                                        `flow-templates/broadcast.md`: a change to how lanes gate, wait or lock reaches
                                        every live lane the same turn
-Exit 0; 1 a prompt with a fact to fill or no in-flight branch; 2 usage.
+  sessions [--clean] [--restore <id>]  the coordinator's children RUNNING/WAITING/KEEP/WARM/DONE; --clean archives the
+                                       DONE: `sessions.py`
+  prune [--yes] [--keep a,b] [--all]   worktrees REMOVE (merged, clean, not live) / LIST (stale, dirty): `prune.py`
+  backlog-stale [--days N]             BACKLOG rows `needs grooming` now and N days ago: `backlog_stale.py`
+  restart-oc [--in <min>] [--dry]      OpenCode restarted by a one-time scheduler job, then each live lane, cut
+                                       session and the coordinator told: `restart_oc.py`
+Exit 0; 1 a prompt with a fact to fill, no in-flight branch, or the verb's own refusal; 2 usage.
 """
 import sys
 if sys.version_info < (3, 10):
@@ -26,6 +35,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 VERBS = ("note", "status", "prompt", "broadcast")
+OWN = ("sessions", "prune", "backlog-stale", "restart-oc")  # verbs with a module of their own: `<verb with _>.py`
 KINDS = ("lane", "review", "integrate", "resume")
 QUIET = ("main",)                            # branches that are no batch
 FRESH_H = 48                                 # `status` without an id: branches with a commit this recent
@@ -89,14 +99,20 @@ def ago(t: float, now: float) -> str:
 # --- note --------------------------------------------------------------------------------------------------------
 
 def note(kind: str, text: str, work: Path, now: datetime.datetime | None = None) -> str:
-    """Appends `YYYY-MM-DD hh:mm TYPE text`: the clock's time, never one typed from memory."""
+    """Appends `YYYY-MM-DD hh:mm TYPE text`: the clock's time, never one typed from memory (a line typed from a
+    summary carries the summary's time); the text says when an earlier event happened. A log whose last line has no
+    newline gets one first, so the new line never joins it."""
     kind = kind.strip().upper()
     if not re.fullmatch(r"[A-Z][A-Z-]*", kind):
         raise SystemExit(f"note: TYPE is one word in capitals (SPAWN, VERDICT, MERGED), not {kind!r}")
+    if not text.split():
+        raise SystemExit(f"note: {kind} needs a text: what happened, and when if it was earlier")
     line = f"{(now or datetime.datetime.now()):%Y-%m-%d %H:%M} {kind} {' '.join(text.split())}"
     work.mkdir(parents=True, exist_ok=True)
-    with open(work / "coordinator-log.md", "a", encoding="utf-8") as f:
-        f.write(line + "\n")
+    log = work / "coordinator-log.md"
+    old = log.read_bytes() if log.is_file() else b""
+    with open(log, "a", encoding="utf-8", newline="") as f:
+        f.write(("\n" if old and not old.endswith(b"\n") else "") + line + "\n")
     return line
 
 
@@ -259,6 +275,11 @@ def broadcast(repo, work: Path, msg: str, kids: list[tuple] | None = None, now: 
 
 
 def main(argv: list[str]) -> int:
+    if argv[:1] == ["prompt"] and argv[1:2] and argv[1].startswith("ses_"):
+        return load("cold", HERE / "cold.py").main(list(argv[1:]))
+    if argv[:1] and argv[0] in OWN:
+        name = argv[0].replace("-", "_")
+        return load(name, HERE / f"{name}.py").main(list(argv[1:]))
     if not argv or argv[0] not in VERBS:
         print(__doc__.strip(), file=sys.stderr)
         return 2
@@ -272,10 +293,10 @@ def main(argv: list[str]) -> int:
         focus, rest = rest[i + 1], rest[:i] + rest[i + 2:]
     work = main_work(repo)
     if verb == "note":
-        if len(rest) < 2:
-            print('usage: flow.py note <TYPE> "<text>"', file=sys.stderr)
+        if len(rest) != 2:  # an extra word (`--at 06:25`) would land in the text: refused before anything is written
+            print('usage: flow.py note <TYPE> "<text>"  (one quoted text; the time is the clock\'s)', file=sys.stderr)
             return 2
-        print(note(rest[0], " ".join(rest[1:]), work))
+        print(note(rest[0], rest[1], work))
         return 0
     if verb == "status":
         rows = status(repo, work, rest[0] if rest else "")
