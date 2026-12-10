@@ -51,8 +51,7 @@ def load(src):
         p = pathlib.Path(src)
         text = p.read_text(encoding="utf-8-sig") if p.is_file() else ""
     else:
-        exe = shutil.which("opencode") or "opencode"
-        text = subprocess.run([exe, "session", "export", src], capture_output=True, text=True,
+        text = subprocess.run([shutil.which("opencode"), "session", "export", src], capture_output=True, text=True,
                               encoding="utf-8", errors="replace").stdout
     i = text.find("{")
     return json.loads(text[i:]) if i >= 0 else None
@@ -138,6 +137,11 @@ def main(args):
     args = args[1:] if quick else args
     if not args or any("=" not in a or a.startswith("-") for a in args):
         print("usage: session-audit.py [--peek] <name>=<session id or export .json> ...", file=sys.stderr)
+        return 2
+    ids = [a.split("=", 1)[1] for a in args if not a.endswith(".json")]
+    if ids and not shutil.which("opencode"):  # it reads a session id with `opencode session export`
+        print(f"session-audit.py: no `opencode` on PATH to export {ids[0]}: install opencode and put it on PATH, or pass a"
+              " saved export (`opencode session export <id> > s.json`, then <name>=s.json)", file=sys.stderr)
         return 2
     turns = total = polls = 0
     for a in args:
