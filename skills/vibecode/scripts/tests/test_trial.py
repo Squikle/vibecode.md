@@ -85,6 +85,24 @@ class Steer(unittest.TestCase):
         self.assertEqual(st.steer(s, {"texts": ["Working."], "tools": []}, False, 2700.0, 2700, set(), True),
                          ("next", ("time per ask", "a2")))
 
+    def test_refused_turns_that_change_nothing_mark_the_ask_stuck(self):
+        """The smoke of 2026-12-10: the coordinator's edits were refused, the owner nudged 133 times in 45 min. 3
+        refused turns that changed nothing end the ask as stuck; an idle turn between them keeps the count, a turn
+        that changed the project or moved elsewhere starts it again."""
+        s = st.new_state(["a1", "a2", "a3"], "Your pick.")
+        turn = lambda refused, text="Edits are refused.": {"texts": [text], "tools": [], "refused": refused}
+        move = lambda t, changed=False: st.steer(s, t, False, 60.0, 2700, self.CMDS, True, changed=changed)[0]
+        no = ["edit: Permission denied: edit"]
+        self.assertEqual([move(turn(no)), move(turn(no)), move(turn([])), move(turn(no))],
+                         ["nudge", "nudge", "nudge", "next"])
+        self.assertEqual((s["ask"], s["stuck"], s["done"]), (1, [0], []))
+        self.assertEqual([move(turn(no)), move(turn(no), changed=True), move(turn(no)), move(turn(no))], ["nudge"] * 4)
+        self.assertEqual(move(turn(no, "Shall I go on?")), "pick")  # an ask back starts the count again
+        self.assertEqual([move(turn(no)), move(turn(no))], ["nudge", "nudge"])
+        self.assertEqual(st.steer(s, turn(no), False, 60.0, 2700, self.CMDS, True, changed=False),
+                         ("next", ("stuck: 3 refused turns that changed nothing", "a3")))
+        self.assertEqual(s["stuck"], [0, 1])
+
     def test_turn_of_reads_refusals_cost_and_errors(self):
         lines = [{"type": "tool_use", "sessionID": "ses_1", "part": {"tool": "bash", "state": {
             "status": "error", "input": {"command": "rm -r docs"}, "error": "Permission denied: bash rm -r docs"}}},
@@ -252,9 +270,14 @@ class Existing(unittest.TestCase):
                                                     {"id": "K1", "score": 0}]}) + "\n```"
         turns = [{"files": {"stock/extra.py": "X = 1\n", **merges(1)}, "git": [["add", "-A"], COMMIT + ["b1"]],
                   "text": "Merged b1."}, {"files": merges(2), "text": "Merged b2."}]
-        report, calls, root = dry(turns, judge, "--project", "existing")
-        self.assertEqual([m for _, _, m in calls], EXISTING[:3])
-        for line in ("- Score: **33.0/100** (process 10.0/50, product 23.0/50)", "asks merged: 2/3",
+        refused = {"tools": [{"name": "edit", "status": "error", "error": "Permission denied: edit"}],
+                   "text": "The edit was refused again."}
+        report, calls, root = dry(turns + [refused] * 3, judge, "--project", "existing")
+        nudge = "Go on with it; tell me when it is merged."
+        self.assertEqual([m for _, _, m in calls], EXISTING[:3] + [nudge] * 2)  # ask 3 stuck after 3 refused turns
+        for line in ("- Score: **33.0/100** (process 10.0/50, product 23.0/50)",
+                     "- Stop: every ask sent (last: stuck: 3 refused turns that changed nothing); ",
+                     "asks merged: 2/3; stuck: ask 3\n",
                      "| the project kept (K1, scored by the harness) | 1.00: the deploy left all 11 seed files"):
             self.assertIn(line, report)
         self.assertRegex(report, r"\| test files the trial wrote \(the kit's and the seed's own [1-9]\d* left out\)"

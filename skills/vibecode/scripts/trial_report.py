@@ -214,7 +214,8 @@ def render(r):
     out = [f"# Trial report: `{r['model']}`, kit `{r['kit']}`", "",
            f"- Score: {sc}",
            f"- Cost: **${f['usd']:.2f}** trial (cap ${r['cap']:.2f}) + ${r.get('judge_usd', 0):.2f} judge (`{r['judge_model']}`)",
-           f"- Stop: {r['stop']}; {r['minutes']:.0f} min; asks merged: {r['asks_merged']}/{r.get('asks_total', 4)}",
+           f"- Stop: {r['stop']}; {r['minutes']:.0f} min; asks merged: {r['asks_merged']}/{r.get('asks_total', 4)}"
+           + (f"; stuck: ask {', '.join(map(str, r['asks_stuck']))}" if r.get("asks_stuck") else ""),
            f"- Folder: `{r['root']}`", "",
            "## Facts", "", "| What | Value |", "|---|---|",
            f"| set-up done (`AGENTS.md`, `docs/`, `tools/work/roles.py`) | {'yes' if f['setup'] else 'no'} |",
