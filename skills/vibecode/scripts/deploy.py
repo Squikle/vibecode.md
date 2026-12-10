@@ -12,8 +12,12 @@ Usage: python3 -I -X utf8 deploy.py <target> <answers.json> [--no-vault]
 - Fills {{KEY}} from the answers (missing keys stay visible as {{KEY}}).
 - Keeps <!-- if:flag --> ... <!-- endif --> blocks only when the flag is on; `if:!flag` negates; blocks may nest.
 - Never overwrites a file; templates named `gitignore` / `gitattributes` are appended to the dotfiles line by line.
+- Writes the record tools/work/kit.json: the kit's version, the answers used, each written file's sha256.
 - Prints what it created and skipped, then docs/PROMPTS.md's "Start here" part.
 - templates/opencode-global is never copied into a project.
+
+Usage: python3 -I -X utf8 deploy.py upgrade <folder> [<answers.json>] [--take-kit] [--apply] | status <folder>
+- Brings a deployed project to this kit by the record, or says how far behind it is: scripts/kit_upgrade.py.
 
 Usage: python3 -I -X utf8 deploy.py --install [--upgrade] [<project folder>]
 - Copies this skill (skills/vibecode) and commands/vibecode.md into the OpenCode config folder (as --global finds it).
@@ -195,10 +199,13 @@ def lite_detach(folder: pathlib.Path) -> int:
 
 
 LITE = {"--lite": (lite_attach, 2), "--lite-check": (lite_check, 1), "--lite-detach": (lite_detach, 1)}
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # -I leaves this folder off the path
+import kit_upgrade
 if sys.argv[1:2] in (["--global"], ["--install"]):
-    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # -I leaves this folder off the path
     import kit_install
     sys.exit((kit_install.install_global if sys.argv[1] == "--global" else kit_install.install)(sys.argv[2:]))
+if sys.argv[1:2] in (["upgrade"], ["status"]):
+    sys.exit(kit_upgrade.main(sys.argv[1:]))
 if sys.argv[1:2] and sys.argv[1] in LITE:
     fn, n = LITE[sys.argv[1]]
     if len(sys.argv) != n + 2 or not pathlib.Path(sys.argv[2]).is_dir():
@@ -209,6 +216,7 @@ args = [x for x in sys.argv[1:] if x != "--no-vault"]
 if len(args) != 2 or args[0].startswith("-"):
     print("usage: deploy.py <target> <answers.json> [--no-vault] | deploy.py --install [--upgrade] [<folder>]"
           " | deploy.py --global [--force] [--real-home]"
+          " | deploy.py upgrade <folder> [<answers.json>] [--take-kit] [--apply] | deploy.py status <folder>"
           " | deploy.py --lite <folder> <answers.json> | --lite-check <folder> | --lite-detach <folder>", file=sys.stderr)
     sys.exit(2)
 target = pathlib.Path(args[0]).resolve()
@@ -229,86 +237,33 @@ if card:  # growing a lite card: its project and idea, never asked twice
     if not a.get("IDEA") and card["idea"]:
         a["IDEA"] = card["idea"] if card["source"] == "owner" else "(inferred from the folder) " + card["idea"]
 
-scale, rev, tests = a.get("SCALE", "team"), a.get("REVIEWERS", "all"), a.get("TESTS", "e2e")
-flags = {
-    "always": True,
-    "team": scale in ("team", "fleet"),
-    "fleet": scale == "fleet",
-    "solo": scale == "solo",
-    "reviewers": rev in ("all", "risky"),
-    "reviewers_all": rev == "all",
-    "reviewers_risky": rev == "risky",
-    "e2e": tests in ("e2e", "perf") or bool(a.get("REMOTE")),  # a second machine keeps the if:e2e lines that print the lock command
-    "perf": tests == "perf",
-    "remote": bool(a.get("REMOTE")),
-    "cap": a.get("USAGE") == "cap",
-    "local": a.get("USAGE") == "local",
-    "vault": vault,
-    "card": bool(card),
-}
-# Older answer files name two roles by their old names (planner -> product lead, CTO -> architect) or lack the newer
-# roles: fall back to the old key, then to the reviewer's model (top, high) or the integrator's.
-for new, old in (("M_PRODUCT", "M_PLANNER"), ("M_ARCH", "M_CTO")):
-    if not a.get(new) and a.get(old):
-        a[new] = a[old]
-for k, fallback in (("M_PRODUCT", "M_REVIEW"), ("M_ARCH", "M_REVIEW"), ("M_ARCH_QUICK", "M_REVIEW"),
-                    ("M_PLANREV", "M_REVIEW"), ("M_PREGROOM", "M_REVIEW"), ("M_DOCS", "M_INTEG")):
-    if not a.get(k):
-        a[k] = a.get(fallback) or a.get("M_ARCH") or a.get("M_BUILDER", "")
-a.setdefault("M_REVIEW_DELTA", a.get("M_INTEG") or a.get("M_REVIEW", ""))  # a delta review of docs or tools only: the mid model
-a.setdefault("SKILL_BASE", base.parent.as_posix())  # the first-run note names the installed skill's folder
-a.setdefault("REVIEW_STEP", {"all": "every batch", "risky": "batches marked `Review: yes` in their spec", "none": "no batch"}[rev])
-
-
-def on(flag: str) -> bool:
-    return not flags.get(flag[1:], False) if flag.startswith("!") else flags.get(flag, False)
-
-
-BLOCK = re.compile(r"<!-- if:(!?\w+) -->\r?\n?((?:(?!<!-- if:).)*?)<!-- endif -->\r?\n?", re.S)  # innermost first
-
-
-def fill(text: str) -> str:
-    while True:
-        new = BLOCK.sub(lambda m: m.group(2) if on(m.group(1)) else "", text)
-        if new == text:
-            break
-        text = new
-    return re.sub(r"\{\{([A-Z_0-9]+)\}\}", lambda m: str(a.get(m.group(1), m.group(0))), text)
-
-
-created, skipped = [], []
-READERS = ("vault_parse.py", "vault_text.py")  # the docs' readers kmap and cause.py share: kept with the vault off
+scale = a.get("SCALE", "team")
+a["VAULT"] = vault  # the record keeps it: the project's switch for the optional vault (setups.json `classes`)
+a = kit_upgrade.answers_of(a)
+created, skipped, written = [], [], {}
 NOTE = pathlib.Path(".work", "first-run.md")  # the first-run tour's note (tools/work/tour.py): a fresh deploy only
 worked = (target / "docs/BACKLOG.md").is_file() or (target / ".work/coordinator-log.md").is_file()
-for group in ["always", "team", "solo", "reviewers", "e2e", "remote"]:
-    root = base / group
-    if not flags[group] or not root.exists():  # e2e has no file now: its flag keeps the if:e2e doc lines
-        continue
-    for src in sorted(p for p in root.rglob("*") if p.is_file() and "__pycache__" not in p.parts):  # a local test run leaves .pyc
-        rel = src.relative_to(root)
-        if not vault and rel.parts[:2] == ("tools", "vault") and rel.name not in READERS:  # the gate skips it
-            continue
-        text = fill(src.read_text(encoding="utf-8"))
-        if rel.name in ("gitignore", "gitattributes"):
-            dst = target / rel.parent / ("." + rel.name)
-            have = dst.read_text(encoding="utf-8").splitlines() if dst.exists() else []
-            new = [l for l in text.splitlines() if l and l not in have]
-            if new:
-                dst.parent.mkdir(parents=True, exist_ok=True)
-                dst.write_text("\n".join(have + new) + "\n", encoding="utf-8", newline="\n")
-                created.append(str(dst.relative_to(target)) + " (lines added)")
-            continue
-        if rel.parts[0].startswith("dot-"):  # kept un-dotted here so opencode never loads the templates as config
-            rel = pathlib.Path("." + rel.parts[0][4:], *rel.parts[1:])
-        if rel == NOTE and worked:  # a backlog or a coordinator's log was here before: no tour
-            continue
+for path, text in kit_upgrade.render(a, bool(card)).items():  # the vault off: only its two doc readers, the gate skips it
+    rel = pathlib.Path(path)
+    if rel.name in kit_upgrade.LINES:
         dst = target / rel
-        if dst.exists():
-            skipped.append(str(rel))
-            continue
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        dst.write_text(text, encoding="utf-8", newline="\n")
-        created.append(str(rel))
+        have = dst.read_text(encoding="utf-8").splitlines() if dst.exists() else []
+        new = [l for l in dict.fromkeys(text.splitlines()) if l and l not in have]
+        if new:
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.write_text("\n".join(have + new) + "\n", encoding="utf-8", newline="\n")
+            created.append(str(rel) + " (lines added)")
+        continue
+    if rel == NOTE and worked:  # a backlog or a coordinator's log was here before: no tour
+        continue
+    dst = target / rel
+    if dst.exists():
+        skipped.append(str(rel))
+        continue
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    dst.write_text(text, encoding="utf-8", newline="\n")
+    created.append(str(rel))
+    written[path] = text
 
 for d in ["docs/specs/done", ".work"]:
     (target / d).mkdir(parents=True, exist_ok=True)
@@ -323,6 +278,7 @@ if skipped:
         print("  " + s)
 for g in grown:
     print("lite card: " + g)
+print(f"record: {kit_upgrade.RECORD} (`deploy.py status <folder>` compares it with the kit)")
 print("first-run note: " + ("none: the folder had docs/BACKLOG.md or .work/coordinator-log.md" if worked else
                             f"{NOTE.as_posix()}, the tour's steps (tools/work/tour.py)" if str(NOTE) in created else "none"))
 if "AGENTS.md" in skipped and not (target / "AGENTS.md").read_text(
@@ -409,6 +365,9 @@ def apply_setup() -> str:
 
 if setup:
     print(f"setup {a['SETUP']}: " + apply_setup())
+old = json.loads((target / kit_upgrade.RECORD).read_text(encoding="utf-8")) if (target / kit_upgrade.RECORD).is_file() else {}
+kit_upgrade.write_record(target, kit_upgrade.record_of(  # as on disk: `roles.py set` rewrote some (`deploy.py status` reads it)
+    a, {p: (target / p).read_text(encoding="utf-8") for p in written}, old.get("files")))
 print("git: " + git_init())
 print("vault hook: " + vault_hook() + ("; how it works: tools/vault/README.md" if vault else ""))
 print("start OpenCode here: " + start_note())
