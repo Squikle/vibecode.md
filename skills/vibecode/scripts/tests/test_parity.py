@@ -65,7 +65,7 @@ PORTED = {
     "tools/work/tests/test_map.py": ("solo", "team-2"),
     "tools/jobs/jobs.py": ("solo", "team-2"),  # tools/jobs/jobs.py
     # kit-port-watch
-    "tools/work/alive.py": ("team-2",),  # tools/coordinate/alive.py, the registry's `jobs` part cut
+    "tools/work/alive.py": ("team-2",),  # tools/coordinate/alive.py, its systems() with the jobs
     "tools/work/tests/test_alive.py": ("team-2",),
     "tools/work/guards_owed.py": ("team-2",),  # tools/coordinate/guards_owed.py, on guard-debt.py's lessons
     "tools/work/python_stub.py": ("team-2",),  # tools/coordinate/python_stub.py
