@@ -196,6 +196,15 @@ class Dry(unittest.TestCase):
         self.assertEqual(trial.hidden_copies(root / "project", root / "home"), [])
         self.assertTrue((root / "judge/sessions").is_dir() and (root / "judge/acceptance.json").is_file())
 
+    def test_the_report_names_what_a_subscription_run_added_to_the_claude_folder(self):
+        claude = Path(tempfile.mkdtemp())  # held kit-trial review, R2-1: listed before the run, again after it
+        self.addCleanup(shutil.rmtree, claude, ignore_errors=True)
+        (claude / "projects/p1").mkdir(parents=True)
+        (claude / ".claude.json").write_text("{}", encoding="utf-8")
+        turn = {"files": {(claude / "projects/p2/s.jsonl").as_posix(): "{}"}, "text": "Working on it."}
+        report, _, _ = dry([turn], "", "--model", "claude-agent/haiku", "--claude-config", str(claude), "--no-judge")
+        self.assertIn("| added to the owner's Claude Code folder | projects/p2 |", report)
+
     def test_the_cost_cap_stops_a_turn_and_the_trial(self):
         report, calls, _ = dry([{"text": "Working.", "cost": 6}, {"text": "Working.", "cost": 6},
                                 {"text": "never sent"}], "", "--no-judge")
