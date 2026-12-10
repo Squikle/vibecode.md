@@ -114,7 +114,7 @@ def owed(text: str) -> list[Guard]:
 
 def judge(guards: list[Guard], repo: Path) -> list[Guard]:
     """Each guard's status on `REF` of `repo`: one `ls-tree`, `show`, `log` and `grep` (all keys and batches)."""
-    files = set(git(repo, "ls-tree", "-r", "--name-only", REF).splitlines())
+    files = set(git(repo, "ls-tree", "-r", "-z", "--name-only", REF).split("\0")) - {""}  # never quoted
     if not files:
         raise NoMain(f"`git ls-tree {REF}` in {repo} gave nothing (no `{REF}`, or git hung {GIT_S} s)")
     bases = {f.rsplit("/", 1)[-1] for f in files}
