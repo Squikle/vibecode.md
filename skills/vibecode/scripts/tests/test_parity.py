@@ -60,6 +60,8 @@ PORTED = {
     "tools/ci/gate_line.py": ("solo", "team-2"),  # tools/ci/ci_pipeline.py
     "tools/ci/gate_flow.py": ("solo", "team-2"),  # tools/ci/ci_flow.py
     "tools/ci/nightly.py": ("solo", "team-2"),  # tools/ci/nightly.py
+    "tools/ci/hosts.py": ("solo", "team-2"),  # tools/ci/ci_helper.py, ci_helper_files.py, ci_place.py, helper/*
+    "tools/ci/skips.py": ("solo", "team-2"),  # tools/ci/ci_skips.py, blind-ok.json
 }
 # The kit-port batches of EnIde's kit-parity plan (section 5, 2026-12-09): each id and the EnIde files it ports;
 # kit-port-flow also takes flow.py's two verbs no row named (section 7: the kit ships every adaptable tool)
@@ -73,7 +75,8 @@ PLAN = {
                       "doc_source.py", "restart_oc.py"),
     "kit-port-kmap-vault": ("hook.py", "vault_now.py", "vault_landed.py", "map.py"),
     "kit-port-gate-2": ("ci_cache.py", "ci_cache_store.py", "ci_carry.py", "ci_pytest_pick.py", "specs.json",
-                        "ci_hold.py", "ci_pipeline.py", "ci_flow.py", "nightly.py"),
+                        "ci_hold.py", "ci_pipeline.py", "ci_flow.py", "nightly.py", "ci_helper.py",
+                        "ci_helper_files.py", "ci_place.py", "ci_skips.py", "blind-ok.json"),
 }
 # EnIde file: (the plan row that ports it, why the kit has none yet: a real dependency, never "optional")
 NOT_PORTED = {
@@ -102,6 +105,9 @@ NOT_PORTED = {
 # later doc_source commits (785a8df83, 1dac97278) serve EnIde's own docs only
 # EnIde files the kit never ships, with why: EnIde-specific code only (its board, frames, Pixi, forge)
 ENIDE_ONLY = {
+    "ci_mac_only.py": "`gate.py run --mac-only`: every part on EnIde's Mac, its PC only orchestrating (EnIde "
+                      "decision 401), refusing `--only frames` (EnIde's frame suite runs on the PC's GPU only); a "
+                      "kit part names its own machine with `host` (tools/ci/hosts.py)",
     "lts_fix.py": "`flow.py lts-fix` merges `origin/lts` with `-s ours`, then runs push_lts.py, which pushes `lts` to "
                   "the Mac's tree and rebuilds EnIde's board there: board and machine code (EnIde kit-map.json "
                   "`project_only`: \"this project's lts branch and push_lts.py\"); the kit ships autodeploy.py",

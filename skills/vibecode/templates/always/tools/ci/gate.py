@@ -11,6 +11,7 @@ names the parts (test kinds), their commands, the paths that trigger each and wh
     python3 tools/ci/gate.py status [sha]                            the last run's line again, the gate slots, the line
     python3 tools/ci/gate.py wait [sha] [--only]                     silent while its gate lives, then its lines and exit
     python3 tools/ci/gate.py ship <sha> --batch <id> --what .. [--try ..] [--up ..] [--no-roadmap] [--dry-run]
+    python3 tools/ci/gate.py hosts                                   each host reached, or its refusal and its fix
 
 Verdicts: GREEN, KNOWN-RED (every red listed in known-reds.json, or green alone 2 of 2; 3 of 3 for a listed flake),
 NEW-RED, BUSY (a heavy part skipped: the machine is busy), WAITED (a lock or a CPU slot stayed taken `wait_minutes`:
@@ -39,6 +40,8 @@ import gate_history  # noqa: E402
 import gate_pick  # noqa: E402
 import gate_cache  # noqa: E402
 import gate_ship  # noqa: E402
+import hosts  # noqa: E402
+import skips  # noqa: E402
 from lock import SAY_LOG, STOP_AT, Stopped, printable, say, since  # noqa: E402
 
 
@@ -91,6 +94,7 @@ def build_plan(config: dict, sha: str, base: str, picked: list[str] | None, only
         if p.get("remote") and (config.get("no_remote") or not config.get("remote")):
             parts.remove(p)
             skipped.append({"name": p["name"], "off": True, "reason": "--no-remote" if config.get("no_remote") else "no remote in the config"})
+    hosts.resolve(parts, config, skipped)
     for p in parts:
         if p.get("lock"):
             p["locks"] = [p["lock"]] if isinstance(p["lock"], str) else list(p["lock"])
@@ -121,7 +125,7 @@ def build_plan(config: dict, sha: str, base: str, picked: list[str] | None, only
 def describe(plan: dict) -> str:
     lines = [f"PLAN {plan['sha'][:8]} ({plan['mode']}, {plan['files']} files since {(plan.get('since') or '-')[:8]} ({plan['base'] or '-'}))"]
     for p in plan["parts"]:
-        where = "remote" if p.get("remote") else "docker" if p.get("docker") else "host"
+        where = p.get("host") or ("remote" if p.get("remote") else "docker" if p.get("docker") else "host")
         extra = f" files={' '.join(p['files'])}" if p.get("files") else ""
         extra += f" lock={' or '.join(p['try_locks'])}" if p.get("try_locks") else ""
         extra += f" stop={p['stop']}" if p.get("stop") else ""
@@ -189,12 +193,19 @@ def do_run(config: dict, plan: dict, keep: bool, queue: bool = False, name: str 
               "new_flaky": flaky, "shipped": {}, "logs": str(logs.relative_to(config["main"])).replace("\\", "/") + "/",
               **({"stopped": stopped} if stopped else {}), **({"base_run": base_run} if base_run else {}),
               **({"old_base": base_run["base"]} if base_run.get("old") else {})}
+    if not stopped and (found := skips.blind(parts, config["parts"], skips.listed(), lambda: changed_of(plan))):
+        result["blind"], result["verdict"] = found, skips.judged(result["verdict"], found)
     result["line"] = gate_reds.status_line(result)
     data = json.dumps(result, indent=1)
     (core.out_dir(config) / f"{folder}.json").write_text(data, encoding="utf-8")
     (logs / "result.json").write_text(data, encoding="utf-8")
     gate_history.history(config, result)
     return result
+
+
+def changed_of(plan: dict) -> list[str]:
+    """The diff's files (`skips.blind`: a blind test of this diff's file is NEW-RED); none with no merge base."""
+    return core.changed_files(plan["sha"], plan["since"]) if plan.get("since") else []
 
 
 # ---------------------------------------------------------------- main
@@ -226,6 +237,7 @@ def parser() -> argparse.ArgumentParser:
     p = sub.add_parser("wait")
     p.add_argument("sha", nargs="?", default="HEAD")
     p.add_argument("--only", action="store_true", help="the --only run's result (default: the later of the two)")
+    sub.add_parser("hosts")
     p = sub.add_parser("ship")
     p.add_argument("sha")
     p.add_argument("--batch", required=True)
@@ -241,6 +253,10 @@ def parser() -> argparse.ArgumentParser:
 def main(argv=None) -> int:
     a = parser().parse_args(argv)
     config = core.load(a.config)
+    if a.cmd == "hosts":
+        lines, code = hosts.check(config)
+        print(printable("\n".join(lines)))
+        return code
     sha = core.git("rev-parse", f"{a.sha}^{{commit}}")
     if a.cmd == "ship":
         line = gate_ship.ship(sha, a, config)

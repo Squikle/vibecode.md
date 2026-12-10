@@ -13,6 +13,7 @@ from pathlib import Path
 import gate_core as core
 import gate_slots
 import gate_hold
+import hosts
 from lock import Lock, say
 
 
@@ -52,7 +53,7 @@ def at_of(text: str, file: str, classname: str) -> str:
 def parse_junit(paths: list[Path]) -> dict:
     """Passed / failed / skipped and each red (`id` = `<classname>::<name>`, `file` when the report has one, `at`:
     `at_of`); a second failed test of one id folds into its red (`fold`)."""
-    out = {"passed": 0, "failed": 0, "skipped": 0, "reds": []}
+    out = {"passed": 0, "failed": 0, "skipped": 0, "reds": [], "skipped_ids": []}
     for path in paths:
         try:
             root = ET.parse(path).getroot()
@@ -70,8 +71,11 @@ def parse_junit(paths: list[Path]) -> dict:
                 if at := at_of(f"{bad.get('message') or ''}\n{bad.text or ''}", red["file"], red["classname"]):
                     red["at"] = at
                 fold(out["reds"], red)
-            elif case.find("skipped") is not None:
-                out["skipped"] += 1
+            elif (skip := case.find("skipped")) is not None:
+                out["skipped"] += 1  # by id too: a part with a `suite` keeps them (`skips.py`)
+                out["skipped_ids"].append({"id": f"{case.get('classname', '')}::{case.get('name', '')}",
+                                           "classname": case.get("classname", ""), "file": case.get("file", ""),
+                                           "reason": (skip.get("message") or skip.text or "").strip()[:200]})
             else:
                 out["passed"] += 1
     return out
@@ -88,6 +92,7 @@ def add_run(got: dict, one: dict) -> None:
             before["tests"] = tests(before) + tests(item)
         else:
             reds.append(item)
+    got.setdefault("skipped_ids", []).extend(one.get("skipped_ids", []))
     if one.get("errors"):
         got.setdefault("errors", []).extend(one["errors"])
 
@@ -96,11 +101,12 @@ def run_cmds(part: dict, config: dict, tree: Path, logs: Path, got: dict, cmds: 
     """`run_part`'s runs, each read into `got`; the last run's result."""
     name = part["name"]
     end_by = time.monotonic() + part.get("timeout", 30) * 60  # the part's `timeout` is for all its runs
+    at = hosts.landed(tree, config["_sha"], part) if part.get("host") else tree  # where its JUnit is read
     for k, one in enumerate(cmds):
         if part.get("stop"):  # a lane's first pass (`mark_stop`): the cap left after the runs before
             one = f"{one} {part['stop_flag'].replace('{n}', str(part['stop'] - got.get('failed', 0)))}"
         if part.get("junit"):
-            for j in glob.glob(str(tree / part["junit"])):
+            for j in glob.glob(str(at / part["junit"])):
                 Path(j).unlink(missing_ok=True)  # a report from an earlier run is not this run's
         log = logs / (f"{name}.log" if k == 0 else f"{name}.run{k + 1}.log")
         args, shell, cwd = core.command(part, config, tree, core.fill(one, got))
@@ -111,9 +117,13 @@ def run_cmds(part: dict, config: dict, tree: Path, logs: Path, got: dict, cmds: 
         if done.returncode == -9:
             got["error"] = f"timed out after {part.get('timeout', 30)} min{where}"
             break
-        if not (part.get("junit") and not part.get("remote")):
+        if part.get("host") and (why := hosts.after(hosts.named(config, part["host"]), config["_sha"], part, tree,
+                                                     done.returncode)):
+            got["error"] = f"{why}{where}"  # unreachable, or its JUnit did not come back
+            break
+        if not reported(part):
             break  # one run (ordered parts have a report): judged below
-        reports = [Path(p) for p in sorted(glob.glob(str(tree / part["junit"])))]
+        reports = [Path(p) for p in sorted(glob.glob(str(at / part["junit"])))]
         one_run = parse_junit(reports)
         add_run(got, one_run)
         if not reports:
@@ -128,10 +138,16 @@ def run_cmds(part: dict, config: dict, tree: Path, logs: Path, got: dict, cmds: 
     return done
 
 
+def reported(part: dict) -> bool:
+    """Whether the part's JUnit is read: a local part's, a host's (`hosts.fetch` brings it); never the old remote's."""
+    return bool(part.get("junit")) and (bool(part.get("host")) or not part.get("remote"))
+
+
 def run_part(part: dict, config: dict, tree: Path, logs: Path, sha: str) -> dict:
     config["_sha"] = sha
     name, started = part["name"], time.monotonic()
-    got = {"name": name, "machine": config["remote"]["name"] if part.get("remote") else config["name"],
+    got = {"name": name, "machine": part.get("host") or (config["remote"]["name"] if part.get("remote") else
+                                                         config["name"]),
            "where": "remote" if part.get("remote") else "docker" if part.get("docker") else "host",
            "log": str((logs / f"{name}.log").relative_to(config["main"])).replace("\\", "/")}
     got["renderer"] = part.get("renderer", "any")
@@ -163,7 +179,10 @@ def run_part(part: dict, config: dict, tree: Path, logs: Path, sha: str) -> dict
         say(f"$ {name}", console=False)  # its wait is over (coord-beat's `waiting:` line drops it)
         if part.get("files"):
             cmd = part["files_cmd"].replace("{files}", " ".join(part["files"]))
-        if part.get("remote"):  # the remote cannot fetch the lane's commit: push it there first
+        if part.get("host"):  # the sha's tree goes to the host (`hosts.py`); never run here instead
+            if why := hosts.send(hosts.named(config, part["host"]), sha, part, config["main"]):
+                return {**got, "error": why}
+        elif part.get("remote"):  # the remote cannot fetch the lane's commit: push it there first
             r = config["remote"]
             pushed = core.run(["git", "push", "-q", "-f", r["git"], f"{sha}:refs/heads/ci/{sha[:8]}"],
                               cwd=config["main"], env=core.git_env(), timeout=core.GIT_NET_S)
@@ -175,7 +194,9 @@ def run_part(part: dict, config: dict, tree: Path, logs: Path, sha: str) -> dict
         if len(cmds) > 1:
             got["ordered"] = part["ordered"]
         done = run_cmds(part, config, tree, logs, got, cmds)
-        if not got.get("error") and not (part.get("junit") and not part.get("remote")):  # no per-test report: one test
+        if part.get("host"):
+            hosts.clean(hosts.named(config, part["host"]), sha, part)
+        if not got.get("error") and not reported(part):  # no per-test report: one test
             ok = done.returncode == 0
             got.update({"single": True, "passed": int(ok), "failed": int(not ok), "skipped": 0,
                         "reds": [] if ok else [{"id": name, "name": name, "classname": "", "file": "",
@@ -188,4 +209,6 @@ def run_part(part: dict, config: dict, tree: Path, logs: Path, sha: str) -> dict
         if lock:
             lock.release()
     got["seconds"] = round(time.monotonic() - started)
+    if not part.get("suite"):
+        got.pop("skipped_ids", None)
     return got

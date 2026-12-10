@@ -281,7 +281,8 @@ def git_env(env=None) -> dict:
 
 
 def command(part: dict, config: dict, tree: Path, cmd: str) -> tuple[list[str] | str, bool, str]:
-    """`(args, shell, cwd)` of a part's command: on the host, in the compose service (`docker`) or over ssh (`remote`)."""
+    """`(args, shell, cwd)` of a part's command: here, in the compose service (`docker`), or over ssh (a `host`,
+    `hosts.py`; the old `remote`)."""
     if part.get("docker"):
         d = config.get("docker") or {}
         compose = str(tree / d.get("compose", "docker-compose.ci.yml"))
@@ -289,6 +290,9 @@ def command(part: dict, config: dict, tree: Path, cmd: str) -> tuple[list[str] |
         # source project: a fixture test took 117-186 s with TMPDIR elsewhere, 2 s with /tmp).
         return (["docker", "compose", "-f", compose, "run", "--rm", "-T", "-v", f"{tree}:/src", "-w", "/src",
                  "-e", "TMPDIR=/tmp", d.get("service", "ci"), "sh", "-c", cmd], False, str(tree))
+    if part.get("host"):
+        import hosts  # noqa: PLC0415 - it imports this module
+        return hosts.remote_cmd(hosts.named(config, part["host"]), config["_sha"], part, cmd), False, str(tree)
     if part.get("remote"):
         r = config["remote"]
         repo, src = r.get("repo", "."), f".work/ci/src/{config['_sha'][:8]}"

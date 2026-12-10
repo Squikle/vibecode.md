@@ -2,7 +2,8 @@
 own, and each part's runs alone (`gate_reds.rerun`, a wide break's quiet retry first) right after its own first pass
 in that line, never after every part's first pass.
 
-- The remote machine (the `remote` parts) is one thread: its parts one after the other in the plan's order.
+- Each other machine (a `host`'s parts, `hosts.py`; the old `remote`'s) is one thread: its parts one after the
+  other in the plan's order.
 - This machine is the other line: its parts in the plan's order, a heavy part a ship gate holds last (`gate_hold`).
 - A reused part (`gate_cache`) is answered as stored, then judged as any part.
 - It only orders the runs: the base check and `uncapped` stay after all parts (`gate_reds.judged`; the base check
@@ -48,8 +49,11 @@ def run(plan: dict, config: dict, tree: Path, logs: Path, known: list[dict], hit
             failed.append(e)
 
     away = [p for p in plan["parts"] if p.get("remote") and p["name"] not in hits]
-    thread = threading.Thread(target=line, args=(away,), daemon=True) if away else None
-    if thread:
+    machines: dict[str, list[dict]] = {}
+    for p in away:
+        machines.setdefault(p.get("host") or "", []).append(p)
+    threads = [threading.Thread(target=line, args=(todo,), daemon=True) for todo in machines.values()]
+    for thread in threads:
         thread.start()
     try:
         later = []  # a heavy part a ship gate holds: after the rest (`gate_hold.py`)
@@ -63,7 +67,7 @@ def run(plan: dict, config: dict, tree: Path, logs: Path, known: list[dict], hit
         for p in later:
             one(p)
     finally:
-        if thread:
+        for thread in threads:
             thread.join()
     if failed:
         raise failed[0]

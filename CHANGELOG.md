@@ -37,6 +37,10 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 - **A nightly whole run of `main`.** `tools/ci/nightly.py tick` (from a scheduler) runs `gate.py run --all --fresh` on
   `main`'s head once a night when the machine is idle (`ci.json` `nightly`: hours, idle minutes, CPU); `--dry` prints
   the next run's reason; a trip line counts NEW reds the lanes' plans did not run. Tests: `tools/ci/tests/test_nightly.py`.
+- **Parts on other machines, and blind tests.** `hosts` in `.work/ci/machine.json` and `"host": "<name>"` on a part:
+  the sha's tree goes there over ssh, its JUnit comes back; `gate.py hosts` checks each host, and a missing or
+  unreachable one refuses with its fix, never a run here. Parts sharing a `suite` name a test each of them skipped as
+  BLIND (`blind-ok.json` lists the accepted ones). Tests: `tools/ci/tests/test_hosts.py`.
 - **A coordinator with no model pin.** `"pin_model": false` in a role's `agent` entry in `roles.json` makes
   `roles.py gen` write its agent file with no `model:` line, so the session keeps the model you opened it on. The
   role's `model` still feeds `roles.py show` and the cost tables. Unset, every role keeps its pin, as before. A test

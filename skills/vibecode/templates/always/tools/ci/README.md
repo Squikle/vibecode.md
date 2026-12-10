@@ -21,6 +21,7 @@ python3 tools/ci/gate.py run --only unit tests/test_x.py   # a lane's quiet run:
 python3 tools/ci/gate.py run <sha> --stack 2     # each locked part on the 2nd lock of its `lock` list
 python3 tools/ci/gate.py run <sha> --queue       # all gate slots taken: wait in the line, not HELD
 python3 tools/ci/gate.py run <sha> --fresh       # reuse no part; what runs green is stored
+python3 tools/ci/gate.py hosts                   # each other machine reached, or its refusal and its fix
 ```
 
 - **Status line:** `GATE <sha8> <VERDICT> 2m52s | types ok | unit 3593/0 | e2e 151/5 (known 4, alone 1, new 0) | shipped: no`.
@@ -67,8 +68,8 @@ python3 tools/ci/gate.py run <sha> --fresh       # reuse no part; what runs gree
   `[red in 2 gates, never NEW]` (known there). Read from the per-sha results `.work/ci/<sha8>.json` (never `.only`),
   oldest first by their `at`; the sha judged now is left out. No file of its own, nothing to set. Why (the source
   project): 65 of 83 NEW reds of three parts had been NEW in an earlier gate too, and nothing said so.
-- **Lines** (`gate_line.py`): each machine's parts run in a line of their own, the remote machine's (`remote`
-  parts) in a thread beside this one's, each in the plan's order; each part's reds run alone (and its mass-red retry)
+- **Lines** (`gate_line.py`): each machine's parts run in a line of their own, each other machine's (a host's
+  parts, the old `remote` parts) in a thread beside this one's, each in the plan's order; each part's reds run alone (and its mass-red retry)
   right after its own first pass in its line, not after every part's. The base check and the cap's whole rerun stay
   after all parts. With no remote part: one line, the same order, logs and verdict as one loop. Why (the source
   project): every rerun waited for the second machine's browser suite, 21-25 min of wall time per whole gate.
@@ -197,11 +198,13 @@ The `bootstrap` batch fills each `cmd`. A part:
 | `renderer` | a browser part's: `software` (takes a software slot), `gpu`, or `any` (no browser; the default). A known red's `renderer` limits it to those parts |
 | `docker` | run inside the compose service (`docker.compose`, `docker.service`), the export mounted at `/src`, `TMPDIR=/tmp` |
 | `remote` | run on the second machine over ssh (`remote`: `name`, `ssh`, `repo`, `git`); the sha is pushed there first. ssh never prompts (`BatchMode`) and gives up on an unreachable host in 20 s; git's pushes and fetches get the same bounds (`GIT_SSH_COMMAND`, unless you set your own) |
+| `host` | run on that host of `hosts` (Hosts, below): the sha's tree is sent, its `junit` comes back |
+| `suite` | parts running one test suite on different machines share it: a test each of them skipped is BLIND (below) |
 
 Top level: `base`, `lock_minutes` (50: a hold older is stale), `wait_minutes` (180: a longer wait is WAITED), `cpu_slots`, `cpu_max`, `software_slots` (above; 0 slots: off), `gate_slots`, `gate_wait_minutes`, `precheck`, `precheck_minutes`, `wide_least`, `wide_share`, `quiet_cpu`, `quiet_minutes`, `stop_reds` (above; 0: no cap), `cache` (reuse, above; `false`: off), `nightly` (below), `setup` (once per export, e.g. installing dependencies), `docs_only` (globs of a
 diff that redeploys nothing), `ship.deploy` (the command that redeploys the owner's app), `ship.health` (a URL that
 must answer 200 after it). This machine's overrides go in `.work/ci/machine.json` (git-ignored, merged over `ci.json`):
-`name`, `busy`, `remote`, `ship`, `autodeploy` (below), `timeouts` per part, the slot keys.
+`name`, `busy`, `remote`, `hosts` (below), `ship`, `autodeploy` (below), `timeouts` per part, the slot keys.
 
 Most runners write JUnit with one flag: pytest `--junitxml`, vitest/jest/Playwright a `junit` reporter, `go test` via
 `go-junit-report`, cargo-nextest `--profile ci`. Write it under `.work/junit/` so it never lands in git.
@@ -252,6 +255,31 @@ owner's app by itself, so a merge nobody ships by hand is still running a minute
   exit 1 on FAIL. State and log: `.work/deploy/` in the main checkout. `run` deploys now, in the foreground.
 - Off (the default): `kick` prints `deploy: off on this machine` and does nothing.
 
+## Hosts: parts on other machines
+
+`hosts` in `.work/ci/machine.json` lists the machines a part can run on: `{"name": "box", "ssh": "<ssh target>",
+"folder": "<folder under its home>", "os": "linux"}`. A part with `"host": "box"` runs there (`hosts.py`).
+- Each run sends the sha's tree (`git archive`, over ssh stdin) into `<folder>/runs/<sha8>-<part>`, runs the part's
+  `cmd` there, fetches its `junit` back (read like a local part's), and removes the folder. Nothing is installed on the
+  host: the script `hosts.HOST` goes with each call; it needs a POSIX `sh`, `tar`, `find` and `df` there.
+- `python3 -I tools/ci/gate.py hosts`: one line per host, `HOST box ci@box:ci/gate ok (linux, 120 GB free)`, or
+  `UNREACHABLE` / `REFUSED` with its fix; a part naming a host not in `hosts` is `PART <name> REFUSED`. Exit 1 on any.
+- A missing host refuses the plan, naming the entry to add; an unreachable one makes the part ERROR with its fix. A
+  host's part never runs on this machine instead. `--no-remote` drops the host parts, as it drops `remote` ones.
+- A host's part is a remote part: no stop cap, no base check, no reuse, no CPU slot here.
+- An old single `remote` reads as a host for `gate.py hosts` (its `repo` is the folder); its parts keep the push and
+  worktree above.
+
+## Blind tests
+
+Parts that run one suite on different machines (this one, a host, a container) share a `suite` name. A test every one
+of them skipped (its JUnit `<skipped>`) ran nowhere: `skips.py` names it under the gate's line, `BLIND unit t::a:
+skipped on every machine (unit: <reason>; unit-box: <reason>)`, and the line shows `blind <n>`.
+- One whose test file the diff changed makes the gate NEW-RED: a lane's new test that runs on no machine is no test.
+- `blind-ok.json` lists the accepted ones, each `{"id", "reason", "date"}`: named nowhere, judged by the reviewer.
+- A suite with a part that did not run (an error, a wait, BUSY, not planned) shows `blind <n> (? <suite>)`: no test of
+  it can be called blind. A suite part needs its `junit`.
+
 ## Known reds
 
 `known-reds.json` lists the reds a merge may carry: `part`, `test` (the JUnit id `<classname>::<name>`, or with `title`
@@ -282,5 +310,7 @@ the test has been green for two full gates.
 **macOS:** run it as `python3 tools/ci/gate.py ...`. Over ssh, Docker Desktop's keychain can block `docker`: set
 `DOCKER_CONFIG` to a config without `credsStore` for those runs.
 
-**A second machine:** set `remote` in `.work/ci/machine.json` (`{"name": "mac", "ssh": "<host alias>", "repo": "<path>",
-"git": "<host alias>:<path>"}`) and mark the parts that run there `"remote": true`. The ship fast-forwards its checkout.
+**A second machine:** add it to `hosts` (Hosts, above), name it on its parts (`"host": "<name>"`), then check it with
+`python3 -I tools/ci/gate.py hosts`. The older way still works: `remote` in `.work/ci/machine.json` (`{"name": "mac",
+"ssh": "<host alias>", "repo": "<path>", "git": "<host alias>:<path>"}`) and `"remote": true` on its parts; the ship
+fast-forwards its checkout.

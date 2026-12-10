@@ -271,6 +271,9 @@ def status_line(r: dict) -> str:
     bits += [f"{s['name']} off ({s['reason']})" for s in r["skipped"]]
     if r.get("new_flaky"):
         bits.append(f"new-flaky {len(r['new_flaky'])} ({', '.join(f['part'] + ' ' + f['id'] for f in r['new_flaky'])})")
+    if r.get("blind"):
+        import skips  # noqa: PLC0415 - read by the gate's line only
+        bits.append(skips.text(r["blind"]))
     if r.get("stopped"):
         bits.append(f"stopped: {r['stopped']}")
     bits.append("shipped: " + ((r.get("shipped") or {}).get("summary") or "no"))
@@ -299,6 +302,9 @@ def details(r: dict) -> list[str]:
             lines.append(f"  NEW {p['name']} {item['id']}{alone}: {item['error']}{before}{base} (log {p['log']})")
         for item in p.get("old", []):
             lines.append(f"  OLD {p['name']} {item['id']}: {item['why']}; list it: its `listing` in the json")
+    if r.get("blind"):
+        import skips  # noqa: PLC0415
+        lines += skips.lines(r["blind"])
     if b := r.get("base_run"):
         lines.append(f"  BASE {b['base'][:8]}: {b['reds']} NEW red(s) run there alone, {b['old']} old"
                      + "".join(f"; {f['part']} waited: {f['waited']}" for f in b["faults"])
