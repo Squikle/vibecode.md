@@ -121,6 +121,9 @@ ALLOWED = {
     "T/solo/dot-opencode/agents/coordinator.md": 105,
     "T/opencode-global/agents/coordinator.md": 105,  # the project coordinator's block: both shells' deletes, python.exe
     "T/team/tools/work/coord-beat.py": 4,
+    "T/team/tools/work/beat_lines.py": 1,  # `python -I` leaves the folder off sys.path
+    "T/team/tools/work/beat_waits.py": 3,  # that sys.path line; os.kill(pid, 0) only off Windows (it would end one)
+    "T/team/tools/work/tests/test_coord_beat.py": 3,  # npm's `opencode.cmd` shim, which a bare name cannot start
     "T/team/tools/work/lane.py": 4,
     "T/team/tools/work/restart_oc.py": 16,  # the child's detach per OS, tasklist for the gate PIDs, the schtasks example
     "T/team/tools/work/tests/test_flow_restart_oc.py": 11,  # both detach paths, pythonw, schtasks, tasklist, faked

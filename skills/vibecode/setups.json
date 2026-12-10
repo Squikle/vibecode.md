@@ -90,7 +90,7 @@
     "owned": [".opencode/agents/", ".opencode/commands/", ".opencode/plugins/", ".opencode/opencode.json", "tools/",
               "docs/workflow/", "docs/PLANNING.md", "docs/PROMPTS.md", "AGENTS.md", ".gitignore", ".gitattributes"],
     "state": ["docs/BACKLOG.md", "docs/HANDOVER.md", "docs/DECISIONS.md", "docs/QUESTIONS.md", "docs/ROADMAP.md",
-              "docs/MERGES.md", "docs/specs/", "docs/kmap/", ".work/", "docs/ARCHITECTURE.md", "docs/VISION.md",
+              "docs/PREVIEWS.md", "docs/MERGES.md", "docs/specs/", "docs/kmap/", ".work/", "docs/ARCHITECTURE.md", "docs/VISION.md",
               "docs/MACHINES.md", "docs/MEASUREMENTS.md", "tools/ci/ci.json", "tools/ci/known-reds.json",
               "tools/jobs/jobs.json", "tools/work/roles.json"],
     "optional": {"tools/vault/": {"answer": "VAULT", "what": "the docs vault: each doc's links and owners checked at commit, the gate's doc check; off keeps its two doc readers"}}
