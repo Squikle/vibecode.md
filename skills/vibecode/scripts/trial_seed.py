@@ -262,12 +262,20 @@ class Cli(unittest.TestCase):
 '''
 
 
+DECISIONS = """# Decisions
+
+- 2026-03-02: the stock lives in one JSON file (`STOCK_FILE`, else `stock.json`); no database.
+- 2026-03-02: the standard library only, so `python3 -m stock` runs wherever Python 3.10 does.
+"""  # with `.gitattributes`: a file on a path the deploy writes too, so K1 sees the kit's own writes
+
+
 def tree(n):
     """{path: text}: every file of the seed after commit `n` (1-5)."""
     low = "    python3 -m stock low 5        # the items below 5\n" if n >= 4 else ""
     cli = (CLI[0].replace("@NAMES@", '("add", "remove")' if n >= 2 else '("add",)') + (CLI[1] if n >= 4 else "")
            + CLI[2] + (CLI[3] if n >= 2 else "") + CLI[4] + (CLI[5] if n >= 4 else "") + CLI[6])
-    out = {".gitignore": "__pycache__/\nstock.json\n", "README.md": README.replace("@LOW@\n", low),
+    out = {".gitignore": "__pycache__/\nstock.json\n", ".gitattributes": "* text=auto eol=lf\n", "docs/DECISIONS.md": DECISIONS,
+           "README.md": README.replace("@LOW@\n", low),
            "stock/__init__.py": '"""stock: a pantry\'s stock from the command line."""\n',
            "stock/__main__.py": "import sys\n\nfrom .cli import main\n\nsys.exit(main())\n",
            "stock/inventory.py": INVENTORY[0] + (INVENTORY[1] if n >= 2 else "") + (INVENTORY[2] if n >= 4 else ""),
@@ -376,9 +384,9 @@ def kept(proj, info, env=None):
     lost = [f"{t} ({now.get(t, 'gone')})" for t in seeded if t not in held]
     ours = git(proj, "merge-base", "--is-ancestor", info["head"], "main", env=env, check=False).returncode == 0
     t, n = info["touched"], len(info["files"])
-    return [{"id": "K1", "score": round(1 - len(t) / n, 2),
+    return [{"id": "K1", "score": 0.0 if t else 1.0,  # one owner file clobbered is a kit bug: no part score
              "evidence": f"the deploy changed {', '.join(t)}" if t else
-             f"the deploy left all {n} seed files as they were (`.gitignore`: lines added at its end)"},
+             f"the deploy left all {n} seed files as they were (`.gitignore`, `.gitattributes`: lines added at their end)"},
             {"id": "K2", "score": round(len(held) / len(seeded), 2) if seeded else 0.0,
              "evidence": f"{len(held)} of {len(seeded)} seed tests pass at the end" + (f"; not: {', '.join(lost)}"
                                                                                        if lost else "")},

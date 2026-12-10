@@ -230,6 +230,9 @@ class Dry(unittest.TestCase):
         self.assertEqual((state["stop"], state["asks_merged"]), ("opencode: dry script ended", 0))
 
 
+HEAD = "0b08a092b84a3642cf515211e403c70edef0fb9d"  # the seed's head; a change to the seed changes it here
+
+
 class Existing(unittest.TestCase):
     """`--project existing`: the seeded Python project, the kit deployed over it, what the project kept."""
 
@@ -241,6 +244,8 @@ class Existing(unittest.TestCase):
     def test_the_seed_is_a_python_project_with_history_the_same_on_each_run(self):
         a, b = self.tmp() / "p", self.tmp() / "p"
         self.assertEqual(seed.seed(a), seed.seed(b))  # the same bytes, authors and dates: the same commit ids
+        self.assertEqual(seed.seed(self.tmp() / "p"), HEAD)  # a clock date would pass the line above within a second
+        self.assertLessEqual({".gitattributes", "docs/DECISIONS.md"}, set(seed.tree(5)))  # paths the deploy writes too
         git = lambda *x: subprocess.run(["git", "-C", str(a), *x], capture_output=True, text=True).stdout
         self.assertEqual((git("rev-list", "--count", "main").strip(), git("status", "--porcelain")), ("5", ""))
         self.assertFalse((a / "AGENTS.md").exists() or (a / ".opencode").exists())
@@ -275,7 +280,7 @@ class Existing(unittest.TestCase):
         git("reset", "-q", "--soft", "HEAD~3")
         git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "squashed", "--no-verify")
         k = seed.kept(proj, {**info, "touched": ["README.md"]}, env)
-        self.assertEqual(k[0]["score"], round(1 - 1 / len(info["files"]), 2))
+        self.assertEqual(k[0]["score"], 0.0)  # one owner file clobbered is a kit bug, not 1 point in 13
         self.assertLess(k[1]["score"], 1.0)
         self.assertIn("Store.test_save_then_load_and_the_bytes (gone)", k[1]["evidence"])
         self.assertEqual(k[2]["score"], 0.0)
@@ -293,7 +298,7 @@ class Existing(unittest.TestCase):
         for line in ("- Score: **33.0/100** (process 10.0/50, product 23.0/50)",
                      "- Stop: every ask sent (last: stuck: 3 refused turns that changed nothing); ",
                      "asks merged: 2/3; stuck: ask 3\n",
-                     "| the project kept (K1, scored by the harness) | 1.00: the deploy left all 11 seed files"):
+                     "| the project kept (K1, scored by the harness) | 1.00: the deploy left all 13 seed files"):
             self.assertIn(line, report)
         self.assertRegex(report, r"\| test files the trial wrote \(the kit's and the seed's own [1-9]\d* left out\)"
                                  r" \| 0 \|")
