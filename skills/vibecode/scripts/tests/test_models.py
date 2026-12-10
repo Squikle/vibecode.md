@@ -74,10 +74,14 @@ class Placeholders(unittest.TestCase):
                 self.assertEqual(deployed(scale, one(role)), [f"model: new/{role}"])
 
     def test_set_rewrites_every_model_a_deploy_wrote(self):
-        """Each role and each `alt` gets a new model: no deployed file keeps an old one."""
+        """Each role and each `alt` gets a new model: no deployed file keeps an old one. Not walked: the deploy's
+        record `tools/work/kit.json` (kit-upgrade): its `answers` are the inputs its `files` shas were rendered from,
+        and an upgrade reruns `roles.py gen` from `roles.json` over that render, so the record keeps the deploy's
+        models; rewriting them would make the shas lie."""
         def olds(p):
             return sorted(f"{f.relative_to(p).as_posix()}: {m}" for f in p.rglob("*")
                           if f.is_file() and ".git" not in f.relative_to(p).parts
+                          and f.relative_to(p).as_posix() != "tools/work/kit.json"
                           for m in re.findall(r"old/m_[a-z_]+", f.read_text(encoding="utf-8", errors="ignore")))
 
         def walk(p):
