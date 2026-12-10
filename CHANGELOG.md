@@ -127,7 +127,8 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   the project's files as they were (`.gitignore` and `.gitattributes` may grow at their end; any other change scores
   K1 0), the project's own tests still pass, its history is kept. A dry run (`--dry`) installs the kit too, so the
   owner's deploy runs from the installed copy. An ask whose last 3 nudged turns were refused and changed nothing outside `.work/` ends as stuck (the
-  report's `stuck: ask <n>`), and the next ask goes. No upgrade step: a project gets nothing.
+  report's `stuck: ask <n>`), and the next ask goes; a commit or a moved branch (a team lane commits in `<proj>-wt/`)
+  is a change. Each session's turns go to `sessions.md` next to the report. No upgrade step: a project gets nothing.
 - **`review-pack.py` has a test** (reviewers): `tools/work/tests/test_review_pack.py` covers the pack's parts,
   its pages, the batch folder it picks, its refusals and its cap order, on a scratch repository.
 
