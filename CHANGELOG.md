@@ -396,6 +396,9 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
     `AGENTS.md` section 1; `.gitignore` gets `.opencode/owner-profile.md`. Check: `python3 -I -X utf8
     tools/work/owner_profile.py sync` prints `owner profile on` with no `WARN`, or `owner profile off` where the
     machine's global rules hold them.
+24. Team: copy `tools/work/tests/kit_tree.py` (new) with any team test you take from the kit: each imports it for its
+   tools folder (`kit_tree.WORK`, `tools/work` in a project), so one taken alone fails with
+   `ModuleNotFoundError: No module named 'kit_tree'`.
 
 ## v2.3.0
 
