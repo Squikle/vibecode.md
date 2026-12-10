@@ -10,7 +10,8 @@ verdict `head=` holds the line's, `covers`; with no head on either, no `review*.
 live, or a live child wrote or read its report (a draft its lane still writes). Asked on every run: once such a quiet
 is first seen gone, the SHAPE_MIN start then (`<work>/watch/ready-quiet.json`). `unrouted`: a review's verdict no
 ledger line routed (`WATCH[unrouted-<batch>]`); `causeless`: a READY report whose merge `integrate.py` would refuse
-`NO CAUSE` (`WATCH[cause-<batch>]`).
+`NO CAUSE` (`WATCH[cause-<batch>]`); `refused`: one it would refuse for its Try or HANDOVER row, or whose `base=` is
+not its merge-base with main (`WATCH[ready-try-<batch>]`, `WATCH[ready-base-<batch>]`).
 """
 from __future__ import annotations
 
@@ -226,6 +227,48 @@ def causeless(work: Path, now: float, merged) -> list[str]:
                    f"{rev[:12]}, and {'its From: line names' if line else 'no From: line names'} no ref integrate.py "
                    "takes (a `batch-id`, a `docs/...md` path, a red test, the owner's dated quote; `cause.REF`, not an "
                    "absolute path): have its lane fix the line")
+    return out
+
+
+def refused(work: Path, now: float, merged) -> list[str]:
+    """From its READY line on, as `causeless`: a batch's newest report up to READY_H old that integrate.py would refuse,
+    `WATCH[ready-try-<batch>]`: its Try (`cause.try_refusal`) or no HANDOVER row, no `Row: none` and a BACKLOG row
+    (integrate.py's `NO HANDOVER ROW`); `WATCH[ready-base-<batch>]`: its `base=` is not `git merge-base <head> main`,
+    so the review's diff from it holds main's merged commits. A batch in main says nothing (`done`)."""
+    c, merged, out = _cause(), merged or (lambda rev: False), []
+    git = lambda *a: subprocess.run(["git", "-C", str(work.parent), *a], capture_output=True, text=True,
+                                    encoding="utf-8", errors="replace", timeout=30)
+    for folder in sorted({p.parent for p in work.glob("*/report*.md")}):
+        report, batch = newest(folder, "report"), folder.name
+        try:
+            if not 0 <= now - report.stat().st_mtime <= READY_H * 3600:
+                continue
+            text = c.read(report)
+        except OSError:
+            continue
+        said = SAID.search(text)
+        if not said or done(batch, said[0], merged):
+            continue
+        head, base = (re.search(rf"\b{k}=([0-9a-f]{{7,40}})\b", said[0]) for k in ("head", "base"))
+        rev = head[1] if head else f"refs/heads/{batch}"
+        try:
+            why = c.try_refusal(text)
+            if not why and not c.handover_rows(text, batch)[0] and not c.row_none(batch, work.parent) and any(
+                    re.search(r"(?m)^\| \d+ \| `" + re.escape(batch) + "`", git("show", f"{r}:docs/BACKLOG.md").stdout)
+                    for r in ("main", rev)):
+                why = "NO HANDOVER ROW: no `| `<batch>` |` line, no `Row: none` on top, and BACKLOG has its row"
+            fork = git("merge-base", rev, "main").stdout.strip() if base else ""
+            real = fork and not fork.startswith(base[1]) and git("rev-parse", "-q", "--verify", f"{base[1]}^{{commit}}")
+            fork = fork if real and real.stdout.strip() else ""  # a base= that is no commit here is a typo, not stale
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if why:
+            out.append(f"WATCH[ready-try-{batch}]: {report} is READY and integrate.py would refuse it: {why[:200]}; "
+                       f"have its lane fix the report (`flow.py ready-check {batch}`)")
+        if fork:
+            out.append(f"WATCH[ready-base-{batch}]: {report}'s READY line says base={base[1]}, but `git merge-base "
+                       f"{rev} main` is {fork[:9]}: the review's diff from base= holds main's merged commits; have its "
+                       "lane put the merge-base in the line")
     return out
 
 

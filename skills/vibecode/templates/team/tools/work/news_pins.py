@@ -41,7 +41,7 @@ USAGE = "usage: flow.py pins [--work <main tree>/.work] [--store <folder>] [--da
 
 
 class Pin:
-    """A plain class: the kit's loaders (`flow.py`, `coord-watch.py`) leave `sys.modules` alone, which a dataclass needs."""
+    """A plain class: a dataclass needs `sys.modules`, which the kit's loaders (`flow.py`, `coord-watch.py`) skip."""
     def __init__(self, tag: str, kind: str, text: str, at: float):
         self.tag, self.kind, self.text, self.at = tag, kind, text, at  # at: its last update, s
         self.hit_line, self.hit = 0, ""  # its newest log line, 1-based; 0: none

@@ -24,6 +24,8 @@ Problems (each one a lane that sat unseen for hours):
                  a newest report with no READY line whose lane ended (`ready.py`, state `watch/ready-quiet.json`)
 - unrouted-<batch>: a review's verdict no line of `.work/coordinator-log.md` routed (`ready.unrouted`)
 - cause-<batch>: a READY report whose merge `integrate.py` would refuse NO CAUSE (`ready.causeless`)
+- ready-try-<batch>, ready-base-<batch>: a READY report `integrate.py` would refuse (its Try, its HANDOVER row), or
+                 whose `base=` is not its merge-base with main (`ready.refused`)
 - main-dirty, pins-stale-<N>: the main tree changed with no merge running; open pins a log line or a merge may have
                  settled (`tree_watch.py`, `news_pins.py`)
 `ack` quiets a known key until a time (`off` drops it); a note instead of a time quiets it for good.
@@ -216,6 +218,7 @@ def problems(work: Path, parent, now: float, kids=None, ahead=None, merged=None,
                          lambda: list((asks or (lambda sids: {}))(ids).values()),
                          sure=bool(parent) and kids is not None)  # no children read: a seen quiet holds
     probs += ready.unrouted(work, now, merged) + ready.causeless(work, now, merged)
+    probs += ready.refused(work, now, merged)
     probs += tool("guards_owed").watch(work) + tool("tree_watch").watch(work, now)  # main's, a few git calls each
     return quieted(work, now, probs)
 
