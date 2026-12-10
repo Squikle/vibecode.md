@@ -384,6 +384,9 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 22. Merge the "never write code" and "A refused edit" lines of `docs/workflow/coordinator-core.md` (solo, team), then
    `python3 -I -X utf8 tools/work/roles.py gen` (it appends the core to the coordinator agent). The global
    coordinator's same line comes with `deploy.py --global --force` (step 7).
+__. Team: copy `tools/work/tests/kit_tree.py` (new) with any team test you take from the kit: each imports it for its
+   tools folder (`kit_tree.WORK`, `tools/work` in a project), so one taken alone fails with
+   `ModuleNotFoundError: No module named 'kit_tree'`.
 
 ## v2.3.0
 

@@ -1,7 +1,7 @@
 """`WORK`: the folder of the team tools under test, with always's tools beside them as a deployed project has them.
 
 In a project it is `tools/work`, this folder's parent. In the kit's template tree (`templates/team/tools/work`) the team
-tools load always's siblings by their own folder (`HERE / "cause.py"`; `sys.path` under `python -I`), so there `WORK` is
+tools load always's siblings by their own folder (`HERE / "cause.py"`; `sys.path` under `-I`), so there `WORK` is
 a copy laid out as `deploy.py` lays it: always, then team (the first group's file wins), `dot-<x>` as `.<x>`. It is built
 once per run in the temp folder and removed at exit."""
 import atexit
