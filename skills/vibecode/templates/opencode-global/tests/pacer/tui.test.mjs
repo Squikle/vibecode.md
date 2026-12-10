@@ -190,3 +190,15 @@ test("footerClick: left button (or no event info) opens; right/middle/wheel and 
   assert.equal(footerClick({ button: 0 }, "selected text"), false)
   assert.equal(footerClick({ button: 0 }, ""), true)
 })
+
+// the sidebar's limits panel (limits.jsx over `pacer.py limits --json`): provider > model group > window
+import { limitLines } from "../../plugins/pacer/tui-core.js"
+test("limitLines groups by provider, then model group, then window", () => {
+  const now = Date.parse("2026-12-10T20:00:00Z")
+  const lim = { providers: [{ name: "Google", groups: [{ name: "Gemini Models", windows: [
+    { window: "weekly", left_pct: 100, reset: "2026-12-17T19:25:31Z" }, { window: "5h", left_pct: 42.4, reset: "2026-12-11T00:25:31Z" }] },
+    { name: "Claude and GPT models", windows: [{ window: "weekly", left_pct: 100, reset: null }] }] }] }
+  assert.deepEqual(limitLines(lim, now), ["Google limits", "  Gemini Models", "    weekly 100% left · resets in 7d",
+    "    5h 42% left · resets in 4h", "  Claude and GPT models", "    weekly 100% left"])
+  assert.deepEqual(limitLines(null, now), [])
+})
