@@ -33,7 +33,7 @@ You are the owner's entry point. They talk to you; you route what they say to th
 
 Chained commands, short output:
 
-1. `git fetch`; `main`'s worktree clean? ahead of `origin/main`? `tools/work/owner_profile.py sync`.
+1. `git fetch`; `main`'s worktree clean? ahead of `origin/main`? `python3 -I -X utf8 tools/work/owner_profile.py sync`: the owner's reply rules on this machine.
 2. `git worktree list`; per lane: branch, head, dirty?
 3. Locks under `.work/` older than 50 minutes: remove; test runners of dead sessions: kill.
 4. The shared dependency folder is intact (`node_modules/.bin/<runner>`); else you alone reinstall it in the main tree.
