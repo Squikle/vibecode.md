@@ -198,7 +198,7 @@ The `bootstrap` batch fills each `cmd`. A part:
 | `docker` | run inside the compose service (`docker.compose`, `docker.service`), the export mounted at `/src`, `TMPDIR=/tmp` |
 | `remote` | run on the second machine over ssh (`remote`: `name`, `ssh`, `repo`, `git`); the sha is pushed there first. ssh never prompts (`BatchMode`) and gives up on an unreachable host in 20 s; git's pushes and fetches get the same bounds (`GIT_SSH_COMMAND`, unless you set your own) |
 
-Top level: `base`, `lock_minutes` (50: a hold older is stale), `wait_minutes` (180: a longer wait is WAITED), `cpu_slots`, `cpu_max`, `software_slots` (above; 0 slots: off), `gate_slots`, `gate_wait_minutes`, `precheck`, `precheck_minutes`, `wide_least`, `wide_share`, `quiet_cpu`, `quiet_minutes`, `stop_reds` (above; 0: no cap), `cache` (reuse, above; `false`: off), `setup` (once per export, e.g. installing dependencies), `docs_only` (globs of a
+Top level: `base`, `lock_minutes` (50: a hold older is stale), `wait_minutes` (180: a longer wait is WAITED), `cpu_slots`, `cpu_max`, `software_slots` (above; 0 slots: off), `gate_slots`, `gate_wait_minutes`, `precheck`, `precheck_minutes`, `wide_least`, `wide_share`, `quiet_cpu`, `quiet_minutes`, `stop_reds` (above; 0: no cap), `cache` (reuse, above; `false`: off), `nightly` (below), `setup` (once per export, e.g. installing dependencies), `docs_only` (globs of a
 diff that redeploys nothing), `ship.deploy` (the command that redeploys the owner's app), `ship.health` (a URL that
 must answer 200 after it). This machine's overrides go in `.work/ci/machine.json` (git-ignored, merged over `ci.json`):
 `name`, `busy`, `remote`, `ship`, `autodeploy` (below), `timeouts` per part, the slot keys.
@@ -221,6 +221,23 @@ Most runners write JUnit with one flag: pytest `--junitxml`, vitest/jest/Playwri
   `tools/vault/` exists), the deploy (not for a docs-only diff) and its health check, the remote's fast-forward.
 - One line: `SHIP <sha8> OK pushed=.. deploy=yes|no vault=w/m remote=ok|skip [new-flaky=..]` or
   `SHIP <sha8> FAIL <step>: <reason>`. A FAIL leaves the steps after it to do by hand, in that order.
+
+## Nightly: a whole run of main at idle
+
+`nightly.py` runs `gate.py run <main's head> --all --fresh --queue` from the main tree once a night, so a `main` red the
+lanes' narrow gates skip gets an owner within a day. It never ships and never pushes.
+- Call `python3 -I tools/ci/nightly.py tick` every 30 min from cron or the system's scheduler. It starts the run when
+  all hold: the local hour is in `nightly.hours` (`[1, 7]`: 01:00-06:59; `[22, 4]` wraps midnight), `main` moved since
+  the last nightly, that one began a day ago or more, no gate lives, the last gate ended `nightly.idle_minutes` (30) ago
+  or more, the CPU is under `nightly.idle_cpu` % (40).
+- `python3 -I tools/ci/nightly.py --dry`: the next run's reason (`nightly --dry: not due, 12h is outside nightly.hours
+  01-07h`, or `due, would start <sha8>`); nothing started or written. `start`: now, no checks. `status`: the last
+  nightly's line, `NIGHTLY <sha8> NEW-RED 2 (test_x.py, ..) merges <old>..<sha8> (3)`, and the last tick's.
+- On `main` the stop cap is off and no NEW red is judged against `main` itself; its result is a whole gate's
+  `<sha8>.json`, so its reds land in the red history like any gate's.
+- The trip line, `NIGHTLY trip: <n> NEW reds this week in tests the lanes' plans did not run`, shows over 2 in 7 days:
+  a red whose part the range's own plan skipped, or whose file the part's `pick` left out. State:
+  `.work/ci/nightly.json`.
 
 ## Autodeploy: the app follows main (opt-in per machine)
 

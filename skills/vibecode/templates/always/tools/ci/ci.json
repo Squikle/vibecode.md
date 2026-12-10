@@ -12,6 +12,7 @@
  "precheck_minutes": 2,
  "setup": "",
  "docs_only": ["docs/*", "*.md"],
+ "nightly": {"hours": [1, 7], "idle_minutes": 30, "idle_cpu": 40},
  "parts": [
   {"name": "types", "cmd": "", "paths": ["*"], "light": true, "timeout": 10},
   {"name": "unit", "cmd": "", "paths": ["*"], "junit": ".work/junit/unit*.xml", "stop_flag": "", "timeout": 20}<!-- if:e2e -->,

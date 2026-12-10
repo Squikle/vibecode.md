@@ -34,6 +34,9 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 - **The gate's flow per day.** `tools/ci/gate_flow.py` reads the gate results and `main`'s merges: gates per day and
   hour, the median wait (the result's new `queued_s`), a narrow gate's minutes with and without a heavy part, READY to
   merged, merged heads with no passing gate, NEW and old reds. Tests: `tools/ci/tests/test_gate_flow.py`.
+- **A nightly whole run of `main`.** `tools/ci/nightly.py tick` (from a scheduler) runs `gate.py run --all --fresh` on
+  `main`'s head once a night when the machine is idle (`ci.json` `nightly`: hours, idle minutes, CPU); `--dry` prints
+  the next run's reason; a trip line counts NEW reds the lanes' plans did not run. Tests: `tools/ci/tests/test_nightly.py`.
 - **A coordinator with no model pin.** `"pin_model": false` in a role's `agent` entry in `roles.json` makes
   `roles.py gen` write its agent file with no `model:` line, so the session keeps the model you opened it on. The
   role's `model` still feeds `roles.py show` and the cost tables. Unset, every role keeps its pin, as before. A test
