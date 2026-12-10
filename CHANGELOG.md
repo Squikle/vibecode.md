@@ -14,8 +14,8 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   `tools/work/critical.json`, and from every job of `tools/jobs/jobs.json`: a beat older than every + max(60 min,
   every / 4)), `python_stub.py` and `guards_owed.py` (a `commit <sha>` guard too). `tools/work/watchdog.py` runs it
   every 5 min from the `watchdog` job of `tools/jobs/jobs.json` and sends its lines to the coordinator. A fresh team
-  deploy prints a `background jobs:` line naming `python3 -I -X utf8 tools/jobs/jobs.py sync --apply` (also `SKILL.md` 6 step 3 and the tour's
-  step 1): until it ran, every prompt gets `no beat yet` for each job. `reply.py`
+  deploy prints a `background jobs:` line naming `python3 -I -X utf8 tools/jobs/jobs.py sync --apply` (also
+  `SKILL.md` 6 step 4 and the tour's step 1): until it ran, every prompt gets `no beat yet` for each job. `reply.py`
   gains its `Brief:` line warning and BACKLOG row pairing. `flow.py` gains `pins` (`news_pins.py`) and
   `ready-check <id>` (`ready_check.py`: a batch's report, rows and `ready_tests` in one call; a
   team lane runs it before `gate.py run`). `tools/work/eta.py` estimates rows in hours from measured merge times.
