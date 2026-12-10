@@ -105,20 +105,22 @@ class Reload(Tmp):
 
 class Settings(Tmp):
     def test_the_width_snippet_is_written_and_enabled_once_and_never_again(self):
-        self.assertEqual(app.settings(self.v), ["snippets/wide-notes.css", "appearance.json"])
+        self.assertEqual(app.settings(self.v), ["types.json", "snippets/wide-notes.css", "appearance.json"])
         on = json.loads((self.v / ".obsidian/appearance.json").read_text(encoding="utf-8"))["enabledCssSnippets"]
         self.assertEqual(on, ["wide-notes"])
         self.assertIn("--file-line-width", (self.v / ".obsidian/snippets/wide-notes.css").read_text(encoding="utf-8"))
         (self.v / ".obsidian/appearance.json").write_text('{"enabledCssSnippets": []}', encoding="utf-8")  # you turned it off
         (self.v / ".obsidian/snippets/wide-notes.css").write_text("/* mine */\n", encoding="utf-8")
+        # yours lacks the hub's columns: they come once as a second snippet, enabled; yours is never rewritten
+        self.assertEqual(app.settings(self.v), ["snippets/vault-hub.css", "appearance.json"])
         self.assertEqual(app.settings(self.v), [])
         self.assertEqual((self.v / ".obsidian/snippets/wide-notes.css").read_text(encoding="utf-8"), "/* mine */\n")
-        self.assertIn('"enabledCssSnippets": []', (self.v / ".obsidian/appearance.json").read_text(encoding="utf-8"))
+        self.assertIn('"enabledCssSnippets": [\n    "vault-hub"\n  ]', (self.v / ".obsidian/appearance.json").read_text(encoding="utf-8"))
 
     def test_an_appearance_file_it_cannot_read_is_left_as_it_is(self):
         (self.v / ".obsidian").mkdir()
         (self.v / ".obsidian/appearance.json").write_text("{broken", encoding="utf-8")
-        self.assertEqual(app.settings(self.v), ["snippets/wide-notes.css"])
+        self.assertEqual(app.settings(self.v), ["types.json", "snippets/wide-notes.css"])
         self.assertEqual((self.v / ".obsidian/appearance.json").read_text(encoding="utf-8"), "{broken")
 
 
@@ -132,7 +134,7 @@ class Build(Tmp):
 
     def test_a_build_writes_the_settings_once_and_an_open_app_without_the_cli_gets_the_hub_s_line(self):
         code, out = self.call(Cli(on=False), OPEN)
-        self.assertEqual((code, out["settings_added"]), (0, 2))
+        self.assertEqual((code, out["settings_added"]), (0, 3))
         self.assertTrue(out["reload"].startswith("manual: Command line interface"), out["reload"])
         hub = (self.v / "vault/index.md").read_text(encoding="utf-8")
         self.assertIn("Obsidian settings changed while it was open", hub)

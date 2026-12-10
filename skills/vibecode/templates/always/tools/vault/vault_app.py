@@ -8,8 +8,10 @@ Stdlib only.
 
     python3 -I -X utf8 tools/vault/vault_app.py check [--vault DIR]   # "open" (exit 1) or "closed" (exit 0), the CLI
 
-`settings(vault)`: the `.obsidian/*` files the build writes, once: the width snippet `snippets/wide-notes.css`, enabled
-in `appearance.json` in the run that creates it (one you turn off stays off; a file there is never rewritten).
+`settings(vault)`: the `.obsidian/*` files the build writes, once: the date keys as datetime properties in `types.json`
+(`vault_views.types`), the width snippet `snippets/wide-notes.css` with the hub's columns (`vault-hub.css` beside an older
+one without them), enabled in `appearance.json` in the run that creates it (one you turn off stays off; a snippet there
+is never rewritten).
 `changed(vault, rels)`: a writer records the `.obsidian/*` files it wrote in `.vaultify/reload.json`. A build: `plan`
 before the hub (nothing recorded -> nothing; Obsidian not open on this vault -> the record goes, it reads the files when
 it opens; open and the CLI answers -> `reload` after the last write: save the active note, reload, the record goes);
@@ -44,6 +46,25 @@ body {
 .markdown-rendered table,
 .markdown-source-view.mod-cm6 .cm-table-widget table {
   width: 100%;
+}
+"""
+HUB_CSS = """
+/* The hub (index.md, cssclass vault-hub): wider, and "Next up" beside the merged batches.
+   The two sit in one `[!vault-cols]` callout; under 1000px they stack. */
+.vault-hub {
+  --file-line-width: 1500px;
+}
+.vault-hub .callout[data-callout="vault-cols"] {
+  background: none; border: none; padding: 0; box-shadow: none;
+}
+.vault-hub .callout[data-callout="vault-cols"] > .callout-title {
+  display: none;
+}
+.vault-hub .callout[data-callout="vault-cols"] > .callout-content {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(480px, 1fr)); gap: 1em; align-items: start;
+}
+.vault-hub .callout[data-callout="vault-cols"] > .callout-content > .callout {
+  margin: 0; min-width: 0; overflow-x: auto;
 }
 """
 
@@ -121,25 +142,38 @@ def ask(vault, *args, exe=None, timeout=20):
 
 
 def settings(vault) -> list:
-    """Create `.obsidian/snippets/wide-notes.css` and enable it, only when missing; never rewrite what is there. The
-    snippet is enabled only in the run that creates it, so one you turn off stays off. Returns what it added."""
-    obs = Path(vault) / ".obsidian"
-    snip = obs / "snippets" / "wide-notes.css"
-    if snip.is_file():
-        return []
-    snip.parent.mkdir(parents=True, exist_ok=True)
-    snip.write_bytes(SNIPPET.encode("utf-8"))
+    """`types.json` (`vault_views.types`), then the snippets (`snippets`). Returns what it added."""
+    from vault_views import types                          # here: vault_views reads the build's date keys
+    vault = Path(vault)
+    return (["types.json"] if types(vault) else []) + snippets(vault)
+
+
+def snippets(vault) -> list:
+    """Create `.obsidian/snippets/wide-notes.css` and enable it, only when missing; never rewrite what is there. An
+    existing snippet without the hub's columns gets them as a second snippet, `vault-hub.css`. A snippet is enabled
+    only in the run that creates it, so one you turn off stays off."""
+    obs, added, want = vault / ".obsidian", [], []
+    snip, extra = obs / "snippets" / "wide-notes.css", obs / "snippets" / "vault-hub.css"
+    if not snip.is_file():
+        snip.parent.mkdir(parents=True, exist_ok=True)
+        snip.write_bytes((SNIPPET + HUB_CSS).encode("utf-8"))
+        added.append("snippets/wide-notes.css"); want.append("wide-notes")
+    elif ".vault-hub" not in snip.read_bytes().decode("utf-8", "replace") and not extra.is_file():
+        extra.write_bytes(HUB_CSS.lstrip().encode("utf-8"))
+        added.append("snippets/vault-hub.css"); want.append("vault-hub")
+    if not want:
+        return added
     ap = obs / "appearance.json"
     try:
         cur = json.loads(ap.read_bytes().decode("utf-8")) if ap.is_file() else {}
     except ValueError:
-        return ["snippets/wide-notes.css"]                  # not ours to repair
+        return added                                        # not ours to repair
     on = cur.get("enabledCssSnippets", []) if isinstance(cur, dict) else None
-    if not isinstance(on, list) or "wide-notes" in on:
-        return ["snippets/wide-notes.css"]
-    cur["enabledCssSnippets"] = on + ["wide-notes"]
+    if not isinstance(on, list) or all(w in on for w in want):
+        return added
+    cur["enabledCssSnippets"] = on + [w for w in want if w not in on]
     ap.write_bytes((json.dumps(cur, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
-    return ["snippets/wide-notes.css", "appearance.json"]
+    return added + ["appearance.json"]
 
 
 def pending(vault) -> dict:

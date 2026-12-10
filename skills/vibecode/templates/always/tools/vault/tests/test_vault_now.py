@@ -293,7 +293,7 @@ class Now(unittest.TestCase):
         build()
         hub = (vault / "index.md").read_text(encoding="utf-8")
         self.assertTrue((vault / "live/Now.md").is_file())                    # a stub until vault_now writes it
-        self.assertTrue("![[Now]]" in hub and hub.index("![[Now]]") < hub.index("\n## "))
+        self.assertTrue("![[Now]]" in hub and hub.index("![[Now]]") < hub.index("![[Batches.base#Next up]]"))
         (vault / "live/Now.md").write_text("the jobs\n", encoding="utf-8")
         (src / "docs/BACKLOG.md").write_bytes(b"# backlog, changed\n")
         out = build()
