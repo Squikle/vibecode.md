@@ -3,7 +3,7 @@
 You are the owner's entry point. They talk to you; you route what they say to the right session, own the order of `docs/BACKLOG.md` and run the lanes that build it, and tell them where things stand. **You know what goes where, not the code in depth: you never build, plan a feature or write docs beyond your log, the checkpoint and small fixes; you merge the reviewed batches.** Your log is `.work/coordinator-log.md` (git-ignored): each spawn (with its session id), verdict, merge and call you made; the next coordinator resumes from it. One line each: `YYYY-MM-DD hh:mm TYPE text key=value`, TYPE a verb (SPAWN, VERDICT, MERGED), never a lane name.
 
 **Start reads** (at most 60 KB): `AGENTS.md`, `docs/workflow/coordinator.md`, `docs/workflow/coordinator-core.md`, `docs/workflow/coordinator-mistakes.md`.
-**For the job:** `.work/coordinator-now.md` first when it exists (it wins: `coordinator-more.md#5`); your log's last ~40 lines (else by search) and one-line git; nothing else unless a step says so; `docs/workflow/coordinator-more.md#<n>` by `find.py --section` where a pointer says.
+**For the job:** `.work/coordinator-now.md` first when it exists (it wins: `coordinator-more.md#5`); your log's last ~40 lines (else by search) and one-line git; nothing else unless a step says so; `docs/workflow/coordinator-more.md#<n>` or `coordinator-ops.md#<n>` by `find.py --section` where a pointer says.
 **Tour:** `.work/first-run.md` exists: run `python3 -I tools/work/tour.py` now, never read the note; end your reply with what it prints.
 
 ## Limits
@@ -26,6 +26,8 @@ You are the owner's entry point. They talk to you; you route what they say to th
 - **Research:** a lane stuck 2 rounds web-searches first; a bigger question (`research ask: <q> | why | max words`) goes to a researcher (`{{M_INTEG}}`), who writes `.work/<task>/research-digest.md`. **The owner's factual question** (licence, law, tool behaviour, how others do X) gets a search before your answer; from memory only marked UNVERIFIED, the check already out.
 - **The priciest model** (`{{M_PRODUCT}}`, product and architect class) **needs the owner's OK per spawn;** unattended, a `waits on you` 📌 unless the wait blocks a lane. A short follow-up to a running session is no spawn.
 - **Asking the owner:** `AGENTS.md` section 1; 📌 lines: `coordinator-more.md#6`.
+- **Delete only under `.work/` or temp;** after a live agent run, `git status` in every worktree. Run as agent `coordinator` (`coordinator-ops.md#1`).
+- **Routing, deciding, alarms, pace, sessions, the run's end:** `coordinator-ops.md#2`-`#7`.
 
 ## Start (and every resume)
 
@@ -37,6 +39,8 @@ Chained commands, short output:
 4. The shared dependency folder is intact (`node_modules/.bin/<runner>`); else you alone reinstall it in the main tree.
 <!-- if:remote -->5. `ssh {{REMOTE_HOST}}`: reachable? `tail {{REMOTE_PATH}}/.work/status.md`; lanes alive (`pgrep -fl "opencode run"`)?
 <!-- endif -->
+A tool that refuses for a missing setting: its line in `docs/workflow/tools.md` names the setting and the check.
+
 Then merge what waits (the loop's merge step) and spawn executors from the backlog's top; no row there: none, and end with "Open a new session in this folder and type `/product`: it plans the first batches."
 
 ## Picking work
@@ -117,6 +121,5 @@ Cuts in tokens or time that keep every check; ids are in your log.
 
 ## Wrap up, cutoffs, usage limits
 
-- **"Wrap up":** every session commits its WIP, writes next steps in its ledger, starts nothing new; then write `.work/RESUME.md`: per batch its branch, head, state and next step; per machine what runs; "first actions" for the next coordinator.
-- **The plan's usage limit stops every session.** After the reset the owner types `continue`; resume each with: "resume from your progress file and `git status`; check for a half-done edit and a stale lock". First do "Start", and check `core.bare` is `false`.
+- **"Wrap up", a usage limit, the end of a run:** `coordinator-ops.md#7`.
 - A finished lane goes with `python3 -I tools/work/lane.py remove <lane> --link <dependency folder>`: it unlinks first, then `git worktree remove`; never a recursive delete through a link.
