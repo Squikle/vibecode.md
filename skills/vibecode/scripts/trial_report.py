@@ -41,7 +41,7 @@ def sessions(db, prices, price_session, model_of):
     for sid, parent, agent, model, cost, i, o, r, cr, cw, title, t in rows:
         prov, mid, _ = model_of(model)
         usd, kind = price_session(prices, prov, mid, cost, (i or 0, o or 0, r or 0, cr or 0, cw or 0))
-        out.append({"id": sid, "parent": parent or "", "agent": agent or "?", "model": f"{prov}/{mid}",
+        out.append({"id": sid, "parent": parent or "", "agent": agent or "build", "model": f"{prov}/{mid}",
                     "usd": round(usd, 4), "kind": kind, "title": title or "", "created": t or 0})
     return out
 

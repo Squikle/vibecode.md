@@ -2,7 +2,7 @@
 writes (`session_v2`, `session_message`, `session_part`: only the columns the trial reads).
 
 The script: {"turns": [turn, ...], "judge": "<the judge's reply>"}. A turn: "text" (the reply), "cost" ($ of this
-turn), "minutes" (the fake clock moves on, default 1), "agent" (default: the one asked, else `build`), "tools":
+turn), "minutes" (the fake clock moves on, default 1), "agent" (default: the one asked; none leaves it empty, as OpenCode does for its default agent), "tools":
 [{"name", "status", "input", "error"}], "deploy" (answers: `deploy.py <project> <answers>` runs), "files"
 ({path: text} written), "delete" ([path]), "git" ([[args]] run in the project), "error" (an OpenCode error, no reply).
 After the last turn every run returns the error "dry script ended".
@@ -50,7 +50,7 @@ class Fake:
         if t.get("error"):
             return json.dumps({"type": "error", "sessionID": sid, "error": {"message": t["error"]}}) + "\n", ""
         self.effects(t)
-        self.record(sid, t.get("agent") or agent or "build", message, t)
+        self.record(sid, t.get("agent") or agent, message, t)
         lines = [{"type": "tool_use", "sessionID": sid, "part": {"tool": x["name"], "state": {
             "status": x.get("status", "completed"), "input": x.get("input", {}), "error": x.get("error")}}}
             for x in t.get("tools", [])]

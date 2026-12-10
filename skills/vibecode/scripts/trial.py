@@ -348,6 +348,7 @@ def main():
     cost = lambda: sum(s["usd"] for s in rep.sessions(db, prices, work.price_session, work.model_of)) if db.is_file() else 0.0
     print(f"trial: {root} (kit {sha}, {a.model}, cap ${a.cap:g}, {a.hours:g} h)", flush=True)
     r = trial(a, runner, root, home, proj, db, cost)
+    (root / "trial-state.json").write_text(json.dumps(r, indent=1, default=str), encoding="utf-8")  # outlives a crash below
     f = rep.facts(db, proj, prices, work.price_session, work.model_of)
     r.update(facts=f, model=a.model, kit=sha, cap=a.cap, judge_model=a.judge_model, root=root.as_posix(),
              hidden=", ".join(hidden_copies(proj, home)))
