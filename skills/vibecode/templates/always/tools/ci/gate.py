@@ -160,7 +160,8 @@ def do_run(config: dict, plan: dict, keep: bool, queue: bool = False, name: str 
     parts, stopped, base_run, setup_s = [], "", {}, 0.0
     cache = gate_cache.Cache(config, plan)
     if cache.hits:
-        say(f"reused: {', '.join(f'{n} ({p['reused']})' for n, p in cache.hits.items())}")
+        reused = (f"{n} ({p['reused']})" for n, p in cache.hits.items())
+        say(f"reused: {', '.join(reused)}")
     with gate_slots.gate_turn(config, sha, gate_slots.needs_slot(plan), queue), \
             gate_hold.hold(config, plan, queue, skip=cache.hits):
         queued = round(time.monotonic() - started)  # the gate line and the ship gate's hold (`gate_flow.py`)
