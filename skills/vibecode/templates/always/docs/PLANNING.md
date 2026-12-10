@@ -51,7 +51,7 @@ Tiers by their words: what sells the product first, what they meet on every use 
 
 - **Their points from the running app:** reproduce-first specs, proposed where their priority puts them; check the planned specs first so nothing is built twice (`kmap.py near "<their words>"`), and say which of their points they already cover.
 - **A grill round** for a new or vague ask where a wrong guess is expensive (a feature, not a tweak or a bug): all the round's questions in ONE question-tool call, your default first in each; a second round only if their answers open new ones, 3 at most. Away: they become the preview's open calls.
-- **Regrooming:** rows marked `needs grooming` get their specs when what they wait for is built.
+- **Regrooming:** rows marked `needs grooming` get their specs when what they wait for is built.<!-- if:team --> Each row `python3 -I -X utf8 tools/work/flow.py backlog-stale` lists (`needs grooming` now and 7 days ago): groom, merge or retire it in this pass.<!-- endif -->
 - A merged row disappears from the backlog (the integrator removes it). Moves go through `order.py word`; any other backlog edit is a small script that asserts each string it replaces exists exactly once, then a diff of the sorted rows against the last commit, every changed line read: a script that keys rows by their first word loses rows that share it.
 
 ## Grooming: alone or T-shaped
