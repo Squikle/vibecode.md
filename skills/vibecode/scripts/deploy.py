@@ -239,10 +239,9 @@ if card:  # growing a lite card: its project and idea, never asked twice
     if not a.get("IDEA") and card["idea"]:
         a["IDEA"] = card["idea"] if card["source"] == "owner" else "(inferred from the folder) " + card["idea"]
 
-# An existing project (a top-level folder, or a file not a dotfile, `.md` or `.txt`, before the deploy; `EXISTING`
-# overrides) gets no `bootstrap` row; its gate commands are `GATE_TYPES` and `GATE_UNIT` (kit_upgrade.answers_of).
-a.setdefault("EXISTING", target.is_dir() and any(
-    p.is_dir() or p.suffix not in (".md", ".txt") for p in target.iterdir() if not p.name.startswith(".")))
+# An existing project (the set-up's `EXISTING`; no answer: kit_upgrade.looks_existing, before the deploy) gets no
+# `bootstrap` row; its gate commands are `GATE_TYPES` and `GATE_UNIT` (kit_upgrade.answers_of), kept in the record.
+a.setdefault("EXISTING", kit_upgrade.looks_existing(target))
 scale = a.get("SCALE", "team")
 a["VAULT"] = vault  # the record keeps it: the project's switch for the optional vault (setups.json `classes`)
 a = kit_upgrade.answers_of(a)
