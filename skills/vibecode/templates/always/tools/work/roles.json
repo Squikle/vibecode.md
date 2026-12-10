@@ -1497,6 +1497,7 @@
       "unless": [
         "docs/workflow/lane-brief.md"
       ],
+      "spend_as": "builder",
       "budget": {
         "run": 15,
         "week": 1200,
@@ -1547,7 +1548,11 @@
             "a prefix of --no-verify skips the hook too (git takes a unique prefix: kit-trial-fixes review, round 1); the full check is .opencode/plugins/git-guard.js"
           ],
           [
-            "*hooksPath*",
+            "* core.hooksPath *",
+            "core.hooksPath moves the hook away"
+          ],
+          [
+            "* core.hooksPath=*",
             "core.hooksPath moves the hook away"
           ]
         ],
