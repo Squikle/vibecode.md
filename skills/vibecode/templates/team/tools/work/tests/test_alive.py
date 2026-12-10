@@ -28,6 +28,7 @@ const { alerts } = await import(pathToFileURL(mod).href)
 console.log(JSON.stringify(alerts(work, Number(now), root, "linux")))"""
 JOBS = {"prefix": "demo:", "jobs": [{"name": "audit", "every": "4 hours", "run": ["tools/work/audit.py"]},  # 4 h + 60 min
                                     {"name": "watch", "every": "5 minutes", "run": ["tools/work/watch.py"]},  # 5 + 60 min
+                                    {"name": "tick", "every": "5 minutes", "run": ["tools/work/watch.py"]},  # the floor
                                     {"name": "elsewhere", "every": "5 minutes", "os": ["nope"],
                                      "run": ["tools/work/audit.py"]},
                                     {"name": "unshipped", "every": "5 minutes", "run": ["tools/work/none.py"]}]}
@@ -53,12 +54,13 @@ class Alive(unittest.TestCase):
 
     def test_a_stale_job_beat_is_an_alert(self):
         """`jobs.py run` beats every job of `tools/jobs/jobs.json`: one older than every + max(60 min, every / 4) is
-        the job off; a job of another platform or whose script this checkout lacks is not watched."""
+        the job off; a job of another platform or whose script this checkout lacks is not watched. `tick`, 30 min old
+        on a 5-min interval, is inside the 60-min floor (every / 4 alone would give it 1 min)."""
         (self.root / "tools" / "jobs").mkdir(parents=True)
         (self.root / "tools" / "jobs" / "jobs.json").write_text(json.dumps(JOBS), encoding="utf-8")
         for script in ("audit.py", "watch.py"):
             (self.root / "tools" / "work" / script).write_text("", encoding="utf-8")
-        for name, minutes in (("audit", 299), ("watch", 66)):
+        for name, minutes in (("audit", 299), ("watch", 66), ("tick", 30)):
             alive.beat(self.work, name)
             os.utime(self.work / alive.ALIVE / name, (NOW - minutes * 60,) * 2)
         got = alive.alerts(self.work, NOW, self.root, "linux", skip=("sync",))
@@ -92,8 +94,9 @@ class Alive(unittest.TestCase):
         self.twin()
 
     def twin(self):
+        """The same lines from `alive.mjs`; with no node the test says it skipped this half (its Python asserts ran)."""
         if shutil.which("node") is None:
-            return
+            self.skipTest("node is not installed: the alive.mjs twin check did not run")
         got = subprocess.run(["node", "--input-type=module", "-e", NODE, str(WORK / "alive.mjs"), str(self.work),
                               str(NOW * 1000), str(self.root)], capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(got.returncode, 0, got.stderr)
