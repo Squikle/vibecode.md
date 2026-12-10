@@ -13,7 +13,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import kit_tree
+
+sys.path.insert(0, str(kit_tree.WORK))
 import sessions  # noqa: E402
 
 NOW = 1_796_682_000_000          # ms, as `time.*` in OpenCode's replies
