@@ -130,6 +130,28 @@ class Guards(unittest.TestCase):
             self.assertEqual(guards_owed.main(["--lessons"]), 2)
             self.assertEqual(guards_owed.main(["--days", "1"]), 2)
 
+    def test_a_guard_built_by_a_commit_and_its_line(self):
+        """A coordinator's own commit added the guard (a line in a brief): `commit <sha>` is built when the sha is in
+        main's history and each `'phrase'` of the guard is in one of its paths at main."""
+        self.git("checkout", "-q", "main")
+        self.put("tools/work/zz-brief.md", "# brief\nOne zz rule: never twice.\n")
+        self.commit("Add the zz rule to the brief.")
+        self.git("checkout", "-q", "explorer")
+        sha = {rev: subprocess.run(["git", "-C", str(self.repo), "rev-parse", rev], capture_output=True, text=True,
+                                   check=True).stdout.strip() for rev in ("main", "explorer")}
+        for rev, phrase, want in (("main", "One zz rule: never twice", "built"),
+                                  ("main", "One zz rule: always", "missing"),  # not in the file at main
+                                  ("explorer", "One zz rule: never twice", "missing"),  # a commit off main
+                                  ("0123456789abc", "One zz rule: never twice", "missing")):  # no such commit
+            with self.subTest(rev=rev, phrase=phrase):
+                short = sha.get(rev, rev)[:9]
+                self.put(".work/coordinator-now.md", f"## 811. A brief line\n- Guard: owed, built: commit `{short}`, "
+                                                     f"line in `tools/work/zz-brief.md` '{phrase}'.\n")
+                got = self.sweep()
+                self.assertEqual([(g.lesson, g.status) for g in got], [("811", want)], [g.names for g in got])
+                self.assertTrue(got[0].names[0].startswith(f"commit {short} "), got[0].names)
+                self.assertTrue(got[0].names[-1].startswith(f"'{phrase}' "), got[0].names)
+
     def test_the_watchdog_says_n_unbuilt_till_acked(self):
         for acked, want in ((None, ["guards-owed-4"]), ("guards-owed-4", []), ("guards-owed-3", ["guards-owed-4"])):
             with self.subTest(acked=acked):
