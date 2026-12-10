@@ -5,6 +5,7 @@ import contextlib
 import io
 import json
 import sqlite3
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -14,6 +15,7 @@ KIT = HERE.parents[1].name == "always"  # the kit's own tree: the team group sit
 TOOL = next((p for p in (HERE / "coord-audit.py", KIT and HERE.parents[2] / "team" / "tools" / "work" / "coord-audit.py")
              if p and p.is_file()), None)
 ca = None
+sys.path.insert(0, str(HERE))  # audit_prompts.py: beside it when deployed, here in the kit's tree
 if TOOL:
     _spec = importlib.util.spec_from_file_location("coord_audit", TOOL)
     ca = importlib.util.module_from_spec(_spec)
@@ -75,7 +77,8 @@ class Audit(unittest.TestCase):
 
     def test_prompt_checks(self):
         for text, over, how in [("Go build row 1. Follow the brief.", False, False), (LONG, True, False),
-                                ("Fix `src/a.ts:12` now.", False, True), ("```\nnpm test\n```", False, True)]:
+                                ("Fix `src/a.ts:12` now.", False, False),  # a file:line is an input path a brief carries
+                                ("```\nnpm test\n```", False, True)]:
             a, b = ca.check_prompts([{"id": "s", "tag": "L1", "text": text}])
             self.assertEqual((a["trip"], b["trip"]), (over, how), text[:20])
 
@@ -162,8 +165,17 @@ class Audit(unittest.TestCase):
             cmd = {"name": "shell", "state": {"input": {"command": "python3 -I tools/kmap/kmap.py row:9 --level 3"}}}
             for part in ({"name": "read"}, cmd):
                 c.execute("insert into session_part values (?,?,?,?)", ("k3", "tool", 5000, json.dumps(part)))
+            # what the root session says to the owner, its text and its question; a child's text and an old one not
+            q = {"question": "Take finding 2?", "options": [{"label": "Yes"}, {"label": "No"}]}
+            ask = {"name": "question", "state": {"input": {"questions": [q]}}}
+            for sid, typ, t, data in [("coord", "text", 5000, {"text": "Row 9 merged."}), ("coord", "tool", 5000, ask),
+                                      ("coord", "text", 10, {"text": "old row 1"}),
+                                      ("k1", "text", 5000, {"text": "row 2"})]:
+                c.execute("insert into session_part values (?,?,?,?)", (sid, typ, t, json.dumps(data)))
             c.commit()
             c.close()
+            owner = ca.owner_texts(db, 1000, "%proj%")
+            self.assertEqual(sorted(m["text"] for m in owner), ["Row 9 merged.", "Take finding 2? / Yes / No"])
             kids, prompts, reads, lanes = ca.load_db(db, 1000, "%proj%")
             self.assertEqual(([k["agent"] for k in kids], len(prompts)), (["general", "helper", "builder"], 3))
             self.assertEqual(reads, {"general": 2, "helper": 2, "builder": 1})
@@ -172,9 +184,11 @@ class Audit(unittest.TestCase):
         data = {"children": kids, "prompts": prompts, "reads": reads, "gates": [{"v": "GREEN"}], "lessons": [],
                 "kmap": lanes, "main": ("C:/wt/main", "", "")}
         md = ca.render(ca.run_checks(data), 1, 1.0)
-        self.assertTrue(md.splitlines()[-1].startswith("TIER2 TRIP 2: children as general; spawn prompts over 300"),
-                        md)
-        data.update(children=[], prompts=[])
+        self.assertEqual(md.splitlines()[-1], "TIER2 TRIP 3: children as general; spawn prompts over 300 words; "
+                                              "briefs with no Brief: line", md)
+        data["owner"] = owner
+        self.assertTrue(ca.render(ca.run_checks(data), 1, 1.0).splitlines()[-1].endswith("; the owner asked by number"))
+        data.update(children=[], prompts=[], owner=[])
         self.assertEqual(ca.render(ca.run_checks(data), 1, 1.0).splitlines()[-1], "TIER2 quiet")
 
     def test_alert_only_on_a_newly_tripped_check(self):
