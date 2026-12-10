@@ -1,4 +1,7 @@
 {
+  "instructions": [
+    ".opencode/owner-profile.md"
+  ],
   "agent": {
     "general": {
       "permission": {
