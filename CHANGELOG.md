@@ -98,9 +98,9 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   A batch's status comes from the template's BACKLOG statuses (`ready`, `needs grooming`, `merged <date>`, ...): a
   row whose status fits none is a miss. The hub is Now, then Next up beside the merged batches. A property whose
   name YAML 1.1 reads as a boolean (`n`, `no`, `on`) is written quoted.
-- **A vault table row with more cells than its header is a miss** (`kit-port-vault-2`): the build exits 1 and
+- **A vault table row off its header's cell count is a miss** (`kit-port-vault-2`): the build exits 1 and
   names each `docs/<doc>.md:<line>: N cells, the header has M`; `vaultify.py --src . --git off --mesh off` lists
-  them. A DECISIONS row short only of trailing cells reads them empty (an older project's rows with no `Binds`).
+  them. Only a DECISIONS row short of trailing cells passes: they read empty (an older project's rows with no `Binds`).
   Fix each listed row before your first build.
 - **The doc readers moved** from `tools/kmap/kmap_parse.py` to `tools/vault/vault_parse.py` and `vault_text.py`
   (kmap, the vault and `cause.py` share them). `deploy.py` ships the two with the vault off. `cause.py` imports
