@@ -343,6 +343,31 @@ agents). The card lives in git (committed alone) or on this machine only
 (a line in `.git/info/exclude`). `/vibecode` again in that folder: update the card, grow into the full kit (nothing
 asked twice; the card stays), or detach. Its sizes: `deploy.py --lite-check <folder>`.
 
+## Upgrade
+
+`deploy.py` writes a record, `tools/work/kit.json`: the kit's version, the answers used, each file's sha256 as deployed.
+After `--install --upgrade`, from the project's root (or its `.vibecode/<part>`):
+
+```
+python3 -I -X utf8 <kit>/skills/vibecode/scripts/deploy.py upgrade . [--take-kit] [--apply]
+python3 -I -X utf8 <kit>/skills/vibecode/scripts/deploy.py status .
+```
+
+- **No flag:** prints one line per file (`ADDED`, `UPDATED`, `REMOVED`, `EDITED`, `DIFFERS`), `SAME` as a count, and
+  changes nothing. `--apply` writes it and the new record.
+- **Overwritten (the kit's):** `.opencode/agents/`, `commands/`, `plugins/`, `opencode.json`, `tools/`, `docs/workflow/`,
+  `docs/PLANNING.md`, `docs/PROMPTS.md`, `AGENTS.md`, each only where it is still as deployed. An edited one stays
+  (`EDITED`); the kit's text goes to `.work/kit-upgrade/<version>/<path>` to merge by hand. The agents and the commands'
+  model lines come from `tools/work/roles.json` (`roles.py gen`): a model set there is not an edit.
+- **Kept, never opened:** `docs/BACKLOG.md`, `HANDOVER.md`, `DECISIONS.md`, `QUESTIONS.md`, `ROADMAP.md`, `MERGES.md`,
+  `ARCHITECTURE.md`, `docs/specs/`, `docs/kmap/`, `.work/`, the lessons, `ci.json`, `known-reds.json`, `jobs.json`,
+  `roles.json`. `.gitignore` and `.gitattributes` only get the kit's missing lines. The classes: `setups.json` `classes`.
+- **No record (deployed by 2.3.0 or older):** add the answers file (`upgrade . <answers.json>`). A differing file is
+  `DIFFERS (origin unknown)`, its kit text parked; `--take-kit` replaces the code ones (`.opencode/`, `tools/`) and
+  moves yours to `.work/kit-upgrade/<version>/old/`. Docs are never replaced.
+- **An optional tool** (`classes.optional`, now the vault): set its answer in `kit.json`, then `upgrade . --apply`.
+- **Check:** `status`: `KIT 2.4.0 (kit 2.4.0): 0 behind, 2 edited, 0 missing` and the names; exit 1 if behind or missing.
+
 ## Template flags
 
 The picked setup (`setups.json`) decides which template sets are deployed, and its roles' modes and weekly caps:
