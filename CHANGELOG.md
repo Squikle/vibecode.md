@@ -8,6 +8,15 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### New
 
+- **The watch tools (team).** `coord-watch.py` gains keys from new modules: `ready.py` (a READY no reviewer took, an
+  unreadable report, an unrouted verdict, a READY `integrate.py` would refuse), `lock_watch.py` (locks, gate slots,
+  waiting parts), `tree_watch.py` (`main-dirty`, `pins-stale-<N>`), `alive.py` (`off-<name>`, from the optional
+  `tools/work/critical.json`), `python_stub.py` and `guards_owed.py`. `tools/work/watchdog.py` runs it every 5 min
+  from the `watchdog` job of `tools/jobs/jobs.json` and sends its lines to the coordinator. `reply.py` gains its
+  `Brief:` line warning and BACKLOG row pairing. `flow.py` gains `pins`
+  (`news_pins.py`) and `ready-check <id>` (`ready_check.py`: a batch's report, rows and `ready_tests` in one call; a
+  team lane runs it before `gate.py run`). `tools/work/eta.py` estimates rows in hours from measured merge times.
+  `docs/workflow/tools.md` gains a "Watching" section; `ready-check` needs `ready_tests` in `tools/ci/ci.json`.
 - **The spawn path's checks.** `tools/work/lane-start.py <id>` (team) answers `START` or `WAIT` before a lane's spawn,
   from the `**ROWS:**` and `**PLANNED:**` lines the product lead now writes in `pass.md`. `tools/work/audit_prompts.py`
   gives `coord-audit.py` two checks: a role's brief with no `Brief:` closing line, and a text to the owner that names a
