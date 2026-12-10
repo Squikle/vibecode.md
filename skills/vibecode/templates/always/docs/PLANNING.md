@@ -22,7 +22,7 @@ The product lead's brief is `docs/workflow/product.md`; this file holds its rule
 - **Edges:** "What must be true" ends with the template's `Edges` line, each edge answered or `not this batch`, before the spec is `ready`; the architect names an open one back to the product lead.
 - **Grounded:** "What is there now" names files and lines (after `bootstrap`), measured where it matters, marked UNVERIFIED where it is a reading.
 - **Their words** go in "What it is for", quoted. Your additions are marked as yours.
-- **Preview,** in the pass that makes a row `ready` (none for a row with nothing the owner sees): `## Preview` under the `Links:` line, at most 15 plain lines: what they will see and do; a look's stills or mocks; their open calls with defaults (not again under Open calls); last `Builds as is unless you say otherwise.` No build waits for them: an edit before a lane starts folds into the spec; a later one is the coordinator's to route.
+- **Preview,** in the pass that makes a row `ready` (none for a row with nothing the owner sees): `## Preview` under the `Links:` line, at most 15 plain lines: what they will see and do; a look's stills or mocks; their open calls with defaults (not again under Open calls); last `Builds as is unless you say otherwise.` Listed: `docs/PREVIEWS.md`, one line in build order. No build waits for them: an edit before a lane starts folds into the spec; a later one is the coordinator's to route.
 - **A bug spec starts with a reproduction** seen red, and says so in its Status line.
 - **Dependencies and overlaps:** "Depends on" names open specs it waits for; "Same files as" names open specs that touch the same files, so the coordinator never runs them in parallel. Ids in backticks, prose after a period.
 - **Links:** the header's `Links:` line names what else it relates to, from the template's closed list of types; `tools/kmap/kmap.py check` turns a dangling id or an unknown type red. A link you learned while writing costs one line now and saves every later reader a search.
@@ -51,7 +51,7 @@ Tiers by their words: what sells the product first, what they meet on every use 
 
 - **Their points from the running app:** reproduce-first specs, proposed where their priority puts them; check the planned specs first so nothing is built twice (`kmap.py near "<their words>"`), and say which of their points they already cover.
 - **A grill round** for a new or vague ask where a wrong guess is expensive (a feature, not a tweak or a bug): all the round's questions in ONE question-tool call, your default first in each; a second round only if their answers open new ones, 3 at most. Away: they become the preview's open calls.
-- **Regrooming:** rows marked `needs grooming` get their specs when what they wait for is built.
+- **Regrooming:** rows marked `needs grooming` get their specs when what they wait for is built.<!-- if:team --> Each row `python3 -I -X utf8 tools/work/flow.py backlog-stale` lists (`needs grooming` now and 7 days ago): groom, merge or retire it in this pass.<!-- endif -->
 - A merged row disappears from the backlog (the integrator removes it). Moves go through `order.py word`; any other backlog edit is a small script that asserts each string it replaces exists exactly once, then a diff of the sorted rows against the last commit, every changed line read: a script that keys rows by their first word loses rows that share it.
 
 ## Grooming: alone or T-shaped

@@ -73,14 +73,24 @@ class Tour(unittest.TestCase):
                 self.assertEqual(self.tour(*verb), "")
 
     def test_it_expires_after_ten_starts_or_fourteen_days(self):
-        for case, starts, now in (("tenth start shows", 9, "2026-12-02T10:00"), ("eleventh expires", 10, "2026-12-02T10:00"),
-                                  ("day 13 shows", 0, "2026-12-15T09:59"), ("day 14 expires", 0, "2026-12-16T10:00")):
+        day1 = "2026-12-02T10:00"
+        for case, starts, now, first, kept in (
+                ("tenth start shows", 9, day1, day1, day1), ("eleventh expires", 10, day1, day1, None),
+                ("day 13 shows", 0, "2026-12-15T09:59", day1, day1), ("day 14 expires", 0, "2026-12-16T10:00", day1, None),
+                # 3.10's fromisoformat refused the Z: a first= it could not read would restart the clock
+                # tour.py writes first= with no zone, so a Z --now meets a plain first= (round 2 lost this case)
+                ("a Z now with a plain first= shows", 0, "2026-12-03T10:00Z", day1, day1),
+                ("a Z first= shows", 0, "2026-12-03T10:00Z", day1 + "Z", day1 + "Z"),
+                # the 14 days count from this start; a first= left as is would read as age 0 on every start
+                ("a garbage first= restarts the clock", 0, "2026-12-20T10:00", "soon", "2026-12-20T10:00")):
             with self.subTest(case=case):
-                self.note.write_text(NOTE.replace("starts=0 first=-", f"starts={starts} first=2026-12-02T10:00"),
+                self.note.write_text(NOTE.replace("starts=0 first=-", f"starts={starts} first={first}"),
                                      encoding="utf-8")
                 out = self.tour(now=now)
                 self.assertEqual("expired" in out, case.endswith("expires"), out)
-                self.assertEqual(self.note.exists(), not case.endswith("expires"))
+                self.assertEqual(self.note.exists(), kept is not None)
+                if kept:
+                    self.assertIn(f" first={kept}", self.note.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

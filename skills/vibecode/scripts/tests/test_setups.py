@@ -107,6 +107,25 @@ class EverySetupDeploys(unittest.TestCase):
                 self.assertNotIn("\n\n\n", start)
                 planning = (tmp / name / "docs/PLANNING.md").read_text(encoding="utf-8")
                 self.assertIn(HAND + ("`/coordinator`:" if team else "`/builder`:"), planning)
+                # the list of what is coming, and the pointers to it (kit-port-audit r2 review, finding 1)
+                self.assertTrue((tmp / name / "docs/PREVIEWS.md").is_file())
+                for rel in ("docs/ROADMAP.md", "docs/PLANNING.md"):  # AGENTS.md: at its 11 KB cap; its table names ROADMAP
+                    self.assertIn("`docs/PREVIEWS.md`", (tmp / name / rel).read_text(encoding="utf-8"), rel)
+                self.assertIn("tools/work/order.py reserve",
+                              (tmp / name / "docs/workflow/product.md").read_text(encoding="utf-8"))  # finding 2
+                # PROMPTS line 3 names each role command: a `subtask: true` one as a child session, the others as
+                # making the session that role (finding 3); `/digest` is a report, no role
+                line = (tmp / name / "docs/PROMPTS.md").read_text(encoding="utf-8").splitlines()[2]
+                head, own = line.split(" run as a child session of the one they are typed in")
+                listed, child = head.rsplit(". ", 1)
+                own = own.split(" make the session they are typed in that role")[0]
+                for cmd in sorted((tmp / name / ".opencode/commands").glob("*.md")):
+                    if cmd.stem == "digest":
+                        continue
+                    sub = "\nsubtask: true\n" in cmd.read_text(encoding="utf-8").split("\n---\n", 1)[0]
+                    self.assertIn(f"`/{cmd.stem}", listed, cmd.stem)
+                    self.assertIn(f"`/{cmd.stem}`", child if sub else own, cmd.stem)
+                    self.assertNotIn(f"`/{cmd.stem}`", own if sub else child, cmd.stem)
 
 
 HAND = "Open a new session in this folder and type "

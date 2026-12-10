@@ -84,6 +84,20 @@ def token():
         return None
     return o.get("accessToken")
 
+def when(s: str) -> dt.datetime:
+    """`fromisoformat` reading on 3.10 what 3.11 reads too: a `Z` suffix, a fraction of any length; else ValueError."""
+    s = re.sub(r"\.(\d+)", lambda m: "." + (m[1] + "00000")[:6], re.sub(r"[Zz]$", "+00:00", s), count=1)
+    return dt.datetime.fromisoformat(s)
+
+
+def reset_at(ra):
+    """`resets_at` as epoch seconds; None when missing or unreadable: the pop-up shows `?`, the pace takes the whole
+    window (`H5`, `D7`)."""
+    try:
+        return when(ra).timestamp() if ra else None
+    except (TypeError, ValueError):
+        return None
+
 
 def usage():
     t = token()
@@ -102,7 +116,7 @@ def usage():
     def win(k):
         v = d.get(k) or {}
         ra = v.get("resets_at")
-        return {"pct": float(v.get("utilization") or 0), "reset": dt.datetime.fromisoformat(ra).timestamp() if ra else None}
+        return {"pct": float(v.get("utilization") or 0), "reset": reset_at(ra)}
 
     scoped = [l for l in d.get("limits") or [] if l.get("kind") == "weekly_scoped"]
     return {"h5": win("five_hour"), "d7": win("seven_day"),

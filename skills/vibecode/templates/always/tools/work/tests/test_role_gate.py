@@ -248,6 +248,17 @@ class Check(unittest.TestCase):
                 self.assertIn('fix: add `if (e.input?.model) args.push("--model"', out)
                 self.assertIn("roles.py set designer budget.cap_resume=true", out)
 
+    def test_check_with_more_words_still_checks(self):
+        """`gate --check x` fell through to the per-call gate, which crashed on the missing `--prompt-file`, logged
+        `ERROR` and exited 0 with no line: a check that silently passed."""
+        for args in (["--check"], ["--check", "x"], ["x", "--check"]):
+            with self.subTest(args=args):
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    code = role_gate.run(HERE / "roles.json", args, self.tmp / "none.db", HERE.parents[1], {})
+                self.assertIn("cap_resume: architect true, product true, designer true", out.getvalue())
+                self.assertEqual(code, 0, out.getvalue())
+
 
 LOG = """2026-12-03 10:00 top builder fresh refuse (checkpoint) {"size": [75802, 20480]}
 2026-12-03 10:05 top builder fresh pass {"size": [19000, 20480]}
