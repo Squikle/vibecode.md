@@ -87,7 +87,7 @@ class Slot:
 
     def release(self) -> None:
         if self.path and hold_text(self.path) == self.mine:
-            self.path.unlink(missing_ok=True)
+            lock.drop(self.path)
         self.path = None
 
 
@@ -135,7 +135,7 @@ class Line:
         return out
 
     def leave(self) -> None:
-        self.path.unlink(missing_ok=True)
+        lock.drop(self.path)
 
 
 def touch(path: Path, stop: threading.Event) -> None:

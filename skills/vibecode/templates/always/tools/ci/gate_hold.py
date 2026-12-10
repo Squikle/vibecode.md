@@ -169,8 +169,8 @@ def hold(config: dict, plan: dict, queue: bool = False, skip=()):
         yield path
     finally:
         stop.set()
-        if path and hold_text(path) == mine:
-            path.unlink(missing_ok=True)
+        if path and hold_text(path) == mine:  # a delete still refused after its tries: `holder` drops it once
+            lock.drop(path)                    # this pid is gone; the gate's own result stands
         BEGUN.clear()
 
 

@@ -5,10 +5,13 @@ import sys
 import threading
 import time
 import unittest
+from pathlib import Path
+from unittest import mock
 
 from test_gate import Base, Repo, core, gate, gate_base, gate_reds, gate_slots
 
 gate_hold = sys.modules["gate_hold"]
+lock = sys.modules["lock"]
 
 RUN = """import sys
 from pathlib import Path
@@ -19,12 +22,9 @@ SHIP = "abcdef12 2026-12-09T10:00:00"
 
 
 def end_ship(path) -> None:
-    """The ship gate's end: its marker gone. an unlink can be refused while the gate reads the file: try again."""
-    while path.exists():
-        try:
-            path.unlink(missing_ok=True)
-        except PermissionError:
-            time.sleep(0.01)
+    """The ship gate's end: its marker gone (`lock.drop` gives up after its tries; this end must not)."""
+    while not lock.drop(path):
+        pass
 
 
 class Hold(Base):
@@ -96,6 +96,32 @@ class Holder(Hold):
                 (core.out_dir(self.config) / gate_hold.NAME).unlink(missing_ok=True)
                 self.assertEqual(sorted(ticket.parent.iterdir()), [])
                 self.assertEqual(gate_hold.BEGUN, [])
+
+
+    def test_a_refused_delete_of_its_own_marker_never_fails_the_gate(self):
+        """A lane gate reading the marker can make the ship gate's delete refused: the block still ends cleanly, the
+        delete tried again; refused every time, the marker stays for `holder` to drop once this pid is gone."""
+        sha = Repo(self.main).commit("root", {"x.py": "1"})
+        plan, real = {"mode": "auto", "sha": sha, "parts": [{"name": "perf", "heavy": True}]}, Path.unlink
+        for refusals, left in ((2, False), (10 ** 6, True)):
+            with self.subTest(refusals=refusals):
+                count = [0]
+
+                def unlink(p, missing_ok=False):
+                    if p.name == gate_hold.NAME and count[0] < refusals:
+                        count[0] += 1
+                        raise PermissionError(13, "in use by another process", str(p))
+                    return real(p, missing_ok=missing_ok)
+
+                try:
+                    with mock.patch.object(Path, "unlink", unlink):
+                        with gate_hold.hold(self.config, plan) as path:
+                            self.assertEqual(path.name, gate_hold.NAME)
+                    self.assertEqual((path.exists(), gate_hold.BEGUN), (left, []))
+                    self.assertGreater(count[0], 0)
+                finally:  # a failed end leaves its marker and BEGUN: the next gate would wait on them
+                    (core.out_dir(self.config) / gate_hold.NAME).unlink(missing_ok=True)
+                    gate_hold.BEGUN.clear()
 
 
 class Lane(Hold):
