@@ -173,8 +173,9 @@ class Value(unittest.TestCase):
         rating = {r["role"]: r for r in js["value"]["rating"]}
         self.assertEqual((rating["builder"]["runs"], rating["builder"]["api_usd"]), (1, 0))  # not s-out's $50
         rc, out = self.run_tool("show", tool=HERE / "roles.py")
-        row = next(line for line in out.splitlines() if line.startswith("| builder |"))
-        self.assertIn("| 1 | 0 | 9 |", row)  # roles.py show (and may)
+        # roles.py show (and may): with no lane brief the row is solo's `build`, which reads `builder`'s spend (`spend_as`)
+        row = next(line for line in out.splitlines() if line.startswith(("| builder |", "| build |")))
+        self.assertIn("| 1 | 0 | 9 |", row)
 
     def test_a_review_read(self):
         p = self.env / "lane" / "review-3.md"
