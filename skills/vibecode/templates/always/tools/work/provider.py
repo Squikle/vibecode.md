@@ -19,15 +19,18 @@ DEFAULT = "opencode"
 PACER = pathlib.Path.home() / ".config" / "opencode" / "plugins" / "pacer" / "pacer.py"  # the one limits reader
 LANE = "python3 -I -X utf8 tools/work/ext_lane.py <id> --worktree <dir> --brief <file>"
 DENY_GIT = ("push", "send-pack", "update-ref", "commit")  # a push without the word; `main`'s ref; the launcher commits
+GIT = r"\bgit(\s+-C\s+\S+)?\s+"  # `git <verb>`, also `git -C <dir> <verb>`: the word elsewhere (a path, a grep) passes
+SUFFIX = re.compile(r"-(none|low|medium|high|xhigh|max)$")  # an effort in the model id (`gemini-4-carbon-high`)
 
 # A profile per model: what a lane on it may take and what a job costs. `steps`: the tool-step budget its prompt
 # names; `brief_kb`: the largest brief the launcher hands it; `compact`: the context fraction at which the CLI
-# compacts, used only where the adapter has a headless key for it (`Adapter.compact`); `effort`: `--effort`;
+# compacts, used only where the adapter has a headless key for it (`Adapter.compact`); `effort`: the effort a lane
+# on it runs at (`Agy.run_as`: a suffixed id gets it as its suffix, never as `--effort` too), None: the id's own;
 # `cost`: measured jobs, points of the 5-hour and weekly windows each used (`usage-before.json`, `usage-after.json`;
 # every lane's own goes to `.work/<id>/cost.json`). `steps` and `brief_kb` are first picks to calibrate from `cost`.
 PROFILE = {"steps": 60, "brief_kb": 16, "compact": None, "effort": None, "cost": []}  # a model with no row
 PROFILES = {
-    "gemini-4-carbon-high": {"steps": 40, "brief_kb": 8, "compact": None, "effort": "medium", "cost": [
+    "gemini-4-carbon-high": {"steps": 40, "brief_kb": 8, "compact": None, "effort": None, "cost": [
         {"date": "2026-12-10", "job": "one small job, 20 min, at effort high", "5h": 45, "week": 11,
          "cache_reads": 10_300_000}]},
     "claude-opus-5-5-high": {"steps": 30, "brief_kb": 8, "compact": None, "effort": None, "cost": [
@@ -47,9 +50,13 @@ def profile_line(adapter, model):
         compact = "no headless key" + (f" ({adapter.compact_source})" if adapter else "")
     else:
         compact = f"at {p['compact']:.0%}" if p["compact"] else "the CLI's own"
+    run, flag = adapter.run_as(model) if adapter else (model, p["effort"])
+    suffix = SUFFIX.search(run)
+    effort = flag or (f"{suffix.group(1)} (the id's)" if suffix else "the CLI default")
+    effort += f", runs as {run}" if run != model else ""
     cost = "; ".join(f"{c['job']}: 5h {c['5h']}%, week {c['week']}%" for c in p["cost"]) or "not measured"
     return (f"roles: {model} profile: {p['steps']} steps, brief up to {p['brief_kb']} KB, compaction {compact}, "
-            f"effort {p['effort'] or 'the CLI default'}; cost {cost}")
+            f"effort {effort}; cost {cost}")
 
 
 class Agy:
@@ -65,6 +72,10 @@ class Agy:
     deny_cmds = [
         r"command(regex:.*\bgit\b.*\b(" + "|".join(DENY_GIT) + r")\b.*)",
         r"command(regex:.*\bgit\b.*\bclean\b.*\s-[a-zA-Z]*[xX].*)",
+        rf"command(regex:.*{GIT}(config|tag)\b.*)",  # the shared `.git/config`, tags
+        rf"command(regex:.*{GIT}branch\b.*\s(-[a-zA-Z]*[dDfmM][a-zA-Z]*|--delete|--force|--move)\b.*)",  # other refs
+        # an install into the shared node_modules the gate trusts (the launcher also watches its `SENTINELS`)
+        r"command(regex:(?i).*\bnpm(\.cmd)?\s+(ci|i|in|install|add|uninstall|un|remove|rm|update|up|upgrade|link|ln)\b.*)",
         # every recursive delete: RE2 has no look-ahead to spare the worktree's own paths
         r"command(regex:(?i).*\b(rm|Remove-Item|ri|rmdir|rd|del|erase)\b.*(\s-[a-zA-Z]*[rR][a-zA-Z]*|\s-Recurse|\s/[sS])\b.*)",
     ]
@@ -102,10 +113,15 @@ class Agy:
                 "--settings", str(settings), "--print-timeout", f"{timeout}s", "--disable-slash-commands",
                 "--log-file", str(log)] + (["--effort", effort] if effort else [])
 
-    def effort(self, model):
-        """The model's profile effort; `medium` for a Gemini model with none (a `high` run took 45% of the 5-hour
-        window per small job, EnIde 2026-12-10); else the CLI's own default."""
-        return profile(model)["effort"] or ("medium" if str(model).startswith("gemini-") else None)
+    def run_as(self, model, given=None):
+        """(the model id a lane runs, its `--effort` or None). The effort is `given`, else the model's profile's; on
+        an id with an effort suffix it replaces the suffix (no flag: which of the two agy obeys is unverified, so
+        never both), and none keeps the suffix; an unsuffixed Gemini id with none gets `medium` (a `high` run took
+        45% of the 5-hour window per small job, EnIde 2026-12-10); any other id the CLI's own default."""
+        want, suffix = given or profile(model)["effort"], SUFFIX.search(str(model))
+        if suffix:
+            return (model[:suffix.start()] + "-" + want if want else model), None
+        return model, want or ("medium" if str(model).startswith("gemini-") else None)
 
     def usage(self, exe, call=None):
         """`agy usage --json`'s text, "" when agy can't say."""
@@ -117,31 +133,47 @@ class Agy:
 
     @staticmethod
     def buckets(text):
-        """{"<group> <window>": remaining fraction} of `agy usage --json`, {} when unreadable."""
+        """{"<group> <window>": remaining fraction} of `agy usage --json`; a ValueError naming what it could not read."""
+        if not text.strip():
+            raise ValueError("no output")
         try:
             groups = json.loads(text)["command"]["data"]["groups"]
-            return {f"{g['name']} {b['window']}": float(b["remaining_fraction"]) for g in groups for b in g["buckets"]}
-        except (ValueError, KeyError, TypeError):
-            return {}
+            got = {f"{g['name']} {b['window']}": float(b["remaining_fraction"]) for g in groups for b in g["buckets"]}
+        except (ValueError, KeyError, TypeError) as e:
+            raise ValueError(f"{type(e).__name__} {str(e)[:60]}") from None
+        if any(not 0 <= v <= 1 for v in got.values()):
+            raise ValueError("remaining_fraction out of 0-1")
+        return got
+
+    def drops(self, before, after):
+        """({bucket: points of its window used}, None), or ({}, why unread); negative: the bucket reset meanwhile."""
+        try:
+            a, b = self.buckets(before), self.buckets(after)
+        except ValueError as e:
+            return {}, str(e)
+        got = {k: round(100 * (a[k] - b[k]), 1) for k in a if k in b}
+        return got, None if got else "no bucket in both"
 
     def drop(self, before, after):
-        """The report's usage line: each bucket's drop in points of its window (negative: it reset meanwhile)."""
-        a, b = self.buckets(before), self.buckets(after)
-        said = [f"{k} {100 * (a[k] - b[k]):.1f}%" for k in a if k in b]
-        return "agy usage drop: " + (", ".join(said) if said else "unread")
+        """The report's usage line: each bucket's drop, or why it went unread."""
+        got, why = self.drops(before, after)
+        return "agy usage drop: " + (f"unread: {why}" if why else ", ".join(f"{k} {v:.1f}%" for k, v in got.items()))
 
     def transcript(self, reply, dest):
-        """Copy the run's per-step transcript (the reply's `conversation_id`) to `dest`; False when none."""
+        """Copy the run's per-step transcript (the reply's `conversation_id`) to `dest`; the report's line."""
         try:
             data = json.loads(reply)
         except ValueError:
-            return False
+            data = None
         cid = data.get("conversation_id") if isinstance(data, dict) else None
+        if not cid:
+            return "transcript: none (no conversation_id in the reply)"
         src = self.brain / str(cid) / ".system_generated" / "logs" / "transcript.jsonl"
-        if not cid or not src.is_file():
-            return False
-        shutil.copyfile(src, dest)
-        return True
+        try:
+            shutil.copyfile(src, dest)
+        except OSError as e:
+            return f"transcript: none ({src}: {type(e).__name__})"
+        return f"transcript: {dest.name}"
 
     def outcome(self, stdout, stderr):
         """(succeeded, status, soft-denied count) from the CLI's JSON reply and its stderr."""

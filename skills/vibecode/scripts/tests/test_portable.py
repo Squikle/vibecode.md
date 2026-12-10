@@ -29,8 +29,8 @@ GROUPS = {
 HIT = re.compile("|".join(f"(?:{g})" for g in GROUPS.values()))
 
 ALLOWED = {
-    "CHANGELOG.md": 22,  # +2: relpath-guard, a Windows-only trap; +1: /digest's time `--windows`; +3: kit-coord-fix's delete rule names the commands; +2: r3's wrapped deletes (cmd, pwsh);
-    # +1: restart-oc's child per OS
+    "CHANGELOG.md": 23,  # +2: relpath-guard, a Windows-only trap; +1: /digest's time `--windows`; +3: kit-coord-fix's delete rule names the commands; +2: r3's wrapped deletes (cmd, pwsh);
+    # +1: restart-oc's child per OS; +1: the pacer's quota windows (kit-providers)
     "docs/archive/optimizations-log.md": 9,
     "S/scripts/tests/test_opencode_load.py": 1,  # USERPROFILE beside HOME: the temp home on every OS
     "S/scripts/tests/test_first_message.py": 21,  # the delete commands the coordinator refuses or runs, both shells
@@ -53,7 +53,7 @@ ALLOWED = {
     "T/always/dot-opencode/plugins/spawn-gate.js": 1,  # python on win32, python3 elsewhere
     "T/always/gitattributes": 2,
     "T/always/tools/ci/autodeploy.py": 7,
-    "T/always/docs/workflow/tools.md": 1,  # restart-oc's child and gate PIDs per OS
+    "T/always/docs/workflow/tools.md": 2,  # restart-oc's child and gate PIDs per OS; the pacer's quota windows
     "T/always/tools/ci/gate.py": 19,  # +1: the precheck runs ci.json's `precheck` string with shell=True, as `cmd`;
     # +1: `if a.cmd == "wait":` (the verb `wait`), which `\.cmd\b` reads as a .cmd script; +1: the base check runs
     # ci.json's `setup` in the base's tree with shell=True, as the gate's own setup does
@@ -89,6 +89,10 @@ ALLOWED = {
     "T/always/tools/work/role_data.py": 2,
     "T/always/tools/work/roles.json": 96,  # +18: the coordinator's cmd, pwsh and powershell denies and -File allows
     "T/always/tools/work/row_ledger.py": 4,
+    "T/always/tools/work/provider.py": 6,  # quota windows; the agy policy's deletes and npm installs in both shells
+    # (Remove-Item, npm.cmd); agy's Windows installer place off PATH (LOCALAPPDATA, agy.exe); `exe` the CLI's path
+    "T/always/tools/work/roles.py": 1,  # `provider.cmd`, the verb's function
+    "T/always/tools/work/tests/test_provider.py": 2,  # `provider.cmd`; `npm.cmd`, a refused install
     "T/always/tools/work/telemetry_rules.py": 5,  # the shell words its rules sort calls by (pwsh, findstr.exe, Get-Content)
     "T/always/tools/work/telemetry_sessions.py": 4,  # the shell words it counts (Select-String, Set-Content), a strftime
     "T/always/tools/work/tests/test_coord_audit.py": 10,
@@ -101,11 +105,16 @@ ALLOWED = {
     "T/always/tools/work/tests/test_role_telemetry.py": 47,  # sessions' real commands it sorts: pwsh words, C:/ paths
     "T/always/tools/work/tests/test_role_value.py": 10,
     "T/always/tools/work/tokens-since.py": 2,
-    "T/opencode-global/pacer.md": 2,
+    "T/opencode-global/pacer.md": 3,  # +1: the limits panel's quota windows
     "T/opencode-global/plugins/news/index.js": 1,
     "T/opencode-global/plugins/news/tui.js": 1,
     "T/opencode-global/plugins/pacer/index.js": 1,
-    "T/opencode-global/plugins/pacer/pacer.py": 8,
+    "T/opencode-global/plugins/pacer/pacer.py": 15,  # +7: agy's Windows installer place (LOCALAPPDATA), the quota
+    # `windows` of `limits`, its `a.cmd` verb table
+    "T/opencode-global/plugins/pacer/tui-core.js": 1,  # a group's quota `windows`
+    "T/opencode-global/plugins/pacer/tui.js": 1,  # python on win32, python3 elsewhere
+    "T/opencode-global/tests/pacer/limits_cases.py": 7,  # quota `windows`
+    "T/opencode-global/tests/pacer/tui.test.mjs": 2,  # quota `windows`
     "T/opencode-global/README.md": 3,  # + the reply-style copy line for pwsh
     "T/opencode-global/scripts/metrics/metrics.py": 1,
     "T/opencode-global/tests/news/core.test.js": 1,
@@ -127,6 +136,7 @@ ALLOWED = {
     "T/team/tools/work/beat_waits.py": 3,  # that sys.path line; os.kill(pid, 0) only off Windows (it would end one)
     "T/team/tools/work/tests/test_coord_beat.py": 3,  # npm's `opencode.cmd` shim, which a bare name cannot start
     "T/team/tools/work/lane.py": 4,
+    "T/team/tools/work/ext_lane.py": 1,  # a venv's packages: Windows `Lib/`, else `lib/python3.x/`
     "T/team/tools/work/restart_oc.py": 16,  # the child's detach per OS, tasklist for the gate PIDs, the schtasks example
     "T/team/tools/work/tests/test_flow_restart_oc.py": 11,  # both detach paths, pythonw, schtasks, tasklist, faked
     "T/team/tools/work/alive.py": 2,               # a system's `os` list, matched against sys.platform

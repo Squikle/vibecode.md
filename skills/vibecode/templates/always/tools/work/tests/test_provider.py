@@ -5,6 +5,7 @@ import contextlib
 import copy
 import io
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -19,6 +20,7 @@ import provider  # noqa: E402
 import roles  # noqa: E402
 
 REG = json.loads((HERE / "roles.json").read_text(encoding="utf-8"))
+ROOT = HERE.parents[1]  # the project (in the kit: templates/always)
 AGY = provider.ADAPTERS["agy"]
 
 
@@ -110,23 +112,72 @@ class AgyAdapter(unittest.TestCase):
         self.assertIn("write_file(/w/lane/.git)", pol["deny"])
         self.assertIn(f"write_file({Path('/w/lane')})", pol["allow"])
 
+    def test_the_policy_refuses_shared_git_state_and_installs_but_not_their_words(self):
+        """EnIde's gemini-sandbox review, round 2: `git config`, tags, other branches and `npm install` reach what
+        every lane shares; a path or a flag with the same word passes."""
+        rules = [re.compile(r[len("command(regex:"):-1]) for r in AGY.policy("/w", [])["permissions"]["deny"]
+                 if r.startswith("command(regex:")]
+        for cmd, refused in [
+            ("git push", True), ("git -C /x commit -m y", True), ("git config user.name x", True),
+            ("git -C /x tag v1", True), ("git branch -D main", True), ("git branch -f main HEAD", True),
+            ("git branch --move a b", True), ("npm install left-pad", True), ("npm ci", True), ("npm.cmd i -D x", True),
+            ("npm upgrade", True), ("rm -rf x", True), ("git status", False), ("git branch", False),
+            ("git diff -- config/settings.json", False), ("git log --tags", False), ("npm run build", False),
+            ("npx vitest run", False),
+        ]:
+            with self.subTest(cmd):
+                self.assertEqual(any(r.fullmatch(cmd) for r in rules), refused)
+
     def test_a_model_has_a_profile_and_one_with_none_takes_the_default(self):
         """Misha 2026-12-10: calibrate per model. A Gemini lane gets a smaller budget and `medium` effort; agy
         records compaction as having no headless key; the measured cost shows on `roles.py provider`."""
         gem = provider.profile("gemini-4-carbon-high")
-        self.assertEqual((gem["steps"], gem["brief_kb"], gem["compact"], gem["effort"]), (40, 8, None, "medium"))
+        self.assertEqual((gem["steps"], gem["brief_kb"], gem["compact"], gem["effort"]), (40, 8, None, None))
         self.assertEqual(gem["cost"][0]["5h"], 45)
         self.assertEqual(provider.profile("some-new-model"), provider.PROFILE)
-        self.assertEqual((AGY.effort("gemini-4-carbon-high"), AGY.effort("gemini-9"), AGY.effort("claude-x")),
-                         ("medium", "medium", None))
-        with mock.patch.dict(provider.PROFILES, {"gemini-x": {"effort": "low"}}):
-            self.assertEqual(AGY.effort("gemini-x"), "low")  # the profile wins over the Gemini default
         line = provider.profile_line(AGY, "gemini-4-carbon-high")
         for part in ("40 steps", "brief up to 8 KB", "compaction no headless key (agy: only `/compact`",
-                     "effort medium", "5h 45%, week 11%"):
+                     "effort high (the id's)", "5h 45%, week 11%"):
             self.assertIn(part, line)
         self.assertEqual(AGY.argv("agy", "p", "m", "s", 60, "l", "low")[-2:], ["--effort", "low"])
-        self.assertEqual(AGY.drop("", "x"), "agy usage drop: unread")
+
+    def test_the_effort_is_the_ids_suffix_or_a_flag_never_both(self):
+        """EnIde's gemini-sandbox review, round 2: which of the id's suffix and `--effort` agy obeys is unverified.
+        A profile's `effort` on a suffixed id swaps the suffix, so moving a model to `medium` is a data change."""
+        for model, given, row, want in [
+            ("gemini-4-carbon-high", None, None, ("gemini-4-carbon-high", None)),
+            ("gemini-4-carbon-high", None, "medium", ("gemini-4-carbon-medium", None)),
+            ("gemini-4-carbon-high", "low", "medium", ("gemini-4-carbon-low", None)),  # --effort wins
+            ("gemini-9", None, None, ("gemini-9", "medium")),  # an unsuffixed Gemini id: `medium`
+            ("gemini-9", None, "low", ("gemini-9", "low")),
+            ("claude-x", None, None, ("claude-x", None)),  # the CLI's own default
+        ]:
+            with self.subTest(model=model, given=given, row=row), \
+                    mock.patch.dict(provider.PROFILES, {model: {"effort": row}}):
+                self.assertEqual(AGY.run_as(model, given), want)
+        with mock.patch.dict(provider.PROFILES, {"gemini-4-carbon-high": {"effort": "medium"}}):
+            self.assertIn("effort medium (the id's), runs as gemini-4-carbon-medium",
+                          provider.profile_line(AGY, "gemini-4-carbon-high"))
+
+    def test_an_unread_usage_or_transcript_says_why(self):
+        group = '{"command": {"data": {"groups": [{"name": "G", "buckets": [{"window": "5h", "remaining_fraction": %s}]}]}}}'
+        for before, after, want in [("", "x", "unread: no output"), ("{}", "{}", "unread: KeyError 'command'"),
+                                    (group % 75, group % 0.5, "unread: remaining_fraction out of 0-1"),
+                                    (group % 0.75, group % 0.5, "G 5h 25.0%")]:
+            with self.subTest(want):
+                self.assertEqual(AGY.drop(before, after), "agy usage drop: " + want)
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        with mock.patch.object(AGY, "brain", tmp / "brain"):
+            self.assertEqual(AGY.transcript("not json", tmp / "t"), "transcript: none (no conversation_id in the reply)")
+            said = AGY.transcript('{"conversation_id": "zz"}', tmp / "t")
+        self.assertTrue(said.startswith(f"transcript: none ({tmp / 'brain' / 'zz'}") and said.endswith("FileNotFoundError)"))
+
+    def test_playwright_mcp_logs_are_ignored(self):
+        """EnIde's gemini-sandbox review: OpenCode's Playwright MCP writes `.playwright-mcp/` logs in its start
+        folder, 174 untracked files that failed a lane's detector."""
+        ignore = next(p for p in (ROOT / ".gitignore", ROOT / "gitignore") if p.is_file())
+        self.assertIn(".playwright-mcp/", ignore.read_text(encoding="utf-8").splitlines())
 
     def test_argv_runs_headless_with_the_policy_and_a_timeout(self):
         a = AGY.argv("agy", "do it", "m", "s.json", 60, "l.log")
