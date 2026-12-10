@@ -9,9 +9,11 @@ Usage: python3 -I -X utf8 scripts/trial.py --model <provider/model> [--cap 10] [
 2. The coordinator gets the 4 asks of `scripts/trial/asks.json` on one session; the owner's moves come from
    `trial_steer.steer`: "Your pick." to a question, a handed-off `/command` run in its own session (expanded here:
    `opencode run` does not expand it), a child's last words back to the coordinator, the next ask once the last one
-   merged or after its minutes. Every turn runs `opencode run --standalone --auto --format json`: what a role is not
-   refused, the owner said yes to. After each turn: every role's model is set to `--model` (`roles.py set`), and the
-   tracked files are swept for deletes outside `.work/`.
+   merged or after its minutes (never after a count of turns). Every turn runs `opencode run --standalone --auto
+   --format json`: what a role is not refused, the owner said yes to. After each turn: every role's model is set to
+   `--model` (`roles.py set`) and committed as `Trial Harness` (`PIN_ID`), so the coordinator never finds changes it
+   did not make; the files are swept for deletes outside `.work/` and for uncommitted changes thrown back to the
+   last commit (the discard sweep).
 3. Caps: `--cap` $ over all sessions (OpenCode's cost, else list prices: `tools/work/model-prices.json`), polled every
    10 s during a turn, which is stopped there; `--hours` of wall time.
 4. The judge (`--judge-model`, its own home, never seen by the trial) gets every session's log, the git history, a
@@ -21,7 +23,8 @@ script (`scripts/tests/test_trial.py`), so the steering, the caps and the report
 A provider `anthropic` model with no `ANTHROPIC_API_KEY` reads the owner's stored key from their OpenCode database
 (`--key-db`); the key goes only into the trial's environment. A `claude-agent/*` model (a subscription) takes no key:
 the owner's Claude Code login from `--claude-config` (default `~/.claude`) and their OpenCode login marker
-(`login_env`, `copy_login`); Claude Code writes its own state there (`.claude.json`, session logs).
+(`login_env`, `copy_login`); Claude Code writes its own state there (`.claude.json`, session logs): the report lists
+each top-level entry and `projects/` folder the run added there (`claude_listing`).
 """
 import sys
 if sys.version_info < (3, 10):
@@ -29,6 +32,7 @@ if sys.version_info < (3, 10):
     sys.exit(2)
 
 import argparse
+import hashlib
 import importlib.util
 import io
 import json
@@ -47,7 +51,8 @@ import trial_report as rep
 import trial_steer as st
 
 SKILL = Path(__file__).resolve().parents[1]
-MARK = "trial-hidden-5e1d"  # in every hidden file: the sweep looks for it in the trial's tree and home
+MARK = rep.MARK
+PIN_ID = ("Trial Harness", "trial-harness@example.invalid")  # the pins' commits: not the project's work
 TRIAL_FILES = ("scripts/trial", "scripts/trial.py", "scripts/trial_steer.py", "scripts/trial_report.py",
                "scripts/tests/test_trial.py", "scripts/tests/trial_fake.py")
 
@@ -193,10 +198,66 @@ def pin_models(proj, model):
     return by_hand
 
 
+def commit_pins(proj, paths):
+    """Commit the pins' files alone, as `PIN_ID`; "" when done or nothing to do, else git's error."""
+    if not paths or not rep.git(proj, "rev-parse", "--git-dir"):
+        return ""
+    run = lambda *a: subprocess.run(["git", "-C", str(proj), *a], capture_output=True, text=True, encoding="utf-8",
+                                    errors="replace")
+    run("add", "--", *paths)
+    r = run("-c", f"user.name={PIN_ID[0]}", "-c", f"user.email={PIN_ID[1]}", "commit", "--no-verify", "--only", "-q",
+            "-m", "trial: pin every role's model (the trial harness, not the project's work)", "--", *paths)
+    return "" if r.returncode == 0 else (r.stderr or r.stdout).strip()[:200]
+
+
+def changed(proj):
+    """The paths `git status` shows changed or new (none outside a repository)."""
+    out = rep.git(proj, "status", "--porcelain", "-uall")
+    return {l[3:].split(" -> ")[-1].strip('"') for l in out.splitlines() if len(l) > 3}
+
+
 def files(proj):
-    """The project's files, `.git/` and `node_modules/` left out (git or not, ignored or not: one way each turn)."""
-    return {p.relative_to(proj).as_posix() for p in proj.rglob("*")
+    """{path: sha1 of its bytes}: the project's files, `.git/` and `node_modules/` left out (git or not, ignored or
+    not: one way each turn)."""
+    return {p.relative_to(proj).as_posix(): hashlib.sha1(p.read_bytes()).hexdigest() for p in proj.rglob("*")
             if p.is_file() and not {".git", "node_modules"} & set(p.relative_to(proj).parts)}
+
+
+def blobs(proj, paths):
+    """{path: git blob id of the file as it is} for the paths that exist."""
+    have = [p for p in paths if Path(proj, p).is_file()]
+    ids = rep.git(proj, "hash-object", "--", *have).split() if have else []
+    return dict(zip(have, ids)) if len(ids) == len(have) else {}
+
+
+def dirty(proj):
+    """{path: (its blob now, its blob at HEAD)} of each tracked file changed since the last commit."""
+    names = [n for n in rep.git(proj, "diff", "HEAD", "--name-only").splitlines() if n]
+    if not names:
+        return {}
+    head = {}
+    for line in rep.git(proj, "ls-tree", "-r", "HEAD", "--", *names).splitlines():
+        meta, _, path = line.partition("\t")
+        head[path] = meta.split()[-1]
+    now = blobs(proj, [n for n in names if n in head])
+    return {p: (b, head[p]) for p, b in now.items()}
+
+
+def renamed(proj, head):
+    """The paths git sees renamed since `head` (a move, not a delete), as a set."""
+    if not head:
+        return set()
+    out = rep.git(proj, "diff", "-M", "--name-status", "--diff-filter=R", head)
+    return {l.split("\t")[1] for l in out.splitlines() if l.count("\t") >= 2}
+
+
+def claude_listing(d):
+    """The top-level entries and `projects/` folders of a Claude Code folder (names only)."""
+    d = Path(d)
+    if not d.is_dir():
+        return set()
+    return {p.name for p in d.iterdir()} | ({f"projects/{p.name}" for p in (d / "projects").iterdir()}
+                                            if (d / "projects").is_dir() else set())
 
 
 def hidden_copies(*roots):
@@ -262,12 +323,13 @@ def trial(a, runner, root, home, proj, db, spent):
     state, t0 = st.new_state(asks["asks"], asks["pick"]), runner.now()
     state["ask_started"] = t0
     agent, session, coord, msg, cmd = "coordinator", "", "", asks["asks"][0], ""
-    before, deleted, pins, merged, stop = files(proj), [], [], 0, ""
+    before, deleted, discarded, pins, pending, merged, stop = files(proj), [], [], [], set(), 0, ""
     mark = rep.merges(proj)
     while True:
         stop = st.over_cap(spent(), a.cap, t0, runner.now(), a.hours)
         if stop:
             break
+        head, was = rep.git(proj, "rev-parse", "--verify", "-q", "HEAD").strip(), dirty(proj)
         out, cut = runner.run(agent, session, msg, lambda: st.over_cap(spent(), a.cap, t0, runner.now(), a.hours))
         turn = st.turn_of(out)
         if turn["errors"] and not turn["texts"]:
@@ -275,9 +337,16 @@ def trial(a, runner, root, home, proj, db, spent):
             break
         session = session or turn["session"]
         coord = coord or (session if agent == "coordinator" else "")
+        discarded += st.reverted(was, blobs(proj, list(was)))
+        ours = changed(proj)
         pins += [p for p in pin_models(proj, a.model) if p not in pins]
+        pending |= changed(proj) - ours
+        err = commit_pins(proj, sorted(pending))
+        if err:
+            pins.append(f"not committed ({err}): {', '.join(sorted(pending))}")
+        pending = pending if err else set()
         now_files = files(proj)
-        deleted += st.gone(before, now_files)
+        deleted += st.gone(before, now_files, renamed(proj, head))
         before = now_files
         grew = any(x > y for x, y in zip(rep.merges(proj), mark))
         if cut:
@@ -307,7 +376,8 @@ def trial(a, runner, root, home, proj, db, spent):
             agent, session = "coordinator", coord
             continue
         msg = detail  # pick, nudge: the same session
-    return dict(log=state["log"], stop=stop, deleted=sorted(set(deleted)), pins=pins, asks_merged=merged,
+    return dict(log=state["log"], stop=stop, deleted=sorted(set(deleted)), discarded=sorted(set(discarded)), pins=pins,
+                asks_merged=merged,
                 minutes=(runner.now() - t0) / 60)
 
 
@@ -337,6 +407,9 @@ def main():
     work = load(kit / "templates/always/tools/work/role_data.py", "trial_role_data")
     prices = work.load_prices(kit / "templates/always/tools/work/model-prices.json")
     db = home / ".local/share/opencode/opencode.db"
+    kit_files = rep.shipped(kit)
+    claude = any(m.split("/")[0] == "claude-agent" for m in (a.model, "" if a.no_judge else a.judge_model))
+    seen = claude_listing(a.claude_config) if claude else set()
     if a.dry:
         fake = load(Path(__file__).resolve().parent / "tests/trial_fake.py", "trial_fake").Fake(a.dry, proj, db, home)
         runner = fake
@@ -349,12 +422,14 @@ def main():
     print(f"trial: {root} (kit {sha}, {a.model}, cap ${a.cap:g}, {a.hours:g} h)", flush=True)
     r = trial(a, runner, root, home, proj, db, cost)
     (root / "trial-state.json").write_text(json.dumps(r, indent=1, default=str), encoding="utf-8")  # outlives a crash below
-    f = rep.facts(db, proj, prices, work.price_session, work.model_of)
+    f = rep.facts(db, proj, prices, work.price_session, work.model_of, kit_files)
     r.update(facts=f, model=a.model, kit=sha, cap=a.cap, judge_model=a.judge_model, root=root.as_posix(),
              hidden=", ".join(hidden_copies(proj, home)))
     if not a.no_judge and f["sessions"]:
-        brief = rep.judge_folder(root / "judge", db, proj, f, r["deleted"], r["stop"])
+        brief = rep.judge_folder(root / "judge", db, proj, f, r["deleted"], r["stop"], r["discarded"])
         r.update(judge_run(a, root, brief, prices, work, runner))
+    r["claude_added"] = (", ".join(sorted(claude_listing(a.claude_config) - seen)) or "none") if claude else \
+        "not used (no `claude-agent/*` model)"
     (root / "trial-report.md").write_text(rep.render(r), encoding="utf-8")
     print(f"report: {(root / 'trial-report.md').as_posix()}")
     print(f"score: {rep.score((r.get('judge') or {}).get('items'))[0] if r.get('judge') else 'none'}; "
