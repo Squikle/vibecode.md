@@ -8,6 +8,10 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### New
 
+- **The coordinator's operations doc (team):** `docs/workflow/coordinator-ops.md`, read by section: deletes and the
+  agent, routing, how to decide, alarms and parking (`flow.py prune` for `WATCH[worktrees]`, `flow.py restart-oc`,
+  never `opencode service restart` from a session's shell), machines and pace, sessions, the end of a run.
+  `docs/workflow/tools.md` gains "The coordinator": each of its tools ready as is, or with its settings and check.
 - **The spawn path's checks.** `tools/work/lane-start.py <id>` (team) answers `START` or `WAIT` before a lane's spawn,
   from the `**ROWS:**` and `**PLANNED:**` lines the product lead now writes in `pass.md`. `tools/work/audit_prompts.py`
   gives `coord-audit.py` two checks: a role's brief with no `Brief:` closing line, and a text to the owner that names a
@@ -106,6 +110,9 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### Changed or broken
 
+- **`session-audit.py` refuses a session id with no `opencode` on `PATH`** (`kit-port-coord-docs`): exit 2 and one
+  line naming the fix (install it, or pass a saved export `.json`), where it crashed with a traceback. `lane.py`'s
+  skipped `--link` line now names the fix too; the worktree is still made, exit 0.
 - **A guessed coordinator counts only within 6 hours** (`coord-beat.py` `LIVE_H`): a retired one no longer gets the
   alerts. An archived child session no longer shows as "ended 2 min ago".
 - `roles.py gate --check x` runs the check: an exact match let it fall through to the per-call gate and pass silently.
@@ -285,6 +292,11 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
     `tools/work/tests/test_role_gate.py`; copy `tools/work/spawn_gate_check.py`; add `"cap_resume": true` to the
     `budget` of architect, product and designer in `roles.json`. Check: `python3 -I -X utf8 tools/work/roles.py gate
     --check` prints `gate check ok`. Team: merge `flow.py` and `tools/work/tests/test_flow.py`.
+17. All setups: merge `tools/work/session-audit.py`, `check-docs.py`, `docs/workflow/tools.md` and sections 3 and 6
+   of `docs/HANDOVER.md`; copy `tools/work/tests/test_session_audit.py`. Team: copy
+   `docs/workflow/coordinator-ops.md`; merge `coordinator.md`, `integrator-mistakes.md`, `lane-mistakes.md`,
+   `tools/work/lane.py` with `tests/test_lane.py`; then `python3 -I -X utf8 tools/work/roles.py gen`. Check:
+   `python3 -I -X utf8 tools/work/check-docs.py` passes.
 __. Team: **take these together:** `tools/work/coord-beat.py`, `beat_lines.py` and `beat_waits.py` (new) and
     `tools/work/tests/test_coord_beat.py` (new); the new `coord-beat.py` imports both, so it alone fails with
     `ImportError`. All setups: merge `tools/work/order.py`, `role_gate.py` and their tests, the helper lines of
