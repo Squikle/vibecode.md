@@ -478,13 +478,18 @@ class Cli(unittest.TestCase):
         self.assertTrue(rc == 1 and f"no .opencode/agents/{role}.md" in out and "fix: " in out, out)
 
     def test_check_fails_on_a_spawned_role_the_registry_lacks(self):
-        """A doc that spawns `a <role> (`{{M_*}}`)` names a role: one missing from the registry runs unguarded."""
+        """A doc that spawns `a <role> (`<its model>`)` names a role: one missing from the registry runs unguarded.
+        Both shapes, built at run time (deploy.py would fill a literal marker here): the template's unfilled
+        `M_INTEG` marker and a model the registry holds, as a deployed doc has it."""
         self.assertEqual(self.roles("check")[0], 0)
+        model = next(iter(json.loads(Path(self.reg).read_text(encoding="utf-8"))["roles"].values()))["model"]
         doc = self.tree / "docs" / "workflow" / "x.md"
-        doc.write_text("A big question goes to a sculptor (`{{M_INTEG}}`).\n", encoding="utf-8")
+        doc.write_text("A big question goes to a sculptor (`{{" + "M_INTEG}}`).\n"
+                       f"A small one goes to a carver (`{model}`).\n", encoding="utf-8")
         rc, out = self.roles("check")[:2]
         self.assertEqual(rc, 1)
         self.assertIn("a sculptor", out)
+        self.assertIn("a carver", out)
 
     def test_set_regenerates_and_may_answers(self):
         self.assertEqual(self.roles("set", "architect", "model=anthropic/claude-opus-5-5", "effort=max")[0], 0)
