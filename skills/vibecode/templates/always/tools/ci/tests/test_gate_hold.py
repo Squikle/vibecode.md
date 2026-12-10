@@ -18,6 +18,15 @@ ran.write_text((ran.read_text() if ran.exists() else "") + sys.argv[2] + "\\n")
 SHIP = "abcdef12 2026-12-09T10:00:00"
 
 
+def end_ship(path) -> None:
+    """The ship gate's end: its marker gone. an unlink can be refused while the gate reads the file: try again."""
+    while path.exists():
+        try:
+            path.unlink(missing_ok=True)
+        except PermissionError:
+            time.sleep(0.01)
+
+
 class Hold(Base):
     def setUp(self):
         super().setUp()
@@ -123,7 +132,7 @@ class Lane(Hold):
                 gate_hold.deferred = self.deferred  # an earlier subtest's timer never frees this one's marker
                 if free:  # the ship gate ends once the lane's gate has put its part off
                     gate_hold.deferred = lambda *a: self.deferred(*a) and threading.Timer(
-                        0.3, lambda: marker.unlink(missing_ok=True)).start() is None
+                        0.3, end_ship, (marker,)).start() is None
                 config = {**self.config, "wait_minutes": minutes}
                 plan = gate.build_plan(config, self.sha, "main", None, None)
                 result = gate.do_run(config, plan, False, False, "lane")
