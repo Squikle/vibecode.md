@@ -399,6 +399,9 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 24. Team: copy `tools/work/tests/kit_tree.py` (new) with any team test you take from the kit: each imports it for its
    tools folder (`kit_tree.WORK`, `tools/work` in a project), so one taken alone fails with
    `ModuleNotFoundError: No module named 'kit_tree'`.
+25. Merge `docs/workflow/designer.md` (the web, read-only, for references; `no web` when the model has none) and
+    `docs/workflow/product.md` ("For the job": what to read first by the ask's kind). Copy
+    `tools/work/tests/test_role_value.py`; reviewers: `tools/work/tests/test_review_pack.py`.
 
 ## v2.3.0
 
