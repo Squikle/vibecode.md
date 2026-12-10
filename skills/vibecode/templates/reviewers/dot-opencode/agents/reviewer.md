@@ -70,14 +70,14 @@ permissions:
   - {action: "shell", resource: "git -C * rebase", effect: deny}
   - {action: "shell", resource: "* git -C * rebase *", effect: deny}
   - {action: "shell", resource: "* git -C * rebase", effect: deny}
-  - {action: "shell", resource: "git checkout -- *", effect: deny}
-  - {action: "shell", resource: "git checkout --", effect: deny}
-  - {action: "shell", resource: "* git checkout -- *", effect: deny}
-  - {action: "shell", resource: "* git checkout --", effect: deny}
-  - {action: "shell", resource: "git -C * checkout -- *", effect: deny}
-  - {action: "shell", resource: "git -C * checkout --", effect: deny}
-  - {action: "shell", resource: "* git -C * checkout -- *", effect: deny}
-  - {action: "shell", resource: "* git -C * checkout --", effect: deny}
+  - {action: "shell", resource: "git checkout *", effect: deny}
+  - {action: "shell", resource: "git checkout", effect: deny}
+  - {action: "shell", resource: "* git checkout *", effect: deny}
+  - {action: "shell", resource: "* git checkout", effect: deny}
+  - {action: "shell", resource: "git -C * checkout *", effect: deny}
+  - {action: "shell", resource: "git -C * checkout", effect: deny}
+  - {action: "shell", resource: "* git -C * checkout *", effect: deny}
+  - {action: "shell", resource: "* git -C * checkout", effect: deny}
   - {action: "shell", resource: "git restore *", effect: deny}
   - {action: "shell", resource: "git restore", effect: deny}
   - {action: "shell", resource: "* git restore *", effect: deny}
@@ -102,30 +102,6 @@ permissions:
   - {action: "shell", resource: "git -C * clean", effect: deny}
   - {action: "shell", resource: "* git -C * clean *", effect: deny}
   - {action: "shell", resource: "* git -C * clean", effect: deny}
-  - {action: "shell", resource: "git checkout . *", effect: deny}
-  - {action: "shell", resource: "git checkout .", effect: deny}
-  - {action: "shell", resource: "* git checkout . *", effect: deny}
-  - {action: "shell", resource: "* git checkout .", effect: deny}
-  - {action: "shell", resource: "git -C * checkout . *", effect: deny}
-  - {action: "shell", resource: "git -C * checkout .", effect: deny}
-  - {action: "shell", resource: "* git -C * checkout . *", effect: deny}
-  - {action: "shell", resource: "* git -C * checkout .", effect: deny}
-  - {action: "shell", resource: "git checkout * -- *", effect: deny}
-  - {action: "shell", resource: "git checkout * --", effect: deny}
-  - {action: "shell", resource: "* git checkout * -- *", effect: deny}
-  - {action: "shell", resource: "* git checkout * --", effect: deny}
-  - {action: "shell", resource: "git -C * checkout * -- *", effect: deny}
-  - {action: "shell", resource: "git -C * checkout * --", effect: deny}
-  - {action: "shell", resource: "* git -C * checkout * -- *", effect: deny}
-  - {action: "shell", resource: "* git -C * checkout * --", effect: deny}
-  - {action: "shell", resource: "git checkout -f *", effect: deny}
-  - {action: "shell", resource: "git checkout -f", effect: deny}
-  - {action: "shell", resource: "* git checkout -f *", effect: deny}
-  - {action: "shell", resource: "* git checkout -f", effect: deny}
-  - {action: "shell", resource: "git -C * checkout -f *", effect: deny}
-  - {action: "shell", resource: "git -C * checkout -f", effect: deny}
-  - {action: "shell", resource: "* git -C * checkout -f *", effect: deny}
-  - {action: "shell", resource: "* git -C * checkout -f", effect: deny}
   - {action: "shell", resource: "git switch -f *", effect: deny}
   - {action: "shell", resource: "git switch -f", effect: deny}
   - {action: "shell", resource: "* git switch -f *", effect: deny}
