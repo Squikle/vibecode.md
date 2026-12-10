@@ -14,6 +14,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import test_deploy  # noqa: E402  (its scratch `deploy()` and the biggest deploy's names; scripts/tests is on the path)
+
 SKILL = Path(__file__).resolve().parents[1].parent
 FIRST = "Add a tip calculator page: bill, tip percent, split between people."
 
@@ -68,9 +70,10 @@ class FirstMessage(unittest.TestCase):
 
     def test_each_start_step_that_runs_a_script_names_its_interpreter(self):
         """A `.py` has no exec bit and no shebang: a bare `tools/work/x.py` does not run as written, and a cheap model
-        copies the command it sees (kit-owner-profile r1, finding 1). The one known exception: team's line, as the
-        deployed coordinator.md has under 8 B left at its 12 KB cap until kit-trial-fixes be6df62 merges; that merge
-        writes `python3 -I -X utf8 ` into the line and deletes the exception."""
+        copies the command it sees (kit-owner-profile r1, finding 1). The one known exception: team's line, while the
+        deployed coordinator.md has no room for the interpreter under its cap (`check-docs.py` `FILE_KB`). The
+        exception's end is checked: once a fleet deploy (the biggest) has the room, this goes red until the line names
+        the interpreter and `known["team"]` is emptied (kit-owner-profile r2, finding 1)."""
         known = {"solo": [], "team": ["tools/work/owner_profile.py sync"]}
         for setup in ("solo", "team"):
             text = (SKILL / f"templates/{setup}/docs/workflow/coordinator.md").read_text(encoding="utf-8")
@@ -78,7 +81,19 @@ class FirstMessage(unittest.TestCase):
             spans = re.findall(r"`([^`\n]+)`", start)
             with self.subTest(setup=setup):
                 self.assertTrue(any(".py" in s for s in spans), "the start runs no script: the section moved?")
-                self.assertEqual([s for s in spans if re.match(r"[\w./-]+\.py(\s|$)", s)], known[setup])
+                bare = [s for s in spans if re.search(r"(^|[;&|]\s*)[\w./-]+\.py(\s|$)", s)]  # also after `cd x &&`
+                self.assertEqual(bare, known[setup])
+        if known["team"]:
+            names = test_deploy.DeployedDocsFit.NAMES
+            got = test_deploy.deploy(lambda p: ((p / "docs/workflow/coordinator.md").stat().st_size, int(re.search(
+                r'"docs/workflow/coordinator\.md": (\d+)', (p / "tools/work/check-docs.py").read_text(
+                    encoding="utf-8"))[1])), SCALE="fleet", REVIEWERS="all", TESTS="perf", REMOTE=True,
+                REMOTE_HOST="mac", VAULT=True, **names)
+            self.assertIsInstance(got[1], int, got)  # else the deploy's (rc, output)
+            size, kb = got
+            self.assertGreater(size + len(b"python3 -I -X utf8 "), kb * 1024,
+                               f"the room is there now ({size} B of {kb} KB): write `python3 -I -X utf8 ` into team's "
+                               f"`{known['team'][0]}` line and empty known['team']")
 
     def test_no_coordinator_agent_writes_code_or_deletes_a_folder(self):
         """A live run (2026-12-09): the global coordinator set the kit up, wrote the app itself, then ran
