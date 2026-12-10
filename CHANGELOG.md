@@ -345,9 +345,11 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
     for it. Check: `python3 -I -X utf8 tools/work/alive.py` prints `OK hh:mm`.
 __. An existing project with an empty gate: put its test command into `unit`'s `cmd` in `tools/ci/ci.json` and
    its lint or compile check into `types`' (drop `unit`'s `junit` when the command writes no JUnit file); a
-   `bootstrap` row not started yet: replace it by the gate's commands, or remove it once they run.
+   `bootstrap` row not started yet: replace it by the gate's commands, or remove it once they run. Merge
+   `tools/ci/README.md`: a part with no `junit` never goes into `tools/ci/known-reds.json`.
 __. Merge the "never write code" and "A refused edit" lines of `docs/workflow/coordinator-core.md` (solo, team), then
-   `python3 -I -X utf8 tools/work/roles.py gen` (it appends the core to the coordinator agent).
+   `python3 -I -X utf8 tools/work/roles.py gen` (it appends the core to the coordinator agent). The global
+   coordinator's same line comes with `deploy.py --global --force` (step 7).
 
 ## v2.3.0
 
