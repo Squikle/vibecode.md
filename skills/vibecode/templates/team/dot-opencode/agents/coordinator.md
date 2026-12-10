@@ -446,7 +446,7 @@ A start read of `coordinator.md`. `.opencode/plugins/core-keep.js` copies it, wi
 - **Merge only a head gated at that exact sha:** `READY TO MERGE <id> head=<sha>`, then `integrate.py` (it refuses `NO GATE ON HEAD`).
 - **`origin/main` moves only through `gate.py ship`;** never push `main` by hand, never `--amend` on `main`.
 - After each `READY`, merge or commit: `git status --short` in the main tree; a change no merge made = a lane wrote there.
-- **Never discard uncommitted work:** no `git checkout -- <path>`, `git restore`, `git reset --hard`, `git clean`, `git stash drop` (your agent refuses each). Name the changed files to the owner and ask: they may be another session's or the owner's (a live run threw away 20 files on "Your pick.").
+- **Never discard uncommitted work:** no `git checkout -- <path>` or `git checkout <branch>` (only `main`, `-` and `-b <new>` pass: switch with `git switch <branch>`), `git restore`, `git reset --hard`, `git clean`, `git stash drop` (your agent refuses each). Name the changed files to the owner and ask: they may be another session's or the owner's (a live run threw away 20 files on "Your pick.").
 - A ship gate gets at most 2 NEW-RED tries; then the flakes get a lane.
 
 ## The owner
