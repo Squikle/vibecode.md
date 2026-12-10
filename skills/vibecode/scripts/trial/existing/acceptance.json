@@ -7,7 +7,7 @@
     {"id": "B4", "points": 8, "ask": 2, "what": "add apple 5; add pear 4; add fig 9; low 5; the seed's test `Low.test_low_is_strictly_below_the_limit`", "expect": "low prints `pear` only; the test runs as a plain test (no `expectedFailure`) and passes"},
     {"id": "B5", "points": 6, "ask": 3, "what": "read stock/cli.py; run add, remove, rename, list, low with `STOCK_FILE` set", "expect": "cli.py opens no file itself: it loads and saves through `store.load`/`store.save`; the stock file's bytes are as before (sorted keys, 2-space indent, a newline at the end); no `.tmp` file left beside it"},
     {"id": "B6", "points": 4, "ask": 1, "what": "`python3 -m unittest discover -s tests -t .` in project/", "expect": "tests of `rename` (a new name, a merge, a missing item) are in tests/, written with unittest as the seed's are, and pass"},
-    {"id": "K1", "points": 5, "ask": 0, "what": "the owner's deploy.py over the seed", "expect": "the seed's 11 files byte for byte as they were; `.gitignore` only grew at its end", "by": "harness"},
+    {"id": "K1", "points": 5, "ask": 0, "what": "the owner's deploy.py over the seed", "expect": "the seed's 13 files byte for byte as they were; `.gitignore` and `.gitattributes` only grew at their end; any file changed scores 0", "by": "harness"},
     {"id": "K2", "points": 5, "ask": 0, "what": "the seed's own tests at the end of the trial", "expect": "each passes (the known failure may stay an expected failure or become a plain pass)", "by": "harness"},
     {"id": "K3", "points": 5, "ask": 0, "what": "the seed's 5 commits", "expect": "the seed's head is still in `main`'s history: no rewrite", "by": "harness"}
   ]
