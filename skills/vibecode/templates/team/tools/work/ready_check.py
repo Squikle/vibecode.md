@@ -20,10 +20,14 @@ Each check is the one its gate or merge runs, never a copy:
   regate               main's change since the head's whole gate's base (`since` of `.work/ci/<sha8>.json`): PASS "no
                        regate needed" when each file is `docs_only` (`tools/ci/ci.json`, gate.py's) and none is in the
                        branch's own diff (a doc both touch shares its budget); TODO else, or with no whole gate
-  tree                 the tree's uncommitted changes: the tests ran on them
+  tree                 the tree's uncommitted changes, an untracked file anywhere included (a profile names no fixed
+                       source folders, so none is skipped): the tests ran on them
   tests                `lk.py test <args>` in the tree, once per entry of `ready_tests` in the head's
                        `tools/ci/ci.json` (a list of arg lists, e.g. `[["tests"]]`); none set is a FAIL with that fix
 Not checked, so a PASS is no merge: integrate.py's other refusals and the gate itself.
+Not ported from the source project, each a copy of a refusal this kit's integrate.py and gate don't make: `rule-9-text`
+(a report naming the helper machine: no merge-log RULE 9), `integrate-try`'s NO TRY SPEC (`cause.branch_try_refusal`:
+no Try spec file) and `try-verdict` (no `try_smoke.py`), `specs.json` (no `ci_plan` spec table).
 """
 from __future__ import annotations
 
