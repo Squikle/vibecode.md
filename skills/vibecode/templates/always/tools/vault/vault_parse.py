@@ -5,6 +5,11 @@ import re
 from vault_text import STATE, cells, clip, ids, one_line, sections
 
 PLAIN_HEAD = ["#", "Feature", "Batches", "Left", "State", "Lands"]
+PLAIN = "The plain view"                         # ROADMAP's features table sits under this heading, when it has one
+SEPARATOR = set("|-: ")
+# BACKLOG's columns past `#` and `Batch` -> the row's key: this kit's `What`, `Waits on`; an older `Area`, `Waits for`
+BACKLOG_COLS = {"Area": "area", "What": "what", "Status": "status_text", "Waits on": "waits_text",
+                "Waits for": "waits_text", "Same files as": "same", "Spec": "spec"}
 THEMES = "docs/roadmap-themes.md"                 # ROADMAP's theme tables, when a project moves them out of ROADMAP
 PARKED = ("held", "postponed", "optional", "nice to have")
 REJECTED = "Rejected, do not try again"          # DECISIONS' table of options not numbered
@@ -15,7 +20,7 @@ GATE = re.compile(r"\b(?:ready (?:after|once)|not started before|waits? (?:for|w
 PROSE = re.compile(r"^\*\*(?:On the board|Nothing visible|Under the hood)[^*]*:\*\* `([\w-]+)`(?: \([^)]*\))?: (.+)")
 # An old-shape merge's cause, after its table or line: `- **From** `<id>`: <refs>`
 OLD_FROM = re.compile(r"^- \*\*From\*\* `([\w-]+)`: (.+)$", re.M)
-ENTRY = re.compile(r"^### (\d{4}-\d\d-\d\d) (\d\d:\d\d) · ([\w-]+) · (\w+)\n((?:- .*\n?)*)", re.M)
+ENTRY = re.compile(r"^### (\d{4}-\d\d-\d\d) (\d\d:\d\d) · ([\w-]+) · (\w+)\n\n?((?:- .*\n?)*)", re.M)
 
 
 # A spec's Try: ONE line `**Try:** <one clause>` (`docs/PLANNING.md` section 4); `-` or a dash is none
@@ -35,17 +40,35 @@ def spec_try(text):
     return one_line(got[0]) if len(got) == 1 and got[0] not in NO_TRY else ""
 
 
-def backlog(text, miss):
-    rows = {}
-    for l in text.splitlines():
-        if not l.startswith("|") or l.startswith("| # |") or set(l) <= set("|-: "):
+def table_rows(text):
+    """Each table row but separators: (its header's cells or None, its cells, the line, its 0-based line number); a
+    header is the row a `|---|` line follows."""
+    lines, head = text.splitlines(), None
+    for n, l in enumerate(lines):
+        if not l.startswith("|"):
+            head = None
             continue
-        c = cells(l)
-        m = re.match(r"`([\w-]+)`\s*(.*)", c[1]) if len(c) == 6 and c[0].isdigit() else None
+        if set(l) <= SEPARATOR:
+            continue
+        if n + 1 < len(lines) and lines[n + 1].startswith("|") and set(lines[n + 1]) <= SEPARATOR:
+            head = cells(l)
+            continue
+        yield head, cells(l), l, n
+
+
+def backlog(text, miss):
+    """BACKLOG's rows by its header (`BACKLOG_COLS`): `#` and `Batch` first, the rest by name, so this kit's 7 columns
+    and an older 6 read alike. A row off its header (cells, number or `id`) is a miss."""
+    rows = {}
+    for head, c, l, _ in table_rows(text):
+        r = dict(zip(head, c)) if head and head[:2] == ["#", "Batch"] and len(c) == len(head) else {}
+        m = re.match(r"`([\w-]+)`\s*(.*)", r["Batch"]) if r and c[0].isdigit() else None
         if not m:
             miss(f"BACKLOG row: {l[:70]}")
             continue
-        rows[m.group(1)] = {"order": int(c[0]), "title": m.group(2), "area": c[2], "status_text": c[3], "waits_text": c[4], "src": l}
+        got = dict.fromkeys(BACKLOG_COLS.values(), "")
+        got.update({k: r[col] for col, k in BACKLOG_COLS.items() if col in r})
+        rows[m.group(1)] = {"order": int(c[0]), "title": m.group(2), **got, "src": l}
     return rows
 
 
@@ -78,38 +101,62 @@ def all_themes(text, miss):
 
 
 def decisions(text, miss):
-    """DECISIONS' numbered rows `| n | text | binds |`, each with its section and its 1-based line; another row
-    (not a header, not the rejected table) is a miss."""
+    """DECISIONS' numbered rows, each with its section and its 1-based line: `| n | text | binds |`, or by a header
+    `| # | Decision | ... |` its other columns (this kit's `Why`, `Where`) as `more` [(column, cell)]; another row (not
+    a header, not the rejected table, not a lane's `DNEW-` or `NEW`: its merge numbers it) or one with more cells than
+    its header is a miss; one short only of trailing cells reads them empty (an older project's rows with no `Binds`
+    cell, as its own builder reads them)."""
     out = []
-    for head, start, body in sections(text):
-        for k, l in enumerate(body.splitlines()):
-            c = cells(l) if l.startswith("|") and not set(l) <= set("|-: ") else []
-            if not c or c[0] == "#" or head == REJECTED or DNEW.fullmatch(c[0]):
+    for area, start, body in sections(text):
+        for head, c, l, k in table_rows(body):
+            named = head is not None and head[:2] == ["#", "Decision"]
+            if c[0] == "#" or area == REJECTED:
+                continue
+            if named and len(c) > len(head):
+                miss(f"docs/DECISIONS.md:{start + k + 1}: {len(c)} cells, the header has {len(head)}")
+                continue
+            if DNEW.fullmatch(c[0]) or c[0] == "NEW":
                 continue
             if len(c) < 2 or not c[0].isdigit():
                 miss(f"DECISIONS row: {l[:70]}")
                 continue
-            out.append({"n": int(c[0]), "area": head, "text": c[1], "binds": c[2] if len(c) > 2 else "", "line": start + k + 1, "src": l})
+            r = dict(zip(head, c + [""] * (len(head) - len(c)))) if named else {"Binds": c[2] if len(c) > 2 else ""}
+            more = [(h, v) for h, v in r.items() if h not in ("#", "Decision", "Binds")]
+            out.append({"n": int(c[0]), "area": area, "text": c[1], "binds": r.get("Binds", ""), "more": more,
+                        "line": start + k + 1, "src": l})
     return out
 
 
-QUESTION_KINDS = {"Known red tests": "red", "Follow-ups": "follow-up", "Small questions and the choices taken": "choice"}
+# QUESTIONS' sections, by the start of their heading -> the entry kind: this kit's two tables, an older doc's three
+QUESTION_SHAPES = ({"Open questions": "choice", "Known red and flaky tests": "red"},
+                   {"Known red tests": "red", "Follow-ups": "follow-up", "Small questions and the choices taken": "choice"})
+QUESTION_KINDS = {k: v for shape in QUESTION_SHAPES for k, v in shape.items()}
 
 
 def questions(text, miss):
-    """QUESTIONS' entries by section: a bullet with its indented lines, a red's table row or bold line."""
-    secs, out = {h: b for h, _, b in sections(text) if h}, []
-    for head, kind in QUESTION_KINDS.items():
-        if head not in secs:
-            miss(f"QUESTIONS: no section '{head}'")
+    """QUESTIONS' entries by section: a bullet with its indented lines, a table row (`by`: its `Asked by` cell) or a
+    red's bold line. The shape is the one whose sections the doc holds (this kit's when it holds none); a missing
+    section of it is a miss."""
+    secs, out = {h: (h, b) for h, _, b in sections(text) if h}, []
+    find = lambda start: next((v for h, v in secs.items() if h.startswith(start)), None)
+    shape = next((s for s in QUESTION_SHAPES if any(find(k) for k in s)), None)
+    if shape is None:
+        miss("QUESTIONS: no section " + " or ".join(f"'{k}'" for s in QUESTION_SHAPES for k in s))
+        return out
+    for start, kind in shape.items():
+        if find(start) is None:
+            miss(f"QUESTIONS: no section '{start}'")
             continue
-        area, ent = None, []
-        for l in secs[head].splitlines():
-            c = cells(l) if l.startswith("| ") else []
+        head, body = find(start)
+        area, ent, rows = None, [], {n: (h, c) for h, c, _, n in table_rows(body)}
+        for n, l in enumerate(body.splitlines()):
+            h, c = rows.get(n, (None, []))
             if l.startswith("### "):
                 area = l[4:].strip()
-            elif l.startswith("- ") or (kind == "red" and (l.startswith("**") or (c and c[0] != "Test" and not set(l) <= set("|- ")))):
-                ent.append({"kind": kind, "area": area, "head": head, "text": " · ".join(c) if c else l, "raw": l, "row": c})
+            elif l.startswith("- ") or c or (kind == "red" and l.startswith("**")):
+                by = dict(zip(h, c)).get("Asked by", "") if h and len(h) == len(c) else ""
+                ent.append({"kind": kind, "area": area, "head": head, "text": " · ".join(c) if c else l, "raw": l,
+                            "row": c, "by": by})
             elif ent and l.startswith((" ", "\t")) and l.strip():
                 ent[-1]["raw"] += "\n" + l
         out += [{**e, "source": f"docs/QUESTIONS.md#{e['area'] or head}"} for e in ent]
@@ -124,7 +171,7 @@ def old_shape(need, text, orders, miss):
             "feats": [{**f, "source": "docs/ROADMAP.md#The plain view"}
                       for f in plain_view(text.get("docs/ROADMAP.md", ""), [list(rows)] + orders, miss)],
             "decisions": [{**d, "source": f"docs/DECISIONS.md#{d['area']}"} for d in decisions(need("docs/DECISIONS.md"), miss)],
-            "questions": questions(text.get("docs/QUESTIONS.md", ""), miss)}
+            "questions": questions(text["docs/QUESTIONS.md"], miss) if "docs/QUESTIONS.md" in text else []}
 
 
 def span(a, b, orders):
@@ -165,8 +212,9 @@ def plain_view(text, orders, miss):
     """ROADMAP's first table `| # | Feature | Batches | Left | State | Lands |`: one feature per row."""
     lines, feats = text.splitlines(), []
     at = next((n for n, l in enumerate(lines) if l.startswith("| ") and cells(l) == PLAIN_HEAD), None)
-    if at is None:
-        miss("ROADMAP: no plain view table")
+    if at is None:                               # a ROADMAP of themes alone (this kit's) has no features
+        if any(h == PLAIN for h, _, _ in sections(text)):
+            miss("ROADMAP: no plain view table")
         return feats
     for l in lines[at + 2:]:
         if not l.startswith("|"):
@@ -193,15 +241,15 @@ def _add(merged, bid, **kv):
 def merges(text, miss):
     """MERGES: the new `### date time · id · sha` entries, the old `### Since` tables of what merged, the `Built` tables.
     Returns (entries, merged id -> {what, try, date, theme, sha, from}, the Built tables' id orders)."""
-    entries, merged, orders = [], {}, []
+    entries, merged, orders, text = [], {}, [], text.replace("\r\n", "\n")     # a file written with CRLF reads alike
     for m in ENTRY.finditer(text):
         date, tm, bid, sha, body = m.groups()
         f = dict(re.findall(r"- \*\*(\w+):\*\* (.*)", body))
         entries.append({"date": date, "time": tm, "batch": bid, "sha": sha, "f": f, "src": m.group(0)})
         _add(merged, bid, what=f.get("What", ""), date=f"{date}T{tm}", sha=sha, version=f.get("Version"), **{"try": f.get("Try", ""), "from": f.get("From")})
-    for h in re.findall(r"^### \d{4}-\d\d-\d\d .*$", text, re.M):
-        if not re.match(r"### \S+ \d\d:\d\d · [\w-]+ · \w+$", h):
-            miss(f"MERGES header: {h[:70]}")
+    for m in re.finditer(r"^### \d{4}-\d\d-\d\d .*$", text, re.M):
+        if not re.match(r"### \S+ \d\d:\d\d · [\w-]+ · \w+$", m.group(0)):
+            miss(f"docs/MERGES.md:{text.count(chr(10), 0, m.start()) + 1}: not `### date time · id · sha`: {m.group(0)[:70]}")
     top = head = kind = None
     table, lines = [], text.splitlines()
     for n, l in enumerate(lines):
@@ -278,13 +326,13 @@ def label(bid, row, theme, done, open_ids):
         return "Parked", []
     if "needs grooming" in low or low.startswith("research") or (not row and mark == "grooming"):
         return "1 Needs planning", []
-    if low.startswith("ready") or (not row and mark in ("ready", "owner")):
+    if low.startswith(("ready", "starts with")) or (not row and mark in ("ready", "owner")):  # a spec's "starts with a spike"
         w = waits(row, open_ids) if row else ([clip(re.sub(r"^\W+", "", theme["mark_text"]) or OWNER, 50)] if mark == "owner" else [])
         return ("2 Planned, waits" if w else "3 Planned, can start"), w
     return None, []
 
 
-LABELLED = ("a status starting `merged`, `ready` or `research`, or holding `needs grooming`, "
+LABELLED = ("a status starting `merged`, `ready`, `starts with` or `research`, or holding `needs grooming`, "
             + ", ".join(f"`{p}`" for p in PARKED) + "; or a ROADMAP mark")
 
 

@@ -13,7 +13,7 @@ from vault_links import dangling  # noqa: E402
 
 FILES = {
     "AGENTS.md": "# Agents\n\nRead [[docs/HANDOVER]] first.\n",
-    "docs/BACKLOG.md": "# Backlog\n\n| # | Batch | Status | What |\n|---|---|---|---|\n| 1 | `alpha` The first | open | a thing |\n",
+    "docs/BACKLOG.md": "# Backlog\n\n| # | Batch | Status | What |\n|---|---|---|---|\n| 1 | `alpha` The first | ready | a thing |\n",
     "docs/MERGES.md": "# Merges\n\n### 2026-01-02 10:00 · alpha · 185a7f18\n\n- **What:** a thing\n",
     "docs/HANDOVER.md": "# Handover\n\n## 3. The loop\n\nSee [[AGENTS]].\n",
     "docs/specs/alpha.md": "# alpha\n\nThe first spec.\n",
