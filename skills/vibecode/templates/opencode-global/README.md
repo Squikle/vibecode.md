@@ -119,7 +119,10 @@ A third-party command rewriter (its own license; not vendored here). Install the
 
 ## reply-style
 
-`reply-style.md` is a global `AGENTS.md`: how every session replies to you, in any project. `--global` never copies
+`reply-style.md` is a global `AGENTS.md`: how every session replies to you, in any project. It is a deployed project's
+`docs/workflow/owner-profile.md` without its 2 fallback lines (`test_owner_profile.py` holds them equal). A project
+loads that profile by itself on a machine whose global rules lack it (`tools/work/owner_profile.py sync`, run by
+`deploy.py`, `deploy.py upgrade --apply` and the coordinator's start). `--global` never copies
 it, and nothing writes over an `AGENTS.md` you have. With none in your OpenCode config folder, copy it there (from
 the kit's folder):
 
