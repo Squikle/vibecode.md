@@ -402,6 +402,10 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 25. Merge `docs/workflow/designer.md` (the web, read-only, for references; `no web` when the model has none) and
     `docs/workflow/product.md` ("For the job": what to read first by the ask's kind). Copy
     `tools/work/tests/test_role_value.py`; reviewers: `tools/work/tests/test_review_pack.py`.
+26. Team: copy `tools/work/tests/kit_tree.py` again (in the kit's tree it now sweeps the `kit-team-*` temp copies a
+    killed run left, once older than 6 h; in a project it changes nothing). Check:
+    `python3 -I -c "import sys; sys.path.insert(0, 'tools/work/tests'); import kit_tree; print(kit_tree.STALE_S)"`
+    prints `21600`.
 
 ## v2.3.0
 
