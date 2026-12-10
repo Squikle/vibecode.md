@@ -88,7 +88,7 @@ class Flow(Repo):
 
     def test_each_verb_reaches_its_code_and_a_usage_error_exits_2(self):
         """One case per verb: the usage text says which code read the arguments (its own module's for `prompt
-        ses_...`, `sessions`, `prune`, `backlog-stale`)."""
+        ses_...`, `sessions`, `prune`, `backlog-stale`, `ready-check`)."""
         old = Path.cwd()
         os.chdir(self.tree)
         try:
@@ -97,6 +97,7 @@ class Flow(Repo):
                                "flow.py prompt lane|"), (["prompt", "ses_x", "--warm"], "flow.py prompt <ses_id>"),
                                (["broadcast"], "flow.py broadcast"), (["sessions", "--bogus"], "flow.py sessions"),
                                (["prune", "--bogus"], "flow.py prune"), (["backlog-stale", "--days", "x"], "--days"),
+                               (["ready-check", "--bogus"], "flow.py ready-check"),
                                (["nonsense"], "replayable routines")):
                 with self.subTest(argv=argv):
                     err = io.StringIO()
