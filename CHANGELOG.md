@@ -44,9 +44,20 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 - **jobs.py:** its own `<prefix>jobs` session, create-before-delete sync, one first run per new job, alert pins and
   pushes (`"push": false`: pin only), and the `flow-mine` job.
 - **kmap:** history anchors, header paths, built H1 ids, and `recall` over files that still exist.
+- **The vault's builder, split and grown** (`kit-port-vault-2`). `vault_build.py` builds the notes, now with one
+  note per feature (ROADMAP's plain view) and a doc over 50 KB split by its `## ` headings; `vault_views.py` writes
+  the views at the vault's root (`Features.base` new; `Batches.base` gains Merged + preview and By feature), the hub,
+  `Docs.md`, `Graph.md`, and the date properties' type in `.obsidian/types.json` once. `vault_parse.py` reads
+  BACKLOG, DECISIONS and QUESTIONS by their header rows, this kit's shapes and an older project's. `vaultify.py` is
+  the CLI. Tests: `test_vault_build.py` (9 cases).
 
 ### Changed or broken
 
+- **Vault notes moved** (`kit-port-vault-2`): a spec is its batch's note (`batches/<id>.md`, the spec below the row's
+  facts), no longer `docs/specs/<id>.md`; the next build deletes the old copies (one you edited is a conflict, kept).
+  A batch's status comes from the template's BACKLOG statuses (`ready`, `needs grooming`, `merged <date>`, ...): a
+  row whose status fits none is a miss. The hub is Now, then Next up beside the merged batches. A property whose
+  name YAML 1.1 reads as a boolean (`n`, `no`, `on`) is written quoted.
 - **The doc readers moved** from `tools/kmap/kmap_parse.py` to `tools/vault/vault_parse.py` and `vault_text.py`
   (kmap, the vault and `cause.py` share them). `deploy.py` ships the two with the vault off. `cause.py` imports
   `spec_try` on first use; without `vault_parse.py` it prints one line naming the fix and reads the report's Try only.

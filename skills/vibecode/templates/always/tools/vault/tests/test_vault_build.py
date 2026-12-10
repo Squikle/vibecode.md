@@ -20,7 +20,7 @@ FILES = {
         "# Backlog\n\n| # | Batch | What | Status | Waits on | Same files as | Spec |\n|---|---|---|---|---|---|---|\n"
         "| 1 | `alpha` Alpha does a thing | a tour | ready | nothing | - | `docs/specs/alpha.md` |\n"
         "| 2 | `beta` Beta, later | the later part | needs grooming | `alpha` | - | `docs/specs/beta.md` |\n"
-        "| 3 | `conn-1` Connectors: the blocks | blocks | ready | - | - | - |\n"
+        "| 3 | `conn-1` Connectors: the blocks | blocks | starts with a spike | - | - | - |\n"
         "| 4 | `conn-2` Connectors: sign-in | sign-in | ready | `conn-1` | - | - |\n"
         "| 5 | `held` A held row | later | postponed (your call) | - | - | - |\n"
         "| 6 | `build` A row being built | it | ready | - | - | - |\n"

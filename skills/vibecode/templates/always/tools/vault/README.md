@@ -1,8 +1,8 @@
 # The vault: the docs as an Obsidian vault
 
 `vaultify.py` turns the docs of a git revision and the project's append-only logs into a vault: `docs/**` mirrored, one
-note per batch, decision, open question, known red, merge and **log line**, table views over them (`*.base`), and the
-hub `index.md`. Zero LLM, stdlib only, Windows and macOS. Open `<main tree>/.work/vault` (git-ignored) in Obsidian as a
+note per batch (its spec inside), feature, decision, open question, known red, merge and **log line**
+(`vault_build.py`), table views over them (`*.base`), the hub `index.md`, `Docs.md` and `Graph.md` (`vault_views.py`). Zero LLM, stdlib only, Windows and macOS. Open `<main tree>/.work/vault` (git-ignored) in Obsidian as a
 vault (the views need Obsidian 1.9+). **On by default:** `deploy.py` installs the hook below; a project that never
 wants it deploys with `--no-vault` or deletes `tools/vault/` (the ship step then prints `vault=skip`, integrate skips
 its vault check).
@@ -57,8 +57,11 @@ bytes. `--rev` defaults to local `main`, else `origin/main` (the gate's base rul
 
 ## Views: tables over the notes
 
-`Batches.base`, `Merges.base`, `Decisions.base`, `Questions.base` and `Logs.base` (views: Newest, By type, By day, Reds
-by test, Flaky by test) filter, group and sort the notes by their properties; the hub links them. A view is a file
+`Batches.base` (Next up, By status, Merged + preview, By feature), `Features.base`, `Merges.base`, `Decisions.base`
+(By area, Not confirmed), `Questions.base` (By kind, For the owner, Newest) and `Logs.base` (Newest, By type, By day,
+Reds by test, Flaky by test) filter, group and sort the notes by their properties; the hub embeds Next up beside the
+merged batches and links every view. `Docs.md` lists every mirrored doc; `Graph.md` gives the graph's filter and colour
+groups to paste into Settings -> Graph. A view is a file
 like any note: edit it, add views, and the next build merges its own changes into yours (below). A `.base` file you
 make yourself is never touched. Without Obsidian 1.9, the Dataview plugin reads the same properties:
 
@@ -167,8 +170,10 @@ python3 -I -X utf8 tools/vault/hook.py remove     # ours out, a chained one back
 
 ## Obsidian open during a build
 
-The build writes `.obsidian/snippets/wide-notes.css` (notes 30% wider, tables full width) once, enabled in
-`appearance.json` in that run only: a snippet you turn off stays off, a file there is never rewritten. Obsidian keeps
+The build writes `.obsidian/types.json` once per date key (`merged`, `created`, `updated`, `date` as datetime; a type
+you set later stays yours) and `.obsidian/snippets/wide-notes.css` (notes 30% wider, tables full width, the hub's two
+columns) once, enabled in `appearance.json` in that run only: a snippet you turn off stays off, a file there is never
+rewritten (one without the hub's columns gets them once as `vault-hub.css`). Obsidian keeps
 its settings in memory and writes them back when it closes, over a new file. So when a build changed `.obsidian/*`
 while Obsidian has this vault open (`vault_app.py`), it reloads the app **without saving** (`app:reload`) after its
 last write, through the Obsidian CLI (1.12.7+ installer; on once in Settings -> General -> Command line interface:

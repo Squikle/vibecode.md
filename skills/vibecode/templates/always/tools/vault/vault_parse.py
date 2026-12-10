@@ -103,16 +103,22 @@ def all_themes(text, miss):
 def decisions(text, miss):
     """DECISIONS' numbered rows, each with its section and its 1-based line: `| n | text | binds |`, or by a header
     `| # | Decision | ... |` its other columns (this kit's `Why`, `Where`) as `more` [(column, cell)]; another row (not
-    a header, not the rejected table, not a lane's `DNEW-`) is a miss."""
+    a header, not the rejected table, not a lane's `DNEW-` or `NEW`: its merge numbers it) or one off its header's cells
+    is a miss."""
     out = []
     for area, start, body in sections(text):
         for head, c, l, k in table_rows(body):
-            if c[0] == "#" or area == REJECTED or DNEW.fullmatch(c[0]):
+            named = head is not None and head[:2] == ["#", "Decision"]
+            if c[0] == "#" or area == REJECTED:
+                continue
+            if named and len(head) != len(c):
+                miss(f"docs/DECISIONS.md:{start + k + 1}: {len(c)} cells, the header has {len(head)}")
+                continue
+            if DNEW.fullmatch(c[0]) or c[0] == "NEW":
                 continue
             if len(c) < 2 or not c[0].isdigit():
                 miss(f"DECISIONS row: {l[:70]}")
                 continue
-            named = head is not None and head[:2] == ["#", "Decision"] and len(head) == len(c)
             r = dict(zip(head, c)) if named else {"Binds": c[2] if len(c) > 2 else ""}
             more = [(h, v) for h, v in r.items() if h not in ("#", "Decision", "Binds")]
             out.append({"n": int(c[0]), "area": area, "text": c[1], "binds": r.get("Binds", ""), "more": more,
@@ -319,13 +325,13 @@ def label(bid, row, theme, done, open_ids):
         return "Parked", []
     if "needs grooming" in low or low.startswith("research") or (not row and mark == "grooming"):
         return "1 Needs planning", []
-    if low.startswith("ready") or (not row and mark in ("ready", "owner")):
+    if low.startswith(("ready", "starts with")) or (not row and mark in ("ready", "owner")):  # a spec's "starts with a spike"
         w = waits(row, open_ids) if row else ([clip(re.sub(r"^\W+", "", theme["mark_text"]) or OWNER, 50)] if mark == "owner" else [])
         return ("2 Planned, waits" if w else "3 Planned, can start"), w
     return None, []
 
 
-LABELLED = ("a status starting `merged`, `ready` or `research`, or holding `needs grooming`, "
+LABELLED = ("a status starting `merged`, `ready`, `starts with` or `research`, or holding `needs grooming`, "
             + ", ".join(f"`{p}`" for p in PARKED) + "; or a ROADMAP mark")
 
 
