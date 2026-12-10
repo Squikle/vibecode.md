@@ -32,18 +32,16 @@ from audit_prompts import check_briefs, check_owner, check_prompts, finding, wor
 XDG = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
 DB = XDG / "opencode" / "opencode.db"
 METRICS = Path(os.environ.get("METRICS_DATA") or XDG / "metrics")
-READ_TOOLS = ("read", "grep", "glob", "webfetch")
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # a scheduled run opens no console window on Windows
 
 # Thresholds (value, seed). seed = the kit's guess, not yet tuned on a week of your own digests: tune each in place.
 LIMITS = {
     "general": (0, True),           # any child spawned as `general`: it carries no role's permissions
     **audit_prompts.LIMITS,         # the messages' checks: spawn prompts, a brief's last line, the owner by number
-    "helper_share": (0.10, True),   # min share of read calls made by `helper` sessions
     "gate_error": (0.05, True),     # max ERROR share of gate runs
     "rounds": (5, True),            # max full (auto) gates of one run to a pass: rounds to green
     "unguarded": (0, True),         # lessons whose guard is missing, none, debt, a to-do or a candidate
-    "kmap_use": (0.5, True),        # min share of spec/row lanes with a kmap query
+    "kmap_use": (0.5, True),        # share of spec/row lanes with a kmap query: printed, never trips
     "main_dirty": (0, False),       # tracked changes in the worktree that has `main` out
 }
 SPEC = re.compile(r"docs/specs/|\brows? \d+|\bspecs?\b", re.I)  # a spawn prompt that starts a lane from a spec or row
@@ -52,6 +50,7 @@ KMAP_CALL = re.compile(r'(?:^|[;&|\n{(])\s*&?\s*["\']?(?:[^\s;"\'\[]*[\\/])?(?:p
                        r'(?:\s+-\w+(?:\s+utf8)?)*\s+["\']?(?:[^\s;"\']*[\\/])?kmap\.py["\']?([^;|\n}]*)', re.I)
 KMAP_OPT = {"--level", "--depth", "--budget", "--role", "--types", "--session", "--cache", "--root"}  # take a value
 KMAP_NOT = {"miss", "check", "build", "stats", "export", "recall", "candidates"}  # kmap.py calls not "what relates"
+HELPER = "The helper's use: `python3 -I -X utf8 tools/work/cost.py`, its `helper` lines."  # no audit check of it
 UNGUARDED = re.compile(r"\s*(none|debt|to-?do|candidate)", re.I)  # the guard itself is only a promise
 
 
@@ -62,18 +61,6 @@ def check_general(children):
     return finding("children as general", f"{len(gen)}/{len(children)}", lim, len(gen) > lim[0],
                    ", ".join(c.get("tag") or c["id"] for c in gen[:5]),
                    "spawn under the agent `roles.py may <role>` names (its `agent:` line)")
-
-
-def check_helper(reads):
-    """reads: {agent: read-tool calls}. Big reads go to the cheap read-only `helper`."""
-    tot = sum(reads.values())
-    hk = reads.get("helper", 0)
-    share = round(hk / tot, 3) if tot else 0.0
-    lim = LIMITS["helper_share"]
-    top = ", ".join(f"{k} {v}" for k, v in sorted(reads.items(), key=lambda kv: -kv[1])[:3])
-    return finding("helper share of reads", share, lim, tot > 0 and share < lim[0],
-                   f"{hk}/{tot} read calls; top: {top}",
-                   "a per-session read counter that nudges a helper past ~300 lines read")
 
 
 def check_gates(gates):
@@ -146,14 +133,15 @@ def kmap_queries(cmd):
 def check_kmap(lanes):
     """lanes: [{'tag', 'agent', 'spec', 'kmap', 'queries'}], every child. A lane that starts from a spec or row maps
     it first (lane-brief "Map first"); kmap's own sessions (`kmap` in the title), helpers, reviewers and integrators
-    (by agent, or a `REV`/`INT` title tag when spawned under another agent) are left out."""
+    (by agent, or a `REV`/`INT` title tag when spawned under another agent) are left out. Printed, never a trip:
+    whether lanes must ask the map is an open call, not a nightly fault."""
     own = [x for x in lanes if not x["kmap"]]
     spec = [x for x in own if x["spec"] and x["agent"] not in ("helper", "reviewer", "integrator")
             and not (x["tag"] or "").upper().startswith(("REV", "INT"))]
     hit = [x for x in spec if x["queries"]]
     lim = LIMITS["kmap_use"]
     q = sum(x["queries"] for x in own)
-    return finding("lanes querying kmap", f"{len(hit)}/{len(spec)}", lim, spec and len(hit) / len(spec) < lim[0],
+    return finding("lanes querying kmap", f"{len(hit)}/{len(spec)}", lim, False,
                    f"{q} queries in {sum(1 for x in own if x['queries'])} sessions outside kmap's own; none: "
                    + ", ".join(x["tag"] for x in spec if not x["queries"])[:120],
                    "the lane runs the map for its spec at the start (lane-brief), and a lane kit logs it")
@@ -175,7 +163,6 @@ def run_checks(data):
     out += check_prompts(data["prompts"])
     out.append(check_briefs(data["prompts"]))
     out.append(check_owner(data.get("owner", [])))
-    out.append(check_helper(data["reads"]))
     out.append(check_gates(data["gates"]))
     out.append(check_rounds(sorted(data["gates"], key=lambda g: g.get("t") or 0)))
     out.append(check_lessons(data["lessons"]))
@@ -194,7 +181,7 @@ def render(findings, days, now):
         ev = (f["evidence"] or "").replace("|", "/")
         lines.append(f"| {mark} | {f['check']} | {f['value']} | {lim} | {ev} | {f['guard'] if f['trip'] else ''} |")
     trips = [f["check"] for f in findings if f["trip"]]
-    lines += ["", f"TIER2 TRIP {len(trips)}: {'; '.join(trips)}" if trips else "TIER2 quiet"]
+    lines += ["", HELPER, "", f"TIER2 TRIP {len(trips)}: {'; '.join(trips)}" if trips else "TIER2 quiet"]
     return "\n".join(lines)
 
 
@@ -234,10 +221,10 @@ def children(c, since_ms, where):
 
 def load_db(path, since_ms, where):
     """This project's child sessions (their folder or their root's like `where`) since `since_ms`:
-    (children, prompts, reads by agent, lanes for the kmap check)."""
+    (children, prompts, lanes for the kmap check)."""
     c = sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True, timeout=5)
     try:
-        kids, prompts, reads, lanes = [], [], collections.Counter(), []
+        kids, prompts, lanes = [], [], []
         for sid, ag, title in children(c, since_ms, where):
             tag = (title or "").split(":")[0][:12]
             kids.append({"id": sid, "agent": ag, "tag": tag})
@@ -251,13 +238,7 @@ def load_db(path, since_ms, where):
                                           "and data like '%kmap.py%'", (sid,)))
             lanes.append({"tag": tag, "agent": ag, "spec": bool(SPEC.search(text)),
                           "kmap": "kmap" in (title or "").lower(), "queries": q})
-        q = ("select s.agent, count(*) from session_part p join session_v2 s on s.id = p.session_id "
-             "where p.type='tool' and p.time_created > ? and (s.directory like ? or s.id in "
-             f"({','.join('?' * len(kids))})) and json_extract(p.data, '$.name') in "
-             f"({','.join('?' * len(READ_TOOLS))}) group by s.agent")
-        for agent, n in c.execute(q, (since_ms, where, *[k["id"] for k in kids], *READ_TOOLS)):
-            reads[agent or "?"] += n
-        return kids, prompts, dict(reads), lanes
+        return kids, prompts, lanes
     finally:
         c.close()
 
@@ -312,8 +293,7 @@ def main_status(repo=None):
 
 def load(days, now, main, db=DB, lessons=None):
     since = now - days * 86400
-    kids, prompts, reads, lanes = load_db(db, since * 1000, f"%{main.name}%") if Path(db).is_file() \
-        else ([], [], {}, [])
+    kids, prompts, lanes = load_db(db, since * 1000, f"%{main.name}%") if Path(db).is_file() else ([], [], [])
     owner = owner_texts(db, since * 1000, f"%{main.name}%") if Path(db).is_file() else []
     names = sorted(os.listdir(METRICS)) if METRICS.is_dir() else []
     gates = [g for f in names if f.startswith("gates.") for g in jsonl(METRICS / f, since)]
@@ -322,7 +302,7 @@ def load(days, now, main, db=DB, lessons=None):
     except OSError:
         text = ""
     # every lesson, not the window's: an unpaid guard stays listed until it runs
-    return {"children": kids, "prompts": prompts, "reads": reads, "gates": gates, "lessons": parse_lessons(text),
+    return {"children": kids, "prompts": prompts, "gates": gates, "lessons": parse_lessons(text),
             "kmap": lanes, "main": main_status(main), "owner": owner}
 
 
