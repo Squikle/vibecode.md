@@ -228,6 +228,14 @@ if card:  # growing a lite card: its project and idea, never asked twice
     if not a.get("IDEA") and card["idea"]:
         a["IDEA"] = card["idea"] if card["source"] == "owner" else "(inferred from the folder) " + card["idea"]
 
+# An existing project (a top-level folder, or a file not a dotfile, `.md` or `.txt`, before the deploy; `EXISTING`
+# overrides) gets no `bootstrap` row: the gate runs its own checks, `GATE_TYPES` and `GATE_UNIT`, put into
+# `tools/ci/ci.json` as JSON strings; an empty one leaves its part to a `gate` batch. No per-test report from them.
+a.setdefault("EXISTING", target.is_dir() and any(
+    p.is_dir() or p.suffix not in (".md", ".txt") for p in target.iterdir() if not p.name.startswith(".")))
+for k in ("GATE_TYPES", "GATE_UNIT"):
+    a[k] = json.dumps(str(a.get(k, "")).strip())[1:-1]
+a.setdefault("GATE_JUNIT", "" if a["GATE_UNIT"] else ".work/junit/unit*.xml")
 scale, rev, tests = a.get("SCALE", "team"), a.get("REVIEWERS", "all"), a.get("TESTS", "e2e")
 flags = {
     "always": True,
@@ -244,6 +252,8 @@ flags = {
     "local": a.get("USAGE") == "local",
     "vault": vault,
     "card": bool(card),
+    "existing": bool(a["EXISTING"]),
+    "gate": bool(a["GATE_TYPES"] and a["GATE_UNIT"]),
 }
 # Older answer files name two roles by their old names (planner -> product lead, CTO -> architect) or lack the newer
 # roles: fall back to the old key, then to the reviewer's model (top, high) or the integrator's.

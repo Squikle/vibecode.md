@@ -75,6 +75,12 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   come unasked, then the message's ask in the same turn, never "ready, what next?". The global coordinator agent's
   Start is 4 steps: where it is (a set-up project, `.vibecode/<part>/`, nothing), setting the kit up itself by the
   skill `vibecode` when nothing is there, the start reads, then the first message. Test: `test_first_message.py`.
+- **The gate runs an existing project's own checks from the deploy** (a trial on a Python project, 2026-12-10: every
+  builder stopped at `no cmd in tools/ci/ci.json`, behind a `bootstrap` row written for a new project). The answers
+  `GATE_TYPES` and `GATE_UNIT` fill the `types` and `unit` parts of `tools/ci/ci.json` (with no JUnit path: one
+  result per part). A folder with code in it (`EXISTING`, else found by `deploy.py`) gets no `bootstrap` row,
+  ROADMAP row or "Batch 1 is always `bootstrap`" line; a gate command left empty makes its first row `gate`. Tests:
+  `test_deploy.py` `ExistingGate`, and `test_trial.py` runs the gate on the seed after its deploy.
 - **A new ask goes to `/product`, and a refused edit is the rule, not a fault** (a trial on a project deployed before
   its first ask, 2026-12-10: the solo coordinator skipped its start reads, wrote the feature's tests itself, was
   refused 15 times and asked the owner to allow edits). The solo core: a feature, change or fix not in
@@ -138,6 +144,9 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 9. Merge `docs/HANDOVER.md` steps 4 and 5 and the head of `docs/DECISIONS.md`. Team: merge step 2 and 5 of
    `docs/workflow/integrator-brief.md`, `docs/workflow/lane-more.md` section 4, `docs/workflow/coordinator-more.md`
    ("Decision numbers") and `tools/work/flow-templates/resume.md`.
+__. An existing project with an empty gate: put its test command into `unit`'s `cmd` in `tools/ci/ci.json` and
+   its lint or compile check into `types`' (drop `unit`'s `junit` when the command writes no JUnit file); a
+   `bootstrap` row not started yet: replace it by the gate's commands, or remove it once they run.
 __. Merge the "never write code" and "A refused edit" lines of `docs/workflow/coordinator-core.md` (solo, team), then
    `python3 -I -X utf8 tools/work/roles.py gen` (it appends the core to the coordinator agent).
 
