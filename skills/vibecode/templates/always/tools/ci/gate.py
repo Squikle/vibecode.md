@@ -4,6 +4,7 @@ names the parts (test kinds), their commands, the paths that trigger each and wh
 
     python3 tools/ci/gate.py plan [sha] [--base main] [--parts a b] [--no-remote]   what would run, and why
     python3 tools/ci/gate.py run [sha] [same options] [--keep]       the gate: `.work/ci/<sha8>.json` + one line
+    python3 tools/ci/gate.py run [sha] --fresh                       no part reused (`gate_cache.py`); stores
     python3 tools/ci/gate.py run [sha] --only unit tests/test_x.py   quiet (<= 15 lines), never shippable
     python3 tools/ci/gate.py run [sha] ... --stack 2                 each locked part on its 2nd lock (a `lock` list)
     python3 tools/ci/gate.py run [sha] --queue                       all gate slots taken: wait in the line, not HELD
@@ -30,6 +31,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # `python3 -I` leaves it off
 import gate_core as core  # noqa: E402
+import gate_cache  # noqa: E402
 import gate_slots  # noqa: E402
 import gate_part  # noqa: E402
 import gate_reds  # noqa: E402
@@ -140,10 +142,14 @@ def do_run(config: dict, plan: dict, keep: bool, queue: bool = False, name: str 
     if older := gate_slots.stop_older(config, logs, sha, name):
         say(f"stopped the older gate(s) of {name}: {', '.join(older)}")
     parts, stopped, base_run, setup_s = [], "", {}, 0.0
+    cache = gate_cache.Cache(config, plan)
+    if cache.hits:
+        say(f"reused: {', '.join(f'{n} ({p['reused']})' for n, p in cache.hits.items())}")
     with gate_slots.gate_turn(config, sha, gate_slots.needs_slot(plan), queue):
-        tree = gate_slots.export(sha, config)
+        todo = [p for p in plan["parts"] if p["name"] not in cache.hits]
+        tree = gate_slots.export(sha, config) if todo else None
         try:
-            if config.get("setup"):
+            if config.get("setup") and todo:
                 began = time.monotonic()
                 done = core.run(config["setup"], cwd=str(tree), shell=True, timeout=config.get("setup_timeout", 20) * 60,
                                 log=logs / "setup.log")
@@ -155,14 +161,15 @@ def do_run(config: dict, plan: dict, keep: bool, queue: bool = False, name: str 
             if not parts:
                 for p in plan["parts"]:
                     check_stop()
-                    parts.append(gate_part.run_part(p, config, tree, logs, sha))
+                    parts.append(cache.hits.get(p["name"]) or gate_part.run_part(p, config, tree, logs, sha))
                 base_run = gate_reds.judged(parts, plan["parts"], config, tree, logs, sha, known,
                                             lambda: (time.monotonic() - started) / 60, setup_s)
                 gate_history.mark_seen(config, sha, parts)
+                cache.keep(parts)
         except Stopped as e:
             stopped = str(e)
         finally:
-            if not keep:
+            if not keep and tree:
                 gate_slots.remove(tree)
     flaky = [{"part": p["name"], "id": i} for p in parts for i in p.get("new_flaky", [])]
     result = {"sha": sha, "at": round(time.time()), "verdict": "STOPPED" if stopped else gate_reds.verdict(parts),
@@ -200,6 +207,7 @@ def parser() -> argparse.ArgumentParser:
             p.add_argument("--keep", action="store_true", help="keep the export (.work/ci/src/<sha8>)")
             p.add_argument("--queue", action="store_true", help="all gate slots taken: wait in the gate line "
                                                                  "(gate_wait_minutes), not HELD")
+            p.add_argument("--fresh", action="store_true", help="reuse no part (`gate_cache.py`); what runs is stored")
         else:
             p.add_argument("--json", action="store_true")
     p = sub.add_parser("status")
@@ -241,6 +249,8 @@ def main(argv=None) -> int:
         return code
     if a.no_remote:
         config = {**config, "no_remote": True}
+    if getattr(a, "fresh", False) and config.get("cache") is not False:
+        config = {**config, "cache": "fresh"}
     picked = [p["name"] for p in config["parts"]] if a.all else a.parts
     if a.stack is not None and a.stack < 1:
         raise SystemExit("--stack: 1 or more")

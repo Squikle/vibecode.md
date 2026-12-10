@@ -3,10 +3,11 @@
 One call per sha: it runs what the diff needs on a clean checkout of that sha, reruns each red alone, and prints **one
 status line**. Stdlib Python only; Windows, macOS and Linux. The project's stack lives in `ci.json`, not in the code.
 
-`gate.py` is the command; its code sits in 7 files beside it, each importing only those before it: `gate_core.py`
-(config, `run`, `git`, pid liveness), `gate_slots.py` (slots, the gate line, precheck), `gate_part.py` (one part, its
-JUnit), `gate_base.py` (the base check), `gate_reds.py` (reruns, the cap, the verdict), `gate_history.py` (the history
-log, fail-first order), `gate_ship.py` (`take`, `wait`, `ship`). Copy or upgrade them together with `lock.py`.
+`gate.py` is the command; its code sits in 8 files beside it, each importing only those before it: `gate_core.py`
+(config, `run`, `git`, pid liveness), `gate_cache.py` (part reuse), `gate_slots.py` (slots, the gate line,
+precheck), `gate_part.py` (one part, its JUnit), `gate_base.py` (the base check), `gate_reds.py` (reruns, the cap, the
+verdict), `gate_history.py` (the history log, fail-first order), `gate_ship.py` (`take`, `wait`, `ship`). Copy or
+upgrade them together with `lock.py`.
 
 ## How it is called
 
@@ -19,6 +20,7 @@ python3 tools/ci/gate.py ship <sha> --batch <id> --what "<what>" [--try "<try>"]
 python3 tools/ci/gate.py run --only unit tests/test_x.py   # a lane's quiet run: <= 15 lines, never shippable
 python3 tools/ci/gate.py run <sha> --stack 2     # each locked part on the 2nd lock of its `lock` list
 python3 tools/ci/gate.py run <sha> --queue       # all gate slots taken: wait in the line, not HELD
+python3 tools/ci/gate.py run <sha> --fresh       # reuse no part; what runs green is stored
 ```
 
 - **Status line:** `GATE <sha8> <VERDICT> 2m52s | types ok | unit 3593/0 | e2e 151/5 (known 4, alone 1, new 0) | shipped: no`.
@@ -65,6 +67,15 @@ python3 tools/ci/gate.py run <sha> --queue       # all gate slots taken: wait in
   `[red in 2 gates, never NEW]` (known there). Read from the per-sha results `.work/ci/<sha8>.json` (never `.only`),
   oldest first by their `at`; the sha judged now is left out. No file of its own, nothing to set. Why (the source
   project): 65 of 83 NEW reds of three parts had been NEW in an earlier gate too, and nothing said so.
+- **Reuse** (`gate_cache.py`): a part that ran whole and `GREEN` on this machine under 12 h ago, on the same
+  inputs (the blob ids of the sha's tracked files matching its `inputs`, else its `paths`), with the same
+  `tools/ci` code (`known-reds.json` and `blind-ok.json` left out), compose file, config, plan options and planned
+  part, and the same `origin/main`, does not run again: the line shows `unit 3593/0 (reused 3c5a6ad0 41m)`. A
+  docs-only commit after a green gate reruns nothing whose `inputs` it misses. Stored: only a part that ran whole
+  and green; never one with a red, an error, a wait, BUSY, a stop cap, old reds, a remote run or a reuse, so the
+  cache never holds a judgement. An `--only` run may reuse a whole run's part, never the other way. One file a key
+  in `.work/ci/cache/`, written whole (temp file, rename), swept after 24 h; a cache fault is a miss.
+  `--fresh`: reads nothing, stores what runs; `"cache": false`: off.
 - **Fail-first order** (a part with `"order": true`): its tracked files matching `match` run as two runs of
   `files_cmd`: first the files of its tests red in the last 20 gates (most gates first) and the files the diff changed,
   then the rest, so a real red shows in minutes. Its own run, since a runner may sort the files it is given. Every file
@@ -130,6 +141,7 @@ The `bootstrap` batch fills each `cmd`. A part:
 |---|---|
 | `name`, `cmd` | the part and its shell command, run in the sha's export (a detached worktree under `.work/ci/src/`) |
 | `paths` | globs (fnmatch, `*` crosses folders) of changed files that make it run; `["*"]` = always |
+| `inputs` | globs of the tracked files its result depends on, for reuse (above); unset: its `paths` |
 | `junit` | glob of the JUnit XML it writes (relative to the export). Without it the part is one test: exit 0 or red |
 | `rerun` | the command for one red alone: `{id}`, `{name}`, `{classname}`, `{file}` from the report; the base check reads its `junit` report, so it writes one |
 | `files_cmd`, `match` | `--only` with files: a file matching `match` runs `files_cmd` with `{files}`; `file:<line>` (one test by its line) matches as the file and is passed as given |
@@ -143,7 +155,7 @@ The `bootstrap` batch fills each `cmd`. A part:
 | `docker` | run inside the compose service (`docker.compose`, `docker.service`), the export mounted at `/src`, `TMPDIR=/tmp` |
 | `remote` | run on the second machine over ssh (`remote`: `name`, `ssh`, `repo`, `git`); the sha is pushed there first. ssh never prompts (`BatchMode`) and gives up on an unreachable host in 20 s; git's pushes and fetches get the same bounds (`GIT_SSH_COMMAND`, unless you set your own) |
 
-Top level: `base`, `lock_minutes` (50: a hold older is stale), `wait_minutes` (180: a longer wait is WAITED), `cpu_slots`, `cpu_max`, `software_slots` (above; 0 slots: off), `gate_slots`, `gate_wait_minutes`, `precheck`, `precheck_minutes`, `wide_least`, `wide_share`, `quiet_cpu`, `quiet_minutes`, `stop_reds` (above; 0: no cap), `setup` (once per export, e.g. installing dependencies), `docs_only` (globs of a
+Top level: `base`, `lock_minutes` (50: a hold older is stale), `wait_minutes` (180: a longer wait is WAITED), `cpu_slots`, `cpu_max`, `software_slots` (above; 0 slots: off), `gate_slots`, `gate_wait_minutes`, `precheck`, `precheck_minutes`, `wide_least`, `wide_share`, `quiet_cpu`, `quiet_minutes`, `stop_reds` (above; 0: no cap), `cache` (reuse, above; `false`: off), `setup` (once per export, e.g. installing dependencies), `docs_only` (globs of a
 diff that redeploys nothing), `ship.deploy` (the command that redeploys the owner's app), `ship.health` (a URL that
 must answer 200 after it). This machine's overrides go in `.work/ci/machine.json` (git-ignored, merged over `ci.json`):
 `name`, `busy`, `remote`, `ship`, `autodeploy` (below), `timeouts` per part, the slot keys.

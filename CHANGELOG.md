@@ -8,6 +8,11 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### New
 
+- **The gate reuses a green part.** `tools/ci/gate_cache.py`: a part that ran whole and green under 12 h
+  ago, on the same inputs (a part's new `inputs` globs, else its `paths`), gate code, config, plan options and
+  `origin/main`, does not run again; the line shows `unit 3593/0 (reused 3c5a6ad0 41m)`. Only green parts are
+  stored, so a reuse never carries a red or a judgement. `gate.py run --fresh` reuses nothing; `"cache": false` in
+  `ci.json` turns it off. Tests: `tools/ci/tests/test_gate_cache.py`.
 - **A coordinator with no model pin.** `"pin_model": false` in a role's `agent` entry in `roles.json` makes
   `roles.py gen` write its agent file with no `model:` line, so the session keeps the model you opened it on. The
   role's `model` still feeds `roles.py show` and the cost tables. Unset, every role keeps its pin, as before. A test
