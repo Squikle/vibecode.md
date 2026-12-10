@@ -4,3 +4,4 @@ __pycache__/
 *.pyc
 .bt/
 .opencode/owner-profile.md
+.playwright-mcp/

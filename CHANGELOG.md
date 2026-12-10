@@ -154,8 +154,11 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 - **Providers.** `roles.py provider [<cli> [<model>]]` (`tools/work/provider.py`) switches the builders to another
   provider's own CLI with one setting: per role a model for each provider, and per model a profile (step budget,
   brief cap, compaction, effort, measured quota cost). `tools/work/ext_lane.py` (team) runs such a lane: the CLI's deny
-  policy, a commit from the lane's `.bt/lane/commit.txt`, `LANE FAILED <id> wrote outside` when the lane wrote outside
-  its worktree, the gate, and `.work/<id>/` (report with the usage drop, `cost.json`, the transcript). `agy`
+  policy (also no `git config`, `git tag`, `git branch -d|-D|-f|-m|-M` or `npm install`), a commit from the lane's
+  `.bt/lane/commit.txt`, `LANE FAILED <id> wrote outside` when the lane or its gate wrote outside its worktree (an
+  install's marker included; another committer's commit is a `note:`, `--accept-outside "<why>"` finishes a lane
+  another session's write failed), the gate, and `.work/<id>/` (report with the usage drop or why it went unread,
+  `cost.json`, the transcript). A profile's effort on an id with an effort suffix swaps the suffix. `agy`
   (Antigravity CLI) is the first adapter; an adapter runs the provider's own CLI, never a model proxy unless the
   provider allows it. The pacer gains `pacer.py limits` and a sidebar panel (Claude and Google windows); the digest
   gains a builders section split by provider.
@@ -406,7 +409,8 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
     machine's global rules hold them.
 24. **Providers:** `upgrade --apply` adds `tools/work/provider.py` and its test, and (team) `tools/work/ext_lane.py`
     and its test. Merge `tools/work/roles.py` (the `provider` verb), `tools/work/roles.json` (a builder's `models`
-    map), `tools/work/digest.py`, `digest_data.py` and their test, `.opencode/commands/digest.md`, and the Spawning
+    map), `tools/work/digest.py`, `digest_data.py` and their test, `.opencode/commands/digest.md`, the
+    `.playwright-mcp/` line of `.gitignore` (OpenCode's Playwright MCP logs, which fail a lane's detector), and the Spawning
     and Telemetry lines of `docs/workflow/tools.md`. `deploy.py --global --force` brings the pacer's `limits` and its
     `limits.jsx` panel. Check: `python3 -I -X utf8 tools/work/roles.py provider` prints `roles: builders on opencode`
     (nothing switched).
