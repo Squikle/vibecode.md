@@ -214,9 +214,24 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   role `<x>` (was `a <x> (`<model>`)`). Guard: `scripts/tests/test_models.py`.
 - **The coordinator never discards uncommitted work:** its agent refuses `git checkout -- <path>`,
   `git checkout <rev> -- <path>`, `checkout .`, `restore`, `reset --hard`, `stash drop`, `stash clear` (with `rm` and
-  `clean`), and `coordinator-core.md` says so (the kit-trial's coordinator threw away 20 files).
-- **The reviewer's commit goes through the hook:** its agent refuses `--no-verify`, `commit -n`, `commit --amend`,
-  `rebase`, `stash`, `checkout --` and `restore` (with `push`, `reset`, `worktree remove`).
+  `clean`, `checkout -f`, `switch -f`, `read-tree`, `update-ref`), and `coordinator-core.md` says so (the
+  kit-trial's coordinator threw away 20 files).
+- **The reviewer's commit goes through the hook:** its agent refuses `--no-verify` and any prefix of it, `commit -n`,
+  `commit --amend`, `core.hooksPath`, `rebase`, `stash`, `checkout`, `restore`, `clean`, `switch -f`, `branch -f` and
+  `update-ref` (with `push`, `reset`, `worktree remove`).
+- **A glob deny cannot read git's words; `.opencode/plugins/git-guard.js` does** (`kit-trial-fixes` review: `git.exe`,
+  `git -c a.b=c checkout -- x`, `reset HEAD --hard`, `commit -nm`, `--no-verif` all passed the denies). For each role
+  `roles.json` `agent.git_argv` names (coordinator: `discard`, `delete`; reviewer: `discard`, `hooks`, `history`), it
+  splits the shell call into git calls (`;`, `&&`, `|`, `( )`, `$( )`, `bash -c '...'`, a full path, `git-<command>`,
+  the escapes `` ` ``, `^`, `\`), reads joined short flags and any unique prefix of a long option, and refuses what
+  it cannot read: a `-c` key outside a short list, an unknown command (an alias), a variable where a value decides.
+  The coordinator's `checkout` takes `main`, `-` or `-b <new>` only: switch branches with `git switch <branch>`. A
+  crash on a call that names git refuses it. Guard: `tools/work/tests/test_git_argv.py`.
+- **Still open (no rule reads them):** a script run from a file, `Start-Process`, pwsh `-EncodedCommand`, another
+  program's own git call (`python -c "subprocess.run(['git', ...])"`), a copy of `git` under another name, and an
+  alias already in a config file when its name is a git command's.
+- **`roles.py show` lists this tree's roles only** (no `build` in team, no `builder` in solo), and solo's `build`
+  budget reads its `/builder` sessions, which `role_data.py` books as `builder` (`roles.json` `spend_as`).
 - **A merge with no remote logs itself:** `integrate.py` runs `merge-log.py` and commits `docs/MERGES.md` when
   `git remote` is empty (no `gate.py ship` runs there); `MERGES.md NOT LOGGED` stops it otherwise.
 
@@ -286,7 +301,10 @@ __. **Take these together** (`kit-trial-fixes`): merge `tools/work/roles.py`, `r
     `build` role, the coordinator's and reviewer's `git_deny`, `word_deny`, `helper_block`), `integrate.py`,
     `tools/work/tests/test_role_registry.py` and `test_integrate_args.py`, then `python3 -I -X utf8 tools/work/roles.py
     gen`. Rewrite each model your docs name as its role (`roles.py show` lists them); merge `coordinator-core.md`'s
-    "Never discard uncommitted work" line and `docs/HANDOVER.md` step 7.
+    "Never discard uncommitted work" line and `docs/HANDOVER.md` step 7. Copy `.opencode/plugins/git-guard.js`,
+    `tools/work/git_argv.mjs` and `tools/work/tests/test_git_argv.py`; merge `roles.json`'s `git_argv`, `spend_as`
+    and the reviewer's `shell_rules`, then `roles.py gen`. Reviewer: merge the "undo it" line of
+    `docs/workflow/reviewer-brief.md`.
 
 ## v2.3.0
 

@@ -29,7 +29,7 @@ GROUPS = {
 HIT = re.compile("|".join(f"(?:{g})" for g in GROUPS.values()))
 
 ALLOWED = {
-    "CHANGELOG.md": 22,  # +2: relpath-guard, a Windows-only trap; +1: /digest's time `--windows`; +3: kit-coord-fix's delete rule names the commands; +2: r3's wrapped deletes (cmd, pwsh);
+    "CHANGELOG.md": 24,  # +2: relpath-guard, a Windows-only trap; +1: /digest's time `--windows`; +3: kit-coord-fix's delete rule names the commands; +2: r3's wrapped deletes (cmd, pwsh); +2: git-guard reads `git.exe`, pwsh's escapes and `-EncodedCommand`;
     # +1: restart-oc's child per OS
     "docs/archive/optimizations-log.md": 9,
     "S/scripts/tests/test_opencode_load.py": 1,  # USERPROFILE beside HOME: the temp home on every OS
@@ -50,9 +50,13 @@ ALLOWED = {
     "T/always/dot-opencode/agents/pregroomer.md": 24,
     "T/always/dot-opencode/agents/product.md": 24,
     "T/always/dot-opencode/plugins/spawn-gate.js": 1,  # python on win32, python3 elsewhere
+    # git-guard: git as each shell spells it (`git.exe`, pwsh's `` ` `` and here-strings, cmd's `^`, a Windows path)
+    "T/always/dot-opencode/plugins/git-guard.js": 1,
+    "T/always/tools/work/git_argv.mjs": 12,
+    "T/always/tools/work/tests/test_git_argv.py": 6,
     "T/always/gitattributes": 2,
     "T/always/tools/ci/autodeploy.py": 7,
-    "T/always/docs/workflow/tools.md": 1,  # restart-oc's child and gate PIDs per OS
+    "T/always/docs/workflow/tools.md": 2,  # restart-oc's child and gate PIDs per OS; git-guard's unread `Start-Process`
     "T/always/tools/ci/gate.py": 19,  # +1: the precheck runs ci.json's `precheck` string with shell=True, as `cmd`;
     # +1: `if a.cmd == "wait":` (the verb `wait`), which `\.cmd\b` reads as a .cmd script; +1: the base check runs
     # ci.json's `setup` in the base's tree with shell=True, as the gate's own setup does
