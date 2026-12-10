@@ -23,6 +23,8 @@ python3 -I -X utf8 tools/work/roles.py gen      writes what the registry drives:
     command it lists (`model:`; `agent: <role>` when the role has an agent file; a `mode: subagent` role's also
     `subtask: true`: a child session)
 python3 -I -X utf8 tools/work/roles.py check    exit 1 on any drift between the registry and those files
+python3 -I -X utf8 tools/work/roles.py provider [<name> [<model>]]   which provider the builders run on, and every
+    set-up provider's limits; a name switches (`opencode`, the default, or a CLI adapter in tools/work/provider.py)
 A role is in this checkout when one of its `briefs` is (none listed: always); gen and check skip the rest.
 
 Spend is this week's (Monday 00:00 local; only the requests made since then), this project's sessions only, paid API $
@@ -41,6 +43,7 @@ import time
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))  # `python3 -I` leaves it off
 import role_data  # noqa: E402
+import provider  # noqa: E402
 import role_gate  # noqa: E402
 import spawn_check  # noqa: E402
 
@@ -395,7 +398,7 @@ def main(argv=None):
         reg_path = pathlib.Path(argv[i + 1])
         del argv[i:i + 2]
     root = reg_path.resolve().parents[2] if reg_path != REGISTRY else ROOT
-    if not argv or argv[0] not in ("show", "may", "gate", "set", "gen", "check", "budget"):
+    if not argv or argv[0] not in ("show", "may", "gate", "set", "gen", "check", "budget", "provider"):
         print(__doc__)
         return 2
     if argv[0] == "gate":  # a registry it cannot read is an ERROR that lets the call through (role_gate.run)
@@ -417,6 +420,8 @@ def main(argv=None):
         save(reg, reg_path)
         print(f"roles: budgets {reg['budget_mode']} (until {reg.get('warn_until', '-')})")
         return 0
+    if cmd == "provider":
+        return provider.cmd(reg, rest, lambda r: save(r, reg_path))
     if cmd == "set":
         if len(rest) < 2:
             raise SystemExit("roles: set <role> key=value ...")

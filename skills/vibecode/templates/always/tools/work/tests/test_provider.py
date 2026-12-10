@@ -1,0 +1,127 @@
+"""`tools/work/provider.py` (`roles.py provider`): the one switch, the per-role model map, the adapters' policy and
+argv, and the refusals that name their fix (CLI missing, not signed in, no model). No real CLI runs.
+`python3 -I -X utf8 -m unittest discover -s tools/work/tests -p test_provider.py`."""
+import contextlib
+import copy
+import io
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+HERE = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(HERE))
+import provider  # noqa: E402
+import roles  # noqa: E402
+
+REG = json.loads((HERE / "roles.json").read_text(encoding="utf-8"))
+AGY = provider.ADAPTERS["agy"]
+
+
+def usage(status):
+    return lambda argv, **kw: subprocess.CompletedProcess(argv, 0, json.dumps({"status": status}), "")
+
+
+class Switch(unittest.TestCase):
+    def test_a_project_that_sets_nothing_runs_every_role_on_opencode(self):
+        reg = copy.deepcopy(REG)
+        reg.pop("provider")
+        for role, r in reg["roles"].items():
+            with self.subTest(role):
+                self.assertEqual(provider.lane_model(reg, role), ("opencode", r["model"]))
+
+    def test_the_switch_moves_only_the_roles_with_a_model_for_that_provider(self):
+        reg = copy.deepcopy(REG)
+        reg["provider"] = "agy"
+        self.assertEqual(provider.lane_model(reg, "builder"), ("agy", REG["roles"]["builder"]["models"]["agy"]))
+        self.assertEqual(provider.lane_model(reg, "reviewer"), ("opencode", REG["roles"]["reviewer"]["model"]))
+
+    def test_every_adapter_declares_whether_its_provider_allows_a_model_proxy(self):
+        for name, a in provider.ADAPTERS.items():
+            with self.subTest(name):
+                self.assertIsInstance(a.model_proxy, bool)
+                self.assertTrue(a.proxy_source)
+        self.assertFalse(AGY.model_proxy)
+
+
+class Cmd(unittest.TestCase):
+    def run_cmd(self, reg, rest, call):
+        saved, out = [], io.StringIO()
+        with mock.patch.object(provider, "PACER", Path(tempfile.gettempdir()) / "no-pacer-here.py"), \
+                contextlib.redirect_stdout(out):
+            code = provider.cmd(reg, rest, saved.append, call)
+        return code, saved, out.getvalue()
+
+    def test_a_switch_saves_and_a_switch_back_restores_opencode(self):
+        reg = copy.deepcopy(REG)
+        with mock.patch.object(AGY, "exe", lambda: "agy"):
+            code, saved, out = self.run_cmd(reg, ["agy", "gemini-x"], usage("SUCCESS"))
+        self.assertEqual((code, len(saved), reg["provider"]), (0, 1, "agy"))
+        self.assertEqual(reg["roles"]["builder"]["models"]["agy"], "gemini-x")
+        self.assertIn("ext_lane.py", out)
+        self.assertIn("model proxy: no", out)
+        code, saved, out = self.run_cmd(reg, ["opencode"], usage("ERROR"))
+        self.assertEqual((code, reg["provider"]), (0, "opencode"))
+        self.assertIn("subagent", out)
+
+    def test_a_missing_or_signed_out_cli_or_no_model_is_refused_with_its_fix_and_nothing_saved(self):
+        reg = copy.deepcopy(REG)
+        for exe, call, rest, fix in [(None, usage("SUCCESS"), ["agy"], AGY.fix_missing),
+                                     ("agy", usage("ERROR"), ["agy"], AGY.fix_signin),
+                                     ("agy", lambda *a, **k: (_ for _ in ()).throw(OSError()), ["agy"], AGY.fix_signin)]:
+            with self.subTest(fix), mock.patch.object(AGY, "exe", lambda exe=exe: exe):
+                code, saved, out = self.run_cmd(reg, rest, call)
+                self.assertEqual((code, saved), (2, []))
+                self.assertIn(fix, out)
+        reg["roles"]["builder"].pop("models")
+        with mock.patch.object(AGY, "exe", lambda: "agy"):
+            code, saved, out = self.run_cmd(reg, ["agy"], usage("SUCCESS"))
+        self.assertEqual((code, saved), (2, []))
+        self.assertIn("roles.py provider agy <model>", out)
+        self.assertEqual(reg.get("provider"), REG["provider"])
+
+    def test_an_unknown_provider_stops_with_the_list(self):
+        with self.assertRaises(SystemExit) as e:
+            self.run_cmd(copy.deepcopy(REG), ["nope"], usage("SUCCESS"))
+        self.assertIn("opencode|agy", str(e.exception))
+
+    def test_roles_py_provider_writes_the_registry(self):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        path = tmp / "roles.json"
+        roles.save(copy.deepcopy(REG), path)
+        with mock.patch.object(provider, "PACER", tmp / "none.py"), mock.patch.object(AGY, "exe", lambda: "agy"), \
+                mock.patch.object(provider.subprocess, "run", usage("SUCCESS")), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(roles.main(["provider", "agy", "--registry", str(path)]), 0)
+        self.assertEqual(roles.load(path)["provider"], "agy")
+
+
+class AgyAdapter(unittest.TestCase):
+    def test_the_policy_denies_pushes_commits_and_the_guarded_trees_over_its_allows(self):
+        pol = AGY.policy("/w/lane", ["/w/main", "/w/lane/.git"])["permissions"]
+        deny = "\n".join(pol["deny"])
+        for verb in ("push", "send-pack", "update-ref", "commit"):
+            self.assertIn(verb, deny)
+        self.assertIn("write_file(/w/main)", pol["deny"])
+        self.assertIn("write_file(/w/lane/.git)", pol["deny"])
+        self.assertIn(f"write_file({Path('/w/lane')})", pol["allow"])
+
+    def test_argv_runs_headless_with_the_policy_and_a_timeout(self):
+        a = AGY.argv("agy", "do it", "m", "s.json", 60, "l.log")
+        self.assertEqual(a[:3], ["agy", "-p", "do it"])
+        for pair in (["--mode", "auto"], ["--settings", "s.json"], ["--print-timeout", "60s"], ["--model", "m"]):
+            self.assertIn(pair, [a[i:i + 2] for i in range(len(a))])
+
+    def test_outcome_reads_status_and_counts_soft_denies_over_stderr_and_the_reply(self):
+        reply = json.dumps({"status": "SUCCESS", "response": "ok\nMatches user-configured deny rule"})
+        self.assertEqual(AGY.outcome(reply, "push denied\nfine"), (True, "SUCCESS", 2))
+        self.assertEqual(AGY.outcome("not json", ""), (False, "NO-JSON", 0))
+        self.assertEqual(AGY.outcome('{"status": "ERROR"}', ""), (False, "ERROR", 0))
+
+
+if __name__ == "__main__":
+    unittest.main()
