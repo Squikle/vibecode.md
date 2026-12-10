@@ -7,7 +7,7 @@ same clock and data.
 Windows: the last `--since` (`m`, `h` or `d`) after the `--vs` before it (default 24h after 3d). `--windows a,b,..`,
 oldest first: a window from each to the next, the last one to now; each a tag of the repository (its commit time) or
 a local date `YYYY-MM-DD[THH:MM]`. The sections (`digest_data`): spend, output, tools, spawns, gates, reviews,
-mistakes, throughput; each a table and one `caveat:` line. `--json`: the same data as JSON. The `/digest` command
+builders (split by the builder's provider), mistakes, throughput; each a table and one `caveat:` line. `--json`: the same data as JSON. The `/digest` command
 (`.opencode/commands/digest.md`) runs it and answers in a fixed shape.
 """
 import sys
@@ -25,7 +25,7 @@ sys.path.insert(0, str(HERE))  # `python -I` leaves it off
 import digest_data as dd  # noqa: E402
 import role_data  # noqa: E402
 
-SECTIONS = ("spend", "output", "tools", "spawns", "gates", "reviews", "mistakes", "throughput")
+SECTIONS = ("spend", "output", "tools", "spawns", "gates", "reviews", "builders", "mistakes", "throughput")
 SPAN = re.compile(r"(\d+(?:\.\d+)?)([mhd])")
 UNIT = {"m": 60_000, "h": 3_600_000, "d": dd.DAY}
 DATE = re.compile(r"\d{4}-\d\d-\d\d(?:[T ]\d\d:\d\d)?")
@@ -69,6 +69,7 @@ def collect(db, repo, work, wins, prices=None):
     return {"windows": wins, "spend": spend, "output": dd.output(repo, wins, mlist, spend.pop("usd")),
             "tools": dd.tools(tally, wins), "spawns": dd.spawns(db, tally, resumes, wins),
             "gates": dd.gates(repo, work, wins, mlist), "reviews": dd.reviews(work, wins),
+            "builders": dd.builders(work, wins),
             "mistakes": dd.mistakes(repo, wins), "throughput": dd.throughput(db, ss, wins, mlist, repo)}
 
 

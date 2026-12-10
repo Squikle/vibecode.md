@@ -1,5 +1,5 @@
 ---
-description: {{PROJECT}}'s numbers - spend, output, tools, spawns, gates, reviews, mistakes, throughput - a window against the one before
+description: {{PROJECT}}'s numbers - spend, output, tools, spawns, gates, reviews, builders, mistakes, throughput - a window against the one before
 ---
 Run `python3 -I -X utf8 tools/work/digest.py` from the repository's folder; when the focus below names a span or windows, pass them (`--since 12h --vs 2d`, or `--windows v1.0.0,v1.1.0` for tags, or dates `2026-12-01,2026-12-03`). Change nothing.
 
