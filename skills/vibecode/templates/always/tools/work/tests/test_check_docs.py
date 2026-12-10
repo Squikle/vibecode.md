@@ -56,7 +56,7 @@ class HelperLine(unittest.TestCase):
 
     def test_each_reading_role_names_the_helper_rule(self):
         docs = Path(__file__).resolve().parents[3] / "docs" / "workflow"
-        for name in ("architect", "librarian", "plan-review", "pregroomer", "designer"):
+        for name in ("architect", "librarian", "plan-review", "pregroomer", "designer", "product"):
             with self.subTest(name=name):
                 self.assertIn("`helper` by its rule (`tools/work/helper.md`)",
                               (docs / f"{name}.md").read_text(encoding="utf-8"))
