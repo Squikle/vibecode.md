@@ -2,12 +2,22 @@
 
 One line per tool: **ready as is**, or **adapt:** the keys, paths or commands to set and the check that proves they are set. A tool missing a setting refuses with the fix; it never fails silently.
 
+The coordinator reads this guide once per new project, and again when a tool refuses: find the tool's line (`find.py <tool>`), set what its **adapt:** names, run the check it names. A tool is off by not being run (or, for a job, by leaving it out of `tools/jobs/jobs.json`); a line says what another tool does without it. Each port batch adds its tools' lines under their section.
+
 ## Merging
 
 - `tools/work/integrate.py`: merges a finished batch branch into main and does its bookkeeping (BACKLOG rows to `docs/reports/archive/backlog-merged.md`, "Built so far" rows, report parts to `docs/reports/built.md`, decision numbers, specs to `done/`) · **ready as is**: it reads the kit's own `docs/` files. It merges only a head `tools/ci/gate.py` gated GREEN or KNOWN-RED (`NO GATE ON HEAD` names the `gate.py run` command), so set the gate up first (its line). With no `tools/vault/vaultify.py` it prints `vault check: ... skipped`.
 - `tools/work/merge-log.py`: writes the merge's entry in `docs/MERGES.md` (what, up, Try, cause, recall); `gate.py ship` runs it · **ready as is**: the kit's `docs/MERGES.md` holds its marker line (a file without it is refused, naming the line). With no `tools/kmap/kmap.py` the entry has no `Recall:` bullet.
 - `tools/work/cause.py`: the one reader of a batch's `.work/<id>/` for the two above (the newest report, its cause, its Try, `RELATIVE TRY`) · **ready as is**: reads a spec's Try through `tools/vault/vault_parse.py`, which `deploy.py` keeps with the vault off; without that file it prints one `cause: no tools/vault/vault_parse.py` line naming the fix and reads the report's Try only.
 - `tools/work/merge_text.py`: the text rules of a merge (decision tokens, DECISIONS rows, the archives) for `integrate.py` · **ready as is**.
+
+## The coordinator
+
+- `tools/work/order.py`: puts the owner's word about what comes first into `docs/BACKLOG.md` the same turn (`word`), logs it in `docs/log/order.md`, finds a row moved against the newest word (`check`) and reserves a new row's name (`reserve`) · **adapt:** the row ledger, once per project: `order.py reserve --start <n>` (no ledger: `reserve` exits 1 and names this); check: `order.py check` prints no `ledger not read:` line.
+<!-- if:team -->- `tools/work/guard-debt.py`: the lessons whose guard is not code yet, ranked, and whether that debt rose since the last sweep (`--check`, exit 1) · **adapt:** keep lessons in `.work/coordinator-now.md` as `## N. title` blocks with a `- Guard:` line, or as `## Rules` bullets with `guard:` (else exit 2: no lessons file, or none in either shape); `--log --took <lesson>:<row id>` after a sweep, so `--check` has a baseline; check: `guard-debt.py` prints `GUARD-DEBT`.
+- `tools/work/lane.py`: a builder's worktree at `<repo>-wt/<lane>` on a new branch, the shared dependency folders linked, never copied; `remove` unlinks them before `git worktree remove` · **adapt:** pass each dependency folder of this project as `--link <path>` to both `new` and `remove` (none: pass none); check: `lane.py new` prints `lane <lane> at <path> on <branch>` and no `lane.py: no <path> to link, skipped: ...` line (a wrong `--link` is skipped with that line and exit 0, the others still linked); a real folder where a link should be stops `remove` (exit 1, nothing removed).
+- `tools/work/coord-beat.py`: the heartbeat in at most 25 lines (gate verdicts, machine locks, waiting gates, the child sessions and how long each is quiet, the integrator queue's head) · **ready as is**: the pacer's line is skipped without the opt-in pacer, the sessions come from `opencode session list` without the database; `--selftest` checks it on a scratch `.work`.
+<!-- endif -->- `tools/work/session-audit.py`: where a session's tokens went (turns, summed context, costly tool kinds, biggest outputs, one `SMELLS` line); `--peek`: one line per running session · **adapt:** `opencode` on `PATH` (it reads `opencode session export <id>`; a saved export `.json` works without it; with no `opencode`, a session id is refused, exit 2, `session-audit.py: no `opencode` on PATH to export <id>: ...`); check: `session-audit.py a=<id>` prints a line, not `a: no export`.
 
 ## Spawning
 
@@ -36,7 +46,7 @@ One line per tool: **ready as is**, or **adapt:** the keys, paths or commands to
 
 ## Telemetry, cost
 
-- `tools/work/cost.py`: what the sessions of a window cost per role, in at most 15 lines (steps, cached read, cache write, output, $ per step; `--role`, `--session <id> --tree`) · **ready as is**: it reads OpenCode's database (`--db`; none at the default path is refused, `no opencode database at <path> (--db)`) and prices by `model-prices.json` (its line). `--verify` checks its numbers two ways that share no code with them, exit 1 past its `LIMITS`.
+- `tools/work/cost.py`: what the sessions of a window cost per role, in at most 15 lines (steps, cached read, cache write, output, $ per step; `--role`, `--session <id> --tree`) · **ready as is**: it reads OpenCode's database (`--db`; the default is `$XDG_DATA_HOME/opencode/opencode.db`, else `~/.local/share/opencode/opencode.db`; none there is refused, `no opencode database at <path> (--db)`) and prices by `model-prices.json` (its line). `--verify` checks its numbers two ways that share no code with them, exit 1 past its `LIMITS`.
 - `tools/work/role_data.py`: the one reader of OpenCode's database for the tools here: a session's role (its agent, brief or title tag; a spawned session is the coordinator only by its agent), its project, its $ · **ready as is** while the briefs name the project by the main tree's folder name: this project is that folder and its `<name>-wt/` worktrees. Another layout: **adapt:** `tools/work/roles.json` `projects` (`folder`, `word`, `exclude`); check: `python3 -I -X utf8 tools/work/role-telemetry.py --since 24h` puts your sessions in their roles, not in `other`.
 - `tools/work/model-prices.json`: the list price of each model, so a subscription session with no recorded cost is never $0 · **adapt:** the models you run and their $ per 1M tokens; check: `python3 -I -X utf8 tools/work/role_data.py prices` prints `same` for every Anthropic model OpenCode lists (`new` or `CHANGED`: copy that row's prices in). A missing file is refused, `no price file <path>`.
 - `tools/work/role-telemetry.py`: per role, the raw commands it runs where a project tool would do, the helpers it types inline again and again, the reads the knowledge map never gave it, and each session's costly habits (raw lookups over map calls, whole reads of big files, one error twice, and the steps below); a flag alerts once against a baseline (`--state`, `--log`) · **ready as is**: its rules name the kit's own tools. A project that renames one: `telemetry_rules.py`'s line.
@@ -56,7 +66,7 @@ One line per tool: **ready as is**, or **adapt:** the keys, paths or commands to
 
 ## Background jobs
 
-- `tools/jobs/jobs.py`: keeps this machine's opencode automations named `<prefix><name>` equal to `tools/jobs/jobs.json` (`list`, `sync [--apply]`, `run <job>`; an alert is pinned in `.work/jobs/alerts.md`) · **adapt:** `jobs.json` `prefix`, your project's name and a colon (`deploy.py` fills `{{PROJECT}}:`; a prefix still holding `{{` is refused with that fix); check: `python3 -I -X utf8 tools/jobs/jobs.py sync` prints its plan and no refusal.
+- `tools/jobs/jobs.py`: keeps this machine's opencode automations named `<prefix><name>` equal to `tools/jobs/jobs.json` (`list`, `sync [--apply]`, `run <job>`; an alert is pinned in `.work/jobs/alerts.md`) · **adapt:** `jobs.json` `prefix`, your project's name and a colon (`deploy.py` fills `{{PROJECT}}:`; a prefix still holding `{{` is refused with that fix); check: `python3 -I -X utf8 tools/jobs/jobs.py sync` prints its plan and no refusal; after `sync --apply`, `jobs.py sync` prints `jobs: the live automations match the manifest`.
 
 ## The vault
 
