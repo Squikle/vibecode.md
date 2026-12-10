@@ -384,6 +384,9 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 22. Merge the "never write code" and "A refused edit" lines of `docs/workflow/coordinator-core.md` (solo, team), then
    `python3 -I -X utf8 tools/work/roles.py gen` (it appends the core to the coordinator agent). The global
    coordinator's same line comes with `deploy.py --global --force` (step 7).
+__. Merge `docs/workflow/designer.md` (the web, read-only, for references; `no web` when the model has none) and
+    `docs/workflow/product.md` ("For the job": what to read first by the ask's kind). Copy
+    `tools/work/tests/test_role_value.py`; reviewers: `tools/work/tests/test_review_pack.py`.
 
 ## v2.3.0
 
