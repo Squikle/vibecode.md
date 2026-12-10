@@ -55,7 +55,8 @@ OLD = {  # an older project's shapes: BACKLOG of 6 columns, DECISIONS `Binds`, Q
                         "| 2 | `beta` Beta, later | ui | ready | `alpha` | - |\n"),
     "docs/ROADMAP.md": ("# Roadmap\n\n## The plain view\n\n| # | Feature | Batches | Left | State | Lands |\n"
                         "|---|---|---|---|---|---|\n| 1 | Alpha and beta: one thing | `alpha`, `beta` | 2 | ready | 11-23 |\n"),
-    "docs/DECISIONS.md": "# Decisions\n\n## Data\n\n| # | Decision | Binds |\n|---|---|---|\n| 4 | Use X | `alpha` |\n",
+    "docs/DECISIONS.md": ("# Decisions\n\n## Data\n\n| # | Decision | Binds |\n|---|---|---|\n| 4 | Use X | `alpha` |\n"
+                          "| 5 | Use Y |\n"),  # no `Binds` cell, as 25 rows of the source project's DECISIONS
     "docs/QUESTIONS.md": ("# Q\n\n## Known red tests\n\n| Test | What happens | Status |\n|---|---|---|\n| `t` | fails | red |\n\n"
                           "## Follow-ups\n\n- **Tidy it** (2026-11-21, `beta`): later.\n  continued here\n\n"
                           "## Small questions and the choices taken\n\n- **Port?** (lane x): 8080\n"),
@@ -173,6 +174,7 @@ class Notes(unittest.TestCase):
         self.assertEqual((f["batches"], f["open"]), (["[[batches/alpha]]", "[[batches/beta]]"], True))
         self.assertEqual(front(self.vault, "batches/beta.md")[0]["feature"], "[[F01 Alpha and beta one thing]]")
         self.assertEqual(front(self.vault, "decisions/D004.md")[0]["binds"], ["[[batches/alpha]]"])
+        self.assertEqual(front(self.vault, "decisions/D005.md")[0].get("binds", []), [])
         kinds = {p.parent.name: front(self.vault, p.relative_to(self.vault).as_posix())[0]
                  for p in (self.vault / "questions").rglob("*.md")}
         self.assertEqual(sorted(kinds), ["choice", "follow-up", "red"])

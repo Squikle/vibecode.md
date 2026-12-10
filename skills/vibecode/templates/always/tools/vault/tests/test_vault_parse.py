@@ -16,7 +16,8 @@ OLD_BACKLOG = ("# Backlog\n\n| # | Batch | Area | Status | Waits for | Spec |\n|
                "| 1 | `alpha` The first | ui | ready | `beta` | `docs/specs/alpha.md` |\n")
 KIT_DECISIONS = ("# Decisions\n\n| # | Decision | Why | Where |\n|---|---|---|---|\n| 1 | Use X | it is fast | `src/x` |\n"
                  "| DNEW-alpha | Use Y | later | `src/y` |\n| NEW | Use W | later | - |\n")  # a lane's two tokens
-OLD_DECISIONS = "# Decisions\n\n## Data\n\n| # | Decision | Binds |\n|---|---|---|\n| 4 | Use X | `alpha` |\n"
+OLD_DECISIONS = ("# Decisions\n\n## Data\n\n| # | Decision | Binds |\n|---|---|---|\n| 4 | Use X | `alpha` |\n"
+                 "| 5 | Use Y |\n")  # an older row with no `Binds` cell: binds nothing
 KIT_QUESTIONS = ("# Questions\n\n## Open questions (the choice taken until they answer)\n\n"
                  "| Question | Choice taken | Where to change it | Asked by |\n|---|---|---|---|\n"
                  "| Which port? | 8080 | `src/main.py` | lane alpha |\n\n## Known red and flaky tests, per machine\n\n"
@@ -54,13 +55,16 @@ class Decisions(unittest.TestCase):
         self.assertEqual(miss, [])
         self.assertEqual([(d["n"], d["text"], d["binds"], d["more"]) for d in kit],
                          [(1, "Use X", "", [("Why", "it is fast"), ("Where", "`src/x`")])])
-        self.assertEqual([(d["n"], d["text"], d["binds"], d["more"], d["area"]) for d in old], [(4, "Use X", "`alpha`", [], "Data")])
+        self.assertEqual([(d["n"], d["text"], d["binds"], d["more"], d["area"]) for d in old], [(4, "Use X", "`alpha`", [], "Data"), (5, "Use Y", "", [], "Data")])
 
     def test_a_row_with_no_number_or_off_its_header_is_a_miss(self):
-        for row, want in (("| two | Use Z | - | - |", "DECISIONS row: | two | Use Z | - | - |"),
-                          ("| NEW | Use Z | - | - | stray |", "docs/DECISIONS.md:8: 5 cells, the header has 4")):
+        for doc, row, want in ((KIT_DECISIONS, "| two | Use Z | - | - |", "DECISIONS row: | two | Use Z | - | - |"),
+                               (KIT_DECISIONS, "| NEW | Use Z | - | - | stray |",
+                                "docs/DECISIONS.md:8: 5 cells, the header has 4"),
+                               (OLD_DECISIONS, "| 6 | Use Z | `alpha` | stray |",
+                                "docs/DECISIONS.md:9: 4 cells, the header has 3")):  # more cells: a miss; fewer: none
             miss = []
-            vp.decisions(KIT_DECISIONS + row + "\n", miss.append)
+            vp.decisions(doc + row + "\n", miss.append)
             self.assertEqual(miss, [want])
 
 
