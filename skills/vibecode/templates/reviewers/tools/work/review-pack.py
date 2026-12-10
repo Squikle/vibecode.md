@@ -165,7 +165,7 @@ def gate_lines(work: Path, head: str) -> list[str]:
 def rows(repo: Path, head: str, ids: list[str]) -> list[str]:
     marks = [f"`{i}`" for i in ids]
     out = []
-    for doc in ("docs/ROADMAP.md", "docs/BACKLOG.md"):
+    for doc in ("docs/ROADMAP.md", "docs/roadmap-themes.md", "docs/BACKLOG.md"):  # themes: a missing file gives ""
         for n, line in enumerate(git(repo, "show", f"{head}:{doc}", ok_missing=True).splitlines(), 1):
             if line.startswith("|") and any(m in line for m in marks):
                 out.append(f"{doc}:{n}: {cut(line, ROW_CHARS)}")
