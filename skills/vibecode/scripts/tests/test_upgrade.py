@@ -1,0 +1,198 @@
+"""deploy.py upgrade and status (scripts/kit_upgrade.py): each output word, the exit codes, the project's state left
+byte-equal, every template classed (run: python3 -X utf8 -m unittest discover -s scripts/tests)."""
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import kit_upgrade as ku  # noqa: E402
+from test_deploy import DEPLOY, run  # noqa: E402
+
+ANSWERS = {"PROJECT": "demo", "SCALE": "team", "REVIEWERS": "all", "TESTS": "unit", "VAULT": False,
+           "M_REVIEW": "top/model", "M_INTEG": "mid/model", "M_HELPER": "small/model"}
+CODE, DOC, AGENT = "tools/work/roles.py", "AGENTS.md", ".opencode/agents/reviewer.md"
+PARK = f".work/kit-upgrade/{ku.version()}/"
+
+
+def tree(p: Path) -> dict:
+    return {f.relative_to(p).as_posix(): f.read_bytes() for f in p.rglob("*") if f.is_file() and ".git" not in f.parts}
+
+
+def record(p: Path, change) -> None:
+    rec = json.loads((p / ku.RECORD).read_text(encoding="utf-8"))
+    change(rec["files"])
+    (p / ku.RECORD).write_text(json.dumps(rec), encoding="utf-8")
+
+
+def write(p: Path, path: str, text: str) -> None:
+    (p / path).parent.mkdir(parents=True, exist_ok=True)
+    (p / path).write_text(text, encoding="utf-8", newline="\n")
+
+
+def old_code(p):  # the kit changed a file the project left as deployed
+    write(p, DOC, "old\n")
+    record(p, lambda f: f.update({DOC: ku.sha(b"old\n")}))
+
+
+def dropped(p):  # the kit no longer ships a file the project left as deployed
+    write(p, "tools/work/gone.py", "x\n")
+    record(p, lambda f: f.update({"tools/work/gone.py": ku.sha(b"x\n")}))
+
+
+def new_file(p):  # the kit added a file
+    (p / CODE).unlink()
+    record(p, lambda f: f.pop(CODE))
+
+
+def set_model(p):  # roles.py set rewrites the agents and the commands' heads: not an edit
+    rc, out = run(p / "tools/work/roles.py", "set", "coordinator", "model=other/model", cwd=p)
+    assert rc == 0, out
+
+
+def no_record(p):  # deployed by 2.3.0 or older, then a kit file edited
+    (p / ku.RECORD).unlink()
+    write(p, CODE, "mine\n")
+
+
+class Upgrade(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = Path(tempfile.mkdtemp())
+        (cls.tmp / "a.json").write_text(json.dumps(ANSWERS), encoding="utf-8")
+        rc, out = run(DEPLOY, cls.tmp / "fresh", cls.tmp / "a.json")
+        assert rc == 0, out
+        cls.kit = ku.render(ku.answers_of(json.loads((cls.tmp / "fresh" / ku.RECORD).read_text(encoding="utf-8"))["answers"]))
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def kit_text(self, path):
+        return self.kit[path].encode("utf-8")
+
+    def test_each_word(self):
+        """(word, the change, the plan's line, status's exit and counts, what --apply leaves)."""
+        cases = [
+            ("SAME", lambda p: None, None, 0, "0 behind, 0 edited, 0 missing", []),
+            ("SAME", set_model, None, 0, "0 behind, 0 edited, 0 missing", []),
+            ("UPDATED", lambda p: write(p, AGENT, "mine\n"), f"UPDATED {AGENT} (generated from tools/work/roles.json)", 1,
+             "1 behind", [(AGENT, "kit")]),
+            ("UPDATED", old_code, f"UPDATED {DOC}", 1, "1 behind", [(DOC, "kit")]),
+            ("REMOVED", dropped, "REMOVED tools/work/gone.py", 1, "1 behind", [("tools/work/gone.py", None)]),
+            ("EDITED", lambda p: write(p, DOC, "mine\n"), f"EDITED {DOC} (kept; the kit's text: {PARK}{DOC})", 0,
+             "0 behind, 1 edited", [(DOC, b"mine\n"), (PARK + DOC, "kit:" + DOC)]),
+            ("ADDED", new_file, f"ADDED {CODE}", 1, "1 behind, 0 edited, 0 missing", [(CODE, "kit")]),
+            ("ADDED", lambda p: (p / CODE).unlink(), f"ADDED {CODE} (missing)", 1, "0 behind, 0 edited, 1 missing",
+             [(CODE, "kit")]),
+            ("DIFFERS", no_record, f"DIFFERS {CODE} (origin unknown, the old file moved to {PARK}old/{CODE})", 1,
+             "KIT none", [(CODE, "kit"), (PARK + "old/" + CODE, b"mine\n")]),
+        ]
+        for n, (word, change, line, rc_status, counted, after) in enumerate(cases):
+            with self.subTest(word=word, n=n):
+                p = self.tmp / f"case{n}"
+                shutil.copytree(self.tmp / "fresh", p)
+                change(p)
+                extra = [self.tmp / "a.json", "--take-kit"] if word == "DIFFERS" else []
+                before = tree(p)
+                rc, out = run(DEPLOY, "upgrade", p, *extra)
+                self.assertEqual((rc, tree(p)), (0, before), out)  # the plan changes nothing
+                lines = out.splitlines()
+                self.assertEqual([l for l in lines if l.split(" ")[0] in ku.WORDS], [line] if line else [], out)
+                self.assertRegex(lines[-2], r"^SAME \d+$")
+                rc, out = run(DEPLOY, "status", p)
+                self.assertEqual(rc, rc_status, out)
+                self.assertIn(counted, out.splitlines()[0])
+                rc, out = run(DEPLOY, "upgrade", p, *extra, "--apply")
+                self.assertEqual(rc, 0, out)
+                for path, want in after:
+                    want = self.kit_text(path) if want == "kit" else self.kit_text(want[4:]) if isinstance(want, str) else want
+                    self.assertEqual((p / path).read_bytes() if (p / path).exists() else None, want, path)
+                rc, out = run(DEPLOY, "status", p)
+                self.assertEqual(rc, 0, out)  # applied: nothing behind or missing, a record
+
+    def test_usage_and_no_record_refusals(self):
+        p = self.tmp / "norec"
+        shutil.copytree(self.tmp / "fresh", p)
+        (p / ku.RECORD).unlink()
+        for args, rc_want in ((["upgrade", p], 2), (["status", p], 1), (["upgrade", p, "--take-kit"], 2), (["upgrade", p, "--force"], 2),
+                              (["upgrade", self.tmp / "a-folder-with-nothing"], 2), (["status"], 2)):
+            with self.subTest(args=args[:1] + [str(a)[-12:] for a in args[1:]]):
+                rc, out = run(DEPLOY, *args)
+                self.assertEqual(rc, rc_want, out)
+
+    def test_previous_tag_upgrades_and_keeps_the_state_byte_equal(self):
+        """A project deployed by the newest tag (no record before 2.4.0) is current after `--apply --take-kit`; every
+        file that is not the kit's is byte-equal, and the old code is moved, not lost."""
+        repo = ku.SKILL.parent.parent
+        tags = subprocess.run(["git", "-C", str(repo), "tag", "--list", "v*", "--sort=-v:refname"],
+                              capture_output=True, text=True).stdout.split()
+        if not tags:
+            self.skipTest("no tag in this checkout")
+        zp = self.tmp / "tag.zip"
+        subprocess.run(["git", "-C", str(repo), "archive", "--format=zip", "-o", str(zp), tags[0], "skills/vibecode"],
+                       check=True, capture_output=True)
+        with zipfile.ZipFile(zp) as z:
+            z.extractall(self.tmp / "tag")
+        p = self.tmp / "tagged"
+        rc, out = run(self.tmp / "tag/skills/vibecode/scripts/deploy.py", p, self.tmp / "a.json")
+        self.assertEqual(rc, 0, out)
+        for path in ("docs/BACKLOG.md", "docs/HANDOVER.md", "docs/DECISIONS.md", "docs/QUESTIONS.md", "docs/ROADMAP.md",
+                     "docs/MERGES.md", "docs/specs/a.md", "docs/kmap/modules.md", ".work/lessons.md"):
+            write(p, path, "the project's own\n")
+        for path in ("tools/ci/ci.json", "tools/ci/known-reds.json", "tools/jobs/jobs.json", "tools/work/roles.json"):
+            if (p / path).is_file():  # the seeds a project fills: still JSON (roles.py gen reads the registry)
+                write(p, path, (p / path).read_text(encoding="utf-8") + "\n\n")
+        cls = ku.classes()
+        keep = {k: v for k, v in tree(p).items() if ku.class_of(k, cls) != "owned" and k != ku.RECORD}
+        old = tree(p)
+        rc, out = run(DEPLOY, "upgrade", p, self.tmp / "a.json")
+        self.assertEqual((rc, tree(p)), (0, old), out)
+        self.assertTrue(any(l.startswith(("DIFFERS", "ADDED")) for l in out.splitlines()), out)
+        rc, out = run(DEPLOY, "upgrade", p, self.tmp / "a.json", "--apply", "--take-kit")
+        self.assertEqual(rc, 0, out)
+        now = tree(p)
+        self.assertEqual({k: now.get(k) for k in keep}, keep)  # the project's state, byte for byte
+        for path in (l.split(" ")[1] for l in out.splitlines() if l.startswith("DIFFERS")):
+            with self.subTest(path=path):  # code: the kit's text, the old one moved; docs: kept, the kit's parked
+                if path.startswith(ku.CODE):
+                    self.assertEqual((now[path], now[PARK + "old/" + path]), (self.kit_text(path), old[path]))
+                else:
+                    self.assertEqual((now[path], now[PARK + path]), (old[path], self.kit_text(path)))
+        rc, out = run(DEPLOY, "status", p)
+        self.assertEqual(rc, 0, out)
+        self.assertRegex(out, r"^KIT \S+ \(kit \S+\): 0 behind, \d+ edited, 0 missing")
+
+    def test_a_fresh_deploy_is_current(self):
+        """Each scale, and a setup whose modes `roles.py set` writes after the deploy: status is green."""
+        for n, extra in enumerate(({"SCALE": "solo"}, {"SCALE": "fleet", "TESTS": "perf", "VAULT": True},
+                                   {"SETUP": "team-1"}, {"SETUP": "solo-lean"})):
+            with self.subTest(**extra):
+                (self.tmp / f"s{n}.json").write_text(json.dumps({**ANSWERS, **extra}), encoding="utf-8")
+                rc, out = run(DEPLOY, self.tmp / f"s{n}", self.tmp / f"s{n}.json")
+                self.assertEqual(rc, 0, out)
+                self.assertEqual(run(DEPLOY, "status", self.tmp / f"s{n}"),
+                                 (0, f"KIT {ku.version()} (kit {ku.version()}): 0 behind, 0 edited, 0 missing\n"))
+
+
+class Classes(unittest.TestCase):
+    def test_every_template_has_a_class(self):
+        cls = ku.classes()
+        for group in ku.GROUPS:
+            for rel in ku.templates(group):
+                with self.subTest(template=f"{group}/{rel.as_posix()}"):
+                    self.assertIn(ku.class_of(ku.deployed(group, rel), cls), ("owned", "state"))
+
+    def test_optional_tools_are_owned_folders(self):
+        cls = ku.classes()
+        for path, switch in cls["optional"].items():
+            with self.subTest(path=path):
+                self.assertEqual((ku.class_of(path + "x", cls), set(switch)), ("owned", {"answer", "what"}))
+
+
+if __name__ == "__main__":
+    unittest.main()
