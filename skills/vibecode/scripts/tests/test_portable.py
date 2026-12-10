@@ -33,6 +33,7 @@ ALLOWED = {
     # +1: restart-oc's child per OS
     "docs/archive/optimizations-log.md": 9,
     "S/scripts/tests/test_opencode_load.py": 1,  # USERPROFILE beside HOME: the temp home on every OS
+    "S/scripts/tests/test_deployed_suites.py": 1,  # USERPROFILE beside HOME: the deployed suites' temp home
     "S/scripts/tests/test_first_message.py": 21,  # the delete commands the coordinator refuses or runs, both shells
     "S/scripts/tests/enide-denies.json": 10,  # EnIde's agents' denies: both shells' deletes, python.exe
     "S/scripts/tests/test_parity.py": 1,  # EnIde's python_stub.py, a Windows Store trap, listed as not ported
@@ -101,7 +102,7 @@ ALLOWED = {
     "T/always/tools/work/tests/test_opencode_calls.py": 3,
     "T/always/tools/work/tests/test_role_registry.py": 49,
     "T/always/tools/work/tests/test_role_telemetry.py": 47,  # sessions' real commands it sorts: pwsh words, C:/ paths
-    "T/always/tools/work/tests/test_role_value.py": 10,
+    "T/always/tools/work/tests/test_role_value.py": 5,
     "T/always/tools/work/tokens-since.py": 2,
     "T/opencode-global/pacer.md": 2,
     "T/opencode-global/plugins/news/index.js": 1,

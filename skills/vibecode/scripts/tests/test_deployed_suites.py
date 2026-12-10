@@ -2,7 +2,7 @@
 `tools/<part>/tests` run there, the parts side by side. The team tests only pass in their deployed layout
 (`relpath-guard.js` under `.opencode/`, `merge_gate.py` beside `flow.py`), so no other kit suite guards them; the
 one-letter folder catches a rule built from the project's folder name that matches too much (`role_data.project_rules`
-took `C:/<parent>/other-app` as this project when the parent was `p`)."""
+took `<parent>/other-app` as this project when the parent was `p`)."""
 import concurrent.futures
 import json
 import os
