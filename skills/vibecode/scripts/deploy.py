@@ -16,7 +16,8 @@ Usage: python3 -I -X utf8 deploy.py <target> <answers.json> [--no-vault]
 - Prints what it created and skipped, then docs/PROMPTS.md's "Start here" part.
 - templates/opencode-global is never copied into a project.
 
-Usage: python3 -I -X utf8 deploy.py upgrade <folder> [<answers.json>] [--take-kit] [--apply] | status <folder>
+Usage: python3 -I -X utf8 deploy.py upgrade <folder> [<answers.json>] [--take-kit] [--keep-mine] [--apply]
+       python3 -I -X utf8 deploy.py status <folder>
 - Brings a deployed project to this kit by the record, or says how far behind it is: scripts/kit_upgrade.py.
 
 Usage: python3 -I -X utf8 deploy.py --install [--upgrade] [<project folder>]
@@ -216,7 +217,8 @@ args = [x for x in sys.argv[1:] if x != "--no-vault"]
 if len(args) != 2 or args[0].startswith("-"):
     print("usage: deploy.py <target> <answers.json> [--no-vault] | deploy.py --install [--upgrade] [<folder>]"
           " | deploy.py --global [--force] [--real-home]"
-          " | deploy.py upgrade <folder> [<answers.json>] [--take-kit] [--apply] | deploy.py status <folder>"
+          " | deploy.py upgrade <folder> [<answers.json>] [--take-kit] [--keep-mine] [--apply]"
+          " | deploy.py status <folder>"
           " | deploy.py --lite <folder> <answers.json> | --lite-check <folder> | --lite-detach <folder>", file=sys.stderr)
     sys.exit(2)
 target = pathlib.Path(args[0]).resolve()
