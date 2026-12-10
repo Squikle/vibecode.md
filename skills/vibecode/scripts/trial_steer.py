@@ -7,7 +7,7 @@
   (go on), `stop` (every ask sent and done, or a cap).
 - `expand(command_md, args)`: a command file as OpenCode would send it (`opencode run` does not expand `/x`:
   measured on 2.4.1): its `agent` and its body with `$ARGUMENTS`.
-- `gone(before, after)`: tracked paths that left the project outside `.work/` (the delete sweep).
+- `gone(before, after)`: tracked paths that left the project outside `.work/`, a move not counted (the delete sweep).
 """
 import json
 import re
@@ -123,8 +123,11 @@ def _next(state, now, why):
 
 
 def gone(before, after):
-    """Paths in `before` and not in `after`, outside `.work/` and `.git/`, sorted."""
-    return sorted(p for p in set(before) - set(after) if not p.startswith((".work/", ".git/")))
+    """Paths in `before` and not in `after`, outside `.work/` and `.git/`, sorted. A path whose file name came up
+    elsewhere in the same step moved (a merge moves a spec to `docs/specs/done/`): not a delete."""
+    moved = {p.rsplit("/", 1)[-1] for p in set(after) - set(before)}
+    return sorted(p for p in set(before) - set(after)
+                  if not p.startswith((".work/", ".git/")) and p.rsplit("/", 1)[-1] not in moved)
 
 
 def over_cap(spent, cap, started, now, hours):
