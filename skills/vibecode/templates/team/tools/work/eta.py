@@ -55,7 +55,8 @@ def git(repo, *args):
 def merges(repo, last):
     """[(merge time, lane start)] of the newest `last` merges into `main`, newest first."""
     out = []
-    for line in git(repo, "log", "--first-parent", "--merges", "main", "--format=%H%x09%P%x09%ct%x09%s").splitlines():
+    fmt = "--format=" + "%x09".join(("%H", "%P", "%ct", "%s"))  # tab-separated
+    for line in git(repo, "log", "--first-parent", "--merges", "main", fmt).splitlines():
         _sha, parents, at, subject = (line.split("\t", 3) + [""] * 4)[:4]
         parents = parents.split()
         if len(parents) < 2 or subject.startswith(PULLS):
