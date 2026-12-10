@@ -26,6 +26,12 @@ NODE = """import { pathToFileURL } from "node:url"
 const [mod, work, now, root] = process.argv.slice(1)
 const { alerts } = await import(pathToFileURL(mod).href)
 console.log(JSON.stringify(alerts(work, Number(now), root, "linux")))"""
+JOBS = {"prefix": "demo:", "jobs": [{"name": "audit", "every": "4 hours", "run": ["tools/work/audit.py"]},  # 4 h + 60 min
+                                    {"name": "watch", "every": "5 minutes", "run": ["tools/work/watch.py"]},  # 5 + 60 min
+                                    {"name": "elsewhere", "every": "5 minutes", "os": ["nope"],
+                                     "run": ["tools/work/audit.py"]},
+                                    {"name": "unshipped", "every": "5 minutes", "run": ["tools/work/none.py"]}]}
+RESTART = "python3 -I -X utf8 tools/jobs/jobs.py sync --apply"
 
 
 class Alive(unittest.TestCase):
@@ -45,6 +51,23 @@ class Alive(unittest.TestCase):
                                "ALERT critical off: sync, no beat yet; restart: jobs.py run sync"])
         self.assertEqual(alive.alerts(self.work, NOW, self.root, "linux", skip=("sync",)), got[:1])
 
+    def test_a_stale_job_beat_is_an_alert(self):
+        """`jobs.py run` beats every job of `tools/jobs/jobs.json`: one older than every + max(60 min, every / 4) is
+        the job off; a job of another platform or whose script this checkout lacks is not watched."""
+        (self.root / "tools" / "jobs").mkdir(parents=True)
+        (self.root / "tools" / "jobs" / "jobs.json").write_text(json.dumps(JOBS), encoding="utf-8")
+        for script in ("audit.py", "watch.py"):
+            (self.root / "tools" / "work" / script).write_text("", encoding="utf-8")
+        for name, minutes in (("audit", 299), ("watch", 66)):
+            alive.beat(self.work, name)
+            os.utime(self.work / alive.ALIVE / name, (NOW - minutes * 60,) * 2)
+        got = alive.alerts(self.work, NOW, self.root, "linux", skip=("sync",))
+        self.assertEqual(got, ["ALERT critical off: backup, last beat 2 h 30 min ago; restart: jobs.py run backup",
+                               f"ALERT critical off: watch, last beat 66 min ago; restart: {RESTART}"])
+        (self.root / "tools" / "work" / "critical.json").unlink()  # the jobs need no registry
+        self.assertEqual(alive.alerts(self.work, NOW, self.root, "linux"), got[1:])
+        self.twin()
+
     def test_no_registry_is_no_line_and_a_torn_one_says_so(self):
         reg = self.root / "tools" / "work" / "critical.json"
         reg.unlink()
@@ -56,14 +79,21 @@ class Alive(unittest.TestCase):
 
     def test_the_command_prints_ok_or_the_lines(self):
         out = io.StringIO()
+        for s in alive.systems():  # the deployed tree's jobs, each beat now
+            alive.beat(self.work, s["name"])
         with contextlib.redirect_stdout(out):
             self.assertEqual(alive.main(["--work", str(self.work)]), 0)
-        self.assertRegex(out.getvalue(), r"^OK \d\d:\d\d\n$")  # the deployed tree has no registry
+        self.assertRegex(out.getvalue(), r"^OK \d\d:\d\d\n$")
         with contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(alive.main(["--days"]), 2)
 
     @unittest.skipIf(shutil.which("node") is None, "node is not installed")
     def test_the_plugin_twin_says_the_same_lines(self):
+        self.twin()
+
+    def twin(self):
+        if shutil.which("node") is None:
+            return
         got = subprocess.run(["node", "--input-type=module", "-e", NODE, str(WORK / "alive.mjs"), str(self.work),
                               str(NOW * 1000), str(self.root)], capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(got.returncode, 0, got.stderr)

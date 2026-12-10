@@ -25,6 +25,8 @@ class Watch(unittest.TestCase):
         (self.work / "watch").mkdir(parents=True)
         (self.work / "ci").mkdir()
         self.addCleanup(shutil.rmtree, self.work.parent, True)
+        for s in watch.tool("alive").systems():  # the deployed jobs, each beat now: no `off-<job>`
+            watch.tool("alive").beat(self.work, s["name"])
 
     def keys(self, **kw):
         return [p[6:p.index("]")] for p in watch.problems(self.work, "ses_parent", NOW, **kw)]
