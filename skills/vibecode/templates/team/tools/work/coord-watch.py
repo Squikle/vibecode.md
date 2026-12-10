@@ -16,7 +16,8 @@ Problems (each one a lane that sat unseen for hours):
 - parked-<item>: an item set aside in `.work/watch/parked.json` ([{"item", "why", "due": "2026-01-02T09:00"}]) past due
 - unshipped:     main ahead of origin/main, its oldest unpushed first-parent commit UNSHIPPED_MIN old or more
 - worktrees:     over TREES_MAX worktrees
-- off-<name>:    a critical system's heartbeat stale or missing (`alive.py`, optional `tools/work/critical.json`);
+- off-<name>:    a heartbeat stale or missing (`alive.py`): each job of `tools/jobs/jobs.json` this checkout runs,
+                 and each system of the optional `tools/work/critical.json`;
                  this watchdog's own beat, `watch/alive/watchdog`, is written after its lines
 - guards-owed-<N>: N owed guards of the lessons not shown built on main (`guards_owed.py`)
 - python-stub:   the first `python` on PATH is a store stub (`python_stub.py`; `main` only: tests never run it)

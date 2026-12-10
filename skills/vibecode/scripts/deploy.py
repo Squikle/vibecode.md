@@ -377,6 +377,20 @@ def vault_hook() -> str:
     return last + ("" if r.returncode == 0 else " (see `python3 -I tools/vault/hook.py print`)")
 
 
+JOBS_SYNC = "python3 -I -X utf8 tools/jobs/jobs.py sync --apply"  # alive.py's JOBS["restart"]
+
+
+def jobs_note() -> str:
+    """The team tools' background jobs are opencode automations: a deploy can't make them (`jobs.py sync --apply`
+    needs `opencode api`'s service and makes live automations on this machine), so it names the step; until it ran,
+    `alive.py` and the alive alarm say `no beat yet` for each job (kit-port-watch r2 review, finding 1)."""
+    if not ((target / "tools/work/alive.py").is_file() and (target / "tools/jobs/jobs.py").is_file()):
+        return ""
+    return (f"background jobs: after the first commit, run `{JOBS_SYNC}` in {target} once, with OpenCode installed"
+            " (it makes the jobs' automations and runs each once); until then each new session's prompt gets"
+            " `ALERT critical off: <job>, no beat yet`")
+
+
 def start_note() -> str:
     """OpenCode loads `.opencode/` (agents, commands, plugins) and `AGENTS.md` from the folder it starts in and above,
     never below (`scripts/tests/test_opencode_load.py`): a target under its repository's top says where to start."""
@@ -412,6 +426,8 @@ if setup:
 print("git: " + git_init())
 print("vault hook: " + vault_hook() + ("; how it works: tools/vault/README.md" if vault else ""))
 print("start OpenCode here: " + start_note())
+if jobs_note():
+    print(jobs_note())
 prompts = (target / "docs/PROMPTS.md")
 if prompts.exists():
     t = prompts.read_text(encoding="utf-8")
