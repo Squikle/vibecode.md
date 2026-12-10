@@ -91,8 +91,17 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 - **The mass-red guard:** over max(`wide_least` 20, `wide_share` 5%) new reds in a part, one quiet whole retry
   (`quiet_cpu`, `quiet_minutes`) instead of a run alone per red; still over: `NEW-RED`, `wide break`.
 
+- **The heartbeat's new lines** (team): `coord-beat.py` now names the alerts not done (`.work/jobs/alerts.md`), the
+  spawn gate's skips and ERRORs in 7 days, the `helper` calls refused in the last 24 h and a tracked file changed in
+  the main tree outside `docs/` (a lane's stray write). Its lines moved into `beat_lines.py` and `beat_waits.py` (new);
+  `tools/work/tests/test_coord_beat.py` (new) covers them. `order.py check` warns on a `Waits on` cell naming a built
+  row. The architect's sweep runs `guard-debt.py --check` first (team); four role files point at `tools/work/helper.md`.
+
 ### Changed or broken
 
+- **A guessed coordinator counts only within 6 hours** (`coord-beat.py` `LIVE_H`): a retired one no longer gets the
+  alerts. An archived child session no longer shows as "ended 2 min ago".
+- `roles.py gate --check x` runs the check: an exact match let it fall through to the per-call gate and pass silently.
 - **Vault notes moved** (`kit-port-vault-2`): a spec is its batch's note (`batches/<id>.md`, the spec below the row's
   facts), no longer `docs/specs/<id>.md`; the next build deletes the old copies (one you edited is a conflict, kept).
   A batch's status comes from the template's BACKLOG statuses (`ready`, `needs grooming`, `merged <date>`, ...): a
@@ -267,6 +276,12 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
     `tools/work/tests/test_role_gate.py`; copy `tools/work/spawn_gate_check.py`; add `"cap_resume": true` to the
     `budget` of architect, product and designer in `roles.json`. Check: `python3 -I -X utf8 tools/work/roles.py gate
     --check` prints `gate check ok`. Team: merge `flow.py` and `tools/work/tests/test_flow.py`.
+?. Team: **take these together:** `tools/work/coord-beat.py`, `beat_lines.py` and `beat_waits.py` (new) and
+    `tools/work/tests/test_coord_beat.py` (new); the new `coord-beat.py` imports both, so it alone fails with
+    `ImportError`. All setups: merge `tools/work/order.py`, `role_gate.py` and their tests, the helper lines of
+    `docs/workflow/{architect,librarian,plan-review,pregroomer}.md`, the architect's guard-debt signal, the regrooming
+    line of `docs/PLANNING.md` and `docs/workflow/tools.md`. Check: `python3 -I -X utf8 tools/work/coord-beat.py
+    --selftest` prints `SELFTEST OK`.
 
 ## v2.3.0
 
