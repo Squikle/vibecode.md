@@ -168,6 +168,12 @@ python3 tools/ci/gate.py run <sha> --fresh       # reuse no part; what runs gree
   silent while the gate lives, then its lines (at most 15) and its exit. Without `--only` it takes the later of the
   full and the `--only` run. A result older than the call starts `no live gate: the result of <HH:MM:SS>, <n> min ago`;
   its gate dead with no result after its mark: `DEAD` naming its folder; neither: `NONE`; both exit 1.
+- **Flow** (`gate_flow.py`, reads only): `python3 tools/ci/gate_flow.py [--days 7] [--until "2026-12-07 20:40"]`
+  prints one row per day, then `all`: gates finished and per hour, the median wait from `run` to its first part (the
+  result's `queued_s`), merges on `main`, a narrow (`auto`) gate's median minutes without and with a `heavy` part,
+  READY to merged (a merged branch's first GREEN or KNOWN-RED gate to its merge: median, 90th, over 10 h apart as
+  `overnight`), `no pass` (merged heads with no passing gate of their own), and the NEW and old reds. A sha counts
+  once (its whole run over its `--only` run); a STOPPED gate never.
 
 ## `ci.json`: the parts
 

@@ -157,6 +157,7 @@ def do_run(config: dict, plan: dict, keep: bool, queue: bool = False, name: str 
         say(f"reused: {', '.join(f'{n} ({p['reused']})' for n, p in cache.hits.items())}")
     with gate_slots.gate_turn(config, sha, gate_slots.needs_slot(plan), queue), \
             gate_hold.hold(config, plan, queue, skip=cache.hits):
+        queued = round(time.monotonic() - started)  # the gate line and the ship gate's hold (`gate_flow.py`)
         todo = [p for p in plan["parts"] if p["name"] not in cache.hits]
         tree = gate_slots.export(sha, config) if todo else None
         try:
@@ -183,7 +184,7 @@ def do_run(config: dict, plan: dict, keep: bool, queue: bool = False, name: str 
                 gate_slots.remove(tree)
     flaky = [{"part": p["name"], "id": i} for p in parts for i in p.get("new_flaky", [])]
     result = {"sha": sha, "at": round(time.time()), "verdict": "STOPPED" if stopped else gate_reds.verdict(parts),
-              "seconds": round(time.monotonic() - started), "mode": plan["mode"],
+              "seconds": round(time.monotonic() - started), "queued_s": queued, "mode": plan["mode"],
               "base": plan["base"], "options": plan["options"], "parts": parts, "skipped": plan["skipped"],
               "new_flaky": flaky, "shipped": {}, "logs": str(logs.relative_to(config["main"])).replace("\\", "/") + "/",
               **({"stopped": stopped} if stopped else {}), **({"base_run": base_run} if base_run else {}),
