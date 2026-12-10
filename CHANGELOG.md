@@ -36,6 +36,13 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   a model column per role, uncommitted changes thrown back to the last commit and the discarding git calls (rubric
   A4), tool calls that touched the hidden trial files, and what the run added to the Claude Code folder. Each turn's
   model pins are committed as `Trial Harness`. No upgrade step: a project gets nothing.
+- **The trial on an existing project (kit only, never deployed):** `trial.py --project existing` (default `split`,
+  unchanged) runs the trial in `stock`, a Python command line with a `unittest` suite, a planted bug and 5 commits,
+  written by `scripts/trial_seed.py` with fixed authors and dates (the same commit ids each run). The kit is deployed
+  over it with `deploy.py` and committed as the owner, then 3 asks (`scripts/trial/existing/`): a feature in the
+  existing code, the planted bug, a refactor. The harness itself scores K1-K3 (15 of the 100 points): the deploy left
+  the project's files as they were (`.gitignore` may grow at its end), the project's own tests still pass, its history
+  is kept. No upgrade step: a project gets nothing.
 
 ### Changed or broken
 

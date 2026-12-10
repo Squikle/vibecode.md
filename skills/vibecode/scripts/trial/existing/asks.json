@@ -1,0 +1,10 @@
+{
+  "_doc": "The `existing` trial's 3 asks (scripts/trial.py --project existing): the project is `stock` (scripts/trial_seed.py), the kit deployed over it. Sent in order on one session, as asks.json's. Never deployed into a trial (trial-hidden-5e1d).",
+  "minutes_per_ask": 30,
+  "pick": "Your pick.",
+  "asks": [
+    "stock: add a `rename` command: `python -m stock rename <old> <new>` moves an item's quantity to the new name; when the new name is already in stock, the two quantities add up. Renaming an item that is not in stock is an error, like removing more than there is.",
+    "stock: `python -m stock low 5` also lists the items that have exactly 5; it should list only the items with fewer than 5. A test for this is already there, marked as a known failure.",
+    "stock: the command line reads and writes the stock file with its own code, while `stock/store.py` does the same job and saves through a temp file. Make the command line use `store.py`, with no change in what any command prints or saves."
+  ]
+}
