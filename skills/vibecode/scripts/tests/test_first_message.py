@@ -43,6 +43,9 @@ class FirstMessage(unittest.TestCase):
                      "3. **Start reads, unasked", "4. **Act on the first message", 'never "ready'):
             self.assertIn(step, start)
         self.assertLess(start.index("1. **"), start.index("2. **"), start.index("3. **"))
+        # review of kit-coord-first-ask, finding 3: the global coordinator has the same edit deny as a project's
+        self.assertIn("a refused edit (`Permission denied: edit`) is this rule: never retried, never asked leave for",
+                      " ".join(start.split()))
 
     def test_a_deployed_part_reads_unasked_and_acts_on_the_first_message(self):
         for name, team in (("solo", False), ("team-2", True)):
