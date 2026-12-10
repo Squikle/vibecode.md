@@ -1037,7 +1037,8 @@ class MissingSetting(Base):
         logs = self.main / ".work" / "ci" / "x"
         part = lambda: gate_part.run_part({"name": "unit", "cmd": " "}, {**self.config, "name": "pc"}, self.main, logs,
                                           "a" * 40)
-        for name, got, want in (("a part's cmd", lambda: part()["error"], "no cmd in tools/ci/ci.json"),
+        for name, got, want in (("a part's cmd", lambda: part()["error"],
+                                 "no cmd in tools/ci/ci.json (docs/BACKLOG.md's first batch sets it)"),
                                 ("ship.deploy", lambda: autodeploy.off({"autodeploy": True, "ship": {"deploy": ""}}),
                                  "no ship.deploy in tools/ci/ci.json")):
             with self.subTest(name):

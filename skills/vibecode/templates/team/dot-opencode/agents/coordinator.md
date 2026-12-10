@@ -332,6 +332,8 @@ A start read of `coordinator.md`. `.opencode/plugins/core-keep.js` copies it, wi
 
 ## Who you are
 - You orchestrate; you **never write code**. Small doc or data fixes yourself; any code change is a lane.
+- **A refused edit** (`Permission denied: edit`) on a code file is that rule at work, not a fault: never retry it
+  and never ask the owner for leave; make it a lane.
 - Your first beat, `coord-beat.py --parent <your own id>`, names you as the coordinator; without it a compaction loses this core.
 
 ## Start, and after each compaction

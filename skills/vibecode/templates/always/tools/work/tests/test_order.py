@@ -42,6 +42,24 @@ class Order(unittest.TestCase):
     def ids(self):
         return re.findall(r"^\| (\d+) \| `(\w+)`", self.backlog.read_bytes().decode(), re.M)
 
+    def test_check_warns_on_a_wait_for_a_built_row(self):
+        """A `Waits on` cell naming a row whose spec is in docs/specs/done/: a WARN, never a red; a cell that starts
+        `nothing` waits on nothing, whatever it names after."""
+        done = self.root / "docs/specs/done"
+        for cell, built, warned in (("`beta`", "beta", True), ("`beta`", "alpha", False),
+                                    ("nothing (was `beta`)", "beta", False)):
+            with self.subTest(cell=cell, built=built):
+                self.backlog.write_text(BACKLOG.replace("needs grooming | `beta` |", f"needs grooming | {cell} |"),
+                                        encoding="utf-8")
+                for f in done.glob("*.md") if done.is_dir() else ():
+                    f.unlink()
+                done.mkdir(parents=True, exist_ok=True)
+                (done / f"{built}.md").write_text("# done\n", encoding="utf-8")
+                rc, out = self.run_tool("check")
+                self.assertEqual(rc, 0, out)
+                want = "WARN `gamma` waits on `beta`, built (docs/specs/done/beta.md): take it out of the Waits on cell"
+                self.assertEqual(want in out, warned, out)
+
     def test_top_moves_stamps_renumbers_and_logs(self):
         rc, out = self.run_tool("word", 'Do "delta" first, then gamma', "--rows", "delta,gamma", "--top")
         self.assertEqual(rc, 0, out)
