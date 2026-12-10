@@ -24,6 +24,16 @@ PORTED = {
     ".opencode/plugins/relpath-guard.js": ("team-2",),  # .opencode/plugins/relpath-guard.ts
     "tools/work/relpath.mjs": ("team-2",),
     "tools/work/tests/test_relpath_guard.py": ("team-2",),
+    "tools/work/role_gate.py": ("solo", "team-2"),  # tools/coordinate/role_gate.py
+    "tools/work/tests/test_role_gate.py": ("solo", "team-2"),
+    "tools/work/spawn_check.py": ("solo", "team-2"),  # tools/coordinate/spawn_check.py
+    "tools/work/row_ledger.py": ("solo", "team-2"),  # tools/coordinate/row_ledger.py
+    "tools/work/lane-start.py": ("team-2",),  # tools/coordinate/lane-start.py
+    "tools/work/tests/test_lane_start.py": ("team-2",),
+    "tools/work/audit_prompts.py": ("solo", "team-2"),  # tools/coordinate/audit_prompts.py
+    "tools/work/tests/test_audit_prompts.py": ("solo", "team-2"),
+    # tools/coordinate/ledger.py: covered by `flow.py note` (team-2), the coordinator log's one clock-stamped writer;
+    # its test's cases are test_flow.py's test_the_log_line_never_joins_the_last_one
     "tools/work/sessions.py": ("team-2",),  # tools/flow/sessions.py
     "tools/work/prune.py": ("team-2",),  # tools/flow/prune.py
     "tools/work/cold.py": ("team-2",),  # tools/flow/cold.py
@@ -50,6 +60,8 @@ PORTED = {
     "tools/vault/vault_landed.py": (),  # tools/vault/vault_landed.py
     "tools/vault/vault_app.py": (),  # tools/vault/vault_app.py
     "tools/vault/vault_props.py": (),  # tools/vault/vault_props.py
+    "tools/vault/vault_build.py": (),  # tools/vault/vault_build.py (kit-port-vault-2)
+    "tools/vault/vault_views.py": (),  # tools/vault/vault_views.py (kit-port-vault-2)
     "tools/kmap/kmap_recall.py": ("solo", "team-2"),  # tools/kmap/kmap_recall.py
     "tools/work/map.py": ("solo", "team-2"),  # tools/map.py
     "tools/work/tests/test_map.py": ("solo", "team-2"),
@@ -64,6 +76,21 @@ PORTED = {
     "tools/ci/skips.py": ("solo", "team-2"),  # tools/ci/ci_skips.py, blind-ok.json
     "tools/ci/shares.py": ("solo", "team-2"),  # tools/ci/ci_devices.py
     "tools/ci/push_lts.py": ("solo", "team-2"),  # tools/ci/push_lts.py
+    # kit-port-watch
+    "tools/work/alive.py": ("team-2",),  # tools/coordinate/alive.py, its systems() with the jobs
+    "tools/work/tests/test_alive.py": ("team-2",),
+    "tools/work/guards_owed.py": ("team-2",),  # tools/coordinate/guards_owed.py, on guard-debt.py's lessons
+    "tools/work/python_stub.py": ("team-2",),  # tools/coordinate/python_stub.py
+    "tools/work/tests/test_guards_owed.py": ("team-2",),
+    "tools/work/ready.py": ("team-2",),  # tools/coordinate/ready.py, the log `.work/coordinator-log.md`
+    "tools/work/tests/test_coord_watch_ready.py": ("team-2",),  # api/tests/test_coord_watch_ready.py, test_coord_ready.py
+    "tools/work/watchdog.py": ("team-2",),  # tools/coordinate/watchdog.py, run by jobs.json's `watchdog` job
+    "tools/work/tests/test_watchdog.py": ("team-2",),
+    "tools/work/eta.py": ("team-2",),  # tools/coordinate/eta.py, the kit's `Waits on` column
+    "tools/work/tests/test_eta.py": ("team-2",),  # api/tests/test_coord_pace.py's eta part
+    "tools/work/news_pins.py": ("team-2",),  # tools/coordinate/news_pins.py, pins by worktree, not by project key
+    "tools/work/tree_watch.py": ("team-2",),  # tools/coordinate/tree_watch.py, its web/node_modules line cut
+    "tools/work/tests/test_news_pins.py": ("team-2",),  # api/tests/test_news_pins.py, test_tree_watch.py
 }
 # The kit-port batches of EnIde's kit-parity plan (section 5, 2026-12-09): each id and the EnIde files it ports;
 # kit-port-flow also takes flow.py's two verbs no row named (section 7: the kit ships every adaptable tool)
@@ -80,29 +107,10 @@ PLAN = {
                         "ci_hold.py", "ci_pipeline.py", "ci_flow.py", "nightly.py", "ci_helper.py",
                         "ci_helper_files.py", "ci_place.py", "ci_skips.py", "blind-ok.json",
                         "ci_devices.py", "push_lts.py"),
+    "kit-port-vault-2": ("vault_build.py", "vault_views.py"),
 }
 # EnIde file: (the plan row that ports it, why the kit has none yet: a real dependency, never "optional")
 NOT_PORTED = {
-    "guards_owed.py": ("kit-port-watch",
-        "the owed-guard sweep; the kit's coord-audit.py check_lessons already flags a lesson with no guard"),
-    "ready_check.py": ("kit-port-watch",
-        "needs merge_text.py and EnIde's gate records (.work/ci/<sha8>.json)"),
-    "ready.py": ("kit-port-watch",
-        "a READY no reviewer took, read from the coordinator's children (sessions.py's data)"),
-    "alive.py": ("kit-port-watch",
-        "the Python `beat` of a run; the kit ships the plugin side only (alive.mjs, alive-alarm.js)"),
-    "eta.py": ("kit-port-watch",
-        "an estimate from measured merge times (the order, the gate's results, the pacer): a coordinator WATCH tool"),
-    "watchdog.py": ("kit-port-watch",
-        "a `shell` automation runs it every 5 min; the kit's agents deny automation*, so a jobs.py job first"),
-    "python_stub.py": ("kit-port-watch",
-        "a WATCH for the Windows Store python.exe stub on PATH; coord-watch.py would need the WATCH"),
-    "lane-start.py": ("kit-port-spawn",
-        "may a lane start: reads the pass that groomed its row (.work/plan/<pass>/pass.md); ports with spawn_check.py"),
-    "ledger.py": ("kit-port-spawn",
-        "adds one clock-stamped line to the coordinator's ledger; ports with row_ledger.py, its row-number twin"),
-    "audit_prompts.py": ("kit-port-spawn",
-        "coord-audit's checks of EnIde's own prompt lessons (370, row 317)"),
 }
 # doc_source.py is in neither table: the kit's find.py:55-167 holds its reader (Docs, headings, toc, section); EnIde's
 # later doc_source commits (785a8df83, 1dac97278) serve EnIde's own docs only

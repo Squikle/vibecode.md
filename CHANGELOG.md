@@ -47,6 +47,34 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 - **`lts` follows main.** `"lts": {"to": ["origin"]}` in `.work/ci/machine.json`: the vault hook pushes each move of
   main to `lts` on each mirror, fast-forward only; `push_lts.py status`, `run [--dry]`, `lag` (a `WATCH[lts-lag]` line).
   With no setting `run` refuses with the entry to add. Tests: `tools/ci/tests/test_push_lts.py`.
+- **The coordinator's operations doc (team):** `docs/workflow/coordinator-ops.md`, read by section: deletes and the
+  agent, routing, how to decide, alarms and parking (`flow.py prune` for `WATCH[worktrees]`, `flow.py restart-oc`,
+  never `opencode service restart` from a session's shell), machines and pace, sessions, the end of a run.
+  `docs/workflow/tools.md` gains "The coordinator": each of its tools ready as is, or with its settings and check.
+- **The watch tools (team).** `coord-watch.py` gains keys from new modules: `ready.py` (a READY no reviewer took, an
+  unreadable report, an unrouted verdict, a READY `integrate.py` would refuse), `lock_watch.py` (locks, gate slots,
+  waiting parts), `tree_watch.py` (`main-dirty`, `pins-stale-<N>`), `alive.py` (`off-<name>`, from the optional
+  `tools/work/critical.json`, and from every job of `tools/jobs/jobs.json`: a beat older than every + max(60 min,
+  every / 4)), `python_stub.py` and `guards_owed.py` (a `commit <sha>` guard too). `tools/work/watchdog.py` runs it
+  every 5 min from the `watchdog` job of `tools/jobs/jobs.json` and sends its lines to the coordinator. A fresh team
+  deploy prints a `background jobs:` line naming `python3 -I -X utf8 tools/jobs/jobs.py sync --apply` (also
+  `SKILL.md` 6 step 4 and the tour's step 1): until it ran, every prompt gets `no beat yet` for each job. `reply.py`
+  gains its `Brief:` line warning and BACKLOG row pairing. `flow.py` gains `pins` (`news_pins.py`) and
+  `ready-check <id>` (`ready_check.py`: a batch's report, rows and `ready_tests` in one call; a
+  team lane runs it before `gate.py run`). `tools/work/eta.py` estimates rows in hours from measured merge times.
+  `docs/workflow/tools.md` gains a "Watching" section; `ready-check` needs `ready_tests` in `tools/ci/ci.json`.
+- **The spawn path's checks.** `tools/work/lane-start.py <id>` (team) answers `START` or `WAIT` before a lane's spawn,
+  from the `**ROWS:**` and `**PLANNED:**` lines the product lead now writes in `pass.md`. `tools/work/audit_prompts.py`
+  gives `coord-audit.py` two checks: a role's brief with no `Brief:` closing line, and a text to the owner that names a
+  row or item number with no quoted screen words. A `file:line` in a spawn prompt no longer counts as a how: it is an
+  input path. `flow.py note` refuses an empty text and starts a new line when the log's last one lacks its newline.
+  `docs/workflow/tools.md` gains a "Spawning" section: the gate, `spawn_check.py`, `row_ledger.py` and these.
+- **The spawn gate's rules, in order:** `general`, `plan-yes`, `may`, `resume-cap`, `checkpoint`, `model-tier`,
+  `reviewer-limits` (`tools/work/role_gate.py` `RULES`). `resume-cap` refuses a resume of a role whose `budget`
+  sets `"cap_resume": true` once its session spent over `budget.run` in 7 days; the shipped `roles.json` sets it
+  on architect, product and designer. `model-tier` judges the model a call sends: `spawn-gate.js` now passes it as
+  `--model`. `roles.py gate --check` (`tools/work/spawn_gate_check.py`) fires one call through the plugin under
+  node and reads the registry: exit 1 with the fix when either setting is missing.
 - **A coordinator with no model pin.** `"pin_model": false` in a role's `agent` entry in `roles.json` makes
   `roles.py gen` write its agent file with no `model:` line, so the session keeps the model you opened it on. The
   role's `model` still feeds `roles.py show` and the cost tables. Unset, every role keeps its pin, as before. A test
@@ -101,6 +129,12 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 - **jobs.py:** its own `<prefix>jobs` session, create-before-delete sync, one first run per new job, alert pins and
   pushes (`"push": false`: pin only), and the `flow-mine` job.
 - **kmap:** history anchors, header paths, built H1 ids, and `recall` over files that still exist.
+- **The vault's builder, split and grown** (`kit-port-vault-2`). `vault_build.py` builds the notes, now with one
+  note per feature (ROADMAP's plain view) and a doc over 50 KB split by its `## ` headings; `vault_views.py` writes
+  the views at the vault's root (`Features.base` new; `Batches.base` gains Merged + preview and By feature), the hub,
+  `Docs.md`, `Graph.md`, and the date properties' type in `.obsidian/types.json` once. `vault_parse.py` reads
+  BACKLOG, DECISIONS and QUESTIONS by their header rows, this kit's shapes and an older project's. `vaultify.py` is
+  the CLI. Tests: `test_vault_build.py` (9 cases).
 - **The coordinator's tools guide,** `docs/workflow/tools.md`: one line per tool, **ready as is** or **adapt:** the
   keys to set and the check that proves them. A missing setting refuses with its fix (`test_gate.MissingSetting`).
 - **Gate slots and the line** (`tools/ci/gate.py`): a whole gate holds one of `gate_slots` (2); `run --queue` waits
@@ -111,6 +145,13 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   failing `ci.json` `precheck` command, or a sha under `main`'s `tools/ci/floor.txt`.
 - **The mass-red guard:** over max(`wide_least` 20, `wide_share` 5%) new reds in a part, one quiet whole retry
   (`quiet_cpu`, `quiet_minutes`) instead of a run alone per red; still over: `NEW-RED`, `wide break`.
+- **The cheap-model trial (kit only, never deployed):** `scripts/trial.py` runs the kit on one `--model` in a temp
+  home against `scripts/trial/asks.json`, steered by `trial_steer.py`, and scores it by `trial/rubric.md`
+  (`trial_report.py`). The next ask goes after a merge or 45 minutes, never after a count of turns. The report counts
+  only the tests the trial wrote (the kit's deployed ones left out), lists each session not on `--model` with its $,
+  a model column per role, uncommitted changes thrown back to the last commit and the discarding git calls (rubric
+  A4), tool calls that touched the hidden trial files, and what the run added to the Claude Code folder. Each turn's
+  model pins are committed as `Trial Harness`. No upgrade step: a project gets nothing.
 
 ### Changed or broken
 
@@ -126,6 +167,19 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   MEASUREMENTS, MERGES), no longer on any doc read whole.
 - **Two more refusals with the fix:** no `tools/work/model-prices.json` (`no price file <path>`, never priced $0); no
   `opencode` on PATH for `cache-ttl.py`, `tokens-since.py` and `role_data.py prices`.
+- **`session-audit.py` refuses a session id with no `opencode` on `PATH`** (`kit-port-coord-docs`): exit 2 and one
+  line naming the fix (install it, or pass a saved export `.json`), where it crashed with a traceback. `lane.py`'s
+  skipped `--link` line now names the fix too; the worktree is still made, exit 0.
+- **Vault notes moved** (`kit-port-vault-2`): a spec is its batch's note (`batches/<id>.md`, the spec below the row's
+  facts), no longer `docs/specs/<id>.md`; the next build deletes the old copies (one you edited is a conflict, kept).
+  A batch's status comes from the template's BACKLOG statuses (`ready`, `needs grooming`, `merged <date>`, ...): a
+  row whose status fits none is a miss. The hub is Now, then Next up beside the merged batches. A property whose
+  name YAML 1.1 reads as a boolean (`n`, `no`, `on`) is written quoted.
+- **A vault table row off its header's cell count is a miss** (`kit-port-vault-2`): the build exits 1 and
+  names each row (`docs/DECISIONS.md:<line>: N cells, the header has M`, `BACKLOG row: <the row>`);
+  `vaultify.py --src . --git off --mesh off` lists them. Only a DECISIONS row short of trailing cells passes: they
+  read empty (an older project's rows with no `Binds`).
+  Fix each listed row before your first build.
 - **The doc readers moved** from `tools/kmap/kmap_parse.py` to `tools/vault/vault_parse.py` and `vault_text.py`
   (kmap, the vault and `cause.py` share them). `deploy.py` ships the two with the vault off. `cause.py` imports
   `spec_try` on first use; without `vault_parse.py` it prints one line naming the fix and reads the report's Try only.
@@ -215,8 +269,19 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 - **A missing setting refuses with the fix:** `flow.py prompt <ses_id>` with no OpenCode database (set
   `XDG_DATA_HOME`), `flow.py backlog-stale` with no backlog table (exit 2: set `FILE`, `HEAD`, `STATUS`), `lk.py test
   --pytest` with no pytest in the chosen python (exit 2), `precommit.py install` with a check missing (exit 1).
+- **`flow.py note` takes exactly `<TYPE> "<text>"`:** an extra word (`--at 06:25`) landed in the logged text; it is
+  now refused with the usage line (exit 2) before anything is written.
+- **`roles.py set <role> budget.cap_resume=false`** wrote the string `"false"`, which counts as on; `true` and
+  `false` are now written as JSON booleans.
 - **An agent file with a `{{...}}` left in its head is dropped by OpenCode without a word** (`model: {{M_COORD}}`:
   no `coordinator` in the agent list). The deploy now names such files with the `roles.py set <role> model=` fix.
+- **A spawned session is the coordinator only by its `agent`** (`role_data.role_of` takes the parent; `reads.py`
+  passes it). A brief or title says "coordinator" only anchored: `You are the [new] coordinator`, a title starting
+  `Coordinator`; a brief naming `coordinator.md` or `coordinator-now` no longer makes one. New role: `researcher`.
+- `role-telemetry.py`'s `doc-whole-read` fires only on a doc the kit searches (DECISIONS, QUESTIONS, ROADMAP,
+  MEASUREMENTS, MERGES), no longer on any doc read whole.
+- **Two more refusals with the fix:** no `tools/work/model-prices.json` (`no price file <path>`, never priced $0); no
+  `opencode` on PATH for `cache-ttl.py`, `tokens-since.py` and `role_data.py prices`.
 
 ### Upgrade a project deployed with v2.3.0
 
@@ -278,6 +343,20 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
     `tools/ci/ci.json`: add `gate_slots`, `gate_wait_minutes`, `precheck`, `precheck_minutes` if you want them shown
     (missing keys take the defaults). Copy `docs/workflow/tools.md`. The same `gate.py` brings `wait` and the `NO REMOTE`
     refusal of `ship`.
+16. Merge `.opencode/plugins/spawn-gate.js` (its `--model` line), `tools/work/role_gate.py`, `roles.py` and
+    `tools/work/tests/test_role_gate.py`; copy `tools/work/spawn_gate_check.py`; add `"cap_resume": true` to the
+    `budget` of architect, product and designer in `roles.json`. Check: `python3 -I -X utf8 tools/work/roles.py gate
+    --check` prints `gate check ok`. Team: merge `flow.py` and `tools/work/tests/test_flow.py`.
+17. All setups: merge `tools/work/session-audit.py`, `check-docs.py`, `docs/workflow/tools.md` and sections 3 and 6
+   of `docs/HANDOVER.md`; copy `tools/work/tests/test_session_audit.py`. Team: copy
+   `docs/workflow/coordinator-ops.md`; merge `coordinator.md`, `integrator-mistakes.md`, `lane-mistakes.md`,
+   `tools/work/lane.py` with `tests/test_lane.py`; then `python3 -I -X utf8 tools/work/roles.py gen`. Check:
+   `python3 -I -X utf8 tools/work/check-docs.py` passes.
+18. Team: copy `tools/work/alive.py`, `alive.mjs`, `watchdog.py`, `ready.py`, `ready_check.py`, `guards_owed.py`,
+    `python_stub.py`, `lock_watch.py`, `tree_watch.py`, `news_pins.py`, `eta.py` and their tests; merge
+    `coord-watch.py`, `reply.py` and the `watchdog` job of `tools/jobs/jobs.json`, then
+    `python3 -I -X utf8 tools/jobs/jobs.py sync --apply`: until each job has run once, `alive.py` says `no beat yet`
+    for it. Check: `python3 -I -X utf8 tools/work/alive.py` prints `OK hh:mm`.
 
 ## v2.3.0
 

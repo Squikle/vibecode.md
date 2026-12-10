@@ -256,7 +256,8 @@
       "budget": {
         "run": 30,
         "week": 150,
-        "seed": true
+        "seed": true,
+        "cap_resume": true
       },
       "value": [
         {
@@ -309,7 +310,8 @@
       "budget": {
         "run": 40,
         "week": 150,
-        "seed": true
+        "seed": true,
+        "cap_resume": true
       },
       "value": [
         {
@@ -1585,7 +1587,8 @@
       "budget": {
         "run": 25,
         "week": 50,
-        "seed": true
+        "seed": true,
+        "cap_resume": true
       },
       "value": [
         {

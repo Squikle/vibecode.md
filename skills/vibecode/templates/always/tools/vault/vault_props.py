@@ -3,7 +3,7 @@
 commits or MERGES text name (`related`), its report part (`report`). The land comes from `vault_source.lands`; a
 build from `--src` has none.
 Stdlib only."""
-import re
+import functools, re
 
 # A cause's ref (as tools/work/cause.py): a backticked docs path or batch id, or a person's dated word (`Owner
 # 2026-11-24: "<quote>"`, `Owner, 2026-11-24 19:4x: ..`; any capitalized name).
@@ -72,12 +72,18 @@ def related(bid, texts, known, skip) -> list:
     return out
 
 
+@functools.lru_cache(maxsize=1024)
+def report_heads(text):
+    """A report's `## ` headings, read once per text: every batch note asks every report."""
+    return tuple(re.findall(r"^## (.+?)\s*$", text, re.M))
+
+
 def report_head(bid, texts):
     """The first report part (a `## ` heading of `docs/reports/*.md` but the archive, newest file name first) whose
     heading starts with the id: (doc, heading), else None. `integrate.py` appends each report so."""
     pat = re.compile(rf"^`?{re.escape(bid)}`?(?![\w-])")
     for doc in sorted((d for d in texts if d.startswith("docs/reports/") and "/archive/" not in d), reverse=True):
-        for h in re.findall(r"^## (.+?)\s*$", texts[doc], re.M):
+        for h in report_heads(texts[doc]):
             if pat.match(h):
                 return doc, h
     return None

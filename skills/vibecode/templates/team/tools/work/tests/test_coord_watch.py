@@ -4,6 +4,7 @@ import importlib.util
 import json
 import os
 import shutil
+import subprocess
 import tempfile
 import time
 import unittest
@@ -24,6 +25,8 @@ class Watch(unittest.TestCase):
         (self.work / "watch").mkdir(parents=True)
         (self.work / "ci").mkdir()
         self.addCleanup(shutil.rmtree, self.work.parent, True)
+        for s in watch.tool("alive").systems():  # the deployed jobs, each beat now: no `off-<job>`
+            watch.tool("alive").beat(self.work, s["name"])
 
     def keys(self, **kw):
         return [p[6:p.index("]")] for p in watch.problems(self.work, "ses_parent", NOW, **kw)]
@@ -60,6 +63,53 @@ class Watch(unittest.TestCase):
         self.assertEqual([p[6:p.index("]")] for p in got],
                          ["verdict-0123abcd", "parked-flaky-login", "unshipped", "worktrees"])
         self.assertIn("unit 2", got[0])
+
+    def test_locks_gate_slots_waits_and_the_vault(self):
+        """`lock_watch.py`: a machine lock held HOLD_MIN (`hold-`), or LOCK_HOG_MIN by no gate (`lock-hog-`); a gate
+        slot held and its run unwritten SLOT_QUIET_MIN (`gate-slot<k>`); a gate part waiting WAIT_MIN (`wait-`), or
+        IDLE_MIN on locks none holds (`idle-`); and `.work/vault-alert.json` (`vault`)."""
+        at = lambda minutes: time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(NOW - minutes * 60))
+        old = lambda path, minutes: os.utime(path, (NOW - minutes * 60, NOW - minutes * 60))
+        for name, who, minutes in [("e2e", "alice-run", 40), ("perf", "gate-0123abcd", 130),
+                                   ("e2e2", "gate-aaaabbbb", 40), ("db", "bob", 10)]:
+            (self.work / f"{name}.lock").write_text(f"{who} {at(minutes)}", encoding="utf-8")
+        slots = self.work / "ci" / "gate"
+        slots.mkdir()
+        for k, sha, run_min in [(1, "deadbeef", 50), (2, "cafef00d", 5)]:
+            (slots / f"slot{k}").write_text(f"gate-{sha} {at(50)}\npid 1", encoding="utf-8")
+            (self.work / "ci" / sha).mkdir()
+            (self.work / "ci" / sha / "driver.log").write_text("x", encoding="utf-8")
+            old(self.work / "ci" / sha / "driver.log", run_min)
+        log = self.work / "ci" / "0123abcd" / "gate.log"
+        log.parent.mkdir()
+        log.write_text("unit: waiting for 3 of 3 cpu slots\n"
+                       "e2e: waiting for docker or docker2, held by x since 1 and y since 2\n"
+                       "lint: waiting for e2e, held by alice-run since 3\n", encoding="utf-8")
+        old(log, 70)
+        (self.work / "vault-alert.json").write_text("{}", encoding="utf-8")
+        got = watch.problems(self.work, None, NOW)
+        self.assertEqual(sorted(p[6:p.index("]")] for p in got), sorted([
+            "lock-hog-e2e-alice-run", "hold-perf-gate-0123abcd", "gate-slot1", "wait-0123abcd-unit",
+            "idle-0123abcd-e2e", "wait-0123abcd-lint", "vault"]), got)
+        self.assertIn("stop pid 1", next(p for p in got if p.startswith("WATCH[gate-slot1]")))
+        seen = []
+        watch.problems(self.work, None, NOW, again=lambda: seen.append(1))  # a free lock is looked at twice
+        self.assertEqual(seen, [1])
+
+    def test_the_main_tree_s_stray_change_shows_and_quiets(self):
+        """`tree_watch.py`'s line comes through `problems`, so an ack quiets it as any other key."""
+        repo = self.work.parent
+        run = lambda *a: subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", *a],
+                                        check=True, capture_output=True)
+        run("init", "-q", "-b", "main")
+        (repo / ".gitignore").write_text(".work/\n", encoding="utf-8")
+        run("add", "-A")
+        run("commit", "-q", "-m", "base")
+        (repo / "stray.md").write_text("a lane's relative-path write\n", encoding="utf-8")
+        os.utime(repo / "stray.md", (NOW - 30 * 60,) * 2)
+        self.assertEqual(self.keys(kids=[]), ["main-dirty"])
+        watch.put_ack(self.work, "main-dirty", "2026-01-02T12:30")
+        self.assertEqual(self.keys(kids=[]), [])
 
     def test_an_ack_quiets_a_key_until_its_time(self):
         kids = [("ses_quiet001", "lane a", MS(80), True, None)]

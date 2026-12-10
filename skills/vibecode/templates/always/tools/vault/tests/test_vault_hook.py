@@ -17,8 +17,8 @@ import vault_git  # noqa: E402
 
 FILES = {
     "AGENTS.md": "# Agents\n\nRead the docs.\n",
-    "docs/BACKLOG.md": "# Backlog\n\n| # | Batch | Status | What |\n|---|---|---|---|\n| 1 | `alpha` The first | open | a thing |\n"
-                       "| 2 | `beta` The second | open | another |\n",
+    "docs/BACKLOG.md": "# Backlog\n\n| # | Batch | Status | What |\n|---|---|---|---|\n| 1 | `alpha` The first | ready | a thing |\n"
+                       "| 2 | `beta` The second | ready | another |\n",
     "docs/MERGES.md": "# Merges\n\n### 2026-01-02 10:00 · alpha · 185a7f18\n\n- **What:** a thing\n",
     "docs/HANDOVER.md": "# Handover\n\nA lane never pushes.\n\nThe gate runs first.\n",
     "docs/specs/alpha.md": "# alpha\n\nThe first spec.\n",
@@ -111,7 +111,7 @@ class Hook(unittest.TestCase):
         self.assertFalse(vault.exists())
         m = self.git(wt, "merge", "--no-ff", "--no-edit", "lane")                             # the integrator's merge
         self.assertEqual((self.built(vault), self.said(m)), (self.short(wt), []))             # no misses: silent
-        self.assertIn("On the lane.", (vault / "docs/specs/alpha.md").read_text(encoding="utf-8"))
+        self.assertIn("On the lane.", (vault / "batches/alpha.md").read_text(encoding="utf-8"))
         c = self.git(wt, "commit", "-q", "--allow-empty", "-m", "Merge log: lane")            # a commit on main
         self.assertEqual((self.built(vault), self.said(c)), (self.short(wt), []))
         log = (repo / ".work" / "vault-hook.log").read_text(encoding="utf-8").splitlines()
@@ -144,7 +144,7 @@ class Hook(unittest.TestCase):
         self.change(up, "docs/specs/beta.md", "# beta\n\nPushed upstream.\n", "upstream")
         r = self.git(down, "pull", "--ff-only")
         self.assertEqual((self.built(vault), self.short(down), self.said(r)), (self.short(up), self.short(up), []))
-        self.assertIn("Pushed upstream.", (vault / "docs/specs/beta.md").read_text(encoding="utf-8"))
+        self.assertIn("Pushed upstream.", (vault / "batches/beta.md").read_text(encoding="utf-8"))
 
     def test_a_foreign_hook_is_chained_and_put_back_or_the_install_refuses(self):
         repo = self.repo()
