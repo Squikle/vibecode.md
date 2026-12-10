@@ -23,7 +23,8 @@ def seen(p):
     return (unit["cmd"], unit["junit"], [r for r in ("`bootstrap`", "`gate`") if f"| 1 | {r}" in backlog],
             "**Batch 1 is always `bootstrap`:**" in planning, "`bootstrap` [#1]" in roadmap,
             "the commands the project already runs" in handover,
-            "\n\n| What | Command |" in handover and "\n\n<!-- How to write this file" in roadmap, "{{" in backlog + planning)
+            "\n\n| What | Command |" in handover and "\n\n<!-- How to write this file" in roadmap,
+            "{{" in backlog + planning)
 
 
 class ExistingGate(unittest.TestCase):
@@ -67,8 +68,8 @@ class ExistingGate(unittest.TestCase):
             runs = [run(DEPLOY, "upgrade", p, "--apply") for _ in range(2)] + [run(DEPLOY, "status", p)]
             parts = json.loads((p / "tools/ci/ci.json").read_text(encoding="utf-8"))["parts"]
             rec = json.loads((p / "tools/work/kit.json").read_text(encoding="utf-8"))["answers"]
-            return [x["cmd"] for x in parts if x["name"] in ("types", "unit")] + [rec["GATE_TYPES"], rec["GATE_UNIT"]], \
-                runs[-1][1]
+            cmds = [x["cmd"] for x in parts if x["name"] in ("types", "unit")]
+            return cmds + [rec["GATE_TYPES"], rec["GATE_UNIT"]], runs[-1][1]
         cmds, status = deploy(twice, EXISTING=True, GATE_TYPES='ruff check "src"', GATE_UNIT=CMD)
         self.assertEqual(cmds, ['ruff check "src"', CMD] * 2)
         self.assertIn("0 behind", status)

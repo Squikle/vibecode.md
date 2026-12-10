@@ -461,7 +461,8 @@ def main():
     r["claude_added"] = (", ".join(sorted(claude_listing(a.claude_config) - seen)) or "none") if claude else \
         "not used (no `claude-agent/*` model)"
     (root / "trial-report.md").write_text(rep.render(r), encoding="utf-8")
-    sids = dict.fromkeys(x["session"] for x in r["log"] if x.get("session"))  # each session whole: what a reviewer checks
+    # each session whole: what a reviewer checks
+    sids = dict.fromkeys(x["session"] for x in r["log"] if x.get("session"))
     (root / "sessions.md").write_text("\n\n".join(f"# Session {s}\n{rep.dump(db, s)}" for s in sids), encoding="utf-8")
     print(f"report: {(root / 'trial-report.md').as_posix()}")
     print(f"score: {rep.score(r['judge'].get('items'), rep.hidden_of(a.project))[0] if r.get('judge') else 'none'}; "
