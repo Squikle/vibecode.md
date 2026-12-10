@@ -1,6 +1,7 @@
 # Changelog
 
-Versions are git tags on this repository. `deploy.py` never overwrites a file, so an upgrade is yours to merge (below).
+Versions are git tags on this repository. To upgrade a project: `deploy.py upgrade` and `status` ([README, Upgrade](README.md#upgrade)).
+The per-version sections below say what changed, and for a project deployed before the record, what to merge by hand.
 
 ## Unreleased
 
@@ -8,6 +9,11 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### New
 
+- **`deploy.py upgrade <folder> [--take-kit] [--apply]` and `deploy.py status <folder>`.** `deploy.py` writes the record
+  `tools/work/kit.json` (the kit's version, the answers, each file's sha256 as deployed); `upgrade` replaces the kit's
+  files the project left as deployed, adds and removes them, parks the kit's text of an edited one in
+  `.work/kit-upgrade/<version>/`, and never opens the project's state. Each template's class (`owned`, `state`) and
+  the optional vault: `setups.json` `classes`. The render moved to `scripts/kit_upgrade.py`.
 - **The spawn path's checks.** `tools/work/lane-start.py <id>` (team) answers `START` or `WAIT` before a lane's spawn,
   from the `**ROWS:**` and `**PLANNED:**` lines the product lead now writes in `pass.md`. `tools/work/audit_prompts.py`
   gives `coord-audit.py` two checks: a role's brief with no `Brief:` closing line, and a text to the owner that names a
@@ -208,6 +214,11 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### Upgrade a project deployed with v2.3.0
 
+. **The record, first:** `deploy.py upgrade <folder> <answers.json>` lists each kit file that differs (`DIFFERS`) or is
+   new (`ADDED`); `--apply` adds the new ones, parks the kit's text of each differing one in
+   `.work/kit-upgrade/<version>/` and writes `tools/work/kit.json`; `--take-kit --apply` also replaces the differing
+   code (`.opencode/`, `tools/`) and moves yours to `.work/kit-upgrade/<version>/old/`. Then the steps below are a
+   merge of the parked files; `deploy.py status <folder>` prints `0 behind` when done.
 1. Merge `tools/work/roles.py` and `tools/work/tests/test_role_registry.py`. To unpin the coordinator, add
    `"pin_model": false` to its `agent` entry in `roles.json`, then run `roles.py gen`.
 2. Team: merge step 3 of `docs/workflow/lane-brief.md`. All setups: merge step 2 of `docs/workflow/product.md` and
