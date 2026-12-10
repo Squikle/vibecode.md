@@ -23,7 +23,7 @@ if sys.version_info < (3, 10):
     print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
     sys.exit(2)
 
-import json, time  # noqa: E401,E402
+import json, os, time  # noqa: E401,E402
 from pathlib import Path  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
@@ -95,6 +95,7 @@ def once(config: dict, tree, runner=core.run) -> dict:
     sha, at = tip(tree), time.strftime("%Y-%m-%d %H:%M:%S")
     mirrors = state.get("mirrors", {})
     for to in lts["to"]:
+        renew(files(config)["lock"])
         done = runner(push_cmd(sha, to, lts["branch"]), cwd=str(tree), env=core.git_env(), timeout=core.GIT_NET_S)
         said = word(done)
         mirrors[to] = {"word": said, "sha": sha if said == "ok" else mirrors.get(to, {}).get("sha"), "at": at}
@@ -102,6 +103,15 @@ def once(config: dict, tree, runner=core.run) -> dict:
     files(config)["state"].write_text(json.dumps(state, indent=1), encoding="utf-8")
     trim_log(files(config)["log"], f"{at} {sha[:8]} " + " ".join(f"{t}={mirrors[t]['word']}" for t in lts["to"]))
     return state
+
+
+def renew(lock: Path) -> None:
+    """The held lock's time is now, before each mirror: each push may take `core.GIT_NET_S`, and `autodeploy.take`
+    calls a lock older than `autodeploy.STALE_S` a dead run's."""
+    try:
+        os.utime(lock)
+    except OSError:  # no lock: a run by hand that holds none
+        pass
 
 
 def trim_log(path: Path, line: str) -> None:

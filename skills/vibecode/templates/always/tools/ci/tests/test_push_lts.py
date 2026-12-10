@@ -2,6 +2,7 @@
 is one word in the log, never a force; no setting refuses `run` with the entry to add. Scratch repos only."""
 import contextlib
 import io
+import os
 import subprocess
 import tempfile
 import unittest
@@ -63,10 +64,10 @@ class Mirror(unittest.TestCase):
         git(self.tree, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", msg)
         return git(self.tree, "rev-parse", "HEAD")
 
-    def push(self) -> int:
+    def push(self, **runner) -> int:
         push_lts.mark(self.config)
         slept = []
-        code = push_lts.run(self.config, self.tree, sleep=slept.append, wait=push_lts.DEBOUNCE_S)
+        code = push_lts.run(self.config, self.tree, sleep=slept.append, wait=push_lts.DEBOUNCE_S, **runner)
         self.assertEqual(slept, [push_lts.DEBOUNCE_S])
         return code
 
@@ -98,7 +99,16 @@ class Mirror(unittest.TestCase):
     def test_an_unreachable_mirror_is_down_and_the_lag_names_it(self):
         gone = (Path(self.tmp.name) / "gone.git").as_posix()
         self.config["lts"]["to"] = [self.bare.as_posix(), gone]
-        self.assertEqual(self.push(), 1)
+        lock, seen = push_lts.files(self.config)["lock"], []
+
+        def runner(cmd, **kw):  # each push ages the lock past autodeploy.STALE_S, as a slow mirror would
+            seen.append(lock.stat().st_mtime)
+            os.utime(lock, (1, 1))
+            return push_lts.core.run(cmd, **kw)
+
+        self.assertEqual(self.push(runner=runner), 1)
+        self.assertEqual(len(seen), 2)
+        self.assertTrue(all(t > 1 for t in seen), seen)  # renewed before each mirror: never taken as stale
         state = push_lts.read_state(self.config)
         self.assertEqual(state["mirrors"][self.bare.as_posix()]["word"], "ok")
         self.assertTrue(state["mirrors"][gone]["word"].startswith("down("), state["mirrors"][gone]["word"])
