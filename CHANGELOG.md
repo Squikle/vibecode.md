@@ -335,9 +335,13 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 13. Merge `tools/jobs/jobs.py` and `jobs.json` (keep your `prefix`), then `python3 -I -X utf8 tools/jobs/jobs.py sync`
     to see the plan and `sync --apply` to make it. Copy `tools/work/tests/test_map.py`.
 14. Merge the kmap, map, jobs and vault lines of `docs/workflow/tools.md`.
-15. Take `tools/ci/gate.py`, its 7 new `tools/ci/gate_*.py` files and `tools/ci/lock.py` together (`gate.py` imports
-    the `gate_*.py` files, they import `lock.py`; one alone fails with `ImportError`), with `tools/ci/autodeploy.py`,
-    `tools/vault/vault_now.py`, `tools/work/merge_gate.py` (they import `gate_core.py` now),
+15. Take `tools/ci/gate.py` and every `tools/ci` file it imports together: `gate_base.py`, `gate_cache.py`,
+    `gate_core.py`, `gate_history.py`, `gate_hold.py`, `gate_line.py`, `gate_part.py`, `gate_pick.py`, `gate_reds.py`,
+    `gate_ship.py`, `gate_slots.py`, `hosts.py`, `shares.py`, `skips.py`, `lock.py` and `autodeploy.py` (one missing
+    fails `gate.py` with `ImportError`), and `tools/ci/blind-ok.json` (`skips.py` reads it). Copy the new tools
+    `tools/ci/gate_flow.py`, `nightly.py` and `push_lts.py`, and each new `tools/ci/tests/test_*.py`. Merge
+    `tools/vault/hook.py`: it kicks `push_lts.py` after `autodeploy.py` (no `"lts"` in `machine.json`: nothing is
+    pushed). With them take `tools/vault/vault_now.py`, `tools/work/merge_gate.py` (they import `gate_core.py` now),
     `tools/vault/tests/test_vault_log.py`, `tools/ci/tests/test_gate.py` and `tools/ci/README.md`. A change you made to
     the old `gate.py`: carry it into the file that now holds its function (`tools/ci/README.md` lists them).
     `tools/ci/ci.json`: add `gate_slots`, `gate_wait_minutes`, `precheck`, `precheck_minutes` if you want them shown
