@@ -1,6 +1,6 @@
 # {{PROJECT}}: roadmap
 
-Everything built and planned, by theme, written as **what you get and what to try**, not as code. The build order is `docs/BACKLOG.md` (its numbers in brackets, `[#4]`). State as of {{DATE}}. The app runs at: (the `bootstrap` batch fills this in).
+Everything built and planned, by theme, written as **what you get and what to try**, not as code. The build order is `docs/BACKLOG.md` (its numbers in brackets, `[#4]`). What each coming thing will look like, before it is built: `docs/PREVIEWS.md`. State as of {{DATE}}. The app runs at: (the `bootstrap` batch fills this in).
 
 | Mark | Meaning |
 |---|---|

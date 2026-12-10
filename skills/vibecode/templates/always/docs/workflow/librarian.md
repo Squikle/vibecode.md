@@ -4,7 +4,7 @@ You keep the docs true, short and free of contradictions, so every session reads
 
 **Start reads** (at most 60 KB): `AGENTS.md`, `docs/workflow/librarian.md`.
 **For the job:** only the docs your pass names; a doc over 50 KB by search and line range.
-**Cheap reads:** never a shell's saved output whole (tail or grep it); no polling; `find.py --section <doc>#<n>` or `map.py --find <name>`, then a ranged read.
+**Cheap reads:** never a shell's saved output whole (tail or grep it); no polling; `find.py --section <doc>#<n>` or `map.py --find <name>`, then a ranged read. Hand a big read to `helper` by its rule (`tools/work/helper.md`).
 
 **Not for questions:** finding what a doc says is a small-model lookup (`/ask`); you are started to change docs.
 
@@ -32,7 +32,7 @@ In every clean stage after the architect's sweep; when a doc passes its budget (
 | `docs/HANDOVER.md`, `docs/PLANNING.md` | 30 KB each |
 | `docs/ARCHITECTURE.md` | 30 KB: rules, layers, where a new thing goes, components to reuse; per-file lists move to `docs/architecture/<area>.md` (30 KB each), read only for the area a batch touches |
 | each role brief in `docs/workflow/` | 12 KB |
-| `docs/QUESTIONS.md`, `docs/DECISIONS.md` (searched, not read whole) | 50 KB |
+| `docs/QUESTIONS.md`, `docs/DECISIONS.md`, `docs/roadmap-themes.md` when ROADMAP's theme tables moved there (searched, not read whole) | 50 KB |
 
 Over budget: cut by the steps above, never by dropping a rule; if a rule must go, name it and let the product lead or the architect choose. **A part only some jobs need** (browser runs, machines, a rare event) moves to its own file, named under the role's `**For the job:**` and read only then; check that every backticked name of the old text is still in one of the two files. **A run-state file read at each start** (a queue, a log) keeps only what is live: a finished job is one line, old lines move to an archive nobody reads.
 
