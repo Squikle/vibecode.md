@@ -144,11 +144,61 @@ function gitName(v) {  // "" for git itself, the command for `git-<command>`, nu
 
 const isMsg = (w) => !!w && w !== SEP && (/^-[A-Za-z]*[mF]$/.test(flat(w.v)) || /^--(me|fi)/.test(flat(w.v)))
 
+// git under another name (kit-trial-fixes review, round 2): a word that runs the next one, a command that names a value
+const RUNNER = new Set([".", "call", "exec", "command", "builtin", "env", "nohup", "time", "sudo", "start"])
+const SETTER = /^(set|setx|export|declare|typeset|local|readonly|alias|doskey|set-alias|sal|new-alias|nal|set-variable|sv|new-variable|nv|set-item|si|new-item|ni)$/
+const namesGit = (v) => gitName(v) !== null || gitName(String(v).trim().split(/\s+/)[0]) !== null
+const isVar = (w) => w.vars || /%[^%\s]+%|![\w]+!/.test(w.v)  // pwsh's and bash's `$g`, a `( )`, cmd's `%g%`
+const GIVEN = "git given a new name (a variable, an alias): write `git` out where it runs"
+
+function program(seg) {
+  // [the words from the program word on, why]: runners and assignments before it dropped; why when git is held
+  // as a value (`$g='git'`, `g=git`, `Set-Alias g git`, `set g=git`) or the program is a variable or a `( )`
+  let s = seg
+  for (;;) {
+    const w = s[0]
+    if (!w) return [s, ""]
+    const pw = /^\$[\w:{}]+\s*[-+*/]?=/.exec(w.v)  // pwsh's `$g=<value>` in one word
+    const sep = /^\$[\w:{}]+$/.test(w.v) && s[1] && /^[-+*/]?=/.exec(s[1].v)  // `$g = <value>`
+    if (pw || sep) {
+      const rest = sep ? s[1].v.slice(sep[0].length) : w.v.slice(pw[0].length)
+      const head = sep ? (rest ? { ...s[1], v: rest } : s[2]) : { ...w, v: rest, vars: /\$[\w{]|\( \)/.test(rest) }
+      if (!head) return [[], ""]
+      if (head.q) return [[], namesGit(head.v) ? GIVEN : ""]  // a string: a value
+      if (head.vars) return [[], ""]  // an expression: its `( )` calls are read on their own
+      s = [head, ...s.slice(sep ? (rest ? 2 : 3) : 1)]  // `$h = git rev-parse HEAD` runs git
+      continue
+    }
+    const v = flat(w.v)
+    const bash = /^[A-Za-z_]\w*\+?=/.exec(v)  // bash's `g=git` or `X=1 git ...`
+    if (bash) {
+      if (namesGit(v.slice(bash[0].length))) return [[], GIVEN]
+      s = s.slice(1)
+      continue
+    }
+    if (!w.q && RUNNER.has(v.toLowerCase())) { s = s.slice(1); continue }
+    break
+  }
+  const name = flat(s[0].v).toLowerCase()
+  if (SETTER.test(name)) {
+    const given = s.slice(1).some((w) => namesGit(w.v.includes("=") ? w.v.slice(w.v.indexOf("=") + 1) : w.v))
+    return [s, given ? GIVEN : ""]
+  }
+  const n = s[1] ? flat(s[1].v) : ""
+  const gitNext = KNOWN.has(n.toLowerCase()) || n === "-c" || GLOBAL_VALUE.has(n.split("=")[0]) || GLOBAL_FLAG.has(n)
+  if (isVar(s[0]) && s[1] && (gitNext || isVar(s[1]))) return [s, GIVEN]
+  return [s, ""]
+}
+
 export function calls(text, depth = 0, ws = words(text)[0]) {
-  // every git call in the command: [first word after git, ...] (a `git-<command>` gives its command first)
+  // every git call in the command: [first word after git, ...] (a `git-<command>` gives its command first);
+  // a call git runs under another name is an empty one with `why`
   const out = []
   let seg = []
   const flush = () => {
+    const [s, why] = program(seg)
+    if (why) out.push(Object.assign([], { why }))
+    seg = s
     const k = seg.findIndex((w) => gitName(w.v) !== null)
     if (k >= 0) {
       const dashed = gitName(seg[k].v)
@@ -242,6 +292,7 @@ function configWrites(s) {  // `git config` that changes a value: an alias or a 
 }
 
 function check(argv, sets) {  // why this one call is refused, or ""
+  if (argv.why) return argv.why
   const raw = argv.map((w) => flat(w.v))
   let i = 0
   for (; i < raw.length && raw[i].startsWith("-"); i++) {

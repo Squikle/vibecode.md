@@ -1,7 +1,7 @@
 """`tools/work/git_argv.mjs` through `.opencode/plugins/git-guard.js`: the coordinator never discards or deletes, the
-reviewer never discards, skips the hook or rewrites history, however git is spelled; what their briefs need still runs.
-The forms are the kit-trial-fixes round-1 review's (#1-#3, each passed the glob denies) and the next ones an attacker
-would try. `python3 -I -X utf8 -m unittest discover -s tools/work/tests`."""
+reviewer never discards, skips the hook or rewrites history, in each git spelling below; what their briefs need still
+runs. The forms are the kit-trial-fixes reviews' (round 1 #1-#3, round 2 #1-#2: each passed the glob denies) and the next
+ones an attacker would try; a git name built without the word `git` is not read (`CHANGELOG.md`, "Still open"). `python3 -I -X utf8 -m unittest discover -s tools/work/tests`."""
 import json
 import shutil
 import subprocess
@@ -39,6 +39,12 @@ CASES = [  # (command, coordinator, reviewer)
         "git -c core.pager=sh log", "git --exec-path=/tmp checkout main", "git $c -- x", "git checkout $p",
         "git branch -D lane", "git reflog expire --all", "git submodule foreach rm x",
         "git commit -m \"fix $(git checkout -- x)\"", "git log # x\ngit reset --hard",
+        # round 2 #1: git under another name (a value, an alias, a program word that is a variable or a `( )`)
+        "$g='git'; & $g checkout -- x", "$g = \"git\"; & $g reset --hard", "Set-Alias g git; g checkout -- x",
+        "New-Alias -Name g -Value git.exe; g reset --hard", "alias g=git; g reset --hard", "alias g='git checkout'; g -- x",
+        "cmd /c \"set g=git&& call %g% checkout -- x\"", "doskey g=git $*", "g=git; $g checkout -- x",
+        "g=git; \"$g\" checkout -- x", "$g='C:/x/git.exe'; . $g reset --hard", "& (Get-Command git) reset --hard",
+        "$(which git) checkout -- x", "Set-Variable g git; & $g checkout -- x", "$h=git checkout -- x",
     ]],
     # review #2: the reviewer's hook skips
     *[(c, P, R) for c in [
@@ -67,6 +73,8 @@ CASES = [  # (command, coordinator, reviewer)
         "git commit -m \"Refuse git checkout -- x\"", "git commit -m 'Deny reset --hard'", "rg -n checkout docs",
         "git commit -F- <<'EOF'\nDeny git checkout -- x\nEOF", "git commit -m \"$(cat <<'EOF'\nDeny git reset --hard\nEOF\n)\"",
         "git commit -m @'\nDeny git checkout -- x\n'@", "git log -1 2>$null", "git diff > d.txt",
+        "$h = git rev-parse HEAD; git log -1 $h", "foreach ($f in $x) { git add $f }", "$n = (git status --short).Count",
+        "Write-Output $env:HOME; git status", "git commit -m \"g=git\"", "git log --format=%h -1",
     ]],
 ]
 
@@ -97,6 +105,7 @@ class GitGuard(unittest.TestCase):
                         self.assertTrue(got.startswith("refuse git-guard: "), got)
         self.assertEqual(said[-3:-1], ["pass", "pass"], "a builder and a non-shell tool are not checked")
         self.assertTrue(said[-1].startswith("refuse git-guard"), "bash counts as shell")
+
 
 
 if __name__ == "__main__":
