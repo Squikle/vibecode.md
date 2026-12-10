@@ -41,7 +41,7 @@ class Placeholders(unittest.TestCase):
         bad, read = [], set()
         for p in sorted(TEMPLATES.rglob("*")):
             parts = p.relative_to(TEMPLATES).parts  # never the checkout's own folders (a `tests` above the kit)
-            if not p.is_file() or "tests" in parts:
+            if not p.is_file() or "tests" in parts or "__pycache__" in parts:
                 continue
             rel = "/".join(parts)
             read.add(rel)
@@ -56,7 +56,8 @@ class Placeholders(unittest.TestCase):
                 if PH.search(line) and not ("dot-opencode" in parts and re.fullmatch(r"model: \{\{M_[A-Z_]+\}\}", line)):
                     bad.append(f"{rel}:{i}: {line.strip()[:90]}")
         self.assertEqual(bad, [], "docs name the role, never its model: `roles.py set` cannot reach prose")
-        self.assertGreater(len(read), 250, "the scan read the templates: an empty loop passes anything (lesson 683)")
+        # 212 tracked at kit 1e95144; a checkout's __pycache__ is not counted (it held 148 more: a floor it alone met)
+        self.assertGreater(len(read), 180, "the scan read the templates: an empty loop passes anything (lesson 683)")
         self.assertLessEqual({"always/tools/work/roles.json", "solo/dot-opencode/commands/builder.md",
                               "team/dot-opencode/commands/builder.md", "always/docs/workflow/tools.md"}, read)
 
