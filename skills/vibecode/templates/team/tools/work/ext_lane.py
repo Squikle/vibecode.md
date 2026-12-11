@@ -2,7 +2,9 @@
 """Start a builder lane on another provider's own CLI (`roles.py provider <name>`): the CLI does the whole job
 headless in the batch's worktree, under its adapter's policy (tools/work/provider.py): no push, no commit, no write
 to the worktree's `.git`, the shared git directory, the main tree (`.work/` included) or the `main` worktree.
-When the CLI exits, this launcher, outside the agent, commits the lane's changes and runs the gate.
+When the CLI exits, this launcher, outside the agent, commits the lane's changes and runs `flow.py ready-check`
+(the quick check, on the report so far), then the gate. The project's test python (`test_python`: the `--python` of
+`ready_tests` in tools/ci/ci.json) the CLI may run; its venv it reads, never writes (`provider.Agy.policy`).
 
 python3 -I -X utf8 tools/work/ext_lane.py <id> --worktree <dir> --brief <file> [--provider P] [--model M]
     [--effort E] [--timeout S] [--accept-outside WHY] from a background shell. --provider defaults to roles.json's
@@ -13,27 +15,28 @@ python3 -I -X utf8 tools/work/ext_lane.py <id> --worktree <dir> --brief <file> [
     tag: provider and model), `<cli>-<n>.json` and `<cli>-<n>.err` (the CLI's reply and stderr),
     `transcript-<n>.jsonl` (the CLI's per-step transcript, for the review), `handoff-<n>.md` (conversation n's
     handoff, below), `usage-before.json` and `usage-after.json`, `cost.json` (the model, effort, minutes and the
-    drop per bucket, to calibrate the profile), `gate-<n>.log` and `report.md` (the worktree's
+    drop per bucket, to calibrate the profile), `ready-<n>.log`, `gate-<n>.log` and `report.md` (the worktree's
     `.bt/lane/report.md`, the one place the lane writes it, plus the usage drop per bucket, a transcript line per
-    conversation, the handoffs, the detector's notes and the verdict).
+    conversation, the handoffs, the detector's notes, a failed ready-check's FAIL and fix rows and the verdict).
 Compaction: no CLI here has a headless compaction key (`provider.Agy.compact_source`), so a model whose profile has
 `compact` (`provider.parts`: Gemini 0.5, 40 steps -> 2 conversations of 20) runs in fresh conversations: each but the
 last is told to stop after its steps, write `.bt/lane/handoff.md` (what is done, what is left) and exit; the
 launcher moves it to `.bt/lane/handoff-<n>.md` and starts conversation n+1 on it. A conversation that ends without
 a handoff, or fails, ends the run. Each conversation is its own run number `<n>`.
-    Last line: `READY FOR REVIEW <id> base=<sha> head=<sha>` (the CLI succeeded, a new commit, the gate passed), or
-    `LANE FAILED <id> <why> soft-denied=<n> base=<sha> head=<sha>` (exit 1), or `LANE FAILED <id> wrote outside:
-    [gate: ]<tree> <paths>`. The CLI missing or signed out, or the provider `opencode` (a `subagent` builder): exit 2,
-    one line naming the fix.
+    Last line: `READY FOR REVIEW <id> base=<sha> head=<sha>` (the CLI succeeded, a new commit, the ready-check and
+    the gate passed), or `LANE FAILED <id> <why> soft-denied=<n> base=<sha> head=<sha>` (exit 1; a failed
+    ready-check: `ready-check exit=<n>: FAIL <rows> (ready-<n>.log)`, no gate), or `LANE FAILED <id> wrote outside:
+    [ready-check: |gate: ]<tree> <paths>`. The CLI missing or signed out, or the provider `opencode` (a
+    `subagent` builder): exit 2, one line naming the fix.
 The CLI's exit code says nothing: a refused action is soft-denied and the run still exits 0, so the verdict reads
-the reply's status, the new commit and the gate.
+the reply's status, the new commit, the ready-check and the gate.
 
 The CLI's own sandbox is no guard: `agy --mode auto` approves a command's `BypassSandbox` retry by itself, even
 with `--sandbox` and a `write_file` deny on the target (the source project's probes, 2026-12-10). The guard is this
 launcher's detector (`snapshot`, `outside`): `HEAD`, `git status` and the `SENTINELS` of the main tree and the `main`
-worktree, before the CLI, after it and after the gate (lane code, outside the CLI). A change fails the lane; after
-the CLI's run with no commit and no gate. It sees a write after the fact, not before, and never one a detached
-process of lane code makes after the last look.
+worktree, before the CLI, after it, after the ready-check and after the gate (lane code, outside the CLI). A
+change fails the lane; after the CLI's run with no commit and no gate. It sees a write after the fact, not before,
+and never one a detached process of lane code makes after the last look.
 Not a fail, a `note:` report line: a HEAD move from an ancestor whose new commits all have another committer than
 `ext-lane-<id>` (the CLI and the gate run with that `GIT_COMMITTER_NAME`), and the paths those commits touch and
 left clean (one still changed after it was written again counts). Another session's untracked file or uncommitted
@@ -67,6 +70,7 @@ import provider  # noqa: E402
 import roles  # noqa: E402
 
 LANE = pathlib.Path(".bt") / "lane"  # the lane's own files: report.md, commit.txt
+FLOW = HERE / "flow.py"  # `ready-check` before the gate
 SHOWN = 5  # paths named per tree in a `wrote outside` line
 COMMITTER = "ext-lane-{}"  # the CLI's and the gate's GIT_COMMITTER_NAME: a HEAD move with none is another session's
 # git-ignored paths of a watched tree (at its root or one folder down) whose change means an install into what the
@@ -77,7 +81,8 @@ SENTINELS = (".venv/pyvenv.cfg", ".venv/*/site-packages", ".venv/lib/*/site-pack
 
 
 def git(tree, *args):
-    return subprocess.run(["git", "-C", str(tree), *args], capture_output=True, text=True, check=True).stdout.strip()
+    return subprocess.run(["git", "-C", str(tree), *args], capture_output=True, text=True, encoding="utf-8",
+                          check=True).stdout.strip()
 
 
 def main_tree(worktree):
@@ -128,7 +133,8 @@ def moved(tree, old, new, lane):
         return None
     if lane in git(tree, "log", "--format=%cn", f"{old}..{new}").splitlines():
         return None
-    return set(git(tree, "diff", "--name-only", "--no-renames", old, new).splitlines())
+    names = git(tree, "diff", "--name-only", "--no-renames", "-z", old, new)  # -z: a non-ASCII path unquoted
+    return {p for p in names.split("\0") if p}
 
 
 def outside(before, after, lane, notes):
@@ -154,9 +160,24 @@ def outside(before, after, lane, notes):
     return said
 
 
-def prompt(bid, worktree, brief, steps, handoff=None, more=False):
+def test_python(wt):
+    """The project's test python: the `--python <exe>` of the first `ready_tests` run in the tree's
+    `tools/ci/ci.json` that names one, from the tree (`flow.py ready-check` runs `lk.py test` there), else None."""
+    try:
+        config = json.loads((wt / "tools" / "ci" / "ci.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    for args in (config.get("ready_tests") or [] if isinstance(config, dict) else []):
+        args = [str(x) for x in args] if isinstance(args, list) else []
+        if "--python" in args[:-1]:
+            return wt / args[args.index("--python") + 1]
+    return None
+
+
+def prompt(bid, worktree, brief, steps, handoff=None, more=False, python=None):
     """The CLI's prompt for one conversation: `handoff` the earlier one's note to start from; `more`: a fresh
-    conversation follows, so this one stops after `steps` and writes its own (the module's Compaction)."""
+    conversation follows, so this one stops after `steps` and writes its own (the module's Compaction); `python`:
+    the project's test python (`test_python`)."""
     start = (f" This continues an earlier conversation of the same lane: read {handoff.as_posix()} first, it says "
              f"what is done and what is left." if handoff else "")
     budget = (f"Stop after {steps} tool steps: if the job is not done by then, write {LANE.as_posix()}/handoff.md "
@@ -165,9 +186,11 @@ def prompt(bid, worktree, brief, steps, handoff=None, more=False):
     return (f"You are the builder lane for batch {bid}, working in {worktree}. Your brief is {brief}: read it.{start} "
             f"{budget} Write only inside this folder. Do not commit and never push: after "
             f"you exit the launcher commits your changes with the message you write to {LANE.as_posix()}/commit.txt "
-            f"(imperative, at most two sentences), then runs the gate; a red gate fails the lane. Write your report "
-            f"to {LANE.as_posix()}/report.md (the launcher copies it to .work/{bid}/report.md and adds the verdict "
-            f"line). If you cannot finish, end the report with `BLOCKED {bid}: <why>`.")
+            f"(imperative, at most two sentences), then runs `flow.py ready-check {bid}` and the gate; a FAIL in "
+            f"either fails the lane. Write your report to {LANE.as_posix()}/report.md (the launcher copies it to "
+            f".work/{bid}/report.md, which the ready-check reads, and adds the verdict line). If you cannot finish, "
+            f"end the report with `BLOCKED {bid}: <why>`." +
+            (f" Run the tests with {python}: run and read it, never install into it." if python else ""))
 
 
 def commit(wt):
@@ -186,6 +209,44 @@ def commit(wt):
 
 def read(path):
     return path.read_text(encoding="utf-8", errors="replace") if path.is_file() else ""
+
+
+def body(wt, lines):
+    """`.work/<id>/report.md` but its verdict: the lane's `.bt/lane/report.md`, then the launcher's `lines`."""
+    said = read(wt / LANE / "report.md").rstrip()
+    return (said + "\n\n" if said else "") + "\n".join(lines) + "\n\n"
+
+
+def ready(call, bid, wt, base, head, log, env):
+    """`flow.py ready-check` of the lane's head: None when it passes (TODO rows pass), else why; its output in `log`."""
+    p = call([sys.executable, "-I", "-X", "utf8", str(FLOW), "ready-check", bid, "--head", head, "--base", base,
+              "--tree", str(wt)], cwd=wt, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
+    log.write_text((p.stdout or "") + (p.stderr or ""), encoding="utf-8")
+    if p.returncode == 0:
+        return None
+    fails = [r.split()[1] for r in (p.stdout or "").splitlines() if r.startswith("FAIL ") and len(r.split()) > 1]
+    said = f"FAIL {', '.join(fails)}" if fails else (read(log).strip().splitlines() or ["no output"])[-1]
+    return f"ready-check exit={p.returncode}: {said[:160]} ({log.name})"
+
+
+def checked(call, a, wt, out, n, base, head, env, watch, drop):
+    """The launcher's runs of lane code, each under the detector (`watch`: trees, their last snapshots, the lane's
+    committer, the notes): `flow.py ready-check` (the report it reads written first), then the gate. (wrote
+    outside, why it failed, the ready-check's FAIL and fix rows)."""
+    trees, seen, lane, notes = watch
+    (out / "report.md").write_text(body(wt, [drop, *notes]), encoding="utf-8")
+    why = ready(call, a.id, wt, base, head, out / f"ready-{n}.log", env)
+    rows = [r for r in read(out / f"ready-{n}.log").splitlines() if r.startswith(("FAIL ", "     fix:"))] if why else []
+    now = {t: snapshot(t) for t in trees}
+    wrote = [f"ready-check: {w}" for w in outside(seen, now, lane, notes)]
+    if wrote or why:
+        return wrote, why, rows
+    g = call([sys.executable, "-I", "-X", "utf8", str(wt / "tools" / "ci" / "gate.py"), "run", head,
+              "--base", base, "--queue"], cwd=wt, capture_output=True, text=True, encoding="utf-8", env=env)
+    (out / f"gate-{n}.log").write_text((g.stdout or "") + (g.stderr or ""), encoding="utf-8")
+    last = ((g.stdout or "").strip().splitlines() or ["no output"])[-1]
+    wrote = [f"gate: {w}" for w in outside(now, {t: snapshot(t) for t in trees}, lane, notes)]
+    return wrote, None if g.returncode == 0 else f"gate: {last}", []
 
 
 def run(a, call=None):
@@ -230,7 +291,8 @@ def run(a, call=None):
         wrote, seen = [], {t: snapshot(t) for t in trees}
     else:
         settings = out / f"{prov}-settings.json"
-        settings.write_text(json.dumps(adapter.policy(wt, guarded(wt)), indent=2) + "\n", encoding="utf-8")
+        python = test_python(wt)
+        settings.write_text(json.dumps(adapter.policy(wt, guarded(wt), python), indent=2) + "\n", encoding="utf-8")
         run_model, effort = adapter.run_as(model, a.effort)
         (out / "builder.json").write_text(json.dumps({"provider": prov, "model": run_model}) + "\n", encoding="utf-8")
         spent = adapter.usage(exe, call)
@@ -240,9 +302,9 @@ def run(a, call=None):
         for k, steps in enumerate(cut):
             n, more = n + (k > 0), k + 1 < len(cut)  # each conversation its own run number
             handoff.unlink(missing_ok=True)
-            p = call(adapter.argv(exe, prompt(a.id, wt, brief, steps, prev, more), run_model, settings, a.timeout,
-                                  out / f"{prov}-{n}.log", effort), cwd=wt, capture_output=True, text=True,
-                     encoding="utf-8", env=env)
+            p = call(adapter.argv(exe, prompt(a.id, wt, brief, steps, prev, more, python), run_model, settings,
+                                  a.timeout, out / f"{prov}-{n}.log", effort, python), cwd=wt, capture_output=True,
+                     text=True, encoding="utf-8", env=env)
             reply, err = p.stdout or "", p.stderr or ""
             (out / f"{prov}-{n}.json").write_text(reply, encoding="utf-8")
             (out / f"{prov}-{n}.err").write_text(err, encoding="utf-8")
@@ -270,22 +332,16 @@ def run(a, call=None):
     head = git(wt, "rev-parse", "HEAD")
     if not wrote and not why and head == base:
         why = "no new commit"
+    drop, rows = adapter.drop(spent, left), []
     if not wrote and not why:
-        g = call([sys.executable, "-I", "-X", "utf8", str(wt / "tools" / "ci" / "gate.py"), "run", head,
-                  "--base", base, "--queue"], cwd=wt, capture_output=True, text=True, encoding="utf-8", env=env)
-        (out / f"gate-{n}.log").write_text((g.stdout or "") + (g.stderr or ""), encoding="utf-8")
-        last = ((g.stdout or "").strip().splitlines() or ["no output"])[-1]
-        why = None if g.returncode == 0 else f"gate: {last}"
-        wrote = [f"gate: {w}" for w in outside(seen, {t: snapshot(t) for t in trees}, lane, notes)]
+        wrote, why, rows = checked(call, a, wt, out, n, base, head, env, (trees, seen, lane, notes), drop)
     if wrote:
         line = f"LANE FAILED {a.id} wrote outside: {'; '.join(wrote)}"
     elif why:
         line = f"LANE FAILED {a.id} {why} soft-denied={denied} base={base} head={head}"
     else:
         line = f"READY FOR REVIEW {a.id} base={base} head={head}"
-    report = wt / LANE / "report.md"
-    said = report.read_text(encoding="utf-8", errors="replace").rstrip() + "\n\n" if report.is_file() else ""
-    (out / "report.md").write_text(said + "\n".join([adapter.drop(spent, left), *notes]) + "\n\n" + line + "\n",
+    (out / "report.md").write_text(body(wt, [drop, *notes]) + ("\n".join(rows) + "\n\n" if rows else "") + line + "\n",
                                    encoding="utf-8")
     print(line)
     return 0 if line.startswith("READY") else 1

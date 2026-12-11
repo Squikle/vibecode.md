@@ -162,6 +162,10 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   (Antigravity CLI) is the first adapter; an adapter runs the provider's own CLI, never a model proxy unless the
   provider allows it. The pacer gains `pacer.py limits` and a sidebar panel (Claude and Google windows); the digest
   gains a builders section split by provider.
+  The lane runs `flow.py ready-check` before the gate (a FAIL fails the lane with its rows in the report, no gate),
+  may run the project's test python (the `--python` of `ready_tests` in `tools/ci/ci.json`; its venv read-only,
+  `pip install|uninstall` refused), and reads a moved path's name with `git diff -z` (a non-ASCII path is no longer
+  a false `wrote outside`).
 
 ### Changed or broken
 
