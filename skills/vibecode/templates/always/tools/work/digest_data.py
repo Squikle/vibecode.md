@@ -36,6 +36,7 @@ FAIL_KINDS = [  # mine.py `err_class`, in its order: the first that matches name
     ("timeout", r"timed? ?out"),
 ]
 IDLE_MIN, GAP_H, COLD_MIN = 10, 6, 60  # a lane's quiet gap counts from 10 min, up to 6 h; a cold resume from 60 min
+SEVERITY = ("blocker", "major", "minor", "nit")
 FINDING = re.compile(r"^\d+\.\s+[*\[(]*(blocker|major|minor|nit)\b", re.M | re.I)
 MISTAKES = re.compile(r"(^|/)docs/workflow/[\w-]+-mistakes\.md$")
 
@@ -272,6 +273,62 @@ def reviews(work, wins):
                      ("findings per batch", [round(n / len(b), 1) if b else "-" for n, b in zip(found, batches)])],
             "caveat": "a review (`.work/<id>/review*.md`) is placed by its mtime; pass = GREEN or READY; findings = numbered "
                       "lines that open with a severity (blocker, major, minor, nit)"}
+
+
+def built_by(folder):
+    """A batch's builder provider: `ext_lane.py` tags its batches in `builder.json`; a batch with none was built by an
+    OpenCode lane."""
+    try:
+        return json.loads((folder / "builder.json").read_text(encoding="utf-8")).get("provider") or "opencode"
+    except (OSError, ValueError, AttributeError):
+        return "opencode"
+
+
+def rounds(folder):
+    """(review rounds until the first pass or None, findings Counter by severity): `review.md`, `review-2.md`, ..."""
+    files = sorted(folder.glob("review*.md"), key=lambda f: int(m[1]) if (m := re.search(r"-(\d+)$", f.stem)) else 1)
+    sev, n = collections.Counter(), 0
+    for n, f in enumerate(files, 1):
+        text = f.read_text(encoding="utf-8", errors="replace")
+        sev.update(s.lower() for s in FINDING.findall(text))
+        head = text.split("\n", 1)[0]
+        if "CHANGES" not in head and re.search(r"GREEN|READY", head):
+            return n, sev
+    return None, sev
+
+
+def builders(work, wins):
+    """Batches by their builder's provider, side by side: a batch is placed by its first review's mtime."""
+    work = pathlib.Path(work)
+    folders = sorted(d for d in work.iterdir() if d.is_dir() and d.name != "ci") if work.is_dir() else []
+    provs = sorted({built_by(d) for d in folders} | {"opencode"})
+    cells = [{p: {"n": 0, "rounds": [], "sev": collections.Counter(), "gates": 0, "reds": 0} for p in provs}
+             for _ in wins]
+    for folder in folders:
+        first = sorted(folder.glob("review*.md"))
+        if not first or (i := slot(int(first[0].stat().st_mtime * 1000), wins)) is None:
+            continue
+        c = cells[i][built_by(folder)]
+        n, sev = rounds(folder)
+        c["n"] += 1
+        c["sev"] += sev
+        c["rounds"] += [n] if n else []
+        for log in folder.glob("gate-*.log"):
+            lines = log.read_text(encoding="utf-8", errors="replace").split()
+            c["gates"] += 1
+            c["reds"] += "GREEN" not in lines[-1:]
+
+    def row(f):
+        return [" / ".join(str(f(w[p])) for p in provs) for w in cells]
+    name = " / ".join(provs)
+    return {"rows": [(f"batches built ({name})", row(lambda c: c["n"])),
+                     (f"review rounds to approval, median ({name})", row(lambda c: med(c["rounds"]))),
+                     (f"gate reds per batch ({name})", row(lambda c: round(c["reds"] / c["n"], 1) if c["gates"] else "-"))]
+            + [(f"findings {'-'.join(SEVERITY)} ({p})", ["-".join(str(w[p]["sev"][s]) for s in SEVERITY) for w in cells])
+               for p in provs],
+            "caveat": "builder = `.work/<id>/builder.json`'s provider (`ext_lane.py`), else opencode; a batch is placed by "
+                      "its first review's mtime; gate reds = its `gate-<n>.log` files (`ext_lane.py`) whose last word is "
+                      "not GREEN, `-` where none was written"}
 
 
 def mistakes(repo, wins):

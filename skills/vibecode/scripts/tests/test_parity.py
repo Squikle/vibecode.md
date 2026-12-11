@@ -91,6 +91,12 @@ PORTED = {
     "tools/work/news_pins.py": ("team-2",),  # tools/coordinate/news_pins.py, pins by worktree, not by project key
     "tools/work/tree_watch.py": ("team-2",),  # tools/coordinate/tree_watch.py, its web/node_modules line cut
     "tools/work/tests/test_news_pins.py": ("team-2",),  # api/tests/test_news_pins.py, test_tree_watch.py
+    # kit-providers
+    "tools/work/provider.py": ("solo", "team-2"),  # tools/coordinate/provider.py, its agy adapter and PROFILES
+    "tools/work/roles.json": ("solo", "team-2"),  # tools/coordinate/roles.json, a role's `models` per provider
+    "tools/work/tests/test_provider.py": ("solo", "team-2"),
+    "tools/work/ext_lane.py": ("team-2",),  # tools/coordinate/gemini_lane.py, any adapter's CLI
+    "tools/work/tests/test_ext_lane.py": ("team-2",),  # api/tests/test_gemini_lane.py
 }
 # The kit-port batches of EnIde's kit-parity plan (section 5, 2026-12-09): each id and the EnIde files it ports;
 # kit-port-flow also takes flow.py's two verbs no row named (section 7: the kit ships every adaptable tool)
@@ -108,6 +114,7 @@ PLAN = {
                         "ci_helper_files.py", "ci_place.py", "ci_skips.py", "blind-ok.json",
                         "ci_devices.py", "push_lts.py"),
     "kit-port-vault-2": ("vault_build.py", "vault_views.py"),
+    "kit-providers": ("gemini_lane.py", "provider.py", "roles.json", "roles.py", "digest.py", "digest_data.py"),
 }
 # EnIde file: (the plan row that ports it, why the kit has none yet: a real dependency, never "optional")
 NOT_PORTED = {

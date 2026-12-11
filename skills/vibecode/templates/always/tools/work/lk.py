@@ -131,6 +131,14 @@ def git_out(repo, *args: str) -> str:
     return done.stdout.decode("utf-8", errors="replace").strip()
 
 
+def git_paths(repo, verb: str, *args: str) -> list[str]:
+    """A git path list read with `-z`: a path with a space or an em dash comes back whole, never quoted."""
+    done = git(repo, verb, "-z", *args)
+    if done.returncode:
+        raise Bad(f"git {verb}: {said(done)}")
+    return [p for p in done.stdout.decode("utf-8", errors="replace").split("\0") if p]
+
+
 def top_of(repo: str | None) -> Path:
     done = git(repo or Path.cwd(), "rev-parse", "--show-toplevel")
     if done.returncode:
@@ -198,7 +206,7 @@ def why(args) -> int:
 
 
 def tracked(repo: Path) -> list[str]:
-    files = git_out(repo, "ls-files").splitlines()
+    files = git_paths(repo, "ls-files")
     folders = {str(Path(f).parent.as_posix()) for f in files} - {"."}
     return files + sorted(folders)
 

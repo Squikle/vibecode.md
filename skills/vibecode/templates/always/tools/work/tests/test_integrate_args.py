@@ -154,6 +154,30 @@ def no_backlog_row(r):
     r.commit("x1 leaves the BACKLOG")
 
 
+class MergeLog(unittest.TestCase):
+    """No remote, no `gate.py ship`: the merge logs itself in docs/MERGES.md (kit-trial: 3 merges, 0 entries)."""
+
+    def test_only_a_merge_with_no_remote_logs_itself(self):
+        for remote in (False, True):
+            with self.subTest(remote=remote), tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+                r = Repo(tmp)
+                r.git("checkout", "-q", "main")
+                r.put("docs/MERGES.md", "# m\n\n<!-- merge-log.py adds each new entry below this line, newest first -->\n")
+                for f in ("merge-log.py", "cause.py", "merge_text.py"):
+                    r.put(f"tools/work/{f}", (TOOL.parent / f).read_text(encoding="utf-8"))
+                r.commit("log")
+                if remote:
+                    r.git("remote", "add", "origin", tmp)
+                r.git("checkout", "-q", "lane/x")
+                r.ready(report=REPORT + "\nTry: open `tool.txt`.\n")
+                done = r.integrate()
+                self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+                last = r.git("log", "-1", "--format=%s").strip()
+                self.assertEqual(last, "Merge lane/x: x1." if remote else "Merge log: x1")
+                self.assertEqual("open `tool.txt`" in r.read("docs/MERGES.md"), not remote)
+                self.assertEqual(r.git("status", "--short", "--", "docs"), "")
+
+
 def tearDownModule():
     if TEMPLATE:
         TEMPLATE.pop().cleanup()
