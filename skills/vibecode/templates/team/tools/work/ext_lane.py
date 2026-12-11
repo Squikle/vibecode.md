@@ -29,11 +29,11 @@ The CLI's exit code says nothing: a refused action is soft-denied and the run st
 the reply's status, the new commit and the gate.
 
 The CLI's own sandbox is no guard: `agy --mode auto` approves a command's `BypassSandbox` retry by itself, even
-with `--sandbox` and a `write_file` deny on the target (the source project's probes, 2026-12-10). The guard is this launcher's
-detector (`snapshot`, `outside`): `HEAD`, `git status` and the `SENTINELS` of the main tree and the `main` worktree,
-before the CLI, after it and after the gate (lane code, outside the CLI). A change fails the lane; after the CLI's run
-with no commit and no gate. It sees a write after the fact, not before, and never one a detached process of lane
-code makes after the last look.
+with `--sandbox` and a `write_file` deny on the target (the source project's probes, 2026-12-10). The guard is this
+launcher's detector (`snapshot`, `outside`): `HEAD`, `git status` and the `SENTINELS` of the main tree and the `main`
+worktree, before the CLI, after it and after the gate (lane code, outside the CLI). A change fails the lane; after
+the CLI's run with no commit and no gate. It sees a write after the fact, not before, and never one a detached
+process of lane code makes after the last look.
 Not a fail, a `note:` report line: a HEAD move from an ancestor whose new commits all have another committer than
 `ext-lane-<id>` (the CLI and the gate run with that `GIT_COMMITTER_NAME`), and the paths those commits touch and
 left clean (one still changed after it was written again counts). Another session's untracked file or uncommitted
@@ -44,9 +44,9 @@ Never seen: the git-ignored paths but `SENTINELS` (the main tree's `.work/`: oth
 so a check there would fail every lane; the policy's `write_file` deny covers the CLI's edit tool there, not its
 commands), other lanes' worktrees, the shared `.git/` but its hooks (config: written by other sessions' branches;
 other branches' refs, tags: the policy refuses a plain `git config`, `git tag` and `git branch -d|-D|-f|-m|-M`), the
-user's global git and CLI settings. Not checked, unlike the source project's `forged`: a gate result `.work/ci/<sha8>.json` for
-the new head written before the gate, because the gate this launcher runs writes that file last
-(`tools/ci/gate.py` `run`) and the kit's gate has no part cache to forge.
+user's global git and CLI settings. Not checked, unlike the source project's `forged`: a gate result
+`.work/ci/<sha8>.json` for the new head written before the gate, because the gate this launcher runs writes that
+file last (`tools/ci/gate.py` `run`) and the kit's gate has no part cache to forge.
 """
 import sys
 if sys.version_info < (3, 10):
