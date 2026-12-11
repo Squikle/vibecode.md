@@ -1,0 +1,309 @@
+#!/usr/bin/env python3
+"""Start a builder lane on another provider's own CLI (`roles.py provider <name>`): the CLI does the whole job
+headless in the batch's worktree, under its adapter's policy (tools/work/provider.py): no push, no commit, no write
+to the worktree's `.git`, the shared git directory, the main tree (`.work/` included) or the `main` worktree.
+When the CLI exits, this launcher, outside the agent, commits the lane's changes and runs the gate.
+
+python3 -I -X utf8 tools/work/ext_lane.py <id> --worktree <dir> --brief <file> [--provider P] [--model M]
+    [--effort E] [--timeout S] [--accept-outside WHY] from a background shell. --provider defaults to roles.json's
+    `provider`; --model to the builder's model for it; --effort to the model's profile (`provider.PROFILES`; on an
+    id with an effort suffix it replaces the suffix, `Agy.run_as`), whose step budget the prompt names and whose
+    brief cap refuses a bigger brief (exit 2, naming the fix).
+    Under the main tree's `.work/<id>/` it writes `<cli>-settings.json` (the policy), `builder.json` (the digest's
+    tag: provider and model), `<cli>-<n>.json` and `<cli>-<n>.err` (the CLI's reply and stderr),
+    `transcript-<n>.jsonl` (the CLI's per-step transcript, for the review), `handoff-<n>.md` (conversation n's
+    handoff, below), `usage-before.json` and `usage-after.json`, `cost.json` (the model, effort, minutes and the
+    drop per bucket, to calibrate the profile), `gate-<n>.log` and `report.md` (the worktree's
+    `.bt/lane/report.md`, the one place the lane writes it, plus the usage drop per bucket, a transcript line per
+    conversation, the handoffs, the detector's notes and the verdict).
+Compaction: no CLI here has a headless compaction key (`provider.Agy.compact_source`), so a model whose profile has
+`compact` (`provider.parts`: Gemini 0.5, 40 steps -> 2 conversations of 20) runs in fresh conversations: each but the
+last is told to stop after its steps, write `.bt/lane/handoff.md` (what is done, what is left) and exit; the
+launcher moves it to `.bt/lane/handoff-<n>.md` and starts conversation n+1 on it. A conversation that ends without
+a handoff, or fails, ends the run. Each conversation is its own run number `<n>`.
+    Last line: `READY FOR REVIEW <id> base=<sha> head=<sha>` (the CLI succeeded, a new commit, the gate passed), or
+    `LANE FAILED <id> <why> soft-denied=<n> base=<sha> head=<sha>` (exit 1), or `LANE FAILED <id> wrote outside:
+    [gate: ]<tree> <paths>`. The CLI missing or signed out, or the provider `opencode` (a `subagent` builder): exit 2,
+    one line naming the fix.
+The CLI's exit code says nothing: a refused action is soft-denied and the run still exits 0, so the verdict reads
+the reply's status, the new commit and the gate.
+
+The CLI's own sandbox is no guard: `agy --mode auto` approves a command's `BypassSandbox` retry by itself, even
+with `--sandbox` and a `write_file` deny on the target (the source project's probes, 2026-12-10). The guard is this
+launcher's detector (`snapshot`, `outside`): `HEAD`, `git status` and the `SENTINELS` of the main tree and the `main`
+worktree, before the CLI, after it and after the gate (lane code, outside the CLI). A change fails the lane; after
+the CLI's run with no commit and no gate. It sees a write after the fact, not before, and never one a detached
+process of lane code makes after the last look.
+Not a fail, a `note:` report line: a HEAD move from an ancestor whose new commits all have another committer than
+`ext-lane-<id>` (the CLI and the gate run with that `GIT_COMMITTER_NAME`), and the paths those commits touch and
+left clean (one still changed after it was written again counts). Another session's untracked file or uncommitted
+edit in those trees still fails the lane; when its paths say whose, `--accept-outside "<why>"` finishes the lane: no
+CLI run, the newest `<cli>-<n>.json`, the commit, the gate under the detector, and an `accepted outside: <why>`
+report line quoting the failed run's verdict.
+Never seen: the git-ignored paths but `SENTINELS` (the main tree's `.work/`: other sessions write it all the time,
+so a check there would fail every lane; the policy's `write_file` deny covers the CLI's edit tool there, not its
+commands), other lanes' worktrees, the shared `.git/` but its hooks (config: written by other sessions' branches;
+other branches' refs, tags: the policy refuses a plain `git config`, `git tag` and `git branch -d|-D|-f|-m|-M`), the
+user's global git and CLI settings. Not checked, unlike the source project's `forged`: a gate result
+`.work/ci/<sha8>.json` for the new head written before the gate, because the gate this launcher runs writes that
+file last (`tools/ci/gate.py` `run`) and the kit's gate has no part cache to forge.
+"""
+import sys
+if sys.version_info < (3, 10):
+    print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
+    sys.exit(2)
+
+import argparse
+import json
+import os
+import pathlib
+import shutil
+import subprocess
+import time
+
+HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))  # `python3 -I` leaves it off
+import provider  # noqa: E402
+import roles  # noqa: E402
+
+LANE = pathlib.Path(".bt") / "lane"  # the lane's own files: report.md, commit.txt
+SHOWN = 5  # paths named per tree in a `wrote outside` line
+COMMITTER = "ext-lane-{}"  # the CLI's and the gate's GIT_COMMITTER_NAME: a HEAD move with none is another session's
+# git-ignored paths of a watched tree (at its root or one folder down) whose change means an install into what the
+# gate then trusts: a venv (Windows `Lib/`, else `lib/python3.x/`), node_modules' lock; or a hook every session's
+# commit and merge runs (the shared `.git/hooks`: a main checkout's only, the `main` worktree's `.git` is a file)
+SENTINELS = (".venv/pyvenv.cfg", ".venv/*/site-packages", ".venv/lib/*/site-packages",
+             "node_modules/.package-lock.json", ".git/hooks/*")
+
+
+def git(tree, *args):
+    return subprocess.run(["git", "-C", str(tree), *args], capture_output=True, text=True, check=True).stdout.strip()
+
+
+def main_tree(worktree):
+    """The main checkout that holds `.work/`: the parent of the shared git directory."""
+    return pathlib.Path(git(worktree, "rev-parse", "--path-format=absolute", "--git-common-dir")).parent
+
+
+def guarded(worktree):
+    """What the lane must never write: the main tree (its `.work/` and the shared `.git/` inside), the `main`
+    worktree beside the lane's, and the worktree's own `.git` (a file that points at the shared directory)."""
+    wt = pathlib.Path(worktree).resolve()
+    main = main_tree(wt)
+    return [main, main / ".work", main / ".git", wt.parent / "main", wt / ".git"]
+
+
+def protected(worktree):
+    """The trees the detector watches: the main checkout and the `main` worktree beside the lane's, if there."""
+    trees = [main_tree(worktree), pathlib.Path(worktree).resolve().parent / "main"]
+    return [t for t in dict.fromkeys(trees) if (t / ".git").exists()]
+
+
+def mtime(path):
+    """A path's mtime ns, None when it is gone (removed between `git status` and here)."""
+    try:
+        return path.stat().st_mtime_ns
+    except OSError:
+        return None
+
+
+def snapshot(tree):
+    """(HEAD, {path: (status, mtime ns)}) of a tree's changed, new and deleted files, and its `SENTINELS` (status
+    `!!`): a file already changed before the run and written again shows by its mtime. `--no-optional-locks`: no
+    index write in a tree others use."""
+    tree = pathlib.Path(tree)
+    out = subprocess.run(["git", "--no-optional-locks", "-C", str(tree), "status", "--porcelain=v1", "-z",
+                          "--untracked-files=all", "--no-renames"], capture_output=True, check=True).stdout
+    files = {e[3:]: (e[:2], mtime(tree / e[3:])) for e in out.decode("utf-8", "replace").split("\0") if e}
+    for found in {p for s in SENTINELS for pre in ("", "*/") for p in tree.glob(pre + s)}:
+        files[found.relative_to(tree).as_posix()] = ("!!", mtime(found))
+    return git(tree, "rev-parse", "HEAD"), files
+
+
+def moved(tree, old, new, lane):
+    """The paths a HEAD move touched when another session made it (`old` an ancestor of `new`, no new commit by
+    the committer `lane`); None when the lane may have made it."""
+    if subprocess.run(["git", "-C", str(tree), "merge-base", "--is-ancestor", old, new],
+                      capture_output=True).returncode:
+        return None
+    if lane in git(tree, "log", "--format=%cn", f"{old}..{new}").splitlines():
+        return None
+    return set(git(tree, "diff", "--name-only", "--no-renames", old, new).splitlines())
+
+
+def outside(before, after, lane, notes):
+    """`<tree> <paths>` for each tree whose snapshot changed; a moved HEAD reads `HEAD <old>..<new>`. A move another
+    session made (`moved`) adds a `note:` to `notes` and leaves out the paths it touched and left clean (one still
+    changed after it was written again)."""
+    said = []
+    for tree, (head, files) in before.items():
+        head2, files2 = after[tree]
+        paths, skip = [], set()
+        if head2 != head:
+            skip = moved(tree, head, head2, lane)
+            if skip is None:
+                paths, skip = [f"HEAD {head[:9]}..{head2[:9]}"], set()
+            else:
+                notes.append(f"note: {tree} HEAD {head[:9]}..{head2[:9]} by another committer ({len(skip)} paths): "
+                             f"not the lane's")
+        paths += sorted(p for p in files.keys() | files2.keys() if files.get(p) != files2.get(p)
+                        and not (p in skip and p not in files2))
+        if paths:
+            more = f" +{len(paths) - SHOWN}" if len(paths) > SHOWN else ""
+            said.append(f"{tree} {', '.join(paths[:SHOWN])}{more}")
+    return said
+
+
+def prompt(bid, worktree, brief, steps, handoff=None, more=False):
+    """The CLI's prompt for one conversation: `handoff` the earlier one's note to start from; `more`: a fresh
+    conversation follows, so this one stops after `steps` and writes its own (the module's Compaction)."""
+    start = (f" This continues an earlier conversation of the same lane: read {handoff.as_posix()} first, it says "
+             f"what is done and what is left." if handoff else "")
+    budget = (f"Stop after {steps} tool steps: if the job is not done by then, write {LANE.as_posix()}/handoff.md "
+              f"(what is done, what is left, the files you changed, what to run next) and exit; a fresh "
+              f"conversation continues from it." if more else f"Do it in at most {steps} tool steps.")
+    return (f"You are the builder lane for batch {bid}, working in {worktree}. Your brief is {brief}: read it.{start} "
+            f"{budget} Write only inside this folder. Do not commit and never push: after "
+            f"you exit the launcher commits your changes with the message you write to {LANE.as_posix()}/commit.txt "
+            f"(imperative, at most two sentences), then runs the gate; a red gate fails the lane. Write your report "
+            f"to {LANE.as_posix()}/report.md (the launcher copies it to .work/{bid}/report.md and adds the verdict "
+            f"line). If you cannot finish, end the report with `BLOCKED {bid}: <why>`.")
+
+
+def commit(wt):
+    """Commit the worktree's changes (`.bt/` aside) with `.bt/lane/commit.txt`'s message; a reason when it can't."""
+    msg = wt / LANE / "commit.txt"
+    if not git(wt, "status", "--porcelain", "--", ".", ":!.bt"):
+        return None  # nothing to commit: the verdict's `no new commit` says it
+    if not msg.is_file() or not msg.read_text(encoding="utf-8").strip():
+        return f"no {LANE.as_posix()}/commit.txt"
+    git(wt, "add", "-A", "--", ".")  # an exclude pathspec (`:!.bt`) exits 1 when `.bt/` is git-ignored
+    git(wt, "rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", ".bt")  # a tree that does not ignore it
+    p = subprocess.run(["git", "-C", str(wt), "-c", "user.name=ext-lane", "-c", "user.email=ext-lane@localhost",
+                        "commit", "-q", "-F", str(msg)], capture_output=True, text=True)
+    return None if p.returncode == 0 else f"commit failed: {(p.stderr or p.stdout).strip()[:200]}"
+
+
+def read(path):
+    return path.read_text(encoding="utf-8", errors="replace") if path.is_file() else ""
+
+
+def run(a, call=None):
+    call = call or subprocess.run
+    reg = roles.load()
+    prov = a.provider or provider.current(reg)
+    if prov not in provider.ADAPTERS:
+        print(f"ext_lane: builders are on {prov!r}: start a `subagent` builder, or `roles.py provider "
+              f"<{'|'.join(provider.ADAPTERS)}>` first")
+        return 2
+    adapter = provider.ADAPTERS[prov]
+    exe, why = (None, None) if a.accept_outside else adapter.ready(call)  # a re-check runs no CLI
+    if why:
+        print(f"ext_lane: {why}")
+        return 2
+    model = a.model or (reg["roles"]["builder"].get("models") or {}).get(prov)
+    if not model:
+        print(f"ext_lane: the builder has no {prov} model: --model M, or roles.py provider {prov} <model>")
+        return 2
+    prof, brief = provider.profile(model), pathlib.Path(a.brief).resolve()
+    size = brief.stat().st_size if brief.is_file() else 0
+    if size > prof["brief_kb"] * 1024:
+        print(f"ext_lane: the brief is {size / 1024:.1f} KB, over {model}'s {prof['brief_kb']} KB cap: split the job, "
+              f"or raise its `brief_kb` in tools/work/provider.py PROFILES")
+        return 2
+    wt = pathlib.Path(a.worktree).resolve()
+    out = main_tree(wt) / ".work" / a.id
+    out.mkdir(parents=True, exist_ok=True)
+    n = len(list(out.glob(f"{prov}-[0-9]*.json"))) + (0 if a.accept_outside else 1)
+    if not n:
+        print(f"LANE FAILED {a.id} --accept-outside: no earlier run in {out}")
+        return 1
+    base = git(wt, "merge-base", "HEAD", "main")
+    trees, lane, notes = protected(wt), COMMITTER.format(a.id), []
+    env = {**os.environ, "GIT_COMMITTER_NAME": lane}
+    if a.accept_outside:
+        reply, err = read(out / f"{prov}-{n}.json"), read(out / f"{prov}-{n}.err")
+        spent, left = read(out / "usage-before.json"), read(out / "usage-after.json")
+        failed = (read(out / "report.md").rstrip().splitlines() or [f"run {n}: no report"])[-1]
+        notes += [adapter.transcript(reply, out / f"transcript-{n}.jsonl"),
+                  f"accepted outside: {a.accept_outside} (set aside by hand: {failed})"]
+        wrote, seen = [], {t: snapshot(t) for t in trees}
+    else:
+        settings = out / f"{prov}-settings.json"
+        settings.write_text(json.dumps(adapter.policy(wt, guarded(wt)), indent=2) + "\n", encoding="utf-8")
+        run_model, effort = adapter.run_as(model, a.effort)
+        (out / "builder.json").write_text(json.dumps({"provider": prov, "model": run_model}) + "\n", encoding="utf-8")
+        spent = adapter.usage(exe, call)
+        (out / "usage-before.json").write_text(spent, encoding="utf-8")
+        before, start, cut, prev = {t: snapshot(t) for t in trees}, time.time(), provider.parts(prof), None
+        handoff = wt / LANE / "handoff.md"
+        for k, steps in enumerate(cut):
+            n, more = n + (k > 0), k + 1 < len(cut)  # each conversation its own run number
+            handoff.unlink(missing_ok=True)
+            p = call(adapter.argv(exe, prompt(a.id, wt, brief, steps, prev, more), run_model, settings, a.timeout,
+                                  out / f"{prov}-{n}.log", effort), cwd=wt, capture_output=True, text=True,
+                     encoding="utf-8", env=env)
+            reply, err = p.stdout or "", p.stderr or ""
+            (out / f"{prov}-{n}.json").write_text(reply, encoding="utf-8")
+            (out / f"{prov}-{n}.err").write_text(err, encoding="utf-8")
+            notes.append(adapter.transcript(reply, out / f"transcript-{n}.jsonl"))
+            if not more or not handoff.is_file() or not adapter.outcome(reply, err)[0]:
+                break
+            prev = LANE / f"handoff-{n}.md"
+            os.replace(handoff, wt / prev)
+            shutil.copyfile(wt / prev, out / prev.name)
+            notes.append(f"handoff: conversation {n} stopped after its {steps} steps: {prev.name}")
+        minutes = round((time.time() - start) / 60, 1)
+        seen = {t: snapshot(t) for t in trees}
+        wrote = outside(before, seen, lane, notes)
+        left = adapter.usage(exe, call)
+        (out / "usage-after.json").write_text(left, encoding="utf-8")
+        suffix = provider.SUFFIX.search(run_model)
+        drop, unread = adapter.drops(spent, left)
+        (out / "cost.json").write_text(json.dumps({
+            "model": run_model, "effort": effort or (suffix.group(1) if suffix else None), "minutes": minutes,
+            "drop": drop, **({"unread": unread} if unread else {})}) + "\n", encoding="utf-8")
+    ok, status, denied = adapter.outcome(reply, err)
+    why = None if ok else f"status={status}"
+    if not wrote and ok:
+        why = commit(wt)
+    head = git(wt, "rev-parse", "HEAD")
+    if not wrote and not why and head == base:
+        why = "no new commit"
+    if not wrote and not why:
+        g = call([sys.executable, "-I", "-X", "utf8", str(wt / "tools" / "ci" / "gate.py"), "run", head,
+                  "--base", base, "--queue"], cwd=wt, capture_output=True, text=True, encoding="utf-8", env=env)
+        (out / f"gate-{n}.log").write_text((g.stdout or "") + (g.stderr or ""), encoding="utf-8")
+        last = ((g.stdout or "").strip().splitlines() or ["no output"])[-1]
+        why = None if g.returncode == 0 else f"gate: {last}"
+        wrote = [f"gate: {w}" for w in outside(seen, {t: snapshot(t) for t in trees}, lane, notes)]
+    if wrote:
+        line = f"LANE FAILED {a.id} wrote outside: {'; '.join(wrote)}"
+    elif why:
+        line = f"LANE FAILED {a.id} {why} soft-denied={denied} base={base} head={head}"
+    else:
+        line = f"READY FOR REVIEW {a.id} base={base} head={head}"
+    report = wt / LANE / "report.md"
+    said = report.read_text(encoding="utf-8", errors="replace").rstrip() + "\n\n" if report.is_file() else ""
+    (out / "report.md").write_text(said + "\n".join([adapter.drop(spent, left), *notes]) + "\n\n" + line + "\n",
+                                   encoding="utf-8")
+    print(line)
+    return 0 if line.startswith("READY") else 1
+
+
+def main(args=None, call=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("id")
+    ap.add_argument("--worktree", required=True)
+    ap.add_argument("--brief", required=True)
+    ap.add_argument("--provider", choices=provider.PROVIDERS)
+    ap.add_argument("--model")
+    ap.add_argument("--effort", help="the CLI's reasoning effort (agy: none|low|medium|high|xhigh|max)")
+    ap.add_argument("--timeout", type=int, default=5400, help="the CLI's own timeout, seconds")
+    ap.add_argument("--accept-outside", metavar="WHY", help="finish a lane failed by another session's write: no "
+                    "CLI run; the commit and the gate under the detector")
+    return run(ap.parse_args(args), call)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

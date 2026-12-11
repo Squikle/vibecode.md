@@ -11,6 +11,24 @@ const KEYWORDS = new Set(["on", "off", "all", "status", "move", "week", "global"
 export const validName = (n) => /^[a-z0-9][a-z0-9_-]{0,31}$/.test(n) && !KEYWORDS.has(n)
 
 // available = the pacer data dir exists on this machine (not true for a TUI on a remote server)
+const until = (iso, now) => {
+  const h = (Date.parse(iso) - now) / 3.6e6
+  return !(h > 0) ? "now" : h < 48 ? `${Math.round(h)}h` : `${Math.round(h / 24)}d`
+}
+// the sidebar's limits panel: `pacer.py limits --json` -> lines, provider > model group > window
+export function limitLines(lim, now) {
+  const out = []
+  for (const p of lim?.providers ?? []) {
+    out.push(`${p.name} limits`)
+    for (const g of p.groups ?? []) {
+      out.push(`  ${g.name}`)
+      for (const w of g.windows ?? [])
+        out.push(`    ${w.window} ${Math.round(w.left_pct)}% left${w.reset ? ` · resets in ${until(w.reset, now)}` : ""}`)
+    }
+  }
+  return out
+}
+
 export function parseStatus(available, togglesText, stateText) {
   if (!available) return { available: false, tg: null, st: null }
   /** @type {{week: boolean, global: boolean, slots: Record<string, any>} | null} */

@@ -6,7 +6,12 @@ import { Plugin } from "@opencode/plugin/tui"
 import { readFileSync, statSync, existsSync } from "node:fs"
 import { join } from "node:path"
 import { homedir } from "node:os"
-import { parseStatus, headline, rows, rowAction, newSlotCommand, slashRoute, nowRoute, replyToast, footerText, footerClick } from "./tui-core.js"
+import { parseStatus, headline, rows, rowAction, newSlotCommand, slashRoute, nowRoute, replyToast, footerText, footerClick, limitLines } from "./tui-core.js"
+import { execFile } from "node:child_process"
+import { dirname } from "node:path"
+import { fileURLToPath } from "node:url"
+const HERE = dirname(fileURLToPath(import.meta.url))
+const PYTHON = process.env.PACER_PYTHON || (process.platform === "win32" ? "python" : "python3")
 import { appendFileSync, mkdirSync } from "node:fs"
 
 const DATA = process.env.PACER_DATA || join(homedir(), ".local", "share", "pacer")
@@ -163,6 +168,15 @@ export default Plugin.define({
     import("./footer.jsx")
       .then((m) => { unslot = m.mountFooter(context, footerFor, onClick, (up) => tuiLog("footer-mounted", { up })) })
       .catch((e) => toast(`pacer timer off: ${msg(e)}`, "warning"))
-    return () => { try { if (typeof unslot === "function") unslot() } catch {} }
+    // the sidebar's limits panel: pacer.py limits --json every 5 min (it calls the usage API and `agy usage`)
+    let lim = null, unpanel
+    const pull = () => execFile(PYTHON, ["-I", join(HERE, "pacer.py"), "limits", "--json"], { timeout: 60e3, windowsHide: true },
+      (err, out) => { if (!err) { try { lim = JSON.parse(out) } catch {} } })
+    pull()
+    const every = setInterval(pull, 300e3)
+    import("./limits.jsx")
+      .then((m) => { unpanel = m.mountLimits(context, () => limitLines(lim, Date.now())) })
+      .catch((e) => tuiLog("limits-panel-failed", { error: msg(e) }))
+    return () => { try { clearInterval(every); if (typeof unslot === "function") unslot(); if (typeof unpanel === "function") unpanel() } catch {} }
   },
 })
