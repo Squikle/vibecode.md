@@ -11,10 +11,16 @@ python3 -I -X utf8 tools/work/ext_lane.py <id> --worktree <dir> --brief <file> [
     brief cap refuses a bigger brief (exit 2, naming the fix).
     Under the main tree's `.work/<id>/` it writes `<cli>-settings.json` (the policy), `builder.json` (the digest's
     tag: provider and model), `<cli>-<n>.json` and `<cli>-<n>.err` (the CLI's reply and stderr),
-    `transcript-<n>.jsonl` (the CLI's per-step transcript, for the review), `usage-before.json` and
-    `usage-after.json`, `cost.json` (the model, effort, minutes and the drop per bucket, to calibrate the
-    profile), `gate-<n>.log` and `report.md` (the worktree's `.bt/lane/report.md`, the one place the lane
-    writes it, plus the usage drop per bucket, the transcript line, the detector's notes and the verdict).
+    `transcript-<n>.jsonl` (the CLI's per-step transcript, for the review), `handoff-<n>.md` (conversation n's
+    handoff, below), `usage-before.json` and `usage-after.json`, `cost.json` (the model, effort, minutes and the
+    drop per bucket, to calibrate the profile), `gate-<n>.log` and `report.md` (the worktree's
+    `.bt/lane/report.md`, the one place the lane writes it, plus the usage drop per bucket, a transcript line per
+    conversation, the handoffs, the detector's notes and the verdict).
+Compaction: no CLI here has a headless compaction key (`provider.Agy.compact_source`), so a model whose profile has
+`compact` (`provider.parts`: Gemini 0.5, 40 steps -> 2 conversations of 20) runs in fresh conversations: each but the
+last is told to stop after its steps, write `.bt/lane/handoff.md` (what is done, what is left) and exit; the
+launcher moves it to `.bt/lane/handoff-<n>.md` and starts conversation n+1 on it. A conversation that ends without
+a handoff, or fails, ends the run. Each conversation is its own run number `<n>`.
     Last line: `READY FOR REVIEW <id> base=<sha> head=<sha>` (the CLI succeeded, a new commit, the gate passed), or
     `LANE FAILED <id> <why> soft-denied=<n> base=<sha> head=<sha>` (exit 1), or `LANE FAILED <id> wrote outside:
     [gate: ]<tree> <paths>`. The CLI missing or signed out, or the provider `opencode` (a `subagent` builder): exit 2,
@@ -26,16 +32,21 @@ The CLI's own sandbox is no guard: `agy --mode auto` approves a command's `Bypas
 with `--sandbox` and a `write_file` deny on the target (EnIde's probes, 2026-12-10). The guard is this launcher's
 detector (`snapshot`, `outside`): `HEAD`, `git status` and the `SENTINELS` of the main tree and the `main` worktree,
 before the CLI, after it and after the gate (lane code, outside the CLI). A change fails the lane; after the CLI's run
-with no commit and no gate. It sees a write after the fact, not before.
+with no commit and no gate. It sees a write after the fact, not before, and never one a detached process of lane
+code makes after the last look.
 Not a fail, a `note:` report line: a HEAD move from an ancestor whose new commits all have another committer than
-`ext-lane-<id>` (the CLI and the gate run with that `GIT_COMMITTER_NAME`), and the paths those commits touch. Another
-session's untracked file or uncommitted edit in those trees still fails the lane; when its paths say whose,
-`--accept-outside "<why>"` finishes the lane: no CLI run, the newest `<cli>-<n>.json`, the commit, the gate under the
-detector, and an `accepted outside: <why>` report line.
+`ext-lane-<id>` (the CLI and the gate run with that `GIT_COMMITTER_NAME`), and the paths those commits touch and
+left clean (one still changed after it was written again counts). Another session's untracked file or uncommitted
+edit in those trees still fails the lane; when its paths say whose, `--accept-outside "<why>"` finishes the lane: no
+CLI run, the newest `<cli>-<n>.json`, the commit, the gate under the detector, and an `accepted outside: <why>`
+report line quoting the failed run's verdict.
 Never seen: the git-ignored paths but `SENTINELS` (the main tree's `.work/`: other sessions write it all the time,
 so a check there would fail every lane; the policy's `write_file` deny covers the CLI's edit tool there, not its
-commands), other lanes' worktrees, the shared `.git/` (hooks, config, other branches' refs, tags: the policy refuses
-`git config`, `git tag` and `git branch -d|-D|-f|-m|-M`), the user's global git and CLI settings.
+commands), other lanes' worktrees, the shared `.git/` but its hooks (config: written by other sessions' branches;
+other branches' refs, tags: the policy refuses a plain `git config`, `git tag` and `git branch -d|-D|-f|-m|-M`), the
+user's global git and CLI settings. Not checked, unlike EnIde's `forged`: a gate result `.work/ci/<sha8>.json` for
+the new head written before the gate, because the gate this launcher runs writes that file last
+(`tools/ci/gate.py` `run`) and the kit's gate has no part cache to forge.
 """
 import sys
 if sys.version_info < (3, 10):
@@ -46,6 +57,7 @@ import argparse
 import json
 import os
 import pathlib
+import shutil
 import subprocess
 import time
 
@@ -58,8 +70,10 @@ LANE = pathlib.Path(".bt") / "lane"  # the lane's own files: report.md, commit.t
 SHOWN = 5  # paths named per tree in a `wrote outside` line
 COMMITTER = "ext-lane-{}"  # the CLI's and the gate's GIT_COMMITTER_NAME: a HEAD move with none is another session's
 # git-ignored paths of a watched tree (at its root or one folder down) whose change means an install into what the
-# gate then trusts: a venv's packages (Windows `Lib/`, else `lib/python3.x/`), node_modules' lock
-SENTINELS = (".venv/*/site-packages", ".venv/lib/*/site-packages", "node_modules/.package-lock.json")
+# gate then trusts: a venv (Windows `Lib/`, else `lib/python3.x/`), node_modules' lock; or a hook every session's
+# commit and merge runs (the shared `.git/hooks`: a main checkout's only, the `main` worktree's `.git` is a file)
+SENTINELS = (".venv/pyvenv.cfg", ".venv/*/site-packages", ".venv/lib/*/site-packages",
+             "node_modules/.package-lock.json", ".git/hooks/*")
 
 
 def git(tree, *args):
@@ -119,7 +133,8 @@ def moved(tree, old, new, lane):
 
 def outside(before, after, lane, notes):
     """`<tree> <paths>` for each tree whose snapshot changed; a moved HEAD reads `HEAD <old>..<new>`. A move another
-    session made (`moved`) adds a `note:` to `notes` and leaves out the paths it touched."""
+    session made (`moved`) adds a `note:` to `notes` and leaves out the paths it touched and left clean (one still
+    changed after it was written again)."""
     said = []
     for tree, (head, files) in before.items():
         head2, files2 = after[tree]
@@ -131,16 +146,24 @@ def outside(before, after, lane, notes):
             else:
                 notes.append(f"note: {tree} HEAD {head[:9]}..{head2[:9]} by another committer ({len(skip)} paths): "
                              f"not the lane's")
-        paths += sorted(p for p in files.keys() | files2.keys() if files.get(p) != files2.get(p) and p not in skip)
+        paths += sorted(p for p in files.keys() | files2.keys() if files.get(p) != files2.get(p)
+                        and not (p in skip and p not in files2))
         if paths:
             more = f" +{len(paths) - SHOWN}" if len(paths) > SHOWN else ""
             said.append(f"{tree} {', '.join(paths[:SHOWN])}{more}")
     return said
 
 
-def prompt(bid, worktree, brief, steps):
-    return (f"You are the builder lane for batch {bid}, working in {worktree}. Your brief is {brief}: read it and do "
-            f"it in at most {steps} tool steps. Write only inside this folder. Do not commit and never push: after "
+def prompt(bid, worktree, brief, steps, handoff=None, more=False):
+    """The CLI's prompt for one conversation: `handoff` the earlier one's note to start from; `more`: a fresh
+    conversation follows, so this one stops after `steps` and writes its own (the module's Compaction)."""
+    start = (f" This continues an earlier conversation of the same lane: read {handoff.as_posix()} first, it says "
+             f"what is done and what is left." if handoff else "")
+    budget = (f"Stop after {steps} tool steps: if the job is not done by then, write {LANE.as_posix()}/handoff.md "
+              f"(what is done, what is left, the files you changed, what to run next) and exit; a fresh "
+              f"conversation continues from it." if more else f"Do it in at most {steps} tool steps.")
+    return (f"You are the builder lane for batch {bid}, working in {worktree}. Your brief is {brief}: read it.{start} "
+            f"{budget} Write only inside this folder. Do not commit and never push: after "
             f"you exit the launcher commits your changes with the message you write to {LANE.as_posix()}/commit.txt "
             f"(imperative, at most two sentences), then runs the gate; a red gate fails the lane. Write your report "
             f"to {LANE.as_posix()}/report.md (the launcher copies it to .work/{bid}/report.md and adds the verdict "
@@ -201,7 +224,9 @@ def run(a, call=None):
     if a.accept_outside:
         reply, err = read(out / f"{prov}-{n}.json"), read(out / f"{prov}-{n}.err")
         spent, left = read(out / "usage-before.json"), read(out / "usage-after.json")
-        notes.append(f"accepted outside: {a.accept_outside} (run {n}'s `wrote outside` set aside by hand)")
+        failed = (read(out / "report.md").rstrip().splitlines() or [f"run {n}: no report"])[-1]
+        notes += [adapter.transcript(reply, out / f"transcript-{n}.jsonl"),
+                  f"accepted outside: {a.accept_outside} (set aside by hand: {failed})"]
         wrote, seen = [], {t: snapshot(t) for t in trees}
     else:
         settings = out / f"{prov}-settings.json"
@@ -210,16 +235,27 @@ def run(a, call=None):
         (out / "builder.json").write_text(json.dumps({"provider": prov, "model": run_model}) + "\n", encoding="utf-8")
         spent = adapter.usage(exe, call)
         (out / "usage-before.json").write_text(spent, encoding="utf-8")
-        before, start = {t: snapshot(t) for t in trees}, time.time()
-        p = call(adapter.argv(exe, prompt(a.id, wt, brief, prof["steps"]), run_model, settings, a.timeout,
-                              out / f"{prov}-{n}.log", effort), cwd=wt, capture_output=True, text=True,
-                 encoding="utf-8", env=env)
+        before, start, cut, prev = {t: snapshot(t) for t in trees}, time.time(), provider.parts(prof), None
+        handoff = wt / LANE / "handoff.md"
+        for k, steps in enumerate(cut):
+            n, more = n + (k > 0), k + 1 < len(cut)  # each conversation its own run number
+            handoff.unlink(missing_ok=True)
+            p = call(adapter.argv(exe, prompt(a.id, wt, brief, steps, prev, more), run_model, settings, a.timeout,
+                                  out / f"{prov}-{n}.log", effort), cwd=wt, capture_output=True, text=True,
+                     encoding="utf-8", env=env)
+            reply, err = p.stdout or "", p.stderr or ""
+            (out / f"{prov}-{n}.json").write_text(reply, encoding="utf-8")
+            (out / f"{prov}-{n}.err").write_text(err, encoding="utf-8")
+            notes.append(adapter.transcript(reply, out / f"transcript-{n}.jsonl"))
+            if not more or not handoff.is_file() or not adapter.outcome(reply, err)[0]:
+                break
+            prev = LANE / f"handoff-{n}.md"
+            os.replace(handoff, wt / prev)
+            shutil.copyfile(wt / prev, out / prev.name)
+            notes.append(f"handoff: conversation {n} stopped after its {steps} steps: {prev.name}")
         minutes = round((time.time() - start) / 60, 1)
         seen = {t: snapshot(t) for t in trees}
         wrote = outside(before, seen, lane, notes)
-        reply, err = p.stdout or "", p.stderr or ""
-        (out / f"{prov}-{n}.json").write_text(reply, encoding="utf-8")
-        (out / f"{prov}-{n}.err").write_text(err, encoding="utf-8")
         left = adapter.usage(exe, call)
         (out / "usage-after.json").write_text(left, encoding="utf-8")
         suffix = provider.SUFFIX.search(run_model)
@@ -227,7 +263,6 @@ def run(a, call=None):
         (out / "cost.json").write_text(json.dumps({
             "model": run_model, "effort": effort or (suffix.group(1) if suffix else None), "minutes": minutes,
             "drop": drop, **({"unread": unread} if unread else {})}) + "\n", encoding="utf-8")
-    notes.insert(0, adapter.transcript(reply, out / f"transcript-{n}.jsonl"))
     ok, status, denied = adapter.outcome(reply, err)
     why = None if ok else f"status={status}"
     if not wrote and ok:

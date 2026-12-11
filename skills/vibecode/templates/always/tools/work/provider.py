@@ -23,14 +23,17 @@ GIT = r"\bgit(\s+-C\s+\S+)?\s+"  # `git <verb>`, also `git -C <dir> <verb>`: the
 SUFFIX = re.compile(r"-(none|low|medium|high|xhigh|max)$")  # an effort in the model id (`gemini-4-carbon-high`)
 
 # A profile per model: what a lane on it may take and what a job costs. `steps`: the tool-step budget its prompt
-# names; `brief_kb`: the largest brief the launcher hands it; `compact`: the context fraction at which the CLI
-# compacts, used only where the adapter has a headless key for it (`Adapter.compact`); `effort`: the effort a lane
-# on it runs at (`Agy.run_as`: a suffixed id gets it as its suffix, never as `--effort` too), None: the id's own;
-# `cost`: measured jobs, points of the 5-hour and weekly windows each used (`usage-before.json`, `usage-after.json`;
-# every lane's own goes to `.work/<id>/cost.json`). `steps` and `brief_kb` are first picks to calibrate from `cost`.
+# names; `brief_kb`: the largest brief the launcher hands it; `compact`: the fraction of `steps` one conversation
+# runs before the lane writes a handoff and the launcher starts a fresh conversation from it (`parts`; no CLI here
+# has a headless compaction key, `Agy.compact_source`, so a fresh context is the compaction), None: one conversation;
+# `effort`: the effort a lane on it runs at (`Agy.run_as`: a suffixed id gets it as its suffix, never as `--effort`
+# too), None: the id's own; `cost`: measured jobs, points of the 5-hour and weekly windows each used
+# (`usage-before.json`, `usage-after.json`; every lane's own goes to `.work/<id>/cost.json`). `steps`, `brief_kb`
+# and `compact` are first picks to calibrate from `cost`.
 PROFILE = {"steps": 60, "brief_kb": 16, "compact": None, "effort": None, "cost": []}  # a model with no row
 PROFILES = {
-    "gemini-4-carbon-high": {"steps": 40, "brief_kb": 8, "compact": None, "effort": None, "cost": [
+    # compact 0.5: Misha 2026-12-10, "compact sooner for gemini" (10.3M cache reads in one 20-minute job)
+    "gemini-4-carbon-high": {"steps": 40, "brief_kb": 8, "compact": 0.5, "effort": None, "cost": [
         {"date": "2026-12-10", "job": "one small job, 20 min, at effort high", "5h": 45, "week": 11,
          "cache_reads": 10_300_000}]},
     "claude-opus-5-5-high": {"steps": 30, "brief_kb": 8, "compact": None, "effort": None, "cost": [
@@ -43,13 +46,21 @@ def profile(model):
     return {**PROFILE, **PROFILES.get(model, {})}
 
 
+def parts(prof):
+    """The step budget of each conversation a lane may run: `steps` cut by `compact` (40 at 0.5: [20, 20])."""
+    steps, frac = prof["steps"], prof["compact"]
+    if not frac or frac >= 1:
+        return [steps]
+    each = max(1, round(steps * frac))
+    return [each] * (steps // each) + ([steps % each] if steps % each else [])
+
+
 def profile_line(adapter, model):
     """`roles.py provider`'s line for the builder's model: its budget, its compaction on this CLI, its cost."""
-    p = profile(model)
-    if adapter is None or not adapter.compact:
-        compact = "no headless key" + (f" ({adapter.compact_source})" if adapter else "")
-    else:
-        compact = f"at {p['compact']:.0%}" if p["compact"] else "the CLI's own"
+    p, cut = profile(model), parts(profile(model))
+    why = f" ({adapter.compact_source})" if adapter else ""
+    compact = (f"a fresh conversation from the lane's handoff every {cut[0]} steps, up to {len(cut)}{why}"
+               if len(cut) > 1 else f"none, one conversation{why}")
     run, flag = adapter.run_as(model) if adapter else (model, p["effort"])
     suffix = SUFFIX.search(run)
     effort = flag or (f"{suffix.group(1)} (the id's)" if suffix else "the CLI default")
@@ -74,14 +85,16 @@ class Agy:
         r"command(regex:.*\bgit\b.*\bclean\b.*\s-[a-zA-Z]*[xX].*)",
         rf"command(regex:.*{GIT}(config|tag)\b.*)",  # the shared `.git/config`, tags
         rf"command(regex:.*{GIT}branch\b.*\s(-[a-zA-Z]*[dDfmM][a-zA-Z]*|--delete|--force|--move)\b.*)",  # other refs
-        # an install into the shared node_modules the gate trusts (the launcher also watches its `SENTINELS`)
-        r"command(regex:(?i).*\bnpm(\.cmd)?\s+(ci|i|in|install|add|uninstall|un|remove|rm|update|up|upgrade|link|ln)\b.*)",
+        # an install into the shared node_modules the gate trusts (the launcher also watches its `SENTINELS`);
+        # options may come first (`npm --prefix web install x`, EnIde gemini-sandbox review 2)
+        r"command(regex:(?i).*\bnpm(\.cmd)?(\s+(--?(prefix|workspace|w|C)(\s+|=)\S+|-\S+))*\s+"
+        r"(ci|i|in|install|add|uninstall|un|remove|rm|update|up|upgrade|link|ln)\b.*)",
         # every recursive delete: RE2 has no look-ahead to spare the worktree's own paths
         r"command(regex:(?i).*\b(rm|Remove-Item|ri|rmdir|rd|del|erase)\b.*(\s-[a-zA-Z]*[rR][a-zA-Z]*|\s-Recurse|\s/[sS])\b.*)",
     ]
     efforts = ("none", "low", "medium", "high", "xhigh", "max")  # `agy --help` 1.5.28
-    compact = False  # no headless compaction key
-    compact_source = "agy: only `/compact`, and a lane runs with `--disable-slash-commands` (docs/settings, 2026-12-10)"
+    compact_source = "agy has no headless compaction key: only `/compact`, and a lane runs with " \
+                     "`--disable-slash-commands` (docs/settings, 2026-12-10)"
     brain = pathlib.Path.home() / ".gemini" / "antigravity-cli" / "brain"  # <conversation id>/.system_generated/logs/
     allow_cmds = ["command(git)", "command(python)", "command(python3)", "command(node)", "command(npm)", "command(npx)"]
 
