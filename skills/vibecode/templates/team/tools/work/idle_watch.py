@@ -21,6 +21,11 @@ key holds no count, so an ack outlives a count's change.
 """
 from __future__ import annotations
 
+import sys
+if sys.version_info < (3, 10):
+    print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
+    sys.exit(2)
+
 import importlib.util
 import json
 import re

@@ -104,7 +104,7 @@ FOLDERS = [  # (file, its mtime, its text): the live `.work` at 13:49
     ("watch-idle-builder/report.md", "13:26", "# watch-idle-builder report\n\n## Round 2\n\nrows: wt-remove-deny, "
                                               "split-paths-tests, kit-port-audit-3\n")]  # named after its head only
 OWNERS = [(0, "/p/.work/kit-port-audit/report.md"), (1, ".work/kit-port-gate-2/report.md"),
-          (3, r"C:\p\.work\kit-trial-split\report.md")]  # the 4 lanes' ready.reports, 13:49
+          (3, r"\p\.work\kit-trial-split\report.md")]  # the 4 lanes' ready.reports, 13:49
 
 
 class Idle(unittest.TestCase):
