@@ -143,10 +143,11 @@ ALLOWED = {
 
 
 def tracked(root: Path = REPO) -> list[str]:
-    done = subprocess.run(["git", "-C", str(root), "ls-files"], capture_output=True, text=True, encoding="utf-8")
+    # -z: names as they are; without it git quotes a non-ASCII name ("caf\303\251.md"), which no file has
+    done = subprocess.run(["git", "-C", str(root), "ls-files", "-z"], capture_output=True, text=True, encoding="utf-8")
     if done.returncode:
         raise unittest.SkipTest("not a git checkout: the scan reads the tracked files")
-    return [f for f in done.stdout.splitlines() if f]
+    return [f for f in done.stdout.split("\0") if f]
 
 
 def short(path: str) -> str:
