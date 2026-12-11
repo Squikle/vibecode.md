@@ -113,7 +113,7 @@ class AgyAdapter(unittest.TestCase):
         self.assertIn(f"write_file({Path('/w/lane')})", pol["allow"])
 
     def test_the_policy_refuses_shared_git_state_and_installs_but_not_their_words(self):
-        """EnIde's gemini-sandbox review, round 2: `git config`, tags, other branches and `npm install` reach what
+        """The source project's gemini-sandbox review, round 2: `git config`, tags, other branches and `npm install` reach what
         every lane shares; a path or a flag with the same word passes."""
         rules = [re.compile(r[len("command(regex:"):-1]) for r in AGY.policy("/w", [])["permissions"]["deny"]
                  if r.startswith("command(regex:")]
@@ -131,7 +131,7 @@ class AgyAdapter(unittest.TestCase):
                 self.assertEqual(any(r.fullmatch(cmd) for r in rules), refused)
 
     def test_a_model_has_a_profile_and_one_with_none_takes_the_default(self):
-        """Misha 2026-12-10: calibrate per model, and "compact sooner for gemini". A Gemini lane gets a smaller
+        """The owner 2026-12-10: calibrate per model, and "compact sooner for gemini". A Gemini lane gets a smaller
         budget, cut in fresh conversations (agy has no headless compaction key); the measured cost shows on
         `roles.py provider`."""
         gem = provider.profile("gemini-4-carbon-high")
@@ -150,7 +150,7 @@ class AgyAdapter(unittest.TestCase):
         self.assertEqual(AGY.argv("agy", "p", "m", "s", 60, "l", "low")[-2:], ["--effort", "low"])
 
     def test_the_effort_is_the_ids_suffix_or_a_flag_never_both(self):
-        """EnIde's gemini-sandbox review, round 2: which of the id's suffix and `--effort` agy obeys is unverified.
+        """The source project's gemini-sandbox review, round 2: which of the id's suffix and `--effort` agy obeys is unverified.
         A profile's `effort` on a suffixed id swaps the suffix, so moving a model to `medium` is a data change."""
         for model, given, row, want in [
             ("gemini-4-carbon-high", None, None, ("gemini-4-carbon-high", None)),
@@ -182,7 +182,7 @@ class AgyAdapter(unittest.TestCase):
         self.assertTrue(said.startswith(f"transcript: none ({tmp / 'brain' / 'zz'}") and said.endswith("FileNotFoundError)"))
 
     def test_playwright_mcp_logs_are_ignored(self):
-        """EnIde's gemini-sandbox review: OpenCode's Playwright MCP writes `.playwright-mcp/` logs in its start
+        """The source project's gemini-sandbox review: OpenCode's Playwright MCP writes `.playwright-mcp/` logs in its start
         folder, 174 untracked files that failed a lane's detector."""
         ignore = next(p for p in (ROOT / ".gitignore", ROOT / "gitignore") if p.is_file())
         self.assertIn(".playwright-mcp/", ignore.read_text(encoding="utf-8").splitlines())

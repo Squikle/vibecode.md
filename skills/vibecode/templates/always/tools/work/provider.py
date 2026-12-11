@@ -32,7 +32,7 @@ SUFFIX = re.compile(r"-(none|low|medium|high|xhigh|max)$")  # an effort in the m
 # and `compact` are first picks to calibrate from `cost`.
 PROFILE = {"steps": 60, "brief_kb": 16, "compact": None, "effort": None, "cost": []}  # a model with no row
 PROFILES = {
-    # compact 0.5: Misha 2026-12-10, "compact sooner for gemini" (10.3M cache reads in one 20-minute job)
+    # compact 0.5: the owner 2026-12-10, "compact sooner for gemini" (10.3M cache reads in one 20-minute job)
     "gemini-4-carbon-high": {"steps": 40, "brief_kb": 8, "compact": 0.5, "effort": None, "cost": [
         {"date": "2026-12-10", "job": "one small job, 20 min, at effort high", "5h": 45, "week": 11,
          "cache_reads": 10_300_000}]},
@@ -86,7 +86,7 @@ class Agy:
         rf"command(regex:.*{GIT}(config|tag)\b.*)",  # the shared `.git/config`, tags
         rf"command(regex:.*{GIT}branch\b.*\s(-[a-zA-Z]*[dDfmM][a-zA-Z]*|--delete|--force|--move)\b.*)",  # other refs
         # an install into the shared node_modules the gate trusts (the launcher also watches its `SENTINELS`);
-        # options may come first (`npm --prefix web install x`, EnIde gemini-sandbox review 2)
+        # options may come first (`npm --prefix web install x`, the source project's gemini-sandbox review 2)
         r"command(regex:(?i).*\bnpm(\.cmd)?(\s+(--?(prefix|workspace|w|C)(\s+|=)\S+|-\S+))*\s+"
         r"(ci|i|in|install|add|uninstall|un|remove|rm|update|up|upgrade|link|ln)\b.*)",
         # every recursive delete: RE2 has no look-ahead to spare the worktree's own paths
@@ -130,7 +130,7 @@ class Agy:
         """(the model id a lane runs, its `--effort` or None). The effort is `given`, else the model's profile's; on
         an id with an effort suffix it replaces the suffix (no flag: which of the two agy obeys is unverified, so
         never both), and none keeps the suffix; an unsuffixed Gemini id with none gets `medium` (a `high` run took
-        45% of the 5-hour window per small job, EnIde 2026-12-10); any other id the CLI's own default."""
+        45% of the 5-hour window per small job, the source project 2026-12-10); any other id the CLI's own default."""
         want, suffix = given or profile(model)["effort"], SUFFIX.search(str(model))
         if suffix:
             return (model[:suffix.start()] + "-" + want if want else model), None

@@ -140,7 +140,7 @@ class Lane(unittest.TestCase):
         self.assertEqual(json.loads((out / "cost.json").read_text(encoding="utf-8"))["effort"], "medium")
 
     def test_a_handoff_starts_a_fresh_conversation_and_a_model_without_compact_runs_one(self):
-        """Misha 2026-12-10, "compact sooner for gemini": agy has no headless compaction key, so the profile's
+        """The owner 2026-12-10, "compact sooner for gemini": agy has no headless compaction key, so the profile's
         `compact` cuts the step budget into fresh conversations, each started from the last one's handoff."""
         t, wt = self.trees()
         code, line, seen = self.lane(t, wt, {**INSIDE, "proj-wt/b1/.bt/lane/handoff.md": "half done"})
@@ -166,7 +166,7 @@ class Lane(unittest.TestCase):
         self.assertNotIn("handoff", clis[0])
 
     def test_a_path_another_committer_touched_counts_while_it_stays_changed(self):
-        """EnIde gemini-sandbox review 2, finding 1: a lane's write after another session's commit of the same path."""
+        """The source project's gemini-sandbox review 2, finding 1: a lane's write after another session's commit of the same path."""
         notes, before = [], {"T": ("h1", {"a.md": (" M", 1), "b.md": (" M", 1)})}
         with mock.patch.object(ext_lane, "moved", lambda tree, old, new, lane: {"a.md", "b.md"}):
             self.assertEqual(ext_lane.outside(before, {"T": ("h2", {"b.md": (" M", 2)})}, "ext-lane-b1", notes),
