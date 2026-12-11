@@ -1,0 +1,101 @@
+"""The kit is public: no tracked file, by path or by text, names the project it was cut from or its owner (the owner,
+2026-12-10: "it's leaking"). Say "the source project" and "the owner". Case-insensitive; the words are built from
+parts so this file never holds them (run: python3 -X utf8 -m unittest discover -s scripts/tests).
+Read: every tracked file (a tracked file it cannot read fails), as UTF-8 or, by its BOM, UTF-16; binary files as bytes.
+Out of reach, so nobody counts on it: compressed or encoded content (gzip, base64), a word split across lines or by
+a mark (`En-` / `Ide`), UTF-16 without a BOM, UTF-32, commit messages (pushed history stays as it is)."""
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_portable import REPO, tracked  # noqa: E402
+
+SOURCE, OWNER, HANDLE, SURNAME = "en" + "ide", "mi" + "sha", "squ" + "ik", "dov" + "halov"
+# the source project, the owner's first name, the handle of the owner's accounts and folders, the surname. Each
+# exception names its English words exactly, never "after a letter" or "before a letter": under re.I that would hide
+# `fromSource`, `\bSource` and `OwnerPlans`. Kept: the chemistry words `selenide` and `arsenide`, and `mishap(s)`.
+WORDS = re.compile(rf"(?<!sel|ars){SOURCE}|{OWNER}(?!ps?\b)|{HANDLE}|{SURNAME}", re.I)
+# kept everywhere: the repository's own GitHub owner in its URLs (the clone line); only the `github.com/<owner>/`
+# part is removed, the rest of the line is still scanned
+URL = re.compile(rf"github\.com[/:]{HANDLE}le/", re.I)
+# kept in these files only: a verbatim copy of the owner's ctxpick plugin (upstream on GitHub, updated by recopying,
+# templates/opencode-global/README.md); a recopy brings these lines back
+PLUGIN = "skills/vibecode/templates/opencode-global/tui-plugins/ctxpick/"
+KEPT = {PLUGIN + "LICENSE": re.compile(rf"^Copyright \(c\) \d{{4}} Michael {SURNAME}$", re.I),
+        PLUGIN + "package.json": re.compile(rf'^\s*"author": "Michael {SURNAME}",?$', re.I)}
+
+
+def hits(rel: str, text: str) -> list[str]:
+    kept = KEPT.get(rel)
+    found = [f"{rel}: its path"] if WORDS.search(rel) else []
+    return found + [f"{rel}:{i}: {line.strip()[:100]}" for i, line in enumerate(text.splitlines(), 1)
+                    if not (kept and kept.match(line)) and WORDS.search(URL.sub("", line))]
+
+
+def decode(data: bytes) -> str:
+    if data[:2] in (b"\xff\xfe", b"\xfe\xff"):  # UTF-16 by its BOM: an older shell's redirect writes it
+        return data.decode("utf-16", "replace")
+    return data.decode("utf-8-sig", "replace")
+
+
+def scan(root: Path) -> list[str]:
+    found = []
+    for rel in tracked(root):
+        try:
+            data = (root / rel).read_bytes()
+        except OSError as e:
+            found.append(f"{rel}: tracked but unreadable ({type(e).__name__}): restore it or `git rm` it")
+            continue
+        found += hits(rel, decode(data))
+    return found
+
+
+class NoSourceNames(unittest.TestCase):
+    maxDiff = None
+
+    def test_no_tracked_file_names_the_source_project_or_the_owner(self):
+        self.assertEqual(scan(REPO), [], 'say "the source project" or "the owner"; a URL of the repository itself is kept')
+
+    def test_the_scan_catches_each_word_and_keeps_only_the_allowed(self):
+        for text, want in ((SOURCE.title() + "'s board", 1), (f"~/code/{SOURCE.upper()}-wt", 1),
+                           (f"({OWNER.title()}, 2026-12-09)", 1), (f"/Users/{HANDLE.title()}/x", 1),
+                           (f"https://github.com/{HANDLE.title()}le/vibecode.md", 0),
+                           (f"https://github.com/{HANDLE.title()}le/{SOURCE}", 1),
+                           (f"see {HANDLE.title()}le", 1), ("a mishap, two mishaps; selenide, gallium arsenide", 0),
+                           (f"from{SOURCE.title()} = 1", 1), (rf're.compile(r"\b{SOURCE.title()}\b")', 1),
+                           (f"x_{SOURCE}_y", 1), (f"{OWNER}Plans", 1), (f"{OWNER.upper()}PROFILE", 1),
+                           (f"by {SURNAME.title()}", 1), (f"Copyright (c) 2026 Michael {SURNAME.title()}", 1)):
+            with self.subTest(text=text):
+                self.assertEqual(len(hits("a.md", text)), want)
+        self.assertEqual(hits(f"t/{SOURCE}-denies.json", ""), [f"t/{SOURCE}-denies.json: its path"])
+        for name, line in (("LICENSE", f"Copyright (c) 2026 Michael {SURNAME.title()}"),
+                           ("package.json", f'  "author": "Michael {SURNAME.title()}",')):
+            with self.subTest(kept=name):
+                self.assertEqual(hits(PLUGIN + name, line), [])
+                self.assertEqual(len(hits(PLUGIN + name, f"{SOURCE}\n{line} {OWNER}")), 2)
+
+    def test_the_scan_reads_every_tracked_file_whatever_its_name_or_encoding(self):
+        line = f"{SOURCE.title()} board"
+        plant = {"café.md": line.encode(), "u16le.md": line.encode("utf-16"),
+                 "u16be.md": b"\xfe\xff" + line.encode("utf-16-be"), "u8bom.md": line.encode("utf-8-sig"),
+                 "copy.md": f"Copyright (c) 2026 Michael {SURNAME.title()}".encode(), "gone.md": b"clean",
+                 "clean.md": "naïve café".encode(),
+                 PLUGIN + "LICENSE": f"Copyright (c) 2026 Michael {SURNAME.title()}".encode()}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            subprocess.run(["git", "init", "-q", str(root)], check=True)
+            for rel, data in plant.items():
+                (root / rel).parent.mkdir(parents=True, exist_ok=True)
+                (root / rel).write_bytes(data)
+            subprocess.run(["git", "-C", str(root), "add", "-A"], check=True)
+            (root / "gone.md").unlink()
+            got = sorted({h.split(":")[0] for h in scan(root)})
+        self.assertEqual(got, ["café.md", "copy.md", "gone.md", "u16be.md", "u16le.md", "u8bom.md"])
+
+
+if __name__ == "__main__":
+    unittest.main()

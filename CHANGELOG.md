@@ -479,6 +479,10 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
     killed run left, once older than 6 h; in a project it changes nothing). Check:
     `python3 -I -c "import sys; sys.path.insert(0, 'tools/work/tests'); import kit_tree; print(kit_tree.STALE_S)"`
     prints `21600`.
+30. Nothing to merge by hand: team's `tools/work/eta.py` changed one comment only. The kit names neither the source
+    project nor the owner: the deny snapshot is `scripts/tests/source-denies.json`, `test_deny_parity.py` compares it
+    with a checkout named by `VIBECODE_SOURCE`, and `scripts/tests/test_no_source_names.py` fails on any tracked file
+    that names either (the repository's own GitHub URLs and the bundled ctxpick plugin's licence holder are kept).
 
 ## v2.3.0
 

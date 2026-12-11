@@ -34,7 +34,7 @@ LAST = 36  # merges in the sample (the newest 12 read 7.0 an hour where 36 and 1
 GAP_H = 6  # a step over it is a gap, as coord-beat.py's LIVE_H: daytime stalls ran 1.5-3.7 h, absences 7.4 h and more
 MIN_MERGES = 5
 PULLS = ("Merge remote-tracking branch", "Merge origin/main")
-WAITS = ("waits on", "waits for")  # the kit's column, EnIde's
+WAITS = ("waits on", "waits for")  # the kit's column, the source project's
 USAGE = "usage: eta.py <id> [<id> ...] [--sessions <n>] [--last <n>] [--repo <dir>] [--work <dir>]"
 
 
