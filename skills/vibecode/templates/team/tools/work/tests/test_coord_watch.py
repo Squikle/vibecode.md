@@ -1,14 +1,17 @@
 """coord-watch.py: each WATCH key from a planted `.work` and fake children, the ack that quiets a key until a time,
 and `OK` when nothing is wrong. `python3 -I -X utf8 -m unittest discover -s tools/work/tests`."""
 import importlib.util
+import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import kit_tree
 
@@ -129,6 +132,53 @@ class Watch(unittest.TestCase):
                 self.assertEqual(watch.parse_until(text, NOW), want)
         with self.assertRaises(ValueError):
             watch.parse_until("soon", NOW)
+
+    def test_an_ack_of_a_counted_key_holds_till_the_count_grows(self):
+        """A COUNTED key is stable and its count leads the text (a count in the key killed the ack on any change, a
+        drop too); an ack holds while the count is at most the one acked, and one with no count takes the first
+        count it quiets. An old-shape entry, `pins-stale-9`, reads as `pins-stale` with count 9."""
+        later = "9999-01-01T00:00"
+        line = lambda n: f"WATCH[pins-stale]: {n} open pin(s) a later ledger line may have settled"  # noqa: E731
+        for acked, shown in [
+            ({"pins-stale": later}, [0, 0, 0, 1]),                       # the first line's 9 kept: a drop stays quiet
+            ({"pins-stale": {"until": later, "why": "w", "count": 8}}, [1, 0, 1, 1]),
+            ({"pins-stale-9": later}, [0, 0, 0, 1]),
+            ({"pins-stale-5": later, "pins-stale-9": later}, [0, 0, 0, 1]),
+            ({"pins-stale-9": "2000-01-01T00:00"}, [1, 1, 1, 1]),        # run out
+            ({"pins-stale": "2000-01-01T00:00"}, [1, 1, 1, 1]),
+        ]:
+            with self.subTest(acked=acked):
+                (self.work / watch.ACK).write_text(json.dumps(acked), encoding="utf-8")
+                got = [len(watch.quieted(self.work, NOW, [line(n), "WATCH[other]: 9 behind"])) - 1
+                       for n in (9, 8, 9, 10)]
+                self.assertEqual(got, shown)
+                if acked == {"pins-stale": later}:
+                    self.assertEqual(watch.load_ack(self.work), {"pins-stale": {"until": later, "count": 9}})
+
+    def test_the_ack_command_writes_a_counted_key_bare(self):
+        """`coord-watch.py ack`: `WATCH[key]:` as pasted reads as `key`; an old-shape `pins-stale-9` as `pins-stale`
+        with count 9, and it drops the key's old-shape entries."""
+        here = type("Beat", (), {"main_work": staticmethod(lambda: self.work)})
+        for key, until, want in [
+            ("pins-stale-9", "2026-01-02 14:00", {"pins-stale": {"until": "2026-01-02T14:00", "count": 9}}),
+            ("WATCH[pins-stale]:", "2026-01-02T14:00", {"pins-stale": "2026-01-02T14:00"}),
+            ("WATCH[quiet-quiet001]", "2026-01-02T14:00", {"quiet-quiet001": "2026-01-02T14:00"}),
+            ("pins-stale", "off", {}),
+        ]:
+            with self.subTest(key=key):
+                (self.work / watch.ACK).write_text(json.dumps({"pins-stale-4": "9999-01-01T00:00"}), encoding="utf-8")
+                with mock.patch.object(watch, "beat", return_value=here), mock.patch("sys.stdout", io.StringIO()):
+                    self.assertEqual(watch.main(["ack", key, until]), 0)
+                got = watch.load_ack(self.work)
+                self.assertEqual({k: v for k, v in got.items() if k != "pins-stale-4"}, want)
+                self.assertEqual("pins-stale-4" in got, not key.startswith(("pins-stale", "WATCH[pins")))
+
+    def test_no_watch_key_holds_a_count(self):
+        """A counted line keeps its key in COUNTED with the count first in its text; no tool puts a count in a key."""
+        texts = [p.read_text(encoding="utf-8", errors="replace") for p in WORK.rglob("*.py") if "tests" not in p.parts]
+        self.assertEqual([t[:60] for t in texts if re.search(r"WATCH\[[^\]\n]*\{(?:n\}|len\()", t)], [])
+        made = {k for t in texts for k in re.findall(r"WATCH\[([\w-]+)\]: \{", t)}  # led by a value
+        self.assertLessEqual(set(watch.COUNTED), made)  # `idle-builder`'s "3 of 4 busy" is no count: a list
 
 
 if __name__ == "__main__":

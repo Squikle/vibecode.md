@@ -1,6 +1,6 @@
 """`idle_watch.py` through `coord-watch.py`: empty capacity while work waits (`idle-builder`, `idle-integrator-<batch>`;
-EnIde lesson 700, 2026-12-10: a builder sat idle 77 min with work in the inbox and no alarm), on a scratch `.work`, a
-fake opencode db and a fake coordinator core. `python3 -I -X utf8 -m unittest discover -s tools/work/tests`."""
+in the source project, 2026-12-10: a builder sat idle 77 min with work in the inbox and no alarm), on a scratch
+`.work`, a fake opencode db and a fake coordinator core. `python3 -I -X utf8 -m unittest discover -s tools/work/tests`."""
 import contextlib
 import importlib.util
 import io
@@ -87,7 +87,7 @@ def team(db: Path, kids, boss_min=120, now=NOW, old=(), adopted=(), parts=()):
     return db
 
 
-TODAY = "".join(f"- 2026-12-10 {s} (coordinator) {i}: {said}\n" for s, i, said in [  # EnIde's inbox at 13:49, cut
+TODAY = "".join(f"- 2026-12-10 {s} (coordinator) {i}: {said}\n" for s, i, said in [  # the source project's inbox at 13:49, cut
     ("06:27", "kit-port-audit-3", "r3 review's 3 minor (/p/.work/kit-port-audit/review.md ## Round 3). After v3."),
     ("06:37", "kit-deploy-split", "deploy.py at 400 lines; cut the lite part. After v3."),
     ("06:52", "wt-remove-deny", "deny raw `git worktree remove` on worktree paths."),
@@ -232,7 +232,9 @@ class Idle(unittest.TestCase):
         self.assertEqual(keys(self.idle([BUSY] * 3, row(30), core="# core\n")), ["idle-builder-cap"])
         write(self.tmp / "core-7.md", CORE.replace("4 executors", "7 executors"))
         self.assertEqual(idle_watch.cap(self.tmp / "core-7.md"), 7)
-        self.assertIsInstance(idle_watch.cap(), int)  # this project's own core still has the line, filled in
+        own = idle_watch.CORE.read_text(encoding="utf-8").replace("{{EXECUTORS}}", "5")  # the template's, filled in
+        write(self.tmp / "core-own.md", own)
+        self.assertEqual(idle_watch.cap(self.tmp / "core-own.md"), 5)
 
     def test_a_ready_to_merge_review_with_no_merge(self):
         """The newest review's judged verdict READY TO MERGE, 15 min to 24 h old, and no merge: git, by `ready.done`
@@ -299,13 +301,21 @@ class Idle(unittest.TestCase):
         write(self.work / "inbox" / "product.md", "# Product lead inbox\n\n" + row(30, now=time.time()),
               now=time.time())
         run = lambda: watch.main(["--work", str(self.work), "--parent", "ses_boss"])  # noqa: E731
+        write(self.tmp / "core.md", CORE)  # the template's own line is `{{EXECUTORS}}` till deploy fills it
+        real = watch.tool
+
+        def tool(name, file=None):
+            mod = real(name, file)
+            if name == "idle_watch":
+                mod.CORE = self.tmp / "core.md"
+            return mod
         for acked, want in [(False, True), (True, False)]:
             with self.subTest(acked=acked):
                 if acked:
-                    watch.put_ack(self.work, "idle-builder", "+1d" and "9999-01-01T00:00")
+                    watch.put_ack(self.work, "idle-builder", "9999-01-01T00:00")
                 out = io.StringIO()
                 with mock.patch.dict(os.environ, {"XDG_DATA_HOME": str(db.parents[1])}), \
-                        contextlib.redirect_stdout(out):
+                        mock.patch.object(watch, "tool", tool), contextlib.redirect_stdout(out):
                     self.assertEqual(run(), 0)
                 self.assertEqual("WATCH[idle-builder]: 0 of " in out.getvalue(), want, out.getvalue())
 
