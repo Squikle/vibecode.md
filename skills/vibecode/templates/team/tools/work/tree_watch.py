@@ -2,7 +2,7 @@
 - `WATCH[main-dirty]`: the tree on branch `main` has a change, no merge runs in it (`MERGE_HEAD`), and its newest change
   is SETTLE_MIN old (`integrate.py` edits docs between its commits). A lane that writes by a relative path lands its
   change in the main tree, where it sits unseen. `.playwright-mcp/` is the browser tool's own.
-- `WATCH[pins-stale-<N>]`: `news_pins.watch`.
+- `WATCH[pins-stale]`: `news_pins.watch`.
 No `WATCH[shared-node-modules]` (the source project's count of one shared `web/node_modules`): a lane here links the
 folders `lane.py --link` names, none fixed, so there is no one folder to count.
 """
