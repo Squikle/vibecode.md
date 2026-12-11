@@ -1,4 +1,4 @@
-"""news_pins.py (`flow.py pins`, `WATCH[pins-stale-<N>]`) and tree_watch.py (`WATCH[main-dirty]`), on a scratch
+"""news_pins.py (`flow.py pins`, `WATCH[pins-stale]`) and tree_watch.py (`WATCH[main-dirty]`), on a scratch
 repository, its `.work/coordinator-log.md` and a news store beside it.
 `python3 -I -X utf8 -m unittest discover -s tools/work/tests`."""
 import importlib.util
@@ -136,11 +136,12 @@ class Pins(Repo):
     def test_the_watchdog_counts_the_flagged_waits_and_bugs(self):
         """News pins are FYI and never counted; no log or no store: nothing to say."""
         got = self.pins.watch(self.work, NOW)
-        self.assertEqual(keys(got), ["pins-stale-4"], got)
+        self.assertEqual(keys(got), ["pins-stale"], got)
+        self.assertTrue(got[0].startswith("WATCH[pins-stale]: 4 open"), got)
         self.assertIn("flow.py pins", got[0])
         self.assertIn("box-ip", got[0])
         with mock.patch.dict(os.environ, {"NEWS_DATA": str(self.store)}):  # tree_watch loads its own news_pins
-            self.assertEqual(keys(module("tree_watch").watch(self.work, NOW)), ["pins-stale-4"])
+            self.assertEqual(keys(module("tree_watch").watch(self.work, NOW)), ["pins-stale"])
         (self.store / "items.json").unlink()
         self.assertEqual(self.pins.watch(self.work, NOW), [])
         (self.work / "coordinator-log.md").unlink()

@@ -129,6 +129,14 @@ class Ready(unittest.TestCase):
             ("b", "GATE PENDING feat-a head={a}\n", 18, ["ready-feat-a"]),  # an older head's review
             ("a", "CHANGES NEEDED feat-a\n", 18, []),                      # no head: the file times
             ("a", "CHANGES NEEDED feat-a\n", 30, ["ready-feat-a"]),
+            ("b", "READY TO MERGE feat-a head={a}\n\nCHANGES feat-a 3\n", 18, []),  # a review appends rounds: the
+            ("b", "READY TO MERGE feat-a head={a}\n\nVerdict: CHANGES (1 major)\n", 18, []),  # last verdict answers
+            ("b", "READY TO MERGE feat-a head={a}\n\nCHANGES feat-a 3\n", 30, ["ready-feat-a"]),  # a newer READY
+            ("b", "READY TO MERGE feat-a head={a}\n\nCHANGES feat-a 3\n\nREADY TO MERGE feat-a head={b}\n", 18, []),
+            ("b", "READY TO MERGE feat-a head={a}\n\nCHANGES feat-a 3\n\nREADY TO MERGE feat-a head={b}\n", 30, []),
+            ("b", "Reviewed: head={a}\n\nCHANGES feat-a 3\n\nReviewed: head={b}\n\nCHANGES feat-a 1\n", 30, []),
+            ("a", "READY TO MERGE feat-a head={a}\n\nVerdict: GREEN WITH NOTES (2 minors)\n", 30, []),  # line 1's sha
+            ("a", "READY TO MERGE feat-a head={a}\n\nCHANGES feat-a 3\n", 30, []),  # any round's line of this head
         ]:
             with self.subTest(said=said, review=review, minutes=minutes):
                 shutil.rmtree(self.work / "feat-a", True)
@@ -207,6 +215,7 @@ class Ready(unittest.TestCase):
         for files, log, merged, want in [
             ({"review.md": (CN, 20)}, [], False, U),                                   # no log line names it
             ({"review.md": (RTM, 20)}, [], False, U),
+            ({"review.md": ("CHANGES feat-a 3\n", 20)}, [], False, U),               # the reviewer brief's bare line
             ({"review.md": ("# r\n\n**Verdict: CHANGES NEEDED.** 1 major\n", 20)}, [], False, U),
             ({"review.md": ("GREEN WITH NOTES feat-a head=2222222\n", 20)}, [], False, U),
             ({"review.md": ("GATE PENDING feat-a head=2222222\n", 20)}, [], False, U),
@@ -225,6 +234,7 @@ class Ready(unittest.TestCase):
             ({"review.md": ("GATE PENDING feat-a head=<sha>\n", 20)}, [], False, []),  # a head not filled in
             ({"review.md": ("**Verdict: GREEN WITH NOTES, pending the gate.** 4 nits\n", 20)}, [], False, []),
             ({"review.md": ("READY TO MERGE feat-a head=PENDING\n\nx\n\n" + RTM, 20)}, [], False, U),  # a draft on top
+            ({"review.md": ("CHANGES feat-a 3\n\n" + RTM, 20)}, [], True, []),  # rounds append: the last one's head
         ]:
             with self.subTest(files=files, log=log, merged=merged):
                 self.fresh()
@@ -253,6 +263,7 @@ class Ready(unittest.TestCase):
             ("b", "CHANGES NEEDED feat-a head={a}\n", []),  # a newer head's READY line: answered
             ("a", "READY TO MERGE feat-a head={b}\n", U),   # a review of a later head: not answered
             ("a", "CHANGES NEEDED feat-a\n", []),           # no head: the file times
+            ("a", "READY TO MERGE feat-a head={b}\n\nVerdict: GREEN WITH NOTES (2 minors)\n", U),  # line 1's head
         ]:
             with self.subTest(said=said, review=review):
                 shutil.rmtree(self.work / "feat-a", True)
@@ -260,6 +271,50 @@ class Ready(unittest.TestCase):
                 write(self.work / "feat-a" / "report.md", READY.replace("head=2222222", f"head={heads[said]}"), 12)
                 got = self.problems(merged=lambda rev: False)
                 self.assertEqual([k for k in keys(got) if k.startswith("unrouted-")], want, got)
+
+    def test_no_false_ready_for_a_shelled_reviewer_a_draft_a_closed_or_a_reviewed_head(self):
+        """False `ready-<b>` shapes: a reviewer idle on its background shell (a `running` row of the OpenCode db's
+        `job` table younger than JOB_MIN), a batch `CLOSED` unmerged, a READY line still a draft (`head=SHA`) its lane
+        writes, a head a `Reviewed:` line judged; the last final READY line counts, and a real READY still alarms."""
+        self.repo()
+        self.git("commit", "-q", "--allow-empty", "-m", "base")
+        heads = {}  # a, then b on feat-a; c on another branch
+        for name, branch in (("a", "feat-a"), ("b", None), ("c", "other")):
+            if branch:
+                self.git("checkout", "-q", "-b", branch, "main")
+            self.git("commit", "-q", "--allow-empty", "-m", name)
+            heads[name] = self.git("rev-parse", "HEAD").strip()[:9]
+        self.git("checkout", "-q", "main")
+        said = "From: `feat-a`\n\n## feat-a\n\nREADY FOR REVIEW feat-a head={a}\n"
+        seen = "Verdict: **CHANGES NEEDED: 1 major.**\nReviewed: base `1111111`, head `{a}`.\n"
+        sid = "ses_0000review01"
+        for report, review, kid, job, want in [
+            (said, None, ("Review feat-a", False), 30, []),                      # its reviewer on its own shell
+            (said, None, ("Review feat-a", False), 300, ["ready-feat-a"]),       # ... a job row over JOB_MIN: lost
+            (said.replace("{a}", "{c}") + "\nCLOSED feat-a: dropped\n", None, None, None, []),  # closed unmerged
+            (said.replace("{a}", "{c}"), None, None, None, ["ready-feat-a"]),    # a real READY
+            (said.replace("{a}", "SHA"), None, (LANE, True), None, []),          # a draft its lane writes
+            (said, seen, None, None, []),                                        # its head reviewed (`Reviewed:`)
+            (said + "\nRound 2\n\nREADY FOR REVIEW feat-a head={b}\n", seen, None, None, ["ready-feat-a"]),
+        ]:
+            with self.subTest(report=report[-30:], review=bool(review), kid=kid, job=job):
+                shutil.rmtree(self.work / "feat-a", True)
+                write(self.work / "feat-a" / "report.md", report.format(**heads), 20)
+                if review:
+                    write(self.work / "feat-a" / "review.md", review.format(**heads), 30)
+                db = self.work / "oc.db"
+                db.unlink(missing_ok=True)
+                con = sqlite3.connect(db)
+                con.execute("create table job (id text, session_id text, kind text, status text, time_created integer)")
+                if job:
+                    con.execute("insert into job values ('sh_1', ?, 'shell', 'running', ?)", (sid, (NOW - job * 60) * 1000))
+                con.commit()
+                con.close()
+                kids = [(sid, kid[0], (NOW - 60) * 1000, kid[1], "succeeded")] if kid else []
+                got = self.problems(kids=kids, merged=lambda rev: ready.in_main(self.work.parent, rev),
+                                    asks=lambda sids: {s: "feat-a" for s in sids},
+                                    shells=lambda sids: ready.shelled(db, sids, NOW * 1000))
+                self.assertEqual([k for k in keys(got) if not k.startswith("unrouted-")], want, got)
 
     def test_a_ready_report_whose_merge_would_say_no_cause_alarms_at_once(self):
         """`integrate.py`'s question (the spec at the READY line's head, else the `From:` line's refs), from the READY

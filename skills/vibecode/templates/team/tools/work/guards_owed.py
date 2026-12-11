@@ -18,8 +18,8 @@ python3 -I -X utf8 tools/work/guards_owed.py [--lessons <file>] [--repo <main tr
     --lessons: default `<main tree>/.work/coordinator-now.md` (`guard-debt.py`'s two shapes); --repo: default the
     lessons file's main tree.
 Exit 0: it only reports; 1 `main` unreadable; 2 a usage error.
-`watch`: `coord-watch.py`'s `WATCH[guards-owed-<N>]: N unbuilt` (missing + unclear: not shown built), quieted by
-`coord-watch.py ack guards-owed-<N> +1d` till N changes.
+`watch`: `coord-watch.py`'s `WATCH[guards-owed]: N unbuilt` (missing + unclear: not shown built), quieted by
+`coord-watch.py ack guards-owed +1d` till N grows.
 """
 from __future__ import annotations
 
@@ -163,15 +163,15 @@ def sweep(lessons: Path, repo: Path) -> list[Guard]:
 
 def watch(work: Path, lessons: Path | None = None) -> list[str]:
     """`coord-watch.py`'s line while an owed guard is not shown built on main (missing or unclear: the lesson still
-    promises it); the count is in its key, so `coord-watch.py ack guards-owed-<N> <until>` quiets these N and a new
-    one brings it back. An unreadable main says nothing."""
+    promises it); its count leads the text (`coord-watch.COUNTED`), so `coord-watch.py ack guards-owed <until>`
+    quiets it till a new one comes. An unreadable main says nothing."""
     try:
         got = sweep(lessons or work / LESSONS, work.parent)
     except NoMain:
         return []
     m, u = (sum(g.status == s for g in got) for s in ("missing", "unclear"))
     n = m + u
-    return [f"WATCH[guards-owed-{n}]: {n} unbuilt ({m} missing, {u} unclear): owed guards of `.work/{LESSONS}` not "
+    return [f"WATCH[guards-owed]: {n} unbuilt ({m} missing, {u} unclear): owed guards of `.work/{LESSONS}` not "
             "shown built on main; `tools/work/guards_owed.py` lists them, most recurring first: build them before new "
             "tooling, or name a checkable guard"] if n else []
 
