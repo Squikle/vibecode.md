@@ -135,6 +135,7 @@ class Ready(unittest.TestCase):
             ("b", "READY TO MERGE feat-a head={a}\n\nCHANGES feat-a 3\n\nREADY TO MERGE feat-a head={b}\n", 18, []),
             ("b", "READY TO MERGE feat-a head={a}\n\nCHANGES feat-a 3\n\nREADY TO MERGE feat-a head={b}\n", 30, []),
             ("b", "Reviewed: head={a}\n\nCHANGES feat-a 3\n\nReviewed: head={b}\n\nCHANGES feat-a 1\n", 30, []),
+            ("a", "Reviewed: head={a}\n\nCHANGES feat-a 3\n\nReviewed: head={c}\n\nCHANGES feat-a 1\n", 30, []),
             ("a", "READY TO MERGE feat-a head={a}\n\nVerdict: GREEN WITH NOTES (2 minors)\n", 30, []),  # line 1's sha
             ("a", "READY TO MERGE feat-a head={a}\n\nCHANGES feat-a 3\n", 30, []),  # any round's line of this head
         ]:
@@ -217,6 +218,7 @@ class Ready(unittest.TestCase):
             ({"review.md": (RTM, 20)}, [], False, U),
             ({"review.md": ("CHANGES feat-a 3\n", 20)}, [], False, U),               # the reviewer brief's bare line
             ({"review.md": ("# r\n\n**Verdict: CHANGES NEEDED.** 1 major\n", 20)}, [], False, U),
+            ({"review.md": ("# r\n\nVerdict: **CHANGES NEEDED: 1 major.**\n", 20)}, [], False, U),  # stars after it
             ({"review.md": ("GREEN WITH NOTES feat-a head=2222222\n", 20)}, [], False, U),
             ({"review.md": ("GATE PENDING feat-a head=2222222\n", 20)}, [], False, U),
             ({"review.md": (CN, 20)}, [("VERDICT feat-a CHANGES NEEDED: fix brief", 18)], False, []),  # routed
