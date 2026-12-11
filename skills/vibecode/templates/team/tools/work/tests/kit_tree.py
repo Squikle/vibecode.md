@@ -3,7 +3,7 @@
 In a project it is `tools/work`, this folder's parent. In the kit's template tree (`templates/team/tools/work`) the team
 tools load always's siblings by their own folder (`HERE / "cause.py"`; `sys.path` under `-I`), so there `WORK` is
 a copy in `deploy.py`'s layout: always, then team (the first group's file wins), `dot-<x>` as `.<x>`. Only the layout
-matches a deploy: the text stays the unfilled templates (`roles.json`'s model placeholders, a raw `ci.json`). It is built
+matches a deploy: the text stays the unfilled templates (`roles.json`'s placeholders, a raw `ci.json`). It is built
 once per run in the temp folder and removed at exit; a killed run's copy (no `atexit` on a kill) is swept by the next
 build once it is older than `STALE_S`. The age is the copy's root folder's mtime, set at its build: a run still alive
 `STALE_S` after its build (a hibernated machine, a paused debugger) loses its copy to the next run's sweep."""
