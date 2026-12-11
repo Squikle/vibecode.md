@@ -1,5 +1,5 @@
-"""Parity with EnIde, the project the kit is cut from: each workflow piece EnIde has is either shipped (PORTED, checked
-in a deployed tree) or listed here with its reason and the row that would port it (NOT_PORTED). Porting one moves it
+"""Parity with the source project, the one the kit is cut from: each workflow piece the source has is either shipped
+(PORTED, checked in a deployed tree) or listed here with its reason and the row that would port it (NOT_PORTED). Porting one moves it
 from the second table to the first; a NOT_PORTED name found in the templates fails, so the tables cannot go stale.
 Run: python3 -X utf8 -m unittest discover -s scripts/tests."""
 import json
@@ -15,7 +15,7 @@ SKILL = Path(__file__).resolve().parents[1].parent
 ANSWERS = {"PROJECT": "demo", "VAULT": False, "USAGE": "tokens", "M_PRODUCT": "p/top", "M_COORD": "p/top",
            "M_EXEC": "p/mid", "M_EXEC_HARD": "p/top", "M_REVIEW": "p/top", "M_REVIEW_DELTA": "p/mid",
            "M_PLANREV": "q/top", "M_INTEG": "p/mid", "M_HELPER": "p/small", "M_BUILDER": "p/mid"}
-# deployed path: the setups that get it (EnIde's source in the comment)
+# deployed path: the setups that get it (the source project's file in the comment)
 PORTED = {
     ".opencode/commands/digest.md": ("solo", "team-2"),  # .opencode/commands/digest.md
     "tools/work/digest.py": ("solo", "team-2"),  # tools/coordinate/digest.py
@@ -82,7 +82,7 @@ PORTED = {
     "tools/work/tree_watch.py": ("team-2",),  # tools/coordinate/tree_watch.py, its web/node_modules line cut
     "tools/work/tests/test_news_pins.py": ("team-2",),  # api/tests/test_news_pins.py, test_tree_watch.py
 }
-# The kit-port batches of EnIde's kit-parity plan (section 5, 2026-12-09): each id and the EnIde files it ports;
+# The kit-port batches of the source's kit-parity plan (section 5, 2026-12-09): each id and the source files it ports;
 # kit-port-flow also takes flow.py's two verbs no row named (section 7: the kit ships every adaptable tool)
 PLAN = {
     "kit-port-watch": ("coord-watch.py", "watchdog.py", "ready.py", "ready_check.py", "guards_owed.py", "alive.py",
@@ -95,16 +95,17 @@ PLAN = {
     "kit-port-kmap-vault": ("hook.py", "vault_now.py", "vault_landed.py", "map.py"),
     "kit-port-vault-2": ("vault_build.py", "vault_views.py"),
 }
-# EnIde file: (the plan row that ports it, why the kit has none yet: a real dependency, never "optional")
+# source file: (the plan row that ports it, why the kit has none yet: a real dependency, never "optional")
 NOT_PORTED = {
 }
-# doc_source.py is in neither table: the kit's find.py:55-167 holds its reader (Docs, headings, toc, section); EnIde's
-# later doc_source commits (785a8df83, 1dac97278) serve EnIde's own docs only
-# EnIde files the kit never ships, with why: EnIde-specific code only (its board, frames, Pixi, forge)
-ENIDE_ONLY = {
+# doc_source.py is in neither table: the kit's find.py:55-167 holds its reader (Docs, headings, toc, section); the
+# source's later doc_source commits (785a8df83, 1dac97278) serve the source's own docs only
+# source files the kit never ships, with why: source-only, a product's own code
+SOURCE_ONLY = {
     "lts_fix.py": "`flow.py lts-fix` merges `origin/lts` with `-s ours`, then runs push_lts.py, which pushes `lts` to "
-                  "the Mac's tree and rebuilds EnIde's board there: board and machine code (EnIde kit-map.json "
-                  "`project_only`: \"this project's lts branch and push_lts.py\"); the kit ships autodeploy.py",
+                  "a second machine's tree and rebuilds the product's own app there: product and machine code (the "
+                  "source's kit-map.json `project_only`: \"this project's lts branch and push_lts.py\"); the kit "
+                  "ships autodeploy.py",
 }
 NO_REASON = re.compile(r"optional|not every project|no project needs|not needed", re.I)
 
@@ -129,13 +130,13 @@ class Parity(unittest.TestCase):
 
     def test_no_listed_gap_is_already_shipped_and_each_says_why(self):
         shipped = {f.name for f in (SKILL / "templates").rglob("*") if f.is_file()}
-        self.assertEqual(sorted((set(NOT_PORTED) | set(ENIDE_ONLY)) & shipped), [])
+        self.assertEqual(sorted((set(NOT_PORTED) | set(SOURCE_ONLY)) & shipped), [])
         for name, (row, why) in NOT_PORTED.items():
             with self.subTest(name=name):
                 self.assertIn(name, PLAN.get(row, ()), f"{row} is not the plan row that ports {name}")
                 self.assertGreater(len(why), 40)
                 self.assertNotRegex(why, NO_REASON)
-        for name, why in ENIDE_ONLY.items():
+        for name, why in SOURCE_ONLY.items():
             with self.subTest(name=name):
                 self.assertNotIn(name, [f for files in PLAN.values() for f in files])
                 self.assertGreater(len(why), 40)
