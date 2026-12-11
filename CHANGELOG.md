@@ -293,6 +293,10 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   on both, so the pacer crashed on a `resets_at` ending in `Z`. Each caller (`pacer.py`, `kmap_found.py`, `tour.py`,
   `tokens-since.py`) has its own `when()`. A bad value: the pacer shows `?` for that reset; kmap counts the evidence
   at 0; the tour restarts its clock; `tokens-since.py --since` exits 2 naming the forms it reads.
+- **A path with a space, an em dash or other non-ASCII is one file** to `lk look`, `lk test` and `lk status` (a
+  conflict's files), `guard-debt.py` and `guards_owed.py` (team): their git path lists read `-z` (`lk_ci`: with
+  `core.quotepath=off`), so git no longer quotes `docs/a — b.md` into a file no guard or lookup found. kmap and
+  the vault already read with `core.quotepath=off`; new tests guard both.
 
 ### Upgrade a project deployed with v2.3.0
 
@@ -402,6 +406,11 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 25. Merge `docs/workflow/designer.md` (the web, read-only, for references; `no web` when the model has none) and
     `docs/workflow/product.md` ("For the job": what to read first by the ask's kind). Copy
     `tools/work/tests/test_role_value.py`; reviewers: `tools/work/tests/test_review_pack.py`.
+26. Copy `tools/work/lk.py`, `lk_ci.py`, `lk_test.py` and `tools/work/tests/test_lk_paths.py`, with
+    `tools/kmap/tests/test_kmap_paths.py` and `tools/vault/tests/test_vault_paths.py`. Team: copy
+    `tools/work/guard-debt.py`, `guards_owed.py` and `tools/work/tests/test_guard_paths.py`. Check:
+    `python3 -I -m unittest discover -s tools/work/tests -p "test_*_paths.py"`, then the same with
+    `-s tools/kmap/tests` and with `-s tools/vault/tests`: each ends `OK`.
 
 ## v2.3.0
 
