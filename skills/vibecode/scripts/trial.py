@@ -181,11 +181,15 @@ class Real:
         out, why = [], {}
         reader = threading.Thread(target=lambda: out.append(p.stdout.read()), daemon=True)
         reader.start()
-        while p.poll() is None:
-            time.sleep(10)
-            why["stop"] = poll()
-            if why["stop"]:
-                kill(p)
+        try:
+            while p.poll() is None:
+                time.sleep(10)
+                why["stop"] = poll()
+                if why["stop"]:
+                    kill(p)
+        except BaseException:  # a Ctrl-C too: in its own session, the turn no longer gets the terminal's
+            kill(p)
+            raise
         reader.join(30)
         return "".join(out), why.get("stop", "")
 

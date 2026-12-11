@@ -85,7 +85,8 @@ def suite_cmd(tests: Path) -> list:
 
 
 def suite_run(cmd, cwd, env, log: Path):
-    """A suite's exit code (None: past TIMEOUT, then killed with its children), its stdout and stderr so far (apart:
+    """A suite's exit code (None: past TIMEOUT, then killed with its children; an interrupt kills them and is re-raised;
+    a non-zero exit kills what is left of its process group), its stdout and stderr so far (apart:
     a test's buffered stdout would land after unittest's `Ran` line), its seconds. The output goes to `<log>.out` and
     `<log>.err`, not pipes: a child that outlives the suite holding them can't keep this waiting."""
     start = time.monotonic()
@@ -97,6 +98,11 @@ def suite_run(cmd, cwd, env, log: Path):
             code = None
             kill(p)
             p.wait(timeout=60)
+        except BaseException:  # a Ctrl-C too: in its own session, the suite no longer gets the terminal's
+            kill(p)
+            raise
+        if code:  # a crash or a red: what it started goes with it (a group outlives its leader; a tree does not)
+            kill(p)
     took = time.monotonic() - start
     return (code, *(Path(f"{log}.{x}").read_text(encoding="utf-8", errors="replace") for x in ("out", "err")), took)
 
@@ -175,28 +181,91 @@ class SuiteRun(unittest.TestCase):
             ("hang", "    def test_1(self):\n        pass\n", "skip", "still running: test_2 (test_p.B"),
             ("grandchild", "    def test_1(self):\n" + child, "skip", "still running: test_2 (test_p.B"),
             ("crash", "    def test_1(self):\n" + CHILD.format(tick=TICK, dots=str(tmp / "dots-2"), stop=stop)
-             + "        os._exit(3)\n", "fail", ""))  # its grandchild holds the output past the limit
+             + f"        while not os.path.exists({str(tmp / 'dots-2')!r}):\n            time.sleep(0.05)\n"
+             + "        os._exit(3)\n", "fail", ""),  # its grandchild, ticking, holds the output past the limit
+            ("empty", None, "fail", "Ran 0 tests"))  # 3.10 exits 0 on it, 3.12+ exits 5
 
         def one(case):
             name, a, _, _ = case
             (tmp / name).mkdir()
-            (tmp / name / "test_p.py").write_text(
-                "import os, subprocess, sys, time, unittest\n\n\nclass A(unittest.TestCase):\n" + a + "\n\n" + SLOW,
-                encoding="utf-8")
+            (tmp / name / "test_p.py").write_text("import os, subprocess, sys, time, unittest\n" + (
+                "" if a is None else "\n\nclass A(unittest.TestCase):\n" + a + "\n\n" + SLOW), encoding="utf-8")
             return suite_run(suite_cmd(tmp / name), tmp, dict(os.environ), tmp / f"{name}-log")
         with mock.patch.object(sys.modules[__name__], "TIMEOUT", 20):
             with concurrent.futures.ThreadPoolExecutor(len(cases)) as pool:
                 results = list(pool.map(one, cases))
-            size = dots.stat().st_size
-            time.sleep(1.5)
-            left = dots.stat().st_size - size
+            left = grows(dots, tmp / "dots-2")
             for (name, _, verdict, said), (code, out, err, took) in zip(cases, results):
                 with self.subTest(name):
                     got, why = judge(code, out, err, took)
                     self.assertEqual(got, verdict, why)
                     self.assertIn(said, why)
                     self.assertLess(took, TIMEOUT + 15, "past the limit and the kill")
-        self.assertEqual(left, 0, "a grandchild still ran after the kill")
+        self.assertEqual(left[0], 0, "a grandchild still ran after the kill")
+        if os.name != "nt":  # taskkill finds no tree once its root exited; a process group outlives its leader
+            self.assertEqual(left[1], 0, "a crashed suite's grandchild still ran")
+
+    def test_a_run_of_no_tests_fails_whatever_its_exit_code(self):
+        self.assertEqual(judge(0, "", "\n----\nRan 0 tests in 0.000s\n\nOK\n", 0.1)[0], "fail")  # 3.10's empty run
+
+
+def grows(*files) -> list:
+    """How many bytes each tick file gained in 1.5 s: 0 once its ticker is gone."""
+    sizes = [f.stat().st_size for f in files]
+    time.sleep(1.5)
+    return [f.stat().st_size - s for f, s in zip(files, sizes)]
+
+
+class Interrupted(unittest.TestCase):
+    """A Ctrl-C (or any exception) while a turn or a suite runs stops it and its children: started in their own
+    session, they no longer get the terminal's SIGINT (POSIX)."""
+
+    def test_an_interrupt_mid_wait_leaves_no_process(self):
+        import trial
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        stop = str(tmp / "stop")
+        self.addCleanup(lambda: ((tmp / "stop").write_text("", encoding="utf-8"), time.sleep(1)))
+        # the process: a grandchild ticking into <name>-2, then a tick of its own into <name>
+        body = "import subprocess, sys\n{child}" + TICK.replace("sys.argv[1]", "{dots!r}").replace("sys.argv[2]",
+                                                                                                   "{stop!r}")
+
+        def script(name):
+            child = CHILD.format(tick=TICK, dots=str(tmp / f"{name}-2"), stop=stop).strip() + "\n"
+            return [sys.executable, "-c", body.format(child=child, dots=str(tmp / name), stop=stop)]
+        real_popen, real_wait, real_sleep = subprocess.Popen, subprocess.Popen.wait, time.sleep
+        ours = []
+
+        def ticks(name):  # a Popen that runs `script(name)` for the turn's or suite's command, any other as asked
+            def popen(cmd, **kw):
+                if cmd[0] not in ("opencode", "x"):
+                    return real_popen(cmd, **kw)  # kill's own run
+                ours.append(real_popen(script(name), **{**kw, "cwd": str(tmp)}))
+                return ours[-1]
+            return popen
+
+        def wait(p, timeout=None):  # suite_run's wait, interrupted once both tick
+            if p not in ours:
+                return real_wait(p, timeout)
+            while not (tmp / "suite").exists() or not (tmp / "suite-2").exists():
+                real_sleep(0.1)
+            raise KeyboardInterrupt
+
+        def poll():  # Real.run's poll, interrupted once both tick
+            if (tmp / "turn").exists() and (tmp / "turn-2").exists():
+                raise KeyboardInterrupt
+            return ""
+        turn = trial.Real("opencode", dict(os.environ), tmp, "p/m", None)
+        runs = {"turn": (lambda: turn.run(None, None, "hi", poll), mock.patch.object(trial.time, "sleep",
+                                                                                      lambda s: real_sleep(0.2))),
+                "suite": (lambda: suite_run(["x"], tmp, dict(os.environ), tmp / "log"),
+                          mock.patch.object(subprocess.Popen, "wait", wait))}
+        for name, (go, patch) in runs.items():
+            with self.subTest(name), mock.patch.object(subprocess, "Popen", ticks(name)), patch:
+                with self.assertRaises(KeyboardInterrupt):
+                    go()
+            with self.subTest(name):
+                self.assertEqual(grows(tmp / name, tmp / f"{name}-2"), [0, 0], "still running after the interrupt")
 
 
 if __name__ == "__main__":
