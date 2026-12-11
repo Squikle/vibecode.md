@@ -116,12 +116,12 @@ NOT_PORTED = {
 # later doc_source commits (785a8df83, 1dac97278) serve EnIde's own docs only
 # EnIde files the kit never ships, with why: EnIde-specific code only (its board, frames, Pixi, forge)
 ENIDE_ONLY = {
-    "ci_mac_only.py": "`gate.py run --mac-only`: every part on EnIde's Mac, its PC only orchestrating (EnIde "
-                      "decision 401), refusing `--only frames` (EnIde's frame suite runs on the PC's GPU only); a "
+    "ci_mac_only.py": "`gate.py run --mac-only`: the source project runs every part on a second machine, its first "
+                      "only orchestrating, and refuses its GPU-only part there (the product's own app's tests); a "
                       "kit part names its own machine with `host` (tools/ci/hosts.py)",
     "lts_fix.py": "`flow.py lts-fix` settles a refused `lts` push by merging `origin/lts` into main's tip with `-s "
                   "ours` and pushing that: it decides for the person what lts held, which the kit's push_lts.py leaves "
-                  "to a person (its `refused(..)` word), and it also rebuilds EnIde's board on its Mac",
+                  "to a person (its `refused(..)` word), and also rebuilds the product's own app on a second machine",
 }
 NO_REASON = re.compile(r"optional|not every project|no project needs|not needed", re.I)
 
