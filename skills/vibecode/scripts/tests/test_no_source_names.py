@@ -1,6 +1,9 @@
 """The kit is public: no tracked file, by path or by text, names the project it was cut from or its owner (the owner,
 2026-12-10: "it's leaking"). Say "the source project" and "the owner". Case-insensitive; the words are built from
-parts so this file never holds them (run: python3 -X utf8 -m unittest discover -s scripts/tests)."""
+parts so this file never holds them (run: python3 -X utf8 -m unittest discover -s scripts/tests).
+Read: every tracked file (a tracked file it cannot read fails), as UTF-8 or, by its BOM, UTF-16; binary files as bytes.
+Out of reach, so nobody counts on it: compressed or encoded content (gzip, base64), a word split across lines or by
+a mark (`En-` / `Ide`), UTF-16 without a BOM, UTF-32, commit messages (pushed history stays as it is)."""
 import re
 import subprocess
 import sys
@@ -12,29 +15,42 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_portable import REPO, tracked  # noqa: E402
 
 SOURCE, OWNER, HANDLE, SURNAME = "en" + "ide", "mi" + "sha", "squ" + "ik", "dov" + "halov"
-# the source project (not inside a word: `selenide`), the owner's first name (not `mishap`), the handle of the owner's
-# accounts and folders, the surname
-WORDS = re.compile(rf"(?<![a-z]){SOURCE}|{OWNER}(?!p)|{HANDLE}|{SURNAME}", re.I)
-# kept, each with why: the repository's own GitHub owner in its URLs (the clone line); a bundled plugin's licence
-# holder and package author, which its MIT licence keeps
-ALLOWED = re.compile(rf"github\.com[/:]{HANDLE}le/|^Copyright \(c\) \d{{4}} Michael {SURNAME}$|"
-                     rf"^\s*\"author\": \"Michael {SURNAME}\",?$", re.I)
+# the source project, the owner's first name, the handle of the owner's accounts and folders, the surname. Each
+# exception names its English words exactly, never "after a letter" or "before a letter": under re.I that would hide
+# `fromSource`, `\bSource` and `OwnerPlans`. Kept: the chemistry words `selenide` and `arsenide`, and `mishap(s)`.
+WORDS = re.compile(rf"(?<!sel|ars){SOURCE}|{OWNER}(?!ps?\b)|{HANDLE}|{SURNAME}", re.I)
+# kept everywhere: the repository's own GitHub owner in its URLs (the clone line); only the `github.com/<owner>/`
+# part is removed, the rest of the line is still scanned
+URL = re.compile(rf"github\.com[/:]{HANDLE}le/", re.I)
+# kept in these files only: a verbatim copy of the owner's ctxpick plugin (upstream on GitHub, updated by recopying,
+# templates/opencode-global/README.md); a recopy brings these lines back
 PLUGIN = "skills/vibecode/templates/opencode-global/tui-plugins/ctxpick/"
+KEPT = {PLUGIN + "LICENSE": re.compile(rf"^Copyright \(c\) \d{{4}} Michael {SURNAME}$", re.I),
+        PLUGIN + "package.json": re.compile(rf'^\s*"author": "Michael {SURNAME}",?$', re.I)}
 
 
 def hits(rel: str, text: str) -> list[str]:
+    kept = KEPT.get(rel)
     found = [f"{rel}: its path"] if WORDS.search(rel) else []
     return found + [f"{rel}:{i}: {line.strip()[:100]}" for i, line in enumerate(text.splitlines(), 1)
-                    if WORDS.search(ALLOWED.sub("", line))]
+                    if not (kept and kept.match(line)) and WORDS.search(URL.sub("", line))]
+
+
+def decode(data: bytes) -> str:
+    if data[:2] in (b"\xff\xfe", b"\xfe\xff"):  # UTF-16 by its BOM: an older shell's redirect writes it
+        return data.decode("utf-16", "replace")
+    return data.decode("utf-8-sig", "replace")
 
 
 def scan(root: Path) -> list[str]:
     found = []
     for rel in tracked(root):
         try:
-            found += hits(rel, (root / rel).read_bytes().decode("utf-8", "replace"))
-        except OSError:
+            data = (root / rel).read_bytes()
+        except OSError as e:
+            found.append(f"{rel}: tracked but unreadable ({type(e).__name__}): restore it or `git rm` it")
             continue
+        found += hits(rel, decode(data))
     return found
 
 
