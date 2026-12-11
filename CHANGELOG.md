@@ -483,6 +483,10 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
     project nor the owner: the deny snapshot is `scripts/tests/source-denies.json`, `test_deny_parity.py` compares it
     with a checkout named by `VIBECODE_SOURCE`, and `scripts/tests/test_no_source_names.py` fails on any tracked file
     that names either (the repository's own GitHub URLs and the bundled ctxpick plugin's licence holder are kept).
+31. Nothing to merge by hand: the kit's own `scripts/tests/test_unpushed_messages.py` (not deployed) fails on a commit
+    message not pushed yet (`git log @{upstream}..HEAD`, subject and body) that names the source project or the owner,
+    by `test_no_source_names.py`'s words and exceptions. Pushed messages are never read; with no git, no checkout or
+    no upstream it skips and says why.
 
 ## v2.3.0
 
