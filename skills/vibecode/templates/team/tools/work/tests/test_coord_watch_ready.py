@@ -234,7 +234,7 @@ class Ready(unittest.TestCase):
 
     def test_a_missing_cause_py_fails_loudly(self):
         """Every READY alarm reads its report through `cause.py`: without it the run fails, never reads as quiet."""
-        write(self.work / "feat-a" / "report.md", READY, 60)  # in both windows: the read is reached
+        write(self.work / "feat-a" / "report.md", READY, 60)  # inside both age limits: the read is reached
         empty = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, empty, True)
         for name, call in (("lines", lambda: ready.lines(self.work, NOW, [], lambda rev: False)),
