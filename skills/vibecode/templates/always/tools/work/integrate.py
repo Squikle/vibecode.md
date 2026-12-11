@@ -3,6 +3,8 @@
 Usage (from main's worktree): python3 -I -X utf8 tools/work/integrate.py <branch> <id> [<id> ...] [--covers <id> ...]
     [--no-row] [--ungated "<why>"]
 
+With no `git remote` (no `gate.py ship` will run) it logs the merge in docs/MERGES.md (merge-log.py) and commits it.
+
 - First checks each id's report (the main tree's `.work/<id>/report.md` or `report-N.md`, the last written first:
   tools/work/cause.py `reports`), its HANDOVER row and its cause (merge-cause: the branch's spec, or a `From:` line
   naming a `ref` in a report or `.work/<id>/brief.md`, or the brief itself): a missing one stops with nothing merged.
@@ -385,3 +387,13 @@ if staged := sorted(f for f in WROTE if (top / f).exists()):
     git("add", "--", *staged)
 git("commit", "-q", "-m", f"Merge {branch}: {', '.join(ids)}." + UNGATED)
 print("merged:", git("log", "--oneline", "-1").stdout.strip())
+# No remote: no `gate.py ship` ever runs, so the merge logs itself (kit-trial 2026-12-09: 3 merges, 0 entries).
+if not git("remote").stdout.strip() and (top / "docs/MERGES.md").is_file() and (top / "tools/work/merge-log.py").is_file():
+    sha = git("rev-parse", "--short=8", "HEAD").stdout.strip()
+    log = subprocess.run([sys.executable, "-I", "-X", "utf8", "tools/work/merge-log.py", "--batch", ids[0], "--sha", sha,
+                          "--what", f"{branch}: {', '.join(ids)}", "--up", "no: no remote, nothing deployed"],
+                         cwd=top, capture_output=True, text=True, encoding="utf-8")
+    if log.returncode or git("commit", "-q", "-m", f"Merge log: {ids[0]}", "--", "docs/MERGES.md", check=False).returncode:
+        raise SystemExit(f"MERGES.md NOT LOGGED (merged): {(log.stdout + log.stderr).strip()[-300:]}; log it by hand: "
+                         "python3 -I tools/work/merge-log.py --batch <id> --sha <sha8> --what .. --up ..")
+    print(f"MERGES.md: {ids[0]} at {sha}")

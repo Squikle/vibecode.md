@@ -21,7 +21,7 @@ permissions:
   - {action: "edit", resource: ".work/*", effect: allow}
   - {action: "edit", resource: "*/.work/*", effect: allow}
   - {action: "edit", resource: "*..*", effect: deny}  # no climbing out of an allowed folder
-  - {action: "shell", resource: "git rm *", effect: deny}  # no `git rm`, no `git clean`: the coordinator never deletes a tracked or an untracked file
+  - {action: "shell", resource: "git rm *", effect: deny}  # no `git rm`, no `git clean`: the coordinator never deletes a tracked or an untracked file; nor discards uncommitted work (`checkout -- <path>`, `restore`, `reset --hard`, `stash drop`): a live run (kit-trial, 2026-12-09) ran `git checkout -- .opencode tools/work/roles.json` on "Your pick." and lost 20 files
   - {action: "shell", resource: "git rm", effect: deny}
   - {action: "shell", resource: "* git rm *", effect: deny}
   - {action: "shell", resource: "* git rm", effect: deny}
@@ -37,6 +37,102 @@ permissions:
   - {action: "shell", resource: "git -C * clean", effect: deny}
   - {action: "shell", resource: "* git -C * clean *", effect: deny}
   - {action: "shell", resource: "* git -C * clean", effect: deny}
+  - {action: "shell", resource: "git checkout -- *", effect: deny}
+  - {action: "shell", resource: "git checkout --", effect: deny}
+  - {action: "shell", resource: "* git checkout -- *", effect: deny}
+  - {action: "shell", resource: "* git checkout --", effect: deny}
+  - {action: "shell", resource: "git -C * checkout -- *", effect: deny}
+  - {action: "shell", resource: "git -C * checkout --", effect: deny}
+  - {action: "shell", resource: "* git -C * checkout -- *", effect: deny}
+  - {action: "shell", resource: "* git -C * checkout --", effect: deny}
+  - {action: "shell", resource: "git checkout * -- *", effect: deny}
+  - {action: "shell", resource: "git checkout * --", effect: deny}
+  - {action: "shell", resource: "* git checkout * -- *", effect: deny}
+  - {action: "shell", resource: "* git checkout * --", effect: deny}
+  - {action: "shell", resource: "git -C * checkout * -- *", effect: deny}
+  - {action: "shell", resource: "git -C * checkout * --", effect: deny}
+  - {action: "shell", resource: "* git -C * checkout * -- *", effect: deny}
+  - {action: "shell", resource: "* git -C * checkout * --", effect: deny}
+  - {action: "shell", resource: "git checkout . *", effect: deny}
+  - {action: "shell", resource: "git checkout .", effect: deny}
+  - {action: "shell", resource: "* git checkout . *", effect: deny}
+  - {action: "shell", resource: "* git checkout .", effect: deny}
+  - {action: "shell", resource: "git -C * checkout . *", effect: deny}
+  - {action: "shell", resource: "git -C * checkout .", effect: deny}
+  - {action: "shell", resource: "* git -C * checkout . *", effect: deny}
+  - {action: "shell", resource: "* git -C * checkout .", effect: deny}
+  - {action: "shell", resource: "git restore *", effect: deny}
+  - {action: "shell", resource: "git restore", effect: deny}
+  - {action: "shell", resource: "* git restore *", effect: deny}
+  - {action: "shell", resource: "* git restore", effect: deny}
+  - {action: "shell", resource: "git -C * restore *", effect: deny}
+  - {action: "shell", resource: "git -C * restore", effect: deny}
+  - {action: "shell", resource: "* git -C * restore *", effect: deny}
+  - {action: "shell", resource: "* git -C * restore", effect: deny}
+  - {action: "shell", resource: "git reset --hard *", effect: deny}
+  - {action: "shell", resource: "git reset --hard", effect: deny}
+  - {action: "shell", resource: "* git reset --hard *", effect: deny}
+  - {action: "shell", resource: "* git reset --hard", effect: deny}
+  - {action: "shell", resource: "git -C * reset --hard *", effect: deny}
+  - {action: "shell", resource: "git -C * reset --hard", effect: deny}
+  - {action: "shell", resource: "* git -C * reset --hard *", effect: deny}
+  - {action: "shell", resource: "* git -C * reset --hard", effect: deny}
+  - {action: "shell", resource: "git stash drop *", effect: deny}
+  - {action: "shell", resource: "git stash drop", effect: deny}
+  - {action: "shell", resource: "* git stash drop *", effect: deny}
+  - {action: "shell", resource: "* git stash drop", effect: deny}
+  - {action: "shell", resource: "git -C * stash drop *", effect: deny}
+  - {action: "shell", resource: "git -C * stash drop", effect: deny}
+  - {action: "shell", resource: "* git -C * stash drop *", effect: deny}
+  - {action: "shell", resource: "* git -C * stash drop", effect: deny}
+  - {action: "shell", resource: "git stash clear *", effect: deny}
+  - {action: "shell", resource: "git stash clear", effect: deny}
+  - {action: "shell", resource: "* git stash clear *", effect: deny}
+  - {action: "shell", resource: "* git stash clear", effect: deny}
+  - {action: "shell", resource: "git -C * stash clear *", effect: deny}
+  - {action: "shell", resource: "git -C * stash clear", effect: deny}
+  - {action: "shell", resource: "* git -C * stash clear *", effect: deny}
+  - {action: "shell", resource: "* git -C * stash clear", effect: deny}
+  - {action: "shell", resource: "git checkout -f *", effect: deny}
+  - {action: "shell", resource: "git checkout -f", effect: deny}
+  - {action: "shell", resource: "* git checkout -f *", effect: deny}
+  - {action: "shell", resource: "* git checkout -f", effect: deny}
+  - {action: "shell", resource: "git -C * checkout -f *", effect: deny}
+  - {action: "shell", resource: "git -C * checkout -f", effect: deny}
+  - {action: "shell", resource: "* git -C * checkout -f *", effect: deny}
+  - {action: "shell", resource: "* git -C * checkout -f", effect: deny}
+  - {action: "shell", resource: "git switch -f *", effect: deny}
+  - {action: "shell", resource: "git switch -f", effect: deny}
+  - {action: "shell", resource: "* git switch -f *", effect: deny}
+  - {action: "shell", resource: "* git switch -f", effect: deny}
+  - {action: "shell", resource: "git -C * switch -f *", effect: deny}
+  - {action: "shell", resource: "git -C * switch -f", effect: deny}
+  - {action: "shell", resource: "* git -C * switch -f *", effect: deny}
+  - {action: "shell", resource: "* git -C * switch -f", effect: deny}
+  - {action: "shell", resource: "git switch --discard-changes *", effect: deny}
+  - {action: "shell", resource: "git switch --discard-changes", effect: deny}
+  - {action: "shell", resource: "* git switch --discard-changes *", effect: deny}
+  - {action: "shell", resource: "* git switch --discard-changes", effect: deny}
+  - {action: "shell", resource: "git -C * switch --discard-changes *", effect: deny}
+  - {action: "shell", resource: "git -C * switch --discard-changes", effect: deny}
+  - {action: "shell", resource: "* git -C * switch --discard-changes *", effect: deny}
+  - {action: "shell", resource: "* git -C * switch --discard-changes", effect: deny}
+  - {action: "shell", resource: "git read-tree *", effect: deny}
+  - {action: "shell", resource: "git read-tree", effect: deny}
+  - {action: "shell", resource: "* git read-tree *", effect: deny}
+  - {action: "shell", resource: "* git read-tree", effect: deny}
+  - {action: "shell", resource: "git -C * read-tree *", effect: deny}
+  - {action: "shell", resource: "git -C * read-tree", effect: deny}
+  - {action: "shell", resource: "* git -C * read-tree *", effect: deny}
+  - {action: "shell", resource: "* git -C * read-tree", effect: deny}
+  - {action: "shell", resource: "git update-ref *", effect: deny}
+  - {action: "shell", resource: "git update-ref", effect: deny}
+  - {action: "shell", resource: "* git update-ref *", effect: deny}
+  - {action: "shell", resource: "* git update-ref", effect: deny}
+  - {action: "shell", resource: "git -C * update-ref *", effect: deny}
+  - {action: "shell", resource: "git -C * update-ref", effect: deny}
+  - {action: "shell", resource: "* git -C * update-ref *", effect: deny}
+  - {action: "shell", resource: "* git -C * update-ref", effect: deny}
   - {action: "shell", resource: "Remove-Item *", effect: deny}  # no file delete outside `.work/` and the OS temp folder: a live run (2026-12-09) removed `.gitattributes`, `.gitignore` and `AGENTS.md` one by one; a commit message or a search holding a bare delete word is refused too (`git commit -m "Drop the del row"`, `git log --grep " rm "`): reword it
   - {action: "shell", resource: "Remove-Item", effect: deny}
   - {action: "shell", resource: "* Remove-Item *", effect: deny}
@@ -313,7 +409,7 @@ permissions:
 
 ## Hand reads to `helper`
 
-`helper` is a session on the small model (`{{M_HELPER}}`) that only reads. Hand it a read when the reading is big and the answer small: it is the cheap way to keep your own context small.
+`helper` is a session on the small model (role `helper`) that only reads. Hand it a read when the reading is big and the answer small: it is the cheap way to keep your own context small.
 
 - **The rule (a count, not a mood):** exact tools first (`map.py --find`, `lk.py look`, `lk.py grep`, a line range). When they did not answer, before a **3rd file you will not edit** for one question (start reads do not count), or **one over 300 lines you will not edit**, stop and make one `helper` call instead of the read. Read it yourself only to edit it or to quote it exactly. A refused call: say so in your report, then read by range.
 
@@ -338,7 +434,7 @@ A start read of `coordinator.md`. `.opencode/plugins/core-keep.js` copies it, wi
 
 ## Start, and after each compaction
 - **The first message, whatever it says** (`/coordinator`, a task, a question): unasked, the start reads first (`coordinator.md`'s line, then `.work/coordinator-now.md` when it exists) and its "Start"; then act on that message's ask in the same turn. Never reply "ready" or "what next?".
-- **This core is all a compaction keeps.** `coordinator.md`, `.work/coordinator-now.md` and `coordinator-mistakes.md` are file reads a compaction drops: after each compaction or resume, read all three again before any spawn, post or reply to a child.
+- **This core is all a compaction keeps.** After one, or a resume, read `coordinator.md`, `.work/coordinator-now.md` and `coordinator-mistakes.md` again before any spawn, post or reply to a child.
 
 ## Spawns
 - **Role agents only, never `general`;** `roles.py may <role>` before each spawn (the plugin `spawn-gate.js` refuses a `general`, off or unasked one anyway: `roles.py gate --stats`).
@@ -352,6 +448,7 @@ A start read of `coordinator.md`. `.opencode/plugins/core-keep.js` copies it, wi
 - **Merge only a head gated at that exact sha:** `READY TO MERGE <id> head=<sha>`, then `integrate.py` (it refuses `NO GATE ON HEAD`).
 - **`origin/main` moves only through `gate.py ship`;** never push `main` by hand, never `--amend` on `main`.
 - After each `READY`, merge or commit: `git status --short` in the main tree; a change no merge made = a lane wrote there.
+- **Never discard uncommitted work:** no `git checkout -- <path>` or `git checkout <branch>` (only `main`, `-` and `-b <new>` pass: switch with `git switch <branch>`), `git restore`, `git reset --hard`, `git clean`, `git stash drop` (your agent refuses each). Name the changed files to the owner and ask: they may be another session's or the owner's.
 - A ship gate gets at most 2 NEW-RED tries; then the flakes get a lane.
 
 ## The owner
