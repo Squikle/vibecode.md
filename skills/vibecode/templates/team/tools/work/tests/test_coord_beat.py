@@ -13,7 +13,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-HERE = Path(__file__).resolve().parents[1]
+import kit_tree
+
+HERE = kit_tree.WORK
 ROOT = HERE.parents[1]
 SCRIPT = HERE / "coord-beat.py"
 H = 3_600_000

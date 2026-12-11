@@ -138,7 +138,7 @@ class Value(unittest.TestCase):
         rules = role_data.project_rules(reg)
         for title, folder, brief, want in (
                 ("a chat of the owner's", "C:/Windows/System32", None, "other"),
-                ("a lane of another app", f"{UP}/other-app", None, "other"),
+                ("a lane of another app", f"{UP}/{NAME}0-app", None, "other"),  # no part is NAME, whatever it is
                 ("a lane here", f"{UP}/{NAME}-wt/x", None, "this"),
                 ("PROBE p-split 1", f"{UP}/{NAME}-wt/x", None, "other"),        # tooling, though in this folder
                 ("a spawn", "D:/elsewhere", f"You review one batch of {NAME}.", "this")):

@@ -109,7 +109,9 @@ class EverySetupDeploys(unittest.TestCase):
                 self.assertIn(HAND + ("`/coordinator`:" if team else "`/builder`:"), planning)
                 # the list of what is coming, and the pointers to it (kit-port-audit r2 review, finding 1)
                 self.assertTrue((tmp / name / "docs/PREVIEWS.md").is_file())
-                for rel in ("docs/ROADMAP.md", "docs/PLANNING.md"):  # AGENTS.md: at its 11 KB cap; its table names ROADMAP
+                # not AGENTS.md: a pointer in its ROADMAP row (+36 B) fits, but leaves under 24 B of its 11 KB cap
+                # (kit-port-audit r3, finding 1); ROADMAP and PLANNING point on
+                for rel in ("docs/ROADMAP.md", "docs/PLANNING.md"):
                     self.assertIn("`docs/PREVIEWS.md`", (tmp / name / rel).read_text(encoding="utf-8"), rel)
                 self.assertIn("tools/work/order.py reserve",
                               (tmp / name / "docs/workflow/product.md").read_text(encoding="utf-8"))  # finding 2
@@ -123,7 +125,7 @@ class EverySetupDeploys(unittest.TestCase):
                     if cmd.stem == "digest":
                         continue
                     sub = "\nsubtask: true\n" in cmd.read_text(encoding="utf-8").split("\n---\n", 1)[0]
-                    self.assertIn(f"`/{cmd.stem}", listed, cmd.stem)
+                    self.assertRegex(listed, rf"`/{re.escape(cmd.stem)}[` ]", cmd.stem)  # `/ask <question>`
                     self.assertIn(f"`/{cmd.stem}`", child if sub else own, cmd.stem)
                     self.assertNotIn(f"`/{cmd.stem}`", own if sub else child, cmd.stem)
 
