@@ -142,8 +142,8 @@ ALLOWED = {
 }
 
 
-def tracked() -> list[str]:
-    done = subprocess.run(["git", "-C", str(REPO), "ls-files"], capture_output=True, text=True, encoding="utf-8")
+def tracked(root: Path = REPO) -> list[str]:
+    done = subprocess.run(["git", "-C", str(root), "ls-files"], capture_output=True, text=True, encoding="utf-8")
     if done.returncode:
         raise unittest.SkipTest("not a git checkout: the scan reads the tracked files")
     return [f for f in done.stdout.splitlines() if f]
