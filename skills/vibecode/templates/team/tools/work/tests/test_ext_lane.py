@@ -1,7 +1,8 @@
 """`tools/work/ext_lane.py`: the launcher commits from `.bt/lane/commit.txt` and runs the gate; it fails a lane that
 wrote outside its worktree, during the CLI's run or the gate's (the CLI's sandbox is no guard, the detector is), but
 notes another committer's commits; `--accept-outside` finishes a falsely failed lane; the report carries the usage
-drop, the transcript line and the verdict; the effort follows the model's profile. No real CLI or gate runs: `call`
+drop, the transcript lines and the verdict; the effort and the conversations (a handoff starts a fresh one) follow
+the model's profile. No real CLI or gate runs: `call`
 fakes both. `python3 -I -X utf8 -m unittest discover -s tools/work/tests -p test_ext_lane.py`."""
 import contextlib
 import io
@@ -15,7 +16,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-HERE = Path(__file__).resolve().parents[1]
+import kit_tree
+
+HERE = kit_tree.WORK
 sys.path.insert(0, str(HERE))
 import ext_lane  # noqa: E402
 import provider  # noqa: E402
@@ -37,7 +40,7 @@ def repo(path, branch):
     sh(path, "init", "-q", "-b", branch)
     sh(path, "config", "user.name", "t")
     sh(path, "config", "user.email", "t@t")
-    (path / ".gitignore").write_text(".work/\n.bt/\nnode_modules/\n", encoding="utf-8")
+    (path / ".gitignore").write_text(".work/\n.bt/\nnode_modules/\n.venv/\n", encoding="utf-8")
     (path / "notes.md").write_text("x\n", encoding="utf-8")
     sh(path, "add", "-A")
     sh(path, "commit", "-qm", "start")
@@ -105,7 +108,9 @@ class Lane(unittest.TestCase):
         self.assertEqual((code, line.split(" base=")[0]), (0, "READY FOR REVIEW b1"))
         self.assertEqual(sh(wt, "log", "-1", "--format=%s"), "Add src.")
         self.assertEqual(sh(wt, "show", "--name-only", "--format=", "HEAD"), "src.txt")  # `.bt/` stays out
-        cli = next(a for a in seen if a[1] == "-p")
+        clis = [a for a in seen if a[1] == "-p"]
+        self.assertEqual(len(clis), 1)  # no handoff written: one conversation
+        cli = clis[0]
         self.assertNotIn("--effort", cli)  # the id's suffix is its only effort
         self.assertIn(["--model", "gemini-4-carbon-high"], [cli[i:i + 2] for i in range(len(cli))])
         out = t / "proj" / ".work" / "b1"
@@ -115,7 +120,7 @@ class Lane(unittest.TestCase):
                       "transcript-1.jsonl\n", report)
         self.assertEqual((out / "transcript-1.jsonl").read_text(encoding="utf-8"), '{"step": 1}\n')
         self.assertTrue((out / "usage-before.json").is_file() and (out / "usage-after.json").is_file())
-        self.assertIn("in at most 40 tool steps", cli[2])  # the model's profile
+        self.assertIn("Stop after 20 tool steps: if the job is not done by then, write .bt/lane/handoff.md", cli[2])
         cost = json.loads((out / "cost.json").read_text(encoding="utf-8"))
         self.assertEqual((cost["model"], cost["effort"], cost["drop"]), ("gemini-4-carbon-high", "high", {
             "Gemini Models 5h": 45.0, "Gemini Models weekly": 2.5}))
@@ -133,6 +138,40 @@ class Lane(unittest.TestCase):
         out = t / "proj" / ".work" / "b1"
         self.assertEqual(json.loads((out / "builder.json").read_text(encoding="utf-8"))["model"], "gemini-4-carbon-medium")
         self.assertEqual(json.loads((out / "cost.json").read_text(encoding="utf-8"))["effort"], "medium")
+
+    def test_a_handoff_starts_a_fresh_conversation_and_a_model_without_compact_runs_one(self):
+        """Misha 2026-12-10, "compact sooner for gemini": agy has no headless compaction key, so the profile's
+        `compact` cuts the step budget into fresh conversations, each started from the last one's handoff."""
+        t, wt = self.trees()
+        code, line, seen = self.lane(t, wt, {**INSIDE, "proj-wt/b1/.bt/lane/handoff.md": "half done"})
+        self.assertEqual((code, line.split(" base=")[0]), (0, "READY FOR REVIEW b1"))
+        clis = [a[2] for a in seen if a[1] == "-p"]
+        self.assertEqual(len(clis), 2)
+        self.assertNotIn(".bt/lane/handoff-", clis[0])
+        self.assertIn("read .bt/lane/handoff-1.md first", clis[1])
+        self.assertIn("Do it in at most 20 tool steps.", clis[1])
+        out = t / "proj" / ".work" / "b1"
+        self.assertEqual((out / "handoff-1.md").read_text(encoding="utf-8"), "half done")
+        self.assertTrue(all((out / f).is_file() for f in ("agy-1.json", "agy-2.json", "transcript-2.jsonl")))
+        self.assertIn("\ntranscript: transcript-1.jsonl\nhandoff: conversation 1 stopped after its 20 steps: "
+                      "handoff-1.md\ntranscript: transcript-2.jsonl\n", self.report(t))
+        self.assertEqual(sh(wt, "show", "--name-only", "--format=", "HEAD"), "src.txt")  # handoffs stay out
+        t, wt = self.trees()
+        row = {**provider.PROFILES["gemini-4-carbon-high"], "compact": None}
+        with mock.patch.dict(provider.PROFILES, {"gemini-4-carbon-high": row}):
+            code, line, seen = self.lane(t, wt, {**INSIDE, "proj-wt/b1/.bt/lane/handoff.md": "half done"})
+        clis = [a[2] for a in seen if a[1] == "-p"]
+        self.assertEqual((code, len(clis)), (0, 1))
+        self.assertIn("Do it in at most 40 tool steps.", clis[0])
+        self.assertNotIn("handoff", clis[0])
+
+    def test_a_path_another_committer_touched_counts_while_it_stays_changed(self):
+        """EnIde gemini-sandbox review 2, finding 1: a lane's write after another session's commit of the same path."""
+        notes, before = [], {"T": ("h1", {"a.md": (" M", 1), "b.md": (" M", 1)})}
+        with mock.patch.object(ext_lane, "moved", lambda tree, old, new, lane: {"a.md", "b.md"}):
+            self.assertEqual(ext_lane.outside(before, {"T": ("h2", {"b.md": (" M", 2)})}, "ext-lane-b1", notes),
+                             ["T b.md"])
+        self.assertTrue(notes[0].startswith("note: T HEAD h1..h2 by another committer (2 paths)"))
 
     def test_a_brief_over_the_models_cap_is_refused_with_its_fix(self):
         t, wt = self.trees()
@@ -153,6 +192,10 @@ class Lane(unittest.TestCase):
             ("an install's sentinel", {**INSIDE, "proj/web/node_modules/.package-lock.json": "{}"}, 0, None,
              "proj/web/node_modules/.package-lock.json", None,
              "wrote outside: {t}/proj web/node_modules/.package-lock.json"),
+            ("a venv's config", {**INSIDE, "proj/.venv/pyvenv.cfg": "home = x"}, 0, None, "proj/.venv/pyvenv.cfg",
+             None, "wrote outside: {t}/proj .venv/pyvenv.cfg"),
+            ("the shared hooks", {**INSIDE, "proj/.git/hooks/pre-commit": "x"}, 0, None, None, None,
+             "wrote outside: {t}/proj .git/hooks/pre-commit"),  # every session's commit runs them
             ("during the gate", INSIDE, 0, None, None, stray, "LANE FAILED b1 wrote outside: gate: {t}/proj stray.txt"),
         ]:
             with self.subTest(name):
@@ -181,7 +224,7 @@ class Lane(unittest.TestCase):
         self.assertEqual((code, line.split(" base=")[0]), (0, "READY FOR REVIEW b1"))
         self.assertEqual(sum(1 for a in seen if a[1] == "-p"), 1)  # the CLI ran once
         report = self.report(t)
-        self.assertIn("\naccepted outside: a stray of mine (run 1's", report)
+        self.assertIn("\naccepted outside: a stray of mine (set aside by hand: LANE FAILED b1 wrote outside: ", report)
         self.assertIn("\nagy usage drop: Gemini Models 5h 45.0%", report)
         self.assertEqual(sh(wt, "log", "-1", "--format=%s"), "Add src.")
 

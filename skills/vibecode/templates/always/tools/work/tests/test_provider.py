@@ -124,21 +124,29 @@ class AgyAdapter(unittest.TestCase):
             ("npm upgrade", True), ("rm -rf x", True), ("git status", False), ("git branch", False),
             ("git diff -- config/settings.json", False), ("git log --tags", False), ("npm run build", False),
             ("npx vitest run", False),
+            ("npm --prefix web install x", True), ("npm --silent i x", True), ("npm -w web add x", True),  # review 2
+            ("npm --prefix web run build", False),
         ]:
             with self.subTest(cmd):
                 self.assertEqual(any(r.fullmatch(cmd) for r in rules), refused)
 
     def test_a_model_has_a_profile_and_one_with_none_takes_the_default(self):
-        """Misha 2026-12-10: calibrate per model. A Gemini lane gets a smaller budget and `medium` effort; agy
-        records compaction as having no headless key; the measured cost shows on `roles.py provider`."""
+        """Misha 2026-12-10: calibrate per model, and "compact sooner for gemini". A Gemini lane gets a smaller
+        budget, cut in fresh conversations (agy has no headless compaction key); the measured cost shows on
+        `roles.py provider`."""
         gem = provider.profile("gemini-4-carbon-high")
-        self.assertEqual((gem["steps"], gem["brief_kb"], gem["compact"], gem["effort"]), (40, 8, None, None))
+        self.assertEqual((gem["steps"], gem["brief_kb"], gem["compact"], gem["effort"]), (40, 8, 0.5, None))
         self.assertEqual(gem["cost"][0]["5h"], 45)
         self.assertEqual(provider.profile("some-new-model"), provider.PROFILE)
         line = provider.profile_line(AGY, "gemini-4-carbon-high")
-        for part in ("40 steps", "brief up to 8 KB", "compaction no headless key (agy: only `/compact`",
-                     "effort high (the id's)", "5h 45%, week 11%"):
+        for part in ("40 steps", "brief up to 8 KB", "compaction a fresh conversation from the lane's handoff every 20 "
+                     "steps, up to 2 (agy has no headless compaction key", "effort high (the id's)", "5h 45%, week 11%"):
             self.assertIn(part, line)
+        self.assertIn("compaction none, one conversation (agy", provider.profile_line(AGY, "some-new-model"))
+        for steps, compact, want in [(40, 0.5, [20, 20]), (40, None, [40]), (40, 0.3, [12, 12, 12, 4]), (60, 1, [60]),
+                                     (3, 0.1, [1, 1, 1])]:
+            with self.subTest(steps=steps, compact=compact):
+                self.assertEqual(provider.parts({"steps": steps, "compact": compact}), want)
         self.assertEqual(AGY.argv("agy", "p", "m", "s", 60, "l", "low")[-2:], ["--effort", "low"])
 
     def test_the_effort_is_the_ids_suffix_or_a_flag_never_both(self):
