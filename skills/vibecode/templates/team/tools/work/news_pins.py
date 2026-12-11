@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Each open pin of this project in the news plug-in's store, with its newest log hit, flagged when that hit or a merge
 may have settled it: a pin question that lists pins settled hours before, by the owner's word or a done step, costs
-them a round. `flow.py pins` runs it; `watch` is `coord-watch.py`'s `WATCH[pins-stale-<N>]` (through `tree_watch.py`).
+them a round. `flow.py pins` runs it; `watch` is `coord-watch.py`'s `WATCH[pins-stale]` (through `tree_watch.py`):
+N flagged waits and bugs, quieted by `coord-watch.py ack pins-stale` till N grows.
 
     python3 -I -X utf8 tools/work/flow.py pins [--work <main tree>/.work] [--store <folder>] [--days N] [--all]
 
@@ -143,12 +144,12 @@ def sweep(work: Path, days: float | None = None, now: float | None = None) -> li
 
 
 def watch(work: Path, _now: float = 0) -> list[str]:
-    """The line while a wait or a bug pin is flagged; the count is in its key (`guards_owed.watch`'s shape). No log or
-    no store says nothing."""
+    """The line while a wait or a bug pin is flagged; its count leads the text (`coord-watch.COUNTED`: an ack holds
+    till it grows). No log or no store says nothing."""
     if not (work / LEDGER).is_file():
         return []
     flagged = [p for p in sweep(work) if p.flag and p.kind != "news"]
-    return [f"WATCH[pins-stale-{len(flagged)}]: {len(flagged)} open pin(s) a later log line or a merge may have "
+    return [f"WATCH[pins-stale]: {len(flagged)} open pin(s) a later log line or a merge may have "
             f"settled ({', '.join(p.tag for p in flagged[:6])}{', ...' if len(flagged) > 6 else ''}): `flow.py pins`; "
             f"close each settled one (`{PIN} [tag] done`) before any pin list or question"] if flagged else []
 

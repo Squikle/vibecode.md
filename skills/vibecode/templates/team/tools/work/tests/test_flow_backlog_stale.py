@@ -1,5 +1,5 @@
 """`flow.py backlog-stale` (`backlog_stale.py`): each `docs/BACKLOG.md` row `needs grooming` now and `DAYS` days ago
-(`git blame`, never a file time), and the watchdog's `WATCH[backlog-stale-<N>]` line while one is. Each commit's dates
+(`git blame`, never a file time), and the watchdog's `WATCH[backlog-stale]` line while one is. Each commit's dates
 are set by `GIT_AUTHOR_DATE` and `GIT_COMMITTER_DATE`. `python3 -I -X utf8 -m unittest discover -s tools/work/tests`."""
 import contextlib
 import io
@@ -121,14 +121,14 @@ class BacklogStale(unittest.TestCase):
                 self.assertIn("table in docs/BACKLOG.md: set FILE and STATUS in tools/work/backlog_stale.py",
                               err.getvalue())
 
-    def test_the_watch_line_counts_the_rows_in_its_key(self):
-        """The count is in the key, so an ack of `backlog-stale-1` never hides a second stale row."""
-        for days_ago, want in ((2, []), (20, ["WATCH[backlog-stale-1]"])):  # the second commit is older: HEAD
+    def test_the_watch_line_leads_with_the_count(self):
+        """Its count leads the text, not the key (`coord-watch.COUNTED`), so an ack holds till a second stale row."""
+        for days_ago, want in ((2, []), (20, ["WATCH[backlog-stale]"])):  # the second commit is older: HEAD
             with self.subTest(days_ago=days_ago):
                 self.commit(HEAD + row(10, f"`old-{days_ago}` First old row", "needs grooming"), days_ago)
                 got = backlog_stale.watch(self.repo, NOW)
                 self.assertEqual([line.split(":")[0] for line in got], want)
-                self.assertTrue(all("backlog-stale 1:" in line and "flow.py backlog-stale" in line for line in got))
+                self.assertTrue(all(": 1 BACKLOG rows" in line and "flow.py backlog-stale" in line for line in got))
 
 
 if __name__ == "__main__":

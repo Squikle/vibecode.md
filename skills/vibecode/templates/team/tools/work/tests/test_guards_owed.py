@@ -1,5 +1,5 @@
 """guards_owed.py: each lesson whose guard is still owed, `built`, `missing` or `unclear` by the names its guard text
-brings in, read on `main` only, and coord-watch.py's `WATCH[guards-owed-<N>]`; python_stub.py: a `python` first on
+brings in, read on `main` only, and coord-watch.py's `WATCH[guards-owed]`; python_stub.py: a `python` first on
 PATH that is a store stub. The names are made up, so real lessons never match them.
 `python3 -I -X utf8 -m unittest discover -s tools/work/tests`."""
 import contextlib
@@ -155,7 +155,10 @@ class Guards(unittest.TestCase):
                 self.assertTrue(got[0].names[-1].startswith(f"'{phrase}' "), got[0].names)
 
     def test_the_watchdog_says_n_unbuilt_till_acked(self):
-        for acked, want in ((None, ["guards-owed-4"]), ("guards-owed-4", []), ("guards-owed-3", ["guards-owed-4"])):
+        """Its count leads the text (`coord-watch.COUNTED`): an ack holds till N grows; an old-shape `guards-owed-<N>`
+        ack reads as that count; a drop stays quiet; a fresh ack keeps the 4 it saw."""
+        for acked, want in ((None, ["guards-owed"]), ("guards-owed-4", []), ("guards-owed-3", ["guards-owed"]),
+                            ("guards-owed-5", []), ("guards-owed", [])):
             with self.subTest(acked=acked):
                 (self.work / "watch").mkdir(exist_ok=True)
                 until = time.strftime("%Y-%m-%dT%H:%M", time.localtime(NOW + 86400))

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """The coordinator's watchdog: zero LLM, prints `OK hh:mm` or one `WATCH[key]: ...` line per problem. Exit 0 (2 on a
 usage error). Run it beside each beat, or from any scheduler every 5 min; it reads `.work` and the opencode database
-and writes only `.work/watch/ack.json` (`ack`), `watch/ready-quiet.json` (`ready.py`) and its own beat.
+and writes only `.work/watch/ack.json` (`ack`), `watch/ready-quiet.json` (`ready.py`), `watch/idle-merged.json`
+(`idle_watch.py`) and its own beat.
 
 python3 -I -X utf8 tools/work/coord-watch.py [--parent ses_...] [--work <main tree>/.work]
 python3 -I -X utf8 tools/work/coord-watch.py ack <key> <HH:MM|+90m|+2h|+1d|YYYY-MM-DDTHH:MM|off> ["<why>"]
@@ -19,20 +20,24 @@ Problems (each one a lane that sat unseen for hours):
 - off-<name>:    a heartbeat stale or missing (`alive.py`): each job of `tools/jobs/jobs.json` this checkout runs,
                  and each system of the optional `tools/work/critical.json`;
                  this watchdog's own beat, `watch/alive/watchdog`, is written after its lines
-- guards-owed-<N>: N owed guards of the lessons not shown built on main (`guards_owed.py`)
+- guards-owed:   N owed guards of the lessons not shown built on main (`guards_owed.py`)
 - python-stub:   the first `python` on PATH is a store stub (`python_stub.py`; `main` only: tests never run it)
-- ready-<batch>: its newest report READY FOR REVIEW READY_MIN, unreviewed, no reviewer live; ready-shape-<batch>:
+- ready-<batch>: its newest report READY FOR REVIEW READY_MIN, unreviewed, no reviewer live (busy, on a gate or its
+                 own background shell, `ready.shelled`); ready-shape-<batch>:
                  a newest report with no READY line whose lane ended (`ready.py`, state `watch/ready-quiet.json`)
 - unrouted-<batch>: a review's verdict no line of `.work/coordinator-log.md` routed (`ready.unrouted`)
 - cause-<batch>: a READY report whose merge `integrate.py` would refuse NO CAUSE (`ready.causeless`)
 - ready-try-<batch>, ready-base-<batch>: a READY report `integrate.py` would refuse (its Try, its HANDOVER row), or
                  whose `base=` is not its merge-base with main (`ready.refused`)
-- main-dirty, pins-stale-<N>: the main tree changed with no merge running; open pins a log line or a merge may have
+- main-dirty, pins-stale: the main tree changed with no merge running; open pins a log line or a merge may have
                  settled (`tree_watch.py`, `news_pins.py`)
 - hold-, lock-hog-, gate-slot<k>, wait-, idle-: a lock held long, a gate slot hung, a gate part that waits
                  (`lock_watch.py`); vault: `.work/vault-alert.json` (a vault conflict or miss, `tools/vault`)
-- backlog-stale-<N>: N BACKLOG rows `needs grooming` now and 7 days ago (`backlog_stale.py`)
-`ack` quiets a known key until a time (`off` drops it); a note instead of a time quiets it for good.
+- backlog-stale: N BACKLOG rows `needs grooming` now and 7 days ago (`backlog_stale.py`)
+- idle-builder, idle-integrator-<batch>: capacity idle while work waits (`idle_watch.py`)
+`ack` quiets a known key until a time (`off` drops it); a note instead of a time quiets it for good. A COUNTED key
+(`guards-owed`, `pins-stale`, `backlog-stale`) is stable and its line leads with its count: its ack holds while the
+count is at most the acked one (`quieted`).
 """
 from __future__ import annotations
 
@@ -54,6 +59,9 @@ QUIET_MIN, OWE_MIN = 70, 30    # a full gate runs in one foreground shell; a lan
 UNSHIPPED_MIN = 360            # main unpushed this long
 TREES_MAX = 40                 # merged worktrees pile up: `lane.py remove` the merged clean ones
 ACK = Path("watch") / "ack.json"
+# each producer's line leads with its count (`tests/test_coord_watch.py::test_no_watch_key_holds_a_count`)
+COUNTED = ("backlog-stale", "guards-owed", "pins-stale")
+LEAD = re.compile(r"WATCH\[[^\]]+\]:? *(\d+)\b")  # a counted line's count
 USAGE = ("usage: coord-watch.py [--parent ses_<id>] [--work <main tree>/.work]\n"
          "       coord-watch.py ack <key> <HH:MM|+90m|+2h|+1d|YYYY-MM-DDTHH:MM|off> [\"<why>\"]")
 
@@ -87,11 +95,43 @@ def until_of(value) -> str:
     return re.sub(r"^(\d{4}-\d\d-\d\d) (\d\d:\d\d)", r"\1T\2", v)
 
 
+def base(key: str) -> tuple[str, int | None]:
+    """`pins-stale-9` -> (`pins-stale`, 9) for a COUNTED base (the old shape, a count in the key: it killed the ack
+    on any change, a drop too); any other key -> (key, None)."""
+    m = re.fullmatch(r"(.+)-(\d+)", key)
+    return (m[1], int(m[2])) if m and m[1] in COUNTED else (key, None)
+
+
+def held(ack: dict, key: str, stamp: str):
+    """(the live entry's key, its count or None) for `key` at `stamp`, or None: no live ack. A COUNTED key: its own
+    entry, else the highest count of its live old-shape entries."""
+    if key in ack and stamp < until_of(ack[key]):
+        return key, (ack[key].get("count") if isinstance(ack[key], dict) else None)
+    if key in COUNTED:
+        old = [(n, k) for k in ack if (b := base(k))[0] == key and (n := b[1]) is not None and stamp < until_of(ack[k])]
+        if old:
+            return max(old)[1], max(old)[0]
+    return None
+
+
 def quieted(work: Path, now: float, lines: list[str]) -> list[str]:
-    """The `WATCH[key]` lines `ack.json` does not quiet at `now`; other lines pass."""
-    ack, stamp = load_ack(work), time.strftime("%Y-%m-%dT%H:%M", time.localtime(now))
-    key = lambda p: p[6:p.index("]")] if p.startswith("WATCH[") and "]" in p else None
-    return [p for p in lines if p and not (key(p) in ack and stamp < until_of(ack[key(p)]))]
+    """The `WATCH[key]` lines `ack.json` does not quiet at `now`; other lines pass, an empty one not. A COUNTED line
+    shows when its count grows past the acked one; an ack with no count gets this line's. The ack holds a count, not
+    the set: one item settled and one new keeps the count, so the line stays quiet."""
+    ack, stamp, out = load_ack(work), time.strftime("%Y-%m-%dT%H:%M", time.localtime(now)), []
+    key = lambda p: p[6:p.index("]")] if p.startswith("WATCH[") and "]" in p else None  # noqa: E731
+    for p in filter(None, lines):
+        on, m = held(ack, key(p), stamp), LEAD.match(p)
+        if on and m and key(p) in COUNTED:
+            if on[1] is None:  # only an entry of the key itself lacks a count
+                v = ack[on[0]]
+                put_ack(work, on[0], until_of(v), v.get("why", "") if isinstance(v, dict) else "", int(m[1]))
+                ack = load_ack(work)
+            elif int(m[1]) > on[1]:
+                on = None
+        if not on:
+            out.append(p)
+    return out
 
 
 def parse_until(text: str, now: float) -> str:
@@ -108,13 +148,15 @@ def parse_until(text: str, now: float) -> str:
     raise ValueError(f"a time ack can't read: {text!r} (HH:MM, +90m, +2h, +1d or YYYY-MM-DDTHH:MM)")
 
 
-def put_ack(work: Path, key: str, until: str | None, why: str = "") -> None:
-    """Sets `key` (an object with `why`, else the bare time) or drops it (`until` None); a temp file and a rename."""
+def put_ack(work: Path, key: str, until: str | None, why: str = "", count: int | None = None) -> None:
+    """Sets `key` (an object with `why` or `count`, else the bare time) or drops it (`until` None); a COUNTED key drops
+    its old-shape entries too. A temp file and a rename."""
     ack = load_ack(work)
-    if until is None:
-        ack.pop(key, None)
-    else:
-        ack[key] = {"until": until, "why": why} if why else until
+    for k in [k for k in ack if k == key or key in COUNTED and base(k) != (k, None) and base(k)[0] == key]:
+        ack.pop(k)
+    if until is not None:
+        more = {k: v for k, v in (("why", why), ("count", count)) if v not in ("", None)}
+        ack[key] = {"until": until, **more} if more else until
     path = work / ACK
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
@@ -158,11 +200,13 @@ def parked_sessions(work: Path) -> set[str]:
     return out
 
 
-def problems(work: Path, parent, now: float, kids=None, ahead=None, merged=None, asks=None, again=None) -> list[str]:
+def problems(work: Path, parent, now: float, kids=None, ahead=None, merged=None, asks=None, again=None,
+             shells=None) -> list[str]:
     """The WATCH lines. `kids`: the children's rows (None: unread); `ahead`: main's lead on origin/main (`ahead()`);
     `merged(rev)`: the sha or `refs/heads/<batch>` is in main (`ready.in_main`; None: never); `asks(ids)`: {id: the
     batches whose report those children touched} (`ready.reports`; None: none); `again()`: a wait before a free lock
-    is called idle (`lock_watch.watch`; None: none)."""
+    is called idle (`lock_watch.watch`; None: none); `shells(ids)`: those idle on a background shell
+    (`ready.shelled`; None: none)."""
     hm = lambda t: time.strftime("%H:%M", time.localtime(t))
     mins = lambda t: int((now - t) // 60)
     stamp = time.strftime("%Y-%m-%dT%H:%M", time.localtime(now))
@@ -217,7 +261,7 @@ def problems(work: Path, parent, now: float, kids=None, ahead=None, merged=None,
     if trees > TREES_MAX:
         probs.append(f"WATCH[worktrees]: {trees} worktrees (> {TREES_MAX}): `lane.py remove` the merged clean ones")
     ready, merged = tool("ready"), merged or (lambda rev: False)
-    parked = parked_sessions(work) if parent else set()
+    parked = (parked_sessions(work) if parent else set()) | (shells or (lambda ids: set()))([k[0] for k in kids or []])
     ids = ready.live_ids(kids or [], parked)
     probs += ready.lines(work, now, ready.live(kids or [], parked), merged,
                          lambda: list((asks or (lambda sids: {}))(ids).values()),
@@ -244,8 +288,9 @@ def main(argv: list[str]) -> int:
         except ValueError as e:
             print(e, file=sys.stderr)
             return 2
-        put_ack(work, argv[1], until, argv[3] if len(argv) == 4 else "")
-        print(f"ack {argv[1]}: {'dropped' if until is None else 'quiet until ' + until}")
+        key, count = base(argv[1].removeprefix("WATCH[").rstrip(":").removesuffix("]"))  # `pins-stale-9`: count 9
+        put_ack(work, key, until, argv[3] if len(argv) == 4 else "", count)
+        print(f"ack {key}: {'dropped' if until is None else 'quiet until ' + until}")
         return 0
     opts, it = {}, iter(argv)
     for a in it:
@@ -259,10 +304,13 @@ def main(argv: list[str]) -> int:
             return 2
     work = Path(opts["--work"]) if "--work" in opts else beat().main_work()
     parent = opts.get("--parent") or beat().coordinator_id(work)
-    ready = tool("ready")
+    ready, db = tool("ready"), beat().opencode_db()
+    merged = lambda rev: ready.in_main(work.parent, rev)  # noqa: E731
     probs = problems(work, parent, now, kids=kids(parent) if parent else [], ahead=ahead(work.parent),
-                     merged=lambda rev: ready.in_main(work.parent, rev),
-                     asks=lambda sids: ready.reports(beat().opencode_db(), sids), again=lambda: time.sleep(20))
+                     merged=merged, asks=lambda sids: ready.reports(db, sids), again=lambda: time.sleep(20),
+                     shells=lambda sids: ready.shelled(db, sids))
+    parked = parked_sessions(work) if parent else set()
+    probs += quieted(work, now, tool("idle_watch").watch(work, now, parent, db, merged, parked=parked))
     probs += quieted(work, now, tool("python_stub").lines())  # this machine's: not in `problems`
     print("\n".join(probs) if probs else f"OK {time.strftime('%H:%M', time.localtime(now))}")
     tool("alive").beat(work, "watchdog")  # after its lines: a run that crashes before them never beats

@@ -3,7 +3,7 @@
 as it stands) and already did `DAYS` days ago (the file at main's last commit before then), so a move, a reword or a
 `Waits on` edit never restarts its clock; oldest first: its number, its line's last touch by then (`git blame`'s author
 time) and its Batch cell (at most `TITLE` characters). The product lead's pass grooms, merges or retires each, with
-why (`docs/PLANNING.md`); `watch` gives the coordinator's watchdog its `WATCH[backlog-stale-<N>]` line while there is
+why (`docs/PLANNING.md`); `watch` gives the coordinator's watchdog its `WATCH[backlog-stale]` line while there is
 one. Exit 0: it only reports; 2 a usage error.
 """
 import sys
@@ -88,10 +88,10 @@ def table(repo: Path) -> bool:
 
 
 def watch(repo: Path, now: float) -> list[str]:
-    """The watchdog's line while a row is stale; the count is in its key, so `coord-watch.py ack backlog-stale-<N>
-    <until>` quiets these N and a new stale row brings it back."""
+    """The watchdog's line while a row is stale; its count leads the text (`coord-watch.COUNTED`), so `coord-watch.py
+    ack backlog-stale <until>` quiets it till a new stale row comes."""
     n = len(stale(repo, now))
-    return [f"WATCH[backlog-stale-{n}]: backlog-stale {n}: BACKLOG rows `needs grooming` now and {DAYS} days ago; "
+    return [f"WATCH[backlog-stale]: {n} BACKLOG rows `needs grooming` now and {DAYS} days ago; "
             "`flow.py backlog-stale` lists them: the product lead's next pass grooms, merges or retires each"] if n else []
 
 

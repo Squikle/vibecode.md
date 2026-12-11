@@ -15,7 +15,7 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   `docs/workflow/tools.md` gains "The coordinator": each of its tools ready as is, or with its settings and check.
 - **The watch tools (team).** `coord-watch.py` gains keys from new modules: `ready.py` (a READY no reviewer took, an
   unreadable report, an unrouted verdict, a READY `integrate.py` would refuse), `lock_watch.py` (locks, gate slots,
-  waiting parts), `tree_watch.py` (`main-dirty`, `pins-stale-<N>`), `alive.py` (`off-<name>`, from the optional
+  waiting parts), `tree_watch.py` (`main-dirty`, `pins-stale`), `alive.py` (`off-<name>`, from the optional
   `tools/work/critical.json`, and from every job of `tools/jobs/jobs.json`: a beat older than every + max(60 min,
   every / 4)), `python_stub.py` and `guards_owed.py` (a `commit <sha>` guard too). `tools/work/watchdog.py` runs it
   every 5 min from the `watchdog` job of `tools/jobs/jobs.json` and sends its lines to the coordinator. A fresh team
@@ -25,6 +25,17 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   `ready-check <id>` (`ready_check.py`: a batch's report, rows and `ready_tests` in one call; a
   team lane runs it before `gate.py run`). `tools/work/eta.py` estimates rows in hours from measured merge times.
   `docs/workflow/tools.md` gains a "Watching" section; `ready-check` needs `ready_tests` in `tools/ci/ci.json`.
+- **Watch keys hold no count; idle capacity is watched (team).** `guards-owed`, `pins-stale` and `backlog-stale` lose
+  the `-<N>` in their key: the count leads the line, and `coord-watch.py ack <key>` holds while the count is at most
+  the acked one (`COUNTED`, `quieted`); an old `pins-stale-9` ack still holds till the count passes 9, and an ack
+  command given `pins-stale-9` writes `pins-stale` with count 9. New `tools/work/idle_watch.py`: `idle-builder`
+  (builders under the coordinator core's "At most N executors at once" cap, no turn for 15 min, a startable
+  `.work/inbox/product.md` row; the line gone: `idle-builder-cap`) and `idle-integrator-<batch>` (a READY TO MERGE
+  review main has no merge of). `ready.py`: the last final READY line counts (`ready_line`), any review round's
+  `head=` or `Reviewed:` line covers it (`reviewed`, `judged`), a `CLOSED <batch>` line in a report ends the batch
+  (`done`), a bare `CHANGES <id> <n>` and `Verdict: **CHANGES NEEDED` are verdicts, and a reviewer idle on its own
+  background shell is live (`shelled`, the OpenCode db's `job` table). Upgrade: an ack of a `-<N>` key keeps working;
+  nothing to merge by hand.
 - **The owner profile, where a machine lacks the owner's rules.** `docs/workflow/owner-profile.md` (at most 4,800 B)
   is the owner's reply rules; `tools/work/owner_profile.py sync` copies it to the gitignored `.opencode/owner-profile.md`,
   which `.opencode/opencode.json` `instructions` loads, when the global rules file OpenCode reads
