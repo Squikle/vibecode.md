@@ -21,7 +21,7 @@ permissions:
   - {action: "edit", resource: ".work/*", effect: allow}
   - {action: "edit", resource: "*/.work/*", effect: allow}
   - {action: "edit", resource: "*..*", effect: deny}  # no climbing out of an allowed folder
-  - {action: "shell", resource: "git rm *", effect: deny}  # no `git rm`, no `git clean`: the coordinator never deletes a tracked or an untracked file
+  - {action: "shell", resource: "git rm *", effect: deny}  # no `git rm`, no `git clean`: the coordinator never deletes a tracked or an untracked file; nor discards uncommitted work (`checkout -- <path>`, `restore`, `reset --hard`, `stash drop`): a live run (kit-trial, 2026-12-09) ran `git checkout -- .opencode tools/work/roles.json` on "Your pick." and lost 20 files
   - {action: "shell", resource: "git rm", effect: deny}
   - {action: "shell", resource: "* git rm *", effect: deny}
   - {action: "shell", resource: "* git rm", effect: deny}
@@ -37,6 +37,102 @@ permissions:
   - {action: "shell", resource: "git -C * clean", effect: deny}
   - {action: "shell", resource: "* git -C * clean *", effect: deny}
   - {action: "shell", resource: "* git -C * clean", effect: deny}
+  - {action: "shell", resource: "git checkout -- *", effect: deny}
+  - {action: "shell", resource: "git checkout --", effect: deny}
+  - {action: "shell", resource: "* git checkout -- *", effect: deny}
+  - {action: "shell", resource: "* git checkout --", effect: deny}
+  - {action: "shell", resource: "git -C * checkout -- *", effect: deny}
+  - {action: "shell", resource: "git -C * checkout --", effect: deny}
+  - {action: "shell", resource: "* git -C * checkout -- *", effect: deny}
+  - {action: "shell", resource: "* git -C * checkout --", effect: deny}
+  - {action: "shell", resource: "git checkout * -- *", effect: deny}
+  - {action: "shell", resource: "git checkout * --", effect: deny}
+  - {action: "shell", resource: "* git checkout * -- *", effect: deny}
+  - {action: "shell", resource: "* git checkout * --", effect: deny}
+  - {action: "shell", resource: "git -C * checkout * -- *", effect: deny}
+  - {action: "shell", resource: "git -C * checkout * --", effect: deny}
+  - {action: "shell", resource: "* git -C * checkout * -- *", effect: deny}
+  - {action: "shell", resource: "* git -C * checkout * --", effect: deny}
+  - {action: "shell", resource: "git checkout . *", effect: deny}
+  - {action: "shell", resource: "git checkout .", effect: deny}
+  - {action: "shell", resource: "* git checkout . *", effect: deny}
+  - {action: "shell", resource: "* git checkout .", effect: deny}
+  - {action: "shell", resource: "git -C * checkout . *", effect: deny}
+  - {action: "shell", resource: "git -C * checkout .", effect: deny}
+  - {action: "shell", resource: "* git -C * checkout . *", effect: deny}
+  - {action: "shell", resource: "* git -C * checkout .", effect: deny}
+  - {action: "shell", resource: "git restore *", effect: deny}
+  - {action: "shell", resource: "git restore", effect: deny}
+  - {action: "shell", resource: "* git restore *", effect: deny}
+  - {action: "shell", resource: "* git restore", effect: deny}
+  - {action: "shell", resource: "git -C * restore *", effect: deny}
+  - {action: "shell", resource: "git -C * restore", effect: deny}
+  - {action: "shell", resource: "* git -C * restore *", effect: deny}
+  - {action: "shell", resource: "* git -C * restore", effect: deny}
+  - {action: "shell", resource: "git reset --hard *", effect: deny}
+  - {action: "shell", resource: "git reset --hard", effect: deny}
+  - {action: "shell", resource: "* git reset --hard *", effect: deny}
+  - {action: "shell", resource: "* git reset --hard", effect: deny}
+  - {action: "shell", resource: "git -C * reset --hard *", effect: deny}
+  - {action: "shell", resource: "git -C * reset --hard", effect: deny}
+  - {action: "shell", resource: "* git -C * reset --hard *", effect: deny}
+  - {action: "shell", resource: "* git -C * reset --hard", effect: deny}
+  - {action: "shell", resource: "git stash drop *", effect: deny}
+  - {action: "shell", resource: "git stash drop", effect: deny}
+  - {action: "shell", resource: "* git stash drop *", effect: deny}
+  - {action: "shell", resource: "* git stash drop", effect: deny}
+  - {action: "shell", resource: "git -C * stash drop *", effect: deny}
+  - {action: "shell", resource: "git -C * stash drop", effect: deny}
+  - {action: "shell", resource: "* git -C * stash drop *", effect: deny}
+  - {action: "shell", resource: "* git -C * stash drop", effect: deny}
+  - {action: "shell", resource: "git stash clear *", effect: deny}
+  - {action: "shell", resource: "git stash clear", effect: deny}
+  - {action: "shell", resource: "* git stash clear *", effect: deny}
+  - {action: "shell", resource: "* git stash clear", effect: deny}
+  - {action: "shell", resource: "git -C * stash clear *", effect: deny}
+  - {action: "shell", resource: "git -C * stash clear", effect: deny}
+  - {action: "shell", resource: "* git -C * stash clear *", effect: deny}
+  - {action: "shell", resource: "* git -C * stash clear", effect: deny}
+  - {action: "shell", resource: "git checkout -f *", effect: deny}
+  - {action: "shell", resource: "git checkout -f", effect: deny}
+  - {action: "shell", resource: "* git checkout -f *", effect: deny}
+  - {action: "shell", resource: "* git checkout -f", effect: deny}
+  - {action: "shell", resource: "git -C * checkout -f *", effect: deny}
+  - {action: "shell", resource: "git -C * checkout -f", effect: deny}
+  - {action: "shell", resource: "* git -C * checkout -f *", effect: deny}
+  - {action: "shell", resource: "* git -C * checkout -f", effect: deny}
+  - {action: "shell", resource: "git switch -f *", effect: deny}
+  - {action: "shell", resource: "git switch -f", effect: deny}
+  - {action: "shell", resource: "* git switch -f *", effect: deny}
+  - {action: "shell", resource: "* git switch -f", effect: deny}
+  - {action: "shell", resource: "git -C * switch -f *", effect: deny}
+  - {action: "shell", resource: "git -C * switch -f", effect: deny}
+  - {action: "shell", resource: "* git -C * switch -f *", effect: deny}
+  - {action: "shell", resource: "* git -C * switch -f", effect: deny}
+  - {action: "shell", resource: "git switch --discard-changes *", effect: deny}
+  - {action: "shell", resource: "git switch --discard-changes", effect: deny}
+  - {action: "shell", resource: "* git switch --discard-changes *", effect: deny}
+  - {action: "shell", resource: "* git switch --discard-changes", effect: deny}
+  - {action: "shell", resource: "git -C * switch --discard-changes *", effect: deny}
+  - {action: "shell", resource: "git -C * switch --discard-changes", effect: deny}
+  - {action: "shell", resource: "* git -C * switch --discard-changes *", effect: deny}
+  - {action: "shell", resource: "* git -C * switch --discard-changes", effect: deny}
+  - {action: "shell", resource: "git read-tree *", effect: deny}
+  - {action: "shell", resource: "git read-tree", effect: deny}
+  - {action: "shell", resource: "* git read-tree *", effect: deny}
+  - {action: "shell", resource: "* git read-tree", effect: deny}
+  - {action: "shell", resource: "git -C * read-tree *", effect: deny}
+  - {action: "shell", resource: "git -C * read-tree", effect: deny}
+  - {action: "shell", resource: "* git -C * read-tree *", effect: deny}
+  - {action: "shell", resource: "* git -C * read-tree", effect: deny}
+  - {action: "shell", resource: "git update-ref *", effect: deny}
+  - {action: "shell", resource: "git update-ref", effect: deny}
+  - {action: "shell", resource: "* git update-ref *", effect: deny}
+  - {action: "shell", resource: "* git update-ref", effect: deny}
+  - {action: "shell", resource: "git -C * update-ref *", effect: deny}
+  - {action: "shell", resource: "git -C * update-ref", effect: deny}
+  - {action: "shell", resource: "* git -C * update-ref *", effect: deny}
+  - {action: "shell", resource: "* git -C * update-ref", effect: deny}
   - {action: "shell", resource: "Remove-Item *", effect: deny}  # no file delete outside `.work/` and the OS temp folder: a live run (2026-12-09) removed `.gitattributes`, `.gitignore` and `AGENTS.md` one by one; a commit message or a search holding a bare delete word is refused too (`git commit -m "Drop the del row"`, `git log --grep " rm "`): reword it
   - {action: "shell", resource: "Remove-Item", effect: deny}
   - {action: "shell", resource: "* Remove-Item *", effect: deny}
@@ -313,7 +409,7 @@ permissions:
 
 ## Hand reads to `helper`
 
-`helper` is a session on the small model (`{{M_HELPER}}`) that only reads. Hand it a read when the reading is big and the answer small: it is the cheap way to keep your own context small.
+`helper` is a session on the small model (role `helper`) that only reads. Hand it a read when the reading is big and the answer small: it is the cheap way to keep your own context small.
 
 - **The rule (a count, not a mood):** exact tools first (`map.py --find`, `lk.py look`, `lk.py grep`, a line range). When they did not answer, before a **3rd file you will not edit** for one question (start reads do not count), or **one over 300 lines you will not edit**, stop and make one `helper` call instead of the read. Read it yourself only to edit it or to quote it exactly. A refused call: say so in your report, then read by range.
 
@@ -337,6 +433,7 @@ Appended to the coordinator's agent file, so it holds every turn. Budget 4 KB (`
   reads and no plan of your own first. A row already there: `/builder`.
 - **A refused edit** (`Permission denied: edit`) on a code or test file is this rule at work, not a fault: never
   retry it and never ask the owner for leave; route the ask.
+- **Never discard uncommitted work:** no `git checkout -- <path>` or `git checkout <branch>` (only `main`, `-` and `-b <new>` pass: switch with `git switch <branch>`), `git restore`, `git reset --hard`, `git clean`, `git stash drop` (your agent refuses each). Name the changed files to the owner and ask: they may be another session's or the owner's (a live run threw away 20 files on "Your pick.").
 - The owner's word on order goes into `docs/BACKLOG.md` the same turn: `python3 -I -X utf8 tools/work/order.py word ...`.
 - **Plain words:** what a thing does for them; no row numbers, line counts or test tallies.
 - A claim names the cheap check that proved it, else UNVERIFIED.

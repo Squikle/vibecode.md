@@ -34,7 +34,7 @@
   "helper_block": [
     "## Hand reads to `helper`",
     "",
-    "`helper` is a session on the small model (`{{M_HELPER}}`) that only reads. Hand it a read when the reading is big and the answer small: it is the cheap way to keep your own context small.",
+    "`helper` is a session on the small model (role `helper`) that only reads. Hand it a read when the reading is big and the answer small: it is the cheap way to keep your own context small.",
     "",
     "- **The rule (a count, not a mood):** exact tools first (`map.py --find`, `lk.py look`, `lk.py grep`, a line range). When they did not answer, before a **3rd file you will not edit** for one question (start reads do not count), or **one over 300 lines you will not edit**, stop and make one `helper` call instead of the read. Read it yourself only to edit it or to quote it exactly. A refused call: say so in your report, then read by range.",
     "",
@@ -352,7 +352,10 @@
       ],
       "briefs": [
         "docs/workflow/architect.md"
-      ]
+      ],
+      "alt": {
+        "quick": "{{M_ARCH_QUICK}}"
+      }
     },
     "plan-review": {
       "mode": "on",
@@ -761,9 +764,25 @@
         "edit_why": "the coordinator never touches code: docs, Markdown and .work only (a live run wrote the app)",
         "git_deny": [
           "rm",
-          "clean"
+          "clean",
+          "checkout --",
+          "checkout * --",
+          "checkout .",
+          "restore",
+          "reset --hard",
+          "stash drop",
+          "stash clear",
+          "checkout -f",
+          "switch -f",
+          "switch --discard-changes",
+          "read-tree",
+          "update-ref"
         ],
-        "git_why": "no `git rm`, no `git clean`: the coordinator never deletes a tracked or an untracked file",
+        "git_why": "no `git rm`, no `git clean`: the coordinator never deletes a tracked or an untracked file; nor discards uncommitted work (`checkout -- <path>`, `restore`, `reset --hard`, `stash drop`): a live run (kit-trial, 2026-12-09) ran `git checkout -- .opencode tools/work/roles.json` on \"Your pick.\" and lost 20 files",
+        "git_argv": [
+          "discard",
+          "delete"
+        ],
         "word_deny": [
           [
             "Remove-Item",
@@ -1458,6 +1477,43 @@
       ],
       "briefs": [
         "docs/workflow/lane-brief.md"
+      ],
+      "alt": {
+        "hard": "{{M_EXEC_HARD}}"
+      }
+    },
+    "build": {
+      "mode": "on",
+      "model": "{{M_BUILDER}}",
+      "when": "solo: the owner's one builder session (`/builder`), on OpenCode's built-in `build` agent",
+      "agent": {
+        "file": false,
+        "why": "OpenCode's built-in `build` agent runs it: a project file of that name would replace the agent's prompt and tools"
+      },
+      "commands": [
+        "builder"
+      ],
+      "briefs": [],
+      "unless": [
+        "docs/workflow/lane-brief.md"
+      ],
+      "spend_as": "builder",
+      "budget": {
+        "run": 15,
+        "week": 1200,
+        "seed": true
+      },
+      "value": [
+        {
+          "metric": "rounds_to_green",
+          "threshold": 1.5,
+          "good": "down"
+        },
+        {
+          "metric": "usd_per_merged_batch",
+          "threshold": 40,
+          "good": "down"
+        }
       ]
     },
     "reviewer": {
@@ -1486,24 +1542,61 @@
         ],
         "edit": "any",
         "description": "Reviews one batch by docs/workflow/reviewer-brief.md, fresh per review",
-        "shell_rules": [],
+        "shell_rules": [
+          [
+            "* --no-v*",
+            "a prefix of --no-verify skips the hook too (git takes a unique prefix: kit-trial-fixes review, round 1); the full check is .opencode/plugins/git-guard.js"
+          ],
+          [
+            "* core.hooksPath *",
+            "core.hooksPath moves the hook away"
+          ],
+          [
+            "* core.hooksPath=*",
+            "core.hooksPath moves the hook away"
+          ]
+        ],
         "git_deny": [
           "push",
           "reset",
-          "worktree remove"
+          "worktree remove",
+          "commit -n",
+          "commit --amend",
+          "rebase",
+          "checkout",
+          "restore",
+          "stash",
+          "clean",
+          "switch -f",
+          "switch --discard-changes",
+          "branch -f",
+          "update-ref"
         ],
-        "git_why": "reviewer-brief: never push; a review never resets or removes a worktree",
+        "git_why": "reviewer-brief: never push; a review never resets, rewrites or discards the executor's commits or work, nor removes a worktree",
+        "git_argv": [
+          "discard",
+          "hooks",
+          "history"
+        ],
         "websearch": false,
         "webfetch": true,
         "body": "helper_block",
-        "word_deny": []
+        "word_deny": [
+          [
+            "--no-verify",
+            "reviewer-brief: a commit only after the verdict, through the hook; a red goes back to the executor (a live run, kit-trial 2026-12-09, committed tests past it with --no-verify)"
+          ]
+        ]
       },
       "commands": [
         "reviewer"
       ],
       "briefs": [
         "docs/workflow/reviewer-brief.md"
-      ]
+      ],
+      "alt": {
+        "delta": "{{M_REVIEW_DELTA}}"
+      }
     },
     "integrator": {
       "mode": "on",

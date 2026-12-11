@@ -478,19 +478,13 @@ class Cli(unittest.TestCase):
         self.assertTrue(rc == 1 and f"no .opencode/agents/{role}.md" in out and "fix: " in out, out)
 
     def test_check_fails_on_a_spawned_role_the_registry_lacks(self):
-        """A doc that spawns `a <role> (`<its model>`)` names a role: one missing from the registry runs unguarded.
-        Both shapes, each refused by one half of the rule alone, in place and deployed: a model marker no role
-        holds (built at run time: deploy.py would fill a literal one here), and a concrete model the registry holds
-        (set first: in place the registry's models are markers)."""
-        self.assertEqual(self.roles("set", FILES[0], "model=x/y")[0], 0)
+        """A doc naming role `<x>` spawns it: one missing from the registry runs unguarded."""
         self.assertEqual(self.roles("check")[0], 0)
         doc = self.tree / "docs" / "workflow" / "x.md"
-        doc.write_text("A big question goes to a sculptor (`{{" + "M_UNHELD}}`).\n"
-                       "A small one goes to a carver (`x/y`).\n", encoding="utf-8")
+        doc.write_text("A big question goes to a sculptor (role `sculptor`).\n", encoding="utf-8")
         rc, out = self.roles("check")[:2]
         self.assertEqual(rc, 1)
-        self.assertIn("a sculptor", out)
-        self.assertIn("a carver", out)
+        self.assertIn("role `sculptor` is not in the registry", out)
 
     def test_set_regenerates_and_may_answers(self):
         self.assertEqual(self.roles("set", "architect", "model=anthropic/claude-opus-5-5", "effort=max")[0], 0)
@@ -514,7 +508,7 @@ class Cli(unittest.TestCase):
                 self.assertIs(reg["roles"]["designer"]["budget"]["cap_resume"], want)
         self.assertEqual(self.roles(*self.no_db, "may", "nobody")[0], 2)
         rc, out = self.roles("show", "--no-db")
-        self.assertTrue(rc == 0 and all(f"| {r} |" in out for r in REG["roles"]), out)
+        self.assertTrue(rc == 0 and all(f"| {n} |" in out for n, r in REG["roles"].items() if roles.present(self.tree, r)), out)
 
     def test_the_spawn_gate_refuses_general_off_and_unasked_and_logs_each(self):
         """`roles.py gate` (the spawn-gate plugin's call): only exit 1 with a `gate: ` line refuses; a call it cannot
@@ -599,6 +593,19 @@ class Cli(unittest.TestCase):
         self.assertEqual(self.roles(*spent, "may", lane)[0], 0)
         rc, out = self.roles(*spent, "show")
         self.assertIn("| 1 | 12 | 0 |", out)  # s2 (another project's, $999) is not counted
+        reg = json.loads(Path(self.reg).read_text(encoding="utf-8"))
+        self.assertEqual([l.split(" | ")[0][2:] for l in out.splitlines()[2:] if l.startswith("| ")],
+                         [n for n, r in reg["roles"].items() if roles.present(self.tree, r)], "show lists this tree's roles")
+
+    def test_solo_builder_sessions_count_against_build(self):
+        """Solo's `/builder` runs on OpenCode's `build` agent; role_data books its sessions as `builder` (the brief's
+        "You are the builder"), so `build`'s budget reads them through roles.json `spend_as` (kit-trial-fixes #8)."""
+        self.assertEqual(role_data.role_of("build", "You are the builder of demo. Read AGENTS.md", "x"), "builder")
+        spent = ["--db", str(week_db(self.tmp / "w.db", 12.5))]
+        self.roles("set", "build", "budget.week=10")
+        self.roles("budget", "block")
+        rc, out = self.roles(*spent, "may", "build")
+        self.assertTrue(rc == 1 and "over budget: build $12.50" in out, out)
 
     def test_gen_writes_the_kits_dot_opencode(self):
         """The kit keeps the folder un-dotted, `dot-opencode/` (deploy.py), so gen and check there read and write it

@@ -60,7 +60,7 @@ Tiers by their words: what sells the product first, what they meet on every use 
 You groom in breadth (the bar of the T); a pre-groomer digs into one task (the stem), so your context holds the whole picture, not every detail.
 
 1. **Ask once per pass** (question tool, multiple choice): the tasks, each with your recommendation; pre-groom the heavy or unclear ones (a new feature, a new seam, where the owner's feel matters), groom small ones yourself.
-2. **One pre-groomer per chosen task** on `{{M_PREGROOM}}`, with `docs/workflow/pregroomer.md` and a brief of at most 15 lines: the owner's words verbatim, an `Asked:` line quoting their yes (the spawn gate needs it), the id, the specs, decisions and files to start from (`kmap.py <id> --level 3` lists them), and what you already know does not fit. They run in parallel.
+2. **One pre-groomer per chosen task** on role `pregroomer`'s model, with `docs/workflow/pregroomer.md` and a brief of at most 15 lines: the owner's words verbatim, an `Asked:` line quoting their yes (the spawn gate needs it), the id, the specs, decisions and files to start from (`kmap.py <id> --level 3` lists them), and what you already know does not fit. They run in parallel.
 3. **Check its report** (`.work/groom/<id>.md`) against the wide view: other specs and their order, decisions, the architecture and its budgets, what is building now. Steer it by its session, one message naming what does not fit and why; two rounds at most, then finish it yourself.
 4. **Write the spec yourself:** you choose the option, the rules and the tech weight, and propose its place.
 5. **Close the pass** by `docs/workflow/product.md` step 5: the architect's gate, then the plan review, then `PLANNED <ids>`.

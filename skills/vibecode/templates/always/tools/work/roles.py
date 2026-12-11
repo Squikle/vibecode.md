@@ -15,8 +15,8 @@ python3 -I -X utf8 tools/work/roles.py gate --agent <a> [--session <id>] [--call
     `gate: <why>; fix: <what>` on a refusal; its rules and log: tools/work/role_gate.py; `gate --stats`: 7 days
 python3 -I -X utf8 tools/work/roles.py budget warn|block [--until YYYY-MM-DD]   switches that mode
 python3 -I -X utf8 tools/work/roles.py set <role> key=value ...  edits the registry, then regenerates; keys: mode
-    (on|on-request|off), model (provider/id), effort, when, color (#rrggbb), budget.run, budget.week,
-    budget.cap_resume (true|false: `gate` refuses a resume over budget.run in 7 days), value.<n>.threshold
+    (on|on-request|off), model (provider/id), alt.<name> (a variant's provider/id: `show` prints it), effort, when,
+    color (#rrggbb), budget.run, budget.week, budget.cap_resume (true|false: `gate` refuses a resume over budget.run in 7 days), value.<n>.threshold
 python3 -I -X utf8 tools/work/roles.py gen      writes what the registry drives: `.opencode/agents/<role>.md`
     (model unless its `agent.pin_model` is false, colour, tools, permissions; the kit's own `dot-opencode/`),
     `tools/work/helper.md` and the head of each
@@ -215,7 +215,10 @@ def with_command_head(text, name, r):
 
 
 def present(root, r):
-    """A role is in this checkout when one of its `briefs` is (a solo checkout has no lanes); none: always."""
+    """A role is in this checkout when one of its `briefs` is (a solo checkout has no lanes); none: always. None of its
+    `unless` may be: solo's `build` (the `/builder` command) is out where lanes are, so one command has one role."""
+    if any((root / b).is_file() for b in r.get("unless", [])):
+        return False
     return not r.get("briefs") or any((root / b).is_file() for b in r["briefs"])
 
 
@@ -236,18 +239,17 @@ def expected(reg, root=ROOT):
     return want
 
 
-SPAWN = re.compile(r"\b(?:a|an) ([a-z][a-z-]*) \(`([^`]+)`\)")  # "a researcher (`{{M_INTEG}}`)"
+SPAWN = re.compile(r"\brole `([a-z][a-z-]*)`")  # "a researcher (role `researcher`)": docs name a role, never its model
 
 
 def unknown_spawns(reg, root=ROOT):
-    """A doc naming `a <role> (`<its model>`)` spawns that role: one the registry lacks runs as `general`, with no
-    permissions, budget or telemetry."""
-    models = {r["model"] for r in reg["roles"].values()}
+    """A doc naming role `<x>` spawns that role: one the registry lacks runs as `general`, with no permissions,
+    budget or telemetry."""
     bad = []
     for p in sorted([*root.glob("docs/**/*.md"), *config_dir(root).glob("**/*.md")]):
         for m in SPAWN.finditer(p.read_text(encoding="utf-8")):
-            if (m[2].startswith("{{M_") or m[2] in models) and m[1] not in reg["roles"]:
-                bad.append(f"{p.relative_to(root).as_posix()}: a {m[1]} (`{m[2]}`) is not in the registry")
+            if m[1] not in reg["roles"]:
+                bad.append(f"{p.relative_to(root).as_posix()}: role `{m[1]}` is not in the registry")
     return bad
 
 
@@ -288,12 +290,12 @@ def set_keys(reg, role, pairs):
             raise SystemExit(f"roles: {pair!r}: want key=value")
         if key == "mode" and val not in MODES:
             raise SystemExit(f"roles: mode must be one of {', '.join(MODES)}")
-        if key == "model" and "/" not in val:
+        if key.split(".")[0] in ("model", "alt") and "/" not in val:  # alt.<name>: a variant (roles.json `alt`)
             raise SystemExit("roles: model is provider/id, e.g. anthropic/claude-opus-5-5")
         if key == "color" and not re.fullmatch(r"#[0-9a-fA-F]{6}", val):
             raise SystemExit("roles: color is a six-digit hex, e.g. #f5c518")
         node, parts = r, key.split(".")
-        if parts[0] not in ("mode", "model", "effort", "when", "color", "budget", "value"):
+        if parts[0] not in ("mode", "model", "alt", "effort", "when", "color", "budget", "value"):
             raise SystemExit(f"roles: {key}: not a key set can change")
         for k in parts[:-1]:
             node = node[int(k)] if isinstance(node, list) else node.setdefault(k, {})
@@ -317,13 +319,14 @@ def spend_now(db_path=None):
     return role_data.week_spend(db)
 
 
-def show(reg, spend):
+def show(reg, spend, root=ROOT):
     rows = ["| Role | Mode | Model | $/run | $/week | Runs | API $ | Subscription at list $ | When |",
             "|---|---|---|---:|---:|---:|---:|---:|---|"]
-    for name, r in reg["roles"].items():
-        s = (spend or {}).get(name, {"runs": 0, "api": 0.0, "list": 0.0})
+    for name, r in ((n, r) for n, r in reg["roles"].items() if present(root, r)):  # solo's `build` or team's `builder`
+        s = (spend or {}).get(r.get("spend_as", name), {"runs": 0, "api": 0.0, "list": 0.0})
         week = "- | - | -" if spend is None else f"{s['runs']} | {s['api']:.0f} | {s['list']:.0f}"
-        rows.append(f"| {name} | {r['mode']} | {short(r)} | {r['budget']['run']:g} | {r['budget']['week']:g}{' seed' if r['budget'].get('seed') else ''} | {week} | "
+        alt = "".join(f"; {k}: {v.split('/', 1)[-1]}" for k, v in r.get("alt", {}).items())  # roles.json `alt`
+        rows.append(f"| {name} | {r['mode']} | {short(r)}{alt} | {r['budget']['run']:g} | {r['budget']['week']:g}{' seed' if r['budget'].get('seed') else ''} | {week} | "
                     f"{r['when'][:50]} |")
     return "\n".join(rows + ["", f"Budgets: {reg.get('budget_mode', 'block')} until {reg.get('warn_until', '-')} "
                              "(warn: an overspend is printed and logged, never refused)."])
@@ -349,7 +352,7 @@ def may(reg, role, asked, spend, log=budget_log):
             f" `roles.py set {role} budget.week=<$>`)") if r["budget"].get("seed") else ""
     if spend is None:
         return 0, f"{role} may run (no database: its budget was not checked)" + seed
-    s = spend.get(role, {"runs": 0, "api": 0.0, "list": 0.0})
+    s = spend.get(r.get("spend_as", role), {"runs": 0, "api": 0.0, "list": 0.0})  # roles.json `spend_as`
     usd, cap = s["api"] + s["list"], r["budget"]["week"]
     if usd >= cap:
         line = (f"over budget: {role} ${usd:.2f} of ${cap:g}/week (API ${s['api']:.2f}, list ${s['list']:.2f},"
@@ -423,7 +426,7 @@ def main(argv=None):
         save(set_keys(reg, rest[0], rest[1:]), reg_path)
         return gen(reg, root)
     if cmd == "show":
-        print(show(reg, None if "--no-db" in rest else spend_now(db)))
+        print(show(reg, None if "--no-db" in rest else spend_now(db), root))
         return 0
     if not rest:
         raise SystemExit("roles: may <role> [--asked]")
