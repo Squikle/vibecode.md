@@ -38,8 +38,8 @@ class NoSourceNames(unittest.TestCase):
         self.assertEqual(found, [], 'say "the source project" or "the owner"; a URL of the repository itself is kept')
 
     def test_the_scan_catches_each_word_and_keeps_only_the_allowed(self):
-        for text, want in ((SOURCE.title() + "'s board", 1), (f"C:/Projects/{SOURCE.upper()}-wt", 1),
-                           (f"({OWNER.title()}, 2026-12-09)", 1), (f"C:/Users/{HANDLE.title()}/x", 1),
+        for text, want in ((SOURCE.title() + "'s board", 1), (f"~/code/{SOURCE.upper()}-wt", 1),
+                           (f"({OWNER.title()}, 2026-12-09)", 1), (f"/Users/{HANDLE.title()}/x", 1),
                            (f"https://github.com/{HANDLE.title()}le/vibecode.md", 0),
                            (f"see {HANDLE.title()}le", 1), ("a mishap; selenide", 0),
                            (f"Copyright (c) 2026 Michael {SURNAME.title()}", 0), (f"by {SURNAME.title()}", 1)):
