@@ -232,7 +232,7 @@ def git(root: Path, *args: str, ok=(0,)) -> str:
 def git_exists(root: Path, queries: set[tuple[str, str]]):
     """One `ls-files`, one `grep -ohwF -f` over the tracked code (not markdown, not this tool's test, whose fixtures
     name fake tests) for every test name, one `log` of `main` (a `Merge <name>:` subject)."""
-    files = git(root, "ls-files").splitlines()
+    files = [f for f in git(root, "ls-files", "-z").split("\0") if f]  # a space or an em dash: one path
     tests = sorted(n for k, n in queries if k == "test")
     seen = set()
     if tests:
