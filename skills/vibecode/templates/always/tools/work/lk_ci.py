@@ -210,7 +210,8 @@ def target_of(repo: Path, target: str, kit) -> tuple[str, list[str]]:
 
 
 def merge_state(repo: Path, sha: str, kit) -> str:
-    done = kit.git(repo, "merge-tree", "--write-tree", "--name-only", "--no-messages", kit.MAIN, sha)
+    done = kit.git(repo, "-c", "core.quotepath=off",  # a conflict's path whole: a space, an em dash
+                   "merge-tree", "--write-tree", "--name-only", "--no-messages", kit.MAIN, sha)
     if done.returncode == 0:
         return "MERGE clean with main"
     if done.returncode != 1:

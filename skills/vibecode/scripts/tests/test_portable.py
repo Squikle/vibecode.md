@@ -29,7 +29,7 @@ GROUPS = {
 HIT = re.compile("|".join(f"(?:{g})" for g in GROUPS.values()))
 
 ALLOWED = {
-    "CHANGELOG.md": 22,  # +2: relpath-guard, a Windows-only trap; +1: /digest's time `--windows`; +3: kit-coord-fix's delete rule names the commands; +2: r3's wrapped deletes (cmd, pwsh);
+    "CHANGELOG.md": 26,  # +2: relpath-guard, a Windows-only trap; +1: /digest's time `--windows`; +3: kit-coord-fix's delete rule names the commands; +2: r3's wrapped deletes (cmd, pwsh); +2: git-guard reads `git.exe`, pwsh's escapes and `-EncodedCommand`; +2: round 2's renamed git (`Set-Alias`, `%g%`) and moved HOME, USERPROFILE;
     # +1: restart-oc's child per OS
     "docs/archive/optimizations-log.md": 9,
     "S/scripts/tests/test_opencode_load.py": 1,  # USERPROFILE beside HOME: the temp home on every OS
@@ -40,7 +40,8 @@ ALLOWED = {
     "S/scripts/kit_install.py": 5,  # +4: real_home() reads the profile from the OS (Windows' shell32, else pwd), lesson 677
     "S/scripts/tests/test_upgrade.py": 1,  # a fake home for owner_profile.py sync: USERPROFILE beside HOME
     "S/scripts/tests/test_deploy.py": 2,  # real_home() ignores HOME and USERPROFILE: a test sets both
-    "S/scripts/trial.py": 5,  # the trial's temp home sets USERPROFILE; a turn's tree kill (taskkill); npm's opencode.cmd
+    "S/scripts/trial.py": 2,  # a turn's tree kill (taskkill)
+    "S/scripts/trial_login.py": 3,  # the trial's temp home sets USERPROFILE; npm's opencode.cmd
     "S/SKILL.md": 2,
     "T/always/AGENTS.md": 2,
     "T/always/dot-opencode/agents/architect.md": 24,
@@ -51,9 +52,13 @@ ALLOWED = {
     "T/always/dot-opencode/agents/pregroomer.md": 24,
     "T/always/dot-opencode/agents/product.md": 24,
     "T/always/dot-opencode/plugins/spawn-gate.js": 1,  # python on win32, python3 elsewhere
+    # git-guard: git as each shell spells it (`git.exe`, pwsh's `` ` `` and here-strings, cmd's `^`, a Windows path)
+    "T/always/dot-opencode/plugins/git-guard.js": 1,
+    "T/always/tools/work/git_argv.mjs": 17,  # +5: round 2, git renamed (pwsh `Set-Alias`, cmd `%g%`) and HOME, USERPROFILE moved
+    "T/always/tools/work/tests/test_git_argv.py": 16,  # +10: round 2's pwsh and cmd forms, its real-git test's env
     "T/always/gitattributes": 2,
     "T/always/tools/ci/autodeploy.py": 7,
-    "T/always/docs/workflow/tools.md": 1,  # restart-oc's child and gate PIDs per OS
+    "T/always/docs/workflow/tools.md": 2,  # restart-oc's child and gate PIDs per OS; git-guard's unread `Start-Process`
     "T/always/tools/ci/gate.py": 19,  # +1: the precheck runs ci.json's `precheck` string with shell=True, as `cmd`;
     # +1: `if a.cmd == "wait":` (the verb `wait`), which `\.cmd\b` reads as a .cmd script; +1: the base check runs
     # ci.json's `setup` in the base's tree with shell=True, as the gate's own setup does

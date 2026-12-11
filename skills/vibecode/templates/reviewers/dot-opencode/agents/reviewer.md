@@ -22,7 +22,7 @@ permissions:
   - {action: "read", resource: "*.env.example", effect: allow}
   - {action: "subagent", resource: "*", effect: deny}
   - {action: "subagent", resource: "helper", effect: allow}  # hand a big read to a cheaper model
-  - {action: "shell", resource: "git push *", effect: deny}  # reviewer-brief: never push; a review never resets or removes a worktree
+  - {action: "shell", resource: "git push *", effect: deny}  # reviewer-brief: never push; a review never resets, rewrites or discards the executor's commits or work, nor removes a worktree
   - {action: "shell", resource: "git push", effect: deny}
   - {action: "shell", resource: "* git push *", effect: deny}
   - {action: "shell", resource: "* git push", effect: deny}
@@ -46,6 +46,101 @@ permissions:
   - {action: "shell", resource: "git -C * worktree remove", effect: deny}
   - {action: "shell", resource: "* git -C * worktree remove *", effect: deny}
   - {action: "shell", resource: "* git -C * worktree remove", effect: deny}
+  - {action: "shell", resource: "git commit -n *", effect: deny}
+  - {action: "shell", resource: "git commit -n", effect: deny}
+  - {action: "shell", resource: "* git commit -n *", effect: deny}
+  - {action: "shell", resource: "* git commit -n", effect: deny}
+  - {action: "shell", resource: "git -C * commit -n *", effect: deny}
+  - {action: "shell", resource: "git -C * commit -n", effect: deny}
+  - {action: "shell", resource: "* git -C * commit -n *", effect: deny}
+  - {action: "shell", resource: "* git -C * commit -n", effect: deny}
+  - {action: "shell", resource: "git commit --amend *", effect: deny}
+  - {action: "shell", resource: "git commit --amend", effect: deny}
+  - {action: "shell", resource: "* git commit --amend *", effect: deny}
+  - {action: "shell", resource: "* git commit --amend", effect: deny}
+  - {action: "shell", resource: "git -C * commit --amend *", effect: deny}
+  - {action: "shell", resource: "git -C * commit --amend", effect: deny}
+  - {action: "shell", resource: "* git -C * commit --amend *", effect: deny}
+  - {action: "shell", resource: "* git -C * commit --amend", effect: deny}
+  - {action: "shell", resource: "git rebase *", effect: deny}
+  - {action: "shell", resource: "git rebase", effect: deny}
+  - {action: "shell", resource: "* git rebase *", effect: deny}
+  - {action: "shell", resource: "* git rebase", effect: deny}
+  - {action: "shell", resource: "git -C * rebase *", effect: deny}
+  - {action: "shell", resource: "git -C * rebase", effect: deny}
+  - {action: "shell", resource: "* git -C * rebase *", effect: deny}
+  - {action: "shell", resource: "* git -C * rebase", effect: deny}
+  - {action: "shell", resource: "git checkout *", effect: deny}
+  - {action: "shell", resource: "git checkout", effect: deny}
+  - {action: "shell", resource: "* git checkout *", effect: deny}
+  - {action: "shell", resource: "* git checkout", effect: deny}
+  - {action: "shell", resource: "git -C * checkout *", effect: deny}
+  - {action: "shell", resource: "git -C * checkout", effect: deny}
+  - {action: "shell", resource: "* git -C * checkout *", effect: deny}
+  - {action: "shell", resource: "* git -C * checkout", effect: deny}
+  - {action: "shell", resource: "git restore *", effect: deny}
+  - {action: "shell", resource: "git restore", effect: deny}
+  - {action: "shell", resource: "* git restore *", effect: deny}
+  - {action: "shell", resource: "* git restore", effect: deny}
+  - {action: "shell", resource: "git -C * restore *", effect: deny}
+  - {action: "shell", resource: "git -C * restore", effect: deny}
+  - {action: "shell", resource: "* git -C * restore *", effect: deny}
+  - {action: "shell", resource: "* git -C * restore", effect: deny}
+  - {action: "shell", resource: "git stash *", effect: deny}
+  - {action: "shell", resource: "git stash", effect: deny}
+  - {action: "shell", resource: "* git stash *", effect: deny}
+  - {action: "shell", resource: "* git stash", effect: deny}
+  - {action: "shell", resource: "git -C * stash *", effect: deny}
+  - {action: "shell", resource: "git -C * stash", effect: deny}
+  - {action: "shell", resource: "* git -C * stash *", effect: deny}
+  - {action: "shell", resource: "* git -C * stash", effect: deny}
+  - {action: "shell", resource: "git clean *", effect: deny}
+  - {action: "shell", resource: "git clean", effect: deny}
+  - {action: "shell", resource: "* git clean *", effect: deny}
+  - {action: "shell", resource: "* git clean", effect: deny}
+  - {action: "shell", resource: "git -C * clean *", effect: deny}
+  - {action: "shell", resource: "git -C * clean", effect: deny}
+  - {action: "shell", resource: "* git -C * clean *", effect: deny}
+  - {action: "shell", resource: "* git -C * clean", effect: deny}
+  - {action: "shell", resource: "git switch -f *", effect: deny}
+  - {action: "shell", resource: "git switch -f", effect: deny}
+  - {action: "shell", resource: "* git switch -f *", effect: deny}
+  - {action: "shell", resource: "* git switch -f", effect: deny}
+  - {action: "shell", resource: "git -C * switch -f *", effect: deny}
+  - {action: "shell", resource: "git -C * switch -f", effect: deny}
+  - {action: "shell", resource: "* git -C * switch -f *", effect: deny}
+  - {action: "shell", resource: "* git -C * switch -f", effect: deny}
+  - {action: "shell", resource: "git switch --discard-changes *", effect: deny}
+  - {action: "shell", resource: "git switch --discard-changes", effect: deny}
+  - {action: "shell", resource: "* git switch --discard-changes *", effect: deny}
+  - {action: "shell", resource: "* git switch --discard-changes", effect: deny}
+  - {action: "shell", resource: "git -C * switch --discard-changes *", effect: deny}
+  - {action: "shell", resource: "git -C * switch --discard-changes", effect: deny}
+  - {action: "shell", resource: "* git -C * switch --discard-changes *", effect: deny}
+  - {action: "shell", resource: "* git -C * switch --discard-changes", effect: deny}
+  - {action: "shell", resource: "git branch -f *", effect: deny}
+  - {action: "shell", resource: "git branch -f", effect: deny}
+  - {action: "shell", resource: "* git branch -f *", effect: deny}
+  - {action: "shell", resource: "* git branch -f", effect: deny}
+  - {action: "shell", resource: "git -C * branch -f *", effect: deny}
+  - {action: "shell", resource: "git -C * branch -f", effect: deny}
+  - {action: "shell", resource: "* git -C * branch -f *", effect: deny}
+  - {action: "shell", resource: "* git -C * branch -f", effect: deny}
+  - {action: "shell", resource: "git update-ref *", effect: deny}
+  - {action: "shell", resource: "git update-ref", effect: deny}
+  - {action: "shell", resource: "* git update-ref *", effect: deny}
+  - {action: "shell", resource: "* git update-ref", effect: deny}
+  - {action: "shell", resource: "git -C * update-ref *", effect: deny}
+  - {action: "shell", resource: "git -C * update-ref", effect: deny}
+  - {action: "shell", resource: "* git -C * update-ref *", effect: deny}
+  - {action: "shell", resource: "* git -C * update-ref", effect: deny}
+  - {action: "shell", resource: "--no-verify *", effect: deny}  # reviewer-brief: a commit only after the verdict, through the hook; a red goes back to the executor (a live run, kit-trial 2026-12-09, committed tests past it with --no-verify)
+  - {action: "shell", resource: "--no-verify", effect: deny}
+  - {action: "shell", resource: "* --no-verify *", effect: deny}
+  - {action: "shell", resource: "* --no-verify", effect: deny}
+  - {action: "shell", resource: "* --no-v*", effect: deny}  # a prefix of --no-verify skips the hook too (git takes a unique prefix: kit-trial-fixes review, round 1); the full check is .opencode/plugins/git-guard.js
+  - {action: "shell", resource: "* core.hooksPath *", effect: deny}  # core.hooksPath moves the hook away
+  - {action: "shell", resource: "* core.hooksPath=*", effect: deny}  # core.hooksPath moves the hook away
   - {action: "shell", resource: "python*roles.py set *", effect: deny}
   - {action: "shell", resource: "python*roles.py set", effect: deny}
   - {action: "shell", resource: "* python*roles.py set *", effect: deny}
@@ -94,7 +189,7 @@ permissions:
 
 ## Hand reads to `helper`
 
-`helper` is a session on the small model (`{{M_HELPER}}`) that only reads. Hand it a read when the reading is big and the answer small: it is the cheap way to keep your own context small.
+`helper` is a session on the small model (role `helper`) that only reads. Hand it a read when the reading is big and the answer small: it is the cheap way to keep your own context small.
 
 - **The rule (a count, not a mood):** exact tools first (`map.py --find`, `lk.py look`, `lk.py grep`, a line range). When they did not answer, before a **3rd file you will not edit** for one question (start reads do not count), or **one over 300 lines you will not edit**, stop and make one `helper` call instead of the read. Read it yourself only to edit it or to quote it exactly. A refused call: say so in your report, then read by range.
 

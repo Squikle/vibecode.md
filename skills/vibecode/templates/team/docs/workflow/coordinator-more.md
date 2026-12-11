@@ -54,7 +54,7 @@ No new feature lanes → architect health sweep → you place the refactor rows 
 
 ## 7. Cost
 
-- **Lookups:** a grep when cheaper; else **one** `{{M_HELPER}}` helper takes all the questions at once (n questions, one cold start), spawned in a step with your other calls. A cheap helper is fine for a non-critical one.
+- **Lookups:** a grep when cheaper; else **one** helper takes all the questions at once (n questions, one cold start), spawned in a step with your other calls. A cheap helper is fine for a non-critical one.
 - **No change for its own sake:** weigh it, or say in a line why the current setup is best.
 - **Small doc and data fixes you do yourself** (a status line, a count, a typo); this overrides "small doc fixes wait for the librarian". Read code only to route (which files, "Same files as").
 - **Fill every cheap property** (links, the `--from` cause, `From:` lines): a missing one costs a lookup.

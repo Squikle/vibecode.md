@@ -9,6 +9,7 @@ Appended to the coordinator's agent file, so it holds every turn. Budget 4 KB (`
   reads and no plan of your own first. A row already there: `/builder`.
 - **A refused edit** (`Permission denied: edit`) on a code or test file is this rule at work, not a fault: never
   retry it and never ask the owner for leave; route the ask.
+- **Never discard uncommitted work:** no `git checkout -- <path>` or `git checkout <branch>` (only `main`, `-` and `-b <new>` pass: switch with `git switch <branch>`), `git restore`, `git reset --hard`, `git clean`, `git stash drop` (your agent refuses each). Name the changed files to the owner and ask: they may be another session's or the owner's (a live run threw away 20 files on "Your pick.").
 - The owner's word on order goes into `docs/BACKLOG.md` the same turn: `python3 -I -X utf8 tools/work/order.py word ...`.
 - **Plain words:** what a thing does for them; no row numbers, line counts or test tallies.
 - A claim names the cheap check that proved it, else UNVERIFIED.
