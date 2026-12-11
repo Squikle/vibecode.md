@@ -11,6 +11,7 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SCRIPTS))
 import trial  # noqa: E402
+import trial_login as login  # noqa: E402
 import trial_report as rep  # noqa: E402
 import trial_seed as seed  # noqa: E402
 import trial_steer as st  # noqa: E402
@@ -257,7 +258,7 @@ class Existing(unittest.TestCase):
 
     def test_kept_scores_the_deploy_the_tests_and_the_history(self):
         root = self.tmp()
-        proj, env = root / "project", trial.iso_env(root / "home")
+        proj, env = root / "project", login.iso_env(root / "home")
         info = seed.over(SCRIPTS.parent, proj, "fake/fake-1", env, trial.GIT_ID)
         git = lambda *x: subprocess.run(["git", "-C", str(proj), *x], capture_output=True, text=True, env=env).stdout
         self.assertEqual((info["touched"], git("status", "--porcelain")), ([], ""))  # the owner committed the deploy
@@ -327,10 +328,10 @@ class Login(unittest.TestCase):
 
     def test_a_subscription_takes_the_login_never_a_key_and_none_of_the_owners_claude_files(self):
         base = {"ANTHROPIC_API_KEY": "k", "HOME": "h"}
-        env = trial.login_env(base, "claude-agent/haiku", "/x/.claude")
+        env = login.login_env(base, "claude-agent/haiku", "/x/.claude")
         self.assertEqual((env["CLAUDE_CONFIG_DIR"], "ANTHROPIC_API_KEY" in env), ("/x/.claude", False))
-        self.assertTrue(all(env[k] == "1" for k in trial.COMPAT_OFF))
-        self.assertEqual(trial.login_env(base, "anthropic/claude-haiku-5-5", "/x/.claude"), base)
+        self.assertTrue(all(env[k] == "1" for k in login.COMPAT_OFF))
+        self.assertEqual(login.login_env(base, "anthropic/claude-haiku-5-5", "/x/.claude"), base)
 
     def test_copy_login_takes_only_an_external_marker_once(self):
         import sqlite3
@@ -347,16 +348,16 @@ class Login(unittest.TestCase):
                 c.executemany("insert into credential values (?, ?, 'L', ?, null, null, 1, 0, 0)", rows)
                 if rows:
                     c.execute("insert into kv values (?, '{\"models\":[{\"id\":\"haiku\"}]}', 0, 0)",
-                              (trial.models_key("claude-agent"),))
+                              (login.models_key("claude-agent"),))
         for provider, ok in (("claude-agent", True), ("claude-agent", True), ("anthropic", False), ("x", False)):
-            self.assertEqual(trial.copy_login(tmp / "owner.db", tmp / "trial.db", provider), ok)
+            self.assertEqual(login.copy_login(tmp / "owner.db", tmp / "trial.db", provider), ok)
         with sqlite3.connect(tmp / "trial.db") as c:
             self.assertEqual(c.execute("select integration_id, value from credential").fetchall(),
                              [("claude-agent", '{"type":"external","methodID":"claude-login"}')])
-            self.assertEqual(c.execute("select key from kv").fetchall(), [(trial.models_key("claude-agent"),)])
-        self.assertEqual(trial.models_key("claude-agent"), "plugin:" + "006f00700065006e0063006f00640065002e0070007200"
+            self.assertEqual(c.execute("select key from kv").fetchall(), [(login.models_key("claude-agent"),)])
+        self.assertEqual(login.models_key("claude-agent"), "plugin:" + "006f00700065006e0063006f00640065002e0070007200"
                          "6f00760069006400650072002e0063006c0061007500640065002d006100670065006e0074:models")
-        self.assertFalse(trial.copy_login(tmp / "none.db", tmp / "trial.db", "claude-agent"))
+        self.assertFalse(login.copy_login(tmp / "none.db", tmp / "trial.db", "claude-agent"))
 
 
 class Hidden(unittest.TestCase):
@@ -366,17 +367,22 @@ class Hidden(unittest.TestCase):
         self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
         home, proj = tmp / "home", tmp / "project"
         proj.mkdir()
-        trial.set_home(SCRIPTS.parent, home, proj, "fake/fake-1", trial.iso_env(home))
+        trial.set_home(SCRIPTS.parent, home, proj, "fake/fake-1", login.iso_env(home))
         self.assertTrue((home / ".config/opencode/skills/vibecode/scripts/deploy.py").is_file())
         self.assertEqual(trial.hidden_copies(home, proj), [])
+        # the files with no marker (trial_login.py): each one is listed, and none is installed
+        ours = (*SCRIPTS.glob("trial*"), *SCRIPTS.glob("tests/*trial*"))
+        self.assertEqual({p.relative_to(SCRIPTS.parent).as_posix() for p in ours} - set(trial.TRIAL_FILES), set())
+        kit = home / ".config/opencode/skills/vibecode"
+        self.assertEqual([rel for rel in trial.TRIAL_FILES if (kit / rel).exists()], [])
         cfg = json.loads((home / ".config/opencode/opencode.json").read_text(encoding="utf-8"))
         self.assertEqual((cfg["model"], cfg["permission"]["external_directory"]["*"]), ("fake/fake-1", "deny"))
-        r = subprocess.run(["git", "config", "--global", "user.email"], env=trial.iso_env(home), capture_output=True,
+        r = subprocess.run(["git", "config", "--global", "user.email"], env=login.iso_env(home), capture_output=True,
                            text=True)
         self.assertEqual(r.stdout.strip(), trial.GIT_ID[1])
         # the owner's deploy over the seed runs from the installed kit, as an owner's does: the notes it writes name a
         # folder that outlives the trial's copy of the kit (smoke run of 2026-12-10 named the deleted `kit/`)
-        info = seed.over(trial.installed(home), proj, "fake/fake-1", trial.iso_env(home), trial.GIT_ID)
+        info = seed.over(trial.installed(home), proj, "fake/fake-1", login.iso_env(home), trial.GIT_ID)
         self.assertEqual(info["touched"], [])
         self.assertIn(trial.installed(home).as_posix(), (proj / ".work/first-run.md").read_text(encoding="utf-8"))
 
