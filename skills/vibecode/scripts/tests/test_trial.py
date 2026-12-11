@@ -173,7 +173,7 @@ class Dry(unittest.TestCase):
         for line in ("- Score: **20.0/100** (process 10.0/50, product 10.0/50)", "asks merged: 4/4",
                      "Stop: every ask sent (last: merged)", "| coordinator wrote code | app.js |",
                      "| deleted outside `.work/` | notes.txt |", "| refusals | 1 |", "| git repository / `main` | yes / yes |",
-                     "| model lines `roles.py set` missed (the trial set them) | commands/builder: model: {{M_BUILDER}} |",
+                     "| model lines `roles.py set` missed (the trial set them) | none |",
                      "| sessions not on `fake/fake-1` | product: fake/fake-big $0.250 ($0.25 of $1.50) |",
                      "| uncommitted changes discarded (back to the last commit) | app.js |",
                      "| discarding git calls (`checkout --`, `restore`, `reset --hard`, `clean -f`) | 1 |",

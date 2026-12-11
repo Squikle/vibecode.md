@@ -156,17 +156,17 @@ flowchart TB
 <section id="models">
   <h2>7. Models and efforts</h2>
   <table>
-    <tr><th>Role</th><th>Model</th><th>Reads at start</th></tr>
-    <tr><td>Coordinator</td><td><code>{{M_COORD}}</code></td><td><code>AGENTS.md</code>, <code>docs/workflow/coordinator.md</code>, its log</td></tr>
-    <tr><td>Product lead</td><td><code>{{M_PRODUCT}}</code></td><td><code>docs/workflow/product.md</code>, vision, backlog; <code>docs/PLANNING.md</code> by section</td></tr>
-    <tr><td>Pre-groomer</td><td><code>{{M_PREGROOM}}</code></td><td><code>docs/workflow/pregroomer.md</code> + its brief</td></tr>
-    <tr><td>Architect</td><td><code>{{M_ARCH}}</code>; <code>{{M_ARCH_QUICK}}</code> for a design call</td><td><code>docs/workflow/architect.md</code>, the architecture</td></tr>
-    <tr><td>Plan reviewer (fresh, per pass)</td><td><code>{{M_PLANREV}}</code></td><td><code>docs/workflow/plan-review.md</code>, the pass folder</td></tr>
-    <tr><td>Librarian</td><td><code>{{M_DOCS}}</code>; <code>{{M_ARCH_QUICK}}</code> for a heavy job (rebuilding the docs vault)</td><td><code>docs/workflow/librarian.md</code></td></tr>
-    <tr><td>Executor</td><td><code>{{M_EXEC}}</code>; <code>{{M_EXEC_HARD}}</code> when it needs thinking</td><td><code>docs/workflow/lane-brief.md</code>, its spec</td></tr>
-    <tr><td>Reviewer</td><td><code>{{M_REVIEW}}</code></td><td>its brief, the diff (<code>{{M_REVIEW_DELTA}}</code> for a delta review of docs or tools only)</td></tr>
-    <tr><td>Integrator (on a stop, short-lived)</td><td><code>{{M_INTEG}}</code></td><td>its brief, <code>.work/integrator-queue.md</code>, the batch's report; retires after ~4 merges or 150k</td></tr>
-    <tr><td>Read helper, real-agent checks</td><td><code>{{M_HELPER}}</code></td><td>its brief</td></tr>
+    <tr><th>Role</th><th>Registry role (its model: <code>roles.py show</code>)</th><th>Reads at start</th></tr>
+    <tr><td>Coordinator</td><td><code>coordinator</code></td><td><code>AGENTS.md</code>, <code>docs/workflow/coordinator.md</code>, its log</td></tr>
+    <tr><td>Product lead</td><td><code>product</code></td><td><code>docs/workflow/product.md</code>, vision, backlog; <code>docs/PLANNING.md</code> by section</td></tr>
+    <tr><td>Pre-groomer</td><td><code>pregroomer</code></td><td><code>docs/workflow/pregroomer.md</code> + its brief</td></tr>
+    <tr><td>Architect</td><td><code>architect</code>; <code>architect</code> <code>alt.quick</code> for a design call</td><td><code>docs/workflow/architect.md</code>, the architecture</td></tr>
+    <tr><td>Plan reviewer (fresh, per pass)</td><td><code>plan-review</code></td><td><code>docs/workflow/plan-review.md</code>, the pass folder</td></tr>
+    <tr><td>Librarian</td><td><code>librarian</code>; <code>architect</code> <code>alt.quick</code> for a heavy job (rebuilding the docs vault)</td><td><code>docs/workflow/librarian.md</code></td></tr>
+    <tr><td>Executor</td><td><code>builder</code>; <code>builder</code> <code>alt.hard</code> when it needs thinking</td><td><code>docs/workflow/lane-brief.md</code>, its spec</td></tr>
+    <tr><td>Reviewer</td><td><code>reviewer</code></td><td>its brief, the diff (<code>reviewer</code> <code>alt.delta</code> for a delta review of docs or tools only)</td></tr>
+    <tr><td>Integrator (on a stop, short-lived)</td><td><code>integrator</code></td><td>its brief, <code>.work/integrator-queue.md</code>, the batch's report; retires after ~4 merges or 150k</td></tr>
+    <tr><td>Read helper, real-agent checks</td><td><code>helper</code></td><td>its brief</td></tr>
   </table>
   <p style="margin-top:12px">Doc budgets (what each session pays at its start): <code>AGENTS.md</code> 11 KB, <code>docs/HANDOVER.md</code>, <code>docs/ARCHITECTURE.md</code> and <code>docs/PLANNING.md</code> 30 KB each (<code>docs/workflow/librarian.md</code>). Each role's start reads total at most 60 KB, held by <code>tools/work/check-docs.py</code>. The product lead and the architect retire at ~140k context, before auto-compaction (~150k) cuts their wide view; the next one starts from the docs.</p>
 </section>

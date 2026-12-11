@@ -298,6 +298,43 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   `core.quotepath=off`), so git no longer quotes `docs/a — b.md` into a file no guard or lookup found. kmap and
   the vault already read with `core.quotepath=off`; new tests guard both.
 
+- **Docs name a role, never its model** (`kit-trial-fixes`): prose said `{{M_ARCH}}` where `roles.py set` never
+  reaches, so a project's docs kept the deploy's models. A model now sits only in `roles.json` (a role's `model`, or
+  its new `alt` map: `builder.alt.hard`, `architect.alt.quick`, `reviewer.alt.delta`, set as `alt.<name>=<provider/id>`
+  and printed by `show`) and in an agent's or command's `model:` line. Solo's `/builder` gets the role `build`
+  (`unless` a lane brief exists, `present()`), so `set build model=..` rewrites it. `roles.py check` reads a spawn as
+  role `<x>` (was `a <x> (`<model>`)`). Guard: `scripts/tests/test_models.py`.
+- **The coordinator never discards uncommitted work:** its agent refuses `git checkout -- <path>`,
+  `git checkout <rev> -- <path>`, `checkout .`, `restore`, `reset --hard`, `stash drop`, `stash clear` (with `rm` and
+  `clean`, `checkout -f`, `switch -f`, `read-tree`, `update-ref`), and `coordinator-core.md` says so (the
+  kit-trial's coordinator threw away 20 files).
+- **The reviewer's commit goes through the hook:** its agent refuses `--no-verify` and any prefix of it, `commit -n`,
+  `commit --amend`, `core.hooksPath`, `rebase`, `stash`, `checkout`, `restore`, `clean`, `switch -f`, `branch -f` and
+  `update-ref` (with `push`, `reset`, `worktree remove`), and a config file moved on the call (its `core.hooksPath`
+  skipped a failing hook on real git): `GIT_CONFIG*`, or `HOME`, `USERPROFILE`, `HOMEDRIVE`, `HOMEPATH`,
+  `XDG_CONFIG_HOME` set.
+- **A glob deny cannot read git's words; `.opencode/plugins/git-guard.js` does** (`kit-trial-fixes` review: `git.exe`,
+  `git -c a.b=c checkout -- x`, `reset HEAD --hard`, `commit -nm`, `--no-verif` all passed the denies). For each role
+  `roles.json` `agent.git_argv` names (coordinator: `discard`, `delete`; reviewer: `discard`, `hooks`, `history`), it
+  splits the shell call into git calls (`;`, `&&`, `|`, `( )`, `$( )`, `bash -c '...'`, a full path, `git-<command>`,
+  the escapes `` ` ``, `^`, `\`), reads joined short flags and any unique prefix of a long option, and refuses what
+  it cannot read: a `-c` key outside a short list, an unknown command (an alias), a variable where a value decides.
+  Git under another name is refused too (round 2): a variable or a `( )` as the program word before a git command's
+  word (`& $g checkout`, `. $g`, `call %g%`, bash `$g ...`), and `git` as a value (`$g='git'`, `g=git`, `Set-Alias g git`,
+  `alias g=git`, `set g=git`, `doskey g=git`).
+  The coordinator's `checkout` takes `main`, `-` or `-b <new>` only: switch branches with `git switch <branch>`. A
+  crash on a call that names git refuses it. Guard: `tools/work/tests/test_git_argv.py`.
+- **Still open (no rule reads them):** a script run from a file, `[Diagnostics.Process]::Start('git', ...)`,
+  `Start-Process @x` with `$x=@{FilePath='git'; ...}` (`Start-Process git` is refused), pwsh `-EncodedCommand`,
+  another program's own git call (`python -c "subprocess.run(['git', ...])"`, `perl -e "system('git', ...)"`, `node -e
+  "execFileSync('git', [...])"`), a copy of `git` under another name, an
+  alias already in a config file when its name is a git command's, and a git name built without the word `git`:
+  `& ('g'+'it') checkout -- x`, `iex ([char]103+'it ...')`, `& $env:G` set outside the call.
+- **`roles.py show` lists this tree's roles only** (no `build` in team, no `builder` in solo), and solo's `build`
+  budget reads its `/builder` sessions, which `role_data.py` books as `builder` (`roles.json` `spend_as`).
+- **A merge with no remote logs itself:** `integrate.py` runs `merge-log.py` and commits `docs/MERGES.md` when
+  `git remote` is empty (no `gate.py ship` runs there); `MERGES.md NOT LOGGED` stops it otherwise.
+
 ### Upgrade a project deployed with v2.3.0
 
 0. **The record, first:** `deploy.py upgrade <folder> <answers.json>` lists each kit file that differs (`DIFFERS`) or is
@@ -411,6 +448,14 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
     `tools/work/guard-debt.py`, `guards_owed.py` and `tools/work/tests/test_guard_paths.py`. Check:
     `python3 -I -m unittest discover -s tools/work/tests -p "test_*_paths.py"`, then the same with
     `-s tools/kmap/tests` and with `-s tools/vault/tests`: each ends `OK`.
+27. **Take these together** (`kit-trial-fixes`): merge `tools/work/roles.py`, `roles.json` (the `alt` maps, the
+    `build` role, the coordinator's and reviewer's `git_deny`, `word_deny`, `helper_block`), `integrate.py`,
+    `tools/work/tests/test_role_registry.py` and `test_integrate_args.py`, then `python3 -I -X utf8 tools/work/roles.py
+    gen`. Rewrite each model your docs name as its role (`roles.py show` lists them); merge `coordinator-core.md`'s
+    "Never discard uncommitted work" line and `docs/HANDOVER.md` step 7. Copy `.opencode/plugins/git-guard.js`,
+    `tools/work/git_argv.mjs` and `tools/work/tests/test_git_argv.py`; merge `roles.json`'s `git_argv`, `spend_as`
+    and the reviewer's `shell_rules`, then `roles.py gen`. Reviewer: merge the "undo it" line of
+    `docs/workflow/reviewer-brief.md`.
 
 ## v2.3.0
 

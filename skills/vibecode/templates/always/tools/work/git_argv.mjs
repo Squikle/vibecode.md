@@ -1,0 +1,339 @@
+// git_argv: which git calls a guarded role may not run, read from the words git receives, not from the command's text.
+// A glob deny (roles.json `git_deny`) misses `git.exe`, `git -c k=v`, `git  x` (two spaces), `-nm`, `--no-verif` and
+// `checkout <path>` (kit-trial-fixes review, round 1). This finds every git call in a shell command: behind `;`, `&&`,
+// `|` or `&`, in `( )` and `$( )`, in a quoted string an interpreter runs (`bash -c '...'`), spelled `git.exe`, a full
+// path or `git-<command>`; it drops the escapes pwsh, cmd and bash take (`` ` ``, `^`, `\` + newline) and redirections.
+// `refusal(command, sets)`: "" or why. Sets: `discard` (uncommitted work), `delete` (files), `hooks` (the pre-commit),
+// `history` (commits, branches). Pure, no I/O: `.opencode/plugins/git-guard.js` calls it per role (roles.json
+// `agent.git_argv`). Not read (no rule can): an alias from a config file, a script run from a file, `Start-Process`,
+// pwsh `-EncodedCommand`, another program's own git call (`python -c "subprocess.run(['git', ...])"`).
+
+const SEP = { sep: true }
+const SPACE = " \t\r"
+const BREAK = ";|&\n"
+
+// git's own commands: any other name is an alias or a plugin, so what runs cannot be read
+const KNOWN = new Set(("add am annotate apply archive bisect blame branch bundle cat-file check-attr check-ignore " +
+  "check-ref-format checkout checkout-index cherry cherry-pick clean clone commit commit-graph commit-tree config " +
+  "count-objects describe diff diff-files diff-index diff-tree difftool fetch filter-branch for-each-ref " +
+  "format-patch fsck gc grep hash-object help init log ls-files ls-remote ls-tree maintenance merge merge-base " +
+  "merge-file merge-tree mv name-rev notes pull push range-diff read-tree rebase reflog remote repack replace rerere " +
+  "reset restore rev-list rev-parse revert rm shortlog show show-branch show-ref sparse-checkout stash status " +
+  "submodule switch symbolic-ref tag update-index update-ref var verify-commit verify-tag version whatchanged " +
+  "worktree write-tree").split(" "))
+const GLOBAL_VALUE = new Set(["-C", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--attr-source"])
+const GLOBAL_FLAG = new Set(["-p", "--paginate", "-P", "--no-pager", "--bare", "--no-replace-objects", "--no-lazy-fetch",
+  "--no-optional-locks", "--no-advice", "--literal-pathspecs", "--glob-pathspecs", "--noglob-pathspecs",
+  "--icase-pathspecs", "-v", "--version", "-h", "--help", "--html-path", "--man-path", "--info-path"])
+// `-c <key>=`: these only; any other key can run a program (`core.pager`, `diff.external`) or skip a hook (`core.hooksPath`)
+const CONFIG_OK = /^(color\..*|advice\..*|core\.quotepath|core\.autocrlf|core\.safecrlf|user\.name|user\.email|init\.defaultbranch|merge\.conflictstyle|log\.date)$/
+// the subcommands whose values decide what they touch: a variable or a `( )` there cannot be read
+const RISKY = new Set(["am", "apply", "branch", "checkout", "checkout-index", "cherry-pick", "clean", "commit", "config",
+  "merge", "pull", "push", "read-tree", "rebase", "reflog", "reset", "restore", "revert", "rm", "stash", "submodule",
+  "switch", "symbolic-ref", "update-ref", "worktree"])
+// short options that take a value (the rest of the cluster or the next word), then those whose value is only attached
+const SHORT = { commit: ["mFCct", "Su"], am: ["", "SCp"], checkout: ["bB", ""], switch: ["cC", ""], branch: ["u", ""],
+  apply: ["", "pC"], merge: ["msX", "S"], pull: ["sX", "S"], tag: ["mFu", ""], revert: ["m", "S"], "cherry-pick": ["mX", "S"] }
+// a hook path set on the call, or a config file git reads instead (GIT_CONFIG_GLOBAL, _SYSTEM, a moved HOME: its
+// `.gitconfig`, XDG_CONFIG_HOME: its `git/config`; Git for Windows falls back to HOMEDRIVE+HOMEPATH, then USERPROFILE)
+const HOME_ENV = "(XDG_CONFIG_HOME|HOME|USERPROFILE|HOMEDRIVE|HOMEPATH)"
+const HOOK_TEXT = new RegExp("hookspath|core\\.hooks|GIT_CONFIG|\\.git[\\\\/]+hooks|precommit\\.py[\"']?\\s+remove|" +
+  `\\b${HOME_ENV}[}'"]?\\s*[=,]|(^|[^\${\\w])env:${HOME_ENV}\\b`, "i")
+
+export function words(text, at = 0, close = "") {
+  // [words, end]: each word {v, q (quoted), vars (a `$x` or `( )` it holds), sub (a `$(` inside double quotes),
+  // inner (the words of each `( )`), here (a heredoc's body)}; SEP between commands
+  const out = []
+  let cur = null, skip = false, i = at
+  const word = () => (cur ??= { v: "", q: false, vars: false })
+  const push = () => {
+    if (cur && !skip) out.push(cur)
+    else if (cur) skip = false
+    cur = null
+  }
+  while (i < text.length) {
+    const c = text[i], n = text[i + 1] ?? ""
+    if ((c === "\\" || c === "`") && (n === "\n" || (n === "\r" && text[i + 2] === "\n"))) {  // a line continued
+      i += n === "\r" ? 3 : 2
+      continue
+    }
+    if (c === "#" && !cur) {  // a comment: to the end of the line
+      while (i < text.length && text[i] !== "\n") i++
+      continue
+    }
+    if (c === "<" && n === "#") {  // pwsh's block comment
+      const j = text.indexOf("#>", i + 2)
+      i = j < 0 ? text.length : j + 2
+      continue
+    }
+    if (c === "@" && !cur && (n === "'" || n === '"')) {  // pwsh's here-string, literal or expanding
+      const j = text.indexOf("\n" + n + "@", i + 2)
+      const body = text.slice(i + 2, j < 0 ? text.length : j).replace(/^\r?\n/, "")
+      out.push({ v: body, q: true, vars: false, sub: n === '"' && body.includes("$(") })
+      i = j < 0 ? text.length : j + 3
+      continue
+    }
+    if (c === "<" && n === "<" && text[i + 2] !== "<") {  // a heredoc: its body is one quoted word
+      push()
+      const m = /^<<-?\s*(['"]?)([\w.-]+)\1[^\n]*\n/.exec(text.slice(i))
+      if (!m) { i += 2; continue }
+      const start = i + m[0].length, end = new RegExp(`^\\s*${m[2]}\\s*$`, "m").exec(text.slice(start))
+      const body = text.slice(start, end ? start + end.index : text.length)
+      out.push({ v: body, q: true, vars: false, here: true, sub: !m[1] && body.includes("$(") })
+      i = end ? start + end.index + end[0].length : text.length
+      continue
+    }
+    if (c === ">" || c === "<" || (c === "&" && n === ">")) {  // a redirection and its target are not git's words
+      if (cur && /^[\d*]*$/.test(cur.v) && !cur.q) cur = null
+      push()
+      while (/[<>&]/.test(text[i] ?? "")) i++
+      if (/[\d-]/.test(text[i] ?? "") && /&$/.test(text.slice(0, i))) { while (/[\d-]/.test(text[i] ?? "")) i++; continue }
+      skip = true
+      while (SPACE.includes(text[i] ?? "x")) i++
+      continue
+    }
+    if (c === "'") {
+      const j = text.indexOf("'", i + 1)
+      word().q = true
+      cur.v += text.slice(i + 1, j < 0 ? text.length : j)
+      i = j < 0 ? text.length : j + 1
+      continue
+    }
+    if (c === '"') {
+      word().q = true
+      let j = i + 1
+      for (; j < text.length && text[j] !== '"'; j++) {
+        if ((text[j] === "\\" || text[j] === "`") && text[j + 1] === '"') j++
+        else if (text[j] === "`") continue  // pwsh's escape inside double quotes
+        if (text[j] === "$" && /[\w{(]/.test(text[j + 1] ?? "")) cur.vars = true
+        if (text[j] === "$" && text[j + 1] === "(") cur.sub = true
+        cur.v += text[j]
+      }
+      i = j + 1
+      continue
+    }
+    if (c === "(") {  // `( )`, `$( )`, `@( )`: its own words; the word holding it cannot be read
+      const [inner, end] = words(text, i + 1, ")")
+      word().vars = true
+      ;(cur.inner ??= []).push(inner)
+      cur.v += "( )"
+      i = end
+      continue
+    }
+    if (c === ")" && close === ")") {
+      push()
+      return [out, i + 1]
+    }
+    if (SPACE.includes(c) || c === "{" || c === "}" || c === ")") { push(); i++; continue }
+    if (BREAK.includes(c)) { push(); out.push(SEP); i++; continue }
+    if (c === "`" || c === "^") { i++; continue }  // pwsh's and cmd's escape: `check`out` runs checkout
+    if ((c === "$" && /[\w{]/.test(n)) || (c === "@" && !cur && /[A-Za-z_]/.test(n))) word().vars = true
+    word().v += c
+    i++
+  }
+  push()
+  return [out, i]
+}
+
+const flat = (v) => String(v).replace(/\\/g, "")  // bash's `g\it` is `git`; a Windows path is read before this
+
+const base = (v) => String(v).split(/[\\/]/).pop().toLowerCase().replace(/\.(exe|cmd|bat|com)$/, "")
+const SHELLS = /^((ba|z|da|k)?sh|pwsh|powershell|cmd)$/  // a heredoc to one of these runs
+
+function gitName(v) {  // "" for git itself, the command for `git-<command>`, null for any other program
+  const b = base(v)
+  if (b === "git" || flat(v).toLowerCase() === "git") return ""
+  return b.startsWith("git-") && KNOWN.has(b.slice(4)) ? b.slice(4) : null
+}
+
+const isMsg = (w) => !!w && w !== SEP && (/^-[A-Za-z]*[mF]$/.test(flat(w.v)) || /^--(me|fi)/.test(flat(w.v)))
+
+// git under another name (kit-trial-fixes review, round 2): a word that runs the next one, a command that names a value
+const RUNNER = new Set([".", "call", "exec", "command", "builtin", "env", "nohup", "time", "sudo", "start"])
+const SETTER = /^(set|setx|export|declare|typeset|local|readonly|alias|doskey|set-alias|sal|new-alias|nal|set-variable|sv|new-variable|nv|set-item|si|new-item|ni)$/
+const namesGit = (v) => gitName(v) !== null || gitName(String(v).trim().split(/\s+/)[0]) !== null
+const isVar = (w) => w.vars || /%[^%\s]+%|![\w]+!/.test(w.v)  // pwsh's and bash's `$g`, a `( )`, cmd's `%g%`
+const GIVEN = "git given a new name (a variable, an alias): write `git` out where it runs"
+
+function program(seg) {
+  // [the words from the program word on, why]: runners and assignments before it dropped; why when git is held
+  // as a value (`$g='git'`, `g=git`, `Set-Alias g git`, `set g=git`) or the program is a variable or a `( )`
+  let s = seg
+  for (;;) {
+    const w = s[0]
+    if (!w) return [s, ""]
+    const pw = /^\$[\w:{}]+\s*[-+*/]?=/.exec(w.v)  // pwsh's `$g=<value>` in one word
+    const sep = /^\$[\w:{}]+$/.test(w.v) && s[1] && /^[-+*/]?=/.exec(s[1].v)  // `$g = <value>`
+    if (pw || sep) {
+      const rest = sep ? s[1].v.slice(sep[0].length) : w.v.slice(pw[0].length)
+      const head = sep ? (rest ? { ...s[1], v: rest } : s[2]) : { ...w, v: rest, vars: /\$[\w{]|\( \)/.test(rest) }
+      if (!head) return [[], ""]
+      if (head.q) return [[], namesGit(head.v) ? GIVEN : ""]  // a string: a value
+      if (head.vars) return [[], ""]  // an expression: its `( )` calls are read on their own
+      s = [head, ...s.slice(sep ? (rest ? 2 : 3) : 1)]  // `$h = git rev-parse HEAD` runs git
+      continue
+    }
+    const v = flat(w.v)
+    const bash = /^[A-Za-z_]\w*\+?=/.exec(v)  // bash's `g=git` or `X=1 git ...`
+    if (bash) {
+      if (namesGit(v.slice(bash[0].length))) return [[], GIVEN]
+      s = s.slice(1)
+      continue
+    }
+    if (!w.q && RUNNER.has(v.toLowerCase())) { s = s.slice(1); continue }
+    break
+  }
+  const name = flat(s[0].v).toLowerCase()
+  if (SETTER.test(name)) {
+    const given = s.slice(1).some((w) => namesGit(w.v.includes("=") ? w.v.slice(w.v.indexOf("=") + 1) : w.v))
+    return [s, given ? GIVEN : ""]
+  }
+  const n = s[1] ? flat(s[1].v) : ""
+  const gitNext = KNOWN.has(n.toLowerCase()) || n === "-c" || GLOBAL_VALUE.has(n.split("=")[0]) || GLOBAL_FLAG.has(n)
+  if (isVar(s[0]) && s[1] && (gitNext || isVar(s[1]))) return [s, GIVEN]
+  return [s, ""]
+}
+
+export function calls(text, depth = 0, ws = words(text)[0]) {
+  // every git call in the command: [first word after git, ...] (a `git-<command>` gives its command first);
+  // a call git runs under another name is an empty one with `why`
+  const out = []
+  let seg = []
+  const flush = () => {
+    const [s, why] = program(seg)
+    if (why) out.push(Object.assign([], { why }))
+    seg = s
+    const k = seg.findIndex((w) => gitName(w.v) !== null)
+    if (k >= 0) {
+      const dashed = gitName(seg[k].v)
+      out.push([...(dashed ? [{ v: dashed }] : []), ...seg.slice(k + 1)])
+    }
+    seg = []
+  }
+  for (let i = 0; i < ws.length; i++) {
+    const w = ws[i]
+    if (w === SEP) { flush(); continue }
+    for (const inner of w.inner ?? []) out.push(...calls("", depth + 1, inner))
+    const data = w.here ? !SHELLS.test(base(seg[0]?.v ?? "")) : isMsg(ws[i - 1])  // a message, a heredoc to git or cat
+    if (depth < 4 && w.q && (w.sub || (/\s/.test(w.v) && !data))) out.push(...calls(w.v, depth + 1))
+    seg.push(w)
+  }
+  flush()
+  return out
+}
+
+function shape(sub, args) {
+  // {short, long, pos, dd}: short flags as typed in any cluster, long names (before `=`), positionals, a `--`
+  const [valued, attached] = SHORT[sub] ?? ["", ""]
+  const s = { short: new Set(), long: [], pos: [], dd: false }
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i]
+    if (s.dd) { s.pos.push(a); continue }
+    if (a === "--") { s.dd = true; continue }
+    if (a.startsWith("--")) { s.long.push(a.split("=")[0]); continue }
+    if (!a.startsWith("-") || a === "-") { s.pos.push(a); continue }
+    for (let k = 1; k < a.length; k++) {
+      s.short.add(a[k])
+      if (attached.includes(a[k])) break
+      if (valued.includes(a[k])) { if (k === a.length - 1) i++; break }
+    }
+  }
+  return s
+}
+
+// a long option as git reads it: any unique prefix (`--no-verif`), so a typed prefix of `name`, at least `min` long
+const has = (s, name, min = 3) => s.long.some((l) => l.length >= min && name.startsWith(l))
+const anyShort = (s, chars) => [...chars].some((c) => s.short.has(c))
+
+const RULES = {
+  discard(sub, s) {
+    if (sub === "clean") return "`clean` deletes untracked files"
+    if (sub === "restore") return "`restore` discards uncommitted work"
+    if (["read-tree", "checkout-index", "update-ref", "filter-branch", "replace"].includes(sub)) return `\`${sub}\` overwrites files or refs`
+    if (sub === "checkout") {
+      if (s.dd) return "`checkout -- <path>` discards a file's uncommitted work"
+      if (anyShort(s, "fpBm") || ["--force", "--patch", "--ours", "--theirs", "--merge", "--conflict", "--overlay",
+        "--no-overlay", "--pathspec-from-file"].some((n) => has(s, n))) return "this `checkout` overwrites uncommitted work"
+      if ((s.short.has("b") || has(s, "--detach") || has(s, "--orphan")) && s.pos.length <= 1) return ""
+      if (s.pos.length === 1 && ["main", "master", "-"].includes(s.pos[0])) return ""
+      return "`checkout <name>` discards a file's work when <name> is a path: use `git switch <branch>` or `checkout -b`"
+    }
+    if (sub === "switch" && (anyShort(s, "fC") || ["--force", "--discard-changes", "--force-create"].some((n) => has(s, n))))
+      return "`switch -f`, `--discard-changes` or `-C` drops uncommitted work or a branch's commits"
+    if (sub === "reset" && ["--hard", "--merge", "--keep"].some((n) => has(s, n))) return "`reset --hard`, `--merge` or `--keep` overwrites files"
+    if (sub === "stash" && !["list", "show"].includes(s.pos[0])) return "`stash` takes work out of the tree (the stash is shared with every worktree)"
+    if (sub === "apply" && (s.short.has("R") || has(s, "--reverse", 5))) return "`apply -R` reverts uncommitted work"
+    if (sub === "worktree" && s.pos[0] === "remove" && (s.short.has("f") || has(s, "--force"))) return "`worktree remove --force` deletes a dirty tree"
+    if (sub === "branch" && (anyShort(s, "DfMC") || has(s, "--force"))) return "`branch -f`, `-D`, `-M` or `-C` moves or drops a branch's commits"
+    if (sub === "symbolic-ref" && (s.pos.length > 1 || s.short.has("d") || has(s, "--delete"))) return "`symbolic-ref` rewrites a ref"
+    if (sub === "reflog" && ["expire", "delete"].includes(s.pos[0])) return "`reflog expire` drops the way back"
+    if (sub === "submodule" && (["foreach", "deinit"].includes(s.pos[0]) || s.short.has("f") || has(s, "--force"))) return "this `submodule` call runs a command or discards work"
+    return ""
+  },
+  delete(sub) {
+    return sub === "rm" ? "`rm` deletes a tracked file" : ""
+  },
+  hooks(sub, s) {
+    if (["commit", "am"].includes(sub) && s.short.has("n")) return `\`${sub} -n\` skips the pre-commit hook`
+    if (["commit", "am", "merge", "pull", "push", "cherry-pick", "revert", "rebase"].includes(sub) && has(s, "--no-verify", 6))
+      return "`--no-verify` (or a prefix of it) skips the pre-commit hook"
+    return ""
+  },
+  history(sub, s) {
+    if (["push", "rebase", "reset", "filter-branch", "replace", "update-ref"].includes(sub)) return `\`${sub}\` rewrites or publishes history`
+    if (sub === "commit" && has(s, "--amend", 4)) return "`commit --amend` rewrites a commit"
+    if (sub === "worktree" && s.pos[0] === "remove") return "`worktree remove` removes a tree"
+    return ""
+  },
+}
+
+function configWrites(s) {  // `git config` that changes a value: an alias or a hook path set there hides what runs
+  const verb = s.pos[0]
+  if (["set", "unset", "edit", "rename-section", "remove-section", "replace-all"].includes(verb)) return true
+  if (["get", "list"].includes(verb)) return false
+  return s.short.has("e") || ["--unset", "--unset-all", "--add", "--replace-all", "--edit", "--rename-section",
+    "--remove-section"].some((n) => has(s, n, 4)) || s.pos.length > 1
+}
+
+function check(argv, sets) {  // why this one call is refused, or ""
+  if (argv.why) return argv.why
+  const raw = argv.map((w) => flat(w.v))
+  let i = 0
+  for (; i < raw.length && raw[i].startsWith("-"); i++) {
+    const [name, ...rest] = raw[i].split("=")
+    const value = rest.length ? rest.join("=") : null
+    if (name === "-c" || name === "--config-env") {
+      const key = (value ?? raw[++i] ?? "").split("=")[0].toLowerCase()
+      if (!CONFIG_OK.test(key)) return `\`git -c ${key}\`: a config set on the call can run a program or skip a hook`
+    } else if (GLOBAL_VALUE.has(name)) {
+      if (value === null) i++
+    } else if (name === "--exec-path" || name === "--list-cmds") {
+      if (value !== null) return `\`git ${name}=\` runs git from another folder`
+    } else if (!GLOBAL_FLAG.has(name)) return `\`git ${raw[i]}\`: an option before the command this check cannot read`
+  }
+  if (i >= raw.length) return ""
+  const sub = raw[i].toLowerCase()  // Windows finds `git-CHECKOUT.exe` too
+  if (argv[i].vars) return "the git command is a variable: write it out"
+  if (!KNOWN.has(sub)) return `\`git ${raw[i]}\` is not a git command (an alias hides what runs): write the command out`
+  if (RISKY.has(sub) && argv.slice(i + 1).some((w, k) => w.vars && !isMsg(argv[i + k]) && !/^--(me|fi)/.test(flat(w.v))))
+    return `\`git ${sub}\` with a variable or a \`( )\`: write the value out, this check cannot read it`
+  const s = shape(sub, raw.slice(i + 1))
+  if (sub === "config" && configWrites(s)) return "`git config` that writes: an alias or a hook path set there hides what runs"
+  for (const set of sets) {
+    const why = RULES[set]?.(sub, s)
+    if (why) return why
+  }
+  return ""
+}
+
+export function refusal(command, sets) {
+  // "" when every git call in `command` passes `sets`; else `git-guard: <why>`
+  const text = String(command ?? "")
+  if (!/git/i.test(text.replace(/[`^\\'"]/g, ""))) return ""
+  if (sets.includes("hooks") && HOOK_TEXT.test(text)) return "git-guard: the pre-commit hook stays on: no hooksPath, no GIT_CONFIG* variable, no HOME, USERPROFILE or XDG_CONFIG_HOME set, no edit under .git/hooks, no `precommit.py remove`"
+  for (const argv of calls(text)) {
+    const why = check(argv, sets)
+    if (why) return `git-guard: ${why}.`
+  }
+  return ""
+}
