@@ -10,7 +10,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-spec = importlib.util.spec_from_file_location("watchdog", Path(__file__).resolve().parents[1] / "watchdog.py")
+import kit_tree
+
+spec = importlib.util.spec_from_file_location("watchdog", kit_tree.WORK / "watchdog.py")
 watchdog = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(watchdog)
 

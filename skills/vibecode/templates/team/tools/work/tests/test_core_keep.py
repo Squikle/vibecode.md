@@ -12,7 +12,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-WORK = Path(__file__).resolve().parents[1]
+import kit_tree
+
+WORK = kit_tree.WORK
 PLUGIN = WORK.parents[1] / ".opencode" / "plugins" / "core-keep.js"
 sys.path.insert(0, str(WORK))
 import core_state  # noqa: E402
