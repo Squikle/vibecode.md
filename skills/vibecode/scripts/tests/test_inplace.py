@@ -17,10 +17,11 @@ TESTS = Path(__file__).resolve().parents[2] / "templates" / "team" / "tools" / "
 sys.path.insert(0, str(TESTS))
 import kit_tree  # noqa: E402
 
-# An allowlist, not a list of climbs: a bare `__file__`/`__spec__` (the test's own location; `restart_oc.__file__` is
-# another module's) may stand only in ALLOWED, which puts the test's own folder on `sys.path`. Any other line naming
-# them fails, climb or not. Not seen: a route that names neither (`sys.path[0]`, `inspect.getfile`).
-BARE = re.compile(r"(?<![\w.])__(?:file|spec)__")
+# An allowlist, not a list of climbs: a bare `__file__`/`__spec__`/`__loader__`/`__cached__` (the test's own location;
+# `restart_oc.__file__` is another module's) may stand only in ALLOWED, which puts the test's own folder on `sys.path`.
+# Any other line naming them fails, climb or not. Not seen: a route that names none bare (`sys.path[0]`,
+# `inspect.getfile`, `sys.modules[__name__].__file__`).
+BARE = re.compile(r"(?<![\w.])__(?:file|spec|loader|cached)__")
 ALLOWED = "sys.path.insert(0, str(Path(__file__).resolve().parent))"
 
 
@@ -36,9 +37,14 @@ CLIMBS = ['Path(__file__).resolve().parents[1]', 'Path(__file__).resolve().paren
           # the 12 the kit-inplace-guard review found past a list of climbs
           'Path(__file__).resolve().parent\nWORK = HERE.parent', 'Path(__file__).resolve().parents\nWORK = P[1]',
           'dirname(dirname(abspath(__file__)))', 'p.dirname(p.dirname(__file__))',
-          'Path(__file__).parent.resolve().parent', 'Path(__file__).parent / ".."', 'Path(__file__).parent.joinpath("..")',
-          'os.path.join(os.path.dirname(__file__), os.pardir)', 'Path(__file__ ).parents[1]',
-          '(Path(__file__)\n        .resolve()\n        .parents[1])', 'Path(__spec__.origin).parents[1]', 'up(__file__, 2)']
+          'Path(__file__).parent.resolve().parent', 'Path(__file__).parent / ".."',
+          'Path(__file__).parent.joinpath("..")', 'os.path.join(os.path.dirname(__file__), os.pardir)',
+          'Path(__file__ ).parents[1]', '(Path(__file__)\n        .resolve()\n        .parents[1])',
+          'Path(__spec__.origin).parents[1]', 'up(__file__, 2)',
+          # the location's other names (round 2's review)
+          'Path(__loader__.path).parents[1]', 'Path(__cached__).parents[2]']
+NEAR = ['sys.path.insert(0, str(Path(__file__).resolve().parents[1]))',  # ALLOWED's near misses: only its exact text
+        'sys.path.insert(0, str(Path(__file__).parent.parent))', ALLOWED + '; WORK = Path(__file__).parents[1]']
 STAYS = [ALLOWED, 'restart_oc.__file__', 'kit_tree.WORK / "flow.py"', 'kit_tree.WORK']
 
 
@@ -61,6 +67,9 @@ class InPlace(unittest.TestCase):
         for line in CLIMBS:
             with self.subTest(climbs=line):
                 self.assertTrue(own(f"WORK = {line}\n"))
+        for line in NEAR:
+            with self.subTest(near=line):
+                self.assertTrue(own(f"    {line}\n"))
         for line in STAYS:
             with self.subTest(stays=line):
                 self.assertEqual(own(f"    {line}\n"), [])
