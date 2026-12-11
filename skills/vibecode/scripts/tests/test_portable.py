@@ -33,7 +33,7 @@ ALLOWED = {
     # +1: restart-oc's child per OS
     "docs/archive/optimizations-log.md": 9,
     "S/scripts/tests/test_opencode_load.py": 1,  # USERPROFILE beside HOME: the temp home on every OS
-    "S/scripts/tests/test_deployed_suites.py": 1,  # USERPROFILE beside HOME: the deployed suites' temp home
+    "S/scripts/tests/test_deployed_suites.py": 2,  # USERPROFILE beside HOME (temp home); a suite in its own session
     "S/scripts/tests/test_first_message.py": 21,  # the delete commands the coordinator refuses or runs, both shells
     "S/scripts/tests/enide-denies.json": 10,  # EnIde's agents' denies: both shells' deletes, python.exe
     "README.md": 7,  # +2: Install's Windows lines (the pwsh heading, its Test-Path), beside the macOS ones; +1: /digest's time windows
@@ -41,7 +41,7 @@ ALLOWED = {
     "S/scripts/kit_install.py": 5,  # +4: real_home() reads the profile from the OS (Windows' shell32, else pwd), lesson 677
     "S/scripts/tests/test_upgrade.py": 1,  # a fake home for owner_profile.py sync: USERPROFILE beside HOME
     "S/scripts/tests/test_deploy.py": 2,  # real_home() ignores HOME and USERPROFILE: a test sets both
-    "S/scripts/trial.py": 5,  # the trial's temp home sets USERPROFILE; a turn's tree kill (taskkill); npm's opencode.cmd
+    "S/scripts/trial.py": 6,  # temp home's USERPROFILE; a turn's kill (taskkill, its own session); npm's opencode.cmd
     "S/SKILL.md": 2,
     "T/always/AGENTS.md": 2,
     "T/always/dot-opencode/agents/architect.md": 24,

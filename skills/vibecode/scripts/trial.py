@@ -43,6 +43,7 @@ import io
 import json
 import os
 import shutil
+import signal
 import sqlite3
 import subprocess
 import tarfile
@@ -306,7 +307,7 @@ class Real:
         cmd = [self.cli, "run", "--standalone", "--auto", "--format", "json", "-m", self.model]
         cmd += (["--agent", agent] if agent else []) + (["-s", session] if session else []) + [message]
         p = subprocess.Popen(cmd, cwd=self.proj, env=self.env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                             text=True, encoding="utf-8", errors="replace")
+                             text=True, encoding="utf-8", errors="replace", start_new_session=True)  # for kill
         out, why = [], {}
         reader = threading.Thread(target=lambda: out.append(p.stdout.read()), daemon=True)
         reader.start()
@@ -320,11 +321,15 @@ class Real:
 
 
 def kill(p):
-    """The turn's process and its children (only processes this script started)."""
+    """A `Popen` started in its own session, and its children (only processes this script started): its process tree,
+    else its process group."""
     if os.name == "nt":
         subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True)
     else:
-        p.kill()
+        try:
+            os.killpg(p.pid, signal.SIGKILL)  # its own group: the session start made it the leader
+        except ProcessLookupError:  # no such group: not started in its own session
+            p.kill()
 
 
 def opencode_exe(given):
