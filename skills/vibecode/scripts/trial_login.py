@@ -28,7 +28,7 @@ COMPAT_OFF = ("OPENCODE_DISABLE_CLAUDE_CODE_PROMPT", "OPENCODE_DISABLE_CLAUDE_CO
 def login_env(env, model, claude_dir):
     """`claude-agent/*` (a subscription) reads the owner's Claude Code login from `claude_dir` (`CLAUDE_CONFIG_DIR`);
     OpenCode's Claude Code compatibility is off, so the owner's own skills and CLAUDE.md never reach the trial. This
-    route never takes an API key: no fallback to one (Misha, 2026-12-09)."""
+    route never takes an API key: no fallback to one (the owner, 2026-12-09)."""
     if model.split("/")[0] != "claude-agent":
         return env
     env = dict(env, CLAUDE_CONFIG_DIR=str(claude_dir), **{k: "1" for k in COMPAT_OFF})
