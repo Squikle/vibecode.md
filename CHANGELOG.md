@@ -475,6 +475,10 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
     `limits.jsx` panel. Check: `python3 -I -X utf8 tools/work/roles.py provider` prints `roles: builders on opencode`
     (nothing switched). A Gemini builder lane runs in fresh conversations of 20 steps, carried by
     `.bt/lane/handoff-<n>.md` (`provider.PROFILES` `compact`; agy has no headless compaction key).
+29. Team: copy `tools/work/tests/kit_tree.py` again (in the kit's tree it now sweeps the `kit-team-*` temp copies a
+    killed run left, once older than 6 h; in a project it changes nothing). Check:
+    `python3 -I -c "import sys; sys.path.insert(0, 'tools/work/tests'); import kit_tree; print(kit_tree.STALE_S)"`
+    prints `21600`.
 
 ## v2.3.0
 
