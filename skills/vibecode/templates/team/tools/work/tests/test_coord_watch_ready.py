@@ -309,7 +309,8 @@ class Ready(unittest.TestCase):
                 con = sqlite3.connect(db)
                 con.execute("create table job (id text, session_id text, kind text, status text, time_created integer)")
                 if job:
-                    con.execute("insert into job values ('sh_1', ?, 'shell', 'running', ?)", (sid, (NOW - job * 60) * 1000))
+                    con.execute("insert into job values ('sh_1', ?, 'shell', 'running', ?)",
+                                (sid, (NOW - job * 60) * 1000))
                 con.commit()
                 con.close()
                 kids = [(sid, kid[0], (NOW - 60) * 1000, kid[1], "succeeded")] if kid else []
