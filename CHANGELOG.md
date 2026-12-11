@@ -151,6 +151,17 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   and the Preview rule point at it). A new row's number comes from `order.py reserve` (the product
   lead's step 4). The designer's look spec opens with an identity line, tables per control and per motion, and the
   owner picks between A and B.
+- **Providers.** `roles.py provider [<cli> [<model>]]` (`tools/work/provider.py`) switches the builders to another
+  provider's own CLI with one setting: per role a model for each provider, and per model a profile (step budget,
+  brief cap, compaction, effort, measured quota cost). `tools/work/ext_lane.py` (team) runs such a lane: the CLI's deny
+  policy (also no `git config`, `git tag`, `git branch -d|-D|-f|-m|-M` or `npm install`), a commit from the lane's
+  `.bt/lane/commit.txt`, `LANE FAILED <id> wrote outside` when the lane or its gate wrote outside its worktree (an
+  install's marker included; another committer's commit is a `note:`, `--accept-outside "<why>"` finishes a lane
+  another session's write failed), the gate, and `.work/<id>/` (report with the usage drop or why it went unread,
+  `cost.json`, the transcript). A profile's effort on an id with an effort suffix swaps the suffix. `agy`
+  (Antigravity CLI) is the first adapter; an adapter runs the provider's own CLI, never a model proxy unless the
+  provider allows it. The pacer gains `pacer.py limits` and a sidebar panel (Claude and Google windows); the digest
+  gains a builders section split by provider.
 
 ### Changed or broken
 
@@ -456,6 +467,14 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
     `tools/work/git_argv.mjs` and `tools/work/tests/test_git_argv.py`; merge `roles.json`'s `git_argv`, `spend_as`
     and the reviewer's `shell_rules`, then `roles.py gen`. Reviewer: merge the "undo it" line of
     `docs/workflow/reviewer-brief.md`.
+28. **Providers:** `upgrade --apply` adds `tools/work/provider.py` and its test, and (team) `tools/work/ext_lane.py`
+    and its test. Merge `tools/work/roles.py` (the `provider` verb), `tools/work/roles.json` (a builder's `models`
+    map), `tools/work/digest.py`, `digest_data.py` and their test, `.opencode/commands/digest.md`, the
+    `.playwright-mcp/` line of `.gitignore` (OpenCode's Playwright MCP logs, which fail a lane's detector), and the Spawning
+    and Telemetry lines of `docs/workflow/tools.md`. `deploy.py --global --force` brings the pacer's `limits` and its
+    `limits.jsx` panel. Check: `python3 -I -X utf8 tools/work/roles.py provider` prints `roles: builders on opencode`
+    (nothing switched). A Gemini builder lane runs in fresh conversations of 20 steps, carried by
+    `.bt/lane/handoff-<n>.md` (`provider.PROFILES` `compact`; agy has no headless compaction key).
 
 ## v2.3.0
 

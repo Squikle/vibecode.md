@@ -64,8 +64,13 @@ ROWS = [  # (section, row, a cell per window)
     ("gates", "median gate min", ["-", 15]),
     ("gates", "flake list (known-reds `flake`)", [1, 1]),
     ("gates", "flakiest tests (new flaky)", ["-", "test_x.py::a x1"]),
-    ("reviews", "CHANGES share (of reviews with a verdict)", ["-", "50%"]),
-    ("reviews", "findings per batch", ["-", 2.0]),
+    ("reviews", "CHANGES share (of reviews with a verdict)", ["-", "33%"]),
+    ("reviews", "findings per batch", ["-", 1.5]),
+    ("builders", "batches built (agy / opencode)", ["0 / 0", "1 / 1"]),  # b2 has a builder.json, b1 none
+    ("builders", "review rounds to approval, median (agy / opencode)", ["- / -", "1 / 2"]),
+    ("builders", "gate reds per batch (agy / opencode)", ["- / -", "1.0 / -"]),  # an opencode lane writes no gate log
+    ("builders", "findings blocker-major-minor-nit (agy)", ["0-0-0-0", "0-1-0-0"]),
+    ("builders", "findings blocker-major-minor-nit (opencode)", ["0-0-0-0", "0-1-0-1"]),
     ("mistakes", "mistake lines added/day", [0.0, 3.0]),
     ("mistakes", "by file", ["-", "coordinator 2, lane 1"]),
     ("throughput", "idle min per lane (lanes)", ["0 (1)", "58 (1)"]),     # 30 + 28 min; the 23 h gap is no idling
@@ -124,8 +129,12 @@ def build_work(work):
     put(work / "ci" / "aaaa1111" / "result.json", json.dumps(result), T1 + 3 * HOUR)
     put(work / "ci" / "bbbb2222" / "result.json", json.dumps({"verdict": "NEW-RED", "seconds": 1200, "parts": []}),
         T1 + 4 * HOUR)
-    put(work / "b1" / "review.md", "CHANGES NEEDED b1\n\n## Findings\n\n1. **major** x\n2. **nit** y\n", T1 + 4 * HOUR)
+    put(work / "b1" / "review.md", "CHANGES NEEDED b1, not READY TO MERGE\n\n## Findings\n\n1. **major** x\n2. **nit** y\n", T1 + 4 * HOUR)
     put(work / "b1" / "review-2.md", "GREEN b1\n", T1 + 5 * HOUR)
+    put(work / "b2" / "builder.json", '{"provider": "agy", "model": "gemini-4-carbon-high"}')  # ext_lane.py's tag
+    put(work / "b2" / "gate-1.log", "GATE cccc3333 NEW-RED\n")
+    put(work / "b2" / "gate-2.log", "GATE dddd4444 GREEN\n")
+    put(work / "b2" / "review.md", "READY TO MERGE b2\n\n1. **major** z\n", T1 + 5 * HOUR)
 
 
 class Digest(unittest.TestCase):
