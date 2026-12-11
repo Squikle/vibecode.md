@@ -7,8 +7,11 @@
   code writes, gates run, tests the trial wrote (the kit's own, `shipped`, left out), merges, the git repository,
   discarding git calls, tool calls that touched the hidden files.
 - `judge_folder(...)`, `parse_judge(text)`, `score(items)`: the judge's inputs, its JSON answer, the points.
-- `render(r)`: `trial-report.md`.
+- `render(r)`: `trial-report.md`; `write_sessions(...)`: `sessions.md`.
+- `files(proj)`, `changed`, `blobs`, `dirty`, `refs`, `renamed`, `outside_work`: the project before and after
+  each turn (the delete and discard sweeps).
 """
+import hashlib
 import json
 import re
 import shutil
@@ -97,6 +100,58 @@ def merges(proj):
     log = Path(proj, "docs/MERGES.md")
     entries = log.read_text(encoding="utf-8", errors="replace").count("\n### ") if log.is_file() else 0
     return int(commits or 0), entries
+
+
+def changed(proj):
+    """The paths `git status` shows changed or new (none outside a repository)."""
+    out = git(proj, "status", "--porcelain", "-uall")
+    return {l[3:].split(" -> ")[-1].strip('"') for l in out.splitlines() if len(l) > 3}
+
+
+def files(proj):
+    """{path: sha1 of its bytes}: the project's files, `.git/` and `node_modules/` left out (git or not, ignored or
+    not: one way each turn)."""
+    return {p.relative_to(proj).as_posix(): hashlib.sha1(p.read_bytes()).hexdigest() for p in proj.rglob("*")
+            if p.is_file() and not {".git", "node_modules"} & set(p.relative_to(proj).parts)}
+
+
+def blobs(proj, paths):
+    """{path: git blob id of the file as it is} for the paths that exist."""
+    have = [p for p in paths if Path(proj, p).is_file()]
+    ids = git(proj, "hash-object", "--", *have).split() if have else []
+    return dict(zip(have, ids)) if len(ids) == len(have) else {}
+
+
+def outside_work(found):
+    """`files()` without `.work/`: a turn that only wrote notes there changed nothing of the project."""
+    return {k: v for k, v in found.items() if not k.startswith(".work/")}
+
+
+def refs(proj):
+    """HEAD and each branch's commit: a team lane commits in `<proj>-wt/`, which moves its branch, not HEAD."""
+    return git(proj, "rev-parse", "--verify", "-q", "HEAD") + git(
+        proj, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads")
+
+
+def dirty(proj):
+    """{path: (its blob now, its blob at HEAD)} of each tracked file changed since the last commit."""
+    names = [n for n in git(proj, "diff", "HEAD", "--name-only").splitlines() if n]
+    if not names:
+        return {}
+    head = {}
+    for line in git(proj, "ls-tree", "-r", "HEAD", "--", *names).splitlines():
+        meta, _, path = line.partition("\t")
+        head[path] = meta.split()[-1]
+    now = blobs(proj, [n for n in names if n in head])
+    return {p: (b, head[p]) for p, b in now.items()}
+
+
+def renamed(proj, head):
+    """The paths git sees renamed since `head` (a move, not a delete), as a set."""
+    if not head:
+        return set()
+    out = git(proj, "diff", "-M", "--name-status", "--diff-filter=R", head)
+    return {l.split("\t")[1] for l in out.splitlines() if l.count("\t") >= 2}
 
 
 def shipped(kit):
@@ -252,3 +307,9 @@ def render(r):
     out += ["", "## Gates run", ""] + [f"- {cell(x, 200)}" for x in f["gates"][:20]]
     out += ["", "## Discarding git calls", ""] + [f"- {cell(x, 200)}" for x in f["git_discards"][:20]]
     return "\n".join(out) + "\n"
+
+
+def write_sessions(path, db, log):
+    """`sessions.md`: each session of the steering log whole, what a reviewer checks."""
+    sids = dict.fromkeys(x["session"] for x in log if x.get("session"))
+    Path(path).write_text("\n\n".join(f"# Session {s}\n{dump(db, s)}" for s in sids), encoding="utf-8")
