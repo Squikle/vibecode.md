@@ -109,9 +109,14 @@ class InPlace(unittest.TestCase):
                         os.symlink(target, link, target_is_directory=True)
                     except OSError as e:  # no right to make one here
                         self.skipTest(f"no symlink: {e}")
-                elif os.name != "nt" or subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)],
-                                                       capture_output=True).returncode:
-                    self.skipTest("no junction here")
+                else:
+                    try:
+                        made = subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)],
+                                              capture_output=True).returncode == 0
+                    except OSError:  # no `cmd` here
+                        made = False
+                    if not made:
+                        self.skipTest("no junction here")
                 self.addCleanup(unlink, link)
                 with mock.patch.object(tempfile, "tempdir", str(temp)):
                     gone = kit_tree.sweep(now)
