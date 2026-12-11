@@ -4,6 +4,7 @@ em dash in its path is one real path to `lk look` (`lk.tracked`), `lk test` (a b
 path (`"docs/a \\342\\200\\224 b.md"`), so it was no file of the project."""
 import contextlib
 import io
+import os
 import shutil
 import subprocess
 import sys
@@ -65,6 +66,29 @@ class Paths(unittest.TestCase):
         with self.subTest("merge conflict"):
             self.assertEqual(lk_ci.merge_state(self.repo, sha, lk),
                              f"MERGE docs-only conflict with main: {', '.join(sorted(NAMES))}")
+
+    def test_a_conflict_path_git_would_c_quote_comes_back_whole(self):
+        """A `"`, a `\\` or a tab: `core.quotepath=off` still quotes it, only `-z` keeps it whole. No file system
+        holds all three, so the commits are built in an index of their own, never checked out (`protectNTFS` off for
+        that index alone: git refuses such a path there by default where the file system would)."""
+        odd = 'docs/say "hi"\\ a\tb.md'
+        index = Path(tempfile.mkdtemp()) / "index"
+        self.addCleanup(shutil.rmtree, index.parent, True)
+
+        def commit(parent, text):
+            env = {**os.environ, "GIT_INDEX_FILE": str(index)}
+            run = lambda *a, inp=None: subprocess.run(["git", *a], cwd=self.repo, input=inp, env=env,
+                                                      capture_output=True, check=True).stdout.decode().strip()
+            run("read-tree", parent)
+            blob = run("hash-object", "-w", "--stdin", inp=text.encode())
+            run("-c", "core.protectNTFS=false", "update-index", "--add", "-z", "--index-info",
+                inp=f"100644 {blob}\t{odd}\0".encode())
+            return self.git("commit-tree", run("write-tree"), "-p", parent, "-m", text)
+
+        base = self.git("rev-parse", "main")
+        lane = commit(base, "lane")
+        self.git("update-ref", "refs/heads/main", commit(base, "main"))
+        self.assertEqual(lk_ci.merge_state(self.repo, lane, lk), f"MERGE docs-only conflict with main: {odd}")
 
 
 if __name__ == "__main__":
