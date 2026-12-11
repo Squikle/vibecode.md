@@ -402,6 +402,10 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 25. Merge `docs/workflow/designer.md` (the web, read-only, for references; `no web` when the model has none) and
     `docs/workflow/product.md` ("For the job": what to read first by the ask's kind). Copy
     `tools/work/tests/test_role_value.py`; reviewers: `tools/work/tests/test_review_pack.py`.
+26. Nothing to merge by hand: team's `tools/work/eta.py` changed one comment only. The kit names neither the source
+    project nor the owner: the deny snapshot is `scripts/tests/source-denies.json`, `test_deny_parity.py` compares it
+    with a checkout named by `VIBECODE_SOURCE`, and `scripts/tests/test_no_source_names.py` fails on any tracked file
+    that names either (the repository's own GitHub URLs and the bundled ctxpick plugin's licence holder are kept).
 
 ## v2.3.0
 
