@@ -131,7 +131,7 @@ def test(argv: list[str], kit) -> int:
     python = Path(options["python"] or sys.executable)
     if not python.is_file():
         raise kit.Bad(f"no python: {python}")
-    tracked = [t for t in kit.git_out(run, "ls-files", "--", "*test_*.py", "*_test.py").splitlines() if t]
+    tracked = kit.git_paths(run, "ls-files", "--", "*test_*.py", "*_test.py")
     rest = lk_args.test_paths(rest, run, prefix, tracked)
     if lost := lk_args.lost(rest, run, kit.nearest, tracked):
         raise kit.Bad(lost)
