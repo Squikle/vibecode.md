@@ -11,7 +11,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-_spec = importlib.util.spec_from_file_location("guard_debt", Path(__file__).resolve().parents[1] / "guard-debt.py")
+import kit_tree
+
+_spec = importlib.util.spec_from_file_location("guard_debt", kit_tree.WORK / "guard-debt.py")
 gd = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(gd)
 GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}

@@ -12,7 +12,9 @@ import time
 import unittest
 from pathlib import Path
 
-WORK = Path(__file__).resolve().parents[1]
+import kit_tree
+
+WORK = kit_tree.WORK
 spec = importlib.util.spec_from_file_location("alive", WORK / "alive.py")
 alive = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(alive)

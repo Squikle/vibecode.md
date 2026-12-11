@@ -8,7 +8,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-WORK = Path(__file__).resolve().parents[1]
+import kit_tree
+
+WORK = kit_tree.WORK
 _spec = importlib.util.spec_from_file_location("lane_start", WORK / "lane-start.py")
 ls = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(ls)

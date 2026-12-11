@@ -407,13 +407,20 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
     `AGENTS.md` section 1; `.gitignore` gets `.opencode/owner-profile.md`. Check: `python3 -I -X utf8
     tools/work/owner_profile.py sync` prints `owner profile on` with no `WARN`, or `owner profile off` where the
     machine's global rules hold them.
-24. **Providers:** `upgrade --apply` adds `tools/work/provider.py` and its test, and (team) `tools/work/ext_lane.py`
+24. Team: copy `tools/work/tests/kit_tree.py` (new) with any team test you take from the kit: each imports it for its
+   tools folder (`kit_tree.WORK`, `tools/work` in a project), so one taken alone fails with
+   `ModuleNotFoundError: No module named 'kit_tree'`.
+25. Merge `docs/workflow/designer.md` (the web, read-only, for references; `no web` when the model has none) and
+    `docs/workflow/product.md` ("For the job": what to read first by the ask's kind). Copy
+    `tools/work/tests/test_role_value.py`; reviewers: `tools/work/tests/test_review_pack.py`.
+26. **Providers:** `upgrade --apply` adds `tools/work/provider.py` and its test, and (team) `tools/work/ext_lane.py`
     and its test. Merge `tools/work/roles.py` (the `provider` verb), `tools/work/roles.json` (a builder's `models`
     map), `tools/work/digest.py`, `digest_data.py` and their test, `.opencode/commands/digest.md`, the
     `.playwright-mcp/` line of `.gitignore` (OpenCode's Playwright MCP logs, which fail a lane's detector), and the Spawning
     and Telemetry lines of `docs/workflow/tools.md`. `deploy.py --global --force` brings the pacer's `limits` and its
     `limits.jsx` panel. Check: `python3 -I -X utf8 tools/work/roles.py provider` prints `roles: builders on opencode`
-    (nothing switched).
+    (nothing switched). A Gemini builder lane runs in fresh conversations of 20 steps, carried by
+    `.bt/lane/handoff-<n>.md` (`provider.PROFILES` `compact`; agy has no headless compaction key).
 
 ## v2.3.0
 

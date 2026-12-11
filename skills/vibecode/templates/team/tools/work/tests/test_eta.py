@@ -12,7 +12,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-WORK = Path(__file__).resolve().parents[1]
+import kit_tree
+
+WORK = kit_tree.WORK
 T0 = 1_796_000_000  # a planted history's first commit
 H, MIN = 3600, 60
 EVERY_20 = [(i * 20 * MIN - H, i * 20 * MIN) for i in range(1, 7)]  # 6 merges 20 min apart, each lane 1 h

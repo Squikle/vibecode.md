@@ -11,7 +11,9 @@ import time
 import unittest
 from pathlib import Path
 
-WORK = Path(__file__).resolve().parents[1]
+import kit_tree
+
+WORK = kit_tree.WORK
 sys.path.insert(0, str(WORK))
 import mine  # noqa: E402
 
