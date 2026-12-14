@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_portable import REPO, tracked  # noqa: E402
 
 SOURCE, OWNER, HANDLE, SURNAME = "en" + "ide", "mi" + "sha", "squ" + "ik", "dov" + "halov"
+FIRST = "Mich" + "ael"  # the first name in the plugin's kept lines (KEPT, below)
 # the source project, the owner's first name, the handle of the owner's accounts and folders, the surname. Each
 # exception names its English words exactly, never "after a letter" or "before a letter": under re.I that would hide
 # `fromSource`, `\bSource` and `OwnerPlans`. Kept: the chemistry words `selenide` and `arsenide`, and `mishap(s)`.
@@ -30,7 +31,7 @@ MACHINE = (rf"(?-i:\b(?:{MAC_WORD}|{MAC_WORD.title()}|{PC_WORD}|(?<!\[){PC_WORD.
 PRIVATE_FILE, PRIVATE_ENV = "info/private-words", "VIBECODE_PRIVATE_WORDS"
 # words too private to write here even in parts (a private folder, a host alias): one a line in the clone's
 # `.git/info/private-words` (never tracked, shared by its worktrees; `#` starts a comment) or comma-separated in
-# VIBECODE_PRIVATE_WORDS. Each is a hit anywhere, any case.
+# VIBECODE_PRIVATE_WORDS. Each is a hit as a whole word (`_` and `-` part words), any case.
 
 
 def private_words(root: Path = REPO, env=os.environ) -> list[str]:
@@ -43,7 +44,7 @@ def private_words(root: Path = REPO, env=os.environ) -> list[str]:
 
 def words(private: list[str]) -> re.Pattern:
     return re.compile(rf"(?<!sel|ars){SOURCE}|{OWNER}(?!ps?\b)|{HANDLE}|{SURNAME}|{MACHINE}"
-                      + "".join(f"|{re.escape(w)}" for w in private), re.I)
+                      + "".join(f"|(?<![^\\W_]){re.escape(w)}(?![^\\W_])" for w in private), re.I)
 
 
 WORDS = words(private_words())
@@ -53,8 +54,8 @@ URL = re.compile(rf"github\.com[/:]{HANDLE}le/", re.I)
 # kept in these files only: a verbatim copy of the owner's ctxpick plugin (upstream on GitHub, updated by recopying,
 # templates/opencode-global/README.md); a recopy brings these lines back
 PLUGIN = "skills/vibecode/templates/opencode-global/tui-plugins/ctxpick/"
-KEPT = {PLUGIN + "LICENSE": re.compile(rf"^Copyright \(c\) \d{{4}} Michael {SURNAME}$", re.I),
-        PLUGIN + "package.json": re.compile(rf'^\s*"author": "Michael {SURNAME}",?$', re.I)}
+KEPT = {PLUGIN + "LICENSE": re.compile(rf"^Copyright \(c\) \d{{4}} {FIRST} {SURNAME}$", re.I),
+        PLUGIN + "package.json": re.compile(rf'^\s*"author": "{FIRST} {SURNAME}",?$', re.I)}
 
 
 def hits(rel: str, text: str, found_by: re.Pattern = WORDS) -> list[str]:
@@ -96,7 +97,7 @@ class NoSourceNames(unittest.TestCase):
                            (f"see {HANDLE.title()}le", 1), ("a mishap, two mishaps; selenide, gallium arsenide", 0),
                            (f"from{SOURCE.title()} = 1", 1), (rf're.compile(r"\b{SOURCE.title()}\b")', 1),
                            (f"x_{SOURCE}_y", 1), (f"{OWNER}Plans", 1), (f"{OWNER.upper()}PROFILE", 1),
-                           (f"by {SURNAME.title()}", 1), (f"Copyright (c) 2026 Michael {SURNAME.title()}", 1)):
+                           (f"by {SURNAME.title()}", 1), (f"Copyright (c) 2026 {FIRST} {SURNAME.title()}", 1)):
             with self.subTest(text=text):
                 self.assertEqual(len(hits("a.md", text)), want)
         self.assertEqual(hits(f"t/{SOURCE}-denies.json", ""), [f"t/{SOURCE}-denies.json: its path"])
@@ -109,8 +110,8 @@ class NoSourceNames(unittest.TestCase):
             with self.subTest(machine=text):
                 self.assertEqual(len(hits("a.md", text)), want)
         self.assertEqual(hits(f"t/{MAC_WORD}-only.json", ""), [f"t/{MAC_WORD}-only.json: its path"])
-        for name, line in (("LICENSE", f"Copyright (c) 2026 Michael {SURNAME.title()}"),
-                           ("package.json", f'  "author": "Michael {SURNAME.title()}",')):
+        for name, line in (("LICENSE", f"Copyright (c) 2026 {FIRST} {SURNAME.title()}"),
+                           ("package.json", f'  "author": "{FIRST} {SURNAME.title()}",')):
             with self.subTest(kept=name):
                 self.assertEqual(hits(PLUGIN + name, line), [])
                 self.assertEqual(len(hits(PLUGIN + name, f"{SOURCE}\n{line} {OWNER}")), 2)
@@ -123,7 +124,8 @@ class NoSourceNames(unittest.TestCase):
             got = private_words(Path(tmp), {PRIVATE_ENV: " qx7 ,,"})
         self.assertEqual(got, ["qx7", "zq-v9"])
         self.assertEqual(private_words(Path(tmp), {}), [])  # no clone, no env: none
-        for text, want in (("in ZQ-V9/notes", 1), ("ssh qx7 true", 1), ("a zq-v plan", 0)):
+        for text, want in (("in ZQ-V9/notes", 1), ("ssh qx7 true", 1), ("x_qx7_y", 1), ("a zq-v plan", 0),
+                           ("qx70 and aqx7", 0)):
             with self.subTest(private=text):
                 self.assertEqual(len(hits("a.md", text, words(got))), want)
 
@@ -135,9 +137,9 @@ class NoSourceNames(unittest.TestCase):
         line = f"{SOURCE.title()} board"
         plant = {"café.md": line.encode(), "u16le.md": line.encode("utf-16"),
                  "u16be.md": b"\xfe\xff" + line.encode("utf-16-be"), "u8bom.md": line.encode("utf-8-sig"),
-                 "copy.md": f"Copyright (c) 2026 Michael {SURNAME.title()}".encode(), "gone.md": b"clean",
+                 "copy.md": f"Copyright (c) 2026 {FIRST} {SURNAME.title()}".encode(), "gone.md": b"clean",
                  "clean.md": "naïve café".encode(),
-                 PLUGIN + "LICENSE": f"Copyright (c) 2026 Michael {SURNAME.title()}".encode()}
+                 PLUGIN + "LICENSE": f"Copyright (c) 2026 {FIRST} {SURNAME.title()}".encode()}
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             subprocess.run(["git", "init", "-q", str(root)], check=True)
