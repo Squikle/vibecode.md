@@ -230,6 +230,12 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 - **`session-audit.py` refuses a session id with no `opencode` on `PATH`** (`kit-port-coord-docs`): exit 2 and one
   line naming the fix (install it, or pass a saved export `.json`), where it crashed with a traceback. `lane.py`'s
   skipped `--link` line now names the fix too; the worktree is still made, exit 0.
+- **The kit names the OpenCode it needs and stops on an older one** (`kit-opencode-min`): an OpenCode without
+  `opencode api` answered `jobs.py sync` with its whole help text, which an agent read as a result. `jobs.py` (before
+  its first `opencode api` call) and `deploy.py --install` read `opencode --version` and, below the minimum in the
+  README's Install or unreadable, exit 1 with one line: the version found, the minimum, the update command. A dry
+  `sync` prints that line in place of the live lists and still prints the calls. `jobs.py` says its `<prefix>jobs`
+  session holds the jobs only and is no second coordinator. `scripts/tests/test_opencode_min.py`.
 - **A guessed coordinator counts only within 6 hours** (`coord-beat.py` `LIVE_H`): a retired one no longer gets the
   alerts. An archived child session no longer shows as "ended 2 min ago".
 - `roles.py gate --check x` runs the check: an exact match let it fall through to the per-call gate and pass silently.
