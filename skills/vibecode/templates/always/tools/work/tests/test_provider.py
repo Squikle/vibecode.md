@@ -126,9 +126,32 @@ class AgyAdapter(unittest.TestCase):
             ("npx vitest run", False),
             ("npm --prefix web install x", True), ("npm --silent i x", True), ("npm -w web add x", True),  # review 2
             ("npm --prefix web run build", False),
+            ("pip install x", True), ("python3 -m pip install -e .", True), ("/p/.venv/bin/pip3.12 uninstall x", True),
+            ("pip.exe -q install x", True), ("uv pip install x", True), ("pip list", False), ("pip freeze", False),
+            ("python3 -m pytest tests/test_pip_install.py", False),  # the venv a lane runs its tests with
         ]:
             with self.subTest(cmd):
                 self.assertEqual(any(r.fullmatch(cmd) for r in rules), refused)
+
+    def test_the_test_python_runs_and_its_venv_is_read_but_never_written(self):
+        """The source project's lesson 714: the lane runs the project's test python; its venv is in agy's workspace
+        (`--add-dir`: agy's terminal reads nothing outside it), readable, never writable. A python in no venv (no
+        `pyvenv.cfg` above its folder) only runs."""
+        with tempfile.TemporaryDirectory() as tmp:
+            venv = Path(tmp) / "env"
+            (venv / "bin").mkdir(parents=True)
+            (venv / "pyvenv.cfg").write_text("home = x\n", encoding="utf-8")
+            for name, py, env in [("a venv's", venv / "bin" / "python", venv),
+                                  ("in no venv", Path(tmp) / "bin" / "python", None), ("none", None, None)]:
+                with self.subTest(name):
+                    pol = AGY.policy("/w/lane", ["/w/main"], py)["permissions"]
+                    a = AGY.argv("agy", "do it", "m", "s.json", 60, "l.log", None, py)
+                    self.assertEqual(f"command({py})" in pol["allow"], py is not None)
+                    self.assertEqual([r for r in pol["allow"] if r.startswith("read_file(")],
+                                     [f"read_file({env})"] if env else [])
+                    self.assertEqual(f"write_file({env})" in pol["deny"], env is not None)
+                    self.assertEqual(a[a.index("--add-dir") + 1:a.index("--add-dir") + 2] if "--add-dir" in a else [],
+                                     [str(env)] if env else [])
 
     def test_a_model_has_a_profile_and_one_with_none_takes_the_default(self):
         """The owner 2026-12-10: calibrate per model, and "compact sooner for gemini". A Gemini lane gets a smaller

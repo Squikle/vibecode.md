@@ -99,10 +99,11 @@ ALLOWED = {
     "T/always/tools/work/role_data.py": 2,
     "T/always/tools/work/roles.json": 96,  # +18: the coordinator's cmd, pwsh and powershell denies and -File allows
     "T/always/tools/work/row_ledger.py": 4,
-    "T/always/tools/work/provider.py": 6,  # quota windows; the agy policy's deletes and npm installs in both shells
+    "T/always/tools/work/provider.py": 8,  # quota windows; the agy policy's deletes, npm and pip installs in both
+    # shells (`pip.exe`); a venv's python under Windows `Scripts/`
     # (Remove-Item, npm.cmd); agy's Windows installer place off PATH (LOCALAPPDATA, agy.exe); `exe` the CLI's path
     "T/always/tools/work/roles.py": 1,  # `provider.cmd`, the verb's function
-    "T/always/tools/work/tests/test_provider.py": 2,  # `provider.cmd`; `npm.cmd`, a refused install
+    "T/always/tools/work/tests/test_provider.py": 3,  # `provider.cmd`; `npm.cmd` and `pip.exe`, refused installs
     "T/always/tools/work/telemetry_rules.py": 5,  # the shell words its rules sort calls by (pwsh, findstr.exe, Get-Content)
     "T/always/tools/work/telemetry_sessions.py": 4,  # the shell words it counts (Select-String, Set-Content), a strftime
     "T/always/tools/work/tests/test_coord_audit.py": 10,
