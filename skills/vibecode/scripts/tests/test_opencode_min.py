@@ -99,7 +99,7 @@ class OpenCodeMin(unittest.TestCase):
         with mock.patch.dict(os.environ, {"PATH": path}), mock.patch.object(jobs, "CHECKED", []), \
                 contextlib.redirect_stdout(out):
             self.assertEqual(jobs.sync({**jobs.load(), "prefix": "demo:"}, False, work=self.tmp / "work"), 0)
-        self.assertIn("found OpenCode 1.18.34, the kit needs", out.getvalue())
+        self.assertEqual(out.getvalue().count("found OpenCode 1.18.34, the kit needs"), 1, out.getvalue())
         self.assertIn("jobs: dry run; --apply makes these calls", out.getvalue())
         self.assertIn("is no second coordinator", out.getvalue())
         self.assertNotIn("Usage", out.getvalue())

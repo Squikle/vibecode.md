@@ -187,7 +187,8 @@ def jobs_session(commands, apply, prefix):
     except SystemExit as e:
         if apply:  # a blind create would start one more jobs session per apply
             raise SystemExit(f"{e}\njobs: refusing --apply without the live sessions") from None
-        print(f"{e} -> treating the jobs session as missing")
+        if not isinstance(e, OldOpenCode):  # sync() printed an old OpenCode's line already
+            print(f"{e} -> treating the jobs session as missing")
         found = None
     if found:
         return found
