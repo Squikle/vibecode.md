@@ -341,6 +341,6 @@ the test has been green for two full gates.
 `DOCKER_CONFIG` to a config without `credsStore` for those runs.
 
 **A second machine:** add it to `hosts` (Hosts, above), name it on its parts (`"host": "<name>"`), then check it with
-`python3 -I tools/ci/gate.py hosts`. The older way still works: `remote` in `.work/ci/machine.json` (`{"name": "mac",
+`python3 -I tools/ci/gate.py hosts`. The older way still works: `remote` in `.work/ci/machine.json` (`{"name": "box",
 "ssh": "<host alias>", "repo": "<path>", "git": "<host alias>:<path>"}`) and `"remote": true` on its parts; the ship
 fast-forwards its checkout.

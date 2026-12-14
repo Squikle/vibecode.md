@@ -172,15 +172,15 @@ class GateHistory(unittest.TestCase):
         red = {"id": "a.spec.ts::opens", "name": 'opens the "file" menu', "file": "e2e/a.spec.ts"}
         flaky = {"id": "b::saves", "name": "saves", "file": ""}
         r = {"sha": "c389b513deadbeef", "verdict": "NEW-RED", "mode": "full", "seconds": 241, "new_flaky": [{"part": "e2e", "id": "b::saves"}],
-             "parts": [{"name": "unit", "machine": "pc", "passed": 4774, "failed": 0},
-                       {"name": "e2e", "machine": "mac", "passed": 40, "failed": 2, "new": [red], "new_flaky": ["b::saves"],
+             "parts": [{"name": "unit", "machine": "dev", "passed": 4774, "failed": 0},
+                       {"name": "e2e", "machine": "box", "passed": 40, "failed": 2, "new": [red], "new_flaky": ["b::saves"],
                         "reds": [red, flaky]}]}
         events, misses = vaultify.parse_log("\n".join(sys.modules["gate_history"].history_lines(r, "2026-11-26 18:49")))
         self.assertEqual(misses, [])
         self.assertEqual([e["type"] for e in events], ["gate", "red", "flaky"])
         self.assertEqual(events[0]["props"], {"verdict": "NEW-RED", "sha": "c389b513", "mode": "full", "seconds": 241, "new": 1,
                                               "flaky": 1, "parts": "unit 4774/0, e2e 40/2"})
-        self.assertEqual(events[1]["props"], {"test": "opens the 'file' menu", "part": "e2e", "machine": "mac",
+        self.assertEqual(events[1]["props"], {"test": "opens the 'file' menu", "part": "e2e", "machine": "box",
                                               "sha": "c389b513", "file": "e2e/a.spec.ts"})
         self.assertEqual(events[2]["props"]["test"], "saves")
 

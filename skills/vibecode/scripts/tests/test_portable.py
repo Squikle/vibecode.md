@@ -23,7 +23,7 @@ GROUPS = {
     "exe": r"\.exe\b|\bcmd /c\b|Scripts[\\/]python|\.cmd\b|\.bat\b",
     "proc": r"creationflags|CREATE_NO_WINDOW|DETACHED_PROCESS|CREATE_NEW_PROCESS_GROUP|shell=True|start_new_session",
     "bslash": r"\b(tools|docs|skills|templates)\\\\?[a-z]",
-    "python": r"\bpython (-[IXm]\b|tools[\\/])",  # a bare launcher: Linux has none, the Mac's is 3.9
+    "python": r"\bpython (-[IXm]\b|tools[\\/])",  # a bare launcher: Linux has none, macOS's is 3.9
     "sh": r"\.sh\b|\.lock\.d\b",  # a shell script or the old folder lock
 }
 HIT = re.compile("|".join(f"(?:{g})" for g in GROUPS.values()))
@@ -217,7 +217,7 @@ def entry_tools() -> list[str]:
 
 
 class Floor(unittest.TestCase):
-    """Python 3.10 is the floor: an older python3 (the Mac's own is 3.9) gets one line and exit 2, not a traceback."""
+    """Python 3.10 is the floor: an older python3 (macOS's own is 3.9) gets one line and exit 2, not a traceback."""
 
     def test_each_entry_tool_checks_the_version_before_any_other_import(self):
         late = []

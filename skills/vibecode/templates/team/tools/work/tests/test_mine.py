@@ -220,7 +220,7 @@ class Alive(unittest.TestCase):
         self.assertEqual(node(js)[0], [])                                           # no registry: no alerts
         (root / "tools" / "work" / "critical.json").write_text(json.dumps({"systems": [
             {"name": "backup", "max_min": 90, "restart": "systemctl --user start backup"},
-            {"name": "mac-only", "max_min": 5, "restart": "x", "os": ["darwin"]}]}), encoding="utf-8")
+            {"name": "box-only", "max_min": 5, "restart": "x", "os": ["darwin"]}]}), encoding="utf-8")
         (work / "watch" / "alive-shown.json").unlink()                                 # the first run said its SCRIPT? line
         a, first, again, other, later = node(js)
         self.assertEqual(a, ["ALERT critical off: backup, no beat yet; restart: systemctl --user start backup"])

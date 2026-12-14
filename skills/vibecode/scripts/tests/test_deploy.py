@@ -58,7 +58,7 @@ class DeployedDocsFit(unittest.TestCase):
                                           ("fleet", "all", "perf", True)):  # the vault and reviewers add the most
             with self.subTest(scale=scale):
                 rc, out = deploy(lambda p: run(p / "tools/work/check-docs.py", cwd=p), SCALE=scale, REVIEWERS=rev,
-                                 TESTS=tests, REMOTE=remote, REMOTE_HOST="mac" if remote else "", VAULT=True,
+                                 TESTS=tests, REMOTE=remote, REMOTE_HOST="box" if remote else "", VAULT=True,
                                  **self.NAMES)
                 self.assertEqual(rc, 0, out)
 
@@ -163,7 +163,7 @@ class VaultOff(unittest.TestCase):
 
 
 class MainBranch(unittest.TestCase):
-    """The workflow's tools want `main`; a git with no init.defaultBranch (the Mac's) made `master` on a real run."""
+    """The workflow's tools want `main`; a git with no init.defaultBranch (a macOS one) made `master` on a real run."""
 
     def test_every_git_init_names_main(self):
         rc, out = deploy(VAULT=True)

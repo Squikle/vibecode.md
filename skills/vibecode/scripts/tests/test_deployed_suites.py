@@ -24,7 +24,7 @@ PARTS = ("ci", "jobs", "kmap", "vault", "work")
 ANSWERS = {"PROJECT": "demo", "SETUP": "fleet-6", "VAULT": True, "USAGE": "tokens", "M_PRODUCT": "p/top",
            "M_REVIEW": "p/top", "M_PLANREV": "q/top", "M_INTEG": "p/mid", "M_HELPER": "p/small"}
 TIMEOUT = 1500  # s per part: the deploy, and a suite until its skip; `tools/work` took 4-6 min, and 1679.5 s
-# (`Ran 386`) on a loaded PC on 2026-12-10, so a suite past it is skipped with its time unless it already showed a red
+# (`Ran 386`) on a loaded machine on 2026-12-10, so a suite past it is skipped with its time unless it already showed a red
 RUNNER = '''\
 import sys
 import unittest

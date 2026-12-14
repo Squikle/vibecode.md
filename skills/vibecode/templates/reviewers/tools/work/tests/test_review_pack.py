@@ -88,7 +88,7 @@ class Scratch(unittest.TestCase):
         write(work, f"ci/{self.head[:8]}.json", json.dumps({
             "sha": self.head, "verdict": "KNOWN-RED", "line": GATE % self.head[:8], "parts": [
             {"name": "unit", "passed": 1, "failed": 0},
-            {"name": "api", "machine": "pc", "passed": 9, "failed": 1,
+            {"name": "api", "machine": "dev", "passed": 9, "failed": 1,
              "reds": [{"id": "tests/test_x.py::test_y", "why": "listed", "error": "assert 2 == 0"}]}]}))
 
     def run_pack(self, branch: str = "rp-batch", *extra: str, base: bool = True) -> subprocess.CompletedProcess:
@@ -113,7 +113,7 @@ class Contents(Scratch):
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertTrue(done.stdout.startswith(f"PACK rp-batch {self.head[:8]}") and "pack.md" in done.stdout)
         s8 = self.head[:8]
-        for part in (GATE % s8, f"red api/pc tests/test_x.py::test_y listed: assert 2 == 0",
+        for part in (GATE % s8, f"red api/dev tests/test_x.py::test_y listed: assert 2 == 0",
                      "rp-batch: two says 22", "rp-batch: big moves, a new doc", "3 files changed",
                      str(self.work / "rp-batch" / "report.md"), "- the pack is one file", "- run review-pack.py",
                      "## Spec: docs/specs/rp-batch.md\n- one pack", "| x | `rp-batch` [#9] | the pack | run it |",

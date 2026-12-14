@@ -123,7 +123,7 @@ NOT_PORTED = {
 # source's later doc_source commits (785a8df83, 1dac97278) serve the source's own docs only
 # source files the kit never ships, with why: source-only, a product's own code
 SOURCE_ONLY = {
-    "ci_mac_only.py": "`gate.py run --mac-only`: the source project runs every part on a second machine, its first "
+    "ci_mac_only.py": "`gate.py run`'s second-machine-only flag: the source project runs every part on a second machine, its first "
                       "only orchestrating, and refuses its GPU-only part there (the product's own app's tests); a "
                       "kit part names its own machine with `host` (tools/ci/hosts.py)",
     "lts_fix.py": "`flow.py lts-fix` settles a refused `lts` push by merging `origin/lts` into main's tip with `-s "

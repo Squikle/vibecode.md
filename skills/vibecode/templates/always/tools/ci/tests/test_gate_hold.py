@@ -136,7 +136,7 @@ class Lane(Hold):
         run = f'"{sys.executable}" -I run.py "{self.main}"'
         parts = [{"name": "perf", "cmd": run + " perf", "paths": ["*"], "heavy": True, "timeout": 5},
                  {"name": "unit", "cmd": run + " unit", "paths": ["*"], "light": True, "timeout": 5}]
-        self.config = {**self.config, "name": "pc", "parts": parts, "remote": None, "stop_reds": 0, "cache": False}
+        self.config = {**self.config, "name": "dev", "parts": parts, "remote": None, "stop_reds": 0, "cache": False}
         self.hook, self.here, self.deferred = gate_reds.load_known, os.getcwd(), gate_hold.deferred
         gate_reds.load_known = lambda: []
         os.chdir(self.main)  # the plan's git runs where `gate.py` runs: the main tree
@@ -174,7 +174,7 @@ class Lane(Hold):
         self.ship_marker()
         item = {"id": "x::a", "name": "a", "classname": "x", "file": "x.py", "at": "x.py:3", "error": "boom",
                 "alone_s": 1}
-        parts = [{"name": "perf", "machine": "pc", "new": [item], "reds": [item]}]
+        parts = [{"name": "perf", "machine": "dev", "new": [item], "reds": [item]}]
         plan = [{"name": "perf", "heavy": True, "junit": "j.xml", "rerun": "r {id}"}]
         logs = self.main / ".work" / "ci" / self.sha[:8]
         logs.mkdir(parents=True)

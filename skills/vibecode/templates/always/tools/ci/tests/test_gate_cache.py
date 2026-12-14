@@ -49,7 +49,7 @@ class Carry(Base):
         self.part = {"name": "unit", "cmd": run, "files_cmd": run + " {files}", "match": ["tests/t_*.py"],
                      "junit": ".work/junit/u.xml", "paths": ["*"], "inputs": ["src/*", "tests/*", "run.py"],
                      "light": True, "timeout": 5}
-        self.config = {**self.config, "name": "pc", "parts": [self.part], "remote": None, "stop_reds": 0}
+        self.config = {**self.config, "name": "dev", "parts": [self.part], "remote": None, "stop_reds": 0}
         self.hook, self.here = gate_reds.load_known, os.getcwd()
         gate_reds.load_known = lambda: []
         os.chdir(self.main)  # the plan's git runs where `gate.py` runs: the main tree
@@ -118,7 +118,7 @@ class Reuse(Base):
         self.repo.commit("root", {"unit.py": UNIT, "src/a.py": "1", "docs/x.md": "1"})
         self.part = {"name": "unit", "cmd": f'"{sys.executable}" -I unit.py "{self.main}"', "paths": ["*"],
                      "inputs": ["src/*", "*.py"], "junit": ".work/junit/u.xml", "light": True, "timeout": 5}
-        self.config = {**self.config, "name": "pc", "parts": [self.part], "remote": None, "stop_reds": 0}
+        self.config = {**self.config, "name": "dev", "parts": [self.part], "remote": None, "stop_reds": 0}
         self.hook = gate_reds.load_known
         gate_reds.load_known = lambda: []
 

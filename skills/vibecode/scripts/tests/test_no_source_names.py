@@ -1,5 +1,6 @@
-"""The kit is public: no tracked file, by path or by text, names the project it was cut from or its owner (the owner,
-2026-12-10: "it's leaking"). Say "the source project" and "the owner". Case-insensitive; the words are built from
+"""The kit is public: no tracked file, by path or by text, names the project it was cut from, its owner (the owner,
+2026-12-10: "it's leaking") or the owner's machines (2026-12-11: the kit stays generic). Say "the source project",
+"the owner" and "the second machine". Case-insensitive, the machines' words not; the words are built from
 parts so this file never holds them (run: python3 -X utf8 -m unittest discover -s scripts/tests).
 Read: every tracked file (a tracked file it cannot read fails), as UTF-8 or, by its BOM, UTF-16; binary files as bytes.
 Out of reach, so nobody counts on it: compressed or encoded content (gzip, base64), a word split across lines or by
@@ -18,7 +19,14 @@ SOURCE, OWNER, HANDLE, SURNAME = "en" + "ide", "mi" + "sha", "squ" + "ik", "dov"
 # the source project, the owner's first name, the handle of the owner's accounts and folders, the surname. Each
 # exception names its English words exactly, never "after a letter" or "before a letter": under re.I that would hide
 # `fromSource`, `\bSource` and `OwnerPlans`. Kept: the chemistry words `selenide` and `arsenide`, and `mishap(s)`.
-WORDS = re.compile(rf"(?<!sel|ars){SOURCE}|{OWNER}(?!ps?\b)|{HANDLE}|{SURNAME}", re.I)
+MAC_WORD, PC_WORD = "ma" + "c", "p" + "c"
+# the owner's machines (kit-generic-remote): the whole words MAC_WORD and its .title(), PC_WORD and its .upper(), case-sensitive,
+# each with any digits after it (a host alias such as a second one of them: no alias is written here), and a chip
+# (`M<n> Pro`, `Max`, `Ultra`). Say "the second machine", "this machine" or the system, `macOS`. Kept: `macOS` (no
+# whole word), the pacer counters' tag `[PC]`, git's flag string `pC`, the upper-case word of a network address.
+MACHINE = (rf"(?-i:\b(?:{MAC_WORD}|{MAC_WORD.title()}|{PC_WORD}|(?<!\[){PC_WORD.upper()}|{PC_WORD.upper()}(?!\]))\d*\b"
+           rf"|\bM\d+ (?:Pro|Max|Ultra)\b)")
+WORDS = re.compile(rf"(?<!sel|ars){SOURCE}|{OWNER}(?!ps?\b)|{HANDLE}|{SURNAME}|{MACHINE}", re.I)
 # kept everywhere: the repository's own GitHub owner in its URLs (the clone line); only the `github.com/<owner>/`
 # part is removed, the rest of the line is still scanned
 URL = re.compile(rf"github\.com[/:]{HANDLE}le/", re.I)
@@ -72,6 +80,15 @@ class NoSourceNames(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(len(hits("a.md", text)), want)
         self.assertEqual(hits(f"t/{SOURCE}-denies.json", ""), [f"t/{SOURCE}-denies.json: its path"])
+        for text, want in ((f'{{"name": "{MAC_WORD}"}}', 1), (f"the {MAC_WORD.title()}'s git", 1), (f"unit-{PC_WORD}", 1),
+                           (f"on the owner's {PC_WORD.upper()}", 1), (f"ssh {MAC_WORD}7 true", 1), (f"{PC_WORD.upper()}3 runs", 1),
+                           ("an M1" + " Pro, 16 GB", 1), ("an M3" + " Max", 1), (f"{PC_WORD.upper()}] or [{PC_WORD.upper()}", 1),
+                           ("macOS 26 on arm64", 0), (f"[{PC_WORD.upper()}] 3 calls", 0), ("git log -pC", 0),
+                           (f"{MAC_WORD.upper()} address, H{MAC_WORD.upper()}", 0), (f"{MAC_WORD}hine, {PC_WORD}s, ci_{MAC_WORD}_only", 0),
+                           ("M1 milestone", 0)):
+            with self.subTest(machine=text):
+                self.assertEqual(len(hits("a.md", text)), want)
+        self.assertEqual(hits(f"t/{MAC_WORD}-only.json", ""), [f"t/{MAC_WORD}-only.json: its path"])
         for name, line in (("LICENSE", f"Copyright (c) 2026 Michael {SURNAME.title()}"),
                            ("package.json", f'  "author": "Michael {SURNAME.title()}",')):
             with self.subTest(kept=name):

@@ -37,8 +37,8 @@ class Lines(Base):
                  ["pass unit", "alone unit", "pass e2e", "alone e2e"]),
                 ("a reused part judged in its place", [{"name": "unit"}, {"name": "e2e"}], {"unit": {"name": "unit"}},
                  ["alone unit", "pass e2e", "alone e2e"]),
-                ("a remote part runs beside", [{"name": "mac", "remote": True}, {"name": "unit"}], {},
-                 ["pass unit", "mac beside", "pass mac", "alone mac"])):
+                ("a remote part runs beside", [{"name": "box", "remote": True}, {"name": "unit"}], {},
+                 ["pass unit", "box beside", "pass box", "alone box"])):
             with self.subTest(name):
                 self.seen.clear()
                 self.met.clear()
@@ -46,15 +46,15 @@ class Lines(Base):
                 gate_line.run({"sha": "a" * 40, "parts": specs}, self.config, self.main, self.main, [], hits, parts)
                 self.assertEqual([p["name"] for p in parts], [s["name"] for s in specs])
                 if "remote" in specs[0]:  # the two lines interleave: each in its own order
-                    self.assertEqual([s for s in self.seen if "mac" not in s][:1], ["pass unit"])
-                    self.assertEqual([s for s in self.seen if "mac" in s], want[1:])
+                    self.assertEqual([s for s in self.seen if "box" not in s][:1], ["pass unit"])
+                    self.assertEqual([s for s in self.seen if "box" in s], want[1:])
                 else:
                     self.assertEqual(self.seen, want)
 
     def test_a_stop_keeps_the_parts_run(self):
         for name, specs in (
                 ("this machine's line", [{"name": "unit"}, {"name": "e2e", "stop": True}, {"name": "api"}]),
-                ("the remote's line", [{"name": "unit"}, {"name": "mac", "remote": True, "stop": True}])):
+                ("the remote's line", [{"name": "unit"}, {"name": "box", "remote": True, "stop": True}])):
             with self.subTest(name):
                 parts = []
                 with self.assertRaises(lock.Stopped):

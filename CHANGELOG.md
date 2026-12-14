@@ -764,7 +764,7 @@ Synced with the source project's workflow of 2026-12-03 to 2026-12-08.
     search for one of those words (`open`, `find`, `install`) goes to the grep tool. Still open: such a name quoted,
     escaped, by path or by expansion (`'touch' x ls`).
   - `AGENTS.md`'s budget is 11 KB (a fresh deploy's is tested per scale), and it lists the zsh and bash traps met.
-  - Every printed `git init` is `git init -b main` (the Mac's git made `master`; `lane.py` wants `main`).
+  - Every printed `git init` is `git init -b main` (a macOS git made `master`; `lane.py` wants `main`).
   - `remote-run.py` exits 1 with one line when the second machine gives no answer in 120 s (was a traceback).
 
 ### Upgrade a project deployed with v2.0.0

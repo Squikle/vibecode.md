@@ -243,7 +243,7 @@ def note(vault) -> str:
         return ""
     names = ", ".join(f"`{f.split('/', 1)[1]}`" for f in p["files"][:4]) + (" ..." if len(p["files"]) > 4 else "")
     return (f"> [!warning] Obsidian settings changed while it was open ({p['since']}: {names})\n"
-            "> Press **Ctrl+P -> Reload app without saving** (Cmd+P on a Mac), or it writes its old copy over them when "
+            "> Press **Ctrl+P -> Reload app without saving** (Cmd+P on macOS), or it writes its old copy over them when "
             "it closes. Builds do it for you once Settings -> General -> **Command line interface** is on (UNVERIFIED: "
             "the CLI's reload ID). This line goes at the first build after Obsidian was closed.\n")
 
