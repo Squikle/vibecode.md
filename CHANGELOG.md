@@ -220,7 +220,9 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   section 5). Only its pick asks the second machine's ssh host, folder and system and probes it. An answers file
   that holds `"REMOTE": true` keeps it on and asks nothing. `scripts/tests/test_no_source_names.py` now also fails a
   machine's word (whole words, digits after them included, and a chip), the commit-message check with it; its
-  fixtures say `box` and `dev`. Tests: `test_setups.py` `RemoteOptIn`.
+  fixtures say `box` and `dev`. A word too private to write even in parts goes one a line into the clone's
+  `.git/info/private-words` (never tracked) or `VIBECODE_PRIVATE_WORDS`; without either, the scan's private check
+  shows as skipped. Tests: `test_setups.py` `RemoteOptIn`.
 - **`gate.py` split into 8 files** (it was 2,003 lines): `gate.py` keeps the command (`build_plan`, `describe`,
   `do_run`, `main`); `gate_core.py`, `gate_slots.py`, `gate_part.py`, `gate_base.py`, `gate_reds.py`,
   `gate_history.py` and `gate_ship.py` hold the rest, each at most 400 lines, each function at most 80. Behaviour is
@@ -304,7 +306,7 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   yes. The spawn gate refuses an on-request role without one.
 - **The coordinator is soft gold (`#d7a657`), no longer ochre (`#9d7634`):** the ochre read brown in the agent list.
   `roles.json`, the solo and team agent files and the global agent changed.
-- **A compaction no longer leaves the coordinator on the summary alone** (hub-v15, 2026-12-09: the core survived
+- **A compaction no longer leaves the coordinator on the summary alone** (a project, 2026-12-09: the core survived
   every compaction, yet the session skipped `reply.py check`, `flow.py prompt` and the lookups). `core-keep.js` ends
   each coordinator summary with `## First after this summary`: `coordinator.md`, `coordinator-mistakes.md` and
   `.work/coordinator-now.md` by full path, read again before any spawn, post or reply. The team core says the same.

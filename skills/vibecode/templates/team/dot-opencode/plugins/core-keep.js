@@ -38,7 +38,7 @@ export function mainWork(root) {
 }
 
 const WORK = mainWork(ROOT)
-// The core alone let a coordinator run on the summary and skip its briefs (hub-v15, 2026-12-09): the summary ends
+// The core alone let a coordinator run on the summary and skip its briefs (a project, 2026-12-09): the summary ends
 // with the files a compaction dropped, by full path, to read again before anything else.
 const AGAIN = [join(ROOT, "docs", "workflow", "coordinator.md"), join(ROOT, "docs", "workflow", "coordinator-mistakes.md"),
   join(WORK, "coordinator-now.md")]

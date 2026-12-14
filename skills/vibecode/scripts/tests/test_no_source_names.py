@@ -5,6 +5,7 @@ parts so this file never holds them (run: python3 -X utf8 -m unittest discover -
 Read: every tracked file (a tracked file it cannot read fails), as UTF-8 or, by its BOM, UTF-16; binary files as bytes.
 Out of reach, so nobody counts on it: compressed or encoded content (gzip, base64), a word split across lines or by
 a mark (`En-` / `Ide`), UTF-16 without a BOM, UTF-32, commit messages (pushed history stays as it is)."""
+import os
 import re
 import subprocess
 import sys
@@ -26,7 +27,26 @@ MAC_WORD, PC_WORD = "ma" + "c", "p" + "c"
 # whole word), the pacer counters' tag `[PC]`, git's flag string `pC`, the upper-case word of a network address.
 MACHINE = (rf"(?-i:\b(?:{MAC_WORD}|{MAC_WORD.title()}|{PC_WORD}|(?<!\[){PC_WORD.upper()}|{PC_WORD.upper()}(?!\]))\d*\b"
            rf"|\bM\d+ (?:Pro|Max|Ultra)\b)")
-WORDS = re.compile(rf"(?<!sel|ars){SOURCE}|{OWNER}(?!ps?\b)|{HANDLE}|{SURNAME}|{MACHINE}", re.I)
+PRIVATE_FILE, PRIVATE_ENV = "info/private-words", "VIBECODE_PRIVATE_WORDS"
+# words too private to write here even in parts (a private folder, a host alias): one a line in the clone's
+# `.git/info/private-words` (never tracked, shared by its worktrees; `#` starts a comment) or comma-separated in
+# VIBECODE_PRIVATE_WORDS. Each is a hit anywhere, any case.
+
+
+def private_words(root: Path = REPO, env=os.environ) -> list[str]:
+    done = subprocess.run(["git", "-C", str(root), "rev-parse", "--git-common-dir"], capture_output=True, text=True)
+    path = (root / done.stdout.strip() / PRIVATE_FILE) if done.returncode == 0 else None
+    lines = path.read_text(encoding="utf-8").splitlines() if path and path.is_file() else []
+    return sorted({w.strip() for w in [*lines, *env.get(PRIVATE_ENV, "").split(",")]
+                   if w.strip() and not w.strip().startswith("#")})
+
+
+def words(private: list[str]) -> re.Pattern:
+    return re.compile(rf"(?<!sel|ars){SOURCE}|{OWNER}(?!ps?\b)|{HANDLE}|{SURNAME}|{MACHINE}"
+                      + "".join(f"|{re.escape(w)}" for w in private), re.I)
+
+
+WORDS = words(private_words())
 # kept everywhere: the repository's own GitHub owner in its URLs (the clone line); only the `github.com/<owner>/`
 # part is removed, the rest of the line is still scanned
 URL = re.compile(rf"github\.com[/:]{HANDLE}le/", re.I)
@@ -37,11 +57,11 @@ KEPT = {PLUGIN + "LICENSE": re.compile(rf"^Copyright \(c\) \d{{4}} Michael {SURN
         PLUGIN + "package.json": re.compile(rf'^\s*"author": "Michael {SURNAME}",?$', re.I)}
 
 
-def hits(rel: str, text: str) -> list[str]:
+def hits(rel: str, text: str, found_by: re.Pattern = WORDS) -> list[str]:
     kept = KEPT.get(rel)
-    found = [f"{rel}: its path"] if WORDS.search(rel) else []
+    found = [f"{rel}: its path"] if found_by.search(rel) else []
     return found + [f"{rel}:{i}: {line.strip()[:100]}" for i, line in enumerate(text.splitlines(), 1)
-                    if not (kept and kept.match(line)) and WORDS.search(URL.sub("", line))]
+                    if not (kept and kept.match(line)) and found_by.search(URL.sub("", line))]
 
 
 def decode(data: bytes) -> str:
@@ -82,7 +102,7 @@ class NoSourceNames(unittest.TestCase):
         self.assertEqual(hits(f"t/{SOURCE}-denies.json", ""), [f"t/{SOURCE}-denies.json: its path"])
         for text, want in ((f'{{"name": "{MAC_WORD}"}}', 1), (f"the {MAC_WORD.title()}'s git", 1), (f"unit-{PC_WORD}", 1),
                            (f"on the owner's {PC_WORD.upper()}", 1), (f"ssh {MAC_WORD}7 true", 1), (f"{PC_WORD.upper()}3 runs", 1),
-                           ("an M1" + " Pro, 16 GB", 1), ("an M3" + " Max", 1), (f"{PC_WORD.upper()}] or [{PC_WORD.upper()}", 1),
+                           ("an M1" + " Pro, 16 GB", 1), ("an M3" + " Pro", 1), ("an M3" + " Max", 1), (f"{PC_WORD.upper()}] or [{PC_WORD.upper()}", 1),
                            ("macOS 26 on arm64", 0), (f"[{PC_WORD.upper()}] 3 calls", 0), ("git log -pC", 0),
                            (f"{MAC_WORD.upper()} address, H{MAC_WORD.upper()}", 0), (f"{MAC_WORD}hine, {PC_WORD}s, ci_{MAC_WORD}_only", 0),
                            ("M1 milestone", 0)):
@@ -94,6 +114,22 @@ class NoSourceNames(unittest.TestCase):
             with self.subTest(kept=name):
                 self.assertEqual(hits(PLUGIN + name, line), [])
                 self.assertEqual(len(hits(PLUGIN + name, f"{SOURCE}\n{line} {OWNER}")), 2)
+
+    def test_private_words_come_from_the_clone_s_git_folder_and_the_env_and_are_hits(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run(["git", "init", "-q", tmp], check=True)
+            Path(tmp, ".git", PRIVATE_FILE).parent.mkdir(exist_ok=True)
+            Path(tmp, ".git", PRIVATE_FILE).write_text("# the owner's\nzq-v9\n\n", encoding="utf-8")
+            got = private_words(Path(tmp), {PRIVATE_ENV: " qx7 ,,"})
+        self.assertEqual(got, ["qx7", "zq-v9"])
+        self.assertEqual(private_words(Path(tmp), {}), [])  # no clone, no env: none
+        for text, want in (("in ZQ-V9/notes", 1), ("ssh qx7 true", 1), ("a zq-v plan", 0)):
+            with self.subTest(private=text):
+                self.assertEqual(len(hits("a.md", text, words(got))), want)
+
+    def test_this_clone_names_its_private_words(self):
+        if not private_words():
+            self.skipTest(f"no private words: list them in .git/{PRIVATE_FILE} or {PRIVATE_ENV}")
 
     def test_the_scan_reads_every_tracked_file_whatever_its_name_or_encoding(self):
         line = f"{SOURCE.title()} board"
