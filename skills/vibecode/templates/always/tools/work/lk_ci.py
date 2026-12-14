@@ -214,17 +214,13 @@ def target_of(repo: Path, target: str, kit) -> tuple[str, list[str]]:
 
 
 def merge_state(repo: Path, sha: str, kit) -> str:
-    done = kit.git(repo, "-c", "core.quotepath=off",  # a conflict's path whole: a space, an em dash
-                   "merge-tree", "--write-tree", "--name-only", "--no-messages", kit.MAIN, sha)
+    done = kit.git(repo, "merge-tree", "-z",  # a conflict's path whole: a space, an em dash, a `"`, a tab
+                   "--write-tree", "--name-only", "--no-messages", kit.MAIN, sha)
     if done.returncode == 0:
         return "MERGE clean with main"
     if done.returncode != 1:
         return f"MERGE unknown: {kit.said(done)}"
-    files = []
-    for line in done.stdout.decode("utf-8", errors="replace").splitlines()[1:]:
-        if not line.strip():
-            break
-        files.append(line.strip())
+    files = [f for f in done.stdout.decode("utf-8", errors="replace").split("\0")[1:] if f]
     kind = "docs-only conflict" if files and all(f.startswith("docs/") or f.endswith(".md") for f in files) \
         else "conflict"
     more = f" +{len(files) - FILES_SHOWN} more" if len(files) > FILES_SHOWN else ""

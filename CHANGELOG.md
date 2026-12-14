@@ -367,8 +367,9 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   `tokens-since.py`) has its own `when()`. A bad value: the pacer shows `?` for that reset; kmap counts the evidence
   at 0; the tour restarts its clock; `tokens-since.py --since` exits 2 naming the forms it reads.
 - **A path with a space, an em dash or other non-ASCII is one file** to `lk look`, `lk test` and `lk status` (a
-  conflict's files), `guard-debt.py` and `guards_owed.py` (team): their git path lists read `-z` (`lk_ci`: with
-  `core.quotepath=off`), so git no longer quotes `docs/a — b.md` into a file no guard or lookup found. kmap and
+  conflict's files), `guard-debt.py` and `guards_owed.py` (team): their git path lists read `-z`, so git no longer
+  quotes `docs/a — b.md` into a file no guard or lookup found. `lk status` reads its conflicts with `-z` too: a path
+  with a `"`, a `\` or a tab, which `core.quotepath=off` still quotes, comes back whole. kmap and
   the vault already read with `core.quotepath=off`; new tests guard both.
 
 - **Docs name a role, never its model** (`kit-trial-fixes`): prose said `{{M_ARCH}}` where `roles.py set` never
