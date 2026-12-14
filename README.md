@@ -264,9 +264,9 @@ The token-saving features and their measured effect: [OPTIMIZATIONS.md](OPTIMIZA
 
 1. **Checks the folder.** Empty or almost empty: goes on. Existing files: asks before deploying around them (nothing is ever overwritten).
 2. **Takes the idea.** The command's arguments, or it asks for 2 to 5 sentences.
-3. **Asks three plain questions** (one question-tool call): how model use is paid, how much you want built a week, another machine or not.
-4. **Probes the machines** (OS, cores, RAM, GPU, tool versions; optionally a second machine over SSH) and picks an executor count.
-5. **Picks models and effort** per role from the models actually available to you, then **offers three setups in one table**: a recommended one, a cheaper one and one with more checks or hands, each with what you get, what it risks, a rough $ a week and its speed. They come from `skills/vibecode/setups.json`; the $ comes from `scripts/advise.py`, never from the model.
+3. **Asks two plain questions** (one question-tool call): how model use is paid, how much you want built a week.
+4. **Probes this machine** (OS, cores, RAM, GPU, tool versions) and picks an executor count.
+5. **Picks models and effort** per role from the models actually available to you, then **offers three setups in one table**: a recommended one, a cheaper one and one with more checks or hands, each with what you get, what it risks, a rough $ a week and its speed. They come from `skills/vibecode/setups.json`; the $ comes from `scripts/advise.py`, never from the model. The same call asks for the **optional features** (off unless picked; today **Remote**); only a Remote pick asks for the second machine's ssh host, folder and system, and probes it.
 6. **Deploys the templates** with `scripts/deploy.py`: `AGENTS.md`, `docs/` (vision, planning, backlog, roadmap, decisions, handover, machines, measurements, prompts, spec template), role briefs under `docs/workflow/` (with these diagrams as `workflow.html`), the role commands under `.opencode/commands/` and their agent files under `.opencode/agents/` (generated from the role registry `tools/work/roles.json`), the knowledge map under `tools/kmap/` with its modules and golden queries under `docs/kmap/`, scripts under `tools/work/` (integration, merge log, worktrees, test locks, remote runs, the docs budget check, a doc finder, a code outline, the build order, role telemetry, the session token audit, the coordinator's heartbeat, the review pack, the role registry and its value rating), the background jobs under `tools/jobs/`, the local CI gate (and opt-in autodeploy) under `tools/ci/` and the docs vault under `tools/vault/` (its git hook installed; `--no-vault` leaves it out). A folder in no repository gets `git init -b main` from `deploy.py` itself; then a first commit. It never adds a remote or pushes.
 7. **Answers in at most 12 lines:** what was set up, what a week should cost, missing tools, and one sentence: "Open a new session in `<folder>` and type `/coordinator`" (solo: `/product`). The session prompts, with model and effort, are in `docs/PROMPTS.md`.
 
@@ -378,7 +378,7 @@ The picked setup (`setups.json`) decides which template sets are deployed, and i
 | **Scale** | `team` · `fleet` · `solo` | team: coordinator + integrator + 2-3 executors; fleet: up to 6 executors, lanes on a 2nd machine; solo: one builder session runs the loop itself |
 | **Reviewers** | `all` · `risky` · `none` | a fresh reviewer session per batch, only for risky batches, or none |
 | **Tests** | `unit` · `e2e` · `perf` | e2e adds a shared stack and lock scripts; perf adds a performance gate on one reference machine |
-| **Remote** | on · off | a second machine over SSH for test runs and builder lanes |
+| **Remote** | on · off (default) | a second machine over SSH for test runs and builder lanes; picked among the optional features of the set-up's pick, the only way it is asked; off: no `templates/remote/` file and no doc line of it |
 | **Card** | a lite card in the target, or none | set by `deploy.py` itself: the product lead's prompt names the card's path, the mark takes the scale, the project and idea come from it |
 | **Vault** | on (default) · off | on: `tools/vault/` and its git hook ([section 7](#7-the-vault-what-happened-as-a-database-for-no-model-tokens)); off: `deploy.py ... --no-vault` or `"VAULT": false` in the answers |
 

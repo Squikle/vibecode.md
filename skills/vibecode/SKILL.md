@@ -22,22 +22,18 @@ Keep your own context small: never read the files under `templates/`; `scripts/d
 - The command's arguments are the idea. If they are empty, ask in plain text: **"What are we building? 2 to 5 sentences: what it does, for whom, why it's worth it."** Then stop and wait.
 - Don't refine the idea here; the product lead interviews them properly.
 
-## 3. The interview: ONE question-tool call, three plain questions
+## 3. The interview: ONE question-tool call, two plain questions
 
-Put the recommended option first with "(Recommended)". Keep each option to one line. Ask nothing else here: the setup comes from a table (section 5's end), not from more questions.
+Put the recommended option first with "(Recommended)". Keep each option to one line. Ask nothing else here: the setup comes from a table (section 5's end), not from more questions, and no question names another machine: that is the opt-in Remote feature (section 5's pick).
 
 | Header | Question | Options |
 |---|---|---|
 | Paying | How is model use paid? | **Subscription with a usage cap** · **Pay per token** · **Local models too** (cheap reads go local) |
 | Pace | How much do you want built in a week? | **A few small changes** · **Several features** · **A feature a day or more** |
-| Hardware | Another machine to use? | **This machine only** (Recommended) · **A 2nd machine over SSH** for test runs and more builder sessions · **Not now** (docs get the slot, nothing is wired; `/vibecode` again wires it) |
 
-If they picked a second machine, ask one more question-tool call: its ssh host alias, the repo path there, its OS (options: macOS · Linux · Windows). Then probe it (below).
-
-## 4. Probe the machines (one shell call each, short output)
+## 4. Probe this machine (one shell call, short output)
 
 - **This machine:** OS, CPU cores, RAM, GPU (`nvidia-smi --query-gpu=name,memory.total --format=csv,noheader` if present), the versions of `git`, `docker`, `node`, and Python by `python3 -c "import sys; print(sys.version_info[:2])"` (run it, never look the name up: a stub counts as missing). Note what is missing; don't install anything. **Python decides before any deploy:** under `(3, 10)`, say "needs Python 3.10 or later, found <version>: install it as `python3`"; no answer, say README's Install step for `python3`. Either way deploy nothing until it answers 3.10 or later.
-- **Second machine:** `ssh -o ConnectTimeout=8 <host> "uname -a; (nproc || sysctl -n hw.ncpu); (free -g | head -2 || sysctl -n hw.memsize); git --version; docker --version; node --version; python3 -c 'import sys; print(sys.version_info[:2])'"`. Unreachable: say so, keep `remote` on, and mark it "not verified" in `docs/MACHINES.md`.
 - **Executor count** (an executor: a builder session in its own copy): start from the picked setup's. Lower it to cores/4 on the busiest machine, and to 3 under a usage cap. One line of reasoning in the answers file.
 
 ## 5. Models and effort
@@ -49,6 +45,13 @@ Look up the exact model IDs and variants available to them (opencode: the `model
 Write the IDs as `provider/model#variant` (opencode's format for agents, commands and `opencode run -m`). Under a usage cap keep it at most 3 executors and say that every machine shares one cap; after the cap's reset the owner types `continue` and the coordinator resumes each session from its progress file.
 
 **The pick: one table, one question-tool call.** Choose the size class from the idea and the Pace answer (`setups.json` "sizes": small, medium, large). Run `python3 -I -X utf8 <skill base>/scripts/advise.py <size> <cap|tokens|local> --top <id> --mid <id> --small <id>`. Show its three setups in one table: Setup · What you get · What it risks · Rough $ a week · Speed (last). Copy every $ and `price unknown` from its lines, never a figure of your own; under a subscription add its "list-price equivalent" line. Reword `gets` and `risks` plainly; a kit word (executor, lane, gate, reviewer) gets at most 6 words of explanation. Then ask: the recommended setup (Recommended) · the cheaper one · the one with more checks or hands · **Lite** (section 8; never offered when growing one). Every reason names what is checked and what it costs before how fast. Invent no setup: one they want changed (another executor count, tests) goes into the answers as section 6 says.
+
+**Optional features: a second question in that same call** (multiple picks), the flags of README's "Template flags" table that are off unless picked: **None** (Recommended) · **Remote**: a second machine over SSH for test runs and builder lanes. Lite picked: drop this answer. An answers file that holds `"REMOTE": true` already (a run of `/vibecode` again): Remote stays on, ask nothing about it; one that answered "Not now" before reads as off. An unattended set-up (scripted answers): Remote off, no answer needed.
+
+**Remote picked (only then):**
+- One more question-tool call: its ssh host alias, the repo path there, its OS (options: macOS · Linux · Windows).
+- Probe it: `ssh -o ConnectTimeout=8 <host> "uname -a; (nproc || sysctl -n hw.ncpu); (free -g | head -2 || sysctl -n hw.memsize); git --version; docker --version; node --version; python3 -c 'import sys; print(sys.version_info[:2])'"`. Unreachable: say so, keep `remote` on, and mark it "not verified" in `docs/MACHINES.md`.
+- Its answers: `"REMOTE": true` and `REMOTE_HOST`, `REMOTE_PATH`, `REMOTE_OS`, `REMOTE_MACHINE` (one line from the probe); the executor count of section 4 counts its cores too.
 
 **Compaction (not in the first reply: the first-run tour's last step names it; say it when they ask about long sessions or cost; never edit their opencode config unasked).** Role sessions retire instead of compacting (the product lead and the architect at ~140k, before the ~150k their model alias compacts at: measured, a 250k retire line never fired and those sessions compacted 5-34 times), but a long lane compacts, and early is cheaper:
 - **A lane-only alias per model** in the provider's `models`: `"<model>-lane": { "modelID": "<model>", "limit": { "context": <its window>, "input": 171500 } }`. Auto-compaction fires at `input` minus `compaction.buffer`, so with `"buffer": "30%"` that is ~120k. The coordinator spawns executors, reviewers and integrators on `<provider>/<model>-lane#<variant>`; the owner's own sessions keep the plain model.
