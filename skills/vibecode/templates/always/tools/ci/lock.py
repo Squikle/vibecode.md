@@ -70,6 +70,18 @@ def stamp() -> str:
     return datetime.datetime.now().isoformat(timespec="seconds")
 
 
+def drop(path: Path, tries: int = 50, pause: float = 0.02) -> bool:
+    """A hold's file deleted. A reader with it open can make the delete refused (PermissionError): it is tried again
+    for about a second, then left (False); a file whose holder is gone is taken over by its pid or its age."""
+    for _ in range(tries):
+        try:
+            path.unlink(missing_ok=True)
+            return True
+        except PermissionError:
+            time.sleep(pause)
+    return False
+
+
 def hold_text(path: Path) -> str:
     """A lock's or slot's text (`<who> <time>`, a slot then `pid <n>`); "" when gone or unreadable."""
     try:
@@ -193,7 +205,7 @@ class Lock:
             if self.toucher:
                 self.toucher.join()
             if hold_text(self.path) == self.mine:  # only its own hold: one taken over since stays
-                self.path.unlink(missing_ok=True)
+                drop(self.path)
             self.path = None
 
 

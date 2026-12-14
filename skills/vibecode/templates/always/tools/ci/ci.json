@@ -12,6 +12,7 @@
  "precheck_minutes": 2,
  "setup": "",
  "docs_only": ["docs/*", "*.md"],
+ "nightly": {"hours": [1, 7], "idle_minutes": 30, "idle_cpu": 40},
  "parts": [
   {"name": "types", "cmd": "{{GATE_TYPES_JSON}}", "paths": ["*"], "light": true, "timeout": 10},
   {"name": "unit", "cmd": "{{GATE_UNIT_JSON}}", "paths": ["*"], "junit": "{{GATE_JUNIT}}", "stop_flag": "", "timeout": 20}<!-- if:e2e -->,

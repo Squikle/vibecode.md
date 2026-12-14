@@ -9,6 +9,45 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### New
 
+- **The gate reuses a green part.** `tools/ci/gate_cache.py`: a part that ran whole and green under 12 h
+  ago, on the same inputs (a part's new `inputs` globs, else its `paths`), gate code, config, plan options and
+  `origin/main`, does not run again; the line shows `unit 3593/0 (reused 3c5a6ad0 41m)`. Only green parts are
+  stored, so a reuse never carries a red or a judgement. `gate.py run --fresh` reuses nothing; `"cache": false` in
+  `ci.json` turns it off. Tests: `tools/ci/tests/test_gate_cache.py`.
+- **A lane's fix re-gate runs only what the fix touched.** `tools/ci/gate_cache.py`'s carry: a part with
+  `files_cmd`, `match` and `junit` runs the test files the diff since the lane's last gate (under 12 h, an ancestor,
+  same gate code and config) touched, plus the files red there; the rest are carried green from that gate.
+  `gate.py plan` names the files run and the sha carried from; the line shows `unit 41/0 (carried 3c5a6ad0, 2
+  files)`. A changed non-test file of the part's `inputs` reruns every file. Off with `--fresh` or `"cache": false`.
+- **A gate runs only the test files the diff reaches.** `tools/ci/gate_pick.py`: a part's new `pick` names the
+  project's map file (`whole` globs, `map` rows of source globs to test globs, `imports` for Python test files); a
+  changed test file runs itself, a changed source file the tests its rows, its name or its importers give. A file no
+  rule takes, no map or an empty pick runs the part whole. `gate.py plan` names the picked files. Tests:
+  `tools/ci/tests/test_gate_pick.py`.
+- **A ship gate and a lane's gate take turns on heavy parts.** `tools/ci/gate_hold.py`: a whole `run` of local
+  `main`'s head marks `.work/ci/ship-gate` and first waits for the gates with a heavy part begun before it; another
+  gate's `heavy` part it holds runs after the rest, then whole once the ship gate ends, or is WAITED past
+  `wait_minutes`, never GREEN. `uncapped` and the base check wait the same way. Tests:
+  `tools/ci/tests/test_gate_hold.py`.
+- **A part's reds run alone right after its pass.** `tools/ci/gate_line.py`: the remote machine's parts run in a
+  line beside this machine's, and each part's runs alone follow its own first pass, not the last part's. The base
+  check and the cap's whole rerun stay after all parts. Tests: `tools/ci/tests/test_gate_line.py`.
+- **The gate's flow per day.** `tools/ci/gate_flow.py` reads the gate results and `main`'s merges: gates per day and
+  hour, the median wait (the result's new `queued_s`), a narrow gate's minutes with and without a heavy part, READY to
+  merged, merged heads with no passing gate, NEW and old reds. Tests: `tools/ci/tests/test_gate_flow.py`.
+- **A nightly whole run of `main`.** `tools/ci/nightly.py tick` (from a scheduler) runs `gate.py run --all --fresh` on
+  `main`'s head once a night when the machine is idle (`ci.json` `nightly`: hours, idle minutes, CPU); `--dry` prints
+  the next run's reason; a trip line counts NEW reds the lanes' plans did not run. Tests: `tools/ci/tests/test_nightly.py`.
+- **Parts on other machines, and blind tests.** `hosts` in `.work/ci/machine.json` and `"host": "<name>"` on a part:
+  the sha's tree goes there over ssh, its JUnit comes back; `gate.py hosts` checks each host, and a missing or
+  unreachable one refuses with its fix, never a run here. Parts sharing a `suite` name a test each of them skipped as
+  BLIND (`blind-ok.json` lists the accepted ones). Tests: `tools/ci/tests/test_hosts.py`.
+- **A suite cut among hosts.** `"split": ["box", "box2"]` on a part runs its test files as one part per host, each
+  share sized by the host's `tests_per_min`; a missing host or rate refuses with its fix. `--no-remote` runs it whole
+  here. Tests: `tools/ci/tests/test_shares.py`.
+- **`lts` follows main.** `"lts": {"to": ["origin"]}` in `.work/ci/machine.json`: the vault hook pushes each move of
+  main to `lts` on each mirror, fast-forward only; `push_lts.py status`, `run [--dry]`, `lag` (a `WATCH[lts-lag]` line).
+  With no setting `run` refuses with the entry to add. Tests: `tools/ci/tests/test_push_lts.py`.
 - **The coordinator's operations doc (team):** `docs/workflow/coordinator-ops.md`, read by section: deletes and the
   agent, routing, how to decide, alarms and parking (`flow.py prune` for `WATCH[worktrees]`, `flow.py restart-oc`,
   never `opencode service restart` from a session's shell), machines and pace, sessions, the end of a run.
@@ -176,6 +215,18 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### Changed or broken
 
+- **`gate.py` split into 8 files** (it was 2,003 lines): `gate.py` keeps the command (`build_plan`, `describe`,
+  `do_run`, `main`); `gate_core.py`, `gate_slots.py`, `gate_part.py`, `gate_base.py`, `gate_reds.py`,
+  `gate_history.py` and `gate_ship.py` hold the rest, each at most 400 lines, each function at most 80. Behaviour is
+  unchanged. A test or tool that replaced `gate.<name>` now replaces it on the file that holds it (`test_gate.py`
+  gets them from `sys.modules`); `autodeploy.py`, `vault_now.py` and `merge_gate.py` import `gate_core`.
+- **A spawned session is the coordinator only by its `agent`** (`role_data.role_of` takes the parent; `reads.py`
+  passes it). A brief or title says "coordinator" only anchored: `You are the [new] coordinator`, a title starting
+  `Coordinator`; a brief naming `coordinator.md` or `coordinator-now` no longer makes one. New role: `researcher`.
+- `role-telemetry.py`'s `doc-whole-read` fires only on a doc the kit searches (DECISIONS, QUESTIONS, ROADMAP,
+  MEASUREMENTS, MERGES), no longer on any doc read whole.
+- **Two more refusals with the fix:** no `tools/work/model-prices.json` (`no price file <path>`, never priced $0); no
+  `opencode` on PATH for `cache-ttl.py`, `tokens-since.py` and `role_data.py prices`.
 - **`session-audit.py` refuses a session id with no `opencode` on `PATH`** (`kit-port-coord-docs`): exit 2 and one
   line naming the fix (install it, or pass a saved export `.json`), where it crashed with a traceback. `lane.py`'s
   skipped `--link` line now names the fix too; the worktree is still made, exit 0.
@@ -416,8 +467,15 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 13. Merge `tools/jobs/jobs.py` and `jobs.json` (keep your `prefix`), then `python3 -I -X utf8 tools/jobs/jobs.py sync`
     to see the plan and `sync --apply` to make it. Copy `tools/work/tests/test_map.py`.
 14. Merge the kmap, map, jobs and vault lines of `docs/workflow/tools.md`.
-15. Merge `tools/ci/gate.py` and `tools/ci/lock.py` together (`gate.py` imports `STOP_AT`, `Stopped`, `check_stop`
-    from `lock.py`; one alone fails with `ImportError`), with `tools/ci/tests/test_gate.py` and `tools/ci/README.md`.
+15. Take `tools/ci/gate.py` and every `tools/ci` file it imports together: `gate_base.py`, `gate_cache.py`,
+    `gate_core.py`, `gate_history.py`, `gate_hold.py`, `gate_line.py`, `gate_part.py`, `gate_pick.py`, `gate_reds.py`,
+    `gate_ship.py`, `gate_slots.py`, `hosts.py`, `shares.py`, `skips.py`, `lock.py` and `autodeploy.py` (one missing
+    fails `gate.py` with `ImportError`), and `tools/ci/blind-ok.json` (`skips.py` reads it). Copy the new tools
+    `tools/ci/gate_flow.py`, `nightly.py` and `push_lts.py`, and each new `tools/ci/tests/test_*.py`. Merge
+    `tools/vault/hook.py`: it kicks `push_lts.py` after `autodeploy.py` (no `"lts"` in `machine.json`: nothing is
+    pushed). With them take `tools/vault/vault_now.py`, `tools/work/merge_gate.py` (they import `gate_core.py` now),
+    `tools/vault/tests/test_vault_log.py`, `tools/ci/tests/test_gate.py` and `tools/ci/README.md`. A change you made to
+    the old `gate.py`: carry it into the file that now holds its function (`tools/ci/README.md` lists them).
     `tools/ci/ci.json`: add `gate_slots`, `gate_wait_minutes`, `precheck`, `precheck_minutes` if you want them shown
     (missing keys take the defaults). Copy `docs/workflow/tools.md`. The same `gate.py` brings `wait` and the `NO REMOTE`
     refusal of `ship`.

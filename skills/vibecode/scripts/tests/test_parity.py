@@ -66,6 +66,16 @@ PORTED = {
     "tools/work/map.py": ("solo", "team-2"),  # tools/map.py
     "tools/work/tests/test_map.py": ("solo", "team-2"),
     "tools/jobs/jobs.py": ("solo", "team-2"),  # tools/jobs/jobs.py
+    "tools/ci/gate_cache.py": ("solo", "team-2"),  # tools/ci/ci_cache.py, ci_cache_store.py, ci_carry.py
+    "tools/ci/gate_pick.py": ("solo", "team-2"),  # tools/ci/ci_pytest_pick.py, specs.json
+    "tools/ci/gate_hold.py": ("solo", "team-2"),  # tools/ci/ci_hold.py
+    "tools/ci/gate_line.py": ("solo", "team-2"),  # tools/ci/ci_pipeline.py
+    "tools/ci/gate_flow.py": ("solo", "team-2"),  # tools/ci/ci_flow.py
+    "tools/ci/nightly.py": ("solo", "team-2"),  # tools/ci/nightly.py
+    "tools/ci/hosts.py": ("solo", "team-2"),  # tools/ci/ci_helper.py, ci_helper_files.py, ci_place.py, helper/*
+    "tools/ci/skips.py": ("solo", "team-2"),  # tools/ci/ci_skips.py, blind-ok.json
+    "tools/ci/shares.py": ("solo", "team-2"),  # tools/ci/ci_devices.py
+    "tools/ci/push_lts.py": ("solo", "team-2"),  # tools/ci/push_lts.py
     # kit-port-watch
     "tools/work/alive.py": ("team-2",),  # tools/coordinate/alive.py, its systems() with the jobs
     "tools/work/tests/test_alive.py": ("team-2",),
@@ -99,6 +109,10 @@ PLAN = {
     "kit-port-flow": ("flow.py", "prune.py", "cold.py", "sessions.py", "backlog_stale.py", "precommit.py", "find.py",
                       "doc_source.py", "restart_oc.py"),
     "kit-port-kmap-vault": ("hook.py", "vault_now.py", "vault_landed.py", "map.py"),
+    "kit-port-gate-2": ("ci_cache.py", "ci_cache_store.py", "ci_carry.py", "ci_pytest_pick.py", "specs.json",
+                        "ci_hold.py", "ci_pipeline.py", "ci_flow.py", "nightly.py", "ci_helper.py",
+                        "ci_helper_files.py", "ci_place.py", "ci_skips.py", "blind-ok.json",
+                        "ci_devices.py", "push_lts.py"),
     "kit-port-vault-2": ("vault_build.py", "vault_views.py"),
     "kit-providers": ("gemini_lane.py", "provider.py", "roles.json", "roles.py", "digest.py", "digest_data.py"),
 }
@@ -109,10 +123,12 @@ NOT_PORTED = {
 # source's later doc_source commits (785a8df83, 1dac97278) serve the source's own docs only
 # source files the kit never ships, with why: source-only, a product's own code
 SOURCE_ONLY = {
-    "lts_fix.py": "`flow.py lts-fix` merges `origin/lts` with `-s ours`, then runs push_lts.py, which pushes `lts` to "
-                  "a second machine's tree and rebuilds the product's own app there: product and machine code (the "
-                  "source's kit-map.json `project_only`: \"this project's lts branch and push_lts.py\"); the kit "
-                  "ships autodeploy.py",
+    "ci_mac_only.py": "`gate.py run --mac-only`: the source project runs every part on a second machine, its first "
+                      "only orchestrating, and refuses its GPU-only part there (the product's own app's tests); a "
+                      "kit part names its own machine with `host` (tools/ci/hosts.py)",
+    "lts_fix.py": "`flow.py lts-fix` settles a refused `lts` push by merging `origin/lts` into main's tip with `-s "
+                  "ours` and pushing that: it decides for the person what lts held, which the kit's push_lts.py leaves "
+                  "to a person (its `refused(..)` word), and also rebuilds the product's own app on a second machine",
 }
 NO_REASON = re.compile(r"optional|not every project|no project needs|not needed", re.I)
 

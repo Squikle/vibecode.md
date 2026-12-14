@@ -53,13 +53,13 @@ def live(ci: Path, sha: str) -> bool:
     folder = Path(__file__).resolve().parents[1] / "ci"
     sys.path.insert(0, str(folder))
     try:
-        import gate
+        import gate_core
     except (ImportError, SystemExit):
         return False
     finally:
         sys.path.remove(str(folder))
     try:
-        return gate.live(pid, pid.read_text(encoding="utf-8", errors="replace"))
+        return gate_core.live(pid, pid.read_text(encoding="utf-8", errors="replace"))
     except OSError:
         return False
 

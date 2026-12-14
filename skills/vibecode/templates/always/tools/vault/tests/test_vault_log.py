@@ -175,7 +175,7 @@ class GateHistory(unittest.TestCase):
              "parts": [{"name": "unit", "machine": "pc", "passed": 4774, "failed": 0},
                        {"name": "e2e", "machine": "mac", "passed": 40, "failed": 2, "new": [red], "new_flaky": ["b::saves"],
                         "reds": [red, flaky]}]}
-        events, misses = vaultify.parse_log("\n".join(gate.history_lines(r, "2026-11-26 18:49")))
+        events, misses = vaultify.parse_log("\n".join(sys.modules["gate_history"].history_lines(r, "2026-11-26 18:49")))
         self.assertEqual(misses, [])
         self.assertEqual([e["type"] for e in events], ["gate", "red", "flaky"])
         self.assertEqual(events[0]["props"], {"verdict": "NEW-RED", "sha": "c389b513", "mode": "full", "seconds": 241, "new": 1,

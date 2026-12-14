@@ -1,5 +1,5 @@
 """`lk status` and `lk reds`: a branch's state and a test log's reds, each read from what the gate writes
-(`tools/ci/gate.py`, `tools/ci/README.md`) and judged as the gate judges them (`gate.listed`, `known-reds.json`).
+(`tools/ci/gate.py`, `tools/ci/README.md`) and judged as the gate judges them (`gate_core.listed`, `known-reds.json`).
 
 `lk status <branch|worktree folder|sha> [--repo <tree>]`: at most 15 lines: the head and ahead/behind main; the merge
 with main (clean, docs-only conflict or conflict, with the files); the `gate.py plan` line; the newest gate result in
@@ -7,7 +7,7 @@ with main (clean, docs-only conflict or conflict, with the files); the `gate.py 
 slots it holds); each machine lock (`.work/<name>.lock`, `tools/ci/lock.py`) and its holder.
 `lk reds <file>... [--known <json>] [--part <name>] [--machine <name>] [--renderer <name>] [--all]`: one row per red or
 flaky test: its id, known or NEW, the title, the first error line, the retries. A `.xml` file is a JUnit report
-(`gate.parse_junit`); any other a Playwright list or line reporter's log. The part is the file name's first word
+(`gate_part.parse_junit`); any other a Playwright list or line reporter's log. The part is the file name's first word
 (`e2e-1.xml`: e2e), the machine this one's name (the gate's default), the renderer `any`.
 """
 import hashlib
@@ -18,6 +18,7 @@ import re
 import subprocess
 import sys
 import time
+import types
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -45,7 +46,8 @@ WORD = re.compile(r"[A-Za-z0-9]+")
 
 
 def gate(kit):
-    """`tools/ci/gate.py`, loaded by path once: its `status_line`, `parse_junit`, `listed` and `live`."""
+    """`tools/ci/gate.py`, loaded by path once (it puts `tools/ci` on the path and imports its parts): `live` and
+    `listed` from `gate_core.py`, `parse_junit` from `gate_part.py`, `status_line` from `gate_reds.py`."""
     if "lane_gate" not in sys.modules:
         if not GATE.is_file():
             raise kit.Bad(f"no gate: {GATE}")
@@ -53,7 +55,9 @@ def gate(kit):
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         sys.modules["lane_gate"] = module
-    return sys.modules["lane_gate"]
+    m = sys.modules
+    return types.SimpleNamespace(live=m["gate_core"].live, listed=m["gate_core"].listed,
+                                 parse_junit=m["gate_part"].parse_junit, status_line=m["gate_reds"].status_line)
 
 
 def ago(mtime: float) -> str:

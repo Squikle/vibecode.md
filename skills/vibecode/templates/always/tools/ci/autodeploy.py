@@ -24,7 +24,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
-import gate  # noqa: E402  (load, run, git, matches; importing it runs nothing)
+import gate_core as core  # noqa: E402  (load, run, git, matches; importing it runs nothing)
+import lock  # noqa: E402  (drop: a lock delete a reader refused is tried again)
 
 IDLE = ["tests/*", "test/*", "tools/ci/*", "tools/work/*", "tools/vault/*"]
 STALE_S = 30 * 60          # a lock older than this is a dead run's (a deploy times out at 20 min)
@@ -52,7 +53,7 @@ def idle_globs(config: dict) -> list[str]:
 def idle(changed: list[str], config: dict) -> bool:
     """True when no changed file reaches the running app: docs, tests and the repo's own tools only."""
     globs = idle_globs(config)
-    return bool(changed) and all(gate.matches(p, globs) for p in changed)
+    return bool(changed) and all(core.matches(p, globs) for p in changed)
 
 
 def mark(config: dict) -> None:
@@ -73,10 +74,10 @@ def spawn(args: list[str]) -> None:
     the hook's `GIT_*` (`clean_git_env`)."""
     kw = dict(cwd=str(HERE.parents[1]), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
               close_fds=True, env=clean_git_env())
-    if not gate.WINDOWS:
+    if not core.WINDOWS:
         subprocess.Popen(args, start_new_session=True, **kw)
         return
-    flags = gate.NO_WINDOW | 0x00000200                               # CREATE_NEW_PROCESS_GROUP
+    flags = core.NO_WINDOW | 0x00000200                               # CREATE_NEW_PROCESS_GROUP
     try:
         subprocess.Popen(args, creationflags=flags | 0x01000000, **kw)  # CREATE_BREAKAWAY_FROM_JOB
     except OSError:
@@ -93,7 +94,7 @@ def off(config: dict) -> str | None:
 
 
 def kick(config: dict | None = None, spawn=spawn) -> str:
-    config = config or gate.load(None)
+    config = config or core.load(None)
     why = off(config)
     if why:
         return why
@@ -123,7 +124,7 @@ def take(lock: Path, wait: bool) -> bool:
 
 
 def deploy_cmd(config: dict, tree: Path) -> tuple[int, list[str]]:
-    done = gate.run(config["ship"]["deploy"], cwd=str(tree), shell=True, timeout=TIMEOUT_S)
+    done = core.run(config["ship"]["deploy"], cwd=str(tree), shell=True, timeout=TIMEOUT_S)
     if done.returncode == -9:
         return 124, [f"ship.deploy: no end in {TIMEOUT_S // 60} min"]
     return done.returncode, (done.stdout + done.stderr).strip().splitlines()[-12:]
@@ -155,14 +156,14 @@ def log(config: dict, lines: list[str]) -> None:
 def once(config: dict, tree: Path, deploy, check) -> None:
     """Deploys HEAD unless it runs already or nothing deployable changed; records the word in state.json and the log."""
     state, t0 = read_state(config), time.time()
-    head = gate.git("rev-parse", "HEAD", cwd=tree)
+    head = core.git("rev-parse", "HEAD", cwd=tree)
     good, tail = state.get("deployed"), []
-    if gate.run(["git", "symbolic-ref", "-q", "--short", "HEAD"], cwd=str(tree)).stdout.strip() != "main":
+    if core.run(["git", "symbolic-ref", "-q", "--short", "HEAD"], cwd=str(tree)).stdout.strip() != "main":
         word, why = "skip", "not on main"
     elif good == head:
         word, why = "skip", "it runs already"
     else:
-        diff = gate.run(["git", "diff", "--name-only", good, head], cwd=str(tree)) if good else None
+        diff = core.run(["git", "diff", "--name-only", good, head], cwd=str(tree)) if good else None
         changed = diff.stdout.split() if diff and diff.returncode == 0 else None
         if changed is not None and idle(changed, config):
             word, why, good = "skip", f"docs, tests and tools only ({len(changed)} files)", head
@@ -192,7 +193,7 @@ def run(config: dict, tree: Path, deploy=deploy_cmd, check=healthy, wait: bool =
                 f["pending"].unlink(missing_ok=True)
                 once(config, tree, deploy, check)
         finally:
-            f["lock"].unlink(missing_ok=True)
+            lock.drop(f["lock"])
     return 1 if read_state(config).get("word") == "FAIL" else 0
 
 
@@ -210,7 +211,7 @@ def main(argv=None) -> int:
     if len(argv) != 1 or argv[0] not in WORDS:              # live state: an unknown argument is refused, never guessed
         print(__doc__.split("\n\n")[1], file=sys.stderr)
         return 2
-    config, tree = gate.load(None), HERE.parents[1]
+    config, tree = core.load(None), HERE.parents[1]
     if argv[0] == "kick":
         print(kick(config))
         return 0

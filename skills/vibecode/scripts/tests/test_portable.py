@@ -33,6 +33,7 @@ ALLOWED = {
     # +1: restart-oc's child per OS; +1: the pacer's quota windows (kit-providers)
     "docs/archive/optimizations-log.md": 9,
     "S/scripts/tests/test_opencode_load.py": 1,  # USERPROFILE beside HOME: the temp home on every OS
+    "S/scripts/tests/test_deployed_suites.py": 3,  # temp home's USERPROFILE; own session; a crash's group
     "S/scripts/tests/test_first_message.py": 21,  # the delete commands the coordinator refuses or runs, both shells
     "S/scripts/tests/source-denies.json": 10,  # the source project's agents' denies: both shells' deletes, python.exe
     "README.md": 7,  # +2: Install's Windows lines (the pwsh heading, its Test-Path), beside the macOS ones; +1: /digest's time windows
@@ -40,7 +41,7 @@ ALLOWED = {
     "S/scripts/kit_install.py": 5,  # +4: real_home() reads the profile from the OS (Windows' shell32, else pwd), lesson 677
     "S/scripts/tests/test_upgrade.py": 1,  # a fake home for owner_profile.py sync: USERPROFILE beside HOME
     "S/scripts/tests/test_deploy.py": 2,  # real_home() ignores HOME and USERPROFILE: a test sets both
-    "S/scripts/trial.py": 2,  # a turn's tree kill (taskkill)
+    "S/scripts/trial.py": 3,  # a turn's tree kill (taskkill, its own session)
     "S/scripts/trial_login.py": 3,  # the trial's temp home sets USERPROFILE; npm's opencode.cmd
     "S/SKILL.md": 2,
     "T/always/AGENTS.md": 2,
@@ -59,9 +60,13 @@ ALLOWED = {
     "T/always/gitattributes": 2,
     "T/always/tools/ci/autodeploy.py": 7,
     "T/always/docs/workflow/tools.md": 3,  # restart-oc's child and gate PIDs per OS; git-guard's unread `Start-Process`; the pacer's quota windows
-    "T/always/tools/ci/gate.py": 19,  # +1: the precheck runs ci.json's `precheck` string with shell=True, as `cmd`;
-    # +1: `if a.cmd == "wait":` (the verb `wait`), which `\.cmd\b` reads as a .cmd script; +1: the base check runs
-    # ci.json's `setup` in the base's tree with shell=True, as the gate's own setup does
+    "T/always/tools/ci/gate.py": 7,  # +1: `if a.cmd == "wait":` (the verb `wait`), which `\.cmd\b` reads as a .cmd
+    # script; +1: the same for the verb `hosts`
+    "T/always/tools/ci/gate_base.py": 1,  # the base check runs ci.json's `setup` in the base's tree with shell=True,
+    # as the gate's own setup does
+    "T/always/tools/ci/gate_core.py": 10,
+    "T/always/tools/ci/gate_ship.py": 1,
+    "T/always/tools/ci/gate_slots.py": 1,  # the precheck runs ci.json's `precheck` string with shell=True, as `cmd`
     "T/always/tools/ci/lock.py": 3,
     "T/always/tools/ci/README.md": 2,
     "T/always/tools/ci/tests/test_gate.py": 2,
@@ -108,7 +113,7 @@ ALLOWED = {
     "T/always/tools/work/tests/test_owner_profile.py": 2,  # a fake home: USERPROFILE, a Windows path pattern
     "T/always/tools/work/tests/test_role_registry.py": 49,
     "T/always/tools/work/tests/test_role_telemetry.py": 47,  # sessions' real commands it sorts: pwsh words, C:/ paths
-    "T/always/tools/work/tests/test_role_value.py": 10,
+    "T/always/tools/work/tests/test_role_value.py": 5,
     "T/always/tools/work/tokens-since.py": 2,
     "T/opencode-global/pacer.md": 3,  # +1: the limits panel's quota windows
     "T/opencode-global/plugins/news/index.js": 1,

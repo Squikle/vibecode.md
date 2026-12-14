@@ -242,11 +242,11 @@ class Run(unittest.TestCase):
         self.assertIn("vault: 0 miss, 2 dangling", err)
         self.assertIn(" miss ", log)
         self.assertIn("dangling=2", log)
-        self.assertEqual(self.follows, [("autodeploy", "deploy")])
+        self.assertEqual(self.follows, [("autodeploy", "deploy"), ("push_lts", "lts")])
 
     def test_a_clean_build_says_nothing_and_still_follows(self):
         code, err, log = self.run_with({"rev": "abcd1234", "written": 3, "misses": 0, "conflicts": 0})
-        self.assertEqual((code, err, self.follows), (0, "", [("autodeploy", "deploy")]))
+        self.assertEqual((code, err, self.follows), (0, "", [("autodeploy", "deploy"), ("push_lts", "lts")]))
         self.assertIn(" ok ", log)
 
 
