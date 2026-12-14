@@ -1,0 +1,119 @@
+"""The OpenCode the kit needs: `jobs.py` (before its first `opencode api` call) and `deploy.py --install` stop on an
+older or unreadable `opencode --version` with one line, never OpenCode's help text; the minimum is one number in
+`jobs.py`, `kit_install.py` and the README's Install (run: python3 -X utf8 -m unittest discover -s scripts/tests)."""
+import contextlib
+import io
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+SKILL = Path(__file__).resolve().parents[2]
+KIT = SKILL.parents[1]
+JOBS = SKILL / "templates/always/tools/jobs/jobs.py"
+INSTALL = SKILL / "scripts/kit_install.py"
+sys.path.insert(0, str(JOBS.parent))
+import jobs  # noqa: E402
+
+HELP = "Usage: opencode <command>\n  run    start a session\n"  # what an OpenCode without `api` answers
+FAKE = f"""import sys
+if sys.argv[1:] == ["--version"]:
+    print(open({{version!r}}, encoding="utf-8").read())
+elif sys.argv[1:2] == ["api"] and {{has_api}}:
+    print('{{{{"data": []}}}}')
+else:
+    print({HELP!r})
+    sys.exit(1)
+"""
+
+
+def fake_opencode(folder: Path, version: str) -> str:
+    """An `opencode` in `folder` whose `--version` prints `version`; `api` answers only from the minimum on (else its
+    help, exit 1, as an older OpenCode does). Returns a PATH with `folder` first."""
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "version.txt").write_text(version, encoding="utf-8")
+    nums = re.search(r"(\d+)\.(\d+)\.(\d+)", version)
+    has_api = bool(nums) and tuple(map(int, nums.groups())) >= tuple(map(int, jobs.MIN_OPENCODE.split(".")))
+    (folder / "fake.py").write_text(FAKE.format(version=str(folder / "version.txt"), has_api=has_api), encoding="utf-8")
+    if os.name == "nt":
+        (folder / "opencode.cmd").write_text(f'@"{sys.executable}" "{folder / "fake.py"}" %*\n', encoding="utf-8")
+    else:
+        exe = folder / "opencode"
+        exe.write_text(f"#!{sys.executable}\n" + (folder / "fake.py").read_text(encoding="utf-8"), encoding="utf-8")
+        exe.chmod(0o755)
+    return str(folder) + os.pathsep + os.environ.get("PATH", "")
+
+
+CASES = [  # (what `opencode --version` prints, the version the stop line names; None: it passes)
+    ("opencode v1.18.34", "1.18.34"), ("2.4.0", "2.4.0"), (jobs.MIN_OPENCODE, None), ("opencode v2.4.1", None),
+    ("2.5.0-beta.1", None), ("3.0.0", None), ("opencode dev build", "unreadable"), ("", "unreadable"),
+]
+
+
+class OpenCodeMin(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+
+    def assert_stop(self, text, found, who):
+        self.assertEqual(len(text.strip().splitlines()), 1, text)
+        for must in (f"{who}: found OpenCode {found},", f"needs {jobs.MIN_OPENCODE} or later", jobs.UPDATE_OPENCODE):
+            self.assertIn(must, text)
+        self.assertNotIn("Usage", text)
+
+    def test_each_version_stops_or_passes_in_jobs_and_in_install(self):
+        man = {**jobs.load(), "prefix": "demo:"}
+        for i, (version, found) in enumerate(CASES):
+            path = fake_opencode(self.tmp / f"bin{i}", version)
+            with self.subTest(tool="jobs", version=version), mock.patch.dict(os.environ, {"PATH": path}), \
+                    mock.patch.object(jobs, "CHECKED", []):
+                if found is None:
+                    self.assertIn('"data"', jobs.api("experimental.automation.list"))
+                else:
+                    for call in (lambda: jobs.api("experimental.automation.list"),
+                                 lambda: jobs.sync(man, True, work=self.tmp / "work")):
+                        with self.assertRaises(jobs.OldOpenCode) as stop, contextlib.redirect_stdout(io.StringIO()):
+                            call()
+                        self.assertEqual(stop.exception.code.count("\n"), 0, stop.exception.code)
+                        self.assert_stop(stop.exception.code, found, "jobs")
+            with self.subTest(tool="install", version=version):
+                env = {**os.environ, "PATH": path, "XDG_CONFIG_HOME": str(self.tmp / f"config{i}"),
+                       "HOME": str(self.tmp / "home"), "USERPROFILE": str(self.tmp / "home")}
+                done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(SKILL / "scripts/deploy.py"), "--install"],
+                                      env=env, capture_output=True, text=True, encoding="utf-8", timeout=120)
+                skill = self.tmp / f"config{i}/opencode/skills/vibecode"
+                if found is None:
+                    self.assertEqual((done.returncode, skill.is_dir()), (0, True), done.stdout + done.stderr)
+                else:
+                    self.assertEqual((done.returncode, done.stdout, skill.exists()), (1, "", False), done.stderr)
+                    self.assert_stop(done.stderr, found, "install")
+
+    def test_a_dry_run_names_an_old_opencode_and_still_prints_the_calls(self):
+        path = fake_opencode(self.tmp / "bin", "1.18.34")
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, {"PATH": path}), mock.patch.object(jobs, "CHECKED", []), \
+                contextlib.redirect_stdout(out):
+            self.assertEqual(jobs.sync({**jobs.load(), "prefix": "demo:"}, False, work=self.tmp / "work"), 0)
+        self.assertIn("found OpenCode 1.18.34, the kit needs", out.getvalue())
+        self.assertIn("jobs: dry run; --apply makes these calls", out.getvalue())
+        self.assertIn("is no second coordinator", out.getvalue())
+        self.assertNotIn("Usage", out.getvalue())
+
+    def test_one_minimum_in_jobs_install_and_the_readme(self):
+        """Read as text (a deployed jobs.py cannot import the skill's scripts): one number per file, the same in all."""
+        got = {p.name: re.findall(pat, p.read_text(encoding="utf-8"), re.M) for p, pat in (
+            (JOBS, r'^MIN_OPENCODE = "(\d+\.\d+\.\d+)"'), (INSTALL, r'^MIN_OPENCODE = "(\d+\.\d+\.\d+)"'),
+            (KIT / "README.md", r"OpenCode v?(\d+\.\d+\.\d+)"))}
+        self.assertEqual([len(v) for v in got.values()], [1, 1, 1], got)
+        self.assertEqual(len({v[0] for v in got.values()}), 1, got)
+        update = {re.findall(r'^UPDATE_OPENCODE = "(.+)"', p.read_text(encoding="utf-8"), re.M)[0] for p in (JOBS, INSTALL)}
+        self.assertEqual(len(update), 1, update)
+
+
+if __name__ == "__main__":
+    unittest.main()

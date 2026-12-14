@@ -29,6 +29,7 @@ import importlib.util
 import json
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import time
@@ -38,6 +39,9 @@ ROOT = HERE.parents[1]
 MANIFEST = HERE / "jobs.json"
 ALERTS = "jobs/alerts.md"  # under the main tree's .work
 BEATS = pathlib.Path("watch") / "alive"  # alive.py's ALIVE, under the main tree's .work
+MIN_OPENCODE = "2.4.1"  # the first with `opencode api` and experimental.automation.create; README Install names it
+UPDATE_OPENCODE = "curl -fsSL https://opencode.ai/v2/install | bash"  # OpenCode's README, its installer
+CHECKED = []  # the `opencode` whose version passed: checked once per run
 sys.path.insert(0, str(ROOT / "tools" / "work"))  # `python3 -I` leaves it off
 from role_data import main_work  # noqa: E402  (the one reading of "the main tree's .work")
 try:
@@ -131,10 +135,35 @@ def opencode():
     return exe
 
 
+class OldOpenCode(SystemExit):
+    """`opencode` is older than MIN_OPENCODE or its version is unreadable: one line, never its help text."""
+
+
+def too_old(exe):
+    """None when `exe --version` is MIN_OPENCODE or later (its first three numbers: `v2.4.1`, `2.5.0-beta.1`), else
+    the line that stops: the version found or `unreadable`, the minimum, the update command. A copy stands in the
+    skill's `scripts/kit_install.py` (a deployed tool cannot import it); a kit test keeps the minimums equal."""
+    try:
+        out = subprocess.run([exe, "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace",
+                             timeout=30)
+        found = re.search(r"(\d+)\.(\d+)\.(\d+)", out.stdout) if out.returncode == 0 else None
+    except (OSError, subprocess.SubprocessError):
+        found = None
+    if found and tuple(map(int, found.groups())) >= tuple(map(int, MIN_OPENCODE.split("."))):
+        return None
+    return (f"found OpenCode {found.group(0) if found else 'unreadable'}, the kit needs {MIN_OPENCODE} or later;"
+            f" update it: {UPDATE_OPENCODE}")
+
+
 def api(*args):
     exe = opencode()
     if not exe:
         raise SystemExit("jobs: no `opencode` on PATH; run the printed calls where it is")
+    if exe not in CHECKED:
+        line = too_old(exe)
+        if line:
+            raise OldOpenCode(f"jobs: {line}")
+        CHECKED.append(exe)
     out = subprocess.run([exe, "api", *args], capture_output=True, text=True, encoding="utf-8", timeout=60)
     if out.returncode:
         raise SystemExit(f"jobs: opencode api {args[0]}: {(out.stderr or out.stdout).strip()[:300]}")
@@ -162,6 +191,7 @@ def jobs_session(commands, apply, prefix):
         found = None
     if found:
         return found
+    print(f"session: {body['title']} holds the background jobs only: no model runs in it, it is no second coordinator")
     print(f"session: opencode api session.create -d '{json.dumps(body)}'")
     return data(api("session.create", "-d", json.dumps(body)))["id"] if apply else f"<the new {body['title']} session>"
 
@@ -176,8 +206,9 @@ def sync(man, apply, root=ROOT, work=None):
     try:  # both lists before anything is made
         live = live_automations()
     except SystemExit as e:
-        if apply:  # a blind create would run every job twice
-            raise SystemExit(f"{e}\njobs: refusing --apply without the live automations") from None
+        if apply:  # a blind create would run every job twice; an old OpenCode's line stands alone
+            raise (e if isinstance(e, OldOpenCode) else SystemExit(f"{e}\njobs: refusing --apply without the live"
+                                                                    " automations")) from None
         print(f"{e} -> treating every job as missing")
         live = []
     session = jobs_session([b["action"]["command"] for b in desired(man, root).values()], apply, man["prefix"])
