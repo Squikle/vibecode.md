@@ -255,7 +255,7 @@ def causeless(work: Path, now: float, merged) -> list[str]:
     """The `WATCH[cause-...]` lines: from its READY line on (no READY_MIN), a batch's newest report up to READY_H old
     whose merge `integrate.py` would refuse `NO CAUSE`: no `docs/specs/[done/]<batch>.md` at the line's `head=` (else
     its branch) and no `report_cause`; quiet once merged (`merged`, as `lines`)."""
-    c, out = _cause(), []
+    c, out = _cause(), []  # outside the try: a missing cause.py fails the run, never reads as no alarm
     for folder in sorted({p.parent for p in work.glob("*/report*.md")}):
         report, batch = newest(folder, "report"), folder.name
         try:
@@ -332,7 +332,7 @@ def lines(work: Path, now: float, titles: list[str], merged, touched=lambda: [],
     (`refs/heads/<batch>`) is in main (`in_main`); `touched()`: the batches whose report a live child wrote or read
     (`reports`), asked once, only for a report with no READY line. `sure`: the children were read (a run with none, no
     `--parent` or a db error, would see every quiet as gone); a run that is not keeps a seen quiet."""
-    out, texts, state, c = [], None, {}, _cause()
+    c, out, texts, state = _cause(), [], None, {}  # outside the try: a missing cause.py fails, never mutes every alarm
     try:
         was = json.loads((work / QUIET).read_text(encoding="utf-8"))
     except (OSError, ValueError):

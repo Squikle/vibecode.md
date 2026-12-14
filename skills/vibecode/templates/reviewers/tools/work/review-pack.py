@@ -185,7 +185,8 @@ def spec_lines(repo: Path, head: str, ids: list[str]) -> list[str]:
 def jobs(repo: Path, head: str) -> dict[str, str]:
     """Each file's job from the docs/architecture map rows (`| area | `path` | job |`) at the head."""
     out = {}
-    names = git(repo, "ls-tree", "--name-only", head, "docs/architecture/", ok_missing=True).split()
+    names = [n for n in git(repo, "ls-tree", "--name-only", "-z", head, "docs/architecture/", ok_missing=True)
+             .split("\0") if n]  # one path per NUL: a space is no cut
     for doc in names:
         for line in git(repo, "show", f"{head}:{doc}", ok_missing=True).splitlines():
             cells = [c.strip() for c in line.strip().strip("|").split("|")]

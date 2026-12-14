@@ -66,9 +66,9 @@ def root_prefix(name):
 
 def top_folders(root):
     """The folders the main tree tracks at its top (`git ls-tree`); none when git cannot say."""
-    out = subprocess.run(["git", "-C", str(root), "ls-tree", "-d", "--name-only", "HEAD"],
+    out = subprocess.run(["git", "-C", str(root), "ls-tree", "-d", "--name-only", "-z", "HEAD"],
                          capture_output=True, text=True, encoding="utf-8", errors="replace")
-    return frozenset(out.stdout.split()) if out.returncode == 0 else frozenset()
+    return frozenset(n for n in out.stdout.split("\0") if n) if out.returncode == 0 else frozenset()
 
 
 ROOT_PREFIX, TOPS = root_prefix(ROOT.name), None  # TOPS: read on first use (`tops()`)

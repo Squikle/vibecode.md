@@ -128,8 +128,15 @@ def merge_base(sha: str, base: str, cwd=None) -> str:
 EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"  # git's empty tree
 
 
-def changed_files(sha: str, since: str) -> list[str]:
-    return git("diff", "--name-only", since, sha).split()
+def paths(out: str) -> list[str]:
+    """The paths of a git listing printed with `-z` (`diff --name-only -z`, `ls-tree -z`): one per NUL, as written.
+    `.split()` cut a path with a space into words, and without `-z` git quotes a non-ASCII path
+    (`"docs/a \\342\\200\\224 b.md"`), so the gate never saw either."""
+    return [p for p in out.split("\0") if p]
+
+
+def changed_files(sha: str, since: str, cwd=None) -> list[str]:
+    return paths(git("diff", "--name-only", "-z", since, sha, cwd=cwd))
 
 
 # ---------------------------------------------------------------- locks and the busy guard

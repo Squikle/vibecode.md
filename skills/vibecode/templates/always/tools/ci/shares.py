@@ -51,7 +51,7 @@ def targets(part: dict, config: dict) -> list[dict]:
 def weights(sha: str, root, match) -> dict[str, int]:
     """Each tracked file of the sha matching `match`, with its size in bytes."""
     out = {}
-    for line in core.git("ls-tree", "-r", "-l", sha, cwd=root).splitlines():
+    for line in core.paths(core.git("ls-tree", "-r", "-l", "-z", sha, cwd=root)):
         meta, _, path = line.partition("\t")
         if core.matches(path, match):
             size = meta.split()[-1]

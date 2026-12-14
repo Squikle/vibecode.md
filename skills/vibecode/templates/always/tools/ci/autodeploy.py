@@ -163,8 +163,8 @@ def once(config: dict, tree: Path, deploy, check) -> None:
     elif good == head:
         word, why = "skip", "it runs already"
     else:
-        diff = core.run(["git", "diff", "--name-only", good, head], cwd=str(tree)) if good else None
-        changed = diff.stdout.split() if diff and diff.returncode == 0 else None
+        diff = core.run(["git", "diff", "--name-only", "-z", good, head], cwd=str(tree)) if good else None
+        changed = core.paths(diff.stdout) if diff and diff.returncode == 0 else None
         if changed is not None and idle(changed, config):
             word, why, good = "skip", f"docs, tests and tools only ({len(changed)} files)", head
         else:

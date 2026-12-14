@@ -132,10 +132,10 @@ def regate(head: str, main: Path, mine: list[str], quiet: list[str]) -> str:
         since = ""
     if not since:
         return f"TODO no whole gate of {head[:8]} with a base ({path}): gate it, then rerun"
-    done = git("diff", "--name-only", f"{since}...main")
+    done = git("diff", "--name-only", "-z", f"{since}...main")
     if done.returncode:
         return f"TODO git cannot diff {since[:8]}...main: {done.stderr.strip()[:80]}"
-    files = [f for f in done.stdout.split() if f]
+    files = [f for f in done.stdout.split("\0") if f]  # one path per NUL
     loud = [f for f in files if f in mine or not any(g == "*" or fnmatch.fnmatch(f, g) for g in quiet)]
     if loud:
         return (f"TODO main since the gated base {since[:8]} touches {len(loud)} file(s) the gate tests "
@@ -180,7 +180,7 @@ def tree_rows(head: str, tree: Path | None, config: dict) -> list[tuple[str, str
 
 def checks(batch: str, head: str, base: str, tree: Path | None, main: Path) -> list[tuple[str, str, str]]:
     """Every check of `head`: (check, "PASS <what>" / "FAIL <why>" / "TODO <why>", the fix)."""
-    files = [f for f in git("diff", "--name-only", f"{base}...{head}").stdout.split() if f]
+    files = [f for f in git("diff", "--name-only", "-z", f"{base}...{head}").stdout.split("\0") if f]
     out = [("diff", f"PASS {len(files)} files" if files else f"FAIL 0 files: {head[:8]} is in {base[:8]}",
             "--base <the commit the batch starts from>")]
     fork = git("merge-base", "main", head).stdout.strip() or base  # main merged in moves it: its rows are no lane's

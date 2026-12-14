@@ -59,7 +59,7 @@ def series(cwd) -> str:
 def blobs(sha: str, cwd) -> dict[str, str]:
     """Each tracked file of `sha` with its blob id."""
     out = {}
-    for line in core.git("ls-tree", "-r", sha, cwd=cwd).splitlines():
+    for line in core.paths(core.git("ls-tree", "-r", "-z", sha, cwd=cwd)):
         meta, _, path = line.partition("\t")
         out[path] = meta.split()[-1]
     return out
@@ -259,7 +259,7 @@ def split(part: dict, want: list[str], found: list[tuple[dict, dict]], cwd, sha:
             continue
         r, p = at
         if r["sha"] not in seen:
-            diff = core.git("diff", "--name-only", "--no-renames", r["sha"], sha, cwd=cwd).splitlines()
+            diff = core.paths(core.git("diff", "--name-only", "-z", "--no-renames", r["sha"], sha, cwd=cwd))
             seen[r["sha"]] = (red_files(p, gate_history.tracked(r["sha"], cwd)), touched(part, diff))
         bad, hit = seen[r["sha"]]
         if bad is None or hit is None or f in bad or f in hit:

@@ -22,9 +22,10 @@ Problems (each one a lane that sat unseen for hours):
                  this watchdog's own beat, `watch/alive/watchdog`, is written after its lines
 - guards-owed:   N owed guards of the lessons not shown built on main (`guards_owed.py`)
 - python-stub:   the first `python` on PATH is a store stub (`python_stub.py`; `main` only: tests never run it)
-- ready-<batch>: its newest report READY FOR REVIEW READY_MIN, unreviewed, no reviewer live (busy, on a gate or its
-                 own background shell, `ready.shelled`); ready-shape-<batch>:
-                 a newest report with no READY line whose lane ended (`ready.py`, state `watch/ready-quiet.json`)
+- ready-<batch>: its newest report's last final READY line READY_MIN old, unreviewed, not done (merged or a line
+                 `CLOSED <batch>`), no reviewer live (busy, on a gate or idle on its own background shell,
+                 `ready.shelled`); ready-shape-<batch>: a newest report with no final READY line whose lane ended
+                 (`ready.py`, state `watch/ready-quiet.json`)
 - unrouted-<batch>: a review's verdict no line of `.work/coordinator-log.md` routed (`ready.unrouted`)
 - cause-<batch>: a READY report whose merge `integrate.py` would refuse NO CAUSE (`ready.causeless`)
 - ready-try-<batch>, ready-base-<batch>: a READY report `integrate.py` would refuse (its Try, its HANDOVER row), or
@@ -205,7 +206,7 @@ def problems(work: Path, parent, now: float, kids=None, ahead=None, merged=None,
     """The WATCH lines. `kids`: the children's rows (None: unread); `ahead`: main's lead on origin/main (`ahead()`);
     `merged(rev)`: the sha or `refs/heads/<batch>` is in main (`ready.in_main`; None: never); `asks(ids)`: {id: the
     batches whose report those children touched} (`ready.reports`; None: none); `again()`: a wait before a free lock
-    is called idle (`lock_watch.watch`; None: none); `shells(ids)`: those idle on a background shell
+    is called idle (`lock_watch.watch`; None: none); `shells(ids)`: those idle on a background shell of their own
     (`ready.shelled`; None: none)."""
     hm = lambda t: time.strftime("%H:%M", time.localtime(t))
     mins = lambda t: int((now - t) // 60)

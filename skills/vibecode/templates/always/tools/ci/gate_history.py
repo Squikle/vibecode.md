@@ -144,7 +144,7 @@ ORDER_GATES = 20
 
 
 def tracked(sha: str, root) -> list[str]:
-    return core.git("ls-tree", "-r", "--name-only", sha, cwd=root).splitlines()
+    return core.paths(core.git("ls-tree", "-r", "--name-only", "-z", sha, cwd=root))
 
 
 def file_of(red: dict, files: list[str]) -> str:

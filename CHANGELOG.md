@@ -407,6 +407,13 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   budget reads its `/builder` sessions, which `role_data.py` books as `builder` (`roles.json` `spend_as`).
 - **A merge with no remote logs itself:** `integrate.py` runs `merge-log.py` and commits `docs/MERGES.md` when
   `git remote` is empty (no `gate.py ship` runs there); `MERGES.md NOT LOGGED` stops it otherwise.
+- **No false `ready-<batch>` from coord-watch** (team): a reviewer idle on its own background shell (`ready.shelled`:
+  a `running` shell row of the opencode db's `job` table, under `JOB_MIN` 240 min) is live; a line `CLOSED <batch>`
+  makes the batch done; a review's `Reviewed: ... head <sha>` line covers that head; a draft READY line
+  (`head=<sha after the gate>`) is none, and a new round's last final READY line is the one read.
+- **A path with a space or an em dash is one file** to `gate.py` (plan, ship, cache, history, shares),
+  `autodeploy.py`, `integrate.py`, `spawn_check.py`, `reads.py`, `ready_check.py` and `review-pack.py`: each git path
+  list is read with `-z`. `.split()` cut a spaced path into words, and git quoted a non-ASCII one.
 
 ### Upgrade a project deployed with v2.3.0
 
@@ -552,6 +559,12 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
     project nor the owner: the deny snapshot is `scripts/tests/source-denies.json`, `test_deny_parity.py` compares it
     with a checkout named by `VIBECODE_SOURCE`, and `scripts/tests/test_no_source_names.py` fails on any tracked file
     that names either (the repository's own GitHub URLs and the bundled ctxpick plugin's licence holder are kept).
+31. Merge `tools/ci/gate_core.py`, `gate_ship.py`, `gate_cache.py`, `gate_history.py`, `shares.py`, `autodeploy.py`,
+    `tools/work/integrate.py`, `spawn_check.py`, `reads.py`, the `gate.py` and `ready.py` lines of
+    `docs/workflow/tools.md`, and copy `tools/work/tests/test_spaced_paths.py` (new). Team: merge
+    `tools/work/ready.py`, `coord-watch.py`, `ready_check.py` and their tests (`test_coord_watch_ready.py`,
+    `test_flow_ready.py`). Reviewers: merge `tools/work/review-pack.py`. Check:
+    `python3 -I -X utf8 -m unittest discover -s tools/work/tests -p test_spaced_paths.py` ends `OK`.
 
 ## v2.3.0
 
