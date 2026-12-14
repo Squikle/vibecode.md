@@ -70,6 +70,13 @@ def profile_line(adapter, model):
             f"effort {effort}; cost {cost}")
 
 
+def venv(python):
+    """The venv folder holding `python` (`<venv>/bin/python`, `<venv>/Scripts/python.exe`: `pyvenv.cfg` two levels
+    up), else None: a python in no venv only runs."""
+    root = pathlib.Path(python).parents[1] if python and len(pathlib.Path(python).parents) > 1 else None
+    return root if root and (root / "pyvenv.cfg").is_file() else None
+
+
 class Agy:
     """Google Antigravity's CLI, `agy -p` headless. Settings: `{"permissions": {"allow", "deny"}}`, Deny > Ask >
     Allow, so an allowed `git` still cannot `git push`. `--mode auto` never waits for a click: a refused action is
@@ -91,6 +98,8 @@ class Agy:
         r"(ci|i|in|install|add|uninstall|un|remove|rm|update|up|upgrade|link|ln)\b.*)",
         # every recursive delete: RE2 has no look-ahead to spare the worktree's own paths
         r"command(regex:(?i).*\b(rm|Remove-Item|ri|rmdir|rd|del|erase)\b.*(\s-[a-zA-Z]*[rR][a-zA-Z]*|\s-Recurse|\s/[sS])\b.*)",
+        # an install into the venv the lane runs its tests with (`policy`'s `python`); `-m pip` and `uv pip` too
+        r"command(regex:(?i).*\bpip[\d.]*(\.exe)?(\s+-\S+)*\s+(install|uninstall)\b.*)",
     ]
     efforts = ("none", "low", "medium", "high", "xhigh", "max")  # `agy --help` 1.5.28
     compact_source = "agy has no headless compaction key: only `/compact`, and a lane runs with " \
@@ -115,16 +124,23 @@ class Agy:
             ok = False
         return (exe, None) if ok else (None, f"agy is not signed in: {self.fix_signin}")
 
-    def policy(self, worktree, guard):
-        """`--settings`: Deny wins over Allow, so the allow list cannot reopen what the deny list shuts."""
-        deny = self.deny_cmds + [f"write_file({p})" for p in guard]
-        allow = self.allow_cmds + [f"command({sys.executable})", f"write_file({pathlib.Path(worktree)})"]
+    def policy(self, worktree, guard, python=None):
+        """`--settings`: Deny wins over Allow, so the allow list cannot reopen what the deny list shuts. `python`: the
+        project's test python (`ext_lane.test_python`): the lane runs it and reads its venv, never writes there."""
+        env = [e for e in [venv(python)] if e]
+        deny = self.deny_cmds + [f"write_file({p})" for p in [*guard, *env]]
+        allow = self.allow_cmds + [f"command({p})" for p in (sys.executable, *([python] if python else []))] + \
+            [f"write_file({pathlib.Path(worktree)})"] + [f"read_file({e})" for e in env]
         return {"permissions": {"deny": deny, "allow": allow}}
 
-    def argv(self, exe, prompt, model, settings, timeout, log, effort=None):
+    def argv(self, exe, prompt, model, settings, timeout, log, effort=None, python=None):
+        """The CLI's command line; `python`'s venv joins agy's workspace: its terminal reads nothing outside it
+        "unless added explicitly" (agy 1.5.28's system prompt), and `policy` denies writes there."""
+        env = venv(python)
         return [str(exe), "-p", prompt, "--model", model, "--mode", "auto", "--output-format", "json",
                 "--settings", str(settings), "--print-timeout", f"{timeout}s", "--disable-slash-commands",
-                "--log-file", str(log)] + (["--effort", effort] if effort else [])
+                "--log-file", str(log)] + (["--effort", effort] if effort else []) + \
+            (["--add-dir", str(env)] if env else [])
 
     def run_as(self, model, given=None):
         """(the model id a lane runs, its `--effort` or None). The effort is `given`, else the model's profile's; on
