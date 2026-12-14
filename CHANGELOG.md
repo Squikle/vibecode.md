@@ -48,6 +48,14 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 - **`lts` follows main.** `"lts": {"to": ["origin"]}` in `.work/ci/machine.json`: the vault hook pushes each move of
   main to `lts` on each mirror, fast-forward only; `push_lts.py status`, `run [--dry]`, `lag` (a `WATCH[lts-lag]` line).
   With no setting `run` refuses with the entry to add. Tests: `tools/ci/tests/test_push_lts.py`.
+- **Exit checks (team) and the runs log.** New `tools/work/exit_checks.py`: `run(git, batch, head, base, tree, main,
+  report)` gives one row per check of a lane's head before READY: `siblings` (each brief `Sweep:` hit listed),
+  `removed-checks` (each dropped guard line quoted with a why), `tokens` (`merge_text.unrowed` on the added lines and
+  the report), `cited` (each `file:line` at the head), `results` (each quoted summary in a run or log) and
+  `red-green` (new `tools/work/exit_runs.py`: each test the diff adds under `ready_tests`, red on a base copy, green
+  on the head, run as `lk test` runs it). `lk test` in a worktree on a branch appends its summary rows to
+  `<main tree>/.work/<branch>/runs.log` (`lk_test.logged`). No command runs `exit_checks.py` yet: its `ready_check.py`
+  wiring and the lane brief's `Sweep:` lines come in a later version. Upgrade: nothing to merge by hand.
 - **The coordinator's operations doc (team):** `docs/workflow/coordinator-ops.md`, read by section: deletes and the
   agent, routing, how to decide, alarms and parking (`flow.py prune` for `WATCH[worktrees]`, `flow.py restart-oc`,
   never `opencode service restart` from a session's shell), machines and pace, sessions, the end of a run.

@@ -4,7 +4,8 @@ first on `PYTHONPATH`, each run in a new temp folder `<tree>/.bt/<pid>-<n>` (`TM
 `--basetemp`), removed when it passes. unittest by default: a run per path (a folder: `discover -s` it; a file:
 `discover -s` its folder `-p` it; `x.py::case`: `-k case`), its other args on each. `--pytest`: one pytest run with
 every arg (a python without pytest exits 2 with the fix). A line per run, then each red with its reason (`--why`: the first red's `file:line` and error lines).
-Paths are mapped by `lk_args.test_paths`; a path that is nowhere exits 2 with the nearest test files.
+Paths are mapped by `lk_args.test_paths`; a path that is nowhere exits 2 with the nearest test files. In a worktree on
+a branch, each run's summary row is appended to `<main tree>/.work/<branch>/runs.log` (`logged`).
 """
 import os
 import re
@@ -12,6 +13,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import lk_args
@@ -25,6 +27,7 @@ VERDICT = re.compile(r"^(OK|FAILED)\b.*$")
 UNIT_RED = re.compile(r"^(FAIL|ERROR): (\S+) \(([^)]*)\)")
 FRAME = re.compile(r'^\s+File ".*", line \d+')
 RULE = re.compile(r"^[=-]{20,}$")
+SUMMARY_ROW = re.compile(r"^\S.* (?:\d+ tests?: (?:OK|FAILED)\b.*|\d+ [a-z]+(?:, \d+ [a-z]+)*|no tests ran)$")  # a run's row
 
 
 def basetemp(root: Path, n: int = 1) -> Path:
@@ -51,6 +54,37 @@ def removed(path: Path) -> str | None:
     except OSError as error:
         return f"{type(error).__name__} {error.filename}"
     return None
+
+
+def run_env(run: Path, temp: Path) -> dict:
+    """A run's environment: `run`'s `src` folder first on `PYTHONPATH`, `temp` its temp folder, no bytecode written."""
+    # a `src` folder here goes first: a shared venv's editable install would import another tree's
+    paths = ([str(run / "src")] if (run / "src").is_dir() else []) + \
+        [p for p in os.environ.get("PYTHONPATH", "").split(os.pathsep) if p]
+    return dict(os.environ, PYTHONDONTWRITEBYTECODE="1", PYTHONPATH=os.pathsep.join(paths), COLUMNS=str(COLUMNS),
+                **dict.fromkeys(TEMP_VARS, str(temp)))
+
+
+def logged(wt: Path, rows: list[str]) -> None:
+    """Append `rows`' run summaries to `<main tree>/.work/<branch>/runs.log` as `<date> <time> <sha8> <row>`, which
+    the exit checks' `results` reads (a lane's own runs were logged nowhere); the main tree and a detached head log
+    nothing (no batch). A failed write says so on stderr and the run's result stands."""
+    def out(*args):
+        done = subprocess.run(["git", "-C", str(wt), *args], capture_output=True, text=True, encoding="utf-8",
+                              errors="replace")
+        return done.stdout.strip() if done.returncode == 0 else ""
+    batch, found = out("branch", "--show-current"), [row for row in rows if SUMMARY_ROW.match(row)]
+    common = out("rev-parse", "--path-format=absolute", "--git-common-dir")
+    if not batch or not found or not common or Path(common).parent.resolve() == Path(wt).resolve():
+        return
+    stamp = f"{time.strftime('%Y-%m-%d %H:%M')} {out('rev-parse', '--short=8', 'HEAD') or '-'}"
+    try:
+        log = Path(common).parent / ".work" / batch / "runs.log"
+        log.parent.mkdir(parents=True, exist_ok=True)
+        with log.open("a", encoding="utf-8") as f:
+            f.write("".join(f"{stamp} {row}\n" for row in found))
+    except OSError as error:
+        print(f"lk: runs.log not written: {error}", file=sys.stderr)
 
 
 def unit_reds(lines: list[str]) -> list[tuple[str, str, str, list[str]]]:
@@ -137,18 +171,14 @@ def test(argv: list[str], kit) -> int:
         raise kit.Bad(lost)
     pytest = "--pytest" in flags
     runs = [("pytest " + " ".join(rest), rest)] if pytest else unit_runs(rest, run)
-    # a `src` folder here goes first: a shared venv's editable install would import another tree's
-    paths = ([str(run / "src")] if (run / "src").is_dir() else []) + \
-        [p for p in os.environ.get("PYTHONPATH", "").split(os.pathsep) if p]
     if pytest and subprocess.run([str(python), "-c", "import pytest"], cwd=run, capture_output=True,
-                                 env=dict(os.environ, PYTHONPATH=os.pathsep.join(paths))).returncode:
+                                 env=run_env(run, tree)).returncode:
         raise kit.Bad(f"no pytest in {python}: `{python} -m pip install pytest`, or name one that has it: --python "
                       "<exe>; or drop --pytest (unittest)")
     rows, code = [lk_args.ran(rest)], 0
     for n, (label, args) in enumerate(runs, 1):
         temp = basetemp(tree, n)
-        env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", PYTHONPATH=os.pathsep.join(paths), COLUMNS=str(COLUMNS),
-                   **dict.fromkeys(TEMP_VARS, str(temp)))
+        env = run_env(run, temp)
         argv = [str(python), "-m", "pytest", *args, "-q", "-p", "no:cacheprovider", "--basetemp", str(temp)] if pytest \
             else [str(python), "-m", "unittest", *args]
         done = subprocess.run(argv, cwd=run, env=env, capture_output=True)
@@ -157,4 +187,5 @@ def test(argv: list[str], kit) -> int:
             rows.append(f"  kept {temp}: {kit.clip(why, kit.ERROR_CHARS)}")
         code = code or (1 if done.returncode else 0)
     print("\n".join(rows))
+    logged(tree, rows)
     return code
