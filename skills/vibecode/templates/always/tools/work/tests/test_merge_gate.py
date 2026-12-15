@@ -77,6 +77,21 @@ class Refusal(unittest.TestCase):
                     self.assertEqual(got, want)
 
 
+class Check(unittest.TestCase):
+    def test_check_reads_the_chain_and_base_against_the_main_it_is_given(self):
+        for main in (None, "main"):  # integrate.py: its tree's HEAD; a check before the merge: main
+            with self.subTest(main=main), tempfile.TemporaryDirectory() as ci:
+                calls = []
+
+                def git(*a, check=True):
+                    calls.append(a)
+                    return subprocess.CompletedProcess(a, 0, {"rev-list": HEAD, "merge-base": BASE}[a[0]] + "\n", "")
+                Path(ci, "5470ad2b.json").write_text(json.dumps(res()), encoding="utf-8")
+                self.assertIsNone(merge_gate.check(git, Path(ci), HEAD, *[main] * bool(main)))
+                self.assertEqual([(c[0], c[-1]) for c in calls], [("rev-list", f"^{main or 'HEAD'}"), ("merge-base", HEAD)])
+                self.assertEqual(calls[1][1], main or "HEAD")
+
+
 class Integrate(unittest.TestCase):
     """integrate.py refuses an ungated head with nothing merged; `--ungated` merges and writes its why."""
 

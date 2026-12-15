@@ -19,7 +19,11 @@
 import glob
 import os
 import re
+import subprocess
+import tempfile
 from collections import Counter
+
+DEC = "docs/DECISIONS.md"
 
 DNEW = re.compile(r"\bDNEW-\w(?:[\w.-]*\w)?")
 DNEW_ROW = re.compile(r"^\| (DNEW-\w(?:[\w.-]*\w)?) \|", re.M)
@@ -52,6 +56,18 @@ def union_rows(merged: str) -> str | None:
         return None
     out = HUNK.sub(lambda m: m[1] + m[3], merged)
     return None if re.search(r"^<{7} ", out, re.M) else out
+
+
+def dec_union(root, *revs: str) -> str | None:
+    """DECISIONS of (main, base, branch) in `root` with both sides' rows when both only add rows at one place
+    (`union_rows`); None otherwise. One function for integrate.py's merge and a check that runs before it."""
+    with tempfile.TemporaryDirectory() as tmp:
+        for k, rev in enumerate(revs):
+            got = subprocess.run(["git", "-C", str(root), "show", f"{rev}:{DEC}"], capture_output=True)
+            with open(os.path.join(tmp, str(k)), "wb") as f:
+                f.write(got.stdout)
+        got = subprocess.run(["git", "merge-file", "-p", "--diff3", "0", "1", "2"], cwd=tmp, capture_output=True)
+    return union_rows(got.stdout.decode("utf-8", "replace")) if 0 < got.returncode < 128 else None
 
 
 def numbered(s: str, numbers: dict) -> str:

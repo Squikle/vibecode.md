@@ -91,8 +91,9 @@ def head(git, name: str, why: str | None) -> tuple[bool, str, str]:
     return resumed, sha, f"\n\nUNGATED: {' '.join(why.split())}" if why else ""
 
 
-def check(git, ci: Path, sha: str) -> str | None:
-    """`refusal` of `sha` against main (`HEAD` of `git`'s tree), its results read from `ci`."""
-    chain = git("rev-list", "--first-parent", f"--max-count={CHAIN}", sha, "^HEAD").stdout.split() or [sha]
-    base = git("merge-base", "HEAD", sha, check=False).stdout.strip() or "main"
+def check(git, ci: Path, sha: str, main: str = "HEAD") -> str | None:
+    """`refusal` of `sha` against `main` (integrate.py: `HEAD` of its tree; a check before the merge: `main`), its
+    results read from `ci`."""
+    chain = git("rev-list", "--first-parent", f"--max-count={CHAIN}", sha, f"^{main}").stdout.split() or [sha]
+    base = git("merge-base", main, sha, check=False).stdout.strip() or "main"
     return refusal(sha, [(s, found_of(Path(ci), s, k == 0)) for k, s in enumerate(chain)], base)

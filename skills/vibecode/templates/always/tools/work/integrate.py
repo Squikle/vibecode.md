@@ -58,8 +58,8 @@ _args = _ap.parse_args()
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # `python3 -I` leaves it off
 import merge_gate  # noqa: E402
 from cause import handover_rows, report_cause, reports, row_none, spec_at, try_refusal  # noqa: E402
-from merge_text import (BACKLOG_ROW, DNEW, archived, backlog_after, number_folder, numbered, renumber,  # noqa: E402
-                        report_part, shelved, still_built, take_row, token_numbers, union_rows, unrowed, with_built)
+from merge_text import (BACKLOG_ROW, DNEW, archived, backlog_after, dec_union, number_folder, numbered,  # noqa: E402
+                        renumber, report_part, shelved, still_built, take_row, token_numbers, unrowed, with_built)
 
 branch, ids = _args.branch, _args.ids
 covers = [c for c in _args.covers if c not in ids]
@@ -173,15 +173,6 @@ if lost := unrowed(dec_left, {f: shown(f, head) for f in changed(f"HEAD...{head}
              f"{DEC} as this merge leaves it (a merged parent's token: cite its number); nothing merged")
 
 
-def dec_union(*revs):
-    """DECISIONS of (main, base, branch) with both sides' rows when both only add rows at one place (merge_text)."""
-    with tempfile.TemporaryDirectory() as tmp:
-        for k, rev in enumerate(revs):
-            pathlib.Path(tmp, str(k)).write_bytes(subprocess.run(["git", "show", f"{rev}:{DEC}"], capture_output=True).stdout)
-        got = subprocess.run(["git", "merge-file", "-p", "--diff3", "0", "1", "2"], cwd=tmp, capture_output=True)
-    return union_rows(got.stdout.decode("utf-8", "replace")) if 0 < got.returncode < 128 else None
-
-
 if not RESUMED:
     r = git("merge", "--no-ff", "--no-commit", "-m", f"Merge {branch}{UNGATED}", head, check=False)  # MERGE_MSG keeps the why
     if r.returncode and not git("rev-parse", "-q", "--verify", "MERGE_HEAD", check=False).stdout.strip():
@@ -193,7 +184,7 @@ for f in conflicts:
     if f in SHARED:
         git("checkout", "--ours", f)
         git("add", f)
-    elif f == DEC and (dec := dec_union(":2", ":1", ":3")) is not None:
+    elif f == DEC and (dec := dec_union(top, ":2", ":1", ":3")) is not None:
         (top / f).write_bytes(dec.encode("utf-8"))
         git("add", f)
         print("DECISIONS: both sides' new rows kept, main's first")
