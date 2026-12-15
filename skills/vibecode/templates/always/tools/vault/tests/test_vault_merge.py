@@ -7,6 +7,7 @@ python3 -I -X utf8 -m unittest discover -s tools/vault/tests      (stdlib only; 
 import copy, io, json, shutil, sys, tempfile, unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import vaultify  # noqa: E402
@@ -90,6 +91,14 @@ class Merge(Vault):
         text = self.note.read_text(encoding="utf-8")
         self.assertEqual(out["merged"], 1)
         self.assertTrue("your words" in text and "newer still" in text and "Line 7, the new docs." in text)
+
+    def test_a_new_minute_alone_rewrites_nothing(self):
+        """The hub's `built <time>` sits mid-line: two builds a minute apart rewrote it (`written` 1, a red under load)."""
+        for minute in ("10:00", "10:01"):
+            with mock.patch.object(vaultify.time, "strftime", return_value=f"2026-01-02 {minute}"):
+                code, out = self.build()
+        self.assertEqual((code, out["written"]), (0, 0))
+        self.assertIn("built 2026-01-02 10:00", self.hub())
 
     def test_a_crlf_file_merges_and_stays_crlf(self):
         self.build()

@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))  # `python3 -I` leaves 
 from vault_yaml import Unsupported, dump, load, merge3 as merge_tree  # noqa: E402
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)     # a scheduled run opens no console window on Windows
-VOLATILE = re.compile(rb"(?m)^rev: .*\n|^Built \d{4}-\d\d-\d\d \d\d:\d\d")
+VOLATILE = re.compile(rb"(?m)^rev: .*\n|^Built \d{4}-\d\d-\d\d \d\d:\d\d|^> \[!info\] rev .*$")   # the hub's rev, time
 
 
 def h12(data: bytes) -> str:
@@ -24,7 +24,8 @@ def h12(data: bytes) -> str:
 
 
 def stable(data: bytes) -> bytes:
-    """A file's bytes without its `rev:` line and the hub's build time: a new rev alone rewrites nothing."""
+    """A file's bytes without its `rev:` line and the hub's `> [!info] rev ... · built <time>` line: a new rev or minute
+    alone rewrites nothing."""
     return VOLATILE.sub(b"", data)
 
 
