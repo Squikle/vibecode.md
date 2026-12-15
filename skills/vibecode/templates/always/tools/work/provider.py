@@ -100,6 +100,11 @@ class Agy:
         r"command(regex:(?i).*\b(rm|Remove-Item|ri|rmdir|rd|del|erase)\b.*(\s-[a-zA-Z]*[rR][a-zA-Z]*|\s-Recurse|\s/[sS])\b.*)",
         # an install into the venv the lane runs its tests with (`policy`'s `python`); `-m pip` and `uv pip` too
         r"command(regex:(?i).*\bpip[\d.]*(\.exe)?(\s+-\S+)*\s+(install|uninstall)\b.*)",
+        # npx-guard, partial here: `--no` only. An `npx` whose first word is not `--no` may fetch a package;
+        # `npx --no <any tool>` passes (it runs only what npx cached), as RE2 (no look-ahead) cannot name the tool
+        # the OpenCode roles' rules name; `uvx`, `pipx` fetch too
+        r"command(regex:(?i).*\bnpx(\.cmd)?(\s+([^-\s]|-[^-]|--[^n]|--n[^o]|--no\S).*)?)",
+        r"command(regex:(?i).*\b(uvx|pipx)(\.exe)?\b.*)",
     ]
     efforts = ("none", "low", "medium", "high", "xhigh", "max")  # `agy --help` 1.5.28
     compact_source = "agy has no headless compaction key: only `/compact`, and a lane runs with " \

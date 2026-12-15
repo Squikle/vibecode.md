@@ -9,6 +9,7 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### New
 
+- **`flow.py ready-check` checks what the merge refuses** (kit-sync-1215): conflicts with `main` that `integrate.py` does not settle, the head's own gate (`merge_gate.check`), and the exit checks (`exit_checks.run`, with `--brief` for its `Sweep:` lines); a head holding `main` regates only from its fork; the tree's dirt read with `-z`. The lane brief and the coordinator name the `Sweep:` lines. The builder CLI's deny policy refuses an `npx` without `--no`, `uvx` and `pipx`.
 - **The gate reuses a green part.** `tools/ci/gate_cache.py`: a part that ran whole and green under 12 h
   ago, on the same inputs (a part's new `inputs` globs, else its `paths`), gate code, config, plan options and
   `origin/main`, does not run again; the line shows `unit 3593/0 (reused 3c5a6ad0 41m)`. Only green parts are
