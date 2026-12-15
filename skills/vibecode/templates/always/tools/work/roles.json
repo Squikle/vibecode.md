@@ -1576,7 +1576,7 @@
           "branch -f",
           "update-ref"
         ],
-        "git_why": "reviewer-brief: never push; a review never resets, rewrites or discards the executor's commits or work, nor removes a worktree",
+        "git_why": "reviewer-brief: never push; a review never resets, rewrites or discards the executor's commits or work; a worktree goes only through tools/work/lane.py remove (team; solo: none)",
         "git_argv": [
           "discard",
           "hooks",

@@ -4,7 +4,8 @@
 parts so this file never holds them (run: python3 -X utf8 -m unittest discover -s scripts/tests).
 Read: every tracked file (a tracked file it cannot read fails), as UTF-8 or, by its BOM, UTF-16; binary files as bytes.
 Out of reach, so nobody counts on it: compressed or encoded content (gzip, base64), a word split across lines or by
-a mark (`En-` / `Ide`), UTF-16 without a BOM, UTF-32, commit messages (pushed history stays as it is)."""
+a mark (`En-` / `Ide`), UTF-16 without a BOM, UTF-32, pushed commit messages (they stay as they are;
+`test_unpushed_messages.py` reads the ones not pushed yet)."""
 import os
 import re
 import subprocess

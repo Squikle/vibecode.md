@@ -345,5 +345,43 @@ class Why(unittest.TestCase):
             self.assertEqual(run("why", log)[0], 1)
 
 
+RED_ONE = ("import unittest\n\n\nclass T(unittest.TestCase):\n    def test_ok(self):\n        pass\n\n"
+           "    def test_red(self):\n        self.assertEqual(1, 2)\n")
+
+
+class RunsLog(Base):
+    """`lk test` in a worktree on a branch appends its summary rows to `<main tree>/.work/<branch>/runs.log`; the main
+    tree and a detached head log nothing (no batch)."""
+
+    def log(self, branch):
+        path = self.repo / ".work" / branch / "runs.log"
+        return [line.split(" ", 3)[3] for line in path.read_text(encoding="utf-8").splitlines()] if path.is_file() else []
+
+    def test_a_worktree_on_a_branch_logs_its_summary_rows_and_no_other(self):
+        commit(self.repo, {"tests/test_a.py": RED_ONE})
+        wt = self.dir / "wt"
+        git(self.repo, "worktree", "add", "-q", "-b", "lane-x", str(wt))
+        for _ in range(2):
+            self.assertEqual(run("test", "tests/test_a.py", "--repo", wt)[0], 1)
+        row = "unittest tests/test_a.py 2 tests: FAILED (failures=1)"
+        self.assertEqual(self.log("lane-x"), [row, row])
+        sha8 = git(wt, "rev-parse", "--short=8", "HEAD")
+        stamp = (self.repo / ".work" / "lane-x" / "runs.log").read_text(encoding="utf-8").split(" ", 3)[2]
+        self.assertEqual(stamp, sha8)
+        for rows, kept in ((["ran: x", "  FAIL test_red (t.T.test_red)", "pytest x 1 failed, 4 passed",
+                             "unittest y 0 tests: OK", "unittest z ERROR (exit 3): boom"],
+                            ["pytest x 1 failed, 4 passed", "unittest y 0 tests: OK"]),):
+            lk.lk_test.logged(wt, rows)
+            self.assertEqual(self.log("lane-x")[2:], kept)
+
+    def test_the_main_tree_and_a_detached_head_log_nothing(self):
+        commit(self.repo, {"tests/test_a.py": RED_ONE})
+        self.assertEqual(run("test", "tests/test_a.py", "--repo", self.repo)[0], 1)
+        wt = self.dir / "wt"
+        git(self.repo, "worktree", "add", "-q", "--detach", str(wt))
+        lk.lk_test.logged(wt, ["unittest x 2 tests: OK"])
+        self.assertFalse((self.repo / ".work").exists())
+
+
 if __name__ == "__main__":
     unittest.main()

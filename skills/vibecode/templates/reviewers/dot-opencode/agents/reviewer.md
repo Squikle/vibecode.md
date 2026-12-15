@@ -22,7 +22,7 @@ permissions:
   - {action: "read", resource: "*.env.example", effect: allow}
   - {action: "subagent", resource: "*", effect: deny}
   - {action: "subagent", resource: "helper", effect: allow}  # hand a big read to a cheaper model
-  - {action: "shell", resource: "git push *", effect: deny}  # reviewer-brief: never push; a review never resets, rewrites or discards the executor's commits or work, nor removes a worktree
+  - {action: "shell", resource: "git push *", effect: deny}  # reviewer-brief: never push; a review never resets, rewrites or discards the executor's commits or work; a worktree goes only through tools/work/lane.py remove (team; solo: none)
   - {action: "shell", resource: "git push", effect: deny}
   - {action: "shell", resource: "* git push *", effect: deny}
   - {action: "shell", resource: "* git push", effect: deny}

@@ -10,6 +10,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from test_opencode_min import fake_opencode
+
 DEPLOY = Path(__file__).resolve().parents[1] / "deploy.py"
 BASE = DEPLOY.parents[2].as_posix()  # the clone's skills folder: deploy.py's SKILL_BASE, which the tour names
 REF_BASE = "/home/owner/vibecode.md/skills"  # 30 characters, the length the tour's 700 bytes were set at
@@ -382,7 +384,8 @@ class Install(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
-        self.env = {**os.environ, "XDG_CONFIG_HOME": str(self.tmp / "config")}
+        self.env = {**os.environ, "XDG_CONFIG_HOME": str(self.tmp / "config"),
+                    "PATH": fake_opencode(self.tmp / "bin", "2.9.9")}  # not this machine's OpenCode: install checks it
         self.skill, self.command = self.tmp / "config/opencode/skills/vibecode", self.tmp / "config/opencode/commands/vibecode.md"
 
     def install(self, *args):

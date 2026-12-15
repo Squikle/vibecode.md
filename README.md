@@ -288,6 +288,10 @@ and open a new terminal. Its `python3` lives in that folder
 ([Using Python on Windows](https://docs.python.org/3/using/windows.html)); the full installer, deprecated since
 3.14, documents none. A tool started by an older Python stops with one line naming the version it found.
 
+The kit needs OpenCode 2.4.1 or later (`opencode --version`): the first with `opencode api` and its automations,
+which `tools/jobs/jobs.py` makes. `deploy.py --install` and `jobs.py` stop on an older one with one line: the version
+found, the minimum and the update command.
+
 Then clone this repository at its newest tag and copy the skill and the command into your OpenCode config folder
 (`$XDG_CONFIG_HOME/opencode`, else `~/.config/opencode`). This sets up no project: you run `/vibecode` later, in the
 folder you pick. Copy and paste:

@@ -48,6 +48,14 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 - **`lts` follows main.** `"lts": {"to": ["origin"]}` in `.work/ci/machine.json`: the vault hook pushes each move of
   main to `lts` on each mirror, fast-forward only; `push_lts.py status`, `run [--dry]`, `lag` (a `WATCH[lts-lag]` line).
   With no setting `run` refuses with the entry to add. Tests: `tools/ci/tests/test_push_lts.py`.
+- **Exit checks (team) and the runs log.** New `tools/work/exit_checks.py`: `run(git, batch, head, base, tree, main,
+  report)` gives one row per check of a lane's head before READY: `siblings` (each brief `Sweep:` hit listed),
+  `removed-checks` (each dropped guard line quoted with a why), `tokens` (`merge_text.unrowed` on the added lines and
+  the report), `cited` (each `file:line` at the head), `results` (each quoted summary in a run or log) and
+  `red-green` (new `tools/work/exit_runs.py`: each test the diff adds under `ready_tests`, red on a base copy, green
+  on the head, run as `lk test` runs it). `lk test` in a worktree on a branch appends its summary rows to
+  `<main tree>/.work/<branch>/runs.log` (`lk_test.logged`). No command runs `exit_checks.py` yet: its `ready_check.py`
+  wiring and the lane brief's `Sweep:` lines come in a later version. Upgrade: nothing to merge by hand.
 - **The coordinator's operations doc (team):** `docs/workflow/coordinator-ops.md`, read by section: deletes and the
   agent, routing, how to decide, alarms and parking (`flow.py prune` for `WATCH[worktrees]`, `flow.py restart-oc`,
   never `opencode service restart` from a session's shell), machines and pace, sessions, the end of a run.
@@ -242,6 +250,12 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 - **`session-audit.py` refuses a session id with no `opencode` on `PATH`** (`kit-port-coord-docs`): exit 2 and one
   line naming the fix (install it, or pass a saved export `.json`), where it crashed with a traceback. `lane.py`'s
   skipped `--link` line now names the fix too; the worktree is still made, exit 0.
+- **The kit names the OpenCode it needs and stops on an older one** (`kit-opencode-min`): an OpenCode without
+  `opencode api` answered `jobs.py sync` with its whole help text, which an agent read as a result. `jobs.py` (before
+  its first `opencode api` call) and `deploy.py --install` read `opencode --version` and, below the minimum in the
+  README's Install or unreadable, exit 1 with one line: the version found, the minimum, the update command. A dry
+  `sync` prints that line in place of the live lists and still prints the calls. `jobs.py` says its `<prefix>jobs`
+  session holds the jobs only and is no second coordinator. `scripts/tests/test_opencode_min.py`.
 - **A guessed coordinator counts only within 6 hours** (`coord-beat.py` `LIVE_H`): a retired one no longer gets the
   alerts. An archived child session no longer shows as "ended 2 min ago".
 - `roles.py gate --check x` runs the check: an exact match let it fall through to the per-call gate and pass silently.
@@ -427,6 +441,9 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 - **A path with a space or an em dash is one file** to `gate.py` (plan, ship, cache, history, shares),
   `autodeploy.py`, `integrate.py`, `spawn_check.py`, `reads.py`, `ready_check.py` and `review-pack.py`: each git path
   list is read with `-z`. `.split()` cut a spaced path into words, and git quoted a non-ASCII one.
+- **The reviewer is told how a scratch worktree goes** (team): `reviewer-brief.md`'s gate part names
+  `python3 -I tools/work/lane.py remove <lane>`, never a raw `git worktree remove`, which its agent denies; the
+  reviewer's `git_why` in `roles.json` (and so `.opencode/agents/reviewer.md`) says the same.
 
 ### Upgrade a project deployed with v2.3.0
 
@@ -578,6 +595,10 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
     `tools/work/ready.py`, `coord-watch.py`, `ready_check.py` and their tests (`test_coord_watch_ready.py`,
     `test_flow_ready.py`). Reviewers: merge `tools/work/review-pack.py`. Check:
     `python3 -I -X utf8 -m unittest discover -s tools/work/tests -p test_spaced_paths.py` ends `OK`.
+32. Nothing to merge by hand: the kit's own `scripts/tests/test_unpushed_messages.py` (not deployed) fails on a commit
+    message not pushed yet (`git log @{upstream}..HEAD`, subject and body) that names the source project or the owner,
+    by `test_no_source_names.py`'s words and exceptions. Pushed messages are never read; with no git, no checkout or
+    no upstream it skips and says why.
 
 ## v2.3.0
 

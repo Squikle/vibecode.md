@@ -41,6 +41,7 @@ ALLOWED = {
     "S/scripts/kit_install.py": 5,  # +4: real_home() reads the profile from the OS (Windows' shell32, else pwd), lesson 677
     "S/scripts/tests/test_upgrade.py": 1,  # a fake home for owner_profile.py sync: USERPROFILE beside HOME
     "S/scripts/tests/test_deploy.py": 2,  # real_home() ignores HOME and USERPROFILE: a test sets both
+    "S/scripts/tests/test_opencode_min.py": 3,  # a fake opencode on PATH per OS (an opencode.cmd on Windows); temp home
     "S/scripts/trial.py": 3,  # a turn's tree kill (taskkill, its own session)
     "S/scripts/trial_login.py": 3,  # the trial's temp home sets USERPROFILE; npm's opencode.cmd
     "S/SKILL.md": 2,

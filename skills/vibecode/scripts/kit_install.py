@@ -6,10 +6,28 @@ if sys.version_info < (3, 10):
     print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
     sys.exit(2)
 
-import json, os, pathlib, shutil
+import json, os, pathlib, re, shutil, subprocess
 
 base = pathlib.Path(__file__).resolve().parent.parent / "templates"
 FIRST_VERSION = "2.1.0"  # the first version with a VERSION file: an installed copy without one is older
+MIN_OPENCODE = "2.4.1"  # the first with `opencode api` and experimental.automation.create; README Install names it
+UPDATE_OPENCODE = "curl -fsSL https://opencode.ai/v2/install | bash"  # OpenCode's README, its installer
+
+
+def too_old(exe: str):
+    """None when `exe --version` is MIN_OPENCODE or later (its first three numbers: `v2.4.1`, `2.5.0-beta.1`), else
+    the line that stops: the version found or `unreadable`, the minimum, the update command. The deployed
+    `tools/jobs/jobs.py` holds a copy (it cannot import this); scripts/tests/test_opencode_min.py keeps them equal."""
+    try:
+        out = subprocess.run([exe, "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace",
+                             timeout=30)
+        found = re.search(r"(\d+)\.(\d+)\.(\d+)", out.stdout) if out.returncode == 0 else None
+    except (OSError, subprocess.SubprocessError):
+        found = None
+    if found and tuple(map(int, found.groups())) >= tuple(map(int, MIN_OPENCODE.split("."))):
+        return None
+    return (f"found OpenCode {found.group(0) if found else 'unreadable'}, the kit needs {MIN_OPENCODE} or later;"
+            f" update it: {UPDATE_OPENCODE}")
 
 
 def config_home() -> pathlib.Path:
@@ -47,6 +65,11 @@ def install(args: list) -> int:
     if len(rest) > 1 or any(x.startswith("-") for x in rest):
         print("usage: deploy.py --install [--upgrade] [<project folder>]", file=sys.stderr)
         return 2
+    exe = shutil.which("opencode")  # none: the README's block names it missing before this runs
+    line = exe and too_old(exe)
+    if line:
+        print(f"install: {line}", file=sys.stderr)
+        return 1
     kit, home = base.parent, config_home()
     skill, cmd = home / "skills" / "vibecode", home / "commands" / "vibecode.md"
     new, old = version_of(kit), version_of(skill) if skill.exists() else None
