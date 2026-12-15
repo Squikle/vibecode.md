@@ -433,6 +433,9 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 - **A path with a space or an em dash is one file** to `gate.py` (plan, ship, cache, history, shares),
   `autodeploy.py`, `integrate.py`, `spawn_check.py`, `reads.py`, `ready_check.py` and `review-pack.py`: each git path
   list is read with `-z`. `.split()` cut a spaced path into words, and git quoted a non-ASCII one.
+- **The reviewer is told how a scratch worktree goes** (team): `reviewer-brief.md`'s gate part names
+  `python3 -I tools/work/lane.py remove <lane>`, never a raw `git worktree remove`, which its agent denies; the
+  reviewer's `git_why` in `roles.json` (and so `.opencode/agents/reviewer.md`) says the same.
 
 ### Upgrade a project deployed with v2.3.0
 
