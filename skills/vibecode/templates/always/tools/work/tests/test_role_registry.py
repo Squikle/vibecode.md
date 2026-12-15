@@ -32,29 +32,37 @@ CHAIN = re.compile(r"\|\||&&|[|;]")
 PATH_SHAPE = re.compile(r"^(\*[\w?]+\*?\.(exe|py)|python\*([\w?]+\.py)?)$")
 DRIVEN = ("tools/work/roles.json", "tools/work/helper.md", ".opencode", "docs/workflow", "docs/PLANNING.md")
 TREE = None  # what the registry drives: this checkout, or (in the kit) its groups merged
+SOLO = None  # in the kit: the solo scale's merge, whose own `coordinator.md` a `roles.json` edit regenerates too
 REG = {}
 FILES = []
 
 
+def merged(groups) -> Path:
+    """The kit's `groups` copied into one temp tree, later groups over earlier ones, `dot-opencode` as `.opencode`."""
+    tree = Path(tempfile.mkdtemp())
+    for g in groups:
+        for src in (ROOT.parent / g).rglob("*"):
+            rel = src.relative_to(ROOT.parent / g)
+            if src.is_file() and "__pycache__" not in rel.parts and rel.parts[0] in ("dot-opencode", "docs", "tools"):
+                rel = Path(".opencode", *rel.parts[1:]) if rel.parts[0] == "dot-opencode" else rel
+                (tree / rel).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(src, tree / rel)
+    return tree
+
+
 def setUpModule():
-    global TREE, REG, FILES
+    global TREE, SOLO, REG, FILES
     TREE = ROOT
     if TEMPLATE:
-        TREE = Path(tempfile.mkdtemp())
-        for g in ("always", "team", "reviewers"):
-            for src in (ROOT.parent / g).rglob("*"):
-                rel = src.relative_to(ROOT.parent / g)
-                if src.is_file() and "__pycache__" not in rel.parts and rel.parts[0] in ("dot-opencode", "docs", "tools"):
-                    rel = Path(".opencode", *rel.parts[1:]) if rel.parts[0] == "dot-opencode" else rel
-                    (TREE / rel).parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copyfile(src, TREE / rel)
+        TREE, SOLO = merged(("always", "team", "reviewers")), merged(("always", "solo", "reviewers"))
     REG = json.loads((TREE / "tools/work/roles.json").read_text(encoding="utf-8"))
     FILES = [n for n, r in REG["roles"].items() if r["agent"].get("file") and roles.present(TREE, r)]
 
 
 def tearDownModule():
     if TEMPLATE:
-        shutil.rmtree(TREE, ignore_errors=True)
+        for tree in (TREE, SOLO):
+            shutil.rmtree(tree, ignore_errors=True)
 
 
 def run(*args):
@@ -133,8 +141,13 @@ def required(role):
 
 class Rules(unittest.TestCase):
     def test_the_files_match_the_registry(self):
-        rc, out = run("--registry", str(TREE / "tools/work/roles.json"), "check")
-        self.assertEqual(rc, 0, out)
+        """In the kit, each scale's merge: a `roles.json` edit regenerated in the team merge alone left solo's
+        `coordinator.md` with the old denies, seen only by a deploy test."""
+        for tree in filter(None, (TREE, SOLO)):
+            with self.subTest(tree="solo" if tree == SOLO else "team"):
+                rc, out = run("--registry", str(tree / "tools/work/roles.json"), "check")
+                self.assertEqual(rc, 0, out)
+                self.assertTrue((tree / ".opencode/agents/coordinator.md").is_file())  # the file that drifted is checked
 
     def test_every_agent_keeps_the_ladder(self):
         self.assertIn("helper", FILES)

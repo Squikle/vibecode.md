@@ -1,7 +1,9 @@
 """`flow.py ready-check` (`ready_check.py`): a report's shape, a hand-numbered decision, the regate a merge of main
 needs, and the quick tests, each the check its merge or gate runs, on scratch repos.
 `python3 -I -X utf8 -m unittest discover -s tools/work/tests`."""
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import shutil
@@ -10,6 +12,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import kit_tree
 
@@ -278,6 +281,53 @@ class Ready(unittest.TestCase):
         self.assertTrue(any(line.startswith("FAIL tests") for line in lines), lines)
         self.assertTrue(lines[-1].startswith("READY-CHECK rc FAIL 1"), lines)
         self.assertEqual(rc.main(["--nope"]), 2)
+
+
+class ReadyLine(unittest.TestCase):
+    """`flow.py ready` (`ready_write.py`): a tool writes the done line `ready.py` reads, last in the report and once,
+    only after `ready-check` passed (briefs that named another shape, `READY <id> kit=<sha>`, raised false alarms)."""
+
+    def test_the_line_goes_last_once_and_only_after_ready_check(self):
+        spec = importlib.util.spec_from_file_location("ready_write", WORK / "ready_write.py")
+        rw = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(rw)
+        env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
+        for case, check_rc, code in (("written", 0, 0), ("last already", 0, 0), ("ready-check failed", 1, 1),
+                                     ("base not under head", 0, 1), ("no report", 0, 1), ("usage", 0, 2)):
+            with self.subTest(case):
+                tmp = Path(tempfile.mkdtemp())
+                self.addCleanup(rmtree, tmp)
+                repo, work = tmp / "repo", tmp / "main" / ".work"
+                repo.mkdir()
+                git = lambda *a: subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t",
+                                                 "-c", "commit.gpgsign=false", *a], env=env, capture_output=True,
+                                                text=True, check=True).stdout.strip()  # noqa: E731
+                git("init", "-q")
+                for i in (0, 1):
+                    git("commit", "-q", "--allow-empty", "-m", f"c{i}")
+                b, h = git("log", "--reverse", "--format=%H").split()
+                line = f"READY FOR REVIEW rc base={b[:12]} head={h[:12]}"
+                report = GOOD + (f"\n{line}\n" if case == "last already" else "")
+                (work / ("." if case == "no report" else "rc")).mkdir(parents=True, exist_ok=True)
+                if case != "no report":
+                    (work / "rc" / "report.md").write_text(report, encoding="utf-8")
+                argv = {"usage": [f"head={h}"], "base not under head": [f"base={h}", f"head={b}"]}.get(
+                    case, [f"base={b[:9]}", f"head={h[:9]}"])
+                checked, out = [], io.StringIO()
+                with mock.patch.object(rw, "ROOT", repo), \
+                        mock.patch.object(rw.ready_check, "main", lambda a: checked.append(a) or check_rc), \
+                        contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+                    self.assertEqual(rw.main(["rc", *argv], work=work), code)
+                if case == "no report":
+                    continue
+                text = (work / "rc" / "report.md").read_text(encoding="utf-8")
+                if code:
+                    self.assertEqual((text, out.getvalue()), (report, ""))  # nothing written, nothing printed
+                    continue
+                self.assertEqual(checked, [["rc", "--head", h[:12], "--base", b[:12]]])
+                self.assertEqual((out.getvalue().strip(), text.count(line), text.rstrip().splitlines()[-1]),
+                                 (line, 1, line))
+                self.assertEqual(rw.ready.ready_line(text)[0].strip(), line)
 
 
 if __name__ == "__main__":
