@@ -23,7 +23,7 @@ MAX_BYTES = 4800  # about 1,200 tokens in every session of a machine without the
 MARKERS = ("Off your words:", "Line 1 = the answer", "📌 [tag]")
 NEVER_KEYS = {"provider", "model", "plugin", "mcp", "skills"}  # the owner's setup: the project config never sets them
 NEVER_TEXT = re.compile(r"api[_ ]?key|_token|\bsk-|[a-z]:[\\/]|/users/|/home/|\bllm\b|llama|localhost|127\.0\.0\.1"
-                        r"|:\d{4}\b", re.I)  # keys, the PC's paths, local model servers
+                        r"|:\d{4}\b", re.I)  # keys, the owner's paths, local model servers
 
 
 def files(top: Path) -> dict:

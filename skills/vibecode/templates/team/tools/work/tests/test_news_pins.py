@@ -23,7 +23,7 @@ T0 = time.mktime(time.strptime("2026-01-02 19:00", "%Y-%m-%d %H:%M"))  # local, 
 NOW = T0 + 3 * 3600
 LOG = """2026-01-02 18:50 ASKED the owner about box-ip and old-pin
 2026-01-02 19:09 DONE box-ip: the box answers on its new address
-- 2026-01-02 19:2x second-mac settled by their word
+- 2026-01-02 19:2x second-box settled by their word
 an unstamped line naming row-422: under the 19:2x one
 2026-01-02 ~20 READY row-422; box-ipx is another tag
 """
@@ -82,7 +82,7 @@ class Pins(Repo):
         git(self.repo, "commit", "-q", "--allow-empty", "-m", "Log the feat-a merge.")
         r, sub = self.repo, self.repo / "docs"
         items = [item("box-ip", "waits on you", 0, r), item("old-pin", "waits on you", 30, r),
-                 item("second-mac", "bug", 0, r), item("row-422", "waits on you", 0, sub),  # a folder inside it
+                 item("second-box", "bug", 0, r), item("row-422", "waits on you", 0, sub),  # a folder inside it
                  item("feat-a", "bug", 0, r), item("never-named", "bug", 0, r),
                  item("news-one", "news", 0, r, text="box-ip"), item("box-ip-news", "news", 0, r),
                  item("checked", "waits on you", 0, r, text="y"), item("rechecked", "bug", 0, r, text="new"),
@@ -104,7 +104,7 @@ class Pins(Repo):
         self.assertEqual(got, {
             "box-ip": ("newer", 2),           # 19:09 after its 19:00 pin; `box-ipx` is no hit
             "old-pin": ("", 1),                # its one hit, 18:50, before the 19:30 pin
-            "second-mac": ("newer", 3),        # `19:2x`: 19:20
+            "second-box": ("newer", 3),        # `19:2x`: 19:20
             "row-422": ("newer", 5),           # `~20`: 20:00, after the unstamped line under 19:2x
             "feat-a": ("merged", 0),           # main's log: `Log the feat-a merge.`
             "never-named": ("", 0),

@@ -152,6 +152,41 @@ class HandOff(unittest.TestCase):
         self.assertEqual(sorted(k["key"] for k in TABLE["keys"]), sorted(set(re.findall(r'"(M_[A-Z_]+)"', answers))))
 
 
+class RemoteOptIn(unittest.TestCase):
+    """kit-generic-remote: the set-up asks no install about another machine; Remote is an optional feature of the pick,
+    and only its pick asks the second machine's three details and probes it. Off, a deploy holds none of it."""
+    FEATURE = re.compile(r"remote-run|remote-brief|^## The second machine", re.M)  # its files and its doc lines
+
+    def test_the_questions_name_no_machine_and_the_details_wait_for_the_remote_pick(self):
+        skill = (SKILL / "SKILL.md").read_text(encoding="utf-8")
+        interview = skill.split("## 3. The interview")[1].split("\n## ")[0]
+        rows = [l.split("|")[1].strip() for l in interview.splitlines() if l.startswith("| ") and "---" not in l][1:]
+        self.assertEqual(rows, ["Paying", "Pace"])
+        pick = skill.split("## 5. Models and effort")[1].split("\n## ")[0]
+        self.assertIn("**Remote**", pick.split("**Optional features")[1].split("\n\n")[0])
+        remote = pick.split("**Remote picked (only then):**")[1].split("\n\n")[0]
+        for asked in ("ssh host alias", "the repo path there", "its OS (options: macOS", "ssh -o ConnectTimeout=8"):
+            with self.subTest(asked=asked):
+                self.assertEqual(skill.count(asked), 1)
+                self.assertIn(asked, remote)
+
+    def test_a_deploy_with_remote_off_holds_no_file_and_no_doc_line_of_it(self):
+        for remote in (False, True):  # on: the same scan finds it, so off proves something
+            with self.subTest(remote=remote), tempfile.TemporaryDirectory() as tmp:
+                answers = {"PROJECT": "demo", "SETUP": "team-2", "VAULT": False, "USAGE": "tokens", "TESTS": "e2e",
+                           "REMOTE": remote, "REMOTE_HOST": "box" if remote else ""}
+                Path(tmp, "a.json").write_text(json.dumps(answers), encoding="utf-8")
+                app = Path(tmp, "app")
+                done = subprocess.run([sys.executable, "-I", "-X", "utf8", SKILL / "scripts/deploy.py", app,
+                                       Path(tmp, "a.json")], capture_output=True, text=True, encoding="utf-8",
+                                      timeout=180)
+                self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+                files = [p.relative_to(app).as_posix() for p in app.rglob("*") if p.is_file() and ".git" not in p.parts]
+                found = [f for f in files if "remote" in f] + [
+                    f for f in files if f.startswith("docs/") and self.FEATURE.search(Path(app, f).read_text("utf-8"))]
+                self.assertEqual(bool(found), remote, found)
+
+
 class DeployedGate(unittest.TestCase):
     def test_a_gate_run_leaves_the_tree_clean_so_its_precheck_runs(self):
         """`gate.py` imports `lock.py`: run without -B (the docs' command) Python writes `tools/ci/__pycache__/`. The

@@ -26,7 +26,7 @@ GENERIC = (("tools/coordinate/", "tools/work/"), ("web/src/", "src/"), ("api/src
 # (roles, action, a regex on the source rule's resource, why the kit has none)
 SOURCE_ONLY = (
     (("builder", "reviewer"), "shell", r"tools\?up\.py",
-     "tools/up.py starts the source product's own app on the owner's PC; the kit has no app to start"),
+     "tools/up.py starts the source product's own app on the owner's machine; the kit has no app to start"),
 )
 
 

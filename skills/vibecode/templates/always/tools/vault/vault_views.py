@@ -119,7 +119,7 @@ def graph_note(s):
     """`Graph.md`: what the graph should show and its colour groups, to paste into Settings → Graph."""
     rows = [f"| {i} | {c} | {what} | `{q}` |" for i, (q, c, what) in enumerate(GRAPH_KEY, 1)]
     body = [f"# {GRAPH}", "",
-            "Open it with **Ctrl+G** (Cmd+G on a Mac). Show the main concepts only: the open features and batches and "
+            "Open it with **Ctrl+G** (Cmd+G on macOS). Show the main concepts only: the open features and batches and "
             "the code areas. Done batches, merges, questions, single decisions, reports and the logs grow with every "
             "merge: they are rows of the bases ([[Batches.base]], [[Merges.base]], [[Questions.base]], "
             "[[Decisions.base]], [[Logs.base]]).", "",

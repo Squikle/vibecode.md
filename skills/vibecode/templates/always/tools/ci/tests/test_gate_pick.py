@@ -59,7 +59,7 @@ class Plan(Base):
         self.part = {"name": "unit", "cmd": run, "files_cmd": run + " {files}", "match": ["tests/t_*.py"],
                      "junit": ".work/junit/u.xml", "paths": ["*"], "inputs": ["src/*", "tests/*"],
                      "pick": "pick.json", "light": True, "timeout": 5}
-        self.config = {**self.config, "name": "pc", "parts": [self.part], "remote": None, "stop_reds": 0}
+        self.config = {**self.config, "name": "dev", "parts": [self.part], "remote": None, "stop_reds": 0}
         self.hook, self.here = gate_reds.load_known, os.getcwd()
         gate_reds.load_known = lambda: []
         os.chdir(self.main)  # the plan's git runs where `gate.py` runs: the main tree

@@ -142,10 +142,10 @@ class Slots(Base):
         self.assertTrue(gate_slots.loads({"name": "unit"}))
         self.assertFalse(gate_slots.loads({"name": "types", "light": True}))
         # another machine's run is not this one's load
-        self.assertFalse(gate_slots.loads({"name": "mac", "remote": True}))
+        self.assertFalse(gate_slots.loads({"name": "box", "remote": True}))
         self.assertTrue(gate_slots.software({"name": "e2e", "renderer": "software"}))
         self.assertFalse(gate_slots.software({"name": "e2e", "renderer": "gpu"}))
-        self.assertFalse(gate_slots.software({"name": "mac", "renderer": "software", "remote": True}))
+        self.assertFalse(gate_slots.software({"name": "box", "renderer": "software", "remote": True}))
 
     def test_waits_go_to_the_gate_log(self):
         log = self.main / "gate.log"
@@ -333,7 +333,7 @@ class GateTurn(Base):
         for name, plan, need in (("whole", {"mode": "auto", "parts": [{"name": "unit"}]}, True),
                                  ("--only", {"mode": "only", "parts": [{"name": "unit"}]}, False),
                                  ("light parts", {"mode": "auto", "parts": [{"name": "types", "light": True}]}, False),
-                                 ("remote parts", {"mode": "all", "parts": [{"name": "mac", "remote": True}]}, False)):
+                                 ("remote parts", {"mode": "all", "parts": [{"name": "box", "remote": True}]}, False)):
             with self.subTest(name):
                 self.assertEqual(gate_slots.needs_slot(plan), need)
 
@@ -738,7 +738,7 @@ class Order(Base):
         part = {"name": "unit", "order": True, "match": ["t/*.py"], "junit": ".work/junit/*.xml", "light": True,
                 "cmd": f'"{sys.executable}" -I emit.py t/a.py t/b.py t/c.py t/d.py',
                 "files_cmd": f'"{sys.executable}" -I emit.py {{files}}'}
-        config = {**self.config, "parts": [part], "name": "pc"}
+        config = {**self.config, "parts": [part], "name": "dev"}
         here = os.getcwd()
         os.chdir(self.main)  # the plan's git runs where `gate.py` runs: the main tree
         try:
@@ -760,7 +760,7 @@ class Order(Base):
         logs.mkdir(parents=True, exist_ok=True)
         part = {"name": "unit", "junit": ".work/junit/*.xml", "light": True, "cmd": "never",
                 "files_cmd": f'"{sys.executable}" -I emit.py {{files}}', "runs": runs, "ordered": "words", **more}
-        return gate_part.run_part(part, {**self.config, "name": "pc"}, self.main, logs, "a" * 40)
+        return gate_part.run_part(part, {**self.config, "name": "dev"}, self.main, logs, "a" * 40)
 
     def test_the_runs_add_up_to_one_part(self):
         got = self.run_ordered([["t/bad1.py", "t/b.py"], ["t/a.py", "t/bad2.py"]])
@@ -809,7 +809,7 @@ class StopCap(Base):
         logs = self.main / ".work" / "ci" / "x"
         logs.mkdir(parents=True)
         (logs / "unit.log").write_text("capped pass", encoding="utf-8")
-        whole = {"name": "unit", "machine": "pc", "passed": 9, "failed": 0, "reds": [], "log": ".work/ci/x/unit.log"}
+        whole = {"name": "unit", "machine": "dev", "passed": 9, "failed": 0, "reds": [], "log": ".work/ci/x/unit.log"}
         specs = []
         keep = gate_part.run_part
         gate_part.run_part = lambda spec, *a: specs.append(spec) or dict(whole)
@@ -818,7 +818,7 @@ class StopCap(Base):
                                     ("a new red: stands, said", [{"id": "t::x"}], None)):
                 with self.subTest(name):
                     specs.clear()
-                    parts = [{"name": "unit", "machine": "pc", "passed": 1, "failed": 2, "stopped": 2, "new": new,
+                    parts = [{"name": "unit", "machine": "dev", "passed": 1, "failed": 2, "stopped": 2, "new": new,
                               "reds": [], "log": ".work/ci/x/unit.log"}]
                     gate_reds.uncapped(parts, [{"name": "unit", "stop": 2, "stop_flag": "--cap={n}"}], self.config,
                                        self.main, logs, "a" * 40, [])
@@ -840,9 +840,9 @@ class StopCap(Base):
         check makes it old the part runs whole: `t::unrun` is judged (NEW-RED, never KNOWN-RED), the old red is carried,
         not run at the base again, and the capped pass's flake is kept."""
         old, unrun = {"id": "t::old", "at": "t.py:3", "error": "boom"}, {"id": "t::unrun", "at": "u.py:5", "error": "bang"}
-        capped = {"name": "unit", "machine": "pc", "passed": 0, "failed": 2, "stopped": 2,
+        capped = {"name": "unit", "machine": "dev", "passed": 0, "failed": 2, "stopped": 2,
                   "reds": [dict(old), {"id": "t::flaky"}], "log": "u.log"}
-        whole = {"name": "unit", "machine": "pc", "passed": 7, "failed": 2, "reds": [dict(old), dict(unrun)], "log": "u.log"}
+        whole = {"name": "unit", "machine": "dev", "passed": 7, "failed": 2, "reds": [dict(old), dict(unrun)], "log": "u.log"}
         specs, at_base = [], []
 
         def rerun(parts, *a):
@@ -957,7 +957,7 @@ class OldReds(Base):
                 self.assertIn(want, got) if want else self.assertEqual(got, "")
 
     def test_a_known_red_with_at_holds_at_that_line_only(self):
-        part = {"name": "unit", "machine": "pc"}
+        part = {"name": "unit", "machine": "dev"}
         known = [{"test": "x::a", "at": "x.py:3"}]
         for name, at, want in (("that line", "x.py:3", True), ("another", "x.py:9", False), ("none", None, False)):
             with self.subTest(name):
@@ -977,11 +977,11 @@ class OldReds(Base):
                 logs.mkdir(parents=True)
                 item = {"id": "x::a", "name": "a", "classname": "x", "file": "x.py", "at": "x.py:3", "error": "boom",
                         "alone_s": 1}
-                parts = [{"name": "unit", "machine": "pc", "passed": 0, "failed": 1, "known": 0, "green_alone": 0,
+                parts = [{"name": "unit", "machine": "dev", "passed": 0, "failed": 1, "known": 0, "green_alone": 0,
                           "reds": [item], "new": [item], "log": "u.log"}]
                 plan = [{"name": "unit", "junit": ".work/junit/*.xml", "light": True,
                          "rerun": f'"{sys.executable}" -I run.py {{id}}'}]
-                got = gate_base.old_reds(parts, plan, {**self.config, "main": str(root), "name": "pc"}, logs, sha, 60, 0)
+                got = gate_base.old_reds(parts, plan, {**self.config, "main": str(root), "name": "dev"}, logs, sha, 60, 0)
                 self.assertEqual(got, {"base": base, "reds": 1, "old": int(moved), "faults": []})
                 self.assertFalse((root / ".work" / "ci" / "src" / f"{base[:8]}-base-{sha[:8]}").exists())
                 lines = gate_reds.details({"parts": parts, "base_run": got})
@@ -991,7 +991,7 @@ class OldReds(Base):
                                      ([], "unit 0/1 (known 0, old 1, new 0)"))
                     listing = parts[0]["old"][0]["listing"]
                     self.assertEqual({k: listing["entry"][k] for k in ("part", "test", "at", "kind", "machines")},
-                                     {"part": "unit", "test": "x::a", "at": "x.py:3", "kind": "red", "machines": ["pc"]})
+                                     {"part": "unit", "test": "x::a", "at": "x.py:3", "kind": "red", "machines": ["dev"]})
                     self.assertIn(f"- old red `x::a` at {base[:8]}", listing["row"])
                     self.assertTrue(any(l.startswith("  OLD unit x::a: red at the base") for l in lines))
                 else:
@@ -1035,7 +1035,7 @@ class MissingSetting(Base):
     def test_each_missing_setting_names_its_fix(self):
         import autodeploy
         logs = self.main / ".work" / "ci" / "x"
-        part = lambda: gate_part.run_part({"name": "unit", "cmd": " "}, {**self.config, "name": "pc"}, self.main, logs,
+        part = lambda: gate_part.run_part({"name": "unit", "cmd": " "}, {**self.config, "name": "dev"}, self.main, logs,
                                           "a" * 40)
         for name, got, want in (("a part's cmd", lambda: part()["error"],
                                  "no cmd in tools/ci/ci.json (docs/BACKLOG.md's first batch sets it)"),
@@ -1108,7 +1108,7 @@ class Locks(Base):
 
 class History(Base):
     RUN = {"sha": "c389b513" * 5, "verdict": "NEW-RED", "mode": "full", "seconds": 241, "new_flaky": [],
-           "parts": [{"name": "e2e", "machine": "mac", "passed": 40, "failed": 1,
+           "parts": [{"name": "e2e", "machine": "box", "passed": 40, "failed": 1,
                       "new": [{"id": "a::opens", "name": "opens the menu", "file": "e2e/a.spec.ts"}]}]}
 
     def test_each_run_appends_its_lines_under_one_header(self):
@@ -1117,7 +1117,7 @@ class History(Base):
         text = (self.main / ".work" / "log" / "gate.md").read_text(encoding="utf-8")
         self.assertEqual(text.count("# Gate runs"), 1)
         self.assertEqual(text.count(" GATE verdict=NEW-RED sha=c389b513 mode=full seconds=241 new=1 flaky=0"), 2)
-        self.assertEqual(text.count(' RED test="opens the menu" part=e2e machine=mac sha=c389b513 file="e2e/a.spec.ts"'), 2)
+        self.assertEqual(text.count(' RED test="opens the menu" part=e2e machine=box sha=c389b513 file="e2e/a.spec.ts"'), 2)
 
     def test_a_write_that_fails_never_fails_the_gate(self):
         (self.main / ".work").mkdir()

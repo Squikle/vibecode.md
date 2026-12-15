@@ -51,12 +51,12 @@ class Cut(unittest.TestCase):
         skip = {"id": "t::a", "file": "tests/t_a.py", "reason": "no gpu"}
         ran = [{"name": "unit-box", "of": "unit", "skipped_ids": [skip]}, {"name": "unit-box2", "of": "unit",
                                                                            "skipped_ids": []}]
-        got = skips.blind(ran + [{"name": "unit-pc", "skipped_ids": [skip]}],
-                          [{"name": "unit", "suite": "u"}, {"name": "unit-pc", "suite": "u"}], set(), list)
+        got = skips.blind(ran + [{"name": "unit-dev", "skipped_ids": [skip]}],
+                          [{"name": "unit", "suite": "u"}, {"name": "unit-dev", "suite": "u"}], set(), list)
         self.assertEqual((got["count"], got["unsure"], got["ids"][0]["reasons"]),
-                         (1, [], {"unit": "no gpu", "unit-pc": "no gpu"}))
-        got = skips.blind([ran[0], {**ran[1], "error": "x"}, {"name": "unit-pc", "skipped_ids": [skip]}],
-                          [{"name": "unit", "suite": "u"}, {"name": "unit-pc", "suite": "u"}], set(), list)
+                         (1, [], {"unit": "no gpu", "unit-dev": "no gpu"}))
+        got = skips.blind([ran[0], {**ran[1], "error": "x"}, {"name": "unit-dev", "skipped_ids": [skip]}],
+                          [{"name": "unit", "suite": "u"}, {"name": "unit-dev", "suite": "u"}], set(), list)
         self.assertEqual((got["count"], got["unsure"]), (0, ["u"]))  # a share that broke: the suite cannot tell
 
 
@@ -81,7 +81,7 @@ class Plan(Base):
         self.repo.git("checkout", "-q", "-b", "lane")
         py = Path(sys.executable).as_posix()
         self.boxes = [(self.main.parent / f"{self.main.name}-{n}").as_posix() for n in ("box", "box2")]
-        self.config = {**self.config, "name": "pc", "remote": None, "stop_reds": 0, "cache": False,
+        self.config = {**self.config, "name": "dev", "remote": None, "stop_reds": 0, "cache": False,
                        "hosts": [{**BOX, "folder": self.boxes[0]}, {**BOX2, "folder": self.boxes[1]}],
                        "parts": [{**UNIT, "cmd": "never", "light": True, "timeout": 5, "junit": ".work/junit/u.xml",
                                   "files_cmd": f'"{py}" -I run.py share {{files}}'}]}

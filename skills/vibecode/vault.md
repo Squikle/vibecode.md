@@ -29,7 +29,7 @@ the docs into an Obsidian vault with one note per event and table views over the
    coordinator's past ~25 KB, optimizations log #67); the story goes to an append-only log, which no agent reads.
 
 For scale (UNVERIFIED, one project, ~64 hours): the coordinator wrote ~240 ledger lines a day, ~25k output tokens a day.
-Without the vault, "which tests went red on the Mac this week" means an agent opening the gate's JSON results one by
+Without the vault, "which tests went red on the second machine this week" means an agent opening the gate's JSON results one by
 one (the source project had ~490 of them).
 
 ## What is logged and who writes it

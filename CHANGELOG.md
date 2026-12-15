@@ -233,6 +233,14 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### Changed or broken
 
+- **The set-up asks no install about another machine.** `/vibecode`'s interview is two questions (paying, pace);
+  **Remote** is an optional feature, off by default, asked as a second question in the setup pick (SKILL.md
+  section 5). Only its pick asks the second machine's ssh host, folder and system and probes it. An answers file
+  that holds `"REMOTE": true` keeps it on and asks nothing. `scripts/tests/test_no_source_names.py` now also fails a
+  machine's word (whole words, digits after them included, and a chip), the commit-message check with it; its
+  fixtures say `box` and `dev`. A word too private to write even in parts goes one a line into the clone's
+  `.git/info/private-words` (never tracked) or `VIBECODE_PRIVATE_WORDS`; without either, the scan's private check
+  shows as skipped. Tests: `test_setups.py` `RemoteOptIn`.
 - **`gate.py` split into 8 files** (it was 2,003 lines): `gate.py` keeps the command (`build_plan`, `describe`,
   `do_run`, `main`); `gate_core.py`, `gate_slots.py`, `gate_part.py`, `gate_base.py`, `gate_reds.py`,
   `gate_history.py` and `gate_ship.py` hold the rest, each at most 400 lines, each function at most 80. Behaviour is
@@ -322,7 +330,7 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   yes. The spawn gate refuses an on-request role without one.
 - **The coordinator is soft gold (`#d7a657`), no longer ochre (`#9d7634`):** the ochre read brown in the agent list.
   `roles.json`, the solo and team agent files and the global agent changed.
-- **A compaction no longer leaves the coordinator on the summary alone** (hub-v15, 2026-12-09: the core survived
+- **A compaction no longer leaves the coordinator on the summary alone** (a project, 2026-12-09: the core survived
   every compaction, yet the session skipped `reply.py check`, `flow.py prompt` and the lookups). `core-keep.js` ends
   each coordinator summary with `## First after this summary`: `coordinator.md`, `coordinator-mistakes.md` and
   `.work/coordinator-now.md` by full path, read again before any spawn, post or reply. The team core says the same.
@@ -795,7 +803,7 @@ Synced with the source project's workflow of 2026-12-03 to 2026-12-08.
     search for one of those words (`open`, `find`, `install`) goes to the grep tool. Still open: such a name quoted,
     escaped, by path or by expansion (`'touch' x ls`).
   - `AGENTS.md`'s budget is 11 KB (a fresh deploy's is tested per scale), and it lists the zsh and bash traps met.
-  - Every printed `git init` is `git init -b main` (the Mac's git made `master`; `lane.py` wants `main`).
+  - Every printed `git init` is `git init -b main` (a macOS git made `master`; `lane.py` wants `main`).
   - `remote-run.py` exits 1 with one line when the second machine gives no answer in 120 s (was a traceback).
 
 ### Upgrade a project deployed with v2.0.0

@@ -44,14 +44,14 @@ class Checks(unittest.TestCase):
             with self.subTest(name), self.assertRaises(hosts.Refused) as e:
                 hosts.hosts({"hosts": given})
             self.assertIn(f"a host with {want}: add it to `hosts` in .work/ci/machine.json", str(e.exception))
-        old = {"name": "mac", "ssh": "m", "repo": "src/app", "git": "m:src/app"}
+        old = {"name": "other", "ssh": "m", "repo": "src/app", "git": "m:src/app"}
         self.assertEqual(hosts.hosts({"hosts": [GOOD], "remote": old}),
-                         [{**GOOD, "os": "linux"}, {"name": "mac", "ssh": "m", "folder": "src/app", "os": "?",
+                         [{**GOOD, "os": "linux"}, {"name": "other", "ssh": "m", "folder": "src/app", "os": "?",
                                                     "old": True}])
 
     def test_gate_py_hosts(self):
         """Each host's `look` and each part whose host is missing; exit 1 on any refusal, with its fix."""
-        part = {"name": "e2e", "host": "mac"}
+        part = {"name": "e2e", "host": "other"}
         for name, config, answer, want, code in (
                 ("none", {"parts": []}, None, "HOSTS none: no part runs on another machine", 0),
                 ("ok", {"hosts": [GOOD]}, (0, "os=Linux\nfree_kb=10485760\n", ""),
@@ -65,8 +65,8 @@ class Checks(unittest.TestCase):
                 ("no tar there", {"hosts": [GOOD]}, (0, "os=Linux\nmissing=tar\n", ""),
                  "REFUSED: no tar there; fix: install it on the host", 1),
                 ("a part's host missing", {"hosts": [GOOD], "parts": [part]}, (0, "os=Linux\n", ""),
-                 "PART e2e REFUSED: host 'mac' is not in hosts; fix: add it to `hosts` in .work/ci/machine.json: "
-                 "{\"name\": \"mac\"", 1),
+                 "PART e2e REFUSED: host 'other' is not in hosts; fix: add it to `hosts` in .work/ci/machine.json: "
+                 "{\"name\": \"other\"", 1),
                 ("a bad entry", {"hosts": [{**GOOD, "ssh": ""}]}, None, "HOSTS REFUSED: hosts: a host with ssh ''", 1)):
             def run(argv, **kw):
                 if answer == "timeout":
@@ -179,7 +179,7 @@ class Run(Base):
             self.skipTest(f"a host folder takes no space: {self.box}")
         py = Path(sys.executable).as_posix()
         part = {"cmd": "", "junit": ".work/junit/u.xml", "paths": ["*"], "suite": "unit", "light": True, "timeout": 5}
-        self.config = {**self.config, "name": "pc", "remote": None, "stop_reds": 0, "cache": False,
+        self.config = {**self.config, "name": "dev", "remote": None, "stop_reds": 0, "cache": False,
                        "hosts": [{"name": "box", "ssh": "box", "folder": self.box, "os": "?"}],
                        "parts": [{**part, "name": "unit", "cmd": f'"{py}" -I run.py here "{self.main.as_posix()}"'},
                                  {**part, "name": "unit-box", "host": "box",
