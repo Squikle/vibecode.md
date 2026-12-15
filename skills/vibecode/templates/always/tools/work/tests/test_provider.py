@@ -123,7 +123,9 @@ class AgyAdapter(unittest.TestCase):
             ("git branch --move a b", True), ("npm install left-pad", True), ("npm ci", True), ("npm.cmd i -D x", True),
             ("npm upgrade", True), ("rm -rf x", True), ("git status", False), ("git branch", False),
             ("git diff -- config/settings.json", False), ("git log --tags", False), ("npm run build", False),
-            ("npx vitest run", False),
+            ("npx vitest run", True), ("npx --no vitest run", False), ("npx", True),  # npx-guard: `--no` only
+            ("npx --yes biome", True), ("npx.cmd --no-install biome", True), ("cd web; npx --no vitest; npx biome", True),
+            ("uvx ruff", True), ("pipx run cowsay", True),
             ("npm --prefix web install x", True), ("npm --silent i x", True), ("npm -w web add x", True),  # review 2
             ("npm --prefix web run build", False),
             ("pip install x", True), ("python3 -m pip install -e .", True), ("/p/.venv/bin/pip3.12 uninstall x", True),

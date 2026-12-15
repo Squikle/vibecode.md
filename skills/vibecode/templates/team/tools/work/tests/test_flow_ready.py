@@ -44,6 +44,11 @@ class Ready(unittest.TestCase):
         rc.git = lambda *a, check=False: subprocess.run(["git", "-C", str(self.repo), *a], capture_output=True,
                                                         text=True, encoding="utf-8", check=check)
         self.addCleanup(setattr, rc, "git", git)
+        self.gated, self.exits = [], []  # merge_gate.check and exit_checks.run have their own tests: stubbed here
+        for mod, name, stub in ((rc.merge_gate, "check", lambda *a, **k: self.gated.append((a, k)) or None),
+                                (rc.exit_checks, "run", lambda *a: self.exits.append(a) or [])):
+            self.addCleanup(setattr, mod, name, getattr(mod, name))
+            setattr(mod, name, stub)
 
     def git(self, *a) -> str:
         return subprocess.run(["git", "-C", str(self.repo), *a], capture_output=True, text=True, check=True).stdout.strip()
@@ -182,6 +187,72 @@ class Ready(unittest.TestCase):
                 self.assertTrue(got.startswith(said), got)
                 self.assertEqual("no regate needed" in got, got.startswith("PASS"), got)
                 self.assertEqual("merge main and regate" in got, said.startswith("TODO main"), got)
+
+    def test_a_head_holding_main_regates_from_its_fork(self):
+        """A gate's `--base` behind main, the head holding main: main's files up to the head's fork are in the gated
+        head itself, so they ask no regate; a file main changed after the fork does."""
+        base = self.commit({"seed.txt": "x\n"}, "base")
+        self.commit({"src/b.py": "x\n"}, "main moves")
+        self.git("checkout", "-q", "-b", "rc", base)
+        self.commit({"src/a.py": "x\n"}, "lane")
+        self.git("merge", "-q", "main", "-m", "merge main")
+        head = self.git("rev-parse", "HEAD")
+        (self.main / ".work" / "ci").mkdir(parents=True)
+        (self.main / ".work" / "ci" / f"{head[:8]}.json").write_text(json.dumps({"since": base}), encoding="utf-8")
+        self.git("checkout", "-q", "main")
+        self.assertTrue(rc.regate(head, self.main, ["src/a.py"], ["docs/*"]).startswith("PASS"))
+        self.commit({"src/c.py": "x\n"}, "main moves again")
+        self.assertIn("(src/c.py)", rc.regate(head, self.main, ["src/a.py"], ["docs/*"]))
+
+    def test_a_conflict_with_main_fails_unless_integrate_settles_it(self):
+        """integrate.py's CONFLICTS LEFT before the merge: `git merge-tree` of main and the head; a file it keeps
+        main's side of (`SHARED`) or DECISIONS that `merge_text.dec_union` settles passes."""
+        for path, ours, theirs, said in [
+            ("src/a.py", "main\n", "lane\n", "FAIL 1 file(s) conflict with main: src/a.py"),
+            ("docs/HANDOVER.md", "main\n", "lane\n", "PASS"),
+            ("docs/DECISIONS.md", DEC + "| 3 | main's |\n", DEC + TOKEN, "PASS"),
+            ("src/a.py", "x\n", "x\n", "PASS"),
+        ]:
+            with self.subTest(path=path, ours=ours):
+                self.tearDown_repo()
+                base = self.commit({path: DEC if path.endswith("DECISIONS.md") else "x\n"}, "base")
+                self.git("checkout", "-q", "-b", "rc")
+                head = self.commit({path: theirs}, "lane")
+                self.git("checkout", "-q", "main")
+                self.commit({path: ours}, "main's")
+                root = rc.ROOT
+                rc.ROOT = self.repo
+                try:
+                    self.assertEqual(rc.conflicts(head), said)
+                    got = {name: s for name, s, _ in rc.checks("rc", head, base, None, self.main)}
+                finally:
+                    rc.ROOT = root
+                self.assertEqual(got["conflicts"], said)
+
+    def test_the_gate_and_the_exit_checks_run_on_the_head(self):
+        """`merge_gate.check` against main (integrate.py's NO GATE ON HEAD; a gate still running is a TODO), and the
+        exit checks (`exit_checks.run`) on the report and the `--brief`, only when a report is there."""
+        base = self.commit({"tools/ci/ci.json": json.dumps(CONFIG)}, "base")
+        head = self.commit({"src/a.py": "x\n"}, "head")
+        brief = self.tmp / "brief.md"
+        got = {name: said for name, said, _ in rc.checks("rc", head, base, None, self.main, brief)}
+        self.assertEqual((got["gate"], self.exits), ("PASS", []))
+        (args, kw), = self.gated
+        self.assertEqual((args[1:], kw), ((str(self.main / ".work" / "ci"), head), {"main": "main"}))
+        (self.main / ".work" / "rc" / "report.md").write_text(GOOD, encoding="utf-8")
+        for why, said in [("GATE NOT DONE: running", "TODO GATE NOT DONE: running"),
+                          ("NO GATE ON HEAD x: no gate at all", "FAIL NO GATE ON HEAD x: no gate at all")]:
+            rc.merge_gate.check = lambda *a, **k: why
+            rc.exit_checks.run = lambda *a: self.exits.append(a) or [("siblings", "WARN a hit", "fix")]
+            got = {name: s for name, s, _ in rc.checks("rc", head, base, None, self.main, brief)}
+            self.assertEqual((got["gate"], got["siblings"]), (said, "WARN a hit"))
+        self.assertEqual(self.exits[-1], (rc.git, "rc", head, base, None, self.main, GOOD, brief))
+
+    def test_the_tree_s_dirt_names_a_spaced_path_as_written(self):
+        """`git status -z`: a path with a space is named as written, not quoted (quoted-paths-4)."""
+        self.commit({"tools/ci/ci.json": json.dumps(CONFIG), "src/a b.py": "x\n"}, "base")
+        (self.repo / "src" / "a b.py").write_text("y\n", encoding="utf-8")
+        self.assertEqual(rc.dirty(self.repo), [" M src/a b.py"])
 
     def test_the_command_prints_each_check_and_exits_by_them(self):
         """`flow.py ready-check <id>`: one line per check, a fix under each FAIL, the last line its verdict."""

@@ -1,12 +1,14 @@
-"""`flow.py ready-check`: the checks that trip a merge only after a whole gate or at `integrate.py`, in one call under
-a minute, each PASS or FAIL with its fix. A lane runs it before `gate.py run`; the coordinator before a reviewer spawns.
+"""`flow.py ready-check`: the checks that trip a merge only after a whole gate or at `integrate.py`, in one call (under
+a minute, plus `red-green`'s test runs), each PASS or FAIL with its fix. A lane runs it before `gate.py run`; the
+coordinator before a reviewer spawns.
 
 python3 -I -X utf8 tools/work/flow.py ready-check <id> [--branch <b>] [--head <rev>] [--base <rev>] [--tree <folder>]
+    [--brief <file>]
     <id>: the batch (`<main tree>/.work/<id>/report*.md`, the newest); --branch: its branch (default <id>); --head:
     the commit to check (default the branch's tip); --base: where its diff starts (default its merge base with main;
     an old head already in main needs it); --tree: a worktree at that commit (default the one whose HEAD it is),
-    where the quick tests run.
-Exit 0 every check passes (a TODO does not count); 1 a FAIL; 2 usage.
+    where the quick tests run; --brief: the lane's brief, its `Sweep:` lines (default `.work/<id>/brief.md`).
+Exit 0 every check passes (a TODO or a WARN does not count); 1 a FAIL; 2 usage.
 
 Each check is the one its gate or merge runs, never a copy:
   diff                 the head's files since the base: 0 is a FAIL (a head in its base passes the rest silently)
@@ -19,15 +21,26 @@ Each check is the one its gate or merge runs, never a copy:
                        (`git merge-base main <head>`, whatever `--base` says), not a `DNEW-<id>` row
   regate               main's change since the head's whole gate's base (`since` of `.work/ci/<sha8>.json`): PASS "no
                        regate needed" when each file is `docs_only` (`tools/ci/ci.json`, gate.py's) and none is in the
-                       branch's own diff (a doc both touch shares its budget); TODO else, or with no whole gate
+                       branch's own diff (a doc both touch shares its budget); TODO else, or with no whole gate; a
+                       head holding main counts main's files from its fork (`git merge-base main <head>`) only
+  conflicts            `git merge-tree --write-tree` of main and the head: a conflicted file integrate.py does not
+                       settle itself (`MERGED`: main's side, or `merge_text.dec_union`), its CONFLICTS LEFT
+  gate                 `merge_gate.check` against main: integrate.py's NO GATE ON HEAD (TODO while it runs)
+  siblings, removed-checks, tokens, cited, results, red-green
+                       `exit_checks.run`, when a report is there: the brief's `Sweep:` hits under `## Siblings`,
+                       removed guard lines under `## Removed checks`, decision tokens with their DECISIONS row, cites
+                       at the head, quoted results in a run or `runs.log`, new tests red on the base and green on the
+                       head
   tree                 the tree's uncommitted changes, an untracked file anywhere included (a profile names no fixed
                        source folders, so none is skipped): the tests ran on them
   tests                `lk.py test <args>` in the tree, once per entry of `ready_tests` in the head's
                        `tools/ci/ci.json` (a list of arg lists, e.g. `[["tests"]]`); none set is a FAIL with that fix
-Not checked, so a PASS is no merge: integrate.py's other refusals and the gate itself.
+Not checked, so a PASS is no merge: integrate.py's refusals that read the merged tree, a `--covers` id's row, and git's
+own merge refusal.
 Not ported from the source project, each a copy of a refusal this kit's integrate.py and gate don't make: `rule-9-text`
 (a report naming the helper machine: no merge-log RULE 9), `integrate-try`'s NO TRY SPEC (`cause.branch_try_refusal`:
-no Try spec file) and `try-verdict` (no `try_smoke.py`), `specs.json` (no `ci_plan` spec table).
+no Try spec file) and `try-verdict` (no `try_smoke.py`), `specs.json` (no `ci_plan` spec table), `version` (no
+version file only integrate.py writes). `placeholder` (`cause.placeholder`) waits for its port.
 """
 from __future__ import annotations
 
@@ -48,8 +61,12 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))  # `python3 -I` leaves it off
 import cause  # noqa: E402
+import exit_checks  # noqa: E402
+import merge_gate  # noqa: E402
 import merge_text  # noqa: E402
 
+# integrate.py's SHARED (main's side taken); DECISIONS settles only when merge_text.dec_union does
+MERGED = ("docs/HANDOVER.md", "docs/BACKLOG.md", "docs/reports/")
 ROW_LINE = re.compile(r"^\s*(?:- )?(?:\*\*)?Row:(?:\*\*)?\s*`?(\d+|none)\b", re.I)
 LABEL = re.compile(r"Try (?:spec|on the board)(?::|\*\*:)")
 LEAD = re.compile(r"^\s*(?:- )?(?:#{1,4}\s+)?(?:\*\*)?")
@@ -132,6 +149,9 @@ def regate(head: str, main: Path, mine: list[str], quiet: list[str]) -> str:
         since = ""
     if not since:
         return f"TODO no whole gate of {head[:8]} with a base ({path}): gate it, then rerun"
+    fork = git("merge-base", "main", head).stdout.strip()  # main up to here is in the gated head itself
+    if fork and git("merge-base", "--is-ancestor", since, fork).returncode == 0:
+        since = fork  # a `--base` behind main, the head holding main
     done = git("diff", "--name-only", "-z", f"{since}...main")
     if done.returncode:
         return f"TODO git cannot diff {since[:8]}...main: {done.stderr.strip()[:80]}"
@@ -144,17 +164,42 @@ def regate(head: str, main: Path, mine: list[str], quiet: list[str]) -> str:
             "diff shares: no regate needed")
 
 
-def report_rows(batch: str, head: str, main: Path) -> list[tuple[str, str, str]]:
-    """The report's checks and its cause, or the FAIL of no report."""
+def report_rows(batch: str, head: str, main: Path) -> tuple[list[tuple[str, str, str]], str | None]:
+    """The report's checks and its cause, or the FAIL of no report; and the report's text, None with none."""
     found = cause.reports(batch, main)
     if not found:
-        return [("report", f"FAIL no {main / '.work' / batch}/report*.md", "write the report")]
-    out = [(name, f"FAIL {why}" if why else "PASS", fix)
-           for name, why, fix in report_checks(batch, cause.read(found[0]), main)]
+        return [("report", f"FAIL no {main / '.work' / batch}/report*.md", "write the report")], None
+    report = cause.read(found[0])
+    out = [(name, f"FAIL {why}" if why else "PASS", fix) for name, why, fix in report_checks(batch, report, main)]
     ok = cause.spec_at(batch, head, git) or cause.report_cause(batch, main)
     out.append(("cause", "PASS" if ok else "FAIL no spec, no From: ref, no brief",
                 "integrate.py's NO CAUSE: a From: line naming a ref"))
-    return out
+    return out, report
+
+
+def conflicts(head: str) -> str:
+    """integrate.py's CONFLICTS LEFT before its merge: `git merge-tree` of main and the head, no tree touched."""
+    done = git("merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", "main", head)
+    if done.returncode not in (0, 1):
+        return f"TODO git merge-tree: {(done.stderr.strip() or f'exit {done.returncode}')[:80]}"
+    left = [f for f in done.stdout.split("\0")[1:] if f and not f.startswith(MERGED)]
+    if merge_text.DEC in left:
+        fork = git("merge-base", "main", head).stdout.strip()
+        if fork and merge_text.dec_union(ROOT, "main", fork, head) is not None:
+            left = [f for f in left if f != merge_text.DEC]
+    return f"FAIL {len(left)} file(s) conflict with main: {', '.join(left[:3])}" if left else "PASS"
+
+
+def dirty(tree: Path) -> list[str]:
+    """`git status`'s "XY path" entries in `tree`. `-z`: a path as written, and a rename's or copy's old path its own
+    next field, skipped."""
+    lines, fields = [], iter(git("-C", str(tree), "status", "--porcelain", "-z").stdout.split("\0"))
+    for line in fields:
+        if {"R", "C"} & set(line[:2]):
+            next(fields, None)
+        if line:
+            lines.append(line)
+    return lines
 
 
 def tree_rows(head: str, tree: Path | None, config: dict) -> list[tuple[str, str, str]]:
@@ -162,7 +207,7 @@ def tree_rows(head: str, tree: Path | None, config: dict) -> list[tuple[str, str
     if tree is None:
         return [("tests", f"FAIL no worktree at {head[:8]}", "rerun with --tree <a worktree at the head>")]
     out = []
-    dirt = git("-C", str(tree), "status", "--porcelain").stdout.splitlines()
+    dirt = dirty(tree)
     if dirt:
         out.append(("tree", f"FAIL {tree} has uncommitted changes ({len(dirt)}): tests ran on them",
                     f"commit or delete them, then rerun ({dirt[0][3:]})"))
@@ -178,7 +223,8 @@ def tree_rows(head: str, tree: Path | None, config: dict) -> list[tuple[str, str
     return out
 
 
-def checks(batch: str, head: str, base: str, tree: Path | None, main: Path) -> list[tuple[str, str, str]]:
+def checks(batch: str, head: str, base: str, tree: Path | None, main: Path,
+           brief: Path | None = None) -> list[tuple[str, str, str]]:
     """Every check of `head`: (check, "PASS <what>" / "FAIL <why>" / "TODO <why>", the fix)."""
     files = [f for f in git("diff", "--name-only", "-z", f"{base}...{head}").stdout.split("\0") if f]
     out = [("diff", f"PASS {len(files)} files" if files else f"FAIL 0 files: {head[:8]} is in {base[:8]}",
@@ -190,10 +236,16 @@ def checks(batch: str, head: str, base: str, tree: Path | None, main: Path) -> l
     out.append(("decisions", f"FAIL docs/DECISIONS.md adds row{'s' * (len(hand) > 1)} {', '.join(hand)} by hand (its "
                 f"fork's last: {last})" if hand else "PASS", f"its number `DNEW-{batch}` (`-2` its second), in the row "
                 "and each citation: the merge numbers it"))
-    out += report_rows(batch, head, main)
+    rows, report = report_rows(batch, head, main)
     config = config_at(head)
-    out.append(("regate", regate(head, main, files, config.get("docs_only") or DOCS_ONLY),
-                "git merge main, then gate.py run <new head> --base <main's sha> --queue"))
+    out += rows + [("regate", regate(head, main, files, config.get("docs_only") or DOCS_ONLY),
+                    "git merge main, then gate.py run <new head> --base <main's sha> --queue"),
+                   ("conflicts", conflicts(head), "git merge main, settle each file, regate")]
+    why = merge_gate.check(git, str(main / ".work" / "ci"), head, main="main")
+    out.append(("gate", "PASS" if not why else f"{'TODO' if why.startswith('GATE NOT DONE') else 'FAIL'} {why}",
+                f"python3 -I -X utf8 tools/ci/gate.py run {head[:8]} --base <main's sha> --queue, then gate.py wait"))
+    if report is not None:
+        out += exit_checks.run(git, batch, head, base, tree, main, report, brief)
     return out + tree_rows(head, tree, config)
 
 
@@ -204,6 +256,7 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--head")
     ap.add_argument("--base")
     ap.add_argument("--tree", type=Path)
+    ap.add_argument("--brief", type=Path)
     try:
         a = ap.parse_args(argv)
     except SystemExit:
@@ -226,14 +279,13 @@ def main(argv: list[str]) -> int:
         print(f"flow ready-check: no base {a.base or 'main'}", file=sys.stderr)
         return 2
     print(f"READY-CHECK {a.id} head={head[:8]} base={base[:8]} tree={tree or 'none'}")
-    rows = checks(a.id, head, base, tree, main_tree)
+    rows = checks(a.id, head, base, tree, main_tree, a.brief)
     for name, said, fix in rows:
-        print(f"{said.split(' ', 1)[0]:4} {name:13} {said.partition(' ')[2]}"
+        print(f"{said.split(' ', 1)[0]:4} {name:14} {said.partition(' ')[2]}"
               + (f"\n     fix: {fix}" if not said.startswith("PASS") else ""))
-    fails = sum(said.startswith("FAIL") for _, said, _ in rows)
-    todo = sum(said.startswith("TODO") for _, said, _ in rows)
+    fails, todo, warn = (sum(said.startswith(k) for _, said, _ in rows) for k in ("FAIL", "TODO", "WARN"))
     print(f"READY-CHECK {a.id} {'FAIL ' + str(fails) if fails else 'PASS'}"
-          f"{f', TODO {todo}' if todo else ''} ({time.monotonic() - start:.0f}s)")
+          f"{f', TODO {todo}' if todo else ''}{f', WARN {warn}' if warn else ''} ({time.monotonic() - start:.0f}s)")
     return 1 if fails else 0
 
 
