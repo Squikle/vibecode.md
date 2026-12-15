@@ -58,8 +58,8 @@ _args = _ap.parse_args()
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # `python3 -I` leaves it off
 import merge_gate  # noqa: E402
 from cause import handover_rows, report_cause, reports, row_none, spec_at, try_refusal  # noqa: E402
-from merge_text import (BACKLOG_ROW, DNEW, archived, backlog_after, dec_union, number_folder, numbered, renumber,  # noqa: E402
-                        report_part, shelved, still_built, take_row, token_numbers, unrowed, with_built)
+from merge_text import (BACKLOG_ROW, DNEW, archived, backlog_after, dec_union, number_folder, numbered,  # noqa: E402
+                        renumber, report_part, shelved, still_built, take_row, token_numbers, unrowed, with_built)
 
 branch, ids = _args.branch, _args.ids
 covers = [c for c in _args.covers if c not in ids]
