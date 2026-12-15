@@ -587,6 +587,10 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
     `tools/work/ready.py`, `coord-watch.py`, `ready_check.py` and their tests (`test_coord_watch_ready.py`,
     `test_flow_ready.py`). Reviewers: merge `tools/work/review-pack.py`. Check:
     `python3 -I -X utf8 -m unittest discover -s tools/work/tests -p test_spaced_paths.py` ends `OK`.
+32. Nothing to merge by hand: the kit's own `scripts/tests/test_unpushed_messages.py` (not deployed) fails on a commit
+    message not pushed yet (`git log @{upstream}..HEAD`, subject and body) that names the source project or the owner,
+    by `test_no_source_names.py`'s words and exceptions. Pushed messages are never read; with no git, no checkout or
+    no upstream it skips and says why.
 
 ## v2.3.0
 
