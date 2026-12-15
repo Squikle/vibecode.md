@@ -9,8 +9,12 @@ python3 -I -X utf8 tools/work/flow.py sid <prefix>
 """
 from __future__ import annotations
 
-import re
 import sys
+if sys.version_info < (3, 10):
+    print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
+    sys.exit(2)
+
+import re
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
