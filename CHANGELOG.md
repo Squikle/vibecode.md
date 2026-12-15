@@ -217,6 +217,12 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   `pip install|uninstall` refused), and reads a moved path's name with `git diff -z` (a non-ASCII path is no longer
   a false `wrote outside`).
 
+- **One DECISIONS union, one gate check for both callers.** `merge_text.dec_union(root, main, base, branch)` (was
+  `integrate.py`'s own) keeps both sides' rows when each only adds rows at one place, for `integrate.py` and a check
+  that runs before the merge; `merge_gate.check(git, ci, sha, main="HEAD")` reads the gate chain and base against the
+  `main` ref it is given. `lane-mistakes.md`: the report's `READY` line is written once `flow.py ready-check <id>`
+  passes, never a placeholder.
+
 ### Changed or broken
 
 - **`gate.py` split into 8 files** (it was 2,003 lines): `gate.py` keeps the command (`build_plan`, `describe`,

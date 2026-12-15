@@ -68,20 +68,27 @@ class UnionRows(unittest.TestCase):
          "| 1 | one |\n| 2 | main's |\n| 2 | lane's |\n| 3 | its second |\n\nend\n"),
         ("| 1 | one, main's |\n", "| 1 | one, the lane's |\n", None),  # one row changed on both sides
         ("| 2 | main's |\n", "a line, no row\n", None),
+        ("| 2 | main's |\n", None, None),  # the branch left it: git merges it clean, nothing to settle
     ]
 
     def test_a_conflict_of_added_rows_keeps_both_mains_first(self):
+        """`dec_union` of (main, base, branch) commits in a scratch repo: git's own three-way merge, then `union_rows`."""
         base = "| 1 | one |\n\nend\n"
         for ours, theirs, want in self.CASES:
             with self.subTest(theirs=theirs), tempfile.TemporaryDirectory() as d:
-                paths = [os.path.join(d, k) for k in ("ours", "base", "theirs")]
-                for p, add in zip(paths, (ours, None, theirs)):
+                git = lambda *a: subprocess.run(["git", "-C", d, "-c", "user.name=t", "-c", "user.email=t@example.com",
+                                                 *a], capture_output=True, text=True, check=True).stdout.strip()
+                git("init", "-q")
+                revs = []
+                for add in (ours, None, theirs):
                     text = base if add is None else (base.replace("| 1 | one |\n", add) if add.startswith("| 1 ")
                                                      else base.replace("\n\nend", "\n" + add.rstrip("\n") + "\n\nend"))
-                    Path(p).write_bytes(text.encode())
-                got = subprocess.run(["git", "merge-file", "-p", "--diff3", *paths], capture_output=True)
-                self.assertEqual(got.returncode, 1, got)
-                self.assertEqual(mt.union_rows(got.stdout.decode()), want)
+                    Path(d, "docs").mkdir(exist_ok=True)
+                    Path(d, mt.DEC).write_bytes(text.encode())
+                    git("add", "-A")
+                    git("commit", "-q", "--allow-empty", "-m", "x")
+                    revs.append(git("rev-parse", "HEAD"))
+                self.assertEqual(mt.dec_union(Path(d), *revs), want)
 
     def test_text_with_no_conflict_is_none(self):
         self.assertIsNone(mt.union_rows("| 1 | one |\n"))
