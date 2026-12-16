@@ -6,6 +6,7 @@ import contextlib
 import copy
 import io
 import json
+import re
 import shutil
 import sqlite3
 import sys
@@ -257,6 +258,24 @@ class Gate(unittest.TestCase):
             ("ses_c", "assistant", 1, json.dumps({"tokens": tok})),
             ("ses_c", "compaction", 2, json.dumps({"tokens": tok})), ("ses_c", "idle", 3, "{}")])
         self.assertEqual([role_ctx.last_context(db, s) for s in ("ses_a", "ses_b", "ses_c")], [156002, None, None])
+
+    def test_the_coordinators_stock_prompts_pass_the_gate_and_fail_without_their_fresh_line(self):
+        """Each prompt docs/PROMPTS.md gives the coordinator to send passes the gate as its fresh spawn, after the
+        brief's read; without its `fresh:` line it is refused (`spawn-line`). The owner's yes and ask lines are the
+        coordinator's to add (plan-yes, may)."""
+        text = (HERE.parents[1] / "docs" / "PROMPTS.md").read_text(encoding="utf-8")
+        fences = re.findall(r"```text\n(.*?)\n```", text, re.S)
+        stock = {"You are executor": "builder", "You review one batch": "reviewer", "You are the integrator": "integrator",
+                 "You are the architect": "architect", "You are the librarian": "librarian"}
+        sent = [(agent, f) for f in fences for start, agent in stock.items() if f.startswith(start)]
+        self.assertEqual(sorted({a for a, _ in sent}), sorted(stock.values()))
+        for agent, prompt in sent:
+            with self.subTest(agent):
+                for body, want in ((prompt, "pass"),
+                                   ("\n".join(ln for ln in prompt.splitlines() if not ln.startswith("fresh:")),
+                                    "refuse (spawn-line)")):
+                    got = role_gate.gate(REG, call(agent, caller="top", prompt=f"{body}\n{YES}\n{ASK}"), Facts())[2]
+                    self.assertEqual(got, want, body)
 
     def test_the_kits_reviewer_prompts_pass_the_limits(self):
         """The reviewer prompt the coordinator pastes (docs/PROMPTS.md) never trips its own gate."""

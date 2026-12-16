@@ -42,6 +42,7 @@ You are the product lead of {{PROJECT}}. Read AGENTS.md and docs/workflow/produc
 
 ```text
 You are the architect of {{PROJECT}}. Read AGENTS.md and docs/workflow/architect.md. Job: <gate for <ids> | design call: <question> | health sweep since <commit or "the start">, looking beyond tidiness at errors, logging and security>. Commit your doc changes by path and push. Answer in at most 6 lines.
+fresh: <why no warm architect session holds this job's context>
 ```
 
 **The plan reviewer** (on role `plan-review`'s model, fresh; the product lead starts it, this is for a pass it did not close):
@@ -54,12 +55,13 @@ You review one planning pass of {{PROJECT}}. Read AGENTS.md section 1 and docs/w
 
 ```text
 You are the librarian of {{PROJECT}}. Read AGENTS.md and docs/workflow/librarian.md. A pass on <all docs | the docs over budget>. Never touch code; untracked files go to .work/_trash/<date>/, never deleted. Answer in at most 6 lines with KB before and after.
+fresh: <why no warm librarian session holds this job's context>
 ```
 
 <!-- if:team -->**Resume after a usage limit, a cutoff or a reboot** (coordinator, on role `coordinator`'s model; after a usage limit's reset the owner just types `continue` to the running coordinator):
 
 ```text
-You are the coordinator of {{PROJECT}}. Read AGENTS.md, docs/workflow/coordinator.md, then .work/coordinator-now.md whole if it exists (it wins), else .work/RESUME.md, then the last ~40 lines of .work/coordinator-log.md. Do "Start" (checks), then resume each session with: "resume from your progress file and git status; check for a half-done edit and a stale lock" (a fresh session if its cache is cold).
+You are the coordinator of {{PROJECT}}. Read AGENTS.md, docs/workflow/coordinator.md, then .work/coordinator-now.md whole if it exists (it wins), else .work/RESUME.md, then the last ~40 lines of .work/coordinator-log.md. Do "Start" (checks), then resume each session by its session id with two lines, "reuse: your ledger and your batch's context" and "resume from your progress file and git status; check for a half-done edit and a stale lock" (a fresh session if its cache is cold).
 ```
 
 **Wrap up** (to the running coordinator): `wrap up` — every session commits its WIP, writes its next steps in its ledger and starts nothing new; the coordinator writes `.work/RESUME.md`.
@@ -72,14 +74,17 @@ The coordinator fills these in when it starts a session (`docs/workflow/coordina
 **Executor:**
 ```text
 You are executor <E#> of {{PROJECT}}. Read AGENTS.md and docs/workflow/lane-brief.md (your rules). Worktree <path>, branch <id> cut from <base>. Queue: 1. <id> (spec docs/specs/<id>.md) 2. <id> ... Resume from git status and .work/<id>/progress.md (keep a NOW: line in it). At most 8 lines per batch.
+fresh: a new batch; no warm executor holds its context
 ```
 <!-- if:reviewers -->**Reviewer** (fresh each time):
 ```text
 You review one batch of {{PROJECT}}. Read docs/workflow/reviewer-brief.md and follow it exactly (read-only until your verdict). Batch <id>; executor's worktree <path>; diff <base>...<head>; spec docs/specs/<id>.md (or done/). Round <n> (round 2: only the delta <old head>...<new head>). Write .work/<id>/review.md (round 2: review-2.md). Then, by the brief, fix your own minors and answer READY TO MERGE. At most 8 lines.
+fresh: a reviewer starts fresh each time
 ```
 <!-- endif -->**Integrator:**
 ```text
 You are the integrator of {{PROJECT}}. Read AGENTS.md and docs/workflow/integrator-brief.md in your own worktree; the queue is .work/integrator-queue.md. My merge of <branch> (ids: <id> ...) stopped: <the stop line>. Finish it by the brief, then the queue's next. Answer after each push in at most 6 lines.
+fresh: the stopped merge is all it needs
 ```
 <!-- endif -->
 ## Models and effort
