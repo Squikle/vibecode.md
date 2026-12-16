@@ -75,6 +75,19 @@ class Precommit(unittest.TestCase):
                 self.assertEqual("docs check" in done.stderr, said is not None, done.stderr)
                 self.assertIn(said or "", done.stderr)
 
+    def test_staged_conflict_markers_are_refused_on_every_branch(self):
+        """merge-marker-guard: a resolve that left a marker refused before any check, a lane's commit too."""
+        self.assertEqual(self.tool("install", "--python", sys.executable).returncode, 0)
+        for branch, text, refused in (("main", "<<<<<<< a\nx = 2\n=======\nx = 3\n>>>>>>> b\n", True),
+                                      ("lane", "<<<<<<< a\nx = 2\n=======\nx = 3\n>>>>>>> b\n", True),
+                                      ("lane", "x = 4\n", False)):
+            with self.subTest(f"{branch} refused={refused}"):
+                git(self.repo, "checkout", "-q", "-B", branch)
+                done = self.commit(self.repo, "code.py", text)
+                self.assertEqual(done.returncode != 0, refused, done.stderr)
+                self.assertEqual("merge-marker-guard" in done.stderr, refused, done.stderr)
+                git(self.repo, "reset", "-q", "--hard")
+
     def test_a_foreign_hook_runs_first_and_remove_puts_it_back(self):
         hooks = self.repo / ".git" / "hooks"
         hooks.mkdir(exist_ok=True)

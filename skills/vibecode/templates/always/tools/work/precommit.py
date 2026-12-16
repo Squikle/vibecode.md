@@ -7,7 +7,9 @@ python3 -I tools/work/precommit.py remove | print
 
 `install` writes `pre-commit` (POSIX sh, marked `docs-precommit`) into `git rev-parse --git-path hooks`: a hook not
 ours is chained (`pre-commit.docs-chained`), run first, and its refusal stands; that slot taken, it refuses.
-The hook reads the branch from the HEAD file with shell builtins: in any worktree but main's it starts no process.
+On every branch it then refuses a commit whose staged lines hold a conflict marker (`merge-marker-guard`: a failed
+resolve script and the commit chained after it; one `git diff --cached --check`). Then it reads the branch from the
+HEAD file with shell builtins: in any worktree but main's it starts no other process.
 `--python` (default: this one) runs the checks. `git commit --no-verify` skips the hook; a tool's own
 bookkeeping commit on main passes it, and `git merge` runs `pre-merge-commit`, not this hook.
 `run` (what the hook calls): no staged docs file, exit 0; else each of `CHECKS` from the tree's top, exit 1 on the
@@ -36,6 +38,13 @@ SH = """#!/bin/sh
 # {mark}: the docs check before a docs commit on main (tools/work/precommit.py; `precommit.py remove` takes it out)
 c="${{0%/*}}/{name}{chain}"
 if [ -x "$c" ]; then "$c" "$@" || exit $?; fi
+# merge-marker-guard: no staged conflict marker, on any branch
+o="$(git diff --cached --check 2>/dev/null)"
+case "$o" in *"leftover conflict marker"*)
+  echo "merge-marker-guard: commit refused, conflict markers staged:" >&2
+  printf '%s\\n' "$o" | while IFS= read -r l; do case "$l" in *"leftover conflict marker") echo "  $l" >&2 ;; esac; done
+  exit 1 ;;
+esac
 d="${{GIT_DIR:-.git}}"
 if [ -f "$d" ]; then read -r d < "$d"; d="${{d#gitdir: }}"; fi
 h=

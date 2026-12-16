@@ -234,9 +234,9 @@ def stop_older(config: dict, logs: Path, sha: str, name: str) -> list[str]:
 
 # ---------------------------------------------------------------- gate-stale-head
 # A gate waiting in the gate line whose branch moved on or is gone would gate a head no one merges. The team tier's
-# watchdog (`tools/work/watchdog.py` `gates`) finds each one (`stale_queued`) and stops it (`stop_stale`): `stop` written into
-# its folder, as `stop_older` does, so it ends STOPPED in its next wait, nothing run. Never a gate holding a slot, an
-# `--only` run or the ship gate on `main`.
+# watchdog (`tools/work/watchdog.py` `gates`) finds each one (`stale_queued`) and stops it (`stop_stale`): the
+# `stop` file `stop_older` writes and `check_stop` reads, so it ends STOPPED in its next wait, nothing run. Never a
+# gate holding a slot, an `--only` run or the ship gate on `main`.
 
 def queued(config: dict) -> dict[str, tuple[str, str]]:
     """{run folder: (sha, branch)} of each live whole gate waiting in the line: its pid owns a live ticket in `line/`
