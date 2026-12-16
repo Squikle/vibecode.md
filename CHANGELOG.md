@@ -257,6 +257,11 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   post or a reply to a child (`coordinator-core.md` and the coordinator's agent file). A coordinator that read
   the old line as leave to work by itself did a docs rebuild inline; `coordinator-mistakes.md` now says such work
   goes to the librarian; the compaction plugin's reminder (`core-keep.js`) says the same.
+- **Two gates in one second keep their order.** A gate result's `at` is whole seconds and `gate_history.gates`
+  broke a tie by sha, so a red and its fix gated in one second could read in the wrong order and the fix's next
+  re-gate carried nothing (`test_gate_cache.py` Carry: red 6 in 20 runs, 2 in 3 deployed). A result now also holds
+  `at_exact` (the float time), the tie-break before the sha; an older result without it sorts by its `at`. Merge
+  `tools/ci/gate.py`, `gate_history.py` and `tests/test_gate.py`.
 - **The set-up asks no install about another machine.** `/vibecode`'s interview is two questions (paying, pace);
   **Remote** is an optional feature, off by default, asked as a second question in the setup pick (SKILL.md
   section 5). Only its pick asks the second machine's ssh host, folder and system and probes it. An answers file
