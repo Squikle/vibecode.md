@@ -39,7 +39,8 @@ python3 tools/ci/gate.py hosts                   # each other machine reached, o
     runs alone does the same: their reds are `unjudged` (`e2e 5/2 (known 1, waited 1, new 0)`), never NEW.
   - `BUSY`: a `heavy` part was skipped (a listed process runs). Run again later.
   - `ERROR`: the gate or a runner broke (no JUnit report, a timeout, exit non-zero with no red, no `cmd` set). Read the log.
-  - `STOPPED`: a newer head of the same branch started its gate (stop-older, below); the parts run so far are kept.
+  - `STOPPED`: a newer head of the same branch started its gate (stop-older, below), or its branch moved on or went
+    while it waited in the line (stale head, below); the parts run so far are kept.
 - **Refused before any part** (nothing run, nothing judged):
   - `GATE <sha8> HELD - ...`, exit 3: every gate slot taken and no `--queue`, or `gate_wait_minutes` in the line.
   - `GATE <sha8> PRECHECK - ...`, exit 6, nothing queued: the precheck (below) refused, its fix on the line.
@@ -51,6 +52,10 @@ python3 tools/ci/gate.py hosts                   # each other machine reached, o
 - **Stop-older:** a lane that commits a fix while its gate waits or runs starts a second gate of one branch. The newer
   whole `run` writes `stop` into the folder of each live whole gate of its branch whose sha is an ancestor of its own;
   that gate ends `STOPPED` at its next wait or part. Never on `main`, never by or to an `--only` run.
+- **Stale head:** a gate still waiting in the gate line whose branch moved on or is gone gates a head no one merges.
+  The team tier's watchdog (`tools/work/watchdog.py`, every 5 min) writes its `stop` (`gate_slots.stale_queued`,
+  `stop_stale`), so it ends `STOPPED` in the line, nothing run, and says `WATCH[gate-stale-<sha8>]`. Never a gate
+  holding a slot, an `--only` run or `main`.
 - **The precheck** (a lane's whole gate; skipped for `--only` and a sha already in `main`) refuses in seconds when:
   - `--base` is older than the sha's fork with local `main` (the plan would run main's own changes too; it names the
     `--base` to use);

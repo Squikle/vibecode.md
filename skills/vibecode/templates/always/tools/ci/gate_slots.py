@@ -232,6 +232,52 @@ def stop_older(config: dict, logs: Path, sha: str, name: str) -> list[str]:
     return done
 
 
+# ---------------------------------------------------------------- gate-stale-head
+# A gate waiting in the gate line whose branch moved on or is gone would gate a head no one merges. The team tier's
+# watchdog (`tools/work/watchdog.py` `gates`) finds each one (`stale_queued`) and stops it (`stop_stale`): the
+# `stop` file `stop_older` writes and `check_stop` reads, so it ends STOPPED in its next wait, nothing run. Never a
+# gate holding a slot, an `--only` run or the ship gate on `main`.
+
+def queued(config: dict) -> dict[str, tuple[str, str]]:
+    """{run folder: (sha, branch)} of each live whole gate waiting in the line: its pid owns a live ticket in `line/`
+    and holds no gate slot (`gate/slot*`; a seated gate keeps its ticket until it ends)."""
+    out = core.out_dir(config)
+
+    def pids(paths) -> set[int]:
+        return {int(m.group(1)) for p in paths if core.live(p, text := hold_text(p)) and (m := core.PID.search(text))}
+    waiting, found = pids((out / "line").glob("*")) - pids((out / "gate").glob("slot*")), {}
+    for pid in sorted(out.glob("*/gate.pid")):
+        text = hold_text(pid)
+        own, sha, on = core.PID.search(text), SHA_LINE.search(text), BRANCH_LINE.search(text)
+        if (own and sha and on and int(own.group(1)) in waiting and not pid.parent.name.endswith(".only")
+                and core.live(pid, text)):
+            found[pid.parent.name] = (sha.group(1), on.group(1))
+    return found
+
+
+def stale_queued(config: dict) -> list[tuple[str, str, str, str]]:
+    """(run folder, sha, branch, its head now or "" when gone) of each queued gate whose sha is not its branch's head
+    in the main tree (worktrees share the branches); never `main`. A failed git raises: an empty answer would read
+    every branch as gone."""
+    r = core.run(["git", "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads"], cwd=config["main"])
+    if r.returncode != 0:
+        raise RuntimeError(f"git for-each-ref: {r.stderr.strip()[:200]}")
+    heads = {ref.removeprefix("refs/heads/"): sha for ref, sha in (ln.split()[:2] for ln in r.stdout.splitlines()
+                                                                   if ln.strip())}
+    return [(folder, sha, on, heads.get(on, "")) for folder, (sha, on) in sorted(queued(config).items())
+            if on != "main" and heads.get(on) != sha]
+
+
+def stop_stale(config: dict, folder: str, head: str, name: str) -> bool:
+    """The queued gate of run `folder` stopped: `stop` holds `<head sha8> <branch> moved`, or `gone <branch>`, when it
+    still waits in the line (looked at again here); False when it took a slot or ended since."""
+    if folder not in queued(config):
+        return False
+    (core.out_dir(config) / folder / "stop").write_text(f"{head[:8]} {name} moved" if head else f"gone {name}",
+                                                        encoding="utf-8")
+    return True
+
+
 # ---------------------------------------------------------------- the precheck
 # Before a lane's whole gate queues: refused in seconds, not after a gate's minutes (`EXIT_PRECHECK`), when
 # - `--base` is older than the sha's fork with local `main` (its plan holds main's own changes too; `origin/main` by

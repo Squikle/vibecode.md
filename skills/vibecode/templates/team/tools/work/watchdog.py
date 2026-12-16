@@ -7,6 +7,8 @@ It runs `coord-watch.py` once per parent (an adopted child keeps its first paren
 line of each key, and sends them to the first parent (none given: the coordinator `.work/watch/coordinator-id`
 names) through `opencode api POST /api/session/<id>/prompt` (direct HTTP to the server answers 401; `opencode api`
 carries the auth) only when a key is new, or every `REPEAT_S` while any stays.
+First it cancels each gate queued in the gate line whose branch moved on or is gone (`gates`, gate-stale-head): one
+`WATCH[gate-stale-<sha8>]` line a cancel; `--dry` cancels none.
 State: `<main tree>/.work/watch/watchdog-state.json`. `--dry`: print the message, send and write nothing.
 Exit 0; 2 usage, no coordinator, or a failed send (the old state kept, so the next run sends again).
 """
@@ -87,8 +89,25 @@ def due(state: dict, keys: list[str], now: float) -> bool:
     return bool(keys) and (fresh or now - state.get("last", 0) >= REPEAT_S)
 
 
+def gates(dry: bool, slots=None, config: dict | None = None) -> str:
+    """gate-stale-head: each gate waiting in the gate line whose branch moved on or is gone cancelled
+    (`tools/ci/gate_slots.py` `stale_queued`, then `stop_stale`: the `stop` file `check_stop` reads); one `WATCH[gate-stale-<sha8>]` line a cancel. `dry`: none
+    cancelled, the line says `would cancel`. `slots`, `config`: the tests' seams."""
+    if slots is None:
+        sys.path.insert(0, str(HERE.parent / "ci"))  # gate_slots imports gate_core and lock by name
+        import gate_core
+        import gate_slots as slots
+        config = gate_core.load(None)
+    lines = []
+    for folder, sha, on, head in slots.stale_queued(config):
+        why = f"{on} moved to {head[:8]}; gate the new head" if head else f"{on}: branch gone"
+        if dry or slots.stop_stale(config, folder, head, on):
+            lines.append(f"WATCH[gate-stale-{sha[:8]}]: {'would cancel' if dry else 'cancelled'}: {why}\n")
+    return "".join(lines)
+
+
 def main(argv: list[str], collect=collect, send=send, now: float | None = None, state: Path | None = None,
-         work: Path | None = None) -> int:
+         work: Path | None = None, gates=gates) -> int:
     dry = "--dry" in argv
     if any(a.startswith("--") and a != "--dry" for a in argv):
         print(__doc__.split("\n\n")[1], file=sys.stderr)
@@ -101,7 +120,11 @@ def main(argv: list[str], collect=collect, send=send, now: float | None = None, 
     now = time.time() if now is None else now
     state = state or work / "watch" / "watchdog-state.json"
     old = json.loads(state.read_text(encoding="utf-8")) if state.exists() else {"keys": [], "last": 0}
-    lines, keys = pick(collect(parents, work))
+    try:
+        cancelled = gates(dry)
+    except (Exception, SystemExit) as e:  # noqa: BLE001 - a failed look cancels nothing and is said, never fatal
+        cancelled = f"WATCH[gate-stale-error]: {type(e).__name__}: {e}\n"
+    lines, keys = pick(cancelled + collect(parents, work))
     say = due(old, keys, now)
     new = {"keys": keys, "last": (now if say else old.get("last", 0)) if keys else 0}
     if say:

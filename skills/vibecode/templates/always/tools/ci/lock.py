@@ -42,8 +42,9 @@ def check_stop() -> None:
     Read, never signalled: a part running then finishes first (a killed client would leave its container running)."""
     for path in STOP_AT:
         if words := hold_text(path).split():
-            newer, name = (words + ["?", "?"])[:2]
-            raise Stopped(f"a newer head {newer} of {name} gates now")
+            newer, name, how = (words + ["?", "?", ""])[:3]  # `how` "moved", `newer` "gone": gate_slots `stop_stale`
+            raise Stopped(f"its branch {name} is gone" if newer == "gone" else f"{name} moved to {newer}: gate the "
+                          f"new head" if how == "moved" else f"a newer head {newer} of {name} gates now")
 
 
 def printable(text: str, stream=None) -> str:
