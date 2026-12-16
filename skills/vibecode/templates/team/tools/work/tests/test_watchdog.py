@@ -7,6 +7,7 @@ import io
 import json
 import shutil
 import tempfile
+import types
 import unittest
 from pathlib import Path
 
@@ -25,7 +26,7 @@ class Watchdog(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp, True)
 
-    def run_it(self, state, argv=("ses_coord",), ok=True):
+    def run_it(self, state, argv=("ses_coord",), ok=True, gates=lambda dry: ""):
         path = self.tmp / "watchdog-state.json"
         path.unlink(missing_ok=True)
         if state is not None:
@@ -38,7 +39,7 @@ class Watchdog(unittest.TestCase):
 
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
             code = watchdog.main(list(argv), collect=lambda parents, work: TEXT, send=send, now=NOW, state=path,
-                                 work=self.tmp)
+                                 work=self.tmp, gates=gates)
         after = json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
         return code, sent, after, out.getvalue()
 
@@ -70,6 +71,33 @@ class Watchdog(unittest.TestCase):
         code, sent, after, out = self.run_it(None, argv=("ses_coord", "--dry"))
         self.assertEqual((code, sent, after), (0, [], None))
         self.assertIn("WATCH[b]: gate held", out)
+
+    def test_stale_queued_gates_are_cancelled_first_and_said(self):
+        """gate-stale-head: `gates` cancels each stale queued gate (`gate_slots.stale_queued`, `stop_stale`) before the watch;
+        one line a cancel, `--dry` cancels none, a failed look is one `gate-stale-error` line."""
+        done = []
+        slots = types.SimpleNamespace(
+            stale_queued=lambda config: [("aaaaaaaa", "a" * 40, "lane", "b" * 40), ("cccccccc", "c" * 40, "gone", ""),
+                                  ("dddddddd", "d" * 40, "seat", "e" * 40)],
+            stop_stale=lambda config, folder, head, on: done.append(folder) or folder != "dddddddd")
+        moved, gone = "aaaaaaaa]: {}: lane moved to bbbbbbbb; gate the new head", "cccccccc]: {}: gone: branch gone"
+        self.assertEqual(watchdog.gates(True, slots, {}), "".join(
+            f"WATCH[gate-stale-{x.format('would cancel')}\n" for x in (moved, gone, "dddddddd]: {}: seat moved to "
+                                                                       "eeeeeeee; gate the new head")))
+        self.assertEqual(done, [])
+        said = watchdog.gates(False, slots, {})
+        self.assertEqual((said, done), ("".join(f"WATCH[gate-stale-{x.format('cancelled')}\n" for x in (moved, gone)),
+                                        ["aaaaaaaa", "cccccccc", "dddddddd"]))
+        seen = []
+        code, sent, after, _ = self.run_it(None, gates=lambda dry: seen.append(dry) or said)
+        self.assertEqual((code, seen, after["keys"]), (0, [False], ["a", "b", "gate-stale-aaaaaaaa", "gate-stale-cccccccc"]))
+        self.assertIn("WATCH[gate-stale-aaaaaaaa]: cancelled", sent[0][1])
+
+        def broken(dry):
+            raise RuntimeError("git for-each-ref: boom")
+        self.assertIn("WATCH[gate-stale-error]: RuntimeError: git for-each-ref: boom", self.run_it(None, gates=broken)[1][0][1])
+        self.run_it(None, argv=("ses_coord", "--dry"), gates=lambda dry: seen.append(dry) or "")
+        self.assertEqual(seen, [False, True])
 
     def test_no_parent_given_is_the_named_coordinator(self):
         was = watchdog.coordinator_id

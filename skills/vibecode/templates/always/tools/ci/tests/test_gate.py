@@ -471,6 +471,51 @@ class StopOlder(Base):
         self.assertTrue(result["line"].startswith("GATE abcdef12 STOPPED "))
 
 
+class StaleHead(Base):
+    """gate-stale-head: a gate waiting in the line whose branch moved on or is gone is found (`stale_queued`) and stopped
+    (`stop_stale`: its `stop`, read in its next wait); a seated gate, an `--only` run, `main` and a dead gate never are."""
+
+    def setUp(self):
+        super().setUp()
+        self.repo = Repo(self.main)
+        self.root = self.repo.commit("root")
+        self.repo.git("checkout", "-q", "-b", "lane")
+        self.old = self.repo.commit("one")
+        self.new = self.repo.commit("two")
+        self.repo.git("checkout", "-q", "main")
+        self.out = self.main / ".work" / "ci"
+        core.ALIVE = lambda pid: pid != 4242
+
+    def plant(self, folder: str, sha: str, on: str, pid: int, seated: bool = False) -> Path:
+        logs = self.out / folder
+        logs.mkdir(parents=True, exist_ok=True)
+        (logs / "gate.pid").write_text(f"pid {pid}\nsha {sha}\nbranch {on}\n", encoding="utf-8")
+        ticket = f"gate-{sha[:8]} 2026-01-01T00:00:00\npid {pid}"
+        for room, name in [("line", f"{pid:020d}-{pid}")] + ([("gate", f"slot{pid}")] if seated else []):
+            (self.out / room).mkdir(parents=True, exist_ok=True)
+            (self.out / room / name).write_text(ticket, encoding="utf-8")
+        return logs
+
+    def test_a_queued_gate_of_a_moved_or_gone_branch_is_cancelled(self):
+        moved, gone = self.plant(self.old[:8], self.old, "lane", 101), self.plant(self.root[:8], self.root, "gone", 102)
+        self.plant(self.new[:8], self.new, "lane", 103)                    # its branch's head
+        seated = self.plant(self.old[:8] + "x", self.old, "lane", 104, seated=True)
+        self.plant(self.old[:8] + ".only", self.old, "lane", 105)          # an --only run
+        self.plant(self.root[:8] + "m", self.old, "main", 106)             # the ship gate
+        self.plant(self.root[:8] + "d", self.old, "lane", 4242)            # a dead gate
+        found = gate_slots.stale_queued(self.config)
+        self.assertCountEqual(found, [(moved.name, self.old, "lane", self.new), (gone.name, self.root, "gone", "")])
+        for folder, _, on, head in found:
+            self.assertTrue(gate_slots.stop_stale(self.config, folder, head, on))
+        self.assertFalse(gate_slots.stop_stale(self.config, seated.name, self.new, "lane"))
+        self.assertFalse((seated / "stop").exists())
+        for logs, said in ((moved, f"lane moved to {self.new[:8]}: gate the new head"), (gone, "its branch gone is gone")):
+            lock.STOP_AT[:] = [logs / "stop"]
+            with self.subTest(said), self.assertRaises(lock.Stopped) as e:
+                lock.check_stop()
+            self.assertEqual(str(e.exception), said)
+
+
 class Precheck(Base):
     """`run`'s checks of seconds before it queues (`precheck`): one parameter per refusal, then what passes."""
 
