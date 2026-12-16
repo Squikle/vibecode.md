@@ -284,6 +284,9 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   word such as `QA` is no id); `vault_parse.themes` also reads a backticked id of either case when BACKLOG or a spec
   names that batch, and a ROADMAP row of the wrong cell count is a miss, not a crash. Merge
   `tools/vault/vault_parse.py`, `vault_build.py` and `tests/test_vault_parse.py` (`Ids`).
+- **The vault tests hold no whole decision token.** `test_vault_parse.py` and `test_vault_build.py` wrote a lane's
+  token whole, so `integrate.py` refused a merge that carried them; each builds it at run time (`"DNEW" + "-alpha"`).
+  Merge both.
 - **The set-up asks no install about another machine.** `/vibecode`'s interview is two questions (paying, pace);
   **Remote** is an optional feature, off by default, asked as a second question in the setup pick (SKILL.md
   section 5). Only its pick asks the second machine's ssh host, folder and system and probes it. An answers file

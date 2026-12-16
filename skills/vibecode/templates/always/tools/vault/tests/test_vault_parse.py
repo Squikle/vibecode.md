@@ -15,7 +15,7 @@ KIT_BACKLOG = ("# Backlog\n\n| # | Batch | What | Status | Waits on | Same files
 OLD_BACKLOG = ("# Backlog\n\n| # | Batch | Area | Status | Waits for | Spec |\n|---|---|---|---|---|---|\n"
                "| 1 | `alpha` The first | ui | ready | `beta` | `docs/specs/alpha.md` |\n")
 KIT_DECISIONS = ("# Decisions\n\n| # | Decision | Why | Where |\n|---|---|---|---|\n| 1 | Use X | it is fast | `src/x` |\n"
-                 "| DNEW-alpha | Use Y | later | `src/y` |\n| NEW | Use W | later | - |\n")  # a lane's two tokens
+                 "| " + "DNEW" + "-alpha | Use Y | later | `src/y` |\n| NEW | Use W | later | - |\n")  # a lane's two tokens
 OLD_DECISIONS = ("# Decisions\n\n## Data\n\n| # | Decision | Binds |\n|---|---|---|\n| 4 | Use X | `alpha` |\n"
                  "| 5 | Use Y |\n")  # an older row with no `Binds` cell: binds nothing
 KIT_QUESTIONS = ("# Questions\n\n## Open questions (the choice taken until they answer)\n\n"
