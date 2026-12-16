@@ -265,7 +265,8 @@ class Gate(unittest.TestCase):
         coordinator's to add (plan-yes, may)."""
         text = (HERE.parents[1] / "docs" / "PROMPTS.md").read_text(encoding="utf-8")
         fences = re.findall(r"```text\n(.*?)\n```", text, re.S)
-        stock = {"You are executor": "builder", "You review one batch": "reviewer", "You are the integrator": "integrator",
+        stock = {"You are executor": "builder", "You review one batch": "reviewer",
+                 "You are the integrator": "integrator",
                  "You are the architect": "architect", "You are the librarian": "librarian"}
         sent = [(agent, f) for f in fences for start, agent in stock.items() if f.startswith(start)]
         self.assertEqual(sorted({a for a, _ in sent}), sorted(stock.values()))
@@ -307,12 +308,14 @@ class Gate(unittest.TestCase):
 class BriefRead(unittest.TestCase):
     """`gate_coord.brief_read` on a session database: the last compaction (0: none) and the newest read of
     `docs/workflow/coordinator.md` after it, by the read tool or a shell read; another file, a failed read, an older
-    read or another session's never counts."""
+    read, another session's or another checkout's copy never counts (kit-spawn-guards r2 #5): a relative path reads
+    from the session's folder (`session_v2.directory`), a shell's `workdir` or a `cd <dir>` before it."""
 
     def test_only_a_read_of_the_brief_after_the_last_compaction_counts(self):
         def tool(name, status="completed", **inp):
             return json.dumps({"type": "tool", "name": name, "state": {"status": status, "input": inp}})
-        brief = "/p/x/docs/workflow/coordinator.md"
+        mine = "docs/workflow/coordinator.md"
+        brief, theirs = f"/p/x/{mine}", f"/q/y/{mine}"  # the session's checkout `/p/x`, another one's
         for name, parts, comps, want in (
                 ("no compaction, a read", [(100, tool("read", path=brief))], [], [0, 100]),
                 ("no compaction, no read", [], [], [0, None]),
@@ -327,15 +330,26 @@ class BriefRead(unittest.TestCase):
                 ("a shell line that only names it",
                  [(300, tool("shell", command="git log -- docs/workflow/coordinator.md"))],
                  [200], [200, None]),
-                ("another session's read", [(300, tool("read", path=brief), "other")], [200], [200, None])):
+                ("another session's read", [(300, tool("read", path=brief), "other")], [200], [200, None]),
+                ("another checkout's copy", [(300, tool("read", path=theirs))], [], [0, None]),
+                ("a relative read in its folder", [(300, tool("read", path=mine))], [], [0, 300]),
+                ("a relative read from elsewhere", [(300, tool("read", path=f"../y/{mine}"))], [], [0, None]),
+                ("a shell read of another's", [(300, tool("shell", command=f"cat {theirs}"))], [], [0, None]),
+                ("a shell read after a cd", [(300, tool("shell", command=f"cd /q/y && cat {mine}"))], [], [0, None]),
+                ("a shell read after a cd home", [(300, tool("shell", command=f"cd /p/x; head -80 {mine}"))], [],
+                 [0, 300]),
+                ("a shell read in another workdir", [(300, tool("shell", command=f"cat {mine}", workdir="/q/y"))], [],
+                 [0, None]),
+                ("a quoted shell read of its own", [(300, tool("shell", command=f'cat "{brief}"'))], [], [0, 300])):
             with self.subTest(name), contextlib.closing(sqlite3.connect(":memory:")) as db:
                 db.executescript("create table session_message (session_id text, type text, time_created integer);"
                                  "create table session_part (session_id text, type text, time_created integer, "
-                                 "data text);")
+                                 "data text); create table session_v2 (id text, directory text);"
+                                 "insert into session_v2 values ('top', '/p/x');")
                 db.executemany("insert into session_message values ('top', 'compaction', ?)", [(t,) for t in comps])
                 db.executemany("insert into session_part values (?, 'tool', ?, ?)",
                                [(p[2] if p[2:] else "top", p[0], p[1]) for p in parts])
-                self.assertEqual(gate_coord.brief_read(db, "top"), want)
+                self.assertEqual(gate_coord.brief_read(db, "top", Path("/p/x")), want)
 
 
 class Check(unittest.TestCase):

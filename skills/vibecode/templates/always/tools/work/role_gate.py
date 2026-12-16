@@ -85,7 +85,7 @@ class Facts:
 
     def brief_read(self, sid):
         """`gate_coord.brief_read`, or None when this tree has no coordinator brief."""
-        return gate_coord.brief_read(self.db(), sid) if (self.root / gate_coord.BRIEF).is_file() else None
+        return gate_coord.brief_read(self.db(), sid, self.root) if (self.root / gate_coord.BRIEF).is_file() else None
 
 
 def asked_line(prompt):

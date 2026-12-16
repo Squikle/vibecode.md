@@ -29,6 +29,9 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   A push is read by git's own words too: `git_argv.mjs` set `push`, which `kitSets` gives the coordinator from the
   kit's code, refuses it after any global option (`-C`, `-c k=v`, `--git-dir`, `--work-tree`, `--no-pager`) unless
   a `git push <words>` of `outward_allow` starts it (`test_git_argv.py` `GitGuard`, `OwnSends`).
+  `start-read` counts only the session's own checkout's brief: a relative path reads from its folder
+  (`session_v2.directory`), a shell's `workdir` or a `cd` before it, links followed; another worktree's copy is no
+  read (`test_role_gate.py` `BriefRead`; a real run: refused after the other copy, passed after its own).
   Only the owner edits the coordinator's own policy (`outward_allow` and the rest of `roles.json`, `.opencode/`,
   `opencode.json`, the guard code): its agent refuses, last among its shell rules, any call naming one
   (`coord_denies.py` `SELF`: a redirect, `sed -i`, `tee`, `cp`/`mv`, `python3 -c`), and the new
