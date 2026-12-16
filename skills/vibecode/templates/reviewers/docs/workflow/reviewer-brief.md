@@ -7,6 +7,8 @@ Read this brief once, in one call (a doc over 50 KB only by search or a range), 
 
 **Your first read is the review pack:** `python3 -I -X utf8 tools/work/review-pack.py <branch>` (`--base <sha>` for a stacked batch: the commit its own work starts from; `--id <folder>` when the report is elsewhere). It prints `PACK ... -> <path>`: read `pack.md`, `pack-2.md`, ... whole, one read each, and nothing it holds again (gate line, commits, stat, report, spec, map rows, diffs). A file under "Not shown" only when a finding needs it, by the command on its line.
 
+**A review outside this repo** (its prompt has a line `Outside this repo: <what>`): skip the pack, the map and items 2 to 5 of "What you read"; read what the prompt names and write the review file it names. No gate, no `READY TO MERGE`, no commit or push; this repo's `ARCHITECTURE.md`, `DECISIONS.md` and `VISION.md` are not that repo's. A design claim that only cites its own notes is unsourced: ask for an outside source, a measurement or a spike.
+
 **Map next:** `python3 -I -X utf8 tools/kmap/kmap.py <id> --level 3 --role reviewer` (what relates, by range); a read it never listed counts as off-map in `role-telemetry.py`.
 
 **Hand reads to `helper`** (the small model, far cheaper per token than yours) by its rule (`tools/work/helper.md`): the pack and its diffs you read yourself; a log or a "Not shown" file it covers; not judgment.

@@ -1,5 +1,5 @@
 {
-  "_doc": "The role registry: one entry per role, the single source of its mode, model, effort, budget, value metric and agent permissions. Edit with `python3 -I -X utf8 tools/work/roles.py set <role> key=value ...` (it regenerates); `roles.py gen` writes .opencode/agents/<role>.md (its body: `body_common`, then the role's `body` or `helper_block`), tools/work/helper.md (from `helper_block`) and the model line of each listed command; `roles.py check` (tools/work/tests/test_role_registry.py) fails on any drift. A role is in this checkout when one of its `briefs` is (none listed: always); gen and check skip the rest. `model`: the deploy fills it from your answers (`effort`, when set, is added as `#<effort>`). Budgets: $ at list prices (subscription models too); a budget with `\"seed\": true` is the kit's starting guess, not your history: `may` calls it uncalibrated until `roles.py set <role> budget.week=...` (which drops the seed) after ~10 sessions of your own (`roles.py show`). `budget_mode` `warn` (until `warn_until`, when set): `may` prints and logs an overspend but exits 0 for budget; `block` exits 1. Spend counts this project's sessions only (`projects`, role_data.project_of). `briefs`: also the files whose required commands every agent must allow (test). `git_deny` holds every banned git subcommand. Value: metrics role-telemetry.py computes; `good` is the direction that counts as good; a metric with too little data rates `unknown`. `git_deny` verbs expand to `*git <v> *`, `*git <v>`, `*git -C * <v> *` and `*git -C * <v>`; `shell_allow` makes the shell an allowlist (deny `*` first).",
+  "_doc": "The role registry: one entry per role, the single source of its mode, model, effort, budget, value metric and agent permissions. Edit with `python3 -I -X utf8 tools/work/roles.py set <role> key=value ...` (it regenerates); `roles.py gen` writes .opencode/agents/<role>.md (its body: `body_common`, then the role's `body` or `helper_block`), tools/work/helper.md (from `helper_block`) and the model line of each listed command; `roles.py check` (tools/work/tests/test_role_registry.py) fails on any drift. A role is in this checkout when one of its `briefs` is (none listed: always); gen and check skip the rest. `model`: the deploy fills it from your answers (`effort`, when set, is added as `#<effort>`). Budgets: $ at list prices (subscription models too); a budget with `\"seed\": true` is the kit's starting guess, not your history: `may` calls it uncalibrated until `roles.py set <role> budget.week=...` (which drops the seed) after ~10 sessions of your own (`roles.py show`). `budget.ctx`: the role's context ceiling in tokens: the spawn gate's ctx-cap (role_gate.py) refuses a follow-up by `sessionID` past it unless the prompt has a line `Needs its context: \"<why>\"`. `budget_mode` `warn` (until `warn_until`, when set): `may` prints and logs an overspend but exits 0 for budget; `block` exits 1. Spend counts this project's sessions only (`projects`, role_data.project_of). `briefs`: also the files whose required commands every agent must allow (test). `git_deny` holds every banned git subcommand. Value: metrics role-telemetry.py computes; `good` is the direction that counts as good; a metric with too little data rates `unknown`. `git_deny` verbs expand to `*git <v> *`, `*git <v>`, `*git -C * <v> *` and `*git -C * <v>`; `shell_allow` makes the shell an allowlist (deny `*` first).",
   "budget_mode": "warn",
   "provider": "opencode",
   "protect": {
@@ -258,7 +258,8 @@
         "run": 30,
         "week": 150,
         "seed": true,
-        "cap_resume": true
+        "cap_resume": true,
+        "ctx": 100000
       },
       "value": [
         {
@@ -312,7 +313,8 @@
         "run": 40,
         "week": 150,
         "seed": true,
-        "cap_resume": true
+        "cap_resume": true,
+        "ctx": 100000
       },
       "value": [
         {
@@ -366,7 +368,8 @@
       "budget": {
         "run": 5,
         "week": 20,
-        "seed": true
+        "seed": true,
+        "ctx": 125000
       },
       "value": [
         {
@@ -422,7 +425,8 @@
       "budget": {
         "run": 6,
         "week": 60,
-        "seed": true
+        "seed": true,
+        "ctx": 125000
       },
       "value": [
         {
@@ -473,7 +477,8 @@
       "budget": {
         "run": 15,
         "week": 40,
-        "seed": true
+        "seed": true,
+        "ctx": 125000
       },
       "value": [
         {
@@ -516,7 +521,8 @@
       "budget": {
         "run": 0.5,
         "week": 5,
-        "seed": true
+        "seed": true,
+        "ctx": 125000
       },
       "value": [
         {
@@ -727,7 +733,8 @@
       "budget": {
         "run": 60,
         "week": 150,
-        "seed": true
+        "seed": true,
+        "ctx": 125000
       },
       "value": [
         {
@@ -1427,7 +1434,8 @@
       "budget": {
         "run": 15,
         "week": 1200,
-        "seed": true
+        "seed": true,
+        "ctx": 125000
       },
       "value": [
         {
@@ -1505,7 +1513,8 @@
       "budget": {
         "run": 15,
         "week": 1200,
-        "seed": true
+        "seed": true,
+        "ctx": 125000
       },
       "value": [
         {
@@ -1528,7 +1537,8 @@
       "budget": {
         "run": 3,
         "week": 400,
-        "seed": true
+        "seed": true,
+        "ctx": 125000
       },
       "value": [
         {
@@ -1610,7 +1620,8 @@
       "budget": {
         "run": 5,
         "week": 100,
-        "seed": true
+        "seed": true,
+        "ctx": 150000
       },
       "value": [
         {
@@ -1660,7 +1671,8 @@
       "budget": {
         "run": 5,
         "week": 20,
-        "seed": true
+        "seed": true,
+        "ctx": 125000
       },
       "value": [
         {
@@ -1685,7 +1697,8 @@
         "run": 25,
         "week": 50,
         "seed": true,
-        "cap_resume": true
+        "cap_resume": true,
+        "ctx": 125000
       },
       "value": [
         {

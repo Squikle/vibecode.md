@@ -16,7 +16,7 @@ A start read of `coordinator.md`. `.opencode/plugins/core-keep.js` copies it, wi
 - **Role agents only, never `general`;** `roles.py may <role>` before each spawn (the plugin `spawn-gate.js` refuses a `general`, off or unasked one anyway: `roles.py gate --stats`).
 - **A lane's spawn:** `python3 -I -X utf8 tools/work/lane-start.py <id>` first; `WAIT`: its pass has no `**PLANNED:**` line yet, so hold it.
 - **At most {{EXECUTORS}} executors at once;** reviewers and the integrator come on top.
-- **Reuse a WARM same-role session** (quiet under 60 min) by `sessionID` before a fresh spawn; reviewers and plan reviewers stay fresh. Fresh only when the job needs none of its context; say why.
+- **Reuse a WARM same-role session** (quiet under 60 min, context under its `budget.ctx`) by `sessionID` before a fresh spawn; reviewers and plan reviewers stay fresh. Over it: fresh, a pointer brief, or a line `Needs its context: "<why>"`.
 - The priciest model needs the owner's OK per spawn.
 - Every prompt: absolute paths, each checked to exist, ends `Brief: ok | limited by "<line>"`.
 
