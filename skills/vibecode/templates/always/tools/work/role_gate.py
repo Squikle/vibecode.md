@@ -20,6 +20,7 @@ import re
 import sys
 import time
 
+import gate_coord
 import role_ctx
 import role_data
 from role_ctx import r_ctx_cap
@@ -82,6 +83,10 @@ class Facts:
         p = role_data.main_work(self.root) / "coordinator-now.md"
         return str(p).replace("\\", "/"), p.stat().st_size if p.is_file() else 0
 
+    def brief_read(self, sid):
+        """`gate_coord.brief_read`, or None when this tree has no coordinator brief."""
+        return gate_coord.brief_read(self.db(), sid) if (self.root / gate_coord.BRIEF).is_file() else None
+
 
 def asked_line(prompt):
     m = ASKED.search(prompt or "")
@@ -138,6 +143,14 @@ def r_plan_yes(reg, c, facts, seen):
     return (f"a fresh {c['agent']} with no yes of the owner's", "quote their yes from this session on a line "
             '`Owner yes: "<their words>"` (attended: ask them first); a follow-up goes to the same-role session, WARM '
             "and under its context ceiling, by `sessionID` (docs/workflow/coordinator-core.md)")
+
+
+def r_spawn_line(reg, c, facts, seen):
+    return gate_coord.spawn_line(c, seen) if by_coordinator(c, facts) else None
+
+
+def r_start_read(reg, c, facts, seen):
+    return gate_coord.start_read(facts.brief_read(c["caller"]), seen) if by_coordinator(c, facts) else None
 
 
 def r_may(reg, c, facts, seen):
@@ -261,6 +274,8 @@ RULES = [  # (name, rule, judge: a logged refusal re-read from its facts; True r
     ("resume-id", r_resume_id, lambda agent, kind, f: f["known"] is False if "known" in f else None),
     ("general", r_general, lambda agent, kind, f: agent == "general" and kind == "fresh"),
     ("plan-yes", r_plan_yes, lambda agent, kind, f: kind == "fresh" and not f["yes"] if "yes" in f else None),
+    ("spawn-line", r_spawn_line, gate_coord.JUDGES["spawn-line"]),  # gate_coord.py: the coordinator's own two
+    ("start-read", r_start_read, gate_coord.JUDGES["start-read"]),
     ("may", r_may, j_may),
     ("resume-cap", r_resume_cap, lambda agent, kind, f: over(f.get("spent"))),
     ("ctx-cap", r_ctx_cap, lambda agent, kind, f: over(f.get("ctx")) and not f.get("needs") if "ctx" in f else None),
