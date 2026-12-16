@@ -279,6 +279,10 @@ const RULES = {
       return "`--no-verify` (or a prefix of it) skips the pre-commit hook"
     return ""
   },
+  push(sub, s, args, opts) {  // the coordinator's: nothing outward but a push its `outward_allow` names (kitSets)
+    if (sub !== "push" || (opts?.pushAllow ?? []).some((p) => p.every((w, k) => args[k] === w))) return ""
+    return "`push` publishes: the owner runs it; on their ask print the exact command (`roles.json` `outward_allow`: this project's own sends)"
+  },
   history(sub, s) {
     if (["push", "rebase", "reset", "filter-branch", "replace", "update-ref"].includes(sub)) return `\`${sub}\` rewrites or publishes history`
     if (sub === "commit" && has(s, "--amend", 4)) return "`commit --amend` rewrites a commit"
@@ -295,7 +299,24 @@ function configWrites(s) {  // `git config` that changes a value: an alias or a 
     "--remove-section"].some((n) => has(s, n, 4)) || s.pos.length > 1
 }
 
-function check(argv, sets) {  // why this one call is refused, or ""
+// the sets a role gets from the kit's code whatever its `roles.json` says: an upgrade keeps a project's registry
+// (as `coord_denies.py`'s denies); `push` lets a `git push <words>` of the role's `outward_allow` run
+const KIT_SETS = { coordinator: ["push"] }
+
+export function kitSets(reg) {
+  // {role: {sets, pushAllow}}: each role's `agent.git_argv` and the kit's sets; `pushAllow`: the args a push may start with
+  const roles = reg?.roles ?? {}
+  const out = {}
+  for (const name of new Set([...Object.keys(roles).filter((n) => roles[n]?.agent?.git_argv), ...Object.keys(KIT_SETS)])) {
+    const agent = roles[name]?.agent ?? {}
+    const pushAllow = (agent.outward_allow ?? []).map((a) => String(a).trim().split(/\s+/))
+      .filter((w) => w[0] === "git" && w[1] === "push").map((w) => w.slice(2))
+    out[name] = { sets: [...new Set([...(agent.git_argv ?? []), ...(KIT_SETS[name] ?? [])])], pushAllow }
+  }
+  return out
+}
+
+function check(argv, sets, opts) {  // why this one call is refused, or ""
   if (argv.why) return argv.why
   const raw = argv.map((w) => flat(w.v))
   let i = 0
@@ -320,19 +341,19 @@ function check(argv, sets) {  // why this one call is refused, or ""
   const s = shape(sub, raw.slice(i + 1))
   if (sub === "config" && configWrites(s)) return "`git config` that writes: an alias or a hook path set there hides what runs"
   for (const set of sets) {
-    const why = RULES[set]?.(sub, s)
+    const why = RULES[set]?.(sub, s, raw.slice(i + 1), opts)
     if (why) return why
   }
   return ""
 }
 
-export function refusal(command, sets) {
-  // "" when every git call in `command` passes `sets`; else `git-guard: <why>`
+export function refusal(command, sets, opts = {}) {
+  // "" when every git call in `command` passes `sets`; else `git-guard: <why>`; `opts.pushAllow`: see kitSets
   const text = String(command ?? "")
   if (!/git/i.test(text.replace(/[`^\\'"]/g, ""))) return ""
   if (sets.includes("hooks") && HOOK_TEXT.test(text)) return "git-guard: the pre-commit hook stays on: no hooksPath, no GIT_CONFIG* variable, no HOME, USERPROFILE or XDG_CONFIG_HOME set, no edit under .git/hooks, no `precommit.py remove`"
   for (const argv of calls(text)) {
-    const why = check(argv, sets)
+    const why = check(argv, sets, opts)
     if (why) return `git-guard: ${why}.`
   }
   return ""

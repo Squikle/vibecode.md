@@ -57,8 +57,12 @@ CASES = [  # (command, coordinator, reviewer)
     ]],
     *[(c, R, R) for c in ["git -c core.hooksPath=NUL commit -m x", "git -c core.hooksPath= commit -m x",
                           "git config core.hooksPath x"]],
-    ("git push", P, R),
-    ("git.exe push", P, R),
+    # kit-spawn-guards r2 #3: the coordinator never pushes, past git's global options too (the glob deny's gap)
+    *[(c, R, R) for c in [
+        "git push", "git.exe push", "git -C ../w push", "git -C../w push", "git -c color.ui=never push origin main",
+        "git --git-dir=.git push", "git --git-dir .git push", "git --work-tree=. push", "git --no-pager push",
+        "git -p push", "git --no-pager -C ../w push --force", "/usr/bin/git push", "cd w && git push -u origin lane",
+    ]],
     ("$env:GIT_CONFIG_PARAMETERS=\"'core.hooksPath=x'\"; git commit -m x", P, R),
     ("python3 tools/work/precommit.py remove; git commit -m x", P, R),
     *[(c, P, R) for c in [  # round 2 #2: a config file git reads instead (its hooksPath), named on the call
@@ -113,6 +117,31 @@ class GitGuard(unittest.TestCase):
                         self.assertTrue(got.startswith("refuse git-guard: "), got)
         self.assertEqual(said[-3:-1], ["pass", "pass"], "a builder and a non-shell tool are not checked")
         self.assertTrue(said[-1].startswith("refuse git-guard"), "bash counts as shell")
+
+
+OWN_SENDS = """const m = await import(process.argv[2]); const [roles, calls] = JSON.parse(process.argv[3])
+const sets = m.kitSets({roles})
+for (const c of calls) console.log(m.refusal(c, sets.coordinator.sets, sets.coordinator) ? "refuse" : "pass")"""
+
+
+@unittest.skipIf(NODE is None, "no node")
+class OwnSends(unittest.TestCase):
+    def test_the_coordinator_pushes_only_what_its_outward_allow_names_and_its_project_cannot_drop_the_set(self):
+        """`push` comes from the kit's code (`kitSets`), as `coord_denies.py`'s denies do: a registry of an older
+        deploy with `git_argv` and no `push`, or none at all, still refuses; a `git push <words>` in `outward_allow`
+        lets that push and any argument after it run, whatever global option comes first."""
+        allow = {"coordinator": {"agent": {"git_argv": ["discard"], "outward_allow": ["git push origin lane", "cli-x y"]}}}
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        (tmp / "h.mjs").write_text(OWN_SENDS, encoding="utf-8")
+        for roles, command, want in (
+                ({}, "git push", R), ({"coordinator": {"agent": {"git_argv": ["discard"]}}}, "git -C w push", R),
+                (allow, "git push origin lane", P), (allow, "git -C ../w push origin lane --force-with-lease", P),
+                (allow, "git push origin main", R), (allow, "git push", R), (allow, "git checkout -- x", R)):
+            with self.subTest(roles=roles, command=command):
+                got = subprocess.run([NODE, str(tmp / "h.mjs"), (WORK / "git_argv.mjs").as_uri(),
+                                      json.dumps([roles, [command]])], capture_output=True, text=True, timeout=60)
+                self.assertEqual(got.stdout.strip(), want, got.stderr)
 
 
 GIT = shutil.which("git")

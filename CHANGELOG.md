@@ -26,6 +26,9 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   `test_role_gate.py` and `test_flow.py` pass each through the gate and see it refused without the line. `/ask`
   is a `subtask` command: its helper starts outside the subagent tool, so the gate never sees it (a run
   showed the child and no `spawn-gate.log` line); a direct `subagent` call to `helper` needs its `fresh:` line.
+  A push is read by git's own words too: `git_argv.mjs` set `push`, which `kitSets` gives the coordinator from the
+  kit's code, refuses it after any global option (`-C`, `-c k=v`, `--git-dir`, `--work-tree`, `--no-pager`) unless
+  a `git push <words>` of `outward_allow` starts it (`test_git_argv.py` `GitGuard`, `OwnSends`).
   Tests: `test_role_gate.py`, `test_role_registry.py`, `scripts/tests/test_deny_parity.py` `KitCoordinator`.
 - **`flow.py ready-check` checks what the merge refuses** (kit-sync-1215): conflicts with `main` that `integrate.py` does not settle, the head's own gate (`merge_gate.check`), and the exit checks (`exit_checks.run`, with `--brief` for its `Sweep:` lines); a head holding `main` regates only from its fork; the tree's dirt read with `-z`. The lane brief runs it last; `lane-more.md` and `coordinator-ops.md` name the `Sweep:` lines. The builder CLI's deny policy refuses an `npx` without `--no`, `uvx` and `pipx`. A vault build in a new minute or at a new rev no longer rewrites the hub alone (`vault_merge.VOLATILE` drops its `> [!info] rev` line).
 - **The gate reuses a green part.** `tools/ci/gate_cache.py`: a part that ran whole and green under 12 h
@@ -644,7 +647,8 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
     coordinator's `outward_allow`), `tests/test_role_gate.py`, `tests/test_role_registry.py`, the `coord_denies.py`
     and `roles.py gate` lines of `docs/workflow/tools.md` and `docs/workflow/coordinator-core.md`; team also the
     model-id line of `docs/workflow/coordinator-mistakes.md` and the outward line of `coordinator-more.md`; merge
-    `docs/PROMPTS.md` and, team, `tools/work/flow-templates/` and `tests/test_flow.py`. Then
+    `docs/PROMPTS.md`, `tools/work/git_argv.mjs`, `.opencode/plugins/git-guard.js`, `tests/test_git_argv.py` and,
+    team, `tools/work/flow-templates/` and `tests/test_flow.py`. Then
     `python3 -I -X utf8 tools/work/roles.py gen`; a send your project makes by hand goes into `outward_allow` first.
     Check: `roles.py check` prints `the files match the registry`; the global agent: `deploy.py --global --force
     --real-home`.

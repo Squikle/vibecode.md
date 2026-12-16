@@ -1,5 +1,5 @@
-// git-guard: a role whose roles.json `agent.git_argv` names rule sets (the coordinator: discard, delete; the reviewer:
-// discard, hooks, history) has every `shell` (or `bash`) call read by `tools/work/git_argv.mjs` before it runs. The
+// git-guard: a role whose roles.json `agent.git_argv` names rule sets (the coordinator: discard, delete, and `push`
+// from the kit's code, `git_argv.mjs` kitSets; the reviewer: discard, hooks, history) has every `shell` (or `bash`) call read by `tools/work/git_argv.mjs` before it runs. The
 // glob denies in its agent file stay the first line; this reads git's own words, which a glob cannot (`git.exe`,
 // `git -c k=v`, `-nm`, `--no-verif`, `checkout <path>`). A session whose id is in `<main tree>/.work/watch/coordinator-id`
 // is the coordinator whatever agent it runs as (as `core-keep.js` reads it). In process, no file read unless a call
@@ -7,20 +7,18 @@
 import { readFileSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import { refusal } from "../../tools/work/git_argv.mjs"
+import { kitSets, refusal } from "../../tools/work/git_argv.mjs"
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url))
 
 const agentName = (a) => (typeof a === "string" ? a : String(a?.id ?? a?.name ?? ""))
 
-function guarded() {  // {agent: [set, ...]} from roles.json; unreadable: {} and a stderr line
+function guarded() {  // {agent: {sets, pushAllow}} from roles.json and the kit; unreadable: the kit's alone, a stderr line
   try {
-    const reg = JSON.parse(readFileSync(join(ROOT, "tools", "work", "roles.json"), "utf8"))
-    return Object.fromEntries(Object.entries(reg.roles ?? {}).filter(([, r]) => r.agent?.git_argv)
-      .map(([name, r]) => [name, r.agent.git_argv]))
+    return kitSets(JSON.parse(readFileSync(join(ROOT, "tools", "work", "roles.json"), "utf8")))
   } catch (x) {
-    console.error(`[git-guard] roles.json not read, no role guarded: ${x?.message ?? x}`)
-    return {}
+    console.error(`[git-guard] roles.json not read, only the kit's sets guard: ${x?.message ?? x}`)
+    return kitSets({})
   }
 }
 
@@ -47,12 +45,12 @@ export default {
       if (e?.tool !== "shell" && e?.tool !== "bash") return
       const command = String(e.input?.command ?? "")
       if (!/git/i.test(command.replace(/[`^\\'"]/g, ""))) return
-      let sets = roles[agentName(e.agent)]
-      if (!sets && roles.coordinator && e.sessionID && e.sessionID === coordinatorId()) sets = roles.coordinator
-      if (!sets) return
+      let role = roles[agentName(e.agent)]
+      if (!role && roles.coordinator && e.sessionID && e.sessionID === coordinatorId()) role = roles.coordinator
+      if (!role) return
       let why
       try {
-        why = refusal(command, sets)
+        why = refusal(command, role.sets, role)
       } catch (x) {
         why = `git-guard: this call names git and could not be read (${x?.message ?? x}): split it into plain commands`
       }
