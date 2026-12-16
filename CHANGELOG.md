@@ -235,8 +235,8 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### Changed or broken
 
-- **The history is rewritten once; every tag moves to its twin.** Only commit messages change: each commit's tree
-  and each tag's files stay the same. A clone made before: `git fetch --force --tags`, then
+- **The history is rewritten once; every tag moves to the rewritten copy of its commit.** Only commit messages
+  change: each commit's tree and each tag's files stay the same. A clone made before: `git fetch --force --tags`, then
   `git reset --hard origin/main`, or a fresh clone; a plain `git fetch --tags` refuses a moved tag and keeps the old
   one. README's install lines fetch with `--tags --force` and take the newest tag by
   `git -c versionsort.suffix=-beta tag --sort=-v:refname`, so a release sorts before its betas
