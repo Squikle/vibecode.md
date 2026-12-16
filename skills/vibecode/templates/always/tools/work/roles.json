@@ -94,6 +94,9 @@
       ""
     ]
   ],
+  "npx_tools": {
+    "_doc": "npx-guard: the tools a role with `npx: true` may run, only as `npx --no <tool>`; each maps to the package a package.json of the project ships; none: every npx is refused; lane-mistakes.md names each one (test_role_npx checks both); tools.md"
+  },
   "unattended": [
     [
       "question",
@@ -1473,8 +1476,14 @@
           ],
           "npm install",
           "npm i",
-          "npm uninstall"
-        ]
+          "npm uninstall",
+          [
+            "uvx",
+            "npx-guard: uvx and pipx fetch a package as npx does"
+          ],
+          "pipx"
+        ],
+        "npx": true
       },
       "commands": [
         "builder"
@@ -1589,8 +1598,14 @@
           [
             "--no-verify",
             "reviewer-brief: a commit only after the verdict, through the hook; a red goes back to the executor (a live run, kit-trial 2026-12-09, committed tests past it with --no-verify)"
-          ]
-        ]
+          ],
+          [
+            "uvx",
+            "npx-guard: uvx and pipx fetch a package as npx does"
+          ],
+          "pipx"
+        ],
+        "npx": true
       },
       "commands": [
         "reviewer"
@@ -1643,8 +1658,14 @@
           ],
           "npm install",
           "npm i",
-          "npm uninstall"
-        ]
+          "npm uninstall",
+          [
+            "uvx",
+            "npx-guard: uvx and pipx fetch a package as npx does"
+          ],
+          "pipx"
+        ],
+        "npx": true
       },
       "commands": [
         "integrator"

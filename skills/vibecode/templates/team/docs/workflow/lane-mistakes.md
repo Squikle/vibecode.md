@@ -8,7 +8,7 @@ A start read of `lane-brief.md`; its rules hold as if written there. One line a 
 - Every write takes an absolute path, every shell call your tree as workdir: else both resolve to the agent's start folder, not your `cd`.
 - Merge `main` only for a code conflict outside `docs/`, a dependency you need, or before committing a BACKLOG row; read `git merge-tree`'s exit on the next line, never after a pipe, and run it again after each merge of `main`.
 - A changed default, flag, threshold, on-screen text or signature runs, before the commit, every test that reads it and each test file that imports or stubs its module (grep the tests); tests read the constant, never a copy.
-- Never run a tool by a fetch-and-run launcher (`npx`, `uvx`, `pipx run`) unless the project lists it: a bare `npx biome` ran an unrelated package.
+- `npx --no <tool>` only for a tool in `roles.json` `npx_tools`, now none: the project lists each one its `package.json` ships (`tools.md`, npx-guard). The shell rules allow these and no other; they refuse a bare `npx` (a bare `npx biome` ran an unrelated package), `uvx` and `pipx`.
 - A pattern fix greps the whole spec, its siblings and every open worktree of yours for the same pattern.
 - A timeout or setup fix goes at the level that owns it, proven with a tiny timeout; a wait loop has an iteration cap; chained long waits get a timeout of their sum.
 - "It's a flake" → it is rerun alone on head and on base (10+ times) and names where else it is red; 0 of N alone is a fail.

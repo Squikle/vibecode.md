@@ -60,7 +60,7 @@ ALLOWED = {
     "T/always/tools/work/tests/test_git_argv.py": 16,  # +10: round 2's pwsh and cmd forms, its real-git test's env
     "T/always/gitattributes": 2,
     "T/always/tools/ci/autodeploy.py": 7,
-    "T/always/docs/workflow/tools.md": 3,  # restart-oc's child and gate PIDs per OS; git-guard's unread `Start-Process`; the pacer's quota windows
+    "T/always/docs/workflow/tools.md": 4,  # npx-guard's refused `npx.cmd`; restart-oc's child and gate PIDs per OS; git-guard's unread `Start-Process`; the pacer's quota windows
     "T/always/tools/ci/gate.py": 7,  # +1: `if a.cmd == "wait":` (the verb `wait`), which `\.cmd\b` reads as a .cmd
     # script; +1: the same for the verb `hosts`
     "T/always/tools/ci/gate_base.py": 1,  # the base check runs ci.json's `setup` in the base's tree with shell=True,
@@ -103,7 +103,7 @@ ALLOWED = {
     "T/always/tools/work/provider.py": 10,  # quota windows; the agy policy's deletes, npm and pip installs, the
     # package runners without `--no` in both shells (`pip.exe`, `npx.cmd`); a venv's python under Windows `Scripts/`
     # (Remove-Item, npm.cmd); agy's Windows installer place off PATH (LOCALAPPDATA, agy.exe); `exe` the CLI's path
-    "T/always/tools/work/roles.py": 1,  # `provider.cmd`, the verb's function
+    "T/always/tools/work/roles.py": 2,  # `provider.cmd`, the verb's function; npx-guard's `npx.cmd` deny
     "T/always/tools/work/tests/test_provider.py": 4,  # `provider.cmd`; `npm.cmd`, `pip.exe`, `npx.cmd`: refused
     "T/always/tools/work/telemetry_rules.py": 5,  # the shell words its rules sort calls by (pwsh, findstr.exe, Get-Content)
     "T/always/tools/work/telemetry_sessions.py": 4,  # the shell words it counts (Select-String, Set-Content), a strftime
@@ -135,12 +135,14 @@ ALLOWED = {
     "T/opencode-global/tui-plugins/ctxpick/README.md": 1,
     "T/remote/tools/work/remote-run.py": 4,
     "T/remote/tools/work/tests/test_remote_run.py": 3,
-    "T/reviewers/dot-opencode/agents/reviewer.md": 24,
+    "T/reviewers/dot-opencode/agents/reviewer.md": 32,  # +8: npx-guard's `npx.cmd` denies
     "T/team/docs/workflow/coordinator-more.md": 1,
     "T/team/docs/workflow/lane-more.md": 1,
     "T/team/tools/work/coord-audit.py": 3,
     "T/team/dot-opencode/plugins/core-keep.js": 1,
     "T/team/dot-opencode/agents/coordinator.md": 105,
+    "T/team/dot-opencode/agents/builder.md": 8,  # npx-guard's `npx.cmd` denies, as in integrator.md
+    "T/team/dot-opencode/agents/integrator.md": 8,
     "T/solo/dot-opencode/agents/coordinator.md": 105,
     "T/opencode-global/agents/coordinator.md": 105,  # the project coordinator's block: both shells' deletes, python.exe
     "T/team/tools/work/coord-beat.py": 4,
