@@ -226,10 +226,7 @@ def sources(results: list[dict], name: str, key: str, sha: str, cwd, now: float)
             continue
         if core.run(["git", "merge-base", "--is-ancestor", r["sha"], sha], cwd=cwd).returncode == 0:
             out.append((r, p))
-    # `at` is rounded to the second, so two fast gates tie and the history's order between them is the sha's: of
-    # those, the deeper commit (all are ancestors of `sha`: the lane's later one) is the newer source.
-    depth = {r["sha"]: int(core.git("rev-list", "--count", r["sha"], cwd=cwd)) for r, _ in out}
-    return sorted(out, key=lambda rp: (float(rp[0].get("at") or 0), depth[rp[0]["sha"]]), reverse=True)
+    return out
 
 
 def red_files(part: dict, files: list[str]) -> set[str] | None:

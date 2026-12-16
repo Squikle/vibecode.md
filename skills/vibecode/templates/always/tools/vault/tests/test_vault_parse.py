@@ -29,22 +29,37 @@ OLD_QUESTIONS = ("# Q\n\n## Known red tests\n\n| Test | What happens | Status |\
 
 
 class Ids(unittest.TestCase):
-    def test_backticked_ids_of_either_case(self):
-        # (text, the ids read)
-        cases = [("`alpha` and `beta-2`", ["alpha", "beta-2"]),
-                 ("`B04-pivot-and-fonts`", ["B04-pivot-and-fonts"]),
-                 ("`G1-fonts`, `R-D07` and `D04-x`", ["G1-fonts", "R-D07", "D04-x"]),
-                 ("`B01-measure` `-2`", ["B01-measure", "B01-measure-2"]),
-                 ("`docs/ROADMAP.md` and `a b`", [])]
-        for text, want in cases:
-            with self.subTest(text):
-                self.assertEqual(vp.ids(text), want)
+    ROADMAP = ("# Roadmap\n\n## 1. Engine\n\n| Mark | Batch | What | Try |\n|---|---|---|---|\n"
+               "| ✅ | `B04-sign-in-form` | a form | sign in |\n| 🧹 | `QA` `alpha` | a check | - |\n")
 
-    def test_a_roadmap_row_of_uppercase_ids_is_read(self):
-        miss = []
-        rows = vp.themes("# Roadmap\n\n## 1. Engine\n\n| Mark | Batch | What | Try |\n|---|---|---|---|\n"
-                         "| ✅ | `B04-pivot-and-fonts` | kept caches | open a pivot |\n", miss.append)
-        self.assertEqual((miss, list(rows)), ([], ["B04-pivot-and-fonts"]))
+    def test_roadmap_reads_an_uppercase_id_only_when_a_batch_has_it(self):
+        # (the batch ids known from BACKLOG and the specs, the rows read, the misses)
+        cases = [({"B04-sign-in-form", "alpha"}, ["alpha", "B04-sign-in-form"], 0),
+                 ({"alpha"}, ["alpha"], 1), (set(), ["alpha"], 1)]
+        for known, want, misses in cases:
+            with self.subTest(known=sorted(known)):
+                miss = []
+                rows = vp.themes(self.ROADMAP, miss.append, known)
+                self.assertEqual((sorted(rows), len(miss)), (sorted(want), misses))
+
+    def test_a_row_of_the_wrong_cell_count_is_a_miss(self):
+        # (cells, the row): read as a miss, never a crash, even when its ids are known
+        cases = [(1, "| ✅ |"), (2, "| ✅ | `B04-sign-in-form` |"), (5, "| ✅ | `B04-sign-in-form` | a | b | c |")]
+        for count, row in cases:
+            with self.subTest(cells=count):
+                miss = []
+                rows = vp.themes(self.ROADMAP.split("| ✅")[0] + row + "\n", miss.append, {"B04-sign-in-form"})
+                self.assertEqual((rows, miss), ({}, [f"ROADMAP row: {row}"]))
+
+    def test_a_backticked_word_gate_stays_a_wait(self):
+        # (status, the label): `QA` names no batch, so the row waits for it; ids stay lowercase-only
+        cases = [("ready after `QA`", "2 Planned, waits"), ("ready after `alpha`", "3 Planned, can start"),
+                 ("ready", "3 Planned, can start")]
+        for status, want in cases:
+            with self.subTest(status):
+                got = vp.label("beta", {"status_text": status, "waits_text": ""}, None, set(), set())
+                self.assertEqual(got[0], want)
+        self.assertEqual(vp.ids("`QA` `B04-sign-in-form` `alpha`"), ["alpha"])
 
 
 class Backlog(unittest.TestCase):

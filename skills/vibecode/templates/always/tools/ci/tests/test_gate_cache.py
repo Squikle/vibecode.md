@@ -8,6 +8,8 @@ import unittest
 
 from test_gate import Base, Repo, core, gate, gate_reds
 
+gate_history = sys.modules["gate_history"]
+
 gate_cache = sys.modules["gate_cache"]
 
 UNIT = """import sys
@@ -91,16 +93,29 @@ class Carry(Base):
         self.assertEqual(("carried" in plan["parts"][0], self.ran()[-1]),
                          (False, "tests/t_a.py tests/t_b.py tests/t_c.py"))
 
-    def test_gates_of_one_second_are_newest_by_the_lane(self):
-        # Two gates' `at` the same second: the later commit is the newer source, whichever order the history gives.
-        red = self.repo.commit("red", {"tests/t_b.py": "bad"})
-        fix = self.repo.commit("fix", {"tests/t_b.py": "ok"})
-        head = self.repo.commit("docs", {"docs/x.md": "1"})
-        gates = [{"sha": sha, "at": 100, "parts": [{"name": "unit", "carry": "k", "passed": 1}]} for sha in (red, fix)]
-        for order in (gates, gates[::-1]):
-            with self.subTest(newest_last=order[-1]["sha"][:8]):
-                found = gate_cache.sources(order, "unit", "k", head, self.main, 100.0)
-                self.assertEqual([r["sha"] for r, _ in found], [fix, red])
+    def test_gates_of_one_second_are_newest_by_their_time(self):
+        # Two sibling lanes merged into the head, both gated in one second (`at` ties): `at_ns` says which is newer,
+        # whichever sha sorts first; an old record (no `at_ns`) is read by its `at`.
+        root = self.repo.git("rev-parse", "HEAD")
+        one = self.repo.commit("one", {"tests/t_b.py": "ok"})
+        self.repo.git("checkout", "-q", "-b", "two", root)
+        two = self.repo.commit("two", {"docs/two.md": "1"})
+        self.repo.git("checkout", "-q", "lane")
+        self.repo.git("-c", "user.name=t", "-c", "user.email=t@t", "merge", "-q", "--no-edit", "two")
+        head = self.repo.git("rev-parse", "HEAD")
+        out = core.out_dir(self.config)
+        out.mkdir(parents=True, exist_ok=True)
+        part = [{"name": "unit", "carry": "k", "passed": 1}]
+        for newer in (one, two):
+            with self.subTest(newer=newer[:8]):
+                for p in out.glob("*.json"):
+                    p.unlink()
+                for sha, ns in ((one, 100_400_000_000), (two, 100_200_000_000)):
+                    ns = ns if sha == newer else ns - 300_000_000
+                    (out / f"{sha[:8]}.json").write_text(json.dumps({"sha": sha, "at": 100, "at_ns": ns, "parts": part}))
+                (out / f"{root[:8]}.json").write_text(json.dumps({"sha": root, "at": 99, "parts": part}))
+                found = gate_cache.sources(gate_history.gates(out), "unit", "k", head, self.main, 100.0)
+                self.assertEqual([r["sha"] for r, _ in found], [newer, ({one, two} - {newer}).pop(), root])
 
     def test_what_never_carries(self):
         root = self.repo.git("rev-parse", "main")

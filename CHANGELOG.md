@@ -276,18 +276,14 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   goes to the librarian; the compaction plugin's reminder (`core-keep.js`) says the same.
 - **Two gates in one second keep their order.** A gate result's `at` is whole seconds and `gate_history.gates`
   broke a tie by sha, so a red and its fix gated in one second could read in the wrong order and the fix's next
-  re-gate carried nothing (`test_gate_cache.py` Carry: red 6 in 20 runs, 2 in 3 deployed). A result now also holds
-  `at_exact` (the float time), the tie-break before the sha; an older result without it sorts by its `at`. Merge
-  `tools/ci/gate.py`, `gate_history.py` and `tests/test_gate.py`.
-- **A re-gate carries from the lane's newest gate when two gates share a second.** A gate result's `at` is whole
-  seconds and the history broke a tie by sha, so `gate_cache.sources` could take a red gate as newer than its fix
-  and the next re-gate carried nothing (`test_gate_cache.py` Carry: red 6 in 20 runs, 2 in 3 deployed, the same at
-  base). `sources` now orders by `(at, commit depth)`, newest first: every source is an ancestor of the head, so on a
-  tie the deeper commit is the later gate. `Carry` pins both gates to one `at` and a new test feeds a tied pair in
-  both orders. Merge `tools/ci/gate_cache.py` and `tests/test_gate_cache.py`.
-- **The vault reads ids of either case.** `tools/vault/vault_text.py` `TICK_ID` read only lowercase backticked ids,
-  so a ROADMAP row of `` `B04-pivot-and-fonts` `` was a `VAULT MISS`; it now takes `[A-Za-z0-9-]` (underscores still
-  not). Table: `tests/test_vault_parse.py` `Ids`. Merge both.
+  re-gate carried nothing (`test_gate_cache.py` Carry: red 6 in 20 runs, 2 in 3 deployed, the same at base). A
+  result now also holds `at_ns` (`time.time_ns()`), the sort key; an older result without it sorts by its `at`; two
+  old ones of one second still tie by sha until they age out (`MAX_AGE_S`). `Carry` checks two sibling lanes of one
+  second in both orders. Merge `tools/ci/gate.py`, `gate_history.py` and `tests/test_gate_cache.py`.
+- **The vault reads a ROADMAP row's uppercase id when a batch has it.** `TICK_ID` stays lowercase (a backticked
+  word such as `QA` is no id); `vault_parse.themes` also reads a backticked id of either case when BACKLOG or a spec
+  names that batch, and a ROADMAP row of the wrong cell count is a miss, not a crash. Merge
+  `tools/vault/vault_parse.py`, `vault_build.py` and `tests/test_vault_parse.py` (`Ids`).
 - **The set-up asks no install about another machine.** `/vibecode`'s interview is two questions (paying, pace);
   **Remote** is an optional feature, off by default, asked as a second question in the setup pick (SKILL.md
   section 5). Only its pick asks the second machine's ssh host, folder and system and probes it. An answers file

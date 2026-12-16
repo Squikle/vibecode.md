@@ -72,8 +72,13 @@ def backlog(text, miss):
     return rows
 
 
-def themes(text, miss):
-    """ROADMAP's `## N. Theme` tables: `| mark | ids | what | try |`; a row of two ids marks both."""
+BATCH_TICK = re.compile(r"`([\w-]+)`")  # a backticked batch id as BACKLOG writes it, either case
+
+
+def themes(text, miss, known=()):
+    """ROADMAP's `## N. Theme` tables: `| mark | ids | what | try |`; a row of two ids marks both. `known`: the batch
+    ids of BACKLOG and the specs; an id outside `ids()` (uppercase: `B04-pivot-and-fonts`) is read only when known,
+    so a backticked word (`QA`) is never a batch."""
     rows = {}
     for head, _, body in sections(text):
         if not (head and head[0].isdigit()):
@@ -82,7 +87,8 @@ def themes(text, miss):
             c = cells(l) if l.startswith("| ") else []
             if not c or c[1:2] == ["Batch"] or set(l) <= set("|- "):
                 continue
-            found = ids(c[1]) if len(c) == 4 else []
+            found = ids(c[1]) if len(c) == 4 else []  # a row of another cell count is a miss
+            found += [i for i in BATCH_TICK.findall(c[1]) if i in known and i not in found] if len(c) == 4 else []
             if not found:
                 miss(f"ROADMAP row: {l[:70]}")
             for i in found:
@@ -91,12 +97,12 @@ def themes(text, miss):
     return rows
 
 
-def all_themes(text, miss):
+def all_themes(text, miss, known=()):
     """The theme rows of ROADMAP and of `THEMES`, each with the doc it was read from (`path`); `text(doc)` is "" for a
     doc the tree lacks, so a tree with no `THEMES` reads ROADMAP's tables alone."""
     out = {}
     for doc in ("docs/ROADMAP.md", THEMES):
-        out.update({i: {**r, "path": doc} for i, r in themes(text(doc), miss).items()})
+        out.update({i: {**r, "path": doc} for i, r in themes(text(doc), miss, known).items()})
     return out
 
 
@@ -163,11 +169,12 @@ def questions(text, miss):
     return out
 
 
-def old_shape(need, text, orders, miss):
+def old_shape(need, text, orders, miss, specs=()):
     """The old tables' dicts, as `vault_items.read` gives them from the item files; `need(doc)` reads a doc that must
-    be there, `orders` are the merge log's id orders (a plain view's range)."""
+    be there, `orders` are the merge log's id orders (a plain view's range), `specs` the spec ids."""
     rows = backlog(need("docs/BACKLOG.md"), miss)
-    return {"rows": rows, "themes": all_themes(lambda d: text.get(d, "") if d == THEMES else need(d), miss),
+    return {"rows": rows, "themes": all_themes(lambda d: text.get(d, "") if d == THEMES else need(d), miss,
+                                               set(rows) | set(specs)),
             "feats": [{**f, "source": "docs/ROADMAP.md#The plain view"}
                       for f in plain_view(text.get("docs/ROADMAP.md", ""), [list(rows)] + orders, miss)],
             "decisions": [{**d, "source": f"docs/DECISIONS.md#{d['area']}"} for d in decisions(need("docs/DECISIONS.md"), miss)],
