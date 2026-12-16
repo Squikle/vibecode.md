@@ -105,6 +105,8 @@ class Plugin(unittest.TestCase):
                     for f in ("docs/workflow/coordinator.md", "docs/workflow/coordinator-mistakes.md",
                               ".work/coordinator-now.md"):
                         self.assertIn(f, first.replace("\\", "/"))
+                    # "before any spawn" read as leave to do role work inline (2026-12-16): before any step
+                    self.assertIn("Before any other step", first)
 
 
 if __name__ == "__main__":

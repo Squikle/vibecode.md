@@ -42,7 +42,7 @@ const WORK = mainWork(ROOT)
 // with the files a compaction dropped, by full path, to read again before anything else.
 const AGAIN = [join(ROOT, "docs", "workflow", "coordinator.md"), join(ROOT, "docs", "workflow", "coordinator-mistakes.md"),
   join(WORK, "coordinator-now.md")]
-const FIRST = "## First after this summary\n\nBefore any spawn, post or reply to a child, read these again (a " +
+const FIRST = "## First after this summary\n\nBefore any other step, read these again (a " +
   "compaction dropped them; the last one when it exists): " + AGAIN.map((p) => "`" + p + "`").join(", ") + "."
 const agentName = (a) => (typeof a === "string" ? a : String(a?.id ?? a?.name ?? ""))
 
