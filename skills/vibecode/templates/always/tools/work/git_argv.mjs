@@ -350,7 +350,8 @@ function check(argv, sets, opts) {  // why this one call is refused, or ""
   return ""
 }
 
-const MOVES = /(^|[;&|(\s])(cd|pushd|chdir|set-location|sl)(\s|$)/i  // a call that changes folder first
+// a call that changes folder or names another repository anywhere (an `env`, a `GIT_DIR`-like variable)
+const MOVES = /(^|[;&|(\s])(cd|pushd|chdir|set-location|sl|env)(\s|$)|\bGIT_(DIR|WORK_TREE|COMMON_DIR)\b|--(git-dir|work-tree)\b/i
 
 export function refusal(command, sets, opts = {}) {
   // "" when every git call in `command` passes `sets`; else `git-guard: <why>`; `opts.pushAllow`: see kitSets;

@@ -141,6 +141,10 @@ class OwnSends(unittest.TestCase):
                 (allow, "git -C ../other push origin lane", R), (allow, "git --git-dir=../o/.git push origin lane", R),
                 (allow, "git --work-tree=../other push origin lane", R), (allow, "cd ../other && git push origin lane", R),
                 (allow, "git push origin lane", R, True),  # the shell's workdir: an unrelated repository
+                # r4 #1: a repository override anywhere in the call (each shell call starts a fresh env: measured)
+                (allow, "GIT_DIR=../o/.git git push origin lane", R), (allow, "GIT_WORK_TREE=../o git push origin lane", R),
+                (allow, "export GIT_COMMON_DIR=../o/.git; git push origin lane", R),
+                (allow, "env GIT_DIR=../o/.git git push origin lane", R), (allow, "env -C ../o git push origin lane", R),
                 (allow, "git push origin main", R), (allow, "git push", R), (allow, "git checkout -- x", R)):
             with self.subTest(roles=roles, command=command):
                 got = subprocess.run([NODE, str(tmp / "h.mjs"), (WORK / "git_argv.mjs").as_uri(),

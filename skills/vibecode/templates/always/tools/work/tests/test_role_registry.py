@@ -163,7 +163,7 @@ class Rules(unittest.TestCase):
                         for tok in res.split(" "):                          # no `*` touching a letter, but inside a
                             if re.search(r"\*[A-Za-z]|[A-Za-z]\*", tok):   # flag or a known path shape
                                 self.assertTrue(tok.startswith("-") or PATH_SHAPE.match(tok)  # or the coordinator's
-                                                or tok in coord_denies.SELF_RULES, (res, tok))  # own policy's files
+                                                or res in coord_denies.SELF_RULES, (res, tok))  # own policy's files
                 r = REG["roles"][role]
                 self.assertEqual(decide(role, "question", "*"), "allow" if r["agent"].get("question") else "deny")
                 self.assertEqual(decide(role, "websearch", "x"),
@@ -678,8 +678,16 @@ class Cli(unittest.TestCase):
                         f"cat > .work/w.py <<'EOF'\nopen('{path}', 'w')\nEOF"):
                 with self.subTest(cmd=cmd):
                     self.assertEqual(shell("coordinator", cmd, RUNS, self.tree), {"deny"}, cmd)
+        entry = "tools/work/roles.py"  # r4 #2: the spawn gate's entry point: no write to it, its calls still run
+        for cmd in (f"echo x > {entry}", f"echo x >> {entry}", f"sed -i 's/a/b/' {entry}", f"sed -i.bak s/a/b/ {entry}",
+                    f"echo x | tee {entry}", f"cp .work/r.py {entry}", f"mv .work/r.py {entry}",
+                    f"python3 -c \"open('{entry}', 'w')\"", f"cat > .work/w.py <<'EOF'\nopen('{entry}', 'w')\nEOF"):
+            self.assertEqual(shell("coordinator", cmd, RUNS, self.tree), {"deny"}, cmd)
+        for path in (entry, "tools/work/gate_coord.py", ".opencode/plugins/spawn-gate.js"):
+            self.assertEqual(decide("coordinator", "edit", path, self.tree), "deny", path)
         for cmd in ("python3 tools/x.py", "python3 -I -X utf8 tools/work/roles.py check", "git log -3",
-                    "python3 tools/work/flow.py sessions"):
+                    "python3 tools/work/flow.py sessions", "python3 -I -X utf8 tools/work/roles.py may builder",
+                    "python3 -I -X utf8 tools/work/roles.py show", "python3 tools/work/roles.py show > .work/roles.txt"):
             self.assertEqual(shell("coordinator", cmd, RUNS, self.tree), {"allow"}, cmd)
 
     def test_check_finds_a_hand_edit(self):

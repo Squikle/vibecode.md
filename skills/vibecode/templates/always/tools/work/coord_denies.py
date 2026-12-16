@@ -24,7 +24,11 @@ SELF = ("roles.json", ".opencode/", "opencode.json", "role_gate.py", "gate_coord
 SELF_WHY = ("only the owner edits what sets the coordinator's own policy (the registry and its `outward_allow`, the "
             "agent files, `opencode.json`, the guards): the edit tool's deny (`protect.edit`) has a shell twin here; "
             "read it with the read tool (docs/workflow/tools.md, \"The coordinator\")")
-SELF_RULES = tuple(f"*{p}*" for p in SELF)  # any call naming one, wherever it stands (a redirect, `sed -i`, `cp`, `-c`)
+# the spawn gate's entry points: the coordinator runs `roles.py may|show`, so only a write naming it is refused
+ENTRY = ("tools/work/roles.py", "tools/work/gate_coord.py")
+WRITES = ("*>*{}*", "*sed -i*{}*", "*tee *{}*", "*cp *{}*", "*mv *{}*", "*-c *{}*")
+SELF_RULES = (*(f"*{p}*" for p in SELF),  # any call naming one, wherever it stands (a redirect, `sed -i`, `cp`, `-c`)
+              *(w.format("roles.py") for w in WRITES))
 
 
 def last(name, rule):
@@ -32,7 +36,8 @@ def last(name, rule):
     allow (`outward_allow`, a role's own) lets one by. A script can still write one: review catches that."""
     if name != ROLE:
         return []
-    return [rule("shell", p, "deny", SELF_WHY if i == 0 else "") for i, p in enumerate(SELF_RULES)]
+    edits = [rule("edit", f, "deny") for p in ENTRY for f in (p, f"*/{p}")]
+    return [rule("shell", p, "deny", SELF_WHY if i == 0 else "") for i, p in enumerate(SELF_RULES)] + edits
 
 
 def rules(name, a, git_rules, word_rules):

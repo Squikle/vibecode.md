@@ -484,6 +484,16 @@ permissions:
   - {action: "shell", resource: "*gate_coord.py*", effect: deny}
   - {action: "shell", resource: "*coord_denies.py*", effect: deny}
   - {action: "shell", resource: "*git_argv.mjs*", effect: deny}
+  - {action: "shell", resource: "*>*roles.py*", effect: deny}
+  - {action: "shell", resource: "*sed -i*roles.py*", effect: deny}
+  - {action: "shell", resource: "*tee *roles.py*", effect: deny}
+  - {action: "shell", resource: "*cp *roles.py*", effect: deny}
+  - {action: "shell", resource: "*mv *roles.py*", effect: deny}
+  - {action: "shell", resource: "*-c *roles.py*", effect: deny}
+  - {action: "edit", resource: "tools/work/roles.py", effect: deny}
+  - {action: "edit", resource: "*/tools/work/roles.py", effect: deny}
+  - {action: "edit", resource: "tools/work/gate_coord.py", effect: deny}
+  - {action: "edit", resource: "*/tools/work/gate_coord.py", effect: deny}
   - {action: "edit", resource: ".opencode/*", effect: deny}  # Only these roles may change what drives the roles: the agent files, the commands, the registry, the spawn gate's rules and the budget switch.
   - {action: "edit", resource: "*/.opencode/*", effect: deny}
   - {action: "edit", resource: "tools/work/roles.json", effect: deny}

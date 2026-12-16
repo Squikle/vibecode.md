@@ -30,14 +30,17 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   A push is read by git's own words too: `git_argv.mjs` set `push`, which `kitSets` gives the coordinator from the
   kit's code, refuses it after any global option (`-C`, `-c k=v`, `--git-dir`, `--work-tree`, `--no-pager`) unless
   a `git push <words>` of `outward_allow` starts it, and that only in the project's own repository: not after
-  `-C`, `--git-dir`, `--work-tree` or a `cd`, nor in another `workdir` (`test_git_argv.py` `GitGuard`, `OwnSends`).
+  `-C`, `--git-dir`, `--work-tree` or a `cd`, nor in another `workdir`, nor with `env` or a `GIT_DIR`,
+  `GIT_WORK_TREE` or `GIT_COMMON_DIR` anywhere in the call (each shell call starts a fresh env, measured)
+  (`test_git_argv.py` `GitGuard`, `OwnSends`).
   `start-read` counts only a read-tool read of the session's own checkout's brief: a relative path reads from its
   folder (`session_v2.directory`), links followed; a shell read (a silent `head -n 0` proves nothing) and another
   worktree's copy are no read (`test_role_gate.py` `BriefRead`; a real run: refused after the other copy, passed
   after its own).
   Only the owner edits the coordinator's own policy (`outward_allow` and the rest of `roles.json`, `.opencode/`,
   `opencode.json`, the guard code): its agent refuses, last among its shell rules, any call naming one
-  (`coord_denies.py` `SELF`: a redirect, `sed -i`, `tee`, `cp`/`mv`, `python3 -c`; `test_role_registry.py`). A
+  (`coord_denies.py` `SELF`: a redirect, `sed -i`, `tee`, `cp`/`mv`, `python3 -c`; `test_role_registry.py`), and
+  the edit tool and those writes on the spawn gate's entry point `roles.py`, whose `may` and `show` still run. A
   script that names none of them can still write one; review catches that (`docs/workflow/tools.md`).
   Tests: `test_role_gate.py`, `test_role_registry.py`, `scripts/tests/test_deny_parity.py` `KitCoordinator`.
 - **`flow.py ready-check` checks what the merge refuses** (kit-sync-1215): conflicts with `main` that `integrate.py` does not settle, the head's own gate (`merge_gate.check`), and the exit checks (`exit_checks.run`, with `--brief` for its `Sweep:` lines); a head holding `main` regates only from its fork; the tree's dirt read with `-z`. The lane brief runs it last; `lane-more.md` and `coordinator-ops.md` name the `Sweep:` lines. The builder CLI's deny policy refuses an `npx` without `--no`, `uvx` and `pipx`. A vault build in a new minute or at a new rev no longer rewrites the hub alone (`vault_merge.VOLATILE` drops its `> [!info] rev` line).
