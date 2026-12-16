@@ -75,6 +75,11 @@ class Carry(Base):
         self.assertIn(f"carry=(1 run: tests/t_b.py; 2 carried from {red[:8]})", gate.describe(plan))
         self.assertEqual((result["verdict"], self.ran()[-1]), ("GREEN", "tests/t_b.py"))
         self.assertIn(f"| unit 1/0 (carried {red[:8]}, 2 files) |", result["line"])
+        out = core.out_dir(self.config)
+        at = json.loads((out / f"{fix[:8]}.json").read_text(encoding="utf-8"))["at"]
+        for sha in (red, fix):  # both gates in one second, as fast ones are: `at` is rounded to it
+            path = out / f"{sha[:8]}.json"
+            path.write_text(json.dumps({**json.loads(path.read_text(encoding="utf-8")), "at": at}), encoding="utf-8")
         docs = self.repo.commit("docs", {"docs/x.md": "1"})
         runs, result = len(self.ran()), self.gate(docs)[1]
         part = result["parts"][0]
@@ -85,6 +90,17 @@ class Carry(Base):
         plan, result = self.gate(src)
         self.assertEqual(("carried" in plan["parts"][0], self.ran()[-1]),
                          (False, "tests/t_a.py tests/t_b.py tests/t_c.py"))
+
+    def test_gates_of_one_second_are_newest_by_the_lane(self):
+        # Two gates' `at` the same second: the later commit is the newer source, whichever order the history gives.
+        red = self.repo.commit("red", {"tests/t_b.py": "bad"})
+        fix = self.repo.commit("fix", {"tests/t_b.py": "ok"})
+        head = self.repo.commit("docs", {"docs/x.md": "1"})
+        gates = [{"sha": sha, "at": 100, "parts": [{"name": "unit", "carry": "k", "passed": 1}]} for sha in (red, fix)]
+        for order in (gates, gates[::-1]):
+            with self.subTest(newest_last=order[-1]["sha"][:8]):
+                found = gate_cache.sources(order, "unit", "k", head, self.main, 100.0)
+                self.assertEqual([r["sha"] for r, _ in found], [fix, red])
 
     def test_what_never_carries(self):
         root = self.repo.git("rev-parse", "main")

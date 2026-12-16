@@ -60,9 +60,8 @@ GATE_JSON = re.compile(r"^[0-9a-f]{8}\.json$")  # `<sha8>.json`: never `.only`, 
 
 
 def gates(folder: Path) -> list[dict]:
-    """The gates' results in `folder`, oldest first by `at` (the file's time for a result with none), then by
-    `at_exact` (two gates of one second; none: its `at`); a file not read or not a gate's (no `sha` or `parts`) is
-    left out."""
+    """The gates' results in `folder`, oldest first by `at` (the file's time for a result with none); a file not read
+    or not a gate's (no `sha` or `parts`) is left out."""
     out = []
     for path in Path(folder).glob("*.json"):
         if not GATE_JSON.match(path.name):
@@ -74,11 +73,7 @@ def gates(folder: Path) -> list[dict]:
         if isinstance(data, dict) and data.get("sha") and isinstance(data.get("parts"), list):
             at = data.get("at")
             out.append({**data, "at": at if isinstance(at, (int, float)) and not isinstance(at, bool) else written})
-    return sorted(out, key=lambda g: (g["at"], num(g.get("at_exact"), g["at"]), g["sha"]))
-
-
-def num(value, default):
-    return value if isinstance(value, (int, float)) and not isinstance(value, bool) else default
+    return sorted(out, key=lambda g: (g["at"], g["sha"]))
 
 
 def red_history(results: list[dict], skip: str = "") -> dict[tuple[str, str], dict]:

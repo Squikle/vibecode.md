@@ -279,6 +279,15 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   re-gate carried nothing (`test_gate_cache.py` Carry: red 6 in 20 runs, 2 in 3 deployed). A result now also holds
   `at_exact` (the float time), the tie-break before the sha; an older result without it sorts by its `at`. Merge
   `tools/ci/gate.py`, `gate_history.py` and `tests/test_gate.py`.
+- **A re-gate carries from the lane's newest gate when two gates share a second.** A gate result's `at` is whole
+  seconds and the history broke a tie by sha, so `gate_cache.sources` could take a red gate as newer than its fix
+  and the next re-gate carried nothing (`test_gate_cache.py` Carry: red 6 in 20 runs, 2 in 3 deployed, the same at
+  base). `sources` now orders by `(at, commit depth)`, newest first: every source is an ancestor of the head, so on a
+  tie the deeper commit is the later gate. `Carry` pins both gates to one `at` and a new test feeds a tied pair in
+  both orders. Merge `tools/ci/gate_cache.py` and `tests/test_gate_cache.py`.
+- **The vault reads ids of either case.** `tools/vault/vault_text.py` `TICK_ID` read only lowercase backticked ids,
+  so a ROADMAP row of `` `B04-pivot-and-fonts` `` was a `VAULT MISS`; it now takes `[A-Za-z0-9-]` (underscores still
+  not). Table: `tests/test_vault_parse.py` `Ids`. Merge both.
 - **The set-up asks no install about another machine.** `/vibecode`'s interview is two questions (paying, pace);
   **Remote** is an optional feature, off by default, asked as a second question in the setup pick (SKILL.md
   section 5). Only its pick asks the second machine's ssh host, folder and system and probes it. An answers file

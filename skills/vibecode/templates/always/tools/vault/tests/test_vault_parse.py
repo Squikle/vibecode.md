@@ -28,6 +28,25 @@ OLD_QUESTIONS = ("# Q\n\n## Known red tests\n\n| Test | What happens | Status |\
                  "- **Port?** (lane x): 8080\n")
 
 
+class Ids(unittest.TestCase):
+    def test_backticked_ids_of_either_case(self):
+        # (text, the ids read)
+        cases = [("`alpha` and `beta-2`", ["alpha", "beta-2"]),
+                 ("`B04-pivot-and-fonts`", ["B04-pivot-and-fonts"]),
+                 ("`G1-fonts`, `R-D07` and `D04-x`", ["G1-fonts", "R-D07", "D04-x"]),
+                 ("`B01-measure` `-2`", ["B01-measure", "B01-measure-2"]),
+                 ("`docs/ROADMAP.md` and `a b`", [])]
+        for text, want in cases:
+            with self.subTest(text):
+                self.assertEqual(vp.ids(text), want)
+
+    def test_a_roadmap_row_of_uppercase_ids_is_read(self):
+        miss = []
+        rows = vp.themes("# Roadmap\n\n## 1. Engine\n\n| Mark | Batch | What | Try |\n|---|---|---|---|\n"
+                         "| ✅ | `B04-pivot-and-fonts` | kept caches | open a pivot |\n", miss.append)
+        self.assertEqual((miss, list(rows)), ([], ["B04-pivot-and-fonts"]))
+
+
 class Backlog(unittest.TestCase):
     def test_both_shapes_read_by_the_header(self):
         miss = []

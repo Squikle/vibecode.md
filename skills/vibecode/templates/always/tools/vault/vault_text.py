@@ -6,7 +6,7 @@ LABELS = ("1 Needs planning", "2 Planned, waits", "3 Planned, can start", "4 Bui
 WIKI = re.compile(r"\[\[([^\[\]\n]+?)\]\]")
 VOLATILE = re.compile(rb"^(?:rev: .*|> \[!info\] rev .*)$", re.M)   # changes every build: never a reason to rewrite
 BAD_HEAD = re.compile(r"[|#^\[\]:%]")
-TICK_ID = re.compile(r"`(-?[a-z0-9][a-z0-9-]*)`")
+TICK_ID = re.compile(r"`(-?[A-Za-z0-9][A-Za-z0-9-]*)`")  # either case: ids like `B04-pivot-and-fonts`
 
 
 def h12(x):

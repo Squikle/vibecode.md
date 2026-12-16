@@ -714,16 +714,6 @@ class RedHistory(Base):
             with self.subTest(test):
                 self.assertEqual(gate_history.seen(hist, "unit", test), want)
 
-    def test_two_gates_in_one_second_sort_by_their_exact_time_not_their_sha(self):
-        """`at` is rounded to the second: a red and its fix gated in one second sorted by sha, so a fix whose sha sorts
-        lower read as the older gate and its re-gate carried nothing (`test_gate_cache.py` Carry, red 6 in 20 runs)."""
-        folder = self.main / ".work" / "ci"
-        folder.mkdir(parents=True, exist_ok=True)
-        for sha, exact in (("f" * 40, 100.2), ("a" * 40, 100.7), ("0" * 40, None)):  # no `at_exact`: an older gate's
-            (folder / f"{sha[:8]}.json").write_text(json.dumps({"sha": sha, "at": 100, "parts": [],
-                                                                 **({"at_exact": exact} if exact else {})}))
-        self.assertEqual([g["sha"][:8] for g in gate_history.gates(folder)], ["00000000", "ffffffff", "aaaaaaaa"])
-
     def test_a_result_with_no_at_sorts_by_its_file_time(self):
         self.result("a" * 40, None, new=["t::a"])
         os.utime(self.main / ".work" / "ci" / "aaaaaaaa.json", (10, 10))
