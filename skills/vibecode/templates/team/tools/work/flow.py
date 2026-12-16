@@ -28,6 +28,11 @@ python3 -I -X utf8 tools/work/flow.py <verb> ...
   ready-check <id> [--branch <b>] [--head <rev>] [--base <rev>] [--tree <folder>]
                                        a batch's report and quick rule checks, each PASS or FAIL with its fix, before
                                        `gate.py run` or a reviewer's spawn: `ready_check.py`
+  ready <id> base=<sha> head=<sha>     ready-check, then the line `READY FOR REVIEW <id> base=<b> head=<h>` written
+                                       last in the batch's report and printed: the reply's first line, never typed
+                                       from memory: `ready_write.py`
+  sid <prefix>                         the one full session id a prefix names, from `.work/watch/expect.json` and the
+                                       coordinator's log; none or ambiguous say so: `sid.py`
 Exit 0; 1 a prompt with a fact to fill, no in-flight branch, or the verb's own refusal; 2 usage.
 """
 import sys
@@ -40,8 +45,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 VERBS = ("note", "status", "prompt", "broadcast")
-OWN = ("sessions", "prune", "backlog-stale", "restart-oc", "pins", "ready-check")  # own module: `<verb with _>.py`
-FILE = {"pins": "news_pins"}  # an OWN verb whose module has another name
+OWN = ("sessions", "prune", "backlog-stale", "restart-oc", "pins", "ready-check", "ready", "sid")  # `<verb with _>.py`
+FILE = {"pins": "news_pins", "ready": "ready_write"}  # an OWN verb whose module has another name (`ready.py`: the watch's)
 KINDS = ("lane", "review", "integrate", "resume")
 QUIET = ("main",)                            # branches that are no batch
 FRESH_H = 48                                 # `status` without an id: branches with a commit this recent

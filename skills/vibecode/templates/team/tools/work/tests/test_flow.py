@@ -17,6 +17,7 @@ import kit_tree
 WORK = kit_tree.WORK
 sys.path.insert(0, str(WORK))
 import flow  # noqa: E402
+import sid  # noqa: E402
 
 ENV = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
 
@@ -185,6 +186,36 @@ class Flow(Repo):
         kids = [("ses_lane0000001", "build ui-fix", now * 1000, True, None)]
         self.assertEqual(flow.broadcast(self.tree, self.work, "m", kids=kids, now=now), ["broadcast: no live lane"])
         self.assertFalse(flow.gate_live(self.work, self.head))                          # no `.work/ci`: no gate
+
+
+class Sid(unittest.TestCase):
+    """`flow.py sid <prefix>` (`sid.py`): the one full id a prefix names, from `expect.json` then the coordinator's
+    log; none and ambiguous say so (follow-ups once went to ids made up from 12-character prefixes)."""
+
+    def test_a_prefix_gives_its_one_full_id(self):
+        a, b = "ses_dcc677014ffeNmIU6XCM1Ixy2K", "ses_dcc677014ffeQ3rTzz0aa1b2c3"  # one 12-character prefix
+        c, d = "ses_d9d5a9cccffe1Bo7mInPcTvXKA", "ses_d8989d270ffeM0vx1wiBGf4qXN"  # only the log's; an expect value
+        work = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, work)
+        (work / "watch").mkdir()
+        (work / "watch" / "expect.json").write_text(json.dumps({a: "owes READY", "rev": f"after {d} answers"}),
+                                                    encoding="utf-8")
+        (work / "coordinator-log.md").write_text(f"2026-01-02 18:20 SPAWN {b}; {a} again; {c} idle\n"
+                                                 "2026-01-02 18:30 NOTE cut: ses_aaaa1111bbbbCCCC\n", encoding="utf-8")
+        for prefix, code, said in (("ses_dcc677014ffeN", 0, a), ("dcc677014ffeQ", 0, b),  # `ses_` optional
+                                   ("ses_d9d5a9", 0, c), ("d8989d27", 0, d),
+                                   ("ses_dcc677014ffe", 2, f"{a}  (watch/expect.json)\n{b}  (coordinator-log.md)"),
+                                   ("ses_dcc677014ffeX", 1, ""), ("ses_aaaa1111", 1, ""),  # a cut id never matches
+                                   ("ses_dc", 2, ""), ("", 2, "")):                       # usage: too short
+            out = io.StringIO()
+            with self.subTest(prefix=prefix), contextlib.redirect_stdout(out), \
+                    contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(sid.main([prefix], work=work), code)
+            self.assertEqual(out.getvalue().strip(), said, prefix)
+        for verb in ("sid", "ready"):  # flow.py routes both to their own module: usage there, nothing read
+            with contextlib.redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(flow.main([verb]), 2)
+            self.assertIn(f"usage: flow.py {verb} ", err.getvalue())
 
 
 if __name__ == "__main__":
