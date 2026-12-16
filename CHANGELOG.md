@@ -238,7 +238,7 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 - **After a compaction the coordinator re-reads its start reads before any step,** not only before a spawn, a
   post or a reply to a child (`coordinator-core.md` and the coordinator's agent file). A coordinator that read
   the old line as leave to work by itself did a docs rebuild inline; `coordinator-mistakes.md` now says such work
-  goes to the librarian. The compaction plugin's own reminder (`core-keep.js`) still says "before any spawn".
+  goes to the librarian; the compaction plugin's reminder (`core-keep.js`) says the same.
 - **The set-up asks no install about another machine.** `/vibecode`'s interview is two questions (paying, pace);
   **Remote** is an optional feature, off by default, asked as a second question in the setup pick (SKILL.md
   section 5). Only its pick asks the second machine's ssh host, folder and system and probes it. An answers file
