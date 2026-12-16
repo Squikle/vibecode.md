@@ -102,7 +102,11 @@ COORD_DENIES = ("opencode run 'do x'", "opencode --model p/m run x", "git push",
                 "glab mr comment 12 --body x", "glab mr note 12", "glab -R g/r mr comment 12",
                 "gh issue create --title x", "gh issue comment 7 --body x", "gh issue edit 7",
                 "gh issue close 7", "gh -R o/r issue create --title x",
-                "gh -R o/r issue comment 7 --body x")
+                "gh -R o/r issue comment 7 --body x",
+                # its own policy (kit-spawn-guards r2 #4): a shell write to the registry, an agent file, the config
+                "echo x > tools/work/roles.json", "sed -i s/a/b/ tools/work/roles.json", "tee -a tools/work/roles.json",
+                "cp .work/r.json tools/work/roles.json", "mv .work/c.md .opencode/agents/coordinator.md",
+                "python3 -c \"open('opencode.json', 'w')\"")
 COORD_RUNS = ("opencode session list", "git log -3", "glab mr show 12", "glab mr list", "gh issue view 7",
               "gh issue list", "gh pr view 3")
 

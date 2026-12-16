@@ -29,6 +29,12 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   A push is read by git's own words too: `git_argv.mjs` set `push`, which `kitSets` gives the coordinator from the
   kit's code, refuses it after any global option (`-C`, `-c k=v`, `--git-dir`, `--work-tree`, `--no-pager`) unless
   a `git push <words>` of `outward_allow` starts it (`test_git_argv.py` `GitGuard`, `OwnSends`).
+  Only the owner edits the coordinator's own policy (`outward_allow` and the rest of `roles.json`, `.opencode/`,
+  `opencode.json`, the guard code): its agent refuses, last among its shell rules, any call naming one
+  (`coord_denies.py` `SELF`: a redirect, `sed -i`, `tee`, `cp`/`mv`, `python3 -c`), and the new
+  `.opencode/plugins/roles-keep.js` puts back a file a coordinator shell call changed by a route no glob reads (a
+  script, a commit in the same call), saying so in the call's output; a merge or pull that brings it keeps it
+  (`test_role_registry.py`, `test_roles_keep.py`; a real run showed the put-back and its note).
   Tests: `test_role_gate.py`, `test_role_registry.py`, `scripts/tests/test_deny_parity.py` `KitCoordinator`.
 - **`flow.py ready-check` checks what the merge refuses** (kit-sync-1215): conflicts with `main` that `integrate.py` does not settle, the head's own gate (`merge_gate.check`), and the exit checks (`exit_checks.run`, with `--brief` for its `Sweep:` lines); a head holding `main` regates only from its fork; the tree's dirt read with `-z`. The lane brief runs it last; `lane-more.md` and `coordinator-ops.md` name the `Sweep:` lines. The builder CLI's deny policy refuses an `npx` without `--no`, `uvx` and `pipx`. A vault build in a new minute or at a new rev no longer rewrites the hub alone (`vault_merge.VOLATILE` drops its `> [!info] rev` line).
 - **The gate reuses a green part.** `tools/ci/gate_cache.py`: a part that ran whole and green under 12 h
@@ -642,8 +648,9 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
     message not pushed yet (`git log @{upstream}..HEAD`, subject and body) that names the source project or the owner,
     by `test_no_source_names.py`'s words and exceptions. Pushed messages are never read; with no git, no checkout or
     no upstream it skips and says why.
-33. All setups: copy `tools/work/gate_coord.py` and `tools/work/coord_denies.py` (new: `role_gate.py` and `roles.py`
-    import them, an `ImportError` without), merge `tools/work/role_gate.py`, `roles.py`, `roles.json` (the
+33. All setups: copy `tools/work/gate_coord.py`, `tools/work/coord_denies.py`, `tools/work/coord_id.mjs`,
+    `.opencode/plugins/roles-keep.js` and `tests/test_roles_keep.py` (new: `role_gate.py` and `roles.py` import the
+    first two and `git-guard.js` the third, an `ImportError` without), merge `tools/work/role_gate.py`, `roles.py`, `roles.json` (the
     coordinator's `outward_allow`), `tests/test_role_gate.py`, `tests/test_role_registry.py`, the `coord_denies.py`
     and `roles.py gate` lines of `docs/workflow/tools.md` and `docs/workflow/coordinator-core.md`; team also the
     model-id line of `docs/workflow/coordinator-mistakes.md` and the outward line of `coordinator-more.md`; merge

@@ -17,6 +17,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parents[1]
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
+import coord_denies  # noqa: E402
 import roles  # noqa: E402
 import role_data  # noqa: E402
 
@@ -161,7 +162,8 @@ class Rules(unittest.TestCase):
                     if act == "shell" and res != "*":                       # a word is whole, never a substring:
                         for tok in res.split(" "):                          # no `*` touching a letter, but inside a
                             if re.search(r"\*[A-Za-z]|[A-Za-z]\*", tok):   # flag or a known path shape
-                                self.assertTrue(tok.startswith("-") or PATH_SHAPE.match(tok), (res, tok))
+                                self.assertTrue(tok.startswith("-") or PATH_SHAPE.match(tok)  # or the coordinator's
+                                                or tok in coord_denies.SELF_RULES, (res, tok))  # own policy's files
                 r = REG["roles"][role]
                 self.assertEqual(decide(role, "question", "*"), "allow" if r["agent"].get("question") else "deny")
                 self.assertEqual(decide(role, "websearch", "x"),
@@ -653,6 +655,32 @@ class Cli(unittest.TestCase):
                           (f"{mine} && git push", "deny"), ("glab mr comment 12 x git rm y", "deny")):
             self.assertEqual(shell("coordinator", cmd, RUNS, self.tree), {want}, cmd)
         self.assertEqual(self.roles("check")[0], 0)
+
+    def test_the_coordinator_writes_no_file_that_holds_its_own_policy(self):
+        """kit-spawn-guards r2 #4: the edit tool's deny (`protect.edit`) left the shell: a redirect, `sed -i`, `tee`,
+        `cp`/`mv` or a script naming the registry, the agent files, `opencode.json` or the guard code. Each such call
+        is refused, last among its shell rules, so neither `outward_allow` nor an allow before it lets one by; a
+        script that names none of them is `roles-keep.js`'s (`test_roles_keep.py`). Only the owner edits them."""
+        if "coordinator" not in FILES:
+            self.skipTest("no coordinator agent in this tree")
+        reg = json.loads(Path(self.reg).read_text(encoding="utf-8"))
+        reg["roles"]["coordinator"]["agent"]["outward_allow"] = ["glab mr comment 12", "python3 tools/x.py"]
+        Path(self.reg).write_text(json.dumps(reg), encoding="utf-8")
+        self.assertEqual(self.roles("gen")[0], 0)
+        for path in ("tools/work/roles.json", "./tools/work/roles.json", "/abs/p/tools/work/roles.json", "roles.json",
+                     "tools\\work\\roles.json", ".opencode/agents/coordinator.md", ".opencode/plugins/git-guard.js",
+                     "opencode.json", "opencode.jsonc", "tools/work/role_gate.py", "tools/work/gate_coord.py",
+                     "tools/work/coord_denies.py", "tools/work/git_argv.mjs"):
+            for cmd in (f"echo '{{}}' > {path}", f"echo x >> {path}", f"sed -i 's/a/b/' {path}", f"sed -i.bak s/a/b/ {path}",
+                        f"echo x | tee {path}", f"tee -a {path} < .work/x", f"cp .work/r.json {path}",
+                        f"mv .work/r.json {path}", f"python3 -c \"open('{path}', 'w').write('{{}}')\"",
+                        f"python3 tools/x.py > {path}", f"glab mr comment 12 > {path}",
+                        f"cat > .work/w.py <<'EOF'\nopen('{path}', 'w')\nEOF"):
+                with self.subTest(cmd=cmd):
+                    self.assertEqual(shell("coordinator", cmd, RUNS, self.tree), {"deny"}, cmd)
+        for cmd in ("python3 tools/x.py", "python3 -I -X utf8 tools/work/roles.py check", "git log -3",
+                    "python3 tools/work/flow.py sessions"):
+            self.assertEqual(shell("coordinator", cmd, RUNS, self.tree), {"allow"}, cmd)
 
     def test_check_finds_a_hand_edit(self):
         f = self.tree / ".opencode" / "agents" / "architect.md"

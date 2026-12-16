@@ -477,6 +477,14 @@ permissions:
   - {action: "shell", resource: "*python3*.exe *roles.py budget", effect: deny}
   - {action: "shell", resource: "* *python3*.exe *roles.py budget *", effect: deny}
   - {action: "shell", resource: "* *python3*.exe *roles.py budget", effect: deny}
+  - {action: "shell", resource: "*roles.json*", effect: deny}  # only the owner edits what sets the coordinator's own policy (the registry and its `outward_allow`, the agent files, `opencode.json`, the guards): the edit tool's deny (`protect.edit`) has a shell twin here; read it with the read tool (docs/workflow/tools.md, "The coordinator")
+  - {action: "shell", resource: "*.opencode/*", effect: deny}
+  - {action: "shell", resource: "*opencode.json*", effect: deny}
+  - {action: "shell", resource: "*role_gate.py*", effect: deny}
+  - {action: "shell", resource: "*gate_coord.py*", effect: deny}
+  - {action: "shell", resource: "*coord_denies.py*", effect: deny}
+  - {action: "shell", resource: "*git_argv.mjs*", effect: deny}
+  - {action: "shell", resource: "*coord_id.mjs*", effect: deny}
   - {action: "edit", resource: ".opencode/*", effect: deny}  # Only these roles may change what drives the roles: the agent files, the commands, the registry, the spawn gate's rules and the budget switch.
   - {action: "edit", resource: "*/.opencode/*", effect: deny}
   - {action: "edit", resource: "tools/work/roles.json", effect: deny}
