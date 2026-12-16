@@ -51,7 +51,7 @@ class Facts:
     def parent(self, sid):
         if self.broken:
             raise RuntimeError("database locked")
-        return {"top": (True, None), "prod": (True, None), "kid": (True, "top")}.get(sid, (False, None))
+        return {"top": (True, None), "prod": (True, None), "kid": (True, "top")}.get(sid, (sid in self.sessions, None))
 
     def role(self, sid):
         return self.sessions.get(sid, (None, 0))[0]
@@ -79,7 +79,9 @@ OWN = ("You review one batch. Read docs/workflow/reviewer-brief.md and follow it
        "verdict). Hard limits: no push.")
 CASES = [  # (id, reg, call, facts, decision, a word of the line, a part of the logged facts)
     ("general fresh", REG, call("general"), Facts(), "refuse (general)", "general is no role", {}),
-    ("general resumed", REG, call("general", "ses_old"), Facts(), "pass", "", {}),
+    ("general resumed", REG, call("general", "ses_old"), Facts(sessions={"ses_old": ("general", 0)}), "pass", "", {}),
+    ("a resume of an id no session has", REG, call("builder", "ses_d8645bd"), Facts(), "refuse (resume-id)",
+     "flow.py sid", {"session": "ses_d8645bd", "known": False}),  # a shortened id fails only after the call
     ("a non-role fresh", REG, call("explore"), Facts(), "pass", "", {}),
     ("a role fresh", REG, call("builder"), Facts(), "pass", "", {"role": "builder", "mode": "on"}),
     ("may: off", OFF, call("builder"), Facts(), "refuse (may)", "builder is off", {"mode": "off", "asked": None}),
@@ -170,8 +172,8 @@ class Gate(unittest.TestCase):
                 self.assertLessEqual(fact.items(), seen.items(), seen)
 
     def test_the_rules_are_one_table(self):
-        self.assertEqual([r[0] for r in role_gate.RULES], ["general", "plan-yes", "may", "resume-cap", "checkpoint",
-                                                          "model-tier", "reviewer-limits"])
+        self.assertEqual([r[0] for r in role_gate.RULES], ["resume-id", "general", "plan-yes", "may", "resume-cap",
+                                                          "checkpoint", "model-tier", "reviewer-limits"])
 
     def test_the_kits_reviewer_prompts_pass_the_limits(self):
         """The reviewer prompt the coordinator pastes (docs/PROMPTS.md) never trips its own gate."""

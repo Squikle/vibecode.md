@@ -102,6 +102,16 @@ def base_model(m):
     return (m or "").split("#")[0].strip().lower()
 
 
+def r_resume_id(reg, c, facts, seen):
+    """A resume names a session the database holds: a shortened or stale id fails `Subagent session not found` only
+    after the call (in the source project, 4 of 19 failed calls in a day). No database: NoData, a skip."""
+    if not c["session"] or facts.parent(c["session"])[0]:
+        return None
+    seen.update(session=c["session"], known=False)
+    return (f"no session {c['session']} in the database (a shortened or stale id)",
+            "resume with the full sessionID (team tier: `flow.py sid <prefix>` names it), else spawn fresh")
+
+
 def r_general(reg, c, facts, seen):
     """A fresh spawn is never `general`: it runs with no role's permissions or budget. A resume keeps its agent, so an
     older `general` session still resumes."""
@@ -241,6 +251,7 @@ def j_model(agent, kind, f):
 
 
 RULES = [  # (name, rule, judge: a logged refusal re-read from its facts; True right, False wrong, None no facts)
+    ("resume-id", r_resume_id, lambda agent, kind, f: f["known"] is False if "known" in f else None),
     ("general", r_general, lambda agent, kind, f: agent == "general" and kind == "fresh"),
     ("plan-yes", r_plan_yes, lambda agent, kind, f: kind == "fresh" and not f["yes"] if "yes" in f else None),
     ("may", r_may, j_may),

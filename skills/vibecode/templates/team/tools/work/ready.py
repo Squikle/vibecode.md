@@ -45,6 +45,7 @@ VERDICT = re.compile(r"^[\s>*`_#-]*(?:Verdict:\s*[*_]*)?"
 DRAFT = re.compile(r"\bhead=(?!`?[0-9a-f]{7,40}\b)|\b(?:line|verdict) (?:follows|to follow)\b|\bpending the gates?\b",
                    re.I)  # not final yet
 SHA = re.compile(r"\bhead=([0-9a-f]{7,40})\b")  # a READY or verdict line's sha
+LINE1 = re.compile(VERDICT.pattern.replace("|GATE PENDING)", "|GATE PENDING|GREEN)"))  # a review's line 1 (`first`)
 REVIEWED = re.compile(r"^[\s>*_-]*Reviewed:.*?\bhead[ =]`?([0-9a-f]{7,40})\b", re.M)  # `Reviewed: base `b`, head `h``
 LEDGER = re.compile(r"^(?:- )?(\d{4}-\d\d-\d\d \d\d:\d\d) (.*)$", re.M)
 REVIEWER = re.compile(r"^\s*(?:delta\s+|re-)?review\b", re.I)  # `Review [<n>] <b>`, `Delta review <b>`, `Re-review <b>`
@@ -232,6 +233,15 @@ def judged(text: str):
     if not said or said[-1][1].startswith("CHANGES"):
         return said[-1] if said else None
     return next((m for m in reversed(said) if SHA.search(m[0])), said[-1])
+
+
+def first(text: str):
+    """The review's verdict by its first line (the reviewer brief puts the verdict line there) when that is a final one
+    (`LINE1`: a bare `GREEN <id>` too), else `judged`: a review that puts round 2's verdict on top of round 1's
+    CHANGES NEEDED is judged by round 2. A sha-less line 1 over a judged line with a sha is round 1 of a review that
+    appends rounds: `judged`."""
+    m, j = LINE1.match(next((ln for ln in text.splitlines() if ln.strip()), "")), judged(text)
+    return m if m and not DRAFT.search(m[0]) and (SHA.search(m[0]) or not j or not SHA.search(j[0])) else j
 
 
 def reviewed(repo: Path, said: str, text: str) -> bool:

@@ -61,7 +61,7 @@ def main(argv: list[str], work: Path | None = None) -> int:
         return fail(f"base={fields['base']} or head={fields['head']} is no commit here")
     if subprocess.run(["git", "-C", str(ROOT), "merge-base", "--is-ancestor", base, head]).returncode:
         return fail(f"base={base} is not under head={head}")
-    if ready_check.main([batch, "--head", head, "--base", base]) != 0:
+    if ready_check.main([batch, "--head", head, "--base", base, "--ready"]) != 0:
         return fail("`flow.py ready-check` did not pass")
     line = f"READY FOR REVIEW {batch} base={base} head={head}"
     text = report.read_text(encoding="utf-8")

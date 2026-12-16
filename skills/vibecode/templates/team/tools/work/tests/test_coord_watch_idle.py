@@ -250,6 +250,8 @@ class Idle(unittest.TestCase):
             (READY + "\nCHANGES feat-a 3\n", 20, set(), "", []),                   # the brief's bare line too
             (READY + "\nVerdict: GREEN WITH NOTES (2 minors)\n", 20, set(), "", ["idle-integrator-feat-a"]),
             (READY, 20, set(), "## feat-a\n\nCLOSED feat-a\n", []),                # closed unmerged
+            ("READY TO MERGE feat-a head=abc1234\n\n## Round 1\n\nCHANGES NEEDED feat-a\n", 20, set(), "",
+             ["idle-integrator-feat-a"]),  # line 1 is the verdict (`ready.first`): round 2 on top of round 1
         ]:
             with self.subTest(text=text[-30:], age=age, merged=merged, report=report):
                 self.fresh()
@@ -294,6 +296,42 @@ class Idle(unittest.TestCase):
                 stem = parent or job.rsplit("-", 1)[0]
                 write(self.work / stem / "report.md", f"## {stem}\n", 5)
                 self.assertEqual(keys(self.idle([BUSY] * 3, row(30, job))), [] if parent else ["idle-builder"])
+
+    def test_no_merge_for_2_hours_while_builders_wait(self):
+        """merge-drought: READY batches stacked up with no merge for hours while more builders were spawned. No merge
+        on main for DROUGHT_H with 2 or more builders owing a READY in `.work/watch/expect.json`: one line naming the
+        nearest READY (a review's READY TO MERGE first, else the oldest READY). `watch` carries it."""
+        b2 = {"ses_a": "READY feat-a (round 2)@2026-01-02T10:10", "ses_b": "READY feat-b@2026-01-02T11:00"}
+        rv = {"ses_r": "READY TO MERGE feat-c r2@2026-01-02T11:00"}  # a reviewer owes this, not a builder
+        rd = "READY FOR REVIEW {b} base=1111111 head=2222222\n"
+        for merge_min, expect, files, want in [
+            (150, b2, {"feat-a/report.md": (rd, 60)}, "feat-a (READY 60 min, no review verdict)"),
+            (150, b2, {"feat-a/report.md": (rd, 60), "feat-b/report.md": (rd, 30),
+                       "feat-b/review.md": ("READY TO MERGE feat-b head=2222222\n", 20)},
+             "feat-b (its review says READY TO MERGE)"),
+            (150, b2, {"feat-a/report.md": (rd, 30), "feat-b/report.md": (rd, 60),
+                       "feat-b/review.md": ("CHANGES NEEDED feat-b\n", 20)}, "feat-a (READY 30 min, no review verdict)"),
+            (150, b2, {}, "none open"),
+            (150, b2, {"feat-a/report2.md": (rd, 60)}, "none open"),  # an off-pattern name: `newest` takes none
+            (90, b2, {"feat-a/report.md": (rd, 60)}, None),            # a merge under 2 h ago
+            (150, {"ses_a": b2["ses_a"], **rv}, {"feat-a/report.md": (rd, 60)}, None),  # 1 builder, 1 reviewer
+            (150, {"feat-x": "READY feat-x", "ses_a": b2["ses_a"]}, {}, None),  # a legacy key is no builder
+            (None, b2, {"feat-a/report.md": (rd, 60)}, None),          # no merge read (no repo): quiet
+        ]:
+            with self.subTest(merge_min=merge_min, expect=list(expect), files=list(files)):
+                self.fresh()
+                write(self.work / "watch" / "expect.json", json.dumps(expect))
+                for name, (text, minutes) in files.items():
+                    write(self.work / name, text.format(b=name.split("/")[0]), minutes)
+                last = None if merge_min is None else NOW - merge_min * 60
+                got = idle_watch.drought(self.work, NOW, lambda rev: False, last=lambda: last)
+                self.assertEqual([ln.split(": ")[0] for ln in got], [] if want is None else ["WATCH[merge-drought]"])
+                if want:
+                    self.assertTrue("no merge for 2 h 30 min, 2 builders in flight" in got[0]
+                                    and f"nearest READY: {want}" in got[0], got)
+                with mock.patch.object(idle_watch, "last_merge", lambda repo: last):  # `watch` carries it
+                    said = idle_watch.watch(self.work, NOW, None, self.tmp / "no.db", lambda rev: False)
+                self.assertEqual([ln for ln in said if "merge-drought" in ln], got)
 
     def test_the_watchdog_run_says_it(self):
         """`coord-watch.py`'s run adds the idle lines, through `ack.json`: an ack of `idle-builder` quiets it."""
