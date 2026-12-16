@@ -282,6 +282,21 @@ class Ready(unittest.TestCase):
         self.assertTrue(lines[-1].startswith("READY-CHECK rc FAIL 1"), lines)
         self.assertEqual(rc.main(["--nope"]), 2)
 
+    def test_a_regate_todo_refuses_ready(self):
+        """A lane's `flow.py ready` wrote its READY line while ready-check held `TODO main ... merge main and regate`:
+        a TODO passed. Under `--ready` (what `flow.py ready` runs) that TODO fails, through `main` too."""
+        todo = "TODO main since the gated base 3cd118c8 touches 17 file(s) the gate tests (a): merge main and regate"
+        for said, ready, code in (("PASS fine", True, 0), ("FAIL red", False, 1), (todo, False, 0), (todo, True, 1),
+                                  ("TODO no whole gate of 3cd118c8 with a base (x): gate it, then rerun", True, 0)):
+            with self.subTest(said=said[:20], ready=ready):
+                self.assertEqual(rc.verdict([("regate", said, "fix")], ready), code)
+                with mock.patch.object(rc, "git", lambda *a, **k: subprocess.CompletedProcess(a, 0, "a" * 40, "")), \
+                        mock.patch.object(rc, "tree_at", lambda head: None), \
+                        mock.patch.object(rc, "checks", lambda *a: [("regate", said, "fix")]), \
+                        contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(rc.main(["rc", "--head", "h", "--base", "b", *(["--ready"] if ready else [])]),
+                                     code)
+
 
 class ReadyLine(unittest.TestCase):
     """`flow.py ready` (`ready_write.py`): a tool writes the done line `ready.py` reads, last in the report and once,
@@ -324,7 +339,7 @@ class ReadyLine(unittest.TestCase):
                 if code:
                     self.assertEqual((text, out.getvalue()), (report, ""))  # nothing written, nothing printed
                     continue
-                self.assertEqual(checked, [["rc", "--head", h[:12], "--base", b[:12]]])
+                self.assertEqual(checked, [["rc", "--head", h[:12], "--base", b[:12], "--ready"]])
                 self.assertEqual((out.getvalue().strip(), text.count(line), text.rstrip().splitlines()[-1]),
                                  (line, 1, line))
                 self.assertEqual(rw.ready.ready_line(text)[0].strip(), line)

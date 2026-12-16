@@ -3,12 +3,13 @@ a minute, plus `red-green`'s test runs), each PASS or FAIL with its fix. A lane 
 coordinator before a reviewer spawns.
 
 python3 -I -X utf8 tools/work/flow.py ready-check <id> [--branch <b>] [--head <rev>] [--base <rev>] [--tree <folder>]
-    [--brief <file>]
+    [--brief <file>] [--ready]
     <id>: the batch (`<main tree>/.work/<id>/report*.md`, the newest); --branch: its branch (default <id>); --head:
     the commit to check (default the branch's tip); --base: where its diff starts (default its merge base with main;
     an old head already in main needs it); --tree: a worktree at that commit (default the one whose HEAD it is),
     where the quick tests run; --brief: the lane's brief, its `Sweep:` lines (default `.work/<id>/brief.md`).
-Exit 0 every check passes (a TODO or a WARN does not count); 1 a FAIL; 2 usage.
+Exit 0 every check passes (a TODO or a WARN does not count; under --ready, `flow.py ready`'s run, a regate TODO
+fails); 1 a FAIL; 2 usage.
 
 Each check is the one its gate or merge runs, never a copy:
   diff                 the head's files since the base: 0 is a FAIL (a head in its base passes the rest silently)
@@ -257,6 +258,7 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--base")
     ap.add_argument("--tree", type=Path)
     ap.add_argument("--brief", type=Path)
+    ap.add_argument("--ready", action="store_true", help="`flow.py ready`'s run: a regate TODO fails too")
     try:
         a = ap.parse_args(argv)
     except SystemExit:
@@ -286,7 +288,14 @@ def main(argv: list[str]) -> int:
     fails, todo, warn = (sum(said.startswith(k) for _, said, _ in rows) for k in ("FAIL", "TODO", "WARN"))
     print(f"READY-CHECK {a.id} {'FAIL ' + str(fails) if fails else 'PASS'}"
           f"{f', TODO {todo}' if todo else ''}{f', WARN {warn}' if warn else ''} ({time.monotonic() - start:.0f}s)")
-    return 1 if fails else 0
+    return verdict(rows, a.ready)
+
+
+def verdict(rows: list, ready: bool = False) -> int:
+    """1 on a FAIL; under `--ready` also on a regate TODO (a lane's `flow.py ready` once wrote READY under `TODO main
+    ... merge main and regate`). Other TODOs pass: they run late or after the review."""
+    return int(any(said.startswith("FAIL") or ready and said.startswith("TODO") and said.endswith("regate")
+                   for _, said, _ in rows))
 
 
 if __name__ == "__main__":

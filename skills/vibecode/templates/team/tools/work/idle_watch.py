@@ -14,10 +14,13 @@ key holds no count, so an ack outlives a count's change.
   `<batch>` or `<batch>`'s folder has a report or review newer than the row. Not "newer than the last turn start":
   any builder's turn resets that. The cap unread: `idle-builder-cap`.
 - idle-integrator-<batch>: no `integrator` child of the coordinator busy, shelled or parked (its queue can run past
-  an hour), and the batch's newest `review*.md` (`ready.newest`) whose judged verdict line (`ready.judged`: line 1's
-  `READY TO MERGE <id> head=<sha>` over a sha-less GWN) is READY TO MERGE, IDLE_MIN to `ready.READY_H` old, and not
-  merged by git (`ready.done`: its `head=` or branch in main) nor closed (`CLOSED <batch>` in its newest report). Git,
-  not a log `MERGED <id>` line: the log is the coordinator's own word, the one that lapsed; git is the merge itself.
+  an hour), and the batch's newest `review*.md` (`ready.newest`) whose verdict (`ready.first`: its line 1 when final,
+  else `ready.judged`) is READY TO MERGE, IDLE_MIN to `ready.READY_H` old, and not merged by git (`ready.done`: its
+  `head=` or branch in main) nor closed (`CLOSED <batch>` in its newest report). Git, not a log `MERGED <id>` line:
+  the log is the coordinator's own word, the one that lapsed; git is the merge itself.
+- merge-drought: no first-parent merge on the main tree's `main` for DROUGHT_H while DROUGHT_BUILDERS or more `ses_`
+  keys of `<work>/watch/expect.json` owe a `READY <batch>` (a reviewer's `READY TO MERGE` is no builder's); it names
+  the nearest READY (`drought`). READYs once stacked up for hours while more builders were spawned.
 """
 from __future__ import annotations
 
@@ -30,11 +33,13 @@ import importlib.util
 import json
 import re
 import sqlite3
+import subprocess
 import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 IDLE_MIN = 15  # 3 runs of the 5-min watchdog
+DROUGHT_H, DROUGHT_BUILDERS = 2, 2  # merge-drought: hours without a merge, builders owing a READY
 CORE = HERE.parents[1] / "docs" / "workflow" / "coordinator-core.md"  # the cap's one place
 CAP = re.compile(r"At most \**(\d+) executors at once")  # its line
 INBOX = Path("inbox") / "product.md"
@@ -165,7 +170,7 @@ def idle_integrator(work: Path, now: float, merged, team=None) -> list[str]:
             age = (now - review.stat().st_mtime) / 60 if review else -1
             if not IDLE_MIN <= age <= ready.READY_H * 60:
                 continue
-            said = ready.judged(review.read_text(encoding="utf-8", errors="replace"))
+            said = ready.first(review.read_text(encoding="utf-8", errors="replace"))
             report = ready.newest(folder, "report")
             text = report.read_text(encoding="utf-8", errors="replace") if report else ""
         except OSError:
@@ -191,4 +196,55 @@ def watch(work: Path, now: float, parent, db: Path, merged, core: Path | None = 
     """Both checks' lines; the builders only with a coordinator (`parent`) named. `parked`: the sessions on a live
     gate (`coord-watch.parked_sessions`); `core`: the coordinator core holding the cap (CORE)."""
     team = children(db, parent, now, set(parked)) if parent else None
-    return (idle_builder(work, now, db, team, cap(core)) if parent else []) + idle_integrator(work, now, merged, team)
+    return ((idle_builder(work, now, db, team, cap(core)) if parent else []) + idle_integrator(work, now, merged, team)
+            + drought(work, now, merged))
+
+
+def last_merge(repo: Path) -> float | None:
+    """When main's newest first-parent merge was made; None outside a main tree (a test's tmp folder sits inside a
+    worktree, whose git would answer) or with no merge."""
+    if not (repo / ".git").is_dir():
+        return None
+    try:
+        out = subprocess.run(["git", "-C", str(repo), "log", "-1", "--merges", "--first-parent", "--format=%ct", "main"],
+                             capture_output=True, text=True, timeout=20).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return float(out) if out.isdigit() else None
+
+
+def drought(work: Path, now: float, merged, last=None) -> list[str]:
+    """The `WATCH[merge-drought]` line (module docstring). The nearest READY: a batch's newest report with a final READY
+    line (`ready.ready_line`) up to `ready.READY_H` old, not done (`ready.done`); one whose newer review says CHANGES is
+    out; a review newer than it saying READY TO MERGE or GREEN first, else the oldest. `last()`: the merge's time."""
+    try:
+        expect = json.loads((work / "watch" / "expect.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    n = sum(1 for k, v in (expect.items() if isinstance(expect, dict) else ())
+            if k.startswith("ses_") and re.match(r"READY (?!TO MERGE\b)", str(v)))
+    t = (last or (lambda: last_merge(work.parent)))() if n >= DROUGHT_BUILDERS else None
+    if t is None or now - t < DROUGHT_H * 3600:
+        return []
+    near = []
+    for folder in sorted({p.parent for p in work.glob("*/report*.md")}):
+        report, review = ready.newest(folder, "report"), ready.newest(folder, "review")
+        if report is None:
+            continue  # only an off-pattern name (`report2.md`): `newest` takes none
+        try:
+            at, text = report.stat().st_mtime, report.read_text(encoding="utf-8", errors="replace")
+            said, age = ready.ready_line(text), (now - at) / 60
+            verdict = (ready.first(review.read_text(encoding="utf-8", errors="replace"))
+                       if review and review.stat().st_mtime >= at else None)
+        except OSError:
+            continue
+        if not said or age > ready.READY_H * 60 or verdict and verdict[1].startswith("CHANGES") or ready.done(
+                folder.name, said[0], merged, text):
+            continue
+        good = bool(verdict) and verdict[1] in ("READY TO MERGE", "GREEN WITH NOTES", "GREEN")
+        near.append((not good, -age, folder.name, f"its review says {verdict[1]}" if good
+                     else f"READY {int(age)} min, no review verdict"))
+    h, m = divmod(int((now - t) / 60), 60)
+    pick = f"{min(near)[2]} ({min(near)[3]})" if near else "none open"
+    return [f"WATCH[merge-drought]: no merge for {h} h {m} min, {n} builders in flight (expect.json): spawn no new "
+            f"builder or gate A/B; land the nearest READY: {pick}"]
