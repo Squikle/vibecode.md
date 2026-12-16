@@ -10,7 +10,7 @@ It deploys nothing: the next step, `/vibecode`, asks about your project and sets
 ```text
 Install the vibecode kit for me. Do exactly this and nothing else:
 1. Run each check: git --version; opencode --version; python3 -c "import sys; print(sys.version_info[:2])" (it must print (3, 10) or later). Never look a name up: one that does not run is missing. If one is missing: tell me which and where to get it (git: https://git-scm.com/install, OpenCode: https://opencode.ai/docs/, Python: https://www.python.org/downloads/); if it is OpenCode, say the kit's sessions run in OpenCode; install nothing and stop.
-2. Clone https://github.com/Squikle/vibecode.md into a folder vibecode.md in my home folder (there already: git fetch --tags in it) and check out its newest tag (git tag --sort=-v:refname, the first line).
+2. Clone https://github.com/Squikle/vibecode.md into a folder vibecode.md in my home folder (there already: git fetch --tags --force in it) and check out its newest tag (git -c versionsort.suffix=-beta tag --sort=-v:refname, the first line).
 3. Ask me where my project goes; propose a new empty folder.
 4. Run: python3 -I -X utf8 <the clone>/skills/vibecode/scripts/deploy.py --install "<project folder>". If it says a copy is there already, show me both versions and ask; on my yes run it again with --upgrade.
 5. Show me what it copied and where.
@@ -300,8 +300,8 @@ folder you pick. Copy and paste:
 
 ```
 $kit = "$HOME/vibecode.md"
-if (Test-Path $kit) { git -C $kit fetch --tags } else { git clone https://github.com/Squikle/vibecode.md $kit }
-$tag = (git -C $kit tag --sort=-v:refname)[0]; git -C $kit -c advice.detachedHead=false checkout $tag
+if (Test-Path $kit) { git -C $kit fetch --tags --force } else { git clone https://github.com/Squikle/vibecode.md $kit }
+$tag = (git -C $kit -c versionsort.suffix=-beta tag --sort=-v:refname)[0]; git -C $kit -c advice.detachedHead=false checkout $tag
 python3 -I -X utf8 "$kit/skills/vibecode/scripts/deploy.py" --install
 ```
 
@@ -309,8 +309,8 @@ python3 -I -X utf8 "$kit/skills/vibecode/scripts/deploy.py" --install
 
 ```
 kit=~/vibecode.md
-if [ -d "$kit" ]; then git -C "$kit" fetch --tags; else git clone https://github.com/Squikle/vibecode.md "$kit"; fi
-tag=$(git -C "$kit" tag --sort=-v:refname | head -n 1); git -C "$kit" -c advice.detachedHead=false checkout "$tag"
+if [ -d "$kit" ]; then git -C "$kit" fetch --tags --force; else git clone https://github.com/Squikle/vibecode.md "$kit"; fi
+tag=$(git -C "$kit" -c versionsort.suffix=-beta tag --sort=-v:refname | head -n 1); git -C "$kit" -c advice.detachedHead=false checkout "$tag"
 python3 -I -X utf8 "$kit/skills/vibecode/scripts/deploy.py" --install
 ```
 

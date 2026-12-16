@@ -165,7 +165,8 @@ class Upgrade(unittest.TestCase):
         `--apply --take-kit`, then `--keep-mine --apply` for its docs; every file that is not the kit's is byte-equal,
         and the old code and agents are moved, not lost."""
         repo = ku.SKILL.parent.parent
-        tags = subprocess.run(["git", "-C", str(repo), "tag", "--list", "v*", "--sort=-v:refname"],
+        tags = subprocess.run(["git", "-C", str(repo), "-c", "versionsort.suffix=-beta",  # a release before its betas
+                               "tag", "--list", "v*", "--sort=-v:refname"],
                               capture_output=True, text=True).stdout.split()
         tags = [t for t in tags if subprocess.run(["git", "-C", str(repo), "cat-file", "-e",  # a tag with kit_upgrade.py
                                                    f"{t}:skills/vibecode/scripts/kit_upgrade.py"],  # writes a record
