@@ -10,7 +10,7 @@ A start read of `coordinator.md`. `.opencode/plugins/core-keep.js` copies it, wi
 
 ## Start, and after each compaction
 - **The first message, whatever it says** (`/coordinator`, a task, a question): unasked, the start reads first (`coordinator.md`'s line, then `.work/coordinator-now.md` when it exists) and its "Start"; then act on that message's ask in the same turn. Never reply "ready" or "what next?".
-- **This core is all a compaction keeps.** After one, or a resume, read `coordinator.md`, `.work/coordinator-now.md` and `coordinator-mistakes.md` again before any spawn, post or reply to a child.
+- **This core is all a compaction keeps.** After one, or a resume, read `coordinator.md`, `.work/coordinator-now.md` and `coordinator-mistakes.md` again before any other step.
 
 ## Spawns
 - **Role agents only, never `general`;** `roles.py may <role>` before each spawn (the plugin `spawn-gate.js` refuses a `general`, off or unasked one anyway: `roles.py gate --stats`).
