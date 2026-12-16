@@ -683,6 +683,10 @@ class Cli(unittest.TestCase):
                     f"echo x | tee {entry}", f"cp .work/r.py {entry}", f"mv .work/r.py {entry}",
                     f"python3 -c \"open('{entry}', 'w')\"", f"cat > .work/w.py <<'EOF'\nopen('{entry}', 'w')\nEOF"):
             self.assertEqual(shell("coordinator", cmd, RUNS, self.tree), {"deny"}, cmd)
+        for path in (entry, "tools/work/gate_coord.py", "tools/work/roles.json"):  # r5: any sed or perl, any flags
+            for cmd in (f"sed -E -i '' s/a/b/ {path}", f"sed -Ei s/a/b/ {path}", f"sed -i '' s/a/b/ {path}",
+                        f"sed -i.bak s/a/b/ {path}", f"perl -pi -e s/a/b/ {path}"):
+                self.assertEqual(shell("coordinator", cmd, RUNS, self.tree), {"deny"}, cmd)
         for path in (entry, "tools/work/gate_coord.py", ".opencode/plugins/spawn-gate.js"):
             self.assertEqual(decide("coordinator", "edit", path, self.tree), "deny", path)
         for cmd in ("python3 tools/x.py", "python3 -I -X utf8 tools/work/roles.py check", "git log -3",

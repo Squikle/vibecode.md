@@ -26,7 +26,7 @@ SELF_WHY = ("only the owner edits what sets the coordinator's own policy (the re
             "read it with the read tool (docs/workflow/tools.md, \"The coordinator\")")
 # the spawn gate's entry points: the coordinator runs `roles.py may|show`, so only a write naming it is refused
 ENTRY = ("tools/work/roles.py", "tools/work/gate_coord.py")
-WRITES = ("*>*{}*", "*sed -i*{}*", "*tee *{}*", "*cp *{}*", "*mv *{}*", "*-c *{}*")
+WRITES = ("*>*{}*", "*sed *{}*", "*perl *{}*", "*tee *{}*", "*cp *{}*", "*mv *{}*", "*-c *{}*")  # sed, perl: any flags
 SELF_RULES = (*(f"*{p}*" for p in SELF),  # any call naming one, wherever it stands (a redirect, `sed -i`, `cp`, `-c`)
               *(w.format("roles.py") for w in WRITES))
 

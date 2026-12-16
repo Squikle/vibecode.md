@@ -389,7 +389,8 @@ permissions:  # the project coordinator's (tools/work/roles.json `coordinator`),
   - {action: "shell", resource: "*coord_denies.py*", effect: deny}
   - {action: "shell", resource: "*git_argv.mjs*", effect: deny}
   - {action: "shell", resource: "*>*roles.py*", effect: deny}
-  - {action: "shell", resource: "*sed -i*roles.py*", effect: deny}
+  - {action: "shell", resource: "*sed *roles.py*", effect: deny}
+  - {action: "shell", resource: "*perl *roles.py*", effect: deny}
   - {action: "shell", resource: "*tee *roles.py*", effect: deny}
   - {action: "shell", resource: "*cp *roles.py*", effect: deny}
   - {action: "shell", resource: "*mv *roles.py*", effect: deny}
