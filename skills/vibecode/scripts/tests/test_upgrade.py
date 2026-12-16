@@ -2,6 +2,7 @@
 byte-equal, every template classed (run: python3 -X utf8 -m unittest discover -s scripts/tests)."""
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -19,6 +20,7 @@ ANSWERS = {"PROJECT": "demo", "SCALE": "team", "REVIEWERS": "all", "TESTS": "uni
 CODE, DOC, AGENT = "tools/work/roles.py", "AGENTS.md", ".opencode/agents/reviewer.md"
 PARK = f".work/kit-upgrade/{ku.version()}/"
 PROFILE = ".opencode/owner-profile.md"  # machine-local: owner_profile.py sync writes it where the global lacks the rules
+NEWEST_FIRST = ["-c", "versionsort.suffix=-beta", "tag", "--sort=-v:refname"]  # a release before its betas (README)
 
 
 def home_env(home: Path, rules: str | None) -> dict:
@@ -165,7 +167,7 @@ class Upgrade(unittest.TestCase):
         `--apply --take-kit`, then `--keep-mine --apply` for its docs; every file that is not the kit's is byte-equal,
         and the old code and agents are moved, not lost."""
         repo = ku.SKILL.parent.parent
-        tags = subprocess.run(["git", "-C", str(repo), "tag", "--list", "v*", "--sort=-v:refname"],
+        tags = subprocess.run(["git", "-C", str(repo), *NEWEST_FIRST, "--list", "v*"],
                               capture_output=True, text=True).stdout.split()
         tags = [t for t in tags if subprocess.run(["git", "-C", str(repo), "cat-file", "-e",  # a tag with kit_upgrade.py
                                                    f"{t}:skills/vibecode/scripts/kit_upgrade.py"],  # writes a record
@@ -249,6 +251,29 @@ class Classes(unittest.TestCase):
         for path, switch in cls["optional"].items():
             with self.subTest(path=path):
                 self.assertEqual((ku.class_of(path + "x", cls), set(switch)), ("owned", {"answer", "what"}))
+
+
+class InstallLines(unittest.TestCase):
+    def test_readme_installs_the_release_before_its_betas_and_follows_moved_tags(self):
+        """Each README install line takes `v3.0.0` over `v3.0.0-beta.10`, sorts as the previous-tag test does, and
+        fetches with `--force` (a plain `fetch --tags` keeps a moved tag)."""
+        lines = (DEPLOY.parents[3] / "README.md").read_text(encoding="utf-8").splitlines()
+        sorts = [re.search(r"git (?:-C \S+ )?((?:-c \S+ )*tag --sort=[^\s),]+)", l) for l in lines if "tag --sort" in l]
+        fetches = [l for l in lines if "fetch --tags" in l]
+        self.assertEqual((len(sorts), len(fetches)), (3, 3))  # the paste block and Install's two shells
+        with tempfile.TemporaryDirectory() as d:
+            subprocess.run(["git", "init", "-q", d], check=True)
+            subprocess.run(["git", "-C", d, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "commit", "-q",
+                            "--allow-empty", "-m", "t"], check=True)
+            for t in ("v2.3.0", "v3.0.0-beta.1", "v3.0.0-beta.10", "v3.0.0"):
+                subprocess.run(["git", "-C", d, "tag", t], check=True)
+            for m in sorts:
+                with self.subTest(line=m.group(0)):
+                    out = subprocess.run(["git", "-C", d, *m.group(1).split()], capture_output=True, text=True).stdout
+                    self.assertEqual(out.split()[:2], ["v3.0.0", "v3.0.0-beta.10"])
+                    self.assertEqual(m.group(1).split(), NEWEST_FIRST)
+        for line in fetches:
+            self.assertIn("fetch --tags --force", line)
 
 
 if __name__ == "__main__":
