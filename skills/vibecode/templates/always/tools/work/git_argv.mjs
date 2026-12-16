@@ -279,8 +279,9 @@ const RULES = {
       return "`--no-verify` (or a prefix of it) skips the pre-commit hook"
     return ""
   },
-  push(sub, s, args, opts) {  // the coordinator's: nothing outward but a push its `outward_allow` names (kitSets)
-    if (sub !== "push" || (opts?.pushAllow ?? []).some((p) => p.every((w, k) => args[k] === w))) return ""
+  push(sub, s, args, opts) {  // the coordinator's: nothing outward but a push its `outward_allow` names (kitSets), and
+    // only in the project's own repository: no `-C`, `--git-dir`, `--work-tree`, `cd` or other `workdir` (`moved`)
+    if (sub !== "push" || (!opts?.moved && (opts?.pushAllow ?? []).some((p) => p.every((w, k) => args[k] === w)))) return ""
     return "`push` publishes: the owner runs it; on their ask print the exact command (`roles.json` `outward_allow`: this project's own sends)"
   },
   history(sub, s) {
@@ -320,6 +321,7 @@ function check(argv, sets, opts) {  // why this one call is refused, or ""
   if (argv.why) return argv.why
   const raw = argv.map((w) => flat(w.v))
   let i = 0
+  let moved = Boolean(opts?.moved)
   for (; i < raw.length && raw[i].startsWith("-"); i++) {
     const [name, ...rest] = raw[i].split("=")
     const value = rest.length ? rest.join("=") : null
@@ -327,6 +329,7 @@ function check(argv, sets, opts) {  // why this one call is refused, or ""
       const key = (value ?? raw[++i] ?? "").split("=")[0].toLowerCase()
       if (!CONFIG_OK.test(key)) return `\`git -c ${key}\`: a config set on the call can run a program or skip a hook`
     } else if (GLOBAL_VALUE.has(name)) {
+      moved ||= ["-C", "--git-dir", "--work-tree"].includes(name)
       if (value === null) i++
     } else if (name === "--exec-path" || name === "--list-cmds") {
       if (value !== null) return `\`git ${name}=\` runs git from another folder`
@@ -341,19 +344,22 @@ function check(argv, sets, opts) {  // why this one call is refused, or ""
   const s = shape(sub, raw.slice(i + 1))
   if (sub === "config" && configWrites(s)) return "`git config` that writes: an alias or a hook path set there hides what runs"
   for (const set of sets) {
-    const why = RULES[set]?.(sub, s, raw.slice(i + 1), opts)
+    const why = RULES[set]?.(sub, s, raw.slice(i + 1), { ...opts, moved })
     if (why) return why
   }
   return ""
 }
 
+const MOVES = /(^|[;&|(\s])(cd|pushd|chdir|set-location|sl)(\s|$)/i  // a call that changes folder first
+
 export function refusal(command, sets, opts = {}) {
-  // "" when every git call in `command` passes `sets`; else `git-guard: <why>`; `opts.pushAllow`: see kitSets
+  // "" when every git call in `command` passes `sets`; else `git-guard: <why>`; `opts.pushAllow`: see kitSets;
+  // `opts.moved`: the call runs outside the project's repository (git-guard.js: another `workdir`)
   const text = String(command ?? "")
   if (!/git/i.test(text.replace(/[`^\\'"]/g, ""))) return ""
   if (sets.includes("hooks") && HOOK_TEXT.test(text)) return "git-guard: the pre-commit hook stays on: no hooksPath, no GIT_CONFIG* variable, no HOME, USERPROFILE or XDG_CONFIG_HOME set, no edit under .git/hooks, no `precommit.py remove`"
   for (const argv of calls(text)) {
-    const why = check(argv, sets, opts)
+    const why = check(argv, sets, { ...opts, moved: opts.moved || MOVES.test(text) })
     if (why) return `git-guard: ${why}.`
   }
   return ""

@@ -4,8 +4,8 @@ it sat there (a project's coordinator, 2026-12):
 - `spawn-line`: a follow-up by `sessionID` names the context it reuses on a line `reuse: <context>`; a fresh spawn
   says why it needs none on a line `fresh: <why>`. Unrelated jobs had chained on one warm builder.
 - `start-read`: no spawn until `docs/workflow/coordinator.md` was read since the session's last compaction (or its
-  start, with none): a coordinator ran on its summary alone and skipped its briefs. Only its own checkout's copy
-  counts: another worktree's brief can be older or newer than the one it runs by.
+  start, with none): a coordinator ran on its summary alone and skipped its briefs. Only a read-tool read of its own
+  checkout's copy counts: another worktree's brief can be older or newer than the one it runs by.
 """
 import json
 import os
@@ -15,10 +15,6 @@ import re
 LINE = re.compile(r"(?mi)^[ \t]*((reuse|fresh):[ \t]*\S.*?)[ \t]*\r?$")
 BRIEF = "docs/workflow/coordinator.md"
 RULE = 'docs/workflow/coordinator-core.md, "Spawns"'
-# a shell read of the brief: the program that prints it, then the path (a bare mention, `git log -- <it>`, is no read)
-SHELL_READ = re.compile(r"(?:^|[;&|(]\s*|\s)(?:cat|type|gc|Get-Content|head|tail|sed|less|more|find\.py)\b[^;&|]*?"
-                        r"(?<![^\s'\"])['\"]?(?P<path>[^\s;&|'\"<>]*?docs[\\/]workflow[\\/]coordinator\.md)(?![\w.-])")
-CD = re.compile(r"(?:^|[;&|(]\s*)(?:cd|Set-Location|sl|pushd)\s+['\"]?([^\s;&|'\"]+)")  # a folder the read runs in
 
 
 def spawn_line(c, seen):
@@ -52,24 +48,12 @@ def real(path, cwd):
 
 
 def is_read(part, own, cwd):
-    """Whether this tool part read the brief at `own` (`real`'s form), its relative paths read from `cwd`."""
+    """Whether this tool part is a completed read-tool read of the brief at `own` (`real`'s form), a relative path
+    read from `cwd`. A shell read never counts: a silent one (`head -n 0`) proves nothing."""
     st = part.get("state") or {}
     inp = st.get("input") if isinstance(st.get("input"), dict) else {}
-    if st.get("status") != "completed":
-        return False
-    tool = part.get("name") or part.get("tool")
-    if tool == "read":
-        return real(inp.get("path") or inp.get("filePath") or "", cwd) == own
-    if tool not in ("shell", "bash"):
-        return False
-    command, here = str(inp.get("command") or ""), where(inp.get("workdir") or cwd, cwd)
-    for m in SHELL_READ.finditer(command):
-        folder = here
-        for cd in CD.finditer(command, 0, m.start()):
-            folder = where(cd[1], folder)
-        if real(m["path"], folder) == own:
-            return True
-    return False
+    return (st.get("status") == "completed" and (part.get("name") or part.get("tool")) == "read"
+            and real(inp.get("path") or inp.get("filePath") or "", cwd) == own)
 
 
 def brief_read(db, sid, root):
@@ -98,7 +82,7 @@ def start_read(got, seen):
     if got[1] is not None:
         return None
     return (f"no read of {BRIEF} since its {'last compaction' if got[0] else 'start'} ({RULE})",
-            f"read {BRIEF} and the start reads it names again, then spawn")
+            f"read {BRIEF} with the read tool and the start reads it names again, then spawn")
 
 
 JUDGES = {  # a logged refusal re-read from its facts (role_gate.right)

@@ -659,8 +659,8 @@ class Cli(unittest.TestCase):
     def test_the_coordinator_writes_no_file_that_holds_its_own_policy(self):
         """kit-spawn-guards r2 #4: the edit tool's deny (`protect.edit`) left the shell: a redirect, `sed -i`, `tee`,
         `cp`/`mv` or a script naming the registry, the agent files, `opencode.json` or the guard code. Each such call
-        is refused, last among its shell rules, so neither `outward_allow` nor an allow before it lets one by; a
-        script that names none of them is `roles-keep.js`'s (`test_roles_keep.py`). Only the owner edits them."""
+        is refused, last among its shell rules, so neither `outward_allow` nor an allow before it lets one by. A
+        script that names none of them can still write one: review catches that (docs/workflow/tools.md)."""
         if "coordinator" not in FILES:
             self.skipTest("no coordinator agent in this tree")
         reg = json.loads(Path(self.reg).read_text(encoding="utf-8"))

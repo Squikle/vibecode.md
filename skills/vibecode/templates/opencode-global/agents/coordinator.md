@@ -388,7 +388,6 @@ permissions:  # the project coordinator's (tools/work/roles.json `coordinator`),
   - {action: "shell", resource: "*gate_coord.py*", effect: deny}
   - {action: "shell", resource: "*coord_denies.py*", effect: deny}
   - {action: "shell", resource: "*git_argv.mjs*", effect: deny}
-  - {action: "shell", resource: "*coord_id.mjs*", effect: deny}
   - {action: "edit", resource: ".opencode/*", effect: deny}  # Only these roles may change what drives the roles: the agent files, the commands, the registry, the spawn gate's rules and the budget switch.
   - {action: "edit", resource: "*/.opencode/*", effect: deny}
   - {action: "edit", resource: "tools/work/roles.json", effect: deny}

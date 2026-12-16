@@ -307,9 +307,9 @@ class Gate(unittest.TestCase):
 
 class BriefRead(unittest.TestCase):
     """`gate_coord.brief_read` on a session database: the last compaction (0: none) and the newest read of
-    `docs/workflow/coordinator.md` after it, by the read tool or a shell read; another file, a failed read, an older
-    read, another session's or another checkout's copy never counts (kit-spawn-guards r2 #5): a relative path reads
-    from the session's folder (`session_v2.directory`), a shell's `workdir` or a `cd <dir>` before it."""
+    `docs/workflow/coordinator.md` after it, by the read tool; a shell read (a silent one proves nothing), another
+    file, a failed read, an older read, another session's or another checkout's copy never counts (kit-spawn-guards
+    r2 #5, r3 #2): a relative path reads from the session's folder (`session_v2.directory`)."""
 
     def test_only_a_read_of_the_brief_after_the_last_compaction_counts(self):
         def tool(name, status="completed", **inp):
@@ -322,8 +322,8 @@ class BriefRead(unittest.TestCase):
                 ("a read before the compaction", [(100, tool("read", path=brief))], [200], [200, None]),
                 ("a read after the last one", [(100, tool("read", path=brief)), (300, tool("read", filePath=brief))],
                  [50, 200], [200, 300]),
-                ("a shell read", [(300, tool("shell", command="sed -n 1,80p docs/workflow/coordinator.md"))], [200],
-                 [200, 300]),
+                ("a shell read", [(300, tool("shell", command=f"sed -n 1,80p {mine}"))], [200], [200, None]),
+                ("a silent shell read", [(300, tool("shell", command=f"head -n 0 {brief}"))], [], [0, None]),
                 ("a sibling file", [(300, tool("read", path="/p/x/docs/workflow/coordinator-more.md"))], [200],
                  [200, None]),
                 ("a failed read", [(300, tool("read", status="error", path=brief))], [200], [200, None]),
@@ -333,14 +333,7 @@ class BriefRead(unittest.TestCase):
                 ("another session's read", [(300, tool("read", path=brief), "other")], [200], [200, None]),
                 ("another checkout's copy", [(300, tool("read", path=theirs))], [], [0, None]),
                 ("a relative read in its folder", [(300, tool("read", path=mine))], [], [0, 300]),
-                ("a relative read from elsewhere", [(300, tool("read", path=f"../y/{mine}"))], [], [0, None]),
-                ("a shell read of another's", [(300, tool("shell", command=f"cat {theirs}"))], [], [0, None]),
-                ("a shell read after a cd", [(300, tool("shell", command=f"cd /q/y && cat {mine}"))], [], [0, None]),
-                ("a shell read after a cd home", [(300, tool("shell", command=f"cd /p/x; head -80 {mine}"))], [],
-                 [0, 300]),
-                ("a shell read in another workdir", [(300, tool("shell", command=f"cat {mine}", workdir="/q/y"))], [],
-                 [0, None]),
-                ("a quoted shell read of its own", [(300, tool("shell", command=f'cat "{brief}"'))], [], [0, 300])):
+                ("a relative read from elsewhere", [(300, tool("read", path=f"../y/{mine}"))], [], [0, None])):
             with self.subTest(name), contextlib.closing(sqlite3.connect(":memory:")) as db:
                 db.executescript("create table session_message (session_id text, type text, time_created integer);"
                                  "create table session_part (session_id text, type text, time_created integer, "

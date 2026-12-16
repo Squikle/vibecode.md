@@ -22,22 +22,23 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   (`spawn-line`), and any spawn before a read of `docs/workflow/coordinator.md` since its last compaction
   (`start-read`; `tools/work/gate_coord.py`). `roles.py set` refuses a `#variant` in `model` or `alt.<name>`.
   Every stock prompt the coordinator sends carries its line: `docs/PROMPTS.md`'s executor, reviewer, integrator,
-  architect and librarian (`fresh:`), the resume words (`reuse:`), and `flow.py prompt`'s `flow-templates/`;
+  architect and librarian (`fresh:`), the resume words and a new coordinator's adopt message (`reuse:`,
+  `coordinator-ops.md`, `coordinator-more.md`), and `flow.py prompt`'s `flow-templates/`;
   `test_role_gate.py` and `test_flow.py` pass each through the gate and see it refused without the line. `/ask`
   is a `subtask` command: its helper starts outside the subagent tool, so the gate never sees it (a run
   showed the child and no `spawn-gate.log` line); a direct `subagent` call to `helper` needs its `fresh:` line.
   A push is read by git's own words too: `git_argv.mjs` set `push`, which `kitSets` gives the coordinator from the
   kit's code, refuses it after any global option (`-C`, `-c k=v`, `--git-dir`, `--work-tree`, `--no-pager`) unless
-  a `git push <words>` of `outward_allow` starts it (`test_git_argv.py` `GitGuard`, `OwnSends`).
-  `start-read` counts only the session's own checkout's brief: a relative path reads from its folder
-  (`session_v2.directory`), a shell's `workdir` or a `cd` before it, links followed; another worktree's copy is no
-  read (`test_role_gate.py` `BriefRead`; a real run: refused after the other copy, passed after its own).
+  a `git push <words>` of `outward_allow` starts it, and that only in the project's own repository: not after
+  `-C`, `--git-dir`, `--work-tree` or a `cd`, nor in another `workdir` (`test_git_argv.py` `GitGuard`, `OwnSends`).
+  `start-read` counts only a read-tool read of the session's own checkout's brief: a relative path reads from its
+  folder (`session_v2.directory`), links followed; a shell read (a silent `head -n 0` proves nothing) and another
+  worktree's copy are no read (`test_role_gate.py` `BriefRead`; a real run: refused after the other copy, passed
+  after its own).
   Only the owner edits the coordinator's own policy (`outward_allow` and the rest of `roles.json`, `.opencode/`,
   `opencode.json`, the guard code): its agent refuses, last among its shell rules, any call naming one
-  (`coord_denies.py` `SELF`: a redirect, `sed -i`, `tee`, `cp`/`mv`, `python3 -c`), and the new
-  `.opencode/plugins/roles-keep.js` puts back a file a coordinator shell call changed by a route no glob reads (a
-  script, a commit in the same call), saying so in the call's output; a merge or pull that brings it keeps it
-  (`test_role_registry.py`, `test_roles_keep.py`; a real run showed the put-back and its note).
+  (`coord_denies.py` `SELF`: a redirect, `sed -i`, `tee`, `cp`/`mv`, `python3 -c`; `test_role_registry.py`). A
+  script that names none of them can still write one; review catches that (`docs/workflow/tools.md`).
   Tests: `test_role_gate.py`, `test_role_registry.py`, `scripts/tests/test_deny_parity.py` `KitCoordinator`.
 - **`flow.py ready-check` checks what the merge refuses** (kit-sync-1215): conflicts with `main` that `integrate.py` does not settle, the head's own gate (`merge_gate.check`), and the exit checks (`exit_checks.run`, with `--brief` for its `Sweep:` lines); a head holding `main` regates only from its fork; the tree's dirt read with `-z`. The lane brief runs it last; `lane-more.md` and `coordinator-ops.md` name the `Sweep:` lines. The builder CLI's deny policy refuses an `npx` without `--no`, `uvx` and `pipx`. A vault build in a new minute or at a new rev no longer rewrites the hub alone (`vault_merge.VOLATILE` drops its `> [!info] rev` line).
 - **The gate reuses a green part.** `tools/ci/gate_cache.py`: a part that ran whole and green under 12 h
@@ -659,9 +660,8 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
     message not pushed yet (`git log @{upstream}..HEAD`, subject and body) that names the source project or the owner,
     by `test_no_source_names.py`'s words and exceptions. Pushed messages are never read; with no git, no checkout or
     no upstream it skips and says why.
-33. All setups: copy `tools/work/gate_coord.py`, `tools/work/coord_denies.py`, `tools/work/coord_id.mjs`,
-    `.opencode/plugins/roles-keep.js` and `tests/test_roles_keep.py` (new: `role_gate.py` and `roles.py` import the
-    first two and `git-guard.js` the third, an `ImportError` without), merge `tools/work/role_gate.py`, `roles.py`, `roles.json` (the
+33. All setups: copy `tools/work/gate_coord.py` and `tools/work/coord_denies.py` (new: `role_gate.py` and `roles.py`
+    import them, an `ImportError` without), merge `tools/work/role_gate.py`, `roles.py`, `roles.json` (the
     coordinator's `outward_allow`), `tests/test_role_gate.py`, `tests/test_role_registry.py`, the `coord_denies.py`
     and `roles.py gate` lines of `docs/workflow/tools.md` and `docs/workflow/coordinator-core.md`; team also the
     model-id line of `docs/workflow/coordinator-mistakes.md` and the outward line of `coordinator-more.md`; merge

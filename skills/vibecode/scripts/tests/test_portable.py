@@ -114,7 +114,6 @@ ALLOWED = {
     "T/always/tools/work/tests/test_opencode_calls.py": 3,
     "T/always/tools/work/tests/test_owner_profile.py": 2,  # a fake home: USERPROFILE, a Windows path pattern
     "T/always/tools/work/tests/test_role_registry.py": 50,  # +1: the registry by a Windows path, refused to the coordinator
-    "T/always/tools/work/gate_coord.py": 1,  # a read of the brief by `type`, `gc` or `Get-Content` counts too
     "T/always/tools/work/tests/test_role_telemetry.py": 47,  # sessions' real commands it sorts: pwsh words, C:/ paths
     "T/always/tools/work/tests/test_role_value.py": 5,
     "T/always/tools/work/tokens-since.py": 2,

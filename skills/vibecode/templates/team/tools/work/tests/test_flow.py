@@ -5,6 +5,7 @@ import datetime
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -103,6 +104,21 @@ class Flow(Repo):
                 self.assertFalse(gate_says(agent, text).startswith("refuse"), (kind, gate_says(agent, text)))
                 bare = "\n".join(ln for ln in text.splitlines() if not ln.startswith("fresh:"))
                 self.assertEqual(gate_says(agent, bare), "refuse (spawn-line)", kind)
+
+    def test_the_stock_follow_ups_pass_the_gate_and_fail_without_their_reuse_line(self):
+        """A new coordinator's adopt message (coordinator-more.md) and the usage-limit resume (coordinator-ops.md), each
+        sent to a live child by its session id, pass the gate; without their `reuse:` line, `spawn-line` refuses."""
+        docs = WORK.parents[1] / "docs" / "workflow"
+        for doc, start in (("coordinator-more.md", "- **Adopt the children:**"),
+                           ("coordinator-ops.md", "- **The plan's usage limit")):
+            with self.subTest(doc):
+                line = next(ln for ln in (docs / doc).read_text(encoding="utf-8").splitlines() if ln.startswith(start))
+                said = [m[1] for m in re.finditer(r"[\"`]((?:reuse: )?[a-z][^\"`]*)[\"`]", line) if " " in m[1]]
+                text = "\n".join(said)
+                self.assertTrue(any(s.startswith("reuse: ") for s in said), line)
+                self.assertFalse(gate_says("builder", text, "ses_lane0000001").startswith("refuse"), text)
+                bare = "\n".join(s for s in said if not s.startswith("reuse: "))
+                self.assertEqual(gate_says("builder", bare, "ses_lane0000001"), "refuse (spawn-line)", bare)
 
     def test_a_review_round_points_at_the_last_and_writes_the_next(self):
         (self.work / "ui-fix" / "review.md").write_text("CHANGES NEEDED\n", encoding="utf-8")

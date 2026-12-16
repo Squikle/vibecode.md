@@ -20,8 +20,7 @@ OUTWARD_WHY = ("nothing outward without the owner: they run the send; on their a
 
 
 # its own policy: the registry, the agent files and plugins, the config, the guards (a `\\` reads as `/`)
-SELF = ("roles.json", ".opencode/", "opencode.json", "role_gate.py", "gate_coord.py", "coord_denies.py", "git_argv.mjs",
-        "coord_id.mjs")
+SELF = ("roles.json", ".opencode/", "opencode.json", "role_gate.py", "gate_coord.py", "coord_denies.py", "git_argv.mjs")
 SELF_WHY = ("only the owner edits what sets the coordinator's own policy (the registry and its `outward_allow`, the "
             "agent files, `opencode.json`, the guards): the edit tool's deny (`protect.edit`) has a shell twin here; "
             "read it with the read tool (docs/workflow/tools.md, \"The coordinator\")")
@@ -30,7 +29,7 @@ SELF_RULES = tuple(f"*{p}*" for p in SELF)  # any call naming one, wherever it s
 
 def last(name, rule):
     """The coordinator's shell denies of a call naming its own policy's files, after every other shell rule so no
-    allow (`outward_allow`, a role's own) lets one by; a script that names none: `.opencode/plugins/roles-keep.js`."""
+    allow (`outward_allow`, a role's own) lets one by. A script can still write one: review catches that."""
     if name != ROLE:
         return []
     return [rule("shell", p, "deny", SELF_WHY if i == 0 else "") for i, p in enumerate(SELF_RULES)]
