@@ -95,6 +95,33 @@ class DenyParity(unittest.TestCase):
                          snapshot_of(Path(os.environ["VIBECODE_SOURCE"])), "refresh: --refresh <source folder>")
 
 
+# The kit's own coordinator denies beyond the source's (tools/work/coord_denies.py): no spawn from the shell, nothing
+# outward. Every kit coordinator file refuses each, alone, in a chain and behind text; the owner runs a send himself.
+COORD_DENIES = ("opencode run 'do x'", "opencode --model p/m run x", "git push", "git push origin main",
+                "git -C ../x-wt/y push -u origin y", "glab mr create --title x", "glab mr merge 12",
+                "glab mr comment 12 --body x", "glab mr note 12", "glab -R g/r mr comment 12",
+                "gh issue create --title x", "gh issue comment 7 --body x", "gh issue edit 7",
+                "gh issue close 7", "gh -R o/r issue create --title x",
+                "gh -R o/r issue comment 7 --body x")
+COORD_RUNS = ("opencode session list", "git log -3", "glab mr show 12", "glab mr list", "gh issue view 7",
+              "gh issue list", "gh pr view 3")
+
+
+class KitCoordinator(unittest.TestCase):
+    def test_every_kit_coordinator_refuses_a_shell_spawn_and_every_outward_send(self):
+        files = kit_agents("coordinator")
+        self.assertEqual(len(files), 3, files)  # solo, team and the global one
+        for f in files:
+            h = head(f)
+            for cmd in COORD_DENIES:
+                for form in (cmd, f"cd x && {cmd}", f"cd x; {cmd}", f"time {cmd}"):
+                    with self.subTest(kit=str(f.relative_to(SKILL)), cmd=form):
+                        self.assertEqual(decide(h, "shell", form), "deny")
+            for cmd in COORD_RUNS:
+                with self.subTest(kit=str(f.relative_to(SKILL)), runs=cmd):
+                    self.assertEqual(decide(h, "shell", cmd), "allow")
+
+
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--refresh"]:
         src = Path(sys.argv[2])

@@ -21,6 +21,86 @@ permissions:
   - {action: "edit", resource: ".work/*", effect: allow}
   - {action: "edit", resource: "*/.work/*", effect: allow}
   - {action: "edit", resource: "*..*", effect: deny}  # no climbing out of an allowed folder
+  - {action: "shell", resource: "opencode run *", effect: deny}  # spawn with the subagent tool only, a role agent with `model` set: a shell `opencode run` passes no spawn gate and has no role or log (a project's coordinator, 2026-12)
+  - {action: "shell", resource: "opencode run", effect: deny}
+  - {action: "shell", resource: "* opencode run *", effect: deny}
+  - {action: "shell", resource: "* opencode run", effect: deny}
+  - {action: "shell", resource: "opencode * run *", effect: deny}
+  - {action: "shell", resource: "opencode * run", effect: deny}
+  - {action: "shell", resource: "* opencode * run *", effect: deny}
+  - {action: "shell", resource: "* opencode * run", effect: deny}
+  - {action: "shell", resource: "git push *", effect: deny}  # nothing outward without the owner: they run the send; on their ask print the exact command (`roles.json` `outward_allow`: this project's own sends)
+  - {action: "shell", resource: "git push", effect: deny}
+  - {action: "shell", resource: "* git push *", effect: deny}
+  - {action: "shell", resource: "* git push", effect: deny}
+  - {action: "shell", resource: "git -C * push *", effect: deny}
+  - {action: "shell", resource: "git -C * push", effect: deny}
+  - {action: "shell", resource: "* git -C * push *", effect: deny}
+  - {action: "shell", resource: "* git -C * push", effect: deny}
+  - {action: "shell", resource: "glab mr create *", effect: deny}
+  - {action: "shell", resource: "glab mr create", effect: deny}
+  - {action: "shell", resource: "* glab mr create *", effect: deny}
+  - {action: "shell", resource: "* glab mr create", effect: deny}
+  - {action: "shell", resource: "glab * mr create *", effect: deny}
+  - {action: "shell", resource: "glab * mr create", effect: deny}
+  - {action: "shell", resource: "* glab * mr create *", effect: deny}
+  - {action: "shell", resource: "* glab * mr create", effect: deny}
+  - {action: "shell", resource: "glab mr merge *", effect: deny}
+  - {action: "shell", resource: "glab mr merge", effect: deny}
+  - {action: "shell", resource: "* glab mr merge *", effect: deny}
+  - {action: "shell", resource: "* glab mr merge", effect: deny}
+  - {action: "shell", resource: "glab * mr merge *", effect: deny}
+  - {action: "shell", resource: "glab * mr merge", effect: deny}
+  - {action: "shell", resource: "* glab * mr merge *", effect: deny}
+  - {action: "shell", resource: "* glab * mr merge", effect: deny}
+  - {action: "shell", resource: "glab mr comment *", effect: deny}
+  - {action: "shell", resource: "glab mr comment", effect: deny}
+  - {action: "shell", resource: "* glab mr comment *", effect: deny}
+  - {action: "shell", resource: "* glab mr comment", effect: deny}
+  - {action: "shell", resource: "glab * mr comment *", effect: deny}
+  - {action: "shell", resource: "glab * mr comment", effect: deny}
+  - {action: "shell", resource: "* glab * mr comment *", effect: deny}
+  - {action: "shell", resource: "* glab * mr comment", effect: deny}
+  - {action: "shell", resource: "glab mr note *", effect: deny}
+  - {action: "shell", resource: "glab mr note", effect: deny}
+  - {action: "shell", resource: "* glab mr note *", effect: deny}
+  - {action: "shell", resource: "* glab mr note", effect: deny}
+  - {action: "shell", resource: "glab * mr note *", effect: deny}
+  - {action: "shell", resource: "glab * mr note", effect: deny}
+  - {action: "shell", resource: "* glab * mr note *", effect: deny}
+  - {action: "shell", resource: "* glab * mr note", effect: deny}
+  - {action: "shell", resource: "gh issue create *", effect: deny}
+  - {action: "shell", resource: "gh issue create", effect: deny}
+  - {action: "shell", resource: "* gh issue create *", effect: deny}
+  - {action: "shell", resource: "* gh issue create", effect: deny}
+  - {action: "shell", resource: "gh * issue create *", effect: deny}
+  - {action: "shell", resource: "gh * issue create", effect: deny}
+  - {action: "shell", resource: "* gh * issue create *", effect: deny}
+  - {action: "shell", resource: "* gh * issue create", effect: deny}
+  - {action: "shell", resource: "gh issue comment *", effect: deny}
+  - {action: "shell", resource: "gh issue comment", effect: deny}
+  - {action: "shell", resource: "* gh issue comment *", effect: deny}
+  - {action: "shell", resource: "* gh issue comment", effect: deny}
+  - {action: "shell", resource: "gh * issue comment *", effect: deny}
+  - {action: "shell", resource: "gh * issue comment", effect: deny}
+  - {action: "shell", resource: "* gh * issue comment *", effect: deny}
+  - {action: "shell", resource: "* gh * issue comment", effect: deny}
+  - {action: "shell", resource: "gh issue edit *", effect: deny}
+  - {action: "shell", resource: "gh issue edit", effect: deny}
+  - {action: "shell", resource: "* gh issue edit *", effect: deny}
+  - {action: "shell", resource: "* gh issue edit", effect: deny}
+  - {action: "shell", resource: "gh * issue edit *", effect: deny}
+  - {action: "shell", resource: "gh * issue edit", effect: deny}
+  - {action: "shell", resource: "* gh * issue edit *", effect: deny}
+  - {action: "shell", resource: "* gh * issue edit", effect: deny}
+  - {action: "shell", resource: "gh issue close *", effect: deny}
+  - {action: "shell", resource: "gh issue close", effect: deny}
+  - {action: "shell", resource: "* gh issue close *", effect: deny}
+  - {action: "shell", resource: "* gh issue close", effect: deny}
+  - {action: "shell", resource: "gh * issue close *", effect: deny}
+  - {action: "shell", resource: "gh * issue close", effect: deny}
+  - {action: "shell", resource: "* gh * issue close *", effect: deny}
+  - {action: "shell", resource: "* gh * issue close", effect: deny}
   - {action: "shell", resource: "git rm *", effect: deny}  # no `git rm`, no `git clean`: the coordinator never deletes a tracked or an untracked file; nor discards uncommitted work (`checkout -- <path>`, `restore`, `reset --hard`, `stash drop`): a live run (kit-trial, 2026-12-09) ran `git checkout -- .opencode tools/work/roles.json` on "Your pick." and lost 20 files
   - {action: "shell", resource: "git rm", effect: deny}
   - {action: "shell", resource: "* git rm *", effect: deny}
@@ -437,4 +517,5 @@ Appended to the coordinator's agent file, so it holds every turn. Budget 4 KB (`
 - The owner's word on order goes into `docs/BACKLOG.md` the same turn: `python3 -I -X utf8 tools/work/order.py word ...`.
 - **Plain words:** what a thing does for them; no row numbers, line counts or test tallies.
 - A claim names the cheap check that proved it, else UNVERIFIED.
+- **Nothing outward, no spawn from the shell:** your agent refuses `opencode run`, `git push`, `glab mr` and `gh issue` writes (`tools/work/coord_denies.py`). Asked for one send: print the exact command for the owner to run.
 - Their ask is done the turn it comes, or you say what waits and on whom.

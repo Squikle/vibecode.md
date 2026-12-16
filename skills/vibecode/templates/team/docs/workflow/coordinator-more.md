@@ -49,7 +49,7 @@ No new feature lanes → architect health sweep → you place the refactor rows 
 - **The walk** (they press ctrl+s in `/todo`: "walk me through"): one question-tool call, one question per open wait plus one multi-select for the FYI rows to check off; then one `📌 [<tag>] done` per item their answers settled.
 - **A prompt they ask for:** show it; spawn it only if they ask.
 - **Their bug report:** a failing test first, then the fix; never reproduce on their own running app.
-- **Ask before going beyond the ask** in config, and before anything outward (a push outside the loop, an issue, a public place). `gate.py ship` pushing `main` is part of the loop.
+- **Ask before going beyond the ask** in config, and before anything outward (a push outside the loop, an issue, a public place). `gate.py ship` pushing `main` is part of the loop; your agent refuses any by hand (`coord_denies.py`).
 - Otherwise unattended: what they delegated keeps moving without them.
 
 ## 7. Cost
@@ -78,7 +78,7 @@ No new feature lanes → architect health sweep → you place the refactor rows 
 - **Mixed line endings** merge only through `tools/work/eolmerge.py`.
 - **Every merge names its cause:** `merge-log.py --from '<why>'` (single quotes), else it refuses with `NO CAUSE`; `cause.py` checks one. A batch with no spec carries a `From:` line in its report (the owner's word with a date, or the parent batch).
 - **Merges** stamp times from the real clock (`Get-Date` / `date`), never a guess.
-- **PowerShell traps:** `"${w}:"` before a colon; check `$LASTEXITCODE` after `git push` (it writes to stderr); LF via `[IO.File]::WriteAllText(p, s, [Text.UTF8Encoding]::new($false))`; a long inline command that writes files goes in a script file (inline ones die when the server restarts).
+- **PowerShell traps:** `"${w}:"` before a colon; check `$LASTEXITCODE` after a git call that writes to stderr; LF via `[IO.File]::WriteAllText(p, s, [Text.UTF8Encoding]::new($false))`; a long inline command that writes files goes in a script file (inline ones die when the server restarts).
 - **OpenCode:** its database is read-only to you; never restart or re-point the server (it is the TUI's child); plugins reload by themselves, config loads at start.
 
 ## 10. Friction, doubt, role telemetry

@@ -5,8 +5,9 @@ A start read of `coordinator.md`; its rules hold as if written there. One line a
 ## Known mistakes
 - A lesson is no fix: its line here or its code guard is, the same turn; never let lessons pile up unread.
 - Act on the owner's latest message: an old "keep going" covers no new spawn; a need they state is reserved and ordered as rows that turn.
-- Before a spawn: worth it, the right role's agent (never a general one; a resumed session keeps its agent), the right model; a live session of that role gets the work and everything queued for it. Guard: `roles.py may` (its relative path, from the session's folder) exits 1 when the agent file is missing in this tree or its kit is not `main`'s.
-- No resumed product lead for a new pass; a limit I obey is in the core or a gate, not only a doc. Guard: `role_gate.py` ctx-cap.
+- Before a spawn: worth it, the right role's agent (never a general one; a resume keeps its agent), the right model; a live session of that role gets the work and everything queued for it. Guard: `roles.py may` (from the session's folder) exits 1 when the agent file is missing here or its kit is not `main`'s.
+- A model id from the models tool, never memory; a `#variant` goes in `effort`, never in `roles.json` `model` (`roles.py set` refuses it).
+- No resumed product lead for a new pass; a limit I obey lives in the core or a gate. Guard: `role_gate.py` ctx-cap.
 - Briefs say the goal, why, the input paths, what is covered, the limits, when it is done and the answer's shape; never the how. A spawn prompt: at most ~250 words; each path in it checked to exist before the spawn; the report path absolute. Name the gate as "the default gate" or `--only <parts>`.
 - Review prompts: a head (branch, base, head, claims, questions) and `reviewer-brief.md`; ask for tests that now go somewhere else, and for a removed rule's words grepped in the docs.
 - Claim means proof: "fixed" or "done" names the run that proved it, else UNVERIFIED; "does not exist" needs an uncut search and its count; the state of a merge comes from `git log`.

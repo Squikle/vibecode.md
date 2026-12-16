@@ -15,8 +15,8 @@ python3 -I -X utf8 tools/work/roles.py gate --agent <a> [--session <id>] [--call
     `gate: <why>; fix: <what>` on a refusal; its rules and log: tools/work/role_gate.py; `gate --stats`: 7 days
 python3 -I -X utf8 tools/work/roles.py budget warn|block [--until YYYY-MM-DD]   switches that mode
 python3 -I -X utf8 tools/work/roles.py set <role> key=value ...  edits the registry, then regenerates; keys: mode
-    (on|on-request|off), model (provider/id), alt.<name> (a variant's provider/id: `show` prints it), effort, when,
-    color (#rrggbb), budget.run, budget.week, budget.cap_resume (true|false: `gate` refuses a resume over budget.run in 7 days), value.<n>.threshold
+    (on|on-request|off), model (provider/id, no #variant), alt.<name> (a variant's provider/id: `show` prints it),
+    effort, when, color (#rrggbb), budget.run, budget.week, budget.cap_resume (true|false: `gate` refuses a resume over budget.run in 7 days), value.<n>.threshold
 python3 -I -X utf8 tools/work/roles.py gen      writes what the registry drives: `.opencode/agents/<role>.md`
     (model unless its `agent.pin_model` is false, colour, tools, permissions; the kit's own `dot-opencode/`),
     `tools/work/helper.md` and the head of each
@@ -43,6 +43,7 @@ import time
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))  # `python3 -I` leaves it off
 import role_data  # noqa: E402
+import coord_denies  # noqa: E402
 import provider  # noqa: E402
 import role_gate  # noqa: E402
 import spawn_check  # noqa: E402
@@ -114,7 +115,8 @@ def agent_rules(reg, name, a):
         rules += [rule("edit", p, "deny", why if i == 0 else "") for i, p in enumerate(edit["deny"])]
     prot = reg.get("protect", {})
     guarded = name not in prot.get("may_edit", [])
-    denies = git_rules(a.get("git_deny", []), a.get("git_why", "")) + word_rules(a.get("word_deny", []))
+    denies = coord_denies.rules(name, a, git_rules, word_rules)  # first: every deny after it beats its allows
+    denies += git_rules(a.get("git_deny", []), a.get("git_why", "")) + word_rules(a.get("word_deny", []))
     denies += [rule("shell", r[0], r[2] if r[2:] else "deny", r[1]) for r in a.get("shell_rules", [])]  # a 3rd: allow
     denies += word_rules(prot["shell"]) if guarded else []
     if a.get("shell_allow"):  # an allowlist: the docs advise it over deny patterns for a read-only role
@@ -293,8 +295,8 @@ def set_keys(reg, role, pairs):
             raise SystemExit(f"roles: {pair!r}: want key=value")
         if key == "mode" and val not in MODES:
             raise SystemExit(f"roles: mode must be one of {', '.join(MODES)}")
-        if key.split(".")[0] in ("model", "alt") and "/" not in val:  # alt.<name>: a variant (roles.json `alt`)
-            raise SystemExit("roles: model is provider/id, e.g. anthropic/claude-opus-5-5")
+        if key.split(".")[0] in ("model", "alt") and ("/" not in val or "#" in val):  # alt.<name>: roles.json `alt`
+            raise SystemExit("roles: model is provider/id, no #variant (that is `effort`): provider/model")
         if key == "color" and not re.fullmatch(r"#[0-9a-fA-F]{6}", val):
             raise SystemExit("roles: color is a six-digit hex, e.g. #f5c518")
         node, parts = r, key.split(".")

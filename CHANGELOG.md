@@ -14,6 +14,14 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 - **A staged conflict marker is refused** (kit-sync-next, merge-marker-guard): the `pre-commit` hook `precommit.py` installs refuses, on every branch, a commit whose staged lines hold one (`git diff --cached --check`), so a failed resolve is never committed. Run `precommit.py install` again to get it.
 - **A queued gate of a stale head stops** (kit-sync-next): the watchdog writes the gate's `stop` file when its branch moved on or is gone while it waited in the gate line (`gate_slots.stale_queued`, `stop_stale`); it ends `STOPPED`, nothing run, and the coordinator gets `WATCH[gate-stale-<sha8>]`. A gate holding a slot, an `--only` run and `main` are never stopped.
 - **`flow.py ready` writes the lane's done line; `flow.py sid` names a session** (kit-owed-guards): `ready <id> base=<sha> head=<sha>` (`ready_write.py`) runs `ready-check`, then writes `READY FOR REVIEW <id> base=<b> head=<h>` last in the batch's report and prints it; `lane-brief.md` 4b and `lane-more.md` answer with its line, never one typed from memory. `sid <prefix>` (`sid.py`) gives the one full session id a prefix names from `.work/watch/expect.json` and the coordinator's log, or says none or ambiguous. `test_role_registry` checks the solo merge (always, solo, reviewers) beside the team one: a `roles.json` edit regenerated in one merge only left solo's `coordinator.md` stale.
+- **The coordinator's five text-only rules are guards now** (kit-spawn-guards). Its agent refuses `opencode run`
+  (spawns go through the subagent tool) and every outward send: `git push`, `glab mr create|merge|comment|note`,
+  `gh issue create|comment|edit|close` (`tools/work/coord_denies.py`, from the
+  kit's code so an upgrade brings them; a project's own sends: `roles.json` `coordinator.agent.outward_allow`). The
+  spawn gate refuses the coordinator's follow-up with no `reuse:` line and its fresh spawn with no `fresh:` line
+  (`spawn-line`), and any spawn before a read of `docs/workflow/coordinator.md` since its last compaction
+  (`start-read`; `tools/work/gate_coord.py`). `roles.py set` refuses a `#variant` in `model` or `alt.<name>`.
+  Tests: `test_role_gate.py`, `test_role_registry.py`, `scripts/tests/test_deny_parity.py` `KitCoordinator`.
 - **`flow.py ready-check` checks what the merge refuses** (kit-sync-1215): conflicts with `main` that `integrate.py` does not settle, the head's own gate (`merge_gate.check`), and the exit checks (`exit_checks.run`, with `--brief` for its `Sweep:` lines); a head holding `main` regates only from its fork; the tree's dirt read with `-z`. The lane brief runs it last; `lane-more.md` and `coordinator-ops.md` name the `Sweep:` lines. The builder CLI's deny policy refuses an `npx` without `--no`, `uvx` and `pipx`. A vault build in a new minute or at a new rev no longer rewrites the hub alone (`vault_merge.VOLATILE` drops its `> [!info] rev` line).
 - **The gate reuses a green part.** `tools/ci/gate_cache.py`: a part that ran whole and green under 12 h
   ago, on the same inputs (a part's new `inputs` globs, else its `paths`), gate code, config, plan options and
@@ -621,6 +629,14 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
     message not pushed yet (`git log @{upstream}..HEAD`, subject and body) that names the source project or the owner,
     by `test_no_source_names.py`'s words and exceptions. Pushed messages are never read; with no git, no checkout or
     no upstream it skips and says why.
+33. All setups: copy `tools/work/gate_coord.py` and `tools/work/coord_denies.py` (new: `role_gate.py` and `roles.py`
+    import them, an `ImportError` without), merge `tools/work/role_gate.py`, `roles.py`, `roles.json` (the
+    coordinator's `outward_allow`), `tests/test_role_gate.py`, `tests/test_role_registry.py`, the `coord_denies.py`
+    and `roles.py gate` lines of `docs/workflow/tools.md` and `docs/workflow/coordinator-core.md`; team also the
+    model-id line of `docs/workflow/coordinator-mistakes.md` and the outward line of `coordinator-more.md`. Then
+    `python3 -I -X utf8 tools/work/roles.py gen`; a send your project makes by hand goes into `outward_allow` first.
+    Check: `roles.py check` prints `the files match the registry`; the global agent: `deploy.py --global --force
+    --real-home`.
 
 ## v2.3.0
 

@@ -71,8 +71,8 @@ def run(*args):
     return done.returncode, done.stdout + done.stderr
 
 
-def rules_of(role):
-    text = (TREE / ".opencode" / "agents" / f"{role}.md").read_text(encoding="utf-8")
+def rules_of(role, tree=None):
+    text = ((tree or TREE) / ".opencode" / "agents" / f"{role}.md").read_text(encoding="utf-8")
     return [(json.loads(act), json.loads(res), eff) for act, res, eff in RULE.findall(text)]
 
 
@@ -80,11 +80,11 @@ def wild(pat):
     return re.compile("".join(".*" if c == "*" else "." if c == "?" else re.escape(c) for c in pat), re.I | re.S)
 
 
-def decide(role, action, resource):
+def decide(role, action, resource, tree=None):
     """opencode's reading: the base policy allows, then every matching rule in order, the last one wins.
     Like opencode 2.4.1, a `\\` reads as `/` in the rule and in the resource."""
     effect = "allow"
-    for act, res, eff in rules_of(role):
+    for act, res, eff in rules_of(role, tree):
         if wild(act).fullmatch(action) and wild(res.replace("\\", "/")).fullmatch(resource.replace("\\", "/")):
             effect = eff
     return effect
@@ -108,9 +108,9 @@ def parts(cmd):
     return [p for p in out + [cur.strip()] if p]
 
 
-def shell(role, cmd, prefixes=PREFIXES):
+def shell(role, cmd, prefixes=PREFIXES, tree=None):
     """{allow} or {deny} (a set: one per prefix form): a chain is refused when any of its subcommands is."""
-    return {"deny" if any(decide(role, "shell", p + part) == "deny" for part in parts(cmd)) else "allow"
+    return {"deny" if any(decide(role, "shell", p + part, tree) == "deny" for part in parts(cmd)) else "allow"
             for p in prefixes}
 
 
@@ -514,6 +514,10 @@ class Cli(unittest.TestCase):
         self.assertTrue(rc == 0 and "budget was not checked" in out, out)
         self.assertIn("uncalibrated", out)  # a shipped budget is a seed until the owner sets their own
         self.assertNotEqual(self.roles("set", "helper", "mode=sometimes")[0], 0)
+        for pair in ("model=provider/model#max", "alt.quick=provider/model#high"):
+            with self.subTest(pair=pair):  # a variant is `effort`, or the agent tool's own field: never in the id
+                rc, out = self.roles("set", "architect", pair)
+                self.assertTrue(rc != 0 and "no #variant" in out, out)
         for word, want in (("false", False), ("true", True)):  # a bool: the string "false" is truthy, a cap left on
             with self.subTest(cap_resume=word):
                 self.assertEqual(self.roles("set", "designer", f"budget.cap_resume={word}")[0], 0)
@@ -631,6 +635,24 @@ class Cli(unittest.TestCase):
         self.assertEqual(self.roles("gen")[0], 0)
         self.assertFalse((self.tree / ".opencode").exists())
         self.assertEqual(self.roles("check"), (0, "roles: the files match the registry\n"))
+
+    def test_the_coordinator_runs_only_its_projects_own_sends(self):
+        """`coordinator.agent.outward_allow` (the project's own sends, docs/workflow/tools.md) runs, with any argument
+        after its words; the kit's outward denies hold around it, and every other deny still wins behind its words."""
+        if "coordinator" not in FILES:
+            self.skipTest("no coordinator agent in this tree")
+        mine = "glab mr comment 12 --body-file .work/mr.md"
+        for cmd, want in (("python3 tools/publish.py", "allow"), (mine, "deny"), ("git push origin main", "deny")):
+            self.assertEqual(shell("coordinator", cmd, RUNS, self.tree), {want}, cmd)
+        reg = json.loads(Path(self.reg).read_text(encoding="utf-8"))
+        reg["roles"]["coordinator"]["agent"]["outward_allow"] = ["glab mr comment 12"]
+        Path(self.reg).write_text(json.dumps(reg), encoding="utf-8")
+        self.assertEqual(self.roles("gen")[0], 0)
+        for cmd, want in ((mine, "allow"), ("glab mr comment 12", "allow"), ("python3 tools/publish.py", "allow"),
+                          ("glab mr comment 13 --body x", "deny"), ("git push origin main", "deny"),
+                          (f"{mine} && git push", "deny"), ("glab mr comment 12 x git rm y", "deny")):
+            self.assertEqual(shell("coordinator", cmd, RUNS, self.tree), {want}, cmd)
+        self.assertEqual(self.roles("check")[0], 0)
 
     def test_check_finds_a_hand_edit(self):
         f = self.tree / ".opencode" / "agents" / "architect.md"

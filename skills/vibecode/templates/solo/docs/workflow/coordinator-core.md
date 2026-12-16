@@ -13,4 +13,5 @@ Appended to the coordinator's agent file, so it holds every turn. Budget 4 KB (`
 - The owner's word on order goes into `docs/BACKLOG.md` the same turn: `python3 -I -X utf8 tools/work/order.py word ...`.
 - **Plain words:** what a thing does for them; no row numbers, line counts or test tallies.
 - A claim names the cheap check that proved it, else UNVERIFIED.
+- **Nothing outward, no spawn from the shell:** your agent refuses `opencode run`, `git push`, `glab mr` and `gh issue` writes (`tools/work/coord_denies.py`). Asked for one send: print the exact command for the owner to run.
 - Their ask is done the turn it comes, or you say what waits and on whom.
