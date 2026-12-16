@@ -27,3 +27,4 @@ A start read of `coordinator.md`; its rules hold as if written there. One line a
 - A new job after `jobs.py sync --apply` gets one `jobs.py run <job>` at the next safe moment, never an ack of its "no beat yet".
 - A JSON state file is edited through its tool or a JSON parser, never by text replace; read the entry back.
 - A review's minor that names a safety hazard blocks a global install until it is fixed.
+- An owner's doc ask past a small fix (a vault rebuild, a script), in any repo: the librarian's, never yours; a rule that says "do it yourself" does not cover role work. Guard: the core's start reads come "before any other step".
