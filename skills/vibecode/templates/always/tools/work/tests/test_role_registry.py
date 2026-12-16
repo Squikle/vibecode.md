@@ -110,7 +110,10 @@ def parts(cmd):
 
 
 def shell(role, cmd, prefixes=PREFIXES, tree=None):
-    """{allow} or {deny} (a set: one per prefix form): a chain is refused when any of its subcommands is."""
+    """{allow} or {deny} (a set: one per prefix form): a chain is refused when any of its subcommands is; git-guard.js
+    refuses a coordinator call with a TAB or a `\\`-newline that names roles.json, roles.py or gate_coord.py."""
+    if role == "coordinator" and re.search(r"\t|\\\r?\n", cmd) and re.search(r"roles\.(json|py)|gate_coord\.py", cmd, re.I):
+        return {"deny"}
     return {"deny" if any(decide(role, "shell", p + part, tree) == "deny" for part in parts(cmd)) else "allow"
             for p in prefixes}
 
@@ -685,13 +688,15 @@ class Cli(unittest.TestCase):
             self.assertEqual(shell("coordinator", cmd, RUNS, self.tree), {"deny"}, cmd)
         for path in (entry, "tools/work/gate_coord.py", "tools/work/roles.json"):  # r5: any sed or perl, any flags
             for cmd in (f"sed -E -i '' s/a/b/ {path}", f"sed -Ei s/a/b/ {path}", f"sed -i '' s/a/b/ {path}",
-                        f"sed -i.bak s/a/b/ {path}", f"perl -pi -e s/a/b/ {path}"):
+                        f"sed -i.bak s/a/b/ {path}", f"perl -pi -e s/a/b/ {path}", f"sed\t-i s/a/b/ {path}",
+                        f"sed \\\n-i s/a/b/ {path}", f"sed\\\n-i s/a/b/ {path}", f"sed  -i s/a/b/ {path}"):
                 self.assertEqual(shell("coordinator", cmd, RUNS, self.tree), {"deny"}, cmd)
         for path in (entry, "tools/work/gate_coord.py", ".opencode/plugins/spawn-gate.js"):
             self.assertEqual(decide("coordinator", "edit", path, self.tree), "deny", path)
         for cmd in ("python3 tools/x.py", "python3 -I -X utf8 tools/work/roles.py check", "git log -3",
                     "python3 tools/work/flow.py sessions", "python3 -I -X utf8 tools/work/roles.py may builder",
-                    "python3 -I -X utf8 tools/work/roles.py show", "python3 tools/work/roles.py show > .work/roles.txt"):
+                    "python3 -I -X utf8 tools/work/roles.py show", "python3 tools/work/roles.py show > .work/roles.txt",
+                    "sed\t-n 1p docs/x.md"):
             self.assertEqual(shell("coordinator", cmd, RUNS, self.tree), {"allow"}, cmd)
 
     def test_check_finds_a_hand_edit(self):

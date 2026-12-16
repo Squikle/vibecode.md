@@ -38,6 +38,8 @@ function coordinatorId() {  // a worktree's `.git` file names its gitdir, whose 
   }
 }
 
+const SPLIT_SELF = /roles\.json|roles\.py|gate_coord\.py/i  // the allow-list, the spawn gate's entry points
+
 export default {
   id: "git-guard",
   async setup(ctx) {
@@ -45,6 +47,10 @@ export default {
     await ctx.tool.hook("execute.before", async (e) => {
       if (e?.tool !== "shell" && e?.tool !== "bash") return
       const command = String(e.input?.command ?? "")
+      // a TAB or a `\`-newline splits words where the agent file's space globs (coord_denies.py) see none
+      if (/\t|\\\r?\n/.test(command) && SPLIT_SELF.test(command) && (agentName(e.agent) === "coordinator"
+          || (e.sessionID && e.sessionID === coordinatorId())))
+        throw new Error("git-guard: a TAB or a `\\`-newline beside the coordinator's own policy files: use spaces")
       if (!/git/i.test(command.replace(/[`^\\'"]/g, ""))) return
       let role = roles[agentName(e.agent)]
       if (!role && roles.coordinator && e.sessionID && e.sessionID === coordinatorId()) role = roles.coordinator

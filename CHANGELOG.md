@@ -41,7 +41,8 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   `opencode.json`, the guard code): its agent refuses, last among its shell rules, any call naming one
   (`coord_denies.py` `SELF`: a redirect, `sed -i`, `tee`, `cp`/`mv`, `python3 -c`; `test_role_registry.py`), and
   the edit tool and those writes on the spawn gate's entry point `roles.py` (any `sed` or `perl` call, whatever its
-  flags: `sed -E -i` too), whose `may` and `show` still run. A
+  flags: `sed -E -i` too), whose `may` and `show` still run; `git-guard.js` refuses a coordinator call with a TAB or
+  a `\`-newline that names `roles.json`, `roles.py` or `gate_coord.py`, which the globs would miss (a real run). A
   script that names none of them can still write one; review catches that (`docs/workflow/tools.md`).
   Tests: `test_role_gate.py`, `test_role_registry.py`, `scripts/tests/test_deny_parity.py` `KitCoordinator`.
 - **`flow.py ready-check` checks what the merge refuses** (kit-sync-1215): conflicts with `main` that `integrate.py` does not settle, the head's own gate (`merge_gate.check`), and the exit checks (`exit_checks.run`, with `--brief` for its `Sweep:` lines); a head holding `main` regates only from its fork; the tree's dirt read with `-z`. The lane brief runs it last; `lane-more.md` and `coordinator-ops.md` name the `Sweep:` lines. The builder CLI's deny policy refuses an `npx` without `--no`, `uvx` and `pipx`. A vault build in a new minute or at a new rev no longer rewrites the hub alone (`vault_merge.VOLATILE` drops its `> [!info] rev` line).

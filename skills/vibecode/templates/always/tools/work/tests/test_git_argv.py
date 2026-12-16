@@ -88,6 +88,9 @@ CASES = [  # (command, coordinator, reviewer)
         "$h = git rev-parse HEAD; git log -1 $h", "foreach ($f in $x) { git add $f }", "$n = (git status --short).Count",
         "Write-Output $env:HOME; git status", "git commit -m \"g=git\"", "git log --format=%h -1",
     ]],
+    # r6: a TAB or a backslash-newline hides a coordinator call from its space-split globs on its own policy's files
+    *[(f"sed{sp}-i s/a/b/ tools/work/{f}", R, P) for sp in ("\t", "\\\n") for f in ("roles.json", "roles.py", "gate_coord.py")],
+    *[(c, P, P) for c in ("sed\t-n 1p docs/x.md", "cat <<'EOF' > .work/n.md\nroles.py\nEOF")],
 ]
 
 HARNESS = """const m = await import(process.argv[2]); let hook
