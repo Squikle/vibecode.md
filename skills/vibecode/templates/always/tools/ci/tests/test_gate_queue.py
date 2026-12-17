@@ -64,10 +64,10 @@ class Urgent(Base):
             seen.append((a[3], gate_queue.URGENT.is_set()))
             raise gate_queue.Held("seen")
         with mock.patch.object(core, "load", lambda path: {**self.config, "base": "main", "parts": []}), \
-                mock.patch.object(core, "git", lambda *a: "abcdef12" * 5), \
+                mock.patch.object(core, "git", lambda *a, **k: "abcdef12" * 5), \
                 mock.patch.object(gate, "build_plan", lambda *a: plan), mock.patch.object(gate, "do_run", runs), \
                 mock.patch.object(gate_slots, "PRECHECK", lambda *a: (False, "")), \
-                mock.patch.object(gate_slots, "branch", lambda: "lane"):
+                mock.patch.object(gate_slots, "branch", lambda *a: "lane"):
             self.assertEqual(gate.main(["run", "--urgent", "--why", "main is red"]), gate_queue.EXIT_HELD)
         self.assertEqual(seen, [(True, True)])
 

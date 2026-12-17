@@ -86,6 +86,21 @@ def default_base(cwd=None) -> str:
     return "main" if ok else "origin/main"
 
 
+def caller(repo: Path | None = None) -> Path:
+    """The worktree the current folder is in when it is one of `repo`'s (default: the tree gate.py runs from), else
+    `repo`: main's `gate.py run` from a lane's folder takes the lane's `HEAD`, never another repository's."""
+    repo = repo or HERE.parents[1]
+
+    def common(where) -> str:
+        return os.path.normcase(str(Path(git("rev-parse", "--path-format=absolute", "--git-common-dir", cwd=where))
+                                    .resolve()))
+    try:
+        top = Path(git("rev-parse", "--show-toplevel", cwd=Path.cwd()))
+        return top if common(top) == common(repo) else repo
+    except (SystemExit, OSError):
+        return repo
+
+
 def main_tree() -> Path:
     """The main checkout: the folder that holds the shared `.git` (its `.work/` holds results, logs and locks)."""
     common = git("rev-parse", "--path-format=absolute", "--git-common-dir", cwd=HERE)

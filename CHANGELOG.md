@@ -367,6 +367,14 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### Changed or broken
 
+- **`gate.py` reads the caller's worktree, not its own** (kit-sync-next10): `gate.py run` from another worktree of the
+  repository (main's `gate.py` from a lane's folder) takes that tree's `HEAD` (`gate_core.caller`; from a folder
+  outside the repository, the script's tree). `gate_slots.branch(sha)` marks a gate with the caller's branch, and
+  with none when the caller's `HEAD` is not the sha: the script's tree marked every lane gate as `main`'s, so a newer
+  lane head stopped none. The precheck runs in the worktree whose `HEAD` is the sha (`gate_slots.trees`, the caller's
+  first): its skip line now reads `<sha8> is no worktree's HEAD (this tree's: <sha8>)`, and a pass in another tree
+  ends ` (in <folder>)`. `test_gate.ThisOs`'s spawned child renames its mark in once closed: under load the temp
+  folder's cleanup met the child's still-open handle (`PermissionError`, WinError 32).
 - **On `main` a role commits by hand only its own files** (kit-trial-fixes-3, trial run `existing-1-c`: a builder
   committed its ask straight on `main`, the coordinator committed `docs/ARCHITECTURE.md` there ungated):
   - roles.json `agent.main_commit` lists them: `build` `docs/` (HANDOVER step 7's ROADMAP commit) and

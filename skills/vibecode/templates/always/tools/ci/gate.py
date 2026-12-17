@@ -270,7 +270,7 @@ def main(argv=None) -> int:
         lines, code = hosts.check(config)
         print(printable("\n".join(lines)))
         return code
-    sha = core.git("rev-parse", f"{a.sha}^{{commit}}")
+    sha = core.git("rev-parse", f"{a.sha}^{{commit}}", cwd=core.caller())  # HEAD: the caller's tree's
     if a.cmd == "ship":
         line = gate_ship.ship(sha, a, config)
         print(printable(line))
@@ -302,7 +302,7 @@ def main(argv=None) -> int:
         print(printable(said_lines))
     if refuse:
         return gate_slots.EXIT_PRECHECK
-    logs, name = gate_reds.logs_of(config, plan), gate_slots.branch()
+    logs, name = gate_reds.logs_of(config, plan), gate_slots.branch(sha)
     mark = f"sha {sha}\n" + (f"branch {name}\n" if name else "")
     if not gate_ship.take(logs, mark):                    # a second run would wipe the live one's logs and its mark
         print(printable(gate_slots.refused(logs, sha)))
