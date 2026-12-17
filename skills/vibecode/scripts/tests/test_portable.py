@@ -54,6 +54,7 @@ ALLOWED = {
     "T/always/dot-opencode/agents/pregroomer.md": 24,
     "T/always/dot-opencode/agents/product.md": 24,
     "T/always/dot-opencode/plugins/spawn-gate.js": 1,  # python on win32, python3 elsewhere
+    "T/always/dot-opencode/plugins/ctx-guard.js": 1,  # the same launcher choice
     # git-guard: git as each shell spells it (`git.exe`, pwsh's `` ` `` and here-strings, cmd's `^`, a Windows path)
     "T/always/dot-opencode/plugins/git-guard.js": 1,
     "T/always/tools/work/git_argv.mjs": 17,  # +5: round 2, git renamed (pwsh `Set-Alias`, cmd `%g%`) and HOME, USERPROFILE moved

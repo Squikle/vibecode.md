@@ -9,14 +9,21 @@ python3 -I -X utf8 tools/work/roles.py may <role> [--asked]    exit 0 (may spawn
     `.work/telemetry/budget.log` and exits 0; with `block` it exits 1. Under the answer: `agent: <name>` (what a fresh
     spawn takes; a resume keeps its own), and a warning when the role's provider failed on credits in the last 24 h.
     It also exits 1, naming the fix, when the role's agent cannot start in this tree (spawn_check.py: its agent file
-    missing, or the coordinator kit not `main`'s)
+    missing, or the coordinator kit not `main`'s). Last: the owner's words held for the role (`word`) and the
+    lessons of its spawn with their `Lessons:` line, which a coordinator's prompt carries (tools/work/lessons.py)
+python3 -I -X utf8 tools/work/roles.py word [<role> model=<provider/id> [kind=<word>] "<their words>" | drop <n> "<words>"]
+    holds an owner's word that has a machine home (tools/work/owner_words.py): the spawn gate refuses a spawn off it,
+    and the `set` line that makes it the registry's own is printed for the owner
+python3 -I -X utf8 tools/work/roles.py ctx [--session <id>]   this session's context ($OPENCODE_SESSION_ID) against its
+    role's ceiling and retire (`budget.retire`): exit 1 with the line `ctx: RETIRE: ...` past the retire
+    (tools/work/role_ctx.py; the plugin `.opencode/plugins/ctx-guard.js` runs it), else 0
 python3 -I -X utf8 tools/work/roles.py gate --agent <a> [--session <id>] [--caller <id>] [--model <m>] --prompt-file <f>
     what every `subagent` call passes (the plugin `.opencode/plugins/spawn-gate.js` runs it): exit 1 with one line
     `gate: <why>; fix: <what>` on a refusal; its rules and log: tools/work/role_gate.py; `gate --stats`: 7 days
 python3 -I -X utf8 tools/work/roles.py budget warn|block [--until YYYY-MM-DD]   switches that mode
 python3 -I -X utf8 tools/work/roles.py set <role> key=value ...  edits the registry, then regenerates; keys: mode
     (on|on-request|off), model (provider/id), alt.<name> (a variant's provider/id: `show` prints it), effort, when,
-    color (#rrggbb), budget.run, budget.week, budget.cap_resume (true|false: `gate` refuses a resume over budget.run in 7 days), value.<n>.threshold
+    color (#rrggbb), budget.run, budget.week, budget.cap_resume (true|false: `gate` refuses a resume over budget.run in 7 days), budget.ctx and budget.retire (tokens: role_ctx.py), value.<n>.threshold
 python3 -I -X utf8 tools/work/roles.py gen      writes what the registry drives: `.opencode/agents/<role>.md`
     (model unless its `agent.pin_model` is false, colour, tools, permissions; the kit's own `dot-opencode/`),
     `tools/work/helper.md` and the head of each
@@ -43,7 +50,10 @@ import time
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))  # `python3 -I` leaves it off
 import role_data  # noqa: E402
+import lessons  # noqa: E402
+import owner_words  # noqa: E402
 import provider  # noqa: E402
+import role_ctx  # noqa: E402
 import role_gate  # noqa: E402
 import spawn_check  # noqa: E402
 
@@ -413,7 +423,7 @@ def main(argv=None):
         reg_path = pathlib.Path(argv[i + 1])
         del argv[i:i + 2]
     root = reg_path.resolve().parents[2] if reg_path != REGISTRY else ROOT
-    if not argv or argv[0] not in ("show", "may", "gate", "set", "gen", "check", "budget", "provider"):
+    if not argv or argv[0] not in ("show", "may", "gate", "set", "gen", "check", "budget", "provider", "word", "ctx"):
         print(__doc__)
         return 2
     if argv[0] == "gate":  # a registry it cannot read is an ERROR that lets the call through (role_gate.run)
@@ -437,6 +447,10 @@ def main(argv=None):
         return 0
     if cmd == "provider":
         return provider.cmd(reg, rest, lambda r: save(r, reg_path))
+    if cmd in ("word", "ctx"):
+        code, out = owner_words.cli(reg, rest, role_data.main_work(root)) if cmd == "word" else role_ctx.cli(reg, rest, db)
+        print("\n".join(out) if cmd == "word" else out, file=sys.stderr if code == 2 else sys.stdout)
+        return code
     if cmd == "set":
         if len(rest) < 2:
             raise SystemExit("roles: set <role> key=value ...")
@@ -444,6 +458,9 @@ def main(argv=None):
         return gen(reg, root)
     if cmd == "show":
         print(show(reg, None if "--no-db" in rest else spend_now(db), root))
+        held = owner_words.load(role_data.main_work(root))
+        print("\n".join(["Owner words (roles.py word; the spawn gate holds each):", *map(owner_words.text, held)]
+                        if held else []), end="\n" if held else "")
         return 0
     if not rest:
         raise SystemExit("roles: may <role> [--asked]")
@@ -454,7 +471,9 @@ def main(argv=None):
     print(why)
     if code != 2:
         r = reg["roles"][rest[0]]
-        print("\n".join(notes(r, rest[0], credit_now(r["model"].split("/")[0], db))))
+        print("\n".join(notes(r, rest[0], credit_now(r["model"].split("/")[0], db))
+                        + owner_words.notes(role_data.main_work(root), rest[0])))
+        print(lessons.for_text(root, "spawn", rest[0]))  # read at the spawn they govern; a prompt names their ids
     return code
 
 

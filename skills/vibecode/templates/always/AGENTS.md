@@ -1,6 +1,6 @@
 # {{PROJECT}}: rules for every AI session
 
-Read this file first, in any agent tool. Then your role's file (section 2) and the start reads its first lines name (`**Start reads**`, at most 60 KB in total); what a job adds is named beside them (`**For the job:**`). Everything about how this project is built lives in this folder.
+Read this file first, in any agent tool. Then your role's file (section 2) and the start reads its first lines name (`**Start reads**`, at most 60 KB in total); what a job adds is named beside them (`**For the job:**`).
 
 ## 1. The owner
 
@@ -10,7 +10,7 @@ Read this file first, in any agent tool. Then your role's file (section 2) and t
 - **Verify, do not recall.** Check the file or the output before you assert; how a tool or API behaves, on the web. From memory: say so.
 - **Ask only when a wrong guess is expensive.** Else decide, say what you decided and where to change it, go on. A small non-blocking question goes into `docs/QUESTIONS.md` with the choice you took.
 - **Ask well:** the question tool, all open questions in one call, each with its facts and choices, the recommended one first.
-- **Flag risks unprompted.** Concede or hold, cleanly.
+- **Flag risks unprompted.** Concede or hold, cleanly. Their word on length or depth beats a brief's cap.
 
 How to reply to them (a loaded owner profile replaces these lines):
 
@@ -45,11 +45,12 @@ Who starts whom: the owner starts <!-- if:team -->the coordinator and <!-- endif
 - **Every tunable number is a named constant** in the one place `ARCHITECTURE.md` names.
 - **Match the code around you:** names, structure, comment density. A comment only for what the code cannot say.
 - **Write it final the first time** (`docs/workflow/writing.md`, before you write a doc). **No open deferral** ("port later", "for now", "eventually", "TBD"): every read takes "later" as "not now". A thing not done gets a row id, or a trigger and an owner.
-- **Lookups: exact tools first.** What relates to an id or a file: `python3 -I -X utf8 tools/kmap/kmap.py <topic>` (ranked; `--level 3`: what to read; `miss` logs a missing link; `list <x>`: what is in X). A word in the docs: `find.py <id or word>` (row, status, hits by section), `--toc <doc>`, `--section <doc>#<n>` instead of a whole read. In code `tools/work/map.py --find <name>` for where it is declared, `tools/work/lk.py look <name>` for its callers under their declarations, `lk.py grep <text> [paths]` for plain text and a rename's sites (`git grep`'s argv built for you). Before reading a file over ~300 lines: `map.py <file>` (its outline with line numbers; a folder: a line per file), then the range. **A file over ~15 KB is read whole at most once;** after that grep, then offset/limit. **Never a log or a shell's saved output whole:** tail it, grep `FAIL|ERROR` or rerun it filtered. No code-index server (measured: grep found more).
+- **Lookups: exact tools first.** What relates to an id or a file: `python3 -I -X utf8 tools/kmap/kmap.py <topic>` (ranked; `--level 3`: what to read; `miss` logs a missing link; `list <x>`: what is in X). A word in the docs: `find.py <id or word>` (row, status, hits by section), `--toc <doc>`, `--section <doc>#<n>` instead of a whole read. In code `tools/work/map.py --find <name>` for where it is declared, `tools/work/lk.py look <name>` for its callers under their declarations, `lk.py grep <text> [paths]` for plain text and a rename's sites (`git grep`'s argv built for you). Before reading a file over ~300 lines: `map.py <file>` (its outline with line numbers; a folder: a line per file), then the range. **A file over ~15 KB is read whole at most once;** after that grep, then offset/limit. **Never a log or a shell's saved output whole:** tail it, grep `FAIL|ERROR` or rerun it filtered. No code-index server (grep found more).
 - **Hand a large read with a small answer to a helper** (role `helper`: read-only, at most 20 lines, a `file:line` per claim; a lead: read the lines before you build on it) when the reading is large (a file over 300 lines or a 3rd file for one question, neither one you will edit; web pages) and you won't need the text after: a count, not a mood (`tools/work/helper.md`); read it yourself to edit or quote it, or when the answer must be exact. **Lookups** ("what does the doc say about X", "where is Y") go to `/ask`, never to the librarian or a large model; **several at once to ONE helper as a numbered list (≤5).**
+- **Lessons at the act:** before a spawn, merge, plan, pace call or answer, `tools/work/lessons.py for <act>`; apply each.<!-- if:team --> New ones: `lesson candidate: <rule> | guard: <guard>`; the coordinator files them.<!-- endif -->
 - **Stuck after two failed tries:** stop retrying; search how others solved it (the library's docs and issues), then say what you found and used.
 - **Product limits** live in `docs/VISION.md` ("Limits"). Every batch respects them.
-<!-- if:vault -->- **Work whose events are not merges** (research, writing, ops, data, planning): once the owner's needs are clear, the <!-- if:team -->coordinator<!-- endif --><!-- if:solo -->product lead<!-- endif --> proposes one log to append, one line per event (research: `SOURCE url= kind=`, `CLAIM confidence=`; ops: `DEPLOY version=`, `INCIDENT minutes=`); the vault makes each line a note for free (`tools/vault/README.md`).
+<!-- if:vault -->- **Work whose events are not merges** (research, writing, ops, data, planning): once the owner's needs are clear, the <!-- if:team -->coordinator<!-- endif --><!-- if:solo -->product lead<!-- endif --> proposes one log to append, one line per event; the vault makes each line a note for free (examples: `tools/vault/README.md`).
 <!-- endif -->
 ## 4. Git
 
@@ -58,18 +59,17 @@ Who starts whom: the owner starts <!-- if:team -->the coordinator and <!-- endif
 
 ## 5. Machine rules (each one was paid for)
 
-- **Long runs in the foreground, no polling:** a suite, a build or a stack start runs in the foreground with a long `timeout` (the default is a minute or two; opencode takes up to 2400000 ms), its output into a log or cut to its tail; read that once. Never a detached run waited on with `Wait-Process`/`Start-Sleep`/`sleep` loops: every wait turn re-sends your whole context (measured: 37% of an integrator's cached reads). If the tool moves a run to the background, work on or end the turn; it reports when done.
+- **Long runs in the foreground, no polling:** a suite, a build or a stack start runs in the foreground with a long `timeout` (the default is a minute or two; opencode takes up to 2400000 ms), its output into a log or cut to its tail; read that once. Never a detached run waited on with `Wait-Process`/`Start-Sleep`/`sleep` loops: every wait turn re-sends your whole context (37% of an integrator's cached reads). If the tool moves a run to the background, work on or end the turn; it reports when done.
 - **Shared dependency folders** (a `node_modules` linked into worktrees, a shared venv): never install into them from a worktree. If one looks broken, stop and say so in one line; only the coordinator<!-- if:solo --> (or the builder, in the main tree)<!-- endif --> reinstalls.
 <!-- if:e2e -->- **Heavy tests run through the lock** (`python3 -I tools/ci/lock.py`; a failed command after `--` stops the chain at `--then`): one run per machine at a time, short (only the files you need), always naming the test files.
 <!-- endif -->- **Non-ASCII text never goes through a shell pipe into a file:** use the file tools or a script file. Never pipe a script into `python -` or `node -` (it can hang on stdin): write the file, then run it. `python3 -I` ignores `PYTHON*` variables: add `-X utf8`.
-- **Shell traps** (`friction.py` counts them): `lk.py grep <pat> <path> -A 8` (a hand-quoted `git grep` with an option after the pattern: `unable to resolve revision`); the venv python for project modules; list a folder, never guess a path. **In PowerShell:** `rg` only in a shell newer than its install; trim by `$s[0..199] -join ''`, never `.Substring(0,N)`; a function named like an alias never runs (`R` = Invoke-History: `Get-Alias <name>`, or verb-noun); `git show`/console capture mangles non-ASCII: diff revisions as bytes (Python `subprocess`). **In zsh and bash:** zsh runs a command in a variable as one word (`c="git status"; $c`: `command not found: git status`; use a function), stops on a glob that matches nothing (`no matches found`: quote it) and looks up a word that starts with `=` (`echo ===`: `== not found`); a login shell (`-l`) on macOS finds `/usr/bin/python3` 3.9 first: check `python3 --version`. **An environment error twice:** end your reply with `friction: <error> xN`.
-<!-- if:team -->- **Lessons:** report `lesson candidate: <rule> | guard: <guard>`; the coordinator files them.
-<!-- endif -->- **One step, many calls:** each step re-sends the whole context, so independent calls share one step, and a sequence you can plan (look up then query, try then fall back) is one script with its branches written in.
+- **Shell traps** (`friction.py` counts them): `lk.py grep <pat> <path> -A 8` (a hand-quoted `git grep` with an option after the pattern: `unable to resolve revision`); the venv python for project modules; list a folder, never guess a path. **In PowerShell:** `rg` only in a shell newer than its install; trim by `$s[0..199] -join ''`, never `.Substring(0,N)`; a function named like an alias never runs (`R` = Invoke-History: `Get-Alias <name>`, or verb-noun); `git show`/console capture mangles non-ASCII: diff revisions as bytes (Python `subprocess`). **In zsh and bash:** zsh runs a command in a variable as one word (`c="git status"; $c`: `command not found`; use a function), stops on a glob that matches nothing (`no matches found`: quote it) and looks up a word that starts with `=` (`echo ===`: `== not found`); a login shell (`-l`) on macOS finds `/usr/bin/python3` 3.9 first: check `python3 --version`. **An environment error twice:** end your reply with `friction: <error> xN`.
+- **One step, many calls:** each step re-sends the whole context, so independent calls share one step, and a sequence you can plan (look up then query, try then fall back) is one script with its branches written in.
 - **With `rtk` on PATH,** prefix `git log` and `git status` (about half the output); not `git diff`/`show`, scripts or pipes.
 - **Keep each file's line endings;** never rewrite a whole file's endings in a commit. `.gitattributes` pins them (one ending per file type).
 - **Each brief has one tracked copy** in `docs/workflow/`; read it from your own worktree, never the main checkout's.
 - **Never change git config** in a worktree.
-- **A script that touches live state** (starts or stops the app, deploys, merges, ships) **refuses an unknown argument** (exit 2), never ignores or guesses it: a stray one once took the running app down.
+- **A script that touches live state** (starts or stops the app, deploys, merges, ships) **refuses an unknown argument** (exit 2), never ignores or guesses it: a stray one took the app down.
 - **`.work/` is git-ignored run state.** Reviews, reports, locks and shared logs live in the **main checkout's** `.work/` (the folder holding `.git`); a worktree's own `.work/` holds only its ledgers (`.work/<id>/progress.md`).
 
 ## 6. Where things are
@@ -86,5 +86,6 @@ Who starts whom: the owner starts <!-- if:team -->the coordinator and <!-- endif
 | What the owner can try, by theme | `docs/ROADMAP.md` |
 | The prompts that start each session | `docs/PROMPTS.md` |
 | How specs and the order are made | `docs/PLANNING.md`, `docs/log/order.md` |
+| Lessons, read at their act | `docs/LESSONS.md` |
 <!-- if:team -->| The multi-session workflow and its briefs | `docs/workflow/` (diagrams: `workflow.html`) |
 <!-- endif -->

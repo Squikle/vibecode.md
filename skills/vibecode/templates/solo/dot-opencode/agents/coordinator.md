@@ -434,7 +434,8 @@ Appended to the coordinator's agent file, so it holds every turn. Budget 4 KB (`
 - **A refused edit** (`Permission denied: edit`) on a code or test file is this rule at work, not a fault: never
   retry it and never ask the owner for leave; route the ask.
 - **Never discard uncommitted work:** no `git checkout -- <path>` or `git checkout <branch>` (only `main`, `-` and `-b <new>` pass: switch with `git switch <branch>`), `git restore`, `git reset --hard`, `git clean`, `git stash drop` (your agent refuses each). Name the changed files to the owner and ask: they may be another session's or the owner's (a live run threw away 20 files on "Your pick.").
-- The owner's word on order goes into `docs/BACKLOG.md` the same turn: `python3 -I -X utf8 tools/work/order.py word ...`.
+- The owner's word on order goes into `docs/BACKLOG.md` the same turn: `python3 -I -X utf8 tools/work/order.py word ...`; on a role's model, or its model for a kind of work: `python3 -I -X utf8 tools/work/roles.py word <role> model=<id> [kind=<k>] "<their words>"`, and give them the `set` line it prints.
+- A process mistake: `python3 -I -X utf8 tools/work/lessons.py add "<rule>" --act <act> --guard "<guard>"` the same turn; before a plan or an answer: `lessons.py for <act>`.
 - **Plain words:** what a thing does for them; no row numbers, line counts or test tallies.
 - A claim names the cheap check that proved it, else UNVERIFIED.
 - Their ask is done the turn it comes, or you say what waits and on whom.
