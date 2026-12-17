@@ -26,6 +26,7 @@ FILE_KB = {  # each file's own budget; a file that does not exist is skipped
     "docs/workflow/reviewer-brief.md": 12, "docs/workflow/integrator-brief.md": 12,
     "docs/workflow/lane-mistakes.md": 4, "docs/workflow/coordinator-mistakes.md": 4,
     "docs/workflow/integrator-mistakes.md": 4,
+    "docs/AGENTS.md": 2, "docs/workflow/AGENTS.md": 2, "tools/AGENTS.md": 2, ".opencode/AGENTS.md": 2,  # nested rules
 }
 SEARCHED = {"docs/DECISIONS.md", "docs/QUESTIONS.md", "docs/ROADMAP.md", "docs/MEASUREMENTS.md", "docs/MERGES.md",
             "docs/LESSONS.md",

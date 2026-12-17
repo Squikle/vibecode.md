@@ -113,6 +113,13 @@ RULES = [
     # the owner's ask beat by "top-down", and a lane cut from a parked batch (split-2-c)
     ("solo", ".opencode/commands/builder.md", "Build what the owner asks in this session first", "Build docs/BACKLOG.md top-down"),
     ("solo", "docs/HANDOVER.md", "the next row branches from `main`, never from it", None),
+    # a folder's own rules live in its AGENTS.md, once: the root names them and holds none of theirs
+    ("team", "AGENTS.md", "- **Nested rules:** `docs/`, `docs/workflow/`, `tools/` and `.opencode/`", "refuses an unknown argument"),
+    ("solo", "AGENTS.md", "`.opencode/plugins/nested-rules.js`", "**Each brief has one tracked copy**"),
+    ("team", "tools/AGENTS.md", "**refuses an unknown argument** (exit 2)", None),
+    ("team", "docs/workflow/AGENTS.md", "**Each brief has one tracked copy** here", None),
+    ("solo", "docs/AGENTS.md", "read `docs/workflow/writing.md` before you write a doc", None),
+    ("solo", ".opencode/AGENTS.md", "`python3 -I -X utf8 tools/work/roles.py gen`", "{{"),
 ]
 
 
