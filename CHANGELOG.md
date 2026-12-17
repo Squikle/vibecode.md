@@ -14,7 +14,9 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   committed both).
 - **An existing project's first session starts from its code:** `PLANNING.md` asks only what the code and README leave
   open, maps the code into `ARCHITECTURE.md` and fills HANDOVER section 4 (a trial left both empty); `deploy.py`
-  fills `DATE` and `IDEA` when the answers lack them (a trial's ROADMAP kept `### Since {{DATE}}`).
+  fills `DATE`, `IDEA` and `OWNER` when the answers lack them (a trial's ROADMAP kept `### Since {{DATE}}`, its
+  AGENTS `{{OWNER}}`).
+- **`product.md` names a merged batch's spec at `docs/specs/done/<id>.md`** (a trial's sessions grepped the old path).
 - **A reviewer runs one test file, a browser one too, by `gate.py run <head> --only <file>`**, never the runner by hand
   (a trial's reviewer was refused `npx playwright test`); a project with no browser tool in `ARCHITECTURE.md` tests
   wiring by a unit test on a fake view (HANDOVER step 2). Pinned in `test_setups.RULES`.

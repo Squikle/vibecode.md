@@ -106,6 +106,7 @@ RULES = [
     ("solo", ".gitignore", ".work/", None),
     ("team", ".gitignore", ".work/", None),
     ("solo", ".gitignore", "node_modules/\ntest-results/", None),  # a trial committed both (kit-trial-fixes-2 4.4)
+    ("solo", "docs/workflow/product.md", "spec is at `docs/specs/done/<id>.md`, and cited there", None),  # 4.5
     ("solo", "docs/HANDOVER.md", "plan in `.work/<id>/plan.md`", "docs/plans"),
     ("solo", "docs/HANDOVER.md", "moves it to `done/`).", "Delete the plan"),
     ("team", "docs/workflow/lane-brief.md", "Plan in `.work/<id>/plan.md`", "docs/plans"),
