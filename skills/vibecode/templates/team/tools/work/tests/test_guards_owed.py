@@ -157,17 +157,19 @@ class Guards(unittest.TestCase):
 
     def test_a_line_and_its_phrase_near_it(self):
         """`<file:line>` is judged by the file's length at main, never built alone; the backticked word after it stands
-        within NEAR lines of that line (a range: of its two ends; a bare `:n` after a path: that path again)."""
+        within NEAR lines of that line (a range: of its two ends; a bare `:n` after a path: that path again), and builds
+        nothing either: an owed guard's phrase may be the code its check goes beside (absent: `missing`)."""
         self.git("checkout", "-q", "main")
         self.put("tools/work/zz_long.py", "".join(f"x{n} = {n}\n" for n in range(1, 61)) + "def zz_check():\n")
         self.commit("Add the long tool.")
         self.git("checkout", "-q", "explorer")
         near = guards_owed.NEAR
-        for said, want in ((f"`tools/work/zz_long.py:61` `def zz_check`", "built"),
-                           (f"`zz_long.py:{61 - near}` (`def zz_check`)", "built"),  # the edge, a bare name
+        for said, want in ((f"`tools/work/zz_long.py:61` `def zz_check`", "unclear"),
+                           (f"`zz_long.py:{61 - near}` (`def zz_check`)", "unclear"),  # the edge, a bare name
                            (f"`zz_long.py:{60 - near}` `def zz_check`", "missing"),  # one line past it
-                           (f"`zz_long.py:1-{61 - near}` `def zz_check`", "built"),  # a range: its end
-                           ("`tools/work/zz_long.py` `def zz_check`", "built"),  # no line: the whole file
+                           (f"`zz_long.py:1-{61 - near}` `def zz_check`", "unclear"),  # a range: its end
+                           ("`tools/work/zz_long.py` `def zz_check`", "unclear"),  # no line: the whole file
+                           ("`tools/work/zz_long.py` `def zz_gone`", "missing"),  # ... and a phrase not in it
                            ("`zz_long.py:1` `:62`", "missing"),  # past the end
                            ("`zz_long.py:1-61`", "unclear"),  # a line alone builds nothing
                            ("`tools/work/zz_long.py:3` and later `def zz_check`", "unclear")):  # not right after

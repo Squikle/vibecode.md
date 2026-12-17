@@ -79,8 +79,11 @@ class Carry(Base):
         docs = self.repo.commit("docs", {"docs/x.md": "1"})
         runs, (plan, result) = len(self.ran()), self.gate(docs)
         part = result["parts"][0]
-        # a red once seen under load (3 of 10 runs, never again in 72): say the part and the gates it read, not a KeyError
-        read = [(r["sha"][:8], r.get("at"), r.get("verdict")) for r in gate_history.gates(core.out_dir(self.config))]
+        # a red once seen under load (3 of 10 runs, never again in 88): say the part and the gates it read, each with what
+        # `gate_cache.sources` skips a source for (its `carry` key against the docs gate's, a `CARRY_OFF` flag, `at`)
+        read = [(r["sha"][:8], r.get("at"), r.get("verdict"), {k: p[k] for k in ("carry", "passed", *gate_cache.CARRY_OFF)
+                                                               if k in p})
+                for r in gate_history.gates(core.out_dir(self.config)) for p in r.get("parts", [])[:1] if isinstance(p, dict)]
         self.assertIn("reused", part, f"{part}\n{gate.describe(plan)}\n{read}")
         self.assertEqual((result["verdict"], len(self.ran()), part["reused"], part["carried_files"]),
                          ("GREEN", runs, f"carried {fix[:8]}, 3 files",

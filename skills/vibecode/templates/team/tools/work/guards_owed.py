@@ -9,7 +9,8 @@ checked out:
 - a path: a tracked file; `<file>:<line>[-<line>]` (a bare name: the one file of that name; `:216` after a path:
   that path again): also each line in the file, never `built` by itself (it says where the check goes);
 - a phrase, the backticked word right after a path (`<file:line>` `<phrase>` or `<file:line>` (`<phrase>`)): it
-  stands within `NEAR` lines of the line (of a range: of its two ends; a path with no line: anywhere in the file);
+  stands within `NEAR` lines of the line (of a range: of its two ends; a path with no line: anywhere in the file),
+  never `built` by itself either (an owed guard's phrase may name the code its check goes beside);
 - a `commit <sha>` (a coordinator's own commit added the guard, a line in a brief): the sha in `REF`'s
   history, and each `'phrase'` of the guard in one of its paths at `REF`.
 `missing`: one of those not there; `built`: a verb, key or batch found and none missing; `unclear`: only paths that
@@ -178,7 +179,7 @@ def judge(guards: list[Guard], repo: Path) -> list[Guard]:
         g.names = [f"{shown(kind, name)} {'found' if ok else 'missing'}"
                    for (kind, name), (_, ok) in zip(g.names, seen)]
         g.status = "missing" if any(not ok for _, ok in seen) else \
-            "built" if any(ok and kind not in ("file", "line") for kind, ok in seen) else "unclear"
+            "built" if any(ok and kind not in ("file", "line", "near") for kind, ok in seen) else "unclear"
         if g.status == "unclear" and g.lesson in cites:
             g.status, g.names = "built", [*g.names, f"lesson {g.lesson}'s guard found"]
     return guards
