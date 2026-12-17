@@ -9,6 +9,8 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### New
 
+- **`deploy.py` writes `docs/log/order.md`** (the head `order.py word` writes) when the project has none, kept when it
+  has; with none, no plan review read the order words. Out of the record: its WORD lines grow.
 - **`order.py reserve` and `check` agree on `#`:** `reserve` prints the number as the row's id and says its `#` cell is
   its place; `check`'s red on the `#` column names it; new `order.py renumber` sets `#` to 1..n. `product.md` says the
   same. No tag before (v3.0.0-beta.1 to beta.19) tried it.

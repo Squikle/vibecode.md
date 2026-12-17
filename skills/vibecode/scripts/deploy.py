@@ -274,6 +274,16 @@ for path, text in kit_upgrade.render(a, bool(card)).items():  # the vault off: o
 
 for d in ["docs/specs/done", ".work"]:
     (target / d).mkdir(parents=True, exist_ok=True)
+# The order log, the head `order.py word` writes; out of the record (its WORD lines grow): with none, no plan review ran
+# the order check (kit-trial-fixes-2 4.1). Kept when there.
+ORDER_LOG = target / "docs/log/order.md"
+if not ORDER_LOG.exists():
+    import ast
+    src = (base / "always/tools/work/order.py").read_text(encoding="utf-8")
+    head = next(n.value for n in ast.parse(src).body if isinstance(n, ast.Assign) and n.targets[0].id == "LOG_HEAD")
+    ORDER_LOG.parent.mkdir(parents=True, exist_ok=True)
+    ORDER_LOG.write_text(ast.literal_eval(head), encoding="utf-8", newline="\n")
+    created.append("docs/log/order.md")
 grown = grow_card(target, card["scale"], scale) if card else []
 
 print(f"created {len(created)}:")
