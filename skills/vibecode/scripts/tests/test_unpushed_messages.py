@@ -4,6 +4,8 @@ owner, by the same words and exceptions as `test_no_source_names.py` (its `hits`
 no git, no checkout or no upstream. Pushed messages stay as they are (the owner's call): the whole history is never
 read, so a pushed name cannot keep this red. A hit: reword it before the push, `git commit --amend` for the last
 commit, `git rebase -i @{upstream}` for an older one (run: python3 -X utf8 -m unittest discover -s scripts/tests)."""
+import os
+import re
 import shutil
 import subprocess
 import sys
@@ -16,20 +18,43 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_no_source_names import HANDLE, OWNER, SOURCE, hits  # noqa: E402
 from test_portable import REPO  # noqa: E402
 
+# the one e-mail a commit not pushed yet may hold, at the address's end: GitHub's no-reply host, or its own sender
+NOREPLY = re.compile(r"(@users\.noreply\.github\.com|^noreply@github\.com)$", re.I)
+AMEND = ("set a GitHub no-reply e-mail (`git config user.email <id>+<user>@users.noreply.github.com`), then "
+         "`git commit --amend --reset-author --no-edit` for the last commit, or `git rebase -i @{upstream}` with "
+         "`--exec 'git commit --amend --reset-author --no-edit'` for older ones")
+NO_REPLY = "1+t@users.noreply.github.com"
+# (author, committer, the fields read as a mailbox); every address made up
+MAILS = [
+    (NO_REPLY, NO_REPLY, []),
+    ("2+T@Users.NoReply.GitHub.com", "noreply@github.com", []),
+    ("someone@example.com", NO_REPLY, ["author"]),
+    (NO_REPLY, "someone@example.com", ["committer"]),
+    ("someone@example.com", "someone@example.com", ["author", "committer"]),
+    ("noreply.me@example.com", NO_REPLY, ["author"]),  # the word, not the host
+    ("t@example.invalid", "x@localhost", ["author", "committer"]),  # placeholders: a test's commit that got out
+    ("1+t@users.noreply.github.com.example.com", "x.noreply@github.com", ["author", "committer"]),  # at the end only
+]
+
 
 def git(root, *args) -> subprocess.CompletedProcess:
     return subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, encoding="utf-8",
                           errors="replace")
 
 
-def unpushed(root: Path) -> list[str]:
-    """Each hit in a message of `@{upstream}..HEAD`, as `commit <sha>:<line>: <text>` (line 1 is the subject)."""
+def readable(root: Path) -> None:
+    """Skips, with why, where there is no git, no checkout or no upstream: only commits not pushed yet are read."""
     if shutil.which("git") is None:
         raise unittest.SkipTest("no git on PATH: the check reads `git log`")
     up = git(root, "rev-parse", "--abbrev-ref", "@{upstream}")
     if up.returncode:  # not a checkout, a detached HEAD, a branch never pushed with -u
         why = (up.stderr.strip().splitlines() or ["?"])[-1]
-        raise unittest.SkipTest(f"no upstream to compare with ({why}): only messages not pushed yet are read")
+        raise unittest.SkipTest(f"no upstream to compare with ({why}): only commits not pushed yet are read")
+
+
+def unpushed(root: Path) -> list[str]:
+    """Each hit in a message of `@{upstream}..HEAD`, as `commit <sha>:<line>: <text>` (line 1 is the subject)."""
+    readable(root)
     log = git(root, "log", "-z", "--format=%h%n%B", "@{upstream}..HEAD")
     if log.returncode:
         return [f"git log @{{upstream}}..HEAD failed: {log.stderr.strip()[:200]}"]
@@ -40,12 +65,56 @@ def unpushed(root: Path) -> list[str]:
     return found
 
 
+def mailboxes(root: Path) -> list[str]:
+    """Each author or committer e-mail of `@{upstream}..HEAD` that is no GitHub no-reply address (`NOREPLY`), as
+    `commit <sha>: the <field>`; the address itself is never printed."""
+    readable(root)
+    log = git(root, "log", "--format=%h%x00%ae%x00%ce", "@{upstream}..HEAD")
+    if log.returncode:
+        return [f"git log @{{upstream}}..HEAD failed: {log.stderr.strip()[:200]}"]
+    return [f"commit {sha}: the {field}" for sha, *mails in (row.split("\0") for row in log.stdout.splitlines())
+            for field, mail in zip(("author", "committer"), mails) if not NOREPLY.search(mail)]
+
+
 class UnpushedMessages(unittest.TestCase):
     maxDiff = None
 
     def test_no_unpushed_commit_message_names_the_source_project_or_the_owner(self):
         self.assertEqual(unpushed(REPO), [], 'say "the source project" or "the owner"; reword before the push: '
                                              "`git commit --amend`, or `git rebase -i @{upstream}`")
+
+    def test_no_unpushed_commit_holds_a_mailbox(self):
+        self.assertEqual(mailboxes(REPO), [], AMEND)
+
+    def test_only_github_no_reply_e_mails_pass_and_only_in_commits_not_pushed_yet(self):
+        def must(root, *args, author=NO_REPLY, committer=NO_REPLY):
+            env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_COMMITTER_NAME": "t", "GIT_AUTHOR_EMAIL": author,
+                   "GIT_COMMITTER_EMAIL": committer}
+            done = subprocess.run(["git", "-C", str(root), "-c", "commit.gpgsign=false", *args], capture_output=True,
+                                  text=True, encoding="utf-8", errors="replace", env=env)
+            self.assertEqual(done.returncode, 0, done.stderr)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            up, work = Path(tmp, "up.git"), Path(tmp, "work")
+            must(tmp, "init", "-q", "--bare", str(up))
+            must(tmp, "clone", "-q", str(up), str(work))
+            with self.assertRaisesRegex(unittest.SkipTest, "no upstream"):  # nothing pushed yet
+                mailboxes(work)
+            must(work, "commit", "-q", "--allow-empty", "-m", "Seed", author="someone@example.com")
+            must(work, "push", "-q", "-u", "origin", "HEAD")
+            self.assertEqual(mailboxes(work), [])  # pushed: out of reach
+            for author, committer, fields in MAILS:
+                with self.subTest(author=author, committer=committer):
+                    must(work, "commit", "-q", "--allow-empty", "-m", "Add the guard", author=author,
+                         committer=committer)
+                    sha = git(work, "rev-parse", "--short", "HEAD").stdout.strip()
+                    got = mailboxes(work)
+                    self.assertEqual(got, [f"commit {sha}: the {field}" for field in fields])
+                    self.assertFalse([line for line in got if "@" in line], "the address is never printed")
+                    must(work, "push", "-q")
+                    self.assertEqual(mailboxes(work), [])
+        with mock.patch("shutil.which", return_value=None), self.assertRaisesRegex(unittest.SkipTest, "no git"):
+            mailboxes(REPO)
 
     def test_only_messages_not_pushed_yet_are_read_with_the_same_words_and_exceptions(self):
         def must(root, *args):
