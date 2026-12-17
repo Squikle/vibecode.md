@@ -61,7 +61,7 @@ Edit nothing, commit nothing, run no tests, start no containers, touch no other 
 
 | Verdict | You |
 |---|---|
-| `GREEN` | commit, then run the gate (below) on that last commit, put its numbers in the report's Gate part, answer `READY TO MERGE <id> head=<sha>` with the gated head |
+| `GREEN` | commit, then run the gate (below) on that last commit, put its numbers in the report's Gate part, answer `READY TO MERGE <id> head=<sha>` with the gated head, and write that line last in your review file (`integrate.py` merges no other head: `NOT REVIEWED`) |
 | `GREEN WITH NOTES` | fix your own minors and nits in the **executor's worktree** (the path you were given), a trivial major too (a one-line test fix), one commit, then the same as `GREEN` |
 | `CHANGES NEEDED` | stop; edit nothing. The finding goes back to the executor, who knows the design; a fresh reviewer then checks only the delta (`review-2.md`); the third `CHANGES NEEDED` on one batch goes to <!-- if:team -->the coordinator<!-- endif --><!-- if:solo -->the owner<!-- endif -->, not the builder |
 

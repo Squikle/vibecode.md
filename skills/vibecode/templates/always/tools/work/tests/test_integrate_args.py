@@ -165,6 +165,17 @@ def no_backlog_row(r):
     r.commit("x1 leaves the BACKLOG")
 
 
+def reviewed(mode, *rounds):
+    """The set-up's `REVIEWERS` answer and x1's review rounds, oldest first: `{head}` is the lane's head, `{old}` a
+    commit in its history."""
+    def before(r):
+        r.put("tools/work/kit.json", json.dumps({"answers": {"REVIEWERS": mode}}))
+        sha, old = r.git("rev-parse", "lane/x").strip(), r.git("rev-parse", "lane/x~1").strip()
+        for n, text in enumerate(rounds, 1):
+            r.put(f".work/x1/review{f'-{n}' if n > 1 else ''}.md", text.format(head=sha, old=old) + "\n")
+    return before
+
+
 class MergeLog(unittest.TestCase):
     """No remote, no `gate.py ship`: the merge logs itself in docs/MERGES.md (kit-trial: 3 merges, 0 entries)."""
 
@@ -240,6 +251,23 @@ class Refusals(unittest.TestCase):
         ("a __tests__ file", None, {"web/__tests__/c.js": ""}, REPORT, (), 1, "TEST GONE: checks c"),
         ("a regex's .test( edited", None, {"web/b.test.js": B_TEST.replace('"abc"', '"abd"')}, REPORT, (), 0,
          "Merge lane/x"),
+        # a review the set-up owes (A2: a builder merged heads no reviewer saw, once on an open major)
+        ("review owed", reviewed("all"), None, REPORT, (), 1, "NOT REVIEWED x1: no .work/x1/review.md"),
+        ("changes needed", reviewed("all", "CHANGES NEEDED"), None, REPORT, (), 1, "has no `READY TO MERGE x1 head="),
+        ("newest round counts", reviewed("all", "READY TO MERGE x1 head={head}", "CHANGES NEEDED"), None, REPORT, (),
+         1, "its newest review review-2.md has no"),
+        ("a commit after the review", reviewed("all", "READY TO MERGE x1 head={old}"), None, REPORT, (), 1,
+         "each commit after a review gets a delta review"),
+        ("passed on its head", reviewed("all", "Verdict: GREEN\n\nREADY TO MERGE x1 head={head}"), None, REPORT, (), 0,
+         "Merge lane/x"),
+        ("risky, not asked", reviewed("risky"), None, REPORT, (), 0, "Merge lane/x"),
+        # test-first: code changed with no test (split-1-c, split-2-c lost the hidden test-first check)
+        ("no test", None, {"src/app.py": "x = 1\n"}, REPORT, (), 1, "NO TEST: src/app.py changed and no test did"),
+        ("no test, said why", None, {"src/app.py": "x = 1\n"}, REPORT + "\n## No test\n\nA constant's value only.\n",
+         (), 0, "Merge lane/x"),
+        ("code with its test", None, {"src/app.js": "//\n", "tests/helpers.js": "//\n"}, REPORT, (), 0, "Merge lane/x"),
+        ("risky, asked", reviewed("risky"), {"docs/specs/x1.md": "# x1\nReview: yes\n"}, REPORT, (), 1,
+         "its spec says `Review: yes`"),
     ]
 
     def test_each_refusal_and_its_way_through(self):

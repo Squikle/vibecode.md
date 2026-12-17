@@ -59,7 +59,7 @@ _args = _ap.parse_args()
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # `python3 -I` leaves it off
 import merge_gate  # noqa: E402
 from cause import (TEST_FILE, handover_rows, report_cause, reports, row_none, spec_at, tests_gone,  # noqa: E402
-                   try_refusal)
+                   try_refusal, untested)
 from merge_text import (BACKLOG_ROW, DNEW, archived, backlog_after, dec_union, number_folder, numbered,  # noqa: E402
                         renumber, report_part, shelved, still_built, take_row, token_numbers, unrowed, with_built)
 
@@ -150,18 +150,19 @@ for c in covers:
     else:
         print(f"NO ROW: {c} (covered) merges with no HANDOVER row (--no-row)")
 
-if not RESUMED:  # a test the project had never leaves in silence (TEST GONE)
-    base = git("merge-base", "HEAD", head).stdout.strip()
-    tests = [f for f in changed("--no-renames", base, head) if TEST_FILE.search(f)]
-    if why := tests_gone({f: shown(f, base) for f in tests}, {f: shown(f, head) for f in tests}, "\n".join(said)):
+if not RESUMED:  # a test the project had never leaves in silence (TEST GONE); code never changes untested (NO TEST)
+    files = changed("--no-renames", base := git("merge-base", "HEAD", head).stdout.strip(), head)
+    tests = [f for f in files if TEST_FILE.search(f)]
+    if why := (tests_gone({f: shown(f, base) for f in tests}, {f: shown(f, head) for f in tests}, "\n".join(said))
+               or untested(files, "\n".join(said))):
         sys.exit(f"{why}; nothing merged")
 
-# A head with no gate of its own never merges; a resumed merge was checked at its start.
-if not RESUMED and not _args.ungated and (why := merge_gate.check(git, common / ".work" / "ci", head)):
+# A head with no review it owes or no gate of its own never merges; a resumed merge was checked at its start.
+if not RESUMED and (why := merge_gate.review(git, top, common, head, ids, shown)
+                    or not _args.ungated and merge_gate.check(git, common / ".work" / "ci", head)):
     sys.exit(why)
 
-# Another session's open edits in this tree never ride in the merge commit. A resumed run's own half-done merge is
-# not another session's change.
+# Another session's open edits in this tree never ride in the merge commit (a resumed run's half-done merge is ours).
 if not RESUMED:
     own = WRITES | set(changed(f"HEAD...{head}"))
     staged, unstaged = changed("--cached"), changed()
@@ -182,7 +183,6 @@ if lost := unrowed(dec_left, {f: shown(f, head) for f in changed(f"HEAD...{head}
                    | {"its report": "\n".join(sections + built_rows)}):
     sys.exit(f"NO DECISION ROW for {lost[0]} ({lost[1]}): a token is numbered by its row `| {lost[0]} | ... |` in "
              f"{DEC} as this merge leaves it (a merged parent's token: cite its number); nothing merged")
-
 
 if not RESUMED:
     r = git("merge", "--no-ff", "--no-commit", "-m", f"Merge {branch}{UNGATED}", head, check=False)  # MERGE_MSG keeps the why

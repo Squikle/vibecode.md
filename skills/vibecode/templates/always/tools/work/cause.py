@@ -272,6 +272,25 @@ def tests_gone(before: dict[str, str], after: dict[str, str], report: str) -> st
     return ""
 
 
+# Test-first had only words: two trial builders changed the code with no test and lost a hidden test-first check
+# (split-1-c, split-2-c). A branch that changes code and no test never merges, unless its report says why.
+CODE = re.compile(r"\.(py|[cm]?[jt]sx?|go|rs|java|kt|cs|rb|php|swift|c|cc|cpp|h|vue|svelte)$")
+TESTISH = re.compile(r"(^|/)(tests?|__tests__|e2e|spec)/")  # a helper or fixture beside the tests is a test change
+KIT = re.compile(r"^(tools|\.vibecode|\.opencode|\.githooks)/")  # the kit's own tooling, tested in the kit
+NO_TEST = re.compile(r"^#{2,4}\s+No test\s*$\s*\S", re.M)
+
+
+def untested(files: list[str], report: str) -> str:
+    """integrate.py's NO TEST, or "": `files` are the paths a branch changes; a code file changed with no test file
+    changed, and no `## No test` part with a line in `report`."""
+    code = [f for f in files if CODE.search(f) and not (TEST_FILE.search(f) or TESTISH.search(f) or KIT.match(f))]
+    if code and not any(TEST_FILE.search(f) or TESTISH.search(f) for f in files) and not NO_TEST.search(report):
+        return (f"NO TEST: {', '.join(code[:3])}{' ...' if len(code) > 3 else ''} changed and no test did: logic gets a "
+                "test seen red first; a change no test can see (a rename, a constant) says why under \"## No test\" "
+                "in the report")
+    return ""
+
+
 if __name__ == "__main__":  # self-check: python3 -I tools/work/cause.py
     assert refs_of('`docs/specs/x.md` and `x-1`, Owner 2026-11-24: "do it"') == [
         "`docs/specs/x.md`", "`x-1`", 'Owner 2026-11-24: "do it"']
