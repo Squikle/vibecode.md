@@ -25,20 +25,19 @@ import role_data
 import role_rounds
 from lessons import j_lessons, of_act, r_lessons
 from owner_words import j_word, of_role, r_owner_word
-from role_ctx import j_ctx, r_ctx_cap, yes_line
+from role_ctx import DOC as RESUME_DOC, RESUME_DAYS, j_ctx, r_ctx_cap, r_resume_cap, yes_line
 import spawn_gate_check
 
 NOW_CAP = 40960  # B: the coordinator's checkpoint `.work/coordinator-now.md`, read whole at each start and pushed
 # whole into each compaction (core-keep.js); 20480 until the owner softened it (2026-12-16)
-RESUME_DAYS = 7  # resume-cap and model-tier count a resumed session's spend over these days
 ASKED = re.compile(r"(?m)^[ \t]*(Asked:[ \t]*\S.*?)[ \t]*\r?$")  # an on-request role's ask, quoted in the prompt
 YES = role_ctx.YES  # the owner's quoted yes to a spawn, `Owner yes: "<their words>"`
+YES_LINE = re.compile(r"(?m)^[ \t]*(Owner yes:[^\r\n]*?)[ \t]*\r?$")  # an `Owner yes:` line of any shape
 PLANNING = ("architect", "product", "pregroomer", "plan-review")  # a fresh one by the coordinator is the owner's call
 LIMITS = re.compile(r"\bno commits?\b|\bread[- ]only\b(?! until)", re.I)  # a reviewer's limits that forbid its
 # finish's commits; the brief's own "read-only until your verdict" passes
 OUTSIDE = re.compile(r"(?m)^[ \t]*Outside this repo:[ \t]*\S")  # a review of another repo: no finish here
 FRICTION_MIN = 15  # a refusal the same caller and agent got past within this many minutes is friction
-RESUME_DOC = 'docs/workflow/coordinator.md, "Sessions and context"'
 LOG = pathlib.Path("telemetry") / "spawn-gate.log"
 
 
@@ -143,6 +142,9 @@ def r_plan_yes(reg, c, facts, seen):
     seen["yes"] = yes_line(c["prompt"])
     if seen["yes"]:
         return None
+    if bad := YES_LINE.search(c["prompt"] or ""):
+        return (f"the `Owner yes:` line must hold the quote alone, nothing after the closing quote (`{bad[1]}`)",
+                'write `Owner yes: "<their words>"` alone on its line and put any date or source on the next line')
     return (f"a fresh {c['agent']} with no yes of the owner's", "quote their yes from this session on a line "
             '`Owner yes: "<their words>"` (attended: ask them first); a follow-up goes to the same-role session, WARM '
             "and under its context ceiling, by `sessionID` (docs/workflow/coordinator-core.md)")
@@ -175,23 +177,6 @@ def r_may(reg, c, facts, seen):
                            "only on the owner's or the product lead's ask: quote it in the prompt on a line "
                            '`Asked: <who> <when> "<words>"`')}.get(
         r["mode"], (why.split(": ask")[0], "ask the owner before another"))
-
-
-def r_resume_cap(reg, c, facts, seen):
-    """A resume of a role with `budget.cap_resume` whose session spent more than the role's `budget.run` in
-    RESUME_DAYS days: the context it re-sends costs more than a fresh start."""
-    if not c["session"]:
-        return None
-    role = facts.role(c["session"])
-    r = reg["roles"].get(role or "")
-    if not r or not r["budget"].get("cap_resume"):
-        return None
-    usd, cap = facts.spent(c["session"], RESUME_DAYS), r["budget"]["run"]
-    seen.update(session=c["session"], role=role, spent=[round(usd, 4), cap])
-    if usd <= cap:
-        return None
-    return (f"{role} session {c['session']} spent ${usd:.1f} in {RESUME_DAYS} days, over its ${cap:g} a run",
-            f"start a fresh {role} session with a pointer brief ({RESUME_DOC})")
 
 
 def r_checkpoint(reg, c, facts, seen):
