@@ -137,9 +137,12 @@ def rounds_of(folder: Path) -> list:
 
 def review(git, top: Path, common: Path, head: str, ids, shown) -> str | None:
     """The review refusal from the repository: the `REVIEWERS` answer in `tools/work/kit.json` (the repository's, else
-    the one beside this file: a `.vibecode/<part>` set-up), each id's spec at the head, its rounds in
-    `<main tree>/.work/<id>/`."""
-    rec = next((p for p in (top / "tools/work/kit.json", Path(__file__).with_name("kit.json")) if p.is_file()), None)
+    the one beside this file when this file is in the repository: a `.vibecode/<part>` set-up; another tree's record,
+    such as a deployed tree's own tests merging a temp repository, is not this one's), each id's spec at the head, its
+    rounds in `<main tree>/.work/<id>/`."""
+    own = Path(__file__).resolve().with_name("kit.json")
+    rec = next((p for p in (top / "tools/work/kit.json", own) if p.is_file() and p.resolve().is_relative_to(
+        top.resolve())), None)
     mode = json.loads(rec.read_text(encoding="utf-8")).get("answers", {}).get("REVIEWERS", "all") if rec else None
     asks = [(i, why, rounds_of(common / ".work" / i)) for i in ids
             if (why := owed(mode, shown(f"docs/specs/{i}.md", head) or shown(f"docs/specs/done/{i}.md", head)))]
