@@ -271,6 +271,13 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### Changed or broken
 
+- **Facts from the source, today.** `coordinator-mistakes.md` is folded into conclusions, one bold line a topic,
+  with five new ones: re-measure an old "can't" or a one-source fact before a plan rests on it, ask people last, hand
+  over every blocking sign-in in one turn, plan to a set date backward, and look at a diagram's picture before its
+  merge. The coordinator core's claim line says an old ticket, note or memory is a lead to check on current data;
+  the lane brief's "Outside facts" re-queries an old or one-source fact; the helper block says a lookup through
+  another command-line client is a builder's research job. Merge the three docs and regenerate the agents
+  (`roles.py gen`).
 - **The history is rewritten once; every tag moves to the rewritten copy of its commit.** Only commit messages
   change: each commit's tree and each tag's files stay the same. A clone made before: `git fetch --force --tags`, then
   `git reset --hard origin/main`, or a fresh clone; a plain `git fetch --tags` refuses a moved tag and keeps the old

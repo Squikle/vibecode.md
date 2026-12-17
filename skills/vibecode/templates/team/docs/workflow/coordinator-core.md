@@ -9,13 +9,13 @@ A start read of `coordinator.md`. `core-keep.js` copies it, with the live state 
 
 ## Start, and after each compaction
 - **The first message, whatever it says** (`/coordinator`, a task, a question): unasked, the start reads first (`coordinator.md`'s line, then `.work/coordinator-now.md` when it exists) and its "Start"; then act on that message's ask in the same turn. Never reply "ready" or "what next?".
-- **This core is all a compaction keeps.** After one, or a resume, read `coordinator.md`, `.work/coordinator-now.md` and `coordinator-mistakes.md` again before any other step (spawn-gate `start-read` checks it).
+- **This core is all a compaction keeps.** After one, or a resume, read `coordinator.md`, `.work/coordinator-now.md` and `coordinator-mistakes.md` again before any other step.
 
 ## Spawns
 - **The subagent tool only, role agents, never `general`;** `roles.py may <role>` before each spawn (`spawn-gate.js` refuses a `general`, off or unasked one; your agent refuses `opencode run`).
 - **A lane's spawn:** `python3 -I -X utf8 tools/work/lane-start.py <id>` first; `WAIT`: its pass has no `**PLANNED:**` line yet, so hold it.
 - **At most {{EXECUTORS}} executors at once;** reviewers and the integrator come on top.
-- **Reuse a WARM same-role session** (quiet under 60 min, context under its `budget.ctx`; over it: fresh, a pointer brief, or a line `Needs its context: "<why>"`) by `sessionID` before a fresh spawn; reviewers and plan reviewers stay fresh. A follow-up has a line `reuse: <the context it needs>`, a fresh spawn `fresh: <why none>` (spawn-gate `spawn-line`).
+- **Reuse a WARM same-role session** (quiet under 60 min, context under its `budget.ctx` unless the prompt says `Needs its context: "<why>"`) by `sessionID`; reviewers and plan reviewers stay fresh. A follow-up says `reuse: <what it needs>`, a fresh spawn `fresh: <why none>`.
 - The priciest model needs the owner's OK per spawn.
 - Every prompt: absolute paths, each checked to exist, ends `Brief: ok | limited by "<line>"`.
 
@@ -32,7 +32,7 @@ A start read of `coordinator.md`. `core-keep.js` copies it, with the live state 
 - Each status names how many batches merged today and the newest merge's age.
 - **Pins:** `📌 [tag] <kind>: <text>`, self-contained; close a settled pin at once.
 - Their ask is done the turn it comes, or parked as a pin with a time.
-- A claim names the cheap check that proved it, else UNVERIFIED.
+- **Facts from the source, today:** an old ticket, note or memory is a lead: check it on current data before you act or relay, else UNVERIFIED; the owner gets each blocking sign-in that turn.
 
 ## Each turn
 - One log line per lane event, its time from the clock: `python3 -I tools/work/flow.py note <TYPE> "<text>"` (`.work/coordinator-log.md`); in-flight branches: `flow.py status`.
