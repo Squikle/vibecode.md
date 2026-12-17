@@ -122,6 +122,9 @@ RULES = [
     ("team", "docs/workflow/AGENTS.md", "read it again from your own", "**Each brief has one tracked copy**"),
     ("solo", "docs/AGENTS.md", "read `docs/workflow/writing.md` before you write a doc", None),
     ("solo", ".opencode/AGENTS.md", "`python3 -I -X utf8 tools/work/roles.py gen`", "{{"),
+    # a test log, a scratch script and an app run's data file go in `.work/<id>/` (existing-1-c 6, existing-2-c 3,
+    # split-1-c 11: the owner's real data file nearly overwritten, a scratch script in the harness's scratchpad)
+    ("team", "AGENTS.md", "A test log, a scratch script and an app run's data file go in `.work/<id>/`", None),
 ]
 
 
