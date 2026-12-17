@@ -167,12 +167,12 @@ def gate_turn(config: dict, sha: str, need: bool, queue: bool):
             held = f"{len(others)} of {limit} gate slots taken" + (f" ({', '.join(others)})" if others else "")
             if not queue:
                 raise Held(f"{held}; run again after them, or with --queue to wait in the line")
+            if (now := f"queued: place {len(before) + 1} in the gate line, {held}") != told:
+                say(now)  # before the limit: a gate held at its first look still says it queued (`Slot.take` too)
+                told = now
             waited = (time.monotonic() - start) / 60
             if waited >= float(config["gate_wait_minutes"]):
                 raise Held(f"{waited:.0f} min in the gate line, {held}")
-            if (now := f"queued: place {len(before) + 1} in the gate line, {held}") != told:
-                say(now)
-                told = now
             check_stop()
             time.sleep(lock.WAIT_S)
         if told:
