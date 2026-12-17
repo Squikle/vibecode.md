@@ -24,10 +24,11 @@ NEWEST_FIRST = ["-c", "versionsort.suffix=-beta", "tag", "--sort=-v:refname"]  #
 
 
 def home_env(home: Path, rules: str | None) -> dict:
-    """A fake home whose global rules file holds `rules` (None: no file), so no test reads or writes the owner's."""
+    """A fake home whose global rules file holds `rules` (None: no file), so no test reads or writes the owner's; no
+    OPENCODE_* variable either (a work tool's OPENCODE_CONFIG_CONTENT names rules files owner_profile.py reads)."""
     if rules is not None:
         write(home, ".config/opencode/AGENTS.md", rules)
-    env = {k: v for k, v in os.environ.items() if not k.startswith("OPENCODE_DISABLE_CLAUDE_CODE")}
+    env = {k: v for k, v in os.environ.items() if not k.startswith("OPENCODE")}
     return dict(env, HOME=str(home), USERPROFILE=str(home), XDG_CONFIG_HOME=str(home / ".config"))
 
 
