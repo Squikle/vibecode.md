@@ -3,9 +3,9 @@
 
     python3 -I tools/ci/lock.py <name> <who> [--dir <folder>] [--stale-min 50] -- <command...> [--then <command...>]
 
-The lock is the file `.work/<name>.lock` of the main tree, holding `<who> <time>`, taken by one atomic create, the
-same on every OS; the gate takes it with `Lock`. A hold older than `--stale-min` minutes is left by a dead run and
-taken over. With `CI_LOCK_HELD` naming the lock (the gate holds it for this run) it neither waits nor frees.
+The lock is the file `.work/<name>.lock` of the main tree, holding `<who> <time>` then `pid <n>`, taken by one atomic
+create, the same on every OS; the gate takes it with `Lock`. A hold older than `--stale-min` minutes is left by a dead
+run and taken over. With `CI_LOCK_HELD` naming the lock (the gate holds it for this run) it neither waits nor frees.
 Each command is an argument list, never a shell string. A lone `--then` starts the next one, run only when the one
 before exited 0: a failed stack runs no tests. It exits with the code of the command that stopped the chain.
 `.work/lock-env.json` (names and values; this machine's, not tracked) joins the commands' environment."""
@@ -84,7 +84,7 @@ def drop(path: Path, tries: int = 50, pause: float = 0.02) -> bool:
 
 
 def hold_text(path: Path) -> str:
-    """A lock's or slot's text (`<who> <time>`, a slot then `pid <n>`); "" when gone or unreadable."""
+    """A lock's or slot's text (`<who> <time>` then `pid <n>`); "" when gone or unreadable."""
     try:
         return path.read_text(encoding="utf-8", errors="replace").strip()
     except OSError:
@@ -121,8 +121,9 @@ def since(text: str) -> str:
 
 
 class Lock:
-    """The machine lock (`.work/<name>.lock`, holding `<who> <time>`). `names` are the stacks it may take, the first
-    tried first: it holds the first free one, taken by trying (never by looking first). A hold older than
+    """The machine lock (`.work/<name>.lock`, holding `<who> <time>` then `pid <n>`: `gate.py cancel` frees a killed
+    gate's by that pid; a gate's parts take it in the gate's own process, threads). `names` are the stacks it may take,
+    the first tried first: it holds the first free one, taken by trying (never by looking first). A hold older than
     `lock_minutes` is stale and taken over (only that very hold: `drop_if`); its own hold is kept fresh; it frees only
     its own (a timeout too). The wait has its own limit, `wait_minutes` (the gate's WAITED past it)."""
 
@@ -137,7 +138,7 @@ class Lock:
 
     def try_take(self, path: Path) -> bool:
         while True:
-            mine = f"{self.who} {stamp()}"
+            mine = f"{self.who} {stamp()}\npid {os.getpid()}"
             try:
                 fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
                 os.write(fd, mine.encode())

@@ -5,11 +5,13 @@ One call instead of five: the pacer's usage line (`pacer.py status --json` from 
 missing), the alerts not done (`.work/jobs/alerts.md`), the spawn gate's skips in 7 days
 (`.work/telemetry/spawn-gate.log`), the `helper` calls refused in the last 24 h (through `cost.py`), a tracked file
 changed in the main tree outside `docs/` (a lane's stray write; those four: `beat_lines.py`), the latest gate verdict
-per sha (`.work/ci/<sha8>.json` and `.only.json`, and a run folder with no verdict yet), the machine locks
+per sha (`.work/ci/<sha8>.json` and `.only.json`, a run folder with no verdict yet, a run `gate.py cancel` killed), the
+machine locks
 (`.work/<name>.lock`, `tools/ci/lock.py`'s: holder and age; a running or failed autodeploy too), the gates waiting for
 a lock or a CPU slot (`beat_waits.py`: the `waiting for` lines of each run's `gate.log`; not a gate whose `gate.pid` is
 gone), the coordinator's child sessions (not archived) with how long each has been quiet and its last turn's
-context in k, `HEAVY` over its role's ceiling (`role_ctx.py`: a follow-up gets a fresh session) (the opencode database
+context in k, `HEAVY` over its role's ceiling (`role_ctx.py`: a follow-up gets a fresh session, unless its prompt holds a
+`Needs its context:` line) (the opencode database
 read-only for the children; with no database, `opencode session list --format json` for the top level), the head of
 `.work/integrator-queue.md`, and a nudge from `.work/kmap/review.json`.
 
@@ -104,7 +106,11 @@ def gates(ci: Path, now_ms: float) -> list[str]:
         r["t"] = max(r["t"], f.stat().st_mtime)
         r["only" if m[2] else "full"] = f
     for d in ci.iterdir():
-        if d.is_dir() and re.fullmatch(r"[0-9a-f]{8}", d.name) and d.name not in runs:
+        mark = d / "cancelled"  # `gate.py cancel` (`gate_cancel.py`): newer than the json, the run's last word
+        if d.is_dir() and re.fullmatch(r"[0-9a-f]{8}", d.name) and mark.is_file() \
+                and mark.stat().st_mtime >= runs.get(d.name, {}).get("t", 0):
+            runs[d.name] = {"t": mark.stat().st_mtime, "cancelled": True}
+        elif d.is_dir() and re.fullmatch(r"[0-9a-f]{8}", d.name) and d.name not in runs:
             t = max((p.stat().st_mtime for p in d.iterdir()), default=d.stat().st_mtime)
             if now_ms / 1000 - t < RUNNING_S:
                 runs[d.name] = {"t": t, "running": True}
@@ -112,6 +118,9 @@ def gates(ci: Path, now_ms: float) -> list[str]:
     for sha, r in sorted(runs.items(), key=lambda kv: -kv[1]["t"])[:GATES]:
         if r.get("running"):
             rows.append(f"  {sha} RUNNING? (no verdict yet, logs {ago(r['t'] * 1000, now_ms)} old)")
+            continue
+        if r.get("cancelled"):
+            rows.append(f"  {sha} CANCELLED ({ago(r['t'] * 1000, now_ms)} ago, gate.py cancel)")
             continue
         f = r.get("full") or r["only"]
         try:
@@ -262,6 +271,11 @@ def scratch(tmp: str, now: float) -> tuple[Path, Path, Path, Path]:
         f = work / "ci" / f"{i:08x}.json"
         f.write_text(json.dumps(g), encoding="utf-8")
         os.utime(f, (now / 1000 - 60 * (i + 1),) * 2)
+    (work / "ci" / "00000002").mkdir()  # its gate cancelled after its older run's json
+    (work / "ci" / "00000002" / "cancelled").write_text("by ses_a\n", encoding="utf-8")
+    (work / "ci" / "00000003").mkdir()  # cancelled, then run again: its json is the newer word
+    (work / "ci" / "00000003" / "cancelled").write_text("by ses_a\n", encoding="utf-8")
+    os.utime(work / "ci" / "00000003" / "cancelled", (now / 1000 - 3600,) * 2)
     f = work / "ci" / "00000001.only.json"
     f.write_text('{"verdict": "KNOWN-RED"}', encoding="utf-8")
     os.utime(f, (now / 1000 - 600,) * 2)
@@ -321,6 +335,8 @@ def selftest() -> int:
             "pacer's usage line": paced == ["PACE 12:00 | mode GO lanes<=5"],
             "newest five gates": "gates (newest 5)" in flat and "00000003" in flat and "00000004" not in flat,
             "a running gate": "deadbeef RUNNING?" in flat,
+            "a cancelled gate": "00000002 CANCELLED" in flat and "00000002 GREEN" not in flat,
+            "a run after its cancel": "00000003 GREEN" in flat and "00000003 CANCELLED" not in flat,
             "a new red named": "00000000 NEW-RED" in flat and "a.spec.ts" in flat,
             "full verdict over --only": "00000001 GREEN" in flat and "--only" not in flat,
             "locks": "e2e.lock RV16" in flat and "perf.lock LANE2" in flat and ".lock.d" not in flat,
