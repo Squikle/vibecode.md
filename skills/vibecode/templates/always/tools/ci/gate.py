@@ -10,6 +10,7 @@ names the parts (test kinds), their commands, the paths that trigger each and wh
     python3 tools/ci/gate.py run [sha] --queue                       all gate slots taken: wait in the line, not HELD
     python3 tools/ci/gate.py status [sha]                            the last run's line again, the gate slots, the line
     python3 tools/ci/gate.py wait [sha] [--only]                     silent while its gate lives, then its lines and exit
+    python3 tools/ci/gate.py cancel [sha]                            its live gate killed, its holds freed: CANCELLED
     python3 tools/ci/gate.py ship <sha> --batch <id> --what .. [--try ..] [--up ..] [--no-roadmap] [--dry-run]
     python3 tools/ci/gate.py hosts                                   each host reached, or its refusal and its fix
 
@@ -40,6 +41,7 @@ import gate_history  # noqa: E402
 import gate_pick  # noqa: E402
 import gate_cache  # noqa: E402
 import gate_ship  # noqa: E402
+import gate_cancel  # noqa: E402
 import hosts  # noqa: E402
 import shares  # noqa: E402
 import skips  # noqa: E402
@@ -235,8 +237,8 @@ def parser() -> argparse.ArgumentParser:
             p.add_argument("--fresh", action="store_true", help="reuse no part (`gate_cache.py`); what runs is stored")
         else:
             p.add_argument("--json", action="store_true")
-    p = sub.add_parser("status")
-    p.add_argument("sha", nargs="?", default="HEAD")
+    for name in ("status", "cancel"):
+        sub.add_parser(name).add_argument("sha", nargs="?", default="HEAD")
     p = sub.add_parser("wait")
     p.add_argument("sha", nargs="?", default="HEAD")
     p.add_argument("--only", action="store_true", help="the --only run's result (default: the later of the two)")
@@ -265,14 +267,10 @@ def main(argv=None) -> int:
         line = gate_ship.ship(sha, a, config)
         print(printable(line))
         return 0 if " OK " in f"{line} " else 1
-    if a.cmd == "status":
-        path = core.out_dir(config) / f"{sha[:8]}.json"
-        if not path.exists():
-            print(printable(f"GATE {sha[:8]} NONE: no run yet ({path})\n{gate_slots.gate_view(config)}"))
-            return 1
-        shown = gate_reds.show(json.loads(path.read_text(encoding="utf-8")), quiet=False)
-        print(printable(shown + "\n" + gate_slots.gate_view(config)))
-        return 0
+    if verb := {"status": gate_ship.status, "cancel": gate_cancel.cancel}.get(a.cmd):
+        text, code = verb(config, sha)
+        print(printable(text))
+        return code
     if a.cmd == "wait":
         line, code = gate_ship.wait(core.out_dir(config), sha, a.only)
         print(printable(line))
