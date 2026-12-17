@@ -12,12 +12,13 @@ LONG = "word " * 400
 
 class Messages(unittest.TestCase):
     def test_prompt_checks(self):
-        for text, over, how in [("Go build row 1. Follow the brief.", False, False), (LONG, True, False),
-                                ("Fix `src/a.ts:12` now.", False, False),  # a file:line is an input path
-                                ("```\nnpm test\n```", False, True)]:
+        for text, over, how in [("Go build row 1. Follow the brief.", 0, False), (LONG, 1.0, False),
+                                ("Fix `src/a.ts:12` now.", 0, False),  # a file:line is an input path
+                                ("```\nnpm test\n```", 0, True)]:
             with self.subTest(text=text[:20]):
                 a, b = ap.check_prompts([{"id": "s", "tag": "L1", "text": text}])
-                self.assertEqual((a["trip"], b["trip"]), (over, how))
+                self.assertEqual((a["value"], a["trip"], b["trip"]), (over, False, how))  # a length is counted, never
+                self.assertNotIn("cap", a["guard"])  # tripped: the owner's word on depth beats a kit cap
 
     def test_brief_line(self):
         for agent, text, trip, value in [

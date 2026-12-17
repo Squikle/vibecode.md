@@ -50,5 +50,5 @@
 - Tag `a-z0-9._-`, ≤40; same tag = update. `📌 [tag] done` closes your own bug/news; waits close when I check or walk them.
 
 ## Learn, don't repeat
-- When I correct a process mistake, or you fix a bottleneck: write it down **the same turn** as a rule in the project's lessons file, with its **guard** (a test, a script, a brief line).
+- When I correct a process mistake, or you fix a bottleneck: write it down **the same turn** as a rule in the project's lessons file, with its **guard** (a test, a script, a brief line) and the act it governs (a kit project: `python3 -I -X utf8 tools/work/lessons.py add`; that act's tool then prints it).
 - **Fix the pattern, not the instance:** name the pattern, grep once for siblings, fix those too.
