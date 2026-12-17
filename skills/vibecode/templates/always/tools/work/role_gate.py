@@ -27,7 +27,8 @@ from owner_words import j_word, of_role, r_owner_word
 from role_ctx import j_ctx, r_ctx_cap, yes_line
 import spawn_gate_check
 
-NOW_CAP = 20480  # B: the coordinator's checkpoint `.work/coordinator-now.md`, read whole at each start
+NOW_CAP = 40960  # B: the coordinator's checkpoint `.work/coordinator-now.md`, read whole at each start and pushed
+# whole into each compaction (core-keep.js); 20480 until the owner softened it (2026-12-16)
 RESUME_DAYS = 7  # resume-cap and model-tier count a resumed session's spend over these days
 ASKED = re.compile(r"(?m)^[ \t]*(Asked:[ \t]*\S.*?)[ \t]*\r?$")  # an on-request role's ask, quoted in the prompt
 YES = role_ctx.YES  # the owner's quoted yes to a spawn, `Owner yes: "<their words>"`

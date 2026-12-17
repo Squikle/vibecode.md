@@ -29,7 +29,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))  # `python3 -I` leaves 
 import audit_prompts  # noqa: E402
 from audit_prompts import check_briefs, check_owner, check_prompts, finding, words  # noqa: E402,F401
 
-XDG = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
+XDG = Path(os.environ.get("XDG_DATA_HOME") or "")  # a relative one is invalid (XDG spec): the default
+XDG = XDG if XDG.is_absolute() else Path.home() / ".local" / "share"
 DB = XDG / "opencode" / "opencode.db"
 METRICS = Path(os.environ.get("METRICS_DATA") or XDG / "metrics")
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # a scheduled run opens no console window on Windows

@@ -53,7 +53,7 @@ Then merge what waits (the loop's merge step) and spawn executors from the backl
 ## The loop per batch
 
 1. **Spawn the executor** (its prompt: Spawn templates). It builds and runs the cheap checks<!-- if:reviewers -->, then answers `READY FOR REVIEW <id> base=<sha> head=<sha>` and goes on with its next batch meanwhile<!-- endif --><!-- if:!reviewers --> and its gate, then answers `DONE <id> head=<sha>`<!-- endif -->.
-<!-- if:reviewers -->2. **Spawn a fresh reviewer** for {{REVIEW_STEP}} (the executor's worktree path in its prompt). `GREEN`: the reviewer fixes its minors, gates and answers `READY TO MERGE` (`docs/HANDOVER.md` 5b); the executor is not resumed.
+<!-- if:reviewers -->2. **Spawn a fresh reviewer** for {{REVIEW_STEP}} (the executor's worktree path in its prompt). `GREEN`: the reviewer fixes its minors, merges `main`, gates once and answers `READY TO MERGE` (`docs/HANDOVER.md` 5b); the executor is not resumed.
 3. **A real blocker or major** goes back to the executor (it knows the design): resume it (warm, at most 125k) or a fresh one with a pointer brief, with the findings and your calls on them. Then a **fresh reviewer for the delta only**, round 2 (`review-2.md`); a rewrite or a change the owner sees always gets it. A reviewer's UNVERIFIED claim: the executor measures it first.
 <!-- endif --><!-- if:reviewers -->4. **The gate and the report:** a reviewed batch's gate is the reviewer's; otherwise the executor's (`docs/workflow/lane-brief.md`), which answers `DONE <id> head=<sha>` with numbers.
 <!-- endif --><!-- if:reviewers -->5<!-- endif --><!-- if:!reviewers -->2<!-- endif -->. **You merge** `READY TO MERGE` / `DONE` batches in backlog order, in the main worktree (`coordinator-more.md#2`); a chain merges as one with all its ids. An integrator only on `CONFLICTS LEFT`, `NEW-RED`, `SHIP .. FAIL` or `ERROR` twice.
@@ -110,8 +110,8 @@ Over a limit: no new job; act at its next idle point, never mid-run (a merge or 
 ## Machines and the heartbeat
 
 - **A held machine lock means busy:** wait or use a free machine.
-- **Keep every machine busy:** an idle one with ready work gets a lane; check each on every turn with one command (its lock, its load, its lanes<!-- if:remote -->, B's `status.md`<!-- endif -->).
-- **Heartbeat, every ~10 minutes while sessions run:** `tools/work/coord-beat.py` and the `NOW:` lines (`coordinator-more.md#3`); one silent 10 minutes with no test running gets a one-line nudge (a hung shell is killed); then any lane whose row is ready. **Session care** (merges first, keep-alive, retiring, ledgers) and the **merge paths:** `coordinator-more.md#1`, `#2`; the pacer's lane cap `#8`; gate fine print `#9`.
+- **Keep every machine busy:** an idle one with ready work gets a lane; check each every turn with one command (its lock, its load, its lanes<!-- if:remote -->, B's `status.md`<!-- endif -->).
+- **Heartbeat, every ~10 minutes while sessions run:** `tools/work/coord-beat.py` and the `NOW:` lines (`coordinator-more.md#3`); 10 silent minutes with no test running get a one-line nudge (a hung shell is killed); then any lane whose row is ready. **Session care** (merges first, keep-alive, retiring, ledgers) and the **merge paths:** `coordinator-more.md#1`, `#2`; the pacer's lane cap `#8`; gate fine print `#9`.
 
 ## Token audit, unasked
 

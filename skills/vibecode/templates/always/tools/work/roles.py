@@ -129,6 +129,8 @@ def npx_rules(reg, on):
 
 def agent_rules(reg, name, a):
     rules = [rule(act, "*", "deny", why) for act, why in reg["common_deny"] if act not in a.get("keep", [])]
+    kept = "kept: allowed, so a global agent of the same name cannot deny it"  # roles.json `agent.keep`
+    rules += [rule(act, "*", "allow", kept if i == 0 else "") for i, act in enumerate(a.get("keep", []))]
     if not a.get("websearch", False):
         rules.append(rule("websearch", "*", "deny", "outside facts come from a role with websearch"))
     if not a.get("webfetch", True):

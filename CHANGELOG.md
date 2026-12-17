@@ -9,6 +9,22 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### New
 
+- **Kit merges stop no more on this file, and a named project is refused at commit time** (kit-merge-guards):
+  `.gitattributes` merges `CHANGELOG.md` by `union`, so two branches that each add an entry at the top keep both
+  with no conflict (6 stacked kit merges had stopped here). `union` stops on nothing, so `test_changelog.py` checks
+  this file's shape: every entry ends with a full stop (two new entries ending in one same line share it, and the
+  first loses its end) and no `**lead**` is in one release twice (an edited line keeps both sides); it found 3
+  entries a hand-merged conflict had doubled. `scripts/commit_names.py install` (once per clone; every
+  worktree shares it) puts a `commit-msg` hook in that runs the name scan of `scripts/tests/test_no_source_names.py`
+  on each message, so a subject naming the source project or the owner is refused at the commit, not first by the
+  suites at the merge; `remove` takes it out. With its Python gone, the hook refuses each commit with the fix. Tests:
+  `scripts/tests/test_changelog.py`, `scripts/tests/test_unpushed_messages.py`.
+- **A compaction keeps the coordinator's checkpoint whole** (kit-sync-next6, now-survives): `core-keep.js` pushes `.work/coordinator-now.md` whole with a `core-keep: checkpoint end` line, within a 50 KB budget (a longer summary fails the compaction; over it, the checkpoint goes on the re-read list), and logs each push to `.work/watch/core-keep.log`; the new `tools/work/compaction_proof.py` checks what the summary kept. `role_gate.py`'s checkpoint cap `NOW_CAP` is 40960 B (was 20480). No session pushes `main` by hand: `gate.py ship` does (`AGENTS.md`, the role docs). Tests: `tests/test_core_keep.py`, `tests/test_role_gate.py`.
+- **`gate.py run --urgent --why "<reason>"` goes first in the gate line** (kit-sync-next4, kit-gate-urgent): its
+  ticket ranks after a ship gate's, before every other gate's whatever its start (`--queue` implied); one urgent gate at
+  a time (`.work/ci/urgent`, a second: `HELD`, exit 3), each reason in `.work/ci/urgent.log`. The gate slots and their
+  line moved from `gate_slots.py` to the new `gate_queue.py` (take it with `gate.py`, upgrade step 15); a ship gate's
+  ticket now ranks first in the line too.
 - **`WATCH[disk-low]`** (kit-sync-owed3): `coord-watch.py` raises it when the main tree's drive has under `DISK_GB` (20) GB free; a full drive fails every gate and build at once. Test: `tests/test_coord_watch.py`.
 - **`gate.py cancel <sha>` stops a live gate** (kit-sync-owed3, gate-cancel): its process tree killed, only the holds stamped with its pid freed (gate and CPU slots, the ship gate's marker, hold and line tickets, a `.work/*.lock`), its run marked `<run>/cancelled` and logged in `.work/ci/cancel.log`; `status` and `wait` say `CANCELLED` (exit 1) and `coord-beat.py` shows it; the next run of the sha clears the mark. A gate already ended: its `status`, nothing changed. Test: `tools/ci/tests/test_gate_cancel.py`.
 - **A lesson is read at the act it governs** (kit-lessons-at-decision): in a project, a lesson filed in the
@@ -321,6 +337,34 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   cheap check that proved it, else UNVERIFIED.") is `coordinator-mistakes.md`'s #7, tagged `[answer]`
   (`lessons.py for answer` prints it), and the core gains the lessons, owner-word and retire lines. `AGENTS.md`
   makes room the same way: the event-log keys it listed are the vault README's examples.
+- **A move of `main` under a gated head is `OWED AT MERGE`, not a lane's regate** (kit-sync-next5, regate-once):
+  ready-check's `regate` says `OWED AT MERGE` (a pass, counted in its last line) where it said `TODO ... merge main
+  and regate`; the merge's one gate covers it (the reviewer's after `git merge main`, or `gate.py run <merge>`).
+  `ready-check --ready` is gone (exit 2): `flow.py ready` no longer refuses READY on a regate TODO. Lanes regating each
+  move of `main` raised the source project's UI gates per merge from 3.78 to 6.75. `reviewer-brief.md` says so;
+  the lane reads it on ready-check's regate line (`none for the lane: READY on this gate`).
+- **The rules agree on a pass's gate and on commits to `main`** (kit-rule-contradictions, kit trial 2026-12-17): a
+  product lead skipped the architect's gate and the plan review as "a small task", and a solo builder left its ROADMAP
+  commit on `main` ungated. `AGENTS.md`: "**never for a small task** (a pass is not one)"; solo: builders commit
+  to `main` only in `docs/HANDOVER.md` step 7. HANDOVER step 7 (and its command table), `integrator-brief.md` steps 4-5 and `coordinator-more.md` gate and ship
+  `<head>` (the ROADMAP commit; `ship` refuses another sha: `FAIL tree`), not `<merge>`. Pinned by `test_setups.py`
+  `test_the_deployed_rules_agree_on_a_pass_gate_and_main_commits`. A deployed project: merge these lines by hand.
+- **A builder's plan lives in `.work/<id>/plan.md` and stays** (kit-rule-contradictions, the same trial): HANDOVER
+  step 1 put it in `docs/plans/<id>.md` and step 4 said "Delete the plan", so every builder deleted outside `.work/`,
+  one by a forced recursive delete of `docs/plans`. HANDOVER steps 1 and 4, `lane-brief.md` steps 1 and 4 and
+  `lane-more.md` step 1 changed; the same test pins them and `.work/` in `.gitignore`. `doubt.py` keeps `docs/plans/`
+  (it reads tracked files only, so a `.work/` plan never counts). A deployed project: merge these lines by hand.
+- **A relative `XDG_DATA_HOME` falls back to `~/.local/share`** (kit-sync-next4, relative-xdg-data-home): the XDG
+  spec calls a relative value invalid; `coord-beat.py`, `idle_watch.py` and `ready.py` raised `ValueError` on its
+  database's `as_uri()`, and `session-audit.py` misreported it. Each root (`coord-beat.opencode_db`, `mine.py`,
+  `coord-audit.py`, `role_data.default_db`, `friction.py`, `session-audit.py`, `metrics.py`) ignores it now.
+- **An external lane's ready-check passes a lone `FAIL gate`** (kit-sync-next4, gemini-gate-owed): `ext_lane.py`
+  runs `flow.py ready-check` before any gate of the head, so its gate row (`NO GATE ON HEAD`) alone, at exit 1, is
+  the gate the launcher runs next; any other failing row, or exit 2, still fails the lane.
+- **A role's kept actions are allowed outright** (kit-keep-allows): `roles.json` `agent.keep` only took its actions
+  out of `common_deny`, so a global agent of the same name that denies one still won, and an upgrade's `roles.py gen`
+  dropped any allow a project had added to its agent file. `roles.py` now writes one `allow` per kept action; where
+  the default is `ask`, those actions stop prompting. Test: `tools/work/tests/test_role_registry.py`.
 - **`session-audit.py` with a database it can't open falls back to the export** (kit-outside-check): a relative
   `XDG_DATA_HOME` (no file URI) stopped it with a `ValueError` traceback; it now refuses or exports as with no
   database.
@@ -490,13 +534,6 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   `false` are now written as JSON booleans.
 - **An agent file with a `{{...}}` left in its head is dropped by OpenCode without a word** (`model: {{M_COORD}}`:
   no `coordinator` in the agent list). The deploy now names such files with the `roles.py set <role> model=` fix.
-- **A spawned session is the coordinator only by its `agent`** (`role_data.role_of` takes the parent; `reads.py`
-  passes it). A brief or title says "coordinator" only anchored: `You are the [new] coordinator`, a title starting
-  `Coordinator`; a brief naming `coordinator.md` or `coordinator-now` no longer makes one. New role: `researcher`.
-- `role-telemetry.py`'s `doc-whole-read` fires only on a doc the kit searches (DECISIONS, QUESTIONS, ROADMAP,
-  MEASUREMENTS, MERGES), no longer on any doc read whole.
-- **Two more refusals with the fix:** no `tools/work/model-prices.json` (`no price file <path>`, never priced $0); no
-  `opencode` on PATH for `cache-ttl.py`, `tokens-since.py` and `role_data.py prices`.
 - **ISO times read on 3.10 as on 3.11:** a `Z` suffix and a fraction of any length. 3.10's `fromisoformat` raised
   on both, so the pacer crashed on a `resets_at` ending in `Z`. Each caller (`pacer.py`, `kmap_found.py`, `tour.py`,
   `tokens-since.py`) has its own `when()`. A bad value: the pacer shows `?` for that reset; kmap counts the evidence
@@ -635,7 +672,7 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 14. Merge the kmap, map, jobs and vault lines of `docs/workflow/tools.md`.
 15. Take `tools/ci/gate.py` and every `tools/ci` file it imports together: `gate_base.py`, `gate_cache.py`,
     `gate_cancel.py`, `gate_core.py`, `gate_history.py`, `gate_hold.py`, `gate_line.py`, `gate_part.py`, `gate_pick.py`, `gate_reds.py`,
-    `gate_ship.py`, `gate_slots.py`, `hosts.py`, `shares.py`, `skips.py`, `lock.py` and `autodeploy.py` (one missing
+    `gate_queue.py`, `gate_ship.py`, `gate_slots.py`, `hosts.py`, `shares.py`, `skips.py`, `lock.py` and `autodeploy.py` (one missing
     fails `gate.py` with `ImportError`), and `tools/ci/blind-ok.json` (`skips.py` reads it). Copy the new tools
     `tools/ci/gate_flow.py`, `nightly.py` and `push_lts.py`, and each new `tools/ci/tests/test_*.py`. Merge
     `tools/vault/hook.py`: it kicks `push_lts.py` after `autodeploy.py` (no `"lts"` in `machine.json`: nothing is

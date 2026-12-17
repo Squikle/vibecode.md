@@ -34,11 +34,11 @@ How to reply to them (a loaded owner profile replaces these lines):
 <!-- endif --><!-- if:reviewers -->| **Reviewer** | `docs/workflow/reviewer-brief.md` | one review file | code, tests, commits |
 <!-- endif -->
 
-Who starts whom: the owner starts <!-- if:team -->the coordinator and <!-- endif -->the product lead<!-- if:solo -->, the builder, the architect and the librarian<!-- endif -->. The product lead starts pre-groomers, the architect's gate and a fresh plan reviewer, on the owner's yes per pass.<!-- if:team --> The coordinator starts executors, reviewers, the integrator, the architect and the librarian.<!-- endif --><!-- if:solo --><!-- if:reviewers --> The builder starts its reviewer.<!-- endif --><!-- endif --> Nothing else spawns, and **never for a small task:** queue it to a running session of its role, or do it inline.
+Who starts whom: the owner starts <!-- if:team -->the coordinator and <!-- endif -->the product lead<!-- if:solo -->, the builder, the architect and the librarian<!-- endif -->. The product lead starts pre-groomers, the architect's gate and a fresh plan reviewer, on the owner's yes per pass.<!-- if:team --> The coordinator starts executors, reviewers, the integrator, the architect and the librarian.<!-- endif --><!-- if:solo --><!-- if:reviewers --> The builder starts its reviewer.<!-- endif --><!-- endif --> Nothing else spawns, and **never for a small task** (a pass is not one): queue it to a running session of its role, or do it inline.
 
 ## 3. How to work
 
-- **One batch at a time** per session, by the loop in `docs/HANDOVER.md`. A plan is a short task list; a ledger is a markdown file in `.work/<id>/progress.md` with a `NOW:` line you keep current. After a usage limit or a crash you resume from it and `git status`, checking for a half-done edit and a stale lock first.
+- **One batch at a time** per session, by the loop in `docs/HANDOVER.md`. A plan is a short task list; a ledger, `.work/<id>/progress.md`, holds a `NOW:` line you keep current. After a usage limit or a crash you resume from it and `git status`, checking for a half-done edit and a stale lock first.
 - **Place every new piece by `docs/ARCHITECTURE.md`** ("Where a new thing goes") and update the map in the same commit. **Reuse before you write:** its "Components to reuse" first; a new shared piece gets its row there.
 - **Tests: few and parameterized.** Logic gets a unit test first, seen red; a bug fix, a test seen red before the fix. Wiring gets one browser/e2e file per feature. Extend a table before adding a near-duplicate. Never weaken or delete a test to pass.
 - **Size rules:** files at most 400 lines, functions at most 80, enforced by an architecture test whose allow-list may only shrink.
@@ -47,15 +47,15 @@ Who starts whom: the owner starts <!-- if:team -->the coordinator and <!-- endif
 - **Write it final the first time** (`docs/workflow/writing.md`, before you write a doc). **No open deferral** ("port later", "for now", "eventually", "TBD"): every read takes "later" as "not now". A thing not done gets a row id, or a trigger and an owner.
 - **Lookups: exact tools first.** What relates to an id or a file: `python3 -I -X utf8 tools/kmap/kmap.py <topic>` (ranked; `--level 3`: what to read; `miss` logs a missing link; `list <x>`: what is in X). A word in the docs: `find.py <id or word>` (row, status, hits by section), `--toc <doc>`, `--section <doc>#<n>` instead of a whole read. In code `tools/work/map.py --find <name>` for where it is declared, `tools/work/lk.py look <name>` for its callers under their declarations, `lk.py grep <text> [paths]` for plain text and a rename's sites (`git grep`'s argv built for you). Before reading a file over ~300 lines: `map.py <file>` (its outline with line numbers; a folder: a line per file), then the range. **A file over ~15 KB is read whole at most once;** after that grep, then offset/limit. **Never a log or a shell's saved output whole:** tail it, grep `FAIL|ERROR` or rerun it filtered. No code-index server (grep found more).
 - **Hand a large read with a small answer to a helper** (role `helper`: read-only, at most 20 lines, a `file:line` per claim; a lead: read the lines before you build on it) when the reading is large (a file over 300 lines or a 3rd file for one question, neither one you will edit; web pages) and you won't need the text after: a count, not a mood (`tools/work/helper.md`); read it yourself to edit or quote it, or when the answer must be exact. **Lookups** ("what does the doc say about X", "where is Y") go to `/ask`, never to the librarian or a large model; **several at once to ONE helper as a numbered list (≤5).**
-- **Lessons at the act:** before a spawn, merge, plan, pace call or answer, `tools/work/lessons.py for <act>`; apply each.<!-- if:team --> New ones: `lesson candidate: <rule> | guard: <guard>`; the coordinator files them.<!-- endif -->
-- **Stuck after two failed tries:** stop retrying; search how others solved it (the library's docs and issues), then say what you found and used.
+- **Lessons at the act:** before a spawn, merge, plan, pace call or answer, `tools/work/lessons.py for <act>`; apply each.<!-- if:team --> New: `lesson candidate: <rule> | guard: <guard>` to the coordinator to file.<!-- endif -->
+- **Stuck after two failed tries:** stop; search how others solved it (docs, issues); say what you found and used.
 - **Product limits** live in `docs/VISION.md` ("Limits"). Every batch respects them.
 <!-- if:vault -->- **Work whose events are not merges** (research, writing, ops, data, planning): once the owner's needs are clear, the <!-- if:team -->coordinator<!-- endif --><!-- if:solo -->product lead<!-- endif --> proposes one log to append, one line per event; the vault makes each line a note for free (examples: `tools/vault/README.md`).
 <!-- endif -->
 ## 4. Git
 
 - Commit per task without asking. Messages: imperative, at most two sentences, no AI footer, no co-author line.
-- Never rewrite pushed history. Never `git clean -x`/`-X`. Builders never commit to `main`<!-- if:team -->; only the coordinator and the integrator merge<!-- endif -->.
+- **Never hand-push `main`** (`gate.py ship` does), rewrite pushed history or `git clean -x/-X`. Builders never commit to `main`<!-- if:team -->; only the coordinator and the integrator merge<!-- endif --><!-- if:solo -->, except `docs/HANDOVER.md` step 7: the merge and its ROADMAP commit, gated on that commit<!-- endif -->.
 
 ## 5. Machine rules (each one was paid for)
 
