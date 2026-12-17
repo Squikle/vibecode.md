@@ -7,7 +7,6 @@ The details behind `coordinator.md`'s pointers: read a section once when one poi
 - **Merges and reviews before new builders:** a `READY TO MERGE` gets its integrator and a `READY FOR REVIEW` its reviewer before you spawn a new executor. A finished batch left waiting drifts from `main`.
 - **Keep-alive for a child waiting idle** (answered, its next job not ready, such as an executor awaiting its review): a one-word `keep-alive` every **50-55 minutes** (the cache lives ~60), answered `ok` with no tools; `python3 -I -X utf8 tools/work/keepwarm.py` names who is due. No job coming: retire it.
 - **Retire, don't resume, a long-idle builder:** cold (over ~1 hour) or over 125k is a fresh session with a pointer brief (worktree, head, where it stopped, what is left).
-- **A lane's tree:** `lane.py new` only (`coordinator.md`, "One worktree per lane"), never a bare `git worktree add`: a tree without its dependency folders runs no test and nobody sees it. A `--link` the main tree lacks makes nothing (exit 2, its line names the fix). Remove it with `lane.py remove` (the links first).
 - **The ledger's life:** `.work/<id>/progress.md` is deleted once its batch is MERGED (after its `SHIP .. OK`) or retired.
 - **A usage-limit pause:** each child stops its runs (frees the locks), makes a WIP commit (no stash) and answers `PAUSED <id> <sha> <where>` (`reply.py check builder -` reads it); `keep-alive` gets `ok` with no tools; `resume` restarts the work.
 
