@@ -9,6 +9,12 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### New
 
+- **A case dropped from a test table stops the merge** (`TEST GONE`): `cause.tests_gone` counts the rows of each
+  `parametrize` list, list a `subTest` loop walks (inline or a NAME the file assigns) and `it.each` list or template,
+  summed over the branch's changed test files; fewer on the head stops the merge unless `## Removed tests` names each
+  file that lost some. An edited row stays one row; a row moved to another file is no loss. Why: a trial dropped a
+  `subTest` row and merged. The earlier entry left table cases to the report by design (words only); no tag before
+  (v3.0.0-beta.1 to beta.19) counted them.
 - **Review rounds have a cap the spawn gate holds** (`roles.py gate` rule `rounds`, `tools/work/role_rounds.py`): a
   fresh plan reviewer for a pass whose folder holds 2 `plan-review*.md` files, or a fresh reviewer for a batch whose
   `review*.md` files hold 3 `CHANGES NEEDED` verdicts, is refused unless the prompt quotes the owner on a line

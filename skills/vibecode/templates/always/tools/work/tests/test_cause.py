@@ -198,5 +198,70 @@ class TryRefusal(unittest.TestCase):
                 self.assertTrue(got.startswith(want) and bool(got) == bool(want), got)
 
 
+PARAM = '''import pytest
+
+@pytest.mark.parametrize("a, b", [
+    (1, "x, (y]"),  # a comma, a bracket in a string
+    pytest.param(2, "z", id="two"),
+    (3, "w"),
+])
+def test_p(a, b): pass
+'''
+SUB = '''CASES = [  # (name, want)
+    ("one", 1),
+    ("two", 2),
+]
+
+class T(unittest.TestCase):
+    def test_s(self):
+        for name, want in CASES:
+            with self.subTest(name):
+                pass
+        for x, y in [(1, 2), (3, 4)]:
+            with self.subTest(x):
+                pass
+        for f in ["a", "b"]:
+            print(f)
+'''
+EACH = '''const ROWS = [[0, 1], [2, 3]]
+it.each(ROWS)("rows %i", (a, b) => {})
+it.each([[1, 2], [3, 4], [5, 6]])("adds %i", (a, b) => {})
+test.each`
+  a    | b
+  ${1} | ${2}
+  ${3} | ${4}
+`("doubles $a", ({ a, b }) => {})
+'''
+
+
+class TableCases(unittest.TestCase):
+    """A case dropped from a table is a test gone (kit trial 2026-12-17: a dropped `subTest` row merged)."""
+    CASES = [  # (file, before, after, report, what TEST GONE names, or "" for none)
+        ("tests/test_p.py", PARAM, PARAM.replace('    (3, "w"),\n', ""), "", "1 table case(s) of tests/test_p.py"),
+        ("tests/test_p.py", PARAM, PARAM.replace('(3, "w")', '(3, "v")'), "", ""),  # an edited row stays one
+        ("tests/test_p.py", PARAM, PARAM.replace('(3, "w"),', '(3, "w"), (4, "u"),'), "", ""),
+        ("tests/test_s.py", SUB, SUB.replace('    ("two", 2),\n', ""), "", "1 table case(s) of tests/test_s.py"),
+        ("tests/test_s.py", SUB, SUB.replace("(3, 4)", ""), "", "1 table case(s) of tests/test_s.py"),
+        ("tests/test_s.py", SUB, SUB.replace('["a", "b"]', '["a"]'), "", ""),  # a loop with no subTest is no table
+        ("tests/test_s.py", SUB, SUB.replace('    ("two", 2),\n', ""), "## Removed tests\n\n- `test_s.py`: the "
+         "owner's word\n", ""),
+        ("web/e.test.js", EACH, EACH.replace(", [5, 6]", ""), "", "1 table case(s) of web/e.test.js"),
+        ("web/e.test.js", EACH, EACH.replace(", [2, 3]", ""), "", "1 table case(s) of web/e.test.js"),
+        ("web/e.test.js", EACH, EACH.replace("  ${3} | ${4}\n", ""), "", "1 table case(s) of web/e.test.js"),
+    ]
+
+    def test_a_case_dropped_from_a_table_is_gone(self):
+        for path, before, after, report, want in self.CASES:
+            with self.subTest(path=path, want=want, after=after[-60:]):
+                got = cause.tests_gone({path: before}, {path: after}, report)
+                self.assertEqual(got.startswith("TEST GONE: ") and want in got, bool(want), got)
+
+    def test_a_case_moved_to_another_file_is_no_loss(self):
+        moved = '@pytest.mark.parametrize("a, b", [(3, "w")])\ndef test_q(a, b): pass\n'
+        self.assertEqual(cause.tests_gone({"tests/test_p.py": PARAM, "tests/test_q.py": ""},
+                                          {"tests/test_p.py": PARAM.replace('    (3, "w"),\n', ""),
+                                           "tests/test_q.py": moved}, ""), "")
+
+
 if __name__ == "__main__":
     unittest.main()
