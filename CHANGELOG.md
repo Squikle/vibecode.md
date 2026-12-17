@@ -19,6 +19,7 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   on each message, so a subject naming the source project or the owner is refused at the commit, not first by the
   suites at the merge; `remove` takes it out. With its Python gone, the hook refuses each commit with the fix. Tests:
   `scripts/tests/test_changelog.py`, `scripts/tests/test_unpushed_messages.py`.
+- **A compaction keeps the coordinator's checkpoint whole** (kit-sync-next6, now-survives): `core-keep.js` pushes `.work/coordinator-now.md` whole with a `core-keep: checkpoint end` line, within a 50 KB budget (a longer summary fails the compaction; over it, the checkpoint goes on the re-read list), and logs each push to `.work/watch/core-keep.log`; the new `tools/work/compaction_proof.py` checks what the summary kept. `role_gate.py`'s checkpoint cap `NOW_CAP` is 40960 B (was 20480). No session pushes `main` by hand: `gate.py ship` does (`AGENTS.md`, the role docs). Tests: `tests/test_core_keep.py`, `tests/test_role_gate.py`.
 - **`gate.py run --urgent --why "<reason>"` goes first in the gate line** (kit-sync-next4, kit-gate-urgent): its
   ticket ranks after a ship gate's, before every other gate's whatever its start (`--queue` implied); one urgent gate at
   a time (`.work/ci/urgent`, a second: `HELD`, exit 3), each reason in `.work/ci/urgent.log`. The gate slots and their

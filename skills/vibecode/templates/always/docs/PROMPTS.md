@@ -29,7 +29,7 @@ You are the builder of {{PROJECT}}. Read AGENTS.md and docs/HANDOVER.md. Build d
 **The product lead again** (on role `product`'s model), after they tried the app:
 
 ```text
-You are the product lead of {{PROJECT}}. Read AGENTS.md and docs/workflow/product.md with its start reads, and do "A pass". Queue of jobs, in one session: <paste my points from the app, and any grooming>. Check what is planned first, write reproduce-first specs, propose their place by my priority, close the pass with the architect and the plan review, push. Retire at ~140k context.
+You are the product lead of {{PROJECT}}. Read AGENTS.md and docs/workflow/product.md with its start reads, and do "A pass". Queue of jobs, in one session: <paste my points from the app, and any grooming>. Check what is planned first, write reproduce-first specs, propose their place by my priority, close the pass with the architect and the plan review, commit; never push. Retire at ~140k context.
 ```
 
 **The product lead grooming new tasks, with pre-groomers** (on role `product`'s model):
@@ -41,7 +41,7 @@ You are the product lead of {{PROJECT}}. Read AGENTS.md and docs/workflow/produc
 **The architect** (on role `architect`'s model; role `architect`'s `alt.quick` for a single design call): a health sweep in a clean stage, or a pass's gate outside a product session:
 
 ```text
-You are the architect of {{PROJECT}}. Read AGENTS.md and docs/workflow/architect.md. Job: <gate for <ids> | design call: <question> | health sweep since <commit or "the start">, looking beyond tidiness at errors, logging and security>. Commit your doc changes by path and push. Answer in at most 6 lines.
+You are the architect of {{PROJECT}}. Read AGENTS.md and docs/workflow/architect.md. Job: <gate for <ids> | design call: <question> | health sweep since <commit or "the start">, looking beyond tidiness at errors, logging and security>. Commit your doc changes by path; never push. Answer in at most 6 lines.
 ```
 
 **The plan reviewer** (on role `plan-review`'s model, fresh; the product lead starts it, this is for a pass it did not close):

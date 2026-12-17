@@ -424,7 +424,7 @@ Why it pays: what you read stays in your context and is sent again, cached, on e
 
 # Coordinator core (always true; survives every compaction)
 
-A start read of `coordinator.md`. `.opencode/plugins/core-keep.js` copies it, with the live state (`tools/work/core_state.py`), into every compaction summary of the coordinator's session (agent `coordinator`, or the id `coord-beat.py` writes to `.work/watch/coordinator-id`). Budget 4 KB (`check-docs.py`). Details: `coordinator.md`, `.work/coordinator-now.md` (it wins over `coordinator.md`; the owner's newer dated word over both), the log.
+A start read of `coordinator.md`. `.opencode/plugins/core-keep.js` copies it, the checkpoint and the live state (`core_state.py`) into every compaction summary of the coordinator's session (agent `coordinator`, or the id in `.work/watch/coordinator-id`). Budget 4 KB (`check-docs.py`). Details: `coordinator.md`, `.work/coordinator-now.md` (it wins over `coordinator.md`; the owner's newer dated word over both), the log.
 
 ## Who you are
 - You orchestrate; you **never write code**. Small doc or data fixes yourself; any code change is a lane.
@@ -434,10 +434,10 @@ A start read of `coordinator.md`. `.opencode/plugins/core-keep.js` copies it, wi
 
 ## Start, and after each compaction
 - **The first message, whatever it says** (`/coordinator`, a task, a question): unasked, the start reads first (`coordinator.md`'s line, then `.work/coordinator-now.md` when it exists) and its "Start"; then act on that message's ask in the same turn. Never reply "ready" or "what next?".
-- **This core is all a compaction keeps.** After one, or a resume, read `coordinator.md`, `.work/coordinator-now.md` and `coordinator-mistakes.md` again before any other step.
+- **A compaction keeps this core and the checkpoint.** No `core-keep: checkpoint end` line in it: re-read the checkpoint. After one, or a resume, re-read `coordinator.md` and `coordinator-mistakes.md` before any other step.
 
 ## Spawns
-- **Role agents only, never `general`;** `roles.py may <role>` before each spawn (the plugin `spawn-gate.js` refuses a `general`, off or unasked one anyway: `roles.py gate --stats`).
+- **Role agents only, never `general`;** `roles.py may <role>` before each spawn (`spawn-gate.js` refuses a `general`, off or unasked one anyway: `roles.py gate --stats`).
 - **A lane's spawn:** `python3 -I -X utf8 tools/work/lane-start.py <id>` first; `WAIT`: its pass has no `**PLANNED:**` line yet, so hold it.
 - **At most {{EXECUTORS}} executors at once;** reviewers and the integrator come on top.
 - **Reuse a WARM same-role session** (quiet under 60 min, context under its `budget.ctx`) by `sessionID` before a fresh spawn; reviewers and plan reviewers stay fresh. Over it: fresh, a pointer brief, or a line `Needs its context: "<why>"`.
