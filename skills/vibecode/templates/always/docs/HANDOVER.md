@@ -57,7 +57,7 @@
 <!-- endif --><!-- if:perf -->| Performance suite (reference machine only) | |
 <!-- endif --><!-- if:remote -->| e2e on the second machine | `python3 -I tools/work/remote-run.py --id <id> --cmd "<stack up && runner named files, bash>"` (tests the committed HEAD) |
 <!-- endif -->| Doc budgets and start reads | `python3 -I -X utf8 tools/work/check-docs.py` |
-| The gate (any sha; ship after a green merge) | `python3 -I -X utf8 tools/ci/gate.py run <sha>` · `gate.py ship <sha> --batch <id> --what ".." --try ".."` (the parts' commands: `tools/ci/ci.json`) |
+| The gate (any sha; ship `main`'s gated head) | `python3 -I -X utf8 tools/ci/gate.py run <sha>` · `gate.py ship <sha> --batch <id> --what ".." --try ".."` (the parts' commands: `tools/ci/ci.json`) |
 
 <!-- if:e2e -->**Loading the machines:** each machine runs **one browser suite at a time** (a lock per machine), with the test runner's workers set from `docs/MACHINES.md` (about cores minus 2), drawing on the GPU where the machine has one. Builders run only their files; the integrator runs the touched areas. A test stack is shared by all worktrees of a machine: every locked command starts by bringing it up from the caller's tree. Never take a stack down while others may use it.
 <!-- endif -->

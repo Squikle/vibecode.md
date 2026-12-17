@@ -89,9 +89,10 @@ RULES = [
     ("solo", "AGENTS.md", "**never for a small task** (a pass is not one)", None),
     ("team", "AGENTS.md", "**never for a small task** (a pass is not one)", "except `docs/HANDOVER.md` step 7"),
     ("solo", "AGENTS.md", "Builders never commit to `main`, except `docs/HANDOVER.md` step 7", None),
-    ("solo", "docs/HANDOVER.md", "`gate.py run <head>`", "run <merge>"),
-    ("team", "docs/workflow/integrator-brief.md", "gate.py run <head>`", "<merge>`"),
-    ("team", "docs/workflow/coordinator-more.md", "`gate.py run <head>`", "<merge>`"),
+    ("solo", "docs/HANDOVER.md", "`gate.py run <head>`", "<merge>"),
+    ("solo", "docs/HANDOVER.md", "ship `main`'s gated head", "after a green merge"),
+    ("team", "docs/workflow/integrator-brief.md", "gate.py run <head>`", "<merge>"),
+    ("team", "docs/workflow/coordinator-more.md", "`gate.py run <head>`", "<merge>"),
     # a builder's plan lives in git-ignored `.work/` and stays: no delete outside `.work/` (the same trial)
     ("solo", ".gitignore", ".work/", None),
     ("team", ".gitignore", ".work/", None),

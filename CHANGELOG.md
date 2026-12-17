@@ -248,7 +248,7 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 - **The rules agree on a pass's gate and on commits to `main`** (kit-rule-contradictions, kit trial 2026-12-17): a
   product lead skipped the architect's gate and the plan review as "a small task", and a solo builder left its ROADMAP
   commit on `main` ungated. `AGENTS.md`: "**never for a small task** (a pass is not one)"; solo: builders commit
-  to `main` only in `docs/HANDOVER.md` step 7. HANDOVER step 7, `integrator-brief.md` steps 4-5 and `coordinator-more.md` gate and ship
+  to `main` only in `docs/HANDOVER.md` step 7. HANDOVER step 7 (and its command table), `integrator-brief.md` steps 4-5 and `coordinator-more.md` gate and ship
   `<head>` (the ROADMAP commit; `ship` refuses another sha: `FAIL tree`), not `<merge>`. Pinned by `test_setups.py`
   `test_the_deployed_rules_agree_on_a_pass_gate_and_main_commits`. A deployed project: merge these lines by hand.
 - **A builder's plan lives in `.work/<id>/plan.md` and stays** (kit-rule-contradictions, the same trial): HANDOVER
