@@ -26,8 +26,11 @@ ENV = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
 
 class CoordFacts:
     """The spawn gate's facts for the coordinator `top` after its brief's read: no database for budgets (a `skip`)."""
-    def parent(self, sid):
-        return (True, None) if sid == "top" else (False, None)
+    def parent(self, sid):  # the database knows the stock follow-up's child: resume-id passes it
+        return {"top": (True, None), "ses_lane0000001": (True, "top")}.get(sid, (False, None))
+
+    def context(self, sid):  # no last turn's context read: ctx-cap passes
+        return None
 
     def role(self, sid):
         return {"top": "coordinator", "ses_lane0000001": "builder"}.get(sid)
