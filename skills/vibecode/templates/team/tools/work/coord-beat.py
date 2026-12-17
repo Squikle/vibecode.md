@@ -273,6 +273,9 @@ def scratch(tmp: str, now: float) -> tuple[Path, Path, Path, Path]:
         os.utime(f, (now / 1000 - 60 * (i + 1),) * 2)
     (work / "ci" / "00000002").mkdir()  # its gate cancelled after its older run's json
     (work / "ci" / "00000002" / "cancelled").write_text("by ses_a\n", encoding="utf-8")
+    (work / "ci" / "00000003").mkdir()  # cancelled, then run again: its json is the newer word
+    (work / "ci" / "00000003" / "cancelled").write_text("by ses_a\n", encoding="utf-8")
+    os.utime(work / "ci" / "00000003" / "cancelled", (now / 1000 - 3600,) * 2)
     f = work / "ci" / "00000001.only.json"
     f.write_text('{"verdict": "KNOWN-RED"}', encoding="utf-8")
     os.utime(f, (now / 1000 - 600,) * 2)
@@ -333,6 +336,7 @@ def selftest() -> int:
             "newest five gates": "gates (newest 5)" in flat and "00000003" in flat and "00000004" not in flat,
             "a running gate": "deadbeef RUNNING?" in flat,
             "a cancelled gate": "00000002 CANCELLED" in flat and "00000002 GREEN" not in flat,
+            "a run after its cancel": "00000003 GREEN" in flat and "00000003 CANCELLED" not in flat,
             "a new red named": "00000000 NEW-RED" in flat and "a.spec.ts" in flat,
             "full verdict over --only": "00000001 GREEN" in flat and "--only" not in flat,
             "locks": "e2e.lock RV16" in flat and "perf.lock LANE2" in flat and ".lock.d" not in flat,

@@ -92,6 +92,27 @@ class Cancel(Base):
                 self.assertEqual(sorted((p, p.stat().st_mtime) for p in self.out.rglob("*")), before)
                 (self.out / f"{SHA[:8]}.json").unlink(missing_ok=True)
 
+    def test_gate_cancel_of_a_live_only_run_beside_an_ended_whole_one(self):
+        """`gate.py cancel` kills the live `--only` gate; `status` shows its `CANCELLED` line over the whole run's
+        GREEN, exit 1."""
+        sha8 = SHA[:8]
+        (self.out / f"{sha8}.json").parent.mkdir(parents=True, exist_ok=True)
+        (self.out / f"{sha8}.json").write_text(json.dumps(
+            {"sha": SHA, "verdict": "GREEN", "seconds": 60, "parts": [], "skipped": [], "at": time.time()}),
+            encoding="utf-8")
+        self.live_gate(sha8 + ".only")
+        out = io.StringIO()
+        with redirect_stdout(out), mock.patch.object(core, "load", return_value=self.config), \
+                mock.patch.object(core, "git", return_value=SHA):
+            self.assertEqual(gate.main(["cancel", SHA]), 0)
+        self.assertEqual(self.killed, [OURS])
+        self.assertIn(f"GATE {sha8} CANCELLED: by ", out.getvalue())
+        self.assertTrue((self.out / (sha8 + ".only") / gate_ship.CANCELLED).is_file())
+        said, code = gate_ship.status(self.config, SHA)
+        self.assertTrue(said.startswith(f"GATE {sha8} CANCELLED: by "), said)
+        self.assertEqual(code, 1)
+        self.assertIn(f"GATE {sha8} GREEN", said)
+
     def test_a_json_newer_than_the_mark_wins(self):
         """A run after the cancel wrote its json: `cancelled` is quiet, `status` shows the run."""
         folder, path = self.out / SHA[:8], self.out / f"{SHA[:8]}.json"
