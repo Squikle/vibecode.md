@@ -285,6 +285,10 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 - **An external lane's ready-check passes a lone `FAIL gate`** (kit-sync-next4, gemini-gate-owed): `ext_lane.py`
   runs `flow.py ready-check` before any gate of the head, so its gate row (`NO GATE ON HEAD`) alone, at exit 1, is
   the gate the launcher runs next; any other failing row, or exit 2, still fails the lane.
+- **A role's kept actions are allowed outright** (kit-keep-allows): `roles.json` `agent.keep` only took its actions
+  out of `common_deny`, so a global agent of the same name that denies one still won, and an upgrade's `roles.py gen`
+  dropped any allow a project had added to its agent file. `roles.py` now writes one `allow` per kept action; where
+  the default is `ask`, those actions stop prompting. Test: `tools/work/tests/test_role_registry.py`.
 - **`session-audit.py` with a database it can't open falls back to the export** (kit-outside-check): a relative
   `XDG_DATA_HOME` (no file URI) stopped it with a `ValueError` traceback; it now refuses or exports as with no
   database.

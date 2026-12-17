@@ -12,6 +12,9 @@ permissions:
   - {action: "serena_*", resource: "*", effect: deny}  # lookups are git grep, tools/work/map.py and tools/kmap/kmap.py
   - {action: "generate_image", resource: "*", effect: deny}
   - {action: "generate_video", resource: "*", effect: deny}
+  - {action: "searxng_*", resource: "*", effect: allow}  # kept: allowed, so a global agent of the same name cannot deny it
+  - {action: "automation*", resource: "*", effect: allow}
+  - {action: "opencode_*", resource: "*", effect: allow}
   - {action: "websearch", resource: "*", effect: deny}  # outside facts come from a role with websearch
   - {action: "subagent", resource: "general", effect: deny}  # never `general`: each role has its own agent, with its permissions and budget
   - {action: "edit", resource: "*", effect: deny}  # the coordinator never touches code: docs, Markdown and .work only (a live run wrote the app)
