@@ -185,9 +185,12 @@ def check(backlog, log, ledger):
     b = Backlog(backlog)
     ids, reds = b.ids(), []
     # The owner's ask sat under a later tier's rows and the builder built those first (trial split-2-c).
+    # A row the owner's word placed (stamped) is out of the tier rule both ways: their word beats the tiers.
     tier = tiers(b.lines[:b.start])
-    for i, r in enumerate(ids):
-        if r in tier and (later := next((x for x in ids[:i] if x in tier and tier[x][0] > tier[r][0]), None)):
+    stamped = {r for r, x in zip(ids, b.rows) if r and STAMP.search(b.status(x))}
+    ranked = [r if r not in stamped else "" for r in ids]
+    for i, r in enumerate(ranked):
+        if r in tier and (later := next((x for x in ranked[:i] if x in tier and tier[x][0] > tier[r][0]), None)):
             reds.append(f"`{r}` ({tier[r][1]}) is under `{later}` ({tier[later][1]}): the table goes tier by tier")
     for r in sorted({r for r in ids if r and ids.count(r) > 1}):
         reds.append(f"`{r}` is in the table {ids.count(r)} times")
@@ -201,7 +204,6 @@ def check(backlog, log, ledger):
             if r:
                 newest[r] = kv.get("move", "")
     pos = {r: i for i, r in enumerate(ids) if r}
-    stamped = {r for r, x in zip(ids, b.rows) if r and STAMP.search(b.status(x))}
     for r in sorted(stamped - set(newest)):
         reds.append(f"`{r}` is stamped by the owner but no WORD line names it")
     for r, move in sorted(newest.items()):

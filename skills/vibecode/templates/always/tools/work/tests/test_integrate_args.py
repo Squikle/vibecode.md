@@ -265,6 +265,8 @@ class Refusals(unittest.TestCase):
         ("no test", None, {"src/app.py": "x = 1\n"}, REPORT, (), 1, "NO TEST: src/app.py changed and no test did"),
         ("no test, said why", None, {"src/app.py": "x = 1\n"}, REPORT + "\n## No test\n\nA constant's value only.\n",
          (), 0, "Merge lane/x"),
+        ("no test, an empty part", None, {"src/app.py": "x = 1\n"}, REPORT + "\n## No test\n\n## Next\n\nShip.\n", (), 1,
+         "NO TEST: src/app.py changed and no test did"),
         ("code with its test", None, {"src/app.js": "//\n", "tests/helpers.js": "//\n"}, REPORT, (), 0, "Merge lane/x"),
         ("risky, asked", reviewed("risky"), {"docs/specs/x1.md": "# x1\nReview: yes\n"}, REPORT, (), 1,
          "its spec says `Review: yes`"),

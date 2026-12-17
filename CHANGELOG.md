@@ -21,12 +21,14 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   `tests/`, `__tests__/`, `e2e/` or `spec/` folder did, unless the report's `## No test` says why. `AGENTS.md`: a
   project's tests from before the kit keep their names and asserts too. Why: two trial builders changed code with no
   test and lost the hidden test-first check; a third folded a pre-kit test away. No tag before had a test-first check.
+  A `## No test` part followed straight by the next heading gives no reason and still stops.
 - **`order.py check` reds a row under a later tier's rows**: it reads the `**Tiers**` bullets above BACKLOG's table
   (`- **Tier <n>, ...:**` or `- **After ...:**`, each naming its rows in backticks). The solo builder's command builds
   the owner's ask in its session first, then the table top-down; HANDOVER section 2 says so, and that a parked batch
   (its third `CHANGES NEEDED`) is left alone while the next row branches from `main`. Why: a trial's product lead put
   the owner's ask under tier 3's rows, the builder built those first, and the next lane was cut from the parked
-  batch. No tag before (v3.0.0-beta.1 to beta.19) read the tiers or named a parked batch.
+  batch. No tag before (v3.0.0-beta.1 to beta.19) read the tiers or named a parked batch. A row the owner's word
+  placed (`order.py word`, stamped) is out of the tier rule both ways: their word beats the tiers.
 - **`trial.py` counts an ask merged only on its own batch** (`trial_report.asked`): a spec newly in
   `docs/specs/done/` counts when a commit straight on `main` wrote or changed it after the ask was sent; a project
   with no done specs counts any merge, as before. Why: a trial reported 4/4 asks merged while `main` held 3/4, two
