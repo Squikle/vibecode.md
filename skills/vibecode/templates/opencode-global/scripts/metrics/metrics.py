@@ -29,8 +29,8 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 HOME = Path.home()
-XDG = Path(os.environ.get("XDG_DATA_HOME") or "")  # a relative one is invalid (XDG spec): the default
-XDG = XDG if XDG.is_absolute() else HOME / ".local" / "share"
+XDG = Path(os.environ.get("XDG_DATA_HOME") or "")  # relative: invalid (XDG spec); `/x`: absolute to Node
+XDG = XDG if XDG.root else HOME / ".local" / "share"
 HOST = socket.gethostname().split(".")[0].lower() or "host"
 HOUR, WEEK, M = 3600 * 1000, 7 * 86400, 1e6
 FIRST_DAYS = 14  # how far back the first run reads the database

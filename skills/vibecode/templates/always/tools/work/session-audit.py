@@ -41,8 +41,8 @@ WIDE_GREP = re.compile(r"\bgrep\b[^|;]*-a\s*[2-9]\d|select-string[^|;]*-context\
 # A review pack (`.work/<id>/pack*.md`) is meant to be read whole, once (reviewer-brief): it still counts in the
 # totals, but is never a "big read".
 PACK = re.compile(r"(^|[\\/\s])pack[^\\/\s]*\.md\b", re.I)
-XDG = pathlib.Path(os.environ.get("XDG_DATA_HOME") or "")  # a relative one is invalid (XDG spec): the default
-DB = (XDG if XDG.is_absolute() else pathlib.Path.home() / ".local/share") / "opencode/opencode.db"
+XDG = pathlib.Path(os.environ.get("XDG_DATA_HOME") or "")  # relative: invalid (XDG spec); `/x`: absolute to Node
+DB = (XDG if XDG.root else pathlib.Path.home() / ".local/share") / "opencode/opencode.db"
 
 
 def kind(tool, inp):
