@@ -533,7 +533,7 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
     to see the plan and `sync --apply` to make it. Copy `tools/work/tests/test_map.py`.
 14. Merge the kmap, map, jobs and vault lines of `docs/workflow/tools.md`.
 15. Take `tools/ci/gate.py` and every `tools/ci` file it imports together: `gate_base.py`, `gate_cache.py`,
-    `gate_core.py`, `gate_history.py`, `gate_hold.py`, `gate_line.py`, `gate_part.py`, `gate_pick.py`, `gate_reds.py`,
+    `gate_cancel.py`, `gate_core.py`, `gate_history.py`, `gate_hold.py`, `gate_line.py`, `gate_part.py`, `gate_pick.py`, `gate_reds.py`,
     `gate_ship.py`, `gate_slots.py`, `hosts.py`, `shares.py`, `skips.py`, `lock.py` and `autodeploy.py` (one missing
     fails `gate.py` with `ImportError`), and `tools/ci/blind-ok.json` (`skips.py` reads it). Copy the new tools
     `tools/ci/gate_flow.py`, `nightly.py` and `push_lts.py`, and each new `tools/ci/tests/test_*.py`. Merge
