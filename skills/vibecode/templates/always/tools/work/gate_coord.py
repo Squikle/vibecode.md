@@ -4,17 +4,20 @@ it sat there (a project's coordinator, 2026-12):
 - `spawn-line`: a follow-up by `sessionID` names the context it reuses on a line `reuse: <context>`; a fresh spawn
   says why it needs none on a line `fresh: <why>`. Unrelated jobs had chained on one warm builder.
 - `start-read`: no spawn until `docs/workflow/coordinator.md` was read since the session's last compaction (or its
-  start, with none): a coordinator ran on its summary alone and skipped its briefs. Only a read-tool read of its own
-  checkout's copy counts: another worktree's brief can be older or newer than the one it runs by.
+  start, with none): a coordinator ran on its summary alone and skipped its briefs. Only read-tool reads of its own
+  checkout's copy count, and only once they cover every line of it: another worktree's brief can be older or newer
+  than the one it runs by, and a read of line 1 alone passed.
 """
 import json
 import os
+import pathlib
 import posixpath
 import re
 
 LINE = re.compile(r"(?mi)^[ \t]*((reuse|fresh):[ \t]*\S.*?)[ \t]*\r?$")
 BRIEF = "docs/workflow/coordinator.md"
 RULE = 'docs/workflow/coordinator-core.md, "Spawns"'
+READ_LIMIT = 2000  # lines: the read tool's default `limit` (opencode), a read with no `limit` covers this many
 
 
 def spawn_line(c, seen):
@@ -47,31 +50,46 @@ def real(path, cwd):
     return where(os.path.realpath(where(path, cwd)), "/")
 
 
-def is_read(part, own, cwd):
-    """Whether this tool part is a completed read-tool read of the brief at `own` (`real`'s form), a relative path
-    read from `cwd`. A shell read never counts: a silent one (`head -n 0`) proves nothing."""
+def read_span(part, own, cwd):
+    """The lines (first, last) this tool part read of the brief at `own` (`real`'s form; a relative path read from
+    `cwd`), or None: not a completed read-tool read of it. A shell read never counts: a silent one (`head -n 0`)
+    proves nothing. `offset` is the first line (1-based; 0 or none: line 1), `limit` the count (none: READ_LIMIT)."""
     st = part.get("state") or {}
     inp = st.get("input") if isinstance(st.get("input"), dict) else {}
-    return (st.get("status") == "completed" and (part.get("name") or part.get("tool")) == "read"
-            and real(inp.get("path") or inp.get("filePath") or "", cwd) == own)
+    if not (st.get("status") == "completed" and (part.get("name") or part.get("tool")) == "read"
+            and real(inp.get("path") or inp.get("filePath") or "", cwd) == own):
+        return None
+    first = max(1, int(inp.get("offset") or 1))
+    return first, first + int(READ_LIMIT if inp.get("limit") is None else inp["limit"]) - 1
 
 
-def brief_read(db, sid, root):
-    """[since, at]: the session's last compaction (ms; 0: none) and its newest read of `root`'s BRIEF at or after it
-    (None); a relative path reads from the session's folder (`session_v2.directory`; none: `root`)."""
+def lines_of(root):
+    """How many lines `root`'s BRIEF has now: the span its reads must cover."""
+    return len((pathlib.Path(root) / BRIEF).read_text(encoding="utf-8", errors="replace").splitlines())
+
+
+def brief_read(db, sid, root, total=None):
+    """[since, at, read, total]: the session's last compaction (ms; 0: none), the newest read of `root`'s BRIEF at or
+    after it once its reads since then cover all `total` lines (None: not yet), how many lines they cover and `total`
+    (None: counted now); a relative path reads from the session's folder (`session_v2.directory`; none: `root`)."""
     row = db.execute("select directory from session_v2 where id = ?", (sid,)).fetchone()
     cwd, own = (row[0] if row and row[0] else root), real(f"{root}/{BRIEF}", "/")
     since = db.execute("select max(time_created) from session_message where session_id = ? and type = 'compaction'",
                        (sid,)).fetchone()[0] or 0
-    at = None
+    total = lines_of(root) if total is None else total
+    at, seen, last = None, set(), None
     for t, data in db.execute("select time_created, data from session_part where session_id = ? and type = 'tool' and"
                               " time_created >= ? and data like '%coordinator.md%'", (sid, since)):
         try:
-            if is_read(json.loads(data), own, cwd):
-                at = max(at or 0, t)
-        except (ValueError, AttributeError):
+            span = read_span(json.loads(data), own, cwd)
+        except (ValueError, AttributeError, TypeError):
             continue
-    return [since, at]
+        if span:
+            seen.update(range(span[0], min(span[1], total) + 1))
+            last = max(last or 0, t)
+    if len(seen) >= total and last is not None:
+        at = last
+    return [since, at, len(seen), total]
 
 
 def start_read(got, seen):
@@ -81,7 +99,11 @@ def start_read(got, seen):
     seen["brief"] = got
     if got[1] is not None:
         return None
-    return (f"no read of {BRIEF} since its {'last compaction' if got[0] else 'start'} ({RULE})",
+    when = "last compaction" if got[0] else "start"
+    if got[2:] and got[2]:
+        return (f"only {got[2]} of the {got[3]} lines of {BRIEF} read since its {when} ({RULE})",
+                f"read {BRIEF} whole with the read tool (no offset or limit) and the start reads it names, then spawn")
+    return (f"no read of {BRIEF} since its {when} ({RULE})",
             f"read {BRIEF} with the read tool and the start reads it names again, then spawn")
 
 

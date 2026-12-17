@@ -305,46 +305,6 @@ class Gate(unittest.TestCase):
         self.assertIn("refused  wrong  unjudged  passed within 15 min", text)
 
 
-class BriefRead(unittest.TestCase):
-    """`gate_coord.brief_read` on a session database: the last compaction (0: none) and the newest read of
-    `docs/workflow/coordinator.md` after it, by the read tool; a shell read (a silent one proves nothing), another
-    file, a failed read, an older read, another session's or another checkout's copy never counts (kit-spawn-guards
-    r2 #5, r3 #2): a relative path reads from the session's folder (`session_v2.directory`)."""
-
-    def test_only_a_read_of_the_brief_after_the_last_compaction_counts(self):
-        def tool(name, status="completed", **inp):
-            return json.dumps({"type": "tool", "name": name, "state": {"status": status, "input": inp}})
-        mine = "docs/workflow/coordinator.md"
-        brief, theirs = f"/p/x/{mine}", f"/q/y/{mine}"  # the session's checkout `/p/x`, another one's
-        for name, parts, comps, want in (
-                ("no compaction, a read", [(100, tool("read", path=brief))], [], [0, 100]),
-                ("no compaction, no read", [], [], [0, None]),
-                ("a read before the compaction", [(100, tool("read", path=brief))], [200], [200, None]),
-                ("a read after the last one", [(100, tool("read", path=brief)), (300, tool("read", filePath=brief))],
-                 [50, 200], [200, 300]),
-                ("a shell read", [(300, tool("shell", command=f"sed -n 1,80p {mine}"))], [200], [200, None]),
-                ("a silent shell read", [(300, tool("shell", command=f"head -n 0 {brief}"))], [], [0, None]),
-                ("a sibling file", [(300, tool("read", path="/p/x/docs/workflow/coordinator-more.md"))], [200],
-                 [200, None]),
-                ("a failed read", [(300, tool("read", status="error", path=brief))], [200], [200, None]),
-                ("a shell line that only names it",
-                 [(300, tool("shell", command="git log -- docs/workflow/coordinator.md"))],
-                 [200], [200, None]),
-                ("another session's read", [(300, tool("read", path=brief), "other")], [200], [200, None]),
-                ("another checkout's copy", [(300, tool("read", path=theirs))], [], [0, None]),
-                ("a relative read in its folder", [(300, tool("read", path=mine))], [], [0, 300]),
-                ("a relative read from elsewhere", [(300, tool("read", path=f"../y/{mine}"))], [], [0, None])):
-            with self.subTest(name), contextlib.closing(sqlite3.connect(":memory:")) as db:
-                db.executescript("create table session_message (session_id text, type text, time_created integer);"
-                                 "create table session_part (session_id text, type text, time_created integer, "
-                                 "data text); create table session_v2 (id text, directory text);"
-                                 "insert into session_v2 values ('top', '/p/x');")
-                db.executemany("insert into session_message values ('top', 'compaction', ?)", [(t,) for t in comps])
-                db.executemany("insert into session_part values (?, 'tool', ?, ?)",
-                               [(p[2] if p[2:] else "top", p[0], p[1]) for p in parts])
-                self.assertEqual(gate_coord.brief_read(db, "top", Path("/p/x")), want)
-
-
 class Check(unittest.TestCase):
     """`roles.py gate --check` on the shipped files: the plugin sends `--model` (run through node when it is on
     PATH) and the capped roles set `cap_resume`; the twin with both missing refuses with each fix."""

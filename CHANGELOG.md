@@ -20,8 +20,8 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   live in `tools/work/coord_denies.py`, the kit's code, so an upgrade brings them; a project's own send clients go in
   `roles.json` `coordinator.agent.outward_deny`, its own sends in `outward_allow`. The
   spawn gate refuses the coordinator's follow-up with no `reuse:` line and its fresh spawn with no `fresh:` line
-  (`spawn-line`), and any spawn before a read of `docs/workflow/coordinator.md` since its last compaction
-  (`start-read`; `tools/work/gate_coord.py`). `roles.py set` refuses a `#variant` in `model` or `alt.<name>`.
+  (`spawn-line`), and any spawn before read-tool reads covering every line of `docs/workflow/coordinator.md`
+  since its last compaction (`start-read`; `tools/work/gate_coord.py`): a read of line 1 alone is refused. `roles.py set` refuses a `#variant` in `model` or `alt.<name>`.
   Every stock prompt the coordinator sends carries its line: `docs/PROMPTS.md`'s executor, reviewer, integrator,
   architect and librarian (`fresh:`), the resume words and a new coordinator's adopt message (`reuse:`,
   `coordinator-ops.md`, `coordinator-more.md`), and `flow.py prompt`'s `flow-templates/`;
