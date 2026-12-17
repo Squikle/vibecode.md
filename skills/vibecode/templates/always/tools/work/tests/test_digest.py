@@ -32,7 +32,7 @@ PARTS = [  # (session, at, tool part)
     ("s1", T0 + 2 * HOUR, shell("rg nothing", 1)),                                  # a search's 1: no failure
     ("s1", T0 + 125 * 60_000, shell("git grep x -A 1", 128, "fatal: unable to resolve revision: -A")),  # a nav miss
     ("s2", T1 + HOUR // 2, {"tool": "read", "state": {"status": "completed", "input": {}}}),  # the child, last seen
-    ("s1", T1 + HOUR, shell("python3 -I tools/work/lk.py look x")),
+    ("s1", T1 + HOUR, shell("python3 -I tools/ci/gate.py run x")),
     ("s1", T1 + 90 * 60_000, shell("cat a.md", 1, "cat: a.md: No such file or directory")),
     ("s1", T1 + 91 * 60_000, {"tool": "read", "state": {"status": "completed", "input": {"path": "a"}}}),
     ("s1", T1 + 92 * 60_000, {"tool": "read", "state": {"status": "completed", "input": {"path": "a", "offset": 9}}}),
@@ -73,7 +73,14 @@ ROWS = [  # (section, row, a cell per window)
     ("builders", "findings blocker-major-minor-nit (opencode)", ["0-0-0-0", "0-1-0-1"]),
     ("mistakes", "mistake lines added/day", [0.0, 3.0]),
     ("mistakes", "by file", ["-", "coordinator 2, lane 1"]),
-    ("throughput", "idle min per lane (lanes)", ["0 (1)", "58 (1)"]),     # 30 + 28 min; the 23 h gap is no idling
+    ("spend", "$ by role (top 3)", ["builder 100%"] * 2),
+    ("output", "lines merged/day (code + tests)", [0.0, 3.0]),            # `docs/` left out
+    ("output", "$ / 100 lines", ["-", 133.33]),
+    ("per agent-hour", "merges / agent-hour", ["-", 20.0]),               # 3 steps 60 s apart: 180 s; 28-30 min gaps wait
+    ("per agent-hour", "$ / agent-hour", ["-", 80.0]),
+    ("per agent-hour", "merges / agent-hour at WAIT_S 30 / 90 / 300 / 600 s", ["- / - / 0.0 / 0.0", "- / 20.0 / 20.0 / 20.0"]),
+    ("reviews", "top tags (blocker + major)", ["-", "no-test 1"]),
+    ("throughput", "idle min: all / after a gate call (lanes, batches)", ["0 / 0 (1, 0)", "58 / 30 (1, 1)"]),  # 30 after `gate.py`
     ("throughput", "first commit -> merge, median h (n)", ["- (0)", "1.0 (1)"]),
 ]
 
@@ -85,14 +92,14 @@ def build_db(path, folder):
                      "create table session_message (id text, session_id text, type text, seq integer,"
                      " time_created integer, data text);"
                      "create table session_part (message_id text, session_id text, ordinal integer, type text,"
-                     " time_created integer, data text);")
+                     " time_created integer, data text, time_updated integer);")
     db.execute("insert into session_v2 values ('s1', null, 'builder', 'lane b1', ?, ?, ?, ?, 6)",
                (folder, T0, T2 - HOUR, json.dumps(MODEL)))
     for n, (at, kind, usd, inp, read) in enumerate(REQUESTS):
         data = {"model": MODEL, "cost": usd, "tokens": {"input": inp, "output": 10, "cache": {"read": read, "write": 0}}}
         db.execute("insert into session_message values (?, 's1', ?, ?, ?, ?)", (f"m{n}", kind, n, at, json.dumps(data)))
     for n, (sid, at, part) in enumerate(PARTS):
-        db.execute("insert into session_part values (?, ?, ?, 'tool', ?, ?)", (f"p{n}", sid, n, at, json.dumps(part)))
+        db.execute("insert into session_part values (?, ?, ?, 'tool', ?, ?, ?)", (f"p{n}", sid, n, at, json.dumps(part), at))
     db.commit()
     db.close()
 
@@ -134,7 +141,7 @@ def build_work(work):
     put(work / "b2" / "builder.json", '{"provider": "agy", "model": "gemini-4-carbon-high"}')  # ext_lane.py's tag
     put(work / "b2" / "gate-1.log", "GATE cccc3333 NEW-RED\n")
     put(work / "b2" / "gate-2.log", "GATE dddd4444 GREEN\n")
-    put(work / "b2" / "review.md", "READY TO MERGE b2\n\n1. **major** z\n", T1 + 5 * HOUR)
+    put(work / "b2" / "review.md", "READY TO MERGE b2\n\n1. **major [no-test]** z\n", T1 + 5 * HOUR)
 
 
 class Digest(unittest.TestCase):
@@ -161,7 +168,7 @@ class Digest(unittest.TestCase):
         self.assertEqual(text.count("## "), len(digest.SECTIONS))
         self.assertEqual(text.count("\ncaveat: "), len(digest.SECTIONS))
         self.assertIn("| | before | after |", text)
-        self.assertLessEqual(sum(line.startswith("|") for line in text.splitlines()), 60)
+        self.assertLessEqual(sum(line.startswith("|") for line in text.splitlines()), 81)  # the per agent-hour section adds 13
         self.assertIn("|\n\ncaveat: ", text)
         self.assertNotIn("caveat:", text.split("\n## Spend")[0])
 
@@ -179,6 +186,29 @@ class Digest(unittest.TestCase):
         for since, given in [("24", ""), ("24h", "2026-12-02,2026-12-01")]:
             with self.subTest(since=since, given=given), self.assertRaisesRegex(SystemExit, "digest: "):
                 digest.windows(since, "3d", given, T2, None)
+
+    def test_the_default_windows_are_the_last_busy_days_and_none_stops(self):
+        day3 = T2 + 24 * HOUR
+        stamps = [T0 + HOUR, T0 + 2 * HOUR, T1 + HOUR, T2 + HOUR, T2 + 2 * HOUR, T2 + 3 * HOUR]
+        for least, count, want in [(2, 4, [("2026-12-01", T0, T1), ("2026-12-03 (so far)", T2, day3)]),
+                                   (2, 1, [("2026-12-03 (so far)", T2, day3)]), (3, 4, [("2026-12-03 (so far)", T2, day3)])]:
+            with self.subTest(least=least, count=count):
+                self.assertEqual(digest.windows(None, None, "", T2 + 4 * HOUR, None, stamps, least, count), want)
+        with self.assertRaises(SystemExit):
+            digest.windows(None, None, "", T2 + 4 * HOUR, None, stamps, 4, 4)
+        self.assertEqual(digest.windows("12h", None, "", T2, None, stamps)[0][0], "3d before")  # one span: the other's default
+
+    def test_agent_hours_count_steps_and_short_gaps_never_a_wait_on_a_child(self):
+        ss = {"p": {"role": "coordinator"}, "c": {"role": "helper"}}
+        parts = [("p", T0, T0 + 60_000), ("c", T0 + 60_000, T0 + 30 * 60_000),   # the child's one long call: a wait
+                 ("c", T0 + 31 * 60_000, T0 + 32 * 60_000), ("p", T0 + 32 * 60_000 + 30_000, T0 + 33 * 60_000),
+                 ("x", T0, T1)]                                                     # a session not counted
+        for wait_s, call_s, want in [(90, None, {"coordinator": 1.5, "helper": 2}),   # the child's 1 min gap + 1 min step
+                                     (90, 3600, {"coordinator": 1.5, "helper": 29 + 2}),
+                                     (3600, None, {"coordinator": 33, "helper": 31})]:  # 31.5 min under WAIT_S: counted
+            with self.subTest(wait_s=wait_s, call_s=call_s):
+                got = digest.ddays.agent_hours(parts, ss, WINS, wait_s, call_s)[0]
+                self.assertEqual({k: round(v * 60, 2) for k, v in got.items()}, want)
 
 
 if __name__ == "__main__":

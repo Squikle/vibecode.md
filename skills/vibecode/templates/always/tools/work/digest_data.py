@@ -36,9 +36,9 @@ FAIL_KINDS = [  # mine.py `err_class`, in its order: the first that matches name
     ("timeout", r"timed? ?out"),
 ]
 IDLE_MIN, GAP_H, COLD_MIN = 10, 6, 60  # a lane's quiet gap counts from 10 min, up to 6 h; a cold resume from 60 min
-SEVERITY = ("blocker", "major", "minor", "nit")
 FINDING = re.compile(r"^\d+\.\s+[*\[(]*(blocker|major|minor|nit)\b", re.M | re.I)
-MISTAKES = re.compile(r"(^|/)docs/workflow/[\w-]+-mistakes\.md$")
+TAG = re.compile(r"^\d+\.\s+[*\[(]*(?:blocker|major)\b\W*\[([\w-]+)\]", re.M | re.I)  # `**major [no-test]**`, `**major `[smell]`**`
+GATE_CALL = re.compile(r"\bgate\.py\b")
 
 
 def git(repo, *args):
@@ -90,11 +90,17 @@ def spend(db, ss, wins, prices):
         if top[i] is None or c > top[i][0]:
             top[i] = (c, ss[sid]["role"])
     costliest = [f"${m[0][1]:.0f} {ss[m[0][0]]['role']}" if (m := c.most_common(1)) else "-" for c in by_sess]
+    roles = [collections.Counter() for _ in wins]
+    for r, c in zip(roles, by_sess):
+        for sid, u in c.items():
+            r[ss[sid]["role"]] += u
     return {"usd": usd, "rows": [("$/day", per_day(usd, wins, 0)), ("$/step", [round(u / max(s, 1), 3) for u, s in zip(usd, steps)]),
                      ("context/step (k)", [round(c / max(s, 1) / 1000) for c, s in zip(ctx, steps)]),
                      ("compactions/day", per_day(comp, wins)),
                      ("costliest step (context)", [f"{x[0] // 1000}k {x[1]}" if x else "-" for x in top]),
-                     ("costliest session", costliest)],
+                     ("costliest session", costliest),
+                     ("$ by role (top 3)", [", ".join(f"{k} {share(v, sum(r.values()))}" for k, v in r.most_common(3)) or "-"
+                                            for r in roles])],
             "caveat": "$ at the database's cost, else list prices (role_data.request_of); context = input + cache read + write"}
 
 
@@ -111,23 +117,30 @@ def merges(repo, since_ms):
 
 
 def output(repo, wins, mlist, usd):
-    added, sha = collections.Counter(), None
+    """The rows, and `made` (merges and lines merged per window) for the per agent-hour section."""
+    added, lines, sha = collections.Counter(), collections.Counter(), None
     for line in git(repo, "log", "--first-parent", "--merges", "--diff-merges=first-parent", "--numstat", "--format=@%H",
                     f"--since={wins[0][1] // 1000}", "main", "--", *CODE).splitlines():
         if line.startswith("@"):
             sha = line[1:]
-        elif (cols := line.split("\t"))[0].isdigit():
+        elif (cols := line.split("\t"))[0].isdigit() and len(cols) == 3:
             added[sha] += int(cols[0])
+            lines[sha] += int(cols[0]) + int(cols[1])
     remote = git(repo, "rev-list", "--first-parent", f"--since={wins[0][1] // 1000}", "origin/main")
     pushed = set(remote.split())
     per = [[m for m in mlist if slot(m[1], wins) == i] for i in range(len(wins))]
+    merged = [sum(lines[m[0]] for m in p) for p in per]
     return {"rows": [("merges/day (n)", [f"{len(p) / days(w):.1f} ({len(p)})" for p, w in zip(per, wins)]),
                      ("$/merge", [round(u / len(p)) if p else "-" for u, p in zip(usd, per)]),
                      ("median code lines/merge", [med([added[m[0]] for m in p]) for p in per]),
+                     ("lines merged/day (code + tests)", per_day(merged, wins)),
+                     ("$ / 100 lines", [round(100 * u / n, 2) if n else "-" for u, n in zip(usd, merged)]),
                      ("merges pushed", [f"{sum(m[0] in pushed for m in p)}/{len(p)}" if remote else "no origin/main"
                                         for p in per])],
-            "caveat": "branch merges on main's first parent; code lines added outside `docs/`; pushed = on the local "
-                      "`origin/main` (as of the last fetch)"}
+            "made": {"merges": [len(p) for p in per], "lines": merged},
+            "caveat": "branch merges on main's first parent; code lines added outside `docs/`; lines merged = added + "
+                      "deleted outside `docs/`; pushed = on the local `origin/main` (as of the last fetch); a busy day's "
+                      "column runs local midnight to midnight: work after midnight is the next day's"}
 
 
 def out_text(state):
@@ -211,14 +224,20 @@ def spawns(db, tally, resumes, wins):
 
 
 def results(work, wins):
-    """[(window, result)] of each gate run (`<work>/ci/<run>/result.json`), placed by its file's mtime."""
-    out = []
-    for f in sorted((pathlib.Path(work) / "ci").glob("*/result.json")):
+    """[(window, result)] of each gate run, placed by its `at`, else its file's mtime: a flat `<work>/ci/<run>.json`
+    (one with no `sha` is no run; it outlives a swept run folder), then a run folder's `result.json`; the same `sha`
+    and `at` count once."""
+    ci, out, seen = pathlib.Path(work) / "ci", [], set()
+    for f in sorted(ci.glob("*.json")) + sorted(ci.glob("*/result.json")):
         try:
             r = json.loads(f.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
-        if isinstance(r, dict) and (i := slot(int(f.stat().st_mtime * 1000), wins)) is not None:
+        if not isinstance(r, dict) or f.parent == ci and not r.get("sha") or (key := (r.get("sha") or f.parent.name,
+                                                                                    r.get("at"))) in seen:
+            continue
+        seen.add(key)
+        if (i := slot(int((r.get("at") or f.stat().st_mtime) * 1000), wins)) is not None:
             out.append((i, r))
     return out
 
@@ -255,11 +274,12 @@ def gates(repo, work, wins, mlist):
                      ("flake list (known-reds `flake`)", [flake_list(repo, w[2]) for w in wins]),
                      ("slowest parts (median min)", slow),
                      ("flakiest tests (new flaky)", [", ".join(f"{k} x{v}" for k, v in f.most_common(5)) or "-" for f in flaky])],
-            "caveat": "a run is placed by its result.json's mtime; per-test times are not recorded, so slowest names parts"}
+            "caveat": "a run is placed by its result's `at`, else its file's mtime; per-test times are not recorded, so slowest names parts"}
 
 
 def reviews(work, wins):
     verdict, found, batches = [collections.Counter() for _ in wins], [0] * len(wins), [set() for _ in wins]
+    tags = [collections.Counter() for _ in wins]
     for f in sorted(pathlib.Path(work).glob("*/review*.md")):
         if (i := slot(int(f.stat().st_mtime * 1000), wins)) is None:
             continue
@@ -267,103 +287,45 @@ def reviews(work, wins):
         head = text[:300]
         verdict[i]["CHANGES" if "CHANGES" in head else "pass" if re.search(r"GREEN|READY", head) else "other"] += 1
         found[i] += len(FINDING.findall(text))
+        tags[i].update(TAG.findall(text))
         batches[i].add(f.parent.name)
     return {"rows": [("reviews/day", per_day([sum(v.values()) for v in verdict], wins)),
                      ("CHANGES share (of reviews with a verdict)", [share(v["CHANGES"], v["CHANGES"] + v["pass"]) for v in verdict]),
-                     ("findings per batch", [round(n / len(b), 1) if b else "-" for n, b in zip(found, batches)])],
+                     ("findings per batch", [round(n / len(b), 1) if b else "-" for n, b in zip(found, batches)]),
+                     ("top tags (blocker + major)", [", ".join(f"{t} {n}" for t, n in c.most_common(3)) or "-" for c in tags])],
             "caveat": "a review (`.work/<id>/review*.md`) is placed by its mtime; pass = GREEN or READY; findings = numbered "
-                      "lines that open with a severity (blocker, major, minor, nit)"}
+                      "lines that open with a severity (blocker, major, minor, nit); tags = a blocker's or major's cause "
+                      "tag (`reviewer-brief.md`)"}
 
 
-def built_by(folder):
-    """A batch's builder provider: `ext_lane.py` tags its batches in `builder.json`; a batch with none was built by an
-    OpenCode lane."""
-    try:
-        return json.loads((folder / "builder.json").read_text(encoding="utf-8")).get("provider") or "opencode"
-    except (OSError, ValueError, AttributeError):
-        return "opencode"
-
-
-def rounds(folder):
-    """(review rounds until the first pass or None, findings Counter by severity): `review.md`, `review-2.md`, ..."""
-    files = sorted(folder.glob("review*.md"), key=lambda f: int(m[1]) if (m := re.search(r"-(\d+)$", f.stem)) else 1)
-    sev, n = collections.Counter(), 0
-    for n, f in enumerate(files, 1):
-        text = f.read_text(encoding="utf-8", errors="replace")
-        sev.update(s.lower() for s in FINDING.findall(text))
-        head = text.split("\n", 1)[0]
-        if "CHANGES" not in head and re.search(r"GREEN|READY", head):
-            return n, sev
-    return None, sev
-
-
-def builders(work, wins):
-    """Batches by their builder's provider, side by side: a batch is placed by its first review's mtime."""
-    work = pathlib.Path(work)
-    folders = sorted(d for d in work.iterdir() if d.is_dir() and d.name != "ci") if work.is_dir() else []
-    provs = sorted({built_by(d) for d in folders} | {"opencode"})
-    cells = [{p: {"n": 0, "rounds": [], "sev": collections.Counter(), "gates": 0, "reds": 0} for p in provs}
-             for _ in wins]
-    for folder in folders:
-        first = sorted(folder.glob("review*.md"))
-        if not first or (i := slot(int(first[0].stat().st_mtime * 1000), wins)) is None:
-            continue
-        c = cells[i][built_by(folder)]
-        n, sev = rounds(folder)
-        c["n"] += 1
-        c["sev"] += sev
-        c["rounds"] += [n] if n else []
-        for log in folder.glob("gate-*.log"):
-            lines = log.read_text(encoding="utf-8", errors="replace").split()
-            c["gates"] += 1
-            c["reds"] += "GREEN" not in lines[-1:]
-
-    def row(f):
-        return [" / ".join(str(f(w[p])) for p in provs) for w in cells]
-    name = " / ".join(provs)
-    return {"rows": [(f"batches built ({name})", row(lambda c: c["n"])),
-                     (f"review rounds to approval, median ({name})", row(lambda c: med(c["rounds"]))),
-                     (f"gate reds per batch ({name})", row(lambda c: round(c["reds"] / c["n"], 1) if c["gates"] else "-"))]
-            + [(f"findings {'-'.join(SEVERITY)} ({p})", ["-".join(str(w[p]["sev"][s]) for s in SEVERITY) for w in cells])
-               for p in provs],
-            "caveat": "builder = `.work/<id>/builder.json`'s provider (`ext_lane.py`), else opencode; a batch is placed by "
-                      "its first review's mtime; gate reds = its `gate-<n>.log` files (`ext_lane.py`) whose last word is "
-                      "not GREEN, `-` where none was written"}
-
-
-def mistakes(repo, wins):
-    """Lines added to `docs/workflow/*-mistakes.md` on `main`: each a rule a session learned the hard way."""
-    added, by_file, at = [0] * len(wins), [collections.Counter() for _ in wins], None
-    for line in git(repo, "log", "main", "--numstat", "--format=@%ct", f"--since={wins[0][1] // 1000}",
-                    "--", "docs/workflow").splitlines():
-        if line.startswith("@"):
-            at = int(line[1:]) * 1000
-        elif len(cols := line.split("\t")) == 3 and cols[0].isdigit() and MISTAKES.search(cols[2]):
-            if (i := slot(at, wins)) is not None:
-                added[i] += int(cols[0])
-                by_file[i][cols[2].rsplit("/", 1)[-1].removesuffix("-mistakes.md")] += int(cols[0])
-    return {"rows": [("mistake lines added/day", per_day(added, wins)),
-                     ("by file", [", ".join(f"{k} {v}" for k, v in c.most_common(3)) or "-" for c in by_file])],
-            "caveat": "lines added to `docs/workflow/*-mistakes.md` by commits on main (a reworded line counts too)"}
+def gate_call(kind, data):
+    """A tool part whose command holds `gate.py`."""
+    return kind == "tool" and bool(GATE_CALL.search(((json.loads(data).get("state") or {}).get("input") or {})
+                                                    .get("command") or ""))
 
 
 def throughput(db, ss, wins, mlist, repo):
-    idle, lanes = [0.0] * len(wins), [set() for _ in wins]
+    idle, gated, lanes = [0.0] * len(wins), [0.0] * len(wins), [set() for _ in wins]
     for sid in (sid for sid, s in ss.items() if s["role"] == "builder"):
-        ts = [r[0] for r in db.execute("select time_created from session_part where session_id = ? and time_created >= ?"
-                                       " order by time_created", (sid, wins[0][1]))]
-        for t in ts:
+        parts = db.execute("select time_created, type, data from session_part where session_id = ? and time_created >= ?"
+                           " order by time_created", (sid, wins[0][1])).fetchall()
+        for t, _, _ in parts:
             if (i := slot(t, wins)) is not None:
                 lanes[i].add(sid)
-        for a, b in zip(ts, ts[1:]):
+        for (a, kind, data), (b, _, _) in zip(parts, parts[1:]):
             if IDLE_MIN * 60_000 <= b - a <= GAP_H * 3_600_000 and (i := slot(a, wins)) is not None:
                 idle[i] += (b - a) / 60_000
+                gated[i] += (b - a) / 60_000 * gate_call(kind, data)  # parsed only before a gap
+    batches = [len({m[2] or m[0] for m in mlist if slot(m[1], wins) == i}) for i in range(len(wins))]
     hours = [[] for _ in wins]
     for sha, at, _ in mlist:
         first = git(repo, "log", "--format=%ct", f"{sha}^1..{sha}^2").split()
         if first and (i := slot(at, wins)) is not None:
             hours[i].append((at - int(first[-1]) * 1000) / 3_600_000)
-    return {"rows": [("idle min per lane (lanes)", [f"{round(m / len(s)) if s else '-'} ({len(s)})" for m, s in zip(idle, lanes)]),
+    return {"rows": [("idle min: all / after a gate call (lanes, batches)",
+                      [f"{round(m)} / {round(g)} ({len(s)}, {n})" for m, g, s, n in zip(idle, gated, lanes, batches)]),
                      ("first commit -> merge, median h (n)", [f"{med(h, 1)} ({len(h)})" for h in hours])],
-            "caveat": f"idle = a builder session's gaps of {IDLE_MIN} min to {GAP_H} h between parts (a gate wait too), "
-                      "per builder session active in the window; first commit = the oldest commit the merge brought in"}
+            "caveat": f"idle = the builder sessions' gaps of {IDLE_MIN} min to {GAP_H} h between parts, summed; after a gate "
+                      "call: the part before the gap is a tool call whose command holds `gate.py`; lanes = builder sessions "
+                      "active in the window, batches = its merged branches; first commit = the oldest commit the merge "
+                      "brought in"}

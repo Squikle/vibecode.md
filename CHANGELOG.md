@@ -9,6 +9,7 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### New
 
+- **/digest compares the last busy days, and speed per agent-hour** (kit-sync-owed2, digest-days): the default columns are the last 4 local days with 5 or more merges (`--busy`, `--days`; `--since`/`--vs` alone fill the other with 24h/3d); a new `per agent-hour` section (`tools/work/digest_days.py`: concurrency, merges, lines and $ per agent-hour, machine waits, the `WAIT_S` 30/90/300/600 s row), and new rows: `$ by role`, `lines merged/day`, `$ / 100 lines`, review `top tags`, idle after a gate call; a gate run is read from its flat `ci/<run>.json` too. Test: `tools/work/tests/test_digest.py`.
 - **The integrator brief names each shell call's workdir** (kit-sync-owed, brief-workdir): beside absolute writes, as the lane's known mistakes do. Test: `scripts/tests/test_brief_workdir.py`.
 - **A pin another session closed leaves `flow.py pins`** (kit-sync-owed, pin-done-close): `news_pins.py` reads the news plugin's `dones.json`; a bug or news with any session's done line since its update is closed, a wait only by the owner's check. Test: `tools/work/tests/test_news_pins.py`.
 - **npx runs only a listed tool** (kit-sync-owed, npx-guard): a role with `roles.json` `agent.npx` (builder, reviewer, integrator) runs `npx` only as `npx --no <tool>` of `roles.json` `npx_tools`, never a bare `npx` (a bare `npx biome` ran an unrelated package), `uvx` or `pipx`; the kit lists no tool, so a project names its own (`docs/workflow/tools.md`). Test: `tools/work/tests/test_role_npx.py`.

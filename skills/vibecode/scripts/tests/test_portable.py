@@ -91,9 +91,10 @@ ALLOWED = {
     "T/always/tools/vault/vault_source.py": 1,
     "T/always/tools/vault/vaultify.py": 1,
     "T/always/tools/work/cache-ttl.py": 1,
-    "T/always/tools/work/digest.py": 11,  # /digest's time windows (`--windows`), the `python -I` path note
+    "T/always/tools/work/digest.py": 14,  # /digest's time windows (`--windows`, the busy days'), the `python -I` path note
     "T/always/tools/work/digest_data.py": 6,  # time windows; the shell words it counts (Select-String), a git format
-    "T/always/tools/work/tests/test_digest.py": 3,  # time windows
+    "T/always/tools/work/digest_days.py": 4,  # time windows (the busy days, agent-hours split at their edges)
+    "T/always/tools/work/tests/test_digest.py": 6,  # time windows
     "T/always/dot-opencode/commands/digest.md": 1,  # time windows
     "T/always/tools/work/doubt.py": 4,
     "T/always/tools/work/friction.py": 15,
