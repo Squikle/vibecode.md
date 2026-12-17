@@ -12,7 +12,7 @@ With no `git remote` (no `gate.py ship` will run) it logs the merge in docs/MERG
   A report's Try command with a relative path and no absolute folder to run it from stops it (RELATIVE TRY,
   cause.py `try_refusal`). `--covers <id>`: a row the branch completes besides its ids, with no report of its own: its HANDOVER row comes from
   an id's report; its BACKLOG row and spec go like an id's.
-- A branch already in main: ALREADY MERGED, nothing done.
+- A branch already in main: ALREADY MERGED, nothing done. Run with the branch checked out: ON THE BRANCH, exit 1.
 - Merges only a head with a counting gate of its own (`<main tree>/.work/ci/<sha8>.json`, GREEN or KNOWN-RED, mode
   auto; tools/work/merge_gate.py): else NO GATE ON HEAD or GATE NOT DONE, nothing merged. `--ungated "<why>"` merges
   anyway (the gate itself is down, never "it is slow") and writes `UNGATED: <why>` into the merge commit.

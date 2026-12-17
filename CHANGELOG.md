@@ -255,7 +255,9 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   - `build` and `builder` get roles.json `agent.git_argv: ["discard"]` and `agent.delete_guard`. `git-guard.js`
     refuses `checkout -- <path>`, `restore`, `stash` and `reset --hard`. It also refuses any delete program whose
     path is outside `.work/` and the temp folder (`git_argv.mjs` `deleteRefusal`); a tracked file goes with `git rm`.
-    HANDOVER step 2: a probe lives in `.work/<id>/` or is undone by editing it back.
+    HANDOVER step 2: a probe lives in `.work/<id>/` or is undone by editing it back. The guard reads a delete run by
+    a shell's `-c`, `xargs` or `%` and each path of a comma list; it takes an absolute path into a `.work/` folder and
+    refuses `.work` whole and a relative `temp/` (the review).
   - `deploy.py` ends on a `HAND-OFF` line; SKILL.md section 7: the setup session stops there and builds nothing.
   - `integrate.py` run with the merged branch checked out stops with `ON THE BRANCH` (it printed a false
     `ALREADY MERGED`).

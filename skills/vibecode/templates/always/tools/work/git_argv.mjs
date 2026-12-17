@@ -330,16 +330,26 @@ function check(argv, sets) {  // why this one call is refused, or ""
 // (kit-trial-final split-2-b, 2026-12-17). A delete program passes only when each path it names is under `.work/` or
 // the OS temp folder; a tracked file goes with `git rm`. Not read: `find -delete`, an interpreter's own delete.
 const DELETERS = /^(rm|rmdir|rd|del|erase|remove-item|ri|unlink|shred)$/
-const SCRATCH = new RegExp("^((\\.[\\\\/])?\\.work|(\\$env:)?%?(temp|tmp)%?|\\$\\{?(tmpdir|temp|tmp)\\}?|/tmp)([\\\\/]|$)" +
-  "|[\\\\/](temp|tmp)[\\\\/]", "i")
+// `.work/<x>` (relative, or inside an absolute path: a lane's `<main tree>/.work/<id>/`), the temp folder by its
+// variable, `/tmp/`, or an absolute path through a `temp`/`tmp` folder; not `.work` whole, not a relative `src/temp/`
+const SCRATCH = new RegExp("^((\\.[\\\\/])?\\.work[\\\\/]+[^\\\\/]|/tmp[\\\\/]" +
+  "|(\\$env:(temp|tmp)|%(temp|tmp)%|\\$\\{?(tmpdir|temp|tmp)\\}?)([\\\\/]|$))" +
+  "|^([a-z]:)?[\\\\/].*[\\\\/](\\.work[\\\\/]+[^\\\\/]|(temp|tmp)[\\\\/])", "i")
+// a word that runs the next one on its own words or on piped paths: `bash -c rm x`, `xargs rm`, `% { ri $_ }`
+const WRAPS = /^(xargs|%|foreach|foreach-object)$/
 
 function deletes(text, depth = 0, ws = words(text)[0]) {  // [path words] of each delete call, as `calls` walks
   const out = []
   let seg = []
   const flush = () => {
-    const [s] = program(seg)
-    if (s[0] && DELETERS.test(base(flat(s[0].v))))  // a path keeps its `\`; flags (`-r`, `/q`) dropped
-      out.push(s.slice(1).map((w) => String(w.v)).filter((v) => !/^-/.test(v) && !/^\/[A-Za-z]$/.test(v)))
+    let [s] = program(seg)
+    for (let k = 0; k < 4 && s[0] && !s[0].q && (SHELLS.test(base(flat(s[0].v))) || WRAPS.test(base(flat(s[0].v)))); k++) {
+      let i = 1
+      while (s[i] && !s[i].q && /^([-/]\w|\d+$)/.test(String(s[i].v))) i++  // its flags (`/c`, `-NoProfile`, `-n 1`)
+      ;[s] = program(s.slice(i))
+    }
+    if (s[0] && DELETERS.test(base(flat(s[0].v))))  // a path keeps its `\`; flags (`-r`, `/q`) dropped; `a,b` is two
+      out.push(s.slice(1).flatMap((w) => String(w.v).split(",")).filter((v) => v && !/^-/.test(v) && !/^\/[A-Za-z]$/.test(v)))
     seg = []
   }
   for (const w of ws) {

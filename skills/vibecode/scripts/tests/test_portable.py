@@ -57,7 +57,7 @@ ALLOWED = {
     # git-guard: git as each shell spells it (`git.exe`, pwsh's `` ` `` and here-strings, cmd's `^`, a Windows path)
     "T/always/dot-opencode/plugins/git-guard.js": 1,
     "T/always/tools/work/git_argv.mjs": 18,  # +1: the delete guard's temp-folder forms; +5: round 2, git renamed (pwsh `Set-Alias`, cmd `%g%`) and HOME, USERPROFILE moved
-    "T/always/tools/work/tests/test_git_argv.py": 21,  # +5: the builder's delete and discard forms; +10: round 2's pwsh and cmd forms, its real-git test's env
+    "T/always/tools/work/tests/test_git_argv.py": 23,  # +2: the review's wrapped, listed and absolute deletes; +5: the builder's delete and discard forms; +10: round 2's pwsh and cmd forms, its real-git test's env
     "T/always/gitattributes": 2,
     "T/always/tools/ci/autodeploy.py": 7,
     "T/always/docs/workflow/tools.md": 4,  # npx-guard's refused `npx.cmd`; restart-oc's child and gate PIDs per OS; git-guard's unread `Start-Process`; the pacer's quota windows

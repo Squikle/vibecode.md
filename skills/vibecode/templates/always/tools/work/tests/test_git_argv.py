@@ -121,6 +121,10 @@ class GitGuard(unittest.TestCase):
                  ('pwsh -c "Remove-Item src/ui/dom.js"', "delete-guard"),
                  ("rm .work/b1/../../src/a.js", "delete-guard"),
                  ("Get-ChildItem src | Remove-Item", "delete-guard"),
+                 ("cmd /c del src\\big.js", "delete-guard"), ("ls src | % { Remove-Item $_ }", "delete-guard"),
+                 ("Remove-Item .work/b1/x,src/app.js", "delete-guard"), ("Remove-Item C:\\p\\.work\\b1\\m.js", ""),
+                 ("xargs rm < list.txt", "delete-guard"), ("rm src/temp/app.js", "delete-guard"),
+                 ("rm -rf .work", "delete-guard"), ("rm /tmp/x", ""),
                  ("rm -rf .work/b1/probe", ""), ("Remove-Item .work\\b1\\mutant.js", ""), ("rm $env:TEMP\\x.txt", ""),
                  ("git rm src/old.js", ""), ("git checkout -b b2", ""), ('git commit -m "Drop the del row"', ""),
                  ("rg -n del src", ""), ("npx --no vitest run", "")]
