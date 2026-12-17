@@ -3,8 +3,9 @@
 headless in the batch's worktree, under its adapter's policy (tools/work/provider.py): no push, no commit, no write
 to the worktree's `.git`, the shared git directory, the main tree (`.work/` included) or the `main` worktree.
 When the CLI exits, this launcher, outside the agent, commits the lane's changes and runs `flow.py ready-check`
-(the quick check, on the report so far), then the gate. The project's test python (`test_python`: the `--python` of
-`ready_tests` in tools/ci/ci.json) the CLI may run; its venv it reads, never writes (`provider.Agy.policy`).
+(the quick check, on the report so far; a lone `FAIL gate`, no gate of the head yet, passes), then the gate. The
+project's test python (`test_python`: the `--python` of `ready_tests` in tools/ci/ci.json) the CLI may run; its venv
+it reads, never writes (`provider.Agy.policy`).
 
 python3 -I -X utf8 tools/work/ext_lane.py <id> --worktree <dir> --brief <file> [--provider P] [--model M]
     [--effort E] [--timeout S] [--accept-outside WHY] from a background shell. --provider defaults to roles.json's
@@ -218,13 +219,16 @@ def body(wt, lines):
 
 
 def ready(call, bid, wt, base, head, log, env):
-    """`flow.py ready-check` of the lane's head: None when it passes (TODO rows pass), else why; its output in `log`."""
+    """`flow.py ready-check` of the lane's head: None when it passes (TODO rows pass, and a lone `FAIL gate`: the gate
+    it owes is the one this launcher runs next), else why; its output in `log`."""
     p = call([sys.executable, "-I", "-X", "utf8", str(FLOW), "ready-check", bid, "--head", head, "--base", base,
               "--tree", str(wt)], cwd=wt, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
     log.write_text((p.stdout or "") + (p.stderr or ""), encoding="utf-8")
     if p.returncode == 0:
         return None
     fails = [r.split()[1] for r in (p.stdout or "").splitlines() if r.startswith("FAIL ") and len(r.split()) > 1]
+    if p.returncode == 1 and fails == ["gate"]:
+        return None
     said = f"FAIL {', '.join(fails)}" if fails else (read(log).strip().splitlines() or ["no output"])[-1]
     return f"ready-check exit={p.returncode}: {said[:160]} ({log.name})"
 

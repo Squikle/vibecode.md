@@ -32,6 +32,19 @@ class Metrics(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    def test_a_relative_xdg_data_home_falls_back_to_the_default(self):
+        """relative-xdg-data-home: a relative `XDG_DATA_HOME` is invalid (XDG spec), so the default
+        `~/.local/share`; before, `as_uri()` of the relative db raised."""
+        import importlib.util, os
+        from unittest import mock
+        for path, db in ((Path(m.__file__), lambda mod: mod.XDG / "opencode" / "opencode.db"),):
+            for value, share in (("rel/share", Path.home() / ".local" / "share"), (str(path.parent), path.parent)):
+                with self.subTest(path=path.name, value=value), mock.patch.dict(os.environ, {"XDG_DATA_HOME": value}):
+                    spec = importlib.util.spec_from_file_location("xdg_" + path.stem.replace("-", "_"), path)
+                    mod = importlib.util.module_from_spec(spec)
+                    spec.loader.exec_module(mod)
+                    self.assertEqual(db(mod), share / "opencode" / "opencode.db")
+
     def test_weighted_units(self):
         self.assertEqual(m.wu(10, 2, 100, 4), 10 + 10 + 10 + 5)
 

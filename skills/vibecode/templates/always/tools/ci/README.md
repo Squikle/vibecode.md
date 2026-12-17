@@ -4,7 +4,7 @@ One call per sha: it runs what the diff needs on a clean checkout of that sha, r
 status line**. Stdlib Python only; Windows, macOS and Linux. The project's stack lives in `ci.json`, not in the code.
 
 `gate.py` is the command; its code sits in 12 files beside it, each importing only those before it: `gate_core.py`
-(config, `run`, `git`, pid liveness), `gate_slots.py` (slots, the gate line, precheck), `gate_hold.py` (the ship
+(config, `run`, `git`, pid liveness), `gate_slots.py` (CPU slots, precheck), `gate_queue.py` (gate slots, the gate line, the urgent gate), `gate_hold.py` (the ship
 gate's hold), `gate_part.py` (one part, its JUnit), `gate_base.py` (the base check), `gate_reds.py` (reruns, the cap, the verdict), `gate_line.py` (the run loop), `gate_history.py` (the history
 log, fail-first order), `gate_pick.py` (the test pick), `gate_cache.py` (part reuse, the carry), `gate_ship.py`
 (`take`, `wait`, `status`, `ship`), `gate_cancel.py` (`cancel`). Copy or upgrade them together with `lock.py`.
@@ -53,6 +53,12 @@ python3 tools/ci/gate.py hosts                   # each other machine reached, o
 - **Stop-older:** a lane that commits a fix while its gate waits or runs starts a second gate of one branch. The newer
   whole `run` writes `stop` into the folder of each live whole gate of its branch whose sha is an ancestor of its own;
   that gate ends `STOPPED` at its next wait or part. Never on `main`, never by or to an `--only` run.
+- **Urgent:** `gate.py run <sha> --urgent --why "<reason>"` (`--queue` implied; no `--why`: exit 2) ranks its ticket
+  `1` in the gate line (`gate_queue.py`): after a ship gate's `0`, before every other gate's `2` whatever its start; a
+  ship gate begun before it still holds its heavy parts. One at a time: `.work/ci/urgent` (`<who> <time>`, `pid <n>`,
+  `why <reason>`); a second while it lives is `HELD`, exit 3; a dead one's is taken over; `cancel` frees it. Each reason
+  goes to `.work/ci/urgent.log`; `status` names the urgent gate. A ticket of a gate begun before the ranks sorts after
+  `0` and before `1`.
 - **Stale head:** a gate still waiting in the gate line whose branch moved on or is gone gates a head no one merges.
   The team tier's watchdog (`tools/work/watchdog.py`, every 5 min) writes its `stop` (`gate_slots.stale_queued`,
   `stop_stale`), so it ends `STOPPED` in the line, nothing run, and says `WATCH[gate-stale-<sha8>]`. Never a gate

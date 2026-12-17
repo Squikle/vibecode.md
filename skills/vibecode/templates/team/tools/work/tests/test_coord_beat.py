@@ -68,6 +68,18 @@ class Beat(unittest.TestCase):
         self.lines = load(HERE / "beat_lines.py", "beat_lines_t")
         self.now = time.time() * 1000
 
+    def test_a_relative_xdg_data_home_falls_back_to_the_default(self):
+        """relative-xdg-data-home: a relative `XDG_DATA_HOME` is invalid (XDG spec), so the default
+        `~/.local/share`; before, `as_uri()` of the relative db raised."""
+        for path, db in ((HERE / "coord-beat.py", lambda m: m.opencode_db()), (HERE / "mine.py", lambda m: m.opencode_db()),
+                         (HERE / "coord-audit.py", lambda m: m.DB)):
+            for value, share in (("rel/share", Path.home() / ".local" / "share"), (str(path.parent), path.parent)):
+                with self.subTest(path=path.name, value=value), mock.patch.dict(os.environ, {"XDG_DATA_HOME": value}):
+                    spec = importlib.util.spec_from_file_location("xdg_" + path.stem.replace("-", "_"), path)
+                    mod = importlib.util.module_from_spec(spec)
+                    spec.loader.exec_module(mod)
+                    self.assertEqual(db(mod), share / "opencode" / "opencode.db")
+
     def test_selftest_and_the_refused_arguments(self):
         for args, rc in ((["--selftest"], 0), (["--bogus"], 2), (["status"], 2), (["--parent"], 2),
                          (["--selftest", "--parent", "x"], 2)):

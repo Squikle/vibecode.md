@@ -9,6 +9,11 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### New
 
+- **`gate.py run --urgent --why "<reason>"` goes first in the gate line** (kit-sync-next4, kit-gate-urgent): its
+  ticket ranks after a ship gate's, before every other gate's whatever its start (`--queue` implied); one urgent gate at
+  a time (`.work/ci/urgent`, a second: `HELD`, exit 3), each reason in `.work/ci/urgent.log`. The gate slots and their
+  line moved from `gate_slots.py` to the new `gate_queue.py` (take it with `gate.py`, upgrade step 15); a ship gate's
+  ticket now ranks first in the line too.
 - **`WATCH[disk-low]`** (kit-sync-owed3): `coord-watch.py` raises it when the main tree's drive has under `DISK_GB` (20) GB free; a full drive fails every gate and build at once. Test: `tests/test_coord_watch.py`.
 - **`gate.py cancel <sha>` stops a live gate** (kit-sync-owed3, gate-cancel): its process tree killed, only the holds stamped with its pid freed (gate and CPU slots, the ship gate's marker, hold and line tickets, a `.work/*.lock`), its run marked `<run>/cancelled` and logged in `.work/ci/cancel.log`; `status` and `wait` say `CANCELLED` (exit 1) and `coord-beat.py` shows it; the next run of the sha clears the mark. A gate already ended: its `status`, nothing changed. Test: `tools/ci/tests/test_gate_cancel.py`.
 - **A warm session past its context ceiling is not reused** (kit-ctx-cap): the spawn gate's `ctx-cap` refuses a follow-up by `sessionID` whose last turn's context is past its role's `budget.ctx` (architect and product 100k, integrator 150k, the rest 125k; `role_ctx.py`) unless the prompt has a line `Needs its context: "<why>"`; the coordinator's core says so, and `coord-beat.py` shows each child's context, `HEAVY` past it. A reviewer prompt with a line `Outside this repo: ...` may say "no commit"; the reviewer brief says what such a review skips. `session-audit.py` reads a session id from OpenCode's database first, so an `opencode` with no `session export` still audits.
@@ -245,6 +250,13 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### Changed or broken
 
+- **A relative `XDG_DATA_HOME` falls back to `~/.local/share`** (kit-sync-next4, relative-xdg-data-home): the XDG
+  spec calls a relative value invalid; `coord-beat.py`, `idle_watch.py` and `ready.py` raised `ValueError` on its
+  database's `as_uri()`, and `session-audit.py` misreported it. Each root (`coord-beat.opencode_db`, `mine.py`,
+  `coord-audit.py`, `role_data.default_db`, `friction.py`, `session-audit.py`, `metrics.py`) ignores it now.
+- **An external lane's ready-check passes a lone `FAIL gate`** (kit-sync-next4, gemini-gate-owed): `ext_lane.py`
+  runs `flow.py ready-check` before any gate of the head, so its gate row (`NO GATE ON HEAD`) alone, at exit 1, is
+  the gate the launcher runs next; any other failing row, or exit 2, still fails the lane.
 - **`session-audit.py` with a database it can't open falls back to the export** (kit-outside-check): a relative
   `XDG_DATA_HOME` (no file URI) stopped it with a `ValueError` traceback; it now refuses or exports as with no
   database.
@@ -539,7 +551,7 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 14. Merge the kmap, map, jobs and vault lines of `docs/workflow/tools.md`.
 15. Take `tools/ci/gate.py` and every `tools/ci` file it imports together: `gate_base.py`, `gate_cache.py`,
     `gate_cancel.py`, `gate_core.py`, `gate_history.py`, `gate_hold.py`, `gate_line.py`, `gate_part.py`, `gate_pick.py`, `gate_reds.py`,
-    `gate_ship.py`, `gate_slots.py`, `hosts.py`, `shares.py`, `skips.py`, `lock.py` and `autodeploy.py` (one missing
+    `gate_queue.py`, `gate_ship.py`, `gate_slots.py`, `hosts.py`, `shares.py`, `skips.py`, `lock.py` and `autodeploy.py` (one missing
     fails `gate.py` with `ImportError`), and `tools/ci/blind-ok.json` (`skips.py` reads it). Copy the new tools
     `tools/ci/gate_flow.py`, `nightly.py` and `push_lts.py`, and each new `tools/ci/tests/test_*.py`. Merge
     `tools/vault/hook.py`: it kicks `push_lts.py` after `autodeploy.py` (no `"lts"` in `machine.json`: nothing is
