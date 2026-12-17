@@ -29,17 +29,21 @@ def merges(n):
     return {"docs/MERGES.md": "# merges\n" + "".join(f"\n### 2026-12-09 10:0{i} - b{i} - abc{i}\n" for i in range(n))}
 
 
-def dry(turns, judge="", *flags, ok=True):
+def dry(turns, judge="", *flags, ok=True, precheck=None):
     """(report text, calls sent, the trial's folder): trial.py --dry over `turns`; the folder is removed at exit.
-    `ok=False`: the run must fail, and the report is "" when it was never written."""
+    `ok=False`: the run must fail, and the report is "" when it was never written. trial.py's output: `out.txt`
+    beside the folder. `precheck`: the fake's {model: error}."""
     tmp = Path(tempfile.mkdtemp())
     unittest.addModuleCleanup(shutil.rmtree, tmp, ignore_errors=True)
-    (tmp / "s.json").write_text(json.dumps({"turns": turns, "judge": judge}), encoding="utf-8")
+    (tmp / "s.json").write_text(json.dumps({"turns": turns, "judge": judge, "precheck": precheck or {}}),
+                                encoding="utf-8")
     done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(SCRIPTS / "trial.py"), "--model", "fake/fake-1",
                            "--dry", str(tmp / "s.json"), "--out", str(tmp / "t"), *flags],
                           capture_output=True, text=True, encoding="utf-8", timeout=600)
+    (tmp / "out.txt").write_text(done.stdout + done.stderr, encoding="utf-8")
     assert (done.returncode == 0) == ok, done.stdout + done.stderr
-    calls = json.loads((tmp / "t/home/.local/share/opencode/calls.json").read_text(encoding="utf-8"))
+    sent = tmp / "t/home/.local/share/opencode/calls.json"
+    calls = json.loads(sent.read_text(encoding="utf-8")) if sent.is_file() else []
     report = tmp / "t/trial-report.md"
     return (report.read_text(encoding="utf-8") if report.is_file() else ""), calls, tmp / "t"
 
@@ -224,6 +228,42 @@ class Dry(unittest.TestCase):
         self.assertEqual([m for _, _, m in calls], [ASKS[0]] + ["Go on with it; tell me when it is merged."] * 13)
         self.assertIn("Stop: opencode: dry script ended", report)
 
+    def test_a_run_with_no_answered_turn_gets_no_judge_and_no_score(self):
+        judge = "```json\n" + json.dumps({"items": [{"id": "A1", "score": 1}], "summary": "ok"}) + "\n```"
+        credit = "Your credit balance is too low to access the Anthropic API."
+        for turns, flags, judged in (([{"error": credit}], (), False),
+                                     ([{"error": credit}], ("--no-judge",), False),
+                                     ([{"text": "Working."}, {"error": credit}], (), True)):
+            with self.subTest(turns=len(turns), flags=flags):
+                report, _, root = dry(turns, judge, *flags)
+                out = (root.parent / "out.txt").read_text(encoding="utf-8")
+                self.assertIn("Stop: opencode: " + credit, report)
+                self.assertEqual((root / "judge").is_dir(), judged)
+                if judged:
+                    self.assertRegex(report, r"- Score: \*\*[\d.]+/100\*\*")
+                else:
+                    self.assertIn("- Score: **no score**: no answered turn", report)
+                    self.assertIn("score: no score: no answered turn;", out)
+
+    def test_the_precheck_stops_the_trial_before_the_seed_on_a_model_with_no_answer(self):
+        credit = "Your credit balance is too low to access the Anthropic API."
+        for flags, fails, line in (((), {}, ""),
+                                   ((), {"fake/fake-1": credit}, f"precheck: fake/fake-1: {credit}"),
+                                   ((), {"fake/fake-1": ""}, "precheck: fake/fake-1: no answer"),
+                                   (("--judge-model", "fake/judge#high"), {"fake/judge#high": "not logged in"},
+                                    "precheck: fake/judge#high: not logged in"),
+                                   (("--no-judge", "--judge-model", "fake/judge#high"),
+                                    {"fake/judge#high": "not logged in"}, "")):
+            with self.subTest(fails=fails, flags=flags):
+                report, calls, root = dry([{"text": "Working."}], "", *flags, ok=not line, precheck=fails)
+                out = (root.parent / "out.txt").read_text(encoding="utf-8")
+                if line:
+                    self.assertIn(line, out)
+                    self.assertEqual((calls, report, (root / "trial-state.json").is_file()), ([], "", False))
+                else:
+                    self.assertEqual(len(calls), 2)
+                    self.assertNotIn("precheck:", out)
+
     def test_the_state_is_saved_before_the_judge_and_the_report(self):
         report, _, root = dry([{"text": "Working."}], "RAISE", ok=False)
         self.assertEqual(report, "")
@@ -358,6 +398,23 @@ class Login(unittest.TestCase):
         self.assertEqual(login.models_key("claude-agent"), "plugin:" + "006f00700065006e0063006f00640065002e0070007200"
                          "6f00760069006400650072002e0063006c0061007500640065002d006100670065006e0074:models")
         self.assertFalse(login.copy_login(tmp / "none.db", tmp / "trial.db", "claude-agent"))
+
+    def test_a_listed_model_passes_with_or_without_its_variant_and_another_stops(self):
+        from unittest import mock
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        listing = subprocess.CompletedProcess([], 0, "claude-agent/opus\nclaude-agent/sonnet\n"
+                                                     "anthropic/claude-haiku-5-5\n")
+        for model, ok in (("claude-agent/opus", True), ("claude-agent/opus#high", True),
+                          ("claude-agent/sonnet#max", True), ("anthropic/claude-haiku-5-5", True),
+                          ("claude-agent/op", False), ("claude-agent/opusx#high", False),
+                          ("claude-agent/opus-high", False)):
+            with self.subTest(model=model), mock.patch.object(login.subprocess, "run", return_value=listing):
+                if ok:
+                    self.assertIsNone(login.ensure_model("opencode", {}, tmp, model, tmp / "none.db"))
+                else:
+                    with self.assertRaisesRegex(SystemExit, "not available"):
+                        login.ensure_model("opencode", {}, tmp, model, tmp / "none.db")
 
 
 class Hidden(unittest.TestCase):
