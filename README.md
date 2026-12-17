@@ -2,7 +2,33 @@
 
 **v2.3.0**: what changed and how to upgrade a deployed project: [CHANGELOG.md](CHANGELOG.md).
 
-## Start here: paste this into any agent session that has a shell
+## Start here
+
+### The `vibecode` command: open a folder, type `vibecode`
+
+It asks which env runs the chat (OpenCode, Claude Code or pi), deploys or upgrades the kit for it, then opens that env's chat with the coordinator ready.
+Once: clone the kit, put its `bin/` on your PATH (one line for your OS), open a new terminal. It needs git and Python 3.10 or later.
+
+```text
+git clone https://github.com/Squikle/vibecode.md ~/vibecode.md
+```
+
+| OS | The line that puts `vibecode` on PATH |
+|---|---|
+| Windows | `[Environment]::SetEnvironmentVariable("Path", [Environment]::GetEnvironmentVariable("Path", "User") + ";$HOME\vibecode.md\bin", "User")` |
+| macOS (zsh) | `echo 'export PATH="$HOME/vibecode.md/bin:$PATH"' >> ~/.zshrc` |
+| Linux (bash) | `echo 'export PATH="$HOME/vibecode.md/bin:$PATH"' >> ~/.bashrc` |
+
+| Command | What it does |
+|---|---|
+| `vibecode` | Asks the env: the default is the seat's (`.work/seat.json`), else the first that runs; one whose `--version` does not run is shown with its install line. A folder with no kit: `deploy.py --install`, then the setup chat (`/vibecode`); when you quit it with the kit deployed, the coordinator's chat opens. A deployed folder: `deploy.py upgrade --apply` (your edited files are kept), then the coordinator's chat. |
+| `vibecode --env claude` | The same, without the question. |
+| `vibecode switch <env>` | Moves the coordinator to another env while lanes run: deploys that env's agents and commands, writes `.work/seat-handover.md` (running lanes, the checkpoint's state, open pins, the ledger's last 20 lines), points `.work/seat.json` at it (the old env stays `lane_host`: keep it open until its lanes end), opens the new chat with a first prompt that reads the handover. |
+| `vibecode status` | The seat, the lanes each env hosts, and each env's missing agents, commands or context file. |
+
+How each env's chat starts: Claude Code as the `coordinator` agent with `/coordinator`; OpenCode (2.4.1 has no agent start flag) prints "press Tab to the `coordinator` agent, then type `/coordinator`"; pi starts with `/coordinator` when `.pi/prompts/coordinator.md` is deployed, else prints the line to type.
+
+### Or: paste this into any agent session that has a shell
 
 Your agent checks git, OpenCode and Python, installs the kit into OpenCode's config folder and makes your project folder.
 It deploys nothing: the next step, `/vibecode`, asks about your project and sets it up.
@@ -317,7 +343,7 @@ python3 -I -X utf8 "$kit/skills/vibecode/scripts/deploy.py" --install
 It prints what it copied and where. A copy there already: it prints both versions (`skills/vibecode/VERSION`) and
 changes nothing; **to upgrade**, run the same lines with `--install --upgrade` (it replaces the skill whole; projects
 set up before keep their files). `--install <project folder>` also makes that folder, empty until `/vibecode`.
-[Start here](#start-here-paste-this-into-any-agent-session-that-has-a-shell) has an agent do all of this for you.
+[Start here](#or-paste-this-into-any-agent-session-that-has-a-shell) has an agent do all of this for you.
 
 Claude Code users may put the skill in `~/.claude/skills/` instead.
 
@@ -401,6 +427,7 @@ The picked setup (`setups.json`) decides which template sets are deployed, and i
 ```
 skills/vibecode/SKILL.md          the skill
 skills/vibecode/scripts/deploy.py copies and fills the templates
+skills/vibecode/scripts/vibecode_cli.py  the `vibecode` command (bin/vibecode, bin/vibecode.cmd run it): env, deploy, chat, switch
 skills/vibecode/vault.md          the vault: append-only logs as a zero-LLM database
 skills/vibecode/knowledge-and-roles.md  the planning roles, the build order, the knowledge map, role telemetry, the role registry, background jobs
 skills/vibecode/templates/        always/ team/ solo/ reviewers/ e2e/ remote/ (opencode-global/: opt-in, deploy.py --global;

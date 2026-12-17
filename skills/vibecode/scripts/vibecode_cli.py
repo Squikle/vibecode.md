@@ -38,7 +38,7 @@ PIN = re.compile(r"^📌 \[([a-z0-9._-]{1,40})\] (.*)$")
 
 def run(cmd: list, cwd=None, capture=True) -> subprocess.CompletedProcess:
     """The one seam to the outside: every CLI check, deploy and launch goes through it (tests replace it). The exe is
-    looked up first: on Windows npm installs a `.cmd`, which CreateProcess misses by its bare name."""
+    looked up first: npm's shims carry a file extension that a bare name does not start everywhere."""
     cmd = [shutil.which(cmd[0]) or cmd[0], *cmd[1:]]
     if not capture:
         return subprocess.run(cmd, cwd=cwd)
@@ -215,7 +215,8 @@ def handover_text(folder: pathlib.Path, old: dict, new_env: str, when: str) -> s
         f"# Seat handover: {old['env']} to {new_env}, {when}",
         "",
         f"You take the coordinator's seat from {old['env']} (session `{old['session'] or 'unknown'}`). Lanes never",
-        f"move: each runs on in the env that started it until it ends; merge its READY by reading `.work/<id>/report.md`.",
+        "move: each runs on in the env that started it until it ends; merge its READY by reading",
+        "`.work/<id>/report.md`.",
         f"Then read `{NOW.as_posix()}` whole (it wins over the docs).",
         "",
         "## Running lanes", "",
@@ -278,7 +279,8 @@ def status(folder: pathlib.Path) -> int:
     for env in ENVS:
         if env in by or env in (seat["env"], seat["lane_host"]):
             role = "seat" if env == seat["env"] else "lane_host" if env == seat["lane_host"] else "lanes"
-            print(f"{env} [{role}]: " + ("; ".join(by.get(env, [])) or "no lanes"))
+            mine = by.get(env, [])
+            print(f"{env} [{role}]: {len(mine) or 'no'} lanes" + "".join(f"\n  {x}" for x in mine))
     if deployed(folder):
         for env, miss in lacks(folder).items():
             print(gap_line(env, miss) if miss else f"{env}: every agent, command and context file")
@@ -325,13 +327,13 @@ def upgrade(folder: pathlib.Path, env: str) -> None:
 def main(argv: list) -> int:
     p = argparse.ArgumentParser(prog="vibecode", description=__doc__.split("\n")[0])
     p.add_argument("--env", choices=ENVS, help="skip the question")
-    sub = p.add_subparsers(dest="cmd")
+    sub = p.add_subparsers(dest="verb")
     sw = sub.add_parser("switch", help="move the coordinator's seat to another env")
     sw.add_argument("env", choices=ENVS)
     sub.add_parser("status", help="the seat and the lanes each env hosts")
     a = p.parse_args(argv)
     folder = pathlib.Path.cwd().resolve()
-    if a.cmd == "switch":
+    if a.verb == "switch":
         if a.env == read_seat(folder)["env"]:
             print(f"the seat is {a.env} already" + ("" if (folder / SEAT).is_file() else " (the default)"))
             return 0
@@ -341,7 +343,7 @@ def main(argv: list) -> int:
         if deployed(folder):
             upgrade(folder, a.env)  # the new env's agents and commands, before its chat opens
         return switch(folder, a.env)
-    if a.cmd == "status":
+    if a.verb == "status":
         return status(folder)
     return start(folder, a.env)
 

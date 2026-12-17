@@ -294,8 +294,8 @@ class Status(Base):
         rc, out = self.go(Fake(self.folder, lanes=lanes), cli.status, self.folder)
         self.assertEqual(rc, 0)
         self.assertIn(f"seat: claude session s1 since {SINCE}", out)
-        self.assertRegex(out, r"opencode \[lane_host\]: old \(")
-        self.assertRegex(out, r"claude \[seat\]: new \(")
+        self.assertRegex(out, r"opencode \[lane_host\]: 1 lanes\n  old \(")
+        self.assertRegex(out, r"claude \[seat\]: 1 lanes\n  new \(")
         self.assertIn("claude lacks 5: .claude/agents/builder.md", out)
         self.assertIn("opencode: every agent, command and context file", out)
 

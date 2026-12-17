@@ -9,6 +9,16 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### New
 
+- **The `vibecode` command** (`skills/vibecode/scripts/vibecode_cli.py`; the two shims in `bin/` put it on PATH, one
+  line per OS: README, Start here): in any folder it asks the env (OpenCode, Claude Code or pi; the default is
+  `.work/seat.json`'s, else the first whose `--version` runs; a missing one is shown with its install line), runs
+  `deploy.py --install` (no kit there; then the setup chat, then the coordinator's) or `deploy.py upgrade --apply`,
+  and opens that env's chat with the coordinator ready (`claude --agent coordinator --session-id <uuid>`; OpenCode
+  2.4.1 has no agent start flag, so it prints the Tab line). `vibecode switch <env>` deploys the new env's files,
+  writes `.work/seat-handover.md` (running lanes, the checkpoint's `## State`, open pins, the ledger's last 20 lines),
+  moves `.work/seat.json` (the old env stays `lane_host` while lanes it started run) and opens the new chat on the
+  handover; `vibecode status` names the seat, each env's lanes and its missing agents, commands or context file.
+  Another env than OpenCode passes `--env <env>` to `deploy.py` from one function. Tests: `scripts/tests/test_vibecode_cli.py`.
 - **Folders carry their own rules:** `docs/AGENTS.md`, `docs/workflow/AGENTS.md`, `tools/AGENTS.md` and
   `.opencode/AGENTS.md` load only when a session reads a file there (OpenCode 2.4.1 measured; Claude Code reads a
   nested `AGENTS.md` when no `CLAUDE.md` sits there; Gemini CLI with `context.fileName`). One rule left the root
