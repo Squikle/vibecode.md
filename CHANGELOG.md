@@ -31,6 +31,10 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   `docs/specs/done/` counts when a commit straight on `main` wrote or changed it after the ask was sent; a project
   with no done specs counts any merge, as before. Why: a trial reported 4/4 asks merged while `main` held 3/4, two
   batches planned before the 4th ask standing in for it.
+- **No gate test reaches another machine** (`tools/ci/tests/no_ssh.py`): an audit hook refuses a process that runs
+  ssh, scp, sftp or rsync (as is, or inside `sh -c`, `cmd /c`, `pwsh -c`), a program under the temp folder excepted,
+  and the environment sets `protocol.ssh.allow=never` and `GIT_SSH_COMMAND=false`, since Git for Windows finds its
+  ssh past a PATH shim. Why: `hosts.carrier` builds a real `ssh`, and only each test's own stand-in kept it local.
 - **A merge that drops a test stops** (`TEST GONE`): `integrate.py` compares the test names (a Python `def test_*`, a JS
   `test("...")`/`it("...")`) in the branch's changed test files on the merge base and on its head; a name gone unless
   the report's `## Removed tests` names it stops the merge, nothing merged (`cause.tests_gone`). A test moved to another

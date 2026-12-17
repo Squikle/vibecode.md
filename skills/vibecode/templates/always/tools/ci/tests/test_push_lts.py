@@ -1,5 +1,6 @@
 """`push_lts.py`: main's tip pushed fast-forward only to each mirror the machine names; a refused or unreachable mirror
 is one word in the log, never a force; no setting refuses `run` with the entry to add. Scratch repos only."""
+import no_ssh  # noqa: F401  (no test reaches another machine)
 import contextlib
 import io
 import os
