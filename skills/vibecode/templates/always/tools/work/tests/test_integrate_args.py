@@ -209,6 +209,7 @@ class Refusals(unittest.TestCase):
         ("decisions union", both_decide, {"docs/DECISIONS.md": DECISIONS + f"| {T}x | d | e | f |\n"}, REPORT, (),
          0, f"DECISION: {T}x -> 3"),
         ("already merged", rerun, None, REPORT, (), 0, "ALREADY MERGED"),
+        ("on the branch", lambda r: r.git("switch", "-q", "lane/x"), None, REPORT, (), 1, "ON THE BRANCH: lane/x"),
     ]
 
     def test_each_refusal_and_its_way_through(self):

@@ -245,6 +245,16 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### Changed or broken
 
+- **A builder never discards, never deletes outside `.work/`, and setup stops at the hand-off** (kit-trial-fixes-2,
+  kit trial 2026-12-17):
+  - `build` and `builder` get roles.json `agent.git_argv: ["discard"]` and `agent.delete_guard`. `git-guard.js`
+    refuses `checkout -- <path>`, `restore`, `stash` and `reset --hard`. It also refuses any delete program whose
+    path is outside `.work/` and the temp folder (`git_argv.mjs` `deleteRefusal`); a tracked file goes with `git rm`.
+    HANDOVER step 2: a probe lives in `.work/<id>/` or is undone by editing it back.
+  - `deploy.py` ends on a `HAND-OFF` line; SKILL.md section 7: the setup session stops there and builds nothing.
+  - `integrate.py` run with the merged branch checked out stops with `ON THE BRANCH` (it printed a false
+    `ALREADY MERGED`).
+  - Tests: `test_git_argv.py`, `test_deploy.py` `HandOffLast`, `test_integrate_args.py` "on the branch".
 - **The rules agree on a pass's gate and on commits to `main`** (kit-rule-contradictions, kit trial 2026-12-17): a
   product lead skipped the architect's gate and the plan review as "a small task", and a solo builder left its ROADMAP
   commit on `main` ungated. `AGENTS.md`: "**never for a small task** (a pass is not one)"; solo: builders commit

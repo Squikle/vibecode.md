@@ -97,7 +97,7 @@ for (const [tool, agent, command] of JSON.parse(process.argv[3])) {
 class GitGuard(unittest.TestCase):
     def test_each_role_refuses_its_forms_and_keeps_its_work(self):
         calls = [("shell", agent, c) for c, *_ in CASES for agent in ("coordinator", "reviewer")]
-        calls += [("shell", "builder", "git reset --hard"), ("read", "reviewer", "git push"), ("bash", "reviewer", "git push")]
+        calls += [("shell", "product", "git reset --hard"), ("read", "reviewer", "git push"), ("bash", "reviewer", "git push")]
         tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, tmp, True)
         (tmp / "h.mjs").write_text(HARNESS, encoding="utf-8")
@@ -111,8 +111,31 @@ class GitGuard(unittest.TestCase):
                     self.assertEqual(got.split(" ")[0], w, got)
                     if w == R:
                         self.assertTrue(got.startswith("refuse git-guard: "), got)
-        self.assertEqual(said[-3:-1], ["pass", "pass"], "a builder and a non-shell tool are not checked")
+        self.assertEqual(said[-3:-1], ["pass", "pass"], "an unguarded role and a non-shell tool are not checked")
         self.assertTrue(said[-1].startswith("refuse git-guard"), "bash counts as shell")
+
+    def test_a_builder_neither_discards_nor_deletes_outside_work(self):  # kit-trial-final split-2-b
+        cases = [("git checkout -- src/app.js", "git-guard"), ("git restore src/app.js", "git-guard"),
+                 ("git stash push -m probe", "git-guard"), ("Remove-Item -Recurse -Force src/domain", "delete-guard"),
+                 ("Remove-Item src/big.js", "delete-guard"), ("cd src; del big.js", "delete-guard"),
+                 ('pwsh -c "Remove-Item src/ui/dom.js"', "delete-guard"),
+                 ("rm .work/b1/../../src/a.js", "delete-guard"),
+                 ("Get-ChildItem src | Remove-Item", "delete-guard"),
+                 ("rm -rf .work/b1/probe", ""), ("Remove-Item .work\\b1\\mutant.js", ""), ("rm $env:TEMP\\x.txt", ""),
+                 ("git rm src/old.js", ""), ("git checkout -b b2", ""), ('git commit -m "Drop the del row"', ""),
+                 ("rg -n del src", ""), ("npx --no vitest run", "")]
+        calls = [("shell", agent, c) for c, _ in cases for agent in ("build", "builder")]
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        (tmp / "h.mjs").write_text(HARNESS, encoding="utf-8")
+        done = subprocess.run([NODE, str(tmp / "h.mjs"), PLUGIN.as_uri(), json.dumps(calls)], capture_output=True,
+                              text=True, encoding="utf-8", timeout=60)
+        said = done.stdout.splitlines()
+        self.assertEqual(len(said), len(calls), done.stderr)
+        for (command, agent), got in zip([(c, a) for c, _ in cases for a in ("build", "builder")], said):
+            want = dict(cases)[command]
+            with self.subTest(agent=agent, command=command):
+                self.assertTrue(got.startswith(f"refuse {want}: ") if want else got == "pass", got)
 
 
 GIT = shutil.which("git")

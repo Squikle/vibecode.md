@@ -89,6 +89,7 @@ Write the IDs as `provider/model#variant` (opencode's format for agents, command
 - What a week should cost: `advise.py`'s cap line for the pick (and its typical line); the spend so far is `python3 -I tools/work/roles.py show`, a hard stop at the caps `roles.py budget block`.
 - Missing tools from the probe, and anything not verified, as ⚠️ lines.
 - Last, the hand-off sentence, the same at every hop. Team or fleet: "Open a new session in `<target>` and type `/coordinator`: it routes you to the product lead first, who plans the first work." Solo: "Open a new session in `<target>` and type `/product`: it interviews you and plans the first work."
+- Then stop: this session builds nothing, offers no build and answers any "go on" with the same sentence (`deploy.py`'s last line, `HAND-OFF`): the work starts in the new session.
 - Nothing else: the sessions, their models and the prompts are in `docs/PROMPTS.md`; the rest comes one step at a time from the first-run tour (`.work/first-run.md`, read by `tools/work/tour.py`) at the end of the sessions' own replies.
 
 ## 8. Lite: one hidden card, no docs

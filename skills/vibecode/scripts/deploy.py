@@ -399,3 +399,8 @@ if prompts.exists():
     t = prompts.read_text(encoding="utf-8")
     i, j = t.find("## Start here"), t.find("\n## ", t.find("## Start here") + 5)
     print("\n" + (t[i:j] if i >= 0 else t[:3000]))
+# Last, so the setup session ends on it: a live run's setup offered "Build it directly now" and the work never
+# reached the product lead (kit-trial-final split-1-b, 2026-12-16; SKILL.md section 7).
+hop = "/coordinator" if (target / "docs/workflow/lane-brief.md").is_file() else "/product"
+print(f"\nHAND-OFF (end your answer with it, then stop: this setup session builds nothing and offers no build): "
+      f"Open a new session in `{target}` and type `{hop}`.")

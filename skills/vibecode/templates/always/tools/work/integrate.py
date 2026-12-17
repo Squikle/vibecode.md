@@ -83,6 +83,8 @@ top = pathlib.Path(git("rev-parse", "--show-toplevel").stdout.strip())
 common = pathlib.Path(git("rev-parse", "--path-format=absolute", "--git-common-dir").stdout.strip()).parent
 os.chdir(top)  # every path below is the repository's
 RESUMED, head, UNGATED = merge_gate.head(git, branch, _args.ungated)  # read once: every step takes this sha
+if not RESUMED and git("rev-parse", "--abbrev-ref", "HEAD").stdout.strip() == branch:  # it is its own ancestor
+    sys.exit(f"ON THE BRANCH: {branch} is checked out, so the merge would go into it: `git switch main` first")
 if not RESUMED and git("merge-base", "--is-ancestor", head, "HEAD", check=False).returncode == 0:
     print(f"ALREADY MERGED: {branch} ({head[:8]}) is in main; nothing done")
     sys.exit(0)

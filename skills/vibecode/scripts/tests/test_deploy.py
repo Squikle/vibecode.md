@@ -37,6 +37,17 @@ def deploy(then=None, **models):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+class HandOffLast(unittest.TestCase):
+    def test_the_last_line_is_the_hand_off_and_the_session_stops(self):  # split-1-b: the setup built it itself
+        for scale, hop in (("solo", "/product"), ("team", "/coordinator")):
+            with self.subTest(scale=scale):
+                rc, out = deploy(SCALE=scale)
+                self.assertEqual(rc, 0, out)
+                last = out.rstrip().splitlines()[-1]
+                self.assertTrue(last.startswith("HAND-OFF (") and "builds nothing" in last, last)
+                self.assertTrue(last.endswith(f"and type `{hop}`."), last)
+
+
 class PlanReviewerModel(unittest.TestCase):
     def test_a_plan_reviewer_on_the_authors_model_warns_and_deploys(self):
         rc, out = deploy()  # both blank: both fall back to M_REVIEW

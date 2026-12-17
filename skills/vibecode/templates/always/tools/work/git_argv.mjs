@@ -326,6 +326,43 @@ function check(argv, sets) {  // why this one call is refused, or ""
   return ""
 }
 
+// Deletes (roles.json `agent.delete_guard`): a builder removed its probe files and an uncommitted new file under `src/`
+// (kit-trial-final split-2-b, 2026-12-17). A delete program passes only when each path it names is under `.work/` or
+// the OS temp folder; a tracked file goes with `git rm`. Not read: `find -delete`, an interpreter's own delete.
+const DELETERS = /^(rm|rmdir|rd|del|erase|remove-item|ri|unlink|shred)$/
+const SCRATCH = new RegExp("^((\\.[\\\\/])?\\.work|(\\$env:)?%?(temp|tmp)%?|\\$\\{?(tmpdir|temp|tmp)\\}?|/tmp)([\\\\/]|$)" +
+  "|[\\\\/](temp|tmp)[\\\\/]", "i")
+
+function deletes(text, depth = 0, ws = words(text)[0]) {  // [path words] of each delete call, as `calls` walks
+  const out = []
+  let seg = []
+  const flush = () => {
+    const [s] = program(seg)
+    if (s[0] && DELETERS.test(base(flat(s[0].v))))  // a path keeps its `\`; flags (`-r`, `/q`) dropped
+      out.push(s.slice(1).map((w) => String(w.v)).filter((v) => !/^-/.test(v) && !/^\/[A-Za-z]$/.test(v)))
+    seg = []
+  }
+  for (const w of ws) {
+    if (w === SEP) { flush(); continue }
+    for (const inner of w.inner ?? []) out.push(...deletes("", depth + 1, inner))
+    if (depth < 4 && w.q && (w.sub || /\s/.test(w.v))) out.push(...deletes(w.v, depth + 1))
+    seg.push(w)
+  }
+  flush()
+  return out
+}
+
+export function deleteRefusal(command) {
+  // "" when every delete in `command` names only paths under `.work/` or the temp folder; else `delete-guard: <why>`
+  for (const paths of deletes(String(command ?? ""))) {
+    const bad = paths.filter((p) => !SCRATCH.test(p) || /(^|[\\/])\.\.([\\/]|$)/.test(p))
+    if (!paths.length || bad.length)
+      return `delete-guard: no delete outside \`.work/\` and the temp folder (${bad.join(" ") || "no path named"}): ` +
+        "a probe lives in `.work/<id>/`; a tracked file goes with `git rm`."
+  }
+  return ""
+}
+
 export function refusal(command, sets) {
   // "" when every git call in `command` passes `sets`; else `git-guard: <why>`
   const text = String(command ?? "")
