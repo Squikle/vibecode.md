@@ -58,7 +58,7 @@ _args = _ap.parse_args()
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # `python3 -I` leaves it off
 import merge_gate  # noqa: E402
 from cause import handover_rows, report_cause, reports, row_none, spec_at, try_refusal  # noqa: E402
-from merge_text import (BACKLOG_ROW, DNEW, archived, backlog_after, dec_union, number_folder, numbered,  # noqa: E402
+from merge_text import (BACKLOG_ROW, DNEW, SETTLED, archived, backlog_after, number_folder, numbered,  # noqa: E402
                         renumber, report_part, shelved, still_built, take_row, token_numbers, unrowed, with_built)
 
 branch, ids = _args.branch, _args.ids
@@ -184,10 +184,11 @@ for f in conflicts:
     if f in SHARED:
         git("checkout", "--ours", f)
         git("add", f)
-    elif f == DEC and (dec := dec_union(top, ":2", ":1", ":3")) is not None:
-        (top / f).write_bytes(dec.encode("utf-8"))
+    elif f in SETTLED and (got := SETTLED[f](top, ":2", ":1", ":3")) is not None:  # ready-check's table
+        (top / f).write_bytes(got.encode("utf-8"))
         git("add", f)
-        print("DECISIONS: both sides' new rows kept, main's first")
+        print("DECISIONS: both sides' new rows kept, main's first" if f == DEC
+              else f"{f}: settled (merge_text.SETTLED)")
 left = changed("--diff-filter=U")
 if left:
     print("CONFLICTS LEFT:\n  " + "\n  ".join(left))

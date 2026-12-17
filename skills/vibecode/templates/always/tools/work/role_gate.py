@@ -35,7 +35,6 @@ LIMITS = re.compile(r"\bno commits?\b|\bread[- ]only\b(?! until)", re.I)  # a re
 # finish's commits; the brief's own "read-only until your verdict" passes
 OUTSIDE = re.compile(r"(?m)^[ \t]*Outside this repo:[ \t]*\S")  # a review of another repo: no finish here
 FRICTION_MIN = 15  # a refusal the same caller and agent got past within this many minutes is friction
-RESUME_DOC = 'docs/workflow/coordinator.md, "Sessions and context"'
 LOG = pathlib.Path("telemetry") / "spawn-gate.log"
 
 

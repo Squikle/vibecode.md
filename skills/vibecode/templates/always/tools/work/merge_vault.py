@@ -33,7 +33,7 @@ def docs_of(root, tree: str, src) -> None:
     tar = subprocess.run(["git", "-C", str(root), "archive", "--format=tar", tree, *have],
                          capture_output=True, check=True, timeout=60)
     with tarfile.open(fileobj=io.BytesIO(tar.stdout)) as tf:
-        tf.extractall(src, filter="data")
+        tf.extractall(src, **({"filter": "data"} if hasattr(tarfile, "data_filter") else {}))
 
 
 def merged_tree(root, main_ref: str, head: str, src, shared=MERGED) -> bool:
