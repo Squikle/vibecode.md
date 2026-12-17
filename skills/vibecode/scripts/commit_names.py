@@ -11,9 +11,10 @@ python3 -I skills/vibecode/scripts/commit_names.py check <message file>        (
 `commit-msg` not ours: refused, nothing changed. The hook runs the `commit_names.py` of the tree being committed (a
 tree without one: the commit goes on), so each branch is checked by its own words. `git commit` and `git merge` both
 run it; `--no-verify` skips it, and the suites' scan still reads every message not pushed yet.
-`check`: the message's lines, `#` lines and a `--verbose` diff left out, against `hits` of
+`check`: the message's lines, a `--verbose` diff left out, against `hits` of
 `tests/test_no_source_names.py`, its words and exceptions (and the clone's private words); a hit is exit 1 with
-each line named, else exit 0. `--python` (default: this one) runs the check."""
+each line named, else exit 0. `--python` (default: this one) runs the check; gone, every commit is refused with the
+fix (`--no-verify` skips it)."""
 import sys
 if sys.version_info < (3, 10):
     print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
@@ -34,6 +35,7 @@ SH = """#!/bin/sh
 # {mark}: the kit's name scan on this commit's message (skills/vibecode/scripts/commit_names.py; its `remove` takes it out)
 t="$(git rev-parse --show-toplevel)/skills/vibecode/scripts/commit_names.py"
 [ -f "$t" ] || exit 0
+[ -x '{py}' ] || {{ echo '{mark}: no python at {py}: commit refused; install again (--python <exe>) or remove it' >&2; exit 1; }}
 exec '{py}' -I -X utf8 "$t" check "$1" </dev/null
 """
 
@@ -56,9 +58,8 @@ def ours(p: Path) -> bool:
 
 
 def body(message: str) -> str:
-    """What git keeps of a message: the lines before a `--verbose` diff, `#` lines left out."""
-    kept = message.split(SCISSORS, 1)[0]
-    return "\n".join(line for line in kept.splitlines() if not line.startswith("#"))
+    """The lines before a `--verbose` diff, `#` lines too: `-m` and `-F` keep them (cleanup `whitespace`)."""
+    return message.split(SCISSORS, 1)[0]
 
 
 def found(message: str) -> list[str]:
