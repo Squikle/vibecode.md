@@ -1,10 +1,11 @@
 """What on this machine steers this project's role sessions, and the scoped fix (SKILL.md "Machine-wide rules").
 
-Usage: python3 -I -X utf8 tools/work/machine_check.py [check]
+Usage: python3 -I -X utf8 tools/work/machine_check.py [check [--root <project>]]
        python3 -I -X utf8 tools/work/machine_check.py scope [--yes] <rules file>...
 
 `check` reads, never writes: one line per finding, `WARN machine:` where something steers or is missing; exit 0.
-deploy.py, `deploy.py upgrade --apply` and `deploy.py status` run it.
+deploy.py, `deploy.py upgrade --apply` and `deploy.py status` run the kit's copy with `--root` (the project; default:
+the one this file is in), so a project deployed before it is checked too.
 - rules: each machine-wide rules file a session here loads (owner_profile.machine_rules) that steers a role session
   (KINDS), and whether it is scoped (the role-scope BLOCK) or a work tool's (`managed`: never written).
 - agents: a global agent named like one of this project's. OpenCode 2.4.5 merges the two (measured): this project's
@@ -93,8 +94,9 @@ def managed(path, tool_files: set) -> str | None:
     return None if os.access(target, os.W_OK) else "it is not writable"
 
 
-def rules_lines(root: pathlib.Path) -> list[str]:
-    out, tool_files = [], injected(root)
+def rules_lines(root: pathlib.Path) -> tuple[list[str], list[str]]:
+    """(one line per steering rules file, the files `scope` may write: the owner's own, not scoped yet)."""
+    out, offer, tool_files = [], [], injected(root)
     for p in owner_profile.machine_rules(root):
         text = owner_profile.read(p)
         found = kinds(text)
@@ -108,9 +110,10 @@ def rules_lines(root: pathlib.Path) -> list[str]:
             out.append(f"WARN machine: rules {name} steers role sessions ({said}); a work tool's ({why}): leave it,"
                        " each role agent's body says this project's rules win")
         else:
-            out.append(f"WARN machine: rules {name} steers role sessions ({said}): offer the owner the role-session"
-                       f" block (backup first): `{SCOPE} {p.as_posix()}`")
-    return out
+            out.append(f"WARN machine: rules {name} steers role sessions ({said}): the owner may scope it (the ask"
+                       " below)")
+            offer.append(p.as_posix())
+    return out, offer
 
 
 def front(path: pathlib.Path) -> list[str]:
@@ -247,7 +250,13 @@ def compaction_lines(root: pathlib.Path) -> list[str]:
 
 
 def check(root: pathlib.Path = ROOT) -> list[str]:
-    found = rules_lines(root) + agents_lines(root) + compaction_lines(root) + oc_cli.lines()
+    rules, offer = rules_lines(root)
+    found = rules + agents_lines(root) + compaction_lines(root) + oc_cli.lines()
+    if offer:  # one question for every file, never run unasked
+        found.append(f"WARN machine: ask the owner first, and run it only on their yes: `{SCOPE} {' '.join(offer)}`"
+                     " copies each file beside it, then appends the role-session block: a role session follows this"
+                     " project's rules, a direct chat every rule of the file; without `--yes` it shows what it would"
+                     " write")
     return found if any(l.startswith("WARN") for l in found) else found + ["machine: nothing steers role sessions"]
 
 
@@ -279,8 +288,8 @@ def scope(root: pathlib.Path, names: list[str], yes: bool) -> tuple[int, list[st
 
 
 def main(argv: list[str]) -> int:
-    if argv in ([], ["check"]):
-        print("\n".join(check()))
+    if argv[:1] in ([], ["check"]) and (len(argv) < 2 or len(argv) == 3 and argv[1] == "--root"):
+        print("\n".join(check(pathlib.Path(argv[2]).resolve() if len(argv) == 3 else ROOT)))
         return 0
     names = [a for a in argv[1:] if a != "--yes"]
     if argv[:1] != ["scope"] or not names or any(a.startswith("-") for a in names):

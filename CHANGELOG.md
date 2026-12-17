@@ -702,6 +702,23 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
     the register (`python3 -I -X utf8 tools/work/lessons.py add "<rule>" --act <act> --guard "<guard>"`) and run
     `lessons.py check`: file or decline each old `LESSON` line and candidate it names. Check:
     `python3 -I -X utf8 -m unittest discover -s tools/work/tests -p test_lessons.py` ends `OK`.
+34. **Then these** (`kit-lessons-at-decision`, part 2): `deploy.py status` and the plan now print a `fix missing
+    (CHANGELOG upgrade step <n>): <issue>: <files>` line per fix of steps 33 and 34 your files lack, and `status`,
+    `--apply` and a deploy end with this machine's check. `upgrade --apply` adds `tools/work/machine_check.py`,
+    `oc_cli.py`, `tools/work/tests/test_machine_check.py`, and a state file the kit added after your deploy that you
+    lack (`docs/LESSONS.md` of step 33: an upgrade before this one skipped it). Merge `tools/work/roles.py` (each role
+    agent opens with its brief, this project's rules over machine-wide ones and its search roots; `find /` denied;
+    a role with an edit allowlist may write `.work/` scratch), `owner_profile.py` (the fallback profile only when no
+    rules file a session loads holds the rules: the global `AGENTS.md`, the `instructions` of the global configs, of
+    `OPENCODE_CONFIG` and of `OPENCODE_CONFIG_CONTENT`), `friction.py`, `session-audit.py`, `role_data.py`,
+    `cache-ttl.py`, `tokens-since.py` and `tools/jobs/jobs.py` (each finds `opencode` through `oc_cli.which()`), their
+    tests (`test_role_registry.py`, `test_owner_profile.py`) and `AGENTS.md` ("never guess a path or search from
+    `/`"); then `python3 -I -X utf8 tools/work/roles.py gen`. Team: merge `tools/work/coord-beat.py`. Then run
+    `python3 -I -X utf8 tools/work/machine_check.py check`: for the rules files it names, ask the owner, and only on
+    their yes run the `scope --yes` command its last line prints (each file is copied beside it first; a work tool's
+    file is never written). `deploy.py --global` again: the pacer's `oc_cli.py`; the snippet's new `M_ARCH` limit is
+    yours to merge. Check: `deploy.py status <folder>` names no `fix missing`, and
+    `python3 -I -X utf8 -m unittest discover -s tools/work/tests -p test_machine_check.py` ends `OK`.
 
 ## v2.3.0
 
