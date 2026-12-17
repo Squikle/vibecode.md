@@ -245,6 +245,10 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### Changed or broken
 
+- **A gate held at its first look in the gate line still says its place** (kit-gate-held): `gate_slots.gate_turn`
+  checked `gate_wait_minutes` before its `queued: place <n>` line, so a limit reached at the first look ended `HELD`
+  with nothing said; the place now comes first, as in the other waits. `GateTurn.test_held` runs at a limit of 0 and
+  no longer reads a missing log under load (`FileNotFoundError`, 3 sightings on Python 3.10).
 - **`session-audit.py` with a database it can't open falls back to the export** (kit-outside-check): a relative
   `XDG_DATA_HOME` (no file URI) stopped it with a `ValueError` traceback; it now refuses or exports as with no
   database.
