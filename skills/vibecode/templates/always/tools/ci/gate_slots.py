@@ -101,9 +101,14 @@ class Slot:
 SHA_LINE, BRANCH_LINE = re.compile(r"^sha (\S+)\s*$", re.M), re.compile(r"^branch (\S+)\s*$", re.M)
 
 
-def branch() -> str:
-    """The branch of the tree gate.py runs from; "" when detached."""
-    return core.run(["git", "symbolic-ref", "--short", "-q", "HEAD"], cwd=core.HERE).stdout.strip()
+def branch(sha: str = "", repo: Path | None = None) -> str:
+    """The branch of the caller's tree (`core.caller`); "" when detached, or, given `sha`, when that tree's HEAD is
+    not it: a lane's sha gated from another lane's folder would else carry that lane's mark, and that lane's newer
+    head stop it. The script's own tree marked every lane gate run by main's gate.py as main's."""
+    where = core.caller(repo)
+    if sha and core.run(["git", "rev-parse", "HEAD"], cwd=where).stdout.strip() != sha:
+        return ""
+    return core.run(["git", "symbolic-ref", "--short", "-q", "HEAD"], cwd=where).stdout.strip()
 
 
 def stop_older(config: dict, logs: Path, sha: str, name: str) -> list[str]:
@@ -174,8 +179,9 @@ def stop_stale(config: dict, folder: str, head: str, name: str) -> bool:
 # Before a lane's whole gate queues: refused in seconds, not after a gate's minutes (`EXIT_PRECHECK`), when
 # - `--base` is older than the sha's fork with local `main` (its plan holds main's own changes too; `origin/main` by
 #   name passes: the ship gates from it);
-# - ci.json's `precheck` command (a size or structure check of seconds) fails in this tree; skipped when the sha is
-#   not this tree's HEAD or the tree has uncommitted changes (it tests the files on disk), or on a timeout;
+# - ci.json's `precheck` command (a size or structure check of seconds) fails in the worktree whose HEAD is the sha
+#   (the caller's first, `trees`); skipped when no worktree's HEAD is the sha or that tree has uncommitted changes
+#   (it tests the files on disk), or on a timeout;
 # - the sha lacks the commit local `main`'s `tools/ci/floor.txt` names (its first word): it would gate with tools
 #   main has outgrown.
 # One `merge main` line, no refusal, when main has `tools/ci` commits the sha lacks. Skipped: `--only`, a sha in main.
@@ -209,29 +215,45 @@ def floor(sha: str, root: Path) -> str:
     return said(["log", "-1", "--format=%h %s", first], root)[1] or first
 
 
+def trees(root: Path) -> list[tuple[Path, str]]:
+    """`root`'s repository's worktrees as (folder, HEAD sha), from `git worktree list --porcelain`; `root` first, then
+    in git's order. A gone folder is left out."""
+    found, path = [], None
+    for line in said(["worktree", "list", "--porcelain"], root)[1].splitlines():
+        if line.startswith("worktree "):
+            path = Path(line[len("worktree "):])
+        elif line.startswith("HEAD ") and path is not None and path.is_dir():
+            found.append((path, line[len("HEAD "):].strip()))
+    top = os.path.normcase(str(Path(root).resolve()))
+    return sorted(found, key=lambda t: os.path.normcase(str(t[0].resolve())) != top)
+
+
 def caps(config: dict, sha: str, root: Path) -> tuple[bool, str]:
-    """ci.json's `precheck` command in `root`: (refused, its lines)."""
+    """ci.json's `precheck` command in the worktree whose HEAD is `sha`, `root` first: (refused, its lines)."""
     if not config.get("precheck"):
         return False, ""
-    here, dirty = said(["rev-parse", "HEAD"], root)[1], said(["status", "--porcelain", "--untracked-files=all"], root)[1]
-    if here != sha:
-        return False, f"precheck: skipped, {sha[:8]} is not this tree's HEAD {here[:8]}"
+    here = said(["rev-parse", "HEAD"], root)[1]
+    tree = root if here == sha else next((p for p, h in trees(root) if h == sha), None)
+    if tree is None:
+        return False, f"precheck: skipped, {sha[:8]} is no worktree's HEAD (this tree's: {here[:8]})"
+    dirty = said(["status", "--porcelain", "--untracked-files=all"], tree)[1]
     if dirty:
-        return False, f"precheck: skipped, uncommitted changes in this tree ({dirty.splitlines()[0].strip()})"
-    done = core.run(config["precheck"], cwd=str(root), shell=True, timeout=float(config["precheck_minutes"]) * 60)
+        return False, (f"precheck: skipped, uncommitted changes in {'this tree' if tree == root else tree} "
+                       f"({dirty.splitlines()[0].strip()})")
+    done = core.run(config["precheck"], cwd=str(tree), shell=True, timeout=float(config["precheck_minutes"]) * 60)
     lines = [ln for ln in (done.stdout + "\n" + done.stderr).splitlines() if ln.strip()]
     if done.returncode == -9:
         return False, f"precheck: skipped, timed out after {config['precheck_minutes']:g} min"
     if done.returncode == 0:
-        return False, f"precheck: {lines[-1] if lines else 'passed'}"
+        return False, f"precheck: {lines[-1] if lines else 'passed'}{'' if tree == root else f' (in {tree})'}"
     return True, "\n".join([f"GATE {sha[:8]} PRECHECK - `{config['precheck']}` exit {done.returncode}; nothing queued. "
                             f"Fix it, commit, gate the new head", *lines[-10:]])
 
 
 def precheck(config: dict, sha: str, base: str, only: bool, root: Path | None = None) -> tuple[bool, str]:
-    """(refused, the lines to say) for `run <sha>` in `root` (this tree); `base` the one given (`--base` or
-    ci.json's), "" for none."""
-    root = root or core.HERE.parents[1]
+    """(refused, the lines to say) for `run <sha>` in `root` (the caller's tree, `core.caller`); `base` the one given
+    (`--base` or ci.json's), "" for none."""
+    root = root or core.caller()
     if only or said(["merge-base", "--is-ancestor", sha, "refs/heads/main"], root)[0] == 0:
         return False, ""
     if base and (fork := stale(sha, base, root)):
