@@ -87,7 +87,7 @@ CASES = [  # (command, coordinator, reviewer)
 ]
 
 HARNESS = """const m = await import(process.argv[2]); let hook
-await m.default.setup({tool: {hook: async (_n, f) => { hook = f }}})
+await m.default.setup({tool: {hook: async (_n, f) => { hook = f }}, location: {directory: process.argv[4]}})
 for (const [tool, agent, command] of JSON.parse(process.argv[3])) {
   try { await hook({tool, agent, sessionID: "ses_test", input: {command}}); console.log("pass") }
   catch (e) { console.log("refuse " + e.message.replace(/\\n/g, " ")) } }"""
@@ -95,16 +95,21 @@ for (const [tool, agent, command] of JSON.parse(process.argv[3])) {
 
 @unittest.skipIf(NODE is None, "no node")
 class GitGuard(unittest.TestCase):
-    def test_each_role_refuses_its_forms_and_keeps_its_work(self):
-        calls = [("shell", agent, c) for c, *_ in CASES for agent in ("coordinator", "reviewer")]
-        calls += [("shell", "product", "git reset --hard"), ("read", "reviewer", "git push"), ("bash", "reviewer", "git push")]
+    def hook(self, calls, where=None):  # each call's "pass" or "refuse <why>"; `where`: the session's folder
         tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, tmp, True)
         (tmp / "h.mjs").write_text(HARNESS, encoding="utf-8")
-        done = subprocess.run([NODE, str(tmp / "h.mjs"), PLUGIN.as_uri(), json.dumps(calls)], capture_output=True,
-                              text=True, encoding="utf-8", timeout=60)
+        done = subprocess.run([NODE, str(tmp / "h.mjs"), PLUGIN.as_uri(), json.dumps(calls), str(where or tmp)],
+                              capture_output=True, text=True, encoding="utf-8", timeout=60)
         said = done.stdout.splitlines()
         self.assertEqual(len(said), len(calls), done.stderr)
+        return said
+
+    def test_each_role_refuses_its_forms_and_keeps_its_work(self):
+        calls = [("shell", agent, c) for c, *_ in CASES for agent in ("coordinator", "reviewer")]
+        calls += [("shell", "product", "git reset --hard"), ("read", "reviewer", "git push"),
+                  ("bash", "reviewer", "git push")]
+        said = self.hook(calls)
         for k, (command, *want) in enumerate(CASES):
             for agent, w, got in zip(("coordinator", "reviewer"), want, said[2 * k:2 * k + 2]):
                 with self.subTest(agent=agent, command=command):
@@ -127,19 +132,71 @@ class GitGuard(unittest.TestCase):
                  ("rm -rf .work", "delete-guard"), ("rm /tmp/x", ""),
                  ("rm -rf .work/b1/probe", ""), ("Remove-Item .work\\b1\\mutant.js", ""), ("rm $env:TEMP\\x.txt", ""),
                  ("git rm src/old.js", ""), ("git checkout -b b2", ""), ('git commit -m "Drop the del row"', ""),
-                 ("rg -n del src", ""), ("npx --no vitest run", "")]
-        calls = [("shell", agent, c) for c, _ in cases for agent in ("build", "builder")]
-        tmp = Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, tmp, True)
-        (tmp / "h.mjs").write_text(HARNESS, encoding="utf-8")
-        done = subprocess.run([NODE, str(tmp / "h.mjs"), PLUGIN.as_uri(), json.dumps(calls)], capture_output=True,
-                              text=True, encoding="utf-8", timeout=60)
-        said = done.stdout.splitlines()
-        self.assertEqual(len(said), len(calls), done.stderr)
+                 ("rg -n del src", ""), ("npx --no vitest run", ""),
+                 # kit-trial-fixes-2 existing-1-c: pwsh cleanups the first cut refused
+                 ('$env:S = Join-Path $env:TEMP "s.json"; Remove-Item $env:S -ErrorAction SilentlyContinue', ""),
+                 ("Remove-Item Env:STOCK_FILE -ErrorAction SilentlyContinue", ""),
+                 ('$env:S = ".work/p/s.json"; Remove-Item $env:S', ""),
+                 ('$a = Join-Path (Get-Location).Path ".work/a"; Remove-Item -Recurse -Force $a', ""),
+                 ("Remove-Item src/a.js -ErrorAction SilentlyContinue", "delete-guard"),
+                 ('$x = "src/a.js"; Remove-Item $x', "delete-guard"), ("Remove-Item $f", "delete-guard")]
+        said = self.hook([("shell", agent, c) for c, _ in cases for agent in ("build", "builder")])
         for (command, agent), got in zip([(c, a) for c, _ in cases for a in ("build", "builder")], said):
             want = dict(cases)[command]
             with self.subTest(agent=agent, command=command):
                 self.assertTrue(got.startswith(f"refuse {want}: ") if want else got == "pass", got)
+
+    @unittest.skipIf(shutil.which("git") is None, "no git")
+    def test_on_main_a_role_commits_by_hand_only_its_files(self):  # kit trial existing-1-c, rows 1 and 7
+        repo = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, repo, True)
+        git = lambda *a: subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", *a],
+                                        check=True, capture_output=True)
+        git("init", "-q", "-b", "main")
+        (repo / "docs").mkdir()
+        (repo / "docs" / "ROADMAP.md").write_text("r\n", encoding="utf-8")
+        git("add", "-A")
+        git("commit", "-q", "-m", "r")
+        (repo / "src").mkdir()
+        (repo / "src" / "b.js").write_text("b\n", encoding="utf-8")  # untracked
+        whom = ("build", "builder", "coordinator")
+        on_main = [  # (command, build, builder, coordinator), nothing staged
+            ("git add src/b.js; git commit -m x", R, R, R), ("git add -A && git commit -m x", R, R, R),
+            ("git commit -am x", R, R, R), ("git commit -m x", P, P, P),
+            ("git commit -m r -- docs/ROADMAP.md", P, R, P), ("git -C docs commit -m r ROADMAP.md", P, R, P),
+            ("git commit -m a -- docs/ARCHITECTURE.md", P, R, R), ("git commit -m x -- docs/../src/b.js", R, R, R),
+            ("git commit -m x .", R, R, R), ("python3 -I tools/work/integrate.py b1 b1", P, P, P),
+            # the kit's other commits on `main` (the report's Siblings): the merge log, a shipped red's listing
+            ('git add docs/MERGES.md; git commit -m "Merge log: b1."', P, R, P),
+            ("git -C docs add MERGES.md; git commit -m m", P, R, P),
+            ("git add -- docs/QUESTIONS.md tools/ci/known-reds.json && git commit -m k", P, R, P),
+            ("git add docs/MERGES.md; git add src/b.js; git commit -m x", R, R, R),
+            ("python3 x.py; git add docs/MERGES.md; git commit -m x", R, R, R),  # another program: every changed file
+            ("git add docs/MERGES.md; git commit -m x -- docs/ARCHITECTURE.md", P, R, R),
+        ]
+        staged = [("git commit -m x", R, R, R), ("git commit --message docs/x.md", R, R, R),
+                  ('git add docs/MERGES.md; git commit -m "Merge log: b1."', R, R, R)]
+        for state, cases in (("nothing staged", on_main), ("src/b.js staged", staged)):
+            if cases is staged:
+                git("add", "src/b.js")
+            said = self.hook([("shell", a, c) for c, *_ in cases for a in whom], repo)
+            for k, (command, *want) in enumerate(cases):
+                for a, w, got in zip(whom, want, said[3 * k:3 * k + 3]):
+                    with self.subTest(state=state, agent=a, command=command):
+                        self.assertTrue(got.startswith("refuse main-guard: ") if w == R else got == "pass", got)
+        # a commit that ends a merge (`MERGE_HEAD`), and one on a branch, pass
+        (repo / ".git" / "MERGE_HEAD").write_text(git("rev-parse", "HEAD").stdout.decode(), encoding="utf-8")
+        self.assertEqual(self.hook([("shell", a, "git commit -m x") for a in whom], repo), ["pass"] * 3)
+        (repo / ".git" / "MERGE_HEAD").unlink()
+        git("switch", "-q", "-c", "b1")
+        self.assertEqual(self.hook([("shell", a, "git commit -m x") for a in whom], repo), ["pass"] * 3)
+        # a repository's first commit (SKILL.md: setup commits everything) passes
+        new = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, new, True)
+        subprocess.run(["git", "init", "-q", "-b", "main", str(new)], check=True)
+        (new / "AGENTS.md").write_text("a\n", encoding="utf-8")
+        said = self.hook([("shell", a, 'git add -A; git commit -m "Set up the vibecode workflow."') for a in whom], new)
+        self.assertEqual(said, ["pass"] * 3)
 
 
 GIT = shutil.which("git")

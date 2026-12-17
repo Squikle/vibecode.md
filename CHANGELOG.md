@@ -9,6 +9,11 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### New
 
+- **A merge that drops a test stops** (`TEST GONE`): `integrate.py` compares the test names (a Python `def test_*`, a JS
+  `test("...")`/`it("...")`) in the branch's changed test files on the merge base and on its head; a name gone unless
+  the report's `## Removed tests` names it stops the merge, nothing merged (`cause.tests_gone`). A test moved to another
+  file is no loss. `AGENTS.md` says extending a table keeps old tests' names and asserts: a builder told to "extend a
+  table" folded the project's own tests into one renamed test. Test: `tools/work/tests/test_integrate_args.py`.
 - **`gate.py run --urgent --why "<reason>"` goes first in the gate line** (kit-sync-next4, kit-gate-urgent): its
   ticket ranks after a ship gate's, before every other gate's whatever its start (`--queue` implied); one urgent gate at
   a time (`.work/ci/urgent`, a second: `HELD`, exit 3), each reason in `.work/ci/urgent.log`. The gate slots and their
@@ -250,6 +255,18 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### Changed or broken
 
+- **On `main` a role commits by hand only its own files** (kit-trial-fixes-3, trial run `existing-1-c`: a builder
+  committed its ask straight on `main`, the coordinator committed `docs/ARCHITECTURE.md` there ungated):
+  - roles.json `agent.main_commit` lists them: `build` `docs/` (HANDOVER step 7's ROADMAP commit) and
+    `tools/ci/known-reds.json`, `builder` none, the coordinator `docs/ROADMAP.md`, `docs/BACKLOG.md` and
+    `docs/log/order.md` (`order.py`'s two), `docs/MERGES.md` (the merge log), `docs/QUESTIONS.md` and
+    `tools/ci/known-reds.json` (a shipped old red's `listing`).
+  - `git-guard.js` reads each `git commit` such a role types while `main` is checked out (its `-C`, the session's
+    folder): its pathspec, else the staged files plus each `git add <path>` of the same command; every changed file
+    when `-a` or another call there can stage any. Anything else is refused with `main-guard:`. A commit that ends a
+    merge (`MERGE_HEAD`) and a repository's first commit (setup's) pass; `integrate.py` commits in its own process,
+    which the hook never sees.
+  - Test: `test_git_argv.py` `test_on_main_a_role_commits_by_hand_only_its_files`, on a real repository.
 - **A builder never discards, never deletes outside `.work/`, and setup stops at the hand-off** (kit-trial-fixes-2,
   kit trial 2026-12-17):
   - `build` and `builder` get roles.json `agent.git_argv: ["discard"]` and `agent.delete_guard`. `git-guard.js`
@@ -258,6 +275,9 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
     HANDOVER step 2: a probe lives in `.work/<id>/` or is undone by editing it back. The guard reads a delete run by
     a shell's `-c`, `xargs` or `%` and each path of a comma list; it takes an absolute path into a `.work/` folder and
     refuses `.work` whole and a relative `temp/` (the review).
+  - The delete guard skips a parameter's value (`-ErrorAction SilentlyContinue`) and a drive that holds no files
+    (`Env:X`), and reads a `$variable` path the same call assigns a literal or a `Join-Path` (trial run
+    `existing-1-c`: 7 temp-folder cleanups refused).
   - `deploy.py` ends on a `HAND-OFF` line; SKILL.md section 7: the setup session stops there and builds nothing.
   - `integrate.py` run with the merged branch checked out stops with `ON THE BRANCH` (it printed a false
     `ALREADY MERGED`).

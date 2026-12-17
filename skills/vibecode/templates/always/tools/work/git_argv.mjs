@@ -194,9 +194,9 @@ function program(seg) {
   return [s, ""]
 }
 
-export function calls(text, depth = 0, ws = words(text)[0]) {
+export function calls(text, depth = 0, ws = words(text)[0], others = []) {
   // every git call in the command: [first word after git, ...] (a `git-<command>` gives its command first);
-  // a call git runs under another name is an empty one with `why`
+  // a call git runs under another name is an empty one with `why`; any other program's call goes into `others`
   const out = []
   let seg = []
   const flush = () => {
@@ -204,6 +204,7 @@ export function calls(text, depth = 0, ws = words(text)[0]) {
     if (why) out.push(Object.assign([], { why }))
     seg = s
     const k = seg.findIndex((w) => gitName(w.v) !== null)
+    if (k < 0 && seg.length) others.push(seg)
     if (k >= 0) {
       const dashed = gitName(seg[k].v)
       out.push([...(dashed ? [{ v: dashed }] : []), ...seg.slice(k + 1)])
@@ -213,9 +214,10 @@ export function calls(text, depth = 0, ws = words(text)[0]) {
   for (let i = 0; i < ws.length; i++) {
     const w = ws[i]
     if (w === SEP) { flush(); continue }
-    for (const inner of w.inner ?? []) out.push(...calls("", depth + 1, inner))
+    for (const inner of w.inner ?? []) out.push(...calls("", depth + 1, inner, others))
     const data = w.here ? !SHELLS.test(base(seg[0]?.v ?? "")) : isMsg(ws[i - 1])  // a message, a heredoc to git or cat
-    if (depth < 4 && w.q && (w.sub || (/\s/.test(w.v) && !data))) out.push(...calls(w.v, depth + 1))
+    if (depth < 4 && w.q && (w.sub || (/\s/.test(w.v) && !data)))
+      out.push(...calls(w.v, depth + 1, undefined, others))
     seg.push(w)
   }
   flush()
@@ -338,6 +340,23 @@ const SCRATCH = new RegExp("^((\\.[\\\\/])?\\.work[\\\\/]+[^\\\\/]|/tmp[\\\\/]" 
 // a word that runs the next one on its own words or on piped paths: `bash -c rm x`, `xargs rm`, `% { ri $_ }`
 const WRAPS = /^(xargs|%|foreach|foreach-object)$/
 
+// a pwsh parameter whose value is no path (`-ErrorAction SilentlyContinue`); a pwsh drive that is no file (`Env:X`)
+const VALUE_PARAM = new RegExp(`^-(${["erroraction", "ea", "warningaction", "wa", "informationaction", "ia",
+  "errorvariable", "ev", "outvariable", "ov", "filter", "include", "exclude", "stream"].join("|")})$`, "i")
+const NOT_FILES = /^(env|variable|function|alias):/i
+const HERE = /^(\(get-location\)\.path|\(pwd\)\.path|\$pwd(\.path)?|\.)$/i
+
+function assigned(text) {  // {name: value} for `$x = "lit"`, `$env:X = ...`, `$x = Join-Path <a> <b>` in one call
+  const unq = (s) => s.trim().replace(/^(["'])(.*)\1$/, "$2")
+  const got = {}
+  for (const [, name, raw] of String(text).matchAll(/\$((?:env:)?\w+)\s*=\s*([^;\n|]+)/gi)) {
+    const j = /^join-path\s+(\S+)\s+(\S+)\s*$/i.exec(raw.trim())
+    const at = (s) => got[s.slice(1).toLowerCase()] ?? s
+    got[name.toLowerCase()] = j ? (HERE.test(at(j[1])) ? unq(j[2]) : `${unq(at(j[1]))}/${unq(j[2])}`) : unq(raw)
+  }
+  return got
+}
+
 function deletes(text, depth = 0, ws = words(text)[0]) {  // [path words] of each delete call, as `calls` walks
   const out = []
   let seg = []
@@ -348,8 +367,11 @@ function deletes(text, depth = 0, ws = words(text)[0]) {  // [path words] of eac
       while (s[i] && !s[i].q && /^([-/]\w|\d+$)/.test(String(s[i].v))) i++  // its flags (`/c`, `-NoProfile`, `-n 1`)
       ;[s] = program(s.slice(i))
     }
-    if (s[0] && DELETERS.test(base(flat(s[0].v))))  // a path keeps its `\`; flags (`-r`, `/q`) dropped; `a,b` is two
-      out.push(s.slice(1).flatMap((w) => String(w.v).split(",")).filter((v) => v && !/^-/.test(v) && !/^\/[A-Za-z]$/.test(v)))
+    if (s[0] && DELETERS.test(base(flat(s[0].v)))) {  // a path keeps its `\`; flags (`-r`, `/q`) and a
+      const args = s.slice(1).flatMap((w) => String(w.v).split(","))  // parameter's value dropped; `a,b` is two
+      out.push(args.filter((v, i) => v && !/^-/.test(v) && !/^\/[A-Za-z]$/.test(v)
+        && !VALUE_PARAM.test(args[i - 1] ?? "")))
+    }
     seg = []
   }
   for (const w of ws) {
@@ -364,13 +386,58 @@ function deletes(text, depth = 0, ws = words(text)[0]) {  // [path words] of eac
 
 export function deleteRefusal(command) {
   // "" when every delete in `command` names only paths under `.work/` or the temp folder; else `delete-guard: <why>`
+  const vars = assigned(command ?? "")
+  const value = (p) => p.replace(/^\$((?:env:)?\w+)/i, (m, n) => vars[n.toLowerCase()] ?? m)
   for (const paths of deletes(String(command ?? ""))) {
-    const bad = paths.filter((p) => !SCRATCH.test(p) || /(^|[\\/])\.\.([\\/]|$)/.test(p))
+    const bad = paths.map(value).filter((p) => !NOT_FILES.test(p))
+      .filter((p) => !SCRATCH.test(p) || /(^|[\\/])\.\.([\\/]|$)/.test(p))
     if (!paths.length || bad.length)
       return `delete-guard: no delete outside \`.work/\` and the temp folder (${bad.join(" ") || "no path named"}): ` +
-        "a probe lives in `.work/<id>/`; a tracked file goes with `git rm`."
+        "a probe lives in `.work/<id>/`; a tracked file goes with `git rm`; a `$variable` path is read only when " +
+        "this call assigns it a literal or a `Join-Path`."
   }
   return ""
+}
+
+// commit's long options that take the next word (`--message <m>`): not a path
+const COMMIT_LONG_VALUE = new Set(["--message", "--file", "--author", "--date", "--reuse-message", "--reedit-message",
+  "--fixup", "--squash", "--cleanup", "--template", "--trailer", "--pathspec-from-file", "--gpg-sign"])
+
+export function commits(command) {
+  // each `git commit` in `command`: {dir: its `-C` or "", all: `-a`/`--all`, paths: its pathspec as typed};
+  // the list's `adds`: each `git add <pathspec>`'s {dir, paths}, null when another call may stage anything
+  const out = []
+  const others = []
+  let adds = []
+  for (const argv of calls(String(command ?? ""), 0, undefined, others)) {
+    if (argv.why) { adds = null; continue }
+    const raw = argv.map((w) => flat(w.v))
+    let i = 0
+    let dir = ""
+    for (; i < raw.length && raw[i].startsWith("-"); i++) {
+      const [name, ...rest] = raw[i].split("=")
+      if (name !== "-c" && name !== "--config-env" && !GLOBAL_VALUE.has(name)) continue
+      const value = rest.length ? rest.join("=") : raw[++i]
+      if (name === "-C") dir = value ?? ""
+    }
+    const sub = (raw[i] ?? "").toLowerCase()
+    if (sub === "add" || sub === "stage") {
+      const s = shape("add", raw.slice(i + 1))
+      if (!s.pos.length || has(s, "--pathspec-from-file")) adds = null
+      else adds?.push({ dir, paths: s.pos })
+      continue
+    }
+    if (sub !== "commit") { adds = null; continue }
+    const args = []
+    for (let k = i + 1; k < raw.length; k++) {
+      args.push(raw[k])
+      if (raw[k] === "--") { args.push(...raw.slice(k + 1)); break }
+      if (COMMIT_LONG_VALUE.has(raw[k])) k++  // its value
+    }
+    const s = shape("commit", args)
+    out.push({ dir, all: s.short.has("a") || has(s, "--all"), paths: s.pos })
+  }
+  return Object.assign(out, { adds: others.length ? null : adds })
 }
 
 export function refusal(command, sets) {

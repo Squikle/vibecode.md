@@ -6,24 +6,70 @@
 // names git. A crash while reading a call that names git refuses it with the error: the check fails closed.
 // A role with `agent.delete_guard` (the builders) also has each delete read: only paths under `.work/` or the temp
 // folder (`deleteRefusal`; kit-trial-final split-2-b).
+// A role with `agent.main_commit` (paths; `x/` is a folder) has each `git commit` it types on `main` read: only those
+// files pass (`build`: `docs/`, HANDOVER step 7; `builder`: none; the coordinator: ROADMAP marks, `order.py`'s two).
+// `integrate.py` commits in its own process, unseen; a typed commit while `MERGE_HEAD` stands ends a merge and passes
+// (kit trial existing-1-c: a builder committed its ask on main, the coordinator `docs/ARCHITECTURE.md`).
+import { execFileSync } from "node:child_process"
 import { readFileSync } from "node:fs"
-import { dirname, join, resolve } from "node:path"
+import { dirname, join, posix, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import { deleteRefusal, refusal } from "../../tools/work/git_argv.mjs"
+import { commits, deleteRefusal, refusal } from "../../tools/work/git_argv.mjs"
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url))
 
 const agentName = (a) => (typeof a === "string" ? a : String(a?.id ?? a?.name ?? ""))
 
-function guarded() {  // {agent: {sets, deletes}} from roles.json; unreadable: {} and a stderr line
+function guarded() {  // {agent: {sets, deletes, main}} from roles.json; unreadable: {} and a stderr line
   try {
     const reg = JSON.parse(readFileSync(join(ROOT, "tools", "work", "roles.json"), "utf8"))
     return Object.fromEntries(Object.entries(reg.roles ?? {})
-      .filter(([, r]) => r.agent?.git_argv || r.agent?.delete_guard)
-      .map(([name, r]) => [name, { sets: r.agent.git_argv ?? [], deletes: !!r.agent.delete_guard }]))
+      .filter(([, r]) => r.agent?.git_argv || r.agent?.delete_guard || r.agent?.main_commit)
+      .map(([name, r]) => [name, { sets: r.agent.git_argv ?? [], deletes: !!r.agent.delete_guard,
+        main: r.agent.main_commit ?? null }]))
   } catch (x) {
     console.error(`[git-guard] roles.json not read, no role guarded: ${x?.message ?? x}`)
     return {}
+  }
+}
+
+function mainRefusal(command, main, workdir) {  // "" or `main-guard: <why>` for the first `git commit` on `main`
+  const git = (dir, ...a) => execFileSync("git", ["-C", dir, ...a],
+    { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 10000 })
+  const ok = (p) => main.some((m) => (m.endsWith("/") ? p.startsWith(m) : p === m))
+  const cs = commits(command)
+  for (const c of cs) {
+    const dir = resolve(workdir, c.dir)
+    let branch = ""
+    try { branch = git(dir, "symbolic-ref", "-q", "--short", "HEAD").trim() } catch { continue }  // detached, no repo
+    if (branch !== "main") continue
+    try { git(dir, "rev-parse", "-q", "--verify", "MERGE_HEAD"); continue } catch { /* no merge under way */ }
+    try { git(dir, "rev-parse", "-q", "--verify", "HEAD") } catch { continue }  // the first commit: setup's
+    const lines = (...a) => git(dir, ...a).split("\n").map((l) => l.trim()).filter(Boolean)
+    const path = (at, p) => posix.normalize((git(at, "rev-parse", "--show-prefix").trim() + p).replace(/\\/g, "/"))
+    // no pathspec: the staged files and each `git add <path>` of this command; every changed one when `-a` or
+    // another call in it can stage them
+    const more = c.all || (!cs.adds && (cs.length > 1 || /[;&|\n]/.test(command)))
+    const files = c.paths.length ? c.paths.map((p) => path(dir, p))
+      : [...lines("diff", "--cached", "--name-only"), ...(more ? lines("diff", "--name-only") : []),
+        ...(more ? lines("ls-files", "-o", "--exclude-standard", "--full-name") : []),
+        ...(more ? [] : (cs.adds ?? []).flatMap((a) => a.paths.map((p) => path(resolve(workdir, a.dir), p))))]
+    const bad = [...new Set(files.filter((p) => !ok(p)))]
+    if (bad.length)
+      return `main-guard: on \`main\` this role commits by hand only ${main.join(" ") || "nothing"}, not ` +
+        `${bad.slice(0, 3).join(" ")}: a batch's work goes on its branch (\`git switch -c <id>\` keeps it) and ` +
+        "merges by `integrate.py`; commit an allowed file alone, by path"
+  }
+  return ""
+}
+
+async function sessionDir(ctx, sessionID) {  // where a call with no `workdir` runs
+  try {
+    const s = await ctx.session.get({ sessionID })
+    const info = s?.data ?? s
+    return info?.location?.directory ?? info?.directory ?? ctx.location?.directory ?? ROOT
+  } catch {
+    return ctx.location?.directory ?? ROOT
   }
 }
 
@@ -61,6 +107,18 @@ export default {
       }
       if (!/git/i.test(command.replace(/[`^\\'"]/g, ""))) return
       if (!g && roles.coordinator && e.sessionID && e.sessionID === coordinatorId()) g = roles.coordinator
+      if (g?.main) {
+        let why
+        try {
+          if (commits(command).length) {
+            const dir = resolve(await sessionDir(ctx, e.sessionID), String(e.input?.workdir ?? "."))
+            why = mainRefusal(command, g.main, dir)
+          }
+        } catch (x) {
+          why = `main-guard: this commit could not be read (${x?.message ?? x}): split it into plain commands`
+        }
+        if (why) throw new Error(why)
+      }
       if (!g?.sets.length) return
       let why
       try {

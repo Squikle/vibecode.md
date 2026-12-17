@@ -8,7 +8,8 @@ name works in place of Owner). The default (`default_cause`): the batch's spec, 
 default when `--from` is not given) and integrate.py (refuses early), so a batch nobody can trace back never merges.
 The one reader of a batch's `.work/<id>/`: `reports` (the newest `report-N.md` first), `report_cause` (the reports'
 `From:`, the brief's, the brief itself), `row_none` (`Row: none`), `handover_rows`, `try_in` (the default Try of
-`gate.py ship` and merge-log.py: the spec's, else the report's), `try_refusal` (integrate.py's `RELATIVE TRY`).
+`gate.py ship` and merge-log.py: the spec's, else the report's), `try_refusal` (integrate.py's `RELATIVE TRY`),
+`tests_gone` (integrate.py's `TEST GONE`).
 """
 import sys
 if sys.version_info < (3, 10):
@@ -16,6 +17,7 @@ if sys.version_info < (3, 10):
     sys.exit(2)
 
 import re
+from collections import Counter
 from pathlib import Path
 
 VAULT = Path(__file__).resolve().parents[1] / "vault"  # vault_parse.py: the one reading of a spec's Try line
@@ -237,6 +239,32 @@ def upto(text: str, end: int) -> str:
     (`cd <folder>`; a step or bullet before it) or in its sentence counts, one in a later sentence never does."""
     after = SENTENCE.search(text, end)
     return text[:after.start() if after else len(text)]
+
+
+# A builder told to "extend a table" folded a project's own tests into one renamed table test (trial runs, 2 of 2):
+# each test name a branch's test files lose is named in its report's `## Removed tests`, with why, or never merges.
+TEST_FILE = re.compile(r"(^|/)(test_[^/]*|[^/]*_test)\.py$|\.(test|spec)\.[cm]?[jt]sx?$")
+TEST_NAME = re.compile(r"^\s*(?:async\s+)?def\s+(test\w*)\s*\(|\b(?:test|it)\s*\(\s*([\"'`])(.+?)\2", re.M)
+REMOVED = re.compile(r"^#{2,4}\s+Removed tests\s*$(.*?)(?=^#{1,4}\s|\Z)", re.M | re.S)
+
+
+def test_names(text: str) -> Counter:
+    """Each test a file defines, by name: a Python `def test_*`, a JS `test("...")` or `it("...")`."""
+    return Counter(m.group(1) or m.group(3) for m in TEST_NAME.finditer(text))
+
+
+def tests_gone(before: dict[str, str], after: dict[str, str], report: str) -> str:
+    """integrate.py's TEST GONE, or "": `before`/`after` are the test files a branch changes ({path: text} on its merge
+    base, on its head; a file gone is ""). A name `before` holds more often than `after` is gone, unless a
+    `## Removed tests` part of `report` names it. A file that gains a test is a changed one, so a move is no loss."""
+    lost = sum((test_names(t) for t in before.values()), Counter()) - sum((test_names(t) for t in after.values()),
+                                                                          Counter())
+    said = "".join(REMOVED.findall(report))
+    if gone := sorted(n for n in lost if not re.search(rf"(?<!\w){re.escape(n)}(?!\w)", said)):
+        return (f"TEST GONE: {', '.join(gone[:5])}{' ...' if len(gone) > 5 else ''} (on the merge base, not on the "
+                'branch): a test the project had keeps its name and asserts; a real removal names it under '
+                '"## Removed tests" in the report, with why')
+    return ""
 
 
 if __name__ == "__main__":  # self-check: python3 -I tools/work/cause.py
