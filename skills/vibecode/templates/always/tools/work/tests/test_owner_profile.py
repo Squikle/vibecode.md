@@ -47,29 +47,55 @@ class Sync(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp, onerror=writable)
 
     def world(self, text, where, old_copy):
-        """A fake home (a config folder with skills, plugins and opencode.jsonc; the global rules read-only, so a
-        write fails) and a project holding the tool, the tracked profile and the config."""
+        """A fake home (a config folder with skills, plugins and opencode.jsonc; the rules files read-only, so a write
+        fails) and a project holding the tool, the tracked profile and the config; returns them and the environment
+        `where` needs. `where` puts `text` in the global AGENTS.md (`opencode`), ~/.claude/CLAUDE.md (`claude`), the
+        AGENTS.md of an OPENCODE_CONFIG_DIR (`config-dir`) or a file an `instructions` entry names (OpenCode 2.4.5
+        loads each one, measured): the config folder's opencode.jsonc (`jsonc`: `~/`, a comment, a trailing comma),
+        its opencode.json (`json`: absolute), a glob (`glob`), a project-relative entry (`relative`), OPENCODE_CONFIG
+        (`env-file`) or OPENCODE_CONFIG_CONTENT (`env-content`); `config.json` (never loaded) and `missing` (an entry
+        with no file) count for nothing. `split`: the global and an instructions file hold one marker each."""
         home, proj = self.tmp / "home", self.tmp / "proj"
-        cfg = home / ".config/opencode"
+        cfg, rules, env = home / ".config/opencode", home / "rules/owner.md", {}
+        entry = {"jsonc": "~/rules/owner.md", "json": str(rules), "glob": str(home / "rules/*.md"),
+                 "relative": "owner-rules.md", "config.json": str(rules), "missing": str(home / "rules/gone.md"),
+                 "split": "~/rules/owner.md"}.get(where)
+        jsonc = ('{\n  // the owner\'s setup\n  "model": "x/y", "plugin": [],\n'
+                 + (f'  "instructions": ["{entry}",],\n' if where in ("jsonc", "glob", "relative", "missing", "split")
+                    else "") + "}\n")
         for rel, body in (("skills/demo/SKILL.md", "a skill\n"), ("plugins/p.js", "export default {}\n"),
-                          ("opencode.jsonc", '{ "model": "x/y", "plugin": [] }\n')):
+                          ("opencode.jsonc", jsonc)):
             (cfg / rel).parent.mkdir(parents=True, exist_ok=True)
             (cfg / rel).write_text(body, encoding="utf-8")
-        if text is not None:
-            g = cfg / "AGENTS.md" if where == "opencode" else home / ".claude/CLAUDE.md"
-            g.parent.mkdir(parents=True, exist_ok=True)
-            g.write_text(text, encoding="utf-8")
-            os.chmod(g, stat.S_IREAD)
-        for src, rel in ((TOOL, "tools/work/owner_profile.py"), (SOURCE, "docs/workflow/owner-profile.md"),
-                         (CONFIG, ".opencode/opencode.json")):
+        (home / "tool-config").mkdir()  # an OPENCODE_CONFIG_DIR, used where a row sets it
+        if where in ("json", "config.json"):
+            (cfg / f"{'opencode' if where == 'json' else 'config'}.json").write_text(
+                json.dumps({"instructions": [entry]}), encoding="utf-8")
+        if where == "env-file":
+            (home / "env.json").write_text(json.dumps({"instructions": ["~/rules/owner.md"]}), encoding="utf-8")
+            env["OPENCODE_CONFIG"] = str(home / "env.json")
+        if where == "env-content":
+            env["OPENCODE_CONFIG_CONTENT"] = json.dumps({"instructions": [str(rules)]})
+        if where == "config-dir":
+            env["OPENCODE_CONFIG_DIR"] = str(home / "tool-config")
+        for rel, body in (("tools/work/owner_profile.py", TOOL.read_bytes()), (SOURCE.relative_to(ROOT).as_posix(),
+                          SOURCE.read_bytes()), (".opencode/opencode.json", CONFIG.read_bytes())):
             (proj / rel).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(src, proj / rel)
+            (proj / rel).write_bytes(body)
+        if text is not None:
+            g = {"opencode": cfg / "AGENTS.md", "claude": home / ".claude/CLAUDE.md", "relative": proj / "owner-rules.md",
+                 "config-dir": home / "tool-config/AGENTS.md"}.get(where, rules)
+            for path, body in (((cfg / "AGENTS.md", f"- {MARKERS[0]} a rule\n"), (rules, f"- {MARKERS[1]} a rule\n"))
+                               if where == "split" else ((g, text),)):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(body, encoding="utf-8")
+                os.chmod(path, stat.S_IREAD)
         if old_copy:
             (proj / COPY).write_text("an older profile\n", encoding="utf-8")
-        return home, proj
+        return home, proj, env
 
     def sync(self, home, proj, extra):
-        env = {k: v for k, v in os.environ.items() if not k.startswith("OPENCODE_DISABLE_CLAUDE_CODE")}
+        env = {k: v for k, v in os.environ.items() if not k.startswith("OPENCODE")}
         env.update(HOME=str(home), USERPROFILE=str(home), XDG_CONFIG_HOME=str(home / ".config"))
         for k, v in extra.items():
             env.pop(k, None) if v is None else env.update({k: v})
@@ -88,10 +114,24 @@ class Sync(unittest.TestCase):
                 ("no global at all: written", None, "", False, {}, True),
                 ("~/.claude/CLAUDE.md with the rules", rules, "claude", False, {}, False),
                 ("CLAUDE.md when OpenCode skips it", rules, "claude", False,
-                 {"OPENCODE_DISABLE_CLAUDE_CODE_PROMPT": "1"}, True)):
+                 {"OPENCODE_DISABLE_CLAUDE_CODE_PROMPT": "1"}, True),
+                # the measured case: a global AGENTS.md without the rules, the rules in a config's `instructions`
+                ("opencode.jsonc instructions, with a comment", rules, "jsonc", True, {}, False),
+                ("opencode.json instructions, an absolute path", rules, "json", False, {}, False),
+                ("an instructions glob", rules, "glob", False, {}, False),
+                ("a relative entry: the project's file", rules, "relative", False, {}, False),
+                ("OPENCODE_CONFIG's instructions", rules, "env-file", True, {}, False),
+                ("OPENCODE_CONFIG_CONTENT's instructions", rules, "env-content", False, {}, False),
+                ("OPENCODE_CONFIG_DIR's AGENTS.md", rules, "config-dir", False, {}, False),
+                ("one marker in the global, one in instructions", rules, "split", True, {}, False),
+                ("config.json: OpenCode never loads it", rules, "config.json", False, {}, True),
+                ("an instructions entry with no file", None, "missing", False, {}, True),
+                ("OPENCODE_CONFIG_DIR replaces ~/.config/opencode", rules, "opencode", False,
+                 {"OPENCODE_CONFIG_DIR": "tool-config"}, True)):
             with self.subTest(name):
                 shutil.rmtree(self.tmp, onerror=writable)
-                home, proj = self.world(text, where, old)
+                home, proj, env = self.world(text, where, old)
+                extra = {**env, **{k: str(home / v) if k == "OPENCODE_CONFIG_DIR" else v for k, v in extra.items()}}
                 if extra.get("XDG_CONFIG_HOME", "") is None:
                     extra = {**extra, "USERPROFILE": str(home), "HOME": str(home)}
                 before, project = files(home), {k: v for k, v in files(proj).items() if k != COPY}
@@ -108,7 +148,7 @@ class Sync(unittest.TestCase):
                     self.assertRegex(out, r"^owner profile off .*(removed|absent)$")
 
     def test_a_config_without_the_entry_warns(self):
-        home, proj = self.world(None, "", False)
+        home, proj, _ = self.world(None, "", False)
         (proj / ".opencode/opencode.json").write_text("{}\n", encoding="utf-8")
         self.assertIn("WARN .opencode/opencode.json has no", self.sync(home, proj, {})[1])
 
