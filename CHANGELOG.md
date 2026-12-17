@@ -16,6 +16,16 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   whose merge with `main` misses the vault (`merge_vault.watch_refusal`, one build a run). `integrate.py`'s vault
   check is `merge_vault.misses`, the same code ready-check runs. The briefs: no 📌 pins from a reviewer or the
   integrator; a rescue's `report-N.md` is whole; `From:` never an absolute path.
+- **Folders carry their own rules:** `docs/AGENTS.md`, `docs/workflow/AGENTS.md`, `tools/AGENTS.md` and
+  `.opencode/AGENTS.md` load only when a session reads a file there (OpenCode 2.4.1 measured; Claude Code reads a
+  nested `AGENTS.md` when no `CLAUDE.md` sits there; Gemini CLI with `context.fileName`). One rule left the root
+  `AGENTS.md` for them (a live-state script refuses an unknown argument); one needed before the first read in its
+  folder stays (read your worktree's brief), 12,075 to 12,064 B with the line naming them. OpenCode skips a nested
+  file outside the folder a session started in, so a lane started in the main tree missed its own worktree's:
+  `.opencode/plugins/nested-rules.js` adds them after a `read`, `list` or `glob` there, once per session, from each
+  session's own start folder; an unreadable one is left out. Deploy keeps an owner's nested `AGENTS.md` and warns, as for the root; it warns too when a nested
+  one lands beside the owner's `CLAUDE.md`. `deploy.py upgrade` treats them as owned (`setups.json` `classes`);
+  `check-docs.py` gives each 2 KB.
 - **A guard's `<file:line>` and its phrase are checked; no lane tree without its dependency folders** (kit-sync-next8): `guards_owed.py` judges a guard's `<file>:<line>[-<line>]` by the file's length at `main` (never `built` by itself) and the backticked word right after a path by whether it stands within `NEAR` (20) lines of that line, never `built` by itself either (an owed guard's phrase may name the code its check goes beside). `lane.py new` with a `--link` the main tree lacks exits 2 and makes no tree and no branch (it made the tree and skipped the link, exit 0). The 7 OpenCode database lookups (`friction.py`, `role_data.py`, `session-audit.py`, `metrics.py`, `coord-audit.py`, `coord-beat.py`, `mine.py`) take a driveless rooted `XDG_DATA_HOME` (`/data/user`) as absolute, as Node does, where `Path.is_absolute()` wanted a drive letter and fell back to `~/.local/share`. `test_gate_cache`'s carry test prints the part and the gates it read (each one's `carry` key and `CARRY_OFF` flags) when a whole carry is missing, instead of `KeyError: 'reused'`. Tests: `scripts/tests/test_db_path.py` (every copy, and the list of copies), `tests/test_guards_owed.py`, `tests/test_lane.py`, `tests/test_vault_app.py` (`check` from a worktree reads the main tree's vault).
 - **A merge takes only the head its review passed** (`NOT REVIEWED`): with `REVIEWERS` `all` in `tools/work/kit.json`,
   or `risky` and the spec's `Review: yes`, `integrate.py` refuses a batch whose newest `.work/<id>/review*.md` has no
