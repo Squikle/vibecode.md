@@ -367,6 +367,9 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### Changed or broken
 
+- **A review's or a round's merge settles its batch's pin:** `news_pins.py` `merged_ids` read a merge of
+  `<id>-rev` or `<id>-r2` as a batch of that name, so the pin of `<id>` never showed `merged` (`flow.py pins`,
+  `WATCH[pins-stale]`); it now counts the id without the suffix too.
 - **On `main` a role commits by hand only its own files** (kit-trial-fixes-3, trial run `existing-1-c`: a builder
   committed its ask straight on `main`, the coordinator committed `docs/ARCHITECTURE.md` there ungated):
   - roles.json `agent.main_commit` lists them: `build` `docs/` (HANDOVER step 7's ROADMAP commit) and

@@ -36,6 +36,7 @@ LEDGER = "coordinator-log.md"
 SHORT = {"waits on you": "waits", "bug": "bug", "news": "news"}
 STAMP = re.compile(r"^(?:- )?(\d{4}-\d{2}-\d{2}) ~?(\d{1,2})(?::(\d)([\dx]))?\b")
 MERGED = re.compile(r"^(?:Log the (\S+) merge\.$|Merge ((?:[\w.-]+, )*[\w.-]+)[:,])")
+ROUND = re.compile(r"-(?:r\d+|rev\d*)$")   # a round's or a review fix's branch: `<id>-r2`, `<id>-rev`
 GIT_S = 30  # the watchdog runs it: a hung git never holds its beat
 TEXT = 60   # a pin's text shown
 PIN = "\U0001F4CC"
@@ -146,7 +147,8 @@ def merged_ids(repo: Path) -> set[str]:
     """The batches main's log says merged (`ready.in_main`'s subjects), from one `git log`."""
     out = set()
     for m in filter(None, map(MERGED.match, git(repo, "log", "main", "--format=%s", "-n", "5000").splitlines())):
-        out |= {m[1]} if m[1] else set(m[2].split(", "))
+        got = {m[1]} if m[1] else set(m[2].split(", "))
+        out |= got | {ROUND.sub("", i) for i in got}  # a review's branch (`<id>-rev`) merges its id too
     return out
 
 
