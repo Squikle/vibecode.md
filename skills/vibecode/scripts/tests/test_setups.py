@@ -101,6 +101,18 @@ RULES = [
     ("team", "docs/workflow/lane-brief.md", "Plan in `.work/<id>/plan.md`", "docs/plans"),
     ("team", "docs/workflow/lane-brief.md", "(`lane-more.md#4`), commit.", "delete the plan"),
     ("team", "docs/workflow/lane-more.md", "(test-first); commit, write the report", "delete the plan"),
+    # the reviewer fixes its own minors after a green verdict; a merge takes only the head its review passed (A2)
+    ("solo", "AGENTS.md", "| code or commits before its verdict |", "code, tests, commits"),
+    ("team", "docs/HANDOVER.md", "only on the head that line names (`NOT REVIEWED`)", None),
+    ("solo", "docs/workflow/reviewer-brief.md", "write that line last in your review file", None),
+    ("team", "docs/workflow/integrator-brief.md", "`NOT REVIEWED`: the batch owes a review", None),
+    # code changes with a test (A3), and a project's own tests keep their names and asserts (B4)
+    ("solo", "docs/HANDOVER.md", "else the merge refuses: `NO TEST`", None),
+    ("team", "docs/workflow/integrator-brief.md", "`NO TEST`: code changed and no test file did", None),
+    ("team", "AGENTS.md", "old tests (pre-kit ones too) keep names and asserts", None),
+    # the owner's ask beat by "top-down", and a lane cut from a parked batch (split-2-c)
+    ("solo", ".opencode/commands/builder.md", "Build what the owner asks in this session first", "Build docs/BACKLOG.md top-down"),
+    ("solo", "docs/HANDOVER.md", "the next row branches from `main`, never from it", None),
 ]
 
 

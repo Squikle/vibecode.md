@@ -1,4 +1,5 @@
 """lock.py, the machine lock, in a scratch repository: `python3 -I -X utf8 -m unittest discover -s tools/ci/tests`."""
+import no_ssh  # noqa: F401  (no test reaches another machine)
 import importlib.util
 import json
 import os

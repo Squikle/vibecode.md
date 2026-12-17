@@ -46,6 +46,7 @@ STAMP = re.compile(r"\s*\(owner \d{4}-\d\d-\d\d\)\s*$")
 CELL = re.compile(r"(?<!\\)\|")
 WORD = re.compile(r"^(?:[-*] +)?(\d{4}-\d\d-\d\d(?: \d\d:\d\d)?) WORD (.*)$")
 KV = re.compile(r'([a-z]+)=("[^"]*"|\S+)')
+TIER = re.compile(r"^\s*[-*]\s+\*\*((?:Tier\s+\d+|After)\b[^*]*)\*\*")  # a tier's bullet in the `**Tiers**` list
 LOG_HEAD = ("# Order words\n\nOne line per owner word about the build order, written by `tools/work/order.py word`;"
             " never edited by hand. BACKLOG's order is the build order; this log says why.\n\n")
 
@@ -168,9 +169,29 @@ def word(a, backlog, log):
     return 0
 
 
+def tiers(lines):
+    """{row id: (tier index, its label)} from the `**Tiers**` list above the table: each bullet `- **Tier <n>...**`
+    (or `- **After ...**`), in order, names its rows in backticks; a row's first tier counts."""
+    out, n = {}, 0
+    for line in lines:
+        if m := TIER.match(line):
+            n += 1
+            for r in TICK.findall(line[m.end():]):
+                out.setdefault(r, (n, m.group(1).strip().rstrip(",:")))
+    return out
+
+
 def check(backlog, log, ledger):
     b = Backlog(backlog)
     ids, reds = b.ids(), []
+    # The owner's ask sat under a later tier's rows and the builder built those first (trial split-2-c).
+    # A row the owner's word placed (stamped) is out of the tier rule both ways: their word beats the tiers.
+    tier = tiers(b.lines[:b.start])
+    stamped = {r for r, x in zip(ids, b.rows) if r and STAMP.search(b.status(x))}
+    ranked = [r if r not in stamped else "" for r in ids]
+    for i, r in enumerate(ranked):
+        if r in tier and (later := next((x for x in ranked[:i] if x in tier and tier[x][0] > tier[r][0]), None)):
+            reds.append(f"`{r}` ({tier[r][1]}) is under `{later}` ({tier[later][1]}): the table goes tier by tier")
     for r in sorted({r for r in ids if r and ids.count(r) > 1}):
         reds.append(f"`{r}` is in the table {ids.count(r)} times")
     if "#" in b.col:
@@ -183,7 +204,6 @@ def check(backlog, log, ledger):
             if r:
                 newest[r] = kv.get("move", "")
     pos = {r: i for i, r in enumerate(ids) if r}
-    stamped = {r for r, x in zip(ids, b.rows) if r and STAMP.search(b.status(x))}
     for r in sorted(stamped - set(newest)):
         reds.append(f"`{r}` is stamped by the owner but no WORD line names it")
     for r, move in sorted(newest.items()):

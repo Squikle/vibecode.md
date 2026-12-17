@@ -9,6 +9,34 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### New
 
+- **A merge takes only the head its review passed** (`NOT REVIEWED`): with `REVIEWERS` `all` in `tools/work/kit.json`,
+  or `risky` and the spec's `Review: yes`, `integrate.py` refuses a batch whose newest `.work/<id>/review*.md` has no
+  `READY TO MERGE <id> head=<sha>` line, names a commit outside the head, or names an older head (a commit after a
+  review gets a delta review; `merge_gate.review`). The reviewer writes that line last in its review file. Why: a
+  trial builder merged heads no reviewer saw, once on an open major. `AGENTS.md`'s reviewer row now matches
+  HANDOVER 5b: it fixes its own minors after a green verdict, never code before it. No tag before (v3.0.0-beta.1
+  to beta.19) had a review check at merge.
+- **A merge that changes code and no test stops** (`NO TEST`): `cause.untested` refuses a branch whose code files
+  changed (not under `tools/`, `.vibecode/`, `.opencode/`, `.githooks/`) while no test file or file under a
+  `tests/`, `__tests__/`, `e2e/` or `spec/` folder did, unless the report's `## No test` says why. `AGENTS.md`: a
+  project's tests from before the kit keep their names and asserts too. Why: two trial builders changed code with no
+  test and lost the hidden test-first check; a third folded a pre-kit test away. No tag before had a test-first check.
+  A `## No test` part followed straight by the next heading gives no reason and still stops.
+- **`order.py check` reds a row under a later tier's rows**: it reads the `**Tiers**` bullets above BACKLOG's table
+  (`- **Tier <n>, ...:**` or `- **After ...:**`, each naming its rows in backticks). The solo builder's command builds
+  the owner's ask in its session first, then the table top-down; HANDOVER section 2 says so, and that a parked batch
+  (its third `CHANGES NEEDED`) is left alone while the next row branches from `main`. Why: a trial's product lead put
+  the owner's ask under tier 3's rows, the builder built those first, and the next lane was cut from the parked
+  batch. No tag before (v3.0.0-beta.1 to beta.19) read the tiers or named a parked batch. A row the owner's word
+  placed (`order.py word`, stamped) is out of the tier rule both ways: their word beats the tiers.
+- **`trial.py` counts an ask merged only on its own batch** (`trial_report.asked`): a spec newly in
+  `docs/specs/done/` counts when a commit straight on `main` wrote or changed it after the ask was sent; a project
+  with no done specs counts any merge, as before. Why: a trial reported 4/4 asks merged while `main` held 3/4, two
+  batches planned before the 4th ask standing in for it.
+- **No gate test reaches another machine** (`tools/ci/tests/no_ssh.py`): an audit hook refuses a process that runs
+  ssh, scp, sftp or rsync (as is, or inside `sh -c`, `cmd /c`, `pwsh -c`), a program under the temp folder excepted,
+  and the environment sets `protocol.ssh.allow=never` and `GIT_SSH_COMMAND=false`, since Git for Windows finds its
+  ssh past a PATH shim. Why: `hosts.carrier` builds a real `ssh`, and only each test's own stand-in kept it local.
 - **A merge that drops a test stops** (`TEST GONE`): `integrate.py` compares the test names (a Python `def test_*`, a JS
   `test("...")`/`it("...")`) in the branch's changed test files on the merge base and on its head; a name gone unless
   the report's `## Removed tests` names it stops the merge, nothing merged (`cause.tests_gone`). A test moved to another
