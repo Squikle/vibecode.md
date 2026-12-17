@@ -29,7 +29,9 @@ def rounds(work, agent, prompt):
         found = [(f"plan/{p}", len(list((work / "plan" / p).glob("plan-review*.md")))) for p in PASS.findall(prompt)]
         cap = PLAN_ROUNDS
     elif agent == "reviewer":
-        ids = {a or b for a, b in BATCH.findall(prompt)} - {"plan", "ci", "telemetry"}
+        # `READY FOR REVIEW <id>` names the batch; a prompt citing another batch's reviews is not that batch's round
+        ids = {b for _, b in BATCH.findall(prompt) if b} or {a or b for a, b in BATCH.findall(prompt)}
+        ids -= {"plan", "ci", "telemetry"}
         found = [(i, sum(bool(CHANGES.search(_read(f))) for f in (work / i).glob("review*.md"))) for i in ids]
         cap = REVIEW_ROUNDS
     else:

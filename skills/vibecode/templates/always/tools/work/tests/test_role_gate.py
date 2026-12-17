@@ -275,6 +275,8 @@ class Gate(unittest.TestCase):
             ("reviewer", "Review .work/b1/review-3.md's delta.", ["review-3.md"], "refuse (rounds)"),
             ("reviewer", "READY FOR REVIEW `b1` base=a head=b" + more, [], "pass"),
             ("reviewer", "READY FOR REVIEW b9 base=a head=b", [], "pass"),
+            # fixes-5 review: a brief citing an earlier batch's reviews is the named batch's first round
+            ("reviewer", "READY FOR REVIEW b9 base=a head=b\nAs in .work/b1/review-3.md.", [], "pass"),
         ]:
             for f in files:
                 folder = work / "plan" / "p1" if agent == "plan-review" else work / "b1"
