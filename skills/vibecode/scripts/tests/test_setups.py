@@ -86,6 +86,12 @@ def deploy(tmp, name):
 # (scale, deployed file, a line it holds, a line it must not hold): the rules agree with each other (kit trial
 # 2026-12-17: a product lead skipped a pass's gate as "a small task"; a builder left its ROADMAP commit on main ungated)
 RULES = [
+    # kit-trial-fixes-2 groups 2-3: a met ask, a quoted answer, a proposed row, a crash a page reaches
+    ("solo", "docs/workflow/coordinator-core.md", '"Built so far" already holds', None),
+    ("team", "docs/workflow/coordinator-core.md", "read `.work/plan/<pass>/words.md`: a quote found there stands", None),
+    ("solo", "docs/workflow/product.md", "only on the owner's yes to that row", None),
+    ("team", "docs/workflow/product.md", "your answer is that `PLANNED` line", None),
+    ("team", "docs/workflow/reviewer-brief.md", "a hang a page action reaches is at least a major", None),
     ("solo", "AGENTS.md", "**never for a small task** (a pass is not one)", None),
     ("team", "AGENTS.md", "**never for a small task** (a pass is not one)", "except `docs/HANDOVER.md` step 7"),
     ("solo", "AGENTS.md", "Builders never commit to `main`, except `docs/HANDOVER.md` step 7", None),

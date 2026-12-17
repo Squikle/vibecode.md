@@ -50,7 +50,7 @@ Edit nothing, commit nothing, run no tests, start no containers, touch no other 
 
 `.work/<id>/review.md`; a second round writes `review-2.md`, then `review-3.md`, never over an earlier file. Readers take the latest.
 
-- **Verdict:** `GREEN` · `GREEN WITH NOTES` (no blocker or major; minors and nits only) · `CHANGES NEEDED` (a blocker or a real major).
+- **Verdict:** `GREEN` · `GREEN WITH NOTES` (no blocker or major; minors and nits only) · `CHANGES NEEDED` (a blocker or a real major; an uncaught exception or a hang a page action reaches is at least a major).
 - **Findings,** numbered, each with a severity (`blocker`, `major`, `minor`, `nit`), the `file:line`, what is wrong and what would be right, in at most 3 lines.
 - **Every blocker and major gets one cause tag:** `[spec-gap]` (the spec did not say) · `[no-test]` (no test would have caught it) · `[timing]` · `[at-limit]` (a file or function at its size limit) · `[drift]` (the branch is behind `main`) · `[other]`. The architect counts them (`docs/workflow/architect.md`).
 - **Structure findings also get `[smell]`:** duplication, a rule in the wrong layer, a file or function growing past its limit, a third near-copy, a fix repeating an earlier one, a swallowed error, a missing log at a boundary, an unvalidated input, a conditional bolted onto an unrelated flow (never a nit). They block only as majors; the architect collects them.

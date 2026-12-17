@@ -9,6 +9,11 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### New
 
+- **Routing and severity lines a trial missed:** the coordinator checks HANDOVER "Built so far" before routing a met
+  ask, and `.work/plan/<pass>/words.md` before disputing a quoted owner answer; a product session that finds a
+  `PLANNED` pass for the ask answers with that line; a proposed row is groomed only on the owner's yes to it; an
+  uncaught exception or hang a page action reaches is at least a major. Each line pinned in `test_setups.RULES`.
+  No tag before (v3.0.0-beta.1 to beta.19) had them.
 - **A builder's hand fast-forward of `main` goes only to main's upstream** (main-guard, `agent.main_merge_ff_only`):
   `git merge --ff-only <rev>` passes only when `<rev>` is the commit of `'@{u}'` or `origin/main`; `git pull
   --ff-only` only from a configured remote's `main` (`pull --ff-only . lane` was the way round). On `main` a
