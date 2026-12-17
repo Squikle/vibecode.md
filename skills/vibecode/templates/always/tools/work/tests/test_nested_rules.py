@@ -1,7 +1,8 @@
 """`.opencode/plugins/nested-rules.js` through node, on a repository with a second worktree: a session started in the
 main tree that reads, lists or globs a file in the other worktree gets each AGENTS.md between that file and the
-worktree's top, nearest first, once per session; a path below the start folder, in another repository or in none, a
-failed call or another tool gets none. `python3 -I -X utf8 -m unittest discover -s tools/work/tests -p test_nested_rules.py`."""
+worktree's top, nearest first, once per session, an unreadable one left out; a session started in the lane gets the
+main tree's the same way; a path below the session's start folder, in another repository or in none, a failed call
+or another tool gets none. `python3 -I -X utf8 -m unittest discover -s tools/work/tests -p test_nested_rules.py`."""
 import json
 import re
 import shutil
@@ -17,7 +18,9 @@ if not PLUGIN.is_file():  # the kit keeps it un-dotted
 NODE = shutil.which("node")
 HARNESS = """const m = await import(process.argv[2]); let tool; const puts = []
 await m.default.setup({location: {directory: process.argv[3]}, tool: {hook: async (_n, f) => { tool = f }},
-  session: {instructions: {entry: {put: async (x) => { puts.push(x) }}}}})
+  session: {get: async ({sessionID}) => { if (sessionID !== "s4") throw new Error("no such session")
+                                          return {data: {location: {directory: process.argv[5]}}} },
+            instructions: {entry: {put: async (x) => { puts.push(x) }}}}})
 for (const [sid, name, status, path] of JSON.parse(process.argv[4])) {
   const n = puts.length
   await tool({tool: name, status, sessionID: sid, input: name === "read" ? {filePath: path} : {path}})
@@ -25,7 +28,9 @@ for (const [sid, name, status, path] of JSON.parse(process.argv[4])) {
 FILES = {  # the folders' own rules: the token each one's text holds
     "main/tools/AGENTS.md": "MAIN-TOOLS", "lane/AGENTS.md": "LANE-ROOT", "lane/tools/AGENTS.md": "LANE-TOOLS",
     "lane/tools/work/AGENTS.md": "LANE-WORK", "other/tools/AGENTS.md": "OTHER-TOOLS", "loose/AGENTS.md": "LOOSE",
+    "lane/docs/AGENTS.md": "LANE-DOCS",
 }
+UNREADABLE = "lane/docs/sub/AGENTS.md"  # a folder by that name: left out, its parent's file still comes
 CASES = [  # (session, tool, status, path under the temp folder, the tokens it brings, nearest first)
     ("s1", "read", "completed", "lane/tools/work/x.py", ["LANE-WORK", "LANE-TOOLS"]),
     ("s1", "read", "completed", "lane/tools/work/x.py", []),  # once per session
@@ -37,6 +42,9 @@ CASES = [  # (session, tool, status, path under the temp folder, the tokens it b
     ("s3", "read", "error", "lane/tools/x.py", []),
     ("s3", "edit", "completed", "lane/tools/x.py", []),
     ("s3", "read", "completed", "lane/x.py", []),  # the worktree's top file: the session has its root rules
+    ("s3", "read", "completed", "lane/docs/sub/x.md", ["LANE-DOCS"]),
+    ("s4", "read", "completed", "lane/tools/x.py", []),  # started in the lane (its own folder): OpenCode's own
+    ("s4", "read", "completed", "main/tools/x.py", ["MAIN-TOOLS"]),
 ]
 
 
@@ -57,11 +65,13 @@ class NestedRules(unittest.TestCase):
         for rel, token in FILES.items():
             (tmp / rel).parent.mkdir(parents=True, exist_ok=True)
             (tmp / rel).write_text(f"# Rules\n{token}: rules\n", encoding="utf-8")
+        (tmp / UNREADABLE).mkdir(parents=True)
         (tmp / "h.mjs").write_text(HARNESS, encoding="utf-8")
         events = [[s, t, st, str(tmp / p)] for s, t, st, p, _ in CASES]
-        run = subprocess.run([NODE, str(tmp / "h.mjs"), PLUGIN.as_uri(), str(tmp / "main"), json.dumps(events)],
-                             capture_output=True, text=True, timeout=60)
+        run = subprocess.run([NODE, str(tmp / "h.mjs"), PLUGIN.as_uri(), str(tmp / "main"), json.dumps(events),
+                              str(tmp / "lane")], capture_output=True, text=True, timeout=60)
         self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertIn("[nested-rules]", run.stderr)  # the unreadable file, said
         lines = run.stdout.splitlines()
         self.assertEqual(len(lines), len(CASES), run.stdout + run.stderr)
         for (sid, tool, status, path, want), line in zip(CASES, lines):

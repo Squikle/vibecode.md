@@ -4,8 +4,8 @@
 // tree loads none of that lane's nested files). So after a `read`, `list` or `glob` whose path lies in another worktree
 // of this repository, each AGENTS.md between that path and its worktree's top (the top excluded: the session has the
 // root file already) is put once into the session's instructions, nearest first, as OpenCode does below the start
-// folder. A path below the start folder, in no worktree or in another repository is left to OpenCode. A crash or an
-// unreadable file adds nothing and says so on stderr.
+// folder. A path below the session's start folder, in no worktree or in another repository is left to OpenCode. A
+// crash adds nothing, an unreadable file is left out; both say so on stderr.
 import { createHash } from "node:crypto"
 import { existsSync, readFileSync, statSync } from "node:fs"
 import { dirname, isAbsolute, join, relative, resolve } from "node:path"
@@ -42,18 +42,25 @@ export function commonOf(top) {
   }
 }
 
-// [[absolute path, text], ...] of the nested AGENTS.md files a target in another worktree brings, nearest first.
-export function rulesFor(target, start) {
+// [[absolute path, text], ...] of the nested AGENTS.md files a target in another worktree brings, nearest first; a
+// file in `skip` (normalized paths: already put) is not read again, an unreadable one is left out and said on stderr.
+export function rulesFor(target, start, skip = new Set()) {
   if (!target || !start) return []
   const path = resolve(start, String(target))
   if (inside(path, start)) return []
-  const top = topOf(existsSync(path) && statSync(path).isDirectory() ? path : dirname(path))
-  if (!top || commonOf(top) === "" || commonOf(top) !== commonOf(topOf(resolve(start)) || start)) return []
-  const out = []
   let d = existsSync(path) && statSync(path).isDirectory() ? path : dirname(path)
+  const top = topOf(d)
+  const common = top && commonOf(top)
+  if (!common || common !== commonOf(topOf(resolve(start)) || start)) return []
+  const out = []
   for (; inside(d, top) && norm(d) !== norm(top); d = dirname(d)) {
     const file = join(d, RULES)
-    if (existsSync(file)) out.push([file, readFileSync(file, "utf8")])
+    if (skip.has(norm(file)) || !existsSync(file)) continue
+    try {
+      out.push([file, readFileSync(file, "utf8")])
+    } catch (x) {
+      console.error(`[nested-rules] ${file}: ${x?.message ?? x}`)
+    }
   }
   return out
 }
@@ -63,17 +70,27 @@ export const keyOf = (file) => `nested-rules.${createHash("sha1").update(norm(fi
 
 const targetOf = (input) => input?.path ?? input?.filePath ?? input?.file_path ?? ""
 
+// The folder a session started in: its own, as git-guard reads it (one server serves sessions of several folders).
+async function startOf(ctx, sessionID) {
+  try {
+    const s = await ctx.session.get({ sessionID })
+    const info = s?.data ?? s
+    return info?.location?.directory ?? info?.directory ?? ctx.location?.directory ?? process.cwd()
+  } catch {
+    return ctx.location?.directory ?? process.cwd()
+  }
+}
+
 export default {
   id: "nested-rules",
   async setup(ctx) {
-    const start = ctx.location?.directory ?? process.cwd()
-    const put = new Map() // sessionID -> Set of files already put
+    const put = new Map() // sessionID -> {start, done: Set of files already put}
     await ctx.tool.hook("execute.after", async (e) => {
       try {
         if (e?.status !== "completed" || !TOOLS.has(e?.tool) || !e.sessionID) return
-        const done = put.get(e.sessionID) ?? put.set(e.sessionID, new Set()).get(e.sessionID)
-        for (const [file, text] of rulesFor(targetOf(e.input), start)) {
-          if (done.has(norm(file))) continue
+        if (!put.has(e.sessionID)) put.set(e.sessionID, { start: await startOf(ctx, e.sessionID), done: new Set() })
+        const { start, done } = put.get(e.sessionID)
+        for (const [file, text] of rulesFor(targetOf(e.input), start, done)) {
           await ctx.session.instructions.entry.put({ sessionID: e.sessionID, key: keyOf(file), value: `Instructions from: ${file}\n${text}` })
           done.add(norm(file))
         }

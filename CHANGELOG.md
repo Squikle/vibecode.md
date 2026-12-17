@@ -11,11 +11,12 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 - **Folders carry their own rules:** `docs/AGENTS.md`, `docs/workflow/AGENTS.md`, `tools/AGENTS.md` and
   `.opencode/AGENTS.md` load only when a session reads a file there (OpenCode 2.4.1 measured; Claude Code reads a
-  nested `AGENTS.md` when no `CLAUDE.md` sits there; Gemini CLI with `context.fileName`). Two rules left the root
-  `AGENTS.md` for them (a live-state script refuses an unknown argument; read your worktree's brief), 12,075 to
-  11,948 B. OpenCode skips a nested file outside the folder a session started in, so a lane started in the main tree
-  missed its own worktree's: `.opencode/plugins/nested-rules.js` adds them after a `read`, `list` or `glob` there,
-  once per session. Deploy keeps an owner's nested `AGENTS.md` and warns, as for the root; it warns too when a nested
+  nested `AGENTS.md` when no `CLAUDE.md` sits there; Gemini CLI with `context.fileName`). One rule left the root
+  `AGENTS.md` for them (a live-state script refuses an unknown argument); one needed before the first read in its
+  folder stays (read your worktree's brief), 12,075 to 12,064 B with the line naming them. OpenCode skips a nested
+  file outside the folder a session started in, so a lane started in the main tree missed its own worktree's:
+  `.opencode/plugins/nested-rules.js` adds them after a `read`, `list` or `glob` there, once per session, from each
+  session's own start folder; an unreadable one is left out. Deploy keeps an owner's nested `AGENTS.md` and warns, as for the root; it warns too when a nested
   one lands beside the owner's `CLAUDE.md`. `deploy.py upgrade` treats them as owned (`setups.json` `classes`);
   `check-docs.py` gives each 2 KB.
 - **A merge takes only the head its review passed** (`NOT REVIEWED`): with `REVIEWERS` `all` in `tools/work/kit.json`,
