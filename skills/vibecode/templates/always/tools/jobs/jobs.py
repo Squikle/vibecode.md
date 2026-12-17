@@ -30,7 +30,6 @@ import json
 import os
 import pathlib
 import re
-import shutil
 import subprocess
 import time
 
@@ -43,6 +42,7 @@ MIN_OPENCODE = "2.4.1"  # the first with `opencode api` and experimental.automat
 UPDATE_OPENCODE = "curl -fsSL https://opencode.ai/v2/install | bash"  # OpenCode's README, its installer
 CHECKED = []  # the `opencode` whose version passed: checked once per run
 sys.path.insert(0, str(ROOT / "tools" / "work"))  # `python3 -I` leaves it off
+import oc_cli  # noqa: E402
 from role_data import main_work  # noqa: E402  (the one reading of "the main tree's .work")
 try:
     import alive  # noqa: E402  (each run's heartbeat; the team tools' file, so a solo deploy has none)
@@ -128,7 +128,7 @@ def plan(want, live, prefix):
 
 
 def opencode():
-    exe = shutil.which("opencode")
+    exe = oc_cli.which()  # refused when of another major line than the server
     if exe and exe.lower().endswith(".cmd"):  # npm's shim: call the binary, so a JSON body keeps its quotes
         real = pathlib.Path(exe).parent / "node_modules" / "@opencode" / "cli" / "bin" / "opencode.exe"
         exe = str(real) if real.is_file() else exe

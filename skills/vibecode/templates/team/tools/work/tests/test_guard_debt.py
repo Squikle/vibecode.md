@@ -88,6 +88,8 @@ class GuardDebt(unittest.TestCase):
                          [("1", "2026-11-01", "`test_x` enforces it."), ("2", "-", None), ("3", "2026-11-03", "owed, a check")])
         self.assertEqual([r["cls"] for r in gd.classify_all(gd.parse(BLOCKS), fake())], ["code", "none", "to-do"])
         self.assertIsNone(gd.parse("# Coordinator, now\n\n## Start\n- read x\n"))
+        got = gd.parse("# Lessons\n\n## L4. [merge] the register's\n- Guard: owed, a check\n")  # lessons.py
+        self.assertEqual([(x["n"], x["guard"]) for x in got], [("4", "owed, a check")])
 
     def test_a_guard_is_classed_by_its_text_and_what_exists(self):
         for guard, table, want in [

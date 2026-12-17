@@ -29,7 +29,7 @@ You are the builder of {{PROJECT}}. Read AGENTS.md and docs/HANDOVER.md. Build d
 **The product lead again** (on role `product`'s model), after they tried the app:
 
 ```text
-You are the product lead of {{PROJECT}}. Read AGENTS.md and docs/workflow/product.md with its start reads, and do "A pass". Queue of jobs, in one session: <paste my points from the app, and any grooming>. Check what is planned first, write reproduce-first specs, propose their place by my priority, close the pass with the architect and the plan review, commit; never push. Retire at ~140k context.
+You are the product lead of {{PROJECT}}. Read AGENTS.md and docs/workflow/product.md with its start reads, and do "A pass". Queue of jobs, in one session: <paste my points from the app, and any grooming>. Check what is planned first, write reproduce-first specs, propose their place by my priority, close the pass with the architect and the plan review, commit; never push. Retire at your `budget.retire` (`roles.py ctx` between jobs).
 ```
 
 **The product lead grooming new tasks, with pre-groomers** (on role `product`'s model):

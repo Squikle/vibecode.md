@@ -35,6 +35,7 @@ Put the recommended option first with "(Recommended)". Keep each option to one l
 
 - **This machine:** OS, CPU cores, RAM, GPU (`nvidia-smi --query-gpu=name,memory.total --format=csv,noheader` if present), the versions of `git`, `docker`, `node`, and Python by `python3 -c "import sys; print(sys.version_info[:2])"` (run it, never look the name up: a stub counts as missing). Note what is missing; don't install anything. **Python decides before any deploy:** under `(3, 10)`, say "needs Python 3.10 or later, found <version>: install it as `python3`"; no answer, say README's Install step for `python3`. Either way deploy nothing until it answers 3.10 or later.
 - **Executor count** (an executor: a builder session in its own copy): start from the picked setup's. Lower it to cores/4 on the busiest machine, and to 3 under a usage cap. One line of reasoning in the answers file.
+- **What steers role sessions here**, in the same call: `python3 -I -X utf8 <skill base>/templates/always/tools/work/machine_check.py check --root <target>` (it only reads): a machine-wide rules file that steers role sessions (a precedence claim, no subagents, memory first, code-index tools), a global agent named like a kit role, missing compaction settings, a PATH `opencode` of another major line than this session's server (every one on PATH named). Change nothing here: the deploy prints it again, and section 7 says what to do.
 
 ## 5. Models and effort
 
@@ -79,7 +80,7 @@ Write the IDs as `provider/model#variant` (opencode's format for agents, command
    `python3 -m compileall -q .` when it has no check. Then the gate runs them from the first batch, and the backlog
    starts with no `bootstrap`; one left empty makes batch 1 `gate`. No `EXISTING` key: `deploy.py` guesses the same way.
    `SETUP` fills `SCALE`, `EXECUTORS`, `REVIEWERS` and `TESTS` and writes its roles' modes and weekly caps into `tools/work/roles.json`; write one of the four keys only to change it (`EXECUTORS` lowered by section 4).
-2. Run `python3 -I -X utf8 <skill base>/scripts/deploy.py <target> <target>/.work/vibecode-answers.json`. It prints the created and skipped files, then the prompts.
+2. Run `python3 -I -X utf8 <skill base>/scripts/deploy.py <target> <target>/.work/vibecode-answers.json`. It prints the created and skipped files, this machine's check (`machine:` lines, section 7), then the prompts.
 3. `deploy.py` ran `git init -b main` in a folder that was in no repository (its `git:` line; the tools want `main`, and a git with no `init.defaultBranch` makes `master`). If that line says it failed, run it by hand. A repository it made: commit everything with the message `Set up the vibecode workflow.` Never add a remote and never push: that's their call. Then `python3 -I tools/vault/hook.py install` in it (the docs vault's hooks; `deploy.py` did it already in a repository, and leaves the vault out with `--no-vault` or `"VAULT": false`: only when they say they never want it). What the vault is: `vault.md`.
 4. Team and fleet (`deploy.py`'s `background jobs:` line), after step 3, in a repository `deploy.py` made or one that was there: run `python3 -I -X utf8 tools/jobs/jobs.py sync --apply` in the target, with OpenCode's service running. It makes the background jobs' automations and runs each once; without it every session's prompt gets `ALERT critical off: <job>, no beat yet`. If it refuses, say so in your answer: the coordinator's first-run tour runs it at its first start.
 
@@ -87,7 +88,8 @@ Write the IDs as `provider/model#variant` (opencode's format for agents, command
 
 - What was set up: the setup, its sessions in one line, the folder.
 - What a week should cost: `advise.py`'s cap line for the pick (and its typical line); the spend so far is `python3 -I tools/work/roles.py show`, a hard stop at the caps `roles.py budget block`.
-- Missing tools from the probe, and anything not verified, as ⚠️ lines.
+- Missing tools from the probe, and anything not verified, as ⚠️ lines; each `WARN machine:` line of the deploy too.
+- A rules file to scope (the deploy's `ask the owner first` line): one question-tool call, scope it (Recommended) · leave it. Only on their yes run that line's `scope --yes` command: it copies each file beside it, then appends a block under which a role session follows the project and a direct chat keeps every rule; it never writes a work tool's file and narrows no security, credential or policy rule. Left as is, each role agent's body still says this project's rules win.
 - Last, the hand-off sentence, the same at every hop. Team or fleet: "Open a new session in `<target>` and type `/coordinator`: it routes you to the product lead first, who plans the first work." Solo: "Open a new session in `<target>` and type `/product`: it interviews you and plans the first work."
 - Then stop: this session builds nothing, offers no build and answers any "go on" with the same sentence (`deploy.py`'s last line, `HAND-OFF`): the work starts in the new session.
 - Nothing else: the sessions, their models and the prompts are in `docs/PROMPTS.md`; the rest comes one step at a time from the first-run tour (`.work/first-run.md`, read by `tools/work/tour.py`) at the end of the sessions' own replies.
