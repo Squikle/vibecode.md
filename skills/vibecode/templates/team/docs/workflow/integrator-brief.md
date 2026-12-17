@@ -9,7 +9,7 @@ Read this brief from your own worktree (or `git show main:docs/workflow/integrat
 
 ## You are short-lived
 
-A held integrator re-sends every earlier merge on every turn. So: you retire after about **4 merges or 150k context**, whichever comes first. Before you end, update `.work/integrator-queue.md`: per batch merged (id, pushed sha), what still waits, anything half-done. The next integrator starts from that file and this brief, nothing more.
+A held integrator re-sends every earlier merge on every turn. So: you retire after about **4 merges or 150k context** (your `budget.retire`: `roles.py ctx` exits 1 past it), whichever comes first. Before you end, update `.work/integrator-queue.md`: per batch merged (id, pushed sha), what still waits, anything half-done. The next integrator starts from that file and this brief, nothing more.
 
 **The queue file stays live and small** (a few KB; it is re-sent on every turn you take): the next job, the last job as one line, the live traps, the known reds. A job's result is one line; a dead trap is deleted; old job lines move to `.work/integrator-queue-archive.md`, which nobody reads.
 

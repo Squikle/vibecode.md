@@ -6,12 +6,20 @@ if sys.version_info < (3, 10):
     print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
     sys.exit(2)
 
-import json, os, pathlib, re, shutil, subprocess
+import importlib.util, json, os, pathlib, re, shutil, subprocess
 
 base = pathlib.Path(__file__).resolve().parent.parent / "templates"
 FIRST_VERSION = "2.1.0"  # the first version with a VERSION file: an installed copy without one is older
 MIN_OPENCODE = "2.4.1"  # the first with `opencode api` and experimental.automation.create; README Install names it
 UPDATE_OPENCODE = "curl -fsSL https://opencode.ai/v2/install | bash"  # OpenCode's README, its installer
+
+
+def tools_module(name: str):
+    """A module of the tools a deploy writes (templates/always/tools/work), loaded from this kit."""
+    spec = importlib.util.spec_from_file_location(name, base / "always" / "tools" / "work" / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def too_old(exe: str):
@@ -65,7 +73,8 @@ def install(args: list) -> int:
     if len(rest) > 1 or any(x.startswith("-") for x in rest):
         print("usage: deploy.py --install [--upgrade] [<project folder>]", file=sys.stderr)
         return 2
-    exe = shutil.which("opencode")  # none: the README's block names it missing before this runs
+    oc_cli = tools_module("oc_cli")  # refused when of another major line than the server
+    exe = oc_cli.which()  # none: the README's block names it missing before this runs
     line = exe and too_old(exe)
     if line:
         print(f"install: {line}", file=sys.stderr)

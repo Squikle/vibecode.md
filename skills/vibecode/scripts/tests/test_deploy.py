@@ -17,6 +17,8 @@ BASE = DEPLOY.parents[2].as_posix()  # the clone's skills folder: deploy.py's SK
 REF_BASE = "/home/owner/vibecode.md/skills"  # 30 characters, the length the tour's 700 bytes were set at
 LONG_BASE = "/home/owner/" + "deep/" * 18 + "vibecode.md/skills"  # a clone 108 characters deep
 
+MACHINE = "WARN machine:"  # the machine check a deploy ends with (test_machine_check): this machine's, not the deploy's
+
 
 def run(*args, cwd=None, env=None):
     done = subprocess.run([sys.executable, "-I", "-X", "utf8", *map(str, args)], cwd=cwd, env=env,
@@ -52,14 +54,14 @@ class PlanReviewerModel(unittest.TestCase):
     def test_a_plan_reviewer_on_the_authors_model_warns_and_deploys(self):
         rc, out = deploy()  # both blank: both fall back to M_REVIEW
         self.assertEqual(rc, 0, out)
-        self.assertEqual([l for l in out.splitlines() if l.startswith("WARN")],
+        self.assertEqual([l for l in out.splitlines() if l.startswith("WARN") and not l.startswith(MACHINE)],
                          ["WARN: the plan reviewer runs on the product lead's model (top/model): set M_PLANREV "
                           "to another model when you have one, so the review sees other blind spots"])
 
     def test_different_models_do_not_warn(self):
         rc, out = deploy(M_PLANREV="other/model")
         self.assertEqual(rc, 0, out)
-        self.assertNotIn("WARN", out)
+        self.assertEqual([l for l in out.splitlines() if "WARN" in l and not l.startswith(MACHINE)], [], out)
 
 
 class DeployedDocsFit(unittest.TestCase):

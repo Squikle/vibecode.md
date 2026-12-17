@@ -366,12 +366,22 @@ python3 -I -X utf8 <kit>/skills/vibecode/scripts/deploy.py status .
 - **Kept, never opened:** `docs/BACKLOG.md`, `HANDOVER.md`, `DECISIONS.md`, `QUESTIONS.md`, `ROADMAP.md`, `MERGES.md`,
   `ARCHITECTURE.md`, `docs/specs/`, `docs/kmap/`, `.work/`, the lessons, `ci.json`, `known-reds.json`, `jobs.json`,
   `roles.json`. `.gitignore` and `.gitattributes` only get the kit's missing lines. The classes: `setups.json` `classes`.
+  One the kit added after your deploy that you lack (a new register such as `docs/LESSONS.md`) is `ADDED` once, then
+  yours.
+- **Each fix by name:** `status` and the plan print `fix missing (CHANGELOG upgrade step <n>): <issue>: <files>` per
+  fix of the newest steps your files lack; an edited file or `roles.json` keeps its line until you merge that step.
+- **This machine:** `status`, `--apply` and a deploy end with `machine:` lines (`tools/work/machine_check.py check`,
+  read-only): a machine-wide rules file that steers role sessions, a global agent named like one of yours, a role model
+  that compacts late or never, a PATH `opencode` of another major line than the session's server (the tools refuse to
+  run that one). For your own rules files it asks you first: on your yes, `machine_check.py scope --yes <files>` copies
+  each file beside it, then appends a block under which a role session follows the project and a direct chat keeps
+  every rule. A work tool's file is never written; security, credential and policy rules hold in both.
 - **No record (deployed by 2.3.0 or older):** add the answers file (`upgrade . <answers.json>`). A differing file is
   `DIFFERS (origin unknown)`, its kit text parked, and counts as behind until `--take-kit` (replaces the code ones,
   `.opencode/`, `tools/`; yours go to `.work/kit-upgrade/<version>/old/`, as the generated agents do) or `--keep-mine`.
 - **Optional:** only the vault: set `VAULT` in `kit.json`, then `upgrade . --apply` (its git hooks stay, inert).
-- **Check:** `status`: `KIT 2.4.0 (kit 2.4.0): 0 behind, 2 edited, 0 missing`; exit 1 if behind or missing. Edited:
-  the kit's text, parked in `.work/kit-upgrade/<version>/`, is still yours to merge.
+- **Check:** `status`: `KIT 2.4.0 (kit 2.4.0): 0 behind, 2 edited, 0 missing`, then no `fix missing` line; exit 1 if
+  behind or missing. Edited: the kit's text, parked in `.work/kit-upgrade/<version>/`, is still yours to merge.
 
 ## Template flags
 

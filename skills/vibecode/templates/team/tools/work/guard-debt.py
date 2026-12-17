@@ -2,8 +2,8 @@
 
 Usage: python3 -I -X utf8 tools/work/guard-debt.py [--lessons <path>] [--log-file <path>]
                                                    [--check | --log --took <lesson>:<row id>,...]
-Reads the lessons of `<main tree>/.work/coordinator-now.md` (`--lessons`): `## N. title` blocks with a `- Guard:`
-line, else the bullets of its `## Rules` section, a guard after `guard:` (a bullet's number is its place, so a sweep's
+Reads the lessons of `<main tree>/.work/coordinator-now.md` (`--lessons`; the register `docs/LESSONS.md` too):
+`## N. title` blocks (the register's `## L<n>.`) with a `- Guard:` line, else the bullets of its `## Rules` section, a guard after `guard:` (a bullet's number is its place, so a sweep's
 numbers hold while rules are edited in place or added at the end). Each lesson's guard is `code` (a tracked
 non-markdown file, a test name `git grep` finds in code, or a `fixed-by <name>` that resolves: a done spec, a tracked
 file's name or stem, a `Merge <name>:` on `main`), `to-do` (to-do, owed, debt, candidate), `prose` or `none`.
@@ -35,7 +35,7 @@ LOG_HEAD = ("# Guard debt\n\nOne line per sweep, written by `tools/work/guard-de
 CLASSES = ("code", "prose", "to-do", "none")
 SHOWN, CUT = 10, 120
 
-BLOCK = re.compile(r"^## (\d+)\. ?(.*)$")
+BLOCK = re.compile(r"^## L?(\d+)\. ?(.*)$")  # the register's `## L<n>.` (tools/work/lessons.py) too
 RULES = re.compile(r"^## Rules\s*$")
 DATE = re.compile(r"\b(\d{4}-\d{2}-\d{2})\b")
 MARK = re.compile(r"(?i)\bguard:\s*(.*)$")

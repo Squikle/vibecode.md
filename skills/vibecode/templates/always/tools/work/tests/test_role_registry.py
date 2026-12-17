@@ -155,8 +155,10 @@ class Rules(unittest.TestCase):
             with self.subTest(role=role):
                 text = (TREE / ".opencode" / "agents" / f"{role}.md").read_text(encoding="utf-8")
                 self.assertNotIn("effect: ask", text)                       # nobody answers a spawned session
+                kept = REG["roles"][role]["agent"].get("keep", [])  # a kept action is allowed outright (next test)
                 for action in ("skill", "execute", "playwright_*", "serena_*", "generate_image"):
-                    self.assertEqual(decide(role, action, "*"), "deny")
+                    if action not in kept:
+                        self.assertEqual(decide(role, action, "*"), "deny")
                 for act, res, eff in rules_of(role):
                     if act == "shell" and res != "*":                       # a word is whole, never a substring:
                         for tok in res.split(" "):                          # no `*` touching a letter, but inside a
@@ -171,6 +173,22 @@ class Rules(unittest.TestCase):
                 self.assertEqual(re.findall(r"(?m)^model: .*$", text.split("\n---\n", 1)[0]), want)
                 self.assertEqual("## Hand reads to `helper`" in text, role != "helper")  # every role hands reads over
                 self.assertIn("**A refused call is not an answer.**", text)  # a refusal never reads as "not found"
+
+    def test_a_kept_action_beats_a_global_deny(self):
+        """A global agent of the same name loads first and the project's rules append to it, the last match winning:
+        a kept action with no rule of its own stayed denied by the global one, and an upgrade's `gen` dropped a
+        project's own allows. So each kept action gets an allow, and a role with no `keep` allows no whole action."""
+        self.assertTrue([r for r in FILES if REG["roles"][r]["agent"].get("keep")], "no role with agent.keep")
+        common = [act for act, _ in REG["common_deny"]]
+        for role in FILES:
+            kept = REG["roles"][role]["agent"].get("keep", [])
+            with self.subTest(role=role):
+                own = rules_of(role)
+                self.assertEqual([act for act, res, eff in own if res == "*" and eff == "allow"], kept)
+                for act in dict.fromkeys(common + kept):
+                    under = [(act, "*", "deny"), *own]  # the global agent's deny first, then this file's rules
+                    last = [eff for a, res, eff in under if res == "*" and wild(a).fullmatch(act)][-1]
+                    self.assertEqual(last, "allow" if act in kept else "deny", act)
 
     def test_who_never_pushes_resets_or_merges(self):
         for verbs, who in ((("push origin main", "push"), ("builder", "reviewer", "plan-review", "pregroomer", "helper")),
@@ -412,6 +430,54 @@ class Rules(unittest.TestCase):
             self.assertEqual({decide(role, "edit", p) for p in mine}, {"allow"}, role)
             self.assertEqual({decide(role, "edit", p) for p in theirs}, {"deny"}, role)
 
+    def test_every_agent_starts_with_its_brief_and_this_projects_rules(self):
+        """The body is the session's system prompt, which a compaction keeps. Measured in a project: architects read
+        their brief in 0 of 7 sessions (the agent named it only in `description:`, which the caller sees), children
+        followed machine-wide rules over their brief (no subagents, memory first, code-index tools) and an architect
+        searched `find /`. So each body opens with its brief, this project's rules over machine-wide ones for role
+        work (security and the work tool's own rules still hold) and the roots it searches."""
+        for role in FILES:
+            r = REG["roles"][role]
+            body = (TREE / ".opencode" / "agents" / f"{role}.md").read_text(encoding="utf-8").split("\n---\n", 1)[1]
+            head = body.lstrip("\n").split("\n\n", 1)[0]
+            brief = next((b for b in r.get("briefs", []) if (TREE / b).is_file()), None)
+            with self.subTest(role=role):
+                self.assertTrue(head.startswith("## This role, every turn\n"), head[:200])
+                self.assertEqual(f"read `{brief}` before any other step" in head, bool(brief), head)
+                if brief:
+                    self.assertIn("**Start reads**", (TREE / brief).read_text(encoding="utf-8"), brief)
+                for said in ("this project's `AGENTS.md` and your brief win over a machine-wide rules file",
+                             "\"no subagents\"", "\"memory first\"", "a memory hit is a lead, never a source",
+                             "Security, credential and policy rules, the work tool's own rules, plugins and skills,"
+                             " and honesty still hold", "never the filesystem root (`find /`)"):
+                    self.assertIn(said, " ".join(head.split()))
+                self.assertEqual("the main tree's `.work/<task>/`" in head, r["agent"].get("edit") != "none", head)
+
+    def test_every_writing_role_writes_its_scratch_and_reports_under_work(self):
+        """`.work/` is run state (AGENTS.md); a role writes a script before it runs it (never a pipe into python).
+        Measured: a librarian's scan script under `.work/<task>/` was refused twice (`Permission denied: edit`: its
+        allowlist was `*.md`), and a designer's the same. OpenCode 2.4.5 checks an edit in the session's tree by its
+        relative path and one outside it (the main tree's `.work/` from a worktree) by its absolute path (a fake-model
+        probe), so both forms are allowed; code stays out of an allowlist role's reach."""
+        scratch = [".work/t/scan.py", ".work/t/report.md", "C:/p/x/.work/t/data.json", "/Users/o/p/x/.work/t/scan.py"]
+        for role in FILES:
+            edit = REG["roles"][role]["agent"].get("edit", "any")
+            if edit == "none":
+                continue
+            with self.subTest(role=role):
+                self.assertEqual({p: decide(role, "edit", p) for p in scratch}, dict.fromkeys(scratch, "allow"))
+                if isinstance(edit, dict) and "only" in edit:
+                    self.assertEqual({decide(role, "edit", p) for p in ("src/a.ts", "C:/p/x/src/a.ts")}, {"deny"})
+
+    def test_no_role_searches_the_filesystem_root(self):
+        """An architect ran `find /` for a file its brief could have pathed: every role is refused it, chained or not."""
+        for role in FILES:
+            for cmd in ("find / -name x.md", "find /", "cd x && find / -name y 2>/dev/null", "sudo find / -type f"):
+                self.assertEqual(shell(role, cmd), {"deny"}, (role, cmd))
+            if not REG["roles"][role]["agent"].get("shell_allow"):  # the helper's allowlist has no `find`
+                for cmd in ("find . -name x.md", "find /Users/o/p -name x.md", "find docs -name '*.md'"):
+                    self.assertEqual(shell(role, cmd, RUNS), {"allow"}, (role, cmd))
+
     def test_only_builder_and_integrator_change_the_roles(self):
         self.assertEqual(set(REG["protect"]["may_edit"]), {"builder", "integrator"})
         protected = [".opencode/agents/builder.md", "C:/p/x-wt/y/.opencode/commands/reviewer.md",
@@ -523,6 +589,32 @@ class Cli(unittest.TestCase):
         self.assertEqual(self.roles(*self.no_db, "may", "nobody")[0], 2)
         rc, out = self.roles("show", "--no-db")
         self.assertTrue(rc == 0 and all(f"| {n} |" in out for n, r in REG["roles"].items() if roles.present(self.tree, r)), out)
+
+    def test_an_owner_word_is_held_shown_and_dropped_and_may_ends_with_the_spawns_lessons(self):
+        """`roles.py word` holds the owner's word the coordinator may not `set` (`protect`), with the line the owner
+        runs; `may` and `show` print it; a drop needs the owner's words. `may` ends with the spawn's lessons and the
+        `Lessons:` line a coordinator's prompt carries (lessons.py); `ctx` without a database is unknown, never a stop."""
+        lane = present("builder", "reviewer")[0]
+        rc, out = self.roles("word", "designer", "model=p/mid", "kind=visual", "visuals on the mid model")
+        self.assertTrue(rc == 0 and "roles.py set designer alt.visual=p/mid" in out, out)
+        rc, out = self.roles("word", lane, "model=p/mid", "all builds on mid")
+        self.assertTrue(rc == 0 and f"roles.py set {lane} model=p/mid" in out, out)
+        for args, said in ((["designer", "model=nope", "x"], "model=<provider/id>"), (["nobody", "model=p/m", "x"],
+                           "no role 'nobody'"), (["designer", "model=p/m", "kind=Two Words", "x"], "one lowercase word"),
+                           (["designer", "model=p/m", "kind=visual"], "the owner's words"),
+                           (["drop", "9", "never mind"], "no word #9"), (["drop", "1"], "word [<role>")):
+            with self.subTest(args=args):
+                rc, out = self.roles("word", *args)
+                self.assertTrue(rc == 2 and said in out, out)
+        rc, out = self.roles(*self.no_db, "may", lane)
+        self.assertIn(f'owner word #2 {lane}: p/mid "all builds on mid": pass `model=p/mid`', out)
+        self.assertRegex(out, r"(?m)^Lessons: \S")
+        rc, out = self.roles("show", "--no-db")
+        self.assertIn('Owner words (roles.py word; the spawn gate holds each):\n#1 designer kind visual: p/mid "visuals', out)
+        self.assertEqual(self.roles("word", "drop", "1", "forget the split")[0], 0)
+        self.assertEqual(self.roles("word"), (0, f'#2 {lane}: p/mid "all builds on mid"\n'))
+        self.assertEqual(self.roles(*self.no_db, "ctx", "--session", "ses_x")[0], 0)
+        self.assertEqual(self.roles("ctx", "--bogus")[0], 2)
 
     def test_the_spawn_gate_refuses_general_off_and_unasked_and_logs_each(self):
         """`roles.py gate` (the spawn-gate plugin's call): only exit 1 with a `gate: ` line refuses; a call it cannot

@@ -297,8 +297,10 @@ class Bookkeeping(unittest.TestCase):
             r.ready({"docs/DECISIONS.md": DECISIONS + f"| {T}x | d | e | f |\n| NEW | g | h | i |\n",
                      "tool.txt": f"per {T}x\n"},
                     REPORT + f"| `x2` | it built x2 |\n\n# Tests\n\n{T}x holds\n")
+            r.put(".work/coordinator-now.md", "# Now\n\n## Rules\n- [merge] Push after a full gate.\n- [plan] Not this.\n")
             done = r.integrate("x1", "--covers", "x2")
             self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            self.assertIn("lessons for merge: 1, apply each\n- now#1: Push after a full gate.\nLessons: now#1", done.stdout)
             self.assertIn(f"DECISION: {T}x -> 2", done.stdout)
             self.assertIn("decision 3: | 3 | g | h | i |", done.stdout)
             self.assertIn("| 2 | d | e | f |\n| 3 | g | h | i |", r.read("docs/DECISIONS.md"))
