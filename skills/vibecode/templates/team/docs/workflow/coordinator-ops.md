@@ -10,7 +10,7 @@ More details behind `coordinator.md`'s pointers, beside `coordinator-more.md`: r
 
 ## 2. Routing, the rest
 
-- **Before routing an owner's ask:** an ask HANDOVER "Built so far" holds: say where; a quoted owner answer: `.work/plan/<pass>/words.md` first.
+- **Before routing an owner's ask:** an ask HANDOVER "Built so far" holds: say where, route nothing; before disputing an owner answer a session quotes, read `.work/plan/<pass>/words.md`: a quote found there stands.
 - **"A merged batch is wrong":** to its reviewer's file and its executor when the session is still open; else a fix row through the product lead.
 - **The owner's feedback on a batch still building:** hold its merge; the executor changes it, then a fresh reviewer for the delta.
 - **A burst of notes** (several at once): `.work/owner-notes-<date>.md`, their words verbatim; mark each line that went to a lane, hand the rest to the product lead, delete the file once groomed.

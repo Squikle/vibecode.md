@@ -91,7 +91,11 @@ RULES = [
     ("solo", "docs/HANDOVER.md", "on a fake view (a plain object for each element", None),
     # kit-trial-fixes-2 groups 2-3: a met ask, a quoted answer, a proposed row, a crash a page reaches
     ("solo", "docs/workflow/coordinator-core.md", '"Built so far" holds: say where', None),
-    ("team", "docs/workflow/coordinator-ops.md", "a quoted owner answer: `.work/plan/<pass>/words.md` first", None),
+    # fixes-5 review: the short form had lost both outcomes
+    ("solo", "docs/workflow/coordinator-core.md", "say where, route nothing", None),
+    ("solo", "docs/workflow/coordinator-core.md", "`.work/plan/<pass>/words.md`: a quote found there stands", None),
+    ("team", "docs/workflow/coordinator-ops.md", "say where, route nothing", None),
+    ("team", "docs/workflow/coordinator-ops.md", "`.work/plan/<pass>/words.md`: a quote found there stands", None),
     ("solo", "docs/workflow/product.md", "only on the owner's yes to that row", None),
     ("team", "docs/workflow/product.md", "your answer is that `PLANNED` line", None),
     ("team", "docs/workflow/reviewer-brief.md", "a hang a page action reaches is at least a major", None),
