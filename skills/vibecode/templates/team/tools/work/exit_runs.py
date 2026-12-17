@@ -18,6 +18,7 @@ import lk_args
 import lk_test
 
 RUN_S = 300  # one test run's timeout
+GIT_S = 120  # one `git archive` or `git show`'s timeout: `reply.py` brings this module into the watchdog
 HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
 TEST_FILE = re.compile(r"(?:^|/)(?:test_[^/]*|[^/]*_test)\.py$")
 TEST_PART = re.compile(r"(?:^|/)tests?/|(?:^|/)conftest\.py$")  # a test's helper: copied to the base with the tests
@@ -129,13 +130,14 @@ def base_copy(git, base: str, head: str, dest: Path) -> Path:
     """`base`'s tracked files in `dest` (`git archive`, no `.git`), the head's changed test files on top."""
     lk_test.removed(dest)
     top = git("rev-parse", "--show-toplevel").stdout.strip()
-    data = subprocess.run(["git", "-C", top, "archive", "--format=tar", base], capture_output=True, check=True).stdout
+    data = subprocess.run(["git", "-C", top, "archive", "--format=tar", base], capture_output=True, check=True,
+                          timeout=GIT_S).stdout
     with tarfile.open(fileobj=io.BytesIO(data)) as tar:
         tar.extractall(dest, **({"filter": "data"} if hasattr(tarfile, "data_filter") else {}))
     for f in zsplit(git("diff", "--name-only", "-z", "--no-renames", base, head).stdout):
         if not (TEST_FILE.search(f) or TEST_PART.search(f)):
             continue
-        done = subprocess.run(["git", "-C", top, "show", f"{head}:{f}"], capture_output=True)
+        done = subprocess.run(["git", "-C", top, "show", f"{head}:{f}"], capture_output=True, timeout=GIT_S)
         target = dest / f
         if done.returncode:
             target.unlink(missing_ok=True)

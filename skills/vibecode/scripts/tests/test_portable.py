@@ -66,8 +66,8 @@ ALLOWED = {
     # script; +1: the same for the verb `hosts`
     "T/always/tools/ci/gate_base.py": 1,  # the base check runs ci.json's `setup` in the base's tree with shell=True,
     # as the gate's own setup does
-    "T/always/tools/ci/gate_cancel.py": 2,  # `gate.py cancel` kills the gate's tree per OS: `taskkill /T` on Windows,
-    # `ps` and SIGKILL elsewhere
+    "T/always/tools/ci/gate_cancel.py": 3,  # `gate.py cancel` kills the gate's tree per OS: `taskkill /T` on Windows,
+    # `ps` and SIGKILL elsewhere; its `ps` call with no console window (`core.NO_WINDOW`, 0 off Windows)
     "T/always/tools/ci/gate_core.py": 10,
     "T/always/tools/ci/gate_ship.py": 1,
     "T/always/tools/ci/gate_slots.py": 1,  # the precheck runs ci.json's `precheck` string with shell=True, as `cmd`
@@ -100,7 +100,7 @@ ALLOWED = {
     "T/always/dot-opencode/commands/digest.md": 1,  # time windows
     "T/always/tools/work/doubt.py": 4,
     "T/always/tools/work/friction.py": 15,
-    "T/always/tools/work/role_data.py": 1,
+    "T/always/tools/work/role_data.py": 2,  # 1 after the lessons port, +1: its git call with no console window (0 off Windows)
     "T/always/tools/work/oc_cli.py": 5,  # opencode's shim names per OS, the process list per OS (ps, Win32_Process)
     "T/always/tools/work/tests/test_machine_check.py": 5,  # a fake home (USERPROFILE), opencode per OS, a C:/ server
     "T/always/tools/work/roles.json": 96,  # +18: the coordinator's cmd, pwsh and powershell denies and -File allows
@@ -157,7 +157,8 @@ ALLOWED = {
     "T/team/tools/work/beat_waits.py": 3,  # that sys.path line; os.kill(pid, 0) only off Windows (it would end one)
     "T/team/tools/work/tests/test_coord_beat.py": 3,  # npm's `opencode.cmd` shim, which a bare name cannot start
     "T/team/tools/work/lane.py": 4,
-    "T/team/tools/work/ext_lane.py": 1,  # a venv's packages: Windows `Lib/`, else `lib/python3.x/`
+    "T/team/tools/work/ext_lane.py": 5,  # a venv's packages: Windows `Lib/`, else `lib/python3.x/`; `NO_WINDOW`
+    # (0 off Windows) and its 3 calls: a lane started with no console opens no window
     "T/team/tools/work/restart_oc.py": 16,  # the child's detach per OS, tasklist for the gate PIDs, the schtasks example
     "T/team/tools/work/tests/test_flow_restart_oc.py": 11,  # both detach paths, pythonw, schtasks, tasklist, faked
     "T/team/tools/work/alive.py": 2,               # a system's `os` list, matched against sys.platform

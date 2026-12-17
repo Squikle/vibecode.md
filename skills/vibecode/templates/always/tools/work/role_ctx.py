@@ -16,6 +16,8 @@ NEEDS = re.compile(r'(?m)^[ \t]*(Needs its context:[ \t]*"(?![ \t]*<[^"\r\n]*>[ 
 # the job's reason to keep a session over its ceiling, quoted in the prompt; the bare `<why>` placeholder is none
 YES = re.compile(r'(?m)^[ \t]*(Owner yes:[ \t]*"[^"\r\n]*\S[^"\r\n]*")[ \t]*\r?$')  # the owner's quoted yes to a spawn
 LOOK_BACK = 5  # the newest assistant messages read for one with tokens (a running turn has none yet)
+RESUME_DAYS = 7  # resume-cap and model-tier count a resumed session's spend over these days
+DOC = 'docs/workflow/coordinator.md, "Sessions and context"'
 RETIRE_X = 1.4  # a role with no `budget.retire` retires at this many times its `budget.ctx` (100k: the 140k of the docs)
 COMPACT_OFF = 250000  # an uncompacted context past this: no compaction point of the kit's snippet is this high (~250k)
 
@@ -63,6 +65,23 @@ def yes_line(prompt):
 
 def k(tokens):
     return f"{round(tokens / 1000)}k"
+
+
+def r_resume_cap(reg, c, facts, seen):
+    """A resume of a role with `budget.cap_resume` whose session spent more than the role's `budget.run` in
+    RESUME_DAYS days: the context it re-sends costs more than a fresh start."""
+    if not c["session"]:
+        return None
+    role = facts.role(c["session"])
+    r = reg["roles"].get(role or "")
+    if not r or not r["budget"].get("cap_resume"):
+        return None
+    usd, cap = facts.spent(c["session"], RESUME_DAYS), r["budget"]["run"]
+    seen.update(session=c["session"], role=role, spent=[round(usd, 4), cap])
+    if usd <= cap:
+        return None
+    return (f"{role} session {c['session']} spent ${usd:.1f} in {RESUME_DAYS} days, over its ${cap:g} a run",
+            f"start a fresh {role} session with a pointer brief ({DOC})")
 
 
 def r_ctx_cap(reg, c, facts, seen):
