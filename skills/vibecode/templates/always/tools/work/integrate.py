@@ -10,10 +10,11 @@ With no `git remote` (no `gate.py ship` will run) it logs the merge in docs/MERG
   naming a `ref` in a report or `.work/<id>/brief.md`, or the brief itself): a missing one stops with nothing merged.
   No row is fine for a report or brief that says `Row: none` on top, a batch with no BACKLOG row, or `--no-row`.
   A report's Try command with a relative path and no absolute folder to run it from stops it (RELATIVE TRY,
-  cause.py `try_refusal`). `--covers <id>`: a row the branch completes besides its ids, with no report of its own: its HANDOVER row comes from
-  an id's report; its BACKLOG row and spec go like an id's.
-- A branch already in main: ALREADY MERGED, nothing done. Else the lessons of a merge print first
-  (`lessons.py for merge`: the act reads them, not a session's start).
+  cause.py `try_refusal`). A test name the branch's test files lose that no report names under `## Removed tests`
+  stops it (TEST GONE, cause.py `tests_gone`). `--covers <id>`: a row the branch completes besides its ids, with no
+  report of its own: its HANDOVER row comes from an id's report; its BACKLOG row and spec go like an id's.
+- A branch already in main: ALREADY MERGED, nothing done. Run with the branch checked out: ON THE BRANCH, exit 1.
+  Else the lessons of a merge print first (`lessons.py for merge`: the act reads them, not a session's start).
 - Merges only a head with a counting gate of its own (`<main tree>/.work/ci/<sha8>.json`, GREEN or KNOWN-RED, mode
   auto; tools/work/merge_gate.py): else NO GATE ON HEAD or GATE NOT DONE, nothing merged. `--ungated "<why>"` merges
   anyway (the gate itself is down, never "it is slow") and writes `UNGATED: <why>` into the merge commit.
@@ -59,7 +60,8 @@ _args = _ap.parse_args()
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # `python3 -I` leaves it off
 import lessons  # noqa: E402
 import merge_gate  # noqa: E402
-from cause import handover_rows, report_cause, reports, row_none, spec_at, try_refusal  # noqa: E402
+from cause import (TEST_FILE, handover_rows, report_cause, reports, row_none, spec_at, tests_gone,  # noqa: E402
+                   try_refusal)
 from merge_text import (BACKLOG_ROW, DNEW, SETTLED, archived, backlog_after, number_folder, numbered,  # noqa: E402
                         renumber, report_part, shelved, still_built, take_row, token_numbers, unrowed, with_built)
 
@@ -85,6 +87,8 @@ top = pathlib.Path(git("rev-parse", "--show-toplevel").stdout.strip())
 common = pathlib.Path(git("rev-parse", "--path-format=absolute", "--git-common-dir").stdout.strip()).parent
 os.chdir(top)  # every path below is the repository's
 RESUMED, head, UNGATED = merge_gate.head(git, branch, _args.ungated)  # read once: every step takes this sha
+if not RESUMED and git("rev-parse", "--abbrev-ref", "HEAD").stdout.strip() == branch:  # it is its own ancestor
+    sys.exit(f"ON THE BRANCH: {branch} is checked out, so the merge would go into it: `git switch main` first")
 if not RESUMED and git("merge-base", "--is-ancestor", head, "HEAD", check=False).returncode == 0:
     print(f"ALREADY MERGED: {branch} ({head[:8]}) is in main; nothing done")
     sys.exit(0)
@@ -112,7 +116,7 @@ def backlog_has(i):  # a BACKLOG row of `i` on main or the branch: a batch witho
 
 # Each report and its row, checked before the merge starts: a row in backticks or a code fence matched nothing,
 # and the batch merged with no HANDOVER row.
-built_rows, sections, covered = [], [], {}
+built_rows, sections, covered, said = [], [], {}, []
 for i in ids:
     if not (found := reports(i, common)):  # the newest is the report (a rescued batch); a row it lacks: an older one's
         sys.exit(f"NO REPORT {common / '.work' / i / 'report.md'}: nothing merged")
@@ -134,6 +138,7 @@ for i in ids:
                  f"or .work/{i}/brief.md, no brief; nothing merged")
     if why := try_refusal(texts[0]):  # a Try the owner cannot run as written
         sys.exit(f"{why}, in {found[0]}; nothing merged")
+    said.append(texts[0])
     built_rows += take_row(i, rows, lines)
     for c in covers:
         if c not in covered and (got := next((g for t in texts if (g := handover_rows(t, c))[0]), None)):
@@ -148,6 +153,12 @@ for c in covers:
                  "add it there, or run with --no-row; nothing merged")
     else:
         print(f"NO ROW: {c} (covered) merges with no HANDOVER row (--no-row)")
+
+if not RESUMED:  # a test the project had never leaves in silence (TEST GONE)
+    base = git("merge-base", "HEAD", head).stdout.strip()
+    tests = [f for f in changed("--no-renames", base, head) if TEST_FILE.search(f)]
+    if why := tests_gone({f: shown(f, base) for f in tests}, {f: shown(f, head) for f in tests}, "\n".join(said)):
+        sys.exit(f"{why}; nothing merged")
 
 # A head with no gate of its own never merges; a resumed merge was checked at its start.
 if not RESUMED and not _args.ungated and (why := merge_gate.check(git, common / ".work" / "ci", head)):
