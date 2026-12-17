@@ -8,7 +8,8 @@ changed in the main tree outside `docs/` (a lane's stray write; those four: `bea
 per sha (`.work/ci/<sha8>.json` and `.only.json`, and a run folder with no verdict yet), the machine locks
 (`.work/<name>.lock`, `tools/ci/lock.py`'s: holder and age; a running or failed autodeploy too), the gates waiting for
 a lock or a CPU slot (`beat_waits.py`: the `waiting for` lines of each run's `gate.log`; not a gate whose `gate.pid` is
-gone), the coordinator's child sessions (not archived) with how long each has been quiet (the opencode database
+gone), the coordinator's child sessions (not archived) with how long each has been quiet and its last turn's
+context in k, `HEAVY` over its role's ceiling (`role_ctx.py`: a follow-up gets a fresh session) (the opencode database
 read-only for the children; with no database, `opencode session list --format json` for the top level), the head of
 `.work/integrator-queue.md`, and a nudge from `.work/kmap/review.json`.
 
@@ -42,6 +43,7 @@ sys.path.insert(0, str(HERE))  # `python -I` leaves it off
 from beat_lines import (COORDINATOR_ID, DAY_MS, ago, alerts, coordinator_id, gate_skips,  # noqa: E402,F401
                         helper_refused, main_status, name_coordinator, queue, review, stray)  # COORDINATOR_ID: tests
 from beat_waits import gone, waiting, waits  # noqa: E402,F401  (`waits`, `gone`: coord-watch.py)
+import role_ctx  # noqa: E402
 MAX_LINES = 25
 GATES, KIDS = 5, 8  # gate rows, child rows
 RUNNING_S = 3600  # a run folder with no verdict counts as running this long
@@ -221,7 +223,9 @@ def sessions(parent_arg: str | None, now_ms: float, top: list[dict] | None = Non
     live = [k for k in kids if k[3]] + [k for k in kids if not k[3] and now_ms - k[2] < DAY_MS]
     if not live:
         return [f"children of {parent[-8:]}: none in the last day"]
-    rows = [f"  {i[-8:]} {'BUSY' if busy else (o or 'idle')[:9]:>9} quiet {ago(u, now_ms):>4} {t[:52]}"
+    ctx = role_ctx.contexts(db, [k[0] for k in live[:KIDS]], HERE / "roles.json")
+    rows = [" ".join(w for w in (f"  {i[-8:]} {'BUSY' if busy else (o or 'idle')[:9]:>9} quiet {ago(u, now_ms):>4}",
+                                 role_ctx.cell(ctx.get(i, (None, None))), t[:46]) if w)
             for i, t, u, busy, o in live[:KIDS]]
     more = f" (+{len(live) - KIDS} more)" if len(live) > KIDS else ""
     return [f"children of {parent[-8:]} ({sum(k[3] for k in kids)} busy){more}:"] + rows
@@ -286,6 +290,12 @@ def scratch(tmp: str, now: float) -> tuple[Path, Path, Path, Path]:
             ("ses_old", "ses_boss", "OLD", now - 3 * DAY_MS, 1, 2, "succeeded", None),
             ("ses_gone", "ses_boss", "GONE", now, 1, 2, "failed", now)]
     con.executemany("insert into session_v2 values (?,?,?,?,?,?,?,?)", kids)
+    con.execute("alter table session_v2 add column agent")
+    con.execute("update session_v2 set agent = 'builder' where id in ('ses_kid1', 'ses_kid2')")
+    con.execute("create table session_message (session_id, type, seq, data)")
+    con.executemany("insert into session_message values (?, 'assistant', 1, ?)", [
+        (sid, json.dumps({"tokens": {"input": 2, "cache": {"read": n, "write": 1000}}}))
+        for sid, n in (("ses_kid1", 155000), ("ses_kid2", 40000))])
     con.commit()
     con.close()
     fake = Path(tmp) / "fake_pacer.py"
@@ -319,6 +329,8 @@ def selftest() -> int:
             "a dead gate's waits dropped": waits(dead.parent, now) == [],
             "deploy FAIL in locks": "deploy FAIL cafef00d at 13:05" in flat,
             "busy child": "BUSY" in flat and "LANE1 build" in flat,
+            "a child over its ceiling is HEAVY": "156k HEAVY LANE1 build" in flat,
+            "a child under it shows its context": " 41k RV1 review" in flat and "41k HEAVY" not in flat,
             "idle child with outcome": "succeeded" in flat and "RV1 review" in flat,
             "old child dropped": "OLD" not in flat,
             "archived child dropped": "GONE" not in flat,

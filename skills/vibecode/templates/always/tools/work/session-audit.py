@@ -2,7 +2,8 @@
 outputs and one SMELLS line. The coordinator's recurring token audit runs it (docs/workflow/coordinator.md).
 
 Usage: python3 -I -X utf8 tools/work/session-audit.py [--peek] <name>=<session id or export .json> [...]
-  A session id is read with `opencode session export <id>`; a path ending in .json is read as such an export.
+  A session id is read from OpenCode's database (`$XDG_DATA_HOME/opencode/opencode.db`), else with
+  `opencode session export <id>`; a path ending in .json is read as such an export.
   --peek: one line per session instead (minutes since its last turn, turns, context, finish, its last text): the
   heartbeat's look at running sessions without reading their chats.
 
@@ -18,7 +19,7 @@ if sys.version_info < (3, 10):
     print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
     sys.exit(2)
 
-import collections, json, pathlib, re, shutil, subprocess, sys, time
+import collections, json, os, pathlib, re, shutil, sqlite3, subprocess, sys, time
 
 KINDS = [("wait/poll", r"wait-process|start-sleep|get-process|\bsleep \d|\bwait \$"),
          ("e2e", r"playwright|\be2e\b|cypress"), ("tests", r"pytest|vitest|jest|go test|cargo test|unittest"),
@@ -37,6 +38,7 @@ WIDE_GREP = re.compile(r"\bgrep\b[^|;]*-a\s*[2-9]\d|select-string[^|;]*-context\
 # A review pack (`.work/<id>/pack*.md`) is meant to be read whole, once (reviewer-brief): it still counts in the
 # totals, but is never a "big read".
 PACK = re.compile(r"(^|[\\/\s])pack[^\\/\s]*\.md\b", re.I)
+DB = pathlib.Path(os.environ.get("XDG_DATA_HOME") or pathlib.Path.home() / ".local/share") / "opencode/opencode.db"
 
 
 def kind(tool, inp):
@@ -44,6 +46,26 @@ def kind(tool, inp):
         return tool
     c = (inp.get("command") or "").lower()
     return next(("sh:" + k for k, p in KINDS if re.search(p, c)), "sh:other")
+
+
+def from_db(sid):
+    """The export's shape from the database (each message's parts in `session_part`): an `opencode` with no `session
+    export` still reads; None when the database lacks the session."""
+    if not DB.is_file():
+        return None
+    con = sqlite3.connect(DB.as_uri() + "?mode=ro", uri=True, timeout=2)
+    try:
+        parts = collections.defaultdict(list)
+        for mid, data in con.execute("select message_id, data from session_part where session_id = ? order by "
+                                     "message_id, ordinal", (sid,)):
+            parts[mid].append(json.loads(data))
+        rows = con.execute("select id, type, data from session_message where session_id = ? order by seq", (sid,))
+        msgs = [{**json.loads(d), "type": k, **({"content": parts[i]} if i in parts else {})} for i, k, d in rows]
+    except (sqlite3.Error, ValueError):
+        return None
+    finally:
+        con.close()
+    return {"messages": msgs} if msgs else None
 
 
 def load(src):
@@ -138,7 +160,8 @@ def main(args):
     if not args or any("=" not in a or a.startswith("-") for a in args):
         print("usage: session-audit.py [--peek] <name>=<session id or export .json> ...", file=sys.stderr)
         return 2
-    ids = [a.split("=", 1)[1] for a in args if not a.endswith(".json")]
+    db = {s: from_db(s) for s in (a.split("=", 1)[1] for a in args if not a.endswith(".json"))}
+    ids = [s for s, o in db.items() if not o]
     if ids and not shutil.which("opencode"):  # it reads a session id with `opencode session export`
         print(f"session-audit.py: no `opencode` on PATH to export {ids[0]}: install opencode and put it on PATH, or pass a"
               " saved export (`opencode session export <id> > s.json`, then <name>=s.json)", file=sys.stderr)
@@ -146,7 +169,7 @@ def main(args):
     turns = total = polls = 0
     for a in args:
         name, src = a.split("=", 1)
-        o = load(src)
+        o = db.get(src) or load(src)
         if not o:
             print(f"{name}: no export"); continue
         if quick:

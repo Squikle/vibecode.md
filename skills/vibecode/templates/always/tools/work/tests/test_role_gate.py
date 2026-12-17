@@ -7,6 +7,7 @@ import copy
 import io
 import json
 import shutil
+import sqlite3
 import sys
 import tempfile
 import time
@@ -15,6 +16,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HERE))
+import role_ctx  # noqa: E402
 import role_gate  # noqa: E402
 import roles  # noqa: E402
 import spawn_gate_check  # noqa: E402
@@ -25,17 +27,19 @@ for _n, _r in REG["roles"].items():  # the deploy fills the models; here each ro
 REG["budget_mode"] = "warn"
 # the deploy's setup sets each role's mode and budget.week: pin the ones the cases read
 REG["roles"]["builder"].update(mode="on", budget={**REG["roles"]["builder"]["budget"], "week": 1200})
+REG["roles"]["integrator"]["mode"] = "on"  # solo deploys it off
 for _n in ("designer", "pregroomer"):
     REG["roles"][_n]["mode"] = "on-request"
 TOP = "p/top#max"
 ASK = 'Asked: the owner 2026-12-03 10:05 "get the designer on it"'
 ASKED = ASK + "\nYou are the designer."
 YES = 'Owner yes: "ok, start the architect on the parity map"'
+NEEDS = 'Needs its context: "the parity map it built is the input"'
 
 
 class Facts:
     """What the database would say: the top-level coordinator `top` and product lead `prod`, the child `kid` of `top`,
-    and other sessions by role and 7-day $."""
+    and other sessions by role, 7-day $ and the last turn's context (tokens; none when not given)."""
     def __init__(self, spend=None, sessions=None, now=1000, broken=False):
         self.week, self.size, self.broken = spend, now, broken
         self.sessions = {"top": ("coordinator", 0), "prod": ("product", 0), "kid": ("builder", 0), **(sessions or {})}
@@ -58,6 +62,9 @@ class Facts:
 
     def spent(self, sid, days):
         return self.sessions.get(sid, (None, 0))[1]
+
+    def context(self, sid):
+        return (self.sessions.get(sid, ()) + (None, None, None))[2]
 
     def now_size(self):
         return "/main/.work/coordinator-now.md", self.size
@@ -101,6 +108,25 @@ CASES = [  # (id, reg, call, facts, decision, a word of the line, a part of the 
      "pass", "", {"spent": [39.0, 40]}),
     ("resume-cap: no cap on a builder", REG, call("builder", "ses_b"), Facts(sessions={"ses_b": ("builder", 94.6)}),
      "pass", "", {}),
+    ("ctx-cap: a warm architect under its ceiling", REG, call("architect", "ses_a", caller="top", prompt="go on"),
+     Facts(sessions={"ses_a": ("architect", 1.0, 90000)}), "pass", "", {"ctx": [90000, 100000]}),
+    ("ctx-cap: an architect over its ceiling", REG, call("architect", "ses_a", caller="top", prompt="next job"),
+     Facts(sessions={"ses_a": ("architect", 1.0, 156000)}), "refuse (ctx-cap)", "fresh session with a pointer brief",
+     {"session": "ses_a", "role": "architect", "ctx": [156000, 100000], "needs": None}),
+    ("ctx-cap: over, the job needs its context", REG, call("architect", "ses_a", caller="top", prompt=f"go on\n{NEEDS}"),
+     Facts(sessions={"ses_a": ("architect", 1.0, 156000)}), "pass", "", {"ctx": [156000, 100000], "needs": NEEDS}),
+    ("ctx-cap: a builder over its ceiling", REG, call("builder", "ses_b"),
+     Facts(sessions={"ses_b": ("builder", 1.0, 130000)}), "refuse (ctx-cap)", "builder session ses_b is at 130k",
+     {"ctx": [130000, 125000]}),
+    ("ctx-cap: an integrator under its own, wider ceiling", REG, call("integrator", "ses_i"),
+     Facts(sessions={"ses_i": ("integrator", 1.0, 140000)}), "pass", "", {"ctx": [140000, 150000]}),
+    ("ctx-cap: an architect at its ceiling", REG, call("architect", "ses_a", caller="top", prompt="go on"),
+     Facts(sessions={"ses_a": ("architect", 1.0, 100000)}), "pass", "", {"ctx": [100000, 100000]}),
+    ("ctx-cap: over, the placeholder is no reason", REG,
+     call("architect", "ses_a", caller="top", prompt='go on\nNeeds its context: "<why>"'),
+     Facts(sessions={"ses_a": ("architect", 1.0, 156000)}), "refuse (ctx-cap)", "over its 100k ceiling",
+     {"needs": None}),
+    ("ctx-cap: a fresh call has no context", REG, call("architect", caller="kid"), Facts(), "pass", "", {}),
     ("checkpoint: top caller, big", REG, call("builder", caller="top"), Facts(now=75800), "refuse (checkpoint)",
      "/main/.work/coordinator-now.md is 75800 B", {"size": [75800, 20480]}),
     ("checkpoint: top caller, at the cap", REG, call("builder", caller="top"), Facts(now=20480), "pass", "",
@@ -124,6 +150,8 @@ CASES = [  # (id, reg, call, facts, decision, a word of the line, a part of the 
     ("reviewer-limits: resumed, told so", REG, call("helper", "ses_r", prompt="go on, read-only"),
      Facts(sessions={"ses_r": ("reviewer", 1.0)}), "refuse (reviewer-limits)", "finish commits",
      {"limits": ["read-only"]}),
+    ("reviewer-limits: a review outside this repo has no finish to commit", REG,
+     call("reviewer", prompt="Outside this repo: the vault at /x\nNo commit, no push."), Facts(), "pass", "", {}),
     ("reviewer-limits: the kit's own prompt passes", REG, call("reviewer", prompt=OWN), Facts(), "pass", "",
      {"limits": []}),
     ("reviewer-limits: a helper may be read only", REG, call("helper", prompt="read only; no commits"), Facts(),
@@ -131,7 +159,7 @@ CASES = [  # (id, reg, call, facts, decision, a word of the line, a part of the 
     ("plan-yes: the coordinator's fresh architect, no yes", REG, call("architect", caller="top", prompt="Map it."),
      Facts(), "refuse (plan-yes)", 'Owner yes: "', {"yes": None}),
     ("plan-yes: the word unquoted", REG, call("plan-review", caller="top", prompt='The owner said yes.\nOwner yes: ""'),
-     Facts(), "refuse (plan-yes)", "WARM same-role session", {"yes": None}),
+     Facts(), "refuse (plan-yes)", "WARM and under its context ceiling", {"yes": None}),
     ("plan-yes: the yes quoted", REG, call("product", caller="top", prompt=f"Pass 4.\n  {YES}\n"), Facts(), "pass", "",
      {"yes": YES}),
     ("plan-yes: the yes is the on-request pregroomer's ask too", REG, call("pregroomer", caller="top", prompt=YES),
@@ -173,10 +201,27 @@ class Gate(unittest.TestCase):
 
     def test_the_rules_are_one_table(self):
         self.assertEqual([r[0] for r in role_gate.RULES], ["resume-id", "general", "plan-yes", "may", "resume-cap",
-                                                          "checkpoint", "model-tier", "reviewer-limits"])
+                                                          "ctx-cap", "checkpoint", "model-tier", "reviewer-limits"])
+
+    def test_a_sessions_context_is_its_newest_request_with_tokens(self):
+        """input + cache read + cache write of the newest assistant message that has tokens: a running turn has none
+        yet, a user message never counts; a session with none, or one compacted since (`ses_c`), is None (ctx-cap
+        passes)."""
+        db = sqlite3.connect(":memory:")
+        db.execute("create table session_message (session_id, type, seq, data)")
+        tok = {"input": 2, "output": 900, "cache": {"read": 150000, "write": 6000}}
+        db.executemany("insert into session_message values (?,?,?,?)", [
+            ("ses_a", "assistant", 1, json.dumps({"tokens": {"input": 9, "cache": {"read": 1000, "write": 9}}})),
+            ("ses_a", "assistant", 2, json.dumps({"tokens": tok})), ("ses_a", "user", 3, json.dumps({"text": "go"})),
+            ("ses_a", "assistant", 4, json.dumps({"role": "assistant"})), ("ses_b", "user", 1, "{}"),
+            ("ses_c", "assistant", 1, json.dumps({"tokens": tok})),
+            ("ses_c", "compaction", 2, json.dumps({"tokens": tok})), ("ses_c", "idle", 3, "{}")])
+        self.assertEqual([role_ctx.last_context(db, s) for s in ("ses_a", "ses_b", "ses_c")], [156002, None, None])
 
     def test_the_kits_reviewer_prompts_pass_the_limits(self):
         """The reviewer prompt the coordinator pastes (docs/PROMPTS.md) never trips its own gate."""
+        if not (HERE.parents[1] / "docs/workflow/lane-brief.md").is_file():
+            self.skipTest("solo: no coordinator, no pasted reviewer prompt")
         text = (HERE.parents[1] / "docs" / "PROMPTS.md").read_text(encoding="utf-8")
         reviewer = [ln for ln in text.splitlines() if ln.startswith("You review one batch")]
         self.assertTrue(reviewer)
@@ -218,6 +263,13 @@ class Check(unittest.TestCase):
         shipped = json.loads((HERE / "roles.json").read_text(encoding="utf-8"))["roles"]
         self.assertEqual({r: shipped[r]["budget"].get("cap_resume") for r in spawn_gate_check.CAPPED},
                          dict.fromkeys(spawn_gate_check.CAPPED, True))
+
+    def test_the_shipped_registry_sets_each_roles_context_ceiling(self):
+        """docs/workflow/coordinator.md, "Sessions and context": the planning roles 100k, an integrator 150k, the rest
+        125k."""
+        shipped = json.loads((HERE / "roles.json").read_text(encoding="utf-8"))["roles"]
+        want = {r: {"architect": 100000, "product": 100000, "integrator": 150000}.get(r, 125000) for r in shipped}
+        self.assertEqual({r: v["budget"].get("ctx") for r, v in shipped.items()}, want)
 
     def test_the_shipped_plugin_and_registry_pass(self):
         code, out = self.check(HERE / "roles.json", HERE.parents[1])
