@@ -431,10 +431,13 @@ export function commits(command) {
   // `dirs`: the folders it runs in, each read against the one before (a literal `cd`, `Set-Location` or `pushd`
   // before it in the call, then its `-C`), null when one of them cannot be read. The list's `adds`: each
   // `git add <pathspec>`'s {dirs, paths}, null when another call may stage anything; `merges`: each `git merge`'s
-  // or `pull`'s {dirs, ok: `--ff-only` last of the fast-forward options, `--abort`, `--quit` or `--continue`}. A
-  // path keeps its `\` (`a\B.md`). `--git-dir`, `--work-tree` or a `GIT_DIR`-like variable: dirs null.
+  // or `pull`'s {dirs, pull, ff: `--ff-only` last of the fast-forward options, stop: `--abort`, `--quit`,
+  // `--continue` or `--skip`, revs: its positionals}; `moves`: each other call that can move a branch (MOVES) as
+  // {dirs, sub, stop, pos, dd}. A path keeps its `\` (`a\B.md`). `--git-dir`, `--work-tree` or a `GIT_DIR`-like
+  // variable: dirs null.
   const out = []
   const merges = []
+  const moves = []
   const others = []
   let adds = []
   let cwd = TREE_ENV.test(String(command ?? "")) ? null : [], stack = [], seen = 0
@@ -462,10 +465,15 @@ export function commits(command) {
       else adds?.push({ dirs, paths: s.pos })
       return
     }
+    const stop = (s) => ["--abort", "--quit", "--continue", "--skip"].some((n) => has(s, n, 6))
     if (sub === "merge" || sub === "pull") {
-      const s = shape("merge", raw.slice(i + 1))
+      const s = shape(sub, raw.slice(i + 1))
       const ff = s.long.filter((l) => l === "--ff" || (l.length >= 5 && ["--no-ff", "--ff-only"].some((n) => n.startsWith(l))))
-      merges.push({ dirs, ok: !!ff.at(-1)?.startsWith("--ff-") || ["--abort", "--quit", "--continue"].some((n) => has(s, n, 6)) })
+      merges.push({ dirs, pull: sub === "pull", ff: !!ff.at(-1)?.startsWith("--ff-"), stop: stop(s), revs: s.pos })
+    }
+    if (MOVES.has(sub)) {
+      const s = shape(sub, raw.slice(i + 1))
+      moves.push({ dirs, sub, stop: stop(s), pos: s.pos, dd: s.dd })
     }
     if (sub !== "commit") { adds = null; return }
     const args = []
@@ -477,8 +485,12 @@ export function commits(command) {
     const s = shape("commit", args)
     out.push({ dirs, all: s.short.has("a") || has(s, "--all") || has(s, "--pathspec-from-file", 11), paths: s.pos })
   })
-  return Object.assign(out, { adds: others.some((o) => !CD.test(base(flat(o[0]?.v ?? "")))) ? null : adds, merges })
+  return Object.assign(out, { adds: others.some((o) => !CD.test(base(flat(o[0]?.v ?? "")))) ? null : adds, merges, moves })
 }
+
+// the calls besides `merge`, `pull` and `commit` that move `main` (kit-trial-fixes-3 review: a builder's way round the
+// fast-forward rule): on it, a pick, rebase, revert, patch or reset; from any tree, a push or fetch into it (`update-ref`: the `discard` set)
+const MOVES = new Set(["cherry-pick", "rebase", "revert", "am", "reset", "push", "fetch"])
 
 export function refusal(command, sets) {
   // "" when every git call in `command` passes `sets`; else `git-guard: <why>`

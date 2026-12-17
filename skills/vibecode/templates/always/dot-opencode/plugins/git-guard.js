@@ -46,13 +46,37 @@ function mainRefusal(command, main, workdir, ffOnly) {
     try { return git(dir, "symbolic-ref", "-q", "--short", "HEAD").trim() === "main" } catch { return false }
   }
   const cs = commits(command)
-  // `main_merge_ff_only`: a hand merge into `main` skips integrate.py's checks (TEST GONE, NO GATE ON HEAD)
+  // `main_merge_ff_only`: a hand merge into `main` skips integrate.py's checks (TEST GONE, NO GATE ON HEAD), so by
+  // hand `main` only catches up with its upstream (kit-trial-fixes-3 review: `--ff-only lane` and `pull . lane` passed)
+  const commit = (dir, rev) => { try { return git(dir, "rev-parse", "-q", "--verify", `${rev}^{commit}`).trim() } catch { return "" } }
+  const remotes = (dir) => { try { return git(dir, "remote").split("\n").map((r) => r.trim()).filter(Boolean) } catch { return [] } }
+  const upstream = (dir, rev) => {  // `rev` is main's upstream (`@{u}`) or `origin/main`, by its commit
+    const c = commit(dir, rev)
+    return !!c && [commit(dir, "@{u}"), commit(dir, "refs/remotes/origin/main")].includes(c)
+  }
+  const MAIN = new Set(["main", "refs/heads/main"])
+  const into = (spec) => MAIN.has(spec.replace(/^\+/, "").split(":").at(-1))  // a refspec whose end is `main`
+  const NOT = (dir, what) => `main-guard: ${dir ? `\`${dir}\` is on \`main\`, where ` : ""}a branch merges by ` +
+    `\`integrate.py\` only; ${what}. By hand only \`git merge --ff-only origin/main\` (or \`'@{u}'\`), ` +
+    "`git pull --ff-only` from a remote, `--abort` and `--continue` pass"
   for (const m of ffOnly ? cs.merges : []) {
     if (!m.dirs) return UNREAD
     const dir = resolve(workdir, ...m.dirs)
-    if (!m.ok && onMain(dir))
-      return `main-guard: \`${dir}\` is on \`main\`, where a branch merges by \`integrate.py\` only; by hand, ` +
-        "`git merge --ff-only <gated head>`, `git pull --ff-only`, `--abort` and `--continue` pass"
+    if (m.stop || !onMain(dir)) continue
+    if (!m.ff) return NOT(dir, "not a fast-forward")
+    const bad = m.pull ? (m.revs.length && (!remotes(dir).includes(m.revs[0]) || !m.revs.slice(1).every((r) => MAIN.has(r))))
+      : m.revs.find((r) => !upstream(dir, r))
+    if (bad) return NOT(dir, `\`${m.pull ? m.revs.join(" ") : bad}\` is not main's upstream`)
+  }
+  for (const m of ffOnly ? cs.moves : []) {
+    if (!m.dirs) return UNREAD
+    const dir = resolve(workdir, ...m.dirs)
+    const ref = m.sub === "push" ? !remotes(dir).includes(m.pos[0] ?? "") && m.pos.slice(1).some(into)
+      : m.sub === "fetch" && m.pos.slice(1).some((p) => p.includes(":") && into(p))
+    if (ref) return NOT("", `a \`git ${m.sub}\` into \`main\` moves it from any tree`)
+    if (!["cherry-pick", "rebase", "revert", "am", "reset"].includes(m.sub) || m.stop || !onMain(dir)) continue
+    if (m.sub !== "reset" || (!m.dd && m.pos.length === 1 && ![commit(dir, "HEAD"), ""].includes(commit(dir, m.pos[0]))))
+      return NOT(dir, `\`git ${m.sub}\` moves it`)
   }
   for (const c of cs) {
     if (!c.dirs) return UNREAD
@@ -129,7 +153,7 @@ export default {
         let why
         try {
           const cs = commits(command)
-          if (cs.length || cs.merges.length) {
+          if (cs.length || cs.merges.length || cs.moves.length) {
             const dir = resolve(await sessionDir(ctx, e.sessionID), String(e.input?.workdir ?? "."))
             why = mainRefusal(command, g.main, dir, g.ffOnly)
           }

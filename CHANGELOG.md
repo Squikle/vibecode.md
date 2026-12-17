@@ -9,6 +9,12 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### New
 
+- **A builder's hand fast-forward of `main` goes only to main's upstream** (main-guard, `agent.main_merge_ff_only`):
+  `git merge --ff-only <rev>` passes only when `<rev>` is the commit of `'@{u}'` or `origin/main`; `git pull
+  --ff-only` only from a configured remote's `main` (`pull --ff-only . lane` was the way round). On `main` a
+  `cherry-pick`, `rebase`, `revert`, `am` or a `reset` to another commit is refused; from any tree a `push .` or a
+  `fetch` whose refspec ends in `main`. Why: a review found `--ff-only <ungated lane>` and each of these moved `main`
+  past `integrate.py`. The earlier rule passed any `--ff-only` (its refusal even advised `--ff-only <gated head>`).
 - **A case dropped from a test table stops the merge** (`TEST GONE`): `cause.tests_gone` counts the rows of each
   `parametrize` list, list a `subTest` loop walks (inline or a NAME the file assigns) and `it.each` list or template,
   summed over the branch's changed test files; fewer on the head stops the merge unless `## Removed tests` names each

@@ -4,6 +4,7 @@ runs. The forms are the kit-trial-fixes reviews' (round 1 #1-#3, round 2 #1-#2: 
 ones an attacker would try; a git name built without the word `git` is not read (`CHANGELOG.md`, "Still open"). `python3 -I -X utf8 -m unittest discover -s tools/work/tests`."""
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -163,6 +164,10 @@ class GitGuard(unittest.TestCase):
         self.addCleanup(shutil.rmtree, lane, True)
         lane = lane / "lane"  # a lane's worktree, on its branch; its session starts in the main tree
         git("worktree", "add", "-q", "-b", "lane", str(lane))
+        git("-C", str(lane), "commit", "-q", "--allow-empty", "-m", "l")  # the lane is ahead of main
+        git("remote", "add", "origin", str(repo))  # never fetched: main's upstream is its own head
+        git("update-ref", "refs/remotes/origin/main", "HEAD")
+        git("branch", "-q", "-u", "origin/main", "main")
         whom = ("build", "builder", "coordinator")
         road = repo / "docs" / "ROADMAP.md"
         on_main = [  # (command, build, builder, coordinator), nothing staged
@@ -192,11 +197,23 @@ class GitGuard(unittest.TestCase):
             (f'cd "{lane}"; git merge main', P, P, P),
             # a hand merge into main skips integrate.py's checks: `build` and `builder` fast-forward only
             ("git merge lane", R, R, P), ('git merge --no-ff lane -m "Merge lane"', R, R, P), ("git pull", R, R, P),
-            ("git merge --ff lane", R, R, P), ("git merge --ff-only lane", P, P, P), ("git merge --abort", P, P, P),
-            ("git pull --ff-only", P, P, P),
+            ("git merge --ff lane", R, R, P), ("git merge --abort", P, P, P), ("git pull --ff-only", P, P, P),
+            # kit-trial-fixes-3 review: `--ff-only` toward main's upstream only; a pick, rebase, reset or a push into
+            # `main` (from any tree) moved it round the rule
+            ("git merge --ff-only lane", R, R, P), ("git merge --ff-only origin/main", P, P, P),
+            ("git merge --ff-only '@{u}'", P, P, P), ("git merge --ff-only", P, P, P),
+            ("git pull --ff-only . lane", R, R, P), ("git pull --ff-only origin lane", R, R, P),
+            ("git pull --ff-only origin", P, P, P), ("git pull --ff-only origin main", P, P, P),
+            ("git cherry-pick lane", R, R, P), ("git cherry-pick --abort", P, P, P), ("git rebase lane", R, R, P),
+            ("git rebase --continue", P, P, P), ("git revert --no-edit HEAD", R, R, P), ("git am x.patch", R, R, P),
+            ("git reset --soft lane", R, R, P), ("git reset -q HEAD~0", P, P, P), ("git reset src/b.js", P, P, P),
+            ("git reset -q lane -- src/b.js", P, P, P),  # a path reset moves no branch
+            ("git push . lane:main", R, R, P), (f'git -C "{lane}" push . +HEAD:refs/heads/main', R, R, P),
+            ("git push . lane", P, P, P), ("git fetch . lane:main", R, R, P), ("git fetch origin", P, P, P),
+            (f'cd "{lane}"; git rebase main; git reset --soft main', P, P, P),
             # review round 3: the last fast-forward option wins; a tree named by `--git-dir`, `GIT_DIR`, two `-C`
             # or a `cd` inside `{ }` (U: refused as not read)
-            ("git merge --ff-only --no-ff lane", R, R, P), ("git merge --no-ff --ff-only lane", P, P, P),
+            ("git merge --ff-only --no-ff lane", R, R, P), ("git merge --no-ff --ff-only origin/main", P, P, P),
             (f'git --git-dir="{repo}/.git" --work-tree="{repo}" commit -am x', U, U, U),
             (f'$env:GIT_DIR = "{repo}/.git"; git commit -am x', U, U, U),
             (f'GIT_DIR="{repo}/.git" GIT_WORK_TREE="{repo}" git commit -am x', U, U, U),
@@ -219,7 +236,7 @@ class GitGuard(unittest.TestCase):
                         if w == U or "$p" in command:
                             self.assertIn("cannot read", got)
                         elif w == R:
-                            self.assertIn("is on `main`", got)  # the tree it judged
+                            self.assertIn("into `main`" if re.search("push|fetch", command) else "is on `main`", got)
         # a commit that ends a merge (`MERGE_HEAD`), and one on a branch, pass
         (repo / ".git" / "MERGE_HEAD").write_text(git("rev-parse", "HEAD").stdout.decode(), encoding="utf-8")
         self.assertEqual(self.hook([("shell", a, "git commit -m x") for a in whom], repo), ["pass"] * 3)
