@@ -38,4 +38,4 @@ Over budget: cut by the steps above, never by dropping a rule; if a rule must go
 
 ## 4. Commits and answer
 
-One commit per step that changed something, by explicit path, `Docs: <what>`. Answer in at most 6 lines: KB before and after per doc, contradictions fixed, what is in `.work/_trash/`, what needs the product lead or the architect.
+One commit per step that changed something, by explicit path, `Docs: <what>`. No push (`AGENTS.md` section 5); on a conflict with `main`, rebase your doc commits only. Answer in at most 6 lines: KB before and after per doc, contradictions fixed, what is in `.work/_trash/`, what needs the product lead or the architect.

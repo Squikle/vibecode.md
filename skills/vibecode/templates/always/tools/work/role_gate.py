@@ -25,7 +25,8 @@ import role_data
 from role_ctx import r_ctx_cap
 import spawn_gate_check
 
-NOW_CAP = 20480  # B: the coordinator's checkpoint `.work/coordinator-now.md`, read whole at each start
+NOW_CAP = 40960  # B: the coordinator's checkpoint `.work/coordinator-now.md`, read whole at each start and pushed
+# whole into each compaction (core-keep.js); 20480 until the owner softened it (2026-12-16)
 RESUME_DAYS = 7  # resume-cap and model-tier count a resumed session's spend over these days
 ASKED = re.compile(r"(?m)^[ \t]*(Asked:[ \t]*\S.*?)[ \t]*\r?$")  # an on-request role's ask, quoted in the prompt
 YES = re.compile(r'(?m)^[ \t]*(Owner yes:[ \t]*"[^"\r\n]*\S[^"\r\n]*")[ \t]*\r?$')  # the owner's quoted yes to a spawn

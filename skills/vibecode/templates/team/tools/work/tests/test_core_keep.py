@@ -17,6 +17,7 @@ import kit_tree
 WORK = kit_tree.WORK
 PLUGIN = WORK.parents[1] / ".opencode" / "plugins" / "core-keep.js"
 sys.path.insert(0, str(WORK))
+import compaction_proof  # noqa: E402
 import core_state  # noqa: E402
 
 spec = importlib.util.spec_from_file_location("coord_beat", WORK / "coord-beat.py")
@@ -78,10 +79,10 @@ class State(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("node") and PLUGIN.exists(), "node and the deployed plugin")
 class Plugin(unittest.TestCase):
-    def compact(self, agent, session, named):
+    def compact(self, agent, session, named, work=None):
         js = (f"import {{ onCompaction }} from {json.dumps(PLUGIN.as_uri())};"
               f"const d = {{ agent: {json.dumps(agent)}, sessionID: {json.dumps(session)}, messages: [] }};"
-              f"await onCompaction(d, () => {json.dumps(named)});"
+              f"await onCompaction(d, () => {json.dumps(named)}, {json.dumps(str(work)) if work else 'undefined'});"
               "console.log(JSON.stringify(d.messages))")
         got = subprocess.run(["node", "--input-type=module", "-e", js], capture_output=True, text=True, encoding="utf-8",
                              env={**os.environ, "CORE_KEEP_PYTHON": "no-such-python-here"}, timeout=60)
@@ -107,6 +108,45 @@ class Plugin(unittest.TestCase):
                         self.assertIn(f, first.replace("\\", "/"))
                     # "before any spawn" read as leave to do role work inline (2026-12-16): before any step
                     self.assertIn("Before any other step", first)
+
+    def test_the_checkpoint_goes_whole_or_on_the_reread_list(self):
+        """The checkpoint is pushed whole with its end line, within the 50 KB budget (a longer summary fails the
+        compaction), else named to re-read; each push logs its bytes."""
+        for name, body, whole, why in (("fits", "## Rules\n- keep A\n- LAST LINE\n", True, "- LAST LINE"),
+                                       ("over the budget", "x" * 60000, False, "checkpoint not pushed: "),
+                                       ("none", None, False, "checkpoint not read: ")):
+            with self.subTest(name):
+                work = Path(tempfile.mkdtemp())
+                self.addCleanup(shutil.rmtree, work, True)
+                (work / "watch").mkdir()
+                if body is not None:
+                    (work / "coordinator-now.md").write_text(body, encoding="utf-8")
+                text = self.compact("coordinator", "s1", "", work)[0]["content"][0]["text"]
+                self.assertLessEqual(len(text.encode("utf-8")), 51200)
+                self.assertIn(why, text)
+                self.assertEqual("core-keep: checkpoint end (" in text, whole)
+                first = text.split("\n## First after this summary\n")[1]
+                self.assertEqual("coordinator-now.md" in first, not whole)
+                log = (work / "watch" / "core-keep.log").read_text(encoding="utf-8").splitlines()
+                self.assertEqual((len(log), json.loads(log[-1])["whole"]), (1, whole))
+
+
+class Proof(unittest.TestCase):
+    """`compaction_proof.py`: run by the coordinator after a compaction, one line on what the summary kept."""
+    NOW = "## Rules\n\n- rule 1\n- LAST LINE\n"  # a blank line is no checkpoint line
+
+    def test_the_line_names_status_tokens_end_line_and_the_share_copied(self):
+        for name, data, line in (
+                ("copied whole", {"status": "completed", "tokens": {"output": 21000},
+                                  "summary": "x\n" + self.NOW + "core-keep: checkpoint end (p)\n"},
+                 "completed | tokens.output 21000 | end line yes | checkpoint lines 3/3 (100%) | error -"),
+                ("cut short", {"status": "completed", "tokens": {"output": 9000}, "summary": "- rule 1\n- LAST LINE"},
+                 "completed | tokens.output 9000 | end line NO | checkpoint lines 2/3 (66%) | error -"),
+                ("failed", {"status": "failed", "error": {"message": "summary reached the output token limit"}},
+                 "failed | tokens.output None | end line NO | checkpoint lines 0/3 (0%) | error summary reached the "
+                 "output token limit")):
+            with self.subTest(name):
+                self.assertEqual(compaction_proof.proof(data, self.NOW), line)
 
 
 if __name__ == "__main__":
