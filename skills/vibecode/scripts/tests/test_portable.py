@@ -58,6 +58,7 @@ ALLOWED = {
     # git-guard: git as each shell spells it (`git.exe`, pwsh's `` ` `` and here-strings, cmd's `^`, a Windows path)
     "T/always/dot-opencode/plugins/git-guard.js": 1,
     "T/always/dot-opencode/plugins/nested-rules.js": 1,  # paths compared without case on win32
+    "T/always/tools/work/main_hook.mjs": 1,  # paths compare case-blind on Windows
     "T/always/tools/work/git_argv.mjs": 22,  # +3: the delete guard reads pwsh's parameter values, `Env:`, `$x =`;
     # +1: the delete guard's temp-folder forms; +5: round 2, git renamed (pwsh `Set-Alias`, cmd `%g%`) and HOME,
     # USERPROFILE moved; +1: main-guard reads pwsh's `$env:GIT_DIR =`

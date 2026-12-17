@@ -1,5 +1,5 @@
 // main-hook: the guard at the ref itself. Three review rounds closed routes into `main` one command spelling at a
-// time (`git.exe push`, a remote retargeted at a lane's copy, `push origin lane:main` then a pull); each next round
+// time (a renamed git binary pushing, a remote retargeted at a lane's copy, `push origin lane:main` then a pull); each next round
 // found another. These two git hooks read the ref update, whatever command or script made it.
 //
 // node tools/work/main_hook.mjs install|remove|print [<repository top>]   (git-guard.js installs it at each start)
@@ -24,7 +24,7 @@ export const MARK = "vibecode-main-guard"
 export const PERMIT = "VIBECODE_MAIN"
 const CHAIN = ".main-chained"
 
-// No fork before the quick exits (a sh start costs ~70 ms on Windows; a `$(cat)` as much again): git's input is read
+// No fork before the quick exits (each sh start and each `$(cat)` costs tens of ms where processes are slow to start): git's input is read
 // by the builtin `read`, and only after the hook knows it may act. A chained hook gets it through one `cat`.
 const head = (name, what) => `#!/bin/sh
 # ${MARK}: ${what} (tools/work/main_hook.mjs; \`node tools/work/main_hook.mjs remove\` takes it out)
