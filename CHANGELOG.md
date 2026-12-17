@@ -9,6 +9,10 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### New
 
+- **The main-guard closes the two-step upstream bypass:** `git branch -u lane` (or `--set-upstream-to`, `--track`) on
+  `main`, and a `fetch` or `push` into `refs/remotes/`, are refused for `build` and `builder`; main's upstream counts
+  only as a configured remote's `refs/remotes/<remote>/` ref, so `merge --ff-only '@{u}'` after a local `-u` is
+  refused too.
 - **`gate.py` makes a part's `junit` folder before its run** (a trial's first gate went red on a runner that writes
   `.work/junit/` but never makes it); the deployed `.gitignore` adds `node_modules/` and `test-results/` (a trial
   committed both).

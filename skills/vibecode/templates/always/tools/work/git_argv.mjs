@@ -433,7 +433,7 @@ export function commits(command) {
   // `git add <pathspec>`'s {dirs, paths}, null when another call may stage anything; `merges`: each `git merge`'s
   // or `pull`'s {dirs, pull, ff: `--ff-only` last of the fast-forward options, stop: `--abort`, `--quit`,
   // `--continue` or `--skip`, revs: its positionals}; `moves`: each other call that can move a branch (MOVES) as
-  // {dirs, sub, stop, pos, dd}. A path keeps its `\` (`a\B.md`). `--git-dir`, `--work-tree` or a `GIT_DIR`-like
+  // {dirs, sub, stop, pos, dd, up: a `branch` that sets an upstream}. A path keeps its `\` (`a\B.md`). `--git-dir`, `--work-tree` or a `GIT_DIR`-like
   // variable: dirs null.
   const out = []
   const merges = []
@@ -473,7 +473,8 @@ export function commits(command) {
     }
     if (MOVES.has(sub)) {
       const s = shape(sub, raw.slice(i + 1))
-      moves.push({ dirs, sub, stop: stop(s), pos: s.pos, dd: s.dd })
+      const up = sub === "branch" && (s.short.has("u") || has(s, "--set-upstream-to", 5) || has(s, "--track", 4))
+      moves.push({ dirs, sub, stop: stop(s), pos: s.pos, dd: s.dd, up })
     }
     if (sub !== "commit") { adds = null; return }
     const args = []
@@ -489,8 +490,9 @@ export function commits(command) {
 }
 
 // the calls besides `merge`, `pull` and `commit` that move `main` (kit-trial-fixes-3 review: a builder's way round the
-// fast-forward rule): on it, a pick, rebase, revert, patch or reset; from any tree, a push or fetch into it (`update-ref`: the `discard` set)
-const MOVES = new Set(["cherry-pick", "rebase", "revert", "am", "reset", "push", "fetch"])
+// fast-forward rule): on it, a pick, rebase, revert, patch or reset; from any tree, a push or fetch into it or into a
+// remote-tracking ref, a `branch -u` on it (fixes-5 review: both moved its upstream) (`update-ref`: the `discard` set)
+const MOVES = new Set(["cherry-pick", "rebase", "revert", "am", "reset", "push", "fetch", "branch"])
 
 export function refusal(command, sets) {
   // "" when every git call in `command` passes `sets`; else `git-guard: <why>`

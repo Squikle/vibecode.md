@@ -101,7 +101,7 @@ class GitGuard(unittest.TestCase):
         self.addCleanup(shutil.rmtree, tmp, True)
         (tmp / "h.mjs").write_text(HARNESS, encoding="utf-8")
         done = subprocess.run([NODE, str(tmp / "h.mjs"), PLUGIN.as_uri(), json.dumps(calls), str(where or tmp)],
-                              capture_output=True, text=True, encoding="utf-8", timeout=60)
+                              capture_output=True, text=True, encoding="utf-8", timeout=300)  # ~35 s alone, more in suites
         said = done.stdout.splitlines()
         self.assertEqual(len(said), len(calls), done.stderr)
         return said
@@ -221,11 +221,23 @@ class GitGuard(unittest.TestCase):
             (f'if (1) {{ cd "{lane}" }}; git commit -am x', U, U, U),
             (f'try {{ cd "{lane}"; git commit -am x }} finally {{ }}', U, U, U),
             ('git commit -am "GIT_DIR is read now"', R, R, R),
+            # fixes-5 review: main's upstream moved in one call, then `--ff-only '@{u}'` landed the lane
+            ("git branch -u lane", R, R, P), ("git branch --set-upstream-to=lane main", R, R, P),
+            ("git branch --track=direct -u lane", R, R, P), ("git branch b2", P, P, P),
+            ("git fetch . lane:refs/remotes/origin/main", R, R, P), ("git push . lane:refs/remotes/origin/main", R, R, P),
+            ("git fetch origin +lane:refs/remotes/origin/main", R, R, P),
+        ]
+        astray = [  # main's upstream set to the lane by a real `git branch -u lane main`
+            ("git merge --ff-only '@{u}'", R, R, P), ("git merge --ff-only", R, R, P), ("git pull --ff-only", R, R, P),
+            ("git merge --ff-only origin/main", P, P, P),
         ]
         staged = [("git commit -m x", R, R, R), ("git commit --message docs/x.md", R, R, R),
                   ('git add docs/MERGES.md; git commit -m "Merge log: b1."', R, R, R)]
-        for state, cases in (("nothing staged", on_main), ("src/b.js staged", staged)):
+        for state, cases in (("nothing staged", on_main), ("main tracks lane", astray), ("src/b.js staged", staged)):
+            if cases is astray:
+                git("branch", "-q", "-u", "lane", "main")
             if cases is staged:
+                git("branch", "-q", "-u", "origin/main", "main")
                 git("add", "src/b.js")
             said = self.hook([("shell", a, c) for c, *_ in cases for a in whom], repo)
             for k, (command, *want) in enumerate(cases):
