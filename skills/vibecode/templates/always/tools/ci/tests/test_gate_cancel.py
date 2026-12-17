@@ -11,6 +11,7 @@ from unittest import mock
 from test_gate import Base, core, gate, gate_ship
 
 import gate_cancel  # noqa: E402 - test_gate put tools/ci on the path
+import lock  # noqa: E402
 
 SHA = "abcdef1234567890abcdef1234567890abcdef12"
 OURS, NEAR = 4242, 4_242_421  # NEAR: a live gate whose pid's digits hold ours, never taken for it
@@ -36,6 +37,14 @@ class Cancel(Base):
         path.write_text(f"gate-x 2026-12-14T10:00:00\npid {pid}", encoding="utf-8")
         return path
 
+    def locked(self, name: str, pid: int) -> lock.Lock:
+        """A real `lock.Lock` of `.work/<name>.lock` taken by the gate process `pid` (its parts run as its threads)."""
+        held = lock.Lock(self.config, [name], "gate-abcdef12", tag=name)
+        with mock.patch.object(lock.os, "getpid", return_value=pid):
+            self.assertIsNone(held.take())
+        self.addCleanup(held.release)
+        return held
+
     def live_gate(self, name: str, pid: int = OURS) -> None:
         (self.out / name).mkdir(parents=True, exist_ok=True)
         (self.out / name / "gate.pid").write_text(f"pid {pid}\nsession ses_g\n", encoding="utf-8")
@@ -47,9 +56,9 @@ class Cancel(Base):
         self.live_gate(sha8)
         ours = [self.held("gate/slot1", OURS), self.held("cpu/slot2", OURS), self.held("ship-gate", OURS),
                 self.held("hold/00000000000000000001-4242", OURS), self.held("line/00000000000000000002-4242", OURS),
-                self.held("e2e.lock", OURS, work)]
+                self.locked("e2e", OURS).path]
         theirs = [self.held("gate/slot2", NEAR), self.held("line/00000000000000000003-4242421", NEAR),
-                  self.held("e2e2.lock", NEAR, work)]
+                  self.locked("e2e2", NEAR).path]
         text, code = gate_cancel.cancel(self.config, SHA, by="ses_x (someone)")
         self.assertEqual((code, self.killed), (0, [OURS]))
         self.assertTrue(text.startswith(f"GATE {sha8} CANCELLED: by ses_x (someone) at "), text)
@@ -77,6 +86,21 @@ class Cancel(Base):
         (self.out / sha8 / "gate.pid").unlink()
         self.assertTrue(gate_ship.take(self.out / sha8))  # the next run of the sha
         self.assertFalse((self.out / sha8 / gate_ship.CANCELLED).exists())
+
+    def test_another_gates_ship_marker_and_a_hold_retaken_since_stay(self):
+        """The ship marker of another gate: no `(the ship gate)`, `ship-gate no`. A hold read as the gate's, then taken
+        by another before the drop: `drop_if` puts it back."""
+        self.live_gate(SHA[:8])
+        ship = self.held("ship-gate", NEAR)
+        text, code = gate_cancel.cancel(self.config, SHA, by="b")
+        self.assertEqual((code, ship.exists()), (0, True))
+        self.assertNotIn("(the ship gate)", text)
+        self.assertIn("ship-gate no freed none", (self.out / gate_cancel.LOG).read_text("utf-8"))
+        slot = self.held("gate/slot1", NEAR)
+        ours = slot.read_text("utf-8").replace(f"pid {NEAR}", f"pid {OURS}")
+        with mock.patch.object(gate_cancel, "hold_text", lambda path: ours if path == slot else ""):
+            self.assertEqual(gate_cancel.free(self.config, OURS), [])
+        self.assertEqual(slot.read_text("utf-8"), f"gate-x 2026-12-14T10:00:00\npid {NEAR}")
 
     def test_cancel_of_an_ended_gate_or_none_says_its_status_and_changes_nothing(self):
         for ended in (True, False):
