@@ -178,9 +178,9 @@ class LiveRun(Base):
                 raise raised
             return {"verdict": "PASS"}
         hooks = (core.load, core.git, gate.build_plan, gate.do_run, gate_slots.PRECHECK, gate_slots.branch)
-        core.load, core.git = (lambda path: {**self.config, "base": "main", "parts": []}), (lambda *a: "abcdef12" * 5)
+        core.load, core.git = (lambda path: {**self.config, "base": "main", "parts": []}), (lambda *a, **k: "abcdef12" * 5)
         gate.build_plan = lambda *a: {"sha": "abcdef12" * 5, "mode": "auto"}
-        gate.do_run, gate_slots.PRECHECK, gate_slots.branch = do_run, (lambda *a: checked), (lambda: "lane")
+        gate.do_run, gate_slots.PRECHECK, gate_slots.branch = do_run, (lambda *a: checked), (lambda *a: "lane")
         out = io.StringIO()
         try:
             with contextlib.redirect_stdout(out):
@@ -519,6 +519,34 @@ class StaleHead(Base):
             self.assertEqual(str(e.exception), said)
 
 
+class CallersTree(Base):
+    """A gate script run from another worktree of its repo (main's `gate.py` from a lane's folder) reads that tree:
+    its sha (`core.caller`) and its branch mark (`gate_slots.branch`); from a folder outside the repo, the script's."""
+
+    def setUp(self):
+        super().setUp()
+        self.repo = Repo(self.main / "repo")
+        self.m1 = self.repo.commit("m1", {"a.txt": "1"})
+        self.repo.git("checkout", "-q", "-b", "lane")
+        self.lane = self.repo.commit("l1", {"b.txt": "1"})
+        self.other = self.main / "other"
+        self.repo.git("worktree", "add", "-q", "-b", "side", str(self.other), self.m1)
+        self.cwd = Path.cwd()
+
+    def tearDown(self):
+        os.chdir(self.cwd)
+        super().tearDown()
+
+    def test_each_folder(self):
+        cases = ((self.other, self.other, ("side", "side", "")), (self.main, self.repo.root, ("lane", "", "lane")))
+        for folder, tree, branches in cases:
+            with self.subTest(str(folder)):
+                os.chdir(folder)
+                self.assertEqual(core.caller(self.repo.root).resolve(), tree.resolve())
+                self.assertEqual(tuple(gate_slots.branch(sha, self.repo.root) for sha in ("", self.m1, self.lane)),
+                                 branches)
+
+
 class Precheck(Base):
     """`run`'s checks of seconds before it queues (`precheck`): one parameter per refusal, then what passes."""
 
@@ -556,8 +584,8 @@ class Precheck(Base):
                  ("a sha in main", {"sha": self.m1, "precheck": red}, ""),
                  ("--only", {"only": True, "precheck": red}, ""),
                  ("a green precheck", {"precheck": green}, "precheck: sizes ok"),
-                 ("not this tree's HEAD", {"precheck": red, "detach": True},
-                  f"precheck: skipped, {self.lane[:8]} is not this tree's HEAD {self.m1[:8]}"),
+                 ("no worktree's HEAD", {"precheck": red, "detach": True},
+                  f"precheck: skipped, {self.lane[:8]} is no worktree's HEAD (this tree's: {self.m1[:8]})"),
                  ("uncommitted changes", {"precheck": red, "dirty": True},
                   "precheck: skipped, uncommitted changes in this tree (?? c.txt)"))
         for name, args, said in cases:
@@ -572,6 +600,21 @@ class Precheck(Base):
                 finally:
                     self.repo.git("checkout", "-q", "lane")
                     (self.repo.root / "c.txt").unlink(missing_ok=True)
+
+    def test_a_sha_checked_out_in_another_worktree(self):
+        """main's gate.py run on a lane's sha from main's tree: the precheck runs in the lane's worktree."""
+        green = f'"{sys.executable}" -c "print(\'sizes ok\')"'
+        other = self.main / "other"
+        self.repo.git("checkout", "-q", "--detach", self.m1)
+        self.repo.git("worktree", "add", "-q", str(other), "lane")
+        refused, said = self.check(precheck=green)
+        self.assertFalse(refused)
+        self.assertTrue(said.startswith("precheck: sizes ok (in "), said)
+        self.assertEqual(Path(said[len("precheck: sizes ok (in "):-1]).resolve(), other.resolve())
+        (other / "c.txt").write_text("x", encoding="utf-8")
+        refused, said = self.check(precheck=green)
+        self.assertEqual((refused, said[:41], said[-10:]), (False, "precheck: skipped, uncommitted changes in", "(?? c.txt)"))
+        self.assertNotIn("this tree", said)
 
     def test_main_ahead_in_tools_ci_then_its_floor(self):
         self.repo.git("checkout", "-q", "main")
@@ -1217,8 +1260,9 @@ class ThisOs(unittest.TestCase):
         sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
         import autodeploy
         with tempfile.TemporaryDirectory() as tmp:
-            mark = Path(tmp) / "ran"
-            autodeploy.spawn([sys.executable, "-c", f"import time; time.sleep(0.3); open({str(mark)!r}, 'w').close()"])
+            mark = Path(tmp) / "ran"  # renamed in once closed: a child still holding it would fail the cleanup (WinError 32)
+            autodeploy.spawn([sys.executable, "-c", f"import os, time; time.sleep(0.3); open({str(mark)!r} + '.part', 'w')"
+                                                    f".close(); os.replace({str(mark)!r} + '.part', {str(mark)!r})"])
             self.assertFalse(mark.exists())  # detached: the call did not wait
             for _ in range(100):
                 if mark.exists():
