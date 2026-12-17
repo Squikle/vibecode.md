@@ -114,6 +114,8 @@ class Plugin(unittest.TestCase):
         compaction), else named to re-read; each push logs its bytes."""
         for name, body, whole, why in (("fits", "## Rules\n- keep A\n- LAST LINE\n", True, "- LAST LINE"),
                                        ("over the budget", "x" * 60000, False, "checkpoint not pushed: "),
+                                       # what the head takes counts: one that fits the budget alone still overshoots
+                                       ("over beside the head", "x" * 50000, False, "checkpoint not pushed: "),
                                        ("none", None, False, "checkpoint not read: ")):
             with self.subTest(name):
                 work = Path(tempfile.mkdtemp())
