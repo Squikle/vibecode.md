@@ -367,6 +367,9 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### Changed or broken
 
+- **`nested-rules.js` follows a linked folder:** a path through a link (macOS's `/var`, which is `/private/var`;
+  a junction on Windows) never matched the real path git writes for a worktree, so no nested rules came and no
+  error was said; paths are compared with their links resolved (`test_nested_rules.py` runs through one).
 - **A review's or a round's merge settles its batch's pin:** `news_pins.py` `merged_ids` read a merge of
   `<id>-rev` or `<id>-r2` as a batch of that name, so the pin of `<id>` never showed `merged` (`flow.py pins`,
   `WATCH[pins-stale]`); it now counts the id without the suffix too.
