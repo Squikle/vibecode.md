@@ -34,7 +34,8 @@ function guarded() {  // {agent: {sets, deletes, main, ffOnly}} from roles.json;
 }
 
 const UNREAD = "main-guard: a `git commit` or `git merge` after a `cd` this check cannot read (a variable, `~`, " +
-  "`popd`, or inside `( )` or a quoted script): give the shell call `workdir` set to that tree instead"
+  "`popd`, or inside `( )`, `{ }` or a quoted script), or told its tree by `--git-dir`, `--work-tree` or " +
+  "`GIT_DIR`: give the shell call `workdir` set to that tree instead"
 
 function mainRefusal(command, main, workdir, ffOnly) {
   // "" or `main-guard: <why>` for the first `git commit` or `git merge` on `main`, read in the tree it runs in

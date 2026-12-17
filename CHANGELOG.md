@@ -367,12 +367,15 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
     merge (`MERGE_HEAD`) and a repository's first commit (setup's) pass; `integrate.py` commits in its own process,
     which the hook never sees.
   - The tree a commit runs in is read: a literal `cd`, `Set-Location`, `pushd` (and `popd`) before it in the same
-    call, then its `-C`. A `cd` it cannot read (a variable, `~`, inside `( )`) refuses: set the call's `workdir`. The
-    refusal names the tree it judged and never advises `git switch -c` (a shared main tree stays on `main`).
+    call, then each `-C` against the one before. A `cd` it cannot read (a variable, `~`, inside `( )` or a `{ }`
+    block) refuses, as does a tree named by `--git-dir`, `--work-tree` or a `GIT_DIR`-like variable: set the call's
+    `workdir`. The refusal names the tree it judged and never advises `git switch -c` (a shared main tree stays on
+    `main`).
   - An allowed file in another form passes (`docs\ROADMAP.md`, an absolute path, a bare `docs` for `docs/`); a
     `--pathspec-from-file` commit counts every changed file.
   - roles.json `agent.main_merge_ff_only` (`build`, `builder`): a `git merge` or `git pull` on `main` passes only
-    with `--ff-only`, `--abort`, `--quit` or `--continue`; a merge into `main` goes by `integrate.py`. HANDOVER step 1
+    with `--ff-only` (the last of `--ff`, `--no-ff`, `--ff-only`, as git reads them), `--abort`, `--quit` or
+    `--continue`; a merge into `main` goes by `integrate.py`. HANDOVER step 1
     (solo): `git merge --ff-only origin/main`. Not read: whether a fast-forward brings a gated head.
   - Test: `test_git_argv.py` `test_on_main_a_role_commits_by_hand_only_its_files`, on a real repository with a lane
     worktree.

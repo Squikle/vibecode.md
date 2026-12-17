@@ -408,8 +408,14 @@ const COMMIT_LONG_VALUE = new Set(["--message", "--file", "--author", "--date", 
 // a call that moves the shell's folder for the calls after it, in either shell's spelling
 const CD = /^(cd|chdir|sl|set-location|pushd|push-location|popd|pop-location)$/
 
+// git told the tree by a variable instead of the folder it runs in (`GIT_DIR=x git`, `$env:GIT_DIR = x`)
+const TREE_ENV = /\bGIT_(DIR|WORK_TREE|COMMON_DIR|INDEX_FILE)\s*=|env:GIT_(DIR|WORK_TREE|COMMON_DIR|INDEX_FILE)\b/i
+
 function moved(seg, dirs, stack) {  // the folders after `seg`, each read against the one before; null: not readable
   const name = base(flat(seg[0]?.v ?? ""))
+  // a cd not first in its call: inside a block (`if (..) { cd x }`, `try { cd x; ...`, bash's `then cd x`; `words`
+  // drops the braces): not read
+  if (seg.some((w, k) => k && !w.q && CD.test(base(flat(w.v))))) return null
   if (!CD.test(name) || !dirs) return dirs
   if (/^(popd|pop-location)$/.test(name)) return seg.depth ? null : stack.pop() ?? null
   const args = seg.slice(1).filter((w) => w.q || !/^-/.test(w.v))  // `-Path`, `-LiteralPath`, bash's `-P`
@@ -425,12 +431,13 @@ export function commits(command) {
   // `dirs`: the folders it runs in, each read against the one before (a literal `cd`, `Set-Location` or `pushd`
   // before it in the call, then its `-C`), null when one of them cannot be read. The list's `adds`: each
   // `git add <pathspec>`'s {dirs, paths}, null when another call may stage anything; `merges`: each `git merge`'s
-  // or `pull`'s {dirs, ok: `--ff-only`, `--abort`, `--quit` or `--continue`}. A path keeps its `\` (`a\B.md`).
+  // or `pull`'s {dirs, ok: `--ff-only` last of the fast-forward options, `--abort`, `--quit` or `--continue`}. A
+  // path keeps its `\` (`a\B.md`). `--git-dir`, `--work-tree` or a `GIT_DIR`-like variable: dirs null.
   const out = []
   const merges = []
   const others = []
   let adds = []
-  let cwd = [], stack = [], seen = 0
+  let cwd = TREE_ENV.test(String(command ?? "")) ? null : [], stack = [], seen = 0
   const all = calls(String(command ?? ""), 0, undefined, others)
   all.forEach((argv, j) => {
     for (; seen < others.length && others[seen].at <= j; seen++) cwd = moved(others[seen], cwd, stack)
@@ -438,14 +445,16 @@ export function commits(command) {
     const raw = argv.map((w) => flat(w.v))
     const lit = argv.map((w) => String(w.v))
     let i = 0
-    let dir = ""
+    const at = []  // each `-C`, read against the one before (`-C a -C b` is `a/b`)
+    let elsewhere = false
     for (; i < raw.length && raw[i].startsWith("-"); i++) {
       const [name, ...rest] = raw[i].split("=")
       if (name !== "-c" && name !== "--config-env" && !GLOBAL_VALUE.has(name)) continue
       const value = rest.length ? lit[i].slice(lit[i].indexOf("=") + 1) : lit[++i]
-      if (name === "-C") dir = value ?? ""
+      if (name === "-C" && value) at.push(value)
+      if (name === "--git-dir" || name === "--work-tree") elsewhere = true
     }
-    const dirs = cwd && [...cwd, ...(dir ? [dir] : [])]
+    const dirs = !elsewhere && cwd && [...cwd, ...at]
     const sub = (raw[i] ?? "").toLowerCase()
     if (sub === "add" || sub === "stage") {
       const s = shape("add", lit.slice(i + 1))
@@ -455,7 +464,8 @@ export function commits(command) {
     }
     if (sub === "merge" || sub === "pull") {
       const s = shape("merge", raw.slice(i + 1))
-      merges.push({ dirs, ok: ["--ff-only", "--abort", "--quit", "--continue"].some((n) => has(s, n, 6)) })
+      const ff = s.long.filter((l) => l === "--ff" || (l.length >= 5 && ["--no-ff", "--ff-only"].some((n) => n.startsWith(l))))
+      merges.push({ dirs, ok: !!ff.at(-1)?.startsWith("--ff-") || ["--abort", "--quit", "--continue"].some((n) => has(s, n, 6)) })
     }
     if (sub !== "commit") { adds = null; return }
     const args = []
