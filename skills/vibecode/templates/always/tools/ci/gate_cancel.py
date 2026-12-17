@@ -35,7 +35,8 @@ LOG = "cancel.log"
 
 
 def run(args: list[str], timeout: float = 120) -> subprocess.CompletedProcess:
-    return subprocess.run(args, capture_output=True, text=True, timeout=timeout, check=False)
+    return subprocess.run(args, capture_output=True, text=True, timeout=timeout, check=False,
+                          creationflags=core.NO_WINDOW)  # the watchdog calls it every 5 min: no console window
 
 
 def children(pid: int) -> list[int]:
