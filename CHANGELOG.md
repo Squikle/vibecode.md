@@ -9,6 +9,9 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### New
 
+- **`gate.py` makes a part's `junit` folder before its run** (a trial's first gate went red on a runner that writes
+  `.work/junit/` but never makes it); the deployed `.gitignore` adds `node_modules/` and `test-results/` (a trial
+  committed both).
 - **An existing project's first session starts from its code:** `PLANNING.md` asks only what the code and README leave
   open, maps the code into `ARCHITECTURE.md` and fills HANDOVER section 4 (a trial left both empty); `deploy.py`
   fills `DATE` and `IDEA` when the answers lack them (a trial's ROADMAP kept `### Since {{DATE}}`).
