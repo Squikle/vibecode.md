@@ -159,7 +159,12 @@ class GitGuard(unittest.TestCase):
         git("commit", "-q", "-m", "r")
         (repo / "src").mkdir()
         (repo / "src" / "b.js").write_text("b\n", encoding="utf-8")  # untracked
+        lane = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, lane, True)
+        lane = lane / "lane"  # a lane's worktree, on its branch; its session starts in the main tree
+        git("worktree", "add", "-q", "-b", "lane", str(lane))
         whom = ("build", "builder", "coordinator")
+        road = repo / "docs" / "ROADMAP.md"
         on_main = [  # (command, build, builder, coordinator), nothing staged
             ("git add src/b.js; git commit -m x", R, R, R), ("git add -A && git commit -m x", R, R, R),
             ("git commit -am x", R, R, R), ("git commit -m x", P, P, P),
@@ -173,6 +178,22 @@ class GitGuard(unittest.TestCase):
             ("git add docs/MERGES.md; git add src/b.js; git commit -m x", R, R, R),
             ("python3 x.py; git add docs/MERGES.md; git commit -m x", R, R, R),  # another program: every changed file
             ("git add docs/MERGES.md; git commit -m x -- docs/ARCHITECTURE.md", P, R, R),
+            # review round 2: an allowed file in another form; a pathspec read from a file
+            ("git commit -m r -- docs\\ROADMAP.md", P, R, P),
+            ("git commit -m r docs\\ROADMAP.md", P, R, P), (f'git commit -m r -- "{road}"', P, R, P),
+            ("git add docs; git commit -m x", P, R, R), ("git commit -m x -- docs", P, R, R),
+            ("git commit -m x --pathspec-from-file=docs/list.txt", R, R, R),
+            ("git add --pathspec-from-file docs/list.txt; git commit -m x", R, R, R),
+            # the tree a commit runs in: a lane's `cd` before it (its session's folder is the main tree)
+            (f'cd "{lane}"; git add -A; git commit -m x', P, P, P),
+            (f'Set-Location "{lane}"; git commit -am x', P, P, P),
+            (f'pushd "{lane}"; git commit -am x; popd', P, P, P), (f'git -C "{lane}" commit -am x', P, P, P),
+            (f'cd "{lane}"; cd "{repo}"; git commit -am x', R, R, R), ("cd $p; git commit -am x", R, R, R),
+            (f'cd "{lane}"; git merge main', P, P, P),
+            # a hand merge into main skips integrate.py's checks: `build` and `builder` fast-forward only
+            ("git merge lane", R, R, P), ('git merge --no-ff lane -m "Merge lane"', R, R, P), ("git pull", R, R, P),
+            ("git merge --ff lane", R, R, P), ("git merge --ff-only lane", P, P, P), ("git merge --abort", P, P, P),
+            ("git pull --ff-only", P, P, P),
         ]
         staged = [("git commit -m x", R, R, R), ("git commit --message docs/x.md", R, R, R),
                   ('git add docs/MERGES.md; git commit -m "Merge log: b1."', R, R, R)]
@@ -184,6 +205,9 @@ class GitGuard(unittest.TestCase):
                 for a, w, got in zip(whom, want, said[3 * k:3 * k + 3]):
                     with self.subTest(state=state, agent=a, command=command):
                         self.assertTrue(got.startswith("refuse main-guard: ") if w == R else got == "pass", got)
+                        self.assertNotIn("switch -c", got)  # advice that would move a shared main tree off `main`
+                        if w == R and "$p" not in command:
+                            self.assertIn("is on `main`", got)  # the tree it judged
         # a commit that ends a merge (`MERGE_HEAD`), and one on a branch, pass
         (repo / ".git" / "MERGE_HEAD").write_text(git("rev-parse", "HEAD").stdout.decode(), encoding="utf-8")
         self.assertEqual(self.hook([("shell", a, "git commit -m x") for a in whom], repo), ["pass"] * 3)

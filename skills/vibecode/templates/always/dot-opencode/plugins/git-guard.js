@@ -12,7 +12,7 @@
 // (kit trial existing-1-c: a builder committed its ask on main, the coordinator `docs/ARCHITECTURE.md`).
 import { execFileSync } from "node:child_process"
 import { readFileSync } from "node:fs"
-import { dirname, join, posix, resolve } from "node:path"
+import { dirname, isAbsolute, join, posix, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { commits, deleteRefusal, refusal } from "../../tools/work/git_argv.mjs"
 
@@ -20,45 +20,62 @@ const ROOT = fileURLToPath(new URL("../../", import.meta.url))
 
 const agentName = (a) => (typeof a === "string" ? a : String(a?.id ?? a?.name ?? ""))
 
-function guarded() {  // {agent: {sets, deletes, main}} from roles.json; unreadable: {} and a stderr line
+function guarded() {  // {agent: {sets, deletes, main, ffOnly}} from roles.json; unreadable: {} and a stderr line
   try {
     const reg = JSON.parse(readFileSync(join(ROOT, "tools", "work", "roles.json"), "utf8"))
     return Object.fromEntries(Object.entries(reg.roles ?? {})
       .filter(([, r]) => r.agent?.git_argv || r.agent?.delete_guard || r.agent?.main_commit)
       .map(([name, r]) => [name, { sets: r.agent.git_argv ?? [], deletes: !!r.agent.delete_guard,
-        main: r.agent.main_commit ?? null }]))
+        main: r.agent.main_commit ?? null, ffOnly: !!r.agent.main_merge_ff_only }]))
   } catch (x) {
     console.error(`[git-guard] roles.json not read, no role guarded: ${x?.message ?? x}`)
     return {}
   }
 }
 
-function mainRefusal(command, main, workdir) {  // "" or `main-guard: <why>` for the first `git commit` on `main`
+const UNREAD = "main-guard: a `git commit` or `git merge` after a `cd` this check cannot read (a variable, `~`, " +
+  "`popd`, or inside `( )` or a quoted script): give the shell call `workdir` set to that tree instead"
+
+function mainRefusal(command, main, workdir, ffOnly) {
+  // "" or `main-guard: <why>` for the first `git commit` or `git merge` on `main`, read in the tree it runs in
   const git = (dir, ...a) => execFileSync("git", ["-C", dir, ...a],
     { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 10000 })
-  const ok = (p) => main.some((m) => (m.endsWith("/") ? p.startsWith(m) : p === m))
+  const ok = (p) => main.some((m) => (m.endsWith("/") ? (p + "/").startsWith(m) : p === m))  // `docs` is `docs/`
+  const onMain = (dir) => {  // false: detached, or no repository
+    try { return git(dir, "symbolic-ref", "-q", "--short", "HEAD").trim() === "main" } catch { return false }
+  }
   const cs = commits(command)
+  // `main_merge_ff_only`: a hand merge into `main` skips integrate.py's checks (TEST GONE, NO GATE ON HEAD)
+  for (const m of ffOnly ? cs.merges : []) {
+    if (!m.dirs) return UNREAD
+    const dir = resolve(workdir, ...m.dirs)
+    if (!m.ok && onMain(dir))
+      return `main-guard: \`${dir}\` is on \`main\`, where a branch merges by \`integrate.py\` only; by hand, ` +
+        "`git merge --ff-only <gated head>`, `git pull --ff-only`, `--abort` and `--continue` pass"
+  }
   for (const c of cs) {
-    const dir = resolve(workdir, c.dir)
-    let branch = ""
-    try { branch = git(dir, "symbolic-ref", "-q", "--short", "HEAD").trim() } catch { continue }  // detached, no repo
-    if (branch !== "main") continue
+    if (!c.dirs) return UNREAD
+    const dir = resolve(workdir, ...c.dirs)
+    if (!onMain(dir)) continue
     try { git(dir, "rev-parse", "-q", "--verify", "MERGE_HEAD"); continue } catch { /* no merge under way */ }
     try { git(dir, "rev-parse", "-q", "--verify", "HEAD") } catch { continue }  // the first commit: setup's
     const lines = (...a) => git(dir, ...a).split("\n").map((l) => l.trim()).filter(Boolean)
-    const path = (at, p) => posix.normalize((git(at, "rev-parse", "--show-prefix").trim() + p).replace(/\\/g, "/"))
+    const top = git(dir, "rev-parse", "--show-toplevel").trim()
+    const path = (at, p) => (isAbsolute(p) ? relative(top, p).replace(/\\/g, "/")  // an absolute path: from the top
+      : posix.normalize((git(at, "rev-parse", "--show-prefix").trim() + p).replace(/\\/g, "/")))
     // no pathspec: the staged files and each `git add <path>` of this command; every changed one when `-a` or
     // another call in it can stage them
     const more = c.all || (!cs.adds && (cs.length > 1 || /[;&|\n]/.test(command)))
     const files = c.paths.length ? c.paths.map((p) => path(dir, p))
       : [...lines("diff", "--cached", "--name-only"), ...(more ? lines("diff", "--name-only") : []),
         ...(more ? lines("ls-files", "-o", "--exclude-standard", "--full-name") : []),
-        ...(more ? [] : (cs.adds ?? []).flatMap((a) => a.paths.map((p) => path(resolve(workdir, a.dir), p))))]
+        ...(more ? [] : (cs.adds ?? []).flatMap((a) => a.paths.map((p) => path(resolve(workdir, ...a.dirs), p))))]
     const bad = [...new Set(files.filter((p) => !ok(p)))]
-    if (bad.length)
-      return `main-guard: on \`main\` this role commits by hand only ${main.join(" ") || "nothing"}, not ` +
-        `${bad.slice(0, 3).join(" ")}: a batch's work goes on its branch (\`git switch -c <id>\` keeps it) and ` +
-        "merges by `integrate.py`; commit an allowed file alone, by path"
+    if (bad.length)  // the advice moves no tree: a main tree other sessions share stays on `main`
+      return `main-guard: \`${dir}\` is on \`main\`, where this role commits by hand only ` +
+        `${main.join(" ") || "nothing"}, not ${bad.slice(0, 3).join(" ")}. A lane commits in its own tree (the ` +
+        "shell call's `workdir` set to it); a batch's work goes on its branch (HANDOVER step 1) and merges by " +
+        "`integrate.py`; an allowed file is committed alone, by path"
   }
   return ""
 }
@@ -110,9 +127,10 @@ export default {
       if (g?.main) {
         let why
         try {
-          if (commits(command).length) {
+          const cs = commits(command)
+          if (cs.length || cs.merges.length) {
             const dir = resolve(await sessionDir(ctx, e.sessionID), String(e.input?.workdir ?? "."))
-            why = mainRefusal(command, g.main, dir)
+            why = mainRefusal(command, g.main, dir, g.ffOnly)
           }
         } catch (x) {
           why = `main-guard: this commit could not be read (${x?.message ?? x}): split it into plain commands`

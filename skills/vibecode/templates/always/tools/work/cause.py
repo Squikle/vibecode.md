@@ -243,14 +243,19 @@ def upto(text: str, end: int) -> str:
 
 # A builder told to "extend a table" folded a project's own tests into one renamed table test (trial runs, 2 of 2):
 # each test name a branch's test files lose is named in its report's `## Removed tests`, with why, or never merges.
-TEST_FILE = re.compile(r"(^|/)(test_[^/]*|[^/]*_test)\.py$|\.(test|spec)\.[cm]?[jt]sx?$")
-TEST_NAME = re.compile(r"^\s*(?:async\s+)?def\s+(test\w*)\s*\(|\b(?:test|it)\s*\(\s*([\"'`])(.+?)\2", re.M)
+# Not read: a case dropped from a table (`parametrize`, a `subTest` loop, the rows of an `it.each`), and a file named
+# otherwise (`helpers_spec.py`): a test's name is what it reads, so those removals are the report's to name.
+TEST_FILE = re.compile(r"(^|/)(test_[^/]*|[^/]*_test)\.py$|\.(test|spec)\.[cm]?[jt]sx?$"
+                       r"|(^|/)__tests__/[^/]+\.[cm]?[jt]sx?$")
+TEST_NAME = re.compile(r"^\s*(?:async\s+)?def\s+(test\w*)\s*\(|(?<![.\w])(?:test|it)\s*\(\s*([\"'`])(.+?)\2"
+                       r"|(?<![.\w])(?:test|it)\.each\b[\s\S]*?[)`]\s*\(\s*([\"'`])(.+?)\4", re.M)
 REMOVED = re.compile(r"^#{2,4}\s+Removed tests\s*$(.*?)(?=^#{1,4}\s|\Z)", re.M | re.S)
 
 
 def test_names(text: str) -> Counter:
-    """Each test a file defines, by name: a Python `def test_*`, a JS `test("...")` or `it("...")`."""
-    return Counter(m.group(1) or m.group(3) for m in TEST_NAME.finditer(text))
+    """Each test a file defines, by name: a Python `def test_*`, a JS `test("...")`, `it("...")` or
+    `it.each(..)("...")`."""
+    return Counter(m.group(1) or m.group(3) or m.group(5) for m in TEST_NAME.finditer(text))
 
 
 def tests_gone(before: dict[str, str], after: dict[str, str], report: str) -> str:

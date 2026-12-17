@@ -13,7 +13,9 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   `test("...")`/`it("...")`) in the branch's changed test files on the merge base and on its head; a name gone unless
   the report's `## Removed tests` names it stops the merge, nothing merged (`cause.tests_gone`). A test moved to another
   file is no loss. `AGENTS.md` says extending a table keeps old tests' names and asserts: a builder told to "extend a
-  table" folded the project's own tests into one renamed test. Test: `tools/work/tests/test_integrate_args.py`.
+  table" folded the project's own tests into one renamed test. It counts a name two tests share, reads `it.each` and
+  `__tests__/` files, and skips a regex's `.test(`. Not read: a case dropped from a table (`parametrize`, `subTest`,
+  `it.each` rows); HANDOVER step 5 has the report name it. Test: `tools/work/tests/test_integrate_args.py`.
 - **`gate.py run --urgent --why "<reason>"` goes first in the gate line** (kit-sync-next4, kit-gate-urgent): its
   ticket ranks after a ship gate's, before every other gate's whatever its start (`--queue` implied); one urgent gate at
   a time (`.work/ci/urgent`, a second: `HELD`, exit 3), each reason in `.work/ci/urgent.log`. The gate slots and their
@@ -266,7 +268,16 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
     when `-a` or another call there can stage any. Anything else is refused with `main-guard:`. A commit that ends a
     merge (`MERGE_HEAD`) and a repository's first commit (setup's) pass; `integrate.py` commits in its own process,
     which the hook never sees.
-  - Test: `test_git_argv.py` `test_on_main_a_role_commits_by_hand_only_its_files`, on a real repository.
+  - The tree a commit runs in is read: a literal `cd`, `Set-Location`, `pushd` (and `popd`) before it in the same
+    call, then its `-C`. A `cd` it cannot read (a variable, `~`, inside `( )`) refuses: set the call's `workdir`. The
+    refusal names the tree it judged and never advises `git switch -c` (a shared main tree stays on `main`).
+  - An allowed file in another form passes (`docs\ROADMAP.md`, an absolute path, a bare `docs` for `docs/`); a
+    `--pathspec-from-file` commit counts every changed file.
+  - roles.json `agent.main_merge_ff_only` (`build`, `builder`): a `git merge` or `git pull` on `main` passes only
+    with `--ff-only`, `--abort`, `--quit` or `--continue`; a merge into `main` goes by `integrate.py`. HANDOVER step 1
+    (solo): `git merge --ff-only origin/main`. Not read: whether a fast-forward brings a gated head.
+  - Test: `test_git_argv.py` `test_on_main_a_role_commits_by_hand_only_its_files`, on a real repository with a lane
+    worktree.
 - **A builder never discards, never deletes outside `.work/`, and setup stops at the hand-off** (kit-trial-fixes-2,
   kit trial 2026-12-17):
   - `build` and `builder` get roles.json `agent.git_argv: ["discard"]` and `agent.delete_guard`. `git-guard.js`

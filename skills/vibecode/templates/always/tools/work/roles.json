@@ -1467,6 +1467,7 @@
         ],
         "delete_guard": true,
         "main_commit": [],
+        "main_merge_ff_only": true,
         "mode": "subagent",
         "question": false,
         "subagent": [
@@ -1528,6 +1529,7 @@
         ],
         "git_why": "a builder never discards uncommitted work (`checkout -- <path>`, `restore`, `reset --hard`, `stash`) nor deletes outside `.work/` and the temp folder (`delete_guard`): a live run (kit-trial-final split-2-b, 2026-12-17) reverted a probe with `git checkout -- src/app.js` and removed its probe files and an uncommitted new file under `src/`; a probe lives in `.work/<id>/` (HANDOVER step 2)",
         "delete_guard": true,
+        "main_merge_ff_only": true,
         "main_commit": [
           "docs/",
           "tools/ci/known-reds.json"
