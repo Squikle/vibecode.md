@@ -170,23 +170,30 @@ class LiveRun(Base):
         return logs
 
     def run_main(self, checked=(False, ""), raised: Exception | None = None) -> tuple[int, str, bool]:
-        ran = []
+        ran, self.read = [], []  # `read`: each git call's cwd and each branch mark's args (the caller's tree's)
 
         def do_run(*a):
             ran.append(a)
             if raised:
                 raise raised
             return {"verdict": "PASS"}
-        hooks = (core.load, core.git, gate.build_plan, gate.do_run, gate_slots.PRECHECK, gate_slots.branch)
-        core.load, core.git = (lambda path: {**self.config, "base": "main", "parts": []}), (lambda *a, **k: "abcdef12" * 5)
+
+        def git(*a, cwd=None):
+            self.read.append((a[0], cwd))
+            return "abcdef12" * 5
+        hooks = (core.load, core.git, core.caller, gate.build_plan, gate.do_run, gate_slots.PRECHECK, gate_slots.branch)
+        core.load, core.git = (lambda path: {**self.config, "base": "main", "parts": []}), git
+        core.caller = lambda repo=None: Path("caller-tree")
         gate.build_plan = lambda *a: {"sha": "abcdef12" * 5, "mode": "auto"}
-        gate.do_run, gate_slots.PRECHECK, gate_slots.branch = do_run, (lambda *a: checked), (lambda *a: "lane")
+        gate.do_run, gate_slots.PRECHECK = do_run, (lambda *a: checked)
+        gate_slots.branch = lambda *a: self.read.append(("branch", a)) or "lane"
         out = io.StringIO()
         try:
             with contextlib.redirect_stdout(out):
                 code = gate.main(["run"])
         finally:
-            core.load, core.git, gate.build_plan, gate.do_run, gate_slots.PRECHECK, gate_slots.branch = hooks
+            (core.load, core.git, core.caller, gate.build_plan, gate.do_run, gate_slots.PRECHECK,
+             gate_slots.branch) = hooks
         return code, out.getvalue(), bool(ran)
 
     def test_a_run_refused_before_or_in_its_turn(self):
@@ -205,8 +212,10 @@ class LiveRun(Base):
                 self.assertIn(said, out)
                 pid = self.main / ".work" / "ci" / "abcdef12" / "gate.pid"
                 self.assertEqual(pid.exists(), marked)
+                self.assertIn(("rev-parse", Path("caller-tree")), self.read)  # the sha: the caller's tree's HEAD
                 if marked:
                     self.assertIn(f"sha {'abcdef12' * 5}\nbranch lane\n", pid.read_text(encoding="utf-8"))
+                    self.assertIn(("branch", ("abcdef12" * 5,)), self.read)  # marked only when that tree is at it
 
     def test_a_run_beside_a_live_gate_of_its_commit_is_refused_and_wipes_nothing(self):
         logs = self.planted("pid 4242\nsession s\n")
@@ -615,6 +624,15 @@ class Precheck(Base):
         refused, said = self.check(precheck=green)
         self.assertEqual((refused, said[:41], said[-10:]), (False, "precheck: skipped, uncommitted changes in", "(?? c.txt)"))
         self.assertNotIn("this tree", said)
+
+    def test_no_root_is_the_callers_tree(self):
+        green, caller = f'"{sys.executable}" -c "print(\'sizes ok\')"', core.caller
+        core.caller = lambda repo=None: self.repo.root
+        try:
+            said = gate_slots.precheck({**self.config, "precheck": green}, self.lane, "", False)
+        finally:
+            core.caller = caller
+        self.assertEqual(said, (False, "precheck: sizes ok"))
 
     def test_main_ahead_in_tools_ci_then_its_floor(self):
         self.repo.git("checkout", "-q", "main")

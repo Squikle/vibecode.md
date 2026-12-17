@@ -66,8 +66,9 @@ python3 tools/ci/gate.py hosts                   # each other machine reached, o
 - **The precheck** (a lane's whole gate; skipped for `--only` and a sha already in `main`) refuses in seconds when:
   - `--base` is older than the sha's fork with local `main` (the plan would run main's own changes too; it names the
     `--base` to use);
-  - `ci.json`'s `precheck` command fails in this tree, within `precheck_minutes` (2); skipped when the sha is not the
-    tree's HEAD, the tree has uncommitted changes, or it times out. Empty (the default): no command;
+  - `ci.json`'s `precheck` command fails in the worktree whose HEAD is the sha (the caller's first: main's `gate.py`
+    run from a lane's folder checks the lane), within `precheck_minutes` (2); skipped when no worktree's HEAD is the
+    sha, that tree has uncommitted changes, or it times out. Empty (the default): no command;
   - the sha lacks the commit named by the first word of `main`'s `tools/ci/floor.txt` (raise it when a `tools/ci`
     change must reach every lane before it gates; no file: no floor).
   A `tools/ci` commit on `main` the sha lacks is one `merge main` line, not a refusal.
