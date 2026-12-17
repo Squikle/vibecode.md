@@ -90,13 +90,22 @@ class Machine(unittest.TestCase):
         tool = put(self.home / "tool/rules.md", "Recall the memory first.\n")
         put(self.cfg / "opencode.jsonc", '{ // mine\n "instructions": ["~/rules/scoped.md", "~/rules/clean.md",],\n}\n')
         self.inside(OPENCODE_CONFIG_CONTENT=json.dumps({"instructions": [str(tool)]}))
-        got = machine_check.rules_lines(self.proj)
-        self.assertEqual(len(got), 3, got)
+        got, offer = machine_check.rules_lines(self.proj)
+        self.assertEqual((len(got), offer), (3, [(self.cfg / "AGENTS.md").as_posix()]), got)
         self.assertTrue(got[0].startswith(f"WARN machine: rules {(self.cfg / 'AGENTS.md').as_posix()}"), got)
-        self.assertEqual((" (a link to " in got[0], f"scope --yes {(self.cfg / 'AGENTS.md').as_posix()}`" in got[0]),
-                         (linked, True), got[0])
+        self.assertEqual((" (a link to " in got[0], "the owner may scope it" in got[0]), (linked, True), got[0])
         self.assertTrue(got[1].startswith("machine: rules") and "scopes them for role sessions" in got[1], got)
         self.assertIn("a work tool's (a config the environment injects names it): leave it", got[2])
+        with mock.patch.object(machine_check.oc_cli, "lines", return_value=[]):
+            asks = [l for l in machine_check.check(self.proj) if "ask the owner" in l]
+        self.assertEqual(len(asks), 1, asks)
+        for said in (f"{machine_check.SCOPE} {offer[0]}`", "only on their yes", "without `--yes` it shows"):
+            self.assertIn(said, asks[0])
+        for args, rc in (([], 0), (["check", "--root", str(self.proj)], 0), (["check", "--root"], 2), (["--root"], 2),
+                         (["check", "--bogus"], 2)):
+            done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(WORK / "machine_check.py"), *args],
+                                  capture_output=True, text=True, encoding="utf-8", env=self.env(), timeout=120)
+            self.assertEqual((done.returncode, bool(done.stdout.strip())), (rc, rc == 0), (args, done.stderr))
 
     def test_a_same_named_global_agent_names_what_merges(self):
         put(self.cfg / "agents/builder.md", '---\ndescription: "mine"\nmodel: a/b\ncolor: "#111111"\npermissions:\n'
