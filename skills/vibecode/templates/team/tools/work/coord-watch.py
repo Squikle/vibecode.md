@@ -36,7 +36,7 @@ Problems (each one a lane that sat unseen for hours):
 - hold-, lock-hog-, gate-slot<k>, wait-, idle-: a lock held long, a gate slot hung, a gate part that waits
                  (`lock_watch.py`); vault: `.work/vault-alert.json` (a vault conflict or miss, `tools/vault`)
 - backlog-stale: N BACKLOG rows `needs grooming` now and 7 days ago (`backlog_stale.py`)
-- idle-builder, idle-integrator-<batch>: capacity idle while work waits (`idle_watch.py`)
+- idle-builder, idle-integrator-<batch>, merge-drought: capacity idle while work waits (`idle_watch.py`)
 `ack` quiets a known key until a time (`off` drops it); a note instead of a time quiets it for good. A COUNTED key
 (`guards-owed`, `pins-stale`, `backlog-stale`) is stable and its line leads with its count: its ack holds while the
 count is at most the acked one (`quieted`).
