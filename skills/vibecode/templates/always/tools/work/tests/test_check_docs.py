@@ -39,10 +39,11 @@ class SourceProjectStories(unittest.TestCase):
                 self.assertIn(rel, out)
                 p.write_text(keep, encoding="utf-8")
 
-    def test_a_placeholder_left_in_a_deployed_doc_is_red(self):  # kit trial existing-2-b 12: `{{OWNER}}` stayed
-        for rel, extra, rc in (("AGENTS.md", "{{OWNER}} owns the project.\n", 1), ("docs/VISION.md", "{{IDEA}}\n", 1),
-                               ("docs/workflow/lane.md", "Model: {{M_EXEC}}\n", 1),
-                               ("docs/specs/a.md", "{{OWNER}}\n", 0),  # a spec is the project's own text
+    def test_a_placeholder_left_in_a_deployed_doc_is_red(self):  # kit trial existing-2-b 12: the owner's hole stayed
+        H = "{" + "{"  # split: a deploy fills a whole placeholder in this file too
+        for rel, extra, rc in (("AGENTS.md", H + "OWNER}} owns the project.\n", 1), ("docs/VISION.md", H + "IDEA}}\n", 1),
+                               ("docs/workflow/lane.md", "Model: " + H + "M_EXEC}}\n", 1),
+                               ("docs/specs/a.md", H + "OWNER}}\n", 0),  # a spec is the project's own text
                                ("docs/VISION.md", "A template prints {{ name }}.\n", 0)):
             with self.subTest(rel=rel, extra=extra):
                 p = self.tree / rel
