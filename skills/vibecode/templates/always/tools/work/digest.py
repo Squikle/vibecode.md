@@ -64,7 +64,7 @@ def windows(since, vs, given, now, repo, stamps=(), busy=ddays.BUSY, count=ddays
         after, before = span(since), span(vs)
         return [(f"{vs} before", now - after - before, now - after), (f"last {since}", now - after, now)]
     if not (wins := ddays.busy_days(stamps, now, busy, count)):
-        print(f"digest: no day with {busy} merges in the last {ddays.BACK}; pass --windows or --since", file=sys.stderr)
+        print(f"digest: no day with {busy} merges in the last {ddays.BACK} days; pass --windows or --since", file=sys.stderr)
         raise SystemExit(2)
     return wins
 
