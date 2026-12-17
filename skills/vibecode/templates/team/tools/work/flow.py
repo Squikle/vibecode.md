@@ -5,12 +5,15 @@ filled from git and `.work`, never from memory.
 python3 -I -X utf8 tools/work/flow.py <verb> ...
   note <TYPE> "<text>"                 one log line in `.work/coordinator-log.md`, stamped by the clock:
                                        `YYYY-MM-DD hh:mm TYPE text` (TYPE a verb: SPAWN, VERDICT, MERGED...); any
-                                       other argument is refused (exit 2) before anything is written
+                                       other argument is refused (exit 2) before anything is written, and so is
+                                       LESSON: a lesson is filed by `lessons.py add`, where its act reads it
   status [id]                          one line per in-flight branch (a worktree's, not in main, a commit in the last
                                        48 h unless named): head, gate, its newest session
   prompt lane|review|integrate|resume <id> [sha] [--focus "<text>"]
                                        the spawn prompt from `tools/work/flow-templates/<kind>.md` and the facts of git
-                                       and `.work`; a fact not found prints as `<fill: ...>` and is named on stderr
+                                       and `.work`; a fact not found prints as `<fill: ...>` and is named on stderr;
+                                       the lessons of its role's spawn print on stderr, their ids on the prompt's
+                                       last line `Lessons: <ids>` (`lessons.py`; the spawn gate's `lessons` rule)
   prompt <ses_id> [--warm "<why>"]     a follow-up to that session: RUNNING, WARM, or COLD (idle over 60 min) and the
                                        fresh prompt, exit 1; --warm sends anyway, logged: `cold.py`
   broadcast "<msg>"                    one prompt per live lane (the coordinator's children, `coord-beat.py`: busy,
@@ -48,6 +51,7 @@ VERBS = ("note", "status", "prompt", "broadcast")
 OWN = ("sessions", "prune", "backlog-stale", "restart-oc", "pins", "ready-check", "ready", "sid")  # `<verb with _>.py`
 FILE = {"pins": "news_pins", "ready": "ready_write"}  # an OWN verb whose module has another name (`ready.py`: the watch's)
 KINDS = ("lane", "review", "integrate", "resume")
+SPAWNS = {"lane": "builder", "resume": "builder", "review": "reviewer", "integrate": "integrator"}  # kind -> role
 QUIET = ("main",)                            # branches that are no batch
 FRESH_H = 48                                 # `status` without an id: branches with a commit this recent
 STEP_H = 1                                   # `broadcast`: an idle lane quiet less than this is between two steps
@@ -307,6 +311,10 @@ def main(argv: list[str]) -> int:
         if len(rest) != 2:  # an extra word (`--at 06:25`) would land in the text: refused before anything is written
             print('usage: flow.py note <TYPE> "<text>"  (one quoted text; the time is the clock\'s)', file=sys.stderr)
             return 2
+        if rest[0].strip().upper() == "LESSON":  # a log line no act reads: a lesson broken the day it was logged
+            print('note: a lesson is filed where its act reads it: python3 -I -X utf8 tools/work/lessons.py add '
+                  '"<the rule>" --act <spawn|merge|answer|plan|pace>[:<role>] --guard "<guard>"', file=sys.stderr)
+            return 2
         print(note(rest[0], rest[1], work))
         return 0
     if verb == "status":
@@ -323,6 +331,10 @@ def main(argv: list[str]) -> int:
         print(f"usage: flow.py prompt {'|'.join(KINDS)} <id> [sha] [--focus \"<text>\"]", file=sys.stderr)
         return 2
     text = prompt(rest[0], facts(repo, work, rest[1], rest[2] if len(rest) == 3 else ""), focus)
+    taught = load("lessons", HERE / "lessons.py")
+    if got := taught.of_act(work.parent, "spawn", SPAWNS[rest[0]], work):
+        print(taught.for_text(work.parent, "spawn", SPAWNS[rest[0]], work) + "\n(apply each to the prompt)", file=sys.stderr)
+        text = text.rstrip("\n") + "\n\nLessons: " + ", ".join(i for i, _t in got) + "\n"
     print(text, end="")
     holes = FILL.findall(text)
     if holes:

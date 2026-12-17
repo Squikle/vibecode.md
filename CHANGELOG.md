@@ -9,6 +9,43 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### New
 
+- **A lesson is read at the act it governs** (kit-lessons-at-decision): in a project, a lesson filed in the
+  coordinator's known mistakes was broken the same day, and the `LESSON` lines of its log were never read again; a
+  rule read once at a session's start is out of mind by the act it is about. `tools/work/lessons.py` reads the
+  lessons by act (`spawn`, `merge`, `answer`, `plan`, `pace`, each optionally for one role): the project's register
+  `docs/LESSONS.md` (`## L<n>. [<tags>] <rule>`; searched, never a start read, so it has no cap: a full 4 KB
+  mistakes file had no room for the next lesson), and a tagged bullet `- [<tags>] ...` of a
+  `docs/workflow/*-mistakes.md` (id `<x>#<n>`) or of `## Rules` in `.work/coordinator-now.md` (`now#<n>`).
+  `for <act>[:<role>]` prints them and a `Lessons: <ids>` line; `add` files one under the next `L<n>`; `decline`
+  settles a candidate; `check` (exit 1) names a tag no act knows, and a `LESSON` log line or a report's
+  `lesson candidate:` left unfiled. The spawn gate's new last rule `lessons` refuses a coordinator's spawn or
+  follow-up whose `Lessons:` line misses an id of `for spawn:<role>`; `roles.py may` prints a spawn's lessons and
+  `integrate.py` a merge's. Team: `flow.py prompt` adds the line, `flow.py note LESSON` is refused (exit 2:
+  `lessons.py add`), `coord-watch.py` counts `check`'s lines (`WATCH[lessons-unfiled]`) and `guards_owed.py`
+  sweeps the register. The kit's `coordinator-mistakes.md` bullets carry their acts. Tests:
+  `tools/work/tests/test_lessons.py`, `test_role_gate.py`, `test_integrate_args.py`; team `test_flow.py`,
+  `test_coord_watch.py`, `test_guards_owed.py`, `test_guard_debt.py`; the kit's `scripts/tests/test_doc_gates.py`.
+- **An owner's word with a machine home is held where the gate reads it** (kit-lessons-at-decision): in a project
+  the owner split a role's model by kind of work; written only in prose, the split was ignored. `roles.py word
+  <role> model=<id> [kind=<k>] "<their words>"` (`tools/work/owner_words.py`) holds it in the main tree's
+  `.work/owner-words.json` and prints the `roles.py set` line that makes it the registry's own (the owner runs it: a
+  coordinator cannot `set`); `word drop <n> "<their words>"` removes one. The spawn gate's `owner-word` rule (right
+  after `may`) refuses a fresh spawn, or a resume that names a model, off a held word (a kind's word: the prompt
+  names its kind on a line `Kind: <k>`); `model-tier` passes a model an owner word names; `roles.py may` and
+  `show` print the words. Tests: `tools/work/tests/test_role_gate.py`, `test_role_registry.py`.
+- **A session past its retire takes no new work** (kit-lessons-at-decision): in a project, 18 architect sessions
+  cost $141, $95 of it two reused ones that ran to ~280k context with no compaction; "retire at ~140k" stood only in
+  the briefs, and a session cannot see its own context. Each role has a `budget.retire` in `roles.json` (product
+  and architect 140k, integrator 150k as its brief says, the rest 175k; a registry without one: 1.4 times
+  `budget.ctx`). `roles.py ctx [--session <id>]` prints a session's context against it (exit 1 past it, a line
+  `ctx: RETIRE: ...`, which names the owner's fix when nothing compacted). Past it the gate's `ctx-cap` takes only
+  a line `Owner yes: "<their words>"` (a `Needs its context:` line passes only up to it), and
+  `.opencode/plugins/ctx-guard.js` refuses the session's tools that take new work or input (a spawn, a search, a
+  web read; reads, edits and shells stay, to finish) and adds the line to a top-level session's next prompt
+  (`CTX_GUARD_PYTHON` names the python when `python3` is not it). Team: `coord-watch.py` also watches the
+  coordinator's own session and the children busy or updated in the last 360 minutes (`CTX_MIN`): `retire-<id>`,
+  for the coordinator the owner's fix (compact it, or open a fresh one), and `compaction-off`. Tests:
+  `tools/work/tests/test_role_gate.py`, `test_ctx_guard.py`; team `test_coord_watch.py`.
 - **A warm session past its context ceiling is not reused** (kit-ctx-cap): the spawn gate's `ctx-cap` refuses a follow-up by `sessionID` whose last turn's context is past its role's `budget.ctx` (architect and product 100k, integrator 150k, the rest 125k; `role_ctx.py`) unless the prompt has a line `Needs its context: "<why>"`; the coordinator's core says so, and `coord-beat.py` shows each child's context, `HEAVY` past it. A reviewer prompt with a line `Outside this repo: ...` may say "no commit"; the reviewer brief says what such a review skips. `session-audit.py` reads a session id from OpenCode's database first, so an `opencode` with no `session export` still audits.
 - **/digest compares the last busy days, and speed per agent-hour** (kit-sync-owed2, digest-days): the default columns are the last 4 local days with 5 or more merges (`--busy`, `--days`; `--since`/`--vs` alone fill the other with 24h/3d); a new `per agent-hour` section (`tools/work/digest_days.py`: concurrency, merges, lines and $ per agent-hour, machine waits, the `WAIT_S` 30/90/300/600 s row), and new rows: `$ by role`, `lines merged/day`, `$ / 100 lines`, review `top tags`, idle after a gate call; a gate run is read from its flat `ci/<run>.json` too. Test: `tools/work/tests/test_digest.py`.
 - **The integrator brief names each shell call's workdir** (kit-sync-owed, brief-workdir): beside absolute writes, as the lane's known mistakes do. Test: `scripts/tests/test_brief_workdir.py`.
@@ -243,6 +280,23 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### Changed or broken
 
+- **A prompt's length is the owner's call, not the kit's** (kit-lessons-at-decision): the coordinator's known
+  mistakes capped a spawn prompt at "~250 words", `audit_prompts.py` tripped TIER2 on prompts over 300 words (its
+  guard: "word cap"), the pre-groomer's brief was capped at 15 lines and `coordinator-ops.md` asked children for
+  answers of at most 5 lines, while the owner wanted full context. `AGENTS.md` section 1 now says the owner's word
+  on length or depth beats a brief's cap; the prompt-words finding is counted and never trips (the coordinator
+  audit's TIER2 line drops it); the caps on a prompt or a brief are gone, and an answer's shape stays its brief's
+  default. `scripts/tests/test_doc_gates.py` fails on a template that caps a prompt or a brief by words or lines.
+- **A doc's number is its gate's** (kit-lessons-at-decision): `coordinator-more.md` said to compact the checkpoint
+  past ~25 KB while the gate refuses it past 20 KB (`role_gate.NOW_CAP`); the briefs' "retire at ~140k" now name
+  `budget.retire` and `roles.py ctx`. `test_doc_gates.py` checks each number against the code.
+- **Project lessons go to `docs/LESSONS.md`** (kit-lessons-at-decision), not into the kit's `docs/workflow/`
+  briefs, which each upgrade parks for a merge; `coordinator-more.md`, `coordinator-mistakes.md`,
+  `owner-profile.md` and the global `reply-style.md` say so.
+- **`coordinator-core.md` stays under 4 KB** (team, kit-lessons-at-decision): its claim line ("A claim names the
+  cheap check that proved it, else UNVERIFIED.") is `coordinator-mistakes.md`'s #7, tagged `[answer]`
+  (`lessons.py for answer` prints it), and the core gains the lessons, owner-word and retire lines. `AGENTS.md`
+  makes room the same way: the event-log keys it listed are the vault README's examples.
 - **`session-audit.py` with a database it can't open falls back to the export** (kit-outside-check): a relative
   `XDG_DATA_HOME` (no file URI) stopped it with a `ValueError` traceback; it now refuses or exports as with no
   database.
@@ -630,6 +684,22 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
     message not pushed yet (`git log @{upstream}..HEAD`, subject and body) that names the source project or the owner,
     by `test_no_source_names.py`'s words and exceptions. Pushed messages are never read; with no git, no checkout or
     no upstream it skips and says why.
+33. **Take these together** (`kit-lessons-at-decision`): `upgrade --apply` adds `tools/work/lessons.py`,
+    `owner_words.py`, `.opencode/plugins/ctx-guard.js`, `docs/LESSONS.md` (yours from then on: an upgrade never
+    opens it) and `tools/work/tests/test_lessons.py`, `test_ctx_guard.py`. Merge `tools/work/role_ctx.py`,
+    `role_gate.py`, `roles.py`, `roles.json` (each role's `budget.retire`; a registry you keep as yours:
+    `roles.py set <role> budget.retire=<tokens>` per role, else the gate takes 1.4 times `budget.ctx`),
+    `audit_prompts.py`, `integrate.py`, `check-docs.py`, their tests (`test_role_gate.py`, `test_role_registry.py`,
+    `test_audit_prompts.py`, `test_coord_audit.py`, `test_integrate_args.py`), `AGENTS.md`, `docs/PLANNING.md`,
+    `docs/PROMPTS.md` and `docs/workflow/tools.md`, `architect.md`, `product.md`, `owner-profile.md`; then
+    `python3 -I -X utf8 tools/work/roles.py gen`. Team: merge `tools/work/coord-watch.py`, `flow.py`,
+    `guards_owed.py`, `guard-debt.py` and their tests (`test_coord_watch.py`, `test_flow.py`, `test_guards_owed.py`,
+    `test_guard_debt.py`), and `docs/workflow/coordinator.md`, `coordinator-core.md`, `coordinator-more.md`,
+    `coordinator-ops.md`, `coordinator-mistakes.md` (its tags) and `integrator-brief.md`. Solo: merge
+    `docs/workflow/coordinator-core.md`. Then move each lesson your project wrote into a `docs/workflow/` brief to
+    the register (`python3 -I -X utf8 tools/work/lessons.py add "<rule>" --act <act> --guard "<guard>"`) and run
+    `lessons.py check`: file or decline each old `LESSON` line and candidate it names. Check:
+    `python3 -I -X utf8 -m unittest discover -s tools/work/tests -p test_lessons.py` ends `OK`.
 
 ## v2.3.0
 

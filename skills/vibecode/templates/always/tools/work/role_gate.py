@@ -22,13 +22,15 @@ import time
 
 import role_ctx
 import role_data
-from role_ctx import r_ctx_cap
+from lessons import j_lessons, of_act, r_lessons
+from owner_words import j_word, of_role, r_owner_word
+from role_ctx import j_ctx, r_ctx_cap, yes_line
 import spawn_gate_check
 
 NOW_CAP = 20480  # B: the coordinator's checkpoint `.work/coordinator-now.md`, read whole at each start
 RESUME_DAYS = 7  # resume-cap and model-tier count a resumed session's spend over these days
 ASKED = re.compile(r"(?m)^[ \t]*(Asked:[ \t]*\S.*?)[ \t]*\r?$")  # an on-request role's ask, quoted in the prompt
-YES = re.compile(r'(?m)^[ \t]*(Owner yes:[ \t]*"[^"\r\n]*\S[^"\r\n]*")[ \t]*\r?$')  # the owner's quoted yes to a spawn
+YES = role_ctx.YES  # the owner's quoted yes to a spawn, `Owner yes: "<their words>"`
 PLANNING = ("architect", "product", "pregroomer", "plan-review")  # a fresh one by the coordinator is the owner's call
 LIMITS = re.compile(r"\bno commits?\b|\bread[- ]only\b(?! until)", re.I)  # a reviewer's limits that forbid its
 # finish's commits; the brief's own "read-only until your verdict" passes
@@ -82,14 +84,15 @@ class Facts:
         p = role_data.main_work(self.root) / "coordinator-now.md"
         return str(p).replace("\\", "/"), p.stat().st_size if p.is_file() else 0
 
+    def lessons(self, act, role):  # [(id, text)] tagged for that act and role (lessons.py)
+        return of_act(self.root, act, role)
+
+    def words(self, role):  # the owner's words held for that role (owner_words.py)
+        return of_role(role_data.main_work(self.root), role)
+
 
 def asked_line(prompt):
     m = ASKED.search(prompt or "")
-    return m.group(1) if m else None
-
-
-def yes_line(prompt):
-    m = YES.search(prompt or "")
     return m.group(1) if m else None
 
 
@@ -212,6 +215,8 @@ def r_model_tier(reg, c, facts, seen):
     cap = min(r["budget"]["run"] for r in tier.values())
     if role in tier or reg["roles"].get(role, {}).get("budget", {}).get("run", 0) >= cap:
         return None
+    if any(base_model(w["model"]) == model for w in facts.words(role)):  # the owner gave the role this model
+        return None
     seen["model"] = c["model"]
     if c["session"]:
         usd = facts.spent(c["session"], RESUME_DAYS)
@@ -262,11 +267,13 @@ RULES = [  # (name, rule, judge: a logged refusal re-read from its facts; True r
     ("general", r_general, lambda agent, kind, f: agent == "general" and kind == "fresh"),
     ("plan-yes", r_plan_yes, lambda agent, kind, f: kind == "fresh" and not f["yes"] if "yes" in f else None),
     ("may", r_may, j_may),
+    ("owner-word", r_owner_word, j_word),
     ("resume-cap", r_resume_cap, lambda agent, kind, f: over(f.get("spent"))),
-    ("ctx-cap", r_ctx_cap, lambda agent, kind, f: over(f.get("ctx")) and not f.get("needs") if "ctx" in f else None),
+    ("ctx-cap", r_ctx_cap, j_ctx),
     ("checkpoint", r_checkpoint, lambda agent, kind, f: over(f.get("size"))),
     ("model-tier", r_model_tier, j_model),
     ("reviewer-limits", r_reviewer_limits, lambda agent, kind, f: bool(f["limits"]) if "limits" in f else None),
+    ("lessons", r_lessons, j_lessons),
 ]
 
 

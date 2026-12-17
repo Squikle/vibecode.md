@@ -89,6 +89,25 @@ class Flow(Repo):
         finally:
             os.chdir(old)
 
+    def test_a_prompt_ends_with_the_lessons_of_its_spawn(self):
+        """The lessons tagged for the spawned role print on stderr and their ids end the prompt (the gate's `lessons`
+        rule); a role no lesson names gets no line."""
+        (self.main / "docs" / "LESSONS.md").write_text("# Lessons\n\n## L1. [spawn:builder] Name the gate.\n\n"
+                                                      "## L2. [spawn:reviewer merge] Name the base.\n", encoding="utf-8")
+        old = Path.cwd()
+        os.chdir(self.tree)
+        try:
+            for kind, line in (("lane", "Lessons: L1"), ("resume", "Lessons: L1"), ("review", "Lessons: L2"),
+                               ("integrate", "")):
+                with self.subTest(kind=kind):
+                    out, err = io.StringIO(), io.StringIO()
+                    with contextlib.redirect_stderr(err), contextlib.redirect_stdout(out):
+                        flow.main(["prompt", kind, "ui-fix"])
+                    self.assertEqual(out.getvalue().rstrip("\n").rsplit("\n", 1)[-1] == line, bool(line), out.getvalue())
+                    self.assertEqual(f"- {line[9:]}: Name the" in err.getvalue(), bool(line), err.getvalue())
+        finally:
+            os.chdir(old)
+
     def test_each_verb_reaches_its_code_and_a_usage_error_exits_2(self):
         """One case per verb: the usage text says which code read the arguments (its own module's for `prompt
         ses_...`, `sessions`, `prune`, `backlog-stale`, `ready-check`)."""
@@ -96,7 +115,7 @@ class Flow(Repo):
         os.chdir(self.tree)
         try:
             for argv, said in ((["note"], "flow.py note <TYPE>"), (["note", "MERGE", "x", "--at", "06:25"],
-                               "one quoted text"), (["status"], ""), (["prompt", "nonsense", "ui-fix"],
+                               "one quoted text"), (["note", "lesson", "always x"], "lessons.py add"), (["status"], ""), (["prompt", "nonsense", "ui-fix"],
                                "flow.py prompt lane|"), (["prompt", "ses_x", "--warm"], "flow.py prompt <ses_id>"),
                                (["broadcast"], "flow.py broadcast"), (["sessions", "--bogus"], "flow.py sessions"),
                                (["prune", "--bogus"], "flow.py prune"), (["backlog-stale", "--days", "x"], "--days"),

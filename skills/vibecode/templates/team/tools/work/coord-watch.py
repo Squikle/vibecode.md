@@ -35,9 +35,13 @@ Problems (each one a lane that sat unseen for hours):
 - hold-, lock-hog-, gate-slot<k>, wait-, idle-: a lock held long, a gate slot hung, a gate part that waits
                  (`lock_watch.py`); vault: `.work/vault-alert.json` (a vault conflict or miss, `tools/vault`)
 - backlog-stale: N BACKLOG rows `needs grooming` now and 7 days ago (`backlog_stale.py`)
+- retire-<id>:   the coordinator, or a child busy or active in the last CTX_MIN, past its role's retire
+                 (`budget.retire`, `role_ctx.watch`): no follow-up to it passes the spawn gate; compaction-off: one
+                 ran past `role_ctx.COMPACT_OFF` uncompacted (the owner's config sets no compaction point)
+- lessons-unfiled: N LESSON lines, report candidates or bad tags no lesson settles (`lessons.py check`)
 - idle-builder, idle-integrator-<batch>: capacity idle while work waits (`idle_watch.py`)
 `ack` quiets a known key until a time (`off` drops it); a note instead of a time quiets it for good. A COUNTED key
-(`guards-owed`, `pins-stale`, `backlog-stale`) is stable and its line leads with its count: its ack holds while the
+(`guards-owed`, `pins-stale`, `backlog-stale`, `lessons-unfiled`) is stable and its line leads with its count: its ack holds while the
 count is at most the acked one (`quieted`).
 """
 from __future__ import annotations
@@ -59,9 +63,10 @@ HERE = Path(__file__).resolve().parent
 QUIET_MIN, OWE_MIN = 70, 30    # a full gate runs in one foreground shell; a lane idle this long owes its line
 UNSHIPPED_MIN = 360            # main unpushed this long
 TREES_MAX = 40                 # merged worktrees pile up: `lane.py remove` the merged clean ones
+CTX_MIN = 360                  # a child's context is watched while it is busy or was active this recently
 ACK = Path("watch") / "ack.json"
 # each producer's line leads with its count (`tests/test_coord_watch.py::test_no_watch_key_holds_a_count`)
-COUNTED = ("backlog-stale", "guards-owed", "pins-stale")
+COUNTED = ("backlog-stale", "guards-owed", "pins-stale", "lessons-unfiled")
 LEAD = re.compile(r"WATCH\[[^\]]+\]:? *(\d+)\b")  # a counted line's count
 USAGE = ("usage: coord-watch.py [--parent ses_<id>] [--work <main tree>/.work]\n"
          "       coord-watch.py ack <key> <HH:MM|+90m|+2h|+1d|YYYY-MM-DDTHH:MM|off> [\"<why>\"]")
@@ -187,6 +192,14 @@ def kids(parent: str):
         return None
 
 
+def watched(parent, rows, now):
+    """The sessions whose context the watchdog reads: the coordinator's own, then each child busy or active in the
+    last CTX_MIN (`kids`' rows: id, title, updated in ms, busy, outcome); none without a coordinator."""
+    if not parent:
+        return []
+    return [parent, *(k[0] for k in rows or [] if k[3] or now - k[2] / 1000 < CTX_MIN * 60)]
+
+
 def parked_sessions(work: Path) -> set[str]:
     """The sessions a live gate names in its `gate.pid` (a lane that waits on its gate owes nothing yet); a dead
     gate's (`coord-beat.gone`) parks no one."""
@@ -202,12 +215,13 @@ def parked_sessions(work: Path) -> set[str]:
 
 
 def problems(work: Path, parent, now: float, kids=None, ahead=None, merged=None, asks=None, again=None,
-             shells=None) -> list[str]:
+             shells=None, ctxs=None) -> list[str]:
     """The WATCH lines. `kids`: the children's rows (None: unread); `ahead`: main's lead on origin/main (`ahead()`);
     `merged(rev)`: the sha or `refs/heads/<batch>` is in main (`ready.in_main`; None: never); `asks(ids)`: {id: the
     batches whose report those children touched} (`ready.reports`; None: none); `again()`: a wait before a free lock
     is called idle (`lock_watch.watch`; None: none); `shells(ids)`: those idle on a background shell of their own
-    (`ready.shelled`; None: none)."""
+    (`ready.shelled`; None: none); `ctxs`: `role_ctx.contexts` of the coordinator and its recent children (None:
+    none)."""
     hm = lambda t: time.strftime("%H:%M", time.localtime(t))
     mins = lambda t: int((now - t) // 60)
     stamp = time.strftime("%Y-%m-%dT%H:%M", time.localtime(now))
@@ -272,6 +286,7 @@ def problems(work: Path, parent, now: float, kids=None, ahead=None, merged=None,
     probs += tool("guards_owed").watch(work) + tool("tree_watch").watch(work, now)  # main's, a few git calls each
     probs += tool("lock_watch").watch(work, now, beat().waits(work / "ci", now * 1000), again)
     probs += tool("backlog_stale").watch(work.parent, now)
+    probs += beat().role_ctx.watch(ctxs or {}, parent) + tool("lessons").watch(work.parent, work, now)
     if (work / "vault-alert.json").exists():
         probs.append("WATCH[vault]: .work/vault-alert.json exists (a vault conflict or miss): `tools/vault/README.md`")
     return quieted(work, now, probs)
@@ -307,9 +322,12 @@ def main(argv: list[str]) -> int:
     parent = opts.get("--parent") or beat().coordinator_id(work)
     ready, db = tool("ready"), beat().opencode_db()
     merged = lambda rev: ready.in_main(work.parent, rev)  # noqa: E731
-    probs = problems(work, parent, now, kids=kids(parent) if parent else [], ahead=ahead(work.parent),
-                     merged=merged, asks=lambda sids: ready.reports(db, sids), again=lambda: time.sleep(20),
-                     shells=lambda sids: ready.shelled(db, sids))
+    rows = kids(parent) if parent else []
+    ids = watched(parent, rows, now)
+    ctxs = beat().role_ctx.contexts(db, ids, HERE / "roles.json") if ids else {}
+    probs = problems(work, parent, now, kids=rows, ahead=ahead(work.parent), merged=merged,
+                     asks=lambda sids: ready.reports(db, sids), again=lambda: time.sleep(20),
+                     shells=lambda sids: ready.shelled(db, sids), ctxs=ctxs)
     parked = parked_sessions(work) if parent else set()
     probs += quieted(work, now, tool("idle_watch").watch(work, now, parent, db, merged, parked=parked))
     probs += quieted(work, now, tool("python_stub").lines())  # this machine's: not in `problems`

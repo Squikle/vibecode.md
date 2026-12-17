@@ -48,7 +48,7 @@ More details behind `coordinator.md`'s pointers, beside `coordinator-more.md`: r
 - **A session that holds judgment no file has** (not the product lead or the architect), over its resume limit: compact it, then resume: `opencode api post /api/session/<id>/compact --data '{}'`.
 - **Reuse an executor** when its next task is on the same code; a trial or a measurement gets a fresh one (no bias from the last run). A surface on its third fix round goes to the architect for an audit before a fourth.
 - **A lane's job** is one batch or one fix round; its gate output reaches you filtered to the reds.
-- **Your context stays small:** answers of at most 5 lines from children; never read a log whole (a grep for its first red); independent calls in one step.
+- **Your context stays small:** children answer in their brief's shape, the rest in their report (the owner's word on depth beats that shape); never read a log whole (a grep for its first red); independent calls in one step.
 - **A routine you did 3 times by hand** becomes a `flow.py` verb (a row); settle each `SCRIPT?` line in `.work/flow/known.json` (`telemetry.md`).
 - **Your log over ~30 KB:** move its older part to `.work/coordinator-archive-<date>.md`, a pointer line left.
 
