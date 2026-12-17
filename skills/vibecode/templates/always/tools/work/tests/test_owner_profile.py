@@ -61,7 +61,7 @@ class Sync(unittest.TestCase):
                  "relative": "owner-rules.md", "config.json": str(rules), "missing": str(home / "rules/gone.md"),
                  "split": "~/rules/owner.md"}.get(where)
         jsonc = ('{\n  // the owner\'s setup\n  "model": "x/y", "plugin": [],\n'
-                 + (f'  "instructions": ["{entry}",],\n' if where in ("jsonc", "glob", "relative", "missing", "split")
+                 + (f'  "instructions": [{json.dumps(entry)},],\n' if where in ("jsonc", "glob", "relative", "missing", "split")
                     else "") + "}\n")
         for rel, body in (("skills/demo/SKILL.md", "a skill\n"), ("plugins/p.js", "export default {}\n"),
                           ("opencode.jsonc", jsonc)):
