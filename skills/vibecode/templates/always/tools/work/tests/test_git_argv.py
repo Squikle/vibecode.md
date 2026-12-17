@@ -373,8 +373,10 @@ class MainHook(unittest.TestCase):
                 self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(git("rev-parse", "main^2").stdout, git("rev-parse", "plan").stdout)
         self.assertEqual(git("merge", "--no-ff", "-m", "m", "lane", permit=True).returncode, 0)  # integrate.py, gate.py ship
-        # round 8 M2: the upstream moves on another machine; a lane takes it first (a branch at it, a lane's merge of
-        # it); then the session start's `pull --ff-only` on main passes
+
+    def test_the_session_start_pull_passes_after_a_lane_took_the_new_upstream(self):  # round 8 M2
+        # the upstream moves on another machine; a lane takes it first (a branch at it, a lane's merge of it); then
+        # `pull --ff-only` on main (HANDOVER.md's session start) passes
         git, tmp = self.repo()
         for a in (["clone", "-q", "{t}/o.git", "{t}/up"], ["-C", "{t}/up", "commit", "-q", "--allow-empty", "-m", "u"],
                   ["-C", "{t}/up", "push", "-q", "origin", "main"], ["fetch", "-q", "origin"],
