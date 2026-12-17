@@ -9,6 +9,8 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### New
 
+- **A gate's `at` is to the millisecond, and a tie goes by the order the results were written:** two gates ending in
+  one second sorted by sha, so a fix's regate could carry from the older red gate and run a part whole.
 - **The main-guard closes the two-step upstream bypass:** `git branch -u lane` (or `--set-upstream-to`, `--track`) on
   `main`, and a `fetch` or `push` into `refs/remotes/`, are refused for `build` and `builder`; main's upstream counts
   only as a configured remote's `refs/remotes/<remote>/` ref, so `merge --ff-only '@{u}'` after a local `-u` is
