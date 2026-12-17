@@ -6,7 +6,7 @@ turn), "minutes" (the fake clock moves on, default 1), "agent" (default: the one
 [{"name", "status", "input", "error"}], "deploy" (answers: `deploy.py <project> <answers>` runs), "files"
 ({path: text} written), "delete" ([path]), "git" ([[args]] run in the project), "error" (an OpenCode error, no reply),
 "model" (the session's `provider/id`, default `fake/fake-1`). After the last turn every run returns the error "dry
-script ended". The judge "RAISE" makes the judge step fail.
+script ended". The judge "RAISE" makes the judge step fail. "precheck": {model: error} fails that model's precheck.
 """
 import json
 import sqlite3
@@ -42,6 +42,13 @@ class Fake:
             raise RuntimeError("the judge step failed (dry script)")
         return self.s.get("judge", "")
 
+    def precheck(self, model):
+        """`login.precheck`'s call: "ok", or the script's `precheck` {model: OpenCode's error} ("" for no output)."""
+        err = self.s.get("precheck", {}).get(model)
+        if err is None:
+            return json.dumps({"type": "text", "part": {"text": "ok"}}) + "\n"
+        return err and json.dumps({"type": "error", "error": {"message": err}}) + "\n"
+
     def run(self, agent, session, message, poll):
         self.calls.append((agent, session, message))
         Path(self.db.parent, "calls.json").write_text(json.dumps(self.calls, indent=1), encoding="utf-8")
@@ -51,6 +58,7 @@ class Fake:
         self.clock += 60 * t.get("minutes", 1)
         sid = session or f"ses_fake{self.i:03d}"
         if t.get("error"):
+            self.record(sid, t.get("agent") or agent, message, dict(t, text=""))  # OpenCode keeps the session
             return json.dumps({"type": "error", "sessionID": sid, "error": {"message": t["error"]}}) + "\n", ""
         self.effects(t)
         self.record(sid, t.get("agent") or agent, message, t)

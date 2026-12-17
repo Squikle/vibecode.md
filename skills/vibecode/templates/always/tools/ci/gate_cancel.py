@@ -2,9 +2,10 @@
 stamped with its pid freed, and its run marked.
 
 - **Holds:** each file a gate stamps `<who> <time>` then `pid <n>`: the slots `<out>/*/slot*` (`gate_slots.Slot`),
-  the ship gate's marker (`gate_hold.NAME`), its tickets in the hold room (`gate_hold.ROOM`) and the gate line
-  (`<out>/line/`), a lock of the main tree's `.work/` (`*.lock`) that names the pid. Each dropped only while it is
-  still the gate's (`lock.drop_if`); another gate's, whatever its pid's digits, stays.
+  the ship gate's marker (`gate_hold.NAME`), the urgent gate's hold (`gate_queue.URGENT_NAME`), its tickets in the
+  hold room (`gate_hold.ROOM`) and the gate line (`<out>/line/`), a lock of the main tree's `.work/` (`*.lock`) that
+  names the pid. Each dropped only while it is still the gate's (`lock.drop_if`); another gate's, whatever its pid's
+  digits, stays.
 - **Mark:** `<run>/cancelled` (`gate_ship.CANCELLED`: `by`, `at`, `ship`, `pid` lines) and one line in
   `<out>/cancel.log`. No `<sha8>.json` is written. `gate.pid` stays, naming the dead pid: `status` and `wait` say
   `CANCELLED` (`gate_ship.cancelled`), `coord-beat.py` too; the next `run` of the sha removes the mark (`take`).
@@ -26,6 +27,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # `python3 -I` leaves it off
 import gate_core as core  # noqa: E402
 import gate_hold  # noqa: E402
+import gate_queue  # noqa: E402
 import gate_ship  # noqa: E402
 from lock import drop_if, hold_text  # noqa: E402
 
@@ -70,7 +72,7 @@ def holds(config: dict) -> list[Path]:
     rooms = sorted(p for p in out.iterdir() if p.is_dir()) if out.is_dir() else []
     slots = [s for room in rooms for s in sorted(room.glob("slot*"))]
     tickets = [t for room in (gate_hold.ROOM, "line") if (out / room).is_dir() for t in sorted((out / room).iterdir())]
-    return [*slots, out / gate_hold.NAME, *tickets, *(sorted(work.glob("*.lock")) if work.is_dir() else [])]
+    return [*slots, out / gate_hold.NAME, out / gate_queue.URGENT_NAME, *tickets, *(sorted(work.glob("*.lock")) if work.is_dir() else [])]
 
 
 def free(config: dict, pid: int) -> list[str]:

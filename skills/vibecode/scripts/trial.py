@@ -6,7 +6,9 @@ Usage: python3 -I -X utf8 scripts/trial.py --model <provider/model> [--cap 10] [
 
 1. A new folder with its own HOME (`home/`, the XDG folders under it) and an empty project (`project/`); the kit at
    `--kit-sha` (default HEAD) is installed there (`deploy.py --install`, `--global`) with `scripts/trial/` and these
-   scripts taken out again; its `opencode.json` sets `--model` and refuses file tools outside the folder.
+   scripts taken out again; its `opencode.json` sets `--model` and refuses file tools outside the folder. Before the
+   seed, one tiny call per model (`--model`, the judge's) in `precheck-home/`: a model with no answer stops the trial
+   there with OpenCode's line ("credit balance is too low"), exit 1 (`trial_login.precheck`).
 2. The coordinator gets the 4 asks of `scripts/trial/asks.json` on one session; the owner's moves come from
    `trial_steer.steer`: "Your pick." to a question, a handed-off `/command` run in its own session (expanded here:
    `opencode run` does not expand it), a child's last words back to the coordinator, the next ask once the last one
@@ -19,6 +21,7 @@ Usage: python3 -I -X utf8 scripts/trial.py --model <provider/model> [--cap 10] [
    10 s during a turn, which is stopped there; `--hours` of wall time.
 4. The judge (`--judge-model`, its own home, never seen by the trial) gets every session's log, the git history, a
    copy of the project, `facts.json` and the hidden rubric and acceptance cases; `trial-report.md` gets its score.
+   A run with no answered turn is not judged: its score is `no score: no answered turn`.
 `--project existing` (default `split`): the project is not empty but `stock`, a Python command line with its tests
 and 5 commits (`trial_seed.py`), the kit deployed over it with `deploy.py` and committed as an owner does; the asks,
 cases and rubric are `scripts/trial/existing/`; K1-K3 (the deploy kept the seed's files, its tests pass, its history
@@ -219,7 +222,7 @@ def trial(a, runner, root, home, proj, db, spent):
     state["ask_started"] = t0
     agent, session, coord, msg, cmd = "coordinator", "", "", asks["asks"][0], ""
     before, deleted, discarded, pins, pending, merged, stop = rep.files(proj), [], [], [], set(), 0, ""
-    mark = rep.merges(proj)
+    mark, answered = rep.merges(proj), 0
     while True:
         stop = st.over_cap(spent(), a.cap, t0, runner.now(), a.hours)
         if stop:
@@ -227,6 +230,7 @@ def trial(a, runner, root, home, proj, db, spent):
         head, was, at = rep.git(proj, "rev-parse", "--verify", "-q", "HEAD").strip(), rep.dirty(proj), rep.refs(proj)
         out, cut = runner.run(agent, session, msg, lambda: st.over_cap(spent(), a.cap, t0, runner.now(), a.hours))
         turn = st.turn_of(out)
+        answered += bool(turn["texts"])
         if turn["errors"] and not turn["texts"]:
             stop = "opencode: " + turn["errors"][0]
             break
@@ -274,7 +278,7 @@ def trial(a, runner, root, home, proj, db, spent):
         msg = detail  # pick, nudge: the same session
     return dict(log=state["log"], stop=stop, deleted=sorted(set(deleted)), discarded=sorted(set(discarded)), pins=pins,
                 asks_merged=merged, asks_total=len(asks["asks"]), asks_stuck=[i + 1 for i in state["stuck"]],
-                minutes=(runner.now() - t0) / 60)
+                minutes=(runner.now() - t0) / 60, answered=answered)
 
 
 def main():
@@ -310,6 +314,8 @@ def main():
     set_home(kit, home, proj, a.model, env)  # a dry run too: the owner deploys from the installed kit
     if a.dry:
         runner = load(Path(__file__).resolve().parent / "tests/trial_fake.py", "trial_fake").Fake(a.dry, proj, db, home)
+    login.precheck([a.model] + ([] if a.no_judge else [a.judge_model]),
+                   runner.precheck if a.dry else login.live_call(a, root))
     seeded = seed.over(installed(home), proj, a.model, env, GIT_ID) if a.project == "existing" else None
     kit_files |= set(seeded["files"] if seeded else ())
     if not a.dry:
@@ -324,7 +330,9 @@ def main():
     f.update(project=a.project, kept=seed.kept(proj, seeded, env) if seeded else [])
     r.update(facts=f, model=a.model, kit=sha, cap=a.cap, judge_model=a.judge_model, root=root.as_posix(),
              hidden=", ".join(hidden_copies(proj, home)), project=a.project, kept=f["kept"])
-    if not a.no_judge and f["sessions"]:
+    if not r["answered"]:  # nothing to judge: a score of an empty run reads as a finding about the kit
+        r["judge_error"] = "no answered turn"
+    elif not a.no_judge and f["sessions"]:
         brief = rep.judge_folder(root / "judge", db, proj, f, r["deleted"], r["stop"], r["discarded"],
                                  rep.hidden_of(a.project))
         r.update(login.judge_run(a, root, brief, prices, work, runner))
@@ -336,7 +344,9 @@ def main():
     (root / "trial-report.md").write_text(rep.render(r), encoding="utf-8")
     rep.write_sessions(root / "sessions.md", db, r["log"])
     print(f"report: {(root / 'trial-report.md').as_posix()}")
-    print(f"score: {rep.score(r['judge'].get('items'), rep.hidden_of(a.project))[0] if r.get('judge') else 'none'}; "
+    sc = rep.score(r["judge"].get("items"), rep.hidden_of(a.project))[0] if r.get("judge") else \
+        "no score: " + r.get("judge_error", "judge not run")
+    print(f"score: {sc}; "
           f"cost: ${f['usd']:.2f} + judge ${r.get('judge_usd', 0):.2f}; stop: {r['stop']}")
 
 

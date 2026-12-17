@@ -17,9 +17,9 @@ gate = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(gate)
 lock = sys.modules["lock"]  # gate.py's own import: its `Lock` and the gate files wait by `lock.WAIT_S`
 # the gate's files, as gate.py imported them: a test gives its own function to the file that holds the name
-core, gate_slots, gate_part, gate_base, gate_reds, gate_history, gate_ship = (
-    sys.modules[m] for m in ("gate_core", "gate_slots", "gate_part", "gate_base", "gate_reds", "gate_history",
-                             "gate_ship"))
+core, gate_slots, gate_queue, gate_part, gate_base, gate_reds, gate_history, gate_ship = (
+    sys.modules[m] for m in ("gate_core", "gate_slots", "gate_queue", "gate_part", "gate_base", "gate_reds",
+                             "gate_history", "gate_ship"))
 
 
 GIT_ID = ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"]
@@ -192,10 +192,10 @@ class LiveRun(Base):
         """Each refusal's exit and line; the precheck's before the mark, the rest after it (its sha and branch)."""
         cases = (("the precheck", (True, "GATE abcdef12 PRECHECK - too long"), None, gate_slots.EXIT_PRECHECK,
                   "GATE abcdef12 PRECHECK - too long", False),
-                 ("every gate slot taken", (False, ""), gate_slots.Held("1 of 1 gate slots taken"), gate_slots.EXIT_HELD,
+                 ("every gate slot taken", (False, ""), gate_queue.Held("1 of 1 gate slots taken"), gate_queue.EXIT_HELD,
                   "GATE abcdef12 HELD - 1 of 1 gate slots taken; nothing ran", True),
                  ("stopped in the line", (False, ""), lock.Stopped("a newer head bbbbbbbb of lane gates now"),
-                  gate_slots.EXIT_HELD, "GATE abcdef12 STOPPED - a newer head bbbbbbbb of lane gates now", True))
+                  gate_queue.EXIT_HELD, "GATE abcdef12 STOPPED - a newer head bbbbbbbb of lane gates now", True))
         for name, checked, raised, want, said, marked in cases:
             with self.subTest(name):
                 shutil.rmtree(self.main / ".work", ignore_errors=True)
@@ -290,7 +290,7 @@ class Wait(Base):
             ("an older run's result is named", None, lambda: self.result("abcdef12", 661, "NEW-RED"), None, False,
              ["no live gate: the result of", "11 min ago", "GATE abcdef12 NEW-RED"], 1, False),
             ("stopped exits as run does", None, lambda: self.result("abcdef12", 0, "STOPPED"), None, False,
-             ["GATE abcdef12 STOPPED"], gate_slots.EXIT_HELD, False),
+             ["GATE abcdef12 STOPPED"], gate_queue.EXIT_HELD, False),
             ("its gate died with no result", dead, lambda: (self.result("abcdef12", 600), self.mark("abcdef12", 0)),
              None, False, ["GATE abcdef12 DEAD", "abcdef12"], 1, False),
             ("no gate and no run", None, lambda: None, None, False, ["GATE abcdef12 NONE: no gate and no run"], 1, True),
@@ -335,22 +335,22 @@ class GateTurn(Base):
                                  ("light parts", {"mode": "auto", "parts": [{"name": "types", "light": True}]}, False),
                                  ("remote parts", {"mode": "all", "parts": [{"name": "box", "remote": True}]}, False)):
             with self.subTest(name):
-                self.assertEqual(gate_slots.needs_slot(plan), need)
+                self.assertEqual(gate_queue.needs_slot(plan), need)
 
     def test_a_free_slot_is_held_to_the_end_then_freed(self):
-        with gate_slots.gate_turn(self.config, "a" * 40, True, False) as path:
+        with gate_queue.gate_turn(self.config, "a" * 40, True, False) as path:
             self.assertTrue(lock.hold_text(path).startswith("gate-aaaaaaaa"))
-            self.assertIn("gate slots: 1 of 1 taken (gate-aaaaaaaa since", gate_slots.gate_view(self.config))
+            self.assertIn("gate slots: 1 of 1 taken (gate-aaaaaaaa since", gate_queue.gate_view(self.config))
         self.assertFalse(path.exists())
         self.assertEqual(list((self.main / ".work" / "ci" / "line").iterdir()), [])
-        self.assertEqual(gate_slots.gate_view(self.config), "gate slots: 0 of 1 taken; line: 0 waiting")
+        self.assertEqual(gate_queue.gate_view(self.config), "gate slots: 0 of 1 taken; line: 0 waiting")
 
     def test_no_slot_when_not_needed_or_off(self):
         for name, need, slots in (("not needed", False, 1), ("0 slots", True, 0)):
             config = {**self.config, "gate_slots": slots}
-            with self.subTest(name), gate_slots.gate_turn(config, "a" * 40, need, False) as path:
+            with self.subTest(name), gate_queue.gate_turn(config, "a" * 40, need, False) as path:
                 self.assertIsNone(path)
-        self.assertEqual(gate_slots.gate_view({**self.config, "gate_slots": 0}), "gate slots: off")
+        self.assertEqual(gate_queue.gate_view({**self.config, "gate_slots": 0}), "gate slots: off")
 
     def test_held(self):
         """Each refusal: no part ran, its ticket gone, no slot of its own left."""
@@ -370,7 +370,7 @@ class GateTurn(Base):
                     self.slot_file("gate", 1, f"gate-bbbbbbbb {mine}")
                 if ahead:
                     self.ticket("00000000000000000001-1", f"gate-cccccccc {mine}")
-                with self.assertRaises(gate_slots.Held) as e, gate_slots.gate_turn(self.config, "a" * 40, True, queue):
+                with self.assertRaises(gate_queue.Held) as e, gate_queue.gate_turn(self.config, "a" * 40, True, queue):
                     self.fail("ran")
                 for bit in said:
                     self.assertIn(bit, str(e.exception))
@@ -383,7 +383,7 @@ class GateTurn(Base):
     def test_a_dead_ticket_ahead_is_dropped(self):
         core.ALIVE = lambda pid: pid != 4242
         dead = self.ticket("00000000000000000001-1", "gate-cccccccc 2026-01-01T00:00:00\npid 4242")
-        with gate_slots.gate_turn(self.config, "a" * 40, True, True) as path:
+        with gate_queue.gate_turn(self.config, "a" * 40, True, True) as path:
             self.assertTrue(path.exists())
         self.assertFalse(dead.exists())
 
@@ -394,7 +394,7 @@ class GateTurn(Base):
         for room in ("gate", "cpu"):
             self.slot_file(room, 1, f"gate-x 2026-01-01T00:00:00\npid {os.getpid()}")
         long = {**self.config, "gate_wait_minutes": 5, "wait_minutes": 5, "quiet_minutes": 5, "cpu_slots": 1}
-        waits = {"the gate line": lambda: gate_slots.gate_turn(long, "a" * 40, True, True).__enter__(),
+        waits = {"the gate line": lambda: gate_queue.gate_turn(long, "a" * 40, True, True).__enter__(),
                  "a CPU slot": lambda: gate_slots.Slot(long, "cpu", 1, "gate-a", "unit").take(time.monotonic() + 300),
                  "a quiet machine": lambda: gate_reds.quiet(long, "a" * 40)}
         for name, wait in waits.items():
