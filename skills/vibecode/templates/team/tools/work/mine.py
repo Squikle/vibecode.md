@@ -70,8 +70,8 @@ FLOW_VERB = re.compile(r"\bflow\.py\s+([a-z][\w-]*)")
 
 
 def opencode_db() -> Path:
-    base = Path(os.environ.get("XDG_DATA_HOME") or "")  # a relative one is invalid (XDG spec): the default
-    return (base if base.is_absolute() else Path.home() / ".local" / "share") / "opencode" / "opencode.db"
+    base = Path(os.environ.get("XDG_DATA_HOME") or "")  # relative: invalid (XDG spec); `/x`: absolute to Node
+    return (base if base.root else Path.home() / ".local" / "share") / "opencode" / "opencode.db"
 
 
 def main_work() -> Path:

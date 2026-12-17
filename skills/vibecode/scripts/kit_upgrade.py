@@ -171,6 +171,11 @@ def render(a: dict, card: bool = False) -> dict:
     return out
 
 
+def nested_rules(rendered: dict) -> dict:
+    """The folders' own rules files among render()'s: {relative path: text}, the root AGENTS.md left out."""
+    return {pathlib.Path(p): t for p, t in rendered.items() if p.endswith("/AGENTS.md")}
+
+
 def sha(data: bytes, path: str = "") -> str:
     """A file's sha256 as the record keeps it: CRLF read as LF (a checkout's line ends), a command without the head lines
     `roles.py set` changes (a model set after the deploy is not an edit)."""

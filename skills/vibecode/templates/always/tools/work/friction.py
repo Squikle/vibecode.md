@@ -214,8 +214,8 @@ class Scan:
 
 
 def default_db():
-    base = pathlib.Path(os.environ.get("XDG_DATA_HOME") or "")  # a relative one is invalid (XDG spec): the default
-    return (base if base.is_absolute() else pathlib.Path.home() / ".local" / "share") / "opencode" / "opencode.db"
+    base = pathlib.Path(os.environ.get("XDG_DATA_HOME") or "")  # relative: invalid (XDG spec); `/x`: absolute to Node
+    return (base if base.root else pathlib.Path.home() / ".local" / "share") / "opencode" / "opencode.db"
 
 
 def since_ms(text):

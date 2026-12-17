@@ -76,6 +76,17 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   GREEN or KNOWN-RED gate in mode `auto` or `all`, as `merge_gate.py` counts one; a rev naming no commit is refused.
   `git pull --ff-only`, `--abort` and `--continue` pass as before. Why: the guard let any fast-forward through, so a
   builder could skip `integrate.py`'s gate check by hand. No tag before (v3.0.0-beta.1 to beta.19) read the gate there.
+- **Folders carry their own rules:** `docs/AGENTS.md`, `docs/workflow/AGENTS.md`, `tools/AGENTS.md` and
+  `.opencode/AGENTS.md` load only when a session reads a file there (OpenCode 2.4.1 measured; Claude Code reads a
+  nested `AGENTS.md` when no `CLAUDE.md` sits there; Gemini CLI with `context.fileName`). One rule left the root
+  `AGENTS.md` for them (a live-state script refuses an unknown argument); one needed before the first read in its
+  folder stays (read your worktree's brief), 12,075 to 12,064 B with the line naming them. OpenCode skips a nested
+  file outside the folder a session started in, so a lane started in the main tree missed its own worktree's:
+  `.opencode/plugins/nested-rules.js` adds them after a `read`, `list` or `glob` there, once per session, from each
+  session's own start folder; an unreadable one is left out. Deploy keeps an owner's nested `AGENTS.md` and warns, as for the root; it warns too when a nested
+  one lands beside the owner's `CLAUDE.md`. `deploy.py upgrade` treats them as owned (`setups.json` `classes`);
+  `check-docs.py` gives each 2 KB.
+- **A guard's `<file:line>` and its phrase are checked; no lane tree without its dependency folders** (kit-sync-next8): `guards_owed.py` judges a guard's `<file>:<line>[-<line>]` by the file's length at `main` (never `built` by itself) and the backticked word right after a path by whether it stands within `NEAR` (20) lines of that line, never `built` by itself either (an owed guard's phrase may name the code its check goes beside). `lane.py new` with a `--link` the main tree lacks exits 2 and makes no tree and no branch (it made the tree and skipped the link, exit 0). The 7 OpenCode database lookups (`friction.py`, `role_data.py`, `session-audit.py`, `metrics.py`, `coord-audit.py`, `coord-beat.py`, `mine.py`) take a driveless rooted `XDG_DATA_HOME` (`/data/user`) as absolute, as Node does, where `Path.is_absolute()` wanted a drive letter and fell back to `~/.local/share`. `test_gate_cache`'s carry test prints the part and the gates it read (each one's `carry` key and `CARRY_OFF` flags) when a whole carry is missing, instead of `KeyError: 'reused'`. Tests: `scripts/tests/test_db_path.py` (every copy, and the list of copies), `tests/test_guards_owed.py`, `tests/test_lane.py`, `tests/test_vault_app.py` (`check` from a worktree reads the main tree's vault).
 - **A merge takes only the head its review passed** (`NOT REVIEWED`): with `REVIEWERS` `all` in `tools/work/kit.json`,
   or `risky` and the spec's `Review: yes`, `integrate.py` refuses a batch whose newest `.work/<id>/review*.md` has no
   `READY TO MERGE <id> head=<sha>` line, names a commit outside the head, or names an older head (a commit after a
@@ -507,6 +518,10 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   out of `common_deny`, so a global agent of the same name that denies one still won, and an upgrade's `roles.py gen`
   dropped any allow a project had added to its agent file. `roles.py` now writes one `allow` per kept action; where
   the default is `ask`, those actions stop prompting. Test: `tools/work/tests/test_role_registry.py`.
+- **A gate held at its first look in the gate line still says its place** (kit-gate-held): `gate_queue.gate_turn`
+  checked `gate_wait_minutes` before its `queued: place <n>` line, so a limit reached at the first look ended `HELD`
+  with nothing said; the place now comes first, as in the other waits. `GateTurn.test_held` runs at a limit of 0 and
+  no longer reads a missing log under load (`FileNotFoundError`, 3 sightings on Python 3.10).
 - **`session-audit.py` with a database it can't open falls back to the export** (kit-outside-check): a relative
   `XDG_DATA_HOME` (no file URI) stopped it with a `ValueError` traceback; it now refuses or exports as with no
   database.

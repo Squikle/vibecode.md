@@ -255,7 +255,8 @@ a = kit_upgrade.answers_of(a)
 created, skipped, written = [], [], {}
 NOTE = pathlib.Path(".work", "first-run.md")  # the first-run tour's note (tools/work/tour.py): a fresh deploy only
 worked = (target / "docs/BACKLOG.md").is_file() or (target / ".work/coordinator-log.md").is_file()
-for path, text in kit_upgrade.render(a, bool(card)).items():  # the vault off: only its two doc readers, the gate skips it
+rendered = kit_upgrade.render(a, bool(card))
+for path, text in rendered.items():  # the vault off: only its two doc readers, the gate skips it
     rel = pathlib.Path(path)
     if rel.name in kit_upgrade.LINES:
         dst = target / rel
@@ -310,6 +311,14 @@ if "AGENTS.md" in skipped and not (target / "AGENTS.md").read_text(
 elif "AGENTS.md" in created and (target / "CLAUDE.md").is_file():
     print("⚠️ the kit's AGENTS.md is written beside your own CLAUDE.md: OpenCode reads AGENTS.md now and no longer"
           " reads your CLAUDE.md; merge it into AGENTS.md by hand")
+for rules, text in kit_upgrade.nested_rules(rendered).items():  # a folder's own rules file: the root file's two warnings
+    dst, mine = target / rules, target / rules.parent / "CLAUDE.md"
+    if str(rules) in skipped and dst.read_text(encoding="utf-8", errors="replace").partition("\n")[0] != text.partition("\n")[0]:
+        print(f"⚠️ your own {rules.as_posix()} is kept, so the kit's rules for {rules.parent.as_posix()}/ are not loaded:"
+              f" merge the kit's into it by hand")
+    elif str(rules) in created and mine.is_file():
+        print(f"⚠️ the kit's {rules.as_posix()} is written beside your own {mine.relative_to(target).as_posix()}: OpenCode"
+              " no longer reads that CLAUDE.md; merge it into the AGENTS.md by hand")
 left = sorted({m for c in created if not c.endswith(")") for m in re.findall(r"\{\{([A-Z_0-9]+)\}\}", (target / c).read_text(encoding="utf-8"))})
 dropped = sorted(c for c in created if c.startswith(".opencode") and c.endswith(".md") and "{{" in (target / c).read_text(encoding="utf-8").split("\n---", 1)[0])
 if left:  # a warning, not a refusal (the files are written); dropped: OpenCode 2.4.1's `debug agents` lists no agent
