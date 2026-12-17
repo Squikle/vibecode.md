@@ -20,6 +20,16 @@ INSTALL = SKILL / "scripts/kit_install.py"
 sys.path.insert(0, str(JOBS.parent))
 import jobs  # noqa: E402
 
+OC_CLI = SKILL / "templates/always/tools/work/oc_cli.py"
+NO_SERVER = {"OC_CLI_SERVER": ""}  # the fake on PATH is this world's only OpenCode: no server to refuse it against
+PACER_CLI = SKILL / "templates/opencode-global/plugins/pacer/oc_cli.py"  # installed beside pacer.py, which runs alone
+RUNS_OPENCODE = re.compile(r"""shutil\.which\(\s*["']opencode["']\s*\)|\[\s*["']opencode["']\s*,""")
+RUNS_OWN = {"oc_cli.py": "the check itself",
+            "trial_login.py": "a trial runs its own standalone OpenCode, in a scratch home with its own database"}
+CALLERS = ["scripts/kit_install.py", "templates/always/tools/jobs/jobs.py", "templates/always/tools/work/cache-ttl.py",
+           "templates/always/tools/work/friction.py", "templates/always/tools/work/role_data.py",
+           "templates/always/tools/work/session-audit.py", "templates/always/tools/work/tokens-since.py",
+           "templates/opencode-global/plugins/pacer/pacer.py", "templates/team/tools/work/coord-beat.py"]
 HELP = "Usage: opencode <command>\n  run    start a session\n"  # what an OpenCode without `api` answers
 FAKE = f"""import sys
 if sys.argv[1:] == ["--version"]:
@@ -70,7 +80,7 @@ class OpenCodeMin(unittest.TestCase):
         man = {**jobs.load(), "prefix": "demo:"}
         for i, (version, found) in enumerate(CASES):
             path = fake_opencode(self.tmp / f"bin{i}", version)
-            with self.subTest(tool="jobs", version=version), mock.patch.dict(os.environ, {"PATH": path}), \
+            with self.subTest(tool="jobs", version=version), mock.patch.dict(os.environ, {"PATH": path, **NO_SERVER}), \
                     mock.patch.object(jobs, "CHECKED", []):
                 if found is None:
                     self.assertIn('"data"', jobs.api("experimental.automation.list"))
@@ -82,7 +92,7 @@ class OpenCodeMin(unittest.TestCase):
                         self.assertEqual(stop.exception.code.count("\n"), 0, stop.exception.code)
                         self.assert_stop(stop.exception.code, found, "jobs")
             with self.subTest(tool="install", version=version):
-                env = {**os.environ, "PATH": path, "XDG_CONFIG_HOME": str(self.tmp / f"config{i}"),
+                env = {**os.environ, "PATH": path, **NO_SERVER, "XDG_CONFIG_HOME": str(self.tmp / f"config{i}"),
                        "HOME": str(self.tmp / "home"), "USERPROFILE": str(self.tmp / "home")}
                 done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(SKILL / "scripts/deploy.py"), "--install"],
                                       env=env, capture_output=True, text=True, encoding="utf-8", timeout=120)
@@ -96,13 +106,24 @@ class OpenCodeMin(unittest.TestCase):
     def test_a_dry_run_names_an_old_opencode_and_still_prints_the_calls(self):
         path = fake_opencode(self.tmp / "bin", "1.18.34")
         out = io.StringIO()
-        with mock.patch.dict(os.environ, {"PATH": path}), mock.patch.object(jobs, "CHECKED", []), \
+        with mock.patch.dict(os.environ, {"PATH": path, **NO_SERVER}), mock.patch.object(jobs, "CHECKED", []), \
                 contextlib.redirect_stdout(out):
             self.assertEqual(jobs.sync({**jobs.load(), "prefix": "demo:"}, False, work=self.tmp / "work"), 0)
         self.assertEqual(out.getvalue().count("found OpenCode 1.18.34, the kit needs"), 1, out.getvalue())
         self.assertIn("jobs: dry run; --apply makes these calls", out.getvalue())
         self.assertIn("is no second coordinator", out.getvalue())
         self.assertNotIn("Usage", out.getvalue())
+
+    def test_every_tool_that_runs_opencode_checks_its_major_line_first(self):
+        """A machine ran a stale major line first on PATH beside a newer server (measured): the tools' calls hit the
+        same session database through another version. Each tool finds `opencode` through oc_cli.which(), and it refuses
+        that with every `opencode` on PATH (tools/work/tests/test_machine_check.py); the pacer holds an equal copy."""
+        found = sorted(p.relative_to(SKILL).as_posix() for p in SKILL.rglob("*.py") if "tests" not in p.parts
+                       and p.name not in RUNS_OWN and RUNS_OPENCODE.search(p.read_text(encoding="utf-8")))
+        self.assertEqual(found, [], "find `opencode` with oc_cli.which()")
+        self.assertEqual(sorted(p.relative_to(SKILL).as_posix() for p in SKILL.rglob("*.py") if "tests" not in p.parts
+                                and re.search(r"\boc_cli\.(which|mismatch)\(", p.read_text(encoding="utf-8"))), CALLERS)
+        self.assertEqual(PACER_CLI.read_bytes(), OC_CLI.read_bytes(), "the pacer's copy of oc_cli.py")
 
     def test_one_minimum_in_jobs_install_and_the_readme(self):
         """Read as text (a deployed jobs.py cannot import the skill's scripts): one number per file, the same in all."""

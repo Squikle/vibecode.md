@@ -41,6 +41,8 @@ import urllib.error
 import urllib.request
 
 HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))  # `python3 -I` leaves it off
+import oc_cli  # noqa: E402  (a copy of the project tools' own, test_opencode_min)
 # state, logs, samples, toggles: a per-user data dir, never next to this file (the installed copy lives in the
 # opencode config dir, which gets synced). $PACER_DATA overrides; default ~/.local/share/pacer (Windows + macOS).
 DATA = pathlib.Path(os.environ.get("PACER_DATA") or pathlib.Path.home() / ".local" / "share" / "pacer")
@@ -238,7 +240,7 @@ def fmt(u, d, now):
 
 
 def opencode():
-    return shutil.which("opencode") or "opencode"
+    return oc_cli.which() or "opencode"  # refused when of another major line than the server
 
 
 def sessions(directory):
