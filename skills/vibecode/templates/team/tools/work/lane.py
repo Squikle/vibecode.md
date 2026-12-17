@@ -5,7 +5,8 @@
     python3 -I tools/work/lane.py remove <lane> [--link web/node_modules --link api/.venv]
 
 `new`: a worktree at `<repo>-wt/<lane>` beside the main tree, on a new branch from `--from`; each `--link` folder of
-the main tree linked into it (a junction on Windows, a symlink elsewhere); one line names the lane.
+the main tree linked into it (a junction on Windows, a symlink elsewhere); one line names the lane. A `--link` that is
+no folder of the main tree: exit 2 and nothing made (a lane tree without its dependency folder ran no test, unseen).
 `remove`: unlinks each `--link` first, then `git worktree remove` (no `--force`: git refuses rather than delete through
 a link or lose a change). A real folder where a link should be: exit 1, nothing removed."""
 import sys
@@ -49,14 +50,15 @@ def link(src: Path, dst: Path) -> None:
 
 
 def new(root: Path, wt: Path, a: argparse.Namespace) -> int:
+    missing = [str(root / rel) for rel in a.link if not (root / rel).is_dir()]
+    if missing:  # checked before the tree: a lane that lacks one runs no test and nobody sees it
+        print(f"lane.py: no {', '.join(missing)} to link, so no lane made: install it in the main tree, or pass a"
+              " dependency folder that exists there", file=sys.stderr)
+        return 2
     if subprocess.run(["git", "-C", str(root), "worktree", "add", str(wt), "-b", a.branch, a.base]).returncode:
         return 1
     for rel in a.link:
-        src, dst = root / rel, wt / rel
-        if not src.is_dir():
-            print(f"lane.py: no {src} to link, skipped: pass a dependency folder that exists in the main tree", file=sys.stderr)
-            continue
-        link(src, dst)
+        link(root / rel, wt / rel)
     print(f"lane {a.name} at {wt} on {a.branch} (from {a.base})")
     return 0
 

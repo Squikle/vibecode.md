@@ -6,7 +6,11 @@ checked out:
 - a `WATCH[<key>]`: the key in main's code (`CODE`);
 - a batch id after inbox, row, lane or batch: a `Merge <id>` commit subject, or the id in main's code (a tool names
   its batch);
-- a path: a tracked file;
+- a path: a tracked file; `<file>:<line>[-<line>]` (a bare name: the one file of that name; `:216` after a path:
+  that path again): also each line in the file, never `built` by itself (it says where the check goes);
+- a phrase, the backticked word right after a path (`<file:line>` `<phrase>` or `<file:line>` (`<phrase>`)): it
+  stands within `NEAR` lines of the line (of a range: of its two ends; a path with no line: anywhere in the file),
+  never `built` by itself either (an owed guard's phrase may name the code its check goes beside);
 - a `commit <sha>` (a coordinator's own commit added the guard, a line in a brief): the sha in `REF`'s
   history, and each `'phrase'` of the guard in one of its paths at `REF`.
 `missing`: one of those not there; `built`: a verb, key or batch found and none missing; `unclear`: only paths that
@@ -37,6 +41,10 @@ HERE = Path(__file__).resolve().parent
 LESSONS = "coordinator-now.md"
 REGISTER = Path("docs") / "LESSONS.md"  # the project's lessons (lessons.py): `## L<n>.` blocks, each named `L<n>`
 TICK = re.compile(r"`([^`\n]+)`")
+AT = re.compile(r"^(.*?):(\d+)(?:-(\d+))?$")  # `<file>:<line>[-<line>]`; the range's end must be in the file
+NEAR = 20  # lines either side of a path's line its phrase stands in (a phrase in another function is no guard)
+BETWEEN = re.compile(r"\s*\(?")  # a path, then its phrase
+NEAR_NAME = re.compile(r"^'(.*)' at (.*)$", re.S)
 VERB = re.compile(r"^(?:python\S*(?: -\S+)* )?(?:tools/work/)?flow(?:\.py)? ([a-z][a-z-]*)\b")
 KEY = re.compile(r"^WATCH\[([a-z0-9-]+)\]")
 SHA = re.compile(r"^[0-9a-f]{7,40}$")
@@ -85,11 +93,18 @@ def git(repo: Path, *args: str) -> str:
 
 
 def names(text: str) -> list[tuple[str, str]]:
-    """The names a guard's text brings in, in its order; a tool or a function it only edits is none."""
-    out = []
+    """The names a guard's text brings in, in its order; a tool or a function it only edits is none. A backticked
+    word right after a path is that path's phrase (`near`)."""
+    out, last, after = [], None, None
     for m in TICK.finditer(text):
-        tok = re.sub(r":\d+(?:-\d+)?$", "", m[1].strip())
-        if v := VERB.match(tok):
+        whole = m[1].strip()
+        at = AT.match(whole)
+        tok = at[1] if at else whole
+        near, after = after, None
+        if at and not tok and last:  # `:216` after `a.py:27`
+            out.append(("line", f"{last}{whole}"))
+            after = (m.end(), f"{last}{whole}")
+        elif v := VERB.match(tok):
             out.append(("verb", v[1]))
         elif SHA.match(tok) and COMMIT.search(text[:m.start()]):
             out.append(("commit", tok))
@@ -98,7 +113,11 @@ def names(text: str) -> list[tuple[str, str]]:
         elif BATCH.match(tok) and AFTER.search(text[:m.start()]):
             out.append(("batch", tok))
         elif FILE.match(tok) and not tok.startswith((".", "~", "origin/")):  # `.work`, untracked, a remote ref
-            out.append(("file", tok))
+            last = tok
+            out.append(("line", whole) if at else ("file", tok))
+            after = (m.end(), whole)
+        elif near and BETWEEN.fullmatch(text[near[0]:m.start()]):
+            out.append(("near", f"'{whole}' at {near[1]}"))
     if any(kind == "commit" for kind, _ in out):
         out += [("phrase", p[1]) for p in PHRASE.finditer(text)]
     return out
@@ -127,6 +146,11 @@ def judge(guards: list[Guard], repo: Path) -> list[Guard]:
                .splitlines()) if words else set()
     cites = set(re.findall(r"L?\d+", git(repo, "grep", "-o", "-h", "-i", "-E", CITED, REF, "--", *CODE)))
 
+    def where(path: str) -> str | None:  # a tracked file, or the one file whose path ends so
+        same = [f for f in files if f.endswith("/" + path)]
+        return path if path in files else same[0] if len(same) == 1 else None
+    counts = line_counts(repo, {where(AT.match(n)[1]) for g in guards for k, n in g.names if k == "line"} - {None})
+
     def there(kind: str, name: str, g: Guard) -> bool:
         if kind == "verb":
             return name in verbs
@@ -137,6 +161,16 @@ def judge(guards: list[Guard], repo: Path) -> list[Guard]:
             return any(name in git(repo, "show", f"{REF}:{f}") for k, f in g.names if k == "file")
         if kind == "file":
             return name in files or name in bases or any(f.startswith(name.rstrip("/") + "/") for f in files)
+        if kind == "line":
+            at = AT.match(name)
+            return 1 <= int(at[2]) <= int(at[3] or at[2]) <= counts.get(where(at[1]), 0)
+        if kind == "near":
+            phrase, path = NEAR_NAME.match(name).groups()
+            at = AT.match(path)
+            found = where(at[1] if at else path)
+            body = git(repo, "show", f"{REF}:{found}").splitlines() if found else []
+            lo, hi = (max(0, int(at[2]) - 1 - NEAR), int(at[3] or at[2]) + NEAR) if at else (0, len(body))
+            return any(phrase in line for line in body[lo:hi])
         merged = kind == "batch" and re.search(rf"^Merge (?:branch ')?{re.escape(name)}\b", subjects, re.M)
         return bool(merged) or name in hits
 
@@ -145,10 +179,29 @@ def judge(guards: list[Guard], repo: Path) -> list[Guard]:
         g.names = [f"{shown(kind, name)} {'found' if ok else 'missing'}"
                    for (kind, name), (_, ok) in zip(g.names, seen)]
         g.status = "missing" if any(not ok for _, ok in seen) else \
-            "built" if any(ok and kind != "file" for kind, ok in seen) else "unclear"
+            "built" if any(ok and kind not in ("file", "line", "near") for kind, ok in seen) else "unclear"
         if g.status == "unclear" and g.lesson in cites:
             g.status, g.names = "built", [*g.names, f"lesson {g.lesson}'s guard found"]
     return guards
+
+
+def line_counts(repo: Path, paths: set[str]) -> dict[str, int]:
+    """Each file's line count at `REF`, by one `git cat-file --batch` (a missing one is left out)."""
+    paths, got, i = sorted(paths), {}, 0
+    try:
+        out = subprocess.run(["git", "-C", str(repo), "cat-file", "--batch"], capture_output=True, timeout=GIT_S,
+                             input="".join(f"{REF}:{p}\n" for p in paths).encode("utf-8")).stdout if paths else b""
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    for p in paths:
+        j = out.find(b"\n", i)
+        if j < 0:
+            break
+        head, i = out[i:j].split(), j + 1
+        if len(head) == 3 and head[1] == b"blob":
+            body, i = out[i:i + int(head[2])], i + int(head[2]) + 1
+            got[p] = body.count(b"\n") + (1 if body and not body.endswith(b"\n") else 0)
+    return got
 
 
 def shown(kind: str, name: str) -> str:

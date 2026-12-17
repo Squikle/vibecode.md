@@ -148,5 +148,23 @@ class Build(Tmp):
         self.assertEqual((code, out["reload"], cli.calls), (0, "closed", []))
 
 
+class Check(Tmp):
+    def test_check_from_a_worktree_reads_the_main_tree_s_vault(self):
+        """A lane's worktree has no vault of its own: `check` with no `--vault` asks about the main tree's."""
+        import os, subprocess
+        main, wt = self.v / "main", self.v / "main-wt" / "lane"
+        env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
+               "GIT_COMMITTER_EMAIL": "t@t"}
+        main.mkdir()
+        for cmd in (["init", "-q"], ["commit", "-q", "--allow-empty", "-m", "start"], ["worktree", "add", "-q", str(wt)]):
+            subprocess.run(["git", "-C", str(main), *cmd], check=True, capture_output=True, timeout=60, env=env)
+        asked = []
+        with mock.patch.object(app, "HERE", wt / "tools" / "vault"), redirect_stdout(io.StringIO()), \
+                mock.patch.object(app, "open_here", lambda v: asked.append(v) or False), \
+                mock.patch.object(app, "cli", lambda: None):
+            self.assertEqual(app.main(["check"]), 0)
+        self.assertEqual([Path(v).resolve() for v in asked], [(main / ".work" / "vault").resolve()])
+
+
 if __name__ == "__main__":
     unittest.main()

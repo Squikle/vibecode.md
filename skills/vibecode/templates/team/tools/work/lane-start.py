@@ -10,7 +10,8 @@ that starts `**ROWS:**` or `**PLANNED:**`; prose and tables that name it do not 
 `START`, exit 0. Its `**ROWS:**` line alone: `WAIT: pass <name> has no PLANNED`, exit 1. No pass lists it:
 `START: no pass lists <id>`, exit 0 (a row groomed before the two lines, or built from the owner's direct word). The
 product lead writes both lines (`docs/workflow/product.md`, steps 5 and 7). A `--plan` that is not a folder: exit 2
-with the fix.
+with the fix. On a START the tree comes from `lane.py new <lane> <id> --link <dependency folder>`, which makes nothing
+when a `--link` is missing from the main tree (a tree without it runs no test, unseen).
 """
 import sys
 if sys.version_info < (3, 10):
