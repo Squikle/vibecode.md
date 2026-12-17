@@ -1,5 +1,6 @@
 """An existing project's gate at deploy: the set-up's commands fill `tools/ci/ci.json`, and the first row fits."""
 import json
+import re
 import shutil
 import sys
 import tempfile
@@ -65,7 +66,9 @@ class ExistingGate(unittest.TestCase):
                 rc, out = run(DEPLOY, tmp / "p", tmp / "a.json")
                 self.assertEqual(rc, 0, out)
                 self.assertEqual(seen(tmp / "p")[2], ["`gate`" if existing else "`bootstrap`"])
-                self.assertFalse(seen(tmp / "p")[-1], "a {{...}} left: these answers name no DATE")
+                left = [f"{f.relative_to(tmp / 'p')}: {m}" for f in (tmp / "p").rglob("*.md")  # these answers lack them
+                        for m in re.findall(r"\{\{(?:DATE|IDEA|OWNER)\}\}", f.read_text(encoding="utf-8"))]
+                self.assertEqual(left, [])
 
     def test_two_upgrades_leave_the_gate_commands_as_answered(self):
         """The record keeps the raw answers: an escaped one would be escaped again at each upgrade."""

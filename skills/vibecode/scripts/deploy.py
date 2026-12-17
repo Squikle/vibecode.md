@@ -244,8 +244,10 @@ if card:  # growing a lite card: its project and idea, never asked twice
 # An existing project (the set-up's `EXISTING`; no answer: kit_upgrade.looks_existing, before the deploy) gets no
 # `bootstrap` row; its gate commands are `GATE_TYPES` and `GATE_UNIT` (kit_upgrade.answers_of), kept in the record.
 a.setdefault("EXISTING", kit_upgrade.looks_existing(target))
-# No answer left `{{DATE}}` and `{{IDEA}}` in ROADMAP and VISION (kit-trial-fixes-2 4.2); the record keeps these.
+# No answer left `{{DATE}}`, `{{IDEA}}` and `{{OWNER}}` in ROADMAP, VISION and AGENTS (kit-trial-fixes-2 4.2); the
+# record keeps these.
 a.setdefault("DATE", datetime.date.today().isoformat())
+a.setdefault("OWNER", "The owner")
 a.setdefault("IDEA", "(none given at the set-up)")
 scale = a.get("SCALE", "team")
 a["VAULT"] = vault  # the record keeps it: the project's switch for the optional vault (setups.json `classes`)
