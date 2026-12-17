@@ -367,6 +367,12 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### Changed or broken
 
+- **A busy integrator quiets a READY TO MERGE for an hour, not for good:** `idle_watch.py`'s `idle-integrator-<batch>`
+  line waits `INTEGRATOR_MIN` (60 min) while an `integrator` child runs, then fires, ending in the verdict's
+  `(head=<sha>)`; before, a stuck queue hid it for as long as the integrator lived.
+- **One round-suffix rule:** `news_pins.ROUND_EXT` (`-r<n>`, `-rev`, `-rev<n>`) is read by `news_pins.merged_ids`
+  and `ready.in_main`'s merge-subject grep, so a `Merge <batch>-r2:` or `<batch>-rev2:` merge counts as
+  `<batch>`'s in both (`in_main` knew neither).
 - **`nested-rules.js` follows a linked folder:** a path through a link (macOS's `/var`, which is `/private/var`;
   a junction) never matched the real path git writes for a worktree, so no nested rules came and no
   error was said; paths are compared with their links resolved (`test_nested_rules.py` runs through one).
