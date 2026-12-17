@@ -15,7 +15,7 @@ PLUGIN = WORK.parents[1] / ".opencode" / "plugins" / "git-guard.js"
 if not PLUGIN.is_file():  # the kit keeps it un-dotted
     PLUGIN = WORK.parents[1] / "dot-opencode" / "plugins" / "git-guard.js"
 NODE = shutil.which("node")
-R, P = "refuse", "pass"
+R, P, U = "refuse", "pass", "unread"
 
 CASES = [  # (command, coordinator, reviewer)
     # review #1: the coordinator's discards
@@ -194,6 +194,16 @@ class GitGuard(unittest.TestCase):
             ("git merge lane", R, R, P), ('git merge --no-ff lane -m "Merge lane"', R, R, P), ("git pull", R, R, P),
             ("git merge --ff lane", R, R, P), ("git merge --ff-only lane", P, P, P), ("git merge --abort", P, P, P),
             ("git pull --ff-only", P, P, P),
+            # review round 3: the last fast-forward option wins; a tree named by `--git-dir`, `GIT_DIR`, two `-C`
+            # or a `cd` inside `{ }` (U: refused as not read)
+            ("git merge --ff-only --no-ff lane", R, R, P), ("git merge --no-ff --ff-only lane", P, P, P),
+            (f'git --git-dir="{repo}/.git" --work-tree="{repo}" commit -am x', U, U, U),
+            (f'$env:GIT_DIR = "{repo}/.git"; git commit -am x', U, U, U),
+            (f'GIT_DIR="{repo}/.git" GIT_WORK_TREE="{repo}" git commit -am x', U, U, U),
+            (f'git -C "{lane}" -C . commit -am x', P, P, P), ("git -C docs -C .. commit -am x", R, R, R),
+            (f'if (1) {{ cd "{lane}" }}; git commit -am x', U, U, U),
+            (f'try {{ cd "{lane}"; git commit -am x }} finally {{ }}', U, U, U),
+            ('git commit -am "GIT_DIR is read now"', R, R, R),
         ]
         staged = [("git commit -m x", R, R, R), ("git commit --message docs/x.md", R, R, R),
                   ('git add docs/MERGES.md; git commit -m "Merge log: b1."', R, R, R)]
@@ -204,9 +214,11 @@ class GitGuard(unittest.TestCase):
             for k, (command, *want) in enumerate(cases):
                 for a, w, got in zip(whom, want, said[3 * k:3 * k + 3]):
                     with self.subTest(state=state, agent=a, command=command):
-                        self.assertTrue(got.startswith("refuse main-guard: ") if w == R else got == "pass", got)
+                        self.assertTrue(got.startswith("refuse main-guard: ") if w in (R, U) else got == "pass", got)
                         self.assertNotIn("switch -c", got)  # advice that would move a shared main tree off `main`
-                        if w == R and "$p" not in command:
+                        if w == U or "$p" in command:
+                            self.assertIn("cannot read", got)
+                        elif w == R:
                             self.assertIn("is on `main`", got)  # the tree it judged
         # a commit that ends a merge (`MERGE_HEAD`), and one on a branch, pass
         (repo / ".git" / "MERGE_HEAD").write_text(git("rev-parse", "HEAD").stdout.decode(), encoding="utf-8")
