@@ -3,11 +3,11 @@
 One call per sha: it runs what the diff needs on a clean checkout of that sha, reruns each red alone, and prints **one
 status line**. Stdlib Python only; Windows, macOS and Linux. The project's stack lives in `ci.json`, not in the code.
 
-`gate.py` is the command; its code sits in 11 files beside it, each importing only those before it: `gate_core.py`
+`gate.py` is the command; its code sits in 12 files beside it, each importing only those before it: `gate_core.py`
 (config, `run`, `git`, pid liveness), `gate_slots.py` (slots, the gate line, precheck), `gate_hold.py` (the ship
 gate's hold), `gate_part.py` (one part, its JUnit), `gate_base.py` (the base check), `gate_reds.py` (reruns, the cap, the verdict), `gate_line.py` (the run loop), `gate_history.py` (the history
 log, fail-first order), `gate_pick.py` (the test pick), `gate_cache.py` (part reuse, the carry), `gate_ship.py`
-(`take`, `wait`, `ship`). Copy or upgrade them together with `lock.py`.
+(`take`, `wait`, `status`, `ship`), `gate_cancel.py` (`cancel`). Copy or upgrade them together with `lock.py`.
 
 ## How it is called
 
@@ -16,6 +16,7 @@ python3 tools/ci/gate.py plan <sha>              # what would run, and why (no r
 python3 tools/ci/gate.py run <sha>               # the gate (foreground, one call, long timeout)
 python3 tools/ci/gate.py status <sha>            # the last run's line again, the gate slots, the line
 python3 tools/ci/gate.py wait <sha> [--only]     # silent while its gate lives, then its lines (<= 15) and exit
+python3 tools/ci/gate.py cancel <sha>           # its live gate's tree killed, its own slots, tickets and locks freed
 python3 tools/ci/gate.py ship <sha> --batch <id> --what "<what>" [--try "<try>"] [--dry-run]
 python3 tools/ci/gate.py run --only unit tests/test_x.py   # a lane's quiet run: <= 15 lines, never shippable
 python3 tools/ci/gate.py run <sha> --stack 2     # each locked part on the 2nd lock of its `lock` list
@@ -174,6 +175,11 @@ python3 tools/ci/gate.py hosts                   # each other machine reached, o
   silent while the gate lives, then its lines (at most 15) and its exit. Without `--only` it takes the later of the
   full and the `--only` run. A result older than the call starts `no live gate: the result of <HH:MM:SS>, <n> min ago`;
   its gate dead with no result after its mark: `DEAD` naming its folder; neither: `NONE`; both exit 1.
+- **Cancel a live gate** (`gate_cancel.py`): `gate.py cancel <sha>` kills each live gate of the sha (whole and
+  `--only`) with its process tree, frees only the holds stamped with its pid (`gate`/`cpu` slots, `ship-gate`, the
+  `hold/` and `line/` tickets, a `.work/*.lock`), writes `<run>/cancelled` (`by`, `at`, `ship`, `pid`) and a line in
+  `.work/ci/cancel.log`, and says one `CANCELLED` line each. `status` and `wait` then say `CANCELLED`, exit 1;
+  `coord-beat.py` too. No gate lives: `status`'s lines, nothing changed. The next `run` of the sha clears the mark.
 - **Flow** (`gate_flow.py`, reads only): `python3 tools/ci/gate_flow.py [--days 7] [--until "2026-12-07 20:40"]`
   prints one row per day, then `all`: gates finished and per hour, the median wait from `run` to its first part (the
   result's `queued_s`), merges on `main`, a narrow (`auto`) gate's median minutes without and with a `heavy` part,

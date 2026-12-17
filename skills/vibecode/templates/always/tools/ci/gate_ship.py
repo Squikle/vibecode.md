@@ -41,6 +41,7 @@ def take(logs: Path, more: str = "") -> bool:
             continue
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(f"pid {os.getpid()}\n" + (f"session {sid}\n" if sid else "") + more)
+        (logs / CANCELLED).unlink(missing_ok=True)  # an older run's `gate.py cancel` (`gate_cancel`)
         return True
     return False
 
@@ -60,6 +61,39 @@ LOOK_S = 5  # `wait`: a look at the run folder this often
 READ_S = 20  # `wait`: a json that does not parse is read again for this long (being written)
 START_S = 60  # `wait`: a gate started beside it marks its folder only after Python's start, the config and
 # `git rev-parse`; until then no mark newer than `wait`'s start answers NONE or DEAD
+
+
+CANCELLED = "cancelled"  # `<run>/cancelled`: `gate.py cancel` killed its gate (`gate_cancel`)
+
+
+def cancelled(folder: Path, path: Path, sha: str) -> str | None:
+    """`gate.py cancel`'s line for a run whose gate it killed (`<run>/cancelled` as new as its json `path`, or no
+    json), else None."""
+    mark, done = folder / CANCELLED, mtime(path)
+    try:
+        text, marked = mark.read_text(encoding="utf-8"), mark.stat().st_mtime
+    except OSError:
+        return None
+    if done is not None and done > marked:
+        return None
+    by = next((x[3:] for x in text.splitlines() if x.startswith("by ")), "?")
+    at = next((x[3:] for x in text.splitlines() if x.startswith("at ")), "")
+    when = time.strftime("%H:%M:%S", time.localtime(float(at))) if at.isdigit() else "?"
+    return f"GATE {sha[:8]} CANCELLED: by {by} at {when} (logs: {folder})"
+
+
+def status(config: dict, sha: str) -> tuple[str, int]:
+    """`gate.py status`: a cancelled run's line (`cancelled`), the last whole run's lines, the gate slots and the
+    line. Exit 0 with a whole run's json and no cancelled run; else 1."""
+    out = core.out_dir(config)
+    gone = [g for n in (sha[:8], sha[:8] + ".only") if (g := cancelled(out / n, out / f"{n}.json", sha))]
+    path, view = out / f"{sha[:8]}.json", gate_slots.gate_view(config)
+    if path.exists() and not cancelled(out / sha[:8], path, sha):
+        shown = gate_reds.show(json.loads(path.read_text(encoding="utf-8")), quiet=False)
+        return "\n".join([*gone, shown, view]), 1 if gone else 0
+    if gone:
+        return "\n".join([*gone, view]), 1
+    return f"GATE {sha[:8]} NONE: no run yet ({path})\n{view}", 1
 
 
 def mtime(path: Path) -> float | None:
@@ -92,7 +126,7 @@ def wait(out: Path, sha: str, only: bool, sleep=time.sleep, clock=time.time) -> 
     """Silent while the run's gate lives (`running`), then its lines (`show`, quiet: at most `QUIET_LINES`) and
     `exit_of` its json: one call instead of a sleep loop and a read of the json. Without `only` the run is the later
     of `<sha8>` and `<sha8>.only` (`later`). A json older than `wait`'s own start gets the first line `no live gate:
-    the result of <HH:MM:SS>, <n> min ago`. Its gate dead with no newer json: one `DEAD` line naming its folder; no
+    the result of <HH:MM:SS>, <n> min ago`. Its gate dead with no newer json: one `DEAD` line naming its folder (`CANCELLED`: `gate.py cancel` killed it); no
     gate and no json: `NONE`; both exit 1, once `wait` has looked for `START_S` with no mark newer than its start.
     A json that does not parse is looked at again, for `READ_S`."""
     name = sha[:8] + ".only" if only else later(out, sha)
@@ -103,6 +137,8 @@ def wait(out: Path, sha: str, only: bool, sleep=time.sleep, clock=time.time) -> 
             continue
         marked, done = mtime(folder / "gate.pid"), mtime(path)
         if done is None or (marked is not None and done < marked):  # no result of the newest mark
+            if gone := cancelled(folder, path, sha):  # `gate.py cancel` killed it (`gate_cancel`)
+                return gone, 1
             if clock() - since < START_S and (marked is None or marked < since):  # a gate starting: not marked yet
                 sleep(LOOK_S)
                 continue
