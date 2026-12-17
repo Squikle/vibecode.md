@@ -93,7 +93,6 @@ ALLOWED = {
     "T/always/tools/vault/vault_now.py": 4,
     "T/always/tools/vault/vault_source.py": 1,
     "T/always/tools/vault/vaultify.py": 1,
-    "T/always/tools/work/cache-ttl.py": 1,
     "T/always/tools/work/digest.py": 14,  # /digest's time windows (`--windows`, the busy days'), the `python -I` path note
     "T/always/tools/work/digest_data.py": 6,  # time windows; the shell words it counts (Select-String), a git format
     "T/always/tools/work/digest_days.py": 4,  # time windows (the busy days, agent-hours split at their edges)
@@ -101,7 +100,7 @@ ALLOWED = {
     "T/always/dot-opencode/commands/digest.md": 1,  # time windows
     "T/always/tools/work/doubt.py": 4,
     "T/always/tools/work/friction.py": 15,
-    "T/always/tools/work/role_data.py": 2,
+    "T/always/tools/work/role_data.py": 1,
     "T/always/tools/work/oc_cli.py": 5,  # opencode's shim names per OS, the process list per OS (ps, Win32_Process)
     "T/always/tools/work/tests/test_machine_check.py": 5,  # a fake home (USERPROFILE), opencode per OS, a C:/ server
     "T/always/tools/work/roles.json": 96,  # +18: the coordinator's cmd, pwsh and powershell denies and -File allows
@@ -123,11 +122,12 @@ ALLOWED = {
     "T/always/tools/work/tests/test_role_registry.py": 51,
     "T/always/tools/work/tests/test_role_telemetry.py": 47,  # sessions' real commands it sorts: pwsh words, C:/ paths
     "T/always/tools/work/tests/test_role_value.py": 5,
-    "T/always/tools/work/tokens-since.py": 2,
+    "T/always/tools/work/tokens-since.py": 1,
     "T/opencode-global/pacer.md": 3,  # +1: the limits panel's quota windows
     "T/opencode-global/plugins/news/index.js": 1,
     "T/opencode-global/plugins/news/tui.js": 1,
     "T/opencode-global/plugins/pacer/index.js": 1,
+    "T/opencode-global/plugins/pacer/oc_cli.py": 5,  # a copy of tools/work/oc_cli.py (test_opencode_min)
     "T/opencode-global/plugins/pacer/pacer.py": 15,  # +7: agy's Windows installer place (LOCALAPPDATA), the quota
     # `windows` of `limits`, its `a.cmd` verb table
     "T/opencode-global/plugins/pacer/tui-core.js": 1,  # a group's quota `windows`

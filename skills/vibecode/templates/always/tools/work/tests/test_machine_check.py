@@ -203,6 +203,9 @@ class OpencodeCli(unittest.TestCase):
                             ({100: (100, "/bin/zsh")}, None),
                             ({100: (90, "C:\\x\\python.exe"), 90: (80, "C:\\x\\OpenCode.exe")}, "C:\\x\\OpenCode.exe")):
             self.assertEqual(oc_cli.server(table, pid=100), want, table)
+        for named, want in (("", None), ("/x/bin/opencode", "/x/bin/opencode")):  # a test's own world
+            with mock.patch.dict(os.environ, {oc_cli.SERVER_ENV: named}):
+                self.assertEqual(oc_cli.server(), want, named)
 
     def test_a_major_mismatch_stops_with_every_opencode_on_path(self):
         for mine, theirs, stops in (("1.18.34", "2.4.5", True), ("2.4.1", "2.4.5", False), ("", "2.4.5", False),

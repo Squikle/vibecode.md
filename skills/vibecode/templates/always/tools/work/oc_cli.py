@@ -6,7 +6,8 @@ the tools find `opencode`: on a major-line mismatch it stops with every `opencod
 The server: the nearest ancestor process whose program is named `opencode*` (not `opencode-pty`, which hosts a
 session's shell). None (a tool run outside a session, a scheduled job) or an unreadable version: nothing to compare,
 so nothing refused. tools/work/machine_check.py prints `lines()`; scripts/tests/test_opencode_min.py holds every
-kit script that runs `opencode` to `which()`.
+kit script that runs `opencode` to `which()`, and the pacer's copy (beside pacer.py, which runs outside any
+project) equal to this file.
 """
 import functools
 import os
@@ -16,6 +17,7 @@ import subprocess
 
 NAMES = ("opencode", "opencode.cmd", "opencode.exe", "opencode.bat") if os.name == "nt" else ("opencode",)
 NOT_SERVER = ("opencode-pty",)  # a session's shell host: the server is above it
+SERVER_ENV = "OC_CLI_SERVER"  # names the server instead ("" for none): a test with its own `opencode` on PATH
 VERSION = re.compile(r"(\d+)\.(\d+)\.(\d+)")
 TIMEOUT = 30  # seconds for a `--version` or the process list
 FIX = ("put the server's version first on PATH (a small wrapper that execs the server's binary), or remove the other"
@@ -77,7 +79,10 @@ def processes() -> dict:
 
 
 def server(table=None, pid=None) -> str | None:
-    """The program of the nearest ancestor of `pid` (this process) named `opencode*` and not NOT_SERVER, or None."""
+    """The program of the nearest ancestor of `pid` (this process) named `opencode*` and not NOT_SERVER, or None;
+    SERVER_ENV's program when it is set."""
+    if table is None and SERVER_ENV in os.environ:
+        return os.environ[SERVER_ENV] or None
     table = processes() if table is None else table
     cur, seen = os.getpid() if pid is None else pid, set()
     while cur in table and cur not in seen:

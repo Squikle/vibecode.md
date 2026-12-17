@@ -34,7 +34,10 @@ if sys.version_info < (3, 10):
     print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
     sys.exit(2)
 
-import argparse, collections, json, os, pathlib, re, shutil, sqlite3, subprocess, sys, time
+import argparse, collections, json, os, pathlib, re, sqlite3, subprocess, sys, time
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # `python3 -I` leaves it off
+import oc_cli  # noqa: E402
 
 # Known traps: (name, line regex, command regex or None, the fix in one line). First match wins.
 TRAPS = [
@@ -251,7 +254,7 @@ def read_export(scan, src):
         p = pathlib.Path(src)
         text = p.read_text(encoding="utf-8-sig") if p.is_file() else ""
     else:
-        exe = shutil.which("opencode") or "opencode"
+        exe = oc_cli.which() or "opencode"  # refused when of another major line than the server
         text = subprocess.run([exe, "session", "export", src], capture_output=True, text=True,
                               encoding="utf-8", errors="replace").stdout
     i = text.find("{")

@@ -19,7 +19,10 @@ if sys.version_info < (3, 10):
     print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
     sys.exit(2)
 
-import collections, json, os, pathlib, re, shutil, sqlite3, subprocess, sys, time
+import collections, json, os, pathlib, re, sqlite3, subprocess, sys, time
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # `python3 -I` leaves it off
+import oc_cli  # noqa: E402
 
 KINDS = [("wait/poll", r"wait-process|start-sleep|get-process|\bsleep \d|\bwait \$"),
          ("e2e", r"playwright|\be2e\b|cypress"), ("tests", r"pytest|vitest|jest|go test|cargo test|unittest"),
@@ -76,7 +79,7 @@ def load(src):
         p = pathlib.Path(src)
         text = p.read_text(encoding="utf-8-sig") if p.is_file() else ""
     else:
-        text = subprocess.run([shutil.which("opencode"), "session", "export", src], capture_output=True, text=True,
+        text = subprocess.run([oc_cli.which(), "session", "export", src], capture_output=True, text=True,
                               encoding="utf-8", errors="replace").stdout
     i = text.find("{")
     return json.loads(text[i:]) if i >= 0 else None
@@ -165,7 +168,7 @@ def main(args):
         return 2
     db = {s: from_db(s) for s in (a.split("=", 1)[1] for a in args if not a.endswith(".json"))}
     ids = [s for s, o in db.items() if not o]
-    if ids and not shutil.which("opencode"):  # it reads a session id with `opencode session export`
+    if ids and not oc_cli.which():  # it reads a session id with `opencode session export`
         print(f"session-audit.py: no `opencode` on PATH to export {ids[0]}: install opencode and put it on PATH, or pass a"
               " saved export (`opencode session export <id> > s.json`, then <name>=s.json)", file=sys.stderr)
         return 2
