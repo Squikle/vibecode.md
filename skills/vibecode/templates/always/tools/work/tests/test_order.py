@@ -129,6 +129,11 @@ class Order(unittest.TestCase):
                 self.assertEqual(rc, 1 if red else 0, out)
                 if red:
                     self.assertIn(f"RED  {red}", out)
+        with self.subTest(word="a tier 3 row on top by the owner's word"):    # the owner's word beats the tiers
+            self.backlog.write_text(BACKLOG.replace("**Tiers:** speed last.\n", tiers), encoding="utf-8")
+            self.assertEqual(self.run_tool("word", "gamma first", "--rows", "gamma", "--top")[0], 0)
+            rc, out = self.run_tool("check")
+            self.assertEqual(rc, 0, out)
 
     def test_refuses_without_writing(self):
         before = self.backlog.read_bytes()

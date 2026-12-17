@@ -362,7 +362,7 @@ def tests_gone(before: dict[str, str], after: dict[str, str], report: str) -> st
 CODE = re.compile(r"\.(py|[cm]?[jt]sx?|go|rs|java|kt|cs|rb|php|swift|c|cc|cpp|h|vue|svelte)$")
 TESTISH = re.compile(r"(^|/)(tests?|__tests__|e2e|spec)/")  # a helper or fixture beside the tests is a test change
 KIT = re.compile(r"^(tools|\.vibecode|\.opencode|\.githooks)/")  # the kit's own tooling, tested in the kit
-NO_TEST = re.compile(r"^#{2,4}\s+No test\s*$\s*\S", re.M)
+NO_TEST = re.compile(r"^#{2,4}\s+No test\s*$\s*[^\s#]", re.M)  # a reason line, not the next heading
 
 
 def untested(files: list[str], report: str) -> str:

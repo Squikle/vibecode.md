@@ -292,6 +292,26 @@ class Dry(unittest.TestCase):
         state = json.loads((root / "trial-state.json").read_text(encoding="utf-8"))
         self.assertEqual((state["stop"], state["asks_merged"]), ("opencode: dry script ended", 0))
 
+    def test_a_merge_of_a_batch_planned_before_the_ask_does_not_end_the_ask(self):
+        """split-2-c: a lane merging a batch planned before the 4th ask moved the owner on as if the ask had merged.
+        Ask 2 here: a pre-planned spec merges (a nudge), then the ask's own spec, planned on main after it (next)."""
+        lane = lambda b, spec: {"files": {f"docs/specs/done/{spec}.md": spec}, "delete": [f"docs/specs/{spec}.md"],  # noqa: E731
+                                "git": [["checkout", "-q", "-b", b], ["add", "-A"], COMMIT + [b], ["checkout", "-q", "main"],
+                                        COMMIT[:4] + ["merge", "-q", "--no-ff", "-m", "Merge " + b, b]]}
+        turns = [{"deploy": {"PROJECT": "split", "SCALE": "solo", "REVIEWERS": "none", "TESTS": "unit", "VAULT": False},
+                  "files": {"docs/specs/old.md": "planned at the first pass"}, "git": GIT, "text": "Working."},
+                 {"files": merges(1), "git": [["add", "-A"], COMMIT + ["b0"]], "text": "Merged the first ask."},
+                 dict(lane("lane-old", "old"), text="Merged old."),
+                 {"files": {"docs/specs/a2.md": "the ask's own"}, "git": [["add", "-A"], COMMIT + ["plan a2"]],
+                  "text": "Planned a2."},
+                 dict(lane("lane-a2", "a2"), text="Merged a2.")]
+        report, calls, root = dry(turns, "", "--no-judge")
+        self.assertEqual([m for _, _, m in calls][1:], ["Go on with it; tell me when it is merged.", ASKS[1],
+                                                        "Go on with it; tell me when it is merged.",
+                                                        "Go on with it; tell me when it is merged.", ASKS[2]])
+        self.assertIn("asks merged: 2/4", report)
+        self.assertEqual(json.loads((root / "trial-state.json").read_text(encoding="utf-8"))["asks_merged"], 2)
+
 
 HEAD = "0b08a092b84a3642cf515211e403c70edef0fb9d"  # the seed's head; a change to the seed changes it here
 
