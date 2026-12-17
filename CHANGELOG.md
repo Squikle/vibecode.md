@@ -245,6 +245,12 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### Changed or broken
 
+- **The rules agree on a pass's gate and on commits to `main`** (kit-rule-contradictions, kit trial 2026-12-17): a
+  product lead skipped the architect's gate and the plan review as "a small task", and a solo builder left its ROADMAP
+  commit on `main` ungated. `AGENTS.md`: "A pass is never a small task"; solo: builders commit to `main` only in
+  `docs/HANDOVER.md` step 7. HANDOVER step 7, `integrator-brief.md` steps 4-5 and `coordinator-more.md` gate and ship
+  `<head>` (the ROADMAP commit; `ship` refuses another sha: `FAIL tree`), not `<merge>`. Pinned by `test_setups.py`
+  `test_the_deployed_rules_agree_on_a_pass_gate_and_main_commits`. A deployed project: merge these lines by hand.
 - **`session-audit.py` with a database it can't open falls back to the export** (kit-outside-check): a relative
   `XDG_DATA_HOME` (no file URI) stopped it with a `ValueError` traceback; it now refuses or exports as with no
   database.

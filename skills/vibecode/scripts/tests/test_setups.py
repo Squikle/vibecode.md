@@ -74,18 +74,49 @@ class Principles(unittest.TestCase):
                 self.assertGreaterEqual(cap(more), cap(rec))
 
 
+def deploy(tmp, name):
+    """Deploy setup `name` into `tmp / name`; deploy.py's run."""
+    (tmp / "a.json").write_text(json.dumps(
+        {"PROJECT": "demo", "SETUP": name, "VAULT": False, "USAGE": "tokens", "M_PRODUCT": "p/top",
+         "M_REVIEW": "p/top", "M_PLANREV": "q/top", "M_INTEG": "p/mid", "M_HELPER": "p/small"}), encoding="utf-8")
+    return subprocess.run([sys.executable, "-I", "-X", "utf8", SKILL / "scripts/deploy.py", tmp / name, tmp / "a.json"],
+                          capture_output=True, text=True, encoding="utf-8", timeout=180)
+
+
+# (scale, deployed file, a line it holds, a line it must not hold): the rules agree with each other (kit trial
+# 2026-12-17: a product lead skipped a pass's gate as "a small task"; a builder left its ROADMAP commit on main ungated)
+RULES = [
+    ("solo", "AGENTS.md", "A pass is never a small task", None),
+    ("team", "AGENTS.md", "A pass is never a small task", "except `docs/HANDOVER.md` step 7"),
+    ("solo", "AGENTS.md", "Builders never commit to `main`, except `docs/HANDOVER.md` step 7", None),
+    ("solo", "docs/HANDOVER.md", "`gate.py run <head>`", "run <merge>"),
+    ("team", "docs/workflow/integrator-brief.md", "gate.py run <head>`", "<merge>`"),
+    ("team", "docs/workflow/coordinator-more.md", "`gate.py run <head>`", "<merge>`"),
+]
+
+
 class EverySetupDeploys(unittest.TestCase):
+    def test_the_deployed_rules_agree_on_a_pass_gate_and_main_commits(self):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        names = {"solo": next(n for n, s in SETUPS.items() if s["scale"] == "solo"),
+                 "team": next(n for n, s in SETUPS.items() if s["scale"] != "solo")}
+        for name in names.values():
+            done = deploy(tmp, name)
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        for scale, rel, holds, never in RULES:
+            with self.subTest(scale=scale, file=rel, holds=holds):
+                text = (tmp / names[scale] / rel).read_text(encoding="utf-8")
+                self.assertIn(holds, text)
+                if never:
+                    self.assertNotIn(never, text)
+
     def test_the_deployed_registry_holds_the_picked_modes_and_caps(self):
         tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
         for name in SETUPS:
             with self.subTest(setup=name):
-                (tmp / "a.json").write_text(json.dumps(
-                    {"PROJECT": "demo", "SETUP": name, "VAULT": False, "USAGE": "tokens", "M_PRODUCT": "p/top",
-                     "M_REVIEW": "p/top", "M_PLANREV": "q/top", "M_INTEG": "p/mid", "M_HELPER": "p/small"}),
-                    encoding="utf-8")
-                done = subprocess.run([sys.executable, "-I", "-X", "utf8", SKILL / "scripts/deploy.py", tmp / name,
-                                       tmp / "a.json"], capture_output=True, text=True, encoding="utf-8", timeout=180)
+                done = deploy(tmp, name)
                 self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
                 reg = json.loads((tmp / name / "tools/work/roles.json").read_text(encoding="utf-8"))["roles"]
                 self.assertEqual({r: v["mode"] for r, v in reg.items()}, modes(name))
