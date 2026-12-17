@@ -28,6 +28,7 @@ USAGE = ('{{"status": "SUCCESS", "command": {{"data": {{"groups": [{{"name": "Ge
          '"5h", "remaining_fraction": {five}}}, {{"window": "weekly", "remaining_fraction": {week}}}]}}]}}}}}}')  # agy 1.5.28
 LANE = {"src.txt": "x\n", ".bt/lane/commit.txt": "Add src.", ".bt/lane/report.md": "# b1\n\ndone"}
 INSIDE = {f"proj-wt/b1/{k}": v for k, v in LANE.items()}
+OWED = "FAIL gate          NO GATE ON HEAD 1: no run\nREADY-CHECK b1 FAIL 1 (0s)"  # no gate of the head yet
 RED_CHECK = "\n".join(["READY-CHECK b1 head=1 base=2 tree=x",  # ready_check.main's rows
                        f"{'PASS':4} {'diff':13} 1 files",
                        f"{'FAIL':4} {'row':13} no Row: line", "     fix: `Row: <n>|none` on line 2",
@@ -214,6 +215,14 @@ class Lane(unittest.TestCase):
         self.assertIn("Do it in at most 40 tool steps.", clis[0])
         self.assertNotIn("handoff", clis[0])
 
+    def test_a_lone_fail_gate_is_owed_to_the_gate_this_launcher_runs(self):
+        """The source project's gemini-gate-owed: the ready-check runs before any gate of the head, so its `FAIL gate`
+        (NO GATE ON HEAD) alone passes; the launcher's gate runs next and decides."""
+        t, wt = self.trees()
+        code, line, seen = self.lane(t, wt, INSIDE, ready=(1, OWED, None))
+        self.assertEqual((code, line.split(" base=")[0]), (0, "READY FOR REVIEW b1"))
+        self.assertTrue(any(str(a[4]).endswith("gate.py") for a in seen if len(a) > 4))
+
     def test_a_path_another_committer_touched_counts_while_it_stays_changed(self):
         """The source project's gemini-sandbox review 2, finding 1: a lane's write after another session's commit of the same path."""
         notes, before = [], {"T": ("h1", {"a.md": (" M", 1), "b.md": (" M", 1)})}
@@ -248,6 +257,12 @@ class Lane(unittest.TestCase):
             ("during the gate", INSIDE, 0, None, None, stray, "LANE FAILED b1 wrote outside: gate: {t}/proj stray.txt"),
             ("ready-check FAIL", INSIDE, 0, None, None, None, "LANE FAILED b1 ready-check exit=1: FAIL row, tests "
              "(ready-1.log) soft-denied=0", (1, RED_CHECK, None)),
+            ("gate owed, then red", INSIDE, 1, None, None, None, "LANE FAILED b1 gate: GATE x RED", (1, OWED, None)),
+            ("ready-check FAIL gate and from", INSIDE, 0, None, None, None, "LANE FAILED b1 ready-check exit=1: FAIL "
+             "gate, from (ready-1.log)", (1, "FAIL gate  NO GATE ON HEAD 1\nFAIL from  no From: line\nREADY-CHECK b1 "
+                                         "FAIL 2 (0s)", None)),
+            ("ready-check exit 2", INSIDE, 0, None, None, None, "LANE FAILED b1 ready-check exit=2: FAIL gate (ready-1.log)",
+             (2, OWED, None)),
             ("during the ready-check", INSIDE, 0, None, None, None,
              "LANE FAILED b1 wrote outside: ready-check: {t}/proj stray.txt", (0, "READY-CHECK b1 PASS", stray)),
         ]:
@@ -262,7 +277,7 @@ class Lane(unittest.TestCase):
                 self.assertEqual(code, 1)
                 self.assertIn(want.format(t=t).replace("\\", "/"), line.replace("\\", "/"))
                 gated = any(str(a[4]).endswith("gate.py") for a in seen if len(a) > 4)
-                self.assertEqual(gated, name in ("red gate", "during the gate"))
+                self.assertEqual(gated, name in ("red gate", "during the gate", "gate owed, then red"))
                 committed = sh(wt, "rev-parse", "HEAD") != start
                 self.assertEqual(committed, gated or name.startswith(("ready-check", "during the ready")))
                 self.assertTrue(self.report(t).rstrip().endswith(line))

@@ -1,5 +1,5 @@
-"""Who may run now (`gate.py`): the CPU and software slots, the gate slots and their line, stop-older, the
-precheck, the busy check and a sha's exported tree."""
+"""Who may run now (`gate.py`): the CPU and software slots, stop-older, the precheck, the busy check and a sha's
+exported tree. The gate slots and their line: `gate_queue.py`."""
 import sys
 if sys.version_info < (3, 10):
     print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
@@ -89,114 +89,6 @@ class Slot:
         if self.path and hold_text(self.path) == self.mine:
             lock.drop(self.path)
         self.path = None
-
-
-# ---------------------------------------------------------------- gate slots and the gate line
-# A whole gate (not `--only`) with a part that loads this machine (`loads`) runs in one of `gate_slots` (2) slots,
-# `.work/ci/gate/slot<k>`, from its first part to its end. Why (the source project, 713 gates, UNVERIFIED): a whole
-# gate took a median 31 min alone, 36 beside 1 other gate, 54 beside 2: 3 at once end no more gates an hour than 2,
-# with more load reds. With `--queue` a gate waits in the first-come line `.work/ci/line/` (a ticket named by its
-# start; a dead gate's ticket dropped), says its place when it changes, at most `gate_wait_minutes` (300); without
-# it, all slots taken is `HELD`, exit 3, nothing run. 0 slots: off.
-
-EXIT_HELD = 3  # `run` held (slots full, no --queue, or the line's limit) or stopped by a newer head
-
-
-class Held(Exception):
-    """Every gate slot taken and no `--queue`, or `gate_wait_minutes` in the line: no part ran."""
-
-
-def needs_slot(plan: dict) -> bool:
-    return plan["mode"] != "only" and any(loads(p) for p in plan["parts"])
-
-
-class Line:
-    """This gate's ticket in the gate line; `ahead` is the live tickets older than it, oldest first."""
-
-    def __init__(self, config: dict, who: str):
-        self.room = core.out_dir(config) / "line"
-        self.path = self.room / f"{time.time_ns():020d}-{os.getpid()}"
-        self.who = who
-
-    def join(self) -> None:
-        self.room.mkdir(parents=True, exist_ok=True)
-        self.path.write_text(f"{self.who} {stamp()}\npid {os.getpid()}", encoding="utf-8")
-
-    def ahead(self) -> list[str]:
-        out = []
-        for p in sorted(self.room.iterdir()):
-            if p.name >= self.path.name:
-                break
-            text = hold_text(p)
-            if core.live(p, text):
-                out.append(since(text))
-            elif text:
-                drop_if(p, text)
-        return out
-
-    def leave(self) -> None:
-        lock.drop(self.path)
-
-
-def touch(path: Path, stop: threading.Event) -> None:
-    """A held gate slot's time renewed: a gate longer than `SLOT_STALE_S` is never taken for dead."""
-    while not stop.wait(TOUCH_S):
-        try:
-            os.utime(path)
-        except OSError:
-            pass
-
-
-@contextmanager
-def gate_turn(config: dict, sha: str, need: bool, queue: bool):
-    """A gate slot held while the block runs (it answers the slot's path), None when not `need`ed or 0 slots. The
-    ticket leaves and the slot is freed (only its own) on every way out."""
-    limit = int(config["gate_slots"])
-    if not need or limit <= 0:
-        yield None
-        return
-    slot, start, told = Slot(config, "gate", limit, f"gate-{sha[:8]}", "gate"), time.monotonic(), None
-    line, stop = Line(config, slot.who), threading.Event()
-    slot.room.mkdir(parents=True, exist_ok=True)
-    line.join()
-    try:
-        while True:
-            others, before = slot.holders(), line.ahead()
-            if len(before) < limit - len(others) and slot.try_take():
-                break
-            held = f"{len(others)} of {limit} gate slots taken" + (f" ({', '.join(others)})" if others else "")
-            if not queue:
-                raise Held(f"{held}; run again after them, or with --queue to wait in the line")
-            waited = (time.monotonic() - start) / 60
-            if waited >= float(config["gate_wait_minutes"]):
-                raise Held(f"{waited:.0f} min in the gate line, {held}")
-            if (now := f"queued: place {len(before) + 1} in the gate line, {held}") != told:
-                say(now)
-                told = now
-            check_stop()
-            time.sleep(lock.WAIT_S)
-        if told:
-            say(f"gate slot taken after {(time.monotonic() - start) / 60:.1f} min")
-        threading.Thread(target=touch, args=(slot.path, stop), daemon=True).start()
-        yield slot.path
-    finally:
-        stop.set()
-        line.leave()
-        slot.release()
-
-
-def gate_view(config: dict) -> str:
-    """`status`'s last line: the gate slots' holders and the live tickets in the line, oldest first."""
-    limit = int(config["gate_slots"])
-    if limit <= 0:
-        return "gate slots: off"
-    held = Slot(config, "gate", limit, "", "gate").holders()
-    room, waiting = core.out_dir(config) / "line", []
-    for p in sorted(room.iterdir()) if room.is_dir() else []:
-        if core.live(p, text := hold_text(p)):
-            waiting.append(since(text))
-    return (f"gate slots: {len(held)} of {limit} taken" + (f" ({', '.join(held)})" if held else "")
-            + f"; line: {len(waiting)} waiting" + (f" ({', '.join(waiting)})" if waiting else ""))
 
 
 # ---------------------------------------------------------------- stop-older

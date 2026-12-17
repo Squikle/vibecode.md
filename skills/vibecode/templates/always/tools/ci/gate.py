@@ -8,6 +8,7 @@ names the parts (test kinds), their commands, the paths that trigger each and wh
     python3 tools/ci/gate.py run [sha] --only unit tests/test_x.py   quiet (<= 15 lines), never shippable
     python3 tools/ci/gate.py run [sha] ... --stack 2                 each locked part on its 2nd lock (a `lock` list)
     python3 tools/ci/gate.py run [sha] --queue                       all gate slots taken: wait in the line, not HELD
+    python3 tools/ci/gate.py run [sha] --urgent --why "<reason>"     first in the line after a ship gate, one at a time
     python3 tools/ci/gate.py status [sha]                            the last run's line again, the gate slots, the line
     python3 tools/ci/gate.py wait [sha] [--only]                     silent while its gate lives, then its lines and exit
     python3 tools/ci/gate.py cancel [sha]                            its live gate killed, its holds freed: CANCELLED
@@ -33,6 +34,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # `python3 -I` leaves it off
 import gate_core as core  # noqa: E402
+import gate_queue  # noqa: E402
 import gate_slots  # noqa: E402
 import gate_hold  # noqa: E402
 import gate_reds  # noqa: E402
@@ -164,7 +166,7 @@ def do_run(config: dict, plan: dict, keep: bool, queue: bool = False, name: str 
     if cache.hits:
         reused = (f"{n} ({p['reused']})" for n, p in cache.hits.items())
         say(f"reused: {', '.join(reused)}")
-    with gate_slots.gate_turn(config, sha, gate_slots.needs_slot(plan), queue), \
+    with gate_queue.gate_turn(config, sha, gate_queue.needs_slot(plan), queue, gate_hold.ships(plan, config)), \
             gate_hold.hold(config, plan, queue, skip=cache.hits):
         queued = round(time.monotonic() - started)  # the gate line and the ship gate's hold (`gate_flow.py`)
         todo = [p for p in plan["parts"] if p["name"] not in cache.hits]
@@ -234,6 +236,10 @@ def parser() -> argparse.ArgumentParser:
             p.add_argument("--keep", action="store_true", help="keep the export (.work/ci/src/<sha8>)")
             p.add_argument("--queue", action="store_true", help="all gate slots taken: wait in the gate line "
                                                                  "(gate_wait_minutes), not HELD")
+            p.add_argument("--urgent", action="store_true",
+                           help="first in the gate line after a ship gate, one at a time; needs --why, implies "
+                                "--queue (gate_queue.urgent)")
+            p.add_argument("--why", help="--urgent's reason, in .work/ci/urgent.log")
             p.add_argument("--fresh", action="store_true", help="reuse no part (`gate_cache.py`); what runs is stored")
         else:
             p.add_argument("--json", action="store_true")
@@ -257,6 +263,8 @@ def parser() -> argparse.ArgumentParser:
 
 def main(argv=None) -> int:
     a = parser().parse_args(argv)
+    if getattr(a, "urgent", False) and not (a.why or "").strip():
+        parser().error('--urgent needs --why "<reason>" (logged in .work/ci/urgent.log)')
     config = core.load(a.config)
     if a.cmd == "hosts":
         lines, code = hosts.check(config)
@@ -300,13 +308,14 @@ def main(argv=None) -> int:
         print(printable(gate_slots.refused(logs, sha)))
         return core.EXIT_LIVE
     try:
-        result = do_run(config, plan, a.keep, a.queue, name)
-    except gate_slots.Held as e:
+        with gate_queue.urgent(config, sha, a.why if a.urgent else None):
+            result = do_run(config, plan, a.keep, a.queue or a.urgent, name)
+    except gate_queue.Held as e:
         print(printable(f"GATE {sha[:8]} HELD - {e}; nothing ran"))
-        return gate_slots.EXIT_HELD
+        return gate_queue.EXIT_HELD
     except Stopped as e:  # in the gate line, before any part
         print(printable(f"GATE {sha[:8]} STOPPED - {e}; nothing ran"))
-        return gate_slots.EXIT_HELD
+        return gate_queue.EXIT_HELD
     print(printable(gate_reds.show(result, quiet=plan["mode"] == "only")))
     return gate_ship.exit_of(result)
 

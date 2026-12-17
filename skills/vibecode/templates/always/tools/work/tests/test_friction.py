@@ -97,6 +97,19 @@ class Friction(unittest.TestCase):
         self.assertEqual(len(rows), 1, out)
         return [c.strip() for c in rows[0].strip("|").split("|")]
 
+    def test_a_relative_xdg_data_home_falls_back_to_the_default(self):
+        """relative-xdg-data-home: a relative `XDG_DATA_HOME` is invalid (XDG spec), so the default
+        `~/.local/share`; before, `as_uri()` of the relative db raised."""
+        from unittest import mock
+        for path, db in ((TOOL, lambda m: m.default_db()), (TOOL.with_name("role_data.py"), lambda m: m.default_db()),
+                         (TOOL.with_name("session-audit.py"), lambda m: m.DB)):
+            for value, share in (("rel/share", Path.home() / ".local" / "share"), (str(path.parent), path.parent)):
+                with self.subTest(path=path.name, value=value), mock.patch.dict(os.environ, {"XDG_DATA_HOME": value}):
+                    spec = importlib.util.spec_from_file_location("xdg_" + path.stem.replace("-", "_"), path)
+                    mod = importlib.util.module_from_spec(spec)
+                    spec.loader.exec_module(mod)
+                    self.assertEqual(db(mod), share / "opencode" / "opencode.db")
+
     def test_known_trap_counts_subagents_only(self):
         _, out = self.run_tool()
         self.assertEqual(self.row(out, "rg-missing")[:3], ["3", "3", "PROMOTE NEW"])
