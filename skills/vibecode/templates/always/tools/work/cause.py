@@ -260,7 +260,8 @@ def test_names(text: str) -> Counter:
     return Counter(m.group(1) or m.group(3) or m.group(5) for m in TEST_NAME.finditer(text))
 
 
-TABLE = re.compile(r"\bparametrize\s*\(|^[ \t]*(?:async\s+)?for\b[^\n]*?\bin\s+(?=[\[(]|[A-Za-z_]\w*\s*:)"
+TABLE = re.compile(r"\bparametrize\s*\(|^[ \t]*(?:async\s+)?for\b[^\n]*?\bin\s+"
+                   r"(?=[\[(]|(?:self\.|cls\.)?[A-Za-z_]\w*\s*:)"
                    r"|(?<![.\w])(?:test|it|describe)\.each\s*(?=[\[(`])", re.M)
 OPEN, CLOSE = "([{", ")]}"
 
@@ -303,7 +304,7 @@ def _group(text: str, i: int, py: bool) -> tuple[int, list[str]]:
 
 
 def _named(text: str, name: str, py: bool) -> list[str]:
-    decl = r"^(?:(?:export\s+)?(?:const|let|var)\s+)?"  # a JS table
+    decl = r"^[ \t]*(?:(?:export\s+)?(?:const|let|var)\s+)?"  # a JS table; indented: a class attribute (`self.CASES`)
     m = re.search(rf"{decl}{re.escape(name)}\s*(?::[^=\n]*)?=\s*(?=[\[(])", text, re.M)
     return _group(text, m.end(), py)[1] if m else []
 
@@ -318,8 +319,8 @@ def table_rows(text: str, py: bool) -> int:
             values = args[1].strip() if len(args) > 1 else ""
             n += len(_group(values, 0, py)[1]) if values[:1] in OPEN else len(_named(text, values, py))
         elif word.lstrip().startswith(("for", "async")):
-            if name := re.match(r"[A-Za-z_]\w*", text[at:]):
-                end, rows = at + len(name.group(0)), _named(text, name.group(0), py)
+            if name := re.match(r"(?:self\.|cls\.)?([A-Za-z_]\w*)", text[at:]):
+                end, rows = at + len(name.group(0)), _named(text, name.group(1), py)
             else:
                 end, rows = _group(text, at, py)
             n += len(rows) if "subTest(" in text[end:end + 300] else 0
@@ -348,8 +349,8 @@ def tests_gone(before: dict[str, str], after: dict[str, str], report: str) -> st
             for p, t in before.items()}
     fewer = sum(rows.values()) - sum(table_rows(t, p.endswith(".py")) for p, t in after.items() if p not in before)
     if fewer > 0:
-        lost.update({f"{rows[p]} table case(s) of {p}": 1 for p in rows if rows[p] > 0 and p.rsplit("/", 1)[-1]
-                     not in said})
+        lost.update({f"{rows[p]} table case(s) of {p}": 1 for p in rows if rows[p] > 0 and not re.search(
+            rf"(?<![\w.-]){re.escape(p.rsplit('/', 1)[-1])}(?![\w.-])", said)})  # the name, not `test_s.py.bak`
     if gone := sorted(n for n in lost if not re.search(rf"(?<!\w){re.escape(n)}(?!\w)", said)):
         return (f"TEST GONE: {', '.join(gone[:5])}{' ...' if len(gone) > 5 else ''} (on the merge base, not on the "
                 'branch): a test the project had keeps its name and asserts; a real removal names it under '

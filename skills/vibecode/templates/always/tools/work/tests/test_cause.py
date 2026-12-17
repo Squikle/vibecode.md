@@ -232,6 +232,25 @@ test.each`
   ${3} | ${4}
 `("doubles $a", ({ a, b }) => {})
 '''
+NAMED = '''ROWS = [
+    (1, "x"),
+    (2, "y"),
+]
+
+@pytest.mark.parametrize("a, b", ROWS)
+def test_n(a, b): pass
+'''
+CLS = '''class T(unittest.TestCase):
+    CASES = [
+        ("one", 1),
+        ("two", 2),
+    ]
+
+    def test_c(self):
+        for name, want in self.CASES:
+            with self.subTest(name):
+                pass
+'''
 
 
 class TableCases(unittest.TestCase):
@@ -248,6 +267,11 @@ class TableCases(unittest.TestCase):
         ("web/e.test.js", EACH, EACH.replace(", [5, 6]", ""), "", "1 table case(s) of web/e.test.js"),
         ("web/e.test.js", EACH, EACH.replace(", [2, 3]", ""), "", "1 table case(s) of web/e.test.js"),
         ("web/e.test.js", EACH, EACH.replace("  ${3} | ${4}\n", ""), "", "1 table case(s) of web/e.test.js"),
+        # fixes-5 review: a parametrize NAME (a surviving mutant), a class-attribute table, a longer name in the part
+        ("tests/test_n.py", NAMED, NAMED.replace('    (2, "y"),\n', ""), "", "1 table case(s) of tests/test_n.py"),
+        ("tests/test_c.py", CLS, CLS.replace('        ("two", 2),\n', ""), "", "1 table case(s) of tests/test_c.py"),
+        ("tests/test_s.py", SUB, SUB.replace('    ("two", 2),\n', ""), "## Removed tests\n\n- `test_s.py.bak`: "
+         "old\n", "1 table case(s) of tests/test_s.py"),
     ]
 
     def test_a_case_dropped_from_a_table_is_gone(self):
@@ -258,9 +282,11 @@ class TableCases(unittest.TestCase):
 
     def test_a_case_moved_to_another_file_is_no_loss(self):
         moved = '@pytest.mark.parametrize("a, b", [(3, "w")])\ndef test_q(a, b): pass\n'
-        self.assertEqual(cause.tests_gone({"tests/test_p.py": PARAM, "tests/test_q.py": ""},
-                                          {"tests/test_p.py": PARAM.replace('    (3, "w"),\n', ""),
-                                           "tests/test_q.py": moved}, ""), "")
+        for before in ({"tests/test_q.py": ""}, {}):  # a file the base lacks: the branch adds it (a surviving mutant)
+            with self.subTest(before=before):
+                self.assertEqual(cause.tests_gone({"tests/test_p.py": PARAM, **before},
+                                                  {"tests/test_p.py": PARAM.replace('    (3, "w"),\n', ""),
+                                                   "tests/test_q.py": moved}, ""), "")
 
 
 if __name__ == "__main__":
