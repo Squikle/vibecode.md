@@ -277,6 +277,28 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   that runs before the merge; `merge_gate.check(git, ci, sha, main="HEAD")` reads the gate chain and base against the
   `main` ref it is given. `lane-mistakes.md`: the report's `READY` line is written once `flow.py ready-check <id>`
   passes, never a placeholder.
+- **What on the machine steers a role session is named** (kit-lessons-at-decision, part 2): measured on one
+  machine, a rules file every session loads (the global `AGENTS.md`, and an `instructions` file of the global config)
+  claimed precedence over every other rules file, banned subagents and asked for memory first, and a global agent
+  named like a project's role merged into it. `tools/work/machine_check.py check` (it only reads) names each such
+  rules file, a same-named global agent and what it adds, a role model whose compaction point is unknown or past
+  ~250k (with a `limit.input` that compacts at its retire), and PATH's `opencode` against the session's server, with
+  every `opencode` on PATH. `deploy.py`, `deploy.py status` and `upgrade --apply` run it. Its last line asks the
+  owner: only on their yes `scope --yes <files>` copies each of the owner's rules files beside it, then appends a
+  block under which a role session follows the project and a direct chat keeps every rule; a work tool's file (named
+  by a config the environment injects, in a temp or cache folder, or not writable) is refused, and the block narrows
+  no security, credential or policy rule. `tools/work/tests/test_machine_check.py`.
+- **A PATH `opencode` of another major line is refused** (part 2): measured on one machine, a stale V1 install came
+  first on PATH beside a V2 server, so the tools' `session export`, `session list`, `run` and `api` calls read the
+  same session database through another version. `tools/work/oc_cli.py` `which()` is the one way the tools find
+  `opencode`: on a major mismatch with the session's server (the nearest `opencode*` ancestor process above the
+  shell host) it stops with every `opencode` on PATH and the fix; outside a session nothing is compared.
+  `scripts/tests/test_opencode_min.py` fails on a kit script that runs `opencode` another way; the pacer runs an
+  equal copy beside `pacer.py`.
+- **An upgrade names each fix it lacks** (part 2): `deploy.py status` and the plan print `fix missing (CHANGELOG
+  upgrade step <n>): <issue>: <files>` per fix of steps 33 and 34 (`scripts/kit_fixes.py`), so a coordinator on an
+  older version learns the issue, not only the files behind. `scripts/tests/test_upgrade.py` holds each fix's text to
+  the kit's files and its step to this file.
 
 ### Changed or broken
 
@@ -529,6 +551,26 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 - **The reviewer is told how a scratch worktree goes** (team): `reviewer-brief.md`'s gate part names
   `python3 -I tools/work/lane.py remove <lane>`, never a raw `git worktree remove`, which its agent denies; the
   reviewer's `git_why` in `roles.json` (and so `.opencode/agents/reviewer.md`) says the same.
+- **Each role agent opens with its brief and this project's rules** (part 2): measured, role sessions skipped their
+  brief, followed a machine-wide rules file's precedence claim over the project's `AGENTS.md`, and searched from
+  `/`. `roles.py gen` opens every agent body with `## This role, every turn`: read the brief first (the role's first
+  `briefs` entry that exists), this project's `AGENTS.md` and the brief win over machine-wide rules for role work
+  while security, credential and policy rules still hold, and list or search under the named roots, never `/` (each
+  role's shell denies `find /`). `AGENTS.md`'s shell traps say the same. `test_role_registry.py`.
+- **A role may write its scratch** (part 2): measured, the refused writes of a librarian and a designer were
+  scratch scripts and data, not their `.md` reports. A role with an edit allowlist may now write `.work/*`, and its
+  head names the main tree's `.work/<task>/` for them. `test_role_registry.py`.
+- **The owner-profile fallback loads only when it is needed** (part 2): `owner_profile.py sync` counted the rules'
+  markers in the global `AGENTS.md` alone, so it wrote `.opencode/owner-profile.md` on a machine whose rules sit in
+  an `instructions` file. It now reads each rules file a session loads: the global `AGENTS.md` (else `CLAUDE.md`), the
+  `instructions` of the global `opencode.json` and `opencode.jsonc`, of `OPENCODE_CONFIG` and of
+  `OPENCODE_CONFIG_CONTENT` (`OPENCODE_CONFIG_DIR` moves the folder; comments and trailing commas are read).
+  `test_owner_profile.py`.
+- **An upgrade adds a state file the kit added after the deploy** (part 2): `plan()` skipped every state file, so
+  step 33's `docs/LESSONS.md` never reached an upgraded project. One neither on disk nor in the record is now
+  `ADDED`, then the project's; one the project deleted stays deleted. `test_upgrade.py`.
+- **The snippet's `M_ARCH` limit** (part 2): the architect retires at ~140k like the product lead, so
+  `opencode.snippet.jsonc` gives it the same `limit.input` (214286: it compacts at ~150k).
 
 ### Upgrade a project deployed with v2.3.0
 
