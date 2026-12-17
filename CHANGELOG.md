@@ -9,6 +9,9 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### New
 
+- **A reviewer runs one test file, a browser one too, by `gate.py run <head> --only <file>`**, never the runner by hand
+  (a trial's reviewer was refused `npx playwright test`); a project with no browser tool in `ARCHITECTURE.md` tests
+  wiring by a unit test on a fake view (HANDOVER step 2). Pinned in `test_setups.RULES`.
 - **`deploy.py` writes `docs/log/order.md`** (the head `order.py word` writes) when the project has none, kept when it
   has; with none, no plan review read the order words. Out of the record: its WORD lines grow.
 - **`order.py reserve` and `check` agree on `#`:** `reserve` prints the number as the row's id and says its `#` cell is

@@ -86,6 +86,9 @@ def deploy(tmp, name):
 # (scale, deployed file, a line it holds, a line it must not hold): the rules agree with each other (kit trial
 # 2026-12-17: a product lead skipped a pass's gate as "a small task"; a builder left its ROADMAP commit on main ungated)
 RULES = [
+    # kit-trial-fixes-2 2.4: the reviewer runs a browser file through the gate; no browser tool, a fake view
+    ("team", "docs/workflow/reviewer-brief.md", "gate.py run <head> --only <file>`, never the runner by hand", None),
+    ("solo", "docs/HANDOVER.md", "on a fake view (a plain object for each element", None),
     # kit-trial-fixes-2 groups 2-3: a met ask, a quoted answer, a proposed row, a crash a page reaches
     ("solo", "docs/workflow/coordinator-core.md", '"Built so far" holds: say where', None),
     ("team", "docs/workflow/coordinator-ops.md", "a quoted owner answer: `.work/plan/<pass>/words.md` first", None),
