@@ -64,9 +64,11 @@ class Watch(unittest.TestCase):
         trees = self.work.parent / ".git" / "worktrees"
         for n in range(watch.TREES_MAX):
             (trees / f"t{n}").mkdir(parents=True)
-        got = watch.problems(self.work, None, NOW, ahead=(3, NOW - 7 * 3600))
+        got = watch.problems(self.work, None, NOW, ahead=(3, NOW - 7 * 3600), disk_gb=19.9)
         self.assertEqual([p[6:p.index("]")] for p in got],
-                         ["verdict-0123abcd", "parked-flaky-login", "unshipped", "worktrees"])
+                         ["verdict-0123abcd", "parked-flaky-login", "unshipped", "worktrees", "disk-low"])
+        self.assertIn("19.9 GB free (< 20)", got[-1])
+        self.assertNotIn("disk-low", " ".join(watch.problems(self.work, None, NOW, disk_gb=watch.DISK_GB)))
         self.assertIn("unit 2", got[0])
 
     def test_locks_gate_slots_waits_and_the_vault(self):

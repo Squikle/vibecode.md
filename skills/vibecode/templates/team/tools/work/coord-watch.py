@@ -17,6 +17,7 @@ Problems (each one a lane that sat unseen for hours):
 - parked-<item>: an item set aside in `.work/watch/parked.json` ([{"item", "why", "due": "2026-01-02T09:00"}]) past due
 - unshipped:     main ahead of origin/main, its oldest unpushed first-parent commit UNSHIPPED_MIN old or more
 - worktrees:     over TREES_MAX worktrees
+- disk-low:      the main tree's drive under DISK_GB GB free (a build cache or old worktrees fill it unseen)
 - off-<name>:    a heartbeat stale or missing (`alive.py`): each job of `tools/jobs/jobs.json` this checkout runs,
                  and each system of the optional `tools/work/critical.json`;
                  this watchdog's own beat, `watch/alive/watchdog`, is written after its lines
@@ -51,6 +52,7 @@ import importlib.util
 import json
 import os
 import re
+import shutil
 import subprocess
 import time
 from pathlib import Path
@@ -59,6 +61,7 @@ HERE = Path(__file__).resolve().parent
 QUIET_MIN, OWE_MIN = 70, 30    # a full gate runs in one foreground shell; a lane idle this long owes its line
 UNSHIPPED_MIN = 360            # main unpushed this long
 TREES_MAX = 40                 # merged worktrees pile up: `lane.py remove` the merged clean ones
+DISK_GB = 20                   # the main tree's drive: a full one fails every gate and build at once
 ACK = Path("watch") / "ack.json"
 # each producer's line leads with its count (`tests/test_coord_watch.py::test_no_watch_key_holds_a_count`)
 COUNTED = ("backlog-stale", "guards-owed", "pins-stale")
@@ -202,12 +205,12 @@ def parked_sessions(work: Path) -> set[str]:
 
 
 def problems(work: Path, parent, now: float, kids=None, ahead=None, merged=None, asks=None, again=None,
-             shells=None) -> list[str]:
+             shells=None, disk_gb=None) -> list[str]:
     """The WATCH lines. `kids`: the children's rows (None: unread); `ahead`: main's lead on origin/main (`ahead()`);
     `merged(rev)`: the sha or `refs/heads/<batch>` is in main (`ready.in_main`; None: never); `asks(ids)`: {id: the
     batches whose report those children touched} (`ready.reports`; None: none); `again()`: a wait before a free lock
     is called idle (`lock_watch.watch`; None: none); `shells(ids)`: those idle on a background shell of their own
-    (`ready.shelled`; None: none)."""
+    (`ready.shelled`; None: none); `disk_gb`: GB free on the main tree's drive (None: unknown)."""
     hm = lambda t: time.strftime("%H:%M", time.localtime(t))
     mins = lambda t: int((now - t) // 60)
     stamp = time.strftime("%Y-%m-%dT%H:%M", time.localtime(now))
@@ -261,6 +264,9 @@ def problems(work: Path, parent, now: float, kids=None, ahead=None, merged=None,
     trees = 1 + sum(1 for _ in linked.iterdir()) if linked.is_dir() else 0
     if trees > TREES_MAX:
         probs.append(f"WATCH[worktrees]: {trees} worktrees (> {TREES_MAX}): `lane.py remove` the merged clean ones")
+    if disk_gb is not None and disk_gb < DISK_GB:
+        probs.append(f"WATCH[disk-low]: the main tree's drive has {disk_gb} GB free (< {DISK_GB}): no new gate or "
+                     f"builder until a build cache or merged worktrees (`flow.py prune --yes`) are cleared")
     ready, merged = tool("ready"), merged or (lambda rev: False)
     parked = (parked_sessions(work) if parent else set()) | (shells or (lambda ids: set()))([k[0] for k in kids or []])
     ids = ready.live_ids(kids or [], parked)
@@ -309,7 +315,8 @@ def main(argv: list[str]) -> int:
     merged = lambda rev: ready.in_main(work.parent, rev)  # noqa: E731
     probs = problems(work, parent, now, kids=kids(parent) if parent else [], ahead=ahead(work.parent),
                      merged=merged, asks=lambda sids: ready.reports(db, sids), again=lambda: time.sleep(20),
-                     shells=lambda sids: ready.shelled(db, sids))
+                     shells=lambda sids: ready.shelled(db, sids),
+                     disk_gb=round(shutil.disk_usage(work.parent).free / 1073741824, 1))
     parked = parked_sessions(work) if parent else set()
     probs += quieted(work, now, tool("idle_watch").watch(work, now, parent, db, merged, parked=parked))
     probs += quieted(work, now, tool("python_stub").lines())  # this machine's: not in `problems`

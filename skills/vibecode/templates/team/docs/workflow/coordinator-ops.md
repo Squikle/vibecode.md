@@ -37,6 +37,7 @@ More details behind `coordinator.md`'s pointers, beside `coordinator-more.md`: r
 - **Owed guards before new tooling:** `python3 -I -X utf8 tools/work/guard-debt.py --check` exits 1 when the lessons' debt rose; the next tooling slot builds the top owed guard first. A guard counts once merged, never while its lane runs.
 - **Parking an item:** `.work/watch/parked.json`, `[{"item", "why", "due"}]`; `coord-watch.py` raises `WATCH[parked-<item>]` once it is due.
 - **`WATCH[worktrees]`** (over `TREES_MAX`): `python3 -I -X utf8 tools/work/flow.py prune` sorts them REMOVE / LIST / KEEP and `prune --yes` removes the merged clean ones; a LIST one (dirty or stale) is yours to look at first, never removed blind.
+- **`WATCH[disk-low]`** (the main tree's drive under `DISK_GB`, 20 GB, free): start no gate or builder; clear a build tool's cache and `flow.py prune --yes` the merged worktrees, then let the next watch run clear it.
 
 ## 5. Machines and pace
 
