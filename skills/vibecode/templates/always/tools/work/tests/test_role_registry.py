@@ -24,7 +24,7 @@ import role_data  # noqa: E402
 TOOL = HERE / "roles.py"
 TEMPLATE = ROOT.name == "always" and (ROOT.parent / "team").is_dir()  # the kit's own copy: its groups, unfilled
 RULE = re.compile(r'\{action: ("(?:[^"\\]|\\.)+"), resource: ("(?:[^"\\]|\\.)*"), effect: (\w+)\}')  # JSON strings
-ALLOW_WORDS = ("Remove-Item", "rm", "pwsh", "pwsh.exe", "powershell", "powershell.exe")  # the coordinator's allows
+ALLOW_WORDS = ("Remove-Item", "rm", "pwsh", "pwsh.exe", "powershell", "powershell.exe", "glab", "gh")  # the coordinator's
 PREFIXES = ("", "C:/x/git.exe ")  # an `.exe` command had text before it (2026-11-28), none on 2026-12-01 (`shell_note`)
 RUNS = ("",)  # a read that must run: the command starts with its program (2026-12-01), so no prefix form
 CHAIN = re.compile(r"\|\||&&|[|;]")
@@ -383,7 +383,8 @@ class Rules(unittest.TestCase):
 
     def test_only_the_helper_has_a_shell_allowlist(self):
         """Only the helper refuses every command first; another role's allow reopens a delete its own deny closed (the
-        coordinator: one file under `.work/` or the OS temp folder; a script by `pwsh -File`, its interpreters denied)."""
+        coordinator: one file under `.work/` or the OS temp folder; a script by `pwsh -File`, its interpreters denied;
+        the reads of `glab` and `gh`, `coord_denies.READS`)."""
         for name in FILES:
             rules = [(res, eff) for act, res, eff in rules_of(name) if act == "shell"]
             self.assertEqual(("*", "deny") in rules, name == "helper", name)

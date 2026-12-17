@@ -103,12 +103,17 @@ COORD_DENIES = ("opencode run 'do x'", "opencode --model p/m run x", "git push",
                 "gh issue create --title x", "gh issue comment 7 --body x", "gh issue edit 7",
                 "gh issue close 7", "gh -R o/r issue create --title x",
                 "gh -R o/r issue comment 7 --body x",
+                # kit-sync r2 #2: of `glab` and `gh` only their reads run; a write no list names is refused too
+                "glab mr update 12 --title x", "gh issue reopen 7", "gh pr create --title x", "gh pr merge 3",
+                "glab mr approve 12", "gh api -X POST repos/o/r/issues", "gh api repos/o/r/issues -f title=x",
+                "glab api --method PUT projects/1", "gh -R o/r pr view 3", "gh pr view 3 && gh pr close 3",
                 # its own policy (kit-spawn-guards r2 #4): a shell write to the registry, an agent file, the config
                 "echo x > tools/work/roles.json", "sed -i s/a/b/ tools/work/roles.json", "tee -a tools/work/roles.json",
                 "cp .work/r.json tools/work/roles.json", "mv .work/c.md .opencode/agents/coordinator.md",
                 "python3 -c \"open('opencode.json', 'w')\"")
 COORD_RUNS = ("opencode session list", "git log -3", "glab mr show 12", "glab mr list", "gh issue view 7",
-              "gh issue list", "gh pr view 3")
+              "gh issue list", "gh pr view 3", "glab mr diff 12", "glab ci status", "gh pr diff 3 --name-only",
+              "gh pr status", "gh pr checks 3", "gh run list")
 
 
 class KitCoordinator(unittest.TestCase):

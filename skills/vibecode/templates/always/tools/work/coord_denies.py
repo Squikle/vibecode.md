@@ -2,7 +2,9 @@
 the project's registry, so a deny written there never reaches a project deployed before it. `roles.py gen` puts them
 first among the shell rules of the `coordinator` agent, so every deny after them still wins over a project's allow.
 - No spawn from the shell: `opencode run` has no spawn gate, no role and no log; spawns go through the subagent tool.
-- Nothing outward: a push, a merge request or issue write (`glab`, `gh`). The owner sends it: on their ask for one send
+- Nothing outward: no push, and of `glab` and `gh` only their reads run (`READS`: view, list, diff, status); every
+  other call of either is denied, so a write verb no list names (`glab mr update`, `gh pr create`) is one too, and so
+  is `api` (a glob cannot tell a GET from `-f`, `--input` or `-iXPOST`). The owner sends: on their ask for one send
   the coordinator prints the exact command for them to run.
 - A project's own send clients are denied the same way: `coordinator.agent.outward_deny` in its `roles.json`,
   each a command's first words (`tickets create`, `chat * --confirm`).
@@ -15,8 +17,12 @@ SPAWN = ("opencode run", "opencode * run")  # `opencode --model x run`: an optio
 SPAWN_WHY = ("spawn with the subagent tool only, a role agent with `model` set: a shell `opencode run` passes no spawn "
              "gate and has no role or log (a project's coordinator, 2026-12)")
 PUSH = ("push",)
-OUTWARD = (*(f"glab {at}mr {v}" for v in ("create", "merge", "comment", "note") for at in ("", "* ")),
-           *(f"gh {at}issue {v}" for v in ("create", "comment", "edit", "close") for at in ("", "* ")))
+OUTWARD = ("glab", "gh")  # denied whole, then their READS allowed: a write no list names is denied too
+READS = (*(f"glab {v}" for v in ("mr view", "mr show", "mr list", "mr diff", "issue view", "issue show", "issue list",
+                                 "ci list", "ci status", "repo view", "auth status")),
+         *(f"gh {v}" for v in ("pr view", "pr list", "pr diff", "pr status", "pr checks", "issue view", "issue list",
+                               "issue status", "run view", "run list", "repo view", "auth status", "status")))
+READS_WHY = "of `glab` and `gh` only their reads run (coord_denies.py READS); the owner runs a write"
 OUTWARD_WHY = ("nothing outward without the owner: they run the send; on their ask print the exact command "
                "(`roles.json` `outward_allow`: this project's own sends)")
 
@@ -43,11 +49,12 @@ def last(name, rule):
 
 
 def rules(name, a, git_rules, word_rules):
-    """The shell rules for role `name` (agent `a`): the denies (the kit's, then the project's
-    `outward_deny`), then its `outward_allow` (none: no rule)."""
+    """The shell rules for role `name` (agent `a`): the kit's denies, the reads of `glab` and `gh` (an allow: only at
+    the command's start), the project's `outward_deny`, then its `outward_allow` (none: no rule)."""
     if name != ROLE:
         return []
     out = word_rules([(SPAWN[0], SPAWN_WHY), *SPAWN[1:]])
-    out += git_rules(PUSH, OUTWARD_WHY) + word_rules([*OUTWARD, *a.get("outward_deny", [])])
+    out += git_rules(PUSH, OUTWARD_WHY) + word_rules([(OUTWARD[0], READS_WHY), *OUTWARD[1:]]) + word_rules(READS, "allow")
+    out += word_rules(a.get("outward_deny", []))
     allow = a.get("outward_allow", [])
     return out + (word_rules([(allow[0], "this project's own sends"), *allow[1:]], "allow") if allow else [])

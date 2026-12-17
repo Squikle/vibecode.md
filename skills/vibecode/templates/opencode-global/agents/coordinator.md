@@ -37,70 +37,62 @@ permissions:  # the project coordinator's (tools/work/roles.json `coordinator`),
   - {action: "shell", resource: "git -C * push", effect: deny}
   - {action: "shell", resource: "* git -C * push *", effect: deny}
   - {action: "shell", resource: "* git -C * push", effect: deny}
-  - {action: "shell", resource: "glab mr create *", effect: deny}
-  - {action: "shell", resource: "glab mr create", effect: deny}
-  - {action: "shell", resource: "* glab mr create *", effect: deny}
-  - {action: "shell", resource: "* glab mr create", effect: deny}
-  - {action: "shell", resource: "glab * mr create *", effect: deny}
-  - {action: "shell", resource: "glab * mr create", effect: deny}
-  - {action: "shell", resource: "* glab * mr create *", effect: deny}
-  - {action: "shell", resource: "* glab * mr create", effect: deny}
-  - {action: "shell", resource: "glab mr merge *", effect: deny}
-  - {action: "shell", resource: "glab mr merge", effect: deny}
-  - {action: "shell", resource: "* glab mr merge *", effect: deny}
-  - {action: "shell", resource: "* glab mr merge", effect: deny}
-  - {action: "shell", resource: "glab * mr merge *", effect: deny}
-  - {action: "shell", resource: "glab * mr merge", effect: deny}
-  - {action: "shell", resource: "* glab * mr merge *", effect: deny}
-  - {action: "shell", resource: "* glab * mr merge", effect: deny}
-  - {action: "shell", resource: "glab mr comment *", effect: deny}
-  - {action: "shell", resource: "glab mr comment", effect: deny}
-  - {action: "shell", resource: "* glab mr comment *", effect: deny}
-  - {action: "shell", resource: "* glab mr comment", effect: deny}
-  - {action: "shell", resource: "glab * mr comment *", effect: deny}
-  - {action: "shell", resource: "glab * mr comment", effect: deny}
-  - {action: "shell", resource: "* glab * mr comment *", effect: deny}
-  - {action: "shell", resource: "* glab * mr comment", effect: deny}
-  - {action: "shell", resource: "glab mr note *", effect: deny}
-  - {action: "shell", resource: "glab mr note", effect: deny}
-  - {action: "shell", resource: "* glab mr note *", effect: deny}
-  - {action: "shell", resource: "* glab mr note", effect: deny}
-  - {action: "shell", resource: "glab * mr note *", effect: deny}
-  - {action: "shell", resource: "glab * mr note", effect: deny}
-  - {action: "shell", resource: "* glab * mr note *", effect: deny}
-  - {action: "shell", resource: "* glab * mr note", effect: deny}
-  - {action: "shell", resource: "gh issue create *", effect: deny}
-  - {action: "shell", resource: "gh issue create", effect: deny}
-  - {action: "shell", resource: "* gh issue create *", effect: deny}
-  - {action: "shell", resource: "* gh issue create", effect: deny}
-  - {action: "shell", resource: "gh * issue create *", effect: deny}
-  - {action: "shell", resource: "gh * issue create", effect: deny}
-  - {action: "shell", resource: "* gh * issue create *", effect: deny}
-  - {action: "shell", resource: "* gh * issue create", effect: deny}
-  - {action: "shell", resource: "gh issue comment *", effect: deny}
-  - {action: "shell", resource: "gh issue comment", effect: deny}
-  - {action: "shell", resource: "* gh issue comment *", effect: deny}
-  - {action: "shell", resource: "* gh issue comment", effect: deny}
-  - {action: "shell", resource: "gh * issue comment *", effect: deny}
-  - {action: "shell", resource: "gh * issue comment", effect: deny}
-  - {action: "shell", resource: "* gh * issue comment *", effect: deny}
-  - {action: "shell", resource: "* gh * issue comment", effect: deny}
-  - {action: "shell", resource: "gh issue edit *", effect: deny}
-  - {action: "shell", resource: "gh issue edit", effect: deny}
-  - {action: "shell", resource: "* gh issue edit *", effect: deny}
-  - {action: "shell", resource: "* gh issue edit", effect: deny}
-  - {action: "shell", resource: "gh * issue edit *", effect: deny}
-  - {action: "shell", resource: "gh * issue edit", effect: deny}
-  - {action: "shell", resource: "* gh * issue edit *", effect: deny}
-  - {action: "shell", resource: "* gh * issue edit", effect: deny}
-  - {action: "shell", resource: "gh issue close *", effect: deny}
-  - {action: "shell", resource: "gh issue close", effect: deny}
-  - {action: "shell", resource: "* gh issue close *", effect: deny}
-  - {action: "shell", resource: "* gh issue close", effect: deny}
-  - {action: "shell", resource: "gh * issue close *", effect: deny}
-  - {action: "shell", resource: "gh * issue close", effect: deny}
-  - {action: "shell", resource: "* gh * issue close *", effect: deny}
-  - {action: "shell", resource: "* gh * issue close", effect: deny}
+  - {action: "shell", resource: "glab *", effect: deny}  # of `glab` and `gh` only their reads run (coord_denies.py READS); the owner runs a write
+  - {action: "shell", resource: "glab", effect: deny}
+  - {action: "shell", resource: "* glab *", effect: deny}
+  - {action: "shell", resource: "* glab", effect: deny}
+  - {action: "shell", resource: "gh *", effect: deny}
+  - {action: "shell", resource: "gh", effect: deny}
+  - {action: "shell", resource: "* gh *", effect: deny}
+  - {action: "shell", resource: "* gh", effect: deny}
+  - {action: "shell", resource: "glab mr view *", effect: allow}
+  - {action: "shell", resource: "glab mr view", effect: allow}
+  - {action: "shell", resource: "glab mr show *", effect: allow}
+  - {action: "shell", resource: "glab mr show", effect: allow}
+  - {action: "shell", resource: "glab mr list *", effect: allow}
+  - {action: "shell", resource: "glab mr list", effect: allow}
+  - {action: "shell", resource: "glab mr diff *", effect: allow}
+  - {action: "shell", resource: "glab mr diff", effect: allow}
+  - {action: "shell", resource: "glab issue view *", effect: allow}
+  - {action: "shell", resource: "glab issue view", effect: allow}
+  - {action: "shell", resource: "glab issue show *", effect: allow}
+  - {action: "shell", resource: "glab issue show", effect: allow}
+  - {action: "shell", resource: "glab issue list *", effect: allow}
+  - {action: "shell", resource: "glab issue list", effect: allow}
+  - {action: "shell", resource: "glab ci list *", effect: allow}
+  - {action: "shell", resource: "glab ci list", effect: allow}
+  - {action: "shell", resource: "glab ci status *", effect: allow}
+  - {action: "shell", resource: "glab ci status", effect: allow}
+  - {action: "shell", resource: "glab repo view *", effect: allow}
+  - {action: "shell", resource: "glab repo view", effect: allow}
+  - {action: "shell", resource: "glab auth status *", effect: allow}
+  - {action: "shell", resource: "glab auth status", effect: allow}
+  - {action: "shell", resource: "gh pr view *", effect: allow}
+  - {action: "shell", resource: "gh pr view", effect: allow}
+  - {action: "shell", resource: "gh pr list *", effect: allow}
+  - {action: "shell", resource: "gh pr list", effect: allow}
+  - {action: "shell", resource: "gh pr diff *", effect: allow}
+  - {action: "shell", resource: "gh pr diff", effect: allow}
+  - {action: "shell", resource: "gh pr status *", effect: allow}
+  - {action: "shell", resource: "gh pr status", effect: allow}
+  - {action: "shell", resource: "gh pr checks *", effect: allow}
+  - {action: "shell", resource: "gh pr checks", effect: allow}
+  - {action: "shell", resource: "gh issue view *", effect: allow}
+  - {action: "shell", resource: "gh issue view", effect: allow}
+  - {action: "shell", resource: "gh issue list *", effect: allow}
+  - {action: "shell", resource: "gh issue list", effect: allow}
+  - {action: "shell", resource: "gh issue status *", effect: allow}
+  - {action: "shell", resource: "gh issue status", effect: allow}
+  - {action: "shell", resource: "gh run view *", effect: allow}
+  - {action: "shell", resource: "gh run view", effect: allow}
+  - {action: "shell", resource: "gh run list *", effect: allow}
+  - {action: "shell", resource: "gh run list", effect: allow}
+  - {action: "shell", resource: "gh repo view *", effect: allow}
+  - {action: "shell", resource: "gh repo view", effect: allow}
+  - {action: "shell", resource: "gh auth status *", effect: allow}
+  - {action: "shell", resource: "gh auth status", effect: allow}
+  - {action: "shell", resource: "gh status *", effect: allow}
+  - {action: "shell", resource: "gh status", effect: allow}
   - {action: "shell", resource: "git rm *", effect: deny}  # no `git rm`, no `git clean`: the coordinator never deletes a tracked or an untracked file
   - {action: "shell", resource: "git rm", effect: deny}
   - {action: "shell", resource: "* git rm *", effect: deny}
@@ -450,6 +442,6 @@ step 4. The project's own rules win over this file.
 - **Prompts you write stand alone:** absolute paths, checked to exist; what done looks like; the reply's form.
 - **Merges:** only a branch whose tests passed at its exact head; never rewrite pushed history.
 - **Nothing outward, no spawn from the shell:** your agent refuses `opencode run` (spawn with the subagent tool),
-  `git push`, `glab mr` and `gh issue` writes (the kit's `tools/work/coord_denies.py`). Asked for one send:
+  `git push` and `glab`/`gh` but their reads (the kit's `tools/work/coord_denies.py`). Asked for one send:
   print the exact command for the owner to run.
 - **The owner:** plain words, what a change does for them; the answer first, one next step last.

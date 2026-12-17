@@ -22,7 +22,7 @@ A start read of `coordinator.md`. `core-keep.js` copies it, with the live state 
 ## Merges and shipping
 - **Merge only a head gated at that exact sha:** `READY TO MERGE <id> head=<sha>`, then `integrate.py` (it refuses `NO GATE ON HEAD`).
 - **`origin/main` moves only through `gate.py ship`;** never `--amend` on `main`.
-- **Nothing outward:** your agent refuses `git push`, `glab mr` and `gh issue` writes (`coord_denies.py`). Asked for one send: print the exact command for the owner to run.
+- **Nothing outward:** your agent refuses `git push` and `glab`/`gh` but their reads (`coord_denies.py`). Asked for one send: print the exact command for the owner to run.
 - After each `READY`, merge or commit: `git status --short` in the main tree; a change no merge made is a lane's.
 - **Never discard uncommitted work:** no `git checkout -- <path>` or `git checkout <branch>` (only `main`, `-` and `-b <new>` pass: `git switch <branch>`), `git restore`, `git reset --hard`, `git clean`, `git stash drop` (your agent refuses each). Name the changed files to the owner and ask.
 - A ship gate gets at most 2 NEW-RED tries; then the flakes get a lane.
