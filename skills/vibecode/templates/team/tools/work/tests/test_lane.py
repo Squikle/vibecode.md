@@ -57,21 +57,23 @@ class Lane(unittest.TestCase):
         self.assertIn("not a link", done.stderr)
         self.assertEqual((wt / "deps" / "node_modules" / "own.txt").read_text(encoding="utf-8"), "mine")
 
-    def test_a_wrong_link_is_said_and_skipped_and_the_others_still_link(self):
-        """(--link, what is there): a missing folder, a file; a right --link beside it is still linked."""
+    def test_a_wrong_link_makes_no_lane_and_says_which(self):
+        """(--link, what is there): a missing folder, a file; a right --link beside it changes nothing: no tree, no
+        branch (a tree made without its dependency folder ran no test, unseen)."""
         for n, (rel, make) in enumerate((("web/node_modules", None), ("deps/a-file", "file"))):
             with self.subTest(link=rel):
                 root = self.repo(f"nolink{n}")
                 if make:
                     (root / rel).write_text("x", encoding="utf-8")
                 done = self.lane(root, "new", "l3", "b3", "--from", "HEAD", "--link", rel, "--link", "deps/node_modules")
-                self.assertEqual(done.returncode, 0, done.stderr)
-                said = [l for l in done.stderr.splitlines() if l.startswith("lane.py")]  # git says "Preparing worktree" there too
-                self.assertEqual(said, [f"lane.py: no {root / rel} to link, skipped: pass a"
-                                                            " dependency folder that exists in the main tree"])
-                wt = root.parent / "proj-wt" / "l3"
-                self.assertFalse((wt / rel).exists())
-                self.assertEqual((wt / "deps" / "node_modules" / "pkg.txt").read_text(encoding="utf-8"), "shared")
+                self.assertEqual(done.returncode, 2, done.stderr)
+                self.assertEqual(done.stderr.splitlines(), [f"lane.py: no {root / rel} to link, so no lane made: install"
+                                                            " it in the main tree, or pass a dependency folder that"
+                                                            " exists there"])
+                self.assertFalse((root.parent / "proj-wt" / "l3").exists())
+                branches = subprocess.run(["git", "-C", str(root), "branch", "--list", "b3"], capture_output=True,
+                                          text=True).stdout
+                self.assertEqual(branches, "")
 
 
 if __name__ == "__main__":
