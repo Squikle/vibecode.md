@@ -9,6 +9,11 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### New
 
+- **A hand fast-forward of `main` takes only a gated head** (`main-guard`): for `build` and `builder`, a
+  `git merge --ff-only <rev>` on `main` passes only when `<main tree>/.work/ci/<sha8>.json` holds that commit's own
+  GREEN or KNOWN-RED gate in mode `auto` or `all`, as `merge_gate.py` counts one; a rev naming no commit is refused.
+  `git pull --ff-only`, `--abort` and `--continue` pass as before. Why: the guard let any fast-forward through, so a
+  builder could skip `integrate.py`'s gate check by hand. No tag before (v3.0.0-beta.1 to beta.19) read the gate there.
 - **A merge takes only the head its review passed** (`NOT REVIEWED`): with `REVIEWERS` `all` in `tools/work/kit.json`,
   or `risky` and the spec's `Review: yes`, `integrate.py` refuses a batch whose newest `.work/<id>/review*.md` has no
   `READY TO MERGE <id> head=<sha>` line, names a commit outside the head, or names an older head (a commit after a

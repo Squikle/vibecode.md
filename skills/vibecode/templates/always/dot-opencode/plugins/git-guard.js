@@ -36,6 +36,24 @@ function guarded() {  // {agent: {sets, deletes, main, ffOnly}} from roles.json;
 const UNREAD = "main-guard: a `git commit` or `git merge` after a `cd` this check cannot read (a variable, `~`, " +
   "`popd`, or inside `( )` or a quoted script): give the shell call `workdir` set to that tree instead"
 
+function ungated(dir, rev, git) {  // "" when `rev` names a commit whose own gate passed; else what it brings
+  let sha
+  try { sha = git(dir, "rev-parse", "-q", "--verify", `${rev}^{commit}`).trim() } catch {
+    return `\`${rev}\`, which names no commit here`
+  }
+  let found
+  try {
+    const common = resolve(dir, git(dir, "rev-parse", "--git-common-dir").trim())
+    found = JSON.parse(readFileSync(join(dirname(common), ".work", "ci", `${sha.slice(0, 8)}.json`), "utf8"))
+  } catch {
+    return `${sha.slice(0, 8)}, which has no gate result in .work/ci`
+  }
+  if (found?.sha !== sha) return `${sha.slice(0, 8)}, whose gate file names ${String(found?.sha).slice(0, 8)}`
+  if (!["GREEN", "KNOWN-RED"].includes(found.verdict)) return `${sha.slice(0, 8)}, whose gate is ${found.verdict}`
+  if (!["auto", "all"].includes(found.mode)) return `${sha.slice(0, 8)}, whose gate is an --${found.mode} run`
+  return ""
+}
+
 function mainRefusal(command, main, workdir, ffOnly) {
   // "" or `main-guard: <why>` for the first `git commit` or `git merge` on `main`, read in the tree it runs in
   const git = (dir, ...a) => execFileSync("git", ["-C", dir, ...a],
@@ -45,13 +63,22 @@ function mainRefusal(command, main, workdir, ffOnly) {
     try { return git(dir, "symbolic-ref", "-q", "--short", "HEAD").trim() === "main" } catch { return false }
   }
   const cs = commits(command)
-  // `main_merge_ff_only`: a hand merge into `main` skips integrate.py's checks (TEST GONE, NO GATE ON HEAD)
+  // `main_merge_ff_only`: a hand merge into `main` skips integrate.py's checks (TEST GONE, NO GATE ON HEAD); a
+  // fast-forward passes only to a head whose own gate passed (`<main tree>/.work/ci/<sha8>.json`, as merge_gate.py
+  // counts it: GREEN or KNOWN-RED, mode auto or all; kit-trial-fixes-3 review m5)
   for (const m of ffOnly ? cs.merges : []) {
     if (!m.dirs) return UNREAD
     const dir = resolve(workdir, ...m.dirs)
-    if (!m.ok && onMain(dir))
+    if (!onMain(dir)) continue
+    if (!m.ok)
       return `main-guard: \`${dir}\` is on \`main\`, where a branch merges by \`integrate.py\` only; by hand, ` +
         "`git merge --ff-only <gated head>`, `git pull --ff-only`, `--abort` and `--continue` pass"
+    for (const rev of m.revs) {
+      const why = ungated(dir, rev, git)
+      if (why)
+        return `main-guard: \`${dir}\` is on \`main\`, and \`git merge --ff-only ${rev}\` brings ${why}; gate that head ` +
+          "(`python3 tools/ci/gate.py run <sha8> --base <main's sha8>`) or merge it by `integrate.py`"
+    }
   }
   for (const c of cs) {
     if (!c.dirs) return UNREAD
