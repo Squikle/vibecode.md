@@ -155,6 +155,27 @@ class Guards(unittest.TestCase):
                 self.assertTrue(got[0].names[0].startswith(f"commit {short} "), got[0].names)
                 self.assertTrue(got[0].names[-1].startswith(f"'{phrase}' "), got[0].names)
 
+    def test_a_line_and_its_phrase_near_it(self):
+        """`<file:line>` is judged by the file's length at main, never built alone; the backticked word after it stands
+        within NEAR lines of that line (a range: of its two ends; a bare `:n` after a path: that path again)."""
+        self.git("checkout", "-q", "main")
+        self.put("tools/work/zz_long.py", "".join(f"x{n} = {n}\n" for n in range(1, 61)) + "def zz_check():\n")
+        self.commit("Add the long tool.")
+        self.git("checkout", "-q", "explorer")
+        near = guards_owed.NEAR
+        for said, want in ((f"`tools/work/zz_long.py:61` `def zz_check`", "built"),
+                           (f"`zz_long.py:{61 - near}` (`def zz_check`)", "built"),  # the edge, a bare name
+                           (f"`zz_long.py:{60 - near}` `def zz_check`", "missing"),  # one line past it
+                           (f"`zz_long.py:1-{61 - near}` `def zz_check`", "built"),  # a range: its end
+                           ("`tools/work/zz_long.py` `def zz_check`", "built"),  # no line: the whole file
+                           ("`zz_long.py:1` `:62`", "missing"),  # past the end
+                           ("`zz_long.py:1-61`", "unclear"),  # a line alone builds nothing
+                           ("`tools/work/zz_long.py:3` and later `def zz_check`", "unclear")):  # not right after
+            with self.subTest(said=said):
+                self.put(".work/coordinator-now.md", f"## 812. A check\n- Guard: owed, {said}.\n")
+                got = self.sweep()
+                self.assertEqual([(g.lesson, g.status) for g in got], [("812", want)], [g.names for g in got])
+
     def test_the_watchdog_says_n_unbuilt_till_acked(self):
         """Its count leads the text (`coord-watch.COUNTED`): an ack holds till N grows; an old-shape `guards-owed-<N>`
         ack reads as that count; a drop stays quiet; a fresh ack keeps the 4 it saw."""

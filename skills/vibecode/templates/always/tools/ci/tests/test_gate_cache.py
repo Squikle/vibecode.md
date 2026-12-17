@@ -7,6 +7,7 @@ import time
 import unittest
 
 from test_gate import Base, Repo, core, gate, gate_reds
+import gate_history  # noqa: E402
 
 gate_cache = sys.modules["gate_cache"]
 
@@ -76,8 +77,11 @@ class Carry(Base):
         self.assertEqual((result["verdict"], self.ran()[-1]), ("GREEN", "tests/t_b.py"))
         self.assertIn(f"| unit 1/0 (carried {red[:8]}, 2 files) |", result["line"])
         docs = self.repo.commit("docs", {"docs/x.md": "1"})
-        runs, result = len(self.ran()), self.gate(docs)[1]
+        runs, (plan, result) = len(self.ran()), self.gate(docs)
         part = result["parts"][0]
+        # a red once seen under load (3 of 10 runs, never again in 72): say the part and the gates it read, not a KeyError
+        read = [(r["sha"][:8], r.get("at"), r.get("verdict")) for r in gate_history.gates(core.out_dir(self.config))]
+        self.assertIn("reused", part, f"{part}\n{gate.describe(plan)}\n{read}")
         self.assertEqual((result["verdict"], len(self.ran()), part["reused"], part["carried_files"]),
                          ("GREEN", runs, f"carried {fix[:8]}, 3 files",
                           {"tests/t_a.py": red[:8], "tests/t_b.py": fix[:8], "tests/t_c.py": red[:8]}))
