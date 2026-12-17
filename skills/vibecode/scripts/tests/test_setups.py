@@ -86,8 +86,8 @@ def deploy(tmp, name):
 # (scale, deployed file, a line it holds, a line it must not hold): the rules agree with each other (kit trial
 # 2026-12-17: a product lead skipped a pass's gate as "a small task"; a builder left its ROADMAP commit on main ungated)
 RULES = [
-    ("solo", "AGENTS.md", "A pass is never a small task", None),
-    ("team", "AGENTS.md", "A pass is never a small task", "except `docs/HANDOVER.md` step 7"),
+    ("solo", "AGENTS.md", "**never for a small task** (a pass is not one)", None),
+    ("team", "AGENTS.md", "**never for a small task** (a pass is not one)", "except `docs/HANDOVER.md` step 7"),
     ("solo", "AGENTS.md", "Builders never commit to `main`, except `docs/HANDOVER.md` step 7", None),
     ("solo", "docs/HANDOVER.md", "`gate.py run <head>`", "run <merge>"),
     ("team", "docs/workflow/integrator-brief.md", "gate.py run <head>`", "<merge>`"),

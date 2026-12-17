@@ -27,7 +27,7 @@ All from your own worktree (this brief too, never the main checkout's copy). The
 
 ## The loop (HANDOVER section 3; details `lane-more.md#3`)
 
-1. Plan in `.work/<id>/plan.md` (kept: nothing to delete); ledger in `.work/<id>/progress.md` (git-ignored): a `NOW:` line you keep current, one line per milestone. After a cutoff or a compaction, resume from it and `git status`.
+1. Plan in `.work/<id>/plan.md`; ledger in `.work/<id>/progress.md` (git-ignored): a `NOW:` line you keep current, one line per milestone. After a cutoff or a compaction, resume from it and `git status`.
 2. One commit per task; logic test-first, seen red; every number a named constant. **A rule of "What must be true" with no failing test doesn't ship.**
 3. Cheap checks only: types, unit, API if touched. "Unit" is the gate's own command (`tools/ci/ci.json`), never one folder of it: the count you report must match the gate's.
 4. Docs (the spec stays put: `integrate.py` moves it to `done/`), the report in `<main tree>/.work/<id>/report.md` (`lane-more.md#4`), commit. **Don't touch** `docs/BACKLOG.md`, `docs/HANDOVER.md` section 1, `docs/ROADMAP.md`, `docs/MERGES.md`: the merge does. Then `python3 -I -X utf8 tools/work/flow.py ready-check <id>`: fix each FAIL (`lane-more.md#4`).

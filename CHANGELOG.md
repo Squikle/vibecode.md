@@ -247,13 +247,13 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 - **The rules agree on a pass's gate and on commits to `main`** (kit-rule-contradictions, kit trial 2026-12-17): a
   product lead skipped the architect's gate and the plan review as "a small task", and a solo builder left its ROADMAP
-  commit on `main` ungated. `AGENTS.md`: "A pass is never a small task"; solo: builders commit to `main` only in
-  `docs/HANDOVER.md` step 7. HANDOVER step 7, `integrator-brief.md` steps 4-5 and `coordinator-more.md` gate and ship
+  commit on `main` ungated. `AGENTS.md`: "**never for a small task** (a pass is not one)"; solo: builders commit
+  to `main` only in `docs/HANDOVER.md` step 7. HANDOVER step 7, `integrator-brief.md` steps 4-5 and `coordinator-more.md` gate and ship
   `<head>` (the ROADMAP commit; `ship` refuses another sha: `FAIL tree`), not `<merge>`. Pinned by `test_setups.py`
   `test_the_deployed_rules_agree_on_a_pass_gate_and_main_commits`. A deployed project: merge these lines by hand.
 - **A builder's plan lives in `.work/<id>/plan.md` and stays** (kit-rule-contradictions, the same trial): HANDOVER
   step 1 put it in `docs/plans/<id>.md` and step 4 said "Delete the plan", so every builder deleted outside `.work/`,
-  one with `Remove-Item -Recurse -Force docs/plans`. HANDOVER steps 1 and 4, `lane-brief.md` steps 1 and 4 and
+  one by a forced recursive delete of `docs/plans`. HANDOVER steps 1 and 4, `lane-brief.md` steps 1 and 4 and
   `lane-more.md` step 1 changed; the same test pins them and `.work/` in `.gitignore`. `doubt.py` keeps `docs/plans/`
   (it reads tracked files only, so a `.work/` plan never counts). A deployed project: merge these lines by hand.
 - **`session-audit.py` with a database it can't open falls back to the export** (kit-outside-check): a relative
