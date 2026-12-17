@@ -22,6 +22,7 @@ import time
 
 import role_ctx
 import role_data
+import role_rounds
 from role_ctx import r_ctx_cap
 import spawn_gate_check
 
@@ -78,6 +79,9 @@ class Facts:
 
     def context(self, sid):
         return role_ctx.last_context(self.db(), sid)
+
+    def work(self):
+        return role_data.main_work(self.root)
 
     def now_size(self):
         p = role_data.main_work(self.root) / "coordinator-now.md"
@@ -268,6 +272,8 @@ RULES = [  # (name, rule, judge: a logged refusal re-read from its facts; True r
     ("checkpoint", r_checkpoint, lambda agent, kind, f: over(f.get("size"))),
     ("model-tier", r_model_tier, j_model),
     ("reviewer-limits", r_reviewer_limits, lambda agent, kind, f: bool(f["limits"]) if "limits" in f else None),
+    ("rounds", role_rounds.r_rounds,
+     lambda agent, kind, f: f["rounds"][0] >= f["rounds"][1] and not f["more"] if "rounds" in f else None),
 ]
 
 

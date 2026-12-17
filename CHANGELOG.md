@@ -9,6 +9,13 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### New
 
+- **Review rounds have a cap the spawn gate holds** (`roles.py gate` rule `rounds`, `tools/work/role_rounds.py`): a
+  fresh plan reviewer for a pass whose folder holds 2 `plan-review*.md` files, or a fresh reviewer for a batch whose
+  `review*.md` files hold 3 `CHANGES NEEDED` verdicts, is refused unless the prompt quotes the owner on a line
+  `More rounds: "<their words>"`. A plan re-review (`plan-review-2.md`) checks only the fixes of blockers and majors;
+  only an open blocker or major keeps a row out of `PLANNED`. Why: trials ran 11 plan-review rounds on one pass and a
+  4th code review round. The caps before (`product.md` "one round", the reviewer brief's third `CHANGES NEEDED`) were
+  words only; no tag before (v3.0.0-beta.1 to beta.19) counted rounds in a gate.
 - **A hand fast-forward of `main` takes only a gated head** (`main-guard`): for `build` and `builder`, a
   `git merge --ff-only <rev>` on `main` passes only when `<main tree>/.work/ci/<sha8>.json` holds that commit's own
   GREEN or KNOWN-RED gate in mode `auto` or `all`, as `merge_gate.py` counts one; a rev naming no commit is refused.

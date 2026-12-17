@@ -18,6 +18,7 @@ HERE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HERE))
 import role_ctx  # noqa: E402
 import role_gate  # noqa: E402
+import role_rounds  # noqa: E402
 import roles  # noqa: E402
 import spawn_gate_check  # noqa: E402
 
@@ -40,8 +41,8 @@ NEEDS = 'Needs its context: "the parity map it built is the input"'
 class Facts:
     """What the database would say: the top-level coordinator `top` and product lead `prod`, the child `kid` of `top`,
     and other sessions by role, 7-day $ and the last turn's context (tokens; none when not given)."""
-    def __init__(self, spend=None, sessions=None, now=1000, broken=False):
-        self.week, self.size, self.broken = spend, now, broken
+    def __init__(self, spend=None, sessions=None, now=1000, broken=False, work=None):
+        self.week, self.size, self.broken, self.dir = spend, now, broken, work or Path("/no/such/.work")
         self.sessions = {"top": ("coordinator", 0), "prod": ("product", 0), "kid": ("builder", 0), **(sessions or {})}
 
     def may(self, *a):
@@ -65,6 +66,9 @@ class Facts:
 
     def context(self, sid):
         return (self.sessions.get(sid, ()) + (None, None, None))[2]
+
+    def work(self):
+        return self.dir
 
     def now_size(self):
         return "/main/.work/coordinator-now.md", self.size
@@ -201,7 +205,36 @@ class Gate(unittest.TestCase):
 
     def test_the_rules_are_one_table(self):
         self.assertEqual([r[0] for r in role_gate.RULES], ["resume-id", "general", "plan-yes", "may", "resume-cap",
-                                                          "ctx-cap", "checkpoint", "model-tier", "reviewer-limits"])
+                                                          "ctx-cap", "checkpoint", "model-tier", "reviewer-limits",
+                                                          "rounds"])
+
+    def test_a_fresh_review_past_its_rounds_goes_to_the_owner(self):
+        # kit trials: 11 plan-review rounds on one pass, a 4th code review round (role_rounds.py)
+        work = self.tmp / ".work"
+        (work / "plan" / "p1").mkdir(parents=True)
+        (work / "b1").mkdir()
+        more = '\nMore rounds: "one more"'
+        for agent, prompt, files, decision in [
+            ("plan-review", "Asked: x\nReview the pass .work/plan/p1/.", ["plan-review.md"], "pass"),
+            ("plan-review", "Asked: x\nReview the pass .work/plan/p1/.", ["plan-review-2.md"], "refuse (rounds)"),
+            ("plan-review", "Asked: x\nReview the pass .work/plan/p1/." + more, [], "pass"),
+            ("plan-review", "Asked: x\nReview the pass .work/plan/p2/.", [], "pass"),
+            ("reviewer", "READY FOR REVIEW b1 base=a head=b", ["review.md", "review-2.md"], "pass"),
+            ("reviewer", "Review .work/b1/review-3.md's delta.", ["review-3.md"], "refuse (rounds)"),
+            ("reviewer", "READY FOR REVIEW `b1` base=a head=b" + more, [], "pass"),
+            ("reviewer", "READY FOR REVIEW b9 base=a head=b", [], "pass"),
+        ]:
+            for f in files:
+                folder = work / "plan" / "p1" if agent == "plan-review" else work / "b1"
+                (folder / f).write_text("- **Verdict:** `CHANGES NEEDED` (1 major)\n", encoding="utf-8")
+            with self.subTest(agent=agent, prompt=prompt):
+                code, line, got, seen = role_gate.gate(REG, call(agent, prompt=prompt), Facts(work=work))
+                self.assertEqual(got, decision, line)
+                if code:
+                    self.assertIn("More rounds:", line)
+                    self.assertIs(role_gate.right("rounds", agent, "fresh", seen), True)
+        (work / "b1" / "review-4.md").write_text("- **Verdict:** `GREEN`\n", encoding="utf-8")
+        self.assertEqual(role_rounds.rounds(work, "reviewer", ".work/b1/")[1], 3)  # a green verdict is no round
 
     def test_a_sessions_context_is_its_newest_request_with_tokens(self):
         """input + cache read + cache write of the newest assistant message that has tokens: a running turn has none
