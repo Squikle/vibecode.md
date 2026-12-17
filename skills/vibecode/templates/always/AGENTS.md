@@ -40,7 +40,7 @@ Who starts whom: the owner starts <!-- if:team -->the coordinator and <!-- endif
 
 - **One batch at a time** per session, by the loop in `docs/HANDOVER.md`. A plan is a short task list; a ledger is a markdown file in `.work/<id>/progress.md` with a `NOW:` line you keep current. After a usage limit or a crash you resume from it and `git status`, checking for a half-done edit and a stale lock first.
 - **Place every new piece by `docs/ARCHITECTURE.md`** ("Where a new thing goes") and update the map in the same commit. **Reuse before you write:** its "Components to reuse" first; a new shared piece gets its row there.
-- **Tests: few and parameterized.** Logic gets a unit test, a bug fix a test, each seen red first. Wiring gets one browser/e2e file per feature. Extend a table before adding a near-duplicate; old tests keep names and asserts. Never weaken or delete a test to pass.
+- **Tests: few and parameterized.** Logic gets a unit test, a bug fix a test, each seen red first. Wiring gets one browser/e2e file per feature. Extend a table before adding a near-duplicate; old tests keep names, asserts. Never weaken or delete a test to pass.
 - **Size rules:** files at most 400 lines, functions at most 80, enforced by an architecture test whose allow-list may only shrink.
 - **Every tunable number is a named constant** in the one place `ARCHITECTURE.md` names.
 - **Match the code around you:** names, structure, comment density. A comment only for what the code cannot say.
