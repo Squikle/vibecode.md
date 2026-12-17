@@ -16,7 +16,7 @@ PLUGIN = WORK.parents[1] / ".opencode" / "plugins" / "git-guard.js"
 if not PLUGIN.is_file():  # the kit keeps it un-dotted
     PLUGIN = WORK.parents[1] / "dot-opencode" / "plugins" / "git-guard.js"
 NODE = shutil.which("node")
-R, P, U = "refuse", "pass", "unread"
+R, P, U, G = "refuse", "pass", "unread", "git-guard"  # G: refused by the role's git_argv rules, not the main guard
 
 CASES = [  # (command, coordinator, reviewer)
     # review #1: the coordinator's discards
@@ -60,7 +60,7 @@ CASES = [  # (command, coordinator, reviewer)
                           "git config core.hooksPath x"]],
     ("git push", P, R),
     ("git.exe push", P, R),
-    ("$env:GIT_CONFIG_PARAMETERS=\"'core.hooksPath=x'\"; git commit -m x", P, R),
+    ("$env:GIT_CONFIG_PARAMETERS=\"'core.hooksPath=x'\"; git commit -m x", R, R),  # round 7: main_hook.mjs
     ("python3 tools/work/precommit.py remove; git commit -m x", P, R),
     *[(c, P, R) for c in [  # round 2 #2: a config file git reads instead (its hooksPath), named on the call
         "$env:GIT_CONFIG_GLOBAL='c:/t/cfg'; git commit -am y", "$env:GIT_CONFIG_SYSTEM='x'; git commit -m x",
@@ -226,6 +226,22 @@ class GitGuard(unittest.TestCase):
             ("git branch --track=direct -u lane", R, R, P), ("git branch b2", P, P, P),
             ("git fetch . lane:refs/remotes/origin/main", R, R, P), ("git push . lane:refs/remotes/origin/main", R, R, P),
             ("git fetch origin +lane:refs/remotes/origin/main", R, R, P),
+            # round 7 review: the remote's own `main`, or a remote retargeted at a lane's copy, then a pull
+            ("git push origin lane:main", R, R, P), ("git push origin +lane:refs/heads/main", R, R, P),
+            ("git.exe push origin lane:main", R, R, P), ("git  push origin lane:main", R, R, P),
+            ("git push origin main", R, R, P), ("git push origin lane", P, P, P),
+            ("git remote add z C:/c", G, G, G), ("git remote set-url origin C:/c", G, G, G),
+            ("git.exe remote add z .", G, G, G), ("git remote rename origin o", G, G, G),
+            ("git remote set-branches origin lane", G, G, G), ("git remote -v", P, P, P),
+            ("git -c remote.origin.url=C:/c pull --ff-only", G, G, G),
+            ('$env:VIBECODE_MAIN = "1"; git merge lane', R, R, R), ("VIBECODE_MAIN=1 python3 x.py", R, R, R),
+            ("$env:GIT_CONFIG_COUNT=1; git commit -m x", G, G, G), ("git -c core.hooksPath=x commit -m x", G, G, G),
+            # m5: main's upstream retargeted by config: refused by the general config-write rule (git_argv.mjs)
+            ("git config branch.main.remote .", G, G, G), ("git config branch.main.merge refs/heads/lane", G, G, G),
+            ("git config remote.origin.fetch +refs/heads/lane:refs/remotes/origin/main", G, G, G),
+            ("git config --add remote.origin.fetch +refs/heads/lane:refs/remotes/origin/main", G, G, G),
+            ("git remote add x .; git config branch.main.remote x", G, G, G),
+            ("git.exe config branch.main.remote .", G, G, G),
         ]
         astray = [  # main's upstream set to the lane by a real `git branch -u lane main`
             ("git merge --ff-only '@{u}'", R, R, P), ("git merge --ff-only", R, R, P), ("git pull --ff-only", R, R, P),
@@ -243,10 +259,13 @@ class GitGuard(unittest.TestCase):
             for k, (command, *want) in enumerate(cases):
                 for a, w, got in zip(whom, want, said[3 * k:3 * k + 3]):
                     with self.subTest(state=state, agent=a, command=command):
-                        self.assertTrue(got.startswith("refuse main-guard: ") if w in (R, U) else got == "pass", got)
+                        self.assertTrue(got.startswith("refuse main-guard: ") if w in (R, U) else
+                                        got.startswith("refuse git-guard: ") if w == G else got == "pass", got)
                         self.assertNotIn("switch -c", got)  # advice that would move a shared main tree off `main`
                         if w == U or "$p" in command:
                             self.assertIn("cannot read", got)
+                        elif "VIBECODE_MAIN" in command:
+                            self.assertIn("never by a shell call", got)
                         elif w == R:
                             self.assertIn("into `main`" if re.search("push|fetch", command) else "is on `main`", got)
         # a commit that ends a merge (`MERGE_HEAD`), and one on a branch, pass
@@ -265,6 +284,78 @@ class GitGuard(unittest.TestCase):
 
 
 GIT = shutil.which("git")
+
+
+@unittest.skipIf(NODE is None or GIT is None, "no node or git")
+class MainHook(unittest.TestCase):
+    """The guard at the ref (main_hook.mjs; round 7: three rounds of command patterns, each passed by a new route). Each
+    route run for real in an agent's shell (`OPENCODE=1`) leaves `main` and the remote's `main` where they were; the
+    same route in the owner's shell moves them, so each row fails without the hook."""
+
+    def repo(self):  # (git, the folder): `r` on main tracking its bare origin `o.git`, the lane one commit ahead in
+        tmp = Path(tempfile.mkdtemp())  # `lane`, `c` a clone of the lane whose `main` is the lane's commit
+        self.addCleanup(shutil.rmtree, tmp, True)
+        env = {k: v for k, v in os.environ.items() if k not in ("OPENCODE", "VIBECODE_MAIN", "GIT_DIR")}
+        env.update(GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
+
+        def git(*a, cwd="r", agent=False, permit=False):
+            more = {"OPENCODE": "1"} if agent else {}
+            return subprocess.run([GIT, *(w.replace("{t}", tmp.as_posix()) for w in a)], cwd=tmp / cwd,
+                                  env={**env, **more, **({"VIBECODE_MAIN": "1"} if permit else {})},
+                                  capture_output=True, text=True, encoding="utf-8", timeout=60)
+        (tmp / "r").mkdir()
+        for a in (["init", "-q", "--bare", "-b", "main", "{t}/o.git"], ["init", "-q", "-b", "main"],
+                  ["commit", "-q", "--allow-empty", "-m", "base"], ["remote", "add", "origin", "{t}/o.git"],
+                  ["push", "-q", "-u", "origin", "main"], ["worktree", "add", "-q", "-b", "lane", "{t}/lane"],
+                  ["-C", "{t}/lane", "commit", "-q", "--allow-empty", "-m", "l"],
+                  ["clone", "-q", "-b", "lane", "{t}/r", "{t}/c"], ["-C", "{t}/c", "branch", "-m", "main"]):
+            done = git(*a)
+            self.assertEqual(done.returncode, 0, done.stderr)
+        said = subprocess.run([NODE, str(WORK / "main_hook.mjs"), "install", str(tmp / "r")], capture_output=True,
+                              text=True, encoding="utf-8", timeout=60)
+        self.assertTrue(said.stdout.startswith("installed: reference-transaction, pre-push"), said.stdout + said.stderr)
+        return git, tmp
+
+    def test_in_an_agent_shell_main_moves_only_by_a_commit_on_it_or_its_upstream(self):
+        routes = [  # (route, [(tree, command)]): the review's five, then the others the command rules refuse
+            ("push origin lane:main, pull", [("r", "push origin lane:main"), ("r", "pull --ff-only")]),
+            ("push, fetch, merge origin/main", [("r", "push origin lane:main"), ("r", "fetch origin"),
+                                                ("r", "merge --ff-only origin/main")]),
+            ("remote add z <clone>, pull z main", [("r", "remote add z {t}/c"), ("r", "pull --ff-only z main")]),
+            ("remote set-url origin <clone>, pull", [("r", "remote set-url origin {t}/c"), ("r", "pull --ff-only")]),
+            ("push from the lane's tree", [("lane", "push origin lane:main"), ("r", "pull --ff-only")]),
+            ("merge --ff-only lane", [("r", "merge --ff-only lane")]),
+            ("merge --no-ff lane", [("r", "merge --no-ff -m m lane")]),
+            ("reset --soft lane", [("r", "reset --soft lane")]),
+            ("update-ref from the lane's tree", [("lane", "update-ref refs/heads/main lane")]),
+        ]
+        for name, calls in routes:
+            for agent in (True, False):
+                with self.subTest(route=name, agent=agent):
+                    git, _ = self.repo()
+                    base = git("rev-parse", "main").stdout
+                    said = [git(*c.split(" "), cwd=tree, agent=agent) for tree, c in calls]
+                    heads = (git("rev-parse", "main").stdout, git("--git-dir={t}/o.git", "rev-parse", "main").stdout)
+                    if agent:
+                        self.assertEqual(heads, (base, base), [s.stderr for s in said])
+                        self.assertTrue(any("main-guard (git hook)" in s.stderr for s in said), [s.stderr for s in said])
+                    else:
+                        self.assertNotEqual(heads[0], base, f"the owner's shell: the route moves main {said}")
+        git, tmp = self.repo()  # what an agent's shell keeps
+        base = git("rev-parse", "main").stdout
+        for args, kw in ((("merge", "--ff-only", "lane"), {"permit": True}),  # integrate.py, gate.py ship
+                         (("commit", "-q", "--allow-empty", "-m", "docs"), {}),  # a commit on main
+                         (("push", "-q", "origin", "main"), {})):  # the local main to its remote (a mirror)
+            done = git(*args, agent=True, **kw)
+            with self.subTest(args=args):
+                self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertNotEqual(git("rev-parse", "main").stdout, base)
+        for a in (["clone", "-q", "{t}/o.git", "{t}/up"], ["-C", "{t}/up", "commit", "-q", "--allow-empty", "-m", "u"],
+                  ["-C", "{t}/up", "push", "-q", "origin", "main"]):  # upstream moves on another machine
+            self.assertEqual(git(*a).returncode, 0)
+        up = git("--git-dir={t}/o.git", "rev-parse", "main").stdout
+        done = git("pull", "-q", "--ff-only", agent=True)
+        self.assertEqual((done.returncode, git("rev-parse", "main").stdout), (0, up), done.stderr)
 
 
 @unittest.skipIf(NODE is None or GIT is None, "no node or git")

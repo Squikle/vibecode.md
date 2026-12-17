@@ -9,6 +9,13 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### New
 
+- **`main` is guarded at the ref, not only by the command typed:** `tools/work/main_hook.mjs` installs git's
+  `reference-transaction` and `pre-push` hooks (git-guard puts them back at each start). In an agent's shell `main`
+  moves only by a new commit on it or a fast-forward to its remote; `integrate.py` and `gate.py ship` hold the permit.
+  Three review rounds had each found a new spelling (`git.exe push origin lane:main` then a pull, a remote retargeted at
+  a lane's clone); the hook stops every one of them. git-guard also refuses `git remote add`, `set-url`, `rename` and
+  `set-branches`, a push into any remote's `main`, and a call naming `VIBECODE_MAIN` or `GIT_CONFIG_*`. Costs ~100 ms
+  per ref update. Your own hook keeps running, first, as `<name>.main-chained`.
 - **A gate's `at` is to the millisecond, and a tie goes by the order the results were written:** two gates ending in
   one second sorted by sha, so a fix's regate could carry from the older red gate and run a part whole.
 - **The main-guard closes the two-step upstream bypass:** `git branch -u lane` (or `--set-upstream-to`, `--track`) on

@@ -323,6 +323,9 @@ function check(argv, sets) {  // why this one call is refused, or ""
     return `\`git ${sub}\` with a variable or a \`( )\`: write the value out, this check cannot read it`
   const s = shape(sub, raw.slice(i + 1))
   if (sub === "config" && configWrites(s)) return "`git config` that writes: an alias or a hook path set there hides what runs"
+  // round 7: a remote retargeted at a clone of a lane, then `git pull --ff-only`, fast-forwarded `main` to the lane
+  if (sub === "remote" && ["add", "set-url", "rename", "set-branches"].includes(s.pos[0]))
+    return `\`git remote ${s.pos[0]}\` writes a remote: one aimed at a lane's copy fast-forwards \`main\` to it`
   for (const set of sets) {
     const why = RULES[set]?.(sub, s)
     if (why) return why

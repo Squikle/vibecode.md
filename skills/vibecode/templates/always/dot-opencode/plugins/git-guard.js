@@ -15,6 +15,7 @@ import { readFileSync } from "node:fs"
 import { dirname, isAbsolute, join, posix, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { commits, deleteRefusal, refusal } from "../../tools/work/git_argv.mjs"
+import { install, PERMIT } from "../../tools/work/main_hook.mjs"
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url))
 
@@ -85,7 +86,8 @@ function mainRefusal(command, main, workdir, ffOnly) {
   for (const m of ffOnly ? cs.moves : []) {
     if (!m.dirs) return UNREAD
     const dir = resolve(workdir, ...m.dirs)
-    const ref = m.sub === "push" ? m.pos.slice(1).some(tracking) || !remotes(dir).includes(m.pos[0] ?? "") && m.pos.slice(1).some(into)
+    // round 7: a push into a named remote's `main`, then a pull, landed a lane; `gate.py ship` pushes it, no shell call
+    const ref = m.sub === "push" ? m.pos.slice(1).some((p) => tracking(p) || into(p))
       : m.sub === "fetch" && m.pos.slice(1).some((p) => p.includes(":") && (into(p) || tracking(p)))
     if (ref) return NOT("", `a \`git ${m.sub}\` into \`main\` or a remote-tracking ref moves it from any tree`)
     if (m.sub === "branch") {  // its upstream picks what `merge --ff-only` takes
@@ -153,6 +155,14 @@ export default {
   id: "git-guard",
   async setup(ctx) {
     const roles = guarded()
+    if (Object.values(roles).some((r) => r.ffOnly)) {  // the ref-level guard (main_hook.mjs), put back at each start
+      try {
+        const said = install(ROOT)
+        if (!/^(current|not a)/.test(said)) console.error(`[git-guard] main hook: ${said}`)
+      } catch (x) {
+        console.error(`[git-guard] main hook not installed: ${x?.message ?? x}`)
+      }
+    }
     await ctx.tool.hook("execute.before", async (e) => {
       if (e?.tool !== "shell" && e?.tool !== "bash") return
       const command = String(e.input?.command ?? "")
@@ -166,6 +176,13 @@ export default {
         }
         if (gone) throw new Error(gone)
       }
+      // main_hook.mjs's permit, and git config by environment (a `core.hooksPath` that skips that hook), with or
+      // without a git call in the same line
+      const bound = g || (roles.coordinator && e.sessionID && e.sessionID === coordinatorId())
+      if (bound && new RegExp(PERMIT, "i").test(command))
+        throw new Error(`main-guard: ${PERMIT} is set by integrate.py and gate.py ship in their own process, never by a shell call`)
+      if (bound && /GIT_CONFIG_(COUNT|PARAMETERS)/i.test(command))
+        throw new Error("git-guard: git config set by the environment (`GIT_CONFIG_*`) can point the hooks away")
       if (!/git/i.test(command.replace(/[`^\\'"]/g, ""))) return
       if (!g && roles.coordinator && e.sessionID && e.sessionID === coordinatorId()) g = roles.coordinator
       if (g?.main) {
