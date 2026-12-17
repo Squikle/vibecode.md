@@ -222,7 +222,7 @@ def trial(a, runner, root, home, proj, db, spent):
     state["ask_started"] = t0
     agent, session, coord, msg, cmd = "coordinator", "", "", asks["asks"][0], ""
     before, deleted, discarded, pins, pending, merged, stop = rep.files(proj), [], [], [], set(), 0, ""
-    mark, answered = rep.merges(proj), 0
+    mark, since, answered = rep.merges(proj), rep.main_head(proj), 0
     while True:
         stop = st.over_cap(spent(), a.cap, t0, runner.now(), a.hours)
         if stop:
@@ -248,7 +248,8 @@ def trial(a, runner, root, home, proj, db, spent):
         deleted += st.gone(before, now_files, rep.renamed(proj, head))
         touched_proj = rep.outside_work(before) != rep.outside_work(now_files) or at != rep.refs(proj)
         before = now_files
-        grew = any(x > y for x, y in zip(rep.merges(proj), mark))
+        done, ours = rep.asked(proj, since)  # a project with no done specs: any merge counts, as before
+        grew = any(x > y for x, y in zip(rep.merges(proj), mark)) and (bool(ours) or not done)
         if cut:
             state["log"].append(dict(min=(runner.now() - t0) / 60, agent=agent or cmd, session=session, move="stopped",
                                      usd=spent(), refused=len(turn["refused"]), words=st.last_words(turn)))
@@ -271,7 +272,7 @@ def trial(a, runner, root, home, proj, db, spent):
             continue
         if kind in ("back", "next"):
             if kind == "next":
-                mark = rep.merges(proj)
+                mark, since = rep.merges(proj), rep.main_head(proj)
             msg = (f"The /{cmd} session ended. Its last words:\n\n{detail}" if kind == "back" else detail[1])
             agent, session = "coordinator", coord
             continue

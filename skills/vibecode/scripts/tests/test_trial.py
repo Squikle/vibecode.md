@@ -142,6 +142,28 @@ class Steer(unittest.TestCase):
             self.assertTrue(rep.PEEK.search(peek), peek)
 
 
+class Asked(unittest.TestCase):
+    def test_a_batch_planned_before_the_ask_and_untouched_after_is_not_the_asks(self):
+        """split-2-c: `phone-layout` and `perf-budget`, planned at the first pass, counted as the 4th ask merged."""
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        g = lambda *a: subprocess.run(["git", "-C", str(tmp), *a], capture_output=True, text=True, check=True)  # noqa: E731
+        put = lambda **f: [(tmp / p).parent.mkdir(parents=True, exist_ok=True) or (tmp / p).write_text(t) for p, t in f.items()]  # noqa: E731
+        g("init", "-q", "-b", "main")
+        put(**{"docs/specs/old.md": "planned", "docs/specs/groomed.md": "planned"})
+        g("add", "-A"), g(*COMMIT, "plan")
+        since = rep.main_head(tmp)
+        put(**{"docs/specs/groomed.md": "groomed after the ask", "docs/specs/new.md": "the ask's own"})
+        g("add", "-A"), g(*COMMIT, "groom")
+        g("checkout", "-q", "-b", "lane")
+        (tmp / "docs/specs/done").mkdir()
+        for b in ("old", "groomed", "new"):  # the lane's own commit on a spec is not the ask's sign
+            g("mv", f"docs/specs/{b}.md", f"docs/specs/done/{b}.md")
+        g(*COMMIT, "lane"), g("checkout", "-q", "main"), g(*COMMIT[:4], "merge", "-q", "--no-ff", "-m", "m", "lane")
+        self.assertEqual(rep.asked(tmp, since), ({"old", "groomed", "new"}, {"groomed", "new"}))
+        self.assertEqual(rep.asked(tmp, ""), (set(), set()))
+
+
 class Dry(unittest.TestCase):
     """Whole trials on a scripted fake OpenCode: what the owner sent, and what the report says."""
 

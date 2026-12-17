@@ -27,6 +27,10 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   (its third `CHANGES NEEDED`) is left alone while the next row branches from `main`. Why: a trial's product lead put
   the owner's ask under tier 3's rows, the builder built those first, and the next lane was cut from the parked
   batch. No tag before (v3.0.0-beta.1 to beta.19) read the tiers or named a parked batch.
+- **`trial.py` counts an ask merged only on its own batch** (`trial_report.asked`): a spec newly in
+  `docs/specs/done/` counts when a commit straight on `main` wrote or changed it after the ask was sent; a project
+  with no done specs counts any merge, as before. Why: a trial reported 4/4 asks merged while `main` held 3/4, two
+  batches planned before the 4th ask standing in for it.
 - **A merge that drops a test stops** (`TEST GONE`): `integrate.py` compares the test names (a Python `def test_*`, a JS
   `test("...")`/`it("...")`) in the branch's changed test files on the merge base and on its head; a name gone unless
   the report's `## Removed tests` names it stops the merge, nothing merged (`cause.tests_gone`). A test moved to another
