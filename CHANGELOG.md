@@ -250,6 +250,12 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### Changed or broken
 
+- **A move of `main` under a gated head is `OWED AT MERGE`, not a lane's regate** (kit-sync-next5, regate-once):
+  ready-check's `regate` says `OWED AT MERGE` (a pass, counted in its last line) where it said `TODO ... merge main
+  and regate`; the merge's one gate covers it (the reviewer's after `git merge main`, or `gate.py run <merge>`).
+  `ready-check --ready` is gone (exit 2): `flow.py ready` no longer refuses READY on a regate TODO. Lanes regating each
+  move of `main` raised the source project's UI gates per merge from 3.78 to 6.75. `lane-brief.md` and
+  `reviewer-brief.md` say so.
 - **A relative `XDG_DATA_HOME` falls back to `~/.local/share`** (kit-sync-next4, relative-xdg-data-home): the XDG
   spec calls a relative value invalid; `coord-beat.py`, `idle_watch.py` and `ready.py` raised `ValueError` on its
   database's `as_uri()`, and `session-audit.py` misreported it. Each root (`coord-beat.opencode_db`, `mine.py`,
