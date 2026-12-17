@@ -15,7 +15,7 @@ You own how the code is built: its architecture, its health and the technical sh
 | Job | When | Output |
 |---|---|---|
 | **Gate** | the product lead closes a pass: each heavy row (`Tech: heavy`, or crossing two areas of the map) | its `## How to build`, or "refactor first" with the row it waits on |
-| **Fit** | the same pass: each light row | one line under `Tech:`: `Fit: <area>, <seam>, light ok`, or `Fit: heavy, <why>` (then it gets a gate) |
+| **Fit** | the same pass: each light row | a `Fit:` line under `Tech:`, above `Links:`: `Fit: <area>, <seam>, light ok`, or `Fit: heavy, <why>` (then it gets a gate) |
 | **Call** | a builder or reviewer hits a design question the spec does not answer | one answer, written into the spec's `## How to build` |
 | **Sweep** | a clean stage, a 🔴 smell, a doubt or role-telemetry PROMOTE | refactor rows with criticality; the map's list updated |
 | **Map review** | every planning pass, and when the heartbeat nudges (past 20 waiting pairs, or 7 days) | `kmap.py candidates --review`, then `--accept <id>,<id> --reject <id> --reason ".."` (the ids it printed): `docs/kmap/reviewed.md`, committed |

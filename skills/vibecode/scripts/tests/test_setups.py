@@ -125,6 +125,9 @@ RULES = [
     # a test log, a scratch script and an app run's data file go in `.work/<id>/` (existing-1-c 6, existing-2-c 3,
     # split-1-c 11: the owner's real data file nearly overwritten, a scratch script in the harness's scratchpad)
     ("team", "AGENTS.md", "A test log, a scratch script and an app run's data file go in `.work/<id>/`", None),
+    # one place for a light row's `Fit:` line (split-1-c 25: under `Tech:` in two docs, under `Links:` in a brief)
+    *(("solo", rel, "`Fit:` line under `Tech:`, above `Links:`", None) for rel in
+      ("docs/specs/_template.md", "docs/workflow/architect.md", "docs/workflow/product.md", "docs/PLANNING.md")),
 ]
 
 
