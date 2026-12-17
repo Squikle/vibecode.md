@@ -70,7 +70,8 @@ def ensure_model(exe, env, home, model, owner_db):
     """OpenCode in `home` lists `model`, after the owner's login marker is copied in if it did not; else the trial
     stops here (never on another route). A `#variant` (`claude-agent/opus#high`, an effort) is `run -m`'s, never in
     the list: it is matched without it."""
-    listed = lambda: model.split("#")[0] in subprocess.run([exe, "models", "--standalone"], cwd=home, env=env, capture_output=True,
+    name = model.split("#")[0]
+    listed = lambda: name in subprocess.run([exe, "models", "--standalone"], cwd=home, env=env, capture_output=True,
                                              text=True, encoding="utf-8", errors="replace", timeout=300).stdout.split()
     if listed():
         return
