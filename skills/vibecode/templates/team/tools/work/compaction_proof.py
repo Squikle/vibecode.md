@@ -1,12 +1,15 @@
 """Did the coordinator's newest compaction keep the checkpoint (core-keep's `core-keep: checkpoint end` line and the
 checkpoint's lines, copied verbatim)? Reads `opencode.db` read-only.
 Usage: python3 -I -X utf8 tools/work/compaction_proof.py [--session ses_..] [--db ..] [--work ..]"""
+import sys
+if sys.version_info < (3, 10):
+    print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
+    sys.exit(2)
 import argparse
 import json
 import pathlib
 import sqlite3
 import subprocess
-import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # `python3 -I` leaves it off
 from mine import opencode_db  # noqa: E402
