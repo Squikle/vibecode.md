@@ -31,6 +31,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # `python3 -I` leaves it off
 import gate_core as core  # noqa: E402
+import gate_queue  # noqa: E402
 import gate_slots  # noqa: E402
 import lock  # noqa: E402
 from lock import check_stop, drop_if, hold_text, say, since, stamp  # noqa: E402
@@ -125,7 +126,7 @@ def wait(config: dict, end: float, minutes: float, look) -> None:
             say(f"ship gate: waiting for {who}")
             told = who
         if time.monotonic() >= end:
-            raise gate_slots.Held(f"{minutes:g} min waiting for {who}")
+            raise gate_queue.Held(f"{minutes:g} min waiting for {who}")
         check_stop()
         time.sleep(lock.WAIT_S)
 
@@ -161,7 +162,7 @@ def hold(config: dict, plan: dict, queue: bool = False, skip=()):
                 mine = f"gate-{plan['sha'][:8]} {stamp()}\npid {os.getpid()}"
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(mine, encoding="utf-8")
-            threading.Thread(target=gate_slots.touch, args=(path, stop), daemon=True).start()
+            threading.Thread(target=gate_queue.touch, args=(path, stop), daemon=True).start()
             if path.name == NAME:
                 end = time.monotonic() + minutes * 60
                 wait(config, end, minutes, lambda: (b := before(config)) and

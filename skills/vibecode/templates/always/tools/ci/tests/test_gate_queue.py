@@ -1,0 +1,61 @@
+"""gate_queue.py's ranks and the urgent gate: `python3 -I -X utf8 -m unittest discover -s tools/ci/tests`."""
+import contextlib
+import io
+import os
+import time
+
+from test_gate import Base, core, gate, gate_queue
+
+
+class Urgent(Base):
+    def setUp(self):
+        super().setUp()
+        self.out = self.main / ".work" / "ci"
+        self.quiet = contextlib.redirect_stdout(io.StringIO())
+        self.quiet.__enter__()
+
+    def tearDown(self):
+        self.quiet.__exit__(None, None, None)
+        super().tearDown()
+
+    def ticket(self, who: str, ship: bool = False):
+        line = gate_queue.Line(self.config, who, ship)
+        line.join()
+        time.sleep(0.002)
+        return line
+
+    def test_the_line_ranks_a_ship_gate_then_the_urgent_gate_then_by_start(self):
+        plain = self.ticket("gate-plain")
+        old = self.out / "line" / f"{time.time_ns():020d}-{os.getpid()}"  # a gate begun before the ranks
+        old.write_text(f"gate-old 2026-01-01T00:00:00\npid {os.getpid()}", encoding="utf-8")
+        with gate_queue.urgent(self.config, "a" * 40, "the build is red"):
+            self.ticket("gate-hot")
+        self.ticket("gate-ship", ship=True)
+        last = self.ticket("gate-last")
+        self.assertEqual([s.split()[0] for s in last.ahead()], ["gate-ship", "gate-old", "gate-hot", "gate-plain"])
+
+    def test_one_urgent_gate_at_a_time_a_dead_ones_taken_over_freed_while_its_own(self):
+        hold = self.out / "urgent"
+        with gate_queue.urgent(self.config, "a" * 40, "fix  the\nbuild"):
+            self.assertTrue(gate_queue.URGENT.is_set())
+            with self.assertRaises(gate_queue.Taken) as e, gate_queue.urgent(self.config, "b" * 40, "me too"):
+                pass
+            self.assertRegex(str(e.exception), r"an urgent gate runs \(gate-aaaaaaaa since .*: fix the build\)")
+            self.assertRegex(gate_queue.gate_view(self.config), r"; urgent: gate-aaaaaaaa since .*: fix the build$")
+        self.assertEqual((hold.exists(), gate_queue.URGENT.is_set()), (False, False))
+        hold.write_text("gate-dddddddd 2026-01-01T00:00:00\npid 99\nwhy old", encoding="utf-8")
+        core.ALIVE = lambda pid: pid != 99
+        with gate_queue.urgent(self.config, "c" * 40, "next"):
+            self.assertIn("gate-cccccccc", hold.read_text(encoding="utf-8"))
+            hold.write_text("gate-eeeeeeee 2026-01-01T00:00:00\npid 5\nwhy retaken", encoding="utf-8")
+        self.assertIn("gate-eeeeeeee", hold.read_text(encoding="utf-8"))
+        logged = (self.out / "urgent.log").read_text(encoding="utf-8").splitlines()
+        self.assertEqual([x.split(" why ")[1] for x in logged], ["fix the build", "next"])
+
+    def test_urgent_needs_a_reason(self):
+        for why in ([], ["--why", "  "]):
+            with self.subTest(why=why), contextlib.redirect_stderr(io.StringIO()) as err, \
+                    self.assertRaises(SystemExit) as e:
+                gate.main(["run", "--urgent", *why])
+            self.assertEqual(e.exception.code, 2)
+            self.assertIn("--urgent needs --why", err.getvalue())

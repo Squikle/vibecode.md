@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from test_gate import Base, Repo, core, gate, gate_base, gate_reds, gate_slots
+from test_gate import Base, Repo, core, gate, gate_base, gate_reds, gate_queue, gate_slots
 
 gate_hold = sys.modules["gate_hold"]
 lock = sys.modules["lock"]
@@ -89,7 +89,7 @@ class Holder(Hold):
                     with gate_hold.hold(self.config, plan, skip=plan.get("skip", ())) as path:
                         got = path.name if path and path.name == gate_hold.NAME else "ticket" if path else None
                         self.assertTrue(path is None or "begun" in path.read_text() or path.parent.name == "hold")
-                except gate_slots.Held as e:
+                except gate_queue.Held as e:
                     got = str(e)
                 self.assertEqual(got, want)
                 ticket.unlink(missing_ok=True)

@@ -13,6 +13,7 @@ import urllib.request
 from pathlib import Path
 
 import gate_core as core
+import gate_queue  # noqa: E402
 import gate_slots
 import gate_reds
 from lock import drop_if, since
@@ -87,7 +88,7 @@ def status(config: dict, sha: str) -> tuple[str, int]:
     line. Exit 0 with a whole run's json and no cancelled run; else 1."""
     out = core.out_dir(config)
     gone = [g for n in (sha[:8], sha[:8] + ".only") if (g := cancelled(out / n, out / f"{n}.json", sha))]
-    path, view = out / f"{sha[:8]}.json", gate_slots.gate_view(config)
+    path, view = out / f"{sha[:8]}.json", gate_queue.gate_view(config)
     if path.exists() and not cancelled(out / sha[:8], path, sha):
         shown = gate_reds.show(json.loads(path.read_text(encoding="utf-8")), quiet=False)
         return "\n".join([*gone, shown, view]), 1 if gone else 0
@@ -159,7 +160,7 @@ def wait(out: Path, sha: str, only: bool, sleep=time.sleep, clock=time.time) -> 
 
 
 def exit_of(result: dict) -> int:
-    return 0 if result["verdict"] in core.SHIPPABLE else gate_slots.EXIT_HELD if result["verdict"] == "STOPPED" else 1
+    return 0 if result["verdict"] in core.SHIPPABLE else gate_queue.EXIT_HELD if result["verdict"] == "STOPPED" else 1
 
 
 # ---------------------------------------------------------------- ship
