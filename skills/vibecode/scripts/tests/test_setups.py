@@ -128,6 +128,12 @@ RULES = [
     # one place for a light row's `Fit:` line (split-1-c 25: under `Tech:` in two docs, under `Links:` in a brief)
     *(("solo", rel, "`Fit:` line under `Tech:`, above `Links:`", None) for rel in
       ("docs/specs/_template.md", "docs/workflow/architect.md", "docs/workflow/product.md", "docs/PLANNING.md")),
+    # an architect widened a "change nothing" ask (existing-2-c 8); DRY against the layer rule, a shared UI helper
+    # with no place, a two-line helper's copy argued as a major (split-2-c 3)
+    ("solo", "docs/workflow/architect.md", "A brief that asks for no change", None),
+    ("solo", "docs/workflow/architect.md", "into the lowest layer all its users may import", None),
+    ("solo", "docs/ARCHITECTURE.md", "| UI helper two screens share |", None),
+    ("solo", "docs/workflow/reviewer-brief.md", "A small helper copied in two places is a minor", None),
 ]
 
 
