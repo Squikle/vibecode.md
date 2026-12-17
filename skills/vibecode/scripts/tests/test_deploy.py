@@ -252,7 +252,8 @@ class Lite(unittest.TestCase):
                  "claude": {"CLAUDE.md": "# Mine too\n", "main.py": "print(1)\n"},
                  "deployed": {"docs/BACKLOG.md": "# Backlog\n"},
                  "ignored": {".gitignore": ".opencode/\n", "main.py": "print(1)\n"},
-                 "sub": {"sub/main.py": "print(1)\n", "main.py": "print(1)\n"}}[kind]
+                 "sub": {"sub/main.py": "print(1)\n", "main.py": "print(1)\n"},
+                 "nested": {"tools/CLAUDE.md": "# Mine\n", "docs/AGENTS.md": "# My rules\n", "main.py": "print(1)\n"}}[kind]
         for rel, text in files.items():
             (p / rel).parent.mkdir(parents=True, exist_ok=True)
             (p / rel).write_text(text, encoding="utf-8")
@@ -372,6 +373,17 @@ class Lite(unittest.TestCase):
                 self.assertIn(warn, out)
                 if kind == "own":
                     self.assertEqual((p / "AGENTS.md").read_text(encoding="utf-8"), "# Mine\n")
+
+    def test_a_deployed_tree_has_the_folders_rules_and_keeps_the_owners(self):
+        p, _, out = self.grow("nested")
+        for rel in ("docs/AGENTS.md", "docs/workflow/AGENTS.md", "tools/AGENTS.md", ".opencode/AGENTS.md"):
+            with self.subTest(file=rel):
+                self.assertTrue((p / rel).is_file(), out)
+        self.assertEqual((p / "docs/AGENTS.md").read_text(encoding="utf-8"), "# My rules\n")
+        self.assertEqual((p / "tools/CLAUDE.md").read_text(encoding="utf-8"), "# Mine\n")
+        self.assertIn("your own docs/AGENTS.md is kept, so the kit's rules for docs/ are not loaded", out)
+        self.assertIn("the kit's tools/AGENTS.md is written beside your own tools/CLAUDE.md", out)
+        self.assertEqual(len([l for l in out.splitlines() if "AGENTS.md" in l and l.startswith("⚠️")]), 2, out)
 
     def test_growing_a_card_of_this_machine_only_brings_it_into_git(self):
         p, _, out = self.grow("sub", repo=True, GIT="machine")
