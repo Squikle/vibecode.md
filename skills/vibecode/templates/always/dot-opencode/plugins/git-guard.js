@@ -4,8 +4,8 @@
 // `git -c k=v`, `-nm`, `--no-verif`, `checkout <path>`). A session whose id is in `<main tree>/.work/watch/coordinator-id`
 // is the coordinator whatever agent it runs as (as `core-keep.js` reads it). In process, no file read unless a call
 // names git. A crash while reading a call that names git refuses it with the error: the check fails closed.
-// A role with `agent.delete_guard` (the builders) also has each delete read: only paths under `.work/` or the temp
-// folder (`deleteRefusal`; kit-trial-final split-2-b).
+// A role with `agent.delete_guard` (the builders; product, architect, plan-review) also has each delete read: only
+// paths under `.work/` or the temp folder (`deleteRefusal`; kit-trial-final split-2-b, existing-1-c).
 // A role with `agent.main_commit` (paths; `x/` is a folder) has each `git commit` it types on `main` read: only those
 // files pass (`build`: `docs/`, HANDOVER step 7; `builder`: none; the coordinator: ROADMAP marks, `order.py`'s two).
 // `integrate.py` commits in its own process, unseen; a typed commit while `MERGE_HEAD` stands ends a merge and passes
