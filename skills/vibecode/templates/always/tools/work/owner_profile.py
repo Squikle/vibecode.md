@@ -60,21 +60,23 @@ def jsonc(text: str):
     return json.loads(TRAILING.sub(keep, COMMENT.sub(keep, text)))
 
 
-def config_docs() -> list[tuple[str, str]]:
-    """(where, text) of each machine-wide config: the config folder's opencode.json and opencode.jsonc, the
-    OPENCODE_CONFIG file, the OPENCODE_CONFIG_CONTENT JSON (a work tool may inject its setup there)."""
-    env = os.environ
-    files = [config_dir() / "opencode.json", config_dir() / "opencode.jsonc"]
-    files += [pathlib.Path(env["OPENCODE_CONFIG"]).expanduser()] if env.get("OPENCODE_CONFIG") else []
-    docs = [(p.as_posix(), read(p)) for p in files if p.is_file()]
-    return docs + ([("OPENCODE_CONFIG_CONTENT", env["OPENCODE_CONFIG_CONTENT"])]
+def config_docs() -> list[tuple[str, str, bool]]:
+    """(where, text, injected) of each machine-wide config: the config folder's opencode.json and opencode.jsonc, then
+    the two the environment injects (a work tool's launcher may set them): the OPENCODE_CONFIG file and the
+    OPENCODE_CONFIG_CONTENT JSON."""
+    env, folder = os.environ, config_dir()
+    docs = [(p.as_posix(), read(p), False) for p in (folder / "opencode.json", folder / "opencode.jsonc") if p.is_file()]
+    file = pathlib.Path(env["OPENCODE_CONFIG"]).expanduser() if env.get("OPENCODE_CONFIG") else None
+    docs += [(file.as_posix(), read(file), True)] if file and file.is_file() else []
+    return docs + ([("OPENCODE_CONFIG_CONTENT", env["OPENCODE_CONFIG_CONTENT"], True)]
                    if env.get("OPENCODE_CONFIG_CONTENT") else [])
 
 
-def instruction_files(root: pathlib.Path) -> list[pathlib.Path]:
-    """Each existing file the machine-wide configs' `instructions` name, in order; a config it cannot parse adds none."""
+def instruction_files(root: pathlib.Path, docs=None) -> list[pathlib.Path]:
+    """Each existing file the `instructions` of `docs` (default: every machine-wide config) name, in order; a config it
+    cannot parse adds none."""
     out = []
-    for _, text in config_docs():
+    for _, text, _ in config_docs() if docs is None else docs:
         try:
             entries = jsonc(text).get("instructions", [])
         except (ValueError, AttributeError):
