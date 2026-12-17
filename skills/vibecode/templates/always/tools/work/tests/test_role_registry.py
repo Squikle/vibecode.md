@@ -155,8 +155,10 @@ class Rules(unittest.TestCase):
             with self.subTest(role=role):
                 text = (TREE / ".opencode" / "agents" / f"{role}.md").read_text(encoding="utf-8")
                 self.assertNotIn("effect: ask", text)                       # nobody answers a spawned session
+                kept = REG["roles"][role]["agent"].get("keep", [])  # a kept action is allowed outright (next test)
                 for action in ("skill", "execute", "playwright_*", "serena_*", "generate_image"):
-                    self.assertEqual(decide(role, action, "*"), "deny")
+                    if action not in kept:
+                        self.assertEqual(decide(role, action, "*"), "deny")
                 for act, res, eff in rules_of(role):
                     if act == "shell" and res != "*":                       # a word is whole, never a substring:
                         for tok in res.split(" "):                          # no `*` touching a letter, but inside a
@@ -171,6 +173,22 @@ class Rules(unittest.TestCase):
                 self.assertEqual(re.findall(r"(?m)^model: .*$", text.split("\n---\n", 1)[0]), want)
                 self.assertEqual("## Hand reads to `helper`" in text, role != "helper")  # every role hands reads over
                 self.assertIn("**A refused call is not an answer.**", text)  # a refusal never reads as "not found"
+
+    def test_a_kept_action_beats_a_global_deny(self):
+        """A global agent of the same name loads first and the project's rules append to it, the last match winning:
+        a kept action with no rule of its own stayed denied by the global one, and an upgrade's `gen` dropped a
+        project's own allows. So each kept action gets an allow, and a role with no `keep` allows no whole action."""
+        self.assertTrue([r for r in FILES if REG["roles"][r]["agent"].get("keep")], "no role with agent.keep")
+        common = [act for act, _ in REG["common_deny"]]
+        for role in FILES:
+            kept = REG["roles"][role]["agent"].get("keep", [])
+            with self.subTest(role=role):
+                own = rules_of(role)
+                self.assertEqual([act for act, res, eff in own if res == "*" and eff == "allow"], kept)
+                for act in dict.fromkeys(common + kept):
+                    under = [(act, "*", "deny"), *own]  # the global agent's deny first, then this file's rules
+                    last = [eff for a, res, eff in under if res == "*" and wild(a).fullmatch(act)][-1]
+                    self.assertEqual(last, "allow" if act in kept else "deny", act)
 
     def test_who_never_pushes_resets_or_merges(self):
         for verbs, who in ((("push origin main", "push"), ("builder", "reviewer", "plan-review", "pregroomer", "helper")),

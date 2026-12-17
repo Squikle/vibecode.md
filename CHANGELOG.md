@@ -10,6 +10,16 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 ### New
 
 - **ready-check runs the merge's vault check; a READY's GATE line must be backed** (kit-sync-next7): the new `tools/work/merge_vault.py` builds the vault of main merged with the head (shared docs keep main's side, `DECISIONS.md` by `merge_text.dec_union`) and `ready_check.py`'s new `vault` row reports integrate.py's VAULT MISS before the merge (TODO on a conflict or a failed build; a miss `.work/vault-alert.json` holds is marked as main's). `reply.py` refuses a `READY FOR REVIEW` whose report quotes a GATE line no run log or gate record (`.work/ci/<sha8>*.json`) holds, or no count without `no suite run`; a plain count no log holds only warns. `role_gate.py` refuses an `Owner yes:` line with anything after its closing quote; `r_resume_cap` and `RESUME_DAYS` move to `role_ctx.py`. No console window from the watchdog's and an external lane's subprocesses (`gate_cancel.py`, `role_data.py`, `ext_lane.py`), and timeouts on `merge_text.py`'s and `exit_runs.py`'s git calls. `merge_text.SETTLED` maps each conflict the merge settles itself to its settle (`DECISIONS.md`: `dec_union`, through the new `merge3`); `integrate.py`'s conflict loop, `merge_vault.merged_tree` and `ready_check.py`'s `conflicts` read it, so a project adds a self-settling file in one place. Tests: `tests/test_merge_vault.py`, `tests/test_coord_reply.py`, `tests/test_role_gate.py`.
+- **Kit merges stop no more on this file, and a named project is refused at commit time** (kit-merge-guards):
+  `.gitattributes` merges `CHANGELOG.md` by `union`, so two branches that each add an entry at the top keep both
+  with no conflict (6 stacked kit merges had stopped here). `union` stops on nothing, so `test_changelog.py` checks
+  this file's shape: every entry ends with a full stop (two new entries ending in one same line share it, and the
+  first loses its end) and no `**lead**` is in one release twice (an edited line keeps both sides); it found 3
+  entries a hand-merged conflict had doubled. `scripts/commit_names.py install` (once per clone; every
+  worktree shares it) puts a `commit-msg` hook in that runs the name scan of `scripts/tests/test_no_source_names.py`
+  on each message, so a subject naming the source project or the owner is refused at the commit, not first by the
+  suites at the merge; `remove` takes it out. With its Python gone, the hook refuses each commit with the fix. Tests:
+  `scripts/tests/test_changelog.py`, `scripts/tests/test_unpushed_messages.py`.
 - **A compaction keeps the coordinator's checkpoint whole** (kit-sync-next6, now-survives): `core-keep.js` pushes `.work/coordinator-now.md` whole with a `core-keep: checkpoint end` line, within a 50 KB budget (a longer summary fails the compaction; over it, the checkpoint goes on the re-read list), and logs each push to `.work/watch/core-keep.log`; the new `tools/work/compaction_proof.py` checks what the summary kept. `role_gate.py`'s checkpoint cap `NOW_CAP` is 40960 B (was 20480). No session pushes `main` by hand: `gate.py ship` does (`AGENTS.md`, the role docs). Tests: `tests/test_core_keep.py`, `tests/test_role_gate.py`.
 - **`gate.py run --urgent --why "<reason>"` goes first in the gate line** (kit-sync-next4, kit-gate-urgent): its
   ticket ranks after a ship gate's, before every other gate's whatever its start (`--queue` implied); one urgent gate at
@@ -276,6 +286,10 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 - **An external lane's ready-check passes a lone `FAIL gate`** (kit-sync-next4, gemini-gate-owed): `ext_lane.py`
   runs `flow.py ready-check` before any gate of the head, so its gate row (`NO GATE ON HEAD`) alone, at exit 1, is
   the gate the launcher runs next; any other failing row, or exit 2, still fails the lane.
+- **A role's kept actions are allowed outright** (kit-keep-allows): `roles.json` `agent.keep` only took its actions
+  out of `common_deny`, so a global agent of the same name that denies one still won, and an upgrade's `roles.py gen`
+  dropped any allow a project had added to its agent file. `roles.py` now writes one `allow` per kept action; where
+  the default is `ask`, those actions stop prompting. Test: `tools/work/tests/test_role_registry.py`.
 - **`session-audit.py` with a database it can't open falls back to the export** (kit-outside-check): a relative
   `XDG_DATA_HOME` (no file URI) stopped it with a `ValueError` traceback; it now refuses or exports as with no
   database.
@@ -445,13 +459,6 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   `false` are now written as JSON booleans.
 - **An agent file with a `{{...}}` left in its head is dropped by OpenCode without a word** (`model: {{M_COORD}}`:
   no `coordinator` in the agent list). The deploy now names such files with the `roles.py set <role> model=` fix.
-- **A spawned session is the coordinator only by its `agent`** (`role_data.role_of` takes the parent; `reads.py`
-  passes it). A brief or title says "coordinator" only anchored: `You are the [new] coordinator`, a title starting
-  `Coordinator`; a brief naming `coordinator.md` or `coordinator-now` no longer makes one. New role: `researcher`.
-- `role-telemetry.py`'s `doc-whole-read` fires only on a doc the kit searches (DECISIONS, QUESTIONS, ROADMAP,
-  MEASUREMENTS, MERGES), no longer on any doc read whole.
-- **Two more refusals with the fix:** no `tools/work/model-prices.json` (`no price file <path>`, never priced $0); no
-  `opencode` on PATH for `cache-ttl.py`, `tokens-since.py` and `role_data.py prices`.
 - **ISO times read on 3.10 as on 3.11:** a `Z` suffix and a fraction of any length. 3.10's `fromisoformat` raised
   on both, so the pacer crashed on a `resets_at` ending in `Z`. Each caller (`pacer.py`, `kmap_found.py`, `tour.py`,
   `tokens-since.py`) has its own `when()`. A bad value: the pacer shows `?` for that reset; kmap counts the evidence
