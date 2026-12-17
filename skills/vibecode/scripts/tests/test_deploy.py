@@ -26,14 +26,15 @@ def run(*args, cwd=None, env=None):
     return done.returncode, done.stdout + done.stderr
 
 
-def deploy(then=None, **models):
-    """Deploys into a scratch folder; `then(target)` runs on the deployed tree before it is removed."""
+def deploy(then=None, env=None, **models):
+    """Deploys into a scratch folder (`env`: its `--env`); `then(target)` runs on the deployed tree before it is
+    removed."""
     tmp = Path(tempfile.mkdtemp())
     try:
         answers = {"PROJECT": "demo", "SCALE": "solo", "REVIEWERS": "none", "TESTS": "unit", "VAULT": False,
                    "M_REVIEW": "top/model", "M_INTEG": "mid/model", "M_HELPER": "small/model", **models}
         (tmp / "a.json").write_text(json.dumps(answers), encoding="utf-8")
-        rc, out = run(DEPLOY, tmp / "p", tmp / "a.json")
+        rc, out = run(DEPLOY, tmp / "p", tmp / "a.json", *(["--env", env] if env else []))
         return (rc, out) if then is None or rc else then(tmp / "p")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -48,6 +49,62 @@ class HandOffLast(unittest.TestCase):
                 last = out.rstrip().splitlines()[-1]
                 self.assertTrue(last.startswith("HAND-OFF (") and "builds nothing" in last, last)
                 self.assertTrue(last.endswith(f"and type `{hop}`."), last)
+
+
+def tree(root):
+    """{relative posix path: sha256} of a deployed tree, .git left out."""
+    return {p.relative_to(root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in root.rglob("*") if p.is_file() and ".git" not in p.relative_to(root).parts}
+
+
+class Envs(unittest.TestCase):
+    """`--env`: opencode is the deploy with no flag, file for file; claude adds a Claude Code twin to every agent,
+    command and folder rules file OpenCode gets; pi stops before any write."""
+
+    def test_each_env_against_the_plain_deploy(self):
+        plain = deploy(lambda t: tree(t), SCALE="team", REVIEWERS="all", M_COORD="anthropic/claude-opus-4-5")
+        for env in ("opencode", "claude", "pi"):
+            with self.subTest(env=env):
+                got = deploy(lambda t: (tree(t), {p.relative_to(t).as_posix(): p.read_text(encoding="utf-8")
+                                                  for p in t.rglob("CLAUDE.md")}),
+                             env=env, SCALE="team", REVIEWERS="all", M_COORD="anthropic/claude-opus-4-5")
+                if env == "pi":
+                    self.assertEqual(got[0], 2, got[1])
+                    self.assertIn("pi lands in kit-pi-env", got[1])
+                    continue
+                files, rules = got
+                self.assertEqual([p for p, t in rules.items() if "@AGENTS.md" not in t], [])
+                differs = {p for p in files.keys() | plain.keys() if files.get(p) != plain.get(p)}
+                if env == "opencode":
+                    self.assertEqual(differs, set())
+                    continue
+                self.assertEqual({p for p in differs if p in plain}, {"tools/work/kit.json"})  # its record's ENV
+                self.assertEqual(twins_missing(plain, files), [])
+
+    def test_a_claude_deploy_names_its_start_and_agents_load_their_model(self):
+        def look(t):
+            return ((t / ".claude/agents/coordinator.md").read_text(encoding="utf-8"),
+                    json.loads((t / "tools/work/kit.json").read_text(encoding="utf-8")))
+        rc, out = run(DEPLOY, "x", "y", "--env", "vim")
+        self.assertEqual(rc, 2, out)
+        agent, record = deploy(look, env="claude", SCALE="team", M_COORD="anthropic/claude-opus-4-5")
+        self.assertIn("\nname: coordinator\n", agent)
+        self.assertIn("\nmodel: claude-opus-4-5\n---\n", agent)
+        self.assertEqual(json.dumps(record).count('"ENV": "claude"'), 1, record)
+        rc, out = deploy(env="claude", SCALE="team")
+        self.assertTrue(out.rstrip().endswith("with `claude --agent coordinator` and type `/coordinator`."), out[-300:])
+
+
+def twins_missing(opencode, claude):
+    """The OpenCode files of a deploy with no Claude twin in `claude`'s: an agent, a command, a folder's AGENTS.md (its
+    CLAUDE.md must import it)."""
+    want = {}
+    for p in opencode:
+        if p.startswith((".opencode/agents/", ".opencode/commands/")):
+            want[p] = ".claude/" + p.split("/", 1)[1]
+        elif p == "AGENTS.md" or p.endswith("/AGENTS.md"):
+            want[p] = p[:-len("AGENTS.md")] + "CLAUDE.md"
+    return sorted(f"{p} -> {c}" for p, c in want.items() if c not in claude)
 
 
 class PlanReviewerModel(unittest.TestCase):

@@ -395,6 +395,7 @@ The picked setup (`setups.json`) decides which template sets are deployed, and i
 | **Remote** | on · off (default) | a second machine over SSH for test runs and builder lanes; picked among the optional features of the set-up's pick, the only way it is asked; off: no `templates/remote/` file and no doc line of it |
 | **Card** | a lite card in the target, or none | set by `deploy.py` itself: the product lead's prompt names the card's path, the mark takes the scale, the project and idea come from it |
 | **Vault** | on (default) · off | on: `tools/vault/` and its git hook ([section 7](#7-the-vault-what-happened-as-a-database-for-no-model-tokens)); off: `deploy.py ... --no-vault` or `"VAULT": false` in the answers |
+| **Env** | `opencode` (default), `claude` or `pi` | the work tool: `deploy.py ... --env claude` (or `"ENV"` in the answers) adds Claude Code's twins beside the OpenCode files: `CLAUDE.md` importing `AGENTS.md` in the root and each rules folder, `.claude/agents/` and `.claude/commands/` (`roles.py gen`, from `roles.json`), `.claude/settings.json`'s hooks (the coordinator's core after a compaction, the spawn gate); start with `claude --agent coordinator`. `pi` lands in a later release and writes nothing yet |
 
 ## Layout
 

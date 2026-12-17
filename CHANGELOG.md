@@ -9,6 +9,17 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### New
 
+- **Claude Code deploy:** `deploy.py <target> <answers.json> --env claude` (or `"ENV": "claude"` in the answers; the
+  record keeps it, so `upgrade` renders the same set) writes everything the OpenCode deploy does, plus its Claude Code
+  twin: a root `CLAUDE.md` and one in each rules folder (`docs/`, `docs/workflow/`, `tools/`, `.opencode/`), each
+  importing its `AGENTS.md` (`kit_upgrade.claude_twins`, from the same list as the nested rules);
+  `.claude/agents/<role>.md` (`name`, `description`, `model` mapped: a `claude-...` id as is, else `opus`, `sonnet`,
+  `haiku` or `inherit`; body = the OpenCode agent's) and `.claude/commands/<name>.md`, both from `roles.py gen`
+  (`tools/work/role_envs.py`, on where `.claude/settings.json` names the hook); `.claude/settings.json` with two
+  hooks in `tools/work/claude_hook.py`: `SessionStart` (`compact|resume`) gives the coordinator its core, checkpoint
+  and state back, `PreToolUse` (`Task|Agent`) runs `roles.py gate` and blocks a refusal. Not carried over: OpenCode's
+  per-agent `permission:` rules and effort. `--env opencode` (the default) deploys byte for byte as before;
+  `--env pi` exits 2 before any write (`deploy_pi`, the seam pi's deploy fills; `role_envs.pi_files` for its gen).
 - **Folders carry their own rules:** `docs/AGENTS.md`, `docs/workflow/AGENTS.md`, `tools/AGENTS.md` and
   `.opencode/AGENTS.md` load only when a session reads a file there (OpenCode 2.4.1 measured; Claude Code reads a
   nested `AGENTS.md` when no `CLAUDE.md` sits there; Gemini CLI with `context.fileName`). One rule left the root
