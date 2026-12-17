@@ -17,7 +17,8 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 - **The coordinator's five text-only rules are guards now** (kit-spawn-guards). Its agent refuses `opencode run`
   (spawns go through the subagent tool) and every outward send: `git push`, `glab mr create|merge|comment|note`,
   `gh issue create|comment|edit|close` (`tools/work/coord_denies.py`, from the
-  kit's code so an upgrade brings them; a project's own sends: `roles.json` `coordinator.agent.outward_allow`). The
+  kit's code so an upgrade brings them; a project's own send clients: `roles.json` `coordinator.agent.outward_deny`;
+  its own sends: `outward_allow`). The
   spawn gate refuses the coordinator's follow-up with no `reuse:` line and its fresh spawn with no `fresh:` line
   (`spawn-line`), and any spawn before a read of `docs/workflow/coordinator.md` since its last compaction
   (`start-read`; `tools/work/gate_coord.py`). `roles.py set` refuses a `#variant` in `model` or `alt.<name>`.

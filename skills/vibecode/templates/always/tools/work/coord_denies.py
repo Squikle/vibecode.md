@@ -4,6 +4,8 @@ first among the shell rules of the `coordinator` agent, so every deny after them
 - No spawn from the shell: `opencode run` has no spawn gate, no role and no log; spawns go through the subagent tool.
 - Nothing outward: a push, a merge request or issue write (`glab`, `gh`). The owner sends it: on their ask for one send
   the coordinator prints the exact command for them to run.
+- A project's own send clients are denied the same way: `coordinator.agent.outward_deny` in its `roles.json`,
+  each a command's first words (`tickets create`, `chat * --confirm`).
 - The project's own sends run anyway: `coordinator.agent.outward_allow` in its `roles.json`, each a command's first
   words (`glab mr comment 12`), allowed with any argument after them (docs/workflow/tools.md, "The coordinator").
 Each line was broken at least once while it was only text in a coordinator's brief (a project, 2026-12).
@@ -41,10 +43,11 @@ def last(name, rule):
 
 
 def rules(name, a, git_rules, word_rules):
-    """The shell rules for role `name` (agent `a`): the denies, then the project's `outward_allow` (none: no rule)."""
+    """The shell rules for role `name` (agent `a`): the denies (the kit's, then the project's
+    `outward_deny`), then its `outward_allow` (none: no rule)."""
     if name != ROLE:
         return []
     out = word_rules([(SPAWN[0], SPAWN_WHY), *SPAWN[1:]])
-    out += git_rules(PUSH, OUTWARD_WHY) + word_rules(list(OUTWARD))
+    out += git_rules(PUSH, OUTWARD_WHY) + word_rules([*OUTWARD, *a.get("outward_deny", [])])
     allow = a.get("outward_allow", [])
     return out + (word_rules([(allow[0], "this project's own sends"), *allow[1:]], "allow") if allow else [])

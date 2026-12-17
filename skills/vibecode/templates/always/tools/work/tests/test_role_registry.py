@@ -643,7 +643,8 @@ class Cli(unittest.TestCase):
 
     def test_the_coordinator_runs_only_its_projects_own_sends(self):
         """`coordinator.agent.outward_allow` (the project's own sends, docs/workflow/tools.md) runs, with any argument
-        after its words; the kit's outward denies hold around it, and every other deny still wins behind its words."""
+        after its words; the kit's outward denies and the project's `outward_deny` hold around it, and every other
+        deny still wins behind its words."""
         if "coordinator" not in FILES:
             self.skipTest("no coordinator agent in this tree")
         mine = "glab mr comment 12 --body-file .work/mr.md"
@@ -651,11 +652,14 @@ class Cli(unittest.TestCase):
             self.assertEqual(shell("coordinator", cmd, RUNS, self.tree), {want}, cmd)
         reg = json.loads(Path(self.reg).read_text(encoding="utf-8"))
         reg["roles"]["coordinator"]["agent"]["outward_allow"] = ["glab mr comment 12"]
+        reg["roles"]["coordinator"]["agent"]["outward_deny"] = ["tickets create", "chat * --confirm"]
         Path(self.reg).write_text(json.dumps(reg), encoding="utf-8")
         self.assertEqual(self.roles("gen")[0], 0)
         for cmd, want in ((mine, "allow"), ("glab mr comment 12", "allow"), ("python3 tools/publish.py", "allow"),
                           ("glab mr comment 13 --body x", "deny"), ("git push origin main", "deny"),
-                          (f"{mine} && git push", "deny"), ("glab mr comment 12 x git rm y", "deny")):
+                          (f"{mine} && git push", "deny"), ("glab mr comment 12 x git rm y", "deny"),
+                          ("tickets create --title x", "deny"), ("chat post 4", "allow"),
+                          ("chat post 4 --confirm", "deny"), ("tickets view 3", "allow")):
             self.assertEqual(shell("coordinator", cmd, RUNS, self.tree), {want}, cmd)
         self.assertEqual(self.roles("check")[0], 0)
 

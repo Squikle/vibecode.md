@@ -757,6 +757,8 @@
           "general"
         ],
         "subagent_why": "never `general`: each role has its own agent, with its permissions and budget",
+        "outward_deny": [],
+        "outward_deny_why": "this project's own send clients (a ticket desk, a chat), denied like the kit's outward sends (tools/work/coord_denies.py): each a command's first words, denied with any argument after them (`<cli> * <verb>`: an option before the verb too)",
         "outward_allow": [],
         "outward_allow_why": "this project's own sends past the kit's outward denies (tools/work/coord_denies.py): each a command's first words, allowed with any argument after them; docs/workflow/tools.md, \"The coordinator\"",
         "description": "The coordinator by docs/workflow/coordinator.md: the owner's entry point; routes their words, keeps the backlog's order; never code",
