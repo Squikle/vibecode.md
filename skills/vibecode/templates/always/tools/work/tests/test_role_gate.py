@@ -229,19 +229,21 @@ class Gate(unittest.TestCase):
             self.assertEqual(role_gate.LIMITS.findall(ln), [], ln)
 
     def test_stats_rejudge_each_refusal_by_its_fact_and_count_a_pass_within_15_min(self):
-        """A refusal whose logged fact is on the pass side of its cap is wrong (keep 0); a refusal the same caller and
+        """A refusal whose logged fact is on the pass side of its cap, or whose prompt held its pass line, is wrong (keep
+        0); a refusal the same caller and
         agent got past within 15 min is friction. An old line with no fact is unjudged."""
         (self.tmp / "telemetry").mkdir()
         (self.tmp / "telemetry" / "spawn-gate.log").write_text(LOG, encoding="utf-8")
         got = role_gate.stats(self.tmp, time.mktime(time.strptime("2026-12-03 12:00", "%Y-%m-%d %H:%M")))
-        self.assertEqual(got["counts"], {"pass": 2, "refuse": 8, "skip": 1, "error": 1})
+        self.assertEqual(got["counts"], {"pass": 2, "refuse": 10, "skip": 1, "error": 1})
         self.assertEqual(got["rules"], {"checkpoint": {"refused": 3, "wrong": 2, "unjudged": 0, "friction": 1},
                                         "resume-cap": {"refused": 1, "wrong": 0, "unjudged": 0, "friction": 0},
                                         "general": {"refused": 1, "wrong": 0, "unjudged": 0, "friction": 0},
                                         "may": {"refused": 2, "wrong": 1, "unjudged": 1, "friction": 0},
-                                        "model-tier": {"refused": 1, "wrong": 1, "unjudged": 0, "friction": 0}})
+                                        "model-tier": {"refused": 1, "wrong": 1, "unjudged": 0, "friction": 0},
+                                        "ctx-cap": {"refused": 2, "wrong": 1, "unjudged": 0, "friction": 0}})
         text = role_gate.stats_text(got)
-        self.assertIn("2 passed, 8 refused, 1 skipped, 1 ERROR", text)
+        self.assertIn("2 passed, 10 refused, 1 skipped, 1 ERROR", text)
         self.assertIn("refused  wrong  unjudged  passed within 15 min", text)
 
 
@@ -326,6 +328,8 @@ LOG = """2026-12-03 10:00 top builder fresh refuse (checkpoint) {"size": [75802,
 2026-12-03 10:06 top builder fresh refuse (checkpoint) {"size": [20480, 20480]}
 2026-12-03 10:07 kid designer fresh refuse (may) {"mode": "on-request", "asked": "Asked: the owner now \\"go\\""}
 2026-12-03 10:08 kid helper fresh refuse (model-tier) {"model": "p/top", "asked": "Asked: the owner now \\"go\\""}
+2026-12-03 10:09 top architect resume refuse (ctx-cap) {"ctx": [156000, 100000], "needs": null}
+2026-12-03 10:09 top builder resume refuse (ctx-cap) {"ctx": [130000, 125000], "needs": "Needs its context: \\"x\\""}
 2026-11-01 10:00 kid general fresh refuse (general)
 """
 

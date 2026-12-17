@@ -245,6 +245,11 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### Changed or broken
 
+- **`session-audit.py` with a database it can't open falls back to the export** (kit-outside-check): a relative
+  `XDG_DATA_HOME` (no file URI) stopped it with a `ValueError` traceback; it now refuses or exports as with no
+  database.
+- **`role_gate.py stats` re-judges a ctx-cap refusal by both its facts** (kit-outside-check): a logged
+  refusal whose prompt held a `Needs its context:` line counts as wrong; its test now covers it.
 - **The history is rewritten once; every tag moves to the rewritten copy of its commit.** Only commit messages
   change: each commit's tree and each tag's files stay the same. A clone made before: `git fetch --force --tags`, then
   `git reset --hard origin/main`, or a fresh clone; a plain `git fetch --tags` refuses a moved tag and keeps the old
