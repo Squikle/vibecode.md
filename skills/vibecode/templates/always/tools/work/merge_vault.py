@@ -38,7 +38,7 @@ def docs_of(root, tree: str, src) -> None:
 
 def merged_tree(root, main_ref: str, head: str, src, shared=MERGED) -> bool:
     """`docs`, `AGENTS.md` and `tools/vault` of `git merge-tree <main_ref> <head>` under `src`, with `shared` conflicts
-    keeping `main_ref`'s side and `DECISIONS.md` settled by `merge_text.dec_union`; False on an unsettled conflict."""
+    keeping `main_ref`'s side and a file `merge_text.SETTLED` names settled by it; False on an unsettled conflict."""
     done = subprocess.run(["git", "-C", str(root), "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z",
                            main_ref, head], capture_output=True, text=True, encoding="utf-8", errors="replace",
                           timeout=60)
@@ -46,13 +46,14 @@ def merged_tree(root, main_ref: str, head: str, src, shared=MERGED) -> bool:
         return False
     parts = done.stdout.split("\0")
     tree, torn = parts[0].strip(), set(parts[1:]) - {""}
-    dec = None
-    if merge_text.DEC in torn:
+    settled = {}
+    if torn & merge_text.SETTLED.keys():
         fork = subprocess.run(["git", "-C", str(root), "merge-base", main_ref, head], capture_output=True, text=True,
                               encoding="utf-8", errors="replace", timeout=30).stdout.strip()
-        dec = merge_text.dec_union(str(root), main_ref, fork, head) if fork else None
-        if dec is not None:
-            torn -= {merge_text.DEC}
+        for f in torn & merge_text.SETTLED.keys() if fork else ():
+            if (got := merge_text.SETTLED[f](str(root), main_ref, fork, head)) is not None:
+                settled[f] = got
+        torn -= settled.keys()
     if not tree or any(not any(f.startswith(s) if s.endswith("/") else f == s for s in shared) for f in torn):
         return False
     docs_of(root, tree, src)
@@ -65,11 +66,11 @@ def merged_tree(root, main_ref: str, head: str, src, shared=MERGED) -> bool:
                 Path(dest).write_bytes(got.stdout)
             elif os.path.isfile(dest):
                 os.remove(dest)
-    if dec is not None:
-        dest = os.path.join(str(src), merge_text.DEC)
+    for f, text in settled.items():
+        dest = os.path.join(str(src), f)
         os.makedirs(os.path.dirname(dest), exist_ok=True)
-        with open(dest, "w", encoding="utf-8", newline="") as f:
-            f.write(dec)
+        with open(dest, "w", encoding="utf-8", newline="") as out:
+            out.write(text)
     return True
 
 

@@ -7,6 +7,10 @@
   a branch wrote by hand.
 - **DECISIONS rows at the table's end:** two batches that both add rows there conflict at every merge; `union_rows`
   keeps both sides, main's first.
+- **A conflict the merge settles itself:** `SETTLED` maps each such file to its settle, `(root, main, base,
+  branch)` in, the text or None out (`DECISIONS.md`: `dec_union`). One table for `integrate.py`'s merge,
+  `merge_vault.merged_tree` and `ready_check.py`'s `conflicts`: a check before the merge settles what it does;
+  a project with another self-settling file adds its row here.
 - **BACKLOG and HANDOVER rows:** a merged batch's rows leave and the `#` column is 1..n again, the build position
   `order.py check` wants (`renumber`); the branch's new rows survive a BACKLOG conflict (`backlog_after`); each
   dropped row is kept word for word in an archive (`archived`); HANDOVER's oldest "Built so far" rows move out under
@@ -58,16 +62,28 @@ def union_rows(merged: str) -> str | None:
     return None if re.search(r"^<{7} ", out, re.M) else out
 
 
-def dec_union(root, *revs: str) -> str | None:
-    """DECISIONS of (main, base, branch) in `root` with both sides' rows when both only add rows at one place
-    (`union_rows`); None otherwise. One function for integrate.py's merge and a check that runs before it."""
+def merge3(root, path: str, *revs: str) -> tuple[str | None, list[str]]:
+    """`git merge-file -p --diff3` of `path` at (main, base, branch) in `root` (None: no conflict, or it failed), and
+    the three texts."""
+    texts = []
     with tempfile.TemporaryDirectory() as tmp:
         for k, rev in enumerate(revs):
-            got = subprocess.run(["git", "-C", str(root), "show", f"{rev}:{DEC}"], capture_output=True, timeout=60)
+            got = subprocess.run(["git", "-C", str(root), "show", f"{rev}:{path}"], capture_output=True, timeout=60)
+            texts.append(got.stdout.decode("utf-8", "replace"))
             with open(os.path.join(tmp, str(k)), "wb") as f:
                 f.write(got.stdout)
         got = subprocess.run(["git", "merge-file", "-p", "--diff3", "0", "1", "2"], cwd=tmp, capture_output=True, timeout=60)
-    return union_rows(got.stdout.decode("utf-8", "replace")) if 0 < got.returncode < 128 else None
+    return (got.stdout.decode("utf-8", "replace") if 0 < got.returncode < 128 else None), texts
+
+
+def dec_union(root, *revs: str) -> str | None:
+    """DECISIONS of (main, base, branch) in `root` with both sides' rows when both only add rows at one place
+    (`union_rows`); None otherwise. One function for integrate.py's merge and a check that runs before it."""
+    merged, _ = merge3(root, DEC, *revs)
+    return None if merged is None else union_rows(merged)
+
+
+SETTLED = {DEC: dec_union}  # a conflict the merge settles itself: `(root, main, base, branch)` -> its text or None
 
 
 def numbered(s: str, numbers: dict) -> str:

@@ -89,7 +89,7 @@ def report_of(repo, rid):
     """(the main tree: `--git-common-dir`'s parent, its newest `.work/<id>/report*.md` or None) by the reply's id or
     the name BACKLOG pairs with it."""
     if str(HERE) not in sys.path:
-        sys.path.insert(0, str(HERE))  # `python -I` drops this script's folder
+        sys.path.insert(0, str(HERE))  # an isolated run drops this script's folder from the path
     import cause
     main = pathlib.Path(git(repo, "rev-parse", "--path-format=absolute", "--git-common-dir").stdout.strip()).parent
     name = next((n for num, n in ROW.findall(read_backlog()) if num == rid), rid)

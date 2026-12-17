@@ -26,7 +26,7 @@ Each check is the one its gate or merge runs, never a copy:
                        lane; TODO with no whole gate; a head holding main counts main's files from its fork
                        (`git merge-base main <head>`) only
   conflicts            `git merge-tree --write-tree` of main and the head: a conflicted file integrate.py does not
-                       settle itself (`MERGED`: main's side, or `merge_text.dec_union`), its CONFLICTS LEFT
+                       settle itself (`MERGED`: main's side, or `merge_text.SETTLED`), its CONFLICTS LEFT
   vault                `merge_vault.branch_misses` on that merged tree when `main...<head>` touches `docs/`,
                        `AGENTS.md` or `tools/vault/`: integrate.py's VAULT MISS (TODO on a conflict;
                        `.work/vault-alert.json` marks main's own miss, still a FAIL)
@@ -71,7 +71,7 @@ import merge_gate  # noqa: E402
 import merge_text  # noqa: E402
 import merge_vault  # noqa: E402
 
-# integrate.py's SHARED (main's side taken); DECISIONS settles only when merge_text.dec_union does
+# integrate.py's SHARED (main's side taken); a file merge_text.SETTLED names settles only when it does
 MERGED = merge_vault.MERGED  # one list: the vault check's merged tree settles the same files
 ROW_LINE = re.compile(r"^\s*(?:- )?(?:\*\*)?Row:(?:\*\*)?\s*`?(\d+|none)\b", re.I)
 LABEL = re.compile(r"Try (?:spec|on the board)(?::|\*\*:)")
@@ -189,10 +189,10 @@ def conflicts(head: str) -> str:
     if done.returncode not in (0, 1):
         return f"TODO git merge-tree: {(done.stderr.strip() or f'exit {done.returncode}')[:80]}"
     left = [f for f in done.stdout.split("\0")[1:] if f and not f.startswith(MERGED)]
-    if merge_text.DEC in left:
+    if set(left) & merge_text.SETTLED.keys():   # DECISIONS' added rows, or a project's own row
         fork = git("merge-base", "main", head).stdout.strip()
-        if fork and merge_text.dec_union(ROOT, "main", fork, head) is not None:
-            left = [f for f in left if f != merge_text.DEC]
+        left = [f for f in left if f not in merge_text.SETTLED or not fork
+                or merge_text.SETTLED[f](ROOT, "main", fork, head) is None]
     return f"FAIL {len(left)} file(s) conflict with main: {', '.join(left[:3])}" if left else "PASS"
 
 
