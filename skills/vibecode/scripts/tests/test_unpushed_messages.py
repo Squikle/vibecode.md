@@ -3,7 +3,9 @@ message not pushed yet (`git log @{upstream}..HEAD`, subject and body, merges to
 owner, by the same words and exceptions as `test_no_source_names.py` (its `hits`). Skipped, with why, where there is
 no git, no checkout or no upstream. Pushed messages stay as they are (the owner's call): the whole history is never
 read, so a pushed name cannot keep this red. A hit: reword it before the push, `git commit --amend` for the last
-commit, `git rebase -i @{upstream}` for an older one (run: python3 -X utf8 -m unittest discover -s scripts/tests)."""
+commit, `git rebase -i @{upstream}` for an older one. The author's and the committer's e-mail of the same commits, merges
+too, is a GitHub no-reply address (`NOREPLY`), named by its field, never printed (`AMEND`: how to fix one).
+(run: python3 -X utf8 -m unittest discover -s scripts/tests)"""
 import os
 import re
 import shutil
@@ -109,10 +111,17 @@ class UnpushedMessages(unittest.TestCase):
                          committer=committer)
                     sha = git(work, "rev-parse", "--short", "HEAD").stdout.strip()
                     got = mailboxes(work)
+                    must(work, "push", "-q")  # before the asserts: a red row stays out of the next row's range
+                    self.assertEqual(mailboxes(work), [])
                     self.assertEqual(got, [f"commit {sha}: the {field}" for field in fields])
                     self.assertFalse([line for line in got if "@" in line], "the address is never printed")
-                    must(work, "push", "-q")
-                    self.assertEqual(mailboxes(work), [])
+            must(work, "checkout", "-q", "-b", "side")  # a merge commit is read like any other
+            must(work, "commit", "-q", "--allow-empty", "-m", "Add a side step")
+            must(work, "checkout", "-q", "-")
+            must(work, "merge", "-q", "--no-ff", "-m", "Merge the side step", "side", author="someone@example.com",
+                 committer="someone@example.com")
+            sha = git(work, "rev-parse", "--short", "HEAD").stdout.strip()
+            self.assertEqual(mailboxes(work), [f"commit {sha}: the author", f"commit {sha}: the committer"])
         with mock.patch("shutil.which", return_value=None), self.assertRaisesRegex(unittest.SkipTest, "no git"):
             mailboxes(REPO)
 
