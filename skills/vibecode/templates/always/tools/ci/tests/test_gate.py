@@ -371,7 +371,9 @@ class GateTurn(Base):
                     self.slot_file("gate", 1, f"gate-bbbbbbbb {mine}")
                 if ahead:
                     self.ticket("00000000000000000001-1", f"gate-cccccccc {mine}")
-                with self.assertRaises(gate_queue.Held) as e, gate_queue.gate_turn(self.config, "a" * 40, True, queue):
+                # the limit reached at the first look, as a loaded machine's first look outran 0.001 min (3 sightings)
+                config = {**self.config, "gate_wait_minutes": 0}
+                with self.assertRaises(gate_queue.Held) as e, gate_queue.gate_turn(config, "a" * 40, True, queue):
                     self.fail("ran")
                 for bit in said:
                     self.assertIn(bit, str(e.exception))
