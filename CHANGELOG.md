@@ -16,6 +16,8 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   open, maps the code into `ARCHITECTURE.md` and fills HANDOVER section 4 (a trial left both empty); `deploy.py`
   fills `DATE`, `IDEA` and `OWNER` when the answers lack them (a trial's ROADMAP kept `### Since {{DATE}}`, its
   AGENTS `{{OWNER}}`).
+- **A failed or cancelled question call is not retried:** the product lead takes each recommended choice, one row each
+  in `docs/QUESTIONS.md` (a trial's unattended run called it 8 times).
 - **`product.md` names a merged batch's spec at `docs/specs/done/<id>.md`** (a trial's sessions grepped the old path).
 - **A reviewer runs one test file, a browser one too, by `gate.py run <head> --only <file>`**, never the runner by hand
   (a trial's reviewer was refused `npx playwright test`); a project with no browser tool in `ARCHITECTURE.md` tests
