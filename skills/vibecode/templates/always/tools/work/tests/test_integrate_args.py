@@ -55,6 +55,11 @@ BACKLOG = ("# Backlog\n\n| # | Batch | What | Status | Waits on | Same files as 
 HANDOVER = "# Handover\n\n## 1. Built so far\n\n| Batch | What it gave |\n|---|---|\n| `old` | before |\n\n## 2. Open batches\n"
 DECISIONS = "# Decisions\n\n| # | Decision | Why | Where |\n|---|---|---|---|\n| 1 | a | b | c |\n"
 REPORT = "## x1\n\nFrom: `docs/specs/x1.md`\n\n| `x1` | it built x |\n"
+SEED = "class Low:\n    def test_strict(self): pass\n\n    def test_lists(self): pass\n"  # the project's own tests
+FOLDED = {"tests/test_seed.py": "class Low:\n    def test_table(self): pass\n"}
+TWO = 'describe("y", () => { test("adds", () => {}) })\n'  # a name two tests share
+EACH = 'it.each([[1], [2]])("doubles %i", (n) => {})\n'
+B_TEST = 'describe("x", () => { test("adds", () => { expect(/a/.test("abc")).toBe(true) }) })\n' + TWO + EACH
 T = "DNEW-"  # split in two: no line of this file is a token a merge would number (merge_text.DNEW)
 TEMPLATE: list = []  # the repository every case copies, built by the first
 
@@ -70,7 +75,9 @@ class Repo:
             self.git("init", "-q", "-b", "main")
             for rel, text in [("docs/BACKLOG.md", BACKLOG), ("docs/HANDOVER.md", HANDOVER),
                               ("docs/DECISIONS.md", DECISIONS), ("docs/specs/x1.md", "# x1\n"), ("README.md", "# r\n"),
-                              (".gitignore", ".work/\n")]:
+                              (".gitignore", ".work/\n"), ("tests/test_seed.py", SEED),
+                              ("web/a.test.js", 'test("keeps a", () => {})\n'), ("web/b.test.js", B_TEST),
+                              ("web/__tests__/c.js", 'test("checks c", () => {})\n')]:
                 self.put(rel, text)
             self.commit("start")
             self.git("checkout", "-qb", "lane/x")
@@ -95,9 +102,13 @@ class Repo:
         self.git("commit", "-qm", msg)
 
     def ready(self, branch_files=None, report=REPORT):
-        """The branch's commit (`tool.txt` unless `branch_files`), its gate, back on main, x1's report."""
+        """The branch's commit (`tool.txt` unless `branch_files`; None: the file goes), its gate, back on main, x1's
+        report."""
         for rel, text in (branch_files or {"tool.txt": "x\n"}).items():
-            self.put(rel, text)
+            if text is None:
+                (self.root / rel).unlink()
+            else:
+                self.put(rel, text)
         self.commit("x1")
         self.git("checkout", "-q", "main")
         sha = self.git("rev-parse", "lane/x").strip()
@@ -209,6 +220,26 @@ class Refusals(unittest.TestCase):
         ("decisions union", both_decide, {"docs/DECISIONS.md": DECISIONS + f"| {T}x | d | e | f |\n"}, REPORT, (),
          0, f"DECISION: {T}x -> 3"),
         ("already merged", rerun, None, REPORT, (), 0, "ALREADY MERGED"),
+        ("on the branch", lambda r: r.git("switch", "-q", "lane/x"), None, REPORT, (), 1, "ON THE BRANCH: lane/x"),
+        # trial runs (2 of 2): "extend a table" folded the project's own tests into one renamed test
+        ("tests folded", None, FOLDED, REPORT, (), 1, "TEST GONE: test_lists, test_strict (on the merge base"),
+        ("a test renamed", None, {"web/a.test.js": 'test("keeps b", () => {})\n'}, REPORT, (), 1, "TEST GONE: keeps a"),
+        ("one of two said", None, FOLDED, REPORT + "\n## Removed tests\n\n- `test_strict`: the owner's word\n", (), 1,
+         "TEST GONE: test_lists ("),
+        ("removal said", None, FOLDED, REPORT + "\n## Removed tests\n\n- `test_strict`, `test_lists`: the owner's "
+         "word, 2026-12-17\n", (), 0, "Merge lane/x"),
+        ("tests moved", None, {"tests/test_seed.py": "", "tests/low/test_low.py": SEED}, REPORT, (), 0, "Merge lane/x"),
+        ("a table extended", None, {"tests/test_seed.py": SEED + "\n    def test_more(self): pass\n"}, REPORT, (), 0,
+         "Merge lane/x"),
+        # review round 2: one of two same-named tests, a file moved (git's rename) with a test dropped, an `it.each`
+        ("one of two same-named", None, {"web/b.test.js": B_TEST.replace(TWO, "")}, REPORT, (), 1, "TEST GONE: adds"),
+        ("moved, one dropped", None, {"tests/test_seed.py": None,
+                                      "tests/low/test_low.py": SEED.replace("test_lists", "test_list")}, REPORT, (), 1,
+         "TEST GONE: test_lists"),
+        ("an it.each gone", None, {"web/b.test.js": B_TEST.replace(EACH, "")}, REPORT, (), 1, "TEST GONE: doubles %i"),
+        ("a __tests__ file", None, {"web/__tests__/c.js": ""}, REPORT, (), 1, "TEST GONE: checks c"),
+        ("a regex's .test( edited", None, {"web/b.test.js": B_TEST.replace('"abc"', '"abd"')}, REPORT, (), 0,
+         "Merge lane/x"),
     ]
 
     def test_each_refusal_and_its_way_through(self):

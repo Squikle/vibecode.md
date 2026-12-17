@@ -41,7 +41,7 @@ The owner's words, quoted and dated. Why it matters to them.
 
 ## Checks
 
-- **Unit:** which rules, as one parameterized table.
+- **Unit:** which rules, as one parameterized table; the tests already there stay as they are.
 - **Browser/e2e:** one file, which cases.
 - **Performance:** which budget, measured where.
 

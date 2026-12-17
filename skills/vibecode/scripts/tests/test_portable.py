@@ -29,7 +29,7 @@ GROUPS = {
 HIT = re.compile("|".join(f"(?:{g})" for g in GROUPS.values()))
 
 ALLOWED = {
-    "CHANGELOG.md": 27,  # +2: relpath-guard, a Windows-only trap; +1: /digest's time `--windows`; +3: kit-coord-fix's delete rule names the commands; +2: r3's wrapped deletes (cmd, pwsh); +2: git-guard reads `git.exe`, pwsh's escapes and `-EncodedCommand`; +2: round 2's renamed git (`Set-Alias`, `%g%`) and moved HOME, USERPROFILE;
+    "CHANGELOG.md": 28,  # +1: the delete guard skips pwsh's `-ErrorAction` value and `Env:` drive; +2: relpath-guard, a Windows-only trap; +1: /digest's time `--windows`; +3: kit-coord-fix's delete rule names the commands; +2: r3's wrapped deletes (cmd, pwsh); +2: git-guard reads `git.exe`, pwsh's escapes and `-EncodedCommand`; +2: round 2's renamed git (`Set-Alias`, `%g%`) and moved HOME, USERPROFILE;
     # +1: restart-oc's child per OS; +1: the pacer's quota windows (kit-providers)
     "docs/archive/optimizations-log.md": 9,
     "S/scripts/tests/test_opencode_load.py": 1,  # USERPROFILE beside HOME: the temp home on every OS
@@ -57,8 +57,10 @@ ALLOWED = {
     "T/always/dot-opencode/plugins/ctx-guard.js": 1,  # the same launcher choice
     # git-guard: git as each shell spells it (`git.exe`, pwsh's `` ` `` and here-strings, cmd's `^`, a Windows path)
     "T/always/dot-opencode/plugins/git-guard.js": 1,
-    "T/always/tools/work/git_argv.mjs": 17,  # +5: round 2, git renamed (pwsh `Set-Alias`, cmd `%g%`) and HOME, USERPROFILE moved
-    "T/always/tools/work/tests/test_git_argv.py": 16,  # +10: round 2's pwsh and cmd forms, its real-git test's env
+    "T/always/tools/work/git_argv.mjs": 22,  # +3: the delete guard reads pwsh's parameter values, `Env:`, `$x =`;
+    # +1: the delete guard's temp-folder forms; +5: round 2, git renamed (pwsh `Set-Alias`, cmd `%g%`) and HOME,
+    # USERPROFILE moved; +1: main-guard reads pwsh's `$env:GIT_DIR =`
+    "T/always/tools/work/tests/test_git_argv.py": 31,  # +7: trial existing-1-c's pwsh cleanups; +2: the review's wrapped, listed and absolute deletes; +5: the builder's delete and discard forms; +10: round 2's pwsh and cmd forms, its real-git test's env; +1: round 3's `$env:GIT_DIR`
     "T/always/gitattributes": 2,
     "T/always/tools/ci/autodeploy.py": 7,
     "T/always/docs/workflow/tools.md": 4,  # npx-guard's refused `npx.cmd`; restart-oc's child and gate PIDs per OS; git-guard's unread `Start-Process`; the pacer's quota windows

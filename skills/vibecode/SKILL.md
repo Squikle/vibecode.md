@@ -91,6 +91,7 @@ Write the IDs as `provider/model#variant` (opencode's format for agents, command
 - Missing tools from the probe, and anything not verified, as ⚠️ lines; each `WARN machine:` line of the deploy too.
 - A rules file to scope (the deploy's `ask the owner first` line): one question-tool call, scope it (Recommended) · leave it. Only on their yes run that line's `scope --yes` command: it copies each file beside it, then appends a block under which a role session follows the project and a direct chat keeps every rule; it never writes a work tool's file and narrows no security, credential or policy rule. Left as is, each role agent's body still says this project's rules win.
 - Last, the hand-off sentence, the same at every hop. Team or fleet: "Open a new session in `<target>` and type `/coordinator`: it routes you to the product lead first, who plans the first work." Solo: "Open a new session in `<target>` and type `/product`: it interviews you and plans the first work."
+- Then stop: this session builds nothing, offers no build and answers any "go on" with the same sentence (`deploy.py`'s last line, `HAND-OFF`): the work starts in the new session.
 - Nothing else: the sessions, their models and the prompts are in `docs/PROMPTS.md`; the rest comes one step at a time from the first-run tour (`.work/first-run.md`, read by `tools/work/tour.py`) at the end of the sessions' own replies.
 
 ## 8. Lite: one hidden card, no docs

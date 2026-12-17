@@ -9,6 +9,13 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### New
 
+- **A merge that drops a test stops** (`TEST GONE`): `integrate.py` compares the test names (a Python `def test_*`, a JS
+  `test("...")`/`it("...")`) in the branch's changed test files on the merge base and on its head; a name gone unless
+  the report's `## Removed tests` names it stops the merge, nothing merged (`cause.tests_gone`). A test moved to another
+  file is no loss. `AGENTS.md` says extending a table keeps old tests' names and asserts: a builder told to "extend a
+  table" folded the project's own tests into one renamed test. It counts a name two tests share, reads `it.each` and
+  `__tests__/` files, and skips a regex's `.test(`. Not read: a case dropped from a table (`parametrize`, `subTest`,
+  `it.each` rows); HANDOVER step 5 has the report name it. Test: `tools/work/tests/test_integrate_args.py`.
 - **ready-check runs the merge's vault check; a READY's GATE line must be backed** (kit-sync-next7): the new `tools/work/merge_vault.py` builds the vault of main merged with the head (shared docs keep main's side, `DECISIONS.md` by `merge_text.dec_union`) and `ready_check.py`'s new `vault` row reports integrate.py's VAULT MISS before the merge (TODO on a conflict or a failed build; a miss `.work/vault-alert.json` holds is marked as main's). `reply.py` refuses a `READY FOR REVIEW` whose report quotes a GATE line no run log or gate record (`.work/ci/<sha8>*.json`) holds, or no count without `no suite run`; a plain count no log holds only warns. `role_gate.py` refuses an `Owner yes:` line with anything after its closing quote; `r_resume_cap` and `RESUME_DAYS` move to `role_ctx.py`. No console window from the watchdog's and an external lane's subprocesses (`gate_cancel.py`, `role_data.py`, `ext_lane.py`), and timeouts on `merge_text.py`'s and `exit_runs.py`'s git calls. `merge_text.SETTLED` maps each conflict the merge settles itself to its settle (`DECISIONS.md`: `dec_union`, through the new `merge3`); `integrate.py`'s conflict loop, `merge_vault.merged_tree` and `ready_check.py`'s `conflicts` read it, so a project adds a self-settling file in one place. Tests: `tests/test_merge_vault.py`, `tests/test_coord_reply.py`, `tests/test_role_gate.py`.
 - **Kit merges stop no more on this file, and a named project is refused at commit time** (kit-merge-guards):
   `.gitattributes` merges `CHANGELOG.md` by `union`, so two branches that each add an entry at the top keep both
@@ -321,6 +328,45 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### Changed or broken
 
+- **On `main` a role commits by hand only its own files** (kit-trial-fixes-3, trial run `existing-1-c`: a builder
+  committed its ask straight on `main`, the coordinator committed `docs/ARCHITECTURE.md` there ungated):
+  - roles.json `agent.main_commit` lists them: `build` `docs/` (HANDOVER step 7's ROADMAP commit) and
+    `tools/ci/known-reds.json`, `builder` none, the coordinator `docs/ROADMAP.md`, `docs/BACKLOG.md` and
+    `docs/log/order.md` (`order.py`'s two), `docs/MERGES.md` (the merge log), `docs/QUESTIONS.md` and
+    `tools/ci/known-reds.json` (a shipped old red's `listing`).
+  - `git-guard.js` reads each `git commit` such a role types while `main` is checked out (its `-C`, the session's
+    folder): its pathspec, else the staged files plus each `git add <path>` of the same command; every changed file
+    when `-a` or another call there can stage any. Anything else is refused with `main-guard:`. A commit that ends a
+    merge (`MERGE_HEAD`) and a repository's first commit (setup's) pass; `integrate.py` commits in its own process,
+    which the hook never sees.
+  - The tree a commit runs in is read: a literal `cd`, `Set-Location`, `pushd` (and `popd`) before it in the same
+    call, then each `-C` against the one before. A `cd` it cannot read (a variable, `~`, inside `( )` or a `{ }`
+    block) refuses, as does a tree named by `--git-dir`, `--work-tree` or a `GIT_DIR`-like variable: set the call's
+    `workdir`. The refusal names the tree it judged and never advises `git switch -c` (a shared main tree stays on
+    `main`).
+  - An allowed file in another form passes (`docs\ROADMAP.md`, an absolute path, a bare `docs` for `docs/`); a
+    `--pathspec-from-file` commit counts every changed file.
+  - roles.json `agent.main_merge_ff_only` (`build`, `builder`): a `git merge` or `git pull` on `main` passes only
+    with `--ff-only` (the last of `--ff`, `--no-ff`, `--ff-only`, as git reads them), `--abort`, `--quit` or
+    `--continue`; a merge into `main` goes by `integrate.py`. HANDOVER step 1
+    (solo): `git merge --ff-only origin/main`. Not read: whether a fast-forward brings a gated head.
+  - Test: `test_git_argv.py` `test_on_main_a_role_commits_by_hand_only_its_files`, on a real repository with a lane
+    worktree.
+- **A builder never discards, never deletes outside `.work/`, and setup stops at the hand-off** (kit-trial-fixes-2,
+  kit trial 2026-12-17):
+  - `build` and `builder` get roles.json `agent.git_argv: ["discard"]` and `agent.delete_guard`. `git-guard.js`
+    refuses `checkout -- <path>`, `restore`, `stash` and `reset --hard`. It also refuses any delete program whose
+    path is outside `.work/` and the temp folder (`git_argv.mjs` `deleteRefusal`); a tracked file goes with `git rm`.
+    HANDOVER step 2: a probe lives in `.work/<id>/` or is undone by editing it back. The guard reads a delete run by
+    a shell's `-c`, `xargs` or `%` and each path of a comma list; it takes an absolute path into a `.work/` folder and
+    refuses `.work` whole and a relative `temp/` (the review).
+  - The delete guard skips a parameter's value (`-ErrorAction SilentlyContinue`) and a drive that holds no files
+    (`Env:X`), and reads a `$variable` path the same call assigns a literal or a `Join-Path` (trial run
+    `existing-1-c`: 7 temp-folder cleanups refused).
+  - `deploy.py` ends on a `HAND-OFF` line; SKILL.md section 7: the setup session stops there and builds nothing.
+  - `integrate.py` run with the merged branch checked out stops with `ON THE BRANCH` (it printed a false
+    `ALREADY MERGED`).
+  - Tests: `test_git_argv.py`, `test_deploy.py` `HandOffLast`, `test_integrate_args.py` "on the branch".
 - **A prompt's length is the owner's call, not the kit's** (kit-lessons-at-decision): the coordinator's known
   mistakes capped a spawn prompt at "~250 words", `audit_prompts.py` tripped TIER2 on prompts over 300 words (its
   guard: "word cap"), the pre-groomer's brief was capped at 15 lines and `coordinator-ops.md` asked children for

@@ -801,6 +801,14 @@
           "discard",
           "delete"
         ],
+        "main_commit": [
+          "docs/ROADMAP.md",
+          "docs/BACKLOG.md",
+          "docs/log/order.md",
+          "docs/MERGES.md",
+          "docs/QUESTIONS.md",
+          "tools/ci/known-reds.json"
+        ],
         "word_deny": [
           [
             "Remove-Item",
@@ -1462,6 +1470,12 @@
       ],
       "agent": {
         "file": true,
+        "git_argv": [
+          "discard"
+        ],
+        "delete_guard": true,
+        "main_commit": [],
+        "main_merge_ff_only": true,
         "mode": "subagent",
         "question": false,
         "subagent": [
@@ -1517,7 +1531,17 @@
       "when": "solo: the owner's one builder session (`/builder`), on OpenCode's built-in `build` agent",
       "agent": {
         "file": false,
-        "why": "OpenCode's built-in `build` agent runs it: a project file of that name would replace the agent's prompt and tools"
+        "why": "OpenCode's built-in `build` agent runs it: a project file of that name would replace the agent's prompt and tools",
+        "git_argv": [
+          "discard"
+        ],
+        "git_why": "a builder never discards uncommitted work (`checkout -- <path>`, `restore`, `reset --hard`, `stash`) nor deletes outside `.work/` and the temp folder (`delete_guard`): a live run (kit-trial-final split-2-b, 2026-12-17) reverted a probe with `git checkout -- src/app.js` and removed its probe files and an uncommitted new file under `src/`; a probe lives in `.work/<id>/` (HANDOVER step 2)",
+        "delete_guard": true,
+        "main_merge_ff_only": true,
+        "main_commit": [
+          "docs/",
+          "tools/ci/known-reds.json"
+        ]
       },
       "commands": [
         "builder"
