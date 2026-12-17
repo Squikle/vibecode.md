@@ -17,7 +17,7 @@ class Model(unittest.TestCase):
     def test_a_registry_model_as_claude_code_takes_it(self):
         for given, want in (("anthropic/claude-sonnet-4-5", "claude-sonnet-4-5"), ("claude-agent/haiku#low", "haiku"),
                             ("openrouter/anthropic/claude-opus-4.5", "opus"), ("other/gpt-5", "inherit"),
-                            ("{{M_COORD}}", "inherit"), ("", "inherit"), (None, "inherit")):
+                            ("{{" + "M_COORD}}", "inherit"),  # split: a deploy fills the whole placeholder ("", "inherit"), (None, "inherit")):
             with self.subTest(given=given):
                 self.assertEqual(role_envs.claude_model(given), want)
 
