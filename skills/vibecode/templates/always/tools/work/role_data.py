@@ -81,7 +81,8 @@ def main_work(root):
     root = pathlib.Path(root)
     try:
         out = subprocess.run(["git", "-C", str(root), "rev-parse", "--show-toplevel", "--git-common-dir"],
-                             capture_output=True, text=True, timeout=30)  # a watchdog calls it: a hung git must not hang it
+                             capture_output=True, text=True, timeout=30,  # a watchdog calls it: a hung git must not hang it
+                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))  # every 5 min: no window
         lines = out.stdout.split("\n") if out.returncode == 0 else []
         top_ok = len(lines) > 1 and pathlib.Path(lines[0]).resolve() == root.resolve()  # not a folder inside a checkout
         common = pathlib.Path(lines[1].strip()) if top_ok and lines[1].strip() else None

@@ -12,9 +12,12 @@ base=<sha> head=<sha>`, `DONE <id> head=<sha>`, `READY TO MERGE <id> head=<sha>`
 `ALREADY BUILT <id> by <commit>`, and a reviewer's `CHANGES NEEDED` verdict line. Text after the fields is kept out
 of the check; `*`, backticks and a leading bullet or emoji are dropped. Refused: a broken shape, a sha that is no commit
 in `--repo` (default: this tree; worktrees share one object store), `base` not under `head`, another row's id (a
-number and a name `docs/BACKLOG.md` pairs are one row). Only warned (`warn`): more lines than the brief allows, a
-builder's reply with no `Brief: ok` / `Brief: limited by "..."` line after its shape (found, it goes to `brief`;
-`Next:` and other lines may follow it, text after the quote too), `--repo` no repository or git unusable.
+number and a name `docs/BACKLOG.md` pairs are one row), a builder's `READY FOR REVIEW` whose report quotes a GATE
+line no run log or gate record of its batch holds, or no count unless it says `no suite run` (a docs-only batch).
+Only warned (`warn`): more lines than the brief allows, a builder's reply with no `Brief: ok` / `Brief: limited by
+"..."` line after its shape (found, it goes to `brief`; `Next:` and other lines may follow it, text after the quote
+too), `--repo` no repository or git unusable, a `READY FOR REVIEW` with no `.work/<id>/report*.md` in the main tree,
+a READY's plain count (`N passed`) no run log holds (`counts_check`).
 """
 import sys
 if sys.version_info < (3, 10):
@@ -44,6 +47,11 @@ ROLES = {  # role: kinds it may answer, whether the shape is the first line, kin
 BRIEF = re.compile(r'Brief: (ok\b|limited by ".+")')
 CHANGES = re.compile(r"(Verdict:\s*)?CHANGES NEEDED")
 ROW = re.compile(r"^\| (\d+) \| `([^`]+)`", re.M)  # a `docs/BACKLOG.md` row: its number, its name
+# a gate's verdict line as `gate.py wait` prints it (`gate_reds.status_line`), up to a backtick or a sentence's end
+GATE = re.compile(r"\bGATE [0-9a-f]{8} [A-Z][A-Z-]*[^`\n]*?(?=`|\.\s|\.?$)", re.M)
+NO_RUN = re.compile(r"\bno suite run\b", re.I)  # a docs-only batch's report: no count asked
+PAIR = re.compile(r"(\S+) (\d+)/(\d+)")  # a part's count in a GATE line: `unit 6433/0`
+HERE = pathlib.Path(__file__).resolve().parent
 
 
 def plain(line):
@@ -75,6 +83,88 @@ def commits(repo, found, errors):
     except (OSError, subprocess.TimeoutExpired) as e:
         return [f"git unusable in {repo}: {e}"]
     return []
+
+
+def report_of(repo, rid):
+    """(the main tree: `--git-common-dir`'s parent, its newest `.work/<id>/report*.md` or None) by the reply's id or
+    the name BACKLOG pairs with it."""
+    if str(HERE) not in sys.path:
+        sys.path.insert(0, str(HERE))  # `python -I` drops this script's folder
+    import cause
+    main = pathlib.Path(git(repo, "rev-parse", "--path-format=absolute", "--git-common-dir").stdout.strip()).parent
+    name = next((n for num, n in ROW.findall(read_backlog()) if num == rid), rid)
+    found = cause.reports(rid, main) or cause.reports(name, main)
+    return main, found[0] if found else None
+
+
+def held(quote, truths):
+    """A quoted GATE line's facts are one of `truths`': its verdict, and each part count it quotes (`unit 6433/0`).
+    Prose after it, a cut, an escaped table bar or another gate version's wording never matters."""
+    verdict, pairs = quote.split()[2], set(PAIR.findall(quote))
+    return any(truth.split()[2:3] == [verdict] and pairs <= set(PAIR.findall(truth)) for truth in truths)
+
+
+def gate_records(main, sha8):
+    """The GATE lines rebuilt from `.work/ci/<sha8>.json` and `<sha8>.<mode>.json` (`gate_reds.status_line`):
+    `gate.py wait` prints the line to the console, and a lane's log may not keep it."""
+    out = []
+    records = sorted((pathlib.Path(main) / ".work" / "ci").glob(f"{sha8}*.json"))
+    if records and str(HERE.parent / "ci") not in sys.path:
+        sys.path.insert(0, str(HERE.parent / "ci"))
+    for record in records:
+        try:
+            result = json.loads(record.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        try:
+            import gate_reds
+            out.append(gate_reds.status_line(result))
+        except Exception:  # noqa: BLE001  (a copy with no tools/ci, an older record's shape): its verdict
+            out.append(f"GATE {sha8} {result.get('verdict', '?') if isinstance(result, dict) else '?'}")
+    return out
+
+
+def count_faults(text, runs, main):
+    """(the quoted counts no run log holds, the quoted GATE lines no run log or gate record holds, True when the
+    report quotes no count at all and does not say `no suite run`)."""
+    import exit_checks
+    gates = list(dict.fromkeys(m.group(0).strip() for m in GATE.finditer(text)))
+    bad = []
+    for g in gates:
+        sha8 = g.split()[1]
+        truths = [line[line.index(f"GATE {sha8} "):] for line in runs.splitlines() if f"GATE {sha8} " in line]
+        if not held(g, truths + gate_records(main, sha8)):
+            bad.append(g if len(g) <= 100 else g[:97] + "...")
+    none = not exit_checks.clauses(text) and not gates and not NO_RUN.search(text)
+    return exit_checks.unseen(text, runs), bad, none
+
+
+def counts_check(repo, found, errors):
+    """Each GATE line the builder's report quotes is in a run log of its batch (`exit_checks.logs`: `runs.log`,
+    `gate-*.log`, `.work/ci/<sha8>/`) or its gate record (`gate_records`), and some count is quoted unless the report
+    says `no suite run`: else refused (a report said `42 OK` while a test was red). A plain count (`exit_checks.clauses`:
+    `N passed`, `Ran N tests`) no log holds is a warning: honest READYs quote one from a summed, a `-k` or a console
+    run often (40 % where measured), too often to refuse. Returns warnings."""
+    try:
+        main, report = report_of(repo, found["id"])
+        import cause
+        import exit_checks
+    except ImportError as e:  # a copy of this tool with no tools beside it
+        return [f"{e}: the counts not checked"]
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return [f"git unusable in {repo}: {e}"]
+    if report is None:
+        return [f"no .work/{found['id']}/report.md in {main}: the counts not checked"]
+    counts, gates, none = count_faults(cause.read(report), exit_checks.logs(report.parent, main, found["head"]), main)
+    if gates:
+        quoted = " and ".join(f"`{b}`" for b in gates)
+        errors.append(f"{report.name} quotes {quoted}, which no run log of {report.parent} and no gate record "
+                      "(.work/ci/<sha8>*.json) holds: paste the GATE line `gate.py wait` printed")
+    elif none:
+        errors.append(f"{report.name} quotes no test count: paste a run's summary (`N passed`, `Ran N tests`) or its "
+                      "GATE line, or write `no suite run` for a docs-only batch")
+    quoted = ", ".join(f"`{b}`" for b in counts)
+    return [f"{report.name} quotes {quoted}, which no run log of the batch holds"] if counts else []
 
 
 def read_backlog(root=ROOT):
@@ -118,7 +208,8 @@ def parse(role, text, want_id=None, repo=ROOT):
     if found and want_id and not same_row(found["id"], want_id):
         errors.append(f"id {found['id']}, not {want_id}")
     if found and not errors:
-        warn += commits(repo, found, errors)
+        said = commits(repo, found, errors)
+        warn += said or (counts_check(repo, found, errors) if kind == "review" and not errors else [])
     if errors:
         return 1, f"REPLY REFUSED: {'; '.join(errors)}. Answer again: {SHAPES[kind][2] if kind else shapes}"
     return 0, {"kind": kind, "role": role, **found, **({"brief": brief} if brief else {}),

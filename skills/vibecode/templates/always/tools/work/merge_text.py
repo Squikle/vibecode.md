@@ -63,10 +63,10 @@ def dec_union(root, *revs: str) -> str | None:
     (`union_rows`); None otherwise. One function for integrate.py's merge and a check that runs before it."""
     with tempfile.TemporaryDirectory() as tmp:
         for k, rev in enumerate(revs):
-            got = subprocess.run(["git", "-C", str(root), "show", f"{rev}:{DEC}"], capture_output=True)
+            got = subprocess.run(["git", "-C", str(root), "show", f"{rev}:{DEC}"], capture_output=True, timeout=60)
             with open(os.path.join(tmp, str(k)), "wb") as f:
                 f.write(got.stdout)
-        got = subprocess.run(["git", "merge-file", "-p", "--diff3", "0", "1", "2"], cwd=tmp, capture_output=True)
+        got = subprocess.run(["git", "merge-file", "-p", "--diff3", "0", "1", "2"], cwd=tmp, capture_output=True, timeout=60)
     return union_rows(got.stdout.decode("utf-8", "replace")) if 0 < got.returncode < 128 else None
 
 
