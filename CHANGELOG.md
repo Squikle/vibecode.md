@@ -367,6 +367,17 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### Changed or broken
 
+- **Trial fixes, round 7:** the product, architect and plan-review roles get the delete guard (only `.work/` and the
+  temp folder pass); a test log, a scratch script and an app run's data file go in `.work/<id>/` (root `AGENTS.md`;
+  the `rtk` line moves to the integrator brief in team setups, 11,231 B under the 11,264 B cap);
+  `check-docs.py` reds a set-up placeholder (`{{OWNER}}`) left in a deployed doc; a light row's `Fit:` line sits
+  under `Tech:`, above `Links:`, in all four docs that name it; the architect answers a no-change brief without an
+  edit and puts a third copy in the lowest layer its users may import (a shared UI helper row in "Where a new thing
+  goes"; a two-place copy is a minor); `integrate.py` takes a BACKLOG row with no spec as the batch's cause
+  (`cause.row_cause`; the ship finds the HANDOVER row) and NO DECISION ROW names `DNEW-<branch>`.
+  **Upgrade:** re-merge `AGENTS.md`, `docs/workflow/architect.md`, `product.md`, `PLANNING.md`,
+  `docs/specs/_template.md`, `ARCHITECTURE.md`'s table and the reviewer brief; `roles.py gen` for the guard.
+
 - **`gate.py` reads the caller's worktree, not its own** (kit-sync-next10): `gate.py run` from another worktree of the
   repository (main's `gate.py` from a lane's folder) takes that tree's `HEAD` (`gate_core.caller`; from a folder
   outside the repository, the script's tree). `gate_slots.branch(sha)` marks a gate with the caller's branch, and
