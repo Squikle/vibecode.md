@@ -77,14 +77,14 @@ def git_rules(verbs, why, effect="deny"):
     return [rule("shell", p, effect, why if i == 0 else "") for i, p in enumerate(pats)]
 
 
-def word_rules(words, effect="deny"):
+def word_rules(words, effect="deny", inside=True):
     """A command word as a whole word (each subcommand of a chain is checked alone: measured): `<w> *`, `<w>`, and
-    for a deny also with text before it (`* <w> *`, `* <w>`); so `del` refuses `del x` but not `rg -n storeModel`.
-    An allow is only the first two: the command starts with its program (`shell_note`), so `hostname rg` is refused."""
+    for a deny with `inside` also with text before it (`* <w> *`, `* <w>`): `del` refuses `del x`, not `rg -n storeModel`.
+    An allow is only the first two (the command starts with its program, `shell_note`, so `hostname rg` is refused)."""
     out = []
     for w in words:
         word, why = (w, "") if isinstance(w, str) else w
-        forms = (f"{word} *", word) + (() if effect == "allow" else (f"* {word} *", f"* {word}"))
+        forms = (f"{word} *", word) + (() if effect == "allow" or not inside else (f"* {word} *", f"* {word}"))
         out += [rule("shell", f, effect, why if i == 0 else "") for i, f in enumerate(forms)]
     return out
 

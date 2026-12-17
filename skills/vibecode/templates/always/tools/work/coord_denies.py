@@ -4,8 +4,10 @@ first among the shell rules of the `coordinator` agent, so every deny after them
 - No spawn from the shell: `opencode run` has no spawn gate, no role and no log; spawns go through the subagent tool.
 - Nothing outward: no push, and of `glab` and `gh` only their reads run (`READS`: view, list, diff, status); every
   other call of either is denied, so a write verb no list names (`glab mr update`, `gh pr create`) is one too, and so
-  is `api` (a glob cannot tell a GET from `-f`, `--input` or `-iXPOST`). The owner sends: on their ask for one send
-  the coordinator prints the exact command for them to run.
+  is `api` (a glob cannot tell a GET from `-f`, `--input` or `-iXPOST`). Each is denied only where a subcommand starts
+  (the line's start, or after `&&`, `||`, `;`, `|`): a glob cannot tell a wrapper (`time gh`) from quoted text
+  (`git commit -m "fix gh x"`), so a wrapped call (`time`, `env`, `sudo`, `xargs`, `sh -c`, `$(...)`) is not denied.
+  The owner sends: on their ask for one send the coordinator prints the exact command for them to run.
 - A project's own send clients are denied the same way: `coordinator.agent.outward_deny` in its `roles.json`,
   each a command's first words (`tickets create`, `chat * --confirm`).
 - The project's own sends run anyway: `coordinator.agent.outward_allow` in its `roles.json`, each a command's first
@@ -54,7 +56,8 @@ def rules(name, a, git_rules, word_rules):
     if name != ROLE:
         return []
     out = word_rules([(SPAWN[0], SPAWN_WHY), *SPAWN[1:]])
-    out += git_rules(PUSH, OUTWARD_WHY) + word_rules([(OUTWARD[0], READS_WHY), *OUTWARD[1:]]) + word_rules(READS, "allow")
+    out += git_rules(PUSH, OUTWARD_WHY)
+    out += word_rules([(OUTWARD[0], READS_WHY), *OUTWARD[1:]], inside=False) + word_rules(READS, "allow")
     out += word_rules(a.get("outward_deny", []))
     allow = a.get("outward_allow", [])
     return out + (word_rules([(allow[0], "this project's own sends"), *allow[1:]], "allow") if allow else [])

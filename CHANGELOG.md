@@ -16,7 +16,9 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 - **`flow.py ready` writes the lane's done line; `flow.py sid` names a session** (kit-owed-guards): `ready <id> base=<sha> head=<sha>` (`ready_write.py`) runs `ready-check`, then writes `READY FOR REVIEW <id> base=<b> head=<h>` last in the batch's report and prints it; `lane-brief.md` 4b and `lane-more.md` answer with its line, never one typed from memory. `sid <prefix>` (`sid.py`) gives the one full session id a prefix names from `.work/watch/expect.json` and the coordinator's log, or says none or ambiguous. `test_role_registry` checks the solo merge (always, solo, reviewers) beside the team one: a `roles.json` edit regenerated in one merge only left solo's `coordinator.md` stale.
 - **The coordinator's five text-only rules are guards now** (kit-spawn-guards). Its agent refuses `opencode run`
   (spawns go through the subagent tool) and every outward send: `git push`, and every `glab` and `gh` call but
-  their reads, `READS` (view, list, diff, status; `api` too, as a glob cannot tell a GET from a write). The denies
+  their reads, `READS` (view, list, diff, status; `api` too, as a glob cannot tell a GET from a write), each only
+  where a subcommand starts: quoted text naming them runs (`git commit -m "fix gh x"`), a wrapped call (`time gh`)
+  is not denied. The denies
   live in `tools/work/coord_denies.py`, the kit's code, so an upgrade brings them; a project's own send clients go in
   `roles.json` `coordinator.agent.outward_deny`, its own sends in `outward_allow`. The
   spawn gate refuses the coordinator's follow-up with no `reuse:` line and its fresh spawn with no `fresh:` line
