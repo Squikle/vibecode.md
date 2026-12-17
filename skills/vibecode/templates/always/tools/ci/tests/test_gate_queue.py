@@ -2,9 +2,11 @@
 import contextlib
 import io
 import os
+import sys
 import time
+from unittest import mock
 
-from test_gate import Base, core, gate, gate_queue
+from test_gate import Base, core, gate, gate_queue, gate_reds, gate_slots
 
 
 class Urgent(Base):
@@ -51,6 +53,36 @@ class Urgent(Base):
         self.assertIn("gate-eeeeeeee", hold.read_text(encoding="utf-8"))
         logged = (self.out / "urgent.log").read_text(encoding="utf-8").splitlines()
         self.assertEqual([x.split(" why ")[1] for x in logged], ["fix the build", "next"])
+
+    def test_run_urgent_queues_and_do_run_hands_its_turn_the_ship_rank(self):
+        """`run --urgent` implies `--queue` and holds `URGENT` while `do_run` runs; `do_run` hands `gate_turn`
+        `gate_hold.ships`, so a ship gate's ticket ranks `0`."""
+        seen, plan = [], {"sha": "abcdef12" * 5, "mode": "auto", "base": "main", "options": {}, "skipped": [],
+                          "parts": []}
+
+        def runs(*a):
+            seen.append((a[3], gate_queue.URGENT.is_set()))
+            raise gate_queue.Held("seen")
+        with mock.patch.object(core, "load", lambda path: {**self.config, "base": "main", "parts": []}), \
+                mock.patch.object(core, "git", lambda *a: "abcdef12" * 5), \
+                mock.patch.object(gate, "build_plan", lambda *a: plan), mock.patch.object(gate, "do_run", runs), \
+                mock.patch.object(gate_slots, "PRECHECK", lambda *a: (False, "")), \
+                mock.patch.object(gate_slots, "branch", lambda: "lane"):
+            self.assertEqual(gate.main(["run", "--urgent", "--why", "main is red"]), gate_queue.EXIT_HELD)
+        self.assertEqual(seen, [(True, True)])
+
+        @contextlib.contextmanager
+        def turn(config, sha, need, queue, ship=False):
+            seen.append(ship)
+            raise gate_queue.Held("seen")
+            yield
+        for ship in (True, False):
+            with mock.patch.object(gate_queue, "gate_turn", turn), \
+                    mock.patch.object(sys.modules["gate_hold"], "ships", lambda *a: ship), \
+                    mock.patch.object(gate, "describe", lambda plan: "plan"), \
+                    mock.patch.object(gate_reds, "load_known", lambda: []), self.assertRaises(gate_queue.Held):
+                gate.do_run(self.config, plan, False, False, "lane")
+        self.assertEqual(seen[1:], [True, False])
 
     def test_urgent_needs_a_reason(self):
         for why in ([], ["--why", "  "]):

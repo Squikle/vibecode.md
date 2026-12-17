@@ -34,7 +34,7 @@ How to reply to them (a loaded owner profile replaces these lines):
 <!-- endif --><!-- if:reviewers -->| **Reviewer** | `docs/workflow/reviewer-brief.md` | one review file | code, tests, commits |
 <!-- endif -->
 
-Who starts whom: the owner starts <!-- if:team -->the coordinator and <!-- endif -->the product lead<!-- if:solo -->, the builder, the architect and the librarian<!-- endif -->. The product lead starts pre-groomers, the architect's gate and a fresh plan reviewer, on the owner's yes per pass.<!-- if:team --> The coordinator starts executors, reviewers, the integrator, the architect and the librarian.<!-- endif --><!-- if:solo --><!-- if:reviewers --> The builder starts its reviewer.<!-- endif --><!-- endif --> Nothing else spawns, and **never for a small task:** queue it to a running session of its role, or do it inline.
+Who starts whom: the owner starts <!-- if:team -->the coordinator and <!-- endif -->the product lead<!-- if:solo -->, the builder, the architect and the librarian<!-- endif -->. The product lead starts pre-groomers, the architect's gate and a fresh plan reviewer, on the owner's yes per pass.<!-- if:team --> The coordinator starts executors, reviewers, the integrator, the architect and the librarian.<!-- endif --><!-- if:solo --><!-- if:reviewers --> The builder starts its reviewer.<!-- endif --><!-- endif --> Nothing else spawns, and **never for a small task** (a pass is not one): queue it to a running session of its role, or do it inline.
 
 ## 3. How to work
 
@@ -54,7 +54,7 @@ Who starts whom: the owner starts <!-- if:team -->the coordinator and <!-- endif
 ## 4. Git
 
 - Commit per task without asking. Messages: imperative, at most two sentences, no AI footer, no co-author line.
-- **Never hand-push `main`** (`gate.py ship` does), rewrite pushed history or `git clean -x/-X`. Builders never commit to `main`<!-- if:team -->; only the coordinator and the integrator merge<!-- endif -->.
+- **Never hand-push `main`** (`gate.py ship` does), rewrite pushed history or `git clean -x/-X`. Builders never commit to `main`<!-- if:team -->; only the coordinator and the integrator merge<!-- endif --><!-- if:solo -->, except `docs/HANDOVER.md` step 7: the merge and its ROADMAP commit, gated on that commit<!-- endif -->.
 
 ## 5. Machine rules (each one was paid for)
 
