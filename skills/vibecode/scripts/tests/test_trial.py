@@ -359,6 +359,23 @@ class Login(unittest.TestCase):
                          "6f00760069006400650072002e0063006c0061007500640065002d006100670065006e0074:models")
         self.assertFalse(login.copy_login(tmp / "none.db", tmp / "trial.db", "claude-agent"))
 
+    def test_a_listed_model_passes_with_or_without_its_variant_and_another_stops(self):
+        from unittest import mock
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        listing = subprocess.CompletedProcess([], 0, "claude-agent/opus\nclaude-agent/sonnet\n"
+                                                     "anthropic/claude-haiku-5-5\n")
+        for model, ok in (("claude-agent/opus", True), ("claude-agent/opus#high", True),
+                          ("claude-agent/sonnet#max", True), ("anthropic/claude-haiku-5-5", True),
+                          ("claude-agent/op", False), ("claude-agent/opusx#high", False),
+                          ("claude-agent/opus-high", False)):
+            with self.subTest(model=model), mock.patch.object(login.subprocess, "run", return_value=listing):
+                if ok:
+                    self.assertIsNone(login.ensure_model("opencode", {}, tmp, model, tmp / "none.db"))
+                else:
+                    with self.assertRaisesRegex(SystemExit, "not available"):
+                        login.ensure_model("opencode", {}, tmp, model, tmp / "none.db")
+
 
 class Hidden(unittest.TestCase):
     def test_the_installed_kit_holds_no_trial_file(self):
