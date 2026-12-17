@@ -50,10 +50,13 @@ def kind(tool, inp):
 
 def from_db(sid):
     """The export's shape from the database (each message's parts in `session_part`): an `opencode` with no `session
-    export` still reads; None when the database lacks the session."""
+    export` still reads; None when the database lacks the session or can't be opened."""
     if not DB.is_file():
         return None
-    con = sqlite3.connect(DB.as_uri() + "?mode=ro", uri=True, timeout=2)
+    try:
+        con = sqlite3.connect(DB.as_uri() + "?mode=ro", uri=True, timeout=2)
+    except (sqlite3.Error, ValueError):  # ValueError: a relative XDG_DATA_HOME has no file URI
+        return None
     try:
         parts = collections.defaultdict(list)
         for mid, data in con.execute("select message_id, data from session_part where session_id = ? order by "
