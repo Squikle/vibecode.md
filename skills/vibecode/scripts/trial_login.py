@@ -99,6 +99,41 @@ def opencode_exe(given):
     return str(native) if exe.lower().endswith(".cmd") and native.is_file() else exe
 
 
+def side_home(a, home, model, folder):
+    """A home of its own for one call outside the trial (the judge, the precheck): file tools only in `folder`, the
+    model's login or key, the model checked; its environment."""
+    conf = home / ".config/opencode"
+    conf.mkdir(parents=True, exist_ok=True)
+    (conf / "opencode.json").write_text(json.dumps({"autoupdate": False, "share": "disabled", "permission": {
+        "external_directory": {"*": "deny", f"{folder.as_posix()}/**": "allow"}}}), encoding="utf-8")
+    key = (os.environ.get("ANTHROPIC_API_KEY") or stored_key(a.key_db)) if model.startswith("anthropic/") else None
+    env = login_env(iso_env(home, key), model, a.claude_config)
+    ensure_model(opencode_exe(a.opencode), env, home, model, a.key_db)
+    return env
+
+
+def live_call(a, root):
+    """The precheck's call: `model` answers one word in `precheck-home`, never in the trial's database; its JSON."""
+    def call(model):
+        folder = root / "precheck"
+        folder.mkdir(parents=True, exist_ok=True)
+        env = side_home(a, root / "precheck-home", model, folder)
+        return subprocess.run([opencode_exe(a.opencode), "run", "--standalone", "--auto", "--format", "json", "-m",
+                               model, "Reply with the one word: ok"], cwd=folder, env=env, capture_output=True,
+                              text=True, encoding="utf-8", errors="replace", timeout=600).stdout
+    return call
+
+
+def precheck(models, call):
+    """One tiny call per model the trial will use, before the seed: a model with no answer (an account with no credit,
+    a login gone) stops the trial with OpenCode's own line, before any run or judge spends (2026-12-17: 3 runs and
+    2 judges started on an account with no credit)."""
+    for model in dict.fromkeys(models):
+        turn = st.turn_of(call(model))
+        if not turn["texts"]:
+            raise SystemExit(f"precheck: {model}: " + (turn["errors"][0] if turn["errors"] else "no answer"))
+
+
 def judge_run(a, root, brief, prices, work, runner):
     """The judge in its own home and folder; its JSON answer and its $."""
     jdir, jhome = root / "judge", root / "judge-home"
@@ -106,13 +141,7 @@ def judge_run(a, root, brief, prices, work, runner):
     if a.dry:
         text, usd = runner.judge(), 0.0
     else:
-        conf = jhome / ".config/opencode"
-        conf.mkdir(parents=True, exist_ok=True)
-        (conf / "opencode.json").write_text(json.dumps({"autoupdate": False, "share": "disabled", "permission": {
-            "external_directory": {"*": "deny", f"{jdir.as_posix()}/**": "allow"}}}), encoding="utf-8")
-        key = (os.environ.get("ANTHROPIC_API_KEY") or stored_key(a.key_db)) if a.judge_model.startswith("anthropic/") else None
-        env = login_env(iso_env(jhome, key), a.judge_model, a.claude_config)
-        ensure_model(opencode_exe(a.opencode), env, jhome, a.judge_model, a.key_db)
+        env = side_home(a, jhome, a.judge_model, jdir)
         r = subprocess.run([opencode_exe(a.opencode), "run", "--standalone", "--auto", "--format", "json",
                             "-m", a.judge_model, msg], cwd=jdir, env=env, capture_output=True, text=True,
                            encoding="utf-8", errors="replace", timeout=3600)
