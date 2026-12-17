@@ -23,7 +23,8 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   `roles.json` `coordinator.agent.outward_deny`, its own sends in `outward_allow`. The
   spawn gate refuses the coordinator's follow-up with no `reuse:` line and its fresh spawn with no `fresh:` line
   (`spawn-line`), and any spawn before read-tool reads covering every line of `docs/workflow/coordinator.md`
-  since its last compaction (`start-read`; `tools/work/gate_coord.py`): a read of line 1 alone is refused.
+  since its last compaction (`start-read`; `tools/work/gate_coord.py`), counting the lines each read returned: a read
+  of line 1 alone, or one cut short by the read tool's byte cap, is refused.
   The gate's log and `--stats` moved from `role_gate.py` to `tools/work/gate_log.py`, unchanged. `roles.py set`
   refuses a `#variant` in `model` or `alt.<name>`.
   Every stock prompt the coordinator sends carries its line: `docs/PROMPTS.md`'s executor, reviewer, integrator,

@@ -14,8 +14,14 @@ import gate_coord  # noqa: E402
 LINES = 125  # the team brief's length when a read of line 1 alone passed (kit-sync r2 #3)
 
 
-def tool(name, status="completed", **inp):
-    return json.dumps({"type": "tool", "name": name, "state": {"status": status, "input": inp}})
+def tool(name, status="completed", result=None, **inp):
+    """A tool part; `result`: what its state stores of the result (`output`, `content`, `metadata`), none by default."""
+    return json.dumps({"type": "tool", "name": name, "state": {"status": status, "input": inp, **(result or {})}})
+
+
+def lines(first, last, tail=""):
+    """The read tool's returned text of lines `first` to `last` (`<n>: <text>`), then `tail`."""
+    return "\n".join(f"{n}: line {n}" for n in range(first, last + 1)) + tail
 
 
 def brief_read(parts, comps):
@@ -83,6 +89,25 @@ class BriefRead(unittest.TestCase):
                  [200, None, 1])):
             with self.subTest(name):
                 self.assertEqual(brief_read(parts, comps), want + [LINES])
+
+    def test_a_read_cut_short_counts_only_the_lines_it_returned(self):
+        """kit-sync r3 #2: a read with no `limit` that stopped early (a byte cap) was credited with every line. The
+        lines it returned count: `metadata.display`'s span, else the `N: ` lines of its `output` or stored `content`."""
+        capped = {"output": "<path>x</path>\n<type>file</type>\n<content>\n" + lines(1, 100, "\n\n(Output capped "
+                  "at 50 KB. Showing lines 1-100. Use offset=101 to continue.)\n</content>")}
+        rest = {"output": "<content>\n" + lines(101, LINES, f"\n\n(End of file - total {LINES} lines)\n</content>")}
+        stored = {"content": [{"type": "text", "text": "Read file x, lines 1-60\n" + lines(1, 60, "\n[Output "
+                                                       "truncated. Continue reading with offset: 61]")}]}
+        shown = {"metadata": {"display": {"type": "file", "lineStart": 1, "lineEnd": 90, "truncated": True}}}
+        for name, parts, want in (
+                ("cut short at line 100", [(100, tool("read", filePath=BRIEF, result=capped))], [0, None, 100]),
+                ("then the missing range", [(100, tool("read", filePath=BRIEF, result=capped)),
+                                            (300, tool("read", filePath=BRIEF, offset=101, result=rest))],
+                 [0, 300, LINES]),
+                ("stored content cut at 60", [(100, tool("read", path=BRIEF, result=stored))], [0, None, 60]),
+                ("its display span", [(100, tool("read", filePath=BRIEF, result=shown))], [0, None, 90])):
+            with self.subTest(name):
+                self.assertEqual(brief_read(parts, []), want + [LINES])
 
     def test_a_partial_read_is_refused_with_how_much_was_read(self):
         for got, want in (([200, None, 1, LINES], f"only 1 of the {LINES} lines of {MINE} read since its last "

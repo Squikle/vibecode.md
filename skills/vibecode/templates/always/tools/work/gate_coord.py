@@ -18,6 +18,7 @@ LINE = re.compile(r"(?mi)^[ \t]*((reuse|fresh):[ \t]*\S.*?)[ \t]*\r?$")
 BRIEF = "docs/workflow/coordinator.md"
 RULE = 'docs/workflow/coordinator-core.md, "Spawns"'
 READ_LIMIT = 2000  # lines: the read tool's default `limit` (opencode), a read with no `limit` covers this many
+NUMBERED = re.compile(r"(?m)^(\d+): ")  # a line the read tool returned: `<n>: <text>`
 
 
 def spawn_line(c, seen):
@@ -50,17 +51,39 @@ def real(path, cwd):
     return where(os.path.realpath(where(path, cwd)), "/")
 
 
-def read_span(part, own, cwd):
-    """The lines (first, last) this tool part read of the brief at `own` (`real`'s form; a relative path read from
+def read_lines(part, own, cwd):
+    """The line numbers this tool part got back of the brief at `own` (`real`'s form; a relative path read from
     `cwd`), or None: not a completed read-tool read of it. A shell read never counts: a silent one (`head -n 0`)
-    proves nothing. `offset` is the first line (1-based; 0 or none: line 1), `limit` the count (none: READ_LIMIT)."""
+    proves nothing. A read can stop before its `limit` (a byte cap), so the lines are the ones it returned: the
+    result's `metadata.display` span, else the `N: ` lines of its text (`output`, or `content` as stored); a part
+    that stores no result at all gets the span it asked for (`offset` 1-based, 0 or none: 1; no `limit`: READ_LIMIT)."""
     st = part.get("state") or {}
     inp = st.get("input") if isinstance(st.get("input"), dict) else {}
     if not (st.get("status") == "completed" and (part.get("name") or part.get("tool")) == "read"
             and real(inp.get("path") or inp.get("filePath") or "", cwd) == own):
         return None
     first = max(1, int(inp.get("offset") or 1))
-    return first, first + int(READ_LIMIT if inp.get("limit") is None else inp["limit"]) - 1
+    asked = range(first, first + int(READ_LIMIT if inp.get("limit") is None else inp["limit"]))
+    shown = ((st.get("metadata") or {}).get("display") or {}) if isinstance(st.get("metadata"), dict) else {}
+    if isinstance(shown, dict) and isinstance(shown.get("lineStart"), int) and isinstance(shown.get("lineEnd"), int):
+        return set(range(shown["lineStart"], shown["lineEnd"] + 1))
+    text = result_text(st)
+    if text is None:
+        return set(asked)
+    body = text.split("<content>", 1)[-1].split("</content>", 1)[0]
+    return {n for n in map(int, NUMBERED.findall(body)) if n in asked}
+
+
+def result_text(st):
+    """A read's returned text: `output` (a string), or `content`'s text parts as stored; None: no result stored."""
+    if isinstance(st.get("output"), str):
+        return st["output"]
+    c = st.get("content")
+    if isinstance(c, str):
+        return c
+    if isinstance(c, list):
+        return "\n".join(x.get("text", "") if isinstance(x, dict) else str(x) for x in c)
+    return None
 
 
 def lines_of(root):
@@ -81,11 +104,11 @@ def brief_read(db, sid, root, total=None):
     for t, data in db.execute("select time_created, data from session_part where session_id = ? and type = 'tool' and"
                               " time_created >= ? and data like '%coordinator.md%'", (sid, since)):
         try:
-            span = read_span(json.loads(data), own, cwd)
+            got = read_lines(json.loads(data), own, cwd)
         except (ValueError, AttributeError, TypeError):
             continue
-        if span:
-            seen.update(range(span[0], min(span[1], total) + 1))
+        if got is not None:
+            seen.update(n for n in got if n <= total)
             last = max(last or 0, t)
     if len(seen) >= total and last is not None:
         at = last
