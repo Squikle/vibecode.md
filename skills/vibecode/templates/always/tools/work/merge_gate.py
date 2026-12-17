@@ -91,6 +91,64 @@ def head(git, name: str, why: str | None) -> tuple[bool, str, str]:
     return resumed, sha, f"\n\nUNGATED: {' '.join(why.split())}" if why else ""
 
 
+READY = re.compile(r"(?m)^\W*READY TO MERGE (\S+) head=([0-9a-f]{7,40})\b")
+ASKED = re.compile(r"(?mi)^\W*Review:\W*yes\b")  # the spec's line; the template's unfilled `yes | no` asks too
+
+
+def owed(mode: str | None, spec: str) -> str:
+    """Why a batch needs a review before its merge ("" when it needs none): the set-up's `REVIEWERS` answer
+    (`tools/work/kit.json`; None: no record, no review step), the spec's `Review: yes` for `risky`."""
+    if mode == "all":
+        return "the set-up reviews every batch"
+    return "its spec says `Review: yes`" if mode == "risky" and ASKED.search(spec) else ""
+
+
+def unreviewed(head: str, asks: list, ancestor) -> str | None:
+    """None when each id that owes a review passed one on the head or its ancestor, and one names the head itself;
+    else the refusal. Why: a trial's builder fixed review findings after the review and merged heads no reviewer
+    saw, once on an open major (A2 0.25). `asks`: [(id, why owed, [(file name, text)] its review rounds, newest
+    last)]; `ancestor(sha)`: that commit is the head's own or in its history."""
+    named = False
+    for i, why, rounds in asks:
+        tail = f"{why}: spawn its reviewer (docs/HANDOVER.md step 5b); nothing merged"
+        if not rounds:
+            return f"NOT REVIEWED {i}: no .work/{i}/review.md, and {tail}"
+        name, text = rounds[-1]
+        passed = [sha for got, sha in READY.findall(text) if got == i]
+        if not passed:
+            return (f"NOT REVIEWED {i}: its newest review {name} has no `READY TO MERGE {i} head=<sha>` line (a "
+                    f"`CHANGES NEEDED` goes back to the builder, then a delta review), and {tail}")
+        if not ancestor(passed[-1]):
+            return f"NOT REVIEWED {i}: {name} passed {passed[-1][:8]}, not in the head {head[:8]}; nothing merged"
+        named = named or head.startswith(passed[-1])
+    if asks and not named:
+        last = READY.findall(asks[-1][2][-1][1])[-1][1]
+        return (f"NOT REVIEWED {head[:8]}: the reviews pass {last[:8]}, and each commit after a review gets a delta "
+                f"review (`review-N.md`, `git diff {last[:8]}...{head[:8]}`); nothing merged")
+    return None
+
+
+def rounds_of(folder: Path) -> list:
+    """[(file name, text)] of `folder`'s `review.md`, `review-2.md`, ... in round order."""
+    n = lambda p: int(p.stem.partition("-")[2] or 1) if re.fullmatch(r"review(-\d+)?\.md", p.name) else 0
+    found = sorted((p for p in folder.glob("review*.md") if n(p)), key=n) if folder.is_dir() else []
+    return [(p.name, p.read_text(encoding="utf-8", errors="replace")) for p in found]
+
+
+def review(git, top: Path, common: Path, head: str, ids, shown) -> str | None:
+    """The review refusal from the repository: the `REVIEWERS` answer in `tools/work/kit.json` (the repository's, else
+    the one beside this file when this file is in the repository: a `.vibecode/<part>` set-up; another tree's record,
+    such as a deployed tree's own tests merging a temp repository, is not this one's), each id's spec at the head, its
+    rounds in `<main tree>/.work/<id>/`."""
+    own = Path(__file__).resolve().with_name("kit.json")
+    rec = next((p for p in (top / "tools/work/kit.json", own) if p.is_file() and p.resolve().is_relative_to(
+        top.resolve())), None)
+    mode = json.loads(rec.read_text(encoding="utf-8")).get("answers", {}).get("REVIEWERS", "all") if rec else None
+    asks = [(i, why, rounds_of(common / ".work" / i)) for i in ids
+            if (why := owed(mode, shown(f"docs/specs/{i}.md", head) or shown(f"docs/specs/done/{i}.md", head)))]
+    return unreviewed(head, asks, lambda sha: not git("merge-base", "--is-ancestor", sha, head, check=False).returncode)
+
+
 def check(git, ci: Path, sha: str, main: str = "HEAD") -> str | None:
     """`refusal` of `sha` against `main` (integrate.py: `HEAD` of its tree; a check before the merge: `main`), its
     results read from `ci`."""

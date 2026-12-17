@@ -1,5 +1,6 @@
 """`hosts.py` and `skips.py`: a part of another machine runs there or refuses with its fix, never here; a test each
 part of its suite skipped is BLIND unless `blind-ok.json` lists it."""
+import no_ssh  # noqa: F401  (no test reaches another machine)
 import contextlib
 import io
 import os

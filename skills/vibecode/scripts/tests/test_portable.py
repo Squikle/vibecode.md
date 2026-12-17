@@ -29,7 +29,7 @@ GROUPS = {
 HIT = re.compile("|".join(f"(?:{g})" for g in GROUPS.values()))
 
 ALLOWED = {
-    "CHANGELOG.md": 28,  # +1: the delete guard skips pwsh's `-ErrorAction` value and `Env:` drive; +2: relpath-guard, a Windows-only trap; +1: /digest's time `--windows`; +3: kit-coord-fix's delete rule names the commands; +2: r3's wrapped deletes (cmd, pwsh); +2: git-guard reads `git.exe`, pwsh's escapes and `-EncodedCommand`; +2: round 2's renamed git (`Set-Alias`, `%g%`) and moved HOME, USERPROFILE;
+    "CHANGELOG.md": 30,  # +2: the gate tests' ssh guard names `cmd /c` and Git for Windows; +1: the delete guard skips pwsh's `-ErrorAction` value and `Env:` drive; +2: relpath-guard, a Windows-only trap; +1: /digest's time `--windows`; +3: kit-coord-fix's delete rule names the commands; +2: r3's wrapped deletes (cmd, pwsh); +2: git-guard reads `git.exe`, pwsh's escapes and `-EncodedCommand`; +2: round 2's renamed git (`Set-Alias`, `%g%`) and moved HOME, USERPROFILE;
     # +1: restart-oc's child per OS; +1: the pacer's quota windows (kit-providers)
     "docs/archive/optimizations-log.md": 9,
     "S/scripts/tests/test_opencode_load.py": 1,  # USERPROFILE beside HOME: the temp home on every OS
@@ -63,6 +63,8 @@ ALLOWED = {
     "T/always/tools/work/tests/test_git_argv.py": 31,  # +7: trial existing-1-c's pwsh cleanups; +2: the review's wrapped, listed and absolute deletes; +5: the builder's delete and discard forms; +10: round 2's pwsh and cmd forms, its real-git test's env; +1: round 3's `$env:GIT_DIR`
     "T/always/gitattributes": 2,
     "T/always/tools/ci/autodeploy.py": 7,
+    "T/always/tools/ci/tests/no_ssh.py": 7,  # the ssh guard reads Windows' ssh.exe, `cmd /c` and Git for Windows too
+    "T/always/tools/ci/tests/test_no_ssh.py": 1,  # its case: Windows' OpenSSH path is refused
     "T/always/docs/workflow/tools.md": 4,  # npx-guard's refused `npx.cmd`; restart-oc's child and gate PIDs per OS; git-guard's unread `Start-Process`; the pacer's quota windows
     "T/always/tools/ci/gate.py": 7,  # +1: `if a.cmd == "wait":` (the verb `wait`), which `\.cmd\b` reads as a .cmd
     # script; +1: the same for the verb `hosts`

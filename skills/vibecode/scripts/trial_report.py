@@ -102,6 +102,24 @@ def merges(proj):
     return int(commits or 0), entries
 
 
+def main_head(proj):
+    return git(proj, "rev-parse", "--verify", "-q", "main").strip()
+
+
+def asked(proj, since):
+    """(batches main finished after commit `since`, those of them the ask's): a batch's spec newly in
+    `docs/specs/done/`; the ask's when a commit straight on main (planning, not the lane's) wrote or changed its spec
+    after `since`. Two batches planned before the 4th ask and never touched after it were counted as that ask
+    (split-2-c: 4/4 merged while main held 3/4); a pre-planned batch the ask groomed counts (settle-up)."""
+    if not since:
+        return set(), set()
+    stem = lambda out: {Path(f).stem for f in out.splitlines() if f.strip().endswith(".md")}  # noqa: E731
+    done = stem(git(proj, "diff", "--name-only", "--diff-filter=A", since, "main", "--", "docs/specs/done"))
+    touched = stem(git(proj, "log", "--first-parent", "--no-merges", "--name-only", "--format=", f"{since}..main",
+                       "--", "docs/specs"))
+    return done, done & touched
+
+
 def changed(proj):
     """The paths `git status` shows changed or new (none outside a repository)."""
     out = git(proj, "status", "--porcelain", "-uall")

@@ -1,4 +1,5 @@
 """gate.py's locks and CPU admission, with no git and no real CPU: `python3 -I -X utf8 -m unittest discover -s tools/ci/tests`."""
+import no_ssh  # noqa: F401  (no test reaches another machine)
 import contextlib
 import importlib.util
 import io
