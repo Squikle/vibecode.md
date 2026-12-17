@@ -15,7 +15,7 @@ PLUGIN = WORK.parents[1] / ".opencode" / "plugins" / "git-guard.js"
 if not PLUGIN.is_file():  # the kit keeps it un-dotted
     PLUGIN = WORK.parents[1] / "dot-opencode" / "plugins" / "git-guard.js"
 NODE = shutil.which("node")
-R, P = "refuse", "pass"
+R, P, U = "refuse", "pass", "unread"
 
 CASES = [  # (command, coordinator, reviewer)
     # review #1: the coordinator's discards
@@ -87,7 +87,7 @@ CASES = [  # (command, coordinator, reviewer)
 ]
 
 HARNESS = """const m = await import(process.argv[2]); let hook
-await m.default.setup({tool: {hook: async (_n, f) => { hook = f }}})
+await m.default.setup({tool: {hook: async (_n, f) => { hook = f }}, location: {directory: process.argv[4]}})
 for (const [tool, agent, command] of JSON.parse(process.argv[3])) {
   try { await hook({tool, agent, sessionID: "ses_test", input: {command}}); console.log("pass") }
   catch (e) { console.log("refuse " + e.message.replace(/\\n/g, " ")) } }"""
@@ -95,24 +95,144 @@ for (const [tool, agent, command] of JSON.parse(process.argv[3])) {
 
 @unittest.skipIf(NODE is None, "no node")
 class GitGuard(unittest.TestCase):
-    def test_each_role_refuses_its_forms_and_keeps_its_work(self):
-        calls = [("shell", agent, c) for c, *_ in CASES for agent in ("coordinator", "reviewer")]
-        calls += [("shell", "builder", "git reset --hard"), ("read", "reviewer", "git push"), ("bash", "reviewer", "git push")]
+    def hook(self, calls, where=None):  # each call's "pass" or "refuse <why>"; `where`: the session's folder
         tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, tmp, True)
         (tmp / "h.mjs").write_text(HARNESS, encoding="utf-8")
-        done = subprocess.run([NODE, str(tmp / "h.mjs"), PLUGIN.as_uri(), json.dumps(calls)], capture_output=True,
-                              text=True, encoding="utf-8", timeout=60)
+        done = subprocess.run([NODE, str(tmp / "h.mjs"), PLUGIN.as_uri(), json.dumps(calls), str(where or tmp)],
+                              capture_output=True, text=True, encoding="utf-8", timeout=60)
         said = done.stdout.splitlines()
         self.assertEqual(len(said), len(calls), done.stderr)
+        return said
+
+    def test_each_role_refuses_its_forms_and_keeps_its_work(self):
+        calls = [("shell", agent, c) for c, *_ in CASES for agent in ("coordinator", "reviewer")]
+        calls += [("shell", "product", "git reset --hard"), ("read", "reviewer", "git push"),
+                  ("bash", "reviewer", "git push")]
+        said = self.hook(calls)
         for k, (command, *want) in enumerate(CASES):
             for agent, w, got in zip(("coordinator", "reviewer"), want, said[2 * k:2 * k + 2]):
                 with self.subTest(agent=agent, command=command):
                     self.assertEqual(got.split(" ")[0], w, got)
                     if w == R:
                         self.assertTrue(got.startswith("refuse git-guard: "), got)
-        self.assertEqual(said[-3:-1], ["pass", "pass"], "a builder and a non-shell tool are not checked")
+        self.assertEqual(said[-3:-1], ["pass", "pass"], "an unguarded role and a non-shell tool are not checked")
         self.assertTrue(said[-1].startswith("refuse git-guard"), "bash counts as shell")
+
+    def test_a_builder_neither_discards_nor_deletes_outside_work(self):  # kit-trial-final split-2-b
+        cases = [("git checkout -- src/app.js", "git-guard"), ("git restore src/app.js", "git-guard"),
+                 ("git stash push -m probe", "git-guard"), ("Remove-Item -Recurse -Force src/domain", "delete-guard"),
+                 ("Remove-Item src/big.js", "delete-guard"), ("cd src; del big.js", "delete-guard"),
+                 ('pwsh -c "Remove-Item src/ui/dom.js"', "delete-guard"),
+                 ("rm .work/b1/../../src/a.js", "delete-guard"),
+                 ("Get-ChildItem src | Remove-Item", "delete-guard"),
+                 ("cmd /c del src\\big.js", "delete-guard"), ("ls src | % { Remove-Item $_ }", "delete-guard"),
+                 ("Remove-Item .work/b1/x,src/app.js", "delete-guard"), ("Remove-Item C:\\p\\.work\\b1\\m.js", ""),
+                 ("xargs rm < list.txt", "delete-guard"), ("rm src/temp/app.js", "delete-guard"),
+                 ("rm -rf .work", "delete-guard"), ("rm /tmp/x", ""),
+                 ("rm -rf .work/b1/probe", ""), ("Remove-Item .work\\b1\\mutant.js", ""), ("rm $env:TEMP\\x.txt", ""),
+                 ("git rm src/old.js", ""), ("git checkout -b b2", ""), ('git commit -m "Drop the del row"', ""),
+                 ("rg -n del src", ""), ("npx --no vitest run", ""),
+                 # kit-trial-fixes-2 existing-1-c: pwsh cleanups the first cut refused
+                 ('$env:S = Join-Path $env:TEMP "s.json"; Remove-Item $env:S -ErrorAction SilentlyContinue', ""),
+                 ("Remove-Item Env:STOCK_FILE -ErrorAction SilentlyContinue", ""),
+                 ('$env:S = ".work/p/s.json"; Remove-Item $env:S', ""),
+                 ('$a = Join-Path (Get-Location).Path ".work/a"; Remove-Item -Recurse -Force $a', ""),
+                 ("Remove-Item src/a.js -ErrorAction SilentlyContinue", "delete-guard"),
+                 ('$x = "src/a.js"; Remove-Item $x', "delete-guard"), ("Remove-Item $f", "delete-guard")]
+        said = self.hook([("shell", agent, c) for c, _ in cases for agent in ("build", "builder")])
+        for (command, agent), got in zip([(c, a) for c, _ in cases for a in ("build", "builder")], said):
+            want = dict(cases)[command]
+            with self.subTest(agent=agent, command=command):
+                self.assertTrue(got.startswith(f"refuse {want}: ") if want else got == "pass", got)
+
+    @unittest.skipIf(shutil.which("git") is None, "no git")
+    def test_on_main_a_role_commits_by_hand_only_its_files(self):  # kit trial existing-1-c, rows 1 and 7
+        repo = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, repo, True)
+        git = lambda *a: subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", *a],
+                                        check=True, capture_output=True)
+        git("init", "-q", "-b", "main")
+        (repo / "docs").mkdir()
+        (repo / "docs" / "ROADMAP.md").write_text("r\n", encoding="utf-8")
+        git("add", "-A")
+        git("commit", "-q", "-m", "r")
+        (repo / "src").mkdir()
+        (repo / "src" / "b.js").write_text("b\n", encoding="utf-8")  # untracked
+        lane = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, lane, True)
+        lane = lane / "lane"  # a lane's worktree, on its branch; its session starts in the main tree
+        git("worktree", "add", "-q", "-b", "lane", str(lane))
+        whom = ("build", "builder", "coordinator")
+        road = repo / "docs" / "ROADMAP.md"
+        on_main = [  # (command, build, builder, coordinator), nothing staged
+            ("git add src/b.js; git commit -m x", R, R, R), ("git add -A && git commit -m x", R, R, R),
+            ("git commit -am x", R, R, R), ("git commit -m x", P, P, P),
+            ("git commit -m r -- docs/ROADMAP.md", P, R, P), ("git -C docs commit -m r ROADMAP.md", P, R, P),
+            ("git commit -m a -- docs/ARCHITECTURE.md", P, R, R), ("git commit -m x -- docs/../src/b.js", R, R, R),
+            ("git commit -m x .", R, R, R), ("python3 -I tools/work/integrate.py b1 b1", P, P, P),
+            # the kit's other commits on `main` (the report's Siblings): the merge log, a shipped red's listing
+            ('git add docs/MERGES.md; git commit -m "Merge log: b1."', P, R, P),
+            ("git -C docs add MERGES.md; git commit -m m", P, R, P),
+            ("git add -- docs/QUESTIONS.md tools/ci/known-reds.json && git commit -m k", P, R, P),
+            ("git add docs/MERGES.md; git add src/b.js; git commit -m x", R, R, R),
+            ("python3 x.py; git add docs/MERGES.md; git commit -m x", R, R, R),  # another program: every changed file
+            ("git add docs/MERGES.md; git commit -m x -- docs/ARCHITECTURE.md", P, R, R),
+            # review round 2: an allowed file in another form; a pathspec read from a file
+            ("git commit -m r -- docs\\ROADMAP.md", P, R, P),
+            ("git commit -m r docs\\ROADMAP.md", P, R, P), (f'git commit -m r -- "{road}"', P, R, P),
+            ("git add docs; git commit -m x", P, R, R), ("git commit -m x -- docs", P, R, R),
+            ("git commit -m x --pathspec-from-file=docs/list.txt", R, R, R),
+            ("git add --pathspec-from-file docs/list.txt; git commit -m x", R, R, R),
+            # the tree a commit runs in: a lane's `cd` before it (its session's folder is the main tree)
+            (f'cd "{lane}"; git add -A; git commit -m x', P, P, P),
+            (f'Set-Location "{lane}"; git commit -am x', P, P, P),
+            (f'pushd "{lane}"; git commit -am x; popd', P, P, P), (f'git -C "{lane}" commit -am x', P, P, P),
+            (f'cd "{lane}"; cd "{repo}"; git commit -am x', R, R, R), ("cd $p; git commit -am x", R, R, R),
+            (f'cd "{lane}"; git merge main', P, P, P),
+            # a hand merge into main skips integrate.py's checks: `build` and `builder` fast-forward only
+            ("git merge lane", R, R, P), ('git merge --no-ff lane -m "Merge lane"', R, R, P), ("git pull", R, R, P),
+            ("git merge --ff lane", R, R, P), ("git merge --ff-only lane", P, P, P), ("git merge --abort", P, P, P),
+            ("git pull --ff-only", P, P, P),
+            # review round 3: the last fast-forward option wins; a tree named by `--git-dir`, `GIT_DIR`, two `-C`
+            # or a `cd` inside `{ }` (U: refused as not read)
+            ("git merge --ff-only --no-ff lane", R, R, P), ("git merge --no-ff --ff-only lane", P, P, P),
+            (f'git --git-dir="{repo}/.git" --work-tree="{repo}" commit -am x', U, U, U),
+            (f'$env:GIT_DIR = "{repo}/.git"; git commit -am x', U, U, U),
+            (f'GIT_DIR="{repo}/.git" GIT_WORK_TREE="{repo}" git commit -am x', U, U, U),
+            (f'git -C "{lane}" -C . commit -am x', P, P, P), ("git -C docs -C .. commit -am x", R, R, R),
+            (f'if (1) {{ cd "{lane}" }}; git commit -am x', U, U, U),
+            (f'try {{ cd "{lane}"; git commit -am x }} finally {{ }}', U, U, U),
+            ('git commit -am "GIT_DIR is read now"', R, R, R),
+        ]
+        staged = [("git commit -m x", R, R, R), ("git commit --message docs/x.md", R, R, R),
+                  ('git add docs/MERGES.md; git commit -m "Merge log: b1."', R, R, R)]
+        for state, cases in (("nothing staged", on_main), ("src/b.js staged", staged)):
+            if cases is staged:
+                git("add", "src/b.js")
+            said = self.hook([("shell", a, c) for c, *_ in cases for a in whom], repo)
+            for k, (command, *want) in enumerate(cases):
+                for a, w, got in zip(whom, want, said[3 * k:3 * k + 3]):
+                    with self.subTest(state=state, agent=a, command=command):
+                        self.assertTrue(got.startswith("refuse main-guard: ") if w in (R, U) else got == "pass", got)
+                        self.assertNotIn("switch -c", got)  # advice that would move a shared main tree off `main`
+                        if w == U or "$p" in command:
+                            self.assertIn("cannot read", got)
+                        elif w == R:
+                            self.assertIn("is on `main`", got)  # the tree it judged
+        # a commit that ends a merge (`MERGE_HEAD`), and one on a branch, pass
+        (repo / ".git" / "MERGE_HEAD").write_text(git("rev-parse", "HEAD").stdout.decode(), encoding="utf-8")
+        self.assertEqual(self.hook([("shell", a, "git commit -m x") for a in whom], repo), ["pass"] * 3)
+        (repo / ".git" / "MERGE_HEAD").unlink()
+        git("switch", "-q", "-c", "b1")
+        self.assertEqual(self.hook([("shell", a, "git commit -m x") for a in whom], repo), ["pass"] * 3)
+        # a repository's first commit (SKILL.md: setup commits everything) passes
+        new = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, new, True)
+        subprocess.run(["git", "init", "-q", "-b", "main", str(new)], check=True)
+        (new / "AGENTS.md").write_text("a\n", encoding="utf-8")
+        said = self.hook([("shell", a, 'git add -A; git commit -m "Set up the vibecode workflow."') for a in whom], new)
+        self.assertEqual(said, ["pass"] * 3)
 
 
 GIT = shutil.which("git")

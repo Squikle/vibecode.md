@@ -112,6 +112,39 @@ class Reply(unittest.TestCase):
                 if rc == 0:
                     self.assertEqual(json.loads(done.stdout)["id"], "feat-a")
 
+    def test_a_ready_s_gate_line_and_counts_are_backed_by_its_logs(self):
+        """A READY FOR REVIEW whose report quotes a GATE line no run log or gate record holds, or no count and no
+        `no suite run`, is refused; a plain count no log holds only warns; no report only warns."""
+        gate = "GATE abcdef12 GREEN 3m10s | unit 5/0"
+        cases = [  # (report, {file under .work: its text}, refused with, warned with)
+            (f"done\n{gate}\n", {}, "which no run log", None),
+            (f"done\n{gate}\n", {"7/gate-abcdef12.log": f"x\n{gate} | api 2/0\n"}, None, None),
+            ("done\nGATE abcdef12 GREEN 3m10s\n", {"ci/abcdef12.json": '{"verdict": "GREEN"}'}, None, None),
+            ("done\nGATE abcdef12 GREEN 3m10s\n", {"ci/abcdef12.json": '{"verdict": "RED"}'}, "no gate record", None),
+            ("done, all fine\n", {}, "quotes no test count", None),
+            ("docs only: no suite run\n", {}, None, None),
+            ("done\n12 passed\n", {}, None, "which no run log of the batch holds"),
+            (None, {}, None, "the counts not checked"),
+        ]
+        work = self.root / ".work"
+        for report, files, refused, warned in cases:
+            with self.subTest(report=report, files=files):
+                shutil.rmtree(work, ignore_errors=True)
+                (work / "7").mkdir(parents=True)
+                if report is not None:
+                    (work / "7" / "report.md").write_text(report, encoding="utf-8")
+                for rel, text in files.items():
+                    (work / rel).parent.mkdir(parents=True, exist_ok=True)
+                    (work / rel).write_text(text, encoding="utf-8")
+                rc, out = self.check("builder", f"READY FOR REVIEW 7 base={self.b} head={self.h}\nBrief: ok", "--id", "7")
+                self.assertEqual(rc, int(bool(refused)), out)
+                if refused:
+                    self.assertIn(refused, out)
+                else:
+                    warn = json.loads(out).get("warn", [])
+                    self.assertTrue(any(warned in w for w in warn) if warned else not warn, out)
+        shutil.rmtree(work, ignore_errors=True)
+
     def test_usage_and_an_unknown_role_exit_2(self):
         self.assertEqual(self.check("nobody", "READY TO MERGE 7 head=x")[0], 2)
         self.assertEqual(subprocess.run([sys.executable, "-I", str(TOOL)], capture_output=True, timeout=60).returncode, 2)

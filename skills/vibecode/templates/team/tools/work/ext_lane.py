@@ -3,8 +3,9 @@
 headless in the batch's worktree, under its adapter's policy (tools/work/provider.py): no push, no commit, no write
 to the worktree's `.git`, the shared git directory, the main tree (`.work/` included) or the `main` worktree.
 When the CLI exits, this launcher, outside the agent, commits the lane's changes and runs `flow.py ready-check`
-(the quick check, on the report so far), then the gate. The project's test python (`test_python`: the `--python` of
-`ready_tests` in tools/ci/ci.json) the CLI may run; its venv it reads, never writes (`provider.Agy.policy`).
+(the quick check, on the report so far; a lone `FAIL gate`, no gate of the head yet, passes), then the gate. The
+project's test python (`test_python`: the `--python` of `ready_tests` in tools/ci/ci.json) the CLI may run; its venv
+it reads, never writes (`provider.Agy.policy`).
 
 python3 -I -X utf8 tools/work/ext_lane.py <id> --worktree <dir> --brief <file> [--provider P] [--model M]
     [--effort E] [--timeout S] [--accept-outside WHY] from a background shell. --provider defaults to roles.json's
@@ -72,6 +73,7 @@ import roles  # noqa: E402
 LANE = pathlib.Path(".bt") / "lane"  # the lane's own files: report.md, commit.txt
 FLOW = HERE / "flow.py"  # `ready-check` before the gate
 SHOWN = 5  # paths named per tree in a `wrote outside` line
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # a lane started with no console: the CLI opens no window
 COMMITTER = "ext-lane-{}"  # the CLI's and the gate's GIT_COMMITTER_NAME: a HEAD move with none is another session's
 # git-ignored paths of a watched tree (at its root or one folder down) whose change means an install into what the
 # gate then trusts: a venv (Windows `Lib/`, else `lib/python3.x/`), node_modules' lock; or a hook every session's
@@ -203,7 +205,7 @@ def commit(wt):
     git(wt, "add", "-A", "--", ".")  # an exclude pathspec (`:!.bt`) exits 1 when `.bt/` is git-ignored
     git(wt, "rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", ".bt")  # a tree that does not ignore it
     p = subprocess.run(["git", "-C", str(wt), "-c", "user.name=ext-lane", "-c", "user.email=ext-lane@localhost",
-                        "commit", "-q", "-F", str(msg)], capture_output=True, text=True)
+                        "commit", "-q", "-F", str(msg)], capture_output=True, text=True, creationflags=NO_WINDOW)
     return None if p.returncode == 0 else f"commit failed: {(p.stderr or p.stdout).strip()[:200]}"
 
 
@@ -218,13 +220,17 @@ def body(wt, lines):
 
 
 def ready(call, bid, wt, base, head, log, env):
-    """`flow.py ready-check` of the lane's head: None when it passes (TODO rows pass), else why; its output in `log`."""
+    """`flow.py ready-check` of the lane's head: None when it passes (TODO rows pass, and a lone `FAIL gate`: the gate
+    it owes is the one this launcher runs next), else why; its output in `log`."""
     p = call([sys.executable, "-I", "-X", "utf8", str(FLOW), "ready-check", bid, "--head", head, "--base", base,
-              "--tree", str(wt)], cwd=wt, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
+              "--tree", str(wt)], cwd=wt, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env,
+             creationflags=NO_WINDOW)
     log.write_text((p.stdout or "") + (p.stderr or ""), encoding="utf-8")
     if p.returncode == 0:
         return None
     fails = [r.split()[1] for r in (p.stdout or "").splitlines() if r.startswith("FAIL ") and len(r.split()) > 1]
+    if p.returncode == 1 and fails == ["gate"]:
+        return None
     said = f"FAIL {', '.join(fails)}" if fails else (read(log).strip().splitlines() or ["no output"])[-1]
     return f"ready-check exit={p.returncode}: {said[:160]} ({log.name})"
 
@@ -304,7 +310,7 @@ def run(a, call=None):
             handoff.unlink(missing_ok=True)
             p = call(adapter.argv(exe, prompt(a.id, wt, brief, steps, prev, more, python), run_model, settings,
                                   a.timeout, out / f"{prov}-{n}.log", effort, python), cwd=wt, capture_output=True,
-                     text=True, encoding="utf-8", env=env)
+                     text=True, encoding="utf-8", env=env, creationflags=NO_WINDOW)
             reply, err = p.stdout or "", p.stderr or ""
             (out / f"{prov}-{n}.json").write_text(reply, encoding="utf-8")
             (out / f"{prov}-{n}.err").write_text(err, encoding="utf-8")

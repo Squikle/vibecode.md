@@ -22,19 +22,21 @@ import time
 
 import role_ctx
 import role_data
-from role_ctx import r_ctx_cap
+from lessons import j_lessons, of_act, r_lessons
+from owner_words import j_word, of_role, r_owner_word
+from role_ctx import DOC as RESUME_DOC, RESUME_DAYS, j_ctx, r_ctx_cap, r_resume_cap, yes_line
 import spawn_gate_check
 
-NOW_CAP = 20480  # B: the coordinator's checkpoint `.work/coordinator-now.md`, read whole at each start
-RESUME_DAYS = 7  # resume-cap and model-tier count a resumed session's spend over these days
+NOW_CAP = 40960  # B: the coordinator's checkpoint `.work/coordinator-now.md`, read whole at each start and pushed
+# whole into each compaction (core-keep.js); 20480 until the owner softened it (2026-12-16)
 ASKED = re.compile(r"(?m)^[ \t]*(Asked:[ \t]*\S.*?)[ \t]*\r?$")  # an on-request role's ask, quoted in the prompt
-YES = re.compile(r'(?m)^[ \t]*(Owner yes:[ \t]*"[^"\r\n]*\S[^"\r\n]*")[ \t]*\r?$')  # the owner's quoted yes to a spawn
+YES = role_ctx.YES  # the owner's quoted yes to a spawn, `Owner yes: "<their words>"`
+YES_LINE = re.compile(r"(?m)^[ \t]*(Owner yes:[^\r\n]*?)[ \t]*\r?$")  # an `Owner yes:` line of any shape
 PLANNING = ("architect", "product", "pregroomer", "plan-review")  # a fresh one by the coordinator is the owner's call
 LIMITS = re.compile(r"\bno commits?\b|\bread[- ]only\b(?! until)", re.I)  # a reviewer's limits that forbid its
 # finish's commits; the brief's own "read-only until your verdict" passes
 OUTSIDE = re.compile(r"(?m)^[ \t]*Outside this repo:[ \t]*\S")  # a review of another repo: no finish here
 FRICTION_MIN = 15  # a refusal the same caller and agent got past within this many minutes is friction
-RESUME_DOC = 'docs/workflow/coordinator.md, "Sessions and context"'
 LOG = pathlib.Path("telemetry") / "spawn-gate.log"
 
 
@@ -82,14 +84,15 @@ class Facts:
         p = role_data.main_work(self.root) / "coordinator-now.md"
         return str(p).replace("\\", "/"), p.stat().st_size if p.is_file() else 0
 
+    def lessons(self, act, role):  # [(id, text)] tagged for that act and role (lessons.py)
+        return of_act(self.root, act, role)
+
+    def words(self, role):  # the owner's words held for that role (owner_words.py)
+        return of_role(role_data.main_work(self.root), role)
+
 
 def asked_line(prompt):
     m = ASKED.search(prompt or "")
-    return m.group(1) if m else None
-
-
-def yes_line(prompt):
-    m = YES.search(prompt or "")
     return m.group(1) if m else None
 
 
@@ -135,6 +138,9 @@ def r_plan_yes(reg, c, facts, seen):
     seen["yes"] = yes_line(c["prompt"])
     if seen["yes"]:
         return None
+    if bad := YES_LINE.search(c["prompt"] or ""):
+        return (f"the `Owner yes:` line must hold the quote alone, nothing after the closing quote (`{bad[1]}`)",
+                'write `Owner yes: "<their words>"` alone on its line and put any date or source on the next line')
     return (f"a fresh {c['agent']} with no yes of the owner's", "quote their yes from this session on a line "
             '`Owner yes: "<their words>"` (attended: ask them first); a follow-up goes to the same-role session, WARM '
             "and under its context ceiling, by `sessionID` (docs/workflow/coordinator-core.md)")
@@ -169,23 +175,6 @@ def r_may(reg, c, facts, seen):
         r["mode"], (why.split(": ask")[0], "ask the owner before another"))
 
 
-def r_resume_cap(reg, c, facts, seen):
-    """A resume of a role with `budget.cap_resume` whose session spent more than the role's `budget.run` in
-    RESUME_DAYS days: the context it re-sends costs more than a fresh start."""
-    if not c["session"]:
-        return None
-    role = facts.role(c["session"])
-    r = reg["roles"].get(role or "")
-    if not r or not r["budget"].get("cap_resume"):
-        return None
-    usd, cap = facts.spent(c["session"], RESUME_DAYS), r["budget"]["run"]
-    seen.update(session=c["session"], role=role, spent=[round(usd, 4), cap])
-    if usd <= cap:
-        return None
-    return (f"{role} session {c['session']} spent ${usd:.1f} in {RESUME_DAYS} days, over its ${cap:g} a run",
-            f"start a fresh {role} session with a pointer brief ({RESUME_DOC})")
-
-
 def r_checkpoint(reg, c, facts, seen):
     """The coordinator (a top-level caller of that role) spawns only while its checkpoint stays under NOW_CAP.
     Another top-level session (the product lead, the owner's own) never reads that file, so it passes."""
@@ -211,6 +200,8 @@ def r_model_tier(reg, c, facts, seen):
     role = role_of_call(c, facts)
     cap = min(r["budget"]["run"] for r in tier.values())
     if role in tier or reg["roles"].get(role, {}).get("budget", {}).get("run", 0) >= cap:
+        return None
+    if any(base_model(w["model"]) == model for w in facts.words(role)):  # the owner gave the role this model
         return None
     seen["model"] = c["model"]
     if c["session"]:
@@ -262,11 +253,13 @@ RULES = [  # (name, rule, judge: a logged refusal re-read from its facts; True r
     ("general", r_general, lambda agent, kind, f: agent == "general" and kind == "fresh"),
     ("plan-yes", r_plan_yes, lambda agent, kind, f: kind == "fresh" and not f["yes"] if "yes" in f else None),
     ("may", r_may, j_may),
+    ("owner-word", r_owner_word, j_word),
     ("resume-cap", r_resume_cap, lambda agent, kind, f: over(f.get("spent"))),
-    ("ctx-cap", r_ctx_cap, lambda agent, kind, f: over(f.get("ctx")) and not f.get("needs") if "ctx" in f else None),
+    ("ctx-cap", r_ctx_cap, j_ctx),
     ("checkpoint", r_checkpoint, lambda agent, kind, f: over(f.get("size"))),
     ("model-tier", r_model_tier, j_model),
     ("reviewer-limits", r_reviewer_limits, lambda agent, kind, f: bool(f["limits"]) if "limits" in f else None),
+    ("lessons", r_lessons, j_lessons),
 ]
 
 

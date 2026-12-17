@@ -12,11 +12,13 @@ if sys.version_info < (3, 10):
     sys.exit(2)
 
 import json
-import shutil
+import pathlib
 import subprocess
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # `python3 -I` leaves it off
+import oc_cli  # noqa: E402
+
 BUCKETS = ["<5m", "5-15m", "15-60m", ">60m"]
-OPENCODE = shutil.which("opencode")  # Windows: `opencode.cmd`, which a list without a shell misses
 NO_OPENCODE = "no `opencode` on PATH: install OpenCode or add its folder to PATH"
 
 
@@ -28,12 +30,13 @@ def main(sids: list[str]) -> int:
     if not sids:
         print(__doc__.strip().splitlines()[2], file=sys.stderr)
         return 2
-    if not OPENCODE:
+    opencode = oc_cli.which()  # PATH's; refused when of another major line than the server
+    if not opencode:
         print(NO_OPENCODE, file=sys.stderr)
         return 2
     counts = {}
     for sid in sids:
-        out = subprocess.run([OPENCODE, "session", "export", sid], capture_output=True, text=True,
+        out = subprocess.run([opencode, "session", "export", sid], capture_output=True, text=True,
                              encoding="utf-8", errors="replace").stdout
         if "{" not in out:
             print(f"{sid}: no export")

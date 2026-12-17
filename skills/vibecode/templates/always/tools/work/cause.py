@@ -8,7 +8,8 @@ name works in place of Owner). The default (`default_cause`): the batch's spec, 
 default when `--from` is not given) and integrate.py (refuses early), so a batch nobody can trace back never merges.
 The one reader of a batch's `.work/<id>/`: `reports` (the newest `report-N.md` first), `report_cause` (the reports'
 `From:`, the brief's, the brief itself), `row_none` (`Row: none`), `handover_rows`, `try_in` (the default Try of
-`gate.py ship` and merge-log.py: the spec's, else the report's), `try_refusal` (integrate.py's `RELATIVE TRY`).
+`gate.py ship` and merge-log.py: the spec's, else the report's), `try_refusal` (integrate.py's `RELATIVE TRY`),
+`tests_gone` (integrate.py's `TEST GONE`).
 """
 import sys
 if sys.version_info < (3, 10):
@@ -16,6 +17,7 @@ if sys.version_info < (3, 10):
     sys.exit(2)
 
 import re
+from collections import Counter
 from pathlib import Path
 
 VAULT = Path(__file__).resolve().parents[1] / "vault"  # vault_parse.py: the one reading of a spec's Try line
@@ -237,6 +239,56 @@ def upto(text: str, end: int) -> str:
     (`cd <folder>`; a step or bullet before it) or in its sentence counts, one in a later sentence never does."""
     after = SENTENCE.search(text, end)
     return text[:after.start() if after else len(text)]
+
+
+# A builder told to "extend a table" folded a project's own tests into one renamed table test (trial runs, 2 of 2):
+# each test name a branch's test files lose is named in its report's `## Removed tests`, with why, or never merges.
+# Not read: a case dropped from a table (`parametrize`, a `subTest` loop, the rows of an `it.each`), and a file named
+# otherwise (`helpers_spec.py`): a test's name is what it reads, so those removals are the report's to name.
+TEST_FILE = re.compile(r"(^|/)(test_[^/]*|[^/]*_test)\.py$|\.(test|spec)\.[cm]?[jt]sx?$"
+                       r"|(^|/)__tests__/[^/]+\.[cm]?[jt]sx?$")
+TEST_NAME = re.compile(r"^\s*(?:async\s+)?def\s+(test\w*)\s*\(|(?<![.\w])(?:test|it)\s*\(\s*([\"'`])(.+?)\2"
+                       r"|(?<![.\w])(?:test|it)\.each\b[\s\S]*?[)`]\s*\(\s*([\"'`])(.+?)\4", re.M)
+REMOVED = re.compile(r"^#{2,4}\s+Removed tests\s*$(.*?)(?=^#{1,4}\s|\Z)", re.M | re.S)
+
+
+def test_names(text: str) -> Counter:
+    """Each test a file defines, by name: a Python `def test_*`, a JS `test("...")`, `it("...")` or
+    `it.each(..)("...")`."""
+    return Counter(m.group(1) or m.group(3) or m.group(5) for m in TEST_NAME.finditer(text))
+
+
+def tests_gone(before: dict[str, str], after: dict[str, str], report: str) -> str:
+    """integrate.py's TEST GONE, or "": `before`/`after` are the test files a branch changes ({path: text} on its merge
+    base, on its head; a file gone is ""). A name `before` holds more often than `after` is gone, unless a
+    `## Removed tests` part of `report` names it. A file that gains a test is a changed one, so a move is no loss."""
+    lost = sum((test_names(t) for t in before.values()), Counter()) - sum((test_names(t) for t in after.values()),
+                                                                          Counter())
+    said = "".join(REMOVED.findall(report))
+    if gone := sorted(n for n in lost if not re.search(rf"(?<!\w){re.escape(n)}(?!\w)", said)):
+        return (f"TEST GONE: {', '.join(gone[:5])}{' ...' if len(gone) > 5 else ''} (on the merge base, not on the "
+                'branch): a test the project had keeps its name and asserts; a real removal names it under '
+                '"## Removed tests" in the report, with why')
+    return ""
+
+
+# Test-first had only words: two trial builders changed the code with no test and lost a hidden test-first check
+# (split-1-c, split-2-c). A branch that changes code and no test never merges, unless its report says why.
+CODE = re.compile(r"\.(py|[cm]?[jt]sx?|go|rs|java|kt|cs|rb|php|swift|c|cc|cpp|h|vue|svelte)$")
+TESTISH = re.compile(r"(^|/)(tests?|__tests__|e2e|spec)/")  # a helper or fixture beside the tests is a test change
+KIT = re.compile(r"^(tools|\.vibecode|\.opencode|\.githooks)/")  # the kit's own tooling, tested in the kit
+NO_TEST = re.compile(r"^#{2,4}\s+No test\s*$\s*[^\s#]", re.M)  # a reason line, not the next heading
+
+
+def untested(files: list[str], report: str) -> str:
+    """integrate.py's NO TEST, or "": `files` are the paths a branch changes; a code file changed with no test file
+    changed, and no `## No test` part with a line in `report`."""
+    code = [f for f in files if CODE.search(f) and not (TEST_FILE.search(f) or TESTISH.search(f) or KIT.match(f))]
+    if code and not any(TEST_FILE.search(f) or TESTISH.search(f) for f in files) and not NO_TEST.search(report):
+        return (f"NO TEST: {', '.join(code[:3])}{' ...' if len(code) > 3 else ''} changed and no test did: logic gets a "
+                "test seen red first; a change no test can see (a rename, a constant) says why under \"## No test\" "
+                "in the report")
+    return ""
 
 
 if __name__ == "__main__":  # self-check: python3 -I tools/work/cause.py

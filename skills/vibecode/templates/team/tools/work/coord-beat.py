@@ -45,6 +45,7 @@ sys.path.insert(0, str(HERE))  # `python -I` leaves it off
 from beat_lines import (COORDINATOR_ID, DAY_MS, ago, alerts, coordinator_id, gate_skips,  # noqa: E402,F401
                         helper_refused, main_status, name_coordinator, queue, review, stray)  # COORDINATOR_ID: tests
 from beat_waits import gone, waiting, waits  # noqa: E402,F401  (`waits`, `gone`: coord-watch.py)
+import oc_cli  # noqa: E402
 import role_ctx  # noqa: E402
 MAX_LINES = 25
 GATES, KIDS = 5, 8  # gate rows, child rows
@@ -168,15 +169,16 @@ def deploy(d: Path, now_ms: float) -> list[str]:
 
 def top_sessions() -> list[dict]:
     try:
-        rows = json.loads(run(["opencode", "session", "list", "--format", "json", "-n", "40"]) or "[]")
+        rows = json.loads(run([oc_cli.which() or "opencode", "session", "list", "--format", "json", "-n", "40"])
+                          or "[]")
     except ValueError:
         return []
     return [r for r in rows if isinstance(r, dict) and "id" in r]
 
 
 def opencode_db() -> Path:
-    base = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")
-    return Path(base) / "opencode" / "opencode.db"
+    base = Path(os.environ.get("XDG_DATA_HOME") or "")  # a relative one is invalid (XDG spec): the default
+    return (base if base.is_absolute() else Path.home() / ".local" / "share") / "opencode" / "opencode.db"
 
 
 def children(db: Path, parent: str) -> list[tuple] | None:

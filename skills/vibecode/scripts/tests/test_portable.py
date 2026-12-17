@@ -29,7 +29,7 @@ GROUPS = {
 HIT = re.compile("|".join(f"(?:{g})" for g in GROUPS.values()))
 
 ALLOWED = {
-    "CHANGELOG.md": 27,  # +2: relpath-guard, a Windows-only trap; +1: /digest's time `--windows`; +3: kit-coord-fix's delete rule names the commands; +2: r3's wrapped deletes (cmd, pwsh); +2: git-guard reads `git.exe`, pwsh's escapes and `-EncodedCommand`; +2: round 2's renamed git (`Set-Alias`, `%g%`) and moved HOME, USERPROFILE;
+    "CHANGELOG.md": 30,  # +2: the gate tests' ssh guard names `cmd /c` and Git for Windows; +1: the delete guard skips pwsh's `-ErrorAction` value and `Env:` drive; +2: relpath-guard, a Windows-only trap; +1: /digest's time `--windows`; +3: kit-coord-fix's delete rule names the commands; +2: r3's wrapped deletes (cmd, pwsh); +2: git-guard reads `git.exe`, pwsh's escapes and `-EncodedCommand`; +2: round 2's renamed git (`Set-Alias`, `%g%`) and moved HOME, USERPROFILE;
     # +1: restart-oc's child per OS; +1: the pacer's quota windows (kit-providers)
     "docs/archive/optimizations-log.md": 9,
     "S/scripts/tests/test_opencode_load.py": 1,  # USERPROFILE beside HOME: the temp home on every OS
@@ -54,19 +54,24 @@ ALLOWED = {
     "T/always/dot-opencode/agents/pregroomer.md": 24,
     "T/always/dot-opencode/agents/product.md": 24,
     "T/always/dot-opencode/plugins/spawn-gate.js": 1,  # python on win32, python3 elsewhere
+    "T/always/dot-opencode/plugins/ctx-guard.js": 1,  # the same launcher choice
     # git-guard: git as each shell spells it (`git.exe`, pwsh's `` ` `` and here-strings, cmd's `^`, a Windows path)
     "T/always/dot-opencode/plugins/git-guard.js": 1,
-    "T/always/tools/work/git_argv.mjs": 17,  # +5: round 2, git renamed (pwsh `Set-Alias`, cmd `%g%`) and HOME, USERPROFILE moved
-    "T/always/tools/work/tests/test_git_argv.py": 16,  # +10: round 2's pwsh and cmd forms, its real-git test's env
+    "T/always/tools/work/git_argv.mjs": 22,  # +3: the delete guard reads pwsh's parameter values, `Env:`, `$x =`;
+    # +1: the delete guard's temp-folder forms; +5: round 2, git renamed (pwsh `Set-Alias`, cmd `%g%`) and HOME,
+    # USERPROFILE moved; +1: main-guard reads pwsh's `$env:GIT_DIR =`
+    "T/always/tools/work/tests/test_git_argv.py": 31,  # +7: trial existing-1-c's pwsh cleanups; +2: the review's wrapped, listed and absolute deletes; +5: the builder's delete and discard forms; +10: round 2's pwsh and cmd forms, its real-git test's env; +1: round 3's `$env:GIT_DIR`
     "T/always/gitattributes": 2,
     "T/always/tools/ci/autodeploy.py": 7,
+    "T/always/tools/ci/tests/no_ssh.py": 7,  # the ssh guard reads Windows' ssh.exe, `cmd /c` and Git for Windows too
+    "T/always/tools/ci/tests/test_no_ssh.py": 1,  # its case: Windows' OpenSSH path is refused
     "T/always/docs/workflow/tools.md": 4,  # npx-guard's refused `npx.cmd`; restart-oc's child and gate PIDs per OS; git-guard's unread `Start-Process`; the pacer's quota windows
     "T/always/tools/ci/gate.py": 7,  # +1: `if a.cmd == "wait":` (the verb `wait`), which `\.cmd\b` reads as a .cmd
     # script; +1: the same for the verb `hosts`
     "T/always/tools/ci/gate_base.py": 1,  # the base check runs ci.json's `setup` in the base's tree with shell=True,
     # as the gate's own setup does
-    "T/always/tools/ci/gate_cancel.py": 2,  # `gate.py cancel` kills the gate's tree per OS: `taskkill /T` on Windows,
-    # `ps` and SIGKILL elsewhere
+    "T/always/tools/ci/gate_cancel.py": 3,  # `gate.py cancel` kills the gate's tree per OS: `taskkill /T` on Windows,
+    # `ps` and SIGKILL elsewhere; its `ps` call with no console window (`core.NO_WINDOW`, 0 off Windows)
     "T/always/tools/ci/gate_core.py": 10,
     "T/always/tools/ci/gate_ship.py": 1,
     "T/always/tools/ci/gate_slots.py": 1,  # the precheck runs ci.json's `precheck` string with shell=True, as `cmd`
@@ -92,7 +97,6 @@ ALLOWED = {
     "T/always/tools/vault/vault_now.py": 4,
     "T/always/tools/vault/vault_source.py": 1,
     "T/always/tools/vault/vaultify.py": 1,
-    "T/always/tools/work/cache-ttl.py": 1,
     "T/always/tools/work/digest.py": 14,  # /digest's time windows (`--windows`, the busy days'), the `python -I` path note
     "T/always/tools/work/digest_data.py": 6,  # time windows; the shell words it counts (Select-String), a git format
     "T/always/tools/work/digest_days.py": 4,  # time windows (the busy days, agent-hours split at their edges)
@@ -100,7 +104,9 @@ ALLOWED = {
     "T/always/dot-opencode/commands/digest.md": 1,  # time windows
     "T/always/tools/work/doubt.py": 4,
     "T/always/tools/work/friction.py": 15,
-    "T/always/tools/work/role_data.py": 2,
+    "T/always/tools/work/role_data.py": 2,  # 1 after the lessons port, +1: its git call with no console window (0 off Windows)
+    "T/always/tools/work/oc_cli.py": 5,  # opencode's shim names per OS, the process list per OS (ps, Win32_Process)
+    "T/always/tools/work/tests/test_machine_check.py": 5,  # a fake home (USERPROFILE), opencode per OS, a C:/ server
     "T/always/tools/work/roles.json": 96,  # +18: the coordinator's cmd, pwsh and powershell denies and -File allows
     "T/always/tools/work/row_ledger.py": 4,
     "T/always/tools/work/provider.py": 10,  # quota windows; the agy policy's deletes, npm and pip installs, the
@@ -117,14 +123,15 @@ ALLOWED = {
     "T/always/tools/work/tests/test_opencode_calls.py": 3,
     "T/always/tools/work/tests/test_owner_profile.py": 2,  # a fake home: USERPROFILE, a Windows path pattern
     "T/always/tools/work/tests/test_role_npx.py": 6,  # npx-guard's rows: the `npx.cmd` shim, an `e2e.sh --cmd` string
-    "T/always/tools/work/tests/test_role_registry.py": 49,
+    "T/always/tools/work/tests/test_role_registry.py": 51,
     "T/always/tools/work/tests/test_role_telemetry.py": 47,  # sessions' real commands it sorts: pwsh words, C:/ paths
     "T/always/tools/work/tests/test_role_value.py": 5,
-    "T/always/tools/work/tokens-since.py": 2,
+    "T/always/tools/work/tokens-since.py": 1,
     "T/opencode-global/pacer.md": 3,  # +1: the limits panel's quota windows
     "T/opencode-global/plugins/news/index.js": 1,
     "T/opencode-global/plugins/news/tui.js": 1,
     "T/opencode-global/plugins/pacer/index.js": 1,
+    "T/opencode-global/plugins/pacer/oc_cli.py": 5,  # a copy of tools/work/oc_cli.py (test_opencode_min)
     "T/opencode-global/plugins/pacer/pacer.py": 15,  # +7: agy's Windows installer place (LOCALAPPDATA), the quota
     # `windows` of `limits`, its `a.cmd` verb table
     "T/opencode-global/plugins/pacer/tui-core.js": 1,  # a group's quota `windows`
@@ -154,7 +161,8 @@ ALLOWED = {
     "T/team/tools/work/beat_waits.py": 3,  # that sys.path line; os.kill(pid, 0) only off Windows (it would end one)
     "T/team/tools/work/tests/test_coord_beat.py": 3,  # npm's `opencode.cmd` shim, which a bare name cannot start
     "T/team/tools/work/lane.py": 4,
-    "T/team/tools/work/ext_lane.py": 1,  # a venv's packages: Windows `Lib/`, else `lib/python3.x/`
+    "T/team/tools/work/ext_lane.py": 5,  # a venv's packages: Windows `Lib/`, else `lib/python3.x/`; `NO_WINDOW`
+    # (0 off Windows) and its 3 calls: a lane started with no console opens no window
     "T/team/tools/work/restart_oc.py": 16,  # the child's detach per OS, tasklist for the gate PIDs, the schtasks example
     "T/team/tools/work/tests/test_flow_restart_oc.py": 11,  # both detach paths, pythonw, schtasks, tasklist, faked
     "T/team/tools/work/alive.py": 2,               # a system's `os` list, matched against sys.platform

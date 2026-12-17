@@ -64,7 +64,7 @@ class FirstMessage(unittest.TestCase):
                 self.assertIn("**The first message, whatever it says**", text)
                 self.assertIn("then act on that message's ask in the same turn", text)
                 self.assertIn('Never reply "ready" or "what next?"', text)
-                self.assertEqual("**This core is all a compaction keeps.**" in text, team)
+                self.assertEqual("**A compaction keeps this core and the checkpoint.**" in text, team)
                 # a live run (2026-12-10) on a project deployed before its first ask: the coordinator skipped its
                 # start reads, wrote the feature's tests itself, was refused 15 times and asked the owner for leave;
                 # the route and the meaning of a refused edit live in the core, which every turn holds

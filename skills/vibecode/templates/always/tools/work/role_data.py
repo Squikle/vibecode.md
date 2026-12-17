@@ -21,10 +21,12 @@ import json
 import os
 import pathlib
 import re
-import shutil
 import sqlite3
 import subprocess
 import time
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # `python3 -I` leaves it off
+import oc_cli  # noqa: E402
 
 HERE = pathlib.Path(__file__).resolve().parent
 PRICES = HERE / "model-prices.json"
@@ -72,8 +74,8 @@ def role_of(agent, brief, title, parent=None):
 
 
 def default_db():
-    base = os.environ.get("XDG_DATA_HOME") or str(pathlib.Path.home() / ".local" / "share")
-    return pathlib.Path(base) / "opencode" / "opencode.db"
+    base = pathlib.Path(os.environ.get("XDG_DATA_HOME") or "")  # a relative one is invalid (XDG spec): the default
+    return (base if base.is_absolute() else pathlib.Path.home() / ".local" / "share") / "opencode" / "opencode.db"
 
 
 def main_work(root):
@@ -81,7 +83,8 @@ def main_work(root):
     root = pathlib.Path(root)
     try:
         out = subprocess.run(["git", "-C", str(root), "rev-parse", "--show-toplevel", "--git-common-dir"],
-                             capture_output=True, text=True, timeout=30)  # a watchdog calls it: a hung git must not hang it
+                             capture_output=True, text=True, timeout=30,  # a watchdog calls it: a hung git must not hang it
+                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))  # every 5 min: no window
         lines = out.stdout.split("\n") if out.returncode == 0 else []
         top_ok = len(lines) > 1 and pathlib.Path(lines[0]).resolve() == root.resolve()  # not a folder inside a checkout
         common = pathlib.Path(lines[1].strip()) if top_ok and lines[1].strip() else None
@@ -380,7 +383,7 @@ def main(argv):
     if argv[:1] != ["prices"]:
         print(__doc__)
         return 2
-    exe = shutil.which("opencode")  # Windows: `opencode.cmd`, which a list without a shell misses
+    exe = oc_cli.which()  # refused when of another major line than the server
     if not exe:
         return print("no `opencode` on PATH: install OpenCode or add its folder to PATH", file=sys.stderr) or 2
     out = subprocess.run([exe, "api", "model.list"], capture_output=True, text=True, encoding="utf-8", timeout=120).stdout
