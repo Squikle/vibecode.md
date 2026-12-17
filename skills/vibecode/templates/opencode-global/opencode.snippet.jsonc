@@ -19,6 +19,7 @@
         // and the role retires at ~140k, before it (measured: with the old "retire at 250k" it compacted 5-34
         // times a session instead). For a wider view raise input to ~357000 (compacts at ~250k) and retire there.
         "M_PRODUCT": { "limit": { "context": 1000000, "input": 214286 } },  // ~150k
+        "M_ARCH": { "limit": { "context": 1000000, "input": 214286 } },     // ~150k: it retires at ~140k too
 
         // Lane aliases: the same model under its own name, so a lane gets its own limit (variants are inherited).
         // Spawn lanes as <provider>/M_EXEC-lane#<variant>.

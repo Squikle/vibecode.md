@@ -5,7 +5,8 @@ Usage: python3 -I -X utf8 deploy.py upgrade <folder> [<answers.json>] [--take-ki
 - <folder>: the project's root (or its `.vibecode/<part>`), where deploy.py wrote the record tools/work/kit.json: the kit's
   version, the answers used and the sha256 of each file as deployed. The answers file is needed only with no record.
 - Each template's class, by its deployed path, is in setups.json `classes`: `owned` files are the kit's; `state` files are
-  the project's and are never opened.
+  the project's and are never opened. One the kit added after the deploy (not in the record) that the project lacks
+  is ADDED, then the project's.
 - An owned file untouched since deploy (its sha equals the record's) is replaced (UPDATED); one the kit dropped is removed
   (REMOVED); a new one is written (ADDED). An edited one stays: the kit's text goes to .work/kit-upgrade/<version>/<path>
   (EDITED). .gitignore and .gitattributes only get the kit's missing lines.
@@ -19,6 +20,9 @@ Usage: python3 -I -X utf8 deploy.py upgrade <folder> [<answers.json>] [--take-ki
 - status: `KIT <project's version> (kit <this kit's>): N behind, N edited, N missing` and the names; exit 1 when
   behind or missing is over 0, or with no record. Behind: UPDATED, REMOVED, ADDED and DIFFERS; edited: EDITED, the
   kit's text parked to merge by hand.
+- status and the plan add a `fix missing (CHANGELOG upgrade step N): <issue>: <files>` line per fix of the newest
+  steps the project's files lack (kit_fixes.py); status and --apply then print this machine's check (this kit's
+  tools/work/machine_check.py check --root <folder>): what on the machine steers the project's role sessions.
 - Called from code: `main(argv) -> int` (argv as deploy.py's: `["upgrade", folder, "--apply"]`);
   `plan(target, answers=None) -> (rows, record, answers, files, warning)`, a row `(word, path, note)`;
   `apply(target, rows, record, answers, files, take_kit, keep=False)` writes the plan and the new record. A step that
@@ -26,6 +30,8 @@ Usage: python3 -I -X utf8 deploy.py upgrade <folder> [<answers.json>] [--take-ki
   of `apply()` alone calls `sync_profile(target)`.
 """
 import hashlib, json, pathlib, re, shutil, subprocess, sys, tempfile
+
+import kit_fixes
 
 SKILL = pathlib.Path(__file__).resolve().parent.parent
 BASE = SKILL / "templates"
@@ -219,8 +225,9 @@ def has_card(target: pathlib.Path) -> bool:
 
 
 def plan(target: pathlib.Path, answers: dict | None = None):
-    """(rows, record, answers, the kit's files, a warning): a row is (word, path, note) per owned file; no state file is
-    read but the registry, by roles.py gen."""
+    """(rows, record, answers, the kit's files, a warning): a row is (word, path, note) per owned file, and per state
+    file new to the project (none on disk, none in the record); no state file is read but the registry, by roles.py
+    gen."""
     rec = json.loads((target / RECORD).read_text(encoding="utf-8")) if (target / RECORD).is_file() else None
     a = answers_of(answers if answers is not None else rec["answers"])
     new, cls, files, rows = render(a, has_card(target)), classes(), (rec or {}).get("files", {}), []
@@ -228,6 +235,8 @@ def plan(target: pathlib.Path, answers: dict | None = None):
     new.update(gen)
     for path, text in sorted(new.items()):
         if class_of(path, cls) != "owned":
+            if rec is not None and path not in files and not (target / path).exists():
+                rows.append(("ADDED", path, "a new state file: the project's from then on"))
             continue
         dst = target / path
         if path.rsplit("/", 1)[-1] in LINES:
@@ -299,6 +308,7 @@ def apply(target: pathlib.Path, rows: list, rec: dict | None, a: dict, new: dict
             (park / path).write_text(text, encoding="utf-8", newline="\n")
     cls = classes()
     kept = {p: s for p, s in (rec or {}).get("files", {}).items() if class_of(p, cls) != "owned"}  # state: as deploy wrote it
+    kept.update({p: sha(new[p].encode("utf-8"), p) for w, p, n in rows if w == "ADDED" and class_of(p, cls) != "owned"})
     unknown = {p for w, p, n in rows if w == "DIFFERS" and not keep and not moved(w, p, n, rec, take_kit)}
     ours = {p: t for p, t in new.items() if class_of(p, cls) == "owned" and p not in unknown}
     write_record(target, record_of(a, ours, kept))
@@ -312,6 +322,13 @@ def sync_profile(target: pathlib.Path) -> str | None:
     r = subprocess.run([sys.executable, "-I", "-X", "utf8", str(tool), "sync"], capture_output=True, text=True,
                        encoding="utf-8", errors="replace")
     return (r.stdout or r.stderr).strip()
+
+
+def machine(target: pathlib.Path) -> str:
+    """This kit's tools/work/machine_check.py check on the project (a deploy older than the check has no copy)."""
+    r = subprocess.run([sys.executable, "-I", "-X", "utf8", str(BASE / "always/tools/work/machine_check.py"), "check",
+                        "--root", str(target)], capture_output=True, text=True, encoding="utf-8", errors="replace")
+    return (r.stdout or r.stderr).strip() or f"WARN machine: the check printed nothing (exit {r.returncode})"
 
 
 def main(argv: list) -> int:
@@ -340,6 +357,7 @@ def main(argv: list) -> int:
         for name, paths in zip(("behind", "edited", "missing"), counts(rows)):
             if paths:
                 print(f"{name}: " + ", ".join(paths))
+        print("\n".join(kit_fixes.missing(target, new) + [machine(target)]))
         behind, _, missing = counts(rows)
         return 1 if behind or missing or rec is None else 0
     apply_it = "--apply" in opts
@@ -360,4 +378,6 @@ def main(argv: list) -> int:
         rows, rec, a, new, warn = plan(target)
         print(sync_profile(target) or "owner profile: no tools/work/owner_profile.py")
     print(status_line(rows, rec))
+    for line in kit_fixes.missing(target, new) + ([machine(target)] if apply_it else []):
+        print(line)
     return 0

@@ -262,7 +262,8 @@
         "week": 150,
         "seed": true,
         "cap_resume": true,
-        "ctx": 100000
+        "ctx": 100000,
+        "retire": 140000
       },
       "value": [
         {
@@ -317,7 +318,8 @@
         "week": 150,
         "seed": true,
         "cap_resume": true,
-        "ctx": 100000
+        "ctx": 100000,
+        "retire": 140000
       },
       "value": [
         {
@@ -372,7 +374,8 @@
         "run": 5,
         "week": 20,
         "seed": true,
-        "ctx": 125000
+        "ctx": 125000,
+        "retire": 175000
       },
       "value": [
         {
@@ -429,7 +432,8 @@
         "run": 6,
         "week": 60,
         "seed": true,
-        "ctx": 125000
+        "ctx": 125000,
+        "retire": 175000
       },
       "value": [
         {
@@ -481,7 +485,8 @@
         "run": 15,
         "week": 40,
         "seed": true,
-        "ctx": 125000
+        "ctx": 125000,
+        "retire": 175000
       },
       "value": [
         {
@@ -525,7 +530,8 @@
         "run": 0.5,
         "week": 5,
         "seed": true,
-        "ctx": 125000
+        "ctx": 125000,
+        "retire": 175000
       },
       "value": [
         {
@@ -737,7 +743,8 @@
         "run": 60,
         "week": 150,
         "seed": true,
-        "ctx": 125000
+        "ctx": 125000,
+        "retire": 175000
       },
       "value": [
         {
@@ -1438,7 +1445,8 @@
         "run": 15,
         "week": 1200,
         "seed": true,
-        "ctx": 125000
+        "ctx": 125000,
+        "retire": 175000
       },
       "value": [
         {
@@ -1523,7 +1531,8 @@
         "run": 15,
         "week": 1200,
         "seed": true,
-        "ctx": 125000
+        "ctx": 125000,
+        "retire": 175000
       },
       "value": [
         {
@@ -1547,7 +1556,8 @@
         "run": 3,
         "week": 400,
         "seed": true,
-        "ctx": 125000
+        "ctx": 125000,
+        "retire": 175000
       },
       "value": [
         {
@@ -1636,7 +1646,8 @@
         "run": 5,
         "week": 100,
         "seed": true,
-        "ctx": 150000
+        "ctx": 150000,
+        "retire": 150000
       },
       "value": [
         {
@@ -1693,7 +1704,8 @@
         "run": 5,
         "week": 20,
         "seed": true,
-        "ctx": 125000
+        "ctx": 125000,
+        "retire": 175000
       },
       "value": [
         {
@@ -1719,7 +1731,8 @@
         "week": 50,
         "seed": true,
         "cap_resume": true,
-        "ctx": 125000
+        "ctx": 125000,
+        "retire": 175000
       },
       "value": [
         {

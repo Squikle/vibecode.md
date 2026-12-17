@@ -94,24 +94,24 @@ Each spawn's prompt: `python3 -I tools/work/flow.py prompt lane|review|integrate
 
 ## Sessions and context
 
-Warm = last turn under ~50 minutes ago (the cache lives ~1 hour). A cached read costs ~0.1x: resume warm over fresh, several jobs per turn, short answers. Reviewers, integrators and the librarian: warm, else fresh.
+Warm = last turn under ~50 minutes ago (the cache lives ~1 hour). A cached read costs ~0.1x: resume warm over fresh, several jobs per turn. Reviewers, integrators and the librarian: warm, else fresh.
 
 | The session | Resume it when | Otherwise |
 |---|---|---|
 | its state is in files (an executor, a fix round) | warm and at most 125k | a fresh session with a **pointer brief** (worktree, head, where it stopped, what is left; ~20-40k), never a summary of the old chat |
-| **the product lead or the architect** (a queue of jobs; a later job joins it) | under ~100k; past that only jobs needing its context | **retires at ~140k**, its queue committed, before auto-compaction (~150k) cuts its wide view |
+| **the product lead or the architect** (a queue of jobs; a later job joins it) | under ~100k; past that only jobs needing its context | **retires at `budget.retire`** (140k), its queue committed, before auto-compaction (~150k) cuts its wide view |
 
 Over a limit: no new job; act at its next idle point, never mid-run (a merge or a gate in hand).
 
-- **An integrator only where your merge stops, a fresh one per ~4 merges** (it retires at ~150k): keep `.work/integrator-queue.md` live and small; the next one needs only its brief, that file and the report. A conflict it hands back is yours (both sides' reports); a design clash: the architect.
+- **An integrator only where your merge stops, a fresh one per ~4 merges** (retires at 150k, its `budget.retire`): keep `.work/integrator-queue.md` live and small; the next one needs only its brief, that file and the report. A conflict it hands back is yours (both sides' reports); a design clash: the architect.
 - **Spawn only for a batch, a review, an integration or a queue of jobs** (`AGENTS.md` section 2). Small doc and data fixes you do yourself (cost rules: `coordinator-more.md#7`).
 - **The product lead runs as its own session** (`/product`): a subagent cannot start its pre-groomers, gate and review.
 
 ## Machines and the heartbeat
 
 - **A held machine lock means busy:** wait or use a free machine.
-- **Keep every machine busy:** an idle one with ready work gets a lane; check each on every turn with one command (its lock, its load, its lanes<!-- if:remote -->, B's `status.md`<!-- endif -->).
-- **Heartbeat, every ~10 minutes while sessions run:** `tools/work/coord-beat.py` and the `NOW:` lines (`coordinator-more.md#3`); one silent 10 minutes with no test running gets a one-line nudge (a hung shell is killed); then any lane whose row is ready. **Session care** (merges first, keep-alive, retiring, ledgers) and the **merge paths:** `coordinator-more.md#1`, `#2`; the pacer's lane cap `#8`; gate fine print `#9`.
+- **Keep every machine busy:** an idle one with ready work gets a lane; check each every turn with one command (its lock, its load, its lanes<!-- if:remote -->, B's `status.md`<!-- endif -->).
+- **Heartbeat, every ~10 minutes while sessions run:** `tools/work/coord-beat.py` and the `NOW:` lines (`coordinator-more.md#3`); 10 silent minutes with no test running get a one-line nudge (a hung shell is killed); then any lane whose row is ready. **Session care** (merges first, keep-alive, retiring, ledgers) and the **merge paths:** `coordinator-more.md#1`, `#2`; the pacer's lane cap `#8`; gate fine print `#9`.
 
 ## Token audit, unasked
 

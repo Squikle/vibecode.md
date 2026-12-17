@@ -175,6 +175,25 @@ class Watch(unittest.TestCase):
                 self.assertEqual({k: v for k, v in got.items() if k != "pins-stale-4"}, want)
                 self.assertEqual("pins-stale-4" in got, not key.startswith(("pins-stale", "WATCH[pins")))
 
+    def test_a_context_past_its_retire_one_never_compacted_and_lessons_unfiled(self):
+        """`role_ctx.watch`'s lines from the sessions' contexts (the coordinator's own fix is the owner's) and the
+        counted `lessons-unfiled` from a LESSON line no lesson holds (`lessons.py`)."""
+        (self.work / "coordinator-log.md").write_text("2026-01-02 10:00 LESSON visuals on the mid model\n",
+                                                      encoding="utf-8")
+        ctxs = {"ses_parent": (180000, 125000, 175000, "coordinator"), "ses_arch0001": (150000, 100000, 140000,
+                "architect"), "ses_ok000001": (90000, 100000, 140000, "architect"), "ses_big00001": (280000, 125000,
+                175000, "reviewer")}
+        got = watch.problems(self.work, "ses_parent", NOW, kids=[], ctxs=ctxs)
+        self.assertEqual([p[6:p.index("]")] for p in got],
+                         ["retire-s_parent", "retire-arch0001", "retire-big00001", "compaction-off", "lessons-unfiled"])
+        self.assertIn("tell the owner to compact this session (`/compact`)", got[0])
+        self.assertIn("its next job goes to a fresh architect with a pointer brief", got[1])
+        self.assertTrue(got[4].startswith("WATCH[lessons-unfiled]: 1 lessons"), got[4])
+        rows = [("ses_busy0001", "t", (NOW - 86400) * 1000, True, None), ("ses_new00001", "t", (NOW - 600) * 1000,
+                False, None), ("ses_old00001", "t", (NOW - watch.CTX_MIN * 60 - 60) * 1000, False, None)]
+        self.assertEqual(watch.watched("ses_parent", rows, NOW), ["ses_parent", "ses_busy0001", "ses_new00001"])
+        self.assertEqual((watch.watched("ses_parent", None, NOW), watch.watched(None, rows, NOW)), (["ses_parent"], []))
+
     def test_no_watch_key_holds_a_count(self):
         """A counted line keeps its key in COUNTED with the count first in its text; no tool puts a count in a key."""
         texts = [p.read_text(encoding="utf-8", errors="replace") for p in WORK.rglob("*.py") if "tests" not in p.parts]

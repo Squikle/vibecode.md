@@ -12,22 +12,25 @@ import zipfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import kit_fixes  # noqa: E402
 import kit_upgrade as ku  # noqa: E402
 from test_deploy import DEPLOY, run  # noqa: E402
 
 ANSWERS = {"PROJECT": "demo", "SCALE": "team", "REVIEWERS": "all", "TESTS": "unit", "VAULT": False,
            "M_REVIEW": "top/model", "M_INTEG": "mid/model", "M_HELPER": "small/model"}
 CODE, DOC, AGENT = "tools/work/roles.py", "AGENTS.md", ".opencode/agents/reviewer.md"
+STATE = "docs/LESSONS.md"  # the project's once written: an upgrade writes it only when it is new to the project
 PARK = f".work/kit-upgrade/{ku.version()}/"
 PROFILE = ".opencode/owner-profile.md"  # machine-local: owner_profile.py sync writes it where the global lacks the rules
 NEWEST_FIRST = ["-c", "versionsort.suffix=-beta", "tag", "--sort=-v:refname"]  # a release before its betas (README)
 
 
 def home_env(home: Path, rules: str | None) -> dict:
-    """A fake home whose global rules file holds `rules` (None: no file), so no test reads or writes the owner's."""
+    """A fake home whose global rules file holds `rules` (None: no file), so no test reads or writes the owner's; no
+    OPENCODE_* variable either (a work tool's OPENCODE_CONFIG_CONTENT names rules files owner_profile.py reads)."""
     if rules is not None:
         write(home, ".config/opencode/AGENTS.md", rules)
-    env = {k: v for k, v in os.environ.items() if not k.startswith("OPENCODE_DISABLE_CLAUDE_CODE")}
+    env = {k: v for k, v in os.environ.items() if not k.startswith("OPENCODE")}
     return dict(env, HOME=str(home), USERPROFILE=str(home), XDG_CONFIG_HOME=str(home / ".config"))
 
 
@@ -46,6 +49,22 @@ def write(p: Path, path: str, text: str) -> None:
     (p / path).write_text(text, encoding="utf-8", newline="\n")
 
 
+def older(p: Path, path: str, text: str) -> None:
+    """`path` as a deploy from before its fix left it, recorded as deployed: without `text` (in a registry: without
+    that key); with no `text`, not deployed at all."""
+    if not text:
+        (p / path).unlink()
+        return record(p, lambda f: f.pop(path, None))
+    old = (p / path).read_text(encoding="utf-8")
+    if path.endswith(".json"):
+        doc = json.loads(old)
+        for r in doc["roles"].values():
+            r.get("budget", {}).pop(json.loads(text), None)
+        old = json.dumps(doc, indent=2) + "\n"
+    write(p, path, old.replace(text, ""))
+    record(p, lambda f: f.update({path: ku.sha((p / path).read_bytes(), path)}))
+
+
 def old_code(p):  # the kit changed a file the project left as deployed
     write(p, DOC, "old\n")
     record(p, lambda f: f.update({DOC: ku.sha(b"old\n")}))
@@ -59,6 +78,11 @@ def dropped(p):  # the kit no longer ships a file the project left as deployed
 def new_file(p):  # the kit added a file
     (p / CODE).unlink()
     record(p, lambda f: f.pop(CODE))
+
+
+def new_state(p):  # the kit added a state file after this deploy: not in the record
+    (p / STATE).unlink()
+    record(p, lambda f: f.pop(STATE))
 
 
 def set_model(p):  # roles.py set rewrites the agents and the commands' heads: not an edit
@@ -101,6 +125,9 @@ class Upgrade(unittest.TestCase):
             ("ADDED", new_file, f"ADDED {CODE}", 1, "1 behind, 0 edited, 0 missing", [(CODE, "kit")]),
             ("ADDED", lambda p: (p / CODE).unlink(), f"ADDED {CODE} (missing)", 1, "0 behind, 0 edited, 1 missing",
              [(CODE, "kit")]),
+            ("ADDED", new_state, f"ADDED {STATE} (a new state file: the project's from then on)", 1,
+             "1 behind, 0 edited, 0 missing", [(STATE, "kit")]),
+            ("SAME", lambda p: (p / STATE).unlink(), None, 0, "0 behind, 0 edited, 0 missing", [(STATE, None)]),
             ("DIFFERS", no_record, f"DIFFERS {CODE} (origin unknown, the old file moved to {PARK}old/{CODE})", 1,
              "KIT none", [(CODE, "kit"), (PARK + "old/" + CODE, b"mine\n")]),
         ]
@@ -115,7 +142,7 @@ class Upgrade(unittest.TestCase):
                 self.assertEqual((rc, tree(p)), (0, before), out)  # the plan changes nothing
                 lines = out.splitlines()
                 self.assertEqual([l for l in lines if l.split(" ")[0] in ku.WORDS], [line] if line else [], out)
-                self.assertRegex(lines[-2], r"^SAME \d+$")
+                self.assertRegex(lines[[l.startswith("KIT ") for l in lines].index(True) - 1], r"^SAME \d+$")
                 rc, out = run(DEPLOY, "status", p)
                 self.assertEqual(rc, rc_status, out)
                 self.assertIn(counted, out.splitlines()[0])
@@ -224,16 +251,41 @@ class Upgrade(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertRegex(out, rf"^KIT \S+ \(kit \S+\): 0 behind, {len(docs)} edited, 0 missing")
 
+    def test_status_names_each_fix_an_older_deploy_lacks(self):
+        """A deploy from before each fix (its files missing or older copies, as deployed): status and the plan name
+        each issue with its step; after --apply only a fix in a file the upgrade never writes (the registry) is. The
+        machine's lines follow status and --apply."""
+        p, cls, env = self.tmp / "older", ku.classes(), home_env(self.tmp / "older-home", None)
+        shutil.copytree(self.tmp / "fresh", p)
+        for _, _, files in kit_fixes.FIXES:
+            for path, text in files:
+                older(p, path, text)
+        every = [f"fix missing (CHANGELOG upgrade step {s}): {i}: " for s, i, _ in kit_fixes.FIXES]
+        kept = [w for w, (_, _, files) in zip(every, kit_fixes.FIXES)  # a state file it holds, never rewritten
+                if any(ku.class_of(f, cls) != "owned" and t for f, t in files)]
+        for args, want in ((["status", p], every), (["upgrade", p], every), (["upgrade", p, "--apply"], kept),
+                           (["status", p], kept)):
+            with self.subTest(args=[args[0], *args[2:]], want=len(want)):
+                rc, out = run(DEPLOY, *args, env=env)
+                lines = out.splitlines()
+                named = [next((w for w in every if l.startswith(w)), l) for l in lines if l.startswith("fix missing")]
+                self.assertEqual(named, want, out)
+                self.assertEqual(any(l.startswith(("machine:", "WARN machine:")) for l in lines),
+                                 args[0] == "status" or "--apply" in args, out)
+
     def test_a_fresh_deploy_is_current(self):
-        """Each scale, and a setup whose modes `roles.py set` writes after the deploy: status is green."""
+        """Each scale, and a setup whose modes `roles.py set` writes after the deploy: status is green and names no
+        missing fix; only the machine's lines follow."""
         for n, extra in enumerate(({"SCALE": "solo"}, {"SCALE": "fleet", "TESTS": "perf", "VAULT": True},
                                    {"SETUP": "team-1"}, {"SETUP": "solo-lean"})):
             with self.subTest(**extra):
                 (self.tmp / f"s{n}.json").write_text(json.dumps({**ANSWERS, **extra}), encoding="utf-8")
                 rc, out = run(DEPLOY, self.tmp / f"s{n}", self.tmp / f"s{n}.json")
                 self.assertEqual(rc, 0, out)
-                self.assertEqual(run(DEPLOY, "status", self.tmp / f"s{n}"),
-                                 (0, f"KIT {ku.version()} (kit {ku.version()}): 0 behind, 0 edited, 0 missing\n"))
+                rc, out = run(DEPLOY, "status", self.tmp / f"s{n}")
+                lines = out.splitlines()
+                self.assertEqual((rc, lines[0]), (0, f"KIT {ku.version()} (kit {ku.version()}): 0 behind, 0 edited, 0 missing"))
+                self.assertEqual([l for l in lines[1:] if not l.startswith(("machine:", "WARN machine:"))], [], out)
                 rec = json.loads((self.tmp / f"s{n}" / ku.RECORD).read_text(encoding="utf-8"))
                 self.assertNotIn("SKILL_BASE", rec["answers"])  # the machine's skill path stays out of a tracked file
 
@@ -245,6 +297,19 @@ class Classes(unittest.TestCase):
             for rel in ku.templates(group):
                 with self.subTest(template=f"{group}/{rel.as_posix()}"):
                     self.assertIn(ku.class_of(ku.deployed(group, rel), cls), ("owned", "state"))
+
+    def test_each_fix_names_a_text_the_kit_ships_and_its_upgrade_step(self):
+        """kit_fixes.FIXES stays true: each text is in the kit's own file at each scale that ships it, each fix ships
+        at the team scale, and its step is in the CHANGELOG's newest upgrade list."""
+        log = (ku.SKILL.parent.parent / "CHANGELOG.md").read_text(encoding="utf-8")
+        steps = re.findall(r"(?m)^(\d+)\. ", log[log.index("### Upgrade"):log.index("\n## v")])
+        for scale in ("team", "solo"):
+            kit = ku.render(ku.answers_of({**ANSWERS, "SCALE": scale}))
+            for step, issue, files in kit_fixes.FIXES:
+                shipped = [(path, text) for path, text in files if path in kit]
+                self.assertEqual((str(step) in steps, bool(shipped) or scale == "solo"), (True, True), issue)
+                for path, text in shipped:
+                    self.assertIn(text, kit[path], (scale, path))
 
     def test_optional_tools_are_owned_folders(self):
         cls = ku.classes()

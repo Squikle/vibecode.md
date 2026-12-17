@@ -86,7 +86,8 @@ class Guards(unittest.TestCase):
         self.git("init", "-q", "-b", "main")
         self.put("tools/work/flow.py", FLOW)
         self.put("tools/work/zz-brief.md", "# brief\n")
-        self.put("tools/work/zz_stub.py", '"""zz-stub-watch: the watch."""\n# lesson 805\'s guard\n')
+        self.put("tools/work/zz_stub.py", '"""zz-stub-watch: the watch."""\n# lesson 805\'s guard\n'
+                 "# lesson L806's guard\n")
         self.put("docs/BACKLOG.md", "| 9 | `zz-dirt` WATCH[zz-dirt] | lesson 807's guard |\n")  # a row is no guard
         self.commit("Add the tools.")
         self.commit("Merge zz-built-lane: the branch's work.")
@@ -167,7 +168,16 @@ class Guards(unittest.TestCase):
                 got = [p for p in watch.problems(self.work, None, NOW) if "guards-owed" in p]
                 self.assertEqual([p[6:p.index("]")] for p in got], want)
                 self.assertTrue(all("4 unbuilt (3 missing, 1 unclear)" in p and "guards_owed.py" in p for p in got))
+        self.put("docs/LESSONS.md", "# Lessons\n\n## L2. [merge] Gate twice.\n- Guard: owed, `WATCH[zz-none]`\n"
+                 "\n## L805. [plan] A brief line.\n- Guard: owed, a line in `tools/work/zz-brief.md`\n"
+                 "\n## L806. [spawn] Another brief line.\n- Guard: owed, a line in `tools/work/zz-brief.md`\n")
+        got = guards_owed.watch(self.work)
+        self.assertTrue(got and "6 unbuilt (4 missing, 2 unclear)" in got[0] and "`docs/LESSONS.md`" in got[0], got)
+        # main's `lesson 805's guard` is not L805's; its `lesson L806's guard` is L806's (a register lesson is `L<n>`)
+        self.assertEqual([(g.lesson, g.status) for g in guards_owed.sweep(self.repo / "docs/LESSONS.md", self.repo)],
+                         [("L2", "missing"), ("L805", "unclear"), ("L806", "built")])
         (self.work / "coordinator-now.md").unlink()
+        (self.repo / "docs/LESSONS.md").unlink()
         self.assertEqual(guards_owed.watch(self.work), [])
 
     def test_an_unreadable_main_says_nothing(self):

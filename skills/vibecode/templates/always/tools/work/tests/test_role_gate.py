@@ -1,6 +1,7 @@
 """`tools/work/role_gate.py`: the check every `subagent` call passes (`roles.py gate`, run by the plugin
 `.opencode/plugins/spawn-gate.js`). One case per rule, each with its passing twin and the fact it logs; the re-judged
-refusals and the 15-minute friction (`--stats`). The CLI cases live in test_role_registry.py.
+refusals and the 15-minute friction (`--stats`); a session's own retire check (`roles.py ctx`, role_ctx.py) and the
+watchdog's retire and compaction lines. The CLI cases live in test_role_registry.py.
 `python3 -I -X utf8 -m unittest discover -s tools/work/tests -p test_role_gate.py`."""
 import contextlib
 import copy
@@ -35,13 +36,18 @@ ASK = 'Asked: the owner 2026-12-03 10:05 "get the designer on it"'
 ASKED = ASK + "\nYou are the designer."
 YES = 'Owner yes: "ok, start the architect on the parity map"'
 NEEDS = 'Needs its context: "the parity map it built is the input"'
+SPLIT = [{"n": 1, "role": "designer", "model": "p/mid", "kind": "visual", "words": "visuals on the mid model"},
+         {"n": 2, "role": "designer", "model": "p/top", "kind": "content", "words": "thinking on the top one"},
+         {"n": 3, "role": "builder", "model": "p/mid", "kind": None, "words": "builders on mid from now"},
+         {"n": 4, "role": "helper", "model": "p/top", "kind": None, "words": "this lookup on the top model"}]
+TAUGHT = [("L3", "Visual work runs on the mid model."), ("coordinator#3", "Before a spawn: worth it, the right role")]
 
 
 class Facts:
     """What the database would say: the top-level coordinator `top` and product lead `prod`, the child `kid` of `top`,
     and other sessions by role, 7-day $ and the last turn's context (tokens; none when not given)."""
-    def __init__(self, spend=None, sessions=None, now=1000, broken=False):
-        self.week, self.size, self.broken = spend, now, broken
+    def __init__(self, spend=None, sessions=None, now=1000, broken=False, taught=(), said=()):
+        self.week, self.size, self.broken, self.taught, self.said = spend, now, broken, list(taught), list(said)
         self.sessions = {"top": ("coordinator", 0), "prod": ("product", 0), "kid": ("builder", 0), **(sessions or {})}
 
     def may(self, *a):
@@ -68,6 +74,12 @@ class Facts:
 
     def now_size(self):
         return "/main/.work/coordinator-now.md", self.size
+
+    def lessons(self, act, role):
+        return self.taught if act == "spawn" else []
+
+    def words(self, role):
+        return [w for w in self.said if w["role"] == role]
 
 
 def call(agent, session=None, caller="kid", prompt="You are a builder lane.", model=None):
@@ -114,7 +126,12 @@ CASES = [  # (id, reg, call, facts, decision, a word of the line, a part of the 
      Facts(sessions={"ses_a": ("architect", 1.0, 156000)}), "refuse (ctx-cap)", "fresh session with a pointer brief",
      {"session": "ses_a", "role": "architect", "ctx": [156000, 100000], "needs": None}),
     ("ctx-cap: over, the job needs its context", REG, call("architect", "ses_a", caller="top", prompt=f"go on\n{NEEDS}"),
-     Facts(sessions={"ses_a": ("architect", 1.0, 156000)}), "pass", "", {"ctx": [156000, 100000], "needs": NEEDS}),
+     Facts(sessions={"ses_a": ("architect", 1.0, 130000)}), "pass", "", {"ctx": [130000, 100000], "needs": NEEDS}),
+    ("ctx-cap: past the retire, a reason is not enough", REG,
+     call("architect", "ses_a", caller="top", prompt=f"go on\n{NEEDS}"), Facts(sessions={"ses_a": ("architect", 1.0, 280000)}),
+     "refuse (ctx-cap)", "past its 140k retire", {"ctx": [280000, 100000], "retire": 140000, "yes": None}),
+    ("ctx-cap: past the retire on the owner's yes", REG, call("architect", "ses_a", caller="top", prompt=f"go on\n{YES}"),
+     Facts(sessions={"ses_a": ("architect", 1.0, 156000)}), "pass", "", {"retire": 140000, "yes": YES}),
     ("ctx-cap: a builder over its ceiling", REG, call("builder", "ses_b"),
      Facts(sessions={"ses_b": ("builder", 1.0, 130000)}), "refuse (ctx-cap)", "builder session ses_b is at 130k",
      {"ctx": [130000, 125000]}),
@@ -124,7 +141,7 @@ CASES = [  # (id, reg, call, facts, decision, a word of the line, a part of the 
      Facts(sessions={"ses_a": ("architect", 1.0, 100000)}), "pass", "", {"ctx": [100000, 100000]}),
     ("ctx-cap: over, the placeholder is no reason", REG,
      call("architect", "ses_a", caller="top", prompt='go on\nNeeds its context: "<why>"'),
-     Facts(sessions={"ses_a": ("architect", 1.0, 156000)}), "refuse (ctx-cap)", "over its 100k ceiling",
+     Facts(sessions={"ses_a": ("architect", 1.0, 130000)}), "refuse (ctx-cap)", "over its 100k ceiling",
      {"needs": None}),
     ("ctx-cap: a fresh call has no context", REG, call("architect", caller="kid"), Facts(), "pass", "", {}),
     ("checkpoint: top caller, big", REG, call("builder", caller="top"), Facts(now=75800), "refuse (checkpoint)",
@@ -169,6 +186,32 @@ CASES = [  # (id, reg, call, facts, decision, a word of the line, a part of the 
     ("plan-yes: a child's planning spawn", REG, call("plan-review", caller="kid"), Facts(), "pass", "", {}),
     *((f"plan-yes: the coordinator's fresh {r}: no planning role", REG, call(r, caller="top"), Facts(), "pass", "", {})
       for r in ("reviewer", "integrator", "librarian")),
+    ("owner-word: a role split by kind, the prompt names none", REG, call("designer", prompt=ASKED), Facts(said=SPLIT),
+     "refuse (owner-word)", "split designer by kind of work (content: p/top; visual: p/mid)",
+     {"kinds": ["content", "visual"], "kind": None}),
+    ("owner-word: the kind on its model", REG, call("designer", prompt=f"{ASKED}\nKind: visual", model="p/mid#low"),
+     Facts(said=SPLIT), "pass", "", {"word": {"n": 1, "want": "p/mid", "got": "p/mid", "kind": "visual"}}),
+    ("owner-word: the kind on the registry's model", REG, call("designer", prompt=f"{ASKED}\nKind: visual"),
+     Facts(said=SPLIT), "refuse (owner-word)", 'but the owner said p/mid for visual: "visuals on the mid model"',
+     {"word": {"n": 1, "want": "p/mid", "got": "p/top", "kind": "visual"}}),
+    ("owner-word: a kind no word names runs on the registry's", REG, call("designer", prompt=f"{ASKED}\nKind: other"),
+     Facts(said=SPLIT), "pass", "", {}),
+    ("owner-word: a word with no kind holds each spawn", REG, call("builder"), Facts(said=SPLIT), "refuse (owner-word)",
+     "roles.py set builder model=p/mid", {"word": {"n": 3, "want": "p/mid", "got": "p/builder", "kind": None}}),
+    ("owner-word: a resume with no model is not judged", REG, call("designer", "ses_d", prompt=ASKED),
+     Facts(sessions={"ses_d": ("designer", 1.0)}, said=SPLIT), "pass", "", {}),
+    ("model-tier: the owner gave the role that model", REG, call("helper", model=TOP), Facts(said=SPLIT), "pass", "",
+     {"word": {"n": 4, "want": "p/top", "got": "p/top", "kind": None}}),
+    ("lessons: the coordinator's spawn names none", REG, call("designer", caller="top", prompt=ASKED),
+     Facts(taught=TAUGHT), "refuse (lessons)", 'names 0 of the 2 lessons of a designer spawn; missing: L3 "Visual work',
+     {"lessons": [["L3", "coordinator#3"], []]}),
+    ("lessons: one named of two", REG, call("designer", caller="top", prompt=f"{ASKED}\nLessons: L3"),
+     Facts(taught=TAUGHT), "refuse (lessons)", "`Lessons: L3, coordinator#3`", {"lessons": [["L3", "coordinator#3"], ["L3"]]}),
+    ("lessons: each named", REG, call("designer", caller="top", prompt=f"{ASKED}\n Lessons: coordinator#3, L3."),
+     Facts(taught=TAUGHT), "pass", "", {"lessons": [["L3", "coordinator#3"], ["L3", "coordinator#3"]]}),
+    ("lessons: a child's spawn is not the coordinator's", REG, call("helper", caller="kid"), Facts(taught=TAUGHT), "pass",
+     "", {}),
+    ("lessons: none for this spawn", REG, call("builder", caller="top"), Facts(), "pass", "", {}),
     ("a crash lets it through, loud", REG, call("builder", caller="top"), Facts(broken=True),
      "ERROR (crash: RuntimeError: database locked)", "", {}),
 ]
@@ -200,8 +243,9 @@ class Gate(unittest.TestCase):
                 self.assertLessEqual(fact.items(), seen.items(), seen)
 
     def test_the_rules_are_one_table(self):
-        self.assertEqual([r[0] for r in role_gate.RULES], ["resume-id", "general", "plan-yes", "may", "resume-cap",
-                                                          "ctx-cap", "checkpoint", "model-tier", "reviewer-limits"])
+        self.assertEqual([r[0] for r in role_gate.RULES], ["resume-id", "general", "plan-yes", "may", "owner-word",
+                                                          "resume-cap", "ctx-cap", "checkpoint", "model-tier",
+                                                          "reviewer-limits", "lessons"])
 
     def test_a_sessions_context_is_its_newest_request_with_tokens(self):
         """input + cache read + cache write of the newest assistant message that has tokens: a running turn has none
@@ -217,6 +261,41 @@ class Gate(unittest.TestCase):
             ("ses_c", "assistant", 1, json.dumps({"tokens": tok})),
             ("ses_c", "compaction", 2, json.dumps({"tokens": tok})), ("ses_c", "idle", 3, "{}")])
         self.assertEqual([role_ctx.last_context(db, s) for s in ("ses_a", "ses_b", "ses_c")], [156002, None, None])
+
+    def test_a_session_checks_its_own_retire_and_the_watchdog_names_it(self):
+        """`roles.py ctx` (the plugin ctx-guard.js runs it): exit 1 past the role's retire with what to do, and the
+        compaction fix for the owner on a top-level session or one past COMPACT_OFF; 0 under it, with no context yet,
+        no such session or no database; the watchdog's lines read the same numbers."""
+        db = sqlite3.connect(":memory:")
+        db.execute("create table session_v2 (id, parent_id, agent, title)")
+        db.execute("create table session_message (session_id, type, seq, data)")
+        for sid, parent, agent, tok in (("ses_arch", "ses_top", "architect", 150000), ("ses_ok", "ses_top", "architect",
+                                        90000), ("ses_top", None, "coordinator", 180000), ("ses_big", "ses_top",
+                                        "reviewer", 280000), ("ses_new", "ses_top", "reviewer", None)):
+            db.execute("insert into session_v2 values (?,?,?,?)", (sid, parent, agent, "t"))
+            if tok:
+                db.execute("insert into session_message values (?, 'assistant', 1, ?)",
+                           (sid, json.dumps({"tokens": {"input": tok}})))
+        for sid, code, word, owner in (("ses_arch", 1, "past its 140k retire", False),
+                                       ("ses_ok", 0, "at 90k; ceiling 100k, retire 140k", False),
+                                       ("ses_top", 1, "a top-level session: tell the owner to compact it", True),
+                                       ("ses_big", 1, "no compaction ran by 280k", True),
+                                       ("ses_new", 0, "no context yet", False), ("ses_gone", 0, "no session ses_gone", False)):
+            with self.subTest(sid):
+                got = role_ctx.self_check(REG, db, sid)
+                self.assertEqual(got[0], code, got)
+                self.assertIn(word, got[1])
+                self.assertEqual(got[1].startswith("ctx: RETIRE: "), bool(code), got[1])
+                self.assertEqual("opencode.snippet.jsonc" in got[1], owner, got[1])
+        self.assertEqual(role_ctx.cli(REG, [], self.tmp / "none.db", env={})[0], 2)  # no session id: a usage error
+        self.assertEqual(role_ctx.cli(REG, ["--session"], self.tmp / "none.db", env={})[0], 2)
+        self.assertEqual(role_ctx.cli(REG, [], self.tmp / "none.db", env={"OPENCODE_SESSION_ID": "ses_x"}),
+                         (0, f"ctx: unknown (no opencode database at {self.tmp / 'none.db'} (--db))"))
+        lines = role_ctx.watch({"ses_arch": (150000, 100000, 140000, "architect"), "ses_ok": (90000, 100000, 140000,
+                                "architect"), "ses_big": (280000, 125000, 175000, "reviewer"), "ses_new": (None, 1, 2, "x")})
+        self.assertEqual([ln.split(":")[0] for ln in lines],
+                         ["WATCH[retire-ses_arch]", "WATCH[retire-ses_big]", "WATCH[compaction-off]"])
+        self.assertEqual(role_ctx.watch({"ses_ok": (90000, 100000, 140000, "architect")}), [])
 
     def test_the_kits_reviewer_prompts_pass_the_limits(self):
         """The reviewer prompt the coordinator pastes (docs/PROMPTS.md) never trips its own gate."""
@@ -235,15 +314,17 @@ class Gate(unittest.TestCase):
         (self.tmp / "telemetry").mkdir()
         (self.tmp / "telemetry" / "spawn-gate.log").write_text(LOG, encoding="utf-8")
         got = role_gate.stats(self.tmp, time.mktime(time.strptime("2026-12-03 12:00", "%Y-%m-%d %H:%M")))
-        self.assertEqual(got["counts"], {"pass": 2, "refuse": 10, "skip": 1, "error": 1})
+        self.assertEqual(got["counts"], {"pass": 2, "refuse": 13, "skip": 1, "error": 1})
         self.assertEqual(got["rules"], {"checkpoint": {"refused": 3, "wrong": 2, "unjudged": 0, "friction": 1},
                                         "resume-cap": {"refused": 1, "wrong": 0, "unjudged": 0, "friction": 0},
                                         "general": {"refused": 1, "wrong": 0, "unjudged": 0, "friction": 0},
                                         "may": {"refused": 2, "wrong": 1, "unjudged": 1, "friction": 0},
                                         "model-tier": {"refused": 1, "wrong": 1, "unjudged": 0, "friction": 0},
-                                        "ctx-cap": {"refused": 2, "wrong": 1, "unjudged": 0, "friction": 0}})
+                                        "ctx-cap": {"refused": 3, "wrong": 1, "unjudged": 0, "friction": 0},
+                                        "lessons": {"refused": 1, "wrong": 1, "unjudged": 0, "friction": 0},
+                                        "owner-word": {"refused": 1, "wrong": 0, "unjudged": 0, "friction": 0}})
         text = role_gate.stats_text(got)
-        self.assertIn("2 passed, 10 refused, 1 skipped, 1 ERROR", text)
+        self.assertIn("2 passed, 13 refused, 1 skipped, 1 ERROR", text)
         self.assertIn("refused  wrong  unjudged  passed within 15 min", text)
 
 
@@ -272,6 +353,10 @@ class Check(unittest.TestCase):
         shipped = json.loads((HERE / "roles.json").read_text(encoding="utf-8"))["roles"]
         want = {r: {"architect": 100000, "product": 100000, "integrator": 150000}.get(r, 125000) for r in shipped}
         self.assertEqual({r: v["budget"].get("ctx") for r, v in shipped.items()}, want)
+        retire = {r: {"architect": 140000, "product": 140000, "integrator": 150000}.get(r, 175000) for r in shipped}
+        self.assertEqual({r: v["budget"].get("retire") for r, v in shipped.items()}, retire)  # the docs' numbers
+        self.assertEqual(role_ctx.retire_of({"roles": {"x": {"budget": {"ctx": 100000}}}}, "x"), 140000,
+                         "a registry from before `budget.retire` retires at RETIRE_X times its ceiling")
 
     def test_the_shipped_plugin_and_registry_pass(self):
         code, out = self.check(HERE / "roles.json", HERE.parents[1])
@@ -330,6 +415,9 @@ LOG = """2026-12-03 10:00 top builder fresh refuse (checkpoint) {"size": [75802,
 2026-12-03 10:08 kid helper fresh refuse (model-tier) {"model": "p/top", "asked": "Asked: the owner now \\"go\\""}
 2026-12-03 10:09 top architect resume refuse (ctx-cap) {"ctx": [156000, 100000], "needs": null}
 2026-12-03 10:09 top builder resume refuse (ctx-cap) {"ctx": [130000, 125000], "needs": "Needs its context: \\"x\\""}
+2026-12-03 10:10 top architect resume refuse (ctx-cap) {"ctx": [280000, 100000], "retire": 140000, "needs": "x", "yes": null}
+2026-12-03 10:11 top designer fresh refuse (lessons) {"lessons": [["L3"], ["L3"]]}
+2026-12-03 10:12 top designer fresh refuse (owner-word) {"kinds": ["visual"], "kind": null}
 2026-11-01 10:00 kid general fresh refuse (general)
 """
 

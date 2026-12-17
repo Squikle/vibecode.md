@@ -43,7 +43,7 @@ class When(unittest.TestCase):
     def test_a_bad_value_gets_its_named_fallback(self):
         err = io.StringIO()
         # no opencode on PATH: the `--since` check runs first, so its message comes, never NO_OPENCODE
-        with contextlib.redirect_stderr(err), mock.patch.object(MODS["tokens_since"], "OPENCODE", None):
+        with contextlib.redirect_stderr(err), mock.patch.object(MODS["tokens_since"].oc_cli, "which", return_value=None):
             code = MODS["tokens_since"].main(["--since", "soon", "a=b"])
         for case, got, want in (("kmap epoch: 0.0", MODS["kmap_found"].epoch("soon"), 0.0),
                                 ("kmap epoch: a Z", MODS["kmap_found"].epoch("2026-11-24T19:50:00Z"), AT),
