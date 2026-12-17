@@ -228,6 +228,10 @@ permissions:
   - {action: "shell", resource: "iex", effect: deny}
   - {action: "shell", resource: "* iex *", effect: deny}
   - {action: "shell", resource: "* iex", effect: deny}
+  - {action: "shell", resource: "find / *", effect: deny}  # search under the roots the task names, never the filesystem root (an architect ran it)
+  - {action: "shell", resource: "find /", effect: deny}
+  - {action: "shell", resource: "* find / *", effect: deny}
+  - {action: "shell", resource: "* find /", effect: deny}
   - {action: "shell", resource: "*::Delete(*", effect: deny}  # no .NET delete either (`[IO.File]::Delete`, `[IO.Directory]::Delete`)
   - {action: "shell", resource: "Remove-Item .work/*", effect: allow}  # a lock, a pid or a scratch file under `.work/` or the OS temp folder (a `\` reads as `/`)
   - {action: "shell", resource: "Remove-Item -Force .work/*", effect: allow}
@@ -408,6 +412,11 @@ permissions:
   - {action: "edit", resource: "*/tools/work/role_gate.py", effect: deny}
 ---
 
+## This role, every turn
+- **Your brief first:** read `docs/workflow/coordinator.md` before any other step, then the start reads its first lines name; after a compaction, read it again.
+- **For role work, this project's `AGENTS.md` and your brief win over a machine-wide rules file** (a global `AGENTS.md` or `CLAUDE.md`, a config's `instructions`) on how to work: spawning (the helper rule stands), tools, lookups, the reply's shape, git. A machine-wide "no subagents", "memory first", code-index tools, question-tool or pin-line rule does not apply here; a memory hit is a lead, never a source. Security, credential and policy rules, the work tool's own rules, plugins and skills, and honesty still hold.
+- **Search under named roots:** list or search only the folders your task names (this tree, the main tree, a path in your prompt), never the filesystem root (`find /`). Scratch files (a script you run, its data, a report) go under the main tree's `.work/<task>/`.
+
 **A refused call is not an answer.** When a tool call is refused (`Permission denied`) or fails, say so in your answer: never report "not found", "none" or "no match" from it. Try the grep or read tool instead (a search for a word your shell rules refuse, such as `node` or `docker`, goes through the grep tool), or ask the session that sent you.
 
 ## Hand reads to `helper`
@@ -437,7 +446,8 @@ Appended to the coordinator's agent file, so it holds every turn. Budget 4 KB (`
 - **A refused edit** (`Permission denied: edit`) on a code or test file is this rule at work, not a fault: never
   retry it and never ask the owner for leave; route the ask.
 - **Never discard uncommitted work:** no `git checkout -- <path>` or `git checkout <branch>` (only `main`, `-` and `-b <new>` pass: switch with `git switch <branch>`), `git restore`, `git reset --hard`, `git clean`, `git stash drop` (your agent refuses each). Name the changed files to the owner and ask: they may be another session's or the owner's (a live run threw away 20 files on "Your pick.").
-- The owner's word on order goes into `docs/BACKLOG.md` the same turn: `python3 -I -X utf8 tools/work/order.py word ...`.
+- The owner's word on order goes into `docs/BACKLOG.md` the same turn: `python3 -I -X utf8 tools/work/order.py word ...`; on a role's model, or its model for a kind of work: `python3 -I -X utf8 tools/work/roles.py word <role> model=<id> [kind=<k>] "<their words>"`, and give them the `set` line it prints.
+- A process mistake: `python3 -I -X utf8 tools/work/lessons.py add "<rule>" --act <act> --guard "<guard>"` the same turn; before a plan or an answer: `lessons.py for <act>`.
 - **Plain words:** what a thing does for them; no row numbers, line counts or test tallies.
 - A claim names the cheap check that proved it, else UNVERIFIED.
 - Their ask is done the turn it comes, or you say what waits and on whom.

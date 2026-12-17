@@ -21,10 +21,12 @@ import json
 import os
 import pathlib
 import re
-import shutil
 import sqlite3
 import subprocess
 import time
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # `python3 -I` leaves it off
+import oc_cli  # noqa: E402
 
 HERE = pathlib.Path(__file__).resolve().parent
 PRICES = HERE / "model-prices.json"
@@ -381,7 +383,7 @@ def main(argv):
     if argv[:1] != ["prices"]:
         print(__doc__)
         return 2
-    exe = shutil.which("opencode")  # Windows: `opencode.cmd`, which a list without a shell misses
+    exe = oc_cli.which()  # refused when of another major line than the server
     if not exe:
         return print("no `opencode` on PATH: install OpenCode or add its folder to PATH", file=sys.stderr) or 2
     out = subprocess.run([exe, "api", "model.list"], capture_output=True, text=True, encoding="utf-8", timeout=120).stdout

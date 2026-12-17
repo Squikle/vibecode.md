@@ -1,0 +1,42 @@
+"""Each fix of the kit's newest upgrade steps, by a text it leaves in a deployed file. `deploy.py status` and
+`deploy.py upgrade` print a `fix missing` line for each fix the project's files lack, so a coordinator on an older
+version learns the issue and its CHANGELOG step, not only which files are behind. A file the upgrade never writes
+(the registry, a doc kept as the project's) keeps its line until the project merges the fix by that step.
+scripts/tests/test_upgrade.py holds each text to the kit's own files and each step to the CHANGELOG.
+"""
+import pathlib
+
+FIXES = (  # (CHANGELOG upgrade step, the issue, ((a deployed file, a text it holds once fixed; "": the file itself), ...))
+    (33, "each lesson and owner word is read at the act it governs",
+     (("tools/work/lessons.py", ""), ("tools/work/owner_words.py", ""), ("docs/LESSONS.md", ""))),
+    (33, "a session retires by its measured context, and past its retire takes no new work",
+     (("tools/work/role_ctx.py", "def retire_of"), (".opencode/plugins/ctx-guard.js", ""),
+      ("tools/work/roles.json", '"retire"'))),
+    (34, "each role agent opens with its brief, this project's rules over machine-wide ones and its search roots",
+     ((".opencode/agents/helper.md", "## This role, every turn"), ("tools/work/roles.py", "ROOT_SEARCH"),
+      ("AGENTS.md", "search from `/`"))),
+    (34, "the owner-profile fallback loads only when no machine-wide rules file a session loads holds the rules",
+     (("tools/work/owner_profile.py", "OPENCODE_CONFIG_CONTENT"),)),
+    (34, "machine-wide rules, same-named global agents, compaction and PATH's opencode are checked, with a scoped fix"
+         " on the owner's yes", (("tools/work/machine_check.py", ""),)),
+    (34, "the tools refuse a PATH opencode of another major line than the session's server",
+     (("tools/work/oc_cli.py", ""), ("tools/work/role_data.py", "import oc_cli"))),
+)
+
+
+def missing(target: pathlib.Path, kit: dict) -> list[str]:
+    """One line per fix whose files in `target` lack it; only the files `kit` (this project's render) holds."""
+    out = []
+    for step, issue, files in FIXES:
+        lacks = []
+        for path, text in files:
+            p = target / path
+            if path not in kit:
+                continue
+            if not p.is_file():
+                lacks.append(f"{path} (missing)")
+            elif text not in p.read_text(encoding="utf-8", errors="replace"):
+                lacks.append(f"{path} (without it)")
+        if lacks:
+            out.append(f"fix missing (CHANGELOG upgrade step {step}): {issue}: {', '.join(lacks)}")
+    return out

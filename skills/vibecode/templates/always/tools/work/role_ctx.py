@@ -1,8 +1,11 @@
-"""A session's context against its role's ceiling (docs/workflow/coordinator.md, "Sessions and context"). The context
-is its newest request's input + cache read + cache write, from `session_message` in OpenCode's database; the ceiling
-is the role's `budget.ctx` in `tools/work/roles.json`. The spawn gate's ctx-cap rule (`r_ctx_cap`, in `role_gate.RULES`)
-and the heartbeat's child rows (`coord-beat.py`) read it."""
+"""A session's context against its role's ceiling and retire (docs/workflow/coordinator.md, "Sessions and context").
+The context is its newest request's input + cache read + cache write, from `session_message` in OpenCode's database;
+the ceiling is the role's `budget.ctx` in `tools/work/roles.json`, the retire its `budget.retire` (else RETIRE_X times
+the ceiling). The spawn gate's ctx-cap rule (`r_ctx_cap`, in `role_gate.RULES`), the heartbeat's child rows
+(`coord-beat.py`), `roles.py ctx` (a session's own check, which `.opencode/plugins/ctx-guard.js` runs) and the
+watchdog's `retire-` and `compaction-off` lines (`watch`) read it."""
 import json
+import os
 import re
 import sqlite3
 
@@ -11,9 +14,12 @@ import role_data
 NEEDS = re.compile(r'(?m)^[ \t]*(Needs its context:[ \t]*"(?![ \t]*<[^"\r\n]*>[ \t]*")'
                    r'[^"\r\n]*\S[^"\r\n]*")[ \t]*\r?$')
 # the job's reason to keep a session over its ceiling, quoted in the prompt; the bare `<why>` placeholder is none
+YES = re.compile(r'(?m)^[ \t]*(Owner yes:[ \t]*"[^"\r\n]*\S[^"\r\n]*")[ \t]*\r?$')  # the owner's quoted yes to a spawn
 LOOK_BACK = 5  # the newest assistant messages read for one with tokens (a running turn has none yet)
 RESUME_DAYS = 7  # resume-cap and model-tier count a resumed session's spend over these days
 DOC = 'docs/workflow/coordinator.md, "Sessions and context"'
+RETIRE_X = 1.4  # a role with no `budget.retire` retires at this many times its `budget.ctx` (100k: the 140k of the docs)
+COMPACT_OFF = 250000  # an uncompacted context past this: no compaction point of the kit's snippet is this high (~250k)
 
 
 def last_context(db, sid):
@@ -40,8 +46,20 @@ def ceiling(reg, role):
     return ((reg.get("roles") or {}).get(role or "") or {}).get("budget", {}).get("ctx")
 
 
+def retire_of(reg, role):
+    """The role's `budget.retire`, else RETIRE_X times its `budget.ctx` (a registry from before the key); None with
+    neither."""
+    b = ((reg.get("roles") or {}).get(role or "") or {}).get("budget", {})
+    return b.get("retire") or (round(b["ctx"] * RETIRE_X) if b.get("ctx") else None)
+
+
 def needs_line(prompt):
     m = NEEDS.search(prompt or "")
+    return m.group(1) if m else None
+
+
+def yes_line(prompt):
+    m = YES.search(prompt or "")
     return m.group(1) if m else None
 
 
@@ -68,7 +86,9 @@ def r_resume_cap(reg, c, facts, seen):
 
 def r_ctx_cap(reg, c, facts, seen):
     """A follow-up by `sessionID` to a session whose last turn's context is over its role's `budget.ctx`: the job
-    rides on a context past the size its role works well in. A line `Needs its context: "<why>"` passes it."""
+    rides on a context past the size its role works well in. A line `Needs its context: "<why>"` passes it up to the
+    role's retire; past the retire only the owner's quoted yes does: a reason the caller writes itself kept two
+    sessions taking job after job to ~280k."""
     if not c["session"]:
         return None
     role = facts.role(c["session"])
@@ -76,25 +96,92 @@ def r_ctx_cap(reg, c, facts, seen):
     ctx = facts.context(c["session"]) if cap else None
     if not ctx:
         return None
-    seen.update(session=c["session"], role=role, ctx=[ctx, cap], needs=needs_line(c["prompt"]))
-    if ctx <= cap or seen["needs"]:
+    retire = retire_of(reg, role)
+    seen.update(session=c["session"], role=role, ctx=[ctx, cap], needs=needs_line(c["prompt"]), retire=retire)
+    if ctx <= cap:
+        return None
+    if ctx > retire:
+        seen["yes"] = yes_line(c["prompt"])
+        if seen["yes"]:
+            return None
+        return (f"{role} session {c['session']} is at {k(ctx)} context, past its {k(retire)} retire",
+                "a fresh session with a pointer brief; past the retire no `Needs its context:` line passes it, only "
+                'the owner\'s quoted yes on a line `Owner yes: "<their words>"` (docs/workflow/coordinator.md)')
+    if seen["needs"]:
         return None
     return (f"{role} session {c['session']} is at {k(ctx)} context, over its {k(cap)} ceiling",
             f"a fresh session with a pointer brief; a job that needs this context: a line "
             f'`Needs its context: "<why>"` (docs/workflow/coordinator.md)')
 
 
+def j_ctx(agent, kind, f):
+    """ctx-cap's judge: a logged refusal is right over the ceiling with no reason, or past the retire with no yes."""
+    if "ctx" not in f:
+        return None
+    (ctx, cap), retire = f["ctx"], f.get("retire")
+    if ctx <= cap:
+        return False
+    return not f.get("yes") if retire and ctx > retire else not f.get("needs")
+
+
+def retire_line(role, sid, ctx, retire, top):
+    """`roles.py ctx`'s line for a session past its retire: what it does now, and what the owner does about it."""
+    line = (f"ctx: RETIRE: {role} session {sid} is at {k(ctx)} context, past its {k(retire)} retire (`budget.retire`, "
+            "tools/work/roles.json): take no new job; commit what you wrote, write where you stopped and what is left, "
+            "answer, and end: the next job goes to a fresh session with a pointer brief")
+    if top:
+        line += "; a top-level session: tell the owner to compact it (`/compact`) or to open a fresh one"
+    if top or ctx > COMPACT_OFF:
+        line += (f"; no compaction ran by {k(ctx)}: OpenCode compacts at 70% of a model's `limit.input`, which the "
+                 "kit's `opencode.snippet.jsonc` sets per model: tell the owner to merge it into their global "
+                 "opencode.jsonc (the kit's `deploy.py --global` prints it)")
+    return line
+
+
+def self_check(reg, db, sid):
+    """(code, line) of `roles.py ctx`: 1 with `retire_line` past the session's retire, else 0 with its numbers."""
+    row = db.execute("select parent_id, agent, title from session_v2 where id = ?", (sid,)).fetchone()
+    if not row:
+        return 0, f"ctx: no session {sid} in the database"
+    role = role_data.role_of(row[1], role_data.first_user(db, sid), row[2], row[0])
+    ctx, cap, retire = last_context(db, sid), ceiling(reg, role), retire_of(reg, role)
+    if not retire:
+        return 0, f"ctx: {role} session {sid}: its role has no ceiling"
+    if not ctx:
+        return 0, f"ctx: {role} session {sid}: no context yet, or a compaction since; retire {k(retire)}"
+    if ctx > retire:
+        return 1, retire_line(role, sid, ctx, retire, not row[0])
+    return 0, f"ctx: {role} session {sid} at {k(ctx)}; ceiling {k(cap)}, retire {k(retire)}"
+
+
+def cli(reg, args, db_path, env=None):
+    """`roles.py ctx [--session <id>]`: (code, line); the session is `$OPENCODE_SESSION_ID` unless named. No database
+    or a database error: 0, unknown (the check never stops the work)."""
+    env = os.environ if env is None else env
+    if args and (args[0] != "--session" or len(args) != 2):
+        return 2, "usage: roles.py ctx [--session <ses_id>]  (else $OPENCODE_SESSION_ID)"
+    sid = args[1] if args else env.get("OPENCODE_SESSION_ID", "")
+    if not sid:
+        return 2, "ctx: no session: pass --session <ses_id> (OPENCODE_SESSION_ID is unset)"
+    try:
+        return self_check(reg, role_data.connect(db_path), sid)
+    except SystemExit as e:
+        return 0, f"ctx: unknown ({e})"
+    except sqlite3.Error as e:
+        return 0, f"ctx: unknown (database: {e})"
+
+
 def contexts(db_path, ids, reg_path):
-    """{id: (tokens or None, ceiling or None)} of each session in `ids`, its role by `role_data.role_of`; {} when the
-    database (opened read-only) or the registry can't say."""
+    """{id: (tokens or None, ceiling or None, retire or None, role)} of each session in `ids`, its role by
+    `role_data.role_of`; {} when the database (opened read-only) or the registry can't say."""
     try:
         reg = json.loads(reg_path.read_text(encoding="utf-8"))
         con = sqlite3.connect(db_path.as_uri() + "?mode=ro", uri=True, timeout=2)
         try:
             rows = con.execute(f"select id, agent, title, parent_id from session_v2 where id in "
                                f"({','.join('?' * len(ids))})", ids).fetchall()
-            return {i: (last_context(con, i), ceiling(reg, role_data.role_of(a, role_data.first_user(con, i), t, p)))
-                    for i, a, t, p in rows}
+            roles = {i: role_data.role_of(a, role_data.first_user(con, i), t, p) for i, a, t, p in rows}
+            return {i: (last_context(con, i), ceiling(reg, r), retire_of(reg, r), r) for i, r in roles.items()}
         finally:
             con.close()
     except (OSError, ValueError, sqlite3.Error):
@@ -103,5 +190,22 @@ def contexts(db_path, ids, reg_path):
 
 def cell(ctx):
     """`156k HEAVY` over the ceiling, ` 90k` under it, blank with no context."""
-    tok, cap = ctx
+    tok, cap = ctx[0], ctx[1]
     return f"{k(tok):>4}{' HEAVY' if cap and tok > cap else ''}" if tok else ""
+
+
+def watch(got, top=None):
+    """The watchdog's lines from `contexts` of the coordinator (`top`) and its children: each session past its retire
+    (no follow-up passes the gate: its next job goes to a fresh one; the coordinator's own fix is the owner's), and
+    `compaction-off` once one ran past COMPACT_OFF uncompacted (nothing else tells the owner their config never
+    compacts)."""
+    out = [f"WATCH[retire-{i[-8:]}]: {role} {i} is at {k(tok)} context, past its {k(retire)} retire: " + (
+           "write the checkpoint and tell the owner to compact this session (`/compact`) or open a fresh one"
+           if i == top else f"queue nothing to it; its next job goes to a fresh {role} with a pointer brief")
+           for i, (tok, _cap, retire, role) in got.items() if tok and retire and tok > retire]
+    peak = max((v[0] or 0 for v in got.values()), default=0)
+    if peak > COMPACT_OFF:
+        out.append(f"WATCH[compaction-off]: a session ran to {k(peak)} context uncompacted: OpenCode compacts at 70% "
+                   "of a model's `limit.input`, unset here; tell the owner to merge the kit's `opencode.snippet.jsonc` "
+                   "into their global opencode.jsonc (the kit's `deploy.py --global` prints it)")
+    return out

@@ -73,7 +73,7 @@ class Audit(unittest.TestCase):
                 self.assertTrue(f["guard"] and "seed" in f)
 
     def test_prompt_checks(self):
-        for text, over, how in [("Go build row 1. Follow the brief.", False, False), (LONG, True, False),
+        for text, over, how in [("Go build row 1. Follow the brief.", False, False), (LONG, False, False),
                                 ("Fix `src/a.ts:12` now.", False, False),  # a file:line is an input path a brief carries
                                 ("```\nnpm test\n```", False, True)]:
             a, b = ca.check_prompts([{"id": "s", "tag": "L1", "text": text}])
@@ -183,8 +183,7 @@ class Audit(unittest.TestCase):
         md = ca.render(ca.run_checks(data), 1, 1.0)
         self.assertNotIn("helper_share", ca.LIMITS)  # the helper's use is cost.py's `helper` lines, no audit check
         self.assertIn("The helper's use: `python3 -I -X utf8 tools/work/cost.py`, its `helper` lines.", md.splitlines())
-        self.assertEqual(md.splitlines()[-1], "TIER2 TRIP 3: children as general; spawn prompts over 300 words; "
-                                              "briefs with no Brief: line", md)
+        self.assertEqual(md.splitlines()[-1], "TIER2 TRIP 2: children as general; briefs with no Brief: line", md)
         data["owner"] = owner
         self.assertTrue(ca.render(ca.run_checks(data), 1, 1.0).splitlines()[-1].endswith("; the owner asked by number"))
         data.update(children=[], prompts=[], owner=[])

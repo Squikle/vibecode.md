@@ -12,7 +12,8 @@ With no `git remote` (no `gate.py ship` will run) it logs the merge in docs/MERG
   A report's Try command with a relative path and no absolute folder to run it from stops it (RELATIVE TRY,
   cause.py `try_refusal`). `--covers <id>`: a row the branch completes besides its ids, with no report of its own: its HANDOVER row comes from
   an id's report; its BACKLOG row and spec go like an id's.
-- A branch already in main: ALREADY MERGED, nothing done.
+- A branch already in main: ALREADY MERGED, nothing done. Else the lessons of a merge print first
+  (`lessons.py for merge`: the act reads them, not a session's start).
 - Merges only a head with a counting gate of its own (`<main tree>/.work/ci/<sha8>.json`, GREEN or KNOWN-RED, mode
   auto; tools/work/merge_gate.py): else NO GATE ON HEAD or GATE NOT DONE, nothing merged. `--ungated "<why>"` merges
   anyway (the gate itself is down, never "it is slow") and writes `UNGATED: <why>` into the merge commit.
@@ -56,6 +57,7 @@ _ap.add_argument("--ungated", metavar="why", help="merge a head with no gate of 
 _args = _ap.parse_args()
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # `python3 -I` leaves it off
+import lessons  # noqa: E402
 import merge_gate  # noqa: E402
 from cause import handover_rows, report_cause, reports, row_none, spec_at, try_refusal  # noqa: E402
 from merge_text import (BACKLOG_ROW, DNEW, SETTLED, archived, backlog_after, number_folder, numbered,  # noqa: E402
@@ -86,6 +88,8 @@ RESUMED, head, UNGATED = merge_gate.head(git, branch, _args.ungated)  # read onc
 if not RESUMED and git("merge-base", "--is-ancestor", head, "HEAD", check=False).returncode == 0:
     print(f"ALREADY MERGED: {branch} ({head[:8]}) is in main; nothing done")
     sys.exit(0)
+if lessons.of_act(common, "merge", None, common / ".work"):  # read at the merge they govern (lessons.py)
+    print(lessons.for_text(common, "merge", None, common / ".work"))
 
 
 def read(f):

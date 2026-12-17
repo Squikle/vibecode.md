@@ -15,8 +15,8 @@ brief or a gate names no verb): then `built`. `cited`: the later lessons naming 
 often its mistake came back). Missing first, most cited first.
 
 python3 -I -X utf8 tools/work/guards_owed.py [--lessons <file>] [--repo <main tree>]
-    --lessons: default `<main tree>/.work/coordinator-now.md` (`guard-debt.py`'s two shapes); --repo: default the
-    lessons file's main tree.
+    --lessons: default `<main tree>/.work/coordinator-now.md` (`guard-debt.py`'s two shapes) and the register
+    `docs/LESSONS.md` (`lessons.py`; its lessons named `L<n>`); --repo: default the lessons file's main tree.
 Exit 0: it only reports; 1 `main` unreadable; 2 a usage error.
 `watch`: `coord-watch.py`'s `WATCH[guards-owed]: N unbuilt` (missing + unclear: not shown built), quieted by
 `coord-watch.py ack guards-owed +1d` till N grows.
@@ -35,6 +35,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 LESSONS = "coordinator-now.md"
+REGISTER = Path("docs") / "LESSONS.md"  # the project's lessons (lessons.py): `## L<n>.` blocks, each named `L<n>`
 TICK = re.compile(r"`([^`\n]+)`")
 VERB = re.compile(r"^(?:python\S*(?: -\S+)* )?(?:tools/work/)?flow(?:\.py)? ([a-z][a-z-]*)\b")
 KEY = re.compile(r"^WATCH\[([a-z0-9-]+)\]")
@@ -47,7 +48,7 @@ FILE = re.compile(r"^(?:[\w.-]+/)+[\w.-]*$|^[\w-]+(?:\.[\w-]+)*\.(?:py|tsx?|m?js
 FLOW = "tools/work/flow.py"
 CODE = ["*.py", "*.ts", "*.tsx", "*.js", "*.mjs", "*.sh", ":!tools/work/guards_owed.py",
         ":!tools/work/tests/test_guards_owed.py"]  # never a lesson's or a doc's own words
-CITED = r"lesson [0-9]+'s guard"  # a code line naming the lesson whose guard it is
+CITED = r"lesson L?[0-9]+'s guard"  # a code line naming the lesson whose guard it is
 REF = "main"
 GIT_S = 30  # the watchdog calls this each run: a hung git never stops its other keys
 ORDER = ("missing", "built", "unclear")
@@ -124,7 +125,7 @@ def judge(guards: list[Guard], repo: Path) -> list[Guard]:
     words = sorted({name for g in guards for kind, name in g.names if kind in ("key", "batch")})
     hits = set(git(repo, "grep", "-o", "-h", "-F", *[a for w in words for a in ("-e", w)], REF, "--", *CODE)
                .splitlines()) if words else set()
-    cites = set(re.findall(r"\d+", git(repo, "grep", "-o", "-h", "-i", "-E", CITED, REF, "--", *CODE)))
+    cites = set(re.findall(r"L?\d+", git(repo, "grep", "-o", "-h", "-i", "-E", CITED, REF, "--", *CODE)))
 
     def there(kind: str, name: str, g: Guard) -> bool:
         if kind == "verb":
@@ -158,7 +159,13 @@ def shown(kind: str, name: str) -> str:
 def sweep(lessons: Path, repo: Path) -> list[Guard]:
     f = Path(lessons)
     got = owed(f.read_text(encoding="utf-8", errors="replace")) if f.is_file() else []
+    for g in got if f.name == REGISTER.name else []:
+        g.lesson = f"L{g.lesson}"
     return judge(got, repo) if got else []  # nothing owed: no git call
+
+
+def files_of(work: Path) -> list[Path]:
+    return [work / LESSONS, work.parent / REGISTER]
 
 
 def watch(work: Path, lessons: Path | None = None) -> list[str]:
@@ -166,13 +173,13 @@ def watch(work: Path, lessons: Path | None = None) -> list[str]:
     promises it); its count leads the text (`coord-watch.COUNTED`), so `coord-watch.py ack guards-owed <until>`
     quiets it till a new one comes. An unreadable main says nothing."""
     try:
-        got = sweep(lessons or work / LESSONS, work.parent)
+        got = [g for f in ([lessons] if lessons else files_of(work)) for g in sweep(f, work.parent)]
     except NoMain:
         return []
     m, u = (sum(g.status == s for g in got) for s in ("missing", "unclear"))
     n = m + u
-    return [f"WATCH[guards-owed]: {n} unbuilt ({m} missing, {u} unclear): owed guards of `.work/{LESSONS}` not "
-            "shown built on main; `tools/work/guards_owed.py` lists them, most recurring first: build them before new "
+    return [f"WATCH[guards-owed]: {n} unbuilt ({m} missing, {u} unclear): owed guards of `.work/{LESSONS}` and "
+            f"`{REGISTER.as_posix()}` not shown built on main; `tools/work/guards_owed.py` lists them, most recurring first: build them before new "
             "tooling, or name a checkable guard"] if n else []
 
 
@@ -188,17 +195,17 @@ def main(argv: list[str]) -> int:
             print(USAGE, file=sys.stderr)
             return 2
         opts[a] = Path(v)
-    lessons = opts.get("--lessons") or main_work() / LESSONS
-    repo = opts.get("--repo") or lessons.resolve().parent.parent
+    files = [opts["--lessons"]] if "--lessons" in opts else files_of(main_work())
+    repo = opts.get("--repo") or files[0].resolve().parent.parent
     try:
-        got = sweep(lessons, repo)
+        got = [g for f in files for g in sweep(f, repo)]
     except NoMain as e:
         print(f"guards: {e}", file=sys.stderr)
         return 1
     n = {s: sum(g.status == s for g in got) for s in ORDER}
     print(f"guards {len(got)}: {n['built']} built, {n['missing']} missing, {n['unclear']} unclear: the owed guards of "
-          f"{lessons} on {REF}; missing first, most cited first")
-    for g in sorted(got, key=lambda g: (ORDER.index(g.status), -g.cited, int(g.lesson), g.line)):
+          f"{' and '.join(map(str, files))} on {REF}; missing first, most cited first")
+    for g in sorted(got, key=lambda g: (ORDER.index(g.status), -g.cited, int(g.lesson.lstrip("L")), g.line)):
         said = g.text if len(g.text) <= TEXT else g.text[:TEXT - 3] + "..."
         print(f"  {g.status:<8} {g.lesson:>4}  L{g.line}  cited {g.cited}  [{'; '.join(g.names) or 'no name'}]  {said}")
     return 0

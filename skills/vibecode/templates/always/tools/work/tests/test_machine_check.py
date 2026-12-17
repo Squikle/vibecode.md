@@ -1,0 +1,253 @@
+"""tools/work/machine_check.py and tools/work/oc_cli.py: what on this machine steers a role session (machine-wide rules,
+same-named global agents, compaction, a PATH `opencode` of another major line than the server), and the scoped fix,
+which writes only the owner's rules files, after a backup, and only on `--yes`."""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+WORK = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(WORK))
+import machine_check  # noqa: E402
+import oc_cli  # noqa: E402
+import roles  # noqa: E402
+
+KEEPS = ("a memory hit is a lead, never a source",
+         "Security, credential and policy rules, the work tool's own rules, plugins and skills, and honesty still hold")
+
+
+def put(path: Path, text: str, newline="\n") -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(text.replace("\n", newline).encode("utf-8"))
+    return path
+
+
+def link(target: Path, at: Path) -> bool:
+    """`at` as a link to `target`; where links need a right this user lacks (Windows), a copy: False."""
+    try:
+        os.symlink(target, at)
+        return True
+    except OSError:
+        shutil.copyfile(target, at)
+        return False
+
+
+def fake_opencode(folder: Path, version: str) -> str:
+    """An `opencode` in `folder` whose `--version` prints `version` (blank: a help text with no number)."""
+    said = f"opencode v{version}" if version else "Usage: opencode <command>"
+    if os.name == "nt":
+        return str(put(folder / "opencode.bat", f"@echo {said}\n", "\r\n"))
+    p = put(folder / "opencode", f"#!/bin/sh\necho '{said}'\n")
+    p.chmod(0o755)
+    return str(p)
+
+
+class Machine(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.home, self.proj, self.systmp = self.tmp / "home", self.tmp / "proj", self.tmp / "systmp"
+        self.cfg = self.home / ".config/opencode"
+        for d in (self.cfg, self.proj / ".opencode/agents", self.systmp):
+            d.mkdir(parents=True)
+
+    def env(self, **extra) -> dict:
+        env = {k: v for k, v in os.environ.items() if not k.startswith("OPENCODE")}
+        env.update(HOME=str(self.home), USERPROFILE=str(self.home), XDG_CONFIG_HOME=str(self.home / ".config"),
+                   XDG_CACHE_HOME=str(self.home / ".cache"), TMPDIR=str(self.systmp), TEMP=str(self.systmp),
+                   TMP=str(self.systmp), **extra)
+        return env
+
+    def inside(self, **extra):
+        """This machine's environment and temp folder swapped for the fake ones, in this process."""
+        for m in (mock.patch.dict(os.environ, self.env(**extra), clear=True),
+                  mock.patch.object(tempfile, "tempdir", str(self.systmp))):
+            m.start()
+            self.addCleanup(m.stop)
+
+    def test_each_kind_of_steering_line_is_named(self):
+        for text, want in (("These rules win over every other global rule file.", ["a precedence claim"]),
+                           ("- Don't spawn subagents. Do the work yourself.", ["no subagents"]),
+                           ("## Subagents — don't\n", ["no subagents"]),
+                           ("Recall the memory bundle first for questions about our pages.", ["memory first"]),
+                           ("Symbol questions go to Serena; architecture to Graphify.", ["code-index tools"]),
+                           ("Ask with the `question` tool, one call.", ["the question tool"]),
+                           ("Pins: \N{PUSHPIN} [tag] news", ["pin lines"]),
+                           ("Peer, not pleaser. Terse answers, numbers kept.", [])):
+            self.assertEqual(machine_check.kinds(text), want, text)
+
+    def test_each_steering_file_is_named_with_the_owners_choice(self):
+        """The global (a link to the owner's file) and an instructions file steer; one is scoped by hand; a work tool
+        injects one through the environment; a clean one is not named."""
+        linked = link(put(self.home / "owner/CLAUDE.md", "Don't spawn subagents.\n"), self.cfg / "AGENTS.md")
+        put(self.home / "rules/scoped.md", "Never use subagents.\n\n## Role sessions of a project\nThere: the brief.\n")
+        put(self.home / "rules/clean.md", "Terse answers.\n")
+        tool = put(self.home / "tool/rules.md", "Recall the memory first.\n")
+        put(self.cfg / "opencode.jsonc", '{ // mine\n "instructions": ["~/rules/scoped.md", "~/rules/clean.md",],\n}\n')
+        self.inside(OPENCODE_CONFIG_CONTENT=json.dumps({"instructions": [str(tool)]}))
+        got, offer = machine_check.rules_lines(self.proj)
+        self.assertEqual((len(got), offer), (3, [(self.cfg / "AGENTS.md").as_posix()]), got)
+        self.assertTrue(got[0].startswith(f"WARN machine: rules {(self.cfg / 'AGENTS.md').as_posix()}"), got)
+        self.assertEqual((" (a link to " in got[0], "the owner may scope it" in got[0]), (linked, True), got[0])
+        self.assertTrue(got[1].startswith("machine: rules") and "scopes them for role sessions" in got[1], got)
+        self.assertIn("a work tool's (a config the environment injects names it): leave it", got[2])
+        with mock.patch.object(machine_check.oc_cli, "lines", return_value=[]):
+            asks = [l for l in machine_check.check(self.proj) if "ask the owner" in l]
+        self.assertEqual(len(asks), 1, asks)
+        for said in (f"{machine_check.SCOPE} {offer[0]}`", "only on their yes", "without `--yes` it shows"):
+            self.assertIn(said, asks[0])
+        for args, rc in (([], 0), (["check", "--root", str(self.proj)], 0), (["check", "--root"], 2), (["--root"], 2),
+                         (["check", "--bogus"], 2)):
+            done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(WORK / "machine_check.py"), *args],
+                                  capture_output=True, text=True, encoding="utf-8", env=self.env(), timeout=120)
+            self.assertEqual((done.returncode, bool(done.stdout.strip())), (rc, rc == 0), (args, done.stderr))
+
+    def test_a_same_named_global_agent_names_what_merges(self):
+        put(self.cfg / "agents/builder.md", '---\ndescription: "mine"\nmodel: a/b\ncolor: "#111111"\npermissions:\n'
+            '  - {action: "edit", resource: "x/*", effect: deny}\n  - {action: "webfetch", resource: "*", effect: deny}'
+            '\n---\n\nNo subagents ever.\n')
+        put(self.cfg / "agents/coordinator.md", '---\ndescription: "Coordinator in any folder: routes"\n---\n\nBody\n')
+        put(self.cfg / "agents/elsewhere.md", '---\ndescription: "only here"\n---\n')
+        put(self.proj / ".opencode/agents/builder.md", '---\ndescription: "the lane"\ncolor: "#222222"\n---\n\nBody\n')
+        put(self.proj / ".opencode/agents/coordinator.md", '---\ndescription: "the project\'s"\n---\n\nBody\n')
+        self.inside()
+        got = machine_check.agents_lines(self.proj)
+        self.assertEqual(len(got), 2, got)
+        self.assertIn("shares this project's agent name `builder`", got[0])
+        self.assertIn("its model a/b (this project's file sets none); its 2 permission rules first", got[0])
+        self.assertNotIn("colour", got[0])
+        self.assertTrue(got[1].startswith("machine: agents") and "(the kit's, deploy.py --global)" in got[1], got)
+
+    def test_a_role_model_compacting_late_or_never_is_named_with_its_retire(self):
+        put(self.proj / "tools/work/roles.json", json.dumps({"roles": {
+            "architect": {"model": "p/m#high", "budget": {"ctx": 100000, "retire": 140000}},
+            "helper": {"model": "{" + "{M_HELPER}}"}}}))  # a template's placeholder, split: a deploy fills the whole
+        window, limit = {"limit": {"context": 1000000}}, lambda lim: {"p": {"models": {"m": {"limit": lim}}}}
+        self.inside()
+        for name, cfg, listed, lines, want in (
+                ("no compaction block", {}, {}, 2, ["no `compaction.buffer`", "(architect) no `limit` in this"
+                                                    " machine's config or OpenCode's models list: it may never compact"]),
+                ("auto off", {"compaction": {"auto": False, "buffer": "30%"}}, {}, 2, ["`compaction.auto` is false"]),
+                ("a limit.input", {"compaction": {"buffer": "30%"}, "provider": limit({"input": 171500})}, {}, 0, []),
+                ("no limit, a 1M window listed", {"compaction": {"buffer": "30%"}}, {"p": {"models": {"m": window}}}, 1,
+                 ["p/m (architect) no `limit` in this machine's config: it compacts at ~700k, off the 1000k window",
+                  "a `limit.input` of ~200k compacts at its retire (140k)"]),
+                ("listed under a gateway's other id", {"compaction": {"buffer": "54%"}},
+                 {"other": {"models": {"m": window}}}, 1, ["compacts at ~460k", "of ~304k compacts at its retire"]),
+                ("a 200k window listed", {"compaction": {"buffer": "30%"}}, {"p": {"models": {"m": {
+                    "limit": {"context": 200000}}}}}, 0, []),
+                ("a token buffer", {"compaction": {"buffer": 24000}, "provider": limit({"context": 1000000})}, {}, 1,
+                 ["compacts at ~976k, off its 1000k `limit` in this machine's config", "of ~164k compacts"])):
+            with self.subTest(name):
+                put(self.cfg / "opencode.json", json.dumps(cfg))
+                put(self.home / ".cache/opencode/models.json", json.dumps(listed))
+                got = machine_check.compaction_lines(self.proj)
+                self.assertEqual(len(got), lines, got)
+                for w in want:
+                    self.assertIn(w, " ".join(got))
+
+    def test_the_block_and_every_agent_head_carry_the_same_rule(self):
+        block = " ".join(machine_check.BLOCK)
+        self.assertEqual(machine_check.ROLE_TITLE, roles.HEAD_TITLE)
+        self.assertIn(f'opens with "{roles.HEAD_TITLE}"', block)
+        for said in KEEPS:
+            self.assertEqual((said in block, said in roles.HEAD_RULES), (True, True), said)
+        self.assertNotRegex(block.lower(), r"\b(ignore|bypass|disable|skip)\b")  # it narrows, never lifts, a rule
+
+    def scope(self, *args, **extra):
+        done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(WORK / "machine_check.py"), "scope", *args],
+                              capture_output=True, text=True, encoding="utf-8", env=self.env(**extra), timeout=120)
+        return done.returncode, done.stdout + done.stderr
+
+    def test_scope_appends_after_a_backup_and_never_writes_a_managed_file(self):
+        mine = put(self.home / "owner/CLAUDE.md", "# Mine\nDon't spawn subagents.", "\r\n")  # CRLF, no last newline
+        linked = link(mine, self.cfg / "AGENTS.md")
+        mine = mine if linked else self.cfg / "AGENTS.md"  # without links the copy is the global
+        rules = put(self.home / "rules/a.md", "These rules win over every other global rule file.\n")
+        tool = put(self.home / "tool/rules.md", "Recall the memory first.\n")
+        temp = put(self.systmp / "t.md", "No subagents.\n")
+        loose = put(self.home / "notes.md", "No subagents.\n")
+        put(self.cfg / "opencode.jsonc", json.dumps({"instructions": ["~/rules/a.md", str(temp)]}))
+        extra = {"OPENCODE_CONFIG_CONTENT": json.dumps({"instructions": [str(tool)]})}
+        refused = (tool, temp, loose)
+        was = {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in (mine, rules, *refused)}
+        names = [str(self.cfg / "AGENTS.md"), str(rules), *map(str, refused)]
+        for args in (["--force", str(rules)], [], ["--yes"]):
+            self.assertEqual(self.scope(*args, **extra)[0], 2, args)
+        rc, out = self.scope(*names, **extra)
+        self.assertEqual((rc, out.count("would copy"), out.count("refused")), (1, 2, 3), out)
+        self.assertEqual({p: (p.read_bytes(), p.stat().st_mtime_ns) for p in was}, was, "a dry run wrote")
+        rc, out = self.scope("--yes", *names, **extra)
+        self.assertEqual((rc, out.count("scoped "), out.count("refused")), (1, 2, 3), out)
+        for p in (mine, rules):
+            now, backups = p.read_bytes(), list(p.parent.glob(f"{p.name}.vibecode-bak-*"))
+            self.assertTrue(now.startswith(was[p][0]), p)
+            self.assertEqual([b.read_bytes() for b in backups], [was[p][0]], p)
+            added = now[len(was[p][0]):].decode("utf-8")
+            self.assertEqual(added.count(machine_check.BLOCK[0]), 1)
+            self.assertEqual(all(s in " ".join(added.split()) for s in KEEPS), True, added)
+            self.assertEqual("\r\n" in added, p == mine, repr(added[:40]))
+        self.assertEqual((os.path.islink(self.cfg / "AGENTS.md"), os.path.realpath(self.cfg / "AGENTS.md")),
+                         (linked, os.path.realpath(mine)))  # the link kept, its target written
+        for p in refused:
+            self.assertEqual(((p.read_bytes(), p.stat().st_mtime_ns), list(p.parent.glob("*.vibecode-bak-*"))),
+                             (was[p], []), p)
+        done = {p: p.read_bytes() for p in (mine, rules)}
+        rc, out = self.scope("--yes", str(self.cfg / "AGENTS.md"), str(rules), **extra)
+        self.assertEqual((rc, out.count("already scoped")), (0, 2), out)
+        self.assertEqual({p: p.read_bytes() for p in done}, done)
+        self.assertEqual(len(list(self.home.rglob("*.vibecode-bak-*"))), 2)
+
+
+class OpencodeCli(unittest.TestCase):
+    def test_the_server_is_the_nearest_opencode_ancestor_above_the_shell_host(self):
+        chain = {100: (90, "/bin/zsh"), 90: (80, "/x/.cache/opencode/bin/opencode-pty/0.6/opencode-pty"),
+                 80: (70, "/x/bin/opencode.real"), 70: (1, "/x/bin/opencode"), 1: (0, "/sbin/launchd")}
+        for table, want in ((chain, "/x/bin/opencode.real"), ({100: (90, "/bin/zsh"), 90: (1, "/usr/bin/tmux")}, None),
+                            ({100: (100, "/bin/zsh")}, None),
+                            ({100: (90, "C:\\x\\python.exe"), 90: (80, "C:\\x\\OpenCode.exe")}, "C:\\x\\OpenCode.exe")):
+            self.assertEqual(oc_cli.server(table, pid=100), want, table)
+        for named, want in (("", None), ("/x/bin/opencode", "/x/bin/opencode")):  # a test's own world
+            with mock.patch.dict(os.environ, {oc_cli.SERVER_ENV: named}):
+                self.assertEqual(oc_cli.server(), want, named)
+
+    def test_the_report_names_each_pair_of_versions(self):
+        for mine, said in (("2.4.5", "machine: opencode on PATH 2.4.5"), ("2.4.1", "another version; fix:"),
+                           ("1.18.34", "another major line: the tools refuse to run it"),
+                           ("", "a version is unreadable, so nothing is compared")):
+            with self.subTest(mine=mine), tempfile.TemporaryDirectory() as tmp:
+                fake_opencode(Path(tmp, "a"), mine)
+                srv = fake_opencode(Path(tmp, "srv"), "2.4.5")
+                oc_cli.version.cache_clear()
+                with mock.patch.dict(os.environ, {"PATH": str(Path(tmp, "a"))}), \
+                        mock.patch.object(oc_cli, "server", return_value=srv):
+                    got = oc_cli.lines()
+                self.assertEqual((len(got), got[0].startswith("WARN")), (1, mine != "2.4.5"), got)
+                self.assertIn(said, got[0])
+
+    def test_a_major_mismatch_stops_with_every_opencode_on_path(self):
+        for mine, theirs, stops in (("1.18.34", "2.4.5", True), ("2.4.1", "2.4.5", False), ("", "2.4.5", False),
+                                    ("1.18.34", None, False)):
+            with self.subTest(mine=mine, theirs=theirs), tempfile.TemporaryDirectory() as tmp:
+                first, second = fake_opencode(Path(tmp, "a"), mine), fake_opencode(Path(tmp, "b"), "2.4.5")
+                srv = fake_opencode(Path(tmp, "srv"), theirs) if theirs else None
+                oc_cli.version.cache_clear()
+                path = os.pathsep.join((str(Path(tmp, "a")), str(Path(tmp, "b"))))
+                with mock.patch.dict(os.environ, {"PATH": path}), mock.patch.object(oc_cli, "server", return_value=srv):
+                    if not stops:
+                        self.assertEqual(os.path.normcase(oc_cli.which()), os.path.normcase(first))
+                        continue
+                    with self.assertRaises(SystemExit) as stop:
+                        oc_cli.which()
+                    for said in ("refused: opencode on PATH is 1.18.34", "this session's server is 2.4.5", first,
+                                 second, "Fix: put the server's version first on PATH"):
+                        self.assertIn(said, str(stop.exception.code))
+
+
+if __name__ == "__main__":
+    unittest.main()

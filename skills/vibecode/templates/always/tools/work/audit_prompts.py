@@ -4,8 +4,9 @@ import re
 
 # Thresholds (value, seed), as coord-audit.py's LIMITS. seed = the kit's guess: tune each in place on your digests.
 LIMITS = {
-    "prompt_words": (300, True),    # a spawn prompt past this is a brief pasted in
-    "prompt_over": (0.25, True),    # share of spawn prompts over prompt_words
+    "prompt_words": (300, True),    # a spawn prompt past this is counted, never a trip: its length is the owner's call
+    "prompt_over": (0.25, True),    # the share of spawn prompts over prompt_words, shown beside it (a cap once tripped
+                                    # here overrode an owner who wanted full context)
     "prompt_how": (0.10, True),     # share with a code fence (the brief holds the how; a file:line is an input path)
     "brief_line": (0, False),       # any role's brief with no `Brief:` closing line (docs/PROMPTS.md, the brief)
     "owner_numbers": (0, True),     # any text to the owner naming a number or slug with no quoted screen words
@@ -43,12 +44,11 @@ def check_prompts(prompts):
     how = [p for p in prompts if HOW.search(p["text"])]
     n = max(len(prompts), 1)
     ws = sorted(words(p["text"]) for p in prompts) or [0]
-    out = [finding(f"spawn prompts over {lw} words", round(len(over) / n, 2), LIMITS["prompt_over"],
-                   len(over) / n > LIMITS["prompt_over"][0],
+    out = [finding(f"spawn prompts over {lw} words", round(len(over) / n, 2), LIMITS["prompt_over"], False,
                    f"{len(over)}/{len(prompts)}; median {ws[len(ws) // 2]}, max {ws[-1]}; "
                    + ", ".join(f"{p.get('tag') or p['id']} {words(p['text'])}" for p in
                                sorted(over, key=lambda p: -words(p["text"]))[:3]),
-                   "a prompt linter in the spawn path: word cap, the brief holds the how")]
+                   "none: a report, never a trip; a long prompt with the how in it is the code-fence check's")]
     out.append(finding("spawn prompts with a code fence", round(len(how) / n, 2),
                        LIMITS["prompt_how"], len(how) / n > LIMITS["prompt_how"][0],
                        f"{len(how)}/{len(prompts)}: " + ", ".join(p.get("tag") or p["id"] for p in how[:5]),
