@@ -60,7 +60,7 @@ _args = _ap.parse_args()
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # `python3 -I` leaves it off
 import lessons  # noqa: E402
 import merge_gate  # noqa: E402
-from cause import (TEST_FILE, handover_rows, report_cause, reports, row_none, spec_at, tests_gone,  # noqa: E402
+from cause import (TEST_FILE, handover_rows, report_cause, reports, row_cause, row_none, spec_at, tests_gone,  # noqa: E402
                    try_refusal, untested)
 from merge_text import (BACKLOG_ROW, DNEW, SETTLED, archived, backlog_after, number_folder, numbered,  # noqa: E402
                         renumber, report_part, shelved, still_built, take_row, token_numbers, unrowed, with_built)
@@ -133,9 +133,13 @@ for i in ids:
                      "line on top, or --no-row; nothing merged")
         print(f"NO ROW: {i} merges with no HANDOVER row ({why_none})")
     # Its cause: `gate.py ship` writes it to docs/MERGES.md, so a batch with none never merges.
-    if not spec_at(i, head, git) and not report_cause(i, common):
+    if spec_at(i, head, git) or report_cause(i, common):
+        pass
+    elif rows and (got := row_cause(i, lambda rel: shown(rel, "HEAD") + shown(rel, head))):  # ship: the HANDOVER row
+        print(f"CAUSE: {i} has no spec: {got[0][len(i) + 4:-1]}")
+    else:
         sys.exit(f'NO CAUSE for {i}: no docs/specs/{i}.md on {branch}, no "From:" line naming a `ref` in its reports '
-                 f"or .work/{i}/brief.md, no brief; nothing merged")
+                 f"or .work/{i}/brief.md, no brief, no BACKLOG row with a HANDOVER row; nothing merged")
     if why := try_refusal(texts[0]):  # a Try the owner cannot run as written
         sys.exit(f"{why}, in {found[0]}; nothing merged")
     said.append(texts[0])
@@ -186,7 +190,8 @@ else:
 if lost := unrowed(dec_left, {f: shown(f, head) for f in changed(f"HEAD...{head}")}
                    | {"its report": "\n".join(sections + built_rows)}):
     sys.exit(f"NO DECISION ROW for {lost[0]} ({lost[1]}): a token is numbered by its row `| {lost[0]} | ... |` in "
-             f"{DEC} as this merge leaves it (a merged parent's token: cite its number); nothing merged")
+             f"{DEC} as this merge leaves it (a merged parent's token: cite its number; this branch's token is "
+             f"`DNEW-{branch}`, its second `DNEW-{branch}-2`); nothing merged")
 
 if not RESUMED:
     r = git("merge", "--no-ff", "--no-commit", "-m", f"Merge {branch}{UNGATED}", head, check=False)  # MERGE_MSG keeps the why

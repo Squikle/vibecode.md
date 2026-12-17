@@ -123,12 +123,21 @@ def handover_rows(rep: str, i: str) -> tuple[list[str], list[str]]:
     return rows, lines
 
 
+def row_cause(batch: str, text_of) -> list[str]:
+    """`` `<batch>` (its BACKLOG row) `` or `` (its HANDOVER row) `` when `text_of(rel)` holds a row of `batch`: a row
+    with no spec is its own cause (a merge drops the BACKLOG row and writes the HANDOVER one); [] when neither."""
+    row = re.compile(r"(?m)^\| (?:\d+ \| )?`" + re.escape(batch) + "` \\|")
+    return next(([f"`{batch}` (its {rel[5:-3]} row)"] for rel in ("docs/BACKLOG.md", "docs/HANDOVER.md")
+                 if row.search(text_of(rel))), [])
+
+
 def cause_in(batch: str, tree: Path, main: Path) -> str:
-    """The default `--from` text of `batch` (one id, or ids apart by commas): its spec in `tree`, then `report_cause`;
-    "" when there is none."""
+    """The default `--from` text of `batch` (one id, or ids apart by commas): its spec in `tree`, then `report_cause`,
+    then its row in `tree` (`row_cause`); "" when there is none."""
     refs = []
     for i in ids_of(batch):
-        refs += default_cause(i, lambda rel: (Path(tree) / rel).is_file(), "") + report_cause(i, main)
+        own = default_cause(i, lambda rel: (Path(tree) / rel).is_file(), "") + report_cause(i, main)
+        refs += own or row_cause(i, lambda rel: read(Path(tree) / rel) if (Path(tree) / rel).is_file() else "")
     return "; ".join(dict.fromkeys(refs))
 
 
