@@ -420,26 +420,12 @@ function moved(seg, dirs, stack) {  // the folders after `seg`, each read agains
   return [...dirs, String(to.v)]
 }
 
-// `git merge`'s long options whose value may be the next word (a typed prefix of 3 or more counts, as git reads it)
-const MERGE_LONG_VALUE = ["--message", "--strategy", "--strategy-option", "--file", "--into-name", "--cleanup"]
-
-function mergeRevs(args) {  // the commits a `git merge` names, as typed: its positionals, the options' values skipped
-  const s = shape("merge", args.map((a, k) => {
-    const prev = args[k - 1] ?? ""
-    const valued = prev.startsWith("--") && !prev.includes("=") && prev.length >= 5 &&
-      MERGE_LONG_VALUE.some((n) => n.startsWith(prev))
-    return valued ? "--value=" : a  // a long option's separate value: not a positional
-  }))
-  return s.pos
-}
-
 export function commits(command) {
   // each `git commit` in `command`: {dirs, all: `-a`/`--all`/`--pathspec-from-file`, paths: its pathspec as typed};
   // `dirs`: the folders it runs in, each read against the one before (a literal `cd`, `Set-Location` or `pushd`
   // before it in the call, then its `-C`), null when one of them cannot be read. The list's `adds`: each
   // `git add <pathspec>`'s {dirs, paths}, null when another call may stage anything; `merges`: each `git merge`'s
-  // or `pull`'s {dirs, ok: `--ff-only`, `--abort`, `--quit` or `--continue`, revs: a `merge`'s commits as typed}.
-  // A path keeps its `\` (`a\B.md`).
+  // or `pull`'s {dirs, ok: `--ff-only`, `--abort`, `--quit` or `--continue`}. A path keeps its `\` (`a\B.md`).
   const out = []
   const merges = []
   const others = []
@@ -469,9 +455,7 @@ export function commits(command) {
     }
     if (sub === "merge" || sub === "pull") {
       const s = shape("merge", raw.slice(i + 1))
-      const stop = ["--abort", "--quit", "--continue"].some((n) => has(s, n, 6))
-      merges.push({ dirs, ok: stop || has(s, "--ff-only", 6),
-        revs: sub === "merge" && !stop ? mergeRevs(lit.slice(i + 1)) : [] })
+      merges.push({ dirs, ok: ["--ff-only", "--abort", "--quit", "--continue"].some((n) => has(s, n, 6)) })
     }
     if (sub !== "commit") { adds = null; return }
     const args = []

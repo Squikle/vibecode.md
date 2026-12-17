@@ -192,25 +192,9 @@ class GitGuard(unittest.TestCase):
             (f'cd "{lane}"; git merge main', P, P, P),
             # a hand merge into main skips integrate.py's checks: `build` and `builder` fast-forward only
             ("git merge lane", R, R, P), ('git merge --no-ff lane -m "Merge lane"', R, R, P), ("git pull", R, R, P),
-            ("git merge --ff lane", R, R, P), ("git merge --abort", P, P, P), ("git pull --ff-only", P, P, P),
-            # a fast-forward brings only a head whose own gate passed (`.work/ci/<sha8>.json`; kit-trial-fixes-3 m5)
-            ("git merge --ff-only lane", R, R, P), ("git merge --ff-only nosuch", R, R, P),
-            ('git merge --ff-only -m "x y" --strategy ours lane', R, R, P),
+            ("git merge --ff lane", R, R, P), ("git merge --ff-only lane", P, P, P), ("git merge --abort", P, P, P),
+            ("git pull --ff-only", P, P, P),
         ]
-        sha = git("rev-parse", "lane").stdout.decode().strip()
-        ci = repo / ".work" / "ci"
-        ci.mkdir(parents=True)
-        for result, want in (({"verdict": "GREEN", "mode": "auto"}, "pass"), ({"verdict": "KNOWN-RED", "mode": "all"}, "pass"),
-                             ({"verdict": "RED", "mode": "auto"}, "is RED"), ({"verdict": "GREEN", "mode": "only"}, "--only"),
-                             ({"verdict": "GREEN", "mode": "auto", "sha": "0" * 40}, "names 00000000")):
-            (ci / f"{sha[:8]}.json").write_text(json.dumps({"sha": sha, **result}), encoding="utf-8")
-            for command in ("git merge --ff-only lane", f'cd "{lane}"; cd "{repo}"; git merge --ff-only --strat=ours lane'):
-                with self.subTest(result=result, command=command):
-                    said = self.hook([("shell", a, command) for a in whom], repo)
-                    self.assertEqual(said[2], "pass")
-                    for got in said[:2]:
-                        self.assertTrue(got == "pass" if want == "pass" else want in got, got)
-        (ci / f"{sha[:8]}.json").unlink()
         staged = [("git commit -m x", R, R, R), ("git commit --message docs/x.md", R, R, R),
                   ('git add docs/MERGES.md; git commit -m "Merge log: b1."', R, R, R)]
         for state, cases in (("nothing staged", on_main), ("src/b.js staged", staged)):
