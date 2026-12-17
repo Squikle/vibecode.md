@@ -185,6 +185,7 @@ not yet autosaved (~2 s); the build saves the active note first. The JSON line's
 
 ```
 python3 -I -X utf8 tools/vault/vault_app.py check      # what it sees: open (exit 1) or closed (exit 0), the CLI
+                                                       # --vault <dir>: default <main tree>/.work/vault, from a worktree too
 ```
 
 ## Batch properties
