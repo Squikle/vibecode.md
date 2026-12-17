@@ -49,6 +49,14 @@ CASES = [  # (session, tool, status, path under the temp folder, the tokens it b
 ]
 
 
+def unlink(link):
+    """A folder link: a symlink goes with `unlink`, a junction or a folder symlink elsewhere with `rmdir`."""
+    try:
+        os.unlink(link)
+    except OSError:
+        os.rmdir(link)
+
+
 def git(cwd, *args):
     subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=cwd, check=True, capture_output=True)
 
@@ -59,12 +67,12 @@ class NestedRules(unittest.TestCase):
         real = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, real, True)
         tmp = real.with_name(real.name + "-via")  # a linked folder, as macOS's /var is /private/var: git
-        if os.name == "nt":                       # writes the real path, a session may name the linked one
+        try:                                       # writes the real path, a session may name the linked one
+            tmp.symlink_to(real, target_is_directory=True)
+        except OSError:  # no right to make a symlink: a junction
             import _winapi
             _winapi.CreateJunction(str(real), str(tmp))
-        else:
-            tmp.symlink_to(real, target_is_directory=True)
-        self.addCleanup(os.rmdir if os.name == "nt" else os.unlink, tmp)
+        self.addCleanup(unlink, tmp)
         for repo in ("main", "other"):
             (tmp / repo).mkdir()
             git(tmp / repo, "init", "-q", "-b", "main")

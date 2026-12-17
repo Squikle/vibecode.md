@@ -14,7 +14,7 @@ export const TOOLS = new Set(["read", "list", "glob"])
 const RULES = "AGENTS.md"
 
 // A path with its nearest existing folder's links resolved: git writes a worktree's real path, a session may name a
-// linked one (macOS's /var is /private/var; a junction on Windows).
+// linked one (macOS's /var is /private/var; a junction).
 const real = (p) => {
   for (let d = resolve(p), rest = ""; ; rest = join(basename(d), rest), d = dirname(d)) {
     try {
