@@ -250,6 +250,12 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### Changed or broken
 
+- **A move of `main` under a gated head is `OWED AT MERGE`, not a lane's regate** (kit-sync-next5, regate-once):
+  ready-check's `regate` says `OWED AT MERGE` (a pass, counted in its last line) where it said `TODO ... merge main
+  and regate`; the merge's one gate covers it (the reviewer's after `git merge main`, or `gate.py run <merge>`).
+  `ready-check --ready` is gone (exit 2): `flow.py ready` no longer refuses READY on a regate TODO. Lanes regating each
+  move of `main` raised the source project's UI gates per merge from 3.78 to 6.75. `reviewer-brief.md` says so;
+  the lane reads it on ready-check's regate line (`none for the lane: READY on this gate`).
 - **The rules agree on a pass's gate and on commits to `main`** (kit-rule-contradictions, kit trial 2026-12-17): a
   product lead skipped the architect's gate and the plan review as "a small task", and a solo builder left its ROADMAP
   commit on `main` ungated. `AGENTS.md`: "**never for a small task** (a pass is not one)"; solo: builders commit
