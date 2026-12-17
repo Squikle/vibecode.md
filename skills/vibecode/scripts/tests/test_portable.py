@@ -65,6 +65,8 @@ ALLOWED = {
     # script; +1: the same for the verb `hosts`
     "T/always/tools/ci/gate_base.py": 1,  # the base check runs ci.json's `setup` in the base's tree with shell=True,
     # as the gate's own setup does
+    "T/always/tools/ci/gate_cancel.py": 2,  # `gate.py cancel` kills the gate's tree per OS: `taskkill /T` on Windows,
+    # `ps` and SIGKILL elsewhere
     "T/always/tools/ci/gate_core.py": 10,
     "T/always/tools/ci/gate_ship.py": 1,
     "T/always/tools/ci/gate_slots.py": 1,  # the precheck runs ci.json's `precheck` string with shell=True, as `cmd`
