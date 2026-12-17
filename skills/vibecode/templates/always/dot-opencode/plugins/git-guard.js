@@ -14,7 +14,7 @@ import { execFileSync } from "node:child_process"
 import { readFileSync } from "node:fs"
 import { dirname, isAbsolute, join, posix, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import { commits, deleteRefusal, refusal } from "../../tools/work/git_argv.mjs"
+import { commits, deleteRefusal, hooksOff, refusal } from "../../tools/work/git_argv.mjs"
 import { install, PERMIT } from "../../tools/work/main_hook.mjs"
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url))
@@ -176,13 +176,13 @@ export default {
         }
         if (gone) throw new Error(gone)
       }
-      // main_hook.mjs's permit, and git config by environment (a `core.hooksPath` that skips that hook), with or
-      // without a git call in the same line
+      // main_hook.mjs's permit, and git config moved by the environment (a `core.hooksPath` that skips the hooks:
+      // round 8 review, `GIT_CONFIG_GLOBAL` or a moved `HOME`), with or without a git call in the same line
       const bound = g || (roles.coordinator && e.sessionID && e.sessionID === coordinatorId())
       if (bound && new RegExp(PERMIT, "i").test(command))
-        throw new Error(`main-guard: ${PERMIT} is set by integrate.py and gate.py ship in their own process, never by a shell call`)
-      if (bound && /GIT_CONFIG_(COUNT|PARAMETERS)/i.test(command))
-        throw new Error("git-guard: git config set by the environment (`GIT_CONFIG_*`) can point the hooks away")
+        throw new Error(`main-guard: ${PERMIT} is set by integrate.py and gate.py ship in their own process, or by ` +
+          "the owner, never by an agent's shell call")
+      if (bound && hooksOff(command)) throw new Error(hooksOff(command))
       if (!/git/i.test(command.replace(/[`^\\'"]/g, ""))) return
       if (!g && roles.coordinator && e.sessionID && e.sessionID === coordinatorId()) g = roles.coordinator
       if (g?.main) {

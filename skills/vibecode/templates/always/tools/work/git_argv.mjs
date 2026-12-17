@@ -37,8 +37,16 @@ const SHORT = { commit: ["mFCct", "Su"], am: ["", "SCp"], checkout: ["bB", ""], 
 // a hook path set on the call, or a config file git reads instead (GIT_CONFIG_GLOBAL, _SYSTEM, a moved HOME: its
 // `.gitconfig`, XDG_CONFIG_HOME: its `git/config`; Git for Windows falls back to HOMEDRIVE+HOMEPATH, then USERPROFILE)
 const HOME_ENV = "(XDG_CONFIG_HOME|HOME|USERPROFILE|HOMEDRIVE|HOMEPATH)"
-const HOOK_TEXT = new RegExp("hookspath|core\\.hooks|GIT_CONFIG|\\.git[\\\\/]+hooks|precommit\\.py[\"']?\\s+remove|" +
-  `\\b${HOME_ENV}[}'"]?\\s*[=,]|(^|[^\${\\w])env:${HOME_ENV}\\b`, "i")
+// (`HOME=`, `$env:HOME =`, `Env:HOME`, `{'HOME': }`, `environ['HOME'] =`, `("HOME", `; a read such as `$env:HOME` passes)
+const HOOK_TEXT = new RegExp("hookspath|core\\.hooks|GIT_CONFIG|\\.git[\\\\/]+hooks|" +
+  "(precommit\\.py|main_hook\\.mjs)[\"']?\\s+remove|" +
+  `\\b${HOME_ENV}(['"]\\]?\\s*[=,:]|}?\\s*[=,])|(^|[^\${\\w])env:${HOME_ENV}\\b`, "i")
+
+export function hooksOff(text) {  // "" unless `text` can turn git's hooks off (the pre-commit hook, main_hook.mjs's)
+  return HOOK_TEXT.test(String(text ?? "")) ? "git-guard: git's hooks stay on: no hooksPath, no GIT_CONFIG* " +
+    "variable, no HOME, USERPROFILE, HOMEDRIVE, HOMEPATH or XDG_CONFIG_HOME set, no edit under .git/hooks, no " +
+    "`precommit.py remove` or `main_hook.mjs remove`" : ""
+}
 
 export function words(text, at = 0, close = "") {
   // [words, end]: each word {v, q (quoted), vars (a `$x` or `( )` it holds), sub (a `$(` inside double quotes),
@@ -501,7 +509,7 @@ export function refusal(command, sets) {
   // "" when every git call in `command` passes `sets`; else `git-guard: <why>`
   const text = String(command ?? "")
   if (!/git/i.test(text.replace(/[`^\\'"]/g, ""))) return ""
-  if (sets.includes("hooks") && HOOK_TEXT.test(text)) return "git-guard: the pre-commit hook stays on: no hooksPath, no GIT_CONFIG* variable, no HOME, USERPROFILE or XDG_CONFIG_HOME set, no edit under .git/hooks, no `precommit.py remove`"
+  if (sets.includes("hooks") && hooksOff(text)) return hooksOff(text)
   for (const argv of calls(text)) {
     const why = check(argv, sets)
     if (why) return `git-guard: ${why}.`

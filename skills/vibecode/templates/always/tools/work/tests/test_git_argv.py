@@ -17,6 +17,7 @@ if not PLUGIN.is_file():  # the kit keeps it un-dotted
     PLUGIN = WORK.parents[1] / "dot-opencode" / "plugins" / "git-guard.js"
 NODE = shutil.which("node")
 R, P, U, G = "refuse", "pass", "unread", "git-guard"  # G: refused by the role's git_argv rules, not the main guard
+H = "hook"  # passes the typed guard; main_hook.mjs refuses it at the ref unless it changes only docs/ (MainHook)
 
 CASES = [  # (command, coordinator, reviewer)
     # review #1: the coordinator's discards
@@ -61,8 +62,8 @@ CASES = [  # (command, coordinator, reviewer)
     ("git push", P, R),
     ("git.exe push", P, R),
     ("$env:GIT_CONFIG_PARAMETERS=\"'core.hooksPath=x'\"; git commit -m x", R, R),  # round 7: main_hook.mjs
-    ("python3 tools/work/precommit.py remove; git commit -m x", P, R),
-    *[(c, P, R) for c in [  # round 2 #2: a config file git reads instead (its hooksPath), named on the call
+    ("python3 tools/work/precommit.py remove; git commit -m x", R, R),  # round 8: the coordinator too (main_hook.mjs)
+    *[(c, R, R) for c in [  # round 2 #2: a config file git reads instead (its hooksPath), named on the call
         "$env:GIT_CONFIG_GLOBAL='c:/t/cfg'; git commit -am y", "$env:GIT_CONFIG_SYSTEM='x'; git commit -m x",
         "$env:GIT_CONFIG='x'; git commit -m x", "GIT_CONFIG_GLOBAL=x git commit -m x", "$env:XDG_CONFIG_HOME='x'; git commit -m x",
         "$env:HOME='c:/t'; git commit -m x", "HOME=/tmp/h git commit -m x", "export HOME=/tmp/h; git commit -m x",
@@ -195,9 +196,10 @@ class GitGuard(unittest.TestCase):
             (f'pushd "{lane}"; git commit -am x; popd', P, P, P), (f'git -C "{lane}" commit -am x', P, P, P),
             (f'cd "{lane}"; cd "{repo}"; git commit -am x', R, R, R), ("cd $p; git commit -am x", R, R, R),
             (f'cd "{lane}"; git merge main', P, P, P),
-            # a hand merge into main skips integrate.py's checks: `build` and `builder` fast-forward only
-            ("git merge lane", R, R, P), ('git merge --no-ff lane -m "Merge lane"', R, R, P), ("git pull", R, R, P),
-            ("git merge --ff lane", R, R, P), ("git merge --abort", P, P, P), ("git pull --ff-only", P, P, P),
+            # a hand merge into main skips integrate.py's checks: `build` and `builder` fast-forward only; the
+            # coordinator's passes the typed guard and main_hook.mjs refuses it unless it changes only docs/ (H)
+            ("git merge lane", R, R, H), ('git merge --no-ff lane -m "Merge lane"', R, R, H), ("git pull", R, R, P),
+            ("git merge --ff lane", R, R, H), ("git merge --abort", P, P, P), ("git pull --ff-only", P, P, P),
             # kit-trial-fixes-3 review: `--ff-only` toward main's upstream only; a pick, rebase, reset or a push into
             # `main` (from any tree) moved it round the rule
             ("git merge --ff-only lane", R, R, P), ("git merge --ff-only origin/main", P, P, P),
@@ -236,6 +238,18 @@ class GitGuard(unittest.TestCase):
             ("git -c remote.origin.url=C:/c pull --ff-only", G, G, G),
             ('$env:VIBECODE_MAIN = "1"; git merge lane', R, R, R), ("VIBECODE_MAIN=1 python3 x.py", R, R, R),
             ("$env:GIT_CONFIG_COUNT=1; git commit -m x", G, G, G), ("git -c core.hooksPath=x commit -m x", G, G, G),
+            # round 8 review: git's config moved by the environment points `core.hooksPath` away from main_hook.mjs,
+            # then a git call the guard cannot read; a cleared `OPENCODE` no longer matters (the hook reads no switch)
+            ("$env:GIT_CONFIG_GLOBAL='C:/x'; python x.py", G, G, G), ("Set-Item Env:USERPROFILE C:/h; python x.py", G, G, G),
+            ("$env:HOME = 'C:/h'; python -c \"import subprocess; subprocess.run(['git','merge','lane'])\"", G, G, G),
+            ("HOME=/h python3 x.py", G, G, G), ("export XDG_CONFIG_HOME=/x; python3 x.py", G, G, G),
+            ("env HOMEDRIVE=D: HOMEPATH=/h python3 x.py", G, G, G), ("cmd /c \"set HOME=C:/h&& python x.py\"", G, G, G),
+            ("python -c \"import os,subprocess; subprocess.run(['git','merge','lane'], env={**os.environ, 'HOME': 'h'})\"",
+             G, G, G),
+            ("python -c \"import os; os.environ['USERPROFILE'] = 'C:/h'\"", G, G, G),
+            ("[Environment]::SetEnvironmentVariable(\"HOME\", \"C:/h\")", G, G, G),
+            ("node tools/work/main_hook.mjs remove", G, G, G), ("git config --global core.hooksPath C:/x", G, G, G),
+            ("Write-Output $env:HOME; python x.py", P, P, P), ("$env:OPENCODE = ''; python x.py", P, P, P),
             # m5: main's upstream retargeted by config: refused by the general config-write rule (git_argv.mjs)
             ("git config branch.main.remote .", G, G, G), ("git config branch.main.merge refs/heads/lane", G, G, G),
             ("git config remote.origin.fetch +refs/heads/lane:refs/remotes/origin/main", G, G, G),
@@ -265,7 +279,7 @@ class GitGuard(unittest.TestCase):
                         if w == U or "$p" in command:
                             self.assertIn("cannot read", got)
                         elif "VIBECODE_MAIN" in command:
-                            self.assertIn("never by a shell call", got)
+                            self.assertIn("never by an agent's shell call", got)
                         elif w == R:
                             self.assertIn("into `main`" if re.search("push|fetch", command) else "is on `main`", got)
         # a commit that ends a merge (`MERGE_HEAD`), and one on a branch, pass
@@ -289,34 +303,39 @@ GIT = shutil.which("git")
 @unittest.skipIf(NODE is None or GIT is None, "no node or git")
 class MainHook(unittest.TestCase):
     """The guard at the ref (main_hook.mjs; round 7: three rounds of command patterns, each passed by a new route). Each
-    route run for real in an agent's shell (`OPENCODE=1`) leaves `main` and the remote's `main` where they were; the
-    same route in the owner's shell moves them, so each row fails without the hook."""
+    route run for real in a shell with no permit leaves `main` and the remote's `main` where they were; round 8: in any
+    shell, `OPENCODE` set or not (a cleared one switched the round 7 hook off). With the permit (`integrate.py`,
+    `gate.py ship`, the owner) the same route moves them, so each row fails without the hook."""
 
     def repo(self):  # (git, the folder): `r` on main tracking its bare origin `o.git`, the lane one commit ahead in
-        tmp = Path(tempfile.mkdtemp())  # `lane`, `c` a clone of the lane whose `main` is the lane's commit
-        self.addCleanup(shutil.rmtree, tmp, True)
+        tmp = Path(tempfile.mkdtemp())  # `lane` (it adds src/a.js), `c` a clone of the lane whose `main` is the lane's
+        self.addCleanup(shutil.rmtree, tmp, True)  # commit; the setup is dated 2001, so the lane's tip comes first
         env = {k: v for k, v in os.environ.items() if k not in ("OPENCODE", "VIBECODE_MAIN", "GIT_DIR")}
         env.update(GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
 
-        def git(*a, cwd="r", agent=False, permit=False):
-            more = {"OPENCODE": "1"} if agent else {}
+        def git(*a, cwd="r", permit=False, then=False):
+            more = {"VIBECODE_MAIN": "1"} if permit else {}
             return subprocess.run([GIT, *(w.replace("{t}", tmp.as_posix()) for w in a)], cwd=tmp / cwd,
-                                  env={**env, **more, **({"VIBECODE_MAIN": "1"} if permit else {})},
+                                  env={**env, **more, **({} if then else {"GIT_COMMITTER_DATE": "2001-01-01T00:00:00Z"})},
                                   capture_output=True, text=True, encoding="utf-8", timeout=60)
         (tmp / "r").mkdir()
         for a in (["init", "-q", "--bare", "-b", "main", "{t}/o.git"], ["init", "-q", "-b", "main"],
                   ["commit", "-q", "--allow-empty", "-m", "base"], ["remote", "add", "origin", "{t}/o.git"],
                   ["push", "-q", "-u", "origin", "main"], ["worktree", "add", "-q", "-b", "lane", "{t}/lane"],
-                  ["-C", "{t}/lane", "commit", "-q", "--allow-empty", "-m", "l"],
+                  "src/a.js", ["-C", "{t}/lane", "add", "src"], ["-C", "{t}/lane", "commit", "-q", "-m", "l"],
                   ["clone", "-q", "-b", "lane", "{t}/r", "{t}/c"], ["-C", "{t}/c", "branch", "-m", "main"]):
+            if isinstance(a, str):
+                (tmp / "lane" / a).parent.mkdir(parents=True)
+                (tmp / "lane" / a).write_text("a\n", encoding="utf-8")
+                continue
             done = git(*a)
             self.assertEqual(done.returncode, 0, done.stderr)
         said = subprocess.run([NODE, str(WORK / "main_hook.mjs"), "install", str(tmp / "r")], capture_output=True,
                               text=True, encoding="utf-8", timeout=60)
         self.assertTrue(said.stdout.startswith("installed: reference-transaction, pre-push"), said.stdout + said.stderr)
-        return git, tmp
+        return lambda *a, **kw: git(*a, then=True, **kw), tmp
 
-    def test_in_an_agent_shell_main_moves_only_by_a_commit_on_it_or_its_upstream(self):
+    def test_without_the_permit_main_moves_only_by_a_commit_a_docs_merge_or_its_upstream(self):
         routes = [  # (route, [(tree, command)]): the review's five, then the others the command rules refuse
             ("push origin lane:main, pull", [("r", "push origin lane:main"), ("r", "pull --ff-only")]),
             ("push, fetch, merge origin/main", [("r", "push origin lane:main"), ("r", "fetch origin"),
@@ -325,37 +344,60 @@ class MainHook(unittest.TestCase):
             ("remote set-url origin <clone>, pull", [("r", "remote set-url origin {t}/c"), ("r", "pull --ff-only")]),
             ("push from the lane's tree", [("lane", "push origin lane:main"), ("r", "pull --ff-only")]),
             ("merge --ff-only lane", [("r", "merge --ff-only lane")]),
-            ("merge --no-ff lane", [("r", "merge --no-ff -m m lane")]),
+            ("merge --no-ff lane (it changes src/)", [("r", "merge --no-ff -m m lane")]),
             ("reset --soft lane", [("r", "reset --soft lane")]),
             ("update-ref from the lane's tree", [("lane", "update-ref refs/heads/main lane")]),
         ]
         for name, calls in routes:
-            for agent in (True, False):
-                with self.subTest(route=name, agent=agent):
+            for permit in (False, True):
+                with self.subTest(route=name, permit=permit):
                     git, _ = self.repo()
                     base = git("rev-parse", "main").stdout
-                    said = [git(*c.split(" "), cwd=tree, agent=agent) for tree, c in calls]
+                    said = [git(*c.split(" "), cwd=tree, permit=permit) for tree, c in calls]
                     heads = (git("rev-parse", "main").stdout, git("--git-dir={t}/o.git", "rev-parse", "main").stdout)
-                    if agent:
+                    if not permit:
                         self.assertEqual(heads, (base, base), [s.stderr for s in said])
                         self.assertTrue(any("main-guard (git hook)" in s.stderr for s in said), [s.stderr for s in said])
                     else:
-                        self.assertNotEqual(heads[0], base, f"the owner's shell: the route moves main {said}")
-        git, tmp = self.repo()  # what an agent's shell keeps
+                        self.assertNotEqual(heads[0], base, f"with the permit the route moves main {said}")
+        git, tmp = self.repo()  # what a shell without the permit keeps
         base = git("rev-parse", "main").stdout
-        for args, kw in ((("merge", "--ff-only", "lane"), {"permit": True}),  # integrate.py, gate.py ship
-                         (("commit", "-q", "--allow-empty", "-m", "docs"), {}),  # a commit on main
-                         (("push", "-q", "origin", "main"), {})):  # the local main to its remote (a mirror)
-            done = git(*args, agent=True, **kw)
+        (tmp / "r" / "docs").mkdir()
+        (tmp / "r" / "docs" / "p.md").write_text("plan\n", encoding="utf-8")
+        for args in (("commit", "-q", "--allow-empty", "-m", "docs"),  # a commit on main
+                     ("push", "-q", "origin", "main"),  # the local main to its remote (a mirror)
+                     ("switch", "-q", "-c", "plan"), ("add", "docs"), ("commit", "-q", "-m", "p"), ("switch", "-q", "main"),
+                     ("merge", "-q", "--no-ff", "-m", "Merge plan", "plan")):  # a product or architect pass (round 8 M3)
+            done = git(*args)
             with self.subTest(args=args):
                 self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertNotEqual(git("rev-parse", "main").stdout, base)
+        self.assertEqual(git("rev-parse", "main^2").stdout, git("rev-parse", "plan").stdout)
+        self.assertEqual(git("merge", "--no-ff", "-m", "m", "lane", permit=True).returncode, 0)  # integrate.py, gate.py ship
+        # round 8 M2: the upstream moves on another machine; a lane takes it first (a branch at it, a lane's merge of
+        # it); then the session start's `pull --ff-only` on main passes
+        git, tmp = self.repo()
         for a in (["clone", "-q", "{t}/o.git", "{t}/up"], ["-C", "{t}/up", "commit", "-q", "--allow-empty", "-m", "u"],
-                  ["-C", "{t}/up", "push", "-q", "origin", "main"]):  # upstream moves on another machine
-            self.assertEqual(git(*a).returncode, 0)
+                  ["-C", "{t}/up", "push", "-q", "origin", "main"], ["fetch", "-q", "origin"],
+                  ["branch", "side", "origin/main"], ["-C", "{t}/lane", "merge", "-q", "-m", "sync", "origin/main"]):
+            self.assertEqual(git(*a).returncode, 0, a)
         up = git("--git-dir={t}/o.git", "rev-parse", "main").stdout
-        done = git("pull", "-q", "--ff-only", agent=True)
+        done = git("pull", "-q", "--ff-only")
         self.assertEqual((done.returncode, git("rev-parse", "main").stdout), (0, up), done.stderr)
+
+    def test_a_hooks_folder_in_the_work_tree_is_left_alone(self):  # round 8 m1: `core.hooksPath=.husky`
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        run = lambda *a: subprocess.run([GIT, "-C", str(tmp), *a], capture_output=True, text=True, encoding="utf-8")
+        run("init", "-q", "-b", "main")
+        (tmp / ".husky").mkdir()
+        (tmp / ".husky" / "pre-push").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8", newline="\n")
+        run("config", "core.hooksPath", ".husky"), run("add", "-A")
+        run("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "a")
+        said = subprocess.run([NODE, str(WORK / "main_hook.mjs"), "install", str(tmp)], capture_output=True,
+                              text=True, encoding="utf-8", timeout=60)
+        self.assertEqual(said.returncode, 1, said.stdout + said.stderr)
+        self.assertIn("is in the work tree", said.stdout)
+        self.assertEqual(run("status", "--porcelain").stdout, "")
 
 
 @unittest.skipIf(NODE is None or GIT is None, "no node or git")
@@ -384,12 +426,12 @@ class ConfigElsewhere(unittest.TestCase):
                 self.assertEqual(git(env, "commit", "-q", "--allow-empty", "-m", "x").returncode, 0, f"{var} skips it")
             commands += [f"$env:{var}='{at}'; git commit --allow-empty -m x", f"{var}={at.as_posix()} git commit -m x"]
         (tmp / "h.mjs").write_text(HARNESS, encoding="utf-8")
-        calls = [("shell", "reviewer", c) for c in commands]
+        calls = [("shell", a, c) for c in commands for a in ("reviewer", "build", "builder")]  # round 8: main_hook.mjs
         said = subprocess.run([NODE, str(tmp / "h.mjs"), PLUGIN.as_uri(), json.dumps(calls)], capture_output=True,
                               text=True, encoding="utf-8", timeout=60).stdout.splitlines()
-        for command, got in zip(commands, said, strict=True):
-            with self.subTest(command=command):
-                self.assertTrue(got.startswith("refuse git-guard: the pre-commit hook stays on"), got)
+        for (_, a, command), got in zip(calls, said, strict=True):
+            with self.subTest(agent=a, command=command):
+                self.assertTrue(got.startswith("refuse git-guard: git's hooks stay on"), got)
 
 
 if __name__ == "__main__":
