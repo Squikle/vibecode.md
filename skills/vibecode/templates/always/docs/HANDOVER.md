@@ -44,7 +44,7 @@
 ## 4. Running and testing
 
 <!-- if:!existing -->The `bootstrap` batch fills this section with exact commands.
-<!-- endif --><!-- if:existing -->The first batch fills this section with the commands the project already runs; the gate's are in `tools/ci/ci.json`.
+<!-- endif --><!-- if:existing -->The product lead's first session fills this section with the commands the project already runs (the app's run command, each test command, each tried once); the gate's are in `tools/ci/ci.json`.
 <!-- endif -->
 
 | What | Command |

@@ -18,13 +18,17 @@ def seen(p):
     """unit's cmd and junit, row 1, and where the docs say `bootstrap` or the project's own commands."""
     ci = json.loads((p / "tools/ci/ci.json").read_text(encoding="utf-8"))
     unit = {x["name"]: x for x in ci["parts"]}["unit"]
-    backlog, planning, roadmap, handover = ((p / "docs" / f).read_text(encoding="utf-8") for f in
-                                            ("BACKLOG.md", "PLANNING.md", "ROADMAP.md", "HANDOVER.md"))
+    backlog, planning, roadmap, handover, arch, vision = (
+        (p / "docs" / f).read_text(encoding="utf-8") for f in
+        ("BACKLOG.md", "PLANNING.md", "ROADMAP.md", "HANDOVER.md", "ARCHITECTURE.md", "VISION.md"))
     return (unit["cmd"], unit["junit"], [r for r in ("`bootstrap`", "`gate`") if f"| 1 | {r}" in backlog],
             "**Batch 1 is always `bootstrap`:**" in planning, "`bootstrap` [#1]" in roadmap,
-            "the commands the project already runs" in handover,
+            # kit-trial-fixes-2 4.2: the first session maps the code here, fills HANDOVER 4 and asks only what is open
+            all(("The product lead's first session fills this section" in handover,
+                 "maps the code already here" in planning, "ask only what they leave open" in planning,
+                 "Nothing else exists yet" not in planning, "from the code already here" in arch)),
             "\n\n| What | Command |" in handover and "\n\n<!-- How to write this file" in roadmap,
-            "{{" in backlog + planning)
+            "{{" in backlog + planning + roadmap + vision + arch)
 
 
 class ExistingGate(unittest.TestCase):
@@ -61,6 +65,7 @@ class ExistingGate(unittest.TestCase):
                 rc, out = run(DEPLOY, tmp / "p", tmp / "a.json")
                 self.assertEqual(rc, 0, out)
                 self.assertEqual(seen(tmp / "p")[2], ["`gate`" if existing else "`bootstrap`"])
+                self.assertFalse(seen(tmp / "p")[-1], "a {{...}} left: these answers name no DATE")
 
     def test_two_upgrades_leave_the_gate_commands_as_answered(self):
         """The record keeps the raw answers: an escaped one would be escaped again at each upgrade."""
