@@ -39,6 +39,21 @@ class SourceProjectStories(unittest.TestCase):
                 self.assertIn(rel, out)
                 p.write_text(keep, encoding="utf-8")
 
+    def test_a_placeholder_left_in_a_deployed_doc_is_red(self):  # kit trial existing-2-b 12: `{{OWNER}}` stayed
+        for rel, extra, rc in (("AGENTS.md", "{{OWNER}} owns the project.\n", 1), ("docs/VISION.md", "{{IDEA}}\n", 1),
+                               ("docs/workflow/lane.md", "Model: {{M_EXEC}}\n", 1),
+                               ("docs/specs/a.md", "{{OWNER}}\n", 0),  # a spec is the project's own text
+                               ("docs/VISION.md", "A template prints {{ name }}.\n", 0)):
+            with self.subTest(rel=rel, extra=extra):
+                p = self.tree / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                keep = p.read_text(encoding="utf-8") if p.is_file() else ""
+                p.write_text(keep + extra, encoding="utf-8")
+                got, out = self.check()
+                self.assertEqual(got, rc, out)
+                self.assertEqual(f"{rel}:" in out and "placeholder" in out, rc == 1, out)
+                p.write_text(keep, encoding="utf-8")
+
     def test_the_tour_pointer_in_start_reads_stays_under_160_bytes(self):
         role = self.tree / "docs/workflow/role.md"
         start = "**Start reads** (at most 60 KB): `AGENTS.md`, `docs/workflow/role.md`.\n"

@@ -66,7 +66,10 @@ class PlanReviewerModel(unittest.TestCase):
 
 class DeployedDocsFit(unittest.TestCase):
     """A fresh deploy passes its own budget check: AGENTS.md went over its 10 KB by 0.3 KB, seen only on a real run."""
-    NAMES = {"PROJECT": "household-budget-tracker", "OWNER": "Alexandra Petrova", "M_HELPER": "claude-agent/haiku#low"}
+    NAMES = {"PROJECT": "household-budget-tracker", "OWNER": "Alexandra Petrova", "M_HELPER": "claude-agent/haiku#low",
+             "DATE": "2026-12-17", "EXECUTORS": "2", "LOCAL_MACHINE": "16 cores, 64 GB", "NOTES": "two lanes fit",
+             "M_BUILDER": "mid/model", "M_COORD": "top/model", "M_EXEC": "mid/model", "REMOTE_MACHINE": "box",
+             "REMOTE_PATH": "/srv/p", "REMOTE_OS": "linux", "IDEA": "A budget app for two."}  # every answer SKILL.md gives: check-docs reds a `{{KEY}}` left
 
     def test_each_scale_passes_check_docs(self):
         for scale, rev, tests, remote in (("solo", "all", "e2e", False), ("team", "all", "e2e", False),
@@ -341,7 +344,8 @@ class Lite(unittest.TestCase):
         card = (p / CARD).read_bytes()
         a = self.tmp / "solo.json"
         a.write_text(json.dumps({"SCALE": "solo", "REVIEWERS": "none", "TESTS": "unit", "VAULT": False,
-                                 "M_REVIEW": "top/model", "M_INTEG": "mid/model", "M_HELPER": "small/model"}),
+                                 "M_REVIEW": "top/model", "M_INTEG": "mid/model", "M_HELPER": "small/model",
+                                 **{k: v for k, v in DeployedDocsFit.NAMES.items() if k not in ("PROJECT", "IDEA", "M_HELPER")}}),
                      encoding="utf-8")
         rc, out = run(DEPLOY, p, a)
         self.assertEqual(rc, 0, out)
