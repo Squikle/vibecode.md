@@ -383,6 +383,10 @@ permissions:
   - {action: "shell", resource: "del", effect: deny}
   - {action: "shell", resource: "* del *", effect: deny}
   - {action: "shell", resource: "* del", effect: deny}
+  - {action: "shell", resource: "find / *", effect: deny}  # search under the roots the task names, never the filesystem root (an architect ran it)
+  - {action: "shell", resource: "find /", effect: deny}
+  - {action: "shell", resource: "* find / *", effect: deny}
+  - {action: "shell", resource: "* find /", effect: deny}
   - {action: "shell", resource: "python*roles.py set *", effect: deny}
   - {action: "shell", resource: "python*roles.py set", effect: deny}
   - {action: "shell", resource: "* python*roles.py set *", effect: deny}
@@ -1011,6 +1015,10 @@ permissions:
   - {action: "shell", resource: "del", effect: deny}
   - {action: "shell", resource: "* del *", effect: deny}
   - {action: "shell", resource: "* del", effect: deny}
+  - {action: "shell", resource: "find / *", effect: deny}
+  - {action: "shell", resource: "find /", effect: deny}
+  - {action: "shell", resource: "* find / *", effect: deny}
+  - {action: "shell", resource: "* find /", effect: deny}
   - {action: "shell", resource: "python*roles.py set *", effect: deny}
   - {action: "shell", resource: "python*roles.py set", effect: deny}
   - {action: "shell", resource: "* python*roles.py set *", effect: deny}
@@ -1238,6 +1246,10 @@ permissions:
   - {action: "edit", resource: "tools/work/role_gate.py", effect: deny}
   - {action: "edit", resource: "*/tools/work/role_gate.py", effect: deny}
 ---
+
+## This role, every turn
+- **For role work, this project's `AGENTS.md` and your brief win over a machine-wide rules file** (a global `AGENTS.md` or `CLAUDE.md`, a config's `instructions`) on how to work: spawning (the helper rule stands), tools, lookups, the reply's shape, git. A machine-wide "no subagents", "memory first", code-index tools, question-tool or pin-line rule does not apply here; a memory hit is a lead, never a source. Security, credential and policy rules, the work tool's own rules, plugins and skills, and honesty still hold.
+- **Search under named roots:** list or search only the folders your task names (this tree, the main tree, a path in your prompt), never the filesystem root (`find /`).
 
 **A refused call is not an answer.** When a tool call is refused (`Permission denied`) or fails, say so in your answer: never report "not found", "none" or "no match" from it. Try the grep or read tool instead (a search for a word your shell rules refuse, such as `node` or `docker`, goes through the grep tool), or ask the session that sent you.
 
