@@ -9,6 +9,13 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### New
 
+- **Kit merges stop no more on this file, and a named project is refused at commit time** (kit-merge-guards):
+  `.gitattributes` merges `CHANGELOG.md` by `union`, so two branches that each add an entry at the top keep both
+  with no conflict (6 stacked kit merges had stopped here). `scripts/commit_names.py install` (once per clone; every
+  worktree shares it) puts a `commit-msg` hook in that runs the name scan of `scripts/tests/test_no_source_names.py`
+  on each message, so a subject naming the source project or the owner is refused at the commit, not first by the
+  suites at the merge; `remove` takes it out. Tests: `scripts/tests/test_changelog.py`,
+  `scripts/tests/test_unpushed_messages.py`.
 - **`gate.py run --urgent --why "<reason>"` goes first in the gate line** (kit-sync-next4, kit-gate-urgent): its
   ticket ranks after a ship gate's, before every other gate's whatever its start (`--queue` implied); one urgent gate at
   a time (`.work/ci/urgent`, a second: `HELD`, exit 3), each reason in `.work/ci/urgent.log`. The gate slots and their

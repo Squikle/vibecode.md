@@ -1,8 +1,11 @@
 """`CHANGELOG.md`'s upgrade steps against the code: `deploy.py` never overwrites a file, so a deployed project upgrades
 by the steps alone, and a module no step names reaches it as an `ImportError` on its first run."""
 import ast
+import os
 import re
+import shutil
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -63,6 +66,44 @@ class UpgradeSteps(unittest.TestCase):
         for path in sorted(p for p in CI.iterdir() if p.suffix in (".py", ".json") and p.name not in shipped):
             with self.subTest(file=path.name):
                 self.assertTrue(names(every, path.name), f"tools/ci/{path.name} is in no upgrade step")
+
+
+class Merges(unittest.TestCase):
+    def test_two_branches_each_adding_an_entry_at_the_top_merge_with_no_conflict_and_keep_both(self):
+        """`.gitattributes` `CHANGELOG.md merge=union`: every stacked kit merge stopped on this file's top lines."""
+        env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+
+        def git(*args) -> subprocess.CompletedProcess:
+            return subprocess.run(["git", "-C", str(work), "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                                   "-c", "commit.gpgsign=false", *args], capture_output=True, text=True,
+                                  encoding="utf-8", errors="replace", env=env)
+
+        def entry(branch: str, text: str) -> None:
+            log = work / "CHANGELOG.md"
+            self.assertEqual(git("checkout", "-q", "-B", branch, "main").returncode, 0)
+            log.write_text(log.read_text(encoding="utf-8").replace("### New\n\n", f"### New\n\n{text}", 1),
+                           encoding="utf-8")
+            self.assertEqual(git("commit", "-q", "-am", f"Add {branch}").returncode, 0)
+
+        a = "- **The first branch's change**: its two\n  lines.\n"
+        b = "- **The second branch's change**: its line.\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            self.assertEqual(git("init", "-q", "-b", "main").returncode, 0)
+            shutil.copyfile(REPO / ".gitattributes", work / ".gitattributes")
+            (work / "CHANGELOG.md").write_text("# Changelog\n\n## Unreleased\n\n### New\n\n- **An old entry**.\n",
+                                               encoding="utf-8")
+            self.assertEqual(git("add", ".").returncode, 0)
+            self.assertEqual(git("commit", "-q", "-m", "Seed").returncode, 0)
+            entry("one", a)
+            entry("two", b)
+            tree = git("merge-tree", "--write-tree", "one", "two")   # the kit's merge script checks by this first
+            self.assertEqual(tree.returncode, 0, tree.stdout)
+            done = git("merge", "-q", "--no-edit", "one")
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            text = (work / "CHANGELOG.md").read_text(encoding="utf-8")
+            self.assertEqual([text.count(a), text.count(b), text.count("An old entry"), text.count("<<<<<<<")],
+                             [1, 1, 1, 0], text)
 
 
 if __name__ == "__main__":

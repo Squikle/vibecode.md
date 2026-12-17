@@ -164,6 +164,38 @@ class UnpushedMessages(unittest.TestCase):
         with mock.patch("shutil.which", return_value=None), self.assertRaisesRegex(unittest.SkipTest, "no git"):
             unpushed(REPO)
 
+    def test_the_commit_msg_hook_refuses_a_message_the_scan_finds_at_commit_time_and_passes_a_clean_one(self):
+        """`scripts/commit_names.py install`: the same `hits` at commit time, not first at the merge's suites."""
+        if shutil.which("git") is None:
+            self.skipTest("no git on PATH")
+        env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}   # no hooksPath of the user's
+
+        def run(*args, cwd=None) -> subprocess.CompletedProcess:
+            return subprocess.run(list(args), cwd=cwd, capture_output=True, text=True, encoding="utf-8",
+                                  errors="replace", env=env)
+
+        def commit(root, *args) -> subprocess.CompletedProcess:
+            return run("git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c",
+                       "commit.gpgsign=false", "commit", "-q", "--allow-empty", *args)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            work, scripts = Path(tmp, "work"), REPO / "skills" / "vibecode" / "scripts"
+            self.assertEqual(run("git", "init", "-q", str(work)).returncode, 0)
+            for rel in ("commit_names.py", "tests/test_no_source_names.py", "tests/test_portable.py"):
+                (work / "skills/vibecode/scripts" / rel).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(scripts / rel, work / "skills/vibecode/scripts" / rel)
+            done = run(sys.executable, "-I", str(work / "skills/vibecode/scripts/commit_names.py"), "install", cwd=work)
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            for args, refused in ((["-m", f"Port the {SOURCE} watch"], True),
+                                  (["-m", "Port the pacer", "-m", f"As {OWNER} asked."], True),
+                                  (["-m", "Add the guard", "-m", "Selenide and gallium arsenide; two mishaps."], False)):
+                with self.subTest(message=args):
+                    done = commit(work, *args)
+                    self.assertEqual(done.returncode != 0, refused, done.stderr)
+                    self.assertEqual("kit-commit-names" in done.stderr, refused, done.stderr)
+            log = run("git", "-C", str(work), "log", "--format=%s").stdout.split()
+            self.assertEqual(log, ["Add", "the", "guard"])   # the refused two never became commits
+
 
 if __name__ == "__main__":
     unittest.main()
