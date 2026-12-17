@@ -112,6 +112,24 @@ class Order(unittest.TestCase):
         self.assertIn("RED  `delta` came first by the owner's word, now under unstamped `alpha`", out)
         self.assertIn("RED  the # column is not 1..n in order (renumber)", out)
 
+    def test_check_finds_a_row_under_a_later_tier(self):
+        """The owner's ask in tier 2 sat under tier 3's rows and was built last (trial split-2-c)."""
+        tiers = ("**Tiers:**\n\n- **Tier 1, core:** `alpha`, `beta`.\n- **Tier 2, every use:** `delta` (owner, an ask)."
+                 "\n- **Tier 3, upkeep:** `gamma`, `docs/VISION.md`.\n- **After v1:** `epsilon`.\n")
+        for order, red in ((("alpha", "beta", "gamma", "delta"), "`delta` (Tier 2, every use) is under `gamma` (Tier 3"),
+                           (("alpha", "delta", "beta", "gamma"), "`beta` (Tier 1, core) is under `delta` (Tier 2"),
+                           (("alpha", "beta", "delta", "gamma"), None)):
+            with self.subTest(order=order):
+                body = [ln for ln in BACKLOG.split("\n") if re.match(r"\| \d+ +\| `", ln)]
+                rows = {re.search(r"`(\w+)`", ln).group(1): ln.split("|", 2)[2] for ln in body}
+                moved = "\n".join(f"| {n} |{rows[i]}" for n, i in enumerate(order, 1))
+                text = BACKLOG.replace("**Tiers:** speed last.\n", tiers).replace("\n".join(body), moved)
+                self.backlog.write_text(text, encoding="utf-8")
+                rc, out = self.run_tool("check")
+                self.assertEqual(rc, 1 if red else 0, out)
+                if red:
+                    self.assertIn(f"RED  {red}", out)
+
     def test_refuses_without_writing(self):
         before = self.backlog.read_bytes()
         rc, out = self.run_tool("word", "x", "--rows", "alpha,nope", "--top")

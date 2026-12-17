@@ -110,6 +110,9 @@ RULES = [
     ("solo", "docs/HANDOVER.md", "else the merge refuses: `NO TEST`", None),
     ("team", "docs/workflow/integrator-brief.md", "`NO TEST`: code changed and no test file did", None),
     ("team", "AGENTS.md", "old tests (pre-kit ones too) keep names and asserts", None),
+    # the owner's ask beat by "top-down", and a lane cut from a parked batch (split-2-c)
+    ("solo", ".opencode/commands/builder.md", "Build what the owner asks in this session first", "Build docs/BACKLOG.md top-down"),
+    ("solo", "docs/HANDOVER.md", "the next row branches from `main`, never from it", None),
 ]
 
 

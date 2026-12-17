@@ -12,7 +12,7 @@
 
 ## 2. Open batches
 
-`docs/BACKLOG.md`, in order. Read only your batch's spec and the specs it depends on. A row marked `needs grooming` is not built. A name no longer in the backlog is built: skip it.
+`docs/BACKLOG.md`, in order. Read only your batch's spec and the specs it depends on. A row marked `needs grooming` is not built. A name no longer in the backlog is built: skip it. The owner's ask in your session goes before the table's top row; a row under a later tier's rows is a red in `tools/work/order.py check`. A parked batch (its third `CHANGES NEEDED`) is left alone: the next row branches from `main`, never from it.
 
 ## 3. The batch loop
 
