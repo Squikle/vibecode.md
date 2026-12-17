@@ -92,6 +92,14 @@ RULES = [
     ("solo", "docs/HANDOVER.md", "`gate.py run <head>`", "run <merge>"),
     ("team", "docs/workflow/integrator-brief.md", "gate.py run <head>`", "<merge>`"),
     ("team", "docs/workflow/coordinator-more.md", "`gate.py run <head>`", "<merge>`"),
+    # a builder's plan lives in git-ignored `.work/` and stays: no delete outside `.work/` (the same trial)
+    ("solo", ".gitignore", ".work/", None),
+    ("team", ".gitignore", ".work/", None),
+    ("solo", "docs/HANDOVER.md", "plan in `.work/<id>/plan.md`", "docs/plans"),
+    ("solo", "docs/HANDOVER.md", "moves it to `done/`).", "Delete the plan"),
+    ("team", "docs/workflow/lane-brief.md", "Plan in `.work/<id>/plan.md`", "docs/plans"),
+    ("team", "docs/workflow/lane-brief.md", "(`lane-more.md#4`), commit.", "delete the plan"),
+    ("team", "docs/workflow/lane-more.md", "(test-first); commit, write the report", "delete the plan"),
 ]
 
 
