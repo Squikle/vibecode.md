@@ -216,6 +216,20 @@ class OpencodeCli(unittest.TestCase):
             with mock.patch.dict(os.environ, {oc_cli.SERVER_ENV: named}):
                 self.assertEqual(oc_cli.server(), want, named)
 
+    def test_the_report_names_each_pair_of_versions(self):
+        for mine, said in (("2.4.5", "machine: opencode on PATH 2.4.5"), ("2.4.1", "another version; fix:"),
+                           ("1.18.34", "another major line: the tools refuse to run it"),
+                           ("", "a version is unreadable, so nothing is compared")):
+            with self.subTest(mine=mine), tempfile.TemporaryDirectory() as tmp:
+                fake_opencode(Path(tmp, "a"), mine)
+                srv = fake_opencode(Path(tmp, "srv"), "2.4.5")
+                oc_cli.version.cache_clear()
+                with mock.patch.dict(os.environ, {"PATH": str(Path(tmp, "a"))}), \
+                        mock.patch.object(oc_cli, "server", return_value=srv):
+                    got = oc_cli.lines()
+                self.assertEqual((len(got), got[0].startswith("WARN")), (1, mine != "2.4.5"), got)
+                self.assertIn(said, got[0])
+
     def test_a_major_mismatch_stops_with_every_opencode_on_path(self):
         for mine, theirs, stops in (("1.18.34", "2.4.5", True), ("2.4.1", "2.4.5", False), ("", "2.4.5", False),
                                     ("1.18.34", None, False)):

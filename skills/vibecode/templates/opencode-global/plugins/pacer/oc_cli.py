@@ -130,5 +130,7 @@ def lines() -> list[str]:
     line = f"opencode on PATH {mine} ({found}), this session's server {theirs} ({srv}); on PATH: {every}"
     if mine == theirs:
         return [f"machine: {line}"]
+    if "unreadable" in (mine, theirs):  # which() lets it run: it fails open
+        return [f"WARN machine: {line}: a version is unreadable, so nothing is compared (`--version` printed none)"]
     return [f"WARN machine: {line}: " + ("another major line: the tools refuse to run it; " if mismatch(found, srv)
                                           else "another version; ") + f"fix: {FIX}"]
