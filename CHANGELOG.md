@@ -9,6 +9,9 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### New
 
+- **`order.py reserve` and `check` agree on `#`:** `reserve` prints the number as the row's id and says its `#` cell is
+  its place; `check`'s red on the `#` column names it; new `order.py renumber` sets `#` to 1..n. `product.md` says the
+  same. No tag before (v3.0.0-beta.1 to beta.19) tried it.
 - **Routing and severity lines a trial missed:** the coordinator checks HANDOVER "Built so far" before routing a met
   ask, and `.work/plan/<pass>/words.md` before disputing a quoted owner answer; a product session that finds a
   `PLANNED` pass for the ask answers with that line; a proposed row is groomed only on the owner's yes to it; an
