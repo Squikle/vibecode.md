@@ -157,11 +157,12 @@ class Rules(unittest.TestCase):
                 self.assertNotIn("effect: ask", text)                       # nobody answers a spawned session
                 for action in ("skill", "execute", "playwright_*", "serena_*", "generate_image"):
                     self.assertEqual(decide(role, action, "*"), "deny")
-                for act, res, _ in rules_of(role):
+                for act, res, eff in rules_of(role):
                     if act == "shell" and res != "*":                       # a word is whole, never a substring:
                         for tok in res.split(" "):                          # no `*` touching a letter, but inside a
-                            if re.search(r"\*[A-Za-z]|[A-Za-z]\*", tok):   # flag or a known path shape
-                                self.assertTrue(tok.startswith("-") or PATH_SHAPE.match(tok), (res, tok))
+                            if re.search(r"\*[A-Za-z]|[A-Za-z]\*", tok):   # flag, a path shape, npx's 2nd-npx deny
+                                second = eff == "deny" and re.fullmatch(r"(\*[ \"'])?npx \*npx\*( \*)?", res)
+                                self.assertTrue(tok.startswith("-") or PATH_SHAPE.match(tok) or second, (res, tok))
                 r = REG["roles"][role]
                 self.assertEqual(decide(role, "question", "*"), "allow" if r["agent"].get("question") else "deny")
                 self.assertEqual(decide(role, "websearch", "x"),

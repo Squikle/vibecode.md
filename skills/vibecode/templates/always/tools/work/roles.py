@@ -88,6 +88,17 @@ def word_rules(words, effect="deny"):
     return out
 
 
+def npx_rules(reg, on):
+    """`npx-guard` (test_role_npx): only `npx --no <tool>` of roles.json `npx_tools` (each in a `package.json`), also
+    after text (`VAR=1 `, `--cmd "`), one npx a subcommand; first of the denies, so later ones win."""
+    ts = [t for t in reg.get("npx_tools", {}) if not t.startswith("_")]
+    why = f"npx-guard: only npx --no {'|'.join(ts) or '<a tool in roles.json npx_tools>'}"
+    form = lambda w: [f"{a}{w}{z}" for a in ("", "* ", '*"', "*'") for z in (" *", "")] if on else []  # whole words
+    deny = [rule("shell", f, "deny", why if i == 0 else "") for i, f in enumerate(form("npx"))]
+    return deny + [rule("shell", f, "allow") for t in ts for f in form(f"npx --no {t}")] + [
+        rule("shell", f, "deny") for f in form("npx *npx*") + form("npx.cmd")]
+
+
 def agent_rules(reg, name, a):
     rules = [rule(act, "*", "deny", why) for act, why in reg["common_deny"] if act not in a.get("keep", [])]
     if not a.get("websearch", False):
@@ -114,7 +125,8 @@ def agent_rules(reg, name, a):
         rules += [rule("edit", p, "deny", why if i == 0 else "") for i, p in enumerate(edit["deny"])]
     prot = reg.get("protect", {})
     guarded = name not in prot.get("may_edit", [])
-    denies = git_rules(a.get("git_deny", []), a.get("git_why", "")) + word_rules(a.get("word_deny", []))
+    denies = npx_rules(reg, a.get("npx")) + git_rules(a.get("git_deny", []), a.get("git_why", ""))  # npx's allows first
+    denies += word_rules(a.get("word_deny", []))
     denies += [rule("shell", r[0], r[2] if r[2:] else "deny", r[1]) for r in a.get("shell_rules", [])]  # a 3rd: allow
     denies += word_rules(prot["shell"]) if guarded else []
     if a.get("shell_allow"):  # an allowlist: the docs advise it over deny patterns for a read-only role

@@ -22,6 +22,30 @@ permissions:
   - {action: "read", resource: "*.env.example", effect: allow}
   - {action: "subagent", resource: "*", effect: deny}  # lane-brief: no subagents of your own but helper
   - {action: "subagent", resource: "helper", effect: allow}  # hand a big read to a cheaper model
+  - {action: "shell", resource: "npx *", effect: deny}  # npx-guard: only npx --no <a tool in roles.json npx_tools>
+  - {action: "shell", resource: "npx", effect: deny}
+  - {action: "shell", resource: "* npx *", effect: deny}
+  - {action: "shell", resource: "* npx", effect: deny}
+  - {action: "shell", resource: "*\"npx *", effect: deny}
+  - {action: "shell", resource: "*\"npx", effect: deny}
+  - {action: "shell", resource: "*'npx *", effect: deny}
+  - {action: "shell", resource: "*'npx", effect: deny}
+  - {action: "shell", resource: "npx *npx* *", effect: deny}
+  - {action: "shell", resource: "npx *npx*", effect: deny}
+  - {action: "shell", resource: "* npx *npx* *", effect: deny}
+  - {action: "shell", resource: "* npx *npx*", effect: deny}
+  - {action: "shell", resource: "*\"npx *npx* *", effect: deny}
+  - {action: "shell", resource: "*\"npx *npx*", effect: deny}
+  - {action: "shell", resource: "*'npx *npx* *", effect: deny}
+  - {action: "shell", resource: "*'npx *npx*", effect: deny}
+  - {action: "shell", resource: "npx.cmd *", effect: deny}
+  - {action: "shell", resource: "npx.cmd", effect: deny}
+  - {action: "shell", resource: "* npx.cmd *", effect: deny}
+  - {action: "shell", resource: "* npx.cmd", effect: deny}
+  - {action: "shell", resource: "*\"npx.cmd *", effect: deny}
+  - {action: "shell", resource: "*\"npx.cmd", effect: deny}
+  - {action: "shell", resource: "*'npx.cmd *", effect: deny}
+  - {action: "shell", resource: "*'npx.cmd", effect: deny}
   - {action: "shell", resource: "git push *", effect: deny}  # lane-brief: never pull, push, fetch, change git config or check out main; never git clean -x
   - {action: "shell", resource: "git push", effect: deny}
   - {action: "shell", resource: "* git push *", effect: deny}
@@ -102,6 +126,14 @@ permissions:
   - {action: "shell", resource: "npm uninstall", effect: deny}
   - {action: "shell", resource: "* npm uninstall *", effect: deny}
   - {action: "shell", resource: "* npm uninstall", effect: deny}
+  - {action: "shell", resource: "uvx *", effect: deny}  # npx-guard: uvx and pipx fetch a package as npx does
+  - {action: "shell", resource: "uvx", effect: deny}
+  - {action: "shell", resource: "* uvx *", effect: deny}
+  - {action: "shell", resource: "* uvx", effect: deny}
+  - {action: "shell", resource: "pipx *", effect: deny}
+  - {action: "shell", resource: "pipx", effect: deny}
+  - {action: "shell", resource: "* pipx *", effect: deny}
+  - {action: "shell", resource: "* pipx", effect: deny}
 ---
 
 **A refused call is not an answer.** When a tool call is refused (`Permission denied`) or fails, say so in your answer: never report "not found", "none" or "no match" from it. Try the grep or read tool instead (a search for a word your shell rules refuse, such as `node` or `docker`, goes through the grep tool), or ask the session that sent you.

@@ -111,6 +111,17 @@ class Pins(Repo):
             "news-one": ("", 0), "box-ip-news": ("", 0),  # a tag is a whole word: `box-ip` is not `box-ip-news`
             "rechecked": ("", 0)})            # `other`, `repo2` (a sibling folder's name) and `nowhere`: not this repo's
 
+    def test_a_done_line_since_its_update_closes_a_bug_or_news_never_a_wait(self):
+        """pin-done-close: the plugin checks a pin only for a done of the session that pinned it; any session's done
+        line (`dones.json`) after the pin's update closes a bug or a news, a wait only the owner's check."""
+        dones = [{"tag": t, "sessionID": "other", "at": (T0 + 10 * 60) * 1000} for t in ("never-named", "news-one",
+                                                                                     "box-ip")]
+        dones.append({"tag": "feat-a", "sessionID": "other", "at": (T0 - 60) * 1000})  # before its update: open
+        (self.store / "dones.json").write_text(json.dumps({"v": 1, "dones": dones}), encoding="utf-8")
+        got = {p.tag for p in self.pins.sweep(self.work)}
+        self.assertEqual({"never-named", "news-one"} & got, set())
+        self.assertLessEqual({"box-ip", "feat-a", "second-box"}, got)
+
     def test_the_command_lists_waits_and_bugs_flagged_first(self):
         def run(*args):
             buf = io.StringIO()

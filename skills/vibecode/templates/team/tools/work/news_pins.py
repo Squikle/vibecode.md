@@ -6,9 +6,10 @@ N flagged waits and bugs, quieted by `coord-watch.py ack pins-stale` till N grow
 
     python3 -I -X utf8 tools/work/flow.py pins [--work <main tree>/.work] [--store <folder>] [--days N] [--all]
 
-- **The store** (`STORE`): `$NEWS_DATA`, else `~/.local/share/news` (the plug-in's `index.js` `DATA`); `items.json`
-  and `checks.json`. A pin is this project's when its `directory` is one of the repository's worktrees (`git worktree
-  list`) or inside one; open as `news-core.js`'s `isOpen`: no check, or a check of another kind or text.
+- **The store** (`STORE`): `$NEWS_DATA`, else `~/.local/share/news` (the plug-in's `index.js` `DATA`); `items.json`,
+  `checks.json` and `dones.json`. A pin is this project's when its `directory` is one of the repository's worktrees
+  (`git worktree list`) or inside one; open as `news-core.js`'s `isOpen`: no check, or a check of another kind or
+  text; and, but for a wait, no `dones.json` done line since its update (any session's).
 - **Its hit:** the last line of `.work/coordinator-log.md` naming its tag as a whole word; that line's stamp
   (`2026-01-02 19:09`, `19:2x`, `~20`; an unstamped line: the nearest stamp above it). `newer`: the stamp is after the
   pin's last update. `merged`: main's log says its batch merged (`Log the <tag> merge.`, `Merge <ids>: ...`).
@@ -82,16 +83,35 @@ def mine(directory, roots: list[str]) -> bool:
     return any(d == r or d.startswith(r.rstrip(os.sep) + os.sep) for r in roots) if d else False
 
 
+def done_at(store: Path) -> dict[str, float]:
+    """Each tag's newest done line in `dones.json` (`{"dones": [{"tag", "sessionID", "at"}]}`), ms."""
+    try:
+        got = json.loads((store / "dones.json").read_text(encoding="utf-8")).get("dones")
+    except (OSError, ValueError, AttributeError):
+        return {}
+    out = {}
+    for d in got if isinstance(got, list) else []:
+        if isinstance(d, dict) and isinstance(d.get("at"), (int, float)):
+            out[str(d.get("tag"))] = max(out.get(str(d.get("tag")), 0), d["at"])
+    return out
+
+
 def open_pins(store: Path, roots: list[str], days: float | None, now: float) -> list[Pin]:
-    """This project's items with no check of their kind and text (a done line or a press writes one)."""
-    checks, out = load(store, "checks.json", "checks"), []
+    """This project's items with no check of their kind and text (a done line or a press writes one), and no done
+    line since their last update (`pin-done-close`: the plugin writes the check only for a done of the session that
+    pinned it, so bugs other sessions closed stayed listed). A wait closes only by the owner's check or walk, never by
+    a done line."""
+    checks, dones, out = load(store, "checks.json", "checks"), done_at(store), []
     for tag, it in load(store, "items.json", "items").items():
         if not isinstance(it, dict) or not mine(it.get("directory"), roots):
             continue
         c = checks.get(tag)
         if isinstance(c, dict) and c.get("kind") == it.get("kind") and c.get("text") == it.get("text"):
             continue
-        at = (it.get("updated") or it.get("created") or 0) / 1000
+        ms = it.get("updated") or it.get("created") or 0
+        if it.get("kind") != "waits on you" and dones.get(str(it.get("tag", tag)), -1) >= ms:
+            continue
+        at = ms / 1000
         if days is None or now - at <= days * 86400:
             out.append(Pin(str(it.get("tag", tag)), str(it.get("kind", "")), str(it.get("text", "")), at))
     return out
