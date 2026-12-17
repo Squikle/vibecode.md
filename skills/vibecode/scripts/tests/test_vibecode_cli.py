@@ -1,0 +1,304 @@
+"""vibecode_cli: the env pick, install against upgrade, each env's command line, the switch's writes and the per-env
+gaps. Every check, deploy and launch goes through `vibecode_cli.run`, faked here: nothing real starts."""
+import contextlib
+import datetime
+import importlib.util
+import io
+import json
+import os
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+spec = importlib.util.spec_from_file_location("vibecode_cli", Path(__file__).resolve().parents[1] / "vibecode_cli.py")
+cli = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(cli)
+
+SINCE = "2026-12-17T18:00:00+00:00"
+
+
+class Fake:
+    """`run` for the tests: `--version` from `versions`, `git worktree list` from `lanes`, deploy.py and launches
+    recorded; `on_launch` may change the folder as a setup chat would."""
+
+    def __init__(self, folder, versions=("opencode", "claude"), lanes=(), on_launch=None, deploy_rc=0):
+        self.folder, self.versions, self.lanes = folder, set(versions), list(lanes)
+        self.on_launch, self.deploy_rc, self.deploys, self.launches = on_launch, deploy_rc, [], []
+
+    def __call__(self, cmd, cwd=None, capture=True):
+        done = lambda rc=0, out="": subprocess.CompletedProcess(cmd, rc, out, "")
+        if cmd[1:] == ["--version"]:
+            if cmd[0] not in self.versions:
+                raise FileNotFoundError(cmd[0])
+            return done(0, f"{cmd[0]} 9.9.9\n")
+        if cmd[0] == "git":
+            rows = [f"worktree {self.folder}", "branch refs/heads/main", ""]
+            for path, branch in self.lanes:
+                rows += [f"worktree {path}", f"branch refs/heads/{branch}", ""]
+            return done(0, "\n".join(rows))
+        if str(cli.DEPLOY) in cmd:
+            self.deploys.append(cmd[cmd.index(str(cli.DEPLOY)) + 1:])
+            return done(self.deploy_rc, "deployed\n")
+        self.launches.append(cmd)
+        if self.on_launch:
+            self.on_launch(cmd)
+        return done()
+
+
+def write(folder, rel, text=""):
+    p = Path(folder) / rel
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(text, encoding="utf-8")
+
+
+def deploy_kit(folder, envs=("opencode",)):
+    """A deployed team project: the record, the lane brief, the agents and commands of each env in `envs`."""
+    write(folder, "tools/work/kit.json", "{}")
+    write(folder, "docs/workflow/lane-brief.md")
+    for env in envs:
+        agents, commands, context = cli.LAYOUT[env]
+        for role in ("coordinator", "builder"):
+            if agents:
+                write(folder, f"{agents}/{role}.md")
+            write(folder, f"{commands}/{role}.md")
+        write(folder, context)
+
+
+def lane(folder, name, when):
+    """A worktree whose `.git` file was written at `when` (the lane's start)."""
+    path = Path(folder) / "wt" / name
+    write(path, ".git", "gitdir: x")
+    os.utime(path / ".git", (when.timestamp(), when.timestamp()))
+    return str(path), name
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.folder = Path(tmp.name).resolve()
+
+    def go(self, fake, fn, *args):
+        out = io.StringIO()
+        with mock.patch.object(cli, "run", fake), contextlib.redirect_stdout(out), \
+                contextlib.redirect_stderr(out):
+            rc = fn(*args)
+        return rc, out.getvalue()
+
+    def seat(self):
+        return json.loads((self.folder / cli.SEAT).read_text(encoding="utf-8"))
+
+
+class Pick(Base):
+    def test_default_env(self):
+        for seat, have, want in ((None, {"opencode": None, "claude": "2", "pi": None}, "claude"),
+                                 (None, {"opencode": "1", "claude": "2", "pi": None}, "opencode"),
+                                 ("pi", {"opencode": "1", "claude": None, "pi": None}, "pi")):
+            with self.subTest(seat=seat, want=want):
+                (self.folder / cli.SEAT).unlink(missing_ok=True)
+                if seat:
+                    write(self.folder, cli.SEAT, json.dumps({"env": seat}))
+                self.assertEqual(cli.default_env(self.folder, have), want)
+
+    def test_ask_env(self):
+        have = {"opencode": "opencode 2.4.1", "claude": "2.1.317", "pi": None}
+        for answer, want in (("", "claude"), ("1", "opencode"), ("CLAUDE", "claude"), ("pi", None), ("x", None),
+                             ("7", None)):
+            with self.subTest(answer=answer):
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                    got = cli.ask_env(have, "claude", ask=lambda _: answer)
+                self.assertEqual(got, want)
+                self.assertIn("missing: npm install -g @mariozechner/pi-coding-agent", out.getvalue())
+
+    def test_version_of_runs_it(self):
+        fake = Fake(self.folder, versions=("claude",))
+        with mock.patch.object(cli, "run", fake):
+            self.assertEqual((cli.version_of("claude"), cli.version_of("pi")), ("claude 9.9.9", None))
+
+    def test_seat_default_and_bad_file(self):
+        for text in (None, "{", '{"env": "vim"}', "[]"):
+            with self.subTest(text=text):
+                (self.folder / cli.SEAT).unlink(missing_ok=True)
+                if text is not None:
+                    write(self.folder, cli.SEAT, text)
+                self.assertEqual(cli.read_seat(self.folder)["env"], "opencode")
+
+
+class Lines(Base):
+    def test_deploy_cmd(self):
+        f = self.folder
+        for env, upgrade, tail in (("opencode", False, ["--install", str(f)]),
+                                   ("opencode", True, ["upgrade", str(f), "--apply"]),
+                                   ("claude", False, ["--install", str(f), "--env", "claude"]),
+                                   ("pi", True, ["upgrade", str(f), "--apply", "--env", "pi"])):
+            with self.subTest(env=env, upgrade=upgrade):
+                cmd = cli.deploy_cmd(f, env, upgrade)
+                self.assertEqual(cmd[cmd.index(str(cli.DEPLOY)) + 1:], tail)
+
+    def test_launch_cmd(self):
+        f = self.folder
+        write(f, ".claude/agents/coordinator.md")
+        write(f, ".pi/prompts/coordinator.md")
+        cases = (("claude", "/coordinator", "", "sid", ["claude", "--agent", "coordinator", "--session-id", "sid",
+                                                        "/coordinator"], "as coordinator"),
+                 ("claude", "/vibecode", "", "", ["claude", "/vibecode"], "as vibecode"),
+                 ("claude", "/coordinator", "Then read it.", "", ["claude", "--agent", "coordinator",
+                                                                  "/coordinator Then read it."], ""),
+                 ("opencode", "/coordinator", "", "", ["opencode", str(f)], "press Tab to the `coordinator` agent"),
+                 ("opencode", "/vibecode", "", "", ["opencode", str(f)], "OpenCode: type: /vibecode"),
+                 ("pi", "/coordinator", "Then read it.", "", ["pi", "/coordinator Then read it."], "starting"),
+                 ("pi", "/product", "", "", ["pi"], "no .pi/prompts/product.md here; type: /product"))
+        for env, command, prompt, sid, argv, line in cases:
+            with self.subTest(env=env, command=command):
+                got, said = cli.launch_cmd(env, f, command, prompt, sid)
+                self.assertEqual(got, argv)
+                self.assertIn(line, said)
+
+    def test_hop(self):
+        self.assertEqual(cli.hop(self.folder), "/product")
+        write(self.folder, "docs/workflow/lane-brief.md")
+        self.assertEqual(cli.hop(self.folder), "/coordinator")
+
+
+class Start(Base):
+    def test_fresh_folder_installs_runs_setup_then_the_coordinator(self):
+        def setup_chat(cmd):
+            if cmd[-1] == "/vibecode":
+                deploy_kit(self.folder, ("claude",))
+        fake = Fake(self.folder, on_launch=setup_chat)
+        rc, out = self.go(fake, cli.start, self.folder, "claude")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(fake.deploys, [["--install", str(self.folder), "--env", "claude"]])
+        self.assertEqual([c[-1] for c in fake.launches], ["/vibecode", "/coordinator"])
+        seat = self.seat()
+        self.assertEqual((seat["env"], seat["lane_host"]), ("claude", ""))
+        self.assertIn(seat["session"], fake.launches[-1])
+        self.assertFalse((self.folder / cli.HANDOVER).exists())
+
+    def test_setup_left_unfinished_opens_no_coordinator(self):
+        fake = Fake(self.folder)
+        rc, out = self.go(fake, cli.start, self.folder, "opencode")
+        self.assertEqual((rc, len(fake.launches)), (0, 1), out)
+        self.assertIn("run `vibecode` here again", out)
+
+    def test_failed_install_stops(self):
+        fake = Fake(self.folder, deploy_rc=2)
+        rc, _ = self.go(fake, cli.start, self.folder, "opencode")
+        self.assertEqual((rc, fake.launches), (2, []))
+
+    def test_deployed_folder_upgrades_and_keeps_the_seat(self):
+        deploy_kit(self.folder)
+        fake = Fake(self.folder, deploy_rc=1)
+        rc, out = self.go(fake, cli.start, self.folder, "opencode")
+        self.assertEqual(fake.deploys, [["upgrade", str(self.folder), "--apply"]])
+        self.assertIn("WARN the upgrade stopped (exit 1)", out)
+        self.assertEqual(fake.launches, [["opencode", str(self.folder)]])
+        self.assertEqual(self.seat()["env"], "opencode")
+        self.assertFalse((self.folder / cli.HANDOVER).exists())
+
+    def test_deployed_folder_another_env_is_a_switch(self):
+        deploy_kit(self.folder, ("opencode", "claude"))
+        fake = Fake(self.folder)
+        rc, out = self.go(fake, cli.start, self.folder, "claude")
+        self.assertEqual(fake.deploys, [["upgrade", str(self.folder), "--apply", "--env", "claude"]])
+        self.assertTrue((self.folder / cli.HANDOVER).is_file(), out)
+        self.assertEqual(self.seat()["env"], "claude")
+
+    def test_missing_env(self):
+        for flag, versions, want in (("pi", ("opencode",), "pi is missing; get it: npm install"),
+                                     (None, (), "no env runs here")):
+            with self.subTest(flag=flag):
+                rc, out = self.go(Fake(self.folder, versions=versions), cli.start, self.folder, flag)
+                self.assertEqual(rc, 1)
+                self.assertIn(want, out)
+
+
+class Switch(Base):
+    def test_switch_writes_handover_and_seat(self):
+        deploy_kit(self.folder, ("opencode", "claude"))
+        since = datetime.datetime.fromisoformat(SINCE)
+        write(self.folder, cli.SEAT, json.dumps({"env": "opencode", "session": "ses_old", "since": SINCE}))
+        write(self.folder, cli.NOW, "## Start\nreads\n## State\n| Role | Session |\n| builder | ses_b |\n## Rules\nx\n")
+        ledger = [f"line {i}" for i in range(30)] + ["📌 [gate] bug: red", "📌 [ask] waits on you: pick",
+                                                     "📌 [gate] done"]
+        write(self.folder, cli.LEDGER, "\n".join(ledger) + "\n")
+        old = lane(self.folder, "lane-a", since + datetime.timedelta(hours=1))
+        fake = Fake(self.folder, lanes=[old])
+        rc, out = self.go(fake, cli.switch, self.folder, "claude")
+        self.assertEqual(rc, 0, out)
+        seat = self.seat()
+        self.assertEqual((seat["env"], seat["lane_host"]), ("claude", "opencode"))
+        text = (self.folder / cli.HANDOVER).read_text(encoding="utf-8")
+        for part in ("opencode to claude", "`ses_old`", "| `lane-a` |", "| opencode |", "| builder | ses_b |",
+                     "📌 [ask] waits on you: pick", "line 29", "line 13"):
+            self.assertIn(part, text)
+        for gone in ("line 12\n", "## Rules"):
+            self.assertNotIn(gone, text)
+        pins = text.split("## Open pins")[1].split("\n## ")[0]
+        self.assertEqual(pins.strip(), "📌 [ask] waits on you: pick")  # the gate pin closed with `done`
+        argv = fake.launches[-1]
+        self.assertEqual(argv[:5], ["claude", "--agent", "coordinator", "--session-id", seat["session"]])
+        self.assertIn(cli.HANDOVER.as_posix(), argv[-1])
+
+    def test_switch_with_no_lanes_leaves_no_lane_host(self):
+        deploy_kit(self.folder, ("opencode", "claude"))
+        rc, out = self.go(Fake(self.folder), cli.switch, self.folder, "claude")
+        self.assertEqual((rc, self.seat()["lane_host"]), (0, ""), out)
+        self.assertIn("none (no worktree)", (self.folder / cli.HANDOVER).read_text(encoding="utf-8"))
+
+    def test_switch_back_keeps_older_lanes_with_their_host(self):
+        deploy_kit(self.folder, ("opencode", "claude"))
+        since = datetime.datetime.fromisoformat(SINCE)
+        write(self.folder, cli.SEAT, json.dumps({"env": "claude", "since": SINCE, "lane_host": "opencode"}))
+        lanes = [lane(self.folder, "old", since - datetime.timedelta(hours=1)),
+                 lane(self.folder, "new", since + datetime.timedelta(hours=1))]
+        rc, out = self.go(Fake(self.folder, lanes=lanes), cli.switch, self.folder, "opencode")
+        self.assertEqual((rc, self.seat()["env"], self.seat()["lane_host"]), (0, "opencode", "claude"), out)
+        text = (self.folder / cli.HANDOVER).read_text(encoding="utf-8")
+        self.assertIn("| `old` |", text)
+        self.assertRegex(text, r"\| `new` \| [^|]+ \| claude \|")
+
+    def test_switch_cli_upgrades_first_and_warns_on_gaps(self):
+        deploy_kit(self.folder, ("opencode",))
+        fake = Fake(self.folder)
+        with mock.patch.object(cli.pathlib.Path, "cwd", return_value=self.folder):
+            rc, out = self.go(fake, cli.main, ["switch", "claude"])
+        self.assertEqual(fake.deploys, [["upgrade", str(self.folder), "--apply", "--env", "claude"]])
+        self.assertIn("WARN claude lacks 5: .claude/agents/builder.md", out)
+        self.assertEqual(rc, 0)
+        with mock.patch.object(cli.pathlib.Path, "cwd", return_value=self.folder):
+            rc, out = self.go(fake, cli.main, ["switch", "claude"])
+        self.assertEqual((rc, out.strip()), (0, "the seat is claude already"))
+
+
+class Status(Base):
+    def test_lacks(self):
+        deploy_kit(self.folder, ("opencode",))
+        write(self.folder, ".claude/agents/coordinator.md")
+        gaps = cli.lacks(self.folder)
+        self.assertEqual(gaps["opencode"], [])
+        self.assertEqual(gaps["claude"], [".claude/agents/builder.md", ".claude/commands/builder.md",
+                                          ".claude/commands/coordinator.md", "CLAUDE.md"])
+        self.assertEqual(gaps["pi"], [".pi/prompts/builder.md", ".pi/prompts/coordinator.md"])
+
+    def test_status_names_seat_lanes_and_gaps(self):
+        deploy_kit(self.folder, ("opencode",))
+        since = datetime.datetime.fromisoformat(SINCE)
+        write(self.folder, cli.SEAT, json.dumps({"env": "claude", "session": "s1", "since": SINCE,
+                                                 "lane_host": "opencode"}))
+        lanes = [lane(self.folder, "old", since - datetime.timedelta(hours=1)),
+                 lane(self.folder, "new", since + datetime.timedelta(hours=1))]
+        rc, out = self.go(Fake(self.folder, lanes=lanes), cli.status, self.folder)
+        self.assertEqual(rc, 0)
+        self.assertIn(f"seat: claude session s1 since {SINCE}", out)
+        self.assertRegex(out, r"opencode \[lane_host\]: old \(")
+        self.assertRegex(out, r"claude \[seat\]: new \(")
+        self.assertIn("claude lacks 5: .claude/agents/builder.md", out)
+        self.assertIn("opencode: every agent, command and context file", out)
+
+
+if __name__ == "__main__":
+    unittest.main()
