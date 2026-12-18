@@ -83,6 +83,14 @@ class Work(unittest.TestCase):
                 put(root, "docs/specs/done/a.md", "# a\n")
                 self.assertTrue(cause.cause_in("a", root, root).startswith("`docs/specs/done/a.md`"))
 
+    def test_a_row_with_no_spec_is_its_own_cause(self):  # existing-2-c 5: NO CAUSE on a BACKLOG row with no spec
+        for rel, row, want in (("docs/BACKLOG.md", "| 3 | `a` | fix the total | ready |\n", "`a` (its BACKLOG row)"),
+                               ("docs/HANDOVER.md", "| `a` | fixed the total |\n", "`a` (its HANDOVER row)"),
+                               ("docs/BACKLOG.md", "| 3 | `ab` | other |\n", ""), ("docs/BACKLOG.md", "x `a` y\n", "")):
+            with self.subTest(rel=rel, row=row), tempfile.TemporaryDirectory() as tmp:
+                put(Path(tmp), rel, "# t\n\n" + row)
+                self.assertEqual(cause.cause_in("a", Path(tmp), Path(tmp)), want)
+
     def test_row_none_reads_the_newest_report_or_the_brief(self):
         for files, want in [({"report.md": "# a\nRow: none\n"}, True), ({"brief.md": "**Row:** `none`\n"}, True),
                             ({"report.md": "# a\n\n\n\n\n\nRow: none\n"}, False), ({}, False)]:
@@ -196,6 +204,122 @@ class TryRefusal(unittest.TestCase):
             with self.subTest(report=report[:50]):
                 got = cause.try_refusal(report)
                 self.assertTrue(got.startswith(want) and bool(got) == bool(want), got)
+
+
+PARAM = '''import pytest
+
+@pytest.mark.parametrize("a, b", [
+    (1, "x, (y]"),  # a comma, a bracket in a string
+    pytest.param(2, "z", id="two"),
+    (3, "w"),
+])
+def test_p(a, b): pass
+'''
+SUB = '''CASES = [  # (name, want)
+    ("one", 1),
+    ("two", 2),
+]
+
+class T(unittest.TestCase):
+    def test_s(self):
+        for name, want in CASES:
+            with self.subTest(name):
+                pass
+        for x, y in [(1, 2), (3, 4)]:
+            with self.subTest(x):
+                pass
+        for f in ["a", "b"]:
+            print(f)
+'''
+EACH = '''const ROWS = [[0, 1], [2, 3]]
+it.each(ROWS)("rows %i", (a, b) => {})
+it.each([[1, 2], [3, 4], [5, 6]])("adds %i", (a, b) => {})
+test.each`
+  a    | b
+  ${1} | ${2}
+  ${3} | ${4}
+`("doubles $a", ({ a, b }) => {})
+'''
+NAMED = '''ROWS = [
+    (1, "x"),
+    (2, "y"),
+]
+
+@pytest.mark.parametrize("a, b", ROWS)
+def test_n(a, b): pass
+'''
+CLS = '''class T(unittest.TestCase):
+    CASES = [
+        ("one", 1),
+        ("two", 2),
+    ]
+
+    def test_c(self):
+        for name, want in self.CASES:
+            with self.subTest(name):
+                pass
+'''
+
+
+class TableCases(unittest.TestCase):
+    """A case dropped from a table is a test gone (kit trial 2026-12-17: a dropped `subTest` row merged)."""
+    CASES = [  # (file, before, after, report, what TEST GONE names, or "" for none)
+        ("tests/test_p.py", PARAM, PARAM.replace('    (3, "w"),\n', ""), "", "1 table case(s) of tests/test_p.py"),
+        ("tests/test_p.py", PARAM, PARAM.replace('(3, "w")', '(3, "v")'), "", ""),  # an edited row stays one
+        ("tests/test_p.py", PARAM, PARAM.replace('(3, "w"),', '(3, "w"), (4, "u"),'), "", ""),
+        ("tests/test_s.py", SUB, SUB.replace('    ("two", 2),\n', ""), "", "1 table case(s) of tests/test_s.py"),
+        ("tests/test_s.py", SUB, SUB.replace("(3, 4)", ""), "", "1 table case(s) of tests/test_s.py"),
+        ("tests/test_s.py", SUB, SUB.replace('["a", "b"]', '["a"]'), "", ""),  # a loop with no subTest is no table
+        ("tests/test_s.py", SUB, SUB.replace('    ("two", 2),\n', ""), "## Removed tests\n\n- `test_s.py`: the "
+         "owner's word\n", ""),
+        ("web/e.test.js", EACH, EACH.replace(", [5, 6]", ""), "", "1 table case(s) of web/e.test.js"),
+        ("web/e.test.js", EACH, EACH.replace(", [2, 3]", ""), "", "1 table case(s) of web/e.test.js"),
+        ("web/e.test.js", EACH, EACH.replace("  ${3} | ${4}\n", ""), "", "1 table case(s) of web/e.test.js"),
+        # fixes-5 review: a parametrize NAME (a surviving mutant), a class-attribute table, a longer name in the part
+        ("tests/test_n.py", NAMED, NAMED.replace('    (2, "y"),\n', ""), "", "1 table case(s) of tests/test_n.py"),
+        ("tests/test_c.py", CLS, CLS.replace('        ("two", 2),\n', ""), "", "1 table case(s) of tests/test_c.py"),
+        ("tests/test_s.py", SUB, SUB.replace('    ("two", 2),\n', ""), "## Removed tests\n\n- `test_s.py.bak`: "
+         "old\n", "1 table case(s) of tests/test_s.py"),
+    ]
+
+    def test_a_case_dropped_from_a_table_is_gone(self):
+        for path, before, after, report, want in self.CASES:
+            with self.subTest(path=path, want=want, after=after[-60:]):
+                got = cause.tests_gone({path: before}, {path: after}, report)
+                self.assertEqual(got.startswith("TEST GONE: ") and want in got, bool(want), got)
+
+    def test_a_case_moved_to_another_file_is_no_loss(self):
+        moved = '@pytest.mark.parametrize("a, b", [(3, "w")])\ndef test_q(a, b): pass\n'
+        for before in ({"tests/test_q.py": ""}, {}):  # a file the base lacks: the branch adds it (a surviving mutant)
+            with self.subTest(before=before):
+                self.assertEqual(cause.tests_gone({"tests/test_p.py": PARAM, **before},
+                                                  {"tests/test_p.py": PARAM.replace('    (3, "w"),\n', ""),
+                                                   "tests/test_q.py": moved}, ""), "")
+
+
+class Placeholder(unittest.TestCase):
+    CASES = [  # (a report, `placeholder`'s answer; "" is finished)
+        ("## Suites\n- 4 passed\n\nREADY FOR REVIEW a head=2222222\n", ""),
+        ("Input placeholder updated.\n\nREADY FOR REVIEW a head=2222222\n", ""),  # a word, no token
+        ("## Suites\n- `SUITES_PENDING`\n", "SUITES_PENDING"),
+        ("Gate: GATE_PENDING\n", "GATE_PENDING"),
+        ("## Suites\nSuites: PLACEHOLDER\n", "PLACEHOLDER"),
+        ("## Suites\n\nREADY FOR REVIEW a head=2222222\n", "empty ## Suites"),
+        ("## Suites\n\n## Notes\nDone.\n", "empty ## Suites"),
+        ("## Suites\n<!-- 4 passed -->\n", "empty ## Suites"),  # a comment is no body
+        ("GATE PENDING a head=2222222\n", ""),  # a verdict, no token
+        ("## Suites\nTBD\n\n## Notes\nDone.\n", "no test count in ## Suites"),
+        ("## Suites\nRan 12 tests in 0.04s\n\nOK\n", ""),
+        ("## Suites\n- 4 passed\n\n## Notes\nFlags `SUITES_PENDING` in Suites.\n", ""),  # outside the body
+        ("## Suites\n- 4 passed\n\n## Notes\n- **Gate:** GATE_PENDING\n", "GATE_PENDING"),
+        ("## Suites\n- 4 passed\n\nGATE_LINE_PLACEHOLDER\n", "GATE_LINE_PLACEHOLDER"),
+        ("## Suites\n- 4 passed\n\n## Notes\nGateway: PLACEHOLDER\n", ""),  # no Gate line
+    ]
+
+    def test_an_unfinished_report_and_what_passes(self):
+        for report, want in self.CASES:
+            with self.subTest(report=report[:50]):
+                self.assertEqual(cause.placeholder(report), want)
 
 
 if __name__ == "__main__":

@@ -7,6 +7,7 @@ Usage: python3 -I -X utf8 tools/work/order.py word "<the owner's words, verbatim
        python3 -I -X utf8 tools/work/order.py check [--ledger <file>]
        python3 -I -X utf8 tools/work/order.py reserve <name> --by <who> [--note "<what, from whom>"] [--ledger <file>]
        python3 -I -X utf8 tools/work/order.py reserve --start <n> [--ledger <file>]
+       python3 -I -X utf8 tools/work/order.py renumber
   `word` moves the rows (in the order given) to the top, after or before a row, holds them in place or drops them;
   `--needs` alone holds them (`held, needs product: <what>`); `--status` alone sets their status in place (to lift a
   hold: `--status "ready to build"`), or with a move the status they get. Each
@@ -24,7 +25,8 @@ Usage: python3 -I -X utf8 tools/work/order.py word "<the owner's words, verbatim
   `reserve`: a new row's name, recorded in the ledger every worktree shares (`row_ledger.py`; the main tree's
   `.work/watch/row-numbers.md`) before the row is written: prints its number; the same name and `--by` again prints
   it and writes nothing; another `--by` is refused (exit 1). No ledger: exit 1; `--start <n>` creates it once, with
-  a line for each row in the table now.
+  a line for each row in the table now. The number is the row's id, never its `#`.
+  `renumber`: sets the `#` column to 1..n in table order (after a row is added by hand) and prints the diff.
 `--root <dir>` (default: two folders up), `--backlog <file>`, `--log <file>` for tests. Unknown arguments: exit 2.
 """
 import sys
@@ -197,7 +199,8 @@ def check(backlog, log, ledger):
     if "#" in b.col:
         nums = [b.cells(x)[b.col["#"]] for x in b.rows]
         if nums != [str(i + 1) for i in range(len(nums))]:
-            reds.append("the # column is not 1..n in order (renumber)")
+            reds.append("the # column is not 1..n in order: `#` is the build position, never a `reserve` number "
+                        "(`order.py renumber` sets it)")
     newest = {}
     for when, kv in words(log):
         for r in kv.get("rows", "").split(","):
@@ -270,7 +273,9 @@ def reserve(a, backlog, ledger):
             row_ledger.start(path, a.start, names)
             print(f"order: the ledger starts at {a.start} with the table's {len(names)} rows: {path}")
         else:
-            print(row_ledger.reserve(path, a.name, a.by, a.note))
+            n = row_ledger.reserve(path, a.name, a.by, a.note)
+            # Trial runs wrote this number into the `#` cell and `check` went red on the order (kit-trial-fixes-2 3.1).
+            print(f"{n}  (`{a.name}`'s id in the ledger; its `#` cell is its place in the table: `order.py renumber`)")
     except row_ledger.LedgerError as e:
         print(f"order: {e}")
         return 1
@@ -296,6 +301,7 @@ def main(argv=None):
     w.add_argument("--status", default="")
     w.add_argument("--dry-run", action="store_true")
     c = sub.add_parser("check", allow_abbrev=False)
+    sub.add_parser("renumber", allow_abbrev=False)
     r = sub.add_parser("reserve", allow_abbrev=False)
     r.add_argument("name", nargs="?")
     r.add_argument("--by")
@@ -319,6 +325,15 @@ def main(argv=None):
         return 1
     if a.verb == "check":
         return check(backlog, log, ledger)
+    if a.verb == "renumber":
+        b = Backlog(backlog)
+        old = b.text()
+        b.renumber()
+        if b.text() != old:
+            backlog.write_bytes(b.text().encode("utf-8"))
+            sys.stdout.writelines(difflib.unified_diff(old.splitlines(True), b.text().splitlines(True), a.backlog, a.backlog))
+        print(f"order: the # column is 1..n ({len(b.rows)} rows)")
+        return 0
     if not (a.top or a.after or a.before or a.hold or a.drop or a.needs or a.status):
         ap.error("word needs one of --top, --after, --before, --hold, --drop, --needs or --status")
     if (a.drop and (a.needs or a.status)) or (a.status and (a.hold or a.needs)):

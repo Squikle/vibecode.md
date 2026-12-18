@@ -52,6 +52,14 @@ REVIEWER = re.compile(r"^\s*(?:delta\s+|re-)?review\b", re.I)  # `Review [<n>] <
 JOB_MIN = 240  # a running shell `job` row older than this is a lost one (one seen 1584 min old)
 
 
+def _news_pins():
+    """`news_pins.py`, beside this file: `ROUND_EXT`, the round-suffix rule `in_main` shares with its `merged_ids`."""
+    spec = importlib.util.spec_from_file_location("news_pins", HERE / "news_pins.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 def _cause():
     """`cause.py`, beside this file in a deployed tree: the `From:` line, its refs, and (when it has them) the
     newest report's cause and the spec at a head, as `integrate.py` reads them."""
@@ -59,6 +67,14 @@ def _cause():
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
+
+
+def _vault():
+    """`merge_vault.py`, beside this file (it imports `merge_text` from there): integrate.py's VAULT MISS for a watch."""
+    if str(HERE) not in sys.path:
+        sys.path.insert(0, str(HERE))
+    import merge_vault  # noqa: PLC0415
+    return merge_vault
 
 
 def report_cause(batch: str, main: Path) -> list[str]:
@@ -191,7 +207,8 @@ def shelled(db: Path, sids: list[str], now_ms: float | None = None) -> set[str]:
 
 def in_main(repo: Path, rev: str) -> bool:
     """`rev` (a sha, or a batch's `refs/heads/<batch>`) is in main. A deleted branch is, when main's log names its
-    batch merged: `integrate.py`'s `Merge <branch>: <ids>.` or `Log the <batch> merge.`
+    batch merged: `integrate.py`'s `Merge <branch>: <ids>.` (a round's `<batch>-r<n>` or review's `-rev<n>` branch
+    too) or `Log the <batch> merge.`
     (git's own `Merge branch '<batch>'` is a half merge: no). Its limit: a batch re-opened under the same id on a branch of another name reads as merged."""
     git = lambda *a: subprocess.run(["git", "-C", str(repo), *a], capture_output=True, text=True, timeout=30)
     try:
@@ -201,7 +218,7 @@ def in_main(repo: Path, rev: str) -> bool:
         if batch == rev or git("rev-parse", "--verify", "-q", rev).returncode == 0:
             return False  # a sha not in main, or a live branch with a commit of its own
         b = batch.replace(".", r"\.")
-        return bool(git("log", "main", "-E", f"--grep=^(Log the {b} merge\\.|Merge ([^:]*, )?{b}[:,])",
+        return bool(git("log", "main", "-E", f"--grep=^(Log the {b} merge\\.|Merge ([^:]*, )?{b}({_news_pins().ROUND_EXT})*[:,])",
                         "-n", "1", "--format=%h").stdout.strip())
     except (OSError, subprocess.SubprocessError):
         return False
@@ -245,11 +262,14 @@ def first(text: str):
 
 
 def reviewed(repo: Path, said: str, text: str) -> bool:
-    """Any final verdict or `Reviewed:` line of the review `text` covers the READY line `said` (`covers`): a review of
-    that head happened, whichever round says it."""
+    """Any final verdict or `Reviewed:` line of the review `text` covers the READY line `said` (`covers`), or the text
+    names its head's sha (a prefix either way: `Head reviewed `e0518586``, a review with no verdict sha raised
+    `ready-` while it stood): a review of that head happened, whichever round says it."""
     found = ([m[0] for m in VERDICT.finditer(text) if not DRAFT.search(m[0])]
              + [f"head={m[1]}" for m in REVIEWED.finditer(text)])
-    return any(covers(repo, said, line) for line in found if SHA.search(line))
+    head = SHA.search(said)
+    return any(covers(repo, said, line) for line in found if SHA.search(line)) or bool(head) and any(
+        head[1].startswith(h) or h.startswith(head[1]) for h in re.findall(r"\b[0-9a-f]{7,40}\b", text))
 
 
 def done(batch: str, said: str, merged, text: str = "") -> bool:
@@ -298,9 +318,11 @@ def causeless(work: Path, now: float, merged) -> list[str]:
 def refused(work: Path, now: float, merged) -> list[str]:
     """From its READY line on, as `causeless`: a batch's newest report up to READY_H old that integrate.py would refuse,
     `WATCH[ready-try-<batch>]`: its Try (`cause.try_refusal`) or no HANDOVER row, no `Row: none` and a BACKLOG row
-    (integrate.py's `NO HANDOVER ROW`); `WATCH[ready-base-<batch>]`: its `base=` is not `git merge-base <head> main`,
-    so the review's diff from it holds main's merged commits. A batch in main says nothing (`done`)."""
+    (integrate.py's `NO HANDOVER ROW`), or a `VAULT MISS` of main merged with its head (`merge_vault.watch_refusal`,
+    one build a run); `WATCH[ready-base-<batch>]`: its `base=` is not `git merge-base <head> main`, so the review's
+    diff from it holds main's merged commits. A batch in main says nothing (`done`)."""
     c, merged, out = _cause(), merged or (lambda rev: False), []
+    vault, state = _vault(), {"built": 0, "dirty": False, "cache": None, "docs": None}
     git = lambda *a: subprocess.run(["git", "-C", str(work.parent), *a], capture_output=True, text=True,
                                     encoding="utf-8", errors="replace", timeout=30)
     for folder in sorted({p.parent for p in work.glob("*/report*.md")}):
@@ -322,6 +344,8 @@ def refused(work: Path, now: float, merged) -> list[str]:
                     re.search(r"(?m)^\| \d+ \| `" + re.escape(batch) + "`", git("show", f"{r}:docs/BACKLOG.md").stdout)
                     for r in ("main", rev)):
                 why = "NO HANDOVER ROW: no `| `<batch>` |` line, no `Row: none` on top, and BACKLOG has its row"
+            if not why:
+                why = vault.watch_refusal(work, rev, git, state)
             fork = git("merge-base", rev, "main").stdout.strip() if base else ""
             real = fork and not fork.startswith(base[1]) and git("rev-parse", "-q", "--verify", f"{base[1]}^{{commit}}")
             fork = fork if real and real.stdout.strip() else ""  # a base= that is no commit here is a typo, not stale
@@ -334,6 +358,7 @@ def refused(work: Path, now: float, merged) -> list[str]:
             out.append(f"WATCH[ready-base-{batch}]: {report}'s READY line says base={base[1]}, but `git merge-base "
                        f"{rev} main` is {fork[:9]}: the review's diff from base= holds main's merged commits; have its "
                        "lane put the merge-base in the line")
+    vault.save_watch(work, state)
     return out
 
 
@@ -355,7 +380,7 @@ def lines(work: Path, now: float, titles: list[str], merged, touched=lambda: [],
             age = (now - t) / 60
             if not READY_MIN <= age <= READY_H * 60:
                 continue
-            said = ready_line(text := c.read(report))
+            said = None if (hole := c.placeholder(text := c.read(report))) else ready_line(text)  # unfinished: no line
             review = newest(folder, "review")
             review_text = c.read(review) if review else ""
             # any round's line of this head (`reviewed`), else the judged line (`judged`): its sha, else the last
@@ -378,8 +403,10 @@ def lines(work: Path, now: float, titles: list[str], merged, touched=lambda: [],
                 continue
             gone = state[batch] = now if was.get(batch) == 0 else was.get(batch, 0)
             if now - max(t + READY_MIN * 60, gone) < SHAPE_MIN * 60:
-                out.append(f"WATCH[ready-shape-{batch}]: unknown report shape: {report} has no line of its own "
-                           "starting `READY FOR REVIEW`, its lane ended; read it, spawn its reviewer if it is ready")
+                why = (f"holds `{hole}`" if hole and ready_line(text)
+                       else "has no line of its own starting `READY FOR REVIEW`")
+                out.append(f"WATCH[ready-shape-{batch}]: unknown report shape: {report} {why}, its lane ended; read "
+                           "it, spawn its reviewer if it is ready")
             continue
         if done(batch, said[0], merged, text) or reviewing(batch, titles):
             continue
