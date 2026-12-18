@@ -190,6 +190,21 @@ class Jobs(unittest.TestCase):
             self.assertIs(job.get("push", True), push, name)
         self.assertEqual(jobs.quoted_arg("C:/My Repo/tools/jobs/jobs.py"), '"C:/My Repo/tools/jobs/jobs.py"')
 
+    def test_a_crashed_job_s_alert_names_its_error(self):
+        """A crash also exits 1 (an alert exit): its pin names the exception, and a pin line is never blank."""
+        for body, want in (("print('# head')\n1 / 0\n", "# head | ZeroDivisionError: division by zero"),
+                           ("1 / 0\n", "ZeroDivisionError: division by zero"),
+                           ("raise SystemExit(1)\n", "exit 1, no output: see its log")):
+            with self.subTest(want=want):
+                tmp = Path(tempfile.mkdtemp())
+                (tmp / "t.py").write_text(body)
+                job = {"name": "t", "every": "1 hour", "alert_exit": [1], "run": ["t.py"], "push": False}
+                with mock.patch.object(jobs, "alive", None):
+                    rc, _ = quiet(jobs.run, {"prefix": PRE, "jobs": [job]}, "t", tmp, work=tmp / "w")
+                self.assertEqual(rc, 0)
+                pin = (tmp / "w" / jobs.ALERTS).read_text(encoding="utf-8").rstrip()
+                self.assertTrue(pin.endswith(f"ALERT t: {want}"), pin)
+
     def test_an_alert_is_pinned_and_pushed_a_quiet_run_is_not(self):
         """A NEW flag reaches the coordinator (a one-shot prompt) and a pin file it reads at start; a quiet run sends
         nothing, so it costs no model tokens; a `"push": false` job only pins; a push ends with the pins not marked
