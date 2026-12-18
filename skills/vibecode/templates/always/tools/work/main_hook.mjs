@@ -19,8 +19,10 @@
 // A hook already there that is not ours moves to `<name>.main-chained` and runs first with git's arguments and
 // input; its refusal stands. Install changes nothing when that slot is taken, or when the hooks folder is in the
 // work tree (a `core.hooksPath` such as `.husky`: the hooks would be committed). Not covered: `--no-verify` on a push
-// (git-guard refuses the typed forms), git's config moved by a script (`core.hooksPath`), a file tool writing
-// `.git/config` or this hook, a commit made outside `refs/` and set by `update-ref`.
+// (git-guard refuses the typed forms), a call git-guard cannot read (a script, `python -c`) that sets the permit,
+// moves git's config (`core.hooksPath`) or retargets a remote, a file tool writing `.git/config` or this hook, lane
+// work under a fresh commit (made outside `refs/` and set by `update-ref`, or one more commit on a lane's copy that a
+// retargeted remote serves: never a local tip, so the upstream rule passes it).
 import { execFileSync } from "node:child_process"
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs"
 import { isAbsolute, join, relative, resolve } from "node:path"
