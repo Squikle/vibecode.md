@@ -174,6 +174,22 @@ export async function guard(input: any, cwd: string) {
   } catch (e: any) { return `guard: ${e?.message ?? e}` }
 }
 
+// A PreToolUse hook's input through pacer.ts's global hold (`mcp__pi__subagent` → `subagent`): its refusal, or "".
+export function pacerHold(input: any) {
+  const hold = (globalThis as any).__piPacerHold
+  try { return typeof hold === "function" ? String(hold(String(input?.tool_name ?? "").replace(/^mcp__pi__/, "")) || "") : "" }
+  catch { return "" }
+}
+
+// The PreToolUse hook response for pacer.ts's global hold: a spawn is denied alone; any other tool ends the turn.
+export function pacerReply(input: any) {
+  const held = pacerHold(input)
+  if (!held) return null
+  const stop = String(input?.tool_name ?? "").replace(/^mcp__pi__/, "") !== "subagent"
+  return { ...(stop ? { continue: false, stopReason: held } : {}),
+    hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: held } }
+}
+
 // A PostToolUse hook's input after Claude Code's Read, Grep or Glob: the nested AGENTS.md files it brings, as
 // nested-rules.ts appends them to pi's own read; "" when none or that extension is not loaded.
 export function rules(input: any, cwd: string) {
@@ -206,6 +222,8 @@ async function control(seat: any, o: any) {
   if (r.subtype === "hook_callback" && r.callback_id === "pi_rules")
     return reply((t => t ? { hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: t } } : {})(rules(r.input, seat.cwd)))
   if (r.subtype === "hook_callback") {
+    const held = pacerReply(r.input)  // pacer.ts's global hold: spawn denied, any other tool ends Claude Code's turn
+    if (held) return reply(held)
     const why = await guard(r.input, seat.cwd)
     return reply(why ? { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny",
       permissionDecisionReason: why } } : {})

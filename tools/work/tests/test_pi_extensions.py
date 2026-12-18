@@ -573,13 +573,13 @@ class Greens(unittest.TestCase):
                          {"id": got["id"], "role": "builder", "title": "d", "busy": False, "outcome": "succeeded"})
 
     def test_jobs_run_in_the_coordinator_s_chat_each_on_its_interval(self):
-        """Misha's pi try 2026-12-18: `jobs.py sync --apply` made machine-wide automations that outlived the project;
+        """The owner's pi try 2026-12-18: `jobs.py sync --apply` made machine-wide automations that outlived the project;
         a pi seat runs tools/jobs/jobs.json's jobs itself, due by each one's stamp in `.work/pi-jobs/`."""
         t = self.t
         (t / "tools/jobs").mkdir(parents=True)
         (t / "tools/a.py").write_text("", encoding="utf-8")
         (t / "tools/jobs/jobs.json").write_text(json.dumps({"prefix": "auto", "jobs": [
-            {"name": "mac", "every": "1 minute", "os": ["darwin"], "run": ["tools/a.py"]},
+            {"name": "darwin-job", "every": "1 minute", "os": ["darwin"], "run": ["tools/a.py"]},
             {"name": "none", "every": "1 minute", "run": ["tools/missing.py"]},
             {"name": "a", "every": "5 minutes", "run": ["tools/a.py"]}]}), encoding="utf-8")
         work = t / ".work"
@@ -618,7 +618,7 @@ console.log(JSON.stringify(out))"""
         self.assertEqual(node_env(script, clean_env(PI_ROLE="builder"), EXT / "alive-alarm.ts", t), [None] * 3)
 
     def test_a_builder_s_done_needs_its_gate_and_report_and_children_shows_each_child(self):
-        """Misha's pi try 2026-12-18: a builder answered DONE with no gate run and no report; pi had no child view."""
+        """The owner's pi try 2026-12-18: a builder answered DONE with no gate run and no report; pi had no child view."""
         t = self.t
         work = t / ".work"
         (work / "b1").mkdir(parents=True)
@@ -650,6 +650,70 @@ console.log(JSON.stringify({ bare: m.doneMiss(w, "builder", "DONE b1"), gate: m.
         self.assertTrue(got["one"].startswith('builder "build b1" kid-1'), got["one"])
         self.assertTrue(got["none"].startswith("No child zz"), got["none"])
 
+    def test_subagent_accepts_model_override_and_guards_forwards_it_to_spawn_gate(self):
+        """Finding 2: pi's subagent tool takes optional `model`, passes it to the child as `--model`, and guards.ts
+        forwards it to spawn-gate as `input.model` so `pass model=...` works on pi."""
+        t = self.t
+        roles_json(t, {"architect": {"model": "claude-agent/opus#high"}})
+        (t / ".pi/prompts").mkdir(parents=True)
+        (t / ".pi/prompts/architect.md").write_text("brief\n", encoding="utf-8")
+        (t / "stub.mjs").write_text(STUB_PI, encoding="utf-8")
+        plugins = t / ".opencode/plugins"
+        plugins.mkdir(parents=True)
+        (plugins / "spawn-gate.js").write_text(
+            "export default { setup: async (ctx) => ctx.tool.hook('execute.before', async (e) => {\n"
+            "  if (e.tool === 'subagent' && e.input.model !== 'claude-agent/haiku')\n"
+            "    throw new Error(`gate: architect on ${e.input.model || 'registry'}; fix: pass model=claude-agent/haiku`)\n"
+            "}) }\n", encoding="utf-8")
+        log = t / "log.jsonl"
+        env = clean_env(PI_SUBAGENT_BIN=json.dumps([NODE, str(t / "stub.mjs")]), STUB_LOG=str(log))
+        typebox_stub(t)
+        shutil.copyfile(EXT / "subagent.ts", t / "subagent.ts")
+        shutil.copyfile(EXT / "guards.ts", t / "guards.ts")
+        script = """const url = (p) => new URL("file:///" + p.replace(/\\\\/g, "/")).href
+const s = await import(url(process.argv[1] + "/subagent.ts")), g = await import(url(process.argv[1] + "/guards.ts"))
+const tools = {}, sent = [], gHandlers = {}
+s.default({ registerTool: (t) => { tools[t.name] = t }, registerCommand: () => {}, on: () => {},
+  sendMessage: (x, o) => sent.push([x, o]) })
+g.default({ on: (n, f) => { gHandlers[n] = f } })
+const ctx = { cwd: process.argv[2], getContextUsage: () => ({ tokens: 0 }), sessionManager: { getSessionId: () => "s1" } }
+await gHandlers.session_start({}, ctx)
+const refused = await gHandlers.tool_call({ toolName: "subagent", input: { description: "d", prompt: "P", subagent_type: "architect" } }, ctx)
+const allowed = await gHandlers.tool_call({ toolName: "subagent", input: { description: "d", prompt: "P", subagent_type: "architect", model: "claude-agent/haiku" } }, ctx)
+const res = await tools.subagent.execute("c1", { description: "d", prompt: "P", subagent_type: "architect", model: "claude-agent/haiku#low" }, null, null, ctx)
+for (let i = 0; i < 100 && sent.length < 1; i++) await new Promise((r) => setTimeout(r, 50))
+console.log(JSON.stringify({ hasParam: Boolean(tools.subagent.parameters?.properties?.model),
+  refused: refused?.reason ?? "", allowed: allowed?.reason ?? "", text: res.content[0].text }))"""
+        got = node_env(script, env, t, t)
+        self.assertTrue(got["hasParam"], got)
+        self.assertIn("pass model=claude-agent/haiku", got["refused"])
+        self.assertEqual(got["allowed"], "")
+        self.assertIn("claude-agent/haiku:low", got["text"])
+        runs = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(runs[0]["argv"][runs[0]["argv"].index("--model") + 1], "claude-agent/haiku:low")
+
+    def test_children_view_separates_multiple_children_with_a_blank_line(self):
+        """Finding 6: `/children` prints a blank line between children so markdown never runs one child onto the last."""
+        t = self.t
+        work = t / ".work"
+        (work / "pi-children").mkdir(parents=True)
+        (work / "pi-children/kid-1.json").write_text(json.dumps(
+            {"id": "kid-1", "role": "plan-review", "title": "review 1", "busy": False, "outcome": "succeeded", "updated": 2000}), encoding="utf-8")
+        (work / "pi-children/kid-2.json").write_text(json.dumps(
+            {"id": "kid-2", "role": "architect", "title": "arch 1", "busy": False, "outcome": "succeeded", "updated": 1000}), encoding="utf-8")
+        sess = t / "agent/sessions/--x--"
+        sess.mkdir(parents=True)
+        for kid, text in (("kid-1", "PLAN OK"), ("kid-2", "Fit ok")):
+            (sess / f"2026_{kid}.jsonl").write_text("\n".join(json.dumps(x) for x in (
+                {"type": "session"}, {"type": "message", "message": {"role": "assistant", "content": [
+                    {"type": "text", "text": text}]}})), encoding="utf-8")
+        typebox_stub(t)
+        shutil.copyfile(EXT / "subagent.ts", t / "subagent.ts")
+        script = """const m = await import(new URL("file:///" + process.argv[1].replace(/\\\\/g, "/")).href)
+console.log(JSON.stringify(m.childrenView(process.argv[2], "", process.argv[3], 62000)))"""
+        got = node_env(script, clean_env(), t / "subagent.ts", work, t / "agent")
+        self.assertIn("says: PLAN OK\n\narchitect ", got)
+
     def test_inbox_sends_the_watchdog_s_files_into_a_coordinator_chat(self):
         got = node_env(INBOX, clean_env(PI_INBOX_MS="50"), EXT / "inbox.ts", self.t)
         self.assertEqual(got[0], [[], True, False])  # not the coordinator: untouched, no heartbeat
@@ -673,7 +737,7 @@ console.log(JSON.stringify({ bare: m.doneMiss(w, "builder", "DONE b1"), gate: m.
         self.assertEqual(got[4], [[], "lane"])
 
     def test_hop_goes_on_in_the_same_chat_as_the_role_once_the_turn_settles(self):
-        """Misha 2026-12-18: the setup chat "becomes my chat with coordinator"; the owner never switches roles."""
+        """The owner 2026-12-18: the setup chat "becomes my chat with coordinator"; the owner never switches roles."""
         t = self.t
         roles_json(t, {"coordinator": {"model": "claude-agent/opus"}, "product": {"model": "claude-agent/opus"}})
         (t / ".pi/prompts").mkdir(parents=True)
@@ -726,6 +790,131 @@ console.log(JSON.stringify({ bare: m.doneMiss(w, "builder", "DONE b1"), gate: m.
         self.assertEqual(got["errs"], ["[role-model] compaction failed: API 500"])
         child = node_env(COMPACT, clean_env(PI_ROLE="builder"), t / "role-model.ts", t)  # a subagent hands over instead
         self.assertEqual(child["out"], [[[], []]] * 10)
+
+
+PACER_JS = WORK.parents[2] / "opencode-global" / "plugins" / "pacer"  # the kit's pacer plugin: its parseArgs, applyOp
+PACE = """const url = (p) => new URL("file:///" + p.replace(/\\\\/g, "/")).href
+const m = await import(url(process.argv[1] + "/pacer.ts")), s = await import(url(process.argv[1] + "/claude-sub.ts"))
+const handlers = {}, cmds = {}, notes = []
+m.default({ on: (n, f) => { handlers[n] = f }, registerCommand: (n, o) => { cmds[n] = o }, sendUserMessage: () => {} })
+const ctx = { cwd: process.argv[2], sessionManager: { getSessionId: () => "s1" }, ui: { notify: (t) => notes.push(t) } }
+const out = { loaded: Object.keys(handlers).sort(), cmds: Object.keys(cmds).sort() }
+if (handlers.input) {
+  await handlers.session_start({}, ctx)
+  out.typed = await handlers.input({ text: "hi", source: "interactive" }, ctx)
+  out.inbox = await handlers.input({ text: "a drop", source: "extension" }, ctx)
+  out.bash = await handlers.tool_call({ toolName: "bash" }, ctx)
+  out.claude = s.pacerHold({ tool_name: "Bash" })
+  out.spawn = await handlers.tool_call({ toolName: "subagent" }, ctx)
+  out.now = await handlers.input({ text: "now: go", source: "interactive" }, ctx)
+  out.bashNow = (await handlers.tool_call({ toolName: "bash" }, ctx)) ?? null
+  out.claudeSpawn = s.pacerHold({ tool_name: "mcp__pi__subagent" })
+  if (process.argv[3]) {
+    out.on = await m.command("on", "s1", "pi demo", process.env.PACER_DATA, process.argv[3])
+    out.paced = m.heldWhy("s1")
+    out.batch = await m.command("batch on", "s1", "pi demo", process.env.PACER_DATA, process.argv[3])
+  }
+  out.notes = notes
+}
+console.log(JSON.stringify(out))"""
+
+
+@unittest.skipUnless(EXT.is_dir() and NODE, "pi not deployed here, or no node")
+@unittest.skipUnless(TS, TS_WHY)
+class Pacer(unittest.TestCase):
+    """pi.md's "What pi cannot do" listed the whole pacer: pacer.ts is its global hold, notices and `/pacer` in pi."""
+
+    def test_the_global_hold_stops_the_owner_s_line_and_tools_until_now(self):
+        import time
+        t = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, t, True)
+        data = t / "pacer"
+        data.mkdir()
+        (data / "toggles.json").write_text(json.dumps({"week": False, "global": True, "slots": {}}), encoding="utf-8")
+        state = {"mode": "HOLD", "lanes": 0, "why": "5 h at 95%", "at": time.time()}
+        (data / "state.json").write_text(json.dumps(state), encoding="utf-8")
+        plugin = PACER_JS if (PACER_JS / "index.js").is_file() else ""
+        ext, ai = t / "ext", t / "node_modules/@earendil-works/pi-ai"  # claude-sub.ts's import, stubbed as Greens does
+        ext.mkdir()
+        for f in ("pacer.ts", "claude-sub.ts"):
+            shutil.copyfile(EXT / f, ext / f)
+        ai.mkdir(parents=True)
+        (ai / "package.json").write_text('{"name":"@earendil-works/pi-ai","type":"module","main":"index.js"}',
+                                         encoding="utf-8")
+        (ai / "index.js").write_text(PI_AI, encoding="utf-8")
+        got = node_env(PACE, clean_env(PACER_DATA=str(data), PACER_PLUGIN=str(t / "none")), ext, t, plugin)
+        why = "pacer: HOLD (5 h at 95%), global hold on"
+        self.assertEqual((got["loaded"], got["cmds"]), (["input", "session_start", "tool_call"], ["now", "pacer"]))
+        self.assertEqual((got["typed"], got["inbox"]), ({"action": "handled"}, {"action": "continue"}))
+        self.assertEqual(got["notes"][0], f"{why}: this line was not sent. Start it with `now:` to send it anyway.")
+        self.assertEqual(got["bash"], {"block": True, "terminate": True,
+                                       "reason": f"{why}: this turn stops here; say `now: ...` to go on (`/pacer` shows it)"})
+        self.assertEqual(got["claude"], got["bash"]["reason"])  # claude-sub's PreToolUse hook: the same refusal
+        spawn = f"{why}: no new lane until the mode lifts (`/pacer` shows it)"
+        self.assertEqual((got["spawn"], got["claudeSpawn"]), ({"block": True, "terminate": False, "reason": spawn}, spawn))
+        self.assertEqual(got["now"], {"action": "transform", "text": "now: go\n\npacer: mode HOLD, lanes ≤0 (5 h at 95%)"})
+        self.assertIsNone(got["bashNow"])  # a turn begun `now:` goes on
+        if plugin:
+            self.assertEqual((got["on"], got["paced"]), ("[pacer] slot main (pi demo): pace on.", ""))  # a paced slot: not held
+            self.assertTrue(got["batch"].startswith("pacer: batching has no pi twin"))
+            self.assertTrue(json.loads((data / "toggles.json").read_text(encoding="utf-8"))["slots"]["main"]["pace"])
+        state["at"] -= 16 * 60  # an old number never holds
+        (data / "state.json").write_text(json.dumps(state), encoding="utf-8")
+        stale = node_env(PACE, clean_env(PACER_DATA=str(data), PACER_PLUGIN=str(t / "none")), ext, t, "")
+        self.assertEqual((stale["typed"], stale.get("bash")), ({"action": "continue"}, None))
+        self.assertEqual(node_env(PACE, clean_env(PI_ROLE="builder", PACER_DATA=str(data)), ext, t, ""),
+                         {"loaded": [], "cmds": []})  # never in a child: pacer never stops a running lane
+
+    def test_pacer_commands_bypass_hold_and_subagent_denial_does_not_terminate_claude_turn(self):
+        import time
+        t = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, t, True)
+        data = t / "pacer"
+        data.mkdir()
+        (data / "toggles.json").write_text(json.dumps({"week": False, "global": True, "slots": {}}), encoding="utf-8")
+        (data / "state.json").write_text(json.dumps({"mode": "HOLD", "lanes": 0, "why": "5 h at 95%",
+                                                     "at": time.time()}), encoding="utf-8")
+        ext, ai = t / "ext", t / "node_modules/@earendil-works/pi-ai"
+        ext.mkdir()
+        for f in ("pacer.ts", "claude-sub.ts"):
+            shutil.copyfile(EXT / f, ext / f)
+        ai.mkdir(parents=True)
+        (ai / "package.json").write_text('{"name":"@earendil-works/pi-ai","type":"module","main":"index.js"}',
+                                         encoding="utf-8")
+        (ai / "index.js").write_text(PI_AI, encoding="utf-8")
+        script = """const url = (p) => new URL("file:///" + p.replace(/\\\\/g, "/")).href
+const m = await import(url(process.argv[1] + "/pacer.ts")), s = await import(url(process.argv[1] + "/claude-sub.ts"))
+const handlers = {}; m.default({ on: (n, f) => { handlers[n] = f }, registerCommand: () => {}, sendUserMessage: () => {} })
+const ctx = { cwd: process.argv[2], sessionManager: { getSessionId: () => "s1" }, ui: { notify: () => {} } }
+await handlers.session_start({}, ctx)
+const out = {
+  pacerCmd: await handlers.input({ text: "/pacer global off", source: "interactive" }, ctx),
+  pacerBare: await handlers.input({ text: "/pacer", source: "interactive" }, ctx),
+  bashReply: s.pacerReply ? s.pacerReply({ tool_name: "Bash" }) : null,
+  spawnReply: s.pacerReply ? s.pacerReply({ tool_name: "mcp__pi__subagent" }) : null,
+  nowBare: await handlers.input({ text: "/now", source: "interactive" }, ctx),
+  nowCmd: await handlers.input({ text: "/now go", source: "interactive" }, ctx),
+  bashAfterNow: (await handlers.tool_call({ toolName: "bash" }, ctx)) ?? null,
+  statusNoPlugin: await m.command("", "s1", "pi demo", process.env.PACER_DATA, process.argv[2] + "/missing"),
+}
+const fs = await import("node:fs")
+fs.writeFileSync(process.env.PACER_DATA + "/toggles.json", JSON.stringify({ week: false, global: false, slots: {} }))
+out.slashUnheld = await handlers.input({ text: "/children", source: "interactive" }, ctx)
+out.plainUnheld = await handlers.input({ text: "hi", source: "interactive" }, ctx)
+console.log(JSON.stringify(out))"""
+        got = node_env(script, clean_env(PACER_DATA=str(data), PACER_PLUGIN=str(t / "none")), ext, t)
+        self.assertEqual(got["pacerCmd"], {"action": "continue"})
+        self.assertEqual(got["pacerBare"], {"action": "continue"})
+        self.assertEqual(got["nowBare"], {"action": "continue"})
+        self.assertEqual(got["nowCmd"], {"action": "continue"})
+        self.assertIsNone(got["bashAfterNow"])
+        self.assertIn("pacer: mode HOLD", got["statusNoPlugin"])
+        self.assertEqual(got["slashUnheld"], {"action": "continue"})
+        self.assertEqual(got["plainUnheld"]["action"], "transform")
+        self.assertEqual(got["bashReply"]["continue"], False)
+        self.assertEqual(got["bashReply"]["hookSpecificOutput"]["permissionDecision"], "deny")
+        self.assertNotIn("continue", got["spawnReply"])
+        self.assertEqual(got["spawnReply"]["hookSpecificOutput"]["permissionDecision"], "deny")
 
 
 if __name__ == "__main__":

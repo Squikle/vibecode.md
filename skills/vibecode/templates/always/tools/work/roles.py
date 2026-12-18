@@ -396,7 +396,7 @@ def set_keys(reg, role, pairs):
         if key == "mode" and val not in MODES:
             raise SystemExit(f"roles: mode must be one of {', '.join(MODES)}")
         if key.split(".")[0] in ("model", "alt") and "/" not in val and "#" not in val and val:
-            val = with_provider(reg, val)  # a bare id (Misha's pi try 2026-12-18: refused, set again by hand)
+            val = with_provider(reg, val)  # a bare id (the owner's pi try 2026-12-18: refused, set again by hand)
         if key.split(".")[0] in ("model", "alt") and ("/" not in val or "#" in val):  # alt.<name>: roles.json `alt`
             raise SystemExit("roles: model is provider/id, no #variant (that is `effort`): provider/model")
         if key == "color" and not re.fullmatch(r"#[0-9a-fA-F]{6}", val):
@@ -431,7 +431,7 @@ def dirty(root):
 
 
 def commit_own(root, before, what):
-    """On `main`, the files this call changed go into one commit, by path (Misha's pi try 2026-12-18: the main guard
+    """On `main`, the files this call changed go into one commit, by path (the owner's pi try 2026-12-18: the main guard
     refused the coordinator's hand commit of roles.json and its agent files); one already changed before is the
     owner's, left as it is."""
     import subprocess

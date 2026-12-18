@@ -135,6 +135,45 @@ class PiSessions(unittest.TestCase):
         oc.close()
         self.assertEqual((got["builder"]["runs"], got["coordinator"]["runs"], got["product"]["runs"]), (1, 1, 1))
 
+    def test_claude_sub_read_counts_for_spawn_gate_even_after_pi_mcp_tool_call(self):
+        """Finding 5: in a claude-agent pi session that already called a pi MCP tool (e.g. `hop`), Claude Code's `Read`
+        (returning `<n>\\t<line>` or `<n>→<line>`, even with `api-request-blob` duplicates) must count for `start-read`."""
+        import sqlite3
+        import gate_coord
+        proj = self.t / "proj"
+        (proj / "docs/workflow").mkdir(parents=True)
+        brief = proj / "docs/workflow/coordinator.md"
+        brief.write_text("# Coord\nline 2\nline 3\n", encoding="utf-8")
+        sid = "01a28ae2-4dd8-720d-93eb-210397a86da0"
+        pi_dir = self.agent / "sessions" / "--proj--"
+        pi_dir.mkdir(parents=True)
+        es = [{"type": "session", "version": 3, "id": sid, "timestamp": "2026-12-18T20:40:16.601Z", "cwd": str(proj)},
+              {"type": "model_change", "timestamp": "2026-12-18T20:40:16.798Z", "provider": "claude-agent", "modelId": "sonnet"},
+              {"type": "custom", "customType": "role-seat", "data": {"role": "coordinator", "command": "coordinator"}},
+              {"type": "message", "id": "a1", "message": {**reply("sonnet", NOW_MS - 30000, 10, 20, 30, 40)["message"],
+                                                          "stopReason": "toolUse", "content": [
+                  {"type": "toolCall", "id": "mcp_0_2", "name": "hop", "arguments": {"to": "product"}}]}}]
+        (pi_dir / f"2026_{sid}.jsonl").write_text("\n".join(json.dumps(e) for e in es), encoding="utf-8")
+        claude_dir = self.t / "claude" / "projects" / "-proj"
+        claude_dir.mkdir(parents=True)
+        transcript = [
+            {"type": "assistant", "timestamp": "2026-12-18T21:00:10.635Z", "message": {"role": "assistant", "content": [
+                {"type": "tool_use", "id": "toolu_1", "name": "Read", "input": {"file_path": str(brief)}}]}},
+            {"type": "user", "timestamp": "2026-12-18T21:00:10.662Z", "message": {"role": "user", "content": [
+                {"type": "tool_result", "tool_use_id": "toolu_1", "content": "1\t# Coord\n2\tline 2\n3\tline 3\n"}]}},
+            {"type": "api-request-blob", "message": {"role": "assistant", "content": [
+                {"type": "tool_use", "id": "toolu_1", "name": "Read", "input": {"file_path": str(brief)}}]}},
+        ]
+        (claude_dir / f"{pi_sessions.uuid_of(sid)}.jsonl").write_text(
+            "\n".join(json.dumps(e) for e in transcript), encoding="utf-8")
+        con = sqlite3.connect(":memory:")
+        self.addCleanup(con.close)
+        pi_sessions.attach(con, self.work, self.agent, self.t / "claude")
+        got = gate_coord.brief_read(con, sid, proj)
+        self.assertIsNotNone(got[1], f"expected Read to count, got {got}")
+        self.assertEqual(got[2:], [3, 3])
+        self.assertIsNone(gate_coord.start_read(got, {}))
+
 
 if __name__ == "__main__":
     unittest.main()

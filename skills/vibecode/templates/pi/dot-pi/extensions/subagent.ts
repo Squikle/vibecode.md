@@ -9,7 +9,7 @@
 // Each child's state goes to `<main tree>/.work/pi-children/<id>.json` ({id, parent, role, title, started, updated, busy,
 // outcome}, `record`): the watchdog's child alarms and the spend readers (`tools/work/pi_sessions.py`) read it.
 // `PI_SUBAGENT_BIN` (a JSON argv) replaces pi's own command (the tests' stub).
-// A builder's `DONE <id>` with no `GATE` line or no `.work/<id>/report.md` comes back marked NOT DONE (doneMiss; Misha's
+// A builder's `DONE <id>` with no `GATE` line or no `.work/<id>/report.md` comes back marked NOT DONE (doneMiss; the owner's
 // pi try 2026-12-18: a haiku builder answered DONE with neither). `/children [id]` shows each child's state and the
 // tail of its session file (pi has no child view; same try).
 import { spawn } from "node:child_process"
@@ -26,9 +26,9 @@ const registry = (cwd: string) => {
   try { return JSON.parse(readFileSync(join(cwd, "tools", "work", "roles.json"), "utf8")) } catch { return {} }
 }
 
-// pi's `--model` for a role: `provider/id[:thinking]`, or "" (no role, or an unfilled model).
-export function piModel(cwd: string, who: string) {
-  const m = String(registry(cwd)?.roles?.[who]?.model ?? "")
+// pi's `--model` for a role (or an explicit override): `provider/id[:thinking]`, or "" (no role, or an unfilled model).
+export function piModel(cwd: string, who: string, override = "") {
+  const m = String(override || registry(cwd)?.roles?.[who]?.model || "").trim()
   if (!m.includes("/") || m.includes("{{")) return ""
   const [spec, variant = ""] = m.split("#", 2)
   return LEVELS.has(variant) ? `${spec}:${variant}` : spec
@@ -40,7 +40,7 @@ export function piCommand(): string[] {
   return /\.(c|m)?js$/.test(script) ? [process.execPath, script] : ["pi"]
 }
 
-export function childArgs(cwd: string, who: string, id: string, task: string, work = join(cwd, ".work", "subagents")) {
+export function childArgs(cwd: string, who: string, id: string, task: string, work = join(cwd, ".work", "subagents"), modelOverride = "") {
   let text = task
   if (task.length > BRIEF_MAX) {
     mkdirSync(work, { recursive: true })
@@ -48,7 +48,7 @@ export function childArgs(cwd: string, who: string, id: string, task: string, wo
     writeFileSync(f, task, "utf8")
     text = `Your brief is in ${f}: read it whole first.`
   }
-  const model = piModel(cwd, who)
+  const model = piModel(cwd, who, modelOverride)
   const template = existsSync(join(cwd, ".pi", "prompts", `${who}.md`))
   // `--approve`: the parent already runs this project's extensions (by a saved trust or its own one-off `--approve`,
   // which is not saved); without them the child has no claude-agent provider and dies on its model.
@@ -122,12 +122,12 @@ export function childrenView(work: string, id = "", root?: string, now = Date.no
   recs = recs.filter((r) => !id || String(r.id).startsWith(id)).sort((a, b) => (b.updated ?? 0) - (a.updated ?? 0)).slice(0, 8)
   if (!recs.length) return id ? `No child ${id} in ${dir}.` : `No children yet (${dir}).`
   const ago = (ms: number) => { const s = Math.max(0, Math.round((now - (ms ?? now)) / 1000)); return s < 120 ? `${s}s` : `${Math.round(s / 60)}m` }
-  return recs.flatMap((r) => {
+  return recs.map((r) => {
     const f = sessionFile(String(r.id), root)
     const steps = f ? tail(f, id ? 15 : 3) : ["(no session file yet)"]
     return [`${r.role ?? "?"} "${r.title ?? ""}" ${r.id}: ${r.busy ? "RUNNING" : r.outcome ?? "?"}, updated ${ago(r.updated)} ago`,
-      ...steps.map((s) => `  ${s}`)]
-  }).join("\n")
+      ...steps.map((s) => `  ${s}`)].join("\n")
+  }).join("\n\n")
 }
 
 // The child's last assistant text in pi's json event stream.
@@ -149,11 +149,11 @@ export function lastAnswer(lines: string[]) {
 export default function (pi: any) {
   const live = new Map<string, any>()  // session id → {child, queue}
 
-  const run = (cwd: string, who: string, id: string, task: string) => {
+  const run = (cwd: string, who: string, id: string, task: string, modelOverride = "") => {
     record(cwd, id, { role: who, busy: true, outcome: null })
     let seen = Date.now()
     const [cmd, ...pre] = piCommand()
-    const child = spawn(cmd, [...pre, ...childArgs(cwd, who, id, task)], { cwd, windowsHide: true,
+    const child = spawn(cmd, [...pre, ...childArgs(cwd, who, id, task, undefined, modelOverride)], { cwd, windowsHide: true,
       shell: process.platform === "win32" && cmd === "pi", env: { ...process.env, PI_ROLE: who },
       stdio: ["ignore", "pipe", "pipe"] })
     const job = { child, cwd, queue: [] as string[], lines: [] as string[], buf: "", err: "" }
@@ -178,7 +178,7 @@ export default function (pi: any) {
         content: `<subagent-result agent="${who}" session_id="${id}" status="${status}">\n${text}\n</subagent-result>\n` +
           (miss ? `${miss}\n` : "") + `A follow-up: the subagent tool with session_id "${id}".` },
         { triggerTurn: true, deliverAs: "followUp" })
-      if (job.queue.length) run(cwd, who, id, job.queue.join("\n\n"))
+      if (job.queue.length) run(cwd, who, id, job.queue.join("\n\n"), job.model || "")
     })
   }
 
@@ -197,20 +197,22 @@ export default function (pi: any) {
       prompt: Type.String({ description: "The task for the agent, complete on its own" }),
       subagent_type: Type.String({ description: "The role to run (a role in tools/work/roles.json)" }),
       session_id: Type.Optional(Type.String({ description: "An earlier agent's session_id, for a follow-up" })),
+      model: Type.Optional(Type.String({ description: "Optional model override as provider/id (or provider/id#effort)" })),
     }),
     async execute(_id: string, params: any, _signal: any, _onUpdate: any, ctx: any) {
       const cwd = ctx?.cwd ?? process.cwd()
       const who = String(params.subagent_type ?? "")
       const id = String(params.session_id || randomUUID())
+      const model = String(params.model ?? "").trim()
       if (!/^[A-Za-z0-9](?:[\w.-]*[A-Za-z0-9])?$/.test(id))  // a file under .work/pi-children/; pi's own assertValidSessionId
         return { content: [{ type: "text", text: `No session_id ${id}: letters, digits, _ . - only, a letter or digit at each end`}], details: {} }
       const job = live.get(id)
       if (!job) record(cwd, id, { parent: String(ctx?.sessionManager?.getSessionId?.() ?? ""), role: who,
         title: String(params.description ?? ""), started: Date.now() })
-      if (job) job.queue.push(String(params.prompt ?? ""))
-      else run(cwd, who, id, String(params.prompt ?? ""))
+      if (job) { job.queue.push(String(params.prompt ?? "")); if (model) job.model = model }
+      else run(cwd, who, id, String(params.prompt ?? ""), model)
       const text = job ? `Queued for ${who} session ${id}: it starts when the running one ends.`
-        : `Started ${who} in the background: session_id ${id} (model ${piModel(cwd, who) || "pi's default"}). Its ` +
+        : `Started ${who} in the background: session_id ${id} (model ${piModel(cwd, who, model) || "pi's default"}). Its ` +
           "answer arrives as a subagent-result message when it goes idle."
       return { content: [{ type: "text", text }], details: { sessionId: id, agent: who } }
     },

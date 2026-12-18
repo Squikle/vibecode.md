@@ -171,26 +171,40 @@ def _text(content):
     return "\n".join(c.get("text") or "" for c in content or [] if isinstance(c, dict) and c.get("type") == "text")
 
 
-def _claude_tools(sid, claude=None):
-    """[(ms, tool part data)] of Claude Code's tool calls in pi session `sid`'s transcript, oldest first."""
+def _claude_files(sid, claude=None, seeds=()):
     base = pathlib.Path(claude or os.environ.get("CLAUDE_CONFIG_DIR") or pathlib.Path.home() / ".claude") / "projects"
-    hits = sorted(base.glob(f"*/{uuid_of(sid)}.jsonl")) if base.is_dir() else []
+    if not base.is_dir():
+        return []
+    out, seen = [], set()
+    for s in (sid, *seeds):
+        for p in sorted(base.glob(f"*/{uuid_of(s)}.jsonl")):
+            if p not in seen:
+                seen.add(p)
+                out.append(p)
+    return out
+
+
+def _claude_tools(sid, claude=None, seeds=()):
+    """[(ms, tool part data)] of Claude Code's tool calls in pi session `sid`'s transcript(s), oldest first."""
     calls, order = {}, []
-    for e in _lines(hits[-1]) if hits else []:
-        for c in (e.get("message") or {}).get("content") or []:
-            if not isinstance(c, dict):
-                continue
-            if c.get("type") == "tool_use" and c.get("id"):
-                inp = dict(c.get("input") or {})
-                if "file_path" in inp:
-                    inp.setdefault("filePath", inp["file_path"])
-                name = str(c.get("name") or "")
-                calls[c["id"]] = {"type": "tool", "id": c["id"], "name": CLAUDE_TOOLS.get(name, name.lower()),
-                                  "state": {"status": "running", "input": inp}}
-                order.append((_ms(e.get("timestamp")), c["id"]))
-            elif c.get("type") == "tool_result" and c.get("tool_use_id") in calls:
-                st, out = calls[c["tool_use_id"]]["state"], _text(c.get("content"))
-                st.update({"status": "error", "error": out} if c.get("is_error") else {"status": "completed", "output": out})
+    for path in _claude_files(sid, claude, seeds):
+        for e in _lines(path):
+            if e.get("type") not in (None, "assistant", "user"):
+                continue  # skip api-request-blob snapshots that repeat tool_use without timestamps
+            for c in (e.get("message") or {}).get("content") or []:
+                if not isinstance(c, dict):
+                    continue
+                if c.get("type") == "tool_use" and c.get("id"):
+                    inp = dict(c.get("input") or {})
+                    if "file_path" in inp:
+                        inp.setdefault("filePath", inp["file_path"])
+                    name = str(c.get("name") or "")
+                    calls[c["id"]] = {"type": "tool", "id": c["id"], "name": CLAUDE_TOOLS.get(name, name.lower()),
+                                      "state": {"status": "running", "input": inp}}
+                    order.append((_ms(e.get("timestamp")), c["id"]))
+                elif c.get("type") == "tool_result" and c.get("tool_use_id") in calls:
+                    st, out = calls[c["tool_use_id"]]["state"], _text(c.get("content"))
+                    st.update({"status": "error", "error": out} if c.get("is_error") else {"status": "completed", "output": out})
     return [(t, calls[i]) for t, i in order]
 
 
@@ -207,17 +221,21 @@ def _session(f, recs, claude=None):
          "tokens_reasoning": 0, "tokens_cache_read": 0, "tokens_cache_write": 0, "agent": rec.get("role"),
          "model": None, "time_created": int(rec.get("started") or born), "time_updated": born, "time_archived": None,
          "time_idle": None, "idle_outcome": None, "time_busy": None}
-    msgs, parts, calls, prov = [], [], {}, set()
+    msgs, parts, calls, prov, seeds = [], [], {}, set(), []
     for n, e in enumerate(es[1:], 1):
         t, at, eid = e.get("type"), _ms(e.get("timestamp")), e.get("id") or f"{sid}-{n}"
         s["time_updated"] = max(s["time_updated"], at)
         if t == "model_change":
             s["model"] = json.dumps({"id": e.get("modelId"), "providerID": e.get("provider")})
+            if e.get("provider"):
+                prov.add(e.get("provider"))
         elif t == "custom" and isinstance(e.get("data"), dict) and e["data"].get("role") and not rec.get("role"):
             s["agent"] = e["data"]["role"]
         elif t == "session_info" and e.get("name") and not rec.get("title"):
             s["title"] = e["name"]
         elif t == "compaction":
+            if at:
+                seeds.append(f"{sid}@{at}")
             msgs.append((eid, "compaction", at, {"time": {"created": at}, "status": "completed", "reason": "auto",
                                                          "summary": e.get("summary") or "", "tokensBefore": e.get("tokensBefore")}))
         elif t == "custom_message":
@@ -259,12 +277,13 @@ def _session(f, recs, claude=None):
             elif role == "toolResult" and m.get("toolCallId") in calls:
                 st, out = calls[m["toolCallId"]]["state"], _text(m.get("content"))
                 st.update({"status": "error", "error": out} if m.get("isError") else {"status": "completed", "output": out})
-    if "claude-agent" in prov and not calls:  # claude-sub: the tool calls are in Claude Code's transcript
+    if "claude-agent" in prov:  # claude-sub: Claude Code's own tools are in its transcript even when pi MCP tools ran too
         asks = [(at, mid) for mid, kind, at, _ in msgs if kind == "assistant"]
-        for at, data in _claude_tools(sid, claude):
-            mid = next((i for t, i in asks if t >= at), asks[-1][1] if asks else None)
-            if mid:
-                parts.append((mid, "tool", data["id"], at, data))
+        for at, data in _claude_tools(sid, claude, seeds):
+            if data["id"] in calls:
+                continue
+            mid = next((i for t, i in asks if t >= at), asks[-1][1] if asks else f"{sid}-live")
+            parts.append((mid, "tool", data["id"], at, data))
     if rec:  # a child's own record knows when it went busy or idle
         s["idle_outcome"] = rec.get("outcome")
         upd = int(rec.get("updated") or s["time_updated"])
@@ -280,7 +299,9 @@ def _parsed(f, recs, claude):
         st = f.stat()
     except OSError:
         return None
-    key = (st.st_mtime_ns, st.st_size, json.dumps(recs.get(f.stem.split("_", 1)[-1]), sort_keys=True), str(claude))
+    sid = f.stem.split("_", 1)[-1]
+    c_stats = tuple((str(p), p.stat().st_mtime_ns, p.stat().st_size) for p in _claude_files(sid, claude))
+    key = (st.st_mtime_ns, st.st_size, json.dumps(recs.get(sid), sort_keys=True), str(claude), c_stats)
     if _SEEN.get(f, (None,))[0] != key:
         _SEEN[f] = (key, _session(f, recs, claude))
     return _SEEN[f][1]

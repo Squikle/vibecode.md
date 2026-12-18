@@ -203,7 +203,7 @@ class Lines(Base):
         write(self.folder, "docs/workflow/lane-brief.md")
         self.assertEqual(cli.hop(self.folder), "/coordinator")
         (self.folder / "docs/workflow/lane-brief.md").unlink()
-        self.assertEqual(cli.hop(self.folder, "pi"), "/coordinator")  # solo too: Misha 2026-12-18
+        self.assertEqual(cli.hop(self.folder, "pi"), "/coordinator")  # solo too: the owner 2026-12-18
 
 
 class Start(Base):
@@ -436,6 +436,27 @@ class Hold(Base):
             rc, out = self.go(fake, cli.main, ["switch", "claude", "--wait"])
         self.assertEqual((rc, naps), (0, [cli.WAIT_S, cli.WAIT_S]), out)
         self.assertEqual(self.seat()["env"], "claude")
+
+    def test_other_projects_processes_are_not_counted(self):
+        """A scratch deploy inside another repo has no lanes of its own; another project's process is never counted."""
+        f = self.folder
+        wt = lane(f, "board", datetime.datetime.fromisoformat(SINCE))
+        other = f.parent / (f.name + "-other") / "wt" / "board"
+        procs = [(48772, f"node {other}/helper.js"),
+                 (48773, f"node {wt[0]}-other/helper.js"),
+                 (48774, "node /other/tmp/proj/wt/a/helper.js")]
+        with mock.patch.object(cli, "run", Fake(f, lanes=[wt], procs=[procs])):
+            self.assertEqual(cli.live_work(f), [])
+        self.assertFalse(cli.names("node /other/tmp/proj/wt/a/helper.js", "/tmp/proj/wt/a"))
+        self.assertTrue(cli.names("node --dir=/tmp/proj/wt/a/run.js", "/tmp/proj/wt/a"))
+        # nested folder with no .git of its own: `git worktree list` walks up to `f`, whose worktrees are not ours
+        nested = f / ".work" / "live" / "p"
+        nested.mkdir(parents=True)
+        board_proc = [(48772, f"node {wt[0]}/helper.js")]
+        with mock.patch.object(cli, "run", Fake(f, lanes=[wt], procs=[board_proc])):
+            self.assertEqual(cli.lanes(nested), [])
+            self.assertEqual(cli.live_work(nested), [])
+            self.assertEqual(len(cli.live_work(f)), 1)  # `f` itself still counts its own worktree's process
 
 
 class Status(Base):

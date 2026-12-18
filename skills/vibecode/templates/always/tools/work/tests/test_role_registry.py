@@ -697,7 +697,7 @@ class Cli(unittest.TestCase):
             with self.subTest(pair=pair):  # a variant is `effort`, or the agent tool's own field: never in the id
                 rc, out = self.roles("set", "architect", pair)
                 self.assertTrue(rc != 0 and "no #variant" in out, out)
-        import roles  # a bare id (Misha's pi try 2026-12-18): the one provider the roles run on, else refused
+        import roles  # a bare id (the owner's pi try 2026-12-18): the one provider the roles run on, else refused
         one = {"roles": {"a": {"model": "claude-agent/opus"}, "b": {"model": "{{" + "M_EXEC}}"}}}  # built: deploy.py fills a literal marker
         self.assertEqual(roles.set_keys(one, "b", ["model=haiku"])["roles"]["b"]["model"], "claude-agent/haiku")
         two = {"roles": {"a": {"model": "claude-agent/opus"}, "b": {"model": "openai/gpt"}}}
@@ -705,7 +705,7 @@ class Cli(unittest.TestCase):
             roles.set_keys(two, "b", ["model=haiku"])
 
     def test_on_main_a_call_commits_the_files_it_changed_and_no_other(self):
-        """Misha's pi try 2026-12-18: the main guard refused the coordinator's hand commit of roles.json and its agent
+        """The owner's pi try 2026-12-18: the main guard refused the coordinator's hand commit of roles.json and its agent
         files; an owner's file changed before the call stays uncommitted, a lane branch commits its own batch."""
         import roles
         with tempfile.TemporaryDirectory() as d:
@@ -746,6 +746,8 @@ class Cli(unittest.TestCase):
         self.assertTrue(rc == 0 and "roles.py set designer alt.visual=p/mid" in out, out)
         rc, out = self.roles("word", lane, "model=p/mid", "all builds on mid")
         self.assertTrue(rc == 0 and f"roles.py set {lane} model=p/mid" in out, out)
+        self.assertIn("roles.json still lists", out)
+        self.assertNotIn(f"each fresh {lane} spawn runs on p/mid", out)
         for args, said in ((["designer", "model=nope", "x"], "model=<provider/id>"), (["nobody", "model=p/m", "x"],
                            "no role 'nobody'"), (["designer", "model=p/m", "kind=Two Words", "x"], "one lowercase word"),
                            (["designer", "model=p/m", "kind=visual"], "the owner's words"),

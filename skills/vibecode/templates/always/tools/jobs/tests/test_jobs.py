@@ -121,7 +121,7 @@ class Jobs(unittest.TestCase):
     @unittest.skipUnless(TEMPLATE, "a project's jobs.json holds its own prefix, filled or renamed")
     def test_the_template_ships_the_auto_prefix(self):
         """A fixed prefix would be every project's: sync deletes by prefix, so two projects would delete each
-        other's jobs; a project's name alone too (Misha's pi try 2026-12-18: `demo:*`, a common name)."""
+        other's jobs; a project's name alone too (the owner's pi try 2026-12-18: `demo:*`, a common name)."""
         self.assertEqual(json.loads(jobs.MANIFEST.read_text(encoding="utf-8"))["prefix"], "auto")
         self.assertEqual(jobs.load()["prefix"], jobs.prefix_of("auto", ROOT))
 
@@ -148,7 +148,7 @@ class Jobs(unittest.TestCase):
         self.assertEqual(jobs.plan({}, live, PRE), ([], ["a1", "a2"]))
 
     def test_a_pi_seat_deletes_its_automations_makes_none_and_pushes_into_the_pi_inbox(self):
-        """Misha's pi try 2026-12-18: `sync --apply` made 4 machine-wide `demo:*` automations that outlived the
+        """The owner's pi try 2026-12-18: `sync --apply` made 4 machine-wide `demo:*` automations that outlived the
         project; on a pi seat the jobs run in the coordinator's pi chat (.pi/extensions/jobs.ts)."""
         (self.tmp / ".pi/extensions").mkdir(parents=True)
         (self.tmp / ".pi/extensions/jobs.ts").write_text("//\n", encoding="utf-8")

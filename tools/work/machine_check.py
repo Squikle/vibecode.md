@@ -95,9 +95,11 @@ def managed(path, tool_files: set) -> str | None:
 
 
 def project_env(root: pathlib.Path) -> str:
-    """The project's env (`opencode`, `claude`, `pi`): `.work/seat.json`'s `seat`, else `tools/work/kit.json`'s
-    `answers.ENV`, else `pi` when `.pi/extensions/nested-rules.ts` is there, else `opencode`."""
-    for rel, keys in ((".work/seat.json", ("seat",)), ("tools/work/kit.json", ("answers", "ENV"))):
+    """The project's env (`opencode`, `claude`, `pi`): `.work/seat.json`'s `env` (or `seat`), else `tools/work/kit.json`'s
+    `answers.ENV`, else `pi` when `.pi/extensions/nested-rules.ts` or pi setup (`.pi/extensions/vibecode-setup` or
+    `.pi/prompts/vibecode.md`) is there, else `opencode`."""
+    for rel, keys in ((".work/seat.json", ("env",)), (".work/seat.json", ("seat",)),
+                      ("tools/work/kit.json", ("answers", "ENV"))):
         try:
             v = json.loads((root / rel).read_text(encoding="utf-8"))
             for k in keys:
@@ -106,7 +108,11 @@ def project_env(root: pathlib.Path) -> str:
                 return v
         except (OSError, ValueError, KeyError, TypeError):
             pass
-    return "pi" if (root / owner_profile.PI_MARK).is_file() else "opencode"
+    if ((root / owner_profile.PI_MARK).is_file()
+            or (root / ".pi" / "extensions" / "vibecode-setup").is_dir()
+            or (root / ".pi" / "prompts" / "vibecode.md").is_file()):
+        return "pi"
+    return "opencode"
 
 
 def rules_lines(root: pathlib.Path) -> tuple[list[str], list[str]]:

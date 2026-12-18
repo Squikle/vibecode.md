@@ -5,7 +5,7 @@
 // session keeps it) and in globalThis.__piRole for guards.ts; `$PI_ROLE` (a subagent child) wins.
 // The vibecode setup's hop (skills/vibecode/pi-setup/index.ts): a `.pi/vibecode-hop` left by its reload holds the
 // role's command; the new runtime deletes it and sends it, so the setup chat goes on as that role.
-// The owner has one chat (Misha 2026-12-18: the setup chat "becomes my chat with coordinator where i continue to
+// The owner has one chat (the owner 2026-12-18: the setup chat "becomes my chat with coordinator where i continue to
 // work"): the `hop` tool goes on in this same chat as another role once the turn settles, where a brief says "open a
 // new session and type /<role>"; a role the coordinator hopped to hops back when its pass ends (HOP_RULE, in the
 // owner's chat's system prompt). A subagent child ($PI_ROLE) gets neither. A model may forget that hop back (the
@@ -84,7 +84,7 @@ export function passEnd(cwd: string, role: string, text: string) {
   return ""
 }
 
-// A builder's round in the owner's chat ends on the coordinator too (Misha 2026-12-18: the coordinator's prompt is the
+// A builder's round in the owner's chat ends on the coordinator too (the owner 2026-12-18: the coordinator's prompt is the
 // last one he sees; the kit-pi-all-green Owner try: an opus builder merged, ended "the coordinator should decide" and
 // never hopped): its last reply's last line, when the run ended cleanly (`stop`) and no `ctx: COMPACT:` stopped it
 // (that one goes on as the builder after the compaction); "" for any other role or run.

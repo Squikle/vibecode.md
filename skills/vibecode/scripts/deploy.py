@@ -316,7 +316,7 @@ created, skipped, written = [], [], {}
 NOTE = pathlib.Path(".work", "first-run.md")  # the first-run tour's note (tools/work/tour.py): a fresh deploy only
 worked = (target / "docs/BACKLOG.md").is_file() or (target / ".work/coordinator-log.md").is_file()
 rendered = kit_upgrade.render(a, bool(card))
-# A registry or a coordinator core with a `{{KEY}}` left runs no builder (Misha's pi try 2026-12-18: a hand-made
+# A registry or a coordinator core with a `{{KEY}}` left runs no builder (the owner's pi try 2026-12-18: a hand-made
 # answers file left `{{M_EXEC}}` and `{{EXECUTORS}}`, the watch fired `idle-builder-cap`): refused before any write,
 # on pi (this batch's seat; OpenCode and Claude Code keep the UNFILLED warning below, their fixtures deploy partial answers).
 MUST_FILL = ("tools/work/roles.json", "docs/workflow/coordinator-core.md")
@@ -427,7 +427,7 @@ FIRST_COMMIT = "Set up the vibecode workflow."
 
 
 def first_commit() -> str:
-    """Everything into the first commit of the repository git_init made (Misha's pi try 2026-12-18: none was made,
+    """Everything into the first commit of the repository git_init made (the owner's pi try 2026-12-18: none was made,
     `roles.py may builder` failed on `bad revision 'HEAD'`): the tools want a HEAD; a kept repository is the owner's."""
     if subprocess.run(["git", "-C", str(target), "rev-parse", "-q", "--verify", "HEAD"], capture_output=True).returncode == 0:
         return "kept: the repository has commits"
@@ -465,7 +465,7 @@ def jobs_note() -> str:
     `alive.py` and the alive alarm say `no beat yet` for each job (kit-port-watch r2 review, finding 1)."""
     if not ((target / "tools/work/alive.py").is_file() and (target / "tools/jobs/jobs.py").is_file()):
         return ""
-    if (target / ".pi/extensions/jobs.ts").is_file():  # Misha's pi try 2026-12-18: automations outlived the project
+    if (target / ".pi/extensions/jobs.ts").is_file():  # the owner's pi try 2026-12-18: automations outlived the project
         return ("background jobs: they run in the coordinator's pi chat (`.pi/extensions/jobs.ts`) while it is open,"
                 " as no OpenCode automation; never run `jobs.py sync --apply` for them")
     return (f"background jobs: after the first commit, run `{JOBS_SYNC}` in {target} once, with OpenCode installed"

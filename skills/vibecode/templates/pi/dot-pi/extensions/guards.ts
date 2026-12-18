@@ -27,7 +27,8 @@ export const agent = () => process.env.PI_ROLE || (g.__piRole === "builder" ? "b
 export function opencodeEvent(tool: string, input: any, sid: string) {
   const ev: any = { tool, input: input ?? {}, sessionID: sid, agent: agent() }
   if (tool === "subagent") ev.input = { agent: input?.subagent_type, prompt: input?.prompt,
-    description: input?.description, ...(input?.session_id ? { sessionID: input.session_id } : {}) }
+    description: input?.description, ...(input?.session_id ? { sessionID: input.session_id } : {}),
+    ...(input?.model ? { model: input.model } : {}) }
   return ev
 }
 

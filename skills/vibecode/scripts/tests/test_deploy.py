@@ -59,14 +59,14 @@ class HandOffLast(unittest.TestCase):
                 self.assertTrue(last.endswith(f"and type `{hop}`."), last)
 
     def test_pi_hands_off_to_the_coordinator_solo_too(self):
-        """Misha 2026-12-18: the setup chat "becomes my chat with coordinator"; in the `vibecode` CLI's setup chat
+        """The owner 2026-12-18: the setup chat "becomes my chat with coordinator"; in the `vibecode` CLI's setup chat
         (its files there, kit_install.pi_setup) the same chat goes on by itself."""
         setup = {".pi/prompts/vibecode.md": "x", ".pi/extensions/vibecode-setup/index.ts": "x"}
         for scale, own, want in (("solo", None, "and type `/coordinator`."),
                                  ("solo", setup, "Setup done: this chat goes on as `/coordinator` by itself once this turn ends."),
                                  ("team", setup, "Setup done: this chat goes on as `/coordinator` by itself once this turn ends.")):
             with self.subTest(scale=scale, setup=bool(own)):
-                rc, out = deploy(env="pi", SCALE=scale, own=own, LOCAL_MACHINE="pc", NOTES="-")  # the interview's all
+                rc, out = deploy(env="pi", SCALE=scale, own=own, LOCAL_MACHINE="local", NOTES="-")  # the interview's all
                 self.assertEqual(rc, 0, out)
                 self.assertTrue(out.rstrip().splitlines()[-1].endswith(want), out[-400:])
                 # every answer given: no file's own text reads as a placeholder (the Owner try: check-docs.py's comment)
@@ -74,7 +74,7 @@ class HandOffLast(unittest.TestCase):
 
 
 class PiFilled(unittest.TestCase):
-    """Misha's pi try 2026-12-18: a hand-made answers file left `{{M_EXEC}}` in the registry and no builder ran."""
+    """The owner's pi try 2026-12-18: a hand-made answers file left `{{M_EXEC}}` in the registry and no builder ran."""
 
     def test_pi_refuses_a_registry_left_unfilled_and_writes_nothing(self):
         rc, out = deploy(env="pi", M_EXEC=None, M_BUILDER=None)
@@ -184,6 +184,74 @@ class PiEnv(unittest.TestCase):
                     self.assertEqual("WARN machine: rules" in out and ".config/opencode/AGENTS.md" in out, want_oc, out)
                     self.assertEqual("machine_check.py scope --yes" in out, want_oc, out)
 
+    def test_pi_setup_and_initial_deploy_skip_opencode_compaction_and_scope_lines(self):
+        """Finding 4a: pi setup (`--install --env pi`, before deploy) and initial `--env pi` deploy skip OpenCode
+        compaction WARNs and the `.config/opencode/AGENTS.md` scope ask; `.work/seat.json` `env: pi` is recognized."""
+        mc = DEPLOY.parent.parent / "templates/always/tools/work/machine_check.py"
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            home, pi_dir, systmp = t / "home", t / "pi-agent", t / "systmp"
+            (home / ".config/opencode").mkdir(parents=True)
+            pi_dir.mkdir(parents=True)
+            systmp.mkdir(parents=True)
+            (home / ".config/opencode/AGENTS.md").write_text("Don't spawn subagents.\n", encoding="utf-8")
+            (home / ".config/opencode/opencode.json").write_text("{}\n", encoding="utf-8")
+            env = {k: v for k, v in os.environ.items() if not k.startswith("OPENCODE")}
+            env.update(HOME=str(home), USERPROFILE=str(home), XDG_CONFIG_HOME=str(home / ".config"),
+                       XDG_CACHE_HOME=str(home / ".cache"), PI_CODING_AGENT_DIR=str(pi_dir),
+                       TMPDIR=str(systmp), TEMP=str(systmp), TMP=str(systmp))
+            p = t / "proj-setup"
+            rc, out = run(DEPLOY, "--install", p, "--env", "pi", env=env)
+            self.assertEqual(rc, 0, out)
+            rc, out = run(mc, "check", "--root", p, env=env)
+            self.assertEqual(rc, 0, out)
+            self.assertNotIn("WARN machine: compaction:", out)
+            self.assertFalse("WARN machine: rules" in out and ".config/opencode/AGENTS.md" in out, out)
+            self.assertNotIn("machine_check.py scope --yes", out)
+            seat_only = t / "proj-seat"
+            (seat_only / ".work").mkdir(parents=True)
+            (seat_only / ".work/seat.json").write_text('{"env":"pi"}\n', encoding="utf-8")
+            rc, out = run(mc, "check", "--root", seat_only, env=env)
+            self.assertEqual(rc, 0, out)
+            self.assertNotIn("WARN machine: compaction:", out)
+            self.assertNotIn(".config/opencode/AGENTS.md", out)
+            answers = {"PROJECT": "demo", "SCALE": "solo", "REVIEWERS": "none", "TESTS": "unit", "VAULT": False,
+                       "M_REVIEW": "top/model", "M_INTEG": "mid/model", "M_HELPER": "small/model",
+                       "M_COORD": "top/model", "M_EXEC": "mid/model", "M_EXEC_HARD": "top/model",
+                       "M_BUILDER": "mid/model", "EXECUTORS": 1, "LOCAL_MACHINE": "local", "NOTES": "-"}
+            (t / "a.json").write_text(json.dumps(answers), encoding="utf-8")
+            rc, out = run(DEPLOY, p, t / "a.json", "--env", "pi", env=env)
+            self.assertEqual(rc, 0, out)
+            self.assertNotIn("WARN machine: compaction:", out)
+            self.assertFalse("WARN machine: rules" in out and ".config/opencode/AGENTS.md" in out, out)
+            self.assertNotIn("machine_check.py scope --yes", out)
+
+    def test_pi_coordinator_and_tour_hop_instead_of_opening_a_new_session(self):
+        """Finding 1: on pi, neither coordinator.md, coordinator-core.md, PLANNING.md nor tour.py tells the owner
+        'Open a new session in this folder'; OpenCode keeps its wording."""
+        for scale in ("solo", "team"):
+            with self.subTest(scale=scale):
+                def check_pi(p):
+                    rc, tour = run(p / "tools/work/tour.py", cwd=p)
+                    self.assertEqual(rc, 0, tour)
+                    texts = {rel: (p / rel).read_text(encoding="utf-8") for rel in (
+                        "docs/workflow/coordinator.md", "docs/workflow/coordinator-core.md",
+                        ".work/first-run.md", "docs/PLANNING.md", ".pi/prompts/coordinator.md")}
+                    texts["tour"] = tour
+                    return texts
+                pi_texts = deploy(check_pi, env="pi", SCALE=scale, M_COORD="prov/c", M_PRODUCT="prov/p",
+                                  M_BUILDER="prov/b", M_EXEC="prov/e", M_EXEC_HARD="prov/eh",
+                                  M_REVIEW="prov/r", M_INTEG="prov/i", M_HELPER="prov/h", EXECUTORS=1)
+                for name, text in pi_texts.items():
+                    self.assertNotIn("Open a new session in this folder", text, f"{scale} {name}")
+                self.assertIn("hop", pi_texts["docs/workflow/coordinator.md"])
+                self.assertIn("hop", pi_texts["tour"])
+                oc_texts = deploy(lambda p: ((p / "docs/workflow/coordinator.md").read_text(encoding="utf-8"),
+                                             (p / ".work/first-run.md").read_text(encoding="utf-8")),
+                                  env="opencode", SCALE=scale)
+                for text in oc_texts:
+                    self.assertIn("Open a new session in this folder and type `/product`:", text)
+
 
 def tree(root):
     """{relative posix path: sha256} of a deployed tree, .git left out."""
@@ -209,7 +277,9 @@ class Envs(unittest.TestCase):
                 if env == "opencode":
                     self.assertEqual(differs, set())
                     continue
-                self.assertEqual({p for p in differs if p in plain}, {"tools/work/kit.json"})  # its record's ENV
+                want = {"tools/work/kit.json"} | ({"docs/workflow/coordinator.md", ".work/first-run.md", "docs/PLANNING.md"}
+                                                  if env == "pi" else set())
+                self.assertEqual({p for p in differs if p in plain}, want)  # its record's ENV (and pi's hop wording)
                 if env == "claude":
                     self.assertEqual(twins_missing(plain, files), [])
 
@@ -395,7 +465,7 @@ class JobsSync(unittest.TestCase):
         self.assertIn(f"`{sync}`", (DEPLOY.parents[1] / "SKILL.md").read_text(encoding="utf-8"))  # §6 step 4
 
     def test_a_pi_seat_names_no_sync_and_its_alarm_names_the_coordinator_s_chat(self):
-        """Misha's pi try 2026-12-18: `jobs.py sync --apply` made 4 machine-wide `demo:*` automations that outlived the
+        """The owner's pi try 2026-12-18: `jobs.py sync --apply` made 4 machine-wide `demo:*` automations that outlived the
         project; a pi deploy runs the jobs in the coordinator's pi chat (.pi/extensions/jobs.ts)."""
         def then(p, out):
             step = [l for l in out.splitlines() if l.startswith("background jobs: ")]
@@ -451,7 +521,7 @@ class MainBranch(unittest.TestCase):
             self.assertIn("git: `git init -b main` done", out)
             self.assertTrue((tmp / "p/.git").is_dir(), out)
             self.assertEqual((tmp / "p/.git/HEAD").read_text(encoding="utf-8").strip(), "ref: refs/heads/main")
-            # Misha's pi try 2026-12-18: no first commit, `roles.py may builder` failed on `bad revision 'HEAD'`
+            # the owner's pi try 2026-12-18: no first commit, `roles.py may builder` failed on `bad revision 'HEAD'`
             self.assertRegex(out, r"first commit: committed [0-9a-f]+ `Set up the vibecode workflow.`")
             git = lambda *a: subprocess.run(["git", "-C", str(tmp / "p"), *a], capture_output=True, text=True).stdout
             self.assertEqual(git("log", "--format=%s"), "Set up the vibecode workflow.\n")

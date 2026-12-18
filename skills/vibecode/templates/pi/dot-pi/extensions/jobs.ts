@@ -1,4 +1,4 @@
-// jobs (pi): tools/jobs/jobs.json's jobs on a pi seat, where no OpenCode automation runs them (Misha's pi try
+// jobs (pi): tools/jobs/jobs.json's jobs on a pi seat, where no OpenCode automation runs them (the owner's pi try
 // 2026-12-18: `jobs.py sync --apply` made 4 machine-wide `demo:*` automations that outlived the project; on a seat with
 // this file, `sync` deletes this project's and makes none). While this session is the coordinator's (role-model.ts /
 // `$PI_ROLE`), every TICK_MS the first due job runs as `python -I -X utf8 tools/jobs/jobs.py run <name>`, one at a

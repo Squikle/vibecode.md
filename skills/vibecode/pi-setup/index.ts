@@ -5,7 +5,7 @@
 //   `/vibecode <line>`, a line starting with `/` stays as typed.
 // - Once the deploy wrote the kit (`tools/work/kit.json` or `roles.json`) and the turn settled: the setup's files go,
 //   pi reloads (the kit's extensions, prompts and model load) and the same chat goes on as `/coordinator`, solo or
-//   team (vibecode_cli.hop): Misha's chat with the coordinator; a first product pass goes through role-model.ts's
+//   team (vibecode_cli.hop): the owner's chat with the coordinator; a first product pass goes through role-model.ts's
 //   `hop` tool and comes back.
 import { existsSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"

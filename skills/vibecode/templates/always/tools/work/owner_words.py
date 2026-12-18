@@ -82,10 +82,12 @@ def put(reg, work, rest, now=None):
     w = {"n": 1 + max((x["n"] for x in words), default=0), "role": role, "model": pairs["model"], "kind": kind,
          "words": said, "at": time.strftime("%Y-%m-%d %H:%M", time.localtime(now))}
     save(work, [x for x in words if x not in old] + [w])
-    gate = (f"each fresh {role} spawn with a line `Kind: {kind}` runs on {w['model']}" if kind
-            else f"each fresh {role} spawn runs on {w['model']}")
+    cur = reg["roles"][role].get("model") or "unset"
+    gate = (f"fresh {role} spawns with a line `Kind: {kind}` must pass `model={w['model']}`" if kind
+            else f"fresh {role} spawns must pass `model={w['model']}`")
     return [f"word {text(w)}" + (f" (replaces #{old[0]['n']})" if old else ""),
-            f"the spawn gate holds it ({gate}); the owner makes it the registry's own with:", f"  {owner_line(w)}"]
+            f"held for the spawn gate ({gate}); roles.json still lists {cur} until the owner runs:",
+            f"  {owner_line(w)}"]
 
 
 def drop(work, n, said):

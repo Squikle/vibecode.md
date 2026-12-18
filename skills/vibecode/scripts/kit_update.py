@@ -154,6 +154,16 @@ def save(clone: pathlib.Path, state: dict) -> None:
     state_file(clone).write_text(json.dumps(state) + "\n", encoding="utf-8")
 
 
+def local_branch(clone: pathlib.Path, own: list) -> str:
+    """Why this checkout is a local branch or ahead of GitHub (so `vibecode update` would refuse), else ""."""
+    branch = git(clone, "symbolic-ref", "--quiet", "--short", "HEAD").stdout.strip()
+    if branch != BRANCH:
+        return f"local branch {branch or 'detached'}"
+    if own:
+        return f"local checkout ({len(own)} commits ahead of GitHub)"
+    return ""
+
+
 def update(clone: pathlib.Path = CLONE, check=False, home=None, folder=None, timeout=FETCH_S) -> int:
     if not is_clone(clone):
         print(f"{clone.as_posix()} is no git clone of the kit: get one with the install line (README, Start here)",
@@ -168,6 +178,9 @@ def update(clone: pathlib.Path = CLONE, check=False, home=None, folder=None, tim
     else:
         new, own = commits(clone, "HEAD", "FETCH_HEAD"), commits(clone, "FETCH_HEAD", "HEAD")
         if check:
+            if why := local_branch(clone, own):
+                print(f"kit: {why} ({old}); `vibecode update` skipped")
+                return 0
             print(f"kit: {len(new)} new commits on GitHub; `vibecode update` takes them" if new
                   else f"kit: up to date ({old})")
             return 1 if new else 0
@@ -208,6 +221,8 @@ def notice(clone: pathlib.Path = CLONE, now=None, home=None) -> None:
         return
     if err := fetch(clone, CHECK_S):
         print(f"kit: update check skipped, offline: {err}")
+    elif local_branch(clone, commits(clone, "FETCH_HEAD", "HEAD")):
+        return
     elif n := len(commits(clone, "HEAD", "FETCH_HEAD")):
         print(f"kit: {n} new commits on GitHub; `vibecode update` takes them (`--auto on`: each day by itself)")
 

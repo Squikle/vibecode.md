@@ -153,7 +153,7 @@ def gap_line(env: str, miss: list) -> str:
 
 def hop(folder: pathlib.Path, env: str = "") -> str:
     """The command a chat opens on, as deploy.py's HAND-OFF picks it: solo (no lane brief) starts at the product lead;
-    pi always at the coordinator, which hops the same chat to the product lead and back (role-model.ts's `hop`; Misha
+    pi always at the coordinator, which hops the same chat to the product lead and back (role-model.ts's `hop`; the owner
     2026-12-18: the setup chat "becomes my chat with coordinator")."""
     if env == "pi":
         return "/coordinator"
@@ -222,6 +222,8 @@ def lanes(folder: pathlib.Path) -> list:
         elif not line and cur:
             found.append(cur)
             cur = {}
+    if not found or not same_path(found[0]["path"], folder):
+        return []
     out = []
     for wt in found[1:]:
         dot = pathlib.Path(wt["path"]) / ".git"  # its `.git` file is written once, by `git worktree add`
@@ -339,9 +341,14 @@ def norm(path: str) -> str:
     return path.replace("\\", "/").casefold().rstrip("/")
 
 
+def same_path(a: str | pathlib.Path, b: str | pathlib.Path) -> bool:
+    """Two paths name the same folder, across slash styles, case and symlinks."""
+    return norm(str(a)) == norm(str(b)) or norm(str(pathlib.Path(a).resolve())) == norm(str(pathlib.Path(b).resolve()))
+
+
 def names(cmd: str, path: str) -> bool:
     """`cmd` names `path` or a file in it; not a sibling folder whose name starts the same."""
-    return bool(path) and re.search(re.escape(norm(path)) + r"(?![^/\s\"';])", norm(cmd)) is not None
+    return bool(path) and re.search(r"(?<![^\s\"'=;,(])" + re.escape(norm(path)) + r"(?![^/\s\"';,)])", norm(cmd)) is not None
 
 
 def lane_records(folder: pathlib.Path) -> list:

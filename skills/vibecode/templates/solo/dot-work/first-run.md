@@ -3,7 +3,7 @@ tour: done=0 starts=0 first=-
 
 ## 1
 when: now, at the first start
-Tell the owner who they are talking to: you build one batch at a time from the top of `docs/BACKLOG.md`. They say what they want in their own words, any time; you answer with what happens next. With no row in the backlog you build nothing and end with: "Open a new session in this folder and type `/product`: it plans the first batches."
+Tell the owner who they are talking to: you build one batch at a time from the top of `docs/BACKLOG.md`. They say what they want in their own words, any time; you answer with what happens next. With no row in the backlog you build nothing and <!-- if:!pi -->end with: "Open a new session in this folder and type `/product`: it plans the first batches."<!-- endif --><!-- if:pi -->tell the owner what the product lead will do, and call the `hop` tool with `to="product"` once they say go.<!-- endif -->
 {role:builder}
 
 ## 2

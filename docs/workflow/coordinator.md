@@ -42,7 +42,6 @@ Kit update check: `coordinator-ops.md#7`.
 A tool that refuses for a missing setting: its line in `docs/workflow/tools.md` names the setting and the check.
 
 Then merge what waits (the loop's merge step) and spawn executors from the backlog's top; no row there: none, and end with "Open a new session in this folder and type `/product`: it plans the first batches."
-
 ## Picking work
 
 - **Built work goes first** (`PLANNING.md` "The order"); **every report flags a built branch more than 1 day or 200 commits behind `main`**, with its reason.

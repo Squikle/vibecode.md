@@ -80,7 +80,7 @@ Write the IDs as `provider/model#variant` (opencode's format for agents, command
    `python3 -m compileall -q .` when it has no check. Then the gate runs them from the first batch, and the backlog
    starts with no `bootstrap`; one left empty makes batch 1 `gate`. No `EXISTING` key: `deploy.py` guesses the same way.
    **A new project whose idea names its language** (a Python CLI, a node app): set `GATE_UNIT` and `GATE_TYPES` by
-   the same list, so no gate of the first batch ends ERROR on an empty part (Misha's pi try 2026-12-18); none named:
+   the same list, so no gate of the first batch ends ERROR on an empty part (the owner's pi try 2026-12-18); none named:
    leave both empty, and `bootstrap` sets them.
    `SETUP` fills `SCALE`, `EXECUTORS`, `REVIEWERS` and `TESTS` and writes its roles' modes and weekly caps into `tools/work/roles.json`; write one of the four keys only to change it (`EXECUTORS` lowered by section 4).
 2. Run `python3 -I -X utf8 <skill base>/scripts/deploy.py <target> <target>/.work/vibecode-answers.json`. It prints the created and skipped files, this machine's check (`machine:` lines, section 7), then the prompts.

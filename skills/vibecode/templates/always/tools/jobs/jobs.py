@@ -23,7 +23,7 @@ its path goes into each command. The outputs go to the main tree's `.work` (`{wo
 jobs.json's `prefix` "auto" is `<folder>-<6 hex of its path>:` (prefix_of), so two projects of one name never share
 automations. Every `sync` also deletes a kit job's automation whose folder is gone (`stale`). A pi seat (this checkout
 has `.pi/extensions/jobs.ts`) runs the jobs in its coordinator's pi chat instead: `sync` deletes this project's
-automations and makes none, and an ALERT goes into `.work/pi-inbox/` (Misha's pi try 2026-12-18: `sync --apply` made
+automations and makes none, and an ALERT goes into `.work/pi-inbox/` (the owner's pi try 2026-12-18: `sync --apply` made
 4 machine-wide `demo:*` automations that outlived the project).
 """
 import sys

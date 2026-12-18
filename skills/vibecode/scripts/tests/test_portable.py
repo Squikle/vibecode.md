@@ -51,7 +51,7 @@ ALLOWED = {
     "S/scripts/tests/test_vibecode_cli.py": 4,  # the shim name install() writes on this OS; +1: the fake answers either process lister
     "S/scripts/kit_install.py": 5,  # +4: real_home() reads the profile from the OS (Windows' shell32, else pwd), lesson 677
     "S/scripts/tests/test_upgrade.py": 1,  # a fake home for owner_profile.py sync: USERPROFILE beside HOME
-    "S/scripts/tests/test_deploy.py": 3,  # real_home() ignores HOME and USERPROFILE: a test sets both; +1: pi upgrade temp home USERPROFILE
+    "S/scripts/tests/test_deploy.py": 4,  # real_home() ignores HOME and USERPROFILE: a test sets both; +2: pi upgrade & setup temp home USERPROFILE
     "S/scripts/tests/test_opencode_min.py": 3,  # a fake opencode on PATH per OS (an opencode.cmd on Windows); temp home
     "S/scripts/trial.py": 3,  # a turn's tree kill (taskkill, its own session)
     "S/scripts/trial_login.py": 3,  # the trial's temp home sets USERPROFILE; npm's opencode.cmd
@@ -197,6 +197,7 @@ ALLOWED = {
     "T/pi/docs/workflow/pi.md": 1,  # the owner's pi try's refused Windows delete (`Set-Location C:\; Remove-Item`),
     # quoted as the case Claude Code's own check refuses
     "T/pi/dot-pi/extensions/jobs.ts": 2,  # the job's python: `python` on Windows (no python3 there), `python3` elsewhere
+    "T/pi/dot-pi/extensions/pacer.ts": 1,  # pacer.py's python: `python` on win32, `python3` elsewhere
     "T/always/tools/work/tests/test_pi_extensions.py": 9,  # H1 detached grandchild on win32; H6 Windows Stop-Process and taskkill refusal cases
     "T/pi/dot-pi/extensions/guards.ts": 4,  # H6 killRefusal matches Windows shell wrappers, taskkill, and kill.exe beside POSIX kill
 }
