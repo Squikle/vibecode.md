@@ -42,11 +42,12 @@ class Fake:
             return done(0, f"{cmd[0]} 9.9.9\n")
         if cmd[0] in ("powershell", "ps"):
             rows = self.procs.pop(0) if len(self.procs) > 1 else (self.procs or [[]])[0]
-            return done(0, "\n".join(f"{p}\t{c}" for p, c in rows))
-        if cmd[0] == "git":
-            rows = [f"worktree {self.folder}", "branch refs/heads/main", ""]
+            return done(0, "\n".join(r if isinstance(r, str) else f"{r[0]}\t{r[1] if len(r) == 3 else 1}\t{r[-1]}"
+                                     for r in rows))  # (pid, cmd), (pid, ppid, cmd) or a raw line
+        if cmd[0] == "git":  # paths with `/`, as real git prints them on every OS
+            rows = [f"worktree {self.folder.as_posix()}", "branch refs/heads/main", ""]
             for path, branch in self.lanes:
-                rows += [f"worktree {path}", f"branch refs/heads/{branch}", ""]
+                rows += [f"worktree {Path(path).as_posix()}", f"branch refs/heads/{branch}", ""]
             return done(0, "\n".join(rows))
         if str(cli.DEPLOY) in cmd:
             self.deploys.append(cmd[cmd.index(str(cli.DEPLOY)) + 1:])
@@ -285,13 +286,14 @@ class Switch(Base):
                                                      "📌 [gate] done"]
         write(self.folder, cli.LEDGER, "\n".join(ledger) + "\n")
         old = lane(self.folder, "lane-a", since + datetime.timedelta(hours=1))
+        write(self.folder, ".work/lanes/a.json", json.dumps({"id": "a", "dir": old[0], "session": "ses_lane"}))
         fake = Fake(self.folder, lanes=[old])
         rc, out = self.go(fake, cli.switch, self.folder, "claude")
         self.assertEqual(rc, 0, out)
         seat = self.seat()
         self.assertEqual((seat["env"], seat["lane_host"]), ("claude", "opencode"))
         text = (self.folder / cli.HANDOVER).read_text(encoding="utf-8")
-        for part in ("opencode to claude", "`ses_old`", "| `lane-a` |", "| opencode |", "| builder | ses_b |",
+        for part in ("opencode to claude", "`ses_old`", "| `lane-a` |", "| opencode |", "| `ses_lane` |", "| builder | ses_b |",
                      "📌 [ask] waits on you: pick", "line 29", "line 13"):
             self.assertIn(part, text)
         for gone in ("line 12\n", "## Rules"):
@@ -301,7 +303,7 @@ class Switch(Base):
         argv = fake.launches[-1]
         self.assertEqual(argv, ["claude", "--agent", "coordinator", "--session-id", seat["session"]])
         self.assertIn(f"then type: /coordinator Then read `{cli.HANDOVER.as_posix()}`", out)
-        self.assertIn("opencode keeps hosting its lanes, which run without its chat", out)
+        self.assertIn("opencode stays lane_host of the worktrees started in it", out)
         self.assertIn("open pins: 1 ", out)
         self.assertIn("WARN claude's start text (.claude/agents/coordinator.md, .claude/commands/coordinator.md,"
                       " CLAUDE.md) does not name .work/seat-handover.md", out)
@@ -376,11 +378,15 @@ class Hold(Base):
         wt = lane(f, "lane-a", datetime.datetime.fromisoformat(SINCE))
         write(f, ".work/lanes/b1.json", json.dumps({"id": "b1", "pid": 4242, "dir": str(f / "wt" / "b1")}))
         write(f, ".work/lanes/b1.spec.json", "{}")
+        back = str(f).replace("/", "\\")  # a command line with backslashes, where git prints `/`
         for name, procs, said in (
                 ("claude_lane record", [(4242, "claude -p --agent builder")], "lane b1: pid 4242 in "),
-                ("worktree process", [(77, f"node opencode run --dir {wt[0]}")], "lane process: pid 77 in "),
-                ("gate", [(88, "python3 tools/ci/gate.py ship")], "gate or suites: pid 88"),
-                ("suites", [(89, "python3 -m unittest discover -s scripts/tests")], "gate or suites: pid 89")):
+                ("worktree process", [(77, f"node opencode run --dir {wt[0].replace('/', chr(92))}")],
+                 "lane process: pid 77 in "),
+                ("gate a shell here started", [(50, f"shell -c cd {back}\\; ls"),
+                                               (88, 50, "python3 tools/ci/gate.py ship")], "gate or suites: pid 88"),
+                ("suites named by path", [(89, f"python3 -m unittest discover -s {f.as_posix()}/scripts/tests")],
+                 "gate or suites: pid 89")):
             with self.subTest(name):
                 fake = Fake(f, lanes=[wt], procs=[procs])
                 with mock.patch.object(cli.pathlib.Path, "cwd", return_value=f):
@@ -389,13 +395,28 @@ class Hold(Base):
                 self.assertIn(said, out)
                 self.assertIn("--wait", out)
                 self.assertFalse((f / cli.HANDOVER).exists())
-        rc, out = self.go(Fake(f, lanes=[wt], procs=[[(4243, "claude -p")]]), cli.hold, f, False)
-        self.assertEqual((rc, out), (0, ""))  # a recorded lane whose pid ended
+        quiet = [(4243, "claude -p"),  # a recorded lane whose pid ended
+                 (90, f"python3 {f}-other/tools/ci/gate.py ship"), (91, "python3 tools/ci/gate.py ship"),  # not ours
+                 "92\t1\tshell -c a", "", "  ", "b; c", "x 93 y"]  # a command line's breaks, as the lister gave them
+        rc, out = self.go(Fake(f, lanes=[wt], procs=[quiet]), cli.hold, f, False)
+        self.assertEqual((rc, out), (0, ""))
+        with mock.patch.object(cli.pathlib.Path, "cwd", return_value=f):  # `vibecode --env claude`: refused, no deploy
+            fake = Fake(f, lanes=[wt], procs=[[(77, f"node x {wt[0]}")]])
+            rc, out = self.go(fake, cli.start, f, "claude")
+        self.assertEqual((rc, fake.deploys), (1, []), out)
+
+    def test_each_coordinator_start_text_names_the_handover(self):
+        for kind in ("team", "solo"):
+            with self.subTest(kind):
+                text = (cli.HERE.parent / "templates" / kind / "dot-opencode/commands/coordinator.md").read_text(
+                    encoding="utf-8")
+                self.assertIn(cli.HANDOVER.as_posix(), text)
 
     def test_wait_waits_then_moves(self):
         deploy_kit(self.folder, ("opencode", "claude"))
         naps = []
-        fake = Fake(self.folder, procs=[[(88, "python gate.py ship")], [(88, "python gate.py ship")], []])
+        gate = (88, f"python {self.folder}/tools/ci/gate.py ship")
+        fake = Fake(self.folder, procs=[[gate], [gate], []])
         with mock.patch.object(cli.pathlib.Path, "cwd", return_value=self.folder), \
                 mock.patch.object(cli.time, "sleep", naps.append):
             rc, out = self.go(fake, cli.main, ["switch", "claude", "--wait"])
