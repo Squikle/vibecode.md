@@ -79,6 +79,13 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   GREEN or KNOWN-RED gate in mode `auto` or `all`, as `merge_gate.py` counts one; a rev naming no commit is refused.
   `git pull --ff-only`, `--abort` and `--continue` pass as before. Why: the guard let any fast-forward through, so a
   builder could skip `integrate.py`'s gate check by hand. No tag before (v3.0.0-beta.1 to beta.19) read the gate there.
+- **An unfinished report reaches no reviewer** (kit-port-owed7): `cause.placeholder` names a `## Suites` body holding
+  `*_PENDING`, `PLACEHOLDER`, nothing or no count, or a `Gate` line holding a token; `ready-check` fails its new
+  `placeholder` row and the READY watch (`ready.py`) fires `ready-shape-<id>` naming it instead of `ready-<id>`. The
+  watch also takes a review naming the READY head's sha in prose as its review, and refuses (`ready-try-<id>`) a head
+  whose merge with `main` misses the vault (`merge_vault.watch_refusal`, one build a run). `integrate.py`'s vault
+  check is `merge_vault.misses`, the same code ready-check runs. The briefs: no 📌 pins from a reviewer or the
+  integrator; a rescue's `report-N.md` is whole; `From:` never an absolute path.
 - **Folders carry their own rules:** `docs/AGENTS.md`, `docs/workflow/AGENTS.md`, `tools/AGENTS.md` and
   `.opencode/AGENTS.md` load only when a session reads a file there (OpenCode 2.4.1 measured; Claude Code reads a
   nested `AGENTS.md` when no `CLAUDE.md` sits there; Gemini CLI with `context.fileName`). One rule left the root
@@ -437,6 +444,18 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### Changed or broken
 
+- **A busy integrator quiets a READY TO MERGE for an hour, not for good:** `idle_watch.py`'s `idle-integrator-<batch>`
+  line waits `INTEGRATOR_MIN` (60 min) while an `integrator` child runs, then fires, ending in the verdict's
+  `(head=<sha>)`; before, a stuck queue hid it for as long as the integrator lived.
+- **One round-suffix rule:** `news_pins.ROUND_EXT` (`-r<n>`, `-rev`, `-rev<n>`) is read by `news_pins.merged_ids`
+  and `ready.in_main`'s merge-subject grep, so a `Merge <batch>-r2:` or `<batch>-rev2:` merge counts as
+  `<batch>`'s in both (`in_main` knew neither).
+- **`nested-rules.js` follows a linked folder:** a path through a link (macOS's `/var`, which is `/private/var`;
+  a junction) never matched the real path git writes for a worktree, so no nested rules came and no
+  error was said; paths are compared with their links resolved (`test_nested_rules.py` runs through one).
+- **A review's or a round's merge settles its batch's pin:** `news_pins.py` `merged_ids` read a merge of
+  `<id>-rev` or `<id>-r2` as a batch of that name, so the pin of `<id>` never showed `merged` (`flow.py pins`,
+  `WATCH[pins-stale]`); it now counts the id without the suffix too.
 - **`gate.py` reads the caller's worktree, not its own** (kit-sync-next10): `gate.py run` from another worktree of the
   repository (main's `gate.py` from a lane's folder) takes that tree's `HEAD` (`gate_core.caller`; from a folder
   outside the repository, the script's tree). `gate_slots.branch(sha)` marks a gate with the caller's branch, and
