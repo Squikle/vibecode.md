@@ -57,13 +57,13 @@ ALLOWED = {
     "S/scripts/trial_login.py": 3,  # the trial's temp home sets USERPROFILE; npm's opencode.cmd
     "S/SKILL.md": 2,
     "T/always/AGENTS.md": 2,
-    "T/always/dot-opencode/agents/architect.md": 24,
-    "T/always/dot-opencode/agents/designer.md": 24,
-    "T/always/dot-opencode/agents/helper.md": 176,
-    "T/always/dot-opencode/agents/librarian.md": 24,
-    "T/always/dot-opencode/agents/plan-review.md": 24,
-    "T/always/dot-opencode/agents/pregroomer.md": 24,
-    "T/always/dot-opencode/agents/product.md": 24,
+    "T/always/dot-opencode/agents/architect.md": 40,
+    "T/always/dot-opencode/agents/designer.md": 40,
+    "T/always/dot-opencode/agents/helper.md": 208,
+    "T/always/dot-opencode/agents/librarian.md": 40,
+    "T/always/dot-opencode/agents/plan-review.md": 40,
+    "T/always/dot-opencode/agents/pregroomer.md": 40,
+    "T/always/dot-opencode/agents/product.md": 40,
     "T/always/dot-opencode/plugins/spawn-gate.js": 1,  # python on win32, python3 elsewhere
     "T/always/dot-opencode/plugins/ctx-guard.js": 1,  # the same launcher choice
     # git-guard: git as each shell spells it (`git.exe`, pwsh's `` ` `` and here-strings, cmd's `^`, a Windows path)
@@ -139,7 +139,7 @@ ALLOWED = {
     "T/always/tools/work/tests/test_opencode_calls.py": 3,
     "T/always/tools/work/tests/test_owner_profile.py": 3,  # a fake home: USERPROFILE (OpenCode's, pi's), a Windows path
     "T/always/tools/work/tests/test_role_npx.py": 6,  # npx-guard's rows: the `npx.cmd` shim, an `e2e.sh --cmd` string
-    "T/always/tools/work/tests/test_role_registry.py": 52,  # +1: the registry by a Windows path, refused to the coordinator
+    "T/always/tools/work/tests/test_role_registry.py": 53,  # +1: the registry by a Windows path, refused to the coordinator
     "T/always/tools/work/tests/test_role_telemetry.py": 47,  # sessions' real commands it sorts: pwsh words, C:/ paths
     "T/always/tools/work/tests/test_role_value.py": 5,
     "T/always/tools/work/tokens-since.py": 1,
@@ -162,7 +162,7 @@ ALLOWED = {
     "T/opencode-global/tui-plugins/ctxpick/README.md": 1,
     "T/remote/tools/work/remote-run.py": 4,
     "T/remote/tools/work/tests/test_remote_run.py": 3,
-    "T/reviewers/dot-opencode/agents/reviewer.md": 32,  # +8: npx-guard's `npx.cmd` denies
+    "T/reviewers/dot-opencode/agents/reviewer.md": 48,  # +8: npx-guard's `npx.cmd` denies
     "T/team/docs/workflow/coordinator-more.md": 1,
     "T/team/docs/workflow/lane-more.md": 1,
     "T/team/tools/work/coord-audit.py": 3,
@@ -170,17 +170,17 @@ ALLOWED = {
     "T/pi/dot-pi/extensions/core-keep.ts": 1,  # as core-keep.js: `python` on win32, `python3` elsewhere
     "T/pi/dot-pi/extensions/claude-sub.ts": 1,  # an append over Windows' command-line limit goes into the reminder
     "T/pi/dot-pi/extensions/subagent.ts": 2,  # that limit, and npm's `pi.cmd` shim, which only a shell starts
-    "T/team/dot-opencode/agents/coordinator.md": 105,
+    "T/team/dot-opencode/agents/coordinator.md": 121,
     "T/team/dot-opencode/agents/builder.md": 8,  # npx-guard's `npx.cmd` denies, as in integrator.md
     "T/team/dot-opencode/agents/integrator.md": 8,
-    "T/solo/dot-opencode/agents/coordinator.md": 105,
-    "T/opencode-global/agents/coordinator.md": 105,  # the project coordinator's block: both shells' deletes, python.exe
+    "T/solo/dot-opencode/agents/coordinator.md": 121,
+    "T/opencode-global/agents/coordinator.md": 121,  # the project coordinator's block: both shells' deletes, python.exe
     "T/team/tools/work/coord-beat.py": 4,
     "T/team/tools/work/beat_lines.py": 1,  # `python -I` leaves the folder off sys.path
     "T/team/tools/work/beat_waits.py": 3,  # that sys.path line; os.kill(pid, 0) only off Windows (it would end one)
     "T/team/tools/work/tests/test_coord_beat.py": 3,  # npm's `opencode.cmd` shim, which a bare name cannot start
     "T/team/tools/work/lane.py": 4,
-    "T/team/tools/work/ext_lane.py": 5,  # a venv's packages: Windows `Lib/`, else `lib/python3.x/`; `NO_WINDOW`
+    "T/team/tools/work/ext_lane.py": 7,  # a venv's packages: Windows `Lib/`, else `lib/python3.x/`; `NO_WINDOW`
     # (0 off Windows) and its 3 calls: a lane started with no console opens no window
     "T/team/tools/work/restart_oc.py": 16,  # the child's detach per OS, tasklist for the gate PIDs, the schtasks example
     "T/team/tools/work/tests/test_flow_restart_oc.py": 11,  # both detach paths, pythonw, schtasks, tasklist, faked

@@ -155,6 +155,23 @@ class Upgrade(unittest.TestCase):
                 rc, out = run(DEPLOY, "status", p)
                 self.assertEqual(rc, 0, out)  # applied: nothing behind or missing, a record
 
+    def test_an_added_role_is_kept_and_regenerated(self):
+        """A role `roles.py add` made lives in the project's registry (a kept file): an upgrade keeps it and writes its
+        agent file from it, its brief and command read from the project."""
+        p = self.tmp / "added"
+        shutil.copytree(self.tmp / "fresh", p)
+        rc, out = run(p / CODE, "add", "sec", "--from", "reviewer", cwd=p)
+        self.assertEqual(rc, 0, out)
+        agent = p / ".opencode/agents/sec.md"
+        want = agent.read_bytes()
+        write(p, ".opencode/agents/sec.md", "mine\n")
+        rc, out = run(DEPLOY, "upgrade", p)
+        self.assertIn("UPDATED .opencode/agents/sec.md (generated from tools/work/roles.json)", out.splitlines(), out)
+        rc, out = run(DEPLOY, "upgrade", p, "--apply")
+        self.assertEqual((rc, agent.read_bytes()), (0, want), out)
+        self.assertIn("sec", json.loads((p / "tools/work/roles.json").read_text(encoding="utf-8"))["roles"])
+        self.assertEqual(run(p / CODE, "check", cwd=p)[0], 0)
+
     def test_usage_and_no_record_refusals(self):
         p = self.tmp / "norec"
         shutil.copytree(self.tmp / "fresh", p)

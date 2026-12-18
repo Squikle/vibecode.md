@@ -369,6 +369,30 @@ permissions:  # the project coordinator's (tools/work/roles.json `coordinator`),
   - {action: "shell", resource: "*python3*.exe *roles.py budget", effect: deny}
   - {action: "shell", resource: "* *python3*.exe *roles.py budget *", effect: deny}
   - {action: "shell", resource: "* *python3*.exe *roles.py budget", effect: deny}
+  - {action: "shell", resource: "python*roles.py add *", effect: deny}
+  - {action: "shell", resource: "python*roles.py add", effect: deny}
+  - {action: "shell", resource: "* python*roles.py add *", effect: deny}
+  - {action: "shell", resource: "* python*roles.py add", effect: deny}
+  - {action: "shell", resource: "python*roles.py remove *", effect: deny}
+  - {action: "shell", resource: "python*roles.py remove", effect: deny}
+  - {action: "shell", resource: "* python*roles.py remove *", effect: deny}
+  - {action: "shell", resource: "* python*roles.py remove", effect: deny}
+  - {action: "shell", resource: "*python.exe *roles.py add *", effect: deny}
+  - {action: "shell", resource: "*python.exe *roles.py add", effect: deny}
+  - {action: "shell", resource: "* *python.exe *roles.py add *", effect: deny}
+  - {action: "shell", resource: "* *python.exe *roles.py add", effect: deny}
+  - {action: "shell", resource: "*python.exe *roles.py remove *", effect: deny}
+  - {action: "shell", resource: "*python.exe *roles.py remove", effect: deny}
+  - {action: "shell", resource: "* *python.exe *roles.py remove *", effect: deny}
+  - {action: "shell", resource: "* *python.exe *roles.py remove", effect: deny}
+  - {action: "shell", resource: "*python3*.exe *roles.py add *", effect: deny}
+  - {action: "shell", resource: "*python3*.exe *roles.py add", effect: deny}
+  - {action: "shell", resource: "* *python3*.exe *roles.py add *", effect: deny}
+  - {action: "shell", resource: "* *python3*.exe *roles.py add", effect: deny}
+  - {action: "shell", resource: "*python3*.exe *roles.py remove *", effect: deny}
+  - {action: "shell", resource: "*python3*.exe *roles.py remove", effect: deny}
+  - {action: "shell", resource: "* *python3*.exe *roles.py remove *", effect: deny}
+  - {action: "shell", resource: "* *python3*.exe *roles.py remove", effect: deny}
   - {action: "shell", resource: "*roles.json*", effect: deny}  # only the owner edits what sets the coordinator's own policy (the registry and its `outward_allow`, the agent files, `opencode.json`, the guards): the edit tool's deny (`protect.edit`) has a shell twin here; read it with the read tool (docs/workflow/tools.md, "The coordinator")
   - {action: "shell", resource: "*.opencode/*", effect: deny}
   - {action: "shell", resource: "*opencode.json*", effect: deny}
