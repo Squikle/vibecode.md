@@ -14,7 +14,8 @@
 // One chat for every role grows past a role's `budget.retire` (the same live run: the builder hopped in at the chat's
 // size, hit its 175k retire mid-merge, every tool was refused and it told the owner to start a fresh session): once a
 // turn settles past the next role's retire, or past half of it on a hop, the chat compacts and goes on as that role
-// (compactDue); guards.ts tells a turn that hits the retire to end, not to hand over.
+// (compactDue); guards.ts tells a turn that hits the retire to end, not to hand over. At most one compaction per
+// owner's line, and a failed one sends only a hop's line: a compaction that frees nothing never loops.
 import { existsSync, readFileSync, rmSync } from "node:fs"
 import { join } from "node:path"
 import { Type } from "typebox"
@@ -92,6 +93,7 @@ export default function (pi: any) {
   let pending = ""  // the hop's command, sent once the turn settles
   let ended = ""  // a hopped role's pass-end line from the last run (passEnd)
   let seat = ""  // the command the chat's role came in by (`/builder`), for the line after a compaction
+  let packed = false  // a compaction ran since the owner's last line
   if (!process.env.PI_ROLE) {
     pi.registerTool({
       name: "hop",
@@ -128,12 +130,13 @@ export default function (pi: any) {
       ended = ""
       const cmd = /^\/([\w-]+)/.exec(pending)?.[1] ?? ""
       const next = cmd ? roleOf(ctx.cwd, cmd) : g.__piRole || ""
-      if (!e?.aborted && ctx?.compact && compactDue(ctx.cwd, next, ctx.getContextUsage?.()?.tokens, !!pending)) {
-        const line = pending || (seat ? `/${seat} ${GO_ON}` : "")
+      if (!e?.aborted && !packed && ctx?.compact && compactDue(ctx.cwd, next, ctx.getContextUsage?.()?.tokens, !!pending)) {
+        const hop = pending, line = hop || (seat ? `/${seat} ${GO_ON}` : "")
         pending = ""
-        const go = () => { if (line) pi.sendUserMessage(line, { expandPromptTemplates: true }) }
-        ctx.compact({ customInstructions: KEEP, onComplete: go,
-          onError: (err: any) => { console.error(`[role-model] compaction failed: ${err?.message ?? err}`); go() } })
+        packed = true
+        const go = (say: string) => { if (say) pi.sendUserMessage(say, { expandPromptTemplates: true }) }
+        ctx.compact({ customInstructions: KEEP, onComplete: () => go(line),
+          onError: (err: any) => { console.error(`[role-model] compaction failed: ${err?.message ?? err}`); go(hop) } })
         return
       }
       if (!pending) return
@@ -152,6 +155,7 @@ export default function (pi: any) {
     setTimeout(() => pi.sendUserMessage(hop, { expandPromptTemplates: true }), 0)  // after the reload settles
   })
   pi.on("input", async (event: any, ctx: any) => {
+    if (event?.source !== "extension") packed = false
     const name = /^\/([\w-]+)/.exec(String(event?.text ?? "").trim())?.[1]
     const who = name ? roleOf(ctx.cwd, name) : ""
     if (!who) return

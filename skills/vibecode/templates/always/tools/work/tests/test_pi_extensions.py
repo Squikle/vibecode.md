@@ -209,8 +209,11 @@ const result = { role: "toolResult", toolCallId: t1.calls[0]?.[1], toolName: "su
 const t2 = sum(await provider[1].streamSimple(model, { messages: [sys, user, t1.msg, result] }, { sessionId: "s-1", reasoning: "high" }).result)
 await handlers.session_shutdown()
 delete t1.msg; delete t2.msg
+const packed = { role: "user", timestamp: 77, content: [{ type: "text", text: "The conversation history before this point " +
+  "was compacted into the following summary:\\n\\n<summary>S</summary>" }] }
+const seeds = [m.seedOf("s-1", [user]), m.seedOf("s-1", [packed, user]), m.seedOf("s-1", [])]
 console.log(JSON.stringify({ name: provider[0], models: provider[1].models.map((x) => x.id), t1, t2, replay: m.replay([sys, user]),
-  window: model.contextWindow }))"""
+  window: model.contextWindow, seeds }))"""
 GUARDS = """const m = await import(new URL("file:///" + process.argv[1].replace(/\\\\/g, "/")).href)
 const handlers = {}; m.default({ on: (n, f) => { handlers[n] = f } })
 const out = []
@@ -298,14 +301,16 @@ COMPACT = """const m = await import(new URL("file:///" + process.argv[1].replace
 const handlers = {}, tools = {}, sent = [], packed = []
 m.default({ on: (n, f) => { handlers[n] = f }, registerTool: (t) => { tools[t.name] = t },
   sendUserMessage: (x) => sent.push(x), appendEntry: () => {}, setModel: async () => {}, setThinkingLevel: () => {} })
-let tokens = 0
+let tokens = 0, fail = false
 const ctx = { cwd: process.argv[2], getContextUsage: () => ({ tokens }),
-  compact: (o) => { packed.push(o.customInstructions === m.KEEP); o.onComplete?.({}) } }
-await handlers.input?.({ text: "/builder build x" }, ctx)
+  compact: (o) => { packed.push(o.customInstructions === m.KEEP); fail ? o.onError?.(new Error("Nothing to compact")) : o.onComplete?.({}) } }
 const out = []
-for (const [k, hop, aborted] of [[50, "", false], [120, "", false], [60, "coordinator", false], [40, "coordinator", false],
-    [120, "", true]]) {
-  tokens = k * 1000
+// [k tokens, a hop, aborted, the owner's line first, the compaction fails]
+for (const [k, hop, aborted, typed, broke] of [[50, "", false, "/builder build x"], [120, "", false, "go"],
+    [120, "", false, ""], [60, "coordinator", false, "go"], [40, "coordinator", false, ""], [120, "", true, "go"],
+    [120, "", false, "go", true], [120, "", false, "", true], [190, "coordinator", false, "go", true]]) {
+  tokens = k * 1000; fail = !!broke
+  if (typed) await handlers.input?.({ text: typed, source: "interactive" }, ctx)
   if (hop) await tools.hop?.execute("c", { to: hop, words: "merged x" }, null, null, ctx)
   await handlers.agent_settled?.({ aborted }, ctx)
   out.push([packed.splice(0), sent.splice(0)])
@@ -394,6 +399,8 @@ class Greens(unittest.TestCase):
         self.assertEqual([x["name"] for x in listed], ["subagent"])  # pi's own read and bash: Claude Code's
         self.assertIn("hi", got["replay"])
         self.assertNotIn("PI-PROMPT", got["replay"])  # pi's system message is no conversation turn
+        # a compacted history gets its own Claude session: a /reload never resumes the full pre-compaction one
+        self.assertEqual(got["seeds"], ["s-1", "s-1@77", "s-1"])
         users = [x["got"] for x in lines if x.get("got", {}).get("type") == "user"]
         self.assertEqual(len(users), 1)  # the second turn only answers the MCP call
         first = json.dumps(users[0])
@@ -653,11 +660,15 @@ console.log(JSON.stringify({ bare: m.doneMiss(w, "builder", "DONE b1"), gate: m.
         got = node_env(COMPACT, clean_env(), t / "role-model.ts", t)
         self.assertEqual(got["out"], [[[], []],  # under the retire: nothing
                                       [[True], [f"/builder {got['go']}"]],  # past it: compacts, goes on as builder
+                                      [[], []],  # still past it, no owner's line since: no second compaction
                                       [[True], ["/coordinator merged x"]],  # a hop past half the next role's retire
                                       [[], ["/coordinator merged x"]],  # a hop under half: as is
-                                      [[], []]])  # an Esc: nothing
+                                      [[], []],  # an Esc: nothing
+                                      [[True], []],  # a failed compaction: no go-on line, so no loop
+                                      [[], []],
+                                      [[True], ["/coordinator merged x"]]])  # a failed one still sends the hop
         child = node_env(COMPACT, clean_env(PI_ROLE="builder"), t / "role-model.ts", t)  # a subagent hands over instead
-        self.assertEqual(child["out"], [[[], []]] * 5)
+        self.assertEqual(child["out"], [[[], []]] * 9)
 
 
 if __name__ == "__main__":

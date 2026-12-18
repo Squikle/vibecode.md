@@ -21,6 +21,9 @@
 // One live `claude` per pi
 // session; its Claude session id comes from pi's, so a restart resumes it (`--resume`). pi's history no longer
 // extending the last turn (a compaction, /tree) starts a fresh Claude session with pi's history replayed as text.
+// A compacted history is its own Claude session (seedOf), so a restart or /reload resumes that one, never the full
+// pre-compaction session (the kit-pi-all-green live run: pi compacted, /reload resumed the 183k Claude session, the
+// context stayed past the builder's retire and the chat compacted in a loop).
 // `PI_CLAUDE_BIN` (a path, or a JSON argv) replaces `claude` (the tests' stub).
 import { spawn } from "node:child_process"
 import { createHash } from "node:crypto"
@@ -95,6 +98,17 @@ export function uuidOf(sid: string) {
   if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sid)) return sid.toLowerCase()
   const h = createHash("sha256").update(sid).digest("hex")
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`
+}
+
+// pi's summary text a compacted history opens with (pi's messages.js COMPACTION_SUMMARY_PREFIX)
+const COMPACTED = "The conversation history before this point was compacted into the following summary:"
+
+// The id a pi history's Claude sessions are made from: pi's session id, or, once its history opens with a compaction
+// summary, that id and the summary's time.
+export function seedOf(sid: string, msgs: any[]) {
+  const first = msgs?.[0]
+  const text = typeof first?.content === "string" ? first.content : first?.content?.[0]?.text ?? ""
+  return first?.role === "user" && text.startsWith(COMPACTED) ? `${sid}@${first.timestamp}` : sid
 }
 
 function hasTranscript(uuid: string) {
@@ -288,14 +302,15 @@ function streamSimple(model: any, context: any, options: any) {
     const o = { model: cliModel(model.id), effort: EFFORT[options?.reasoning] ?? "", append, tools, mcp: tools.length > 0,
       cwd: promptOpts?.cwd || process.cwd() }
     const key = JSON.stringify([o.model, o.effort, o.append, tools.map((t: any) => t.name)])
+    const seed = seedOf(sid, msgs)
     let seat = seats.get(sid)
     const diverged = seat && seat.seen > 0 && !(msgs.length >= seat.seen && msgs[seat.seen - 1]?.timestamp === seat.lastTs)
     if (seat && (seat.dead || seat.key !== key || diverged)) {
       stop(seat)
-      seat = open(sid, seat.n + (diverged || seat.dead && !seat.turns ? 1 : 0), key, o)
+      seat = open(seed, seat.sid !== seed ? 0 : seat.n + (diverged || seat.dead && !seat.turns ? 1 : 0), key, o)
       seats.set(sid, seat)
     }
-    if (!seat) seats.set(sid, seat = open(sid, 0, key, o))
+    if (!seat) seats.set(sid, seat = open(seed, 0, key, o))
     const { parts, answered } = turnOf(seat, msgs, reminder)
     if (parts.length) write(seat, { type: "user", message: { role: "user", content: parts }, parent_tool_use_id: null,
       session_id: seat.uuid })
