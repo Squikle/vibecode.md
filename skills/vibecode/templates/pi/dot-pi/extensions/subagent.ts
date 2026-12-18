@@ -46,7 +46,9 @@ export function childArgs(cwd: string, who: string, id: string, task: string, wo
   }
   const model = piModel(cwd, who)
   const template = existsSync(join(cwd, ".pi", "prompts", `${who}.md`))
-  return ["--mode", "json", "-p", "--session-id", id, ...(model ? ["--model", model] : []), template ? `/${who} ${text}` : text]
+  // `--approve`: the parent already runs this project's extensions (by a saved trust or its own one-off `--approve`,
+  // which is not saved); without them the child has no claude-agent provider and dies on its model.
+  return ["--mode", "json", "-p", "--approve", "--session-id", id, ...(model ? ["--model", model] : []), template ? `/${who} ${text}` : text]
 }
 
 // Writes (merges into) a child's state file; a failed write never stops the child.

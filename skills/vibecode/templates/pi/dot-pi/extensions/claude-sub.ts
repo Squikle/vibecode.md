@@ -27,9 +27,10 @@ const OWN = new Set(["read", "bash", "edit", "write", "grep", "find", "ls"])  //
 // Claude Code's tools left on: a guard covers them (Bash, PowerShell: guards.ts; every one: the retire check) or they
 // only read; Edit and Write are pi's own edit and write. Every other tool of claude 2.1.317's init list is OFF:
 // subagents are pi's (role models, spawn-gate), no one answers in -p, and the rest act outside the project (pushes,
-// remote triggers, other projects, schedules, worktrees) with no guard. A tool a later claude adds is on until named here.
+// remote triggers, other projects, schedules, worktrees) with no guard; plan mode waits for an approval no one gives in
+// -p. A tool a later claude adds is on until named here.
 export const OFF = ["Task", "Agent", "AskUserQuestion", "CronCreate", "CronDelete", "CronList", "DesignSync",
-  "EnterWorktree", "ExitWorktree", "ListAgents", "Monitor", "NotebookEdit", "PushNotification", "RemoteTrigger",
+  "EnterPlanMode", "ExitPlanMode", "EnterWorktree", "ExitWorktree", "ListAgents", "Monitor", "NotebookEdit", "PushNotification", "RemoteTrigger",
   "ReportFindings", "ScheduleWakeup", "SendMessage", "SendToProject", "SendToProjectContext", "Skill", "TaskStop",
   "Workflow"].join(",")
 const SHELLS: Record<string, string> = { Bash: "bash", PowerShell: "shell" }  // the names the guard plugins read

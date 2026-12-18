@@ -317,7 +317,7 @@ class Greens(unittest.TestCase):
             self.assertEqual(argv[argv.index(flag) + 1], value, flag)
         off = argv[argv.index("--disallowedTools") + 1].split(",")
         for name in ("Task", "Agent", "AskUserQuestion", "RemoteTrigger", "PushNotification", "SendToProject",
-                     "Monitor", "Workflow", "CronCreate"):  # no guard covers them: off
+                     "Monitor", "Workflow", "CronCreate", "ExitPlanMode"):  # no guard covers them: off
             self.assertIn(name, off)
         for name in ("Bash", "PowerShell", "Read", "Edit", "Write"):  # guarded or read-only: on
             self.assertNotIn(name, off)
@@ -408,6 +408,7 @@ class Greens(unittest.TestCase):
         for r in runs:
             self.assertEqual(r["argv"][r["argv"].index("--session-id") + 1], got["id"])
             self.assertEqual(r["argv"][r["argv"].index("--model") + 1], "claude-agent/opus-lane:high")
+            self.assertIn("--approve", r["argv"])  # the parent runs this project's extensions: so does its child
         self.assertEqual([s[0] for s in got["sent"]], ["subagent-result"] * 2)
         self.assertIn("ANSWER /builder FIRST", got["sent"][0][1])
         self.assertEqual(got["sent"][0][2:], [True, "followUp"])
