@@ -226,8 +226,8 @@ class GitGuard(unittest.TestCase):
             ("git rebase --continue", P, P, P), ("git revert --no-edit HEAD", R, R, P), ("git am x.patch", R, R, P),
             ("git reset --soft lane", R, R, P), ("git reset -q HEAD~0", P, P, P), ("git reset src/b.js", P, P, P),
             ("git reset -q lane -- src/b.js", P, P, P),  # a path reset moves no branch
-            ("git push . lane:main", R, R, P), (f'git -C "{lane}" push . +HEAD:refs/heads/main', R, R, P),
-            ("git push . lane", P, P, P), ("git fetch . lane:main", R, R, P), ("git fetch origin", P, P, P),
+            ("git push . lane:main", R, R, G), (f'git -C "{lane}" push . +HEAD:refs/heads/main', R, R, G),
+            ("git push . lane", P, P, G), ("git fetch . lane:main", R, R, P), ("git fetch origin", P, P, P),
             (f'cd "{lane}"; git rebase main; git reset --soft main', P, P, P),
             # review round 3: the last fast-forward option wins; a tree named by `--git-dir`, `GIT_DIR`, two `-C`
             # or a `cd` inside `{ }` (U: refused as not read)
@@ -242,12 +242,13 @@ class GitGuard(unittest.TestCase):
             # fixes-5 review: main's upstream moved in one call, then `--ff-only '@{u}'` landed the lane
             ("git branch -u lane", R, R, P), ("git branch --set-upstream-to=lane main", R, R, P),
             ("git branch --track=direct -u lane", R, R, P), ("git branch b2", P, P, P),
-            ("git fetch . lane:refs/remotes/origin/main", R, R, P), ("git push . lane:refs/remotes/origin/main", R, R, P),
+            ("git fetch . lane:refs/remotes/origin/main", R, R, P), ("git push . lane:refs/remotes/origin/main", R, R, G),
             ("git fetch origin +lane:refs/remotes/origin/main", R, R, P),
+            # kit-spawn-guards: the coordinator never pushes unless `outward_allow` names it (kitSets), on main or off
             # round 7 review: the remote's own `main`, or a remote retargeted at a lane's copy, then a pull
-            ("git push origin lane:main", R, R, P), ("git push origin +lane:refs/heads/main", R, R, P),
-            ("git.exe push origin lane:main", R, R, P), ("git  push origin lane:main", R, R, P),
-            ("git push origin main", R, R, P), ("git push origin lane", P, P, P),
+            ("git push origin lane:main", R, R, G), ("git push origin +lane:refs/heads/main", R, R, G),
+            ("git.exe push origin lane:main", R, R, G), ("git  push origin lane:main", R, R, G),
+            ("git push origin main", R, R, G), ("git push origin lane", P, P, G),
             ("git remote add z C:/c", G, G, G), ("git remote set-url origin C:/c", G, G, G),
             ("git.exe remote add z .", G, G, G), ("git remote rename origin o", G, G, G),
             ("git remote set-branches origin lane", G, G, G), ("git remote -v", P, P, P),
