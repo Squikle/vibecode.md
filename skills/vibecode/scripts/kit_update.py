@@ -31,10 +31,14 @@ FETCH_S, CHECK_S, DAY = 60, 10, 86400
 SHOW = 8  # paths named per word; the rest counted
 
 
+REPO_VARS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR")  # set inside a git hook: another repo's
+
+
 def git(clone: pathlib.Path, *args, timeout=None) -> subprocess.CompletedProcess:
+    env = {k: v for k, v in os.environ.items() if k not in REPO_VARS}
     return subprocess.run(["git", "-C", str(clone), "-c", "core.quotepath=off", *args], capture_output=True,
                           text=True, encoding="utf-8", errors="replace", timeout=timeout,
-                          env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+                          env={**env, "GIT_TERMINAL_PROMPT": "0"})
 
 
 def is_clone(clone: pathlib.Path) -> bool:
@@ -103,10 +107,13 @@ def sync(clone: pathlib.Path, prefix: str, root: pathlib.Path) -> list:
         shutil.copy2(src, dst)
     for f in [root] if root.is_file() else sorted(root.rglob("*")):
         path = prefix if f == root else f"{prefix}/{f.relative_to(root).as_posix()}"
-        if f.is_file() and "__pycache__" not in f.parts and path not in tree \
-                and blobs(f.read_bytes()) & hist.get(path, set()):
+        if not f.is_file() or "__pycache__" in f.parts or path in tree or path not in hist:
+            continue  # the kit's today, or the owner's own file (never in the kit)
+        if blobs(f.read_bytes()) & hist[path]:
             f.unlink()
             rows.append(("REMOVED", f, None))
+        else:  # the kit dropped it, the owner had edited it
+            rows.append(("EDITED", f, None))
     return rows
 
 
@@ -123,7 +130,8 @@ def show_copies(clone: pathlib.Path, home: pathlib.Path) -> list:
     for word in ("UPDATED", "ADDED", "REMOVED", "EDITED"):
         mine = [r for r in rows if r[0] == word]
         for _, dst, src in mine[:SHOW]:
-            print(f"  {word} {rel(dst)}" + (f": yours, kept; the kit's is {src.as_posix()}" if word == "EDITED" else ""))
+            print(f"  {word} {rel(dst)}" + ("" if word != "EDITED" else f": yours, kept; the kit's is {src.as_posix()}"
+                                             if src else ": yours, kept; the kit dropped it"))
         if len(mine) > SHOW:
             print(f"  {word} {len(mine) - SHOW} more")
     if any(r[0] != "EDITED" and rel(r[1]).split("/")[0] in ("plugins", "tui-plugins", "agents") for r in rows):

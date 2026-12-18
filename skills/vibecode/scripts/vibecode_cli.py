@@ -226,11 +226,20 @@ def since_of(seat: dict):
         return None
 
 
-def host_of(seat: dict, started) -> str:
-    """A lane started before the seat moved stays with `lane_host`; later ones are the seat's."""
+def host_of(seat: dict, started, rec: dict | None = None) -> str:
+    """The env `claude_lane.py`'s record names; else a lane started before the seat moved stays with `lane_host`,
+    later ones are the seat's."""
+    if rec and rec.get("env") in ENVS:
+        return rec["env"]
     since = since_of(seat)
     old = seat["lane_host"] and since and started and started < since
     return seat["lane_host"] if old else seat["env"]
+
+
+def lanes_with_records(folder: pathlib.Path) -> list:
+    """`lanes()` rows, each with its `claude_lane.py` record (the last one for its folder) or {}."""
+    recs = {norm(r.get("dir", "")): r for r in lane_records(folder)}
+    return [(p, b, t, recs.get(norm(p), {})) for p, b, t in lanes(folder)]
 
 
 def state_part(text: str) -> str:
@@ -251,9 +260,8 @@ def open_pins(ledger: str) -> list:
 def handover_text(folder: pathlib.Path, old: dict, new_env: str, when: str) -> str:
     now = (folder / NOW).read_text(encoding="utf-8") if (folder / NOW).is_file() else ""
     ledger = (folder / LEDGER).read_text(encoding="utf-8") if (folder / LEDGER).is_file() else ""
-    sessions = {norm(r.get("dir", "")): r.get("session") for r in lane_records(folder)}
-    rows = [f"| `{b}` | `{p}` | {host_of(old, t)} | {t.isoformat(timespec='seconds') if t else '?'} | "
-            + (f"`{s}` |" if (s := sessions.get(norm(p))) else "- |") for p, b, t in lanes(folder)]
+    rows = [f"| `{b}` | `{p}` | {host_of(old, t, r)} | {t.isoformat(timespec='seconds') if t else '?'} | "
+            + (f"`{s}` |" if (s := r.get("session")) else "- |") for p, b, t, r in lanes_with_records(folder)]
     tail = ledger.splitlines()[-LEDGER_TAIL:]
     return "\n".join([
         f"# Seat handover: {old['env']} to {new_env}, {when}",
@@ -263,7 +271,7 @@ def handover_text(folder: pathlib.Path, old: dict, new_env: str, when: str) -> s
         "`.work/<id>/report.md`.",
         f"Then read `{NOW.as_posix()}` whole (it wins over the docs).",
         "",
-        "## Lanes (each worktree but the main one; Session: `claude_lane.py`'s record, else -)", "",
+        "## Lanes (each worktree but the main one; Env, Session: `claude_lane.py`'s record, else the seat's and -)", "",
         *(["| Branch | Folder | Env | Started | Session |", "|---|---|---|---|---|", *rows] if rows
           else ["none (no worktree)"]),
         "", f"## The checkpoint's state (`{NOW.as_posix()}`)", "",
@@ -285,7 +293,7 @@ def stamp() -> str:
 def move_seat(folder: pathlib.Path, env: str, when: str) -> dict:
     """seat.json to `env`; the old env becomes `lane_host` when a lane it hosts still runs. Returns the old seat."""
     old = read_seat(folder)
-    host = next((h for h in (host_of(old, t) for _, _, t in lanes(folder)) if h != env), "")
+    host = next((h for h in (host_of(old, t, r) for _, _, t, r in lanes_with_records(folder)) if h != env), "")
     session = str(uuid.uuid4()) if env == "claude" else ""  # claude takes it at start; the others' beat writes theirs
     write_seat(folder, {"env": env, "session": session, "since": when, "lane_host": host})
     return old
@@ -419,10 +427,9 @@ def status(folder: pathlib.Path) -> int:
     print(f"seat: {seat['env']}" + (f" session {seat['session']}" if seat["session"] else "")
           + (f" since {seat['since']}" if seat["since"] else "") + ("" if (folder / SEAT).is_file() else
                                                                      " (no .work/seat.json: the default)"))
-    found = lanes(folder)
     by = {}
-    for p, b, t in found:
-        by.setdefault(host_of(seat, t), []).append(f"{b} ({p})")
+    for p, b, t, r in lanes_with_records(folder):
+        by.setdefault(host_of(seat, t, r), []).append(f"{b} ({p})")
     for env in ENVS:
         if env in by or env in (seat["env"], seat["lane_host"]):
             role = "seat" if env == seat["env"] else "lane_host" if env == seat["lane_host"] else "lanes"

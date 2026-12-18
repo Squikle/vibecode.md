@@ -16,11 +16,12 @@ spec.loader.exec_module(ku)
 
 G = ku.GLOBAL
 V1 = {"skills/vibecode/VERSION": "1\n", "skills/vibecode/scripts/a.py": "a1\n", "skills/vibecode/scripts/gone.py": "g\n",
-      "skills/vibecode/scripts/mine.py": "m1\n", "commands/vibecode.md": "c1\n",
+      "skills/vibecode/scripts/mine.py": "m1\n", "skills/vibecode/scripts/dropped.py": "d1\n", "commands/vibecode.md": "c1\n",
       f"{G}/plugins/news/index.js": "n1\n", f"{G}/plugins/news/old.js": "o1\n", f"{G}/plugins/polish/index.js": "p1\n",
       "README.md": "r1\n"}
 V2 = {"skills/vibecode/VERSION": "2\n", "skills/vibecode/scripts/a.py": "a2\n", "skills/vibecode/scripts/new.py": "n\n",
       "skills/vibecode/scripts/gone.py": None, "skills/vibecode/scripts/mine.py": "m2\n",
+      "skills/vibecode/scripts/dropped.py": None,
       f"{G}/plugins/news/index.js": "n2\n", f"{G}/plugins/news/old.js": "o2\n", f"{G}/plugins/polish/index.js": "p2\n"}
 
 
@@ -54,6 +55,7 @@ class Base(unittest.TestCase):
         # installed from v1 (deploy.py --install, --global plugins/news): a CRLF copy of a.py, the owner's edit
         put(self.home, {"skills/vibecode/VERSION": "1\n", "skills/vibecode/scripts/a.py": "a1\r\n",
                         "skills/vibecode/scripts/gone.py": "g\n", "skills/vibecode/scripts/mine.py": "my own\n",
+                        "skills/vibecode/scripts/dropped.py": "d edited\n",
                         "skills/vibecode/scripts/notes.txt": "the owner's\n", "commands/vibecode.md": "c1\n",
                         "plugins/news/index.js": "n1\n", "plugins/news/old.js": "o1\n"})
         put(self.project, {"tools/work/kit.json": "{}", "docs/a.md": "mine\n"})
@@ -96,19 +98,21 @@ class Update(Base):
                           ("skills/vibecode/scripts/new.py", "n\n"), ("skills/vibecode/scripts/gone.py", None),
                           ("skills/vibecode/scripts/mine.py", "my own\n"), ("skills/vibecode/scripts/notes.txt",
                                                                              "the owner's\n"),
+                          ("skills/vibecode/scripts/dropped.py", "d edited\n"),
                           ("plugins/news/index.js", "n2\n"), ("plugins/news/old.js", "o2\n"),
                           ("plugins/polish/index.js", None), ("commands/vibecode.md", "c1\n")):
             with self.subTest(rel):
                 self.assertEqual(self.read(rel), want)
         for line in ("UPDATED skills/vibecode/scripts/a.py", "ADDED skills/vibecode/scripts/new.py",
                      "REMOVED skills/vibecode/scripts/gone.py", "EDITED skills/vibecode/scripts/mine.py: yours, kept",
+                     "EDITED skills/vibecode/scripts/dropped.py: yours, kept; the kit dropped it",
                      "restart OpenCode", "Next: `vibecode` here"):
             self.assertIn(line, out)
         self.assertEqual(self.snapshot(), before)  # the project: not one byte
         rc, out = self.go(ku.update, self.clone, home=self.home)
         self.assertEqual(rc, 0, out)
         self.assertIn("kit: up to date", out)
-        self.assertIn("UPDATED 0", out.replace("EDITED 1", "UPDATED 0"))  # only the owner's edit is left
+        self.assertIn("UPDATED 0", out.replace("EDITED 2", "UPDATED 0"))  # only the owner's two edits are left
         self.assertNotIn("UPDATED skills", out)
 
     def test_refused_and_offline_change_nothing(self):

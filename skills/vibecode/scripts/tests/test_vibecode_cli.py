@@ -287,7 +287,9 @@ class Switch(Base):
         write(self.folder, cli.LEDGER, "\n".join(ledger) + "\n")
         old = lane(self.folder, "lane-a", since + datetime.timedelta(hours=1))
         write(self.folder, ".work/lanes/a.json", json.dumps({"id": "a", "dir": old[0], "session": "ses_lane"}))
-        fake = Fake(self.folder, lanes=[old])
+        rec = lane(self.folder, "lane-b", since + datetime.timedelta(hours=1))  # claude_lane.py started it as pi
+        write(self.folder, ".work/lanes/b.json", json.dumps({"id": "b", "env": "pi", "dir": rec[0], "session": "ses_b"}))
+        fake = Fake(self.folder, lanes=[old, rec])
         rc, out = self.go(fake, cli.switch, self.folder, "claude")
         self.assertEqual(rc, 0, out)
         seat = self.seat()
@@ -298,6 +300,8 @@ class Switch(Base):
             self.assertIn(part, text)
         for gone in ("line 12\n", "## Rules"):
             self.assertNotIn(gone, text)
+        row_b = next(x for x in text.splitlines() if x.startswith("| `lane-b` |"))
+        self.assertIn("| pi |", row_b)  # the record's env, not the seat's timing
         pins = text.split("## Open pins")[1].split("\n## ")[0]
         self.assertEqual(pins.strip(), "📌 [ask] waits on you: pick")  # the gate pin closed with `done`
         argv = fake.launches[-1]
