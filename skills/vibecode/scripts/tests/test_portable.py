@@ -152,6 +152,7 @@ ALLOWED = {
     "T/team/docs/workflow/lane-more.md": 1,
     "T/team/tools/work/coord-audit.py": 3,
     "T/team/dot-opencode/plugins/core-keep.js": 1,
+    "T/pi/dot-pi/extensions/core-keep.ts": 1,  # as core-keep.js: `python` on win32, `python3` elsewhere
     "T/team/dot-opencode/agents/coordinator.md": 105,
     "T/team/dot-opencode/agents/builder.md": 8,  # npx-guard's `npx.cmd` denies, as in integrator.md
     "T/team/dot-opencode/agents/integrator.md": 8,
