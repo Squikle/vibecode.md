@@ -331,6 +331,7 @@ class Lane(unittest.TestCase):
             ("the main worktree", "proj-wt/main", None, "is a main tree"),
             ("no path", None, "From: `b1`\n", "names no worktree; fix: **Worktree:** `<its absolute path>`"),
             ("another tree", None, "b2", "is not the brief's worktree"),
+            ("another batch", None, "b9", "the brief is for batch b9, not b1"),
             ("a slash command first", None, "Run `/ask` when stuck.\n", None),
             ("an unknown From: ref", None, "endpoint", "brief From: line names no ref: From: `endpoint`; fix: From: `b1`"),
             ("no From: line, no spec and no row", None, "", "brief has no From: line, and b1 no spec and no BACKLOG"),
@@ -342,6 +343,7 @@ class Lane(unittest.TestCase):
                 t, wt = self.trees()
                 at = t / where if where else wt
                 text = {"b2": brief_of(t / "proj-wt" / "b2"), "endpoint": brief_of(wt, "From: `endpoint`\n"),
+                        "b9": brief_of(wt).replace("**Batch:** `b1`", "**Batch:** `b9`", 1),
                         "": brief_of(wt, ""), "nospec": brief_of(wt, "", spec=False)}.get(brief, brief)
                 if brief and brief.startswith("Run"):
                     text = brief + brief_of(wt)

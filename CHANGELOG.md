@@ -17,7 +17,8 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   `deploy.py upgrade` keeps it and regenerates its agent. Only `builder` and `integrator` run either verb.
 - **`ext_lane.py` refuses a wrong tree or cause before the CLI, and runs research lanes** (`--research`). It
   refuses a main tree as `--worktree`, a brief that names another worktree or none (the backticked absolute path
-  after `Worktree:`, as `flow.py prompt lane` writes it, else the first), and a brief whose `From:` line names no
+  after `Worktree:`, as `flow.py prompt lane` writes it, else the first), a brief whose `**Batch:**` line names
+  another batch than `<id>`, and a brief whose `From:` line names no
   known ref (or that has none, for a batch with no spec and no BACKLOG or HANDOVER row). A research lane writes `.bt/lane/report.md` only: no commit, ready-check or gate, last line `RESEARCH DONE <id>
   report=<path>`. Each run deletes the last run's `.bt/lane/commit.txt` (a build round keeps `report.md`), writes
   `<cli>-<n>.err` before the CLI starts, and `--accept-outside` refuses when that newest run left no reply.
