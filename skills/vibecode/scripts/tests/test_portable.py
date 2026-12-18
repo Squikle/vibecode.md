@@ -154,6 +154,8 @@ ALLOWED = {
     "T/team/tools/work/coord-audit.py": 3,
     "T/team/dot-opencode/plugins/core-keep.js": 1,
     "T/pi/dot-pi/extensions/core-keep.ts": 1,  # as core-keep.js: `python` on win32, `python3` elsewhere
+    "T/pi/dot-pi/extensions/claude-sub.ts": 1,  # an append over Windows' command-line limit goes into the reminder
+    "T/pi/dot-pi/extensions/subagent.ts": 2,  # that limit, and npm's `pi.cmd` shim, which only a shell starts
     "T/team/dot-opencode/agents/coordinator.md": 105,
     "T/team/dot-opencode/agents/builder.md": 8,  # npx-guard's `npx.cmd` denies, as in integrator.md
     "T/team/dot-opencode/agents/integrator.md": 8,
