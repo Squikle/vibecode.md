@@ -9,6 +9,29 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### New
 
+- **The `vibecode` command** (`skills/vibecode/scripts/vibecode_cli.py`; the two shims in `bin/` put it on PATH, one
+  line per OS: README, Start here): in any folder it asks the env (OpenCode, Claude Code or pi; the default is
+  `.work/seat.json`'s, else the first whose `--version` runs; a missing one is shown with its install line), runs
+  `deploy.py --install` (no kit there; then the setup chat, then the coordinator's) or `deploy.py upgrade --apply`,
+  and opens that env's chat with the coordinator ready (`claude --agent coordinator --session-id <uuid>`; OpenCode
+  2.4.1 has no agent start flag, so it prints the Tab line). `vibecode switch <env>` refuses while this project's work runs: a lane's process, or a gate or suites run whose command line, or a parent's, names the project's folder or one of its worktrees (another project's runs never count); it lists each by pid, and `--wait` waits until none runs. Then it
+  deploys the new env's files, writes `.work/seat-handover.md` (the lanes with their env and session, the
+  checkpoint's `## State`, open pins, the ledger's last 20 lines), moves `.work/seat.json` (the old env stays
+  `lane_host` of the worktrees started in it); OpenCode's coordinator command reads the handover first and opens the new chat on the
+  handover; `vibecode status` names the seat, each env's lanes and its missing agents, commands or context file.
+  Another env than OpenCode passes `--env <env>` to `deploy.py` from one function. Every chat opens idle: no prompt in its command line, so the owner picks the model before anything is sent, and types the line it prints. A deployed folder resumes the seat's last chat
+  (`claude --resume <session>`, `opencode --continue`, `pi -c`); `vibecode --new` starts one. The pi install line names `@earendil-works/pi-coding-agent`. `vibecode_cli.py install` puts a `vibecode` shim on PATH (`~/.local/bin`, else a writable PATH folder in the home), so one line
+  clones and installs it. Tests: `scripts/tests/test_vibecode_cli.py`.
+- **`vibecode update`** (`skills/vibecode/scripts/kit_update.py`): fetches `main` from the clone's `origin` and
+  fast-forwards it (another branch, own commits or edited tracked files: refused, nothing changed), then syncs
+  each copy installed in OpenCode's config folder (the skill, `commands/vibecode.md`, each `--global` item) file
+  by file: a file whose blob is in the clone's history of that path is the kit's and is replaced (UPDATED,
+  REMOVED), a missing one ADDED, any other the owner's (EDITED, kept). It never writes a project; its `Next:` line
+  names `vibecode` there. `vibecode` checks once a day (10 s fetch cap) and prints the line to run;
+  `--auto on` updates instead (state in the clone's `.git/vibecode-update.json`); `--check` only says. Offline:
+  one line, exit 3 for `update`, the start goes on. The team and solo coordinators run `vibecode update --check`
+  at start and name `vibecode update` as a Next step. Tests: `scripts/tests/test_kit_update.py` (real git: a
+  bare repository for GitHub).
 - **`main` is guarded at the ref, not only by the command typed:** `tools/work/main_hook.mjs` installs git's
   `reference-transaction` and `pre-push` hooks (git-guard puts them back at each start). In every shell without the
   permit `VIBECODE_MAIN=1`, `main` moves only by a new commit on it, a merge that changes only `docs/` (a product or

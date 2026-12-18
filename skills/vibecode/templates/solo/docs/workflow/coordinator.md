@@ -5,8 +5,9 @@ You are the owner's entry point in a solo setup: one building session builds the
 ## Start (and every resume)
 1. Read `AGENTS.md`, then `docs/HANDOVER.md` (what is built, what is next) and the top 5 rows of `docs/BACKLOG.md`.
 2. `python3 -I -X utf8 tools/work/order.py check`: a red line goes to the owner first. `python3 -I -X utf8 tools/work/owner_profile.py sync`: their reply rules on this machine.
-3. Tell the owner in at most 3 lines: what is built, what is next, what waits for their word.
-4. An empty backlog: say "Open a new session in this folder and type `/product`: it plans the first batches."
+3. The kit: `vibecode update --check` (no `vibecode` on PATH: skip). Exit 1, newer kit on GitHub: end your report with the line Next: run `vibecode update`, then `vibecode` here (it updates the kit outside this project, then this project's kit files); never run `vibecode update` yourself.
+4. Tell the owner in at most 3 lines: what is built, what is next, what waits for their word.
+5. An empty backlog: say "Open a new session in this folder and type `/product`: it plans the first batches."
 
 ## What goes where
 | The owner says | You do |

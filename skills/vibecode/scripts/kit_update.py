@@ -1,0 +1,231 @@
+"""Update the kit from GitHub, then the copies of it installed outside every project: `vibecode update`.
+
+Usage: vibecode update [--check] [--auto on|off]
+- The clone: the git checkout this file runs from (the install line's `~/vibecode.md`); the CLI, the skills and the
+  templates are its files. It fetches `main` from the clone's `origin` (else REPO) and fast-forwards. It refuses and
+  changes nothing when the clone is on another branch, holds commits of its own, or has edits to tracked files.
+- The installed copies (`targets()`): the skill and its command in OpenCode's config folder, and each `--global` item
+  installed there. Only what is installed is touched, file by file: a missing one is ADDED; one the kit ever shipped
+  (its git blob is in the clone's history of that path) is replaced, UPDATED, or deleted when the kit dropped it,
+  REMOVED; one that matches no kit version is the owner's: EDITED, kept, the kit's file named beside it.
+- A project's files: never. `vibecode` in a project runs `deploy.py upgrade --apply` before its chat (the Next line).
+- Offline (the fetch fails, or takes over FETCH_S): says so, keeps the clone as it is, still syncs the copies from it.
+- --check: fetches and prints the commits the clone lacks; changes nothing.
+- --auto on|off: `vibecode` (the start) checks once a day, CHECK_S at most: off (the default) prints the line to run,
+  on runs the update. Kept in the clone's git folder, `vibecode-update.json`.
+Exit: 0 done or up to date; 1 behind (--check); 2 refused, or no clone; 3 offline.
+"""
+import sys
+if sys.version_info < (3, 10):
+    print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
+    sys.exit(2)
+
+import argparse, hashlib, json, os, pathlib, shutil, subprocess, sys, time
+
+REPO = "https://github.com/Squikle/vibecode.md"
+BRANCH = "main"
+CLONE = pathlib.Path(__file__).resolve().parents[3]
+GLOBAL = "skills/vibecode/templates/opencode-global"
+GLOBAL_PARTS = ("agents", "plugins", "tui-plugins", "scripts")  # what `deploy.py --global` copies (kit_install.py)
+FETCH_S, CHECK_S, DAY = 60, 10, 86400
+SHOW = 8  # paths named per word; the rest counted
+
+
+REPO_VARS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR")  # set inside a git hook: another repo's
+
+
+def git(clone: pathlib.Path, *args, timeout=None) -> subprocess.CompletedProcess:
+    env = {k: v for k, v in os.environ.items() if k not in REPO_VARS}
+    return subprocess.run(["git", "-C", str(clone), "-c", "core.quotepath=off", *args], capture_output=True,
+                          text=True, encoding="utf-8", errors="replace", timeout=timeout,
+                          env={**env, "GIT_TERMINAL_PROMPT": "0"})
+
+
+def is_clone(clone: pathlib.Path) -> bool:
+    r = git(clone, "rev-parse", "--show-toplevel")
+    same = lambda p: os.path.normcase(os.path.realpath(p))
+    return r.returncode == 0 and same(r.stdout.strip()) == same(clone) and (clone / "skills" / "vibecode").is_dir()
+
+
+def config_home() -> pathlib.Path:  # kit_install.config_home()
+    return pathlib.Path(os.environ.get("XDG_CONFIG_HOME") or pathlib.Path.home() / ".config") / "opencode"
+
+
+def targets(clone: pathlib.Path, home: pathlib.Path) -> list:
+    """(the kit's path in the clone, its installed copy) for each copy that is installed."""
+    rows = [("skills/vibecode", home / "skills" / "vibecode"), ("commands/vibecode.md", home / "commands" / "vibecode.md")]
+    for part in GLOBAL_PARTS:
+        src = clone / GLOBAL / part
+        rows += [(f"{GLOBAL}/{part}/{p.name}", home / part / p.name) for p in sorted(src.iterdir())] if src.is_dir() else []
+    return [(kit, dst) for kit, dst in rows if dst.exists()]
+
+
+def fetch(clone: pathlib.Path, timeout: int):
+    """None when `main` is fetched into FETCH_HEAD; else why not, one line."""
+    remote = "origin" if git(clone, "remote", "get-url", "origin").returncode == 0 else REPO
+    try:
+        r = git(clone, "fetch", "--quiet", remote, BRANCH, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return f"no answer from {remote} in {timeout} s"
+    return None if r.returncode == 0 else next(iter(r.stderr.strip().splitlines()), "git fetch failed")
+
+
+def commits(clone: pathlib.Path, a: str, b: str) -> list:
+    return git(clone, "log", "--format=%h %s", f"{a}..{b}").stdout.splitlines()
+
+
+def blobs(data: bytes) -> set:
+    """The git blob ids `data` may stand for: as it is, and with CRLF read as LF (a copy checked out with CRLF line ends)."""
+    return {hashlib.sha1(b"blob %d\0" % len(d) + d).hexdigest() for d in {data, data.replace(b"\r\n", b"\n")}}
+
+
+def history(clone: pathlib.Path, prefix: str) -> dict:
+    """path: every blob id the kit ever had there (merges too), so an untouched copy of any version is the kit's."""
+    seen = {}
+    for line in git(clone, "log", "-m", "--format=", "--raw", "--no-abbrev", "--no-renames", "HEAD", "--",
+                    prefix).stdout.splitlines():
+        meta, _, path = line.partition("\t")
+        ids = meta.split()[2:4]
+        seen.setdefault(path, set()).update(b for b in ids if b.strip("0"))
+    return seen
+
+
+def sync(clone: pathlib.Path, prefix: str, root: pathlib.Path) -> list:
+    """Brings one installed copy to the clone's HEAD; rows (word, installed path, the kit's path)."""
+    tree = {line.partition("\t")[2] for line in git(clone, "ls-tree", "-r", "HEAD", "--", prefix).stdout.splitlines()}
+    hist, rows = history(clone, prefix), []
+    place = lambda path: root / path[len(prefix):].lstrip("/") if path != prefix else root
+    for path in sorted(tree):
+        src, dst = clone / path, place(path)
+        if dst.is_file() and blobs(dst.read_bytes()) & blobs(src.read_bytes()):  # equal, CRLF read as LF
+            continue
+        if dst.is_file() and not blobs(dst.read_bytes()) & hist.get(path, set()):
+            rows.append(("EDITED", dst, src))
+            continue
+        rows.append(("UPDATED" if dst.is_file() else "ADDED", dst, src))
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, dst)
+    for f in [root] if root.is_file() else sorted(root.rglob("*")):
+        path = prefix if f == root else f"{prefix}/{f.relative_to(root).as_posix()}"
+        if not f.is_file() or "__pycache__" in f.parts or path in tree or path not in hist:
+            continue  # the kit's today, or the owner's own file (never in the kit)
+        if blobs(f.read_bytes()) & hist[path]:
+            f.unlink()
+            rows.append(("REMOVED", f, None))
+        else:  # the kit dropped it, the owner had edited it
+            rows.append(("EDITED", f, None))
+    return rows
+
+
+def show_copies(clone: pathlib.Path, home: pathlib.Path) -> list:
+    pairs = targets(clone, home)
+    if not pairs:
+        print(f"copies: none installed in {home.as_posix()} (deploy.py --install, --global)")
+        return []
+    rows = [r for kit, dst in pairs for r in sync(clone, kit, dst)]
+    rel = lambda p: p.relative_to(home).as_posix()
+    print(f"copies in {home.as_posix()}: {len(pairs)} installed, "
+          + (", ".join(f"{w} {sum(r[0] == w for r in rows)}" for w in ("UPDATED", "ADDED", "REMOVED", "EDITED")
+                       if any(r[0] == w for r in rows)) or "all up to date"))
+    for word in ("UPDATED", "ADDED", "REMOVED", "EDITED"):
+        mine = [r for r in rows if r[0] == word]
+        for _, dst, src in mine[:SHOW]:
+            print(f"  {word} {rel(dst)}" + ("" if word != "EDITED" else f": yours, kept; the kit's is {src.as_posix()}"
+                                             if src else ": yours, kept; the kit dropped it"))
+        if len(mine) > SHOW:
+            print(f"  {word} {len(mine) - SHOW} more")
+    if any(r[0] != "EDITED" and rel(r[1]).split("/")[0] in ("plugins", "tui-plugins", "agents") for r in rows):
+        print("restart OpenCode (then its TUI) to load the changed plugins and agents")
+    return rows
+
+
+def state_file(clone: pathlib.Path) -> pathlib.Path:
+    return pathlib.Path(git(clone, "rev-parse", "--absolute-git-dir").stdout.strip()) / "vibecode-update.json"
+
+
+def load(clone: pathlib.Path) -> dict:
+    try:
+        return json.loads(state_file(clone).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def save(clone: pathlib.Path, state: dict) -> None:
+    state_file(clone).write_text(json.dumps(state) + "\n", encoding="utf-8")
+
+
+def update(clone: pathlib.Path = CLONE, check=False, home=None, folder=None, timeout=FETCH_S) -> int:
+    if not is_clone(clone):
+        print(f"{clone.as_posix()} is no git clone of the kit: get one with the install line (README, Start here)",
+              file=sys.stderr)
+        return 2
+    home, old = pathlib.Path(home or config_home()), git(clone, "rev-parse", "--short", "HEAD").stdout.strip()
+    err = fetch(clone, timeout)
+    if err:
+        print(f"offline: {err}; the kit stays at {old}, which works as it is")
+        if check:
+            return 3
+    else:
+        new, own = commits(clone, "HEAD", "FETCH_HEAD"), commits(clone, "FETCH_HEAD", "HEAD")
+        if check:
+            print(f"kit: {len(new)} new commits on GitHub; `vibecode update` takes them" if new
+                  else f"kit: up to date ({old})")
+            return 1 if new else 0
+        if new:
+            branch = git(clone, "symbolic-ref", "--quiet", "--short", "HEAD").stdout.strip()
+            dirty = git(clone, "status", "--porcelain", "--untracked-files=no").stdout.split("\n")[0][3:]
+            why = (f"the clone is on {branch or 'no branch'}, not {BRANCH}" if branch != BRANCH
+                   else f"the clone holds {len(own)} commits of its own" if own
+                   else f"the clone has edits to tracked files, first {dirty}" if dirty else "")
+            r = None if why else git(clone, "merge", "--ff-only", "--quiet", "FETCH_HEAD")
+            if why or r.returncode:
+                why = why or next(iter(r.stderr.strip().splitlines()), "git merge --ff-only failed")
+                print(f"refused: {why}; nothing changed (git -C {clone.as_posix()} status)", file=sys.stderr)
+                return 2
+            now = git(clone, "rev-parse", "--short", "HEAD").stdout.strip()
+            print(f"kit: {old} to {now}, {len(new)} commits")
+            print("\n".join(f"  {c}" for c in new[:SHOW]) + (f"\n  {len(new) - SHOW} more" if len(new) > SHOW else ""))
+        else:
+            print(f"kit: up to date ({old})")
+    show_copies(clone, home)
+    deployed = folder and any((pathlib.Path(folder) / "tools" / "work" / n).is_file() for n in ("kit.json", "roles.json"))
+    print("Next: `vibecode` " + ("here" if deployed else "in each project")
+          + " brings its kit files up (deploy.py upgrade --apply; edited ones are parked, never overwritten)")
+    return 3 if err else 0
+
+
+def notice(clone: pathlib.Path = CLONE, now=None, home=None) -> None:
+    """The start's check, once a day: prints the line to update, or with `--auto on` updates."""
+    if not is_clone(clone):
+        return
+    state, now = load(clone), time.time() if now is None else now
+    if "checked" in state and now - state["checked"] < DAY:
+        return
+    save(clone, {**state, "checked": now})
+    if state.get("auto"):
+        print("kit: the daily update (vibecode update --auto off stops it)")
+        update(clone, home=home, timeout=CHECK_S)
+        return
+    if err := fetch(clone, CHECK_S):
+        print(f"kit: update check skipped, offline: {err}")
+    elif n := len(commits(clone, "HEAD", "FETCH_HEAD")):
+        print(f"kit: {n} new commits on GitHub; `vibecode update` takes them (`--auto on`: each day by itself)")
+
+
+def main(argv: list, folder=None) -> int:
+    p = argparse.ArgumentParser(prog="vibecode update", description=__doc__.split("\n")[0])
+    p.add_argument("--check", action="store_true", help="say how far behind; change nothing")
+    p.add_argument("--auto", choices=("on", "off"), help="the start's daily check updates (on) or only says (off)")
+    a = p.parse_args(argv)
+    if a.auto:
+        if not is_clone(CLONE):
+            return update()
+        save(CLONE, {**load(CLONE), "auto": a.auto == "on"})
+        print(f"auto update {a.auto}: `vibecode` " + ("updates the kit once a day" if a.auto == "on"
+                                                     else "says once a day when the kit is behind"))
+        return 0
+    return update(check=a.check, folder=folder)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:], pathlib.Path.cwd()))

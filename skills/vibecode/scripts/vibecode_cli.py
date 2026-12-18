@@ -1,0 +1,564 @@
+"""vibecode: open this folder's chat with the kit deployed and the coordinator ready.
+
+Usage: vibecode [--env opencode|claude|pi]   (the shims in bin/ run this file; Python 3.10 or later)
+- Asks the env (default: `.work/seat.json`'s, else the first installed: a CLI whose `--version` does not run is
+  missing and is offered with its install line), deploys or upgrades the kit for it, opens its chat idle: no
+  prompt goes in its command line, so nothing is spent before the owner picks the model and types the printed line.
+- A folder with no kit (no `tools/work/kit.json` or `roles.json`): `deploy.py --install <folder>`, then the env's chat with `/vibecode` (the
+  setup interview); when that chat ends with the kit deployed, the coordinator's chat opens.
+- A deployed folder: `deploy.py upgrade <folder> --apply` (files you edited are kept), then the coordinator's chat:
+  the seat's last one resumes (claude `--resume <session>`, OpenCode `--continue`, pi `-c`); `--new` starts one.
+- Another env than the seat's: `switch` below.
+Usage: vibecode switch <env> [--wait]   - refuses while this project's work runs (`live_work`), listing it by
+  pid; `--wait` waits for it instead. Then writes `.work/seat-handover.md` (the checkpoint's state, the lanes with
+  their env and session, open pins, the ledger's last 20 lines), moves the seat in `.work/seat.json` (the old env stays `lane_host` while lanes it started
+  run), opens the new env's coordinator idle and prints the line that reads the handover. Lanes never move.
+Usage: vibecode status         - the seat and the lanes each env hosts.
+Usage: vibecode update [--check] [--auto on|off]  - the kit from GitHub and its copies outside projects
+  (kit_update.py); `vibecode` checks once a day.
+Usage: vibecode_cli.py install  - once: a `vibecode` shim on PATH that runs this clone's bin/ shim.
+"""
+import sys
+if sys.version_info < (3, 10):
+    print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
+    sys.exit(2)
+
+import argparse, datetime, importlib.util, json, os, pathlib, re, shutil, subprocess, time, uuid
+
+ENVS = ("opencode", "claude", "pi")
+INSTALL = {"opencode": "https://opencode.ai/docs/",  # kit README's Install block
+           "claude": "https://code.claude.com/docs/en/setup",
+           "pi": "npm install -g @earendil-works/pi-coding-agent (https://github.com/earendil-works/pi)"}
+HERE = pathlib.Path(__file__).resolve().parent
+DEPLOY = HERE / "deploy.py"
+MODEL = {"opencode": "/models", "claude": "/model", "pi": "/model"}  # each chat's model picker
+SEAT, HANDOVER = pathlib.Path(".work/seat.json"), pathlib.Path(".work/seat-handover.md")
+NOW, LEDGER = pathlib.Path(".work/coordinator-now.md"), pathlib.Path(".work/coordinator.md")
+LEDGER_TAIL = 20  # design.md "Switch while running"
+LAYOUT = {  # env: (its role agents' folder, its commands' folder, its root context file); design.md "Per env"
+    "opencode": (".opencode/agents", ".opencode/commands", "AGENTS.md"),
+    "claude": (".claude/agents", ".claude/commands", "CLAUDE.md"),
+    "pi": (None, ".pi/prompts", "AGENTS.md"),  # UNVERIFIED until the pi deploy lands: pi 0.73.1 has no agent files
+}
+SHOW = 8  # missing files named per env; the rest counted
+PIN = re.compile(r"^📌 \[([a-z0-9._-]{1,40})\] (.*)$")
+
+
+def module(path: pathlib.Path):
+    """A module beside this file or of the kit's tools, by its path (isolated mode, `-I`, puts no folder on sys.path)."""
+    spec = importlib.util.spec_from_file_location(path.stem, path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def run(cmd: list, cwd=None, capture=True) -> subprocess.CompletedProcess:
+    """The one seam to the outside: every CLI check, deploy and launch goes through it (tests replace it). The exe is
+    looked up first: npm's shims carry a file extension that a bare name does not start everywhere. OpenCode's through
+    oc_cli.which(), as every kit tool: one of another major line than the running server is refused (exit 2)."""
+    exe = shutil.which(cmd[0])
+    if cmd[0] == "opencode":
+        oc_cli = module(HERE.parent / "templates/always/tools/work/oc_cli.py")
+        try:
+            exe = oc_cli.which()
+        except SystemExit as e:
+            print(e, file=sys.stderr)
+            return subprocess.CompletedProcess(cmd, 2, "", str(e))
+    cmd = [exe or cmd[0], *cmd[1:]]
+    if not capture:
+        return subprocess.run(cmd, cwd=cwd)
+    return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+
+
+def version_of(env: str) -> str | None:
+    """The first line `<env> --version` prints, or None when it does not run: a missing CLI is never looked up."""
+    try:
+        r = run([env, "--version"])
+    except OSError:
+        return None
+    out = (r.stdout or r.stderr).strip().splitlines()
+    return out[0].strip() if r.returncode == 0 and out else None
+
+
+def read_seat(folder: pathlib.Path) -> dict:
+    """seat.json, or today's default: a missing or unreadable file is OpenCode's seat (design.md "Words")."""
+    try:
+        seat = json.loads((folder / SEAT).read_text(encoding="utf-8"))
+        if seat.get("env") in ENVS:
+            return {"env": seat["env"], "session": seat.get("session", ""), "since": seat.get("since", ""),
+                    "lane_host": seat.get("lane_host", "")}
+    except (OSError, ValueError, AttributeError):
+        pass
+    return {"env": "opencode", "session": "", "since": "", "lane_host": ""}
+
+
+def default_env(folder: pathlib.Path, have: dict) -> str:
+    if (folder / SEAT).is_file():
+        return read_seat(folder)["env"]
+    return next((e for e in ENVS if have.get(e)), ENVS[0])
+
+
+def ask_env(have: dict, default: str, ask=input) -> str | None:
+    """A numbered pick; Enter takes the default. A missing env picked prints how to get it and returns None."""
+    for i, env in enumerate(ENVS, 1):
+        print(f"  {i}. {env:<9} {have[env] or 'missing: ' + INSTALL[env]}")
+    answer = ask(f"Pick 1-{len(ENVS)} or a name [{default}]: ").strip().lower() or default
+    env = ENVS[int(answer) - 1] if answer.isdigit() and 1 <= int(answer) <= len(ENVS) else answer
+    if env not in ENVS:
+        print(f"no env {answer!r}: one of {', '.join(ENVS)}", file=sys.stderr)
+        return None
+    if not have[env]:
+        print(f"{env} is missing (`{env} --version` does not run); get it: {INSTALL[env]}", file=sys.stderr)
+        return None
+    return env
+
+
+def deployed(folder: pathlib.Path) -> bool:
+    """The kit is there: its record, or a pre-record deploy's tools/work/ (`deploy.py upgrade` names what it lacks)."""
+    return (folder / "tools/work/kit.json").is_file() or (folder / "tools/work/roles.json").is_file()
+
+
+def deploy_cmd(folder: pathlib.Path, env: str, upgrade: bool) -> list:
+    """The deploy.py line for `env`; the one place `--env` goes. OpenCode is today's deploy, without the flag."""
+    cmd = [sys.executable, "-I", "-X", "utf8", str(DEPLOY)]
+    cmd += ["upgrade", str(folder), "--apply"] if upgrade else ["--install", str(folder)]
+    return cmd + ([] if env == "opencode" else ["--env", env])
+
+
+def deploy(folder: pathlib.Path, env: str, upgrade: bool) -> int:
+    r = run(deploy_cmd(folder, env, upgrade))
+    print((r.stdout + r.stderr).rstrip())
+    return r.returncode
+
+
+def lacks(folder: pathlib.Path) -> dict:
+    """Per env, the agents, commands and context file it lacks against the union every env's folders hold: a role one
+    env has and another not is a gap a switch would hit."""
+    def names(i):
+        return {p.stem for env in ENVS if LAYOUT[env][i] for p in (folder / LAYOUT[env][i]).glob("*.md")}
+    want = (names(0), names(1))
+    out = {}
+    for env, (agents, commands, context) in LAYOUT.items():
+        miss = [f"{d}/{n}.md" for d, ns in ((agents, want[0]), (commands, want[1])) if d
+                for n in sorted(ns) if not (folder / d / f"{n}.md").is_file()]
+        out[env] = miss + ([] if (folder / context).is_file() else [context])
+    return out
+
+
+def gap_line(env: str, miss: list) -> str:
+    more = f" and {len(miss) - SHOW} more" if len(miss) > SHOW else ""
+    return f"{env} lacks {len(miss)}: " + ", ".join(miss[:SHOW]) + more
+
+
+def hop(folder: pathlib.Path) -> str:
+    """The coordinator's command, as deploy.py's HAND-OFF picks it: solo (no lane brief) starts at the product lead."""
+    return "/coordinator" if (folder / "docs/workflow/lane-brief.md").is_file() else "/product"
+
+
+def claude_chat(folder: pathlib.Path, session: str) -> bool:
+    """Claude Code keeps the chat `session` of `folder` (measured: `~/.claude/projects/<the path, each character but
+    a letter or a digit as ->/<session>.jsonl`; CLAUDE_CONFIG_DIR moves `~/.claude`)."""
+    home = pathlib.Path(os.environ.get("CLAUDE_CONFIG_DIR") or pathlib.Path.home() / ".claude")
+    name = re.sub(r"[^A-Za-z0-9]", "-", str(folder))
+    return bool(session) and (home / "projects" / name / f"{session}.jsonl").is_file()
+
+
+def resume_cmd(env: str, folder: pathlib.Path, session: str) -> tuple:
+    """(argv, line) back into the seat's last chat. Measured flags: claude 2.1.317 `--resume <id>`, OpenCode 2.4.1
+    `--continue`; pi `-c` from pi 0.73.1's README (not run here)."""
+    if env == "claude":
+        return [env, "--resume", session], f"claude: resuming {session}"
+    if env == "pi":
+        return [env, "-c"], "pi: continuing the last session (-c)"
+    return [env, str(folder), "--continue"], "OpenCode: continuing the last session (--continue)"
+
+
+def launch_cmd(env: str, folder: pathlib.Path, command: str, prompt: str = "", session: str = "") -> tuple:
+    """(argv, the line to print first) for `env`'s chat in `folder`, idle: the argv carries no prompt, so nothing is
+    spent before the owner picks the model and types `command` (`/vibecode` or a role's) and `prompt` himself.
+    Measured: claude 2.1.317 `--agent`, `--session-id <uuid>`; OpenCode 2.4.1 has no agent start flag; pi has no
+    agent files (its roles are `.pi/prompts/<command>.md`)."""
+    agent, text = command.lstrip("/"), " ".join(x for x in (command, prompt) if x)
+    pick = f"pick the model ({MODEL[env]}), then type: {text}"
+    if env == "claude":
+        role = ["--agent", agent] if (folder / ".claude/agents" / f"{agent}.md").is_file() else []
+        sid = ["--session-id", session] if session else []
+        return [env, *role, *sid], f"claude: idle as {agent if role else 'default'}; {pick}"
+    if env == "pi":
+        return [env], f"pi: idle; {pick}"
+    tab = f"press Tab to the `{agent}` agent, " if agent != "vibecode" else ""
+    return [env, str(folder)], f"OpenCode: idle; {tab}{pick}"
+
+
+def launch(env: str, folder: pathlib.Path, command: str, prompt: str = "", session: str = "", back=False) -> int:
+    argv, line = resume_cmd(env, folder, session) if back else launch_cmd(env, folder, command, prompt, session)
+    print(line)
+    return run(argv, cwd=str(folder), capture=False).returncode
+
+
+def lanes(folder: pathlib.Path) -> list:
+    """The repository's worktrees but the main one, as (folder, branch, started): each lane works in one."""
+    r = run(["git", "-C", str(folder), "worktree", "list", "--porcelain"])
+    if r.returncode:
+        return []
+    found, cur = [], {}
+    for line in r.stdout.splitlines() + [""]:
+        if line.startswith("worktree "):
+            cur = {"path": line[9:]}
+        elif line.startswith("branch "):
+            cur["branch"] = line[7:].removeprefix("refs/heads/")
+        elif not line and cur:
+            found.append(cur)
+            cur = {}
+    out = []
+    for wt in found[1:]:
+        dot = pathlib.Path(wt["path"]) / ".git"  # its `.git` file is written once, by `git worktree add`
+        when = datetime.datetime.fromtimestamp(dot.stat().st_mtime, datetime.timezone.utc) if dot.exists() else None
+        out.append((wt["path"], wt.get("branch", "(detached)"), when))
+    return out
+
+
+def since_of(seat: dict):
+    try:
+        t = datetime.datetime.fromisoformat(seat["since"].replace("Z", "+00:00"))
+        return t if t.tzinfo else t.replace(tzinfo=datetime.timezone.utc)
+    except (KeyError, ValueError):
+        return None
+
+
+def host_of(seat: dict, started, rec: dict | None = None) -> str:
+    """The env `claude_lane.py`'s record names; else a lane started before the seat moved stays with `lane_host`,
+    later ones are the seat's."""
+    if rec and rec.get("env") in ENVS:
+        return rec["env"]
+    since = since_of(seat)
+    old = seat["lane_host"] and since and started and started < since
+    return seat["lane_host"] if old else seat["env"]
+
+
+def lanes_with_records(folder: pathlib.Path) -> list:
+    """`lanes()` rows, each with its `claude_lane.py` record (the last one for its folder) or {}."""
+    recs = {norm(r.get("dir", "")): r for r in lane_records(folder)}
+    return [(p, b, t, recs.get(norm(p), {})) for p, b, t in lanes(folder)]
+
+
+def state_part(text: str) -> str:
+    """The checkpoint's `## State` part (live sessions, machines, next moves), else nothing."""
+    m = re.search(r"^## State\b.*?(?=^## |\Z)", text, re.M | re.S)
+    return m.group(0).strip() if m else ""
+
+
+def open_pins(ledger: str) -> list:
+    """The last 📌 line per tag, minus the ones closed with `done`."""
+    last = {}
+    for line in ledger.splitlines():
+        if m := PIN.match(line.strip()):
+            last[m.group(1)] = line.strip()
+    return [x for x in last.values() if PIN.match(x).group(2).strip() != "done"]
+
+
+def handover_text(folder: pathlib.Path, old: dict, new_env: str, when: str) -> str:
+    now = (folder / NOW).read_text(encoding="utf-8") if (folder / NOW).is_file() else ""
+    ledger = (folder / LEDGER).read_text(encoding="utf-8") if (folder / LEDGER).is_file() else ""
+    rows = [f"| `{b}` | `{p}` | {host_of(old, t, r)} | {t.isoformat(timespec='seconds') if t else '?'} | "
+            + (f"`{s}` |" if (s := r.get("session")) else "- |") for p, b, t, r in lanes_with_records(folder)]
+    tail = ledger.splitlines()[-LEDGER_TAIL:]
+    return "\n".join([
+        f"# Seat handover: {old['env']} to {new_env}, {when}",
+        "",
+        f"You take the coordinator's seat from {old['env']} (session `{old['session'] or 'unknown'}`). Lanes never",
+        "move: each runs on in the env that started it until it ends; merge its READY by reading",
+        "`.work/<id>/report.md`.",
+        f"Then read `{NOW.as_posix()}` whole (it wins over the docs).",
+        "",
+        "## Lanes (each worktree but the main one; Env, Session: `claude_lane.py`'s record, else the seat's and -)", "",
+        *(["| Branch | Folder | Env | Started | Session |", "|---|---|---|---|---|", *rows] if rows
+          else ["none (no worktree)"]),
+        "", f"## The checkpoint's state (`{NOW.as_posix()}`)", "",
+        state_part(now) or ("no `## State` part" if now else "no checkpoint"),
+        "", "## Open pins", "", *(open_pins(ledger) or ["none"]),
+        "", f"## The ledger's last {LEDGER_TAIL} lines (`{LEDGER.as_posix()}`)", "",
+        *(["```text", *tail, "```"] if tail else ["no ledger"]), ""])
+
+
+def write_seat(folder: pathlib.Path, seat: dict) -> None:
+    (folder / SEAT).parent.mkdir(parents=True, exist_ok=True)
+    (folder / SEAT).write_text(json.dumps(seat, indent=2) + "\n", encoding="utf-8")
+
+
+def stamp() -> str:
+    return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+
+
+def move_seat(folder: pathlib.Path, env: str, when: str) -> dict:
+    """seat.json to `env`; the old env becomes `lane_host` when a lane it hosts still runs. Returns the old seat."""
+    old = read_seat(folder)
+    host = next((h for h in (host_of(old, t, r) for _, _, t, r in lanes_with_records(folder)) if h != env), "")
+    session = str(uuid.uuid4()) if env == "claude" else ""  # claude takes it at start; the others' beat writes theirs
+    write_seat(folder, {"env": env, "session": session, "since": when, "lane_host": host})
+    return old
+
+
+def first_prompt() -> str:
+    return f"Then read `{HANDOVER.as_posix()}` first: you take the seat from another env."
+
+
+BUSY = re.compile(r"gate\.py|suites\.py|unittest discover|kit_merge")  # a gate or a kit suites run (lesson 815's set)
+WAIT_S = 30
+
+
+def processes() -> list:
+    """(pid, parent pid, command line) of each process the user may see, through the seam. A command line's line
+    breaks become spaces (a multi-line shell command); a row that does not start with two numbers is skipped."""
+    if os.name == "nt":
+        r = run(["powershell", "-NoProfile", "-Command", "Get-CimInstance Win32_Process | ForEach-Object { \"$($_.ProcessId)`t$($_.ParentProcessId)`t$($_.CommandLine -replace '\\r?\\n', ' ')\" }"])
+    else:
+        r = run(["ps", "-axo", "pid=,ppid=,command="])
+    out = []
+    for line in (r.stdout or "").splitlines():
+        pid, ppid, cmd = (line.strip().split(None, 2) + ["", "", ""])[:3]  # tabs or spaces between the fields
+        if pid.isdigit() and ppid.isdigit() and int(pid) not in (os.getpid(), os.getppid()):
+            out.append((int(pid), int(ppid), cmd.strip()))
+    return out
+
+
+def norm(path: str) -> str:
+    """A path as `git worktree list` (`C:/x`) and a Windows command line (`C:\\x`) both match it."""
+    return path.replace("\\", "/").casefold().rstrip("/")
+
+
+def names(cmd: str, path: str) -> bool:
+    """`cmd` names `path` or a file in it; not a sibling folder whose name starts the same."""
+    return bool(path) and re.search(re.escape(norm(path)) + r"(?![^/\s\"';])", norm(cmd)) is not None
+
+
+def lane_records(folder: pathlib.Path) -> list:
+    """`tools/work/claude_lane.py`'s lane records (`.work/lanes/<id>.json`: id, env, dir, session, pid)."""
+    out = []
+    for rec in sorted((folder / ".work" / "lanes").glob("*.json")):
+        try:
+            r = json.loads(rec.read_text(encoding="utf-8")) if not rec.name.endswith(".spec.json") else None
+        except (OSError, ValueError):
+            continue
+        out += [{"id": rec.stem, **r}] if isinstance(r, dict) else []
+    return out
+
+
+def live_work(folder: pathlib.Path) -> list:
+    """This project's work that must end before the seat moves, one line each: a lane recorded by
+    `tools/work/claude_lane.py` whose pid runs; a process whose command line names a lane's worktree; a gate or a kit
+    suites run (BUSY) whose command line, or a parent's, names this folder or one of its worktrees. Another project's
+    run never counts. Neither Win32_Process nor ps gives a process's folder, so a run started with relative paths from
+    a shell whose command line names no folder of the project is not seen; nor is a lane inside an OpenCode server,
+    which has no process of its own."""
+    procs = processes()
+    cmds, parent = {p: c for p, _, c in procs}, {p: pp for p, pp, _ in procs}
+    found, seen = [], set()
+    for r in lane_records(folder):
+        if r.get("pid") in cmds:
+            seen.add(r["pid"])
+            found.append(f"lane {r['id']}: pid {r['pid']} in {r.get('dir', '?')}")
+    trees = [p for p, _, _ in lanes(folder)]
+
+    def ours(pid: int) -> bool:
+        for _ in range(16):  # up the parent chain: the shell that started a gate names the folder it ran in
+            if pid not in cmds:
+                return False
+            if any(names(cmds[pid], t) for t in [str(folder), *trees]):
+                return True
+            pid = parent[pid]
+        return False
+
+    for pid, _, cmd in procs:
+        tree = next((t for t in trees if names(cmd, t)), None)
+        if pid in seen:
+            continue
+        if tree:
+            found.append(f"lane process: pid {pid} in {tree}: {cmd[:100]}")
+        elif BUSY.search(cmd) and ours(pid):
+            found.append(f"gate or suites: pid {pid}: {cmd[:100]}")
+    return found
+
+
+def hold(folder: pathlib.Path, wait: bool) -> int:
+    """0 when no work runs; else lists it and refuses (1), or with `wait` checks every WAIT_S seconds until none."""
+    while found := live_work(folder):
+        print(f"{len(found)} still running:\n" + "\n".join(f"  {x}" for x in found), file=sys.stderr)
+        if not wait:
+            print("the seat moves when no work runs: let it end, or run `vibecode switch <env> --wait`",
+                  file=sys.stderr)
+            return 1
+        time.sleep(WAIT_S)
+    return 0
+
+
+def start_text_gap(folder: pathlib.Path, env: str) -> str:
+    """'' when the target env's coordinator start text names the handover; else the files it read."""
+    agents, commands, context = LAYOUT[env]
+    files = [folder / d / "coordinator.md" for d in (agents, commands) if d] + [folder / context]
+    if any(f.is_file() and HANDOVER.as_posix() in f.read_text(encoding="utf-8", errors="replace") for f in files):
+        return ""
+    return ", ".join(f.relative_to(folder).as_posix() for f in files)
+
+
+def switch(folder: pathlib.Path, env: str) -> int:
+    if not deployed(folder):
+        print(f"no kit in {folder}: run `vibecode` here first", file=sys.stderr)
+        return 2
+    old, when = read_seat(folder), stamp()
+    (folder / HANDOVER).parent.mkdir(parents=True, exist_ok=True)
+    (folder / HANDOVER).write_text(handover_text(folder, old, env, when), encoding="utf-8")
+    move_seat(folder, env, when)
+    seat = read_seat(folder)
+    if miss := lacks(folder)[env]:
+        print("WARN " + gap_line(env, miss) + f" (the deploy for {env} did not write them)")
+    print(f"seat: {old['env']} to {env}" + (f"; {seat['lane_host']} stays lane_host of the worktrees started in it"
+                                           " (a lane that runs again runs there)" if seat["lane_host"] else "")
+          + f"; handover: {HANDOVER.as_posix()}")
+    ledger = (folder / LEDGER).read_text(encoding="utf-8") if (folder / LEDGER).is_file() else ""
+    print(f"open pins: {len(open_pins(ledger))} (the ledger's 📌 lines, which every env's coordinator reads)")
+    if gap := start_text_gap(folder, env):
+        print(f"WARN {env}'s start text ({gap}) does not name {HANDOVER.as_posix()}: type the line below")
+    return launch(env, folder, hop(folder), first_prompt(), seat["session"])
+
+
+def status(folder: pathlib.Path) -> int:
+    seat = read_seat(folder)
+    print(f"seat: {seat['env']}" + (f" session {seat['session']}" if seat["session"] else "")
+          + (f" since {seat['since']}" if seat["since"] else "") + ("" if (folder / SEAT).is_file() else
+                                                                     " (no .work/seat.json: the default)"))
+    by = {}
+    for p, b, t, r in lanes_with_records(folder):
+        by.setdefault(host_of(seat, t, r), []).append(f"{b} ({p})")
+    for env in ENVS:
+        if env in by or env in (seat["env"], seat["lane_host"]):
+            role = "seat" if env == seat["env"] else "lane_host" if env == seat["lane_host"] else "lanes"
+            mine = by.get(env, [])
+            print(f"{env} [{role}]: {len(mine) or 'no'} lanes" + "".join(f"\n  {x}" for x in mine))
+    if deployed(folder):
+        for env, miss in lacks(folder).items():
+            print(gap_line(env, miss) if miss else f"{env}: every agent, command and context file")
+    return 0
+
+
+def start(folder: pathlib.Path, env_flag: str | None, ask=input, new: bool = False) -> int:
+    have = {e: version_of(e) for e in ENVS}
+    if not any(have.values()):
+        print("no env runs here; get one:\n" + "\n".join(f"  {e}: {INSTALL[e]}" for e in ENVS), file=sys.stderr)
+        return 1
+    if env_flag:
+        env = env_flag if have[env_flag] else None
+        if not env:
+            print(f"{env_flag} is missing; get it: {INSTALL[env_flag]}", file=sys.stderr)
+    else:
+        print(f"Which environment for {folder}?")
+        env = ask_env(have, default_env(folder, have), ask)
+    if not env:
+        return 1
+    fresh = not deployed(folder)
+    if fresh:
+        if rc := deploy(folder, env, upgrade=False):
+            return rc
+        launch(env, folder, "/vibecode")
+        if not deployed(folder):
+            print("the setup chat ended with no kit deployed: run `vibecode` here again to go on")
+            return 0
+    else:
+        if env != read_seat(folder)["env"] and (rc := hold(folder, False)):  # refused before any deploy
+            return rc
+        upgrade(folder, env)
+    seat = read_seat(folder)
+    if not fresh and env != seat["env"]:  # a running project: its coordinator moves, with the handover
+        return switch(folder, env)
+    had = (folder / SEAT).is_file() and not new
+    back = had and (claude_chat(folder, seat["session"]) if env == "claude" else not fresh)
+    if not back and (env != seat["env"] or not had or env == "claude"):  # a fresh claude chat takes a new id
+        move_seat(folder, env, stamp())
+    return launch(env, folder, hop(folder), "", read_seat(folder)["session"], back)
+
+
+def shim_dir(path: str, home: pathlib.Path) -> tuple:
+    """(the shim's folder, PATH has it): `~/.local/bin` or `~/bin` when PATH has it, else the first writable PATH
+    folder in `home` (not an app package's), else `~/.local/bin`, which a PATH line then adds."""
+    key = lambda d: os.path.normcase(os.path.abspath(d))
+    on = [pathlib.Path(d) for d in path.split(os.pathsep) if d and os.path.isdir(d) and os.access(d, os.W_OK)]
+    for want in (home / ".local" / "bin", home / "bin"):
+        if key(want) in map(key, on):
+            return want, True
+    mine = [d for d in on if key(d).startswith(key(home) + os.sep) and "WindowsApps" not in d.parts]
+    return (mine[0], True) if mine else (home / ".local" / "bin", False)
+
+
+def install(home=None, path=None) -> int:
+    """Writes the `vibecode` shim: a fresh terminal then runs `vibecode` in any folder, and `git pull` in the clone
+    upgrades what it runs. Refuses to overwrite a file that is not a vibecode shim."""
+    home = pathlib.Path(home or pathlib.Path.home())
+    folder, on_path = shim_dir(os.environ.get("PATH", "") if path is None else path, home)
+    bin_dir = HERE.parents[2] / "bin"
+    nt = os.name == "nt"
+    shim = folder / ("vibecode.cmd" if nt else "vibecode")
+    text = (f'@echo off\r\nrem vibecode shim\r\ncall "{bin_dir / "vibecode.cmd"}" %*\r\n' if nt
+            else f'#!/bin/sh\n# vibecode shim\nexec "{bin_dir / "vibecode"}" "$@"\n')
+    if shim.is_file() and "vibecode shim" not in shim.read_text(encoding="utf-8", errors="replace"):
+        print(f"{shim} is there and is no vibecode shim: left as it is", file=sys.stderr)
+        return 1
+    folder.mkdir(parents=True, exist_ok=True)
+    shim.write_bytes(text.encode("utf-8"))
+    if not nt:
+        shim.chmod(0o755)
+    print(f"vibecode: {shim} runs {bin_dir}")
+    print("open a new terminal, then type `vibecode` in any folder" if on_path else
+          f"{folder} is not on PATH: add it (README, Start here), then open a new terminal")
+    return 0
+
+
+def update_notice() -> None:
+    """The kit's daily update check (kit_update.notice) before a chat opens; quiet when it ran today."""
+    try:
+        module(HERE / "kit_update.py").notice()
+    except (OSError, subprocess.SubprocessError) as e:
+        print(f"kit: update check skipped: {e}")
+
+
+def upgrade(folder: pathlib.Path, env: str) -> None:
+    if rc := deploy(folder, env, upgrade=True):
+        print(f"WARN the upgrade stopped (exit {rc}); opening the chat on what is there")
+
+
+def main(argv: list) -> int:
+    p = argparse.ArgumentParser(prog="vibecode", description=__doc__.split("\n")[0])
+    p.add_argument("--env", choices=ENVS, help="skip the question")
+    p.add_argument("--new", action="store_true", help="a new coordinator chat, not the seat's last one")
+    sub = p.add_subparsers(dest="verb")
+    sw = sub.add_parser("switch", help="move the coordinator's seat to another env")
+    sw.add_argument("env", choices=ENVS)
+    sw.add_argument("--wait", action="store_true", help="wait for running lanes, gates and suites, not refuse")
+    sub.add_parser("status", help="the seat and the lanes each env hosts")
+    sub.add_parser("update", help="the kit from GitHub and its copies outside projects: update --help")
+    sub.add_parser("install", help="once: put `vibecode` on PATH (a shim in ~/.local/bin or a PATH folder of yours)")
+    if argv[:1] == ["update"]:  # its own flags: kit_update.main
+        return module(HERE / "kit_update.py").main(argv[1:], pathlib.Path.cwd().resolve())
+    a = p.parse_args(argv)
+    if a.verb == "install":
+        return install()
+    folder = pathlib.Path.cwd().resolve()
+    if a.verb == "switch":
+        if a.env == read_seat(folder)["env"]:
+            print(f"the seat is {a.env} already" + ("" if (folder / SEAT).is_file() else " (the default)"))
+            return 0
+        if not version_of(a.env):
+            print(f"{a.env} is missing; get it: {INSTALL[a.env]}", file=sys.stderr)
+            return 1
+        if rc := hold(folder, a.wait):
+            return rc
+        if deployed(folder):
+            upgrade(folder, a.env)  # the new env's agents and commands, before its chat opens
+        return switch(folder, a.env)
+    if a.verb == "status":
+        return status(folder)
+    update_notice()
+    return start(folder, a.env, new=a.new)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
