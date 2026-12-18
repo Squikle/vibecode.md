@@ -17,14 +17,14 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   `haiku` or `inherit`; body = the OpenCode agent's) and `.claude/commands/<name>.md`, both from `roles.py gen`
   (`tools/work/role_envs.py`, on where `.claude/settings.json` names the hook); `.claude/settings.json` with two
   hooks in `tools/work/claude_hook.py`: `SessionStart` (`compact|resume`) gives the coordinator its core, checkpoint
-  and state back, `PreToolUse` (`Task|Agent`) runs `roles.py gate` and blocks a refusal. Each hook command is
-  `sh tools/work/claude_hook.sh <event>`, which picks the python as `spawn-gate.js` does at run time
-  (`SPAWN_GATE_PYTHON`, else `python` on Windows, else `python3`); with none it logs `skip (no python: <name>)` to
+  and state back, `PreToolUse` (`Task|Agent`) runs `roles.py gate` and blocks a refusal. Each hook command picks
+  the python as `spawn-gate.js` does, at run time (`SPAWN_GATE_PYTHON`, else `python` where `$OS` is `Windows_NT`,
+  else `python3`); with none it logs `skip (no python: <name>)` to
   `.work/telemetry/spawn-gate.log` and lets the call through. A project's own `.claude/settings.json` is kept: the
   kit's hook groups are added to it, with a ⚠️ line; one that is not a JSON object stays as it is, nothing is written
   under `.claude/`, a ⚠️ line says so and the HAND-OFF names no `claude --agent`. Not carried over: OpenCode's
   per-agent `permission:` rules and effort. `--env opencode` (the default) deploys as before, plus the files every
-  deploy now carries: `tools/work/claude_hook.py`, `claude_hook.sh`, `claude_lane.py`, `role_envs.py`,
+  deploy now carries: `tools/work/claude_hook.py`, `claude_lane.py`, `role_envs.py`,
   `tests/test_claude_env.py`, and a changed `roles.py`; `--env pi` exits 2 before any write (`deploy_pi`, the seam pi's deploy fills; `role_envs.pi_files` for its gen).
 - **Claude Code lanes outlive the chat:** Claude Code runs no service, so closing the chat ends its subagents and
   background shells. `tools/work/claude_lane.py start <id> <worktree> <brief file>` runs `roles.py gate`, then a

@@ -95,20 +95,23 @@ class Hooks(unittest.TestCase):
 
 
 class HookLauncher(unittest.TestCase):
-    """claude_hook.sh, the command in `.claude/settings.json`: the python spawn-gate.js picks, and a logged pass when
-    there is none. Stand-in pythons on PATH; Claude Code runs hooks in a POSIX shell (Git Bash on Windows)."""
+    """The hook command in `.claude/settings.json` (the project's, or the kit's template): the python spawn-gate.js
+    picks, at run time, and a logged pass when there is none. Stand-in pythons on PATH; Claude Code runs hooks in a
+    POSIX shell (Git Bash on Windows)."""
+    SETTINGS = next((p for p in (HERE.parents[1] / ".claude/settings.json",
+                                 HERE.parents[2] / "claude/dot-claude/settings.json") if p.is_file()), None)
 
     def setUp(self):
         sh = shutil.which("sh") or next((str(p) for g in [shutil.which("git")] if g for p in (
             Path(g).resolve().parents[1] / "usr/bin/sh.exe", Path(g).resolve().parents[1] / "bin/sh.exe")
             if p.is_file()), None)
-        if not sh:
-            self.skipTest("no sh (Git Bash on Windows)")
+        if not sh or not self.SETTINGS:
+            self.skipTest("no sh (Git Bash on Windows), or no .claude/settings.json")
+        hooks = json.loads(self.SETTINGS.read_text(encoding="utf-8"))["hooks"]["PreToolUse"]
+        self.cmd = next(h["command"] for g in hooks for h in g["hooks"] if role_envs.CLAUDE_HOOK in h["command"])
         self.sh, self.root = sh, Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
-        self.tree = self.root / "p/tools/work"  # no git: the main tree is `p`
-        self.tree.mkdir(parents=True)
-        shutil.copy(HERE / "claude_hook.sh", self.tree)
+        (self.root / "p").mkdir()  # no git: the main tree is `p`
         self.bin = self.root / "bin"
         self.bin.mkdir()
         for name, body in (("python3", "exit 49"),  # the Store stub: never a real run
@@ -120,8 +123,9 @@ class HookLauncher(unittest.TestCase):
         import subprocess
         e = {k: v for k, v in os.environ.items() if k != "SPAWN_GATE_PYTHON"}
         e["PATH"] = os.pathsep.join([str(self.bin), str(Path(self.sh).parent), e["PATH"]])  # sh's tools, as Git Bash
-        return subprocess.run([self.sh, str(self.tree / "claude_hook.sh"), "pre-tool"], input="{}", text=True,  # `\`s on Windows
-                              capture_output=True, timeout=60, env=e | env)
+        e["CLAUDE_PROJECT_DIR"] = str(self.root / "p")
+        return subprocess.run([self.sh, "-c", self.cmd], input="{}", text=True, capture_output=True, timeout=60,
+                              env=e | env)
 
     def test_windows_takes_python_and_passes_its_exit_on(self):
         done = self.run_hook(OS="Windows_NT")

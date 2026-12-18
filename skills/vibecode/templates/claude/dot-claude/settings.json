@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh \"$CLAUDE_PROJECT_DIR/tools/work/claude_hook.sh\" session-start",
+            "command": "p=${SPAWN_GATE_PYTHON:-python3}; [ \"$OS\" = Windows_NT ] && p=${SPAWN_GATE_PYTHON:-python}; if command -v \"$p\" >/dev/null 2>&1; then exec \"$p\" -I -X utf8 \"$CLAUDE_PROJECT_DIR/tools/work/claude_hook.py\" session-start; fi; d=$(git -C \"$CLAUDE_PROJECT_DIR\" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && d=${d%/*} || d=$CLAUDE_PROJECT_DIR; mkdir -p \"$d/.work/telemetry\" && echo \"$(date '+%Y-%m-%d %H:%M') - claude session-start skip (no python: $p)\" >>\"$d/.work/telemetry/spawn-gate.log\"; exit 0",
             "timeout": 20
           }
         ]
@@ -18,7 +18,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh \"$CLAUDE_PROJECT_DIR/tools/work/claude_hook.sh\" pre-tool",
+            "command": "p=${SPAWN_GATE_PYTHON:-python3}; [ \"$OS\" = Windows_NT ] && p=${SPAWN_GATE_PYTHON:-python}; if command -v \"$p\" >/dev/null 2>&1; then exec \"$p\" -I -X utf8 \"$CLAUDE_PROJECT_DIR/tools/work/claude_hook.py\" pre-tool; fi; d=$(git -C \"$CLAUDE_PROJECT_DIR\" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && d=${d%/*} || d=$CLAUDE_PROJECT_DIR; mkdir -p \"$d/.work/telemetry\" && echo \"$(date '+%Y-%m-%d %H:%M') - claude pre-tool skip (no python: $p)\" >>\"$d/.work/telemetry/spawn-gate.log\"; exit 0",
             "timeout": 10
           }
         ]
