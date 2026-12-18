@@ -31,10 +31,21 @@ def split(text):
     return (head.splitlines(), body) if sep else ([], text)
 
 
+def described(head):
+    """The `description:` line of a frontmatter, its value as a `"..."` string: pi reads frontmatter as strict YAML and
+    skips a whole prompt whose plain value holds `: ` (`Builder (a lane): builds ...`), which OpenCode accepts."""
+    out = []
+    for l in head:
+        if l.startswith("description:") and not (v := l[len("description:"):].strip()).startswith('"'):
+            l = "description: " + json.dumps(v, ensure_ascii=False)
+        out += [l] if l.startswith("description:") else []
+    return out
+
+
 def prompt(header, command, role_body):
     """A pi prompt template: the command's `description`, the role's body, then the command's text."""
     head, body = split(command)
-    desc = [l for l in head if l.startswith("description:")]
+    desc = described(head)
     parts = [p.strip("\n") for p in (role_body, body) if p.strip()]
     return "\n".join(["---", header, *desc, "---", "\n\n".join(parts), ""])
 
@@ -70,6 +81,6 @@ def files(reg, root, here, want, opencode_dir, header):
                                                     body.get(owners.get(p.stem), ""))
     for name, text in body.items():
         if not any(owners.get(p.stem) == name for p in cmds) and (q := root / PI / "prompts" / f"{name}.md") not in out:
-            desc = [l for l in split(want[opencode_dir / "agents" / f"{name}.md"])[0] if l.startswith("description:")]
+            desc = described(split(want[opencode_dir / "agents" / f"{name}.md"])[0])
             out[q] = "\n".join(["---", header, *desc, "---", text.strip("\n"), ""])
     return out

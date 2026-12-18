@@ -378,17 +378,33 @@ class Rules(unittest.TestCase):
         want, cfg = roles.expected(REG, TREE), roles.config_dir(TREE)
         here = lambda reg: {n: r for n, r in reg["roles"].items() if roles.present(TREE, r)}
         pi_of = lambda root, reg=REG: roles.roles_pi.files(reg, root, here(reg), want, cfg, roles.HEADER)
+
+        def strict(head):
+            """{key: value} of a frontmatter as YAML reads it: a `"..."` value is a JSON string; a plain one holding
+            `: ` or ` #`, or starting with an indicator, is not YAML, and pi skips that whole prompt."""
+            out = {}
+            for line in (l for l in head if not l.startswith("#")):
+                k, sep, v = line.partition(": ")
+                self.assertTrue(sep and k.isidentifier(), line)
+                bad = ": " in v or " #" in v or (v[:1] and v[:1] in "-?:,[]{}#&*!|>'\"%@`")
+                self.assertFalse(bad and not v.startswith('"'), f"not YAML, pi skips the prompt: {line}")
+                out[k] = json.loads(v) if v.startswith('"') else v
+            return out
+
         with tempfile.TemporaryDirectory() as tmp:
             self.assertFalse(roles.roles_pi.on(tmp))
             got = pi_of(Path(tmp))
             prompts = {p.name: roles.roles_pi.split(t) for p, t in got.items() if p.parent.name == "prompts"}
+            for name, (head, _) in prompts.items():
+                with self.subTest(frontmatter=name):
+                    strict(head)
             owners = {c: n for n, r in here(REG).items() for c in r.get("commands", [])}
             for src in {p for p in want if p.parent == cfg / "commands"} | set((cfg / "commands").glob("*.md")):
                 with self.subTest(command=src.stem):
                     head, body = prompts[src.name]
                     own = roles.roles_pi.split(want.get(src) or src.read_text(encoding="utf-8"))
-                    self.assertEqual([l for l in head if not l.startswith("#")],
-                                     [l for l in own[0] if l.startswith("description:")])
+                    self.assertEqual(strict(head), {"description": l[len("description: "):]
+                                                    for l in own[0] if l.startswith("description: ")})
                     self.assertTrue(body.rstrip().endswith(own[1].strip()), src)
                     r = REG["roles"].get(owners.get(src.stem), {"agent": {}})
                     self.assertEqual(body.startswith(roles.HEAD_TITLE), bool(r["agent"].get("file")), src)
