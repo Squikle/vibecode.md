@@ -27,11 +27,12 @@ def env_of(argv: list) -> tuple:
 
 def deploy_pi(target: pathlib.Path) -> tuple:
     """`roles.py gen` in the target once the group `pi` is there: ({path: text} it wrote under `.pi/`, its one line)."""
-    r = subprocess.run([sys.executable, "-I", "-X", "utf8", str(target / "tools/work/roles.py"), "gen"], cwd=target,
-                       capture_output=True, text=True, encoding="utf-8")
+    r = subprocess.run([sys.executable, "-I", "-B", "-X", "utf8", str(target / "tools/work/roles.py"), "gen"],
+                       cwd=target, capture_output=True, text=True, encoding="utf-8")
     if r.returncode:
         return {}, f"roles.py gen failed ({(r.stderr or r.stdout).strip()[-200:]}): run it in {target}"
     wrote = sorted({p for p in re.findall(r"^wrote (\S+)$", r.stdout, re.M) if p.startswith(".pi/")})
+    hop = "/coordinator" if (target / "docs/workflow/lane-brief.md").is_file() else "/product"  # as the HAND-OFF line
     return ({p: (target / p).read_text(encoding="utf-8") for p in wrote},
             f"{len(wrote)} files under .pi/ (roles.py gen: a prompt per OpenCode command, the model); start pi here:"
-            f" `pi \"/coordinator\"` (trust the folder once, or `--approve`); what pi lacks: docs/workflow/pi.md")
+            f" `pi \"{hop}\"` (trust the folder once, or `--approve`); what pi lacks: docs/workflow/pi.md")

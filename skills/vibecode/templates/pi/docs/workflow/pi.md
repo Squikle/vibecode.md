@@ -21,6 +21,7 @@
 
 | OpenCode piece | In pi | Why |
 |---|---|---|
+| the owner's reply rules: OpenCode's global `AGENTS.md`, or its fallback `.opencode/owner-profile.md` (`tools/work/owner_profile.py`) | not loaded: copy them into `~/.pi/agent/AGENTS.md` once per machine | pi loads `~/.pi/agent/AGENTS.md`, the project's `AGENTS.md` and its parents' only; `owner_profile.py` writes for OpenCode only |
 | subagents: `/ask`, `/builder`, plan reviewers, lanes | none: a subagent role's command turns the pi session itself into that role | pi has no subagent tool (its README: it "skips features like sub-agents") |
 | `.opencode/plugins/spawn-gate.js` | none | nothing to gate without a spawn |
 | a model per role | one model per session (`settings.json`, or `pi --model <provider>/<id>`) | pi has no per-agent or per-prompt model |
