@@ -49,8 +49,9 @@ class NoData(Exception):
 
 class Facts:
     """What the session database says, read only when a rule asks; `may` is `roles.py may`'s judgement."""
-    def __init__(self, db_path, root, may):
+    def __init__(self, db_path, root, may, names=None):
         self.db_path, self.root, self.may, self._db, self._main_work = db_path, pathlib.Path(root), may, None, None
+        self.names = names  # the registry's roles (role_data.names): a resumed session of an added role is that role
 
     def db(self):
         if self._db is None:
@@ -90,7 +91,7 @@ class Facts:
         if rec := self._pi(sid):
             return rec.get("role")
         row = self._row(sid)
-        return role_data.role_of(row[1], role_data.first_user(self.db(), sid), row[2]) if row else None
+        return role_data.role_of(row[1], role_data.first_user(self.db(), sid), row[2], roles=self.names) if row else None
 
     def spent(self, sid, days):
         s = role_data.message_spend(self.db(), (time.time() - days * 86400) * 1000, {sid}).get(sid, {})
@@ -133,6 +134,11 @@ def role_of_call(c, facts):
     return (facts.role(c["session"]) if c["session"] else None) or c["agent"]
 
 
+def kind(reg, role):
+    """The role whose name-bound rules hold for `role`: a `roles.py add` copy's source (`from`), else itself."""
+    return reg["roles"].get(role, {}).get("from", role)
+
+
 def base_model(m):
     return (m or "").split("#")[0].strip().lower()
 
@@ -159,7 +165,7 @@ def r_plan_yes(reg, c, facts, seen):
     """The coordinator starts a planning role (PLANNING) fresh only on the owner's yes, quoted from its session on a
     line `Owner yes: "<their words>"`. A follow-up by `sessionID` to the session WARM and under its context ceiling
     passes (ctx-cap judges the ceiling): its cache holds the context. A child's spawn is not the coordinator's."""
-    if c["session"] or c["agent"] not in PLANNING or not by_coordinator(c, facts):
+    if c["session"] or kind(reg, c["agent"]) not in PLANNING or not by_coordinator(c, facts):
         return None
     seen["yes"] = yes_line(c["prompt"])
     if seen["yes"]:
@@ -256,7 +262,7 @@ def r_reviewer_limits(reg, c, facts, seen):
     """A reviewer's prompt never says "no commits" or "read only": on a green verdict it commits its fixes and the
     finish (docs/workflow/reviewer-brief.md, "After the verdict"); a reviewer told otherwise leaves its finish undone.
     A review outside this repo (a line `Outside this repo: ...`) has no finish here, so it passes."""
-    if role_of_call(c, facts) != "reviewer" or OUTSIDE.search(c["prompt"] or ""):
+    if kind(reg, role_of_call(c, facts)) != "reviewer" or OUTSIDE.search(c["prompt"] or ""):
         return None
     seen["limits"] = [m.group(0) for m in LIMITS.finditer(c["prompt"] or "")]
     if not seen["limits"]:
@@ -347,7 +353,7 @@ def run(reg_path, args, db_path, root, may):
             if f"--{key}" in args:
                 c[key] = args[args.index(f"--{key}") + 1] or None
         c["prompt"] = pathlib.Path(args[args.index("--prompt-file") + 1]).read_text(encoding="utf-8", errors="replace")
-        code, line, decision, seen = gate(reg, c, Facts(db_path, root, may))
+        code, line, decision, seen = gate(reg, c, Facts(db_path, root, may, role_data.names(reg)))
     except Exception as e:  # noqa: BLE001
         code, line, decision = 0, "", f"ERROR (crash: {crash(e)})"
     try:
