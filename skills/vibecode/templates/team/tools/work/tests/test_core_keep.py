@@ -180,17 +180,19 @@ class Shims(unittest.TestCase):
 
     def test_each_shim_carries_the_cores_text(self):
         root = WORK.parents[1]
-        for env, agent in (("opencode", "coordinator"), ("opencode", "builder"), ("claude", "coordinator"),
-                           ("claude", "builder")):
+        # the coordinator's push runs the beat, which names its session the coordinator's (`watch/coordinator-id`):
+        # the builder runs in a session of its own
+        for env, agent, sid in (("opencode", "coordinator", "s1"), ("opencode", "builder", "s2"),
+                                ("claude", "coordinator", "s1"), ("claude", "builder", "s2")):
             with self.subTest(env=env, agent=agent):
-                want = core_keep.push(env, agent, "s1", root, self.work, "compact")
+                want = core_keep.push(env, agent, sid, root, self.work, "compact")
                 if env == "claude":
-                    got = claude_hook.session_start({"agent_type": agent, "session_id": "s1", "source": "compact"},
+                    got = claude_hook.session_start({"agent_type": agent, "session_id": sid, "source": "compact"},
                                                     root, self.work)
                 elif not (shutil.which("node") and PLUGIN.exists()):
                     continue
                 else:
-                    got = "".join(self.opencode(agent, "s1", sys.executable))
+                    got = "".join(self.opencode(agent, sid, sys.executable))
                 # the live state reads the clock: compare all but its block
                 self.assertEqual(got.split("## Live state")[0], want.split("## Live state")[0])
                 self.assertEqual(got == "", agent != "coordinator")
