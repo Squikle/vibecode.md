@@ -120,17 +120,38 @@ class Lane(unittest.TestCase):
             pass
 
     def test_a_lane_outlives_the_killed_tree_of_the_chat_that_started_it(self):
+        # (env, the seat's env in .work/seat.json, the argv after the program, the log's suffix, the resume line)
+        for env, seat, tail, suffix, look in (
+                ("claude", None, ["-p", "--agent", "builder", "--session-id", "{sid}", "--permission-mode",
+                                  "acceptEdits", "--output-format", "stream-json", "--verbose"], ".jsonl",
+                 "claude --resume {sid}"),
+                ("pi", "pi", ["-p", "--session-id", "pi1", "--approve", "/builder do it"], ".log",
+                 "pi --session-id pi1")):
+            with self.subTest(env=env):
+                if seat:
+                    (self.root / ".work").mkdir(exist_ok=True)
+                    (self.root / ".work/seat.json").write_text(json.dumps({"env": seat}), encoding="utf-8")
+                lane = "pi1" if env == "pi" else "c1"
+                rec = self.outlives(lane)
+                spec = json.loads((self.root / f".work/lanes/{lane}.spec.json").read_text(encoding="utf-8"))
+                self.assertEqual([env, spec["argv"][4:]], [rec["env"], [t.format(sid=rec["session"]) for t in tail]])
+                self.assertEqual([rec["log"], rec["look"]], [str(self.root / f".work/lanes/{lane}{suffix}"),
+                                                             look.format(sid=rec["session"])])
+
+    def outlives(self, lane):
+        """Starts `lane` from a chat process (a stand-in program as `claude` or `pi`), kills the chat's whole tree,
+        asserts the lane still beats: its record."""
         import os
         import signal
         import subprocess
         import time
-        beat = self.root / "beat.txt"
+        beat = self.root / f"{lane}.beat"
         chat = self.root / "chat.py"  # the chat: starts the lane, prints its record, then waits to be killed
         chat.write_text(
             f"import json, sys\nsys.path.insert(0, {str(HERE)!r})\nimport claude_lane\n"
-            f"code, rec = claude_lane.start('l1', {str(self.root / 'lane')!r}, {str(self.root / 'brief.md')!r},"
+            f"code, rec = claude_lane.start({lane!r}, {str(self.root / 'lane')!r}, {str(self.root / 'brief.md')!r},"
             f" root=__import__('pathlib').Path({str(self.root)!r}), work={str(self.root / '.work')!r},"
-            f" claude=[sys.executable, '-c', {self.BEAT!r}, {str(beat)!r}])\n"
+            f" exe=[sys.executable, '-c', {self.BEAT!r}, {str(beat)!r}])\n"
             "print(json.dumps([code, rec]), flush=True)\nimport time\ntime.sleep(120)\n", encoding="utf-8")
         win = sys.platform == "win32"
         p = subprocess.Popen([sys.executable, "-I", str(chat)], stdout=subprocess.PIPE, text=True,
@@ -148,8 +169,9 @@ class Lane(unittest.TestCase):
         first = self.beats(beat)
         time.sleep(1.0)
         self.assertGreater(self.beats(beat), first, "the lane stopped with its chat")
-        self.assertEqual(json.loads((self.root / ".work/lanes/l1.json").read_text(encoding="utf-8"))["pid"], rec["pid"])
-        self.assertEqual(rec["look"], f"claude --resume {rec['session']}")
+        self.assertEqual(json.loads((self.root / f".work/lanes/{lane}.json").read_text(encoding="utf-8"))["pid"],
+                         rec["pid"])
+        return rec
 
     def test_a_refused_gate_starts_nothing(self):
         import claude_lane

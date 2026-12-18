@@ -1,21 +1,25 @@
 #!/usr/bin/env python3
-"""A lane that outlives the Claude Code chat that starts it. Claude Code runs no service: closing the chat ends its
-subagents and its background shells, where an OpenCode lane lives on in OpenCode's server. So a Claude Code lane is a
-headless `claude -p` started out of the chat's process tree and job, recorded in `<main tree>/.work/lanes/<id>.json`.
+"""A lane that outlives the chat that starts it, for the envs that run no service (Claude Code, pi): closing such a
+chat ends its subagents and its background shells, where an OpenCode lane lives on in OpenCode's server. So a lane
+there is a headless run started out of the chat's process tree and job, recorded in `<main tree>/.work/lanes/<id>.json`.
 
-python3 -I -X utf8 tools/work/claude_lane.py start <id> <dir> <prompt file> [--agent builder] [--mode acceptEdits]
-        [--caller <session id>]
-    `roles.py gate` first (as the PreToolUse hook does for a subagent); then `claude -p --agent <agent> --session-id
-    <new id> --permission-mode <mode> --output-format stream-json --verbose` in <dir> (the lane's worktree, from
-    `lane.py new`), the prompt file on stdin, its events in `.work/lanes/<id>.jsonl`. A middle process starts it and
-    exits, so a tree kill of the chat (Windows `taskkill /T`, a POSIX process group) cannot reach it; on Windows it also
-    leaves the chat's job where the job allows it.
+python3 -I -X utf8 tools/work/claude_lane.py start <id> <dir> <prompt file> [--env claude|pi] [--agent builder]
+        [--mode acceptEdits] [--caller <session id>]
+    `roles.py gate` first (as the PreToolUse hook does for a subagent), then in <dir> (the lane's worktree, from
+    `lane.py new`), by `--env` (default: `.work/seat.json`'s env, else claude):
+    claude: `claude -p --agent <agent> --session-id <new id> --permission-mode <mode> --output-format stream-json
+        --verbose`, the prompt file on stdin, its events in `.work/lanes/<id>.jsonl`.
+    pi: `pi -p --session-id <id> --approve "/<agent> <prompt>"` (`--approve`: a headless run cannot answer pi's
+        trust prompt, and `.pi/` loads only in a trusted project), its output in `.work/lanes/<id>.log`.
+    A middle process starts it and exits, so a tree kill of the chat (Windows `taskkill /T`, a POSIX process group)
+    cannot reach it; on Windows it also leaves the chat's job where the job allows it.
 python3 -I -X utf8 tools/work/claude_lane.py list
-    Each recorded lane: running or done (its log ends with a `result` event), and the line to look into it.
+    Each recorded lane: its env, running or done (claude: its log ends with a `result` event; pi: `see log`), and the
+    line to resume it.
 
 A closed chat resumes with `claude --agent coordinator --continue` in the project folder (its newest session) or
 `claude --agent coordinator --resume <.work/seat.json "session">`; a lane's own session with `claude --resume <its
-session>` in its folder. Its lanes ran on meanwhile.
+session>`, a pi lane's with `pi --session-id <id>`, each in its folder. Its lanes ran on meanwhile.
 """
 import sys
 if sys.version_info < (3, 10):
@@ -37,9 +41,10 @@ import claude_hook  # noqa: E402
 from role_data import main_work  # noqa: E402
 
 WIN = sys.platform == "win32"
-MIDDLE_S = 30  # the middle process starts claude and exits; it never waits on it
+MIDDLE_S = 30  # the middle process starts the lane and exits; it never waits on it
 FLAGS = 0x00000008 | 0x00000200  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP, as tools/work/restart_oc.py
 BREAKAWAY = 0x01000000  # CREATE_BREAKAWAY_FROM_JOB: refused by a job that forbids it, then started inside it
+ENVS = ("claude", "pi")
 
 
 def popen_out(argv, cwd, stdin, stdout, popen=subprocess.Popen):
@@ -59,31 +64,52 @@ def middle(spec):
     """In the middle process: start the lane, write its record, return. `spec`: what `start` passed."""
     log = pathlib.Path(spec["log"])
     log.parent.mkdir(parents=True, exist_ok=True)
-    with open(spec["prompt"], "rb") as fin, open(log, "ab") as fout:
-        pid = popen_out(spec["argv"], spec["dir"], fin, fout)
-    rec = {k: spec[k] for k in ("id", "agent", "dir", "session", "log")} | {
-        "pid": pid, "started": time.strftime("%Y-%m-%dT%H:%M:%S"), "look": f"claude --resume {spec['session']}"}
+    with open(spec["stdin"] or spec["prompt"], "rb") as fin, open(log, "ab") as fout:
+        pid = popen_out(spec["argv"], spec["dir"], fin if spec["stdin"] else subprocess.DEVNULL, fout)
+    rec = {k: spec[k] for k in ("id", "env", "agent", "dir", "session", "log", "look")} | {
+        "pid": pid, "started": time.strftime("%Y-%m-%dT%H:%M:%S")}
     pathlib.Path(spec["record"]).write_text(json.dumps(rec, indent=1) + "\n", encoding="utf-8")
     return rec
 
 
-def start(lane, folder, prompt, agent="builder", mode="acceptEdits", caller="", root=ROOT, work=None, claude=None,
-          gate=claude_hook.gate_call):
-    """(0, record) or (1, why): the gate, then the lane through a middle process this call waits for."""
+def seat_env(work):
+    """The seat's env in `.work/seat.json` when it is one this runner starts, else claude."""
+    try:
+        env = json.loads((pathlib.Path(work) / "seat.json").read_text(encoding="utf-8")).get("env")
+    except (OSError, ValueError, AttributeError):
+        env = None
+    return env if env in ENVS else "claude"
+
+
+def lane_argv(env, exe, lane, agent, mode, prompt):
+    """(argv, session, stdin file or None, log suffix, resume line) of one lane in `env`."""
+    if env == "pi":
+        text = pathlib.Path(prompt).read_text(encoding="utf-8")
+        return ([*exe, "-p", "--session-id", lane, "--approve", f"/{agent} {text}"], lane, None, ".log",
+                f"pi --session-id {lane}")
+    sid = str(uuid.uuid4())
+    return ([*exe, "-p", "--agent", agent, "--session-id", sid, "--permission-mode", mode, "--output-format",
+             "stream-json", "--verbose"], sid, str(prompt), ".jsonl", f"claude --resume {sid}")
+
+
+def start(lane, folder, prompt, agent="builder", mode="acceptEdits", caller="", root=ROOT, work=None, exe=None,
+          gate=claude_hook.gate_call, env=None):
+    """(0, record) or (1, why): the gate, then the lane through a middle process this call waits for. `exe`: the
+    program's argv head (default: `claude` or `pi` on PATH)."""
     work = pathlib.Path(work or main_work(root))
+    env = env or seat_env(work)
     if (root / "tools/work/roles.py").is_file():
         code, out, err = gate(["--agent", agent, "--caller", caller, "--prompt-file", str(prompt)], root)
         if code == 1 and out.startswith("gate: "):
             return 1, out.strip()
-    claude = claude or [shutil.which("claude") or "claude"]
-    sid = str(uuid.uuid4())
+    exe = exe or [shutil.which(env) or env]
+    prompt = pathlib.Path(prompt).resolve()
+    argv, sid, stdin, suffix, look = lane_argv(env, exe, lane, agent, mode, prompt)
     lanes = work / "lanes"
     lanes.mkdir(parents=True, exist_ok=True)
-    spec = {"id": lane, "agent": agent, "dir": str(pathlib.Path(folder).resolve()), "session": sid,
-            "prompt": str(pathlib.Path(prompt).resolve()), "log": str(lanes / f"{lane}.jsonl"),
-            "record": str(lanes / f"{lane}.json"),
-            "argv": [*claude, "-p", "--agent", agent, "--session-id", sid, "--permission-mode", mode,
-                     "--output-format", "stream-json", "--verbose"]}
+    spec = {"id": lane, "env": env, "agent": agent, "dir": str(pathlib.Path(folder).resolve()), "session": sid,
+            "prompt": str(prompt), "stdin": stdin, "log": str(lanes / f"{lane}{suffix}"), "look": look,
+            "record": str(lanes / f"{lane}.json"), "argv": argv}
     (lanes / f"{lane}.spec.json").write_text(json.dumps(spec), encoding="utf-8")
     pathlib.Path(spec["record"]).unlink(missing_ok=True)
     done = subprocess.run([sys.executable, "-I", "-X", "utf8", __file__, "_middle", str(lanes / f"{lane}.spec.json")],
@@ -94,12 +120,15 @@ def start(lane, folder, prompt, agent="builder", mode="acceptEdits", caller="", 
     return 0, json.loads(pathlib.Path(spec["record"]).read_text(encoding="utf-8"))
 
 
-def finished(log):
+def state(rec):
+    """claude: done when its log's last event is a `result`, else running; pi: its `-p` output has no such event."""
+    if rec.get("env", "claude") != "claude":
+        return "see log"
     try:
-        lines = pathlib.Path(log).read_text(encoding="utf-8", errors="replace").strip().splitlines()
-        return bool(lines) and json.loads(lines[-1]).get("type") == "result"
+        lines = pathlib.Path(rec["log"]).read_text(encoding="utf-8", errors="replace").strip().splitlines()
+        return "done" if lines and json.loads(lines[-1]).get("type") == "result" else "running"
     except (OSError, ValueError, AttributeError):
-        return False
+        return "running"
 
 
 def main(argv):
@@ -112,6 +141,7 @@ def main(argv):
     s.add_argument("id")
     s.add_argument("dir")
     s.add_argument("prompt")
+    s.add_argument("--env", choices=ENVS)
     s.add_argument("--agent", default="builder")
     s.add_argument("--mode", default="acceptEdits")
     s.add_argument("--caller", default="")
@@ -119,18 +149,18 @@ def main(argv):
     a = ap.parse_args(argv)
     work = main_work(ROOT)
     if a.cmd == "start":
-        code, rec = start(a.id, a.dir, a.prompt, a.agent, a.mode, a.caller, ROOT, work)
+        code, rec = start(a.id, a.dir, a.prompt, a.agent, a.mode, a.caller, ROOT, work, env=a.env)
         if code:
             print(rec, file=sys.stderr)
             return 1
-        print(f"lane {rec['id']}: pid {rec['pid']}, session {rec['session']}, events {rec['log']}; it outlives this"
-              f" chat. Look into it: cd {rec['dir']} && {rec['look']}")
+        print(f"lane {rec['id']} ({rec['env']}): pid {rec['pid']}, session {rec['session']}, log {rec['log']}; it"
+              f" outlives this chat. Resume it: cd {rec['dir']} && {rec['look']}")
         return 0
     for p in sorted((work / "lanes").glob("*.json")):
         if p.name.endswith(".spec.json"):
             continue
         r = json.loads(p.read_text(encoding="utf-8"))
-        print(f"{r['id']} {'done' if finished(r['log']) else 'running'} pid {r['pid']} since {r['started']}:"
+        print(f"{r['id']} {r.get('env', 'claude')} {state(r)} pid {r['pid']} since {r['started']}:"
               f" cd {r['dir']} && {r['look']}")
     return 0
 

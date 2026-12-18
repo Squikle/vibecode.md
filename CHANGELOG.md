@@ -25,6 +25,9 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   headless `claude -p --agent builder` through a middle process that exits (Windows: detached, its own process group,
   out of the job where allowed; POSIX: its own session), recorded in `.work/lanes/<id>.json`; `list` shows each lane
   and its `claude --resume <session>` line. A closed chat resumes with `claude --agent coordinator --continue`.
+  The same runner starts pi lanes (`--env pi`, default: `.work/seat.json`'s env): `pi -p --session-id <id> --approve
+  "/<agent> <brief>"`, its output in `.work/lanes/<id>.log`, resumed with `pi --session-id <id>` in the worktree; the
+  record names its `env`.
 - **Folders carry their own rules:** `docs/AGENTS.md`, `docs/workflow/AGENTS.md`, `tools/AGENTS.md` and
   `.opencode/AGENTS.md` load only when a session reads a file there (OpenCode 2.4.1 measured; Claude Code reads a
   nested `AGENTS.md` when no `CLAUDE.md` sits there; Gemini CLI with `context.fileName`). One rule left the root
