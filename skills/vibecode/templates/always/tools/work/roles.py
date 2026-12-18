@@ -370,12 +370,12 @@ def set_keys(reg, role, pairs):
 
 
 def spend_now(db_path=None):
-    """{role: {"runs", "api", "list"}} this week (this project's sessions only, role_data.week_spend), or None without a
-    database."""
+    """{role: {"runs", "api", "list"}} this week (this project's sessions only, role_data.week_spend: pi's too), or None
+    without a database and with no pi session."""
     try:
         db = role_data.connect(db_path)
     except SystemExit:
-        return None
+        return role_data.week_spend(None) or None
     return role_data.week_spend(db)
 
 

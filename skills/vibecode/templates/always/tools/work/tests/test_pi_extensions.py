@@ -17,6 +17,9 @@ WORK = Path(__file__).resolve().parents[1]
 EXT = WORK.parents[1] / ".pi" / "extensions"
 if not EXT.is_dir():  # the kit keeps it in its pi group, un-dotted
     EXT = WORK.parents[2] / "pi" / "dot-pi" / "extensions"
+GUARD, GUARD_TOOLS = WORK.parents[1] / ".opencode/plugins/relpath-guard.js", WORK  # a team project's
+if not GUARD.is_file():  # the kit's team group
+    GUARD, GUARD_TOOLS = WORK.parents[2] / "team/dot-opencode/plugins/relpath-guard.js", WORK.parents[2] / "team/tools/work"
 NODE = shutil.which("node")
 
 
@@ -139,7 +142,12 @@ PI_AI = """const streams = []
 export function createAssistantMessageEventStream() {
   const events = []; let done; const result = new Promise((r) => { done = r })
   return { push: (e) => events.push(e), end: () => done(events), result } }
-export function calculateCost() {}"""
+export function calculateCost() {}
+export function getCurrentTools(messages) { const tools = new Map()  // pi-ai 1.10's utils/transcript.js
+  for (const m of messages) if (m.role === "system") { for (const t of m.toolsRemoved ?? []) tools.delete(t.name)
+    for (const t of m.toolsAdded ?? []) tools.set(t.name, t) }
+  return [...tools.values()] }
+export function getCurrentSystemPrompt(messages) { return messages.find((m) => m.role === "system")?.content ?? "" }"""
 STUB_CLAUDE = """import fs from "node:fs"; import readline from "node:readline"
 const log = (o) => fs.appendFileSync(process.env.STUB_LOG, JSON.stringify(o) + "\\n")
 log({ argv: process.argv.slice(2) })
@@ -164,6 +172,8 @@ readline.createInterface({ input: process.stdin }).on("line", async (line) => {
     input: { tool_name: "Bash", tool_input: { command: "rm x" } } }) })
   out({ type: "user", message: { content: [{ type: "tool_result", is_error: true, content: "denied by the hook" }] },
     parent_tool_use_id: null })
+  log({ list: await ask("m0", { subtype: "mcp_message", server_name: "pi", message: { jsonrpc: "2.0", id: 6,
+    method: "tools/list" } }) })
   log({ mcp: await ask("m1", { subtype: "mcp_message", server_name: "pi", message: { jsonrpc: "2.0", id: 7,
     method: "tools/call", params: { name: "subagent", arguments: { prompt: "p" } } } }) })
   ev({ type: "message_start", message: { usage: { input_tokens: 3, cache_read_input_tokens: 200, cache_creation_input_tokens: 0 } } })
@@ -183,12 +193,14 @@ const sum = (evs) => { const last = evs.at(-1), msg = last.message ?? last.error
   return { end: last.type, stop: msg.stopReason, text: msg.content.filter((c) => c.type === "text").map((c) => c.text),
     calls: msg.content.filter((c) => c.type === "toolCall").map((c) => [c.name, c.id]), cacheRead: msg.usage.cacheRead, msg } }
 const user = { role: "user", content: "hi", timestamp: 1 }
-const t1 = sum(await provider[1].streamSimple(model, { messages: [user], tools }, { sessionId: "s-1", reasoning: "high" }).result)
+// pi 1.10's normalizeContext: the prompt and the tools ride in a leading system message
+const sys = { role: "system", content: "PI-PROMPT", toolsAdded: tools, timestamp: 0 }
+const t1 = sum(await provider[1].streamSimple(model, { messages: [sys, user] }, { sessionId: "s-1", reasoning: "high" }).result)
 const result = { role: "toolResult", toolCallId: t1.calls[0]?.[1], toolName: "subagent", content: [{ type: "text", text: "STARTED" }], isError: false }
-const t2 = sum(await provider[1].streamSimple(model, { messages: [user, t1.msg, result], tools }, { sessionId: "s-1", reasoning: "high" }).result)
+const t2 = sum(await provider[1].streamSimple(model, { messages: [sys, user, t1.msg, result] }, { sessionId: "s-1", reasoning: "high" }).result)
 await handlers.session_shutdown()
 delete t1.msg; delete t2.msg
-console.log(JSON.stringify({ name: provider[0], models: provider[1].models.map((x) => x.id), t1, t2 }))"""
+console.log(JSON.stringify({ name: provider[0], models: provider[1].models.map((x) => x.id), t1, t2, replay: m.replay([sys, user]) }))"""
 GUARDS = """const m = await import(new URL("file:///" + process.argv[1].replace(/\\\\/g, "/")).href)
 const handlers = {}; m.default({ on: (n, f) => { handlers[n] = f } })
 const out = []
@@ -199,6 +211,15 @@ for (const [role, tokens, tool, input] of JSON.parse(process.argv[3])) {
   const r = await handlers.tool_call({ toolName: tool, input }, ctx)
   out.push(r ? r.reason : "") }
 out.push(await globalThis.__piGuards("bash", { command: "git push" }, process.argv[2]))
+console.log(JSON.stringify(out))"""
+SHELLS = """const url = (f) => new URL("file:///" + f.replace(/\\\\/g, "/")).href
+const g = await import(url(process.argv[1] + "/guards.ts")), handlers = {}
+g.default({ on: (n, f) => { handlers[n] = f } })
+await handlers.session_start({}, { cwd: process.argv[2], getContextUsage: () => ({ tokens: 0 }),
+  sessionManager: { getSessionId: () => "s9" } })
+const s = await import(url(process.argv[1] + "/claude-sub.ts"))
+const out = []
+for (const [name, command] of JSON.parse(process.argv[3])) out.push(await s.guard({ tool_name: name, tool_input: { command } }, process.argv[2]))
 console.log(JSON.stringify(out))"""
 SPAWN = """const m = await import(new URL("file:///" + process.argv[1].replace(/\\\\/g, "/")).href)
 const sent = [], tools = {}, handlers = {}
@@ -292,10 +313,21 @@ class Greens(unittest.TestCase):
         self.assertEqual([c[0] for c in got["t1"]["calls"]], ["subagent"])
         self.assertEqual((got["t2"]["stop"], got["t2"]["text"], got["t2"]["cacheRead"]), ("stop", ["Done"], 200))
         for flag, value in (("--model", "opus"), ("--effort", "high"), ("--append-system-prompt", "ROLE-ADDENDUM"),
-                            ("--permission-prompt-tool", "stdio"), ("--disallowedTools", "Task,Agent,AskUserQuestion")):
+                            ("--permission-prompt-tool", "stdio")):
             self.assertEqual(argv[argv.index(flag) + 1], value, flag)
+        off = argv[argv.index("--disallowedTools") + 1].split(",")
+        for name in ("Task", "Agent", "AskUserQuestion", "RemoteTrigger", "PushNotification", "SendToProject",
+                     "Monitor", "Workflow", "CronCreate"):  # no guard covers them: off
+            self.assertIn(name, off)
+        for name in ("Bash", "PowerShell", "Read", "Edit", "Write"):  # guarded or read-only: on
+            self.assertNotIn(name, off)
         self.assertNotIn("--system-prompt", argv)  # Claude Code keeps its own prompt and its cache breakpoints
         self.assertIn("--session-id", argv)
+        self.assertIn("--mcp-config", argv)  # pi's tools, read from its system message (pi 1.10)
+        listed = next(x["list"] for x in lines if "list" in x)["mcp_response"]["result"]["tools"]
+        self.assertEqual([x["name"] for x in listed], ["subagent"])  # pi's own read and bash: Claude Code's
+        self.assertIn("hi", got["replay"])
+        self.assertNotIn("PI-PROMPT", got["replay"])  # pi's system message is no conversation turn
         users = [x["got"] for x in lines if x.get("got", {}).get("type") == "user"]
         self.assertEqual(len(users), 1)  # the second turn only answers the MCP call
         first = json.dumps(users[0])
@@ -328,6 +360,30 @@ class Greens(unittest.TestCase):
         self.assertEqual(got[4], "")  # no budget for that role
         self.assertEqual(got[5], "git: reviewer may not push")  # claude-sub.ts's way in
 
+    @unittest.skipUnless(GUARD.is_file(), "no relpath-guard (a solo project)")
+    def test_claude_code_s_shells_meet_the_real_shell_guard(self):
+        t = self.t
+        plugins, work = t / ".opencode/plugins", t / "tools/work"
+        plugins.mkdir(parents=True)
+        work.mkdir(parents=True)
+        shutil.copyfile(GUARD, plugins / "relpath-guard.js")
+        for f in ("alive.mjs", "relpath.mjs"):
+            shutil.copyfile(GUARD_TOOLS / f, work / f)
+        (t / "ext").mkdir()
+        for f in ("claude-sub.ts", "guards.ts"):
+            shutil.copyfile(EXT / f, t / "ext" / f)
+        ai = t / "node_modules/@earendil-works/pi-ai"
+        ai.mkdir(parents=True)
+        (ai / "package.json").write_text('{"name":"@earendil-works/pi-ai","type":"module","main":"index.js"}',
+                                         encoding="utf-8")
+        (ai / "index.js").write_text(PI_AI, encoding="utf-8")
+        cmd = "[IO.File]::WriteAllText('x.txt','a')"
+        got = node_env(SHELLS, clean_env(PI_ROLE="helper"), t / "ext", t,
+                       json.dumps([["Bash", cmd], ["PowerShell", cmd], ["Read", cmd]]))
+        self.assertIn("relpath", got[0].lower())
+        self.assertEqual(got[1], got[0])  # PowerShell reaches the plugins as `shell`, refused like Bash
+        self.assertEqual(got[2], "")
+
     def test_subagent_returns_at_once_and_posts_each_answer_back(self):
         t = self.t
         roles_json(t, {"builder": {"model": "claude-agent/opus-lane#high"}})
@@ -355,6 +411,9 @@ class Greens(unittest.TestCase):
         self.assertEqual([s[0] for s in got["sent"]], ["subagent-result"] * 2)
         self.assertIn("ANSWER /builder FIRST", got["sent"][0][1])
         self.assertEqual(got["sent"][0][2:], [True, "followUp"])
+        rec = json.loads((t / ".work/pi-children" / f"{got['id']}.json").read_text(encoding="utf-8"))  # the watchdog's
+        self.assertEqual({k: rec[k] for k in ("id", "role", "title", "busy", "outcome")},
+                         {"id": got["id"], "role": "builder", "title": "d", "busy": False, "outcome": "succeeded"})
 
     def test_inbox_sends_the_watchdog_s_files_into_a_coordinator_chat(self):
         got = node_env(INBOX, clean_env(PI_INBOX_MS="50"), EXT / "inbox.ts", self.t)
@@ -364,7 +423,7 @@ class Greens(unittest.TestCase):
 
     def test_a_typed_role_template_switches_to_its_model(self):
         t = self.t
-        roles_json(t, {"coordinator": {"model": "claude-agent/opus#xhigh"}, "lane": {"model": "{{M_LANE}}"}})
+        roles_json(t, {"coordinator": {"model": "claude-agent/opus#xhigh"}, "lane": {"model": "{{" + "M_LANE}}"}})  # split: a deploy fills a whole one
         (t / ".opencode/commands").mkdir(parents=True)
         (t / ".opencode/commands/review.md").write_text("---\nagent: coordinator\n---\nx\n", encoding="utf-8")
         got = node_env(ROLE, clean_env(), EXT / "role-model.ts", t,

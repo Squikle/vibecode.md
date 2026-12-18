@@ -59,8 +59,13 @@ class Facts:
         return self._db
 
     def spend(self):
-        """This week's spend by role; NoData without a database."""
-        return role_data.week_spend(self.db())
+        """This week's spend by role (pi's sessions too); NoData without a database and with no pi session."""
+        try:
+            return role_data.week_spend(self.db())
+        except NoData:
+            if spent := role_data.week_spend(None, work=role_data.main_work(self.root)):
+                return spent
+            raise
 
     def _row(self, sid):
         return self.db().execute("select parent_id, agent, title from session_v2 where id = ?", (sid,)).fetchone()

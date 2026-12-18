@@ -5,7 +5,8 @@
 // - its own system prompt and cache breakpoints: pi's prompt is not sent; pi's `--append-system-prompt` text is
 //   appended (`--append-system-prompt`), and the AGENTS.md files pi loaded go into the session's first user message
 //   as a <system-reminder>, where Claude Code puts CLAUDE.md;
-// - its own Read/Edit/Write/Bash/Grep/Glob: pi's read/bash/edit/write/grep/find/ls are not offered; pi's other tools
+// - its own Read/Edit/Write/Bash/PowerShell/Grep/Glob (the rest: OFF): pi's read/bash/edit/write/grep/find/ls are
+//   not offered; pi's other tools
 //   (subagent, ...) reach Claude as the in-process MCP server `pi` (control_request `mcp_message`), and a call ends
 //   pi's turn with `toolUse` so pi runs it, its result answering the pending MCP call on the next turn;
 // - its per-model thinking and effort: pi's `medium` (and `off`) leave Claude Code's default; other levels set
@@ -19,11 +20,19 @@ import { createHash } from "node:crypto"
 import { existsSync, readdirSync, readFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
-import { calculateCost, createAssistantMessageEventStream } from "@earendil-works/pi-ai"
+import { calculateCost, createAssistantMessageEventStream, getCurrentSystemPrompt, getCurrentTools } from "@earendil-works/pi-ai"
 
 const PROVIDER = "claude-agent"
 const OWN = new Set(["read", "bash", "edit", "write", "grep", "find", "ls"])  // pi tools Claude Code has its own of
-const OFF = "Task,Agent,AskUserQuestion"  // subagents are pi's (role models, spawn-gate); no one answers in -p
+// Claude Code's tools left on: a guard covers them (Bash, PowerShell: guards.ts; every one: the retire check) or they
+// only read; Edit and Write are pi's own edit and write. Every other tool of claude 2.1.317's init list is OFF:
+// subagents are pi's (role models, spawn-gate), no one answers in -p, and the rest act outside the project (pushes,
+// remote triggers, other projects, schedules, worktrees) with no guard. A tool a later claude adds is on until named here.
+export const OFF = ["Task", "Agent", "AskUserQuestion", "CronCreate", "CronDelete", "CronList", "DesignSync",
+  "EnterWorktree", "ExitWorktree", "ListAgents", "Monitor", "NotebookEdit", "PushNotification", "RemoteTrigger",
+  "ReportFindings", "ScheduleWakeup", "SendMessage", "SendToProject", "SendToProjectContext", "Skill", "TaskStop",
+  "Workflow"].join(",")
+const SHELLS: Record<string, string> = { Bash: "bash", PowerShell: "shell" }  // the names the guard plugins read
 const EFFORT: Record<string, string> = { minimal: "low", low: "low", high: "high", xhigh: "xhigh", max: "max" }
 const ARG_MAX = 24000  // an append over this goes into the reminder: Windows' command line ends at 32767 chars
 const BASE = ["opus", "sonnet", "haiku", "fable"]
@@ -105,9 +114,10 @@ export function prompts(opts: any, systemPrompt = "") {
 const textOf = (content: any) => typeof content === "string" ? content
   : (content ?? []).filter((c: any) => c.type === "text").map((c: any) => c.text).join("\n")
 
-// pi's history as text, for a fresh Claude session that has to go on from it.
+// pi's history as text, for a fresh Claude session that has to go on from it (pi's system messages: its prompt and
+// tools, not the conversation).
 export function replay(msgs: any[]) {
-  return msgs.map((m) => {
+  return msgs.filter((m) => m.role !== "system").map((m) => {
     if (m.role === "user") return `[user]\n${textOf(m.content)}`
     if (m.role === "toolResult") return `[${m.toolName} result${m.isError ? ", an error" : ""}]\n${textOf(m.content)}`
     const calls = (m.content ?? []).filter((c: any) => c.type === "toolCall")
@@ -125,12 +135,13 @@ function write(seat: any, o: any) {
   if (!seat.dead) seat.child.stdin.write(JSON.stringify(o) + "\n")
 }
 
-async function guard(input: any, seat: any) {
+// A PreToolUse hook's input (`tool_name`, `tool_input`) through guards.ts: its refusal, or "".
+export async function guard(input: any, cwd: string) {
   const name = String(input?.tool_name ?? "")
   const check = (globalThis as any).__piGuards
   if (name.startsWith("mcp__pi__") || typeof check !== "function") return ""  // pi's own tool_call guards those
   try {
-    return String(await check(name === "Bash" ? "bash" : name.toLowerCase(), input?.tool_input ?? {}, seat.cwd) || "")
+    return String(await check(SHELLS[name] ?? name.toLowerCase(), input?.tool_input ?? {}, cwd) || "")
   } catch (e: any) { return `guard: ${e?.message ?? e}` }
 }
 
@@ -155,9 +166,9 @@ async function control(seat: any, o: any) {
   }
   if (r.subtype === "can_use_tool") return reply({ behavior: "allow", updatedInput: r.input ?? {} })
   if (r.subtype === "hook_callback") {
-    const why = await guard(r.input, seat)
-    return reply(why ? { decision: "block", reason: why, hookSpecificOutput: { hookEventName: "PreToolUse",
-      permissionDecision: "deny", permissionDecisionReason: why } } : {})
+    const why = await guard(r.input, seat.cwd)
+    return reply(why ? { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny",
+      permissionDecisionReason: why } } : {})
   }
   write(seat, { type: "control_response", response: { subtype: "error", request_id: o.request_id, error: `pi: no ${r.subtype}` } })
 }
@@ -241,9 +252,12 @@ function streamSimple(model: any, context: any, options: any) {
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } }, stopReason: "stop", timestamp: Date.now() }
   ;(async () => {
     const sid = String(options?.sessionId || "pi")
-    const msgs = context.messages ?? []
-    const tools = (context.tools ?? []).filter((t: any) => !OWN.has(t.name))
-    const { append, reminder } = prompts(promptOpts, context.systemPrompt ?? "")
+    // pi 1.10 hands a provider normalizeContext's shape: the prompt and tools ride in `system` messages
+    // (`toolsAdded`/`toolsRemoved`), read back by pi-ai's getCurrentTools/getCurrentSystemPrompt
+    const all = context.messages ?? []
+    const msgs = all.filter((m: any) => m.role !== "system")
+    const tools = getCurrentTools(all).filter((t: any) => !OWN.has(t.name))
+    const { append, reminder } = prompts(promptOpts, getCurrentSystemPrompt(all))
     const o = { model: cliModel(model.id), effort: EFFORT[options?.reasoning] ?? "", append, tools, mcp: tools.length > 0,
       cwd: promptOpts?.cwd || process.cwd() }
     const key = JSON.stringify([o.model, o.effort, o.append, tools.map((t: any) => t.name)])

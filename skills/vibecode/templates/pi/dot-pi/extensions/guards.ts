@@ -1,7 +1,7 @@
 // guards (pi): OpenCode's guard plugins, run unchanged on pi's tool calls. Each `.opencode/plugins/<name>.js` of
 // PLUGINS is loaded once and its `execute.before` hook called with an OpenCode-shaped event ({tool, input, sessionID,
 // agent}); a throw refuses the call with its message, as in OpenCode. Two ways in, one check: `tool_call` (pi's own
-// tools) and claude-sub.ts's PreToolUse hook (Claude Code's tools, through globalThis.__piGuards; `Bash` → `bash`).
+// tools) and claude-sub.ts's PreToolUse hook (Claude Code's tools, through globalThis.__piGuards; `Bash` → `bash`, `PowerShell` → `shell`).
 // pi's `subagent` takes `{subagent_type, prompt, description, session_id}`; spawn-gate reads OpenCode's names.
 // ctx-guard reads OpenCode's database, which holds no pi session; its pi form is here: past the role's
 // `budget.retire` (tools/work/roles.json) by pi's own context count, every call is refused with a `ctx: RETIRE:` line.

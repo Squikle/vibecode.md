@@ -15,7 +15,7 @@
 | the `claude-agent` provider (Claude Code's login) | `.pi/extensions/claude-sub.ts`, provider `claude-agent` | below, "Claude through the subscription" |
 | the `subagent` tool, background, its answer posted back | `.pi/extensions/subagent.ts` | `pi --mode json -p --session-id <id>` per child, on its role's model and `/<role>` template, `PI_ROLE` set; returns at once, the answer arrives as a `subagent-result` message; `session_id` continues a child |
 | `.opencode/plugins/git-guard.js`, `spawn-gate.js`, `relpath-guard.js` | `.pi/extensions/guards.ts` | loads those same plugin files and runs their hook on pi's `tool_call` and on Claude Code's tools (claude-sub's PreToolUse hook) |
-| `.opencode/plugins/ctx-guard.js` | `.pi/extensions/guards.ts` | pi's own context count past the role's `budget.retire`: every call refused with a `ctx: RETIRE:` line |
+| the watchdog's children, the role budgets' spend (OpenCode's database) | `<main tree>/.work/pi-children/<id>.json` | subagent.ts writes each child (parent, role, busy, outcome); `coord-watch.py` reads it for a pi seat's quiet, stopped and owes alarms, `role_data.week_spend` prices each one's pi session file (`tools/work/pi_sessions.py`) | `.pi/extensions/guards.ts` | pi's own context count past the role's `budget.retire`: every call refused with a `ctx: RETIRE:` line |
 | the watchdog's message into the coordinator's session | `.pi/extensions/inbox.ts` | a pi coordinator seat touches `<main tree>/.work/pi-inbox/.seat` every 30 s; `watchdog.py` then drops its message there as a file, which inbox.ts sends into the chat |
 | the owner's reply rules (`.opencode/owner-profile.md`) | `.pi/APPEND_SYSTEM.md` | `owner_profile.py sync` writes it (gitignored) unless pi's agent folder's `AGENTS.md` or `APPEND_SYSTEM.md` holds them |
 | `.opencode/plugins/core-keep.js` | `.pi/extensions/core-keep.ts` | after a compaction, one message: core, checkpoint, live state |
@@ -30,7 +30,7 @@
 | Part | What pi sends |
 |---|---|
 | System prompt | none of pi's: Claude Code's own preset and cache breakpoints; pi's `--append-system-prompt` text → `--append-system-prompt`; the `AGENTS.md` files pi loaded → a `<system-reminder>` in the session's first user message |
-| Tools | Claude Code's own `Read`, `Edit`, `Write`, `Bash`, `Grep`, `Glob` run inside the CLI (pi's `read`, `bash`, `edit`, `write`, `grep`, `find`, `ls` are not offered); pi's other tools (`subagent`, ...) as MCP server `pi` (`mcp__pi__<name>`); `Task`, `Agent`, `AskUserQuestion` off |
+| Tools | Claude Code's own `Read`, `Edit`, `Write`, `Bash`, `PowerShell`, `Grep`, `Glob`, `WebFetch`, `WebSearch`, `ToolSearch` run inside the CLI (pi's `read`, `bash`, `edit`, `write`, `grep`, `find`, `ls` are not offered); pi's other tools (`subagent`, ...) as MCP server `pi` (`mcp__pi__<name>`); every other tool off (`OFF` in claude-sub.ts, `--disallowedTools`): `Task`, `Agent` (subagents are pi's), `AskUserQuestion` (no one answers in `-p`), and the ones no guard covers that act outside the project: crons, worktrees, remote triggers, pushes, other projects, workflows, skills. A tool a later `claude` adds is on until `OFF` names it: check its init's `tools` after an update |
 | Thinking | pi's `medium` or `off`: Claude Code's per-model default; `minimal`/`low` → `--effort low`, `high`, `xhigh`, `max` the same |
 | Session | one `claude` per pi session; its id derives from pi's, so a reopened pi session resumes it (`--resume`); after a compaction or `/tree`, a fresh one with pi's history as text |
 
@@ -47,7 +47,7 @@ Models: `claude-agent/<id>`, `<id>` an OpenCode alias of `provider.claude-agent.
 | `.opencode/plugins/alive-alarm.js` | none | not ported |
 | `permission:` lines of an agent file | none | pi asks for no permission per tool |
 | nested `AGENTS.md` on Claude Code's own tools (claude-sub) | none | nested-rules.ts reads pi's `tool_result`; Claude Code's `Read` runs inside the CLI |
-| pi skills on claude-sub | not passed | claude-sub sends pi's appended prompt and context files, not its skills list |
+| the watchdog's READY, shell, context and idle checks on pi children | none | `ready.py`, `role_ctx.py` and `idle_watch.py` read OpenCode's database | claude-sub sends pi's appended prompt and context files, not its skills list |
 
 Lanes may run in pi (`subagent`), OpenCode or Claude Code: `tools/work` and `.work/` are the same files for every tool.
 

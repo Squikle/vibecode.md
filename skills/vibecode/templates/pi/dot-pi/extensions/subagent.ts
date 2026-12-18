@@ -6,6 +6,8 @@
 // `.pi/prompts/<role>.md` exists, with `PI_ROLE` set (guards.ts, role-model.ts). A brief over BRIEF_MAX chars goes
 // through a file (Windows' command line). Children die with this session. Shaped like Claude Code's Task tool
 // (description, prompt, subagent_type), the names spawn-gate reads mapped in guards.ts.
+// Each child's state goes to `<main tree>/.work/pi-children/<id>.json` ({id, parent, role, title, started, updated, busy,
+// outcome}, `record`): the watchdog's child alarms and the spend readers (`tools/work/pi_sessions.py`) read it.
 // `PI_SUBAGENT_BIN` (a JSON argv) replaces pi's own command (the tests' stub).
 import { spawn } from "node:child_process"
 import { randomUUID } from "node:crypto"
@@ -47,6 +49,18 @@ export function childArgs(cwd: string, who: string, id: string, task: string, wo
   return ["--mode", "json", "-p", "--session-id", id, ...(model ? ["--model", model] : []), template ? `/${who} ${text}` : text]
 }
 
+// Writes (merges into) a child's state file; a failed write never stops the child.
+export function record(cwd: string, id: string, state: any) {
+  try {
+    const dir = join((globalThis as any).__piMainWork?.(cwd) ?? join(cwd, ".work"), "pi-children")
+    mkdirSync(dir, { recursive: true })
+    const f = join(dir, `${id}.json`)
+    let old = {}
+    try { old = JSON.parse(readFileSync(f, "utf8")) } catch {}
+    writeFileSync(f, JSON.stringify({ ...old, id, ...state, updated: Date.now() }), "utf8")
+  } catch {}
+}
+
 // The child's last assistant text in pi's json event stream.
 export function lastAnswer(lines: string[]) {
   let out = ""
@@ -67,11 +81,13 @@ export default function (pi: any) {
   const live = new Map<string, any>()  // session id → {child, queue}
 
   const run = (cwd: string, who: string, id: string, task: string) => {
+    record(cwd, id, { role: who, busy: true, outcome: null })
+    let seen = Date.now()
     const [cmd, ...pre] = piCommand()
     const child = spawn(cmd, [...pre, ...childArgs(cwd, who, id, task)], { cwd, windowsHide: true,
       shell: process.platform === "win32" && cmd === "pi", env: { ...process.env, PI_ROLE: who },
       stdio: ["ignore", "pipe", "pipe"] })
-    const job = { child, queue: [] as string[], lines: [] as string[], buf: "", err: "" }
+    const job = { child, cwd, queue: [] as string[], lines: [] as string[], buf: "", err: "" }
     live.set(id, job)
     child.stdout.setEncoding("utf8")
     child.stdout.on("data", (d: string) => {
@@ -79,6 +95,7 @@ export default function (pi: any) {
       const parts = job.buf.split("\n")
       job.buf = parts.pop() ?? ""
       job.lines.push(...parts)
+      if (Date.now() - seen > 10000) { seen = Date.now(); record(cwd, id, {}) }  // alive: the quiet alarm's clock
     })
     child.stderr.on("data", (d: any) => { job.err = (job.err + d).slice(-1500) })
     child.on("error", (e: any) => { job.err += String(e?.message ?? e) })
@@ -86,6 +103,7 @@ export default function (pi: any) {
       live.delete(id)
       const text = lastAnswer([...job.lines, job.buf]) || job.err.trim() || "(no answer)"
       const status = code === 0 ? "idle" : `failed, exit ${code}`
+      record(cwd, id, { busy: false, outcome: code === 0 ? "succeeded" : status })
       pi.sendMessage({ customType: "subagent-result", display: true, details: { agent: who, sessionId: id, code },
         content: `<subagent-result agent="${who}" session_id="${id}" status="${status}">\n${text}\n</subagent-result>\n` +
           `A follow-up: the subagent tool with session_id "${id}".` }, { triggerTurn: true, deliverAs: "followUp" })
@@ -114,6 +132,8 @@ export default function (pi: any) {
       const who = String(params.subagent_type ?? "")
       const id = String(params.session_id || randomUUID())
       const job = live.get(id)
+      if (!job) record(cwd, id, { parent: String(ctx?.sessionManager?.getSessionId?.() ?? ""), role: who,
+        title: String(params.description ?? ""), started: Date.now() })
       if (job) job.queue.push(String(params.prompt ?? ""))
       else run(cwd, who, id, String(params.prompt ?? ""))
       const text = job ? `Queued for ${who} session ${id}: it starts when the running one ends.`
@@ -124,7 +144,10 @@ export default function (pi: any) {
   })
 
   pi.on("session_shutdown", async () => {
-    for (const job of live.values()) { try { job.child.kill() } catch {} }
+    for (const [id, job] of live) {
+      record(job.cwd, id, { busy: false, outcome: "stopped: its parent session ended" })
+      try { job.child.kill() } catch {}
+    }
     live.clear()
   })
 }
