@@ -300,7 +300,12 @@ class Why(unittest.TestCase):
                 ("FAILED tests/test_a.py::test_one", ("FAILED", "tests/test_a.py::test_one", "")),
                 ("FAILED tests/test_a.py::test_two[a b] - x - y", ("FAILED", "tests/test_a.py::test_two[a b]", "x - y")),
                 ("ERROR tests/test_a.py::test_three - RuntimeError: setup broke",
-                 ("ERROR", "tests/test_a.py::test_three", "RuntimeError: setup broke"))):
+                 ("ERROR", "tests/test_a.py::test_three", "RuntimeError: setup broke")),
+                # pytest 9.2.0's own lines for `subTest("a msg [x]")` and `subtests.test(name="a)b")`: `]` or `)` in a label
+                ("SUBFAILED[a msg [x]] tests/t.py::U::test_m - AssertionError: 1 != 0",
+                 ("SUBFAILED[a msg [x]]", "tests/t.py::U::test_m", "AssertionError: 1 != 0")),
+                ("SUBFAILED(name='a)b') tests/t.py::test_p - assert 0",
+                 ("SUBFAILED(name='a)b')", "tests/t.py::test_p", "assert 0"))):
             with self.subTest(line=line):
                 self.assertEqual(lk.lk_why.reds(["..", line, "1 failed in 0.01s"]), [red])
 

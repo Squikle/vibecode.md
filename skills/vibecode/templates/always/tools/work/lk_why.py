@@ -10,8 +10,9 @@ import re
 IDS_SHOWN = 15  # failing test ids shown without --all
 WHY_LINES = 30  # lines of the first red's block that `--why` shows
 
-RED = re.compile(r"^(FAILED|ERROR|SUBFAILED(?:\[[^\]]*\])?(?: ?\([^)]*\))?) (\S.*?)(?: - (.*))?$")  # split at the
-# first ` - `; `ERROR    <logger>` is a log line; a failed subtest is only `SUBFAILED[<msg>] (<k=v>) <id>`, kind and label kept
+RED = re.compile(r"^(FAILED|ERROR|SUBFAILED(?:\[.*?\])?(?: ?\(.*?\))?) (\S.*?)(?: - (.*))?$")  # split at the first
+# ` - `; `ERROR    <logger>` is a log line; a failed subtest is only `SUBFAILED[<msg>] (<k=v>) <id>`, kind and label
+# kept, lazy: a label may hold `]` or `)`
 SECTION = re.compile(r"^=+ (FAILURES|ERRORS) =+$")
 HEAD = re.compile(r"^_{3,} .+ _{3,}$")
 WHERE = re.compile(r"^[^\s>].*:\d+: \S")  # `<file>:<line>: <error>`, or `: in <function>` of a frame above it
