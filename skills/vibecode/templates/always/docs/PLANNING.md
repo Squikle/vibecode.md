@@ -30,7 +30,7 @@ The product lead's brief is `docs/workflow/product.md`; this file holds its rule
 - **Links:** the header's `Links:` line names what else it relates to, from the template's closed list of types; `tools/kmap/kmap.py check` turns a dangling id or an unknown type red. A link you learned while writing costs one line now and saves every later reader a search.
 <!-- if:reviewers_risky -->- **`Review: yes`** on specs that touch performance, data, security, money or a big piece of UI; those get a reviewer.
 <!-- endif -->- **Open calls** each carry a default, so a builder never waits for an answer.
-- **`Tech: light | heavy`** in the Status block: heavy when it adds a seam, crosses two areas of the map, adds a dependency or touches a file the architect lists. In each pass the architect writes a heavy spec's `## How to build` and a light one's `Fit:` line before it is built (`docs/workflow/architect.md`), then a fresh plan reviewer checks the pass against the owner's words (`docs/workflow/plan-review.md`).
+- **`Tech: light | heavy`** in the Status block: heavy when it adds a seam, crosses two areas of the map, adds a dependency or touches a file the architect lists. In each pass the architect writes a heavy spec's `## How to build` and a light one's `Fit:` line under `Tech:`, above `Links:`, before it is built (`docs/workflow/architect.md`), then a fresh plan reviewer checks the pass against the owner's words (`docs/workflow/plan-review.md`).
 
 ## The order
 

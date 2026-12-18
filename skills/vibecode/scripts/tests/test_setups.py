@@ -139,6 +139,18 @@ RULES = [
     ("team", "docs/workflow/AGENTS.md", "read it again from your own", "**Each brief has one tracked copy**"),
     ("solo", "docs/AGENTS.md", "read `docs/workflow/writing.md` before you write a doc", None),
     ("solo", ".opencode/AGENTS.md", "`python3 -I -X utf8 tools/work/roles.py gen`", "{{"),
+    # a test log, a scratch script and an app run's data file go in `.work/<id>/` (existing-1-c 6, existing-2-c 3,
+    # split-1-c 11: the owner's real data file nearly overwritten, a scratch script in the harness's scratchpad)
+    ("team", "AGENTS.md", "A test log, a scratch script and an app run's data file go in `.work/<id>/`", None),
+    # one place for a light row's `Fit:` line (split-1-c 25: under `Tech:` in two docs, under `Links:` in a brief)
+    *(("solo", rel, "`Fit:` line under `Tech:`, above `Links:`", None) for rel in
+      ("docs/specs/_template.md", "docs/workflow/architect.md", "docs/workflow/product.md", "docs/PLANNING.md")),
+    # an architect widened a "change nothing" ask (existing-2-c 8); DRY against the layer rule, a shared UI helper
+    # with no place, a two-line helper's copy argued as a major (split-2-c 3)
+    ("solo", "docs/workflow/architect.md", "A brief that asks for no change", None),
+    ("solo", "docs/workflow/architect.md", "into the lowest layer all its users may import", None),
+    ("solo", "docs/ARCHITECTURE.md", "| UI helper two screens share |", None),
+    ("solo", "docs/workflow/reviewer-brief.md", "A small helper copied in two places is a minor", None),
 ]
 
 

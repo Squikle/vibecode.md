@@ -138,6 +138,12 @@ def x2_report(r):
     r.put(".work/x2/report.md", "## x2\n\n| `x2` | b |\n")
 
 
+def x2_no_row(r):  # x2's BACKLOG row (no spec) is its cause; with neither, nothing is
+    x2_report(r)
+    r.put("docs/BACKLOG.md", NO_X2)
+    r.commit("x2 leaves the BACKLOG")
+
+
 def spec_shared(r):
     r.put("docs/BACKLOG.md", BACKLOG.replace("| c | ready | | | |", "| c | ready | | | `docs/specs/x1.md` part 2 |"))
     r.commit("y builds x1's spec too")
@@ -157,6 +163,7 @@ def rerun(r):
     r.integrate()
 
 
+NO_X2 = BACKLOG.replace("| 2 | `x2` | b | ready | | | |\n", "")
 NO_X1 = BACKLOG.replace("| 1 | `x1` | a | ready | | | `docs/specs/x1.md` |\n", "")
 
 
@@ -217,7 +224,8 @@ class Refusals(unittest.TestCase):
          "NO ROW: x2 (covered) merges with no HANDOVER row (--no-row)"),
         ("relative try", None, None, REPORT + "\n**Try it:** run `python3 tools/x.py`\n", (), 1,
          "RELATIVE TRY: `python3 tools/x.py` names a relative path"),
-        ("no cause", x2_report, None, REPORT, ("x2",), 1, "NO CAUSE for x2"),
+        ("no cause", x2_no_row, {"docs/BACKLOG.md": NO_X2}, REPORT, ("x2",), 1, "NO CAUSE for x2"),
+        ("a row, no spec", x2_report, None, REPORT, ("x2",), 0, "CAUSE: x2 has no spec: its BACKLOG row"),  # existing-2-c 5
         ("covers no row", None, None, REPORT, ("x1", "--covers", "x2"), 1, "NO HANDOVER ROW for x2 (covered)"),
         ("no gate", no_gate, None, REPORT, (), 1, "NO GATE ON HEAD"),
         ("staged", staged, None, REPORT, (), 1, "MAIN TREE CHANGED: other.txt"),
@@ -226,6 +234,7 @@ class Refusals(unittest.TestCase):
         ("unstaged other", lambda r: r.put("README.md", "# changed\n"), None, REPORT, (), 0, "LEFT ALONE: 1"),
         ("untracked in the way", blocks, None, REPORT, (), 1, "MERGE REFUSED"),
         ("token no row", None, {"tool.txt": f"see {T}x\n"}, REPORT, (), 1, f"NO DECISION ROW for {T}x"),
+        ("token named", None, {"tool.txt": f"see {T}x\n"}, REPORT, (), 1, f"this branch's token is `{T}lane/x`"),  # split-2-c 4
         ("conflict", both_change, {"tool.txt": "branch's\n"}, REPORT, (), 1, "CONFLICTS LEFT"),
         ("spec still built", spec_shared, None, REPORT, (), 0, "SPEC KEPT OPEN: docs/specs/x1.md"),
         ("decisions union", both_decide, {"docs/DECISIONS.md": DECISIONS + f"| {T}x | d | e | f |\n"}, REPORT, (),

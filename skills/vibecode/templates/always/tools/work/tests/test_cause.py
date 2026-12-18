@@ -83,6 +83,14 @@ class Work(unittest.TestCase):
                 put(root, "docs/specs/done/a.md", "# a\n")
                 self.assertTrue(cause.cause_in("a", root, root).startswith("`docs/specs/done/a.md`"))
 
+    def test_a_row_with_no_spec_is_its_own_cause(self):  # existing-2-c 5: NO CAUSE on a BACKLOG row with no spec
+        for rel, row, want in (("docs/BACKLOG.md", "| 3 | `a` | fix the total | ready |\n", "`a` (its BACKLOG row)"),
+                               ("docs/HANDOVER.md", "| `a` | fixed the total |\n", "`a` (its HANDOVER row)"),
+                               ("docs/BACKLOG.md", "| 3 | `ab` | other |\n", ""), ("docs/BACKLOG.md", "x `a` y\n", "")):
+            with self.subTest(rel=rel, row=row), tempfile.TemporaryDirectory() as tmp:
+                put(Path(tmp), rel, "# t\n\n" + row)
+                self.assertEqual(cause.cause_in("a", Path(tmp), Path(tmp)), want)
+
     def test_row_none_reads_the_newest_report_or_the_brief(self):
         for files, want in [({"report.md": "# a\nRow: none\n"}, True), ({"brief.md": "**Row:** `none`\n"}, True),
                             ({"report.md": "# a\n\n\n\n\n\nRow: none\n"}, False), ({}, False)]:

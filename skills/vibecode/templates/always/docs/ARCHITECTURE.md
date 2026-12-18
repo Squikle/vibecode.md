@@ -23,6 +23,7 @@ What may import what, as a short list. The architecture test enforces it.
 | tunable number | (one constants file) | |
 | pure rule (logic) | | |
 | UI piece | | |
+| UI helper two screens share | (one shared UI folder) | |
 | API route | | |
 | test | next to its code / one e2e file per feature | |
 

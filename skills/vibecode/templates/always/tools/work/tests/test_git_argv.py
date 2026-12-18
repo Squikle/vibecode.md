@@ -148,6 +148,15 @@ class GitGuard(unittest.TestCase):
             with self.subTest(agent=agent, command=command):
                 self.assertTrue(got.startswith(f"refuse {want}: ") if want else got == "pass", got)
 
+    def test_a_planning_role_deletes_only_under_work(self):  # kit-trial-final existing-1-c: product's `Remove-Item`
+        cases = [("Remove-Item stock.json", "delete-guard"), ("rm docs/specs/a.md", "delete-guard"),
+                 ("rm -rf .work/plan/p1", ""), ("git rm docs/specs/a.md", ""), ("git reset --hard", "")]
+        roles = ("product", "architect", "plan-review")
+        said = self.hook([("shell", agent, c) for c, _ in cases for agent in roles])
+        for ((command, want), agent), got in zip([(c, a) for c in cases for a in roles], said):
+            with self.subTest(agent=agent, command=command):
+                self.assertTrue(got.startswith(f"refuse {want}: ") if want else got == "pass", got)
+
     @unittest.skipIf(shutil.which("git") is None, "no git")
     def test_on_main_a_role_commits_by_hand_only_its_files(self):  # kit trial existing-1-c, rows 1 and 7
         repo = Path(tempfile.mkdtemp())

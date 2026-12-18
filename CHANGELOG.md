@@ -444,6 +444,17 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### Changed or broken
 
+- **Trial fixes, round 7:** the product, architect and plan-review roles get the delete guard (only `.work/` and the
+  temp folder pass); a test log, a scratch script and an app run's data file go in `.work/<id>/` (root `AGENTS.md`;
+  the `rtk` line moves to the integrator brief in team setups, 11,231 B under the 11,264 B cap);
+  `check-docs.py` reds a set-up placeholder (`{{OWNER}}`) left in a deployed doc; a light row's `Fit:` line sits
+  under `Tech:`, above `Links:`, in all four docs that name it; the architect answers a no-change brief without an
+  edit and puts a third copy in the lowest layer its users may import (a shared UI helper row in "Where a new thing
+  goes"; a two-place copy is a minor); `integrate.py` takes a BACKLOG row with no spec as the batch's cause
+  (`cause.row_cause`; the ship finds the HANDOVER row) and NO DECISION ROW names `DNEW-<branch>`.
+  **Upgrade:** re-merge `AGENTS.md`, `docs/workflow/architect.md`, `product.md`, `PLANNING.md`,
+  `docs/specs/_template.md`, `ARCHITECTURE.md`'s table and the reviewer brief; `roles.py gen` for the guard.
+
 - **A busy integrator quiets a READY TO MERGE for an hour, not for good:** `idle_watch.py`'s `idle-integrator-<batch>`
   line waits `INTEGRATOR_MIN` (60 min) while an `integrator` child runs, then fires, ending in the verdict's
   `(head=<sha>)`; before, a stuck queue hid it for as long as the integrator lived.
