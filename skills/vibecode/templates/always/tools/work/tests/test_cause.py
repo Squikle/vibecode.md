@@ -198,5 +198,30 @@ class TryRefusal(unittest.TestCase):
                 self.assertTrue(got.startswith(want) and bool(got) == bool(want), got)
 
 
+class Placeholder(unittest.TestCase):
+    CASES = [  # (a report, `placeholder`'s answer; "" is finished)
+        ("## Suites\n- 4 passed\n\nREADY FOR REVIEW a head=2222222\n", ""),
+        ("Input placeholder updated.\n\nREADY FOR REVIEW a head=2222222\n", ""),  # a word, no token
+        ("## Suites\n- `SUITES_PENDING`\n", "SUITES_PENDING"),
+        ("Gate: GATE_PENDING\n", "GATE_PENDING"),
+        ("## Suites\nSuites: PLACEHOLDER\n", "PLACEHOLDER"),
+        ("## Suites\n\nREADY FOR REVIEW a head=2222222\n", "empty ## Suites"),
+        ("## Suites\n\n## Notes\nDone.\n", "empty ## Suites"),
+        ("## Suites\n<!-- 4 passed -->\n", "empty ## Suites"),  # a comment is no body
+        ("GATE PENDING a head=2222222\n", ""),  # a verdict, no token
+        ("## Suites\nTBD\n\n## Notes\nDone.\n", "no test count in ## Suites"),
+        ("## Suites\nRan 12 tests in 0.04s\n\nOK\n", ""),
+        ("## Suites\n- 4 passed\n\n## Notes\nFlags `SUITES_PENDING` in Suites.\n", ""),  # outside the body
+        ("## Suites\n- 4 passed\n\n## Notes\n- **Gate:** GATE_PENDING\n", "GATE_PENDING"),
+        ("## Suites\n- 4 passed\n\nGATE_LINE_PLACEHOLDER\n", "GATE_LINE_PLACEHOLDER"),
+        ("## Suites\n- 4 passed\n\n## Notes\nGateway: PLACEHOLDER\n", ""),  # no Gate line
+    ]
+
+    def test_an_unfinished_report_and_what_passes(self):
+        for report, want in self.CASES:
+            with self.subTest(report=report[:50]):
+                self.assertEqual(cause.placeholder(report), want)
+
+
 if __name__ == "__main__":
     unittest.main()

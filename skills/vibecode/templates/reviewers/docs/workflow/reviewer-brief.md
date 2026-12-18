@@ -70,3 +70,5 @@ Edit nothing, commit nothing, run no tests, start no containers, touch no other 
 **A table row you drop or edit by hand** leaves no stray cell: as many `|` as its header. `integrate.py` builds the vault of the merged docs first and refuses a row of the wrong shape (`VAULT MISS`).
 
 Answer in at most 8 lines: `READY TO MERGE <id> head=<sha>` or the verdict, the count per severity, and the top three findings in one line each.
+
+No 📌 pins: news goes in the review and your answer; <!-- if:team -->the coordinator<!-- endif --><!-- if:solo -->the session that started you<!-- endif --> posts pins.

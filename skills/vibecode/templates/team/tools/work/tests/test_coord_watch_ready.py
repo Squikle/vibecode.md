@@ -211,6 +211,31 @@ class Ready(unittest.TestCase):
                 self.assertEqual(keys(got), want, got)
                 self.assertTrue(len(asked) <= 1 and all(s == (["ses_0000lane0001"] if busy else []) for s in asked))
 
+    def test_a_ready_line_with_a_placeholder_fires_no_ready_watch(self):
+        """A READY line over `SUITES_PENDING` is no reviewable report (`cause.placeholder`): quiet while its lane
+        writes it, then `ready-shape-` naming the token, never `ready-` (a reviewer spawned on an unfinished report)."""
+        for suites, live, want in [("- 4 passed", False, ["ready-feat-a"]), ("SUITES_PENDING", True, []),
+                                   ("SUITES_PENDING", False, ["ready-shape-feat-a"])]:
+            with self.subTest(suites=suites, live=live):
+                self.fresh()
+                write(self.work / "feat-a" / "report.md",
+                      READY.replace("\nREADY FOR REVIEW", f"\n## Suites\n{suites}\n\nREADY FOR REVIEW"), 20)
+                got = ready.lines(self.work, NOW, [], lambda rev: False, lambda: ["feat-a"] if live else [])
+                self.assertEqual(keys(got), want)
+                if want == ["ready-shape-feat-a"]:
+                    self.assertIn("holds `SUITES_PENDING`", got[0])
+
+    def test_a_review_naming_the_head_s_sha_is_its_review(self):
+        """A review that names the READY head only in prose (`Head reviewed `2222222``, no verdict sha) is a review of
+        it: no `ready-`; one naming another sha is not."""
+        for text, want in [("GREEN WITH NOTES\n\nHead reviewed `2222222`.\n", []),
+                           ("GREEN WITH NOTES\n\nHead reviewed `3333333`.\n", ["ready-feat-a"])]:
+            with self.subTest(text=text):
+                self.fresh()
+                write(self.work / "feat-a" / "report.md", READY, 30)
+                write(self.work / "feat-a" / "review.md", text, 40)  # older than the report: its mtime says nothing
+                self.assertEqual(keys(ready.lines(self.work, NOW, [], lambda rev: False)), want)
+
     def test_the_shape_alarm_follows_the_batch_s_live_sessions(self):
         """Liveness is read on every run: the 15 min alarm starts when the quiet is first seen gone."""
         for title in ["Review feat-a", LANE]:
@@ -434,6 +459,27 @@ class Ready(unittest.TestCase):
                 if want == ["ready-base-feat-a"]:
                     self.assertIn(f"merge-base {head[:9]} main", got[0])
                     self.assertIn(shas["fork"][:9], got[0])
+
+    def test_a_ready_line_integrate_would_refuse_for_a_vault_miss(self):
+        """`refused` asks `merge_vault.watch_refusal` (integrate.py's VAULT MISS) when the Try and the row pass, and
+        saves its cache once a run (`save_watch`); a miss is `ready-try-<batch>` naming it."""
+        for miss, want in [("", []), ("VAULT MISS: docs/x.md names no row", ["ready-try-feat-a"])]:
+            with self.subTest(miss=miss):
+                self.fresh()
+                self.repo()
+                self.git("commit", "-q", "--allow-empty", "-m", "start")
+                head = self.git("rev-parse", "HEAD").strip()
+                write(self.work / "feat-a" / "report.md", TRY.format(row="Row: none\n", try_=OK_TRY, base=head[:9],
+                                                                     head=head[:9]), 1)
+                asked, saved = [], []
+                stub = type("MV", (), {"watch_refusal": staticmethod(lambda w, rev, git, st: asked.append(rev) or miss),
+                                       "save_watch": staticmethod(lambda w, st: saved.append(st))})
+                self.addCleanup(setattr, ready, "_vault", ready._vault)
+                ready._vault = lambda: stub
+                got = ready.refused(self.work, NOW, lambda rev: False)
+                self.assertEqual((keys(got), asked, len(saved)), (want, [head[:9]], 1), got)
+                if want:
+                    self.assertIn("VAULT MISS: docs/x.md", got[0])
 
     def test_a_merged_batch_with_its_branch_pruned_is_quiet(self):
         """`in_main` reads a pruned branch as merged when main's log names it so; both alarms ask `ready.done`."""
