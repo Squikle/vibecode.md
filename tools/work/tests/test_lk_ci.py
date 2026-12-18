@@ -246,6 +246,56 @@ class Test(Base):
         self.assertIn("no such test path: tests/test_c.py; nearest: tests/test_", err)
 
 
+def reads(text):
+    """A green unittest file whose source holds `text`, as a test that reads a file by its path holds it."""
+    return f"import unittest\n\nPATH = {text!r}\n\n\nclass A(unittest.TestCase):\n    def test_green(self):\n        pass\n"
+
+
+class Named(Base):
+    """A touched file that is no test runs the tests that name it (kit stack 1218d: a lane reworded a template, and
+    `test_first_message.py`, which reads it by path and imports nothing, stayed unrun until the full suites)."""
+    AGENT = "skills/k/templates/team/dot-opencode/agents/coordinator.md"
+
+    def setUp(self):
+        super().setUp()
+        commit(self.repo, {self.AGENT: "act on it\n", "skills/k/templates/solo/dot-opencode/agents/coordinator.md": "",
+                           ".opencode/agents/coordinator.md": "", ".opencode/commands/coordinator.md": "",
+                           "docs/coordinator.md": "", "docs/README.md": "", "README.md": "", "tools/README.md": "",
+                           "web/README.md": "", "skills/k/README.md": "", "docs/only.md": "",
+                           "skills/k/scripts/tests/test_first.py":
+                               reads('SKILL / f"templates/{name}/dot-opencode/agents/coordinator.md"'),
+                           "tests/test_names.py": reads('ROOT / "coordinator.md", ROOT / "README.md"'),
+                           "tests/test_docs.py": reads('ROOT / "docs/README.md"'),
+                           "tools/run_test.py": "", "tools/tests/test_run.py":
+                               "import unittest\n\nif False:\n    import run_test\n\n\nclass A(unittest.TestCase):\n"
+                               "    def test_green(self):\n        pass\n"})
+
+    def test_a_tool_named_like_a_test_runs_the_test_that_imports_it(self):
+        code, out, _ = run("test", "tools/run_test.py", "--repo", self.repo)
+        self.assertEqual((code, out), (0, [
+            "ran: tools/tests/test_run.py",  # `*_test.py` outside a tests folder is a tool, as lk_test.py
+            "added tools/tests/test_run.py: it imports run_test (touched tools/run_test.py)",
+            "unittest tools/tests/test_run.py 1 tests: OK"]))
+
+    def test_a_template_text_change_runs_the_test_that_reads_that_template(self):
+        code, out, _ = run("test", self.AGENT, "--repo", self.repo)
+        first = "skills/k/scripts/tests/test_first.py"
+        self.assertEqual((code, out), (0, [
+            f"ran: {first}",
+            f"added {first}: it names agents/coordinator.md (touched {self.AGENT})",
+            f"unittest {first} 1 tests: OK"]))
+
+    def test_a_name_too_common_matches_on_its_path_and_a_file_no_test_names_runs_nothing(self):
+        code, out, _ = run("test", "docs/README.md", "--repo", self.repo)
+        self.assertEqual((code, out), (0, [
+            "ran: tests/test_docs.py",  # `tests/test_names.py` names README.md, held by 5 files: not this one's test
+            "added tests/test_docs.py: it names docs/README.md (touched docs/README.md)",
+            "unittest tests/test_docs.py 1 tests: OK"]))
+        code, out, _ = run("test", "docs/only.md", "--repo", self.repo)
+        self.assertEqual((code, out), (0, ["ran: (no test names a touched file)",
+                                           "touched docs/only.md: no test names only.md"]))
+
+
 class Args(unittest.TestCase):
     def test_paths_from_the_tree_the_folder_or_bare_map_to_the_folder(self):
         with mock.patch.object(Path, "exists", lambda p: p.as_posix().endswith(("run/tests/x.py", "run/tests"))):
