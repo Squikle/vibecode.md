@@ -90,7 +90,7 @@
     "owned": [".opencode/agents/", ".opencode/commands/", ".opencode/plugins/", ".opencode/opencode.json", "tools/",
               ".pi/AGENTS.md", ".pi/extensions/", ".pi/prompts/", ".pi/settings.json",
               "docs/workflow/", "docs/PLANNING.md", "docs/PROMPTS.md", "AGENTS.md", ".opencode/AGENTS.md", "docs/AGENTS.md",
-              ".gitignore", ".gitattributes"],
+              ".gitignore", ".gitattributes", "CLAUDE.md", ".claude/", ".opencode/CLAUDE.md", "docs/CLAUDE.md"],
     "state": ["docs/BACKLOG.md", "docs/HANDOVER.md", "docs/DECISIONS.md", "docs/QUESTIONS.md", "docs/ROADMAP.md",
               "docs/PREVIEWS.md", "docs/MERGES.md", "docs/specs/", "docs/kmap/", ".work/", "docs/ARCHITECTURE.md", "docs/VISION.md",
               "docs/MACHINES.md", "docs/MEASUREMENTS.md", "docs/LESSONS.md", "tools/ci/ci.json", "tools/ci/known-reds.json",

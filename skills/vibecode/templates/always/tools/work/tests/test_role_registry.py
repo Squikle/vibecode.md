@@ -71,8 +71,8 @@ def run(*args):
     return done.returncode, done.stdout + done.stderr
 
 
-def rules_of(role):
-    text = (TREE / ".opencode" / "agents" / f"{role}.md").read_text(encoding="utf-8")
+def rules_of(role, tree=None):
+    text = ((tree or TREE) / ".opencode" / "agents" / f"{role}.md").read_text(encoding="utf-8")
     return [(json.loads(act), json.loads(res), eff) for act, res, eff in RULE.findall(text)]
 
 
@@ -154,8 +154,10 @@ class Rules(unittest.TestCase):
         for role in FILES:
             with self.subTest(role=role):
                 text = (TREE / ".opencode" / "agents" / f"{role}.md").read_text(encoding="utf-8")
-                self.assertNotIn("effect: ask", text)                       # nobody answers a spawned session
-                kept = REG["roles"][role]["agent"].get("keep", [])  # a kept action is allowed outright (next test)
+                asks = [act for act, res, eff in rules_of(role) if eff == "ask"]  # only its `agent.ask`, and only
+                self.assertEqual(asks, REG["roles"][role]["agent"].get("ask", []))  # in a role the owner answers:
+                self.assertTrue(not asks or REG["roles"][role]["agent"].get("question"), role)  # nobody answers a
+                kept = REG["roles"][role]["agent"].get("keep", [])  # spawned session; a kept action: allowed outright
                 for action in ("skill", "execute", "playwright_*", "serena_*", "generate_image"):
                     if action not in kept:
                         self.assertEqual(decide(role, action, "*"), "deny")
@@ -189,6 +191,22 @@ class Rules(unittest.TestCase):
                     under = [(act, "*", "deny"), *own]  # the global agent's deny first, then this file's rules
                     last = [eff for a, res, eff in under if res == "*" and wild(a).fullmatch(act)][-1]
                     self.assertEqual(last, "allow" if act in kept else "deny", act)
+
+    def test_a_worktree_removal_waits_for_the_owner(self):
+        """The coordinator keeps `opencode_*` (one allow), which let `opencode_worktree_remove` run with no prompt, its
+        `force` too (it deletes modified and untracked files). Its `agent.ask` adds an ask after that allow, so the
+        last match asks in each scale's file, over a global agent's allow; no role's last match for it is an allow."""
+        tool = "opencode_worktree_remove"
+        for tree in filter(None, (TREE, SOLO)):
+            for role in [r for r in FILES if (tree / ".opencode" / "agents" / f"{r}.md").is_file()]:
+                with self.subTest(tree="solo" if tree == SOLO else "team", role=role):
+                    own = rules_of(role, tree)
+                    under = [("opencode_*", "*", "allow"), *own]  # a global agent's allow first, then this file's
+                    last = [eff for act, res, eff in under if res == "*" and wild(act).fullmatch(tool)][-1]
+                    self.assertNotEqual(last, "allow")
+                    if role == "coordinator":
+                        self.assertEqual(last, "ask")
+                        self.assertGreater(own.index((tool, "*", "ask")), own.index(("opencode_*", "*", "allow")))
 
     def test_who_never_pushes_resets_or_merges(self):
         for verbs, who in ((("push origin main", "push"), ("builder", "reviewer", "plan-review", "pregroomer", "helper")),
@@ -269,6 +287,31 @@ class Rules(unittest.TestCase):
         """A session spawned without a role's agent runs as the built-in `general`: its override only drops the skills."""
         cfg = json.loads((TREE / ".opencode" / "opencode.json").read_text(encoding="utf-8"))
         self.assertEqual(cfg["agent"]["general"], {"permission": {"skill": {"*": "deny"}}})
+
+    def test_a_child_session_may_call_helper(self):
+        """OpenCode refuses a subagent call past `experimental.subagent_depth` (default 1: "Subagent depth limit
+        reached"), so a lane or a reviewer, itself a child, could hand no read to `helper`. The project config sets
+        at least SUBAGENT_DEPTH and keeps an owner's deeper one and the other keys; a top-level `subagent_depth` (which
+        `opencode-ai` keeps over the experimental one) moves in."""
+        cfg = json.loads((TREE / ".opencode" / "opencode.json").read_text(encoding="utf-8"))
+        self.assertEqual(cfg["experimental"]["subagent_depth"], roles.SUBAGENT_DEPTH)
+        self.assertEqual(roles.SUBAGENT_DEPTH, 2)
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        (tmp / ".opencode").mkdir()
+        for before, want in [(None, 2), ({}, 2), ({"experimental": {"subagent_depth": 1, "x": 1}}, 2),
+                             ({"experimental": {"subagent_depth": 3}}, 3), ({"experimental": {"subagent_depth": "x"}}, 2),
+                             ({"subagent_depth": 1}, 2), ({"subagent_depth": 4, "experimental": {"x": 1}}, 4),
+                             ({"experimental": None}, 2)]:
+            with self.subTest(before=before):
+                p = tmp / ".opencode" / "opencode.json"
+                p.unlink(missing_ok=True)
+                if before is not None:
+                    p.write_text(json.dumps(before), encoding="utf-8")
+                got = json.loads(roles.general_config(tmp))
+                self.assertEqual(got["experimental"]["subagent_depth"], want)
+                self.assertNotIn("subagent_depth", got)
+                self.assertEqual(got["experimental"].get("x"), ((before or {}).get("experimental") or {}).get("x"))
 
     def test_no_program_hides_behind_an_allowed_word(self):
         """The leading `*` of `* rg` also holds the program, so a script ran behind a read word (roles.json `allowlist`)."""

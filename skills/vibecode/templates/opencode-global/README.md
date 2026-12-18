@@ -72,17 +72,22 @@ upstream: https://github.com/Squikle/ctxpick (994c991); update by recopying
   `[a-z0-9][a-z0-9._-]{0,39}`. The same tag again updates the item, never duplicates it. A marker inside a code
   fence or inline code is not an item. `📌 [<tag>] done` closes it: a walked wait is checked by "walk", an FYI
   from its own session by "ai". Child sessions are ignored.
-- **Open** = waits on you (the counts, the footer, the walk). Bugs and news are FYI rows grouped under them.
-- **`/todo`** opens the pop-up (open / history / toasts views). Click or Enter checks a row (in history: un-checks)
-  and moves to the next one; **ctrl+o** opens the item's session; **← / →** slide a long row's text, Home goes back.
-- **The walk:** ctrl+s (or its row, open view only) puts one prompt into the session you are in: "walk me through"
+- **Open** = blocks + waits on you (the counts, the footer, the walk). Bugs and news are FYI rows grouped under them.
+- **`/todo`** opens the pop-up: the pins only, by urgency (🔴 blocks, 🟠 waits on you, 🟡 bug, 🟢 news; red first,
+  newest first inside a colour), then one collapsed **▸ Archive (N)** row (pins closed in the last 14 days; Enter
+  expands it). Click or Enter closes a pin (in the Archive: reopens it) and moves to the next one; **ctrl+o** opens the item's session; **← / →** slide a long row's text, Home goes back.
+- **The walk:** ctrl+s puts one prompt into the session you are in: "walk me through"
   the open waits. That press is the plugin's only send; everything else just reads and writes its files.
 - Sidebar: the top 5 waits and one `FYI: N bugs, M news (/todo)` line. Footer: `📌 N waits on you` (`📌 FYI` when
   only FYI is left), a left click opens `/todo`. A toast per new item.
-- **Data:** `~/.local/share/news` (`$NEWS_DATA` overrides): `items.json` and `dones.json` (written only by the
-  server part), `checks.json`, `toasts.json`, `walk.json` (written only by the TUI part), `tui.log`. Read-only toward
+- **Data, one store for every CLI:** `~/.local/share/news` (`$NEWS_DATA` overrides): `items.json` and `dones.json`
+  (written by the server part, or `pins.js capture`), `checks.json` (written through `pins.js`), `walk.json` (the TUI
+  part), `tui.log`. A pin closed in one CLI is closed in all.
+- **`pins.js`** = the store + its CLI for the CLIs with no OpenCode plugin: `node pins.js [--json] [--archive]` (the
+  same view: `news-core.js` `pinsView`), `close <tag> [--by <cli>]`, `reopen <tag>`, `capture --session <id> [--dir
+  <path>] [--by <cli>]` (one reply on stdin: its 📌 lines become pins, its done lines close its bugs + news). Read-only toward
   OpenCode; fails open (errors are logged, never thrown).
-- One folder: `index.js`, `news-core.js`, `tui.js`, `panel.jsx`. Restart OpenCode, then the TUI. Tests stay in the
+- One folder: `index.js`, `news-core.js`, `pins.js`, `tui.js`, `panel.jsx`. Restart OpenCode, then the TUI. Tests stay in the
   kit (`node --test "tests/news/*.test.*"`: a quoted pattern, as Node 22 takes no folder).
 
 ## metrics

@@ -10,20 +10,6 @@ import re
 import subprocess
 import sys
 
-ENVS = ("opencode", "pi")
-
-
-def env_of(argv: list) -> tuple:
-    """(env, argv without `--env <env>`); no `--env`: (None, argv). Exits 2 on an env outside ENVS."""
-    if "--env" not in argv:
-        return None, argv
-    i = argv.index("--env")
-    env = argv[i + 1] if i + 1 < len(argv) else ""
-    if env not in ENVS:
-        print(f"deploy.py --env takes {' | '.join(ENVS)}, not {env!r}", file=sys.stderr)
-        sys.exit(2)
-    return env, argv[:i] + argv[i + 2:]
-
 
 def deploy_pi(target: pathlib.Path) -> tuple:
     """`roles.py gen` in the target once the group `pi` is there: ({path: text} it wrote under `.pi/`, its one line)."""

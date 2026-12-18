@@ -15,6 +15,7 @@ permissions:
   - {action: "searxng_*", resource: "*", effect: allow}  # kept: allowed, so a global agent of the same name cannot deny it
   - {action: "automation*", resource: "*", effect: allow}
   - {action: "opencode_*", resource: "*", effect: allow}
+  - {action: "opencode_worktree_remove", resource: "*", effect: ask}  # a worktree removal waits for the owner's click: a forced one deletes uncommitted work
   - {action: "websearch", resource: "*", effect: deny}  # outside facts come from a role with websearch
   - {action: "subagent", resource: "general", effect: deny}  # never `general`: each role has its own agent, with its permissions and budget
   - {action: "edit", resource: "*", effect: deny}  # the coordinator never touches code: docs, Markdown and .work only (a live run wrote the app)

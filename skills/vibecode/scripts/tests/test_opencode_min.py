@@ -26,7 +26,7 @@ PACER_CLI = SKILL / "templates/opencode-global/plugins/pacer/oc_cli.py"  # insta
 RUNS_OPENCODE = re.compile(r"""shutil\.which\(\s*["']opencode["']\s*\)|\[\s*["']opencode["']\s*,""")
 RUNS_OWN = {"oc_cli.py": "the check itself",
             "trial_login.py": "a trial runs its own standalone OpenCode, in a scratch home with its own database"}
-CALLERS = ["scripts/kit_install.py", "templates/always/tools/jobs/jobs.py", "templates/always/tools/work/cache-ttl.py",
+CALLERS = ["scripts/kit_install.py", "scripts/vibecode_cli.py", "templates/always/tools/jobs/jobs.py", "templates/always/tools/work/cache-ttl.py",
            "templates/always/tools/work/friction.py", "templates/always/tools/work/role_data.py",
            "templates/always/tools/work/session-audit.py", "templates/always/tools/work/tokens-since.py",
            "templates/opencode-global/plugins/pacer/pacer.py", "templates/team/tools/work/coord-beat.py"]
