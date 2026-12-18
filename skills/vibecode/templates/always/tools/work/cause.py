@@ -291,6 +291,35 @@ def untested(files: list[str], report: str) -> str:
     return ""
 
 
+# an unfinished report (`placeholder`): a lane writes `SUITES_PENDING` or `GATE_LINE_PLACEHOLDER` while its runs go on
+PLACEHOLDER_TOKEN = re.compile(r"\b(?:[A-Z][A-Z0-9_]*_PENDING|(?:[A-Z][A-Z0-9_]*_)?PLACEHOLDER)\b")
+SUITES_HEAD = re.compile(r"^##\s+Suites\b[^\n]*$", re.M | re.I)
+NEXT_SECTION = re.compile(r"^(?:#{1,2}\s|[\s>*`_-]*READY FOR REVIEW\b)", re.M)
+RULE_LINE = re.compile(r"^\s*(?:-{3,}|\*{3,}|_{3,})\s*$")
+GATE_LINE = re.compile(r"^[\s>*_-]*Gate(?![a-z])[^\n]*$", re.M | re.I)  # GATE_LINE_PLACEHOLDER too
+
+
+def placeholder(report: str) -> str:
+    """Why `report` still holds an unfinished placeholder, or "" (`ready_check.py`'s `placeholder`, `ready.lines`): a
+    `## Suites` body with `*_PENDING`, `PLACEHOLDER` or no digit (empty, `TBD`), or a `Gate` line holding `*_PENDING`
+    or `PLACEHOLDER`. A comment (`<!-- -->`) is no body; the word in prose is no token."""
+    text = re.sub(r"<!--.*?-->", "", report or "", flags=re.S)
+    for m in SUITES_HEAD.finditer(text):
+        rest = text[m.end():]
+        end = NEXT_SECTION.search(rest)
+        body = rest[:end.start()] if end else rest
+        if tok := PLACEHOLDER_TOKEN.search(body):
+            return tok[0]
+        if not any(line.strip() and not RULE_LINE.match(line) for line in body.splitlines()):
+            return "empty ## Suites"
+        if not re.search(r"\d", body):
+            return "no test count in ## Suites"
+    for m in GATE_LINE.finditer(text):
+        if tok := PLACEHOLDER_TOKEN.search(m[0]):
+            return tok[0]
+    return ""
+
+
 if __name__ == "__main__":  # self-check: python3 -I tools/work/cause.py
     assert refs_of('`docs/specs/x.md` and `x-1`, Owner 2026-11-24: "do it"') == [
         "`docs/specs/x.md`", "`x-1`", 'Owner 2026-11-24: "do it"']

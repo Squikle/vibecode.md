@@ -9,6 +9,13 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### New
 
+- **An unfinished report reaches no reviewer** (kit-port-owed7): `cause.placeholder` names a `## Suites` body holding
+  `*_PENDING`, `PLACEHOLDER`, nothing or no count, or a `Gate` line holding a token; `ready-check` fails its new
+  `placeholder` row and the READY watch (`ready.py`) fires `ready-shape-<id>` naming it instead of `ready-<id>`. The
+  watch also takes a review naming the READY head's sha in prose as its review, and refuses (`ready-try-<id>`) a head
+  whose merge with `main` misses the vault (`merge_vault.watch_refusal`, one build a run). `integrate.py`'s vault
+  check is `merge_vault.misses`, the same code ready-check runs. The briefs: no 📌 pins from a reviewer or the
+  integrator; a rescue's `report-N.md` is whole; `From:` never an absolute path.
 - **Folders carry their own rules:** `docs/AGENTS.md`, `docs/workflow/AGENTS.md`, `tools/AGENTS.md` and
   `.opencode/AGENTS.md` load only when a session reads a file there (OpenCode 2.4.1 measured; Claude Code reads a
   nested `AGENTS.md` when no `CLAUDE.md` sits there; Gemini CLI with `context.fileName`). One rule left the root

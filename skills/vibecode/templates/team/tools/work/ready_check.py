@@ -16,6 +16,8 @@ Each check is the one its gate or merge runs, never a copy:
                        (integrate.py's NO HANDOVER ROW)
   try, try-lines       `cause.report_try`; a `Try on the board:` label mid-line, which no Try reader reads
   integrate-try        `cause.try_refusal`: integrate.py's RELATIVE TRY
+  placeholder          `cause.placeholder`: a `## Suites` body with a `*_PENDING` token, `PLACEHOLDER` or no digit, or a
+                       `Gate` line with one: the report is unfinished, so no reviewer is spawned on it
   cause                `cause.spec_at`/`report_cause`: integrate.py's NO CAUSE
   decisions            `merge_text.hand_numbered`: a numbered DECISIONS row the head adds over its fork from main
                        (`git merge-base main <head>`, whatever `--base` says), not a `DNEW-<id>` row
@@ -45,7 +47,7 @@ other refusals that read the merged tree, a `--covers` id's row, and git's own m
 Not ported from the source project, each a copy of a refusal this kit's integrate.py and gate don't make: `rule-9-text`
 (a report naming the helper machine: no merge-log RULE 9), `integrate-try`'s NO TRY SPEC (`cause.branch_try_refusal`:
 no Try spec file) and `try-verdict` (no `try_smoke.py`), `specs.json` (no `ci_plan` spec table), `version` (no
-version file only integrate.py writes). `placeholder` (`cause.placeholder`) waits for its port.
+version file only integrate.py writes).
 """
 from __future__ import annotations
 
@@ -177,6 +179,9 @@ def report_rows(batch: str, head: str, main: Path) -> tuple[list[tuple[str, str,
         return [("report", f"FAIL no {main / '.work' / batch}/report*.md", "write the report")], None
     report = cause.read(found[0])
     out = [(name, f"FAIL {why}" if why else "PASS", fix) for name, why, fix in report_checks(batch, report, main)]
+    why = cause.placeholder(report)
+    out.append(("placeholder", f"FAIL report holds {why}" if why else "PASS",
+                "finish the report; the READY line is written last"))
     ok = cause.spec_at(batch, head, git) or cause.report_cause(batch, main)
     out.append(("cause", "PASS" if ok else "FAIL no spec, no From: ref, no brief",
                 "integrate.py's NO CAUSE: a From: line naming a ref"))
