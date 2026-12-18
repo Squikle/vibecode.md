@@ -2,14 +2,16 @@
 
 Usage: vibecode [--env opencode|claude|pi]   (the shims in bin/ run this file; Python 3.10 or later)
 - Asks the env (default: `.work/seat.json`'s, else the first installed: a CLI whose `--version` does not run is
-  missing and is offered with its install line), deploys or upgrades the kit for it, launches its chat.
+  missing and is offered with its install line), deploys or upgrades the kit for it, opens its chat idle: no
+  prompt goes in its command line, so nothing is spent before the owner picks the model and types the printed line.
 - A folder with no kit (no `tools/work/`): `deploy.py --install <folder>`, then the env's chat with `/vibecode` (the
   setup interview); when that chat ends with the kit deployed, the coordinator's chat opens.
-- A deployed folder: `deploy.py upgrade <folder> --apply` (files you edited are kept), then the coordinator's chat.
+- A deployed folder: `deploy.py upgrade <folder> --apply` (files you edited are kept), then the coordinator's chat:
+  the seat's last one resumes (claude `--resume <session>`, OpenCode `--continue`, pi `-c`); `--new` starts one.
 - Another env than the seat's: `switch` below.
 Usage: vibecode switch <env>   - writes `.work/seat-handover.md` (the checkpoint's state, running lanes, open pins, the
   ledger's last 20 lines), moves the seat in `.work/seat.json` (the old env stays `lane_host` while lanes it started
-  run), launches the new env's coordinator with a first prompt that reads the handover. Lanes never move.
+  run), opens the new env's coordinator idle and prints the line that reads the handover. Lanes never move.
 Usage: vibecode status         - the seat and the lanes each env hosts.
 """
 import sys
@@ -17,13 +19,15 @@ if sys.version_info < (3, 10):
     print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
     sys.exit(2)
 
-import argparse, datetime, json, os, pathlib, re, shutil, subprocess, uuid
+import argparse, datetime, importlib.util, json, os, pathlib, re, shutil, subprocess, uuid
 
 ENVS = ("opencode", "claude", "pi")
 INSTALL = {"opencode": "https://opencode.ai/docs/",  # kit README's Install block
            "claude": "https://code.claude.com/docs/en/setup",
-           "pi": "npm install -g @mariozechner/pi-coding-agent (https://github.com/badlogic/pi-mono)"}
-DEPLOY = pathlib.Path(__file__).resolve().parent / "deploy.py"
+           "pi": "npm install -g @earendil-works/pi-coding-agent (https://github.com/earendil-works/pi)"}
+HERE = pathlib.Path(__file__).resolve().parent
+DEPLOY = HERE / "deploy.py"
+MODEL = {"opencode": "/models", "claude": "/model", "pi": "/model"}  # each chat's model picker
 SEAT, HANDOVER = pathlib.Path(".work/seat.json"), pathlib.Path(".work/seat-handover.md")
 NOW, LEDGER = pathlib.Path(".work/coordinator-now.md"), pathlib.Path(".work/coordinator.md")
 LEDGER_TAIL = 20  # design.md "Switch while running"
@@ -36,10 +40,27 @@ SHOW = 8  # missing files named per env; the rest counted
 PIN = re.compile(r"^📌 \[([a-z0-9._-]{1,40})\] (.*)$")
 
 
+def module(path: pathlib.Path):
+    """A module beside this file or of the kit's tools, by its path (isolated mode, `-I`, puts no folder on sys.path)."""
+    spec = importlib.util.spec_from_file_location(path.stem, path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 def run(cmd: list, cwd=None, capture=True) -> subprocess.CompletedProcess:
     """The one seam to the outside: every CLI check, deploy and launch goes through it (tests replace it). The exe is
-    looked up first: npm's shims carry a file extension that a bare name does not start everywhere."""
-    cmd = [shutil.which(cmd[0]) or cmd[0], *cmd[1:]]
+    looked up first: npm's shims carry a file extension that a bare name does not start everywhere. OpenCode's through
+    oc_cli.which(), as every kit tool: one of another major line than the running server is refused (exit 2)."""
+    exe = shutil.which(cmd[0])
+    if cmd[0] == "opencode":
+        oc_cli = module(HERE.parent / "templates/always/tools/work/oc_cli.py")
+        try:
+            exe = oc_cli.which()
+        except SystemExit as e:
+            print(e, file=sys.stderr)
+            return subprocess.CompletedProcess(cmd, 2, "", str(e))
+    cmd = [exe or cmd[0], *cmd[1:]]
     if not capture:
         return subprocess.run(cmd, cwd=cwd)
     return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace")
@@ -130,25 +151,43 @@ def hop(folder: pathlib.Path) -> str:
     return "/coordinator" if (folder / "docs/workflow/lane-brief.md").is_file() else "/product"
 
 
+def claude_chat(folder: pathlib.Path, session: str) -> bool:
+    """Claude Code keeps the chat `session` of `folder` (measured: `~/.claude/projects/<the path, each character but
+    a letter or a digit as ->/<session>.jsonl`; CLAUDE_CONFIG_DIR moves `~/.claude`)."""
+    home = pathlib.Path(os.environ.get("CLAUDE_CONFIG_DIR") or pathlib.Path.home() / ".claude")
+    name = re.sub(r"[^A-Za-z0-9]", "-", str(folder))
+    return bool(session) and (home / "projects" / name / f"{session}.jsonl").is_file()
+
+
+def resume_cmd(env: str, folder: pathlib.Path, session: str) -> tuple:
+    """(argv, line) back into the seat's last chat. Measured flags: claude 2.1.317 `--resume <id>`, OpenCode 2.4.1
+    `--continue`; pi `-c` from pi 0.73.1's README (not run here)."""
+    if env == "claude":
+        return [env, "--resume", session], f"claude: resuming {session}"
+    if env == "pi":
+        return [env, "-c"], "pi: continuing the last session (-c)"
+    return [env, str(folder), "--continue"], "OpenCode: continuing the last session (--continue)"
+
+
 def launch_cmd(env: str, folder: pathlib.Path, command: str, prompt: str = "", session: str = "") -> tuple:
-    """(argv, the line to print first) for `env`'s chat in `folder` starting at `command` (`/vibecode` or a role's)
-    with an optional first prompt. Measured: claude 2.1.317 `--agent`, `--session-id <uuid>`, a positional prompt;
-    OpenCode 2.4.1 has no agent start flag (`--prompt` unmeasured); pi 0.73.1 `pi [messages...]`, `.pi/prompts/`."""
+    """(argv, the line to print first) for `env`'s chat in `folder`, idle: the argv carries no prompt, so nothing is
+    spent before the owner picks the model and types `command` (`/vibecode` or a role's) and `prompt` himself.
+    Measured: claude 2.1.317 `--agent`, `--session-id <uuid>`; OpenCode 2.4.1 has no agent start flag; pi has no
+    agent files (its roles are `.pi/prompts/<command>.md`)."""
     agent, text = command.lstrip("/"), " ".join(x for x in (command, prompt) if x)
+    pick = f"pick the model ({MODEL[env]}), then type: {text}"
     if env == "claude":
         role = ["--agent", agent] if (folder / ".claude/agents" / f"{agent}.md").is_file() else []
         sid = ["--session-id", session] if session else []
-        return ["claude", *role, *sid, text], f"claude: starting as {agent or 'default'}"
+        return [env, *role, *sid], f"claude: idle as {agent if role else 'default'}; {pick}"
     if env == "pi":
-        if (folder / ".pi/prompts" / f"{agent}.md").is_file():
-            return ["pi", text], f"pi: starting with {command}"
-        return ["pi"], f"pi: no .pi/prompts/{agent}.md here; type: {text}"
-    tab = f"press Tab to the `{agent}` agent, then " if agent != "vibecode" else ""
-    return ["opencode", str(folder)], f"OpenCode: {tab}type: {text}"
+        return [env], f"pi: idle; {pick}"
+    tab = f"press Tab to the `{agent}` agent, " if agent != "vibecode" else ""
+    return [env, str(folder)], f"OpenCode: idle; {tab}{pick}"
 
 
-def launch(env: str, folder: pathlib.Path, command: str, prompt: str = "", session: str = "") -> int:
-    argv, line = launch_cmd(env, folder, command, prompt, session)
+def launch(env: str, folder: pathlib.Path, command: str, prompt: str = "", session: str = "", back=False) -> int:
+    argv, line = resume_cmd(env, folder, session) if back else launch_cmd(env, folder, command, prompt, session)
     print(line)
     return run(argv, cwd=str(folder), capture=False).returncode
 
@@ -262,8 +301,9 @@ def switch(folder: pathlib.Path, env: str) -> int:
     seat = read_seat(folder)
     if miss := lacks(folder)[env]:
         print("WARN " + gap_line(env, miss) + f" (the deploy for {env} did not write them)")
-    print(f"seat: {old['env']} to {env}" + (f"; {seat['lane_host']} keeps hosting its lanes: leave it open"
-                                           if seat["lane_host"] else "") + f"; handover: {HANDOVER.as_posix()}")
+    print(f"seat: {old['env']} to {env}" + (f"; {seat['lane_host']} keeps hosting its lanes, which run without its"
+                                           " chat: close it when you like" if seat["lane_host"] else "")
+          + f"; handover: {HANDOVER.as_posix()}")
     return launch(env, folder, hop(folder), first_prompt(), seat["session"])
 
 
@@ -287,7 +327,7 @@ def status(folder: pathlib.Path) -> int:
     return 0
 
 
-def start(folder: pathlib.Path, env_flag: str | None, ask=input) -> int:
+def start(folder: pathlib.Path, env_flag: str | None, ask=input, new: bool = False) -> int:
     have = {e: version_of(e) for e in ENVS}
     if not any(have.values()):
         print("no env runs here; get one:\n" + "\n".join(f"  {e}: {INSTALL[e]}" for e in ENVS), file=sys.stderr)
@@ -314,9 +354,11 @@ def start(folder: pathlib.Path, env_flag: str | None, ask=input) -> int:
     seat = read_seat(folder)
     if not fresh and env != seat["env"]:  # a running project: its coordinator moves, with the handover
         return switch(folder, env)
-    if env != seat["env"] or not (folder / SEAT).is_file():
+    had = (folder / SEAT).is_file() and not new
+    back = had and (claude_chat(folder, seat["session"]) if env == "claude" else not fresh)
+    if not back and (env != seat["env"] or not had or env == "claude"):  # a fresh claude chat takes a new id
         move_seat(folder, env, stamp())
-    return launch(env, folder, hop(folder), "", read_seat(folder)["session"])
+    return launch(env, folder, hop(folder), "", read_seat(folder)["session"], back)
 
 
 def upgrade(folder: pathlib.Path, env: str) -> None:
@@ -327,6 +369,7 @@ def upgrade(folder: pathlib.Path, env: str) -> None:
 def main(argv: list) -> int:
     p = argparse.ArgumentParser(prog="vibecode", description=__doc__.split("\n")[0])
     p.add_argument("--env", choices=ENVS, help="skip the question")
+    p.add_argument("--new", action="store_true", help="a new coordinator chat, not the seat's last one")
     sub = p.add_subparsers(dest="verb")
     sw = sub.add_parser("switch", help="move the coordinator's seat to another env")
     sw.add_argument("env", choices=ENVS)
@@ -345,7 +388,7 @@ def main(argv: list) -> int:
         return switch(folder, a.env)
     if a.verb == "status":
         return status(folder)
-    return start(folder, a.env)
+    return start(folder, a.env, new=a.new)
 
 
 if __name__ == "__main__":

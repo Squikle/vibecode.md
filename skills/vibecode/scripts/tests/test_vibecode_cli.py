@@ -19,6 +19,11 @@ spec.loader.exec_module(cli)
 SINCE = "2026-12-17T18:00:00+00:00"
 
 
+def typed(argv, folder):
+    """What of `argv` an owner would type: a command or a sentence. A chat must open idle, so it holds none."""
+    return [x for x in argv[1:] if x != str(folder) and (x.startswith("/") or " " in x)]
+
+
 class Fake:
     """`run` for the tests: `--version` from `versions`, `git worktree list` from `lanes`, deploy.py and launches
     recorded; `on_launch` may change the folder as a setup chat would."""
@@ -111,7 +116,7 @@ class Pick(Base):
                 with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
                     got = cli.ask_env(have, "claude", ask=lambda _: answer)
                 self.assertEqual(got, want)
-                self.assertIn("missing: npm install -g @mariozechner/pi-coding-agent", out.getvalue())
+                self.assertIn("missing: npm install -g @earendil-works/pi-coding-agent", out.getvalue())
 
     def test_version_of_runs_it(self):
         fake = Fake(self.folder, versions=("claude",))
@@ -142,20 +147,43 @@ class Lines(Base):
         f = self.folder
         write(f, ".claude/agents/coordinator.md")
         write(f, ".pi/prompts/coordinator.md")
-        cases = (("claude", "/coordinator", "", "sid", ["claude", "--agent", "coordinator", "--session-id", "sid",
-                                                        "/coordinator"], "as coordinator"),
-                 ("claude", "/vibecode", "", "", ["claude", "/vibecode"], "as vibecode"),
-                 ("claude", "/coordinator", "Then read it.", "", ["claude", "--agent", "coordinator",
-                                                                  "/coordinator Then read it."], ""),
-                 ("opencode", "/coordinator", "", "", ["opencode", str(f)], "press Tab to the `coordinator` agent"),
-                 ("opencode", "/vibecode", "", "", ["opencode", str(f)], "OpenCode: type: /vibecode"),
-                 ("pi", "/coordinator", "Then read it.", "", ["pi", "/coordinator Then read it."], "starting"),
-                 ("pi", "/product", "", "", ["pi"], "no .pi/prompts/product.md here; type: /product"))
+        cases = (("claude", "/coordinator", "", "sid", ["claude", "--agent", "coordinator", "--session-id", "sid"],
+                  "idle as coordinator; pick the model (/model), then type: /coordinator"),
+                 ("claude", "/vibecode", "", "", ["claude"], "idle as default"),
+                 ("claude", "/coordinator", "Then read it.", "", ["claude", "--agent", "coordinator"],
+                  "type: /coordinator Then read it."),
+                 ("opencode", "/coordinator", "", "", ["opencode", str(f)],
+                  "press Tab to the `coordinator` agent, pick the model (/models)"),
+                 ("opencode", "/vibecode", "", "", ["opencode", str(f)],
+                  "OpenCode: idle; pick the model (/models), then type: /vibecode"),
+                 ("pi", "/coordinator", "Then read it.", "", ["pi"],
+                  "pi: idle; pick the model (/model), then type: /coordinator Then read it."))
         for env, command, prompt, sid, argv, line in cases:
             with self.subTest(env=env, command=command):
                 got, said = cli.launch_cmd(env, f, command, prompt, sid)
                 self.assertEqual(got, argv)
                 self.assertIn(line, said)
+
+    def test_no_chat_opens_with_a_prompt(self):
+        """The owner picks the model before anything is sent (2026-12-17): no argv the CLI builds holds a prompt."""
+        f = self.folder
+        deploy_kit(f, ("opencode", "claude", "pi"))
+        for env in cli.ENVS:
+            for command in ("/vibecode", "/coordinator", "/product"):
+                for prompt in ("", cli.first_prompt()):
+                    with self.subTest(env=env, command=command, prompt=bool(prompt)):
+                        argv, said = cli.launch_cmd(env, f, command, prompt, "sid")
+                        self.assertEqual(typed(argv, f), [])
+                        self.assertIn(f"then type: {command}", said)
+            with self.subTest(env=env, resume=True):
+                self.assertEqual(typed(cli.resume_cmd(env, f, "sid")[0], f), [])
+
+    def test_resume_cmd(self):
+        f = self.folder
+        for env, argv in (("claude", ["claude", "--resume", "sid"]), ("pi", ["pi", "-c"]),
+                          ("opencode", ["opencode", str(f), "--continue"])):
+            with self.subTest(env=env):
+                self.assertEqual(cli.resume_cmd(env, f, "sid")[0], argv)
 
     def test_hop(self):
         self.assertEqual(cli.hop(self.folder), "/product")
@@ -166,16 +194,18 @@ class Lines(Base):
 class Start(Base):
     def test_fresh_folder_installs_runs_setup_then_the_coordinator(self):
         def setup_chat(cmd):
-            if cmd[-1] == "/vibecode":
+            if len(fake.launches) == 1:
                 deploy_kit(self.folder, ("claude",))
         fake = Fake(self.folder, on_launch=setup_chat)
         rc, out = self.go(fake, cli.start, self.folder, "claude")
         self.assertEqual(rc, 0, out)
         self.assertEqual(fake.deploys, [["--install", str(self.folder), "--env", "claude"]])
-        self.assertEqual([c[-1] for c in fake.launches], ["/vibecode", "/coordinator"])
         seat = self.seat()
+        self.assertEqual(fake.launches, [["claude"], ["claude", "--agent", "coordinator", "--session-id",
+                                                      seat["session"]]])
         self.assertEqual((seat["env"], seat["lane_host"]), ("claude", ""))
-        self.assertIn(seat["session"], fake.launches[-1])
+        self.assertIn("then type: /vibecode", out)
+        self.assertIn("then type: /coordinator", out)
         self.assertFalse((self.folder / cli.HANDOVER).exists())
 
     def test_setup_left_unfinished_opens_no_coordinator(self):
@@ -198,6 +228,27 @@ class Start(Base):
         self.assertEqual(fake.launches, [["opencode", str(self.folder)]])
         self.assertEqual(self.seat()["env"], "opencode")
         self.assertFalse((self.folder / cli.HANDOVER).exists())
+
+    def test_deployed_folder_resumes_the_seats_chat(self):
+        f = self.folder
+        deploy_kit(f, ("opencode", "claude"))
+        home = f / "claude-home"
+        chat = home / "projects" / cli.re.sub(r"[^A-Za-z0-9]", "-", str(f)) / "s1.jsonl"
+        for env, kept, new, want in (("claude", True, False, ["claude", "--resume", "s1"]),
+                                     ("claude", False, False, None), ("claude", True, True, None),
+                                     ("opencode", True, False, ["opencode", str(f), "--continue"]),
+                                     ("opencode", True, True, ["opencode", str(f)])):
+            with self.subTest(env=env, kept=kept, new=new):
+                write(f, cli.SEAT, json.dumps({"env": env, "session": "s1", "since": SINCE}))
+                chat.unlink(missing_ok=True)
+                if kept:
+                    write(chat.parent, chat.name)
+                fake = Fake(f)
+                with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(home)}):
+                    rc, out = self.go(fake, cli.start, f, env, input, new)
+                fresh = ["claude", "--agent", "coordinator", "--session-id", self.seat()["session"]]
+                self.assertEqual((rc, fake.launches), (0, [want or fresh]), out)
+                self.assertEqual(self.seat()["session"] == "s1", kept and not new)
 
     def test_deployed_folder_another_env_is_a_switch(self):
         deploy_kit(self.folder, ("opencode", "claude"))
@@ -240,8 +291,9 @@ class Switch(Base):
         pins = text.split("## Open pins")[1].split("\n## ")[0]
         self.assertEqual(pins.strip(), "📌 [ask] waits on you: pick")  # the gate pin closed with `done`
         argv = fake.launches[-1]
-        self.assertEqual(argv[:5], ["claude", "--agent", "coordinator", "--session-id", seat["session"]])
-        self.assertIn(cli.HANDOVER.as_posix(), argv[-1])
+        self.assertEqual(argv, ["claude", "--agent", "coordinator", "--session-id", seat["session"]])
+        self.assertIn(f"then type: /coordinator Then read `{cli.HANDOVER.as_posix()}`", out)
+        self.assertIn("opencode keeps hosting its lanes, which run without its chat", out)
 
     def test_switch_with_no_lanes_leaves_no_lane_host(self):
         deploy_kit(self.folder, ("opencode", "claude"))
