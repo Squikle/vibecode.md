@@ -5,6 +5,7 @@ import datetime
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -17,9 +18,44 @@ import kit_tree
 WORK = kit_tree.WORK
 sys.path.insert(0, str(WORK))
 import flow  # noqa: E402
+import role_gate  # noqa: E402
 import sid  # noqa: E402
 
 ENV = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
+
+
+class CoordFacts:
+    """The spawn gate's facts for the coordinator `top` after its brief's read: no database for budgets (a `skip`)."""
+    def parent(self, sid):  # the database knows the stock follow-up's child: resume-id passes it
+        return {"top": (True, None), "ses_lane0000001": (True, "top")}.get(sid, (False, None))
+
+    def context(self, sid):  # no last turn's context read: ctx-cap passes
+        return None
+
+    def role(self, sid):
+        return {"top": "coordinator", "ses_lane0000001": "builder"}.get(sid)
+
+    def spend(self):
+        raise role_gate.NoData("no database")
+
+    def may(self, *a):
+        return 0, ""
+
+    def spent(self, sid, days):
+        return 0.0
+
+    def now_size(self):
+        return "now.md", 0
+
+    def brief_read(self, sid):
+        return [0, 5]
+
+
+def gate_says(agent, text, session=None):
+    """The decision `roles.py gate` gives the coordinator's call with this prompt (`refuse (<rule>)`, `pass`, `skip`)."""
+    reg = json.loads((WORK / "roles.json").read_text(encoding="utf-8"))
+    c = {"agent": agent, "session": session, "caller": "top", "prompt": text, "model": None}
+    return role_gate.gate(reg, c, CoordFacts())[2]
 
 
 def sh(repo, *args):
@@ -67,6 +103,25 @@ class Flow(Repo):
                 self.assertNotIn("<fill:", text)
                 self.assertIn("**Focus:** the empty list", text)
                 self.assertNotIn("{", text)
+                agent = {"lane": "builder", "resume": "builder", "review": "reviewer", "integrate": "integrator"}[kind]
+                self.assertFalse(gate_says(agent, text).startswith("refuse"), (kind, gate_says(agent, text)))
+                bare = "\n".join(ln for ln in text.splitlines() if not ln.startswith("fresh:"))
+                self.assertEqual(gate_says(agent, bare), "refuse (spawn-line)", kind)
+
+    def test_the_stock_follow_ups_pass_the_gate_and_fail_without_their_reuse_line(self):
+        """A new coordinator's adopt message (coordinator-more.md) and the usage-limit resume (coordinator-ops.md), each
+        sent to a live child by its session id, pass the gate; without their `reuse:` line, `spawn-line` refuses."""
+        docs = WORK.parents[1] / "docs" / "workflow"
+        for doc, start in (("coordinator-more.md", "- **Adopt the children:**"),
+                           ("coordinator-ops.md", "- **The plan's usage limit")):
+            with self.subTest(doc):
+                line = next(ln for ln in (docs / doc).read_text(encoding="utf-8").splitlines() if ln.startswith(start))
+                said = [m[1] for m in re.finditer(r"[\"`]((?:reuse: )?[a-z][^\"`]*)[\"`]", line) if " " in m[1]]
+                text = "\n".join(said)
+                self.assertTrue(any(s.startswith("reuse: ") for s in said), line)
+                self.assertFalse(gate_says("builder", text, "ses_lane0000001").startswith("refuse"), text)
+                bare = "\n".join(s for s in said if not s.startswith("reuse: "))
+                self.assertEqual(gate_says("builder", bare, "ses_lane0000001"), "refuse (spawn-line)", bare)
 
     def test_a_review_round_points_at_the_last_and_writes_the_next(self):
         (self.work / "ui-fix" / "review.md").write_text("CHANGES NEEDED\n", encoding="utf-8")
@@ -199,6 +254,7 @@ class Flow(Repo):
                 self.assertTrue(got[0].startswith("broadcast: 1 lane") and got[1].startswith(f"--- ses_lane0000001 {title}"))
                 self.assertTrue("gate runs need --queue now" in text and f"branch `{branch}`" in text and f"ACK {branch}" in text)
                 self.assertEqual(got[1].endswith(", maybe done)"), not busy and not live)
+                self.assertFalse(gate_says("builder", got[2], "ses_lane0000001").startswith("refuse"), got[2])
                 if branch == "ui-fix":
                     self.assertIn(f"gate {'live' if live else 'not live'}", text)
         sh(self.main, "merge", "-q", "--no-ff", "-m", "Merge ui-fix", "ui-fix")

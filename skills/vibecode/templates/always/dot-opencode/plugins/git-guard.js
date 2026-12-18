@@ -1,9 +1,10 @@
-// git-guard: a role whose roles.json `agent.git_argv` names rule sets (the coordinator: discard, delete; the reviewer:
-// discard, hooks, history) has every `shell` (or `bash`) call read by `tools/work/git_argv.mjs` before it runs. The
-// glob denies in its agent file stay the first line; this reads git's own words, which a glob cannot (`git.exe`,
-// `git -c k=v`, `-nm`, `--no-verif`, `checkout <path>`). A session whose id is in `<main tree>/.work/watch/coordinator-id`
-// is the coordinator whatever agent it runs as (as `tools/work/core_keep.py` reads it). In process, no file read unless a call
-// names git. A crash while reading a call that names git refuses it with the error: the check fails closed.
+// git-guard: a role whose roles.json `agent.git_argv` names rule sets (the coordinator: discard, delete, and `push`
+// from the kit's code, `git_argv.mjs` kitSets; the reviewer: discard, hooks, history) has every `shell` (or `bash`)
+// call read by `tools/work/git_argv.mjs` before it runs. The glob denies in its agent file stay the first line; this
+// reads git's own words, which a glob cannot (`git.exe`, `git -c k=v`, `-nm`, `--no-verif`, `checkout <path>`). A
+// session whose id is in `<main tree>/.work/watch/coordinator-id` is the coordinator whatever agent it runs as (as
+// `tools/work/core_keep.py` reads it). In process, no file read unless a call names git. A crash while reading a call
+// that names git refuses it with the error: the check fails closed.
 // A role with `agent.delete_guard` (the builders; product, architect, plan-review) also has each delete read: only
 // paths under `.work/` or the temp folder (`deleteRefusal`; kit-trial-final split-2-b, existing-1-c).
 // A role with `agent.main_commit` (paths; `x/` is a folder) has each `git commit` it types on `main` read: only those
@@ -14,23 +15,26 @@ import { execFileSync } from "node:child_process"
 import { readFileSync } from "node:fs"
 import { dirname, isAbsolute, join, posix, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import { commits, deleteRefusal, hooksOff, refusal } from "../../tools/work/git_argv.mjs"
+import { commits, deleteRefusal, hooksOff, kitSets, refusal } from "../../tools/work/git_argv.mjs"
 import { install, PERMIT } from "../../tools/work/main_hook.mjs"
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url))
 
 const agentName = (a) => (typeof a === "string" ? a : String(a?.id ?? a?.name ?? ""))
 
-function guarded() {  // {agent: {sets, deletes, main, ffOnly}} from roles.json; unreadable: {} and a stderr line
+function guarded() {  // {agent: {sets, pushAllow, deletes, main, ffOnly}} from roles.json and the kit; unreadable: the kit's alone, a stderr line
   try {
     const reg = JSON.parse(readFileSync(join(ROOT, "tools", "work", "roles.json"), "utf8"))
-    return Object.fromEntries(Object.entries(reg.roles ?? {})
-      .filter(([, r]) => r.agent?.git_argv || r.agent?.delete_guard || r.agent?.main_commit)
-      .map(([name, r]) => [name, { sets: r.agent.git_argv ?? [], deletes: !!r.agent.delete_guard,
-        main: r.agent.main_commit ?? null, ffOnly: !!r.agent.main_merge_ff_only }]))
+    const out = kitSets(reg)
+    for (const [name, r] of Object.entries(reg.roles ?? {})) {
+      if (!r.agent?.delete_guard && !r.agent?.main_commit) continue
+      out[name] = { sets: [], pushAllow: [], ...out[name], deletes: !!r.agent.delete_guard,
+        main: r.agent.main_commit ?? null, ffOnly: !!r.agent.main_merge_ff_only }
+    }
+    return out
   } catch (x) {
-    console.error(`[git-guard] roles.json not read, no role guarded: ${x?.message ?? x}`)
-    return {}
+    console.error(`[git-guard] roles.json not read, only the kit's sets guard: ${x?.message ?? x}`)
+    return kitSets({})
   }
 }
 
@@ -151,6 +155,8 @@ function coordinatorId() {  // a worktree's `.git` file names its gitdir, whose 
   }
 }
 
+const SPLIT_SELF = /roles\.json|roles\.py|gate_coord\.py/i  // the allow-list, the spawn gate's entry points
+
 export default {
   id: "git-guard",
   async setup(ctx) {
@@ -176,6 +182,10 @@ export default {
         }
         if (gone) throw new Error(gone)
       }
+      // a TAB or a `\`-newline splits words where the agent file's space globs (coord_denies.py) see none
+      if (/\t|\\\r?\n/.test(command) && SPLIT_SELF.test(command) && (agentName(e.agent) === "coordinator"
+          || (e.sessionID && e.sessionID === coordinatorId())))
+        throw new Error("git-guard: a TAB or a `\\`-newline beside the coordinator's own policy files: use spaces")
       // main_hook.mjs's permit, and git config moved by the environment (a `core.hooksPath` that skips the hooks:
       // round 8 review, `GIT_CONFIG_GLOBAL` or a moved `HOME`), with or without a git call in the same line
       const bound = g || (roles.coordinator && e.sessionID && e.sessionID === coordinatorId())
@@ -201,7 +211,9 @@ export default {
       if (!g?.sets.length) return
       let why
       try {
-        why = refusal(command, g.sets)
+        const here = e.input?.workdir  // a shell run in another folder is outside this project's repository
+        const moved = Boolean(here) && resolve(ROOT, here) !== resolve(ROOT)
+        why = refusal(command, g.sets, { pushAllow: g.pushAllow, moved })
       } catch (x) {
         why = `git-guard: this call names git and could not be read (${x?.message ?? x}): split it into plain commands`
       }

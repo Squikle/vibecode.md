@@ -291,6 +291,11 @@ const RULES = {
       return "`--no-verify` (or a prefix of it) skips the pre-commit hook"
     return ""
   },
+  push(sub, s, args, opts) {  // the coordinator's: nothing outward but a push its `outward_allow` names (kitSets), and
+    // only in the project's own repository: no `-C`, `--git-dir`, `--work-tree`, `cd` or other `workdir` (`moved`)
+    if (sub !== "push" || (!opts?.moved && (opts?.pushAllow ?? []).some((p) => p.every((w, k) => args[k] === w)))) return ""
+    return "`push` publishes: the owner runs it; on their ask print the exact command (`roles.json` `outward_allow`: this project's own sends)"
+  },
   history(sub, s) {
     if (["push", "rebase", "reset", "filter-branch", "replace", "update-ref"].includes(sub)) return `\`${sub}\` rewrites or publishes history`
     if (sub === "commit" && has(s, "--amend", 4)) return "`commit --amend` rewrites a commit"
@@ -307,10 +312,28 @@ function configWrites(s) {  // `git config` that changes a value: an alias or a 
     "--remove-section"].some((n) => has(s, n, 4)) || s.pos.length > 1
 }
 
-function check(argv, sets) {  // why this one call is refused, or ""
+// the sets a role gets from the kit's code whatever its `roles.json` says: an upgrade keeps a project's registry
+// (as `coord_denies.py`'s denies); `push` lets a `git push <words>` of the role's `outward_allow` run
+const KIT_SETS = { coordinator: ["push"] }
+
+export function kitSets(reg) {
+  // {role: {sets, pushAllow}}: each role's `agent.git_argv` and the kit's sets; `pushAllow`: the args a push may start with
+  const roles = reg?.roles ?? {}
+  const out = {}
+  for (const name of new Set([...Object.keys(roles).filter((n) => roles[n]?.agent?.git_argv), ...Object.keys(KIT_SETS)])) {
+    const agent = roles[name]?.agent ?? {}
+    const pushAllow = (agent.outward_allow ?? []).map((a) => String(a).trim().split(/\s+/))
+      .filter((w) => w[0] === "git" && w[1] === "push").map((w) => w.slice(2))
+    out[name] = { sets: [...new Set([...(agent.git_argv ?? []), ...(KIT_SETS[name] ?? [])])], pushAllow }
+  }
+  return out
+}
+
+function check(argv, sets, opts) {  // why this one call is refused, or ""
   if (argv.why) return argv.why
   const raw = argv.map((w) => flat(w.v))
   let i = 0
+  let moved = Boolean(opts?.moved)
   for (; i < raw.length && raw[i].startsWith("-"); i++) {
     const [name, ...rest] = raw[i].split("=")
     const value = rest.length ? rest.join("=") : null
@@ -318,6 +341,7 @@ function check(argv, sets) {  // why this one call is refused, or ""
       const key = (value ?? raw[++i] ?? "").split("=")[0].toLowerCase()
       if (!CONFIG_OK.test(key)) return `\`git -c ${key}\`: a config set on the call can run a program or skip a hook`
     } else if (GLOBAL_VALUE.has(name)) {
+      moved ||= ["-C", "--git-dir", "--work-tree"].includes(name)
       if (value === null) i++
     } else if (name === "--exec-path" || name === "--list-cmds") {
       if (value !== null) return `\`git ${name}=\` runs git from another folder`
@@ -335,7 +359,7 @@ function check(argv, sets) {  // why this one call is refused, or ""
   if (sub === "remote" && ["add", "set-url", "rename", "set-branches"].includes(s.pos[0]))
     return `\`git remote ${s.pos[0]}\` writes a remote: one aimed at a lane's copy fast-forwards \`main\` to it`
   for (const set of sets) {
-    const why = RULES[set]?.(sub, s)
+    const why = RULES[set]?.(sub, s, raw.slice(i + 1), { ...opts, moved })
     if (why) return why
   }
   return ""
@@ -505,13 +529,17 @@ export function commits(command) {
 // remote-tracking ref, a `branch -u` on it (fixes-5 review: both moved its upstream) (`update-ref`: the `discard` set)
 const MOVES = new Set(["cherry-pick", "rebase", "revert", "am", "reset", "push", "fetch", "branch"])
 
-export function refusal(command, sets) {
-  // "" when every git call in `command` passes `sets`; else `git-guard: <why>`
+// a call that changes folder or names another repository anywhere (an `env`, a `GIT_DIR`-like variable)
+const ELSEWHERE = /(^|[;&|(\s])(cd|pushd|chdir|set-location|sl|env)(\s|$)|\bGIT_(DIR|WORK_TREE|COMMON_DIR)\b|--(git-dir|work-tree)\b/i
+
+export function refusal(command, sets, opts = {}) {
+  // "" when every git call in `command` passes `sets`; else `git-guard: <why>`; `opts.pushAllow`: see kitSets;
+  // `opts.moved`: the call runs outside the project's repository (git-guard.js: another `workdir`)
   const text = String(command ?? "")
   if (!/git/i.test(text.replace(/[`^\\'"]/g, ""))) return ""
   if (sets.includes("hooks") && hooksOff(text)) return hooksOff(text)
   for (const argv of calls(text)) {
-    const why = check(argv, sets)
+    const why = check(argv, sets, { ...opts, moved: opts.moved || ELSEWHERE.test(text) })
     if (why) return `git-guard: ${why}.`
   }
   return ""
