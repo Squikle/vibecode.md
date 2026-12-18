@@ -4,6 +4,7 @@ audited at most every AUDIT_MIN with the last line repeated between audits, and 
 import contextlib
 import importlib.util
 import io
+import json
 import os
 import shutil
 import tempfile
@@ -89,6 +90,10 @@ class Habits(unittest.TestCase):
         (self.work / "watch").mkdir(exist_ok=True)
         (self.work / hw.STATE).write_text("not json", encoding="utf-8")
         self.assertEqual(len(self.lines(session((hw.WINDOW, 1, 50_000, "x")))), 1)
+        for seen in [5, None, ["WATCH[habits]: x"]]:  # a hand-edited state repeats only a string line
+            with self.subTest(seen=seen):
+                (self.work / hw.STATE).write_text(json.dumps({"ses_boss": {"at": NOW, "line": seen}}), encoding="utf-8")
+                self.assertEqual(self.lines(session(FINE), now=NOW + 60), [])
 
     def test_the_watchdog_run_says_it_and_an_ack_quiets_it(self):
         bad = session((hw.WINDOW, 1, 50_000, "x"))

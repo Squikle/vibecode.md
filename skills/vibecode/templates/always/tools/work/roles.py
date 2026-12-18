@@ -238,13 +238,16 @@ def general_config(root):
     """`opencode.json` in `config_dir(root)` with the built-in `general` agent's skills list off (a session spawned without a role's
     agent runs as it); its other keys kept. A `general.md` would also set an empty
     prompt (`opencode debug agents`), this sets the one rule. `experimental.subagent_depth` at least SUBAGENT_DEPTH, so
-    a child session can still call `helper`."""
+    a child session can still call `helper`. A top-level `subagent_depth` moves in: `@opencode/cli` ignores it, and
+    `opencode-ai` lowers the experimental key to it but keeps a top-level one over it."""
     p = config_dir(root) / "opencode.json"
     cfg = json.loads(p.read_text(encoding="utf-8")) if p.is_file() else {}
     cfg.setdefault("agent", {})["general"] = {"permission": {"skill": {"*": "deny"}}}
-    exp = cfg.setdefault("experimental", {})
-    depth = exp.get("subagent_depth")
-    exp["subagent_depth"] = depth if type(depth) is int and depth > SUBAGENT_DEPTH else SUBAGENT_DEPTH
+    if not isinstance(cfg.get("experimental"), dict):
+        cfg["experimental"] = {}
+    depths = [d for d in (cfg.pop("subagent_depth", None), cfg["experimental"].get("subagent_depth"))
+              if type(d) is int]
+    cfg["experimental"]["subagent_depth"] = max([SUBAGENT_DEPTH, *depths])
     return json.dumps(cfg, indent=2) + "\n"
 
 
