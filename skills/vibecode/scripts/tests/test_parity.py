@@ -27,6 +27,9 @@ PORTED = {
     "tools/work/role_gate.py": ("solo", "team-2"),  # tools/coordinate/role_gate.py
     "tools/work/tests/test_role_gate.py": ("solo", "team-2"),
     "tools/work/role_ctx.py": ("solo", "team-2"),
+    "tools/work/gate_log.py": ("solo", "team-2"),  # role_gate.py's log and --stats
+    "tools/work/gate_coord.py": ("solo", "team-2"),
+    "tools/work/tests/test_gate_coord.py": ("solo", "team-2"),
     "tools/work/spawn_check.py": ("solo", "team-2"),  # tools/coordinate/spawn_check.py
     "tools/work/row_ledger.py": ("solo", "team-2"),  # tools/coordinate/row_ledger.py
     "tools/work/lane-start.py": ("team-2",),  # tools/coordinate/lane-start.py

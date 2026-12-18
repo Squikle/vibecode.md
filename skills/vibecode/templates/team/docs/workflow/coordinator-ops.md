@@ -57,7 +57,7 @@ More details behind `coordinator.md`'s pointers, beside `coordinator-more.md`: r
 ## 7. The report, wrap up, usage limits, the end of a run
 
 - **"Wrap up":** every session commits its WIP, writes next steps in its ledger, starts nothing new; then write `.work/RESUME.md`: per batch its branch, head, state and next step; per machine what runs; "first actions" for the next coordinator.
-- **The plan's usage limit stops every session.** After the reset the owner types `continue`; resume each with: "resume from your progress file and `git status`; check for a half-done edit and a stale lock". First do "Start", and check `core.bare` is `false`.
+- **The plan's usage limit stops every session.** After the reset the owner types `continue`; resume each by its session id with a line `reuse: your ledger and your batch's context` and: "resume from your progress file and `git status`; check for a half-done edit and a stale lock". First do "Start", and check `core.bare` is `false`.
 
 - **The run's report** to the owner: a table of the sessions (role, batch, state), what to try now, the calls you took for them, the next merge. Asked about cost, and before and after a workflow row merges: quote `cost.py --since 3d`'s lines.
 - **Clean stages** (`coordinator-more.md#4`): you order the refactor rows (🔴 first), the product lead drops what is not worth it, the owner sees the list before the first lane.

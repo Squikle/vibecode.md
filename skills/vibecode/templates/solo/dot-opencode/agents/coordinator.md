@@ -24,6 +24,74 @@ permissions:
   - {action: "edit", resource: ".work/*", effect: allow}
   - {action: "edit", resource: "*/.work/*", effect: allow}
   - {action: "edit", resource: "*..*", effect: deny}  # no climbing out of an allowed folder
+  - {action: "shell", resource: "opencode run *", effect: deny}  # spawn with the subagent tool only, a role agent with `model` set: a shell `opencode run` passes no spawn gate and has no role or log (a project's coordinator, 2026-12)
+  - {action: "shell", resource: "opencode run", effect: deny}
+  - {action: "shell", resource: "* opencode run *", effect: deny}
+  - {action: "shell", resource: "* opencode run", effect: deny}
+  - {action: "shell", resource: "opencode * run *", effect: deny}
+  - {action: "shell", resource: "opencode * run", effect: deny}
+  - {action: "shell", resource: "* opencode * run *", effect: deny}
+  - {action: "shell", resource: "* opencode * run", effect: deny}
+  - {action: "shell", resource: "git push *", effect: deny}  # nothing outward without the owner: they run the send; on their ask print the exact command (`roles.json` `outward_allow`: this project's own sends)
+  - {action: "shell", resource: "git push", effect: deny}
+  - {action: "shell", resource: "* git push *", effect: deny}
+  - {action: "shell", resource: "* git push", effect: deny}
+  - {action: "shell", resource: "git -C * push *", effect: deny}
+  - {action: "shell", resource: "git -C * push", effect: deny}
+  - {action: "shell", resource: "* git -C * push *", effect: deny}
+  - {action: "shell", resource: "* git -C * push", effect: deny}
+  - {action: "shell", resource: "glab *", effect: deny}  # of `glab` and `gh` only their reads run (coord_denies.py READS); the owner runs a write
+  - {action: "shell", resource: "glab", effect: deny}
+  - {action: "shell", resource: "gh *", effect: deny}
+  - {action: "shell", resource: "gh", effect: deny}
+  - {action: "shell", resource: "glab mr view *", effect: allow}
+  - {action: "shell", resource: "glab mr view", effect: allow}
+  - {action: "shell", resource: "glab mr show *", effect: allow}
+  - {action: "shell", resource: "glab mr show", effect: allow}
+  - {action: "shell", resource: "glab mr list *", effect: allow}
+  - {action: "shell", resource: "glab mr list", effect: allow}
+  - {action: "shell", resource: "glab mr diff *", effect: allow}
+  - {action: "shell", resource: "glab mr diff", effect: allow}
+  - {action: "shell", resource: "glab issue view *", effect: allow}
+  - {action: "shell", resource: "glab issue view", effect: allow}
+  - {action: "shell", resource: "glab issue show *", effect: allow}
+  - {action: "shell", resource: "glab issue show", effect: allow}
+  - {action: "shell", resource: "glab issue list *", effect: allow}
+  - {action: "shell", resource: "glab issue list", effect: allow}
+  - {action: "shell", resource: "glab ci list *", effect: allow}
+  - {action: "shell", resource: "glab ci list", effect: allow}
+  - {action: "shell", resource: "glab ci status *", effect: allow}
+  - {action: "shell", resource: "glab ci status", effect: allow}
+  - {action: "shell", resource: "glab repo view *", effect: allow}
+  - {action: "shell", resource: "glab repo view", effect: allow}
+  - {action: "shell", resource: "glab auth status *", effect: allow}
+  - {action: "shell", resource: "glab auth status", effect: allow}
+  - {action: "shell", resource: "gh pr view *", effect: allow}
+  - {action: "shell", resource: "gh pr view", effect: allow}
+  - {action: "shell", resource: "gh pr list *", effect: allow}
+  - {action: "shell", resource: "gh pr list", effect: allow}
+  - {action: "shell", resource: "gh pr diff *", effect: allow}
+  - {action: "shell", resource: "gh pr diff", effect: allow}
+  - {action: "shell", resource: "gh pr status *", effect: allow}
+  - {action: "shell", resource: "gh pr status", effect: allow}
+  - {action: "shell", resource: "gh pr checks *", effect: allow}
+  - {action: "shell", resource: "gh pr checks", effect: allow}
+  - {action: "shell", resource: "gh issue view *", effect: allow}
+  - {action: "shell", resource: "gh issue view", effect: allow}
+  - {action: "shell", resource: "gh issue list *", effect: allow}
+  - {action: "shell", resource: "gh issue list", effect: allow}
+  - {action: "shell", resource: "gh issue status *", effect: allow}
+  - {action: "shell", resource: "gh issue status", effect: allow}
+  - {action: "shell", resource: "gh run view *", effect: allow}
+  - {action: "shell", resource: "gh run view", effect: allow}
+  - {action: "shell", resource: "gh run list *", effect: allow}
+  - {action: "shell", resource: "gh run list", effect: allow}
+  - {action: "shell", resource: "gh repo view *", effect: allow}
+  - {action: "shell", resource: "gh repo view", effect: allow}
+  - {action: "shell", resource: "gh auth status *", effect: allow}
+  - {action: "shell", resource: "gh auth status", effect: allow}
+  - {action: "shell", resource: "gh status *", effect: allow}
+  - {action: "shell", resource: "gh status", effect: allow}
   - {action: "shell", resource: "git rm *", effect: deny}  # no `git rm`, no `git clean`: the coordinator never deletes a tracked or an untracked file; nor discards uncommitted work (`checkout -- <path>`, `restore`, `reset --hard`, `stash drop`): a live run (kit-trial, 2026-12-09) ran `git checkout -- .opencode tools/work/roles.json` on "Your pick." and lost 20 files
   - {action: "shell", resource: "git rm", effect: deny}
   - {action: "shell", resource: "* git rm *", effect: deny}
@@ -404,6 +472,24 @@ permissions:
   - {action: "shell", resource: "*python3*.exe *roles.py budget", effect: deny}
   - {action: "shell", resource: "* *python3*.exe *roles.py budget *", effect: deny}
   - {action: "shell", resource: "* *python3*.exe *roles.py budget", effect: deny}
+  - {action: "shell", resource: "*roles.json*", effect: deny}  # only the owner edits what sets the coordinator's own policy (the registry and its `outward_allow`, the agent files, `opencode.json`, the guards): the edit tool's deny (`protect.edit`) has a shell twin here; read it with the read tool (docs/workflow/tools.md, "The coordinator")
+  - {action: "shell", resource: "*.opencode/*", effect: deny}
+  - {action: "shell", resource: "*opencode.json*", effect: deny}
+  - {action: "shell", resource: "*role_gate.py*", effect: deny}
+  - {action: "shell", resource: "*gate_coord.py*", effect: deny}
+  - {action: "shell", resource: "*coord_denies.py*", effect: deny}
+  - {action: "shell", resource: "*git_argv.mjs*", effect: deny}
+  - {action: "shell", resource: "*>*roles.py*", effect: deny}
+  - {action: "shell", resource: "*sed *roles.py*", effect: deny}
+  - {action: "shell", resource: "*perl *roles.py*", effect: deny}
+  - {action: "shell", resource: "*tee *roles.py*", effect: deny}
+  - {action: "shell", resource: "*cp *roles.py*", effect: deny}
+  - {action: "shell", resource: "*mv *roles.py*", effect: deny}
+  - {action: "shell", resource: "*-c *roles.py*", effect: deny}
+  - {action: "edit", resource: "tools/work/roles.py", effect: deny}
+  - {action: "edit", resource: "*/tools/work/roles.py", effect: deny}
+  - {action: "edit", resource: "tools/work/gate_coord.py", effect: deny}
+  - {action: "edit", resource: "*/tools/work/gate_coord.py", effect: deny}
   - {action: "edit", resource: ".opencode/*", effect: deny}  # Only these roles may change what drives the roles: the agent files, the commands, the registry, the spawn gate's rules and the budget switch.
   - {action: "edit", resource: "*/.opencode/*", effect: deny}
   - {action: "edit", resource: "tools/work/roles.json", effect: deny}
@@ -426,7 +512,7 @@ permissions:
 - **The rule (a count, not a mood):** exact tools first (`map.py --find`, `lk.py look`, `lk.py grep`, a line range). When they did not answer, before a **3rd file you will not edit** for one question (start reads do not count), or **one over 300 lines you will not edit**, stop and make one `helper` call instead of the read. Read it yourself only to edit it or to quote it exactly. A refused call: say so in your report, then read by range.
 
 - **Use it for:** multi-file reads or summaries; "find where X is used" sweeps; log triage (what failed first); gathering the inventory for `kmap list`.
-- **Not for:** judgment calls, edits, or anything whose answer you would re-check line by line anyway.
+- **Not for:** judgment calls, edits, a lookup through another command-line client (its shell runs only reads and the lookup tools; that lookup is a builder's research-only job), or anything whose answer you would re-check line by line anyway.
 - **How:** the subagent tool, agent `helper`, with a brief that stands alone: the question, the paths, the answer's form (at most 20 lines, a `file:line` per claim, "not found" allowed only after a search that ran; a refused call is reported as refused). Read the lines it points at before you build on them.
 
 Why it pays: what you read stays in your context and is sent again, cached, on every later request until a compaction. A cached read costs a fraction of a fresh one, never nothing; the helper pays for the read once, on the small model's lower price, and only its short answer joins your context (prices: `tools/work/model-prices.json`).
@@ -450,4 +536,5 @@ Appended to the coordinator's agent file, so it holds every turn. Budget 4 KB (`
 - A process mistake: `python3 -I -X utf8 tools/work/lessons.py add "<rule>" --act <act> --guard "<guard>"` the same turn; before a plan or an answer: `lessons.py for <act>`.
 - **Plain words:** what a thing does for them; no row numbers, line counts or test tallies.
 - A claim names the cheap check that proved it, else UNVERIFIED.
+- **Nothing outward, no spawn from the shell:** your agent refuses `opencode run`, `git push` and `glab`/`gh` but their reads (`tools/work/coord_denies.py`). Asked for one send: print the exact command for the owner to run.
 - Their ask is done the turn it comes, or you say what waits and on whom.

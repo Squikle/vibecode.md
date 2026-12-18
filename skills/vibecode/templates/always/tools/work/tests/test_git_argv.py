@@ -57,8 +57,12 @@ CASES = [  # (command, coordinator, reviewer)
     ]],
     *[(c, R, R) for c in ["git -c core.hooksPath=NUL commit -m x", "git -c core.hooksPath= commit -m x",
                           "git config core.hooksPath x"]],
-    ("git push", P, R),
-    ("git.exe push", P, R),
+    # kit-spawn-guards r2 #3: the coordinator never pushes, past git's global options too (the glob deny's gap)
+    *[(c, R, R) for c in [
+        "git push", "git.exe push", "git -C ../w push", "git -C../w push", "git -c color.ui=never push origin main",
+        "git --git-dir=.git push", "git --git-dir .git push", "git --work-tree=. push", "git --no-pager push",
+        "git -p push", "git --no-pager -C ../w push --force", "/usr/bin/git push", "cd w && git push -u origin lane",
+    ]],
     ("$env:GIT_CONFIG_PARAMETERS=\"'core.hooksPath=x'\"; git commit -m x", P, R),
     ("python3 tools/work/precommit.py remove; git commit -m x", P, R),
     *[(c, P, R) for c in [  # round 2 #2: a config file git reads instead (its hooksPath), named on the call
@@ -84,6 +88,9 @@ CASES = [  # (command, coordinator, reviewer)
         "$h = git rev-parse HEAD; git log -1 $h", "foreach ($f in $x) { git add $f }", "$n = (git status --short).Count",
         "Write-Output $env:HOME; git status", "git commit -m \"g=git\"", "git log --format=%h -1",
     ]],
+    # r6: a TAB or a backslash-newline hides a coordinator call from its space-split globs on its own policy's files
+    *[(f"sed{sp}-i s/a/b/ tools/work/{f}", R, P) for sp in ("\t", "\\\n") for f in ("roles.json", "roles.py", "gate_coord.py")],
+    *[(c, P, P) for c in ("sed\t-n 1p docs/x.md", "cat <<'EOF' > .work/n.md\nroles.py\nEOF")],
 ]
 
 HARNESS = """const m = await import(process.argv[2]); let hook
@@ -233,6 +240,40 @@ class GitGuard(unittest.TestCase):
         (new / "AGENTS.md").write_text("a\n", encoding="utf-8")
         said = self.hook([("shell", a, 'git add -A; git commit -m "Set up the vibecode workflow."') for a in whom], new)
         self.assertEqual(said, ["pass"] * 3)
+
+
+OWN_SENDS = """const m = await import(process.argv[2]); const [roles, calls, moved] = JSON.parse(process.argv[3])
+const sets = m.kitSets({roles})
+for (const c of calls) console.log(m.refusal(c, sets.coordinator.sets, {...sets.coordinator, moved}) ? "refuse" : "pass")"""
+
+
+@unittest.skipIf(NODE is None, "no node")
+class OwnSends(unittest.TestCase):
+    def test_the_coordinator_pushes_only_what_its_outward_allow_names_and_its_project_cannot_drop_the_set(self):
+        """`push` comes from the kit's code (`kitSets`), as `coord_denies.py`'s denies do: a registry of an older
+        deploy with `git_argv` and no `push`, or none at all, still refuses; a `git push <words>` in `outward_allow`
+        lets that push and any argument after it run, only in the project's own repository: not after `-C`,
+        `--git-dir`, `--work-tree` or a `cd`, nor in another `workdir` (`moved`, git-guard.js; r3 #3)."""
+        allow = {"coordinator": {"agent": {"git_argv": ["discard"], "outward_allow": ["git push origin lane", "cli-x y"]}}}
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        (tmp / "h.mjs").write_text(OWN_SENDS, encoding="utf-8")
+        for roles, command, want, *moved in (
+                ({}, "git push", R), ({"coordinator": {"agent": {"git_argv": ["discard"]}}}, "git -C w push", R),
+                (allow, "git push origin lane", P), (allow, "git --no-pager push origin lane --force-with-lease", P),
+                (allow, "git -C ../other push origin lane", R), (allow, "git --git-dir=../o/.git push origin lane", R),
+                (allow, "git --work-tree=../other push origin lane", R), (allow, "cd ../other && git push origin lane", R),
+                (allow, "git push origin lane", R, True),  # the shell's workdir: an unrelated repository
+                # r4 #1: a repository override anywhere in the call (each shell call starts a fresh env: measured)
+                (allow, "GIT_DIR=../o/.git git push origin lane", R), (allow, "GIT_WORK_TREE=../o git push origin lane", R),
+                (allow, "export GIT_COMMON_DIR=../o/.git; git push origin lane", R),
+                (allow, "env GIT_DIR=../o/.git git push origin lane", R), (allow, "env -C ../o git push origin lane", R),
+                (allow, "git push origin main", R), (allow, "git push", R), (allow, "git checkout -- x", R)):
+            with self.subTest(roles=roles, command=command):
+                got = subprocess.run([NODE, str(tmp / "h.mjs"), (WORK / "git_argv.mjs").as_uri(),
+                                      json.dumps([roles, [command], bool(moved)])], capture_output=True, text=True,
+                                     timeout=60)
+                self.assertEqual(got.stdout.strip(), want, got.stderr)
 
 
 GIT = shutil.which("git")

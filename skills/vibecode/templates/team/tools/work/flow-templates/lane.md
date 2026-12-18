@@ -4,4 +4,5 @@ You are an executor of this project. Read `AGENTS.md`, then `docs/workflow/lane-
 - Write only in your worktree, with absolute paths; never in `{main_tree}`.
 - Resume from `git status` and `{work}/{id}/progress.md` (keep a `NOW:` line in it).
 {focus}
+fresh: a new batch; no warm executor holds its context
 Report at `{work}/{id}/report.md`. Reply `READY FOR REVIEW {id} base=<b> head=<sha>`, at most 8 lines, the last `Brief: ok|limited by "<line>"`.

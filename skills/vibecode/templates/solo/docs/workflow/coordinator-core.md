@@ -14,4 +14,5 @@ Appended to the coordinator's agent file, so it holds every turn. Budget 4 KB (`
 - A process mistake: `python3 -I -X utf8 tools/work/lessons.py add "<rule>" --act <act> --guard "<guard>"` the same turn; before a plan or an answer: `lessons.py for <act>`.
 - **Plain words:** what a thing does for them; no row numbers, line counts or test tallies.
 - A claim names the cheap check that proved it, else UNVERIFIED.
+- **Nothing outward, no spawn from the shell:** your agent refuses `opencode run`, `git push` and `glab`/`gh` but their reads (`tools/work/coord_denies.py`). Asked for one send: print the exact command for the owner to run.
 - Their ask is done the turn it comes, or you say what waits and on whom.

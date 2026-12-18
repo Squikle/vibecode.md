@@ -7,6 +7,7 @@ import contextlib
 import copy
 import io
 import json
+import re
 import shutil
 import sqlite3
 import sys
@@ -17,6 +18,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HERE))
+import gate_coord  # noqa: E402
 import role_ctx  # noqa: E402
 import role_gate  # noqa: E402
 import roles  # noqa: E402
@@ -41,13 +43,16 @@ SPLIT = [{"n": 1, "role": "designer", "model": "p/mid", "kind": "visual", "words
          {"n": 3, "role": "builder", "model": "p/mid", "kind": None, "words": "builders on mid from now"},
          {"n": 4, "role": "helper", "model": "p/top", "kind": None, "words": "this lookup on the top model"}]
 TAUGHT = [("L3", "Visual work runs on the mid model."), ("coordinator#3", "Before a spawn: worth it, the right role")]
+FRESH = "fresh: a new batch, no warm session's context"
+REUSE = "reuse: its ledger and the parity map it read"
 
 
 class Facts:
     """What the database would say: the top-level coordinator `top` and product lead `prod`, the child `kid` of `top`,
     and other sessions by role, 7-day $ and the last turn's context (tokens; none when not given)."""
-    def __init__(self, spend=None, sessions=None, now=1000, broken=False, taught=(), said=()):
-        self.week, self.size, self.broken, self.taught, self.said = spend, now, broken, list(taught), list(said)
+    def __init__(self, spend=None, sessions=None, now=1000, broken=False, taught=(), said=(), brief=(0, 5)):
+        self.week, self.size, self.broken, self.brief = spend, now, broken, brief
+        self.taught, self.said = list(taught), list(said)
         self.sessions = {"top": ("coordinator", 0), "prod": ("product", 0), "kid": ("builder", 0), **(sessions or {})}
 
     def may(self, *a):
@@ -80,6 +85,9 @@ class Facts:
 
     def words(self, role):
         return [w for w in self.said if w["role"] == role]
+
+    def brief_read(self, sid):  # (the last compaction, the newest read of the brief after it); None: no brief here
+        return None if self.brief is None else list(self.brief)
 
 
 def call(agent, session=None, caller="kid", prompt="You are a builder lane.", model=None):
@@ -120,33 +128,35 @@ CASES = [  # (id, reg, call, facts, decision, a word of the line, a part of the 
      "pass", "", {"spent": [39.0, 40]}),
     ("resume-cap: no cap on a builder", REG, call("builder", "ses_b"), Facts(sessions={"ses_b": ("builder", 94.6)}),
      "pass", "", {}),
-    ("ctx-cap: a warm architect under its ceiling", REG, call("architect", "ses_a", caller="top", prompt="go on"),
-     Facts(sessions={"ses_a": ("architect", 1.0, 90000)}), "pass", "", {"ctx": [90000, 100000]}),
-    ("ctx-cap: an architect over its ceiling", REG, call("architect", "ses_a", caller="top", prompt="next job"),
+    ("ctx-cap: a warm architect under its ceiling", REG, call("architect", "ses_a", caller="top",
+     prompt=f"{REUSE}\ngo on"), Facts(sessions={"ses_a": ("architect", 1.0, 90000)}), "pass", "", {"ctx": [90000, 100000]}),
+    ("ctx-cap: an architect over its ceiling", REG, call("architect", "ses_a", caller="top",
+     prompt=f"{REUSE}\nnext job"),
      Facts(sessions={"ses_a": ("architect", 1.0, 156000)}), "refuse (ctx-cap)", "fresh session with a pointer brief",
      {"session": "ses_a", "role": "architect", "ctx": [156000, 100000], "needs": None}),
-    ("ctx-cap: over, the job needs its context", REG, call("architect", "ses_a", caller="top", prompt=f"go on\n{NEEDS}"),
+    ("ctx-cap: over, the job needs its context", REG, call("architect", "ses_a", caller="top", prompt=f"{REUSE}\ngo on\n{NEEDS}"),
      Facts(sessions={"ses_a": ("architect", 1.0, 130000)}), "pass", "", {"ctx": [130000, 100000], "needs": NEEDS}),
     ("ctx-cap: past the retire, a reason is not enough", REG,
-     call("architect", "ses_a", caller="top", prompt=f"go on\n{NEEDS}"), Facts(sessions={"ses_a": ("architect", 1.0, 280000)}),
+     call("architect", "ses_a", caller="top", prompt=f"{REUSE}\ngo on\n{NEEDS}"),
+     Facts(sessions={"ses_a": ("architect", 1.0, 280000)}),
      "refuse (ctx-cap)", "past its 140k retire", {"ctx": [280000, 100000], "retire": 140000, "yes": None}),
-    ("ctx-cap: past the retire on the owner's yes", REG, call("architect", "ses_a", caller="top", prompt=f"go on\n{YES}"),
+    ("ctx-cap: past the retire on the owner's yes", REG, call("architect", "ses_a", caller="top", prompt=f"{REUSE}\ngo on\n{YES}"),
      Facts(sessions={"ses_a": ("architect", 1.0, 156000)}), "pass", "", {"retire": 140000, "yes": YES}),
     ("ctx-cap: a builder over its ceiling", REG, call("builder", "ses_b"),
      Facts(sessions={"ses_b": ("builder", 1.0, 130000)}), "refuse (ctx-cap)", "builder session ses_b is at 130k",
      {"ctx": [130000, 125000]}),
     ("ctx-cap: an integrator under its own, wider ceiling", REG, call("integrator", "ses_i"),
      Facts(sessions={"ses_i": ("integrator", 1.0, 140000)}), "pass", "", {"ctx": [140000, 150000]}),
-    ("ctx-cap: an architect at its ceiling", REG, call("architect", "ses_a", caller="top", prompt="go on"),
-     Facts(sessions={"ses_a": ("architect", 1.0, 100000)}), "pass", "", {"ctx": [100000, 100000]}),
+    ("ctx-cap: an architect at its ceiling", REG, call("architect", "ses_a", caller="top",
+     prompt=f"{REUSE}\ngo on"), Facts(sessions={"ses_a": ("architect", 1.0, 100000)}), "pass", "", {"ctx": [100000, 100000]}),
     ("ctx-cap: over, the placeholder is no reason", REG,
-     call("architect", "ses_a", caller="top", prompt='go on\nNeeds its context: "<why>"'),
+     call("architect", "ses_a", caller="top", prompt=f'{REUSE}\ngo on\nNeeds its context: "<why>"'),
      Facts(sessions={"ses_a": ("architect", 1.0, 130000)}), "refuse (ctx-cap)", "over its 100k ceiling",
      {"needs": None}),
     ("ctx-cap: a fresh call has no context", REG, call("architect", caller="kid"), Facts(), "pass", "", {}),
-    ("checkpoint: top caller, big", REG, call("builder", caller="top"), Facts(now=75800), "refuse (checkpoint)",
+    ("checkpoint: top caller, big", REG, call("builder", caller="top", prompt=FRESH), Facts(now=75800), "refuse (checkpoint)",
      "/main/.work/coordinator-now.md is 75800 B", {"size": [75800, 40960]}),
-    ("checkpoint: top caller, at the cap", REG, call("builder", caller="top"), Facts(now=40960), "pass", "",
+    ("checkpoint: top caller, at the cap", REG, call("builder", caller="top", prompt=FRESH), Facts(now=40960), "pass", "",
      {"size": [40960, 40960]}),
     ("checkpoint: child caller, big", REG, call("builder", caller="kid"), Facts(now=75800), "pass", "", {}),
     ("checkpoint: top product lead, big", REG, call("pregroomer", caller="prod", prompt=ASKED), Facts(now=75800),
@@ -184,14 +194,17 @@ CASES = [  # (id, reg, call, facts, decision, a word of the line, a part of the 
        call(r, caller="top", prompt='Owner yes: "go ahead" (2026-12-16, chat)'), Facts(), "refuse (plan-yes)",
        'put any date or source on the next line', {"yes": None}) for r in ("architect", "product", "pregroomer",
                                                                            "plan-review")),
-    ("plan-yes: the yes quoted", REG, call("product", caller="top", prompt=f"Pass 4.\n  {YES}\n"), Facts(), "pass", "",
+    ("plan-yes: the yes quoted", REG, call("product", caller="top", prompt=f"Pass 4.\n  {YES}\n{FRESH}"), Facts(), "pass", "",
      {"yes": YES}),
-    ("plan-yes: the yes is the on-request pregroomer's ask too", REG, call("pregroomer", caller="top", prompt=YES),
+    ("plan-yes: the yes is the on-request pregroomer's ask too", REG,
+     call("pregroomer", caller="top", prompt=f"{YES}\n{FRESH}"),
      Facts(), "pass", "", {"yes": YES, "asked": YES}),
-    ("plan-yes: a follow-up to the warm session", REG, call("architect", "ses_a", caller="top", prompt="go on"),
+    ("plan-yes: a follow-up to the warm session", REG,
+     call("architect", "ses_a", caller="top", prompt=f"{REUSE}\ngo on"),
      Facts(sessions={"ses_a": ("architect", 1.0)}), "pass", "", {}),
     ("plan-yes: a child's planning spawn", REG, call("plan-review", caller="kid"), Facts(), "pass", "", {}),
-    *((f"plan-yes: the coordinator's fresh {r}: no planning role", REG, call(r, caller="top"), Facts(), "pass", "", {})
+    *((f"plan-yes: the coordinator's fresh {r}: no planning role", REG, call(r, caller="top", prompt=FRESH), Facts(),
+       "pass", "", {})
       for r in ("reviewer", "integrator", "librarian")),
     ("owner-word: a role split by kind, the prompt names none", REG, call("designer", prompt=ASKED), Facts(said=SPLIT),
      "refuse (owner-word)", "split designer by kind of work (content: p/top; visual: p/mid)",
@@ -209,16 +222,41 @@ CASES = [  # (id, reg, call, facts, decision, a word of the line, a part of the 
      Facts(sessions={"ses_d": ("designer", 1.0)}, said=SPLIT), "pass", "", {}),
     ("model-tier: the owner gave the role that model", REG, call("helper", model=TOP), Facts(said=SPLIT), "pass", "",
      {"word": {"n": 4, "want": "p/top", "got": "p/top", "kind": None}}),
-    ("lessons: the coordinator's spawn names none", REG, call("designer", caller="top", prompt=ASKED),
+    ("lessons: the coordinator's spawn names none", REG, call("designer", caller="top", prompt=f"{ASKED}\n{FRESH}"),
      Facts(taught=TAUGHT), "refuse (lessons)", 'names 0 of the 2 lessons of a designer spawn; missing: L3 "Visual work',
      {"lessons": [["L3", "coordinator#3"], []]}),
-    ("lessons: one named of two", REG, call("designer", caller="top", prompt=f"{ASKED}\nLessons: L3"),
+    ("lessons: one named of two", REG, call("designer", caller="top", prompt=f"{ASKED}\n{FRESH}\nLessons: L3"),
      Facts(taught=TAUGHT), "refuse (lessons)", "`Lessons: L3, coordinator#3`", {"lessons": [["L3", "coordinator#3"], ["L3"]]}),
-    ("lessons: each named", REG, call("designer", caller="top", prompt=f"{ASKED}\n Lessons: coordinator#3, L3."),
+    ("lessons: each named", REG, call("designer", caller="top", prompt=f"{ASKED}\n{FRESH}\n Lessons: coordinator#3, L3."),
      Facts(taught=TAUGHT), "pass", "", {"lessons": [["L3", "coordinator#3"], ["L3", "coordinator#3"]]}),
     ("lessons: a child's spawn is not the coordinator's", REG, call("helper", caller="kid"), Facts(taught=TAUGHT), "pass",
      "", {}),
-    ("lessons: none for this spawn", REG, call("builder", caller="top"), Facts(), "pass", "", {}),
+    ("lessons: none for this spawn", REG, call("builder", caller="top", prompt=FRESH), Facts(), "pass", "", {}),
+    ("spawn-line: the coordinator's follow-up with no reuse: line", REG, call("builder", "ses_b", caller="top",
+     prompt="go on"), Facts(sessions={"ses_b": ("builder", 1.0)}), "refuse (spawn-line)",
+     "a follow-up to ses_b with no `reuse:` line", {"line": None}),
+    ("spawn-line: a follow-up that says fresh:", REG, call("builder", "ses_b", caller="top", prompt=FRESH),
+     Facts(sessions={"ses_b": ("builder", 1.0)}), "refuse (spawn-line)", "`reuse: <the context it needs>`",
+     {"line": None}),
+    ("spawn-line: a follow-up that names its reuse", REG, call("builder", "ses_b", caller="top", prompt=REUSE),
+     Facts(sessions={"ses_b": ("builder", 1.0)}), "pass", "", {"line": REUSE}),
+    ("spawn-line: the coordinator's fresh spawn with no fresh: line", REG, call("builder", caller="top",
+     prompt=f"Build it.\n{REUSE}"), Facts(), "refuse (spawn-line)", "a fresh builder with no `fresh:` line",
+     {"line": None}),
+    ("spawn-line: a fresh spawn that says why", REG, call("builder", caller="top", prompt=f"Build it.\n  {FRESH}"),
+     Facts(), "pass", "", {"line": FRESH}),
+    ("spawn-line: a child's follow-up", REG, call("helper", "ses_h", caller="kid", prompt="go on"),
+     Facts(sessions={"ses_h": ("helper", 1.0)}), "pass", "", {}),
+    ("start-read: none since the last compaction", REG, call("builder", caller="top", prompt=FRESH),
+     Facts(brief=(500, None)), "refuse (start-read)", "no read of docs/workflow/coordinator.md since its last "
+     "compaction", {"brief": [500, None]}),
+    ("start-read: none since the start", REG, call("builder", caller="top", prompt=FRESH), Facts(brief=(0, None)),
+     "refuse (start-read)", "since its start", {"brief": [0, None]}),
+    ("start-read: read after the compaction", REG, call("builder", caller="top", prompt=FRESH),
+     Facts(brief=(500, 600)), "pass", "", {"brief": [500, 600]}),
+    ("start-read: no brief in this tree", REG, call("builder", caller="top", prompt=FRESH), Facts(brief=None),
+     "pass", "", {}),
+    ("start-read: a child's spawn", REG, call("helper", caller="kid"), Facts(brief=(500, None)), "pass", "", {}),
     ("a crash lets it through, loud", REG, call("builder", caller="top"), Facts(broken=True),
      "ERROR (crash: RuntimeError: database locked)", "", {}),
 ]
@@ -250,9 +288,9 @@ class Gate(unittest.TestCase):
                 self.assertLessEqual(fact.items(), seen.items(), seen)
 
     def test_the_rules_are_one_table(self):
-        self.assertEqual([r[0] for r in role_gate.RULES], ["resume-id", "general", "plan-yes", "may", "owner-word",
-                                                          "resume-cap", "ctx-cap", "checkpoint", "model-tier",
-                                                          "reviewer-limits", "lessons"])
+        self.assertEqual([r[0] for r in role_gate.RULES], ["resume-id", "general", "plan-yes", "spawn-line",
+                                                          "start-read", "may", "owner-word", "resume-cap", "ctx-cap",
+                                                          "checkpoint", "model-tier", "reviewer-limits", "lessons"])
 
     def test_a_sessions_context_is_its_newest_request_with_tokens(self):
         """input + cache read + cache write of the newest assistant message that has tokens: a running turn has none
@@ -303,6 +341,25 @@ class Gate(unittest.TestCase):
         self.assertEqual([ln.split(":")[0] for ln in lines],
                          ["WATCH[retire-ses_arch]", "WATCH[retire-ses_big]", "WATCH[compaction-off]"])
         self.assertEqual(role_ctx.watch({"ses_ok": (90000, 100000, 140000, "architect")}), [])
+
+    def test_the_coordinators_stock_prompts_pass_the_gate_and_fail_without_their_fresh_line(self):
+        """Each prompt docs/PROMPTS.md gives the coordinator to send passes the gate as its fresh spawn, after the
+        brief's read; without its `fresh:` line it is refused (`spawn-line`). The owner's yes and ask lines are the
+        coordinator's to add (plan-yes, may)."""
+        text = (HERE.parents[1] / "docs" / "PROMPTS.md").read_text(encoding="utf-8")
+        fences = re.findall(r"```text\n(.*?)\n```", text, re.S)
+        stock = {"You are executor": "builder", "You review one batch": "reviewer",
+                 "You are the integrator": "integrator",
+                 "You are the architect": "architect", "You are the librarian": "librarian"}
+        sent = [(agent, f) for f in fences for start, agent in stock.items() if f.startswith(start)]
+        self.assertEqual(sorted({a for a, _ in sent}), sorted(stock.values()))
+        for agent, prompt in sent:
+            with self.subTest(agent):
+                for body, want in ((prompt, "pass"),
+                                   ("\n".join(ln for ln in prompt.splitlines() if not ln.startswith("fresh:")),
+                                    "refuse (spawn-line)")):
+                    got = role_gate.gate(REG, call(agent, caller="top", prompt=f"{body}\n{YES}\n{ASK}"), Facts())[2]
+                    self.assertEqual(got, want, body)
 
     def test_the_kits_reviewer_prompts_pass_the_limits(self):
         """The reviewer prompt the coordinator pastes (docs/PROMPTS.md) never trips its own gate."""

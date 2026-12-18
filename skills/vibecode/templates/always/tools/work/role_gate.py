@@ -11,7 +11,7 @@ typed agent name could hide it). Each rule logs the facts it checked (a size, a 
 has a judge that re-reads a logged refusal from those facts: `--stats` counts the wrong ones and the refusals the same
 caller and agent got past within FRICTION_MIN minutes. A rule that needs the session database and finds none is a
 `skip`; a crash is an `ERROR`; both let the call through (a broken gate never stops the work). Every decision is one
-line in the main tree's `.work/telemetry/spawn-gate.log`:
+line in the main tree's `.work/telemetry/spawn-gate.log` (gate_log.py):
 `<date> <time> <caller> <agent> fresh|resume <decision> [<facts as JSON>]`.
 """
 import json
@@ -20,6 +20,9 @@ import re
 import sys
 import time
 
+import gate_coord
+import gate_log
+from gate_log import FRICTION_MIN, LOG, log_line, records, stats_text  # noqa: F401  read here too
 import role_ctx
 import role_data
 from lessons import j_lessons, of_act, r_lessons
@@ -36,8 +39,6 @@ PLANNING = ("architect", "product", "pregroomer", "plan-review")  # a fresh one 
 LIMITS = re.compile(r"\bno commits?\b|\bread[- ]only\b(?! until)", re.I)  # a reviewer's limits that forbid its
 # finish's commits; the brief's own "read-only until your verdict" passes
 OUTSIDE = re.compile(r"(?m)^[ \t]*Outside this repo:[ \t]*\S")  # a review of another repo: no finish here
-FRICTION_MIN = 15  # a refusal the same caller and agent got past within this many minutes is friction
-LOG = pathlib.Path("telemetry") / "spawn-gate.log"
 
 
 class NoData(Exception):
@@ -86,6 +87,10 @@ class Facts:
 
     def lessons(self, act, role):  # [(id, text)] tagged for that act and role (lessons.py)
         return of_act(self.root, act, role)
+    def brief_read(self, sid):
+        """`gate_coord.brief_read`, or None when this tree has no coordinator brief."""
+        return gate_coord.brief_read(self.db(), sid, self.root) if (self.root / gate_coord.BRIEF).is_file() else None
+
 
     def words(self, role):  # the owner's words held for that role (owner_words.py)
         return of_role(role_data.main_work(self.root), role)
@@ -144,6 +149,14 @@ def r_plan_yes(reg, c, facts, seen):
     return (f"a fresh {c['agent']} with no yes of the owner's", "quote their yes from this session on a line "
             '`Owner yes: "<their words>"` (attended: ask them first); a follow-up goes to the same-role session, WARM '
             "and under its context ceiling, by `sessionID` (docs/workflow/coordinator-core.md)")
+
+
+def r_spawn_line(reg, c, facts, seen):
+    return gate_coord.spawn_line(c, seen) if by_coordinator(c, facts) else None
+
+
+def r_start_read(reg, c, facts, seen):
+    return gate_coord.start_read(facts.brief_read(c["caller"]), seen) if by_coordinator(c, facts) else None
 
 
 def r_may(reg, c, facts, seen):
@@ -252,6 +265,8 @@ RULES = [  # (name, rule, judge: a logged refusal re-read from its facts; True r
     ("resume-id", r_resume_id, lambda agent, kind, f: f["known"] is False if "known" in f else None),
     ("general", r_general, lambda agent, kind, f: agent == "general" and kind == "fresh"),
     ("plan-yes", r_plan_yes, lambda agent, kind, f: kind == "fresh" and not f["yes"] if "yes" in f else None),
+    ("spawn-line", r_spawn_line, gate_coord.JUDGES["spawn-line"]),  # gate_coord.py: the coordinator's own two
+    ("start-read", r_start_read, gate_coord.JUDGES["start-read"]),
     ("may", r_may, j_may),
     ("owner-word", r_owner_word, j_word),
     ("resume-cap", r_resume_cap, lambda agent, kind, f: over(f.get("spent"))),
@@ -266,6 +281,11 @@ RULES = [  # (name, rule, judge: a logged refusal re-read from its facts; True r
 def right(rule, agent, kind, facts):
     judge = {name: j for name, _r, j in RULES}.get(rule)
     return judge(agent, kind, facts) if judge else None
+
+
+def stats(work, now, days=7):
+    """`gate_log.stats`, each refusal re-read by its rule's judge (`right`)."""
+    return gate_log.stats(work, now, right, days)
 
 
 def gate(reg, c, facts):
@@ -287,75 +307,6 @@ def gate(reg, c, facts):
 
 def crash(e):
     return f"{type(e).__name__}: {' '.join(str(e).split())}"[:160]
-
-
-def log_line(work, c, decision, seen, now=None):
-    p = work / LOG
-    p.parent.mkdir(parents=True, exist_ok=True)
-    kind = "resume" if c.get("session") else "fresh"
-    tail = f" {json.dumps(seen, ensure_ascii=False)}" if seen else ""
-    with p.open("a", encoding="utf-8", newline="\n") as f:
-        f.write(f"{time.strftime('%Y-%m-%d %H:%M', time.localtime(now))} {c.get('caller') or '-'} "
-                f"{c.get('agent') or '-'} {kind} {decision}{tail}\n")
-
-
-DECISION = re.compile(r"(\S+)(?: \(([^()]*)\))?(?: (\{.*\}))?\s*$")
-
-
-def records(work, now, days=7):
-    """The log's lines of the last `days` days: {t (s), caller, agent, kind, decision, why, facts}."""
-    p, out = work / LOG, []
-    for line in p.read_text(encoding="utf-8", errors="replace").splitlines() if p.is_file() else []:
-        parts = line.split(" ", 5)
-        try:
-            t = time.mktime(time.strptime(" ".join(parts[:2]), "%Y-%m-%d %H:%M"))
-        except (ValueError, IndexError):
-            continue
-        if now - t > days * 86400 or len(parts) < 6:
-            continue
-        m = DECISION.match(parts[5])
-        try:
-            facts = json.loads(m[3]) if m and m[3] else {}
-        except ValueError:
-            facts = {}
-        out.append({"t": t, "caller": parts[2], "agent": parts[3], "kind": parts[4], "facts": facts,
-                    "decision": parts[5].split(" ")[0].lower(), "why": m[2] if m else None})
-    return out
-
-
-def stats(work, now, days=7):
-    """{counts: {pass, refuse, skip, error}, rules: {rule: {refused, wrong, unjudged, friction}}} over `days` days of
-    the log: `wrong` a refusal its judge reads as on the pass side of its cap; `friction` a refusal the same caller and
-    agent passed within FRICTION_MIN minutes after."""
-    recs, rules = records(work, now, days), {}
-    passes = [(r["caller"], r["agent"], r["t"]) for r in recs if r["decision"] == "pass"]
-    for r in recs:
-        if r["decision"] != "refuse":
-            continue
-        s = rules.setdefault(r["why"] or "?", {"refused": 0, "wrong": 0, "unjudged": 0, "friction": 0})
-        s["refused"] += 1
-        verdict = right(r["why"], r["agent"], r["kind"], r["facts"])
-        if verdict is None:
-            s["unjudged"] += 1
-        elif not verdict:
-            s["wrong"] += 1
-        s["friction"] += any(p[:2] == (r["caller"], r["agent"]) and 0 <= p[2] - r["t"] <= FRICTION_MIN * 60
-                             for p in passes)
-    counts = {"pass": 0, "refuse": 0, "skip": 0, "error": 0}
-    for r in recs:
-        if r["decision"] in counts:
-            counts[r["decision"]] += 1
-    return {"counts": counts, "rules": rules}
-
-
-def stats_text(s):
-    n = s["counts"]
-    rows = [f"spawn gate, 7 days: {n['pass']} passed, {n['refuse']} refused, {n['skip']} skipped, {n['error']} ERROR",
-            f"{'rule':<15} refused  wrong  unjudged  passed within {FRICTION_MIN} min"]
-    rows += [f"{k:<15} {r['refused']:>7}  {r['wrong']:>5}  {r['unjudged']:>8}  {r['friction']:>20}"
-             for k, r in sorted(s["rules"].items())]
-    return "\n".join(rows + ["wrong: its logged fact is on the pass side of the cap (keep 0); unjudged: no fact logged; "
-                             "passed within: the same caller and agent got through after (friction)"])
 
 
 def run(reg_path, args, db_path, root, may):

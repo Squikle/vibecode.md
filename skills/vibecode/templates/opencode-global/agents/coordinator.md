@@ -21,6 +21,74 @@ permissions:  # the project coordinator's (tools/work/roles.json `coordinator`),
   - {action: "edit", resource: "*/.work/*", effect: allow}
   - {action: "edit", resource: "*vibecode-answers.json", effect: allow}  # the setup's answers file (SKILL.md)
   - {action: "edit", resource: "*..*", effect: deny}  # no climbing out of an allowed folder
+  - {action: "shell", resource: "opencode run *", effect: deny}  # spawn with the subagent tool only, a role agent with `model` set: a shell `opencode run` passes no spawn gate and has no role or log (a project's coordinator, 2026-12)
+  - {action: "shell", resource: "opencode run", effect: deny}
+  - {action: "shell", resource: "* opencode run *", effect: deny}
+  - {action: "shell", resource: "* opencode run", effect: deny}
+  - {action: "shell", resource: "opencode * run *", effect: deny}
+  - {action: "shell", resource: "opencode * run", effect: deny}
+  - {action: "shell", resource: "* opencode * run *", effect: deny}
+  - {action: "shell", resource: "* opencode * run", effect: deny}
+  - {action: "shell", resource: "git push *", effect: deny}  # nothing outward without the owner: they run the send; on their ask print the exact command (`roles.json` `outward_allow`: this project's own sends)
+  - {action: "shell", resource: "git push", effect: deny}
+  - {action: "shell", resource: "* git push *", effect: deny}
+  - {action: "shell", resource: "* git push", effect: deny}
+  - {action: "shell", resource: "git -C * push *", effect: deny}
+  - {action: "shell", resource: "git -C * push", effect: deny}
+  - {action: "shell", resource: "* git -C * push *", effect: deny}
+  - {action: "shell", resource: "* git -C * push", effect: deny}
+  - {action: "shell", resource: "glab *", effect: deny}  # of `glab` and `gh` only their reads run (coord_denies.py READS); the owner runs a write
+  - {action: "shell", resource: "glab", effect: deny}
+  - {action: "shell", resource: "gh *", effect: deny}
+  - {action: "shell", resource: "gh", effect: deny}
+  - {action: "shell", resource: "glab mr view *", effect: allow}
+  - {action: "shell", resource: "glab mr view", effect: allow}
+  - {action: "shell", resource: "glab mr show *", effect: allow}
+  - {action: "shell", resource: "glab mr show", effect: allow}
+  - {action: "shell", resource: "glab mr list *", effect: allow}
+  - {action: "shell", resource: "glab mr list", effect: allow}
+  - {action: "shell", resource: "glab mr diff *", effect: allow}
+  - {action: "shell", resource: "glab mr diff", effect: allow}
+  - {action: "shell", resource: "glab issue view *", effect: allow}
+  - {action: "shell", resource: "glab issue view", effect: allow}
+  - {action: "shell", resource: "glab issue show *", effect: allow}
+  - {action: "shell", resource: "glab issue show", effect: allow}
+  - {action: "shell", resource: "glab issue list *", effect: allow}
+  - {action: "shell", resource: "glab issue list", effect: allow}
+  - {action: "shell", resource: "glab ci list *", effect: allow}
+  - {action: "shell", resource: "glab ci list", effect: allow}
+  - {action: "shell", resource: "glab ci status *", effect: allow}
+  - {action: "shell", resource: "glab ci status", effect: allow}
+  - {action: "shell", resource: "glab repo view *", effect: allow}
+  - {action: "shell", resource: "glab repo view", effect: allow}
+  - {action: "shell", resource: "glab auth status *", effect: allow}
+  - {action: "shell", resource: "glab auth status", effect: allow}
+  - {action: "shell", resource: "gh pr view *", effect: allow}
+  - {action: "shell", resource: "gh pr view", effect: allow}
+  - {action: "shell", resource: "gh pr list *", effect: allow}
+  - {action: "shell", resource: "gh pr list", effect: allow}
+  - {action: "shell", resource: "gh pr diff *", effect: allow}
+  - {action: "shell", resource: "gh pr diff", effect: allow}
+  - {action: "shell", resource: "gh pr status *", effect: allow}
+  - {action: "shell", resource: "gh pr status", effect: allow}
+  - {action: "shell", resource: "gh pr checks *", effect: allow}
+  - {action: "shell", resource: "gh pr checks", effect: allow}
+  - {action: "shell", resource: "gh issue view *", effect: allow}
+  - {action: "shell", resource: "gh issue view", effect: allow}
+  - {action: "shell", resource: "gh issue list *", effect: allow}
+  - {action: "shell", resource: "gh issue list", effect: allow}
+  - {action: "shell", resource: "gh issue status *", effect: allow}
+  - {action: "shell", resource: "gh issue status", effect: allow}
+  - {action: "shell", resource: "gh run view *", effect: allow}
+  - {action: "shell", resource: "gh run view", effect: allow}
+  - {action: "shell", resource: "gh run list *", effect: allow}
+  - {action: "shell", resource: "gh run list", effect: allow}
+  - {action: "shell", resource: "gh repo view *", effect: allow}
+  - {action: "shell", resource: "gh repo view", effect: allow}
+  - {action: "shell", resource: "gh auth status *", effect: allow}
+  - {action: "shell", resource: "gh auth status", effect: allow}
+  - {action: "shell", resource: "gh status *", effect: allow}
+  - {action: "shell", resource: "gh status", effect: allow}
   - {action: "shell", resource: "git rm *", effect: deny}  # no `git rm`, no `git clean`: the coordinator never deletes a tracked or an untracked file
   - {action: "shell", resource: "git rm", effect: deny}
   - {action: "shell", resource: "* git rm *", effect: deny}
@@ -301,6 +369,24 @@ permissions:  # the project coordinator's (tools/work/roles.json `coordinator`),
   - {action: "shell", resource: "*python3*.exe *roles.py budget", effect: deny}
   - {action: "shell", resource: "* *python3*.exe *roles.py budget *", effect: deny}
   - {action: "shell", resource: "* *python3*.exe *roles.py budget", effect: deny}
+  - {action: "shell", resource: "*roles.json*", effect: deny}  # only the owner edits what sets the coordinator's own policy (the registry and its `outward_allow`, the agent files, `opencode.json`, the guards): the edit tool's deny (`protect.edit`) has a shell twin here; read it with the read tool (docs/workflow/tools.md, "The coordinator")
+  - {action: "shell", resource: "*.opencode/*", effect: deny}
+  - {action: "shell", resource: "*opencode.json*", effect: deny}
+  - {action: "shell", resource: "*role_gate.py*", effect: deny}
+  - {action: "shell", resource: "*gate_coord.py*", effect: deny}
+  - {action: "shell", resource: "*coord_denies.py*", effect: deny}
+  - {action: "shell", resource: "*git_argv.mjs*", effect: deny}
+  - {action: "shell", resource: "*>*roles.py*", effect: deny}
+  - {action: "shell", resource: "*sed *roles.py*", effect: deny}
+  - {action: "shell", resource: "*perl *roles.py*", effect: deny}
+  - {action: "shell", resource: "*tee *roles.py*", effect: deny}
+  - {action: "shell", resource: "*cp *roles.py*", effect: deny}
+  - {action: "shell", resource: "*mv *roles.py*", effect: deny}
+  - {action: "shell", resource: "*-c *roles.py*", effect: deny}
+  - {action: "edit", resource: "tools/work/roles.py", effect: deny}
+  - {action: "edit", resource: "*/tools/work/roles.py", effect: deny}
+  - {action: "edit", resource: "tools/work/gate_coord.py", effect: deny}
+  - {action: "edit", resource: "*/tools/work/gate_coord.py", effect: deny}
   - {action: "edit", resource: ".opencode/*", effect: deny}  # Only these roles may change what drives the roles: the agent files, the commands, the registry, the spawn gate's rules and the budget switch.
   - {action: "edit", resource: "*/.opencode/*", effect: deny}
   - {action: "edit", resource: "tools/work/roles.json", effect: deny}
@@ -351,4 +437,7 @@ step 4. The project's own rules win over this file.
 - **Every claim names the check that proved it** (a command and its output, a file and line), else `UNVERIFIED`.
 - **Prompts you write stand alone:** absolute paths, checked to exist; what done looks like; the reply's form.
 - **Merges:** only a branch whose tests passed at its exact head; never rewrite pushed history.
+- **Nothing outward, no spawn from the shell:** your agent refuses `opencode run` (spawn with the subagent tool),
+  `git push` and `glab`/`gh` but their reads (the kit's `tools/work/coord_denies.py`). Asked for one send:
+  print the exact command for the owner to run.
 - **The owner:** plain words, what a change does for them; the answer first, one next step last.
