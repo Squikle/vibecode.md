@@ -120,11 +120,14 @@ class Push(unittest.TestCase):
 
     def test_the_checkpoint_goes_whole_or_on_the_reread_list(self):
         """Whole with its end line within the env's cap, else named to re-read; each push logs its sizes."""
+        # OpenCode: a longer summary fails the compaction; Claude Code cuts a longer hook text
+        self.assertEqual({k: (e["cap"], e["unit"]) for k, e in core_keep.ENVS.items()},
+                         {"opencode": (51200, "B"), "claude": (10000, "characters")})
         for env, e in core_keep.ENVS.items():
             for name, body, whole, why in (("fits", "## Rules\n- keep A\n- LAST LINE\n", True, "- LAST LINE"),
                                            ("over the cap", "x" * (e["cap"] + 1000), False, "checkpoint not pushed: "),
                                            # what the head takes counts: one that fits the cap alone still overshoots
-                                           ("over beside the head", "x" * (e["cap"] - 200), False,
+                                           ("over beside the head", "x" * (e["cap"] - 400), False,
                                             "checkpoint not pushed: "),
                                            ("none", None, False, "checkpoint not read: ")):
                 with self.subTest(env=env, case=name):
