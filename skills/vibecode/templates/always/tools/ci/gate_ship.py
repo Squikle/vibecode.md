@@ -189,6 +189,7 @@ def ship(sha: str, a, config: dict) -> str:
     (MOVED when origin/main is no longer under the sha), the ROADMAP check, the merge log and its commit, the push,
     the vault, the deploy (not for a docs-only diff) and its health check, the remote's fast-forward."""
     short, tree, steps = sha[:8], main_worktree(config), []
+    os.environ["VIBECODE_MAIN"] = "1"  # main_hook.mjs's permit: the merge log's commit and the push of `main`
     path = core.out_dir(config) / f"{short}.json"
     result = json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
     if core.git("rev-parse", "HEAD", cwd=tree) != sha and not a.dry_run:

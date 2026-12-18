@@ -52,6 +52,14 @@ REVIEWER = re.compile(r"^\s*(?:delta\s+|re-)?review\b", re.I)  # `Review [<n>] <
 JOB_MIN = 240  # a running shell `job` row older than this is a lost one (one seen 1584 min old)
 
 
+def _news_pins():
+    """`news_pins.py`, beside this file: `ROUND_EXT`, the round-suffix rule `in_main` shares with its `merged_ids`."""
+    spec = importlib.util.spec_from_file_location("news_pins", HERE / "news_pins.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 def _cause():
     """`cause.py`, beside this file in a deployed tree: the `From:` line, its refs, and (when it has them) the
     newest report's cause and the spec at a head, as `integrate.py` reads them."""
@@ -199,7 +207,8 @@ def shelled(db: Path, sids: list[str], now_ms: float | None = None) -> set[str]:
 
 def in_main(repo: Path, rev: str) -> bool:
     """`rev` (a sha, or a batch's `refs/heads/<batch>`) is in main. A deleted branch is, when main's log names its
-    batch merged: `integrate.py`'s `Merge <branch>: <ids>.` or `Log the <batch> merge.`
+    batch merged: `integrate.py`'s `Merge <branch>: <ids>.` (a round's `<batch>-r<n>` or review's `-rev<n>` branch
+    too) or `Log the <batch> merge.`
     (git's own `Merge branch '<batch>'` is a half merge: no). Its limit: a batch re-opened under the same id on a branch of another name reads as merged."""
     git = lambda *a: subprocess.run(["git", "-C", str(repo), *a], capture_output=True, text=True, timeout=30)
     try:
@@ -209,7 +218,7 @@ def in_main(repo: Path, rev: str) -> bool:
         if batch == rev or git("rev-parse", "--verify", "-q", rev).returncode == 0:
             return False  # a sha not in main, or a live branch with a commit of its own
         b = batch.replace(".", r"\.")
-        return bool(git("log", "main", "-E", f"--grep=^(Log the {b} merge\\.|Merge ([^:]*, )?{b}[:,])",
+        return bool(git("log", "main", "-E", f"--grep=^(Log the {b} merge\\.|Merge ([^:]*, )?{b}({_news_pins().ROUND_EXT})*[:,])",
                         "-n", "1", "--format=%h").stdout.strip())
     except (OSError, subprocess.SubprocessError):
         return False

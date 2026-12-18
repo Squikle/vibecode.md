@@ -37,8 +37,16 @@ const SHORT = { commit: ["mFCct", "Su"], am: ["", "SCp"], checkout: ["bB", ""], 
 // a hook path set on the call, or a config file git reads instead (GIT_CONFIG_GLOBAL, _SYSTEM, a moved HOME: its
 // `.gitconfig`, XDG_CONFIG_HOME: its `git/config`; Git for Windows falls back to HOMEDRIVE+HOMEPATH, then USERPROFILE)
 const HOME_ENV = "(XDG_CONFIG_HOME|HOME|USERPROFILE|HOMEDRIVE|HOMEPATH)"
-const HOOK_TEXT = new RegExp("hookspath|core\\.hooks|GIT_CONFIG|\\.git[\\\\/]+hooks|precommit\\.py[\"']?\\s+remove|" +
-  `\\b${HOME_ENV}[}'"]?\\s*[=,]|(^|[^\${\\w])env:${HOME_ENV}\\b`, "i")
+// (`HOME=`, `$env:HOME =`, `Env:HOME`, `{'HOME': }`, `environ['HOME'] =`, `("HOME", `; a read such as `$env:HOME` passes)
+const HOOK_TEXT = new RegExp("hookspath|core\\.hooks|GIT_CONFIG|\\.git[\\\\/]+hooks|" +
+  "(precommit\\.py|main_hook\\.mjs)[\"']?\\s+remove|" +
+  `\\b${HOME_ENV}(['"]\\]?\\s*[=,:]|}?\\s*[=,])|(^|[^\${\\w])env:${HOME_ENV}\\b`, "i")
+
+export function hooksOff(text) {  // "" unless `text` can turn git's hooks off (the pre-commit hook, main_hook.mjs's)
+  return HOOK_TEXT.test(String(text ?? "")) ? "git-guard: git's hooks stay on: no hooksPath, no GIT_CONFIG* " +
+    "variable, no HOME, USERPROFILE, HOMEDRIVE, HOMEPATH or XDG_CONFIG_HOME set, no edit under .git/hooks, no " +
+    "`precommit.py remove` or `main_hook.mjs remove`" : ""
+}
 
 export function words(text, at = 0, close = "") {
   // [words, end]: each word {v, q (quoted), vars (a `$x` or `( )` it holds), sub (a `$(` inside double quotes),
@@ -323,6 +331,9 @@ function check(argv, sets) {  // why this one call is refused, or ""
     return `\`git ${sub}\` with a variable or a \`( )\`: write the value out, this check cannot read it`
   const s = shape(sub, raw.slice(i + 1))
   if (sub === "config" && configWrites(s)) return "`git config` that writes: an alias or a hook path set there hides what runs"
+  // round 7: a remote retargeted at a clone of a lane, then `git pull --ff-only`, fast-forwarded `main` to the lane
+  if (sub === "remote" && ["add", "set-url", "rename", "set-branches"].includes(s.pos[0]))
+    return `\`git remote ${s.pos[0]}\` writes a remote: one aimed at a lane's copy fast-forwards \`main\` to it`
   for (const set of sets) {
     const why = RULES[set]?.(sub, s)
     if (why) return why
@@ -431,10 +442,13 @@ export function commits(command) {
   // `dirs`: the folders it runs in, each read against the one before (a literal `cd`, `Set-Location` or `pushd`
   // before it in the call, then its `-C`), null when one of them cannot be read. The list's `adds`: each
   // `git add <pathspec>`'s {dirs, paths}, null when another call may stage anything; `merges`: each `git merge`'s
-  // or `pull`'s {dirs, ok: `--ff-only` last of the fast-forward options, `--abort`, `--quit` or `--continue`}. A
-  // path keeps its `\` (`a\B.md`). `--git-dir`, `--work-tree` or a `GIT_DIR`-like variable: dirs null.
+  // or `pull`'s {dirs, pull, ff: `--ff-only` last of the fast-forward options, stop: `--abort`, `--quit`,
+  // `--continue` or `--skip`, revs: its positionals}; `moves`: each other call that can move a branch (MOVES) as
+  // {dirs, sub, stop, pos, dd, up: a `branch` that sets an upstream}. A path keeps its `\` (`a\B.md`). `--git-dir`, `--work-tree` or a `GIT_DIR`-like
+  // variable: dirs null.
   const out = []
   const merges = []
+  const moves = []
   const others = []
   let adds = []
   let cwd = TREE_ENV.test(String(command ?? "")) ? null : [], stack = [], seen = 0
@@ -462,10 +476,16 @@ export function commits(command) {
       else adds?.push({ dirs, paths: s.pos })
       return
     }
+    const stop = (s) => ["--abort", "--quit", "--continue", "--skip"].some((n) => has(s, n, 6))
     if (sub === "merge" || sub === "pull") {
-      const s = shape("merge", raw.slice(i + 1))
+      const s = shape(sub, raw.slice(i + 1))
       const ff = s.long.filter((l) => l === "--ff" || (l.length >= 5 && ["--no-ff", "--ff-only"].some((n) => n.startsWith(l))))
-      merges.push({ dirs, ok: !!ff.at(-1)?.startsWith("--ff-") || ["--abort", "--quit", "--continue"].some((n) => has(s, n, 6)) })
+      merges.push({ dirs, pull: sub === "pull", ff: !!ff.at(-1)?.startsWith("--ff-"), stop: stop(s), revs: s.pos })
+    }
+    if (MOVES.has(sub)) {
+      const s = shape(sub, raw.slice(i + 1))
+      const up = sub === "branch" && (s.short.has("u") || has(s, "--set-upstream-to", 5) || has(s, "--track", 4))
+      moves.push({ dirs, sub, stop: stop(s), pos: s.pos, dd: s.dd, up })
     }
     if (sub !== "commit") { adds = null; return }
     const args = []
@@ -477,14 +497,19 @@ export function commits(command) {
     const s = shape("commit", args)
     out.push({ dirs, all: s.short.has("a") || has(s, "--all") || has(s, "--pathspec-from-file", 11), paths: s.pos })
   })
-  return Object.assign(out, { adds: others.some((o) => !CD.test(base(flat(o[0]?.v ?? "")))) ? null : adds, merges })
+  return Object.assign(out, { adds: others.some((o) => !CD.test(base(flat(o[0]?.v ?? "")))) ? null : adds, merges, moves })
 }
+
+// the calls besides `merge`, `pull` and `commit` that move `main` (kit-trial-fixes-3 review: a builder's way round the
+// fast-forward rule): on it, a pick, rebase, revert, patch or reset; from any tree, a push or fetch into it or into a
+// remote-tracking ref, a `branch -u` on it (fixes-5 review: both moved its upstream) (`update-ref`: the `discard` set)
+const MOVES = new Set(["cherry-pick", "rebase", "revert", "am", "reset", "push", "fetch", "branch"])
 
 export function refusal(command, sets) {
   // "" when every git call in `command` passes `sets`; else `git-guard: <why>`
   const text = String(command ?? "")
   if (!/git/i.test(text.replace(/[`^\\'"]/g, ""))) return ""
-  if (sets.includes("hooks") && HOOK_TEXT.test(text)) return "git-guard: the pre-commit hook stays on: no hooksPath, no GIT_CONFIG* variable, no HOME, USERPROFILE or XDG_CONFIG_HOME set, no edit under .git/hooks, no `precommit.py remove`"
+  if (sets.includes("hooks") && hooksOff(text)) return hooksOff(text)
   for (const argv of calls(text)) {
     const why = check(argv, sets)
     if (why) return `git-guard: ${why}.`

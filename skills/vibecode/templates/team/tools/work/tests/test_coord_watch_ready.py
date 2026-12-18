@@ -487,6 +487,10 @@ class Ready(unittest.TestCase):
             for subject, branch, quiet in [
                 ("Log the feat-a merge.", False, True),                    # merged, its branch pruned
                 ("Merge feat-b, feat-a: the branch's work.", False, True),  # integrate.py's merge
+                ("Merge feat-a-r2: the branch's work.", False, True),      # its second round's branch
+                ("Merge feat-a-r2-rev: the branch's work.", False, True),  # that round's review branch
+                ("Merge feat-a-rev2: the branch's work.", False, True),    # its second review fix
+                ("Merge feat-a-x: the branch's work.", False, False),      # another batch's
                 ("Log the feat-ab merge.", False, False),                  # another batch's
                 ("Merge branch 'feat-a'", False, False),                   # a half merge is no merge
                 ("Log the feat-a merge.", True, False),                    # its branch lives a commit ahead

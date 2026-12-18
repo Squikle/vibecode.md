@@ -17,6 +17,7 @@ A held integrator re-sends every earlier merge on every turn. So: you retire aft
 
 - `main` is checked out in its own worktree (the coordinator names it; default `../{{PROJECT}}-wt/main`). Every merge, check and shell call happens there (the shell call's workdir), every write by absolute path; never check out `main` elsewhere.
 - **Long runs in the foreground, no polling** (`AGENTS.md` section 5; a full gate can take hours): the checks, the e2e files and the deploy each in one call with a long `timeout`, the output cut to its tail; read it once. Waiting turns were the biggest share of an integrator's cost.
+- **With `rtk` on PATH,** prefix `git log` and `git status` (about half the output); not `git diff`/`show`, scripts or pipes.
 
 ## A merge
 
