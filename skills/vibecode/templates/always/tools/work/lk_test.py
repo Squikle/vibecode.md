@@ -1,7 +1,7 @@
 """`lk test [<paths and runner args>] [--in <folder>] [--python <exe>] [--pytest] [--why] [--all] [--repo <tree>]`: the
 tests from `<tree>/<folder>` (the tree's top by default) with `<exe>` (this python by default), a `src` folder there
-first on `PYTHONPATH`, each run in a new temp folder `<tree>/.bt/<pid>-<n>` (`TMP`, `TEMP`, `TMPDIR`; pytest's
-`--basetemp`), removed when it passes. unittest by default: a run per path (a folder: `discover -s` it; a file:
+first on `PYTHONPATH`, each run in a new temp folder `<tree>/.bt/<pid>-<n>` (`TMPDIR`; pytest's `--basetemp`),
+removed when it passes. unittest by default: a run per path (a folder: `discover -s` it; a file:
 `discover -s` its folder `-p` it; `x.py::case`: `-k case`), its other args on each. `--pytest`: one pytest run with
 every arg (a python without pytest exits 2 with the fix). A line per run, then each red with its reason (`--why`: the first red's `file:line` and error lines).
 Paths are mapped by `lk_args.test_paths`; a path that is nowhere exits 2 with the nearest test files. In a worktree on
@@ -20,7 +20,9 @@ import lk_args
 import lk_why
 
 COLUMNS = 400  # pytest's width: its summary keeps a red's reason only as far as the line fits
-TEMP_VARS = ("TMP", "TEMP", "TMPDIR")
+# a run's own temp folder: `TMPDIR` alone, which `tempfile` reads before `TEMP` and `TMP` on every OS; the user's
+# `TEMP` stays, since a Git bash a test starts first pins every bash's `/tmp` to its `TEMP`, gone after a green run
+TEMP_VARS = ("TMPDIR",)
 SUMMARY = re.compile(r"^=*\s*(\d+ [a-z]+(?:, \d+ [a-z]+)*|no tests ran) in \d")  # pytest's last line
 RAN = re.compile(r"^Ran (\d+) tests? in ")  # unittest's
 VERDICT = re.compile(r"^(OK|FAILED)\b.*$")

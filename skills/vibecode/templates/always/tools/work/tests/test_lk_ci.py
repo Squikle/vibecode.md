@@ -9,6 +9,7 @@ from unittest import mock
 from test_lk import A_TS, Base, commit, git, lk, run
 
 import lk_args
+import lk_test
 
 # The list reporter's failures, a retry, the summary's lists and counts.
 LOG = """Running 8 tests using 2 workers
@@ -206,6 +207,10 @@ class Test(Base):
         self.assertTrue(out[3].startswith("  FAIL test_b.B.test_red - AssertionError: 1 != 2"), out)
         bt = self.repo / ".bt"
         self.assertEqual([p.name for p in bt.iterdir()], [f"{os.getpid()}-2"])  # the green run's folder is gone
+        # only `TMPDIR` is the run's: a Git bash a test starts keeps the user's `TEMP` for `/tmp` (kit-merge-tmp)
+        with mock.patch.dict(os.environ, {"TEMP": "u-temp", "TMP": "u-tmp", "TMPDIR": "u-tmpdir"}):
+            env = lk_test.run_env(self.repo, bt / "r")
+        self.assertEqual((env["TEMP"], env["TMP"], env["TMPDIR"]), ("u-temp", "u-tmp", str(bt / "r")))
 
     def test_a_case_runs_alone_and_why_shows_its_frame(self):
         code, out, _ = self.run_test("tests/test_b.py:test_red", "--why")

@@ -542,6 +542,9 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### Changed or broken
 
+- **`lk test` keeps the user's `TEMP` and `TMP`** (kit-lk-test-temp): a run's own `<tree>/.bt/<pid>-<n>` is its
+  `TMPDIR` alone (`lk_test.TEMP_VARS`, also `exit_runs.py`), which `tempfile` reads first on every OS. Before, a Git
+  bash a test started first pinned every later bash's `/tmp` to that folder, deleted after a green run.
 - **A faster kit suite** (kit-test-diet): `scripts/tests/test_deployed_suites.py` deploys the team setup and runs only
   its `ci` suite unless `VIBECODE_FULL=1` is set; set, it runs all 5 parts and the runner's own tests (1480 s per
   Python before). `scripts/tests` alone: 1770 s before. A line that must stay OS-only is counted in the commit that
