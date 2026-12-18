@@ -172,6 +172,7 @@ class Value(unittest.TestCase):
         db = role_data.connect(self.env / "o.db")
         md, *_ = role_value.value_section(db, REG, self.env / "work", ROOT, lambda since: hist, now - 86400 * 1000)
         self.assertIn(f"| builder | {role_value.week_of(now)} | 0 | 1 | - |", md)
+        self.assertIn("| 0 | 0 | - of $0 |", role_value.rating_md([("x", "on", 0, 0.0, 0.0, 0, [], "unknown")], "now"))  # budget.week=0
 
     def test_each_session_gets_its_project_and_only_this_counts(self):
         rc, out = self.tel("--json", "--value", "--work", str(self.env / "work"))

@@ -277,13 +277,21 @@ def push_prompt(name, text, prefix=""):
         return None
 
 
+def alert_part(text, cap=200):
+    """One part of an ALERT line, pushed to a model: a secret-named env var's value masked, at most `cap` chars."""
+    for key, val in os.environ.items():
+        if len(val) >= 8 and any(w in key.upper() for w in ("KEY", "TOKEN", "SECRET", "PASSWORD")):
+            text = text.replace(val, "***")
+    return text if len(text) <= cap else text[:cap - 3] + "..."
+
+
 def alarm(name, out, work, push, err="", code=1):
     """Pin the alert in `<work>/jobs/alerts.md` and push it to the coordinator (`push` None: a `"push": false` job, pin
     only); the push ends with the count of pins not marked done, so none is left unread. Returns the pinned line.
     A crash adds its exception's last line, and a line is never empty (a blank pin hides a crashing job)."""
     news = [line.strip() for line in out.splitlines() if "NEW" in line][:3] or out.strip().splitlines()[:1]
     news += err.strip().splitlines()[-1:] if "Traceback" in err or not news else []
-    news = news or [f"exit {code}, no output: see its log"]
+    news = [alert_part(p) for p in news] or [f"exit {code}, no output: see its log"]
     pin = pathlib.Path(work) / ALERTS
     line = f"{time.strftime('%Y-%m-%d %H:%M')} ALERT {name}: {' | '.join(news)}"
     pin.parent.mkdir(parents=True, exist_ok=True)

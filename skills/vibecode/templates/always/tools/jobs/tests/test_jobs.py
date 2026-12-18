@@ -4,6 +4,7 @@ smallest change: keep a matching job, replace a changed one, delete one the mani
 import contextlib
 import io
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -191,15 +192,17 @@ class Jobs(unittest.TestCase):
         self.assertEqual(jobs.quoted_arg("C:/My Repo/tools/jobs/jobs.py"), '"C:/My Repo/tools/jobs/jobs.py"')
 
     def test_a_crashed_job_s_alert_names_its_error(self):
-        """A crash also exits 1 (an alert exit): its pin names the exception, and a pin line is never blank."""
+        """A crash also exits 1 (an alert exit): its pin names the exception, and a pin line is never blank. The line goes
+        to a model: a secret env value masked, each part capped."""
         for body, want in (("print('# head')\n1 / 0\n", "# head | ZeroDivisionError: division by zero"),
                            ("1 / 0\n", "ZeroDivisionError: division by zero"),
-                           ("raise SystemExit(1)\n", "exit 1, no output: see its log")):
+                           ("raise SystemExit(1)\n", "exit 1, no output: see its log"),
+                           ("import os\nraise SystemExit(os.environ['T_TOKEN'] + 'x' * 300)\n", "***" + "x" * 194 + "...")):
             with self.subTest(want=want):
                 tmp = Path(tempfile.mkdtemp())
                 (tmp / "t.py").write_text(body)
                 job = {"name": "t", "every": "1 hour", "alert_exit": [1], "run": ["t.py"], "push": False}
-                with mock.patch.object(jobs, "alive", None):
+                with mock.patch.object(jobs, "alive", None), mock.patch.dict(os.environ, {"T_TOKEN": "s3cret-value"}):
                     rc, _ = quiet(jobs.run, {"prefix": PRE, "jobs": [job]}, "t", tmp, work=tmp / "w")
                 self.assertEqual(rc, 0)
                 pin = (tmp / "w" / jobs.ALERTS).read_text(encoding="utf-8").rstrip()
@@ -232,7 +235,7 @@ class Jobs(unittest.TestCase):
                     self.assertTrue(sent[0][1].endswith("2 pins not marked done."), sent[0][1])
                 if pinned and not push:
                     self.assertIn("pinned, not pushed", out)
-                with mock.patch.object(jobs, "alive", None):  # a solo deploy: no alive.py, the run still works
+                with mock.patch.object(jobs, "alive", None), mock.patch.dict(os.environ, {"T_TOKEN": "s3cret-value"}):  # a solo deploy: no alive.py, the run still works
                     self.assertEqual(quiet(jobs.run, {"prefix": PRE, "jobs": [job]}, "t", tmp, work=tmp / "w",
                                            push=lambda name, text: None)[0], 0)
 
