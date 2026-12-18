@@ -763,6 +763,10 @@
           "opencode_*"
         ],
         "keep_why": "the coordinator runs the jobs (automation*) and removes worktrees (opencode_*)",
+        "ask": [
+          "opencode_worktree_remove"
+        ],
+        "ask_why": "a worktree removal waits for the owner's click: a forced one deletes uncommitted work",
         "subagent_deny": [
           "general"
         ],

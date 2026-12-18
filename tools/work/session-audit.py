@@ -86,14 +86,38 @@ def load(src):
     return json.loads(text[i:]) if i >= 0 else None
 
 
+def ctx_of(m):
+    """A turn's real prompt size: input + cache read + cache write."""
+    t = m.get("tokens") or {}
+    c = t.get("cache") or {}
+    return t.get("input", 0) + c.get("read", 0) + c.get("write", 0)
+
+
+def habits(o, window=None):
+    """The counts the SMELLS line and the coordinator's watchdog (`habit_watch.py`) judge a session by, over its last
+    `window` assistant turns (None: all): turns, tool steps, steps with one call, sleep-between-checks calls, the
+    mean context per turn and `run`, the longest row of one-call steps (AGENTS.md "One step, many calls")."""
+    msgs = [m for m in o.get("messages", []) if m.get("type") == "assistant"]
+    msgs = msgs[-window:] if window else msgs
+    per = [sum(p.get("type") == "tool" for p in m.get("content", [])) for m in msgs]
+    cmds = [((p.get("state") or {}).get("input") or {}).get("command") or "" for m in msgs
+            for p in m.get("content", []) if p.get("type") == "tool"]
+    row = best = 0
+    for c in per:
+        row = row + 1 if c == 1 else 0
+        best = max(best, row)
+    return {"turns": len(msgs), "steps": sum(c > 0 for c in per), "one": per.count(1),
+            "polls": sum(bool(WAIT.search(x.lower())) for x in cmds),
+            "avg_ctx": int(sum(map(ctx_of, msgs)) / len(msgs)) if msgs else 0, "run": best}
+
+
 def audit(name, o):
     msgs = [m for m in o.get("messages", []) if m.get("type") == "assistant"]
     n, tot, out, last, first = len(msgs), 0, 0, 0, 0
     calls, chars, weight, big, cmds = (collections.Counter(), collections.Counter(), collections.Counter(), [], [])
     for i, m in enumerate(msgs):
         t = m.get("tokens") or {}
-        c = t.get("cache") or {}
-        ctx = t.get("input", 0) + c.get("read", 0) + c.get("write", 0)
+        ctx = ctx_of(m)
         first = first or ctx
         tot += ctx; out += t.get("output", 0) + t.get("reasoning", 0); last = ctx or last
         for p in m.get("content", []):
@@ -112,16 +136,12 @@ def audit(name, o):
                 big.append((w, len(txt), k, head[:90].replace("\n", " ")))
             cmds.append(inp.get("command") or "")
     low = [x.lower() for x in cmds]
-    waits = sum(bool(WAIT.search(x)) for x in low)
+    h = habits(o)
+    waits, steps, one, best = h["polls"], h["steps"], h["one"], h["run"]
     maps = sum("map.py" in x for x in low)
-    # Calls per step (AGENTS.md "One step, many calls"): `run` is the longest row of steps with one call each.
-    per = [sum(p.get("type") == "tool" for p in m.get("content", [])) for m in msgs]
-    steps = [c for c in per if c]; one = sum(c == 1 for c in steps); row = best = 0
-    for c in per:
-        row = row + 1 if c == 1 else 0; best = max(best, row)
     print(f"\n== {name} turns={n} ctxSum={tot/1e6:.2f}M out={out/1e3:.0f}k firstCtx={first/1e3:.0f}k "
-          f"lastCtx={last/1e3:.0f}k waits={waits} mapPy={maps} toolSteps={len(steps)} "
-          f"oneCall={one / max(len(steps), 1):.0%} run={best}")
+          f"lastCtx={last/1e3:.0f}k waits={waits} mapPy={maps} toolSteps={steps} "
+          f"oneCall={one / max(steps, 1):.0%} run={best}")
     for k, v in weight.most_common(9):
         print(f"  {k:12} calls={calls[k]:4} outChars={chars[k]/1e3:7.1f}k reRead~{v/1e6:5.2f}M")
     big.sort(reverse=True)
@@ -137,8 +157,8 @@ def audit(name, o):
            if c >= SAME_CMD][:3]
     sm += [f"lastCtx {last/1e3:.0f}k"] if last >= LAST_CTX else []
     sm += [f"avgCtx {tot/n/1e3:.0f}k"] if n and tot / n > AVG_CTX else []
-    sm += [f"1-call steps {one}/{len(steps)}, run {best} (script it?)"] if (
-        len(steps) >= ONE_CALL_MIN and one / len(steps) >= ONE_CALL_SHARE and best >= ONE_CALL_RUN) else []
+    sm += [f"1-call steps {one}/{steps}, run {best} (script it?)"] if (
+        steps >= ONE_CALL_MIN and one / steps >= ONE_CALL_SHARE and best >= ONE_CALL_RUN) else []
     print("   SMELLS: " + ("; ".join(sm) or "none"))
     return n, tot, waits * tot / n if n else 0
 
