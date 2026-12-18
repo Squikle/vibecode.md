@@ -173,6 +173,38 @@ class Lane(unittest.TestCase):
                          rec["pid"])
         return rec
 
+    def test_a_missing_prompt_file_or_two_briefs_stop_with_a_line_not_a_traceback(self):
+        import subprocess
+        tools = self.root / "copy/tools/work"  # the script in a tree of its own: no git, so its `.work` is the copy's
+        tools.mkdir(parents=True)
+        for f in HERE.glob("*.py"):  # its imports, and theirs
+            shutil.copy(f, tools / f.name)
+        for args, said in ((["do the thing"], "no prompt file do the thing (literal text goes in --prompt-text)"),
+                           ([str(self.root / "brief.md"), "--prompt-text", "x"], "give the brief once"),
+                           ([], "give the brief once")):
+            with self.subTest(args=args):
+                done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(tools / "claude_lane.py"), "start", "l3",
+                                       str(self.root / "lane"), *args], capture_output=True, text=True, timeout=60)
+                self.assertEqual(done.returncode, 2, done.stderr)
+                self.assertIn(f"claude_lane: lane l3 not started: {said}", done.stderr)
+                self.assertNotIn("Traceback", done.stderr)
+                self.assertFalse((self.root / "copy/.work/lanes/l3.json").exists())
+        import claude_lane
+        self.assertEqual(claude_lane.start("l3", self.root / "lane", self.root / "gone.md", root=self.root,
+                                           work=self.root / ".work")[0], 1)  # the function too: no traceback
+
+    def test_prompt_text_becomes_the_lanes_brief(self):
+        import claude_lane
+        work = self.root / ".work"
+        prompt, why = claude_lane.prompt_of(work, "t1", text="fix the login, then stop")
+        self.assertEqual((prompt, why), (work / "lanes/t1.prompt.md", None))
+        code, rec = claude_lane.start("t1", self.root / "lane", prompt, root=self.root, work=work, env="pi",
+                                      exe=[sys.executable, "-c", self.BEAT, str(self.root / "t1.beat")])
+        self.assertEqual(code, 0, rec)
+        self.addCleanup(self.stop, rec["pid"])
+        spec = json.loads((work / "lanes/t1.spec.json").read_text(encoding="utf-8"))
+        self.assertEqual(spec["argv"][-1], "/builder fix the login, then stop")
+
     def test_a_refused_gate_starts_nothing(self):
         import claude_lane
         (self.root / "tools/work").mkdir(parents=True)

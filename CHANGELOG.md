@@ -27,7 +27,8 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   and its `claude --resume <session>` line. A closed chat resumes with `claude --agent coordinator --continue`.
   The same runner starts pi lanes (`--env pi`, default: `.work/seat.json`'s env): `pi -p --session-id <id> --approve
   "/<agent> <brief>"`, its output in `.work/lanes/<id>.log`, resumed with `pi --session-id <id>` in the worktree; the
-  record names its `env`.
+  record names its `env`. The brief is a file or `--prompt-text "<text>"` (kept in `.work/lanes/<id>.prompt.md`);
+  a prompt file that does not exist stops with exit 2 and one line, not a traceback.
 - **Folders carry their own rules:** `docs/AGENTS.md`, `docs/workflow/AGENTS.md`, `tools/AGENTS.md` and
   `.opencode/AGENTS.md` load only when a session reads a file there (OpenCode 2.4.1 measured; Claude Code reads a
   nested `AGENTS.md` when no `CLAUDE.md` sits there; Gemini CLI with `context.fileName`). One rule left the root

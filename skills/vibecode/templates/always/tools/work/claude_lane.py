@@ -3,8 +3,10 @@
 chat ends its subagents and its background shells, where an OpenCode lane lives on in OpenCode's server. So a lane
 there is a headless run started out of the chat's process tree and job, recorded in `<main tree>/.work/lanes/<id>.json`.
 
-python3 -I -X utf8 tools/work/claude_lane.py start <id> <dir> <prompt file> [--env claude|pi] [--agent builder]
-        [--mode acceptEdits] [--caller <session id>]
+python3 -I -X utf8 tools/work/claude_lane.py start <id> <dir> (<prompt file> | --prompt-text "<text>")
+        [--env claude|pi] [--agent builder] [--mode acceptEdits] [--caller <session id>]
+    `--prompt-text`: the brief itself, kept in `.work/lanes/<id>.prompt.md`; a prompt file that does not exist stops
+    with exit 2 and a line saying so.
     `roles.py gate` first (as the PreToolUse hook does for a subagent), then in <dir> (the lane's worktree, from
     `lane.py new`), by `--env` (default: `.work/seat.json`'s env, else claude):
     claude: `claude -p --agent <agent> --session-id <new id> --permission-mode <mode> --output-format stream-json
@@ -98,6 +100,8 @@ def start(lane, folder, prompt, agent="builder", mode="acceptEdits", caller="", 
     program's argv head (default: `claude` or `pi` on PATH)."""
     work = pathlib.Path(work or main_work(root))
     env = env or seat_env(work)
+    if not pathlib.Path(prompt).is_file():
+        return 1, f"lane {lane} not started: no prompt file {prompt} (literal text goes in --prompt-text)"
     if (root / "tools/work/roles.py").is_file():
         code, out, err = gate(["--agent", agent, "--caller", caller, "--prompt-file", str(prompt)], root)
         if code == 1 and out.startswith("gate: "):
@@ -120,6 +124,19 @@ def start(lane, folder, prompt, agent="builder", mode="acceptEdits", caller="", 
     return 0, json.loads(pathlib.Path(spec["record"]).read_text(encoding="utf-8"))
 
 
+def prompt_of(work, lane, path=None, text=None):
+    """(prompt file, None) or (None, why): `path` as given, or `text` written to `.work/lanes/<id>.prompt.md`."""
+    if (path is None) == (text is None):
+        return None, "give the brief once: a prompt file or --prompt-text \"<text>\""
+    if text is None:
+        p = pathlib.Path(path)
+        return (p, None) if p.is_file() else (None, f"no prompt file {path} (literal text goes in --prompt-text)")
+    p = pathlib.Path(work) / "lanes" / f"{lane}.prompt.md"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(text, encoding="utf-8")
+    return p, None
+
+
 def state(rec):
     """claude: done when its log's last event is a `result`, else running; pi: its `-p` output has no such event."""
     if rec.get("env", "claude") != "claude":
@@ -140,7 +157,8 @@ def main(argv):
     s = sub.add_parser("start")
     s.add_argument("id")
     s.add_argument("dir")
-    s.add_argument("prompt")
+    s.add_argument("prompt", nargs="?", help="the brief's file")
+    s.add_argument("--prompt-text", help="the brief itself, instead of a file")
     s.add_argument("--env", choices=ENVS)
     s.add_argument("--agent", default="builder")
     s.add_argument("--mode", default="acceptEdits")
@@ -149,7 +167,11 @@ def main(argv):
     a = ap.parse_args(argv)
     work = main_work(ROOT)
     if a.cmd == "start":
-        code, rec = start(a.id, a.dir, a.prompt, a.agent, a.mode, a.caller, ROOT, work, env=a.env)
+        prompt, why = prompt_of(work, a.id, a.prompt, a.prompt_text)
+        if why:
+            print(f"claude_lane: lane {a.id} not started: {why}", file=sys.stderr)
+            return 2
+        code, rec = start(a.id, a.dir, prompt, a.agent, a.mode, a.caller, ROOT, work, env=a.env)
         if code:
             print(rec, file=sys.stderr)
             return 1
