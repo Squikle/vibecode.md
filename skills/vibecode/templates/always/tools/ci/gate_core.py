@@ -70,8 +70,12 @@ def kill_tree(p) -> None:
             p.kill()
 
 
-def git(*args, cwd=None) -> str:
-    done = run(["git", *args], cwd=cwd)
+GIT_S = 10 * 60  # a `git()` call's bound: plain git has none (a test's local `git clone` hung 28 min, 2026-12-18)
+
+
+def git(*args, cwd=None, timeout=None) -> str:
+    """`git <args>`' stdout, stripped; a failure, or no end in `timeout` s (default `GIT_S`), raises SystemExit."""
+    done = run(["git", *args], cwd=cwd, timeout=timeout or GIT_S)
     if done.returncode != 0:
         raise SystemExit(f"git {' '.join(args)}: {(done.stderr or done.stdout).strip()}")
     return done.stdout.strip()
