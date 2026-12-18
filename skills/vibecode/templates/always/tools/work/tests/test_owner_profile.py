@@ -172,5 +172,58 @@ class Profile(unittest.TestCase):
         self.assertEqual(REPLY_STYLE.read_text(encoding="utf-8"), text[text.index("# How to talk to me"):])
 
 
+class SyncPi(unittest.TestCase):
+    """A pi seat (`.pi/extensions/nested-rules.ts`, roles_pi's mark) gets the rules as `.pi/APPEND_SYSTEM.md`, which
+    pi appends to its system prompt, unless pi's agent folder (`$PI_CODING_AGENT_DIR`, else ~/.pi/agent) holds them;
+    a scratch home stands in for the owner's, and it is only read."""
+    PI_COPY = ".pi/APPEND_SYSTEM.md"
+
+    def run_in(self, agent_text=None, mark=True, env_dir=False, old=None):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, onerror=writable)
+        home, proj = tmp / "home", tmp / "proj"
+        agent = tmp / "pi-agent" if env_dir else home / ".pi/agent"
+        agent.mkdir(parents=True)
+        (home / ".config/opencode").mkdir(parents=True)
+        if agent_text is not None:
+            (agent / "AGENTS.md").write_text(agent_text, encoding="utf-8")
+        for src, rel in ((TOOL, "tools/work/owner_profile.py"), (SOURCE, "docs/workflow/owner-profile.md"),
+                         (CONFIG, ".opencode/opencode.json")):
+            (proj / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(src, proj / rel)
+        if mark:
+            (proj / ".pi/extensions").mkdir(parents=True)
+            (proj / ".pi/extensions/nested-rules.ts").write_text("export default () => {}\n", encoding="utf-8")
+        if old is not None:
+            (proj / self.PI_COPY).write_text(old, encoding="utf-8")
+        before = files(tmp / "home") | (files(agent) if env_dir else {})
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("OPENCODE", "PI_", "XDG_"))}
+        env.update(HOME=str(home), USERPROFILE=str(home), **({"PI_CODING_AGENT_DIR": str(agent)} if env_dir else {}))
+        r = subprocess.run([sys.executable, "-I", "-X", "utf8", str(proj / "tools/work/owner_profile.py"), "sync"],
+                           capture_output=True, text=True, encoding="utf-8", env=env, timeout=60)
+        self.assertEqual(before, files(tmp / "home") | (files(agent) if env_dir else {}), "the owner's side was written")
+        return r, proj / self.PI_COPY
+
+    def test_a_pi_seat_gets_the_rules_unless_pi_s_agent_folder_holds_them(self):
+        held = "Off your words: x\nLine 1 = the answer\n"
+        for name, kw, copied in (("no pi seat", {"mark": False}, False), ("pi lacks them", {}, True),
+                                 ("pi's AGENTS.md lacks them", {"agent_text": "be terse\n"}, True),
+                                 ("~/.pi/agent holds them", {"agent_text": held}, False),
+                                 ("PI_CODING_AGENT_DIR holds them", {"agent_text": held, "env_dir": True}, False),
+                                 ("an old copy, held", {"agent_text": held, "old": SOURCE.read_text(encoding="utf-8")}, False)):
+            with self.subTest(name):
+                r, copy = self.run_in(**kw)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertEqual(copy.is_file(), copied, r.stdout)
+                if copied:
+                    self.assertEqual(copy.read_bytes(), SOURCE.read_bytes())
+                self.assertEqual("(pi)" in r.stdout, kw.get("mark", True), r.stdout)
+
+    def test_a_foreign_append_system_file_is_kept_with_a_warning(self):
+        r, copy = self.run_in(old="the owner's own project prompt\n")
+        self.assertEqual(copy.read_text(encoding="utf-8"), "the owner's own project prompt\n")
+        self.assertIn("WARN", r.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

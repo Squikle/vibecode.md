@@ -5,9 +5,9 @@ OpenCode command, and `.pi/settings.json`'s startup model from the registry mode
 
 pi has no agent files and no per-command model: a template carries the role's whole body (the OpenCode agent file's
 body, generated from the same registry) and then the command's own text, so `/coordinator` typed in pi makes that
-session the coordinator. A role agent with no command of its own gets `.pi/prompts/<role>.md`, its body alone, so
-every OpenCode agent file has its pi twin. A subagent role's command (`/builder`, `/ask`) makes the pi session it is
-typed in that role: pi has no child sessions.
+session the coordinator (`.pi/extensions/role-model.ts` switches it to the role's model). A role agent with no command
+of its own gets `.pi/prompts/<role>.md`, its body alone, so every OpenCode agent file has its pi twin; a child started
+by `.pi/extensions/subagent.ts` runs as `/<role>`.
 """
 import json
 import pathlib

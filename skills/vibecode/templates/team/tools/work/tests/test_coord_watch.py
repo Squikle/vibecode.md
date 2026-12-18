@@ -54,6 +54,19 @@ class Watch(unittest.TestCase):
         self.assertEqual(self.keys(kids=kids), ["quiet-quiet001", "stopped-stop0001", "owes-owes0001"])
         self.assertEqual(self.keys(kids=None), ["db"])
 
+    def test_a_pi_seat_s_children_come_from_its_records(self):
+        kids_dir = self.work / "pi-children"
+        kids_dir.mkdir()
+        for rid, parent, busy, outcome in (("u1-quiet001", "seat-1", True, None), ("u2-other001", "seat-2", True, None),
+                                           ("u3-stop0001", "seat-1", False, "failed, exit 1")):
+            (kids_dir / f"{rid}.json").write_text(json.dumps({"id": rid, "parent": parent, "title": rid, "busy": busy,
+                                                              "outcome": outcome, "updated": MS(80)}), encoding="utf-8")
+        (self.work / "pi-inbox").mkdir()
+        (self.work / "pi-inbox" / ".seat").write_text("seat-1", encoding="utf-8")
+        rows = watch.kids("seat-1", self.work)  # the live seat: no opencode database read
+        self.assertEqual(sorted(r[0] for r in rows), ["u1-quiet001", "u3-stop0001"])  # seat-2's: another seat's
+        self.assertEqual(sorted(self.keys(kids=rows)), ["quiet-quiet001", "stopped-stop0001"])
+
     def test_verdict_parked_unshipped_and_worktrees(self):
         v = self.work / "ci" / "0123abcd.json"
         v.write_text(json.dumps({"verdict": "RED", "parts": [{"name": "unit", "failed": 2}]}), encoding="utf-8")

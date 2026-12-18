@@ -4,6 +4,7 @@ __pycache__/
 *.pyc
 .bt/
 .opencode/owner-profile.md
+.pi/APPEND_SYSTEM.md
 .playwright-mcp/
 node_modules/
 test-results/

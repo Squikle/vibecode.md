@@ -132,7 +132,7 @@ ALLOWED = {
     "T/always/tools/work/tests/test_friction.py": 25,
     "T/always/tools/work/tests/test_integrate_vault.py": 1,
     "T/always/tools/work/tests/test_opencode_calls.py": 3,
-    "T/always/tools/work/tests/test_owner_profile.py": 2,  # a fake home: USERPROFILE, a Windows path pattern
+    "T/always/tools/work/tests/test_owner_profile.py": 3,  # a fake home: USERPROFILE (OpenCode's, pi's), a Windows path
     "T/always/tools/work/tests/test_role_npx.py": 6,  # npx-guard's rows: the `npx.cmd` shim, an `e2e.sh --cmd` string
     "T/always/tools/work/tests/test_role_registry.py": 51,
     "T/always/tools/work/tests/test_role_telemetry.py": 47,  # sessions' real commands it sorts: pwsh words, C:/ paths
@@ -163,6 +163,8 @@ ALLOWED = {
     "T/team/tools/work/coord-audit.py": 3,
     "T/team/dot-opencode/plugins/core-keep.js": 1,
     "T/pi/dot-pi/extensions/core-keep.ts": 1,  # as core-keep.js: `python` on win32, `python3` elsewhere
+    "T/pi/dot-pi/extensions/claude-sub.ts": 1,  # an append over Windows' command-line limit goes into the reminder
+    "T/pi/dot-pi/extensions/subagent.ts": 2,  # that limit, and npm's `pi.cmd` shim, which only a shell starts
     "T/team/dot-opencode/agents/coordinator.md": 105,
     "T/team/dot-opencode/agents/builder.md": 8,  # npx-guard's `npx.cmd` denies, as in integrator.md
     "T/team/dot-opencode/agents/integrator.md": 8,

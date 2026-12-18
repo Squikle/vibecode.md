@@ -31,6 +31,7 @@ export function mainWork(root: string): string {
   }
   return join(dirname(common), ".work")
 }
+;(globalThis as any).__piMainWork = mainWork  // inbox.ts's (extensions share through globalThis, never an import)
 
 const read = (p: string, what: string) => {
   try {

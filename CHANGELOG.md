@@ -68,6 +68,14 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   agent other than letters, digits, `.`, `_`, `-`, stops with exit 2 and one line, not a traceback.
 - **Claude Code seat handover:** the deployed `CLAUDE.md` tells the coordinator to read `.work/seat-handover.md`
   first when it is newer than the checkpoint (`vibecode switch claude` writes it).
+  extensions: `nested-rules.ts` (pi loads no nested `AGENTS.md` by itself) and `core-keep.ts`. Start: `pi "/coordinator"`.
+- **pi runs a whole team, on the Claude subscription** (`docs/workflow/pi.md`): `.pi/extensions/claude-sub.ts`
+  (provider `claude-agent` through the installed `claude` CLI, Claude Code's own prompt, tools and effort kept),
+  `subagent.ts` (background children on their role's model, answers posted back), `guards.ts` (the OpenCode guard
+  plugins run on pi's and Claude Code's tool calls; ctx-guard by pi's context count), `role-model.ts` (a typed
+  `/<role>` switches the model), `inbox.ts` (the watchdog's messages into a live pi coordinator), `owner_profile.py`
+  writing `.pi/APPEND_SYSTEM.md`, and `tools/work/seat_measure.py` (one task in a Claude Code seat and a pi seat:
+  calls, tool errors, cache-read share).
 - **`main` is guarded at the ref, not only by the command typed:** `tools/work/main_hook.mjs` installs git's
   `reference-transaction` and `pre-push` hooks (git-guard puts them back at each start). In every shell without the
   permit `VIBECODE_MAIN=1`, `main` moves only by a new commit on it, a merge that changes only `docs/` (a product or
