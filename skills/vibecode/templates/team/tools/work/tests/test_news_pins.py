@@ -87,7 +87,7 @@ class Pins(Repo):
                  item("news-one", "news", 0, r, text="box-ip"), item("box-ip-news", "news", 0, r),
                  item("checked", "waits on you", 0, r, text="y"), item("rechecked", "bug", 0, r, text="new"),
                  item("other", "waits on you", 0, self.tmp / "else"), item("repo2", "bug", 0, self.tmp / "repo2"),
-                 item("nowhere", "bug", 0, "")]
+                 item("nowhere", "bug", 0, ""), item("key-needed", "blocks", 0, r)]
         checks = {"checked": {"at": 1, "kind": "waits on you", "text": "y"},
                   "rechecked": {"at": 1, "kind": "bug", "text": "old"}}  # its text changed after the check: open again
         self.store = self.tmp / "news"
@@ -109,18 +109,18 @@ class Pins(Repo):
             "feat-a": ("merged", 0),           # main's log: `Log the feat-a merge.`
             "never-named": ("", 0),
             "news-one": ("", 0), "box-ip-news": ("", 0),  # a tag is a whole word: `box-ip` is not `box-ip-news`
-            "rechecked": ("", 0)})            # `other`, `repo2` (a sibling folder's name) and `nowhere`: not this repo's
+            "rechecked": ("", 0), "key-needed": ("", 0)})            # `other`, `repo2` (a sibling folder's name) and `nowhere`: not this repo's
 
     def test_a_done_line_since_its_update_closes_a_bug_or_news_never_a_wait(self):
         """pin-done-close: the plugin checks a pin only for a done of the session that pinned it; any session's done
         line (`dones.json`) after the pin's update closes a bug or a news, a wait only the owner's check."""
         dones = [{"tag": t, "sessionID": "other", "at": (T0 + 10 * 60) * 1000} for t in ("never-named", "news-one",
-                                                                                     "box-ip")]
+                                                                                     "box-ip", "key-needed")]
         dones.append({"tag": "feat-a", "sessionID": "other", "at": (T0 - 60) * 1000})  # before its update: open
         (self.store / "dones.json").write_text(json.dumps({"v": 1, "dones": dones}), encoding="utf-8")
         got = {p.tag for p in self.pins.sweep(self.work)}
         self.assertEqual({"never-named", "news-one"} & got, set())
-        self.assertLessEqual({"box-ip", "feat-a", "second-box"}, got)
+        self.assertLessEqual({"box-ip", "key-needed", "feat-a", "second-box"}, got)  # a block: like a wait
 
     def test_the_command_lists_waits_and_bugs_flagged_first(self):
         def run(*args):
@@ -130,13 +130,13 @@ class Pins(Repo):
             return code, buf.getvalue().splitlines()
         code, out = run("--work", str(self.work))
         self.assertEqual(code, 0)
-        self.assertTrue(out[0].startswith(f"pins 7 open of {self.repo} (3 waits, 4 bug; 2 news: --all): 4 flagged"), out)
+        self.assertTrue(out[0].startswith(f"pins 8 open of {self.repo} (1 blocks, 3 waits, 4 bug; 2 news: --all): 4 flagged"), out)
         self.assertEqual([line.split()[:2] for line in out[1:]], [
-            ["!", "waits"], ["!", "waits"], ["waits", "old-pin"], ["!", "bug"], ["!", "bug"], ["bug", "never-named"],
+            ["blocks", "key-needed"], ["!", "waits"], ["!", "waits"], ["waits", "old-pin"], ["!", "bug"], ["!", "bug"], ["bug", "never-named"],
             ["bug", "rechecked"]], out)
-        self.assertIn("L2: 2026-01-02 19:09 DONE box-ip", out[1])
+        self.assertIn("L2: 2026-01-02 19:09 DONE box-ip", out[2])
         self.assertIn("merged into main", "\n".join(out))
-        self.assertEqual(len(run("--work", str(self.work), "--all")[1]), 1 + 9)
+        self.assertEqual(len(run("--work", str(self.work), "--all")[1]), 1 + 10)
         with mock.patch("sys.stderr", io.StringIO()):
             self.assertEqual(self.pins.main(["--days"]), 2)
         flow = subprocess.run([sys.executable, "-I", "-X", "utf8", str(WORK / "flow.py"), "pins", "--work",

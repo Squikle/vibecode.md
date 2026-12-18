@@ -1,6 +1,6 @@
 // news-panel server plugin: captures `📌 [tag] kind: text` markers from top-level sessions' assistant text and
 // stores them in ~/.local/share/news/items.json, plus `📌 [tag] done` lines in dones.json (this file is the ONLY
-// writer of both; the TUI writes checks.json, toasts.json and walk.json). Read-only toward OpenCode: it subscribes to session.text.ended, looks up the session (parentID,
+// writer of both; the TUI writes checks.json (through pins.js) and walk.json). Read-only toward OpenCode: it subscribes to session.text.ended, looks up the session (parentID,
 // title) and never sends anything to a model or a session. Fails open: every error is logged, never thrown.
 // Loaded automatically from plugins/news/index.js; tui.js next to it is the /news pop-up + sidebar/footer.
 import { readFileSync, writeFileSync, renameSync, mkdirSync, appendFileSync, statSync, existsSync } from "node:fs"

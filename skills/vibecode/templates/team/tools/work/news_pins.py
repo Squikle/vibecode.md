@@ -13,7 +13,7 @@ N flagged waits and bugs, quieted by `coord-watch.py ack pins-stale` till N grow
 - **Its hit:** the last line of `.work/coordinator-log.md` naming its tag as a whole word; that line's stamp
   (`2026-01-02 19:09`, `19:2x`, `~20`; an unstamped line: the nearest stamp above it). `newer`: the stamp is after the
   pin's last update. `merged`: main's log says its batch merged (`Log the <tag> merge.`, `Merge <ids>: ...`).
-- Waits on you, then bugs, flagged first; news (FYI) with `--all`. `--days N`: pins updated in the last N days.
+- Blocks, then waits on you, then bugs, flagged first; news (FYI) with `--all`. `--days N`: pins updated in the last N days.
 Exit 0: it only reports; 2 a usage error.
 """
 from __future__ import annotations
@@ -33,7 +33,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 STORE = Path(os.environ.get("NEWS_DATA") or Path.home() / ".local" / "share" / "news")
 LEDGER = "coordinator-log.md"
-SHORT = {"waits on you": "waits", "bug": "bug", "news": "news"}
+SHORT = {"blocks": "blocks", "waits on you": "waits", "bug": "bug", "news": "news"}  # `news-core.js` `KINDS` order
 STAMP = re.compile(r"^(?:- )?(\d{4}-\d{2}-\d{2}) ~?(\d{1,2})(?::(\d)([\dx]))?\b")
 MERGED = re.compile(r"^(?:Log the (\S+) merge\.$|Merge ((?:[\w.-]+, )*[\w.-]+)[:,])")
 GIT_S = 30  # the watchdog runs it: a hung git never holds its beat
@@ -99,7 +99,7 @@ def done_at(store: Path) -> dict[str, float]:
 def open_pins(store: Path, roots: list[str], days: float | None, now: float) -> list[Pin]:
     """This project's items with no check of their kind and text (a done line or a press writes one), and no done
     line since their last update (`pin-done-close`: the plugin writes the check only for a done of the session that
-    pinned it, so bugs other sessions closed stayed listed). A wait closes only by the owner's check or walk, never by
+    pinned it, so bugs other sessions closed stayed listed). A wait or a block closes only by the owner's check or walk, never by
     a done line."""
     checks, dones, out = load(store, "checks.json", "checks"), done_at(store), []
     for tag, it in load(store, "items.json", "items").items():
@@ -109,7 +109,7 @@ def open_pins(store: Path, roots: list[str], days: float | None, now: float) -> 
         if isinstance(c, dict) and c.get("kind") == it.get("kind") and c.get("text") == it.get("text"):
             continue
         ms = it.get("updated") or it.get("created") or 0
-        if it.get("kind") != "waits on you" and dones.get(str(it.get("tag", tag)), -1) >= ms:
+        if it.get("kind") not in ("blocks", "waits on you") and dones.get(str(it.get("tag", tag)), -1) >= ms:
             continue
         at = ms / 1000
         if days is None or now - at <= days * 86400:
@@ -206,7 +206,7 @@ def main(argv: list[str]) -> int:
     got = sweep(work, days)
     shown = [p for p in got if p.kind != "news"]
     n = {k: sum(p.kind == k for p in got) for k in SHORT}
-    print(f"pins {len(shown)} open of {work.parent} ({n['waits on you']} waits, {n['bug']} bug; {n['news']} news: "
+    print(f"pins {len(shown)} open of {work.parent} ({n['blocks']} blocks, {n['waits on you']} waits, {n['bug']} bug; {n['news']} news: "
           f"--all): {sum(bool(p.flag) for p in shown)} flagged ({work / LEDGER}; {STORE})")
     for p in got if opts.get("--all") else shown:
         text = p.text if len(p.text) <= TEXT else p.text[:TEXT - 3] + "..."

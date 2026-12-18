@@ -4,7 +4,7 @@
 
 Three parts, each read on its own: the beat (`coord-beat.py --parent <session>`: gates, locks, children, queue), the
 log's last 20 lines (`.work/coordinator-log.md`), and the session's open pins (the news plug-in's `items.json`: kind
-`waits on you` or `bug`, not checked in `checks.json`). A part it cannot read becomes one `state not read: ` line and the
+`blocks`, `waits on you` or `bug`, not checked in `checks.json`). A part it cannot read becomes one `state not read: ` line and the
 rest still prints; it always exits 0.
 
     python3 -I -X utf8 tools/work/core_state.py --session <ses_id> --work <main tree>/.work
@@ -24,7 +24,7 @@ import time
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 NEWS = pathlib.Path(os.environ.get("NEWS_DATA") or pathlib.Path.home() / ".local" / "share" / "news")
-PIN_KINDS = ("waits on you", "bug")
+PIN_KINDS = ("blocks", "waits on you", "bug")
 LOG_LINES = 20
 PINS_MAX = 15
 BEAT_S = 8  # the plugin waits 12 s for all of this
