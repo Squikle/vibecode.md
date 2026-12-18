@@ -41,6 +41,8 @@ Problems (each one a lane that sat unseen for hours):
                  ran past `role_ctx.COMPACT_OFF` uncompacted (the owner's config sets no compaction point)
 - lessons-unfiled: N LESSON lines, report candidates or bad tags no lesson settles (`lessons.py check`)
 - idle-builder, idle-integrator-<batch>, merge-drought: capacity idle while work waits (`idle_watch.py`)
+- habits:        the coordinator's own last turns: mostly one call per step, polling or a big mean context
+                 (`habit_watch.py`, audited hourly)
 `ack` quiets a known key until a time (`off` drops it); a note instead of a time quiets it for good. A COUNTED key
 (`guards-owed`, `pins-stale`, `backlog-stale`, `lessons-unfiled`) is stable and its line leads with its count: its ack holds while the
 count is at most the acked one (`quieted`).
@@ -337,6 +339,7 @@ def main(argv: list[str]) -> int:
                      disk_gb=round(shutil.disk_usage(work.parent).free / 1073741824, 1))
     parked = parked_sessions(work) if parent else set()
     probs += quieted(work, now, tool("idle_watch").watch(work, now, parent, db, merged, parked=parked))
+    probs += quieted(work, now, tool("habit_watch").watch(work, now, parent))
     probs += quieted(work, now, tool("python_stub").lines())  # this machine's: not in `problems`
     print("\n".join(probs) if probs else f"OK {time.strftime('%H:%M', time.localtime(now))}")
     tool("alive").beat(work, "watchdog")  # after its lines: a run that crashes before them never beats
