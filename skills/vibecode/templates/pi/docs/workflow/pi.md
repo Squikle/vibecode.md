@@ -41,6 +41,6 @@ pi has no server: each `pi` process is one session, and closing its window ends 
 | reopen the last session here | `pi -c` |
 | pick one | `pi -r` |
 | reopen one by id | `pi --session-id <id>` |
-| run a lane that outlives the window | `python tools/work/claude_lane.py start <id> <dir> <prompt-file> --env pi`: a detached `pi -p --session-id <id>` (no child of the window), its output in `.work/lanes/<id>.log`; open it later with `pi --session-id <id>` |
+| run a lane that outlives the window | `python3 -I -X utf8 tools/work/claude_lane.py start <id> <dir> <prompt-file> --env pi`: a detached `pi -p --session-id <id>` (no child of the window), its output in `.work/lanes/<id>.log`; open it later with `pi --session-id <id>` |
 
 Lanes started by OpenCode run in its service and outlive any window, pi's too.
