@@ -182,7 +182,7 @@
   "tools/work/beat_waits.py": "5b59e363614717f3a8102843d9acc74ce6edfd54ec006dec046f742bf273ee5f",
   "tools/work/cache-ttl.py": "6d3e40d28120b1da8ce611ef6da96dc92ae8148b98ce2fe1da0f5ba7d2531385",
   "tools/work/cause.py": "007c3ea80741b209d4995f95619e2f915cc793300125bb7809d95feb0f391626",
-  "tools/work/check-docs.py": "a676308bd773ee132078aeef39b1e8412d3e33a1331bf845361faa6d816180e8",
+  "tools/work/check-docs.py": "4c944ee1eb8f02b9a3d5de1419670d715edb2b482a9d8bcc86954879f071d315",
   "tools/work/claude_hook.py": "618e663ef542eca52bbcc6e3f1abff9d1f39686801e0f9315088b7e77313e982",
   "tools/work/claude_lane.py": "acb52a75c93e70a1032482ea38e1abe9682b8b0843f1aa634aa150313d3e9306",
   "tools/work/cold.py": "35a3de2fbc7819fc442371244a77755ec39aa64839d3201d1f7926e87774abc3",

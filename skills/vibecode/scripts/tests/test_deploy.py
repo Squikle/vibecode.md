@@ -66,9 +66,11 @@ class HandOffLast(unittest.TestCase):
                                  ("solo", setup, "Setup done: this chat goes on as `/coordinator` by itself once this turn ends."),
                                  ("team", setup, "Setup done: this chat goes on as `/coordinator` by itself once this turn ends.")):
             with self.subTest(scale=scale, setup=bool(own)):
-                rc, out = deploy(env="pi", SCALE=scale, own=own)
+                rc, out = deploy(env="pi", SCALE=scale, own=own, LOCAL_MACHINE="pc", NOTES="-")  # the interview's all
                 self.assertEqual(rc, 0, out)
                 self.assertTrue(out.rstrip().splitlines()[-1].endswith(want), out[-400:])
+                # every answer given: no file's own text reads as a placeholder (the Owner try: check-docs.py's comment)
+                self.assertEqual([l for l in out.splitlines() if "UNFILLED" in l], [])
 
 
 class PiFilled(unittest.TestCase):
