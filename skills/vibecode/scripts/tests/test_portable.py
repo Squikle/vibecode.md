@@ -180,7 +180,7 @@ ALLOWED = {
     "T/team/tools/work/beat_waits.py": 3,  # that sys.path line; os.kill(pid, 0) only off Windows (it would end one)
     "T/team/tools/work/tests/test_coord_beat.py": 3,  # npm's `opencode.cmd` shim, which a bare name cannot start
     "T/team/tools/work/lane.py": 4,
-    "T/team/tools/work/ext_lane.py": 5,  # a venv's packages: Windows `Lib/`, else `lib/python3.x/`; `NO_WINDOW`
+    "T/team/tools/work/ext_lane.py": 7,  # a venv's packages: Windows `Lib/`, else `lib/python3.x/`; `NO_WINDOW`
     # (0 off Windows) and its 3 calls: a lane started with no console opens no window
     "T/team/tools/work/restart_oc.py": 16,  # the child's detach per OS, tasklist for the gate PIDs, the schtasks example
     "T/team/tools/work/tests/test_flow_restart_oc.py": 11,  # both detach paths, pythonw, schtasks, tasklist, faked

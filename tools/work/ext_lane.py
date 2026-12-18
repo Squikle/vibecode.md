@@ -8,10 +8,10 @@ project's test python (`test_python`: the `--python` of `ready_tests` in tools/c
 it reads, never writes (`provider.Agy.policy`).
 
 python3 -I -X utf8 tools/work/ext_lane.py <id> --worktree <dir> --brief <file> [--provider P] [--model M]
-    [--effort E] [--timeout S] [--accept-outside WHY] from a background shell. --provider defaults to roles.json's
-    `provider`; --model to the builder's model for it; --effort to the model's profile (`provider.PROFILES`; on an
-    id with an effort suffix it replaces the suffix, `Agy.run_as`), whose step budget the prompt names and whose
-    brief cap refuses a bigger brief (exit 2, naming the fix).
+    [--effort E] [--timeout S] [--accept-outside WHY] [--research] from a background shell. --provider defaults to
+    roles.json's `provider`; --model to the builder's model for it; --effort to the model's profile
+    (`provider.PROFILES`; on an id with an effort suffix it replaces the suffix, `Agy.run_as`), whose step budget the
+    prompt names and whose brief cap refuses a bigger brief (exit 2, naming the fix).
     Under the main tree's `.work/<id>/` it writes `<cli>-settings.json` (the policy), `builder.json` (the digest's
     tag: provider and model), `<cli>-<n>.json` and `<cli>-<n>.err` (the CLI's reply and stderr),
     `transcript-<n>.jsonl` (the CLI's per-step transcript, for the review), `handoff-<n>.md` (conversation n's
@@ -28,7 +28,16 @@ a handoff, or fails, ends the run. Each conversation is its own run number `<n>`
     the gate passed), or `LANE FAILED <id> <why> soft-denied=<n> base=<sha> head=<sha>` (exit 1; a failed
     ready-check: `ready-check exit=<n>: FAIL <rows> (ready-<n>.log)`, no gate), or `LANE FAILED <id> wrote outside:
     [ready-check: |gate: ]<tree> <paths>`. The CLI missing or signed out, or the provider `opencode` (a
-    `subagent` builder): exit 2, one line naming the fix.
+    `subagent` builder): exit 2, one line naming the fix. `--research`: no commit, ready-check, gate or test
+    python; `.bt/lane/report.md` is the job; a commit, a change outside `.bt/` or no report fails it; last line
+    `RESEARCH DONE <id> report=<path>` (exit 0).
+Before the CLI starts, `LANE FAILED <id> <why>` (exit 1) when: `--worktree` is a main tree (the main checkout or the
+`main` worktree: the launcher commits in it); the brief names another worktree or none (`WORKTREE`, its first
+backticked absolute path; `flow.py prompt lane` names it); on a CLI run, the brief's first `From:` line names no known
+ref (`cause.known`), or it has none and the batch no spec; on `--accept-outside`, the newest run (the highest
+`<cli>-<n>.*`: `.err` is written before the CLI starts) left no reply. Before each run it deletes
+`.bt/lane/commit.txt` (an earlier run's message), and `report.md` on `--research` only: a build round appends to it.
+A run whose reply is no SUCCESS (quota, crash, cut off) is not committed and runs no check.
 The CLI's exit code says nothing: a refused action is soft-denied and the run still exits 0, so the verdict reads
 the reply's status, the new commit, the ready-check and the gate.
 
@@ -61,16 +70,22 @@ import argparse
 import json
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import time
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))  # `python3 -I` leaves it off
+import cause  # noqa: E402
 import provider  # noqa: E402
 import roles  # noqa: E402
 
 LANE = pathlib.Path(".bt") / "lane"  # the lane's own files: report.md, commit.txt
+LANE_FILES = ("commit.txt",)  # `.bt/` outlives a run: an earlier run's message is not this one's
+# a brief's worktree: its first backticked absolute path, with its drive on Windows, of two parts or more elsewhere
+# (a slash command such as `/ask` before it is no path)
+WORKTREE = re.compile(r"`([A-Za-z]:[\\/][^`]*)`" if os.name == "nt" else r"`(/[^`/\s]+/[^`]*)`")
 FLOW = HERE / "flow.py"  # `ready-check` before the gate
 SHOWN = 5  # paths named per tree in a `wrote outside` line
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # a lane started with no console: the CLI opens no window
@@ -176,15 +191,21 @@ def test_python(wt):
     return None
 
 
-def prompt(bid, worktree, brief, steps, handoff=None, more=False, python=None):
+def prompt(bid, worktree, brief, steps, handoff=None, more=False, python=None, research=False):
     """The CLI's prompt for one conversation: `handoff` the earlier one's note to start from; `more`: a fresh
     conversation follows, so this one stops after `steps` and writes its own (the module's Compaction); `python`:
-    the project's test python (`test_python`)."""
+    the project's test python (`test_python`); `research`: a research lane's job (`--research`)."""
     start = (f" This continues an earlier conversation of the same lane: read {handoff.as_posix()} first, it says "
              f"what is done and what is left." if handoff else "")
     budget = (f"Stop after {steps} tool steps: if the job is not done by then, write {LANE.as_posix()}/handoff.md "
               f"(what is done, what is left, the files you changed, what to run next) and exit; a fresh "
               f"conversation continues from it." if more else f"Do it in at most {steps} tool steps.")
+    if research:
+        return (f"You are the research lane for {bid}, working in {worktree}. Your brief is {brief}: read it.{start} "
+                f"{budget} This job is research only: write your findings to {LANE.as_posix()}/report.md; change no "
+                f"tracked file, make no commit; you may run read-only git commands and read the web. Write no other "
+                f"file (the launcher copies the report to .work/{bid}/report.md and adds the verdict line). Never "
+                f"push. If you cannot finish, end the report with `BLOCKED {bid}: <why>`.")
     return (f"You are the builder lane for batch {bid}, working in {worktree}. Your brief is {brief}: read it.{start} "
             f"{budget} Write only inside this folder. Do not commit and never push: after "
             f"you exit the launcher commits your changes with the message you write to {LANE.as_posix()}/commit.txt "
@@ -211,6 +232,53 @@ def commit(wt):
 
 def read(path):
     return path.read_text(encoding="utf-8", errors="replace") if path.is_file() else ""
+
+
+def last_run(out, prov):
+    """The newest run's number: the highest `n` of any `<prov>-<n>.*` file in `out` (`.err` is written before the
+    CLI starts, so a run cut off before its reply keeps its number), 0 before the first."""
+    run = re.compile(rf"{re.escape(prov)}-(\d+)\.")
+    return max((int(m.group(1)) for f in out.glob(f"{prov}-*") if (m := run.match(f.name))), default=0)
+
+
+def brief_tree(brief, wt):
+    """Fail reason when `brief` names no worktree, or another one than `wt` (`WORKTREE`), else None."""
+    m = WORKTREE.search(read(brief))
+    if not m:
+        return f"brief {brief} names no worktree; fix: name it first, as a backticked absolute path"
+    named = pathlib.Path(m.group(1)).resolve()
+    if os.path.normcase(named) != os.path.normcase(wt):
+        return f"--worktree {wt} is not the brief's worktree {named}"
+    return None
+
+
+def brief_from(brief, batch, main, wt):
+    """Fail reason when `brief`'s first `From:` line names no known ref (`cause.known`), or when it has none and the
+    batch has no spec either (a batch with no spec carries a `From:` line: docs/workflow/coordinator-more.md), else
+    None. A line quoted whole in backticks counts; one that quotes `From:` itself is an example, not the line."""
+    fix = f"fix: From: `{batch}`; <who> <date>: <source>"
+    for raw in read(brief).splitlines():
+        s = raw.strip()
+        s = s[2:].strip() if s.startswith(("- ", "* ")) else s
+        for q in ("``", "`"):
+            if s.startswith(q) and s.endswith(q) and len(s) > 2 * len(q) and not s.startswith(f"{q}From:{q}"):
+                s = s[len(q):-len(q)].strip()
+                break
+        if m := cause.FROM_LINE.match(s):
+            ok = any(cause.known(r, batch, main) for r in cause.refs_of(m.group(1)))
+            return None if ok else f"brief From: line names no ref: {s}; {fix}"
+    spec = any((tree / "docs" / "specs" / d / f"{batch}.md").is_file() for tree in (wt, main) for d in ("", "done"))
+    return None if spec else f"brief has no From: line and {batch} no spec; {fix}"
+
+
+def research_why(wt, first, head, report):
+    """Fail reason for a `--research` run that made a commit, changed the worktree outside `.bt/` or wrote no
+    report, else None."""
+    if head != first:
+        return "research made a commit"
+    raw = git(wt, "-c", "core.quotepath=off", "status", "--porcelain", "--", ".", ":!.bt")
+    dirty = [s.lstrip().split(None, 1)[1] for s in raw.splitlines() if s.strip()]
+    return f"research wrote {', '.join(dirty)}" if dirty else (None if read(report).strip() else "no report")
 
 
 def body(wt, lines):
@@ -279,14 +347,29 @@ def run(a, call=None):
               f"or raise its `brief_kb` in tools/work/provider.py PROFILES")
         return 2
     wt = pathlib.Path(a.worktree).resolve()
-    out = main_tree(wt) / ".work" / a.id
+    trees, main = protected(wt), main_tree(wt)
+    if any(os.path.normcase(t.resolve()) == os.path.normcase(wt) for t in trees):
+        print(f"LANE FAILED {a.id} --worktree {wt} is a main tree: the launcher commits in its worktree")
+        return 1
+    if bad := brief_tree(brief, wt):
+        print(f"LANE FAILED {a.id} {bad}")
+        return 1
+    out = main / ".work" / a.id
     out.mkdir(parents=True, exist_ok=True)
-    n = len(list(out.glob(f"{prov}-[0-9]*.json"))) + (0 if a.accept_outside else 1)
+    n = last_run(out, prov) + (0 if a.accept_outside else 1)
     if not n:
         print(f"LANE FAILED {a.id} --accept-outside: no earlier run in {out}")
         return 1
+    if a.accept_outside and not (out / f"{prov}-{n}.json").is_file():
+        print(f"LANE FAILED {a.id} --accept-outside: run {n} left no reply, {out / f'{prov}-{n}.json'} is missing; "
+              f"an earlier run's reply is not this one's (fix: rerun the lane)")
+        return 1
+    if not a.accept_outside and (bad := brief_from(brief, a.id, main, wt)):
+        print(f"LANE FAILED {a.id} {bad}")
+        return 1
     base = git(wt, "merge-base", "HEAD", "main")
-    trees, lane, notes = protected(wt), COMMITTER.format(a.id), []
+    first = base if a.accept_outside else git(wt, "rev-parse", "HEAD")
+    lane, notes = COMMITTER.format(a.id), []
     env = {**os.environ, "GIT_COMMITTER_NAME": lane}
     if a.accept_outside:
         reply, err = read(out / f"{prov}-{n}.json"), read(out / f"{prov}-{n}.err")
@@ -297,7 +380,7 @@ def run(a, call=None):
         wrote, seen = [], {t: snapshot(t) for t in trees}
     else:
         settings = out / f"{prov}-settings.json"
-        python = test_python(wt)
+        python = None if a.research else test_python(wt)
         settings.write_text(json.dumps(adapter.policy(wt, guarded(wt), python), indent=2) + "\n", encoding="utf-8")
         run_model, effort = adapter.run_as(model, a.effort)
         (out / "builder.json").write_text(json.dumps({"provider": prov, "model": run_model}) + "\n", encoding="utf-8")
@@ -305,12 +388,17 @@ def run(a, call=None):
         (out / "usage-before.json").write_text(spent, encoding="utf-8")
         before, start, cut, prev = {t: snapshot(t) for t in trees}, time.time(), provider.parts(prof), None
         handoff = wt / LANE / "handoff.md"
+        # a run cut off is never committed under the run before's message; a build round appends to report.md, a
+        # research run's report is its own
+        for name in LANE_FILES + ("report.md",) * a.research:
+            (wt / LANE / name).unlink(missing_ok=True)
         for k, steps in enumerate(cut):
             n, more = n + (k > 0), k + 1 < len(cut)  # each conversation its own run number
             handoff.unlink(missing_ok=True)
-            p = call(adapter.argv(exe, prompt(a.id, wt, brief, steps, prev, more, python), run_model, settings,
-                                  a.timeout, out / f"{prov}-{n}.log", effort, python), cwd=wt, capture_output=True,
-                     text=True, encoding="utf-8", env=env, creationflags=NO_WINDOW)
+            (out / f"{prov}-{n}.err").write_text("", encoding="utf-8")  # run n taken, even if cut off before its reply
+            p = call(adapter.argv(exe, prompt(a.id, wt, brief, steps, prev, more, python, a.research), run_model,
+                                  settings, a.timeout, out / f"{prov}-{n}.log", effort, python), cwd=wt,
+                     capture_output=True, text=True, encoding="utf-8", env=env, creationflags=NO_WINDOW)
             reply, err = p.stdout or "", p.stderr or ""
             (out / f"{prov}-{n}.json").write_text(reply, encoding="utf-8")
             (out / f"{prov}-{n}.err").write_text(err, encoding="utf-8")
@@ -332,25 +420,29 @@ def run(a, call=None):
             "model": run_model, "effort": effort or (suffix.group(1) if suffix else None), "minutes": minutes,
             "drop": drop, **({"unread": unread} if unread else {})}) + "\n", encoding="utf-8")
     ok, status, denied = adapter.outcome(reply, err)
-    why = None if ok else f"status={status}"
-    if not wrote and ok:
+    why = None if ok else f"status={status}"  # a cut run (quota, crash, no reply): its changes stay uncommitted
+    if not wrote and ok and not a.research:
         why = commit(wt)
     head = git(wt, "rev-parse", "HEAD")
-    if not wrote and not why and head == base:
+    if a.research and not wrote and not why:
+        why = research_why(wt, first, head, wt / LANE / "report.md")
+    elif not wrote and not why and head == base:
         why = "no new commit"
     drop, rows = adapter.drop(spent, left), []
-    if not wrote and not why:
+    if not wrote and not why and not a.research:
         wrote, why, rows = checked(call, a, wt, out, n, base, head, env, (trees, seen, lane, notes), drop)
     if wrote:
         line = f"LANE FAILED {a.id} wrote outside: {'; '.join(wrote)}"
     elif why:
         line = f"LANE FAILED {a.id} {why} soft-denied={denied} base={base} head={head}"
+    elif a.research:
+        line = f"RESEARCH DONE {a.id} report={out / 'report.md'}"
     else:
         line = f"READY FOR REVIEW {a.id} base={base} head={head}"
     (out / "report.md").write_text(body(wt, [drop, *notes]) + ("\n".join(rows) + "\n\n" if rows else "") + line + "\n",
                                    encoding="utf-8")
     print(line)
-    return 0 if line.startswith("READY") else 1
+    return 0 if line.startswith(("READY", "RESEARCH DONE")) else 1
 
 
 def main(args=None, call=None):
@@ -364,6 +456,7 @@ def main(args=None, call=None):
     ap.add_argument("--timeout", type=int, default=5400, help="the CLI's own timeout, seconds")
     ap.add_argument("--accept-outside", metavar="WHY", help="finish a lane failed by another session's write: no "
                     "CLI run; the commit and the gate under the detector")
+    ap.add_argument("--research", action="store_true", help="research only: the report, no commit, edit or checks")
     return run(ap.parse_args(args), call)
 
 

@@ -27,6 +27,8 @@ AGY = provider.ADAPTERS["agy"]
 USAGE = ('{{"status": "SUCCESS", "command": {{"data": {{"groups": [{{"name": "Gemini Models", "buckets": [{{"window": '
          '"5h", "remaining_fraction": {five}}}, {{"window": "weekly", "remaining_fraction": {week}}}]}}]}}}}}}')  # agy 1.5.28
 LANE = {"src.txt": "x\n", ".bt/lane/commit.txt": "Add src.", ".bt/lane/report.md": "# b1\n\ndone"}
+# a lane brief as `flow.py prompt lane` starts one: the spec a relative path, the worktree the first absolute one
+BRIEF = "**Batch:** `b1`, spec `docs/specs/b1.md`. **Worktree:** `{wt}`, base `main`.\nFrom: `b1`\n"
 INSIDE = {f"proj-wt/b1/{k}": v for k, v in LANE.items()}
 OWED = "FAIL gate          NO GATE ON HEAD 1: no run\nREADY-CHECK b1 FAIL 1 (0s)"  # no gate of the head yet
 RED_CHECK = "\n".join(["READY-CHECK b1 head=1 base=2 tree=x",  # ready_check.main's rows
@@ -63,13 +65,15 @@ class Lane(unittest.TestCase):
         sh(t / "proj", "worktree", "add", "-q", "-b", "b1", str(t / "proj-wt" / "b1"), "main")
         return t, t / "proj-wt" / "b1"
 
-    def lane(self, t, wt, files, gate=0, commit_in=None, brief="", other=None, gate_files=None, accept=None,
-             ready=(0, "READY-CHECK b1 PASS", None)):
+    def lane(self, t, wt, files, gate=0, commit_in=None, brief=None, other=None, gate_files=None, accept=None,
+             ready=(0, "READY-CHECK b1 PASS", None), status="SUCCESS", extra=(), cli_error=None):
         """The launcher with a fake CLI that writes `files` (paths from `t`), commits in `commit_in` (as the CLI: its
-        env) and in `other` (as another session: `commit -a`, committer `integrator`), a fake `flow.py ready-check`
-        (`ready`: its exit, stdout and the files it writes) and a fake gate that writes `gate_files` and exits
-        `gate`; with `accept`, a second run `--accept-outside <accept>`. (exit, last line, every argv called)."""
-        (t / "brief.md").write_text(brief, encoding="utf-8")
+        env) and in `other` (as another session: `commit -a`, committer `integrator`) and replies `status` (or
+        raises `cli_error`: the launcher killed during it), a fake `flow.py ready-check` (`ready`: its exit, stdout
+        and the files it writes) and a fake gate that writes `gate_files` and exits `gate`; `brief` defaults to
+        `BRIEF` for `wt`; `extra` args; with `accept`, a second run `--accept-outside <accept>`. (exit, last line,
+        every argv called)."""
+        (t / "brief.md").write_text(BRIEF.format(wt=wt) if brief is None else brief, encoding="utf-8")
         seen, usages = [], [USAGE.format(five=0.75, week=0.9)] * 2 + [USAGE.format(five=0.3, week=0.875)]
 
         def call(argv, **kw):
@@ -77,6 +81,8 @@ class Lane(unittest.TestCase):
             if argv[1:3] == ["usage", "--json"]:
                 return subprocess.CompletedProcess(argv, 0, usages.pop(0), "")
             if argv[1] == "-p":
+                if cli_error:
+                    raise cli_error
                 for rel, text in files.items():
                     (t / rel).parent.mkdir(parents=True, exist_ok=True)
                     (t / rel).write_text(text, encoding="utf-8")
@@ -87,7 +93,7 @@ class Lane(unittest.TestCase):
                        env={**os.environ, "GIT_COMMITTER_NAME": "integrator"})
                 (t / "brain" / "c1" / ".system_generated" / "logs").mkdir(parents=True, exist_ok=True)
                 (t / "brain" / "c1" / ".system_generated" / "logs" / "transcript.jsonl").write_text('{"step": 1}\n')
-                return subprocess.CompletedProcess(argv, 0, json.dumps({"status": "SUCCESS", "conversation_id": "c1"}), "")
+                return subprocess.CompletedProcess(argv, 0, json.dumps({"status": status, "conversation_id": "c1"}), "")
             if str(argv[4]).endswith("gate.py"):
                 for rel, text in (gate_files or {}).items():
                     (t / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -101,7 +107,7 @@ class Lane(unittest.TestCase):
             raise AssertionError(argv)
 
         args = ["b1", "--worktree", str(wt), "--brief", str(t / "brief.md"), "--provider", "agy",
-                "--model", "gemini-4-carbon-high"]
+                "--model", "gemini-4-carbon-high", *extra]
         with mock.patch.object(AGY, "exe", lambda: "agy"), mock.patch.object(AGY, "brain", t / "brain"), \
                 contextlib.redirect_stdout(io.StringIO()) as out:
             code = ext_lane.main(args, call)
@@ -305,10 +311,106 @@ class Lane(unittest.TestCase):
         self.assertIn("\nagy usage drop: Gemini Models 5h 45.0%", report)
         self.assertEqual(sh(wt, "log", "-1", "--format=%s"), "Add src.")
 
+    def test_the_brief_names_this_worktree_and_its_cause_and_no_main_tree_is_a_lane(self):
+        """The source project's lessons 842 (a lane relaunched with `--worktree` at the main tree: the launcher
+        commits there) and 813 (a brief whose `From:` line named no known ref). A slash command's one-part path is no
+        worktree; a brief with no `From:` line passes when its batch has a spec (a spec is its cause)."""
+        for name, where, brief, want in [
+            ("the main checkout", "proj", None, "is a main tree"),
+            ("the main worktree", "proj-wt/main", None, "is a main tree"),
+            ("no path", None, "From: `b1`\n", "names no worktree; fix: name it first"),
+            ("another tree", None, "b2", "is not the brief's worktree"),
+            ("a slash command first", None, "Run `/ask` when stuck.\n", None),
+            ("an unknown From: ref", None, "endpoint", "brief From: line names no ref: From: `endpoint`; fix: From: `b1`"),
+            ("no From: line and no spec", None, "", "brief has no From: line and b1 no spec"),
+            ("no From: line and a spec", None, "", None),
+        ]:
+            with self.subTest(name):
+                t, wt = self.trees()
+                at = t / where if where else wt
+                text = {"b2": BRIEF.format(wt=t / "proj-wt" / "b2"), "endpoint": BRIEF.format(wt=wt).replace(
+                    "`b1`\n", "`endpoint`\n"), "": BRIEF.format(wt=wt).split("From:")[0]}.get(brief, brief)
+                if brief and brief.startswith("Run"):
+                    text = brief + BRIEF.format(wt=wt)
+                if name.endswith("a spec"):
+                    (wt / "docs" / "specs").mkdir(parents=True)
+                    (wt / "docs" / "specs" / "b1.md").write_text("# b1\n", encoding="utf-8")
+                start = sh(at, "rev-parse", "HEAD")
+                code, line, seen = self.lane(t, at, INSIDE, brief=text)
+                if want is None:
+                    self.assertEqual((code, line.split(" base=")[0]), (0, "READY FOR REVIEW b1"))
+                    continue
+                self.assertEqual(code, 1)
+                self.assertTrue(line.startswith("LANE FAILED b1 ") and want in line, line)
+                self.assertFalse(any(a[1] == "-p" for a in seen))  # refused before the CLI starts
+                self.assertEqual(sh(at, "rev-parse", "HEAD"), start)
+
+    def test_a_build_round_keeps_the_report_and_drops_the_last_message_and_research_commits_nothing(self):
+        """The source project's lesson 723: a build round appends to `.bt/lane/report.md`; an earlier run's
+        `commit.txt` is not this run's message. `--research`: no commit, ready-check or gate; its report alone, fresh
+        each run; a commit or an edit fails it."""
+        t, wt = self.trees()
+        (wt / ".bt" / "lane").mkdir(parents=True)
+        (wt / ".bt" / "lane" / "report.md").write_text("# round 1\n", encoding="utf-8")
+        (wt / ".bt" / "lane" / "commit.txt").write_text("Old message.", encoding="utf-8")
+        code, line, seen = self.lane(t, wt, {"proj-wt/b1/src.txt": "x\n"})
+        self.assertIn("LANE FAILED b1 no .bt/lane/commit.txt", line)
+        self.assertTrue(self.report(t).startswith("# round 1\n"), self.report(t))
+        found = {"proj-wt/b1/.bt/lane/report.md": "# found\n"}
+        for name, files, old, commit_in, want in [
+            ("a report", found, None, None, "RESEARCH DONE b1 report="),
+            ("an old report only", {}, "# old\n", None, "LANE FAILED b1 no report soft-denied=0"),
+            ("an edit", {**found, "proj-wt/b1/notes.md": "y\n"}, None, None, "LANE FAILED b1 research wrote notes.md"),
+            ("a commit", found, None, "proj-wt/b1", "LANE FAILED b1 research made a commit"),
+            ("cut off", found, None, None, "LANE FAILED b1 status=QUOTA"),
+        ]:
+            with self.subTest(name):
+                t, wt = self.trees()
+                if old:
+                    (wt / ".bt" / "lane").mkdir(parents=True)
+                    (wt / ".bt" / "lane" / "report.md").write_text(old, encoding="utf-8")
+                code, line, seen = self.lane(t, wt, files, commit_in=commit_in, extra=["--research"],
+                                             status="QUOTA" if name == "cut off" else "SUCCESS")
+                self.assertEqual(code, 0 if name == "a report" else 1, line)
+                self.assertTrue(line.startswith(want), line)
+                self.assertFalse(any(len(a) > 4 and str(a[4]).endswith(("flow.py", "gate.py")) for a in seen))
+                cli = next(a for a in seen if a[1] == "-p")
+                self.assertIn("This job is research only: write your findings to .bt/lane/report.md", cli[2])
+                self.assertIn("Stop after 20 tool steps", cli[2])  # the profile's conversations, as a build's
+                self.assertNotIn("--add-dir", cli)  # no test python: research runs no tests
+                if name == "a report":
+                    out = t / "proj" / ".work" / "b1" / "report.md"
+                    self.assertEqual(line, f"RESEARCH DONE b1 report={out}")
+                    self.assertTrue(self.report(t).startswith("# found\n") and self.report(t).rstrip().endswith(line))
+                    self.assertEqual(sh(wt, "status", "--porcelain"), "")
+
+    def test_a_cut_run_is_neither_committed_nor_checked_and_its_number_stays_taken(self):
+        """The source project's gemini-lane-fixes: a run with no SUCCESS (quota, crash) leaves its changes
+        uncommitted and runs no check; a launcher killed during the CLI still holds run n (`<cli>-<n>.err` first),
+        so `--accept-outside` never finishes on an earlier run's reply."""
+        t, wt = self.trees()
+        start = sh(wt, "rev-parse", "HEAD")
+        code, line, seen = self.lane(t, wt, INSIDE, status="QUOTA")
+        self.assertEqual(code, 1)
+        self.assertTrue(line.startswith("LANE FAILED b1 status=QUOTA soft-denied=0"), line)
+        self.assertEqual(sh(wt, "rev-parse", "HEAD"), start)
+        self.assertFalse(any(len(a) > 4 and str(a[4]).endswith(("flow.py", "gate.py")) for a in seen))
+        out = t / "proj" / ".work" / "b1"
+        with self.assertRaises(RuntimeError):
+            self.lane(t, wt, {}, cli_error=RuntimeError("killed"))
+        self.assertEqual(((out / "agy-2.err").is_file(), (out / "agy-2.json").is_file()), (True, False))
+        self.assertEqual(ext_lane.last_run(out, "agy"), 2)
+        with mock.patch.object(AGY, "exe", lambda: "agy"), contextlib.redirect_stdout(io.StringIO()) as said:
+            code = ext_lane.main(["b1", "--worktree", str(wt), "--brief", str(t / "brief.md"), "--provider", "agy",
+                                  "--model", "gemini-4-carbon-high", "--accept-outside", "x"], lambda *a, **k: None)
+        self.assertEqual(code, 1)
+        self.assertIn(f"LANE FAILED b1 --accept-outside: run 2 left no reply, {out / 'agy-2.json'} is missing",
+                      said.getvalue())
+
     def test_accept_outside_with_no_earlier_run_fails_and_a_vanished_file_has_no_mtime(self):
         t, wt = self.trees()
         self.assertIsNone(ext_lane.mtime(t / "gone"))
-        (t / "brief.md").write_text("", encoding="utf-8")
+        (t / "brief.md").write_text(BRIEF.format(wt=wt), encoding="utf-8")
         with mock.patch.object(AGY, "exe", lambda: "agy"), contextlib.redirect_stdout(io.StringIO()) as out:
             code = ext_lane.main(["b1", "--worktree", str(wt), "--brief", str(t / "brief.md"), "--provider", "agy",
                                   "--model", "gemini-4-carbon-high", "--accept-outside", "x"], lambda *a, **k: None)
