@@ -14,14 +14,14 @@ A start read of `coordinator.md`. `core_keep.py` copies it, the checkpoint and l
 ## Spawns
 - **Role agents by the subagent tool, never `general` or `opencode run`;** `roles.py may <role>` before each spawn: apply the owner's words and lessons it prints, ids on a `Lessons:` line (`spawn-gate.js` refuses a spawn without one, a `general`, off or unasked one).
 - **A lane's spawn:** `python3 -I -X utf8 tools/work/lane-start.py <id>` first; `WAIT`: its pass has no `**PLANNED:**` line; hold it.
-- **At most 2 executors at once;** reviewers and the integrator on top.
+- **At most 2 executors at once;** reviewers and integrator on top.
 - **Reuse a WARM same-role session** (quiet under 60 min, context under its `budget.ctx`, else `Needs its context: "<why>"`; past `budget.retire`: `Owner yes: "<words>"`) by `sessionID`; reviewers and plan reviewers stay fresh. A follow-up says `reuse: <what it needs>`, a fresh spawn `fresh: <why none>`.
 - The priciest model needs the owner's OK per spawn.
 - Every prompt: absolute paths, each checked to exist, ends `Brief: ok | limited by "<line>"`.
 
 ## Merges and shipping
 - **Merge only a head gated at that exact sha:** `READY TO MERGE <id> head=<sha>`, then `integrate.py` (refuses `NO GATE ON HEAD`).
-- **`origin/main` moves only through `gate.py ship`;** never `--amend` it. **Nothing outward:** your agent refuses `git push`, `glab`/`gh` but reads (`coord_denies.py`); print a send's command for the owner.
+- **`origin/main` moves only through `gate.py ship`;** never `--amend` it. **Nothing outward:** your agent refuses `git push`, `glab`/`gh` but their reads (`coord_denies.py`); print a send's command for the owner.
 - After each `READY`, merge or commit: `git status --short` in the main tree; a change no merge made is a lane's.
 - **Never discard uncommitted work** (`git checkout -- <path>`, `restore`, `reset --hard`, `clean`, `stash drop`: your agent refuses each; switch with `git switch <branch>`). Name the changed files to the owner and ask.
 - A ship gate gets at most 2 NEW-RED tries; then the flakes get a lane.
