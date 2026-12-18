@@ -17,6 +17,22 @@ EXT = WORK.parents[1] / ".pi" / "extensions"
 if not EXT.is_dir():  # the kit keeps it in its pi group, un-dotted
     EXT = WORK.parents[2] / "pi" / "dot-pi" / "extensions"
 NODE = shutil.which("node")
+
+
+def ts_node(node):
+    """(this node runs a 1-line `.ts`, why not): pi loads its `.ts` extensions itself; a node without type stripping
+    cannot run them here, so these tests skip with the node's version, never by OS name."""
+    if not node:
+        return False, "no node"
+    with tempfile.TemporaryDirectory() as d:
+        probe = Path(d, "probe.ts")
+        probe.write_text("const n: number = 1; console.log(n)\n", encoding="utf-8")
+        run = lambda *a: subprocess.run([node, *a], capture_output=True, text=True, encoding="utf-8", timeout=60)
+        ok = run(str(probe)).stdout.strip() == "1"
+        return ok, f"node {run('--version').stdout.strip()} cannot run .ts (pi loads its extensions itself)"
+
+
+TS, TS_WHY = ts_node(NODE)
 NESTED = """const m = await import(new URL("file:///" + process.argv[1].replace(/\\\\/g, "/")).href)
 const handlers = {}; const pi = {on: (n, f) => { handlers[n] = f }}; m.default(pi)
 const out = []
@@ -53,6 +69,7 @@ def git(*args, cwd):
 
 
 @unittest.skipUnless(EXT.is_dir() and NODE, "pi not deployed here, or no node")
+@unittest.skipUnless(TS, TS_WHY)
 class NestedRules(unittest.TestCase):
     def test_each_nested_rules_file_comes_once_from_its_top_down(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -88,6 +105,7 @@ class NestedRules(unittest.TestCase):
 
 
 @unittest.skipUnless(EXT.is_dir() and NODE, "pi not deployed here, or no node")
+@unittest.skipUnless(TS, TS_WHY)
 class CoreKeep(unittest.TestCase):
     def test_a_coordinator_session_gets_its_core_back_after_a_compaction(self):
         with tempfile.TemporaryDirectory() as tmp:

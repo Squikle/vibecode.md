@@ -395,9 +395,11 @@ class Rules(unittest.TestCase):
             self.assertFalse(roles.roles_pi.on(tmp))
             got = pi_of(Path(tmp))
             prompts = {p.name: roles.roles_pi.split(t) for p, t in got.items() if p.parent.name == "prompts"}
-            for name, (head, _) in prompts.items():
+            for name, (head, body) in prompts.items():
                 with self.subTest(frontmatter=name):
                     strict(head)
+                with self.subTest(handover=name):  # `vibecode switch pi` writes it; pi's coordinator reads it first
+                    self.assertEqual(roles.roles_pi.HANDOVER in body, name == "coordinator.md")
             owners = {c: n for n, r in here(REG).items() for c in r.get("commands", [])}
             for src in {p for p in want if p.parent == cfg / "commands"} | set((cfg / "commands").glob("*.md")):
                 with self.subTest(command=src.stem):

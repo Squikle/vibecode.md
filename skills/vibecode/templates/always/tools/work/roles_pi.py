@@ -17,6 +17,9 @@ MARK = pathlib.Path(PI, "extensions", "nested-rules.ts")
 THINKING = ("off", "minimal", "low", "medium", "high", "xhigh", "max")  # pi's `defaultThinkingLevel` values
 SEAT = ("coordinator", "product")  # whose model pi starts on: the coordinator's where lanes run, else the product lead's
 LANES = pathlib.Path("docs", "workflow", "lane-brief.md")
+HANDOVER = ("**Seat handover, read first:** if `.work/seat-handover.md` exists and is newer than the checkpoint"
+            " `.work/coordinator-now.md`, read it before anything else: `vibecode switch pi` wrote it when this seat"
+            " moved to pi, and it says where the last seat stood.")  # only in `/coordinator`'s prompt
 
 
 def on(root):
@@ -42,11 +45,12 @@ def described(head):
     return out
 
 
-def prompt(header, command, role_body):
-    """A pi prompt template: the command's `description`, the role's body, then the command's text."""
+def prompt(header, command, role_body, start=""):
+    """A pi prompt template: the command's `description`, the role's body, `start` (a pi-only line), then the
+    command's text."""
     head, body = split(command)
     desc = described(head)
-    parts = [p.strip("\n") for p in (role_body, body) if p.strip()]
+    parts = [p.strip("\n") for p in (role_body, start, body) if p.strip()]
     return "\n".join(["---", header, *desc, "---", "\n\n".join(parts), ""])
 
 
@@ -78,7 +82,7 @@ def files(reg, root, here, want, opencode_dir, header):
     cmds = {p for p in want if p.parent == opencode_dir / "commands"} | set((opencode_dir / "commands").glob("*.md"))
     for p in sorted(cmds):
         out[root / PI / "prompts" / p.name] = prompt(header, want.get(p) or p.read_text(encoding="utf-8"),
-                                                    body.get(owners.get(p.stem), ""))
+                                                    body.get(owners.get(p.stem), ""), HANDOVER * (p.stem == "coordinator"))
     for name, text in body.items():
         if not any(owners.get(p.stem) == name for p in cmds) and (q := root / PI / "prompts" / f"{name}.md") not in out:
             desc = described(split(want[opencode_dir / "agents" / f"{name}.md"])[0])

@@ -55,6 +55,23 @@ RULES_FOR = """const m = await import(new URL("file:///" + process.argv[1].repla
 console.log(JSON.stringify(m.rulesFor(process.argv[3], process.argv[2], new Set()).map(([f]) => f)))"""
 
 
+def ts_node(node):
+    """(this node runs a 1-line `.ts`, why not): pi loads its `.ts` extensions itself; a node without type stripping
+    cannot run them here, so a check through it is skipped with the node's version, never by OS name."""
+    if not node:
+        return False, "no node"
+    with tempfile.TemporaryDirectory() as d:
+        probe = Path(d, "probe.ts")
+        probe.write_text("const n: number = 1; console.log(n)\n", encoding="utf-8")
+        run_node = lambda *a: subprocess.run([node, *a], capture_output=True, text=True, encoding="utf-8", timeout=60)
+        ok = run_node(str(probe)).stdout.strip() == "1"
+        return ok, f"node {run_node('--version').stdout.strip()} cannot run .ts (pi loads its extensions itself)"
+
+
+NODE = shutil.which("node")
+NODE_TS, NODE_TS_WHY = ts_node(NODE)
+
+
 class PiEnv(unittest.TestCase):
     """`--env pi` (scripts/env_pi.py): every agent and context file the OpenCode deploy writes has its pi twin
     (templates/pi/docs/workflow/pi.md's map); a missing one fails. An OpenCode deploy has no `.pi/`."""
@@ -68,7 +85,6 @@ class PiEnv(unittest.TestCase):
             body = f.read_text(encoding="utf-8").split("\n---\n", 1)[1].strip()
             with self.subTest(agent=f.name):
                 self.assertTrue(any(body in t for t in prompts.values()), f.name)
-        node = shutil.which("node")
         for f in p.rglob("AGENTS.md"):
             rel = f.relative_to(p).as_posix()
             with self.subTest(rules=rel):
@@ -76,11 +92,12 @@ class PiEnv(unittest.TestCase):
                     continue
                 twin = p / ".pi/AGENTS.md" if rel.startswith(".opencode/") else f
                 self.assertTrue(twin.is_file(), rel)
-                if node:  # the extension that brings a nested one in pi
-                    got = subprocess.run([node, "--input-type=module", "-e", RULES_FOR,
-                                          str(p / ".pi/extensions/nested-rules.ts"), str(p), str(twin.parent)],
-                                         capture_output=True, text=True, encoding="utf-8", timeout=60)
-                    self.assertEqual((json.loads(got.stdout or "null") or [None])[0], str(twin), got.stderr)  # nearest
+                if not NODE_TS:  # the twin is checked; only the extension's run needs a node that runs `.ts`
+                    self.skipTest(NODE_TS_WHY)
+                got = subprocess.run([NODE, "--input-type=module", "-e", RULES_FOR,  # the extension, nearest one
+                                      str(p / ".pi/extensions/nested-rules.ts"), str(p), str(twin.parent)],
+                                     capture_output=True, text=True, encoding="utf-8", timeout=60)
+                self.assertEqual((json.loads(got.stdout or "null") or [None])[0], str(twin), got.stderr)
         rc, out = run(p / "tools/work/roles.py", "check", cwd=p)
         self.assertEqual(rc, 0, out)
         return json.loads((p / ".pi/settings.json").read_text(encoding="utf-8")), sorted(prompts)
