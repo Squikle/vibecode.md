@@ -6,7 +6,8 @@
 //
 // They act in every shell, the owner's too: a switch read from the environment (`OPENCODE=1`) was turned off by any
 // launcher that clears it (`env -i`, a child's `env={}`). The permit is `VIBECODE_MAIN=1`: `integrate.py` and
-// `gate.py ship` set it in their own process, the owner types it before a hand merge; git-guard.js refuses a shell
+// `gate.py ship` set it in their own process, the owner types it before a hand move on `main` the rules below refuse
+// (a code merge, `commit --amend`, `reset`); git-guard.js refuses a shell
 // call that names it. Without it:
 // - `reference-transaction` (prepared): `refs/heads/main` moves only to
 //   - a new commit on its head (one parent, held by no other branch, remote-tracking ref or tag: a commit, a revert,
@@ -19,13 +20,13 @@
 // A hook already there that is not ours moves to `<name>.main-chained` and runs first with git's arguments and
 // input; its refusal stands. Install changes nothing when that slot is taken, or when the hooks folder is in the
 // work tree (a `core.hooksPath` such as `.husky`: the hooks would be committed). Not covered: `--no-verify` on a push
-// (git-guard refuses the typed forms), a call git-guard cannot read (a script, `python -c`) that sets the permit,
+// (git-guard refuses the typed forms), a call git-guard cannot read (a script, `python -c`, a permit name in parts) that sets the permit,
 // moves git's config (`core.hooksPath`) or retargets a remote, a file tool writing `.git/config` or this hook, lane
 // work under a fresh commit (made outside `refs/` and set by `update-ref`, or one more commit on a lane's copy that a
 // retargeted remote serves: never a local tip, so the upstream rule passes it).
 import { execFileSync } from "node:child_process"
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs"
-import { isAbsolute, join, relative, resolve } from "node:path"
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from "node:fs"
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
 export const MARK = "vibecode-main-guard"
@@ -113,8 +114,24 @@ exit 0
 
 const git = (dir, ...a) => execFileSync("git", ["-C", dir, ...a],
   { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 10000 }).trim()
-const same = (a, b) => process.platform === "win32" ? resolve(a).toLowerCase() === resolve(b).toLowerCase()
-  : resolve(a) === resolve(b)
+const real = (p) => {  // symlinks resolved (macOS: /var is /private/var, as git prints it); a missing tail kept as is
+  const a = resolve(p)
+  try {
+    return realpathSync.native(a)
+  } catch {
+    return dirname(a) === a ? a : join(real(dirname(a)), basename(a))
+  }
+}
+const same = (a, b) => process.platform === "win32" ? real(a).toLowerCase() === real(b).toLowerCase()
+  : real(a) === real(b)
+const topOf = (dir) => {  // the work tree's top holding `dir`, or "" outside one
+  try {
+    return real(git(dir, "rev-parse", "--show-toplevel"))
+  } catch {
+    return ""
+  }
+}
+const missed = (dir) => topOf(dir) ? `not the repository's top (it is ${topOf(dir)})` : "not a repository"
 const within = (p, d) => {  // `p` is `d` or under it (path.relative is case-blind on Windows)
   const r = relative(d, p)
   return !r.startsWith("..") && !isAbsolute(r)
@@ -122,8 +139,8 @@ const within = (p, d) => {  // `p` is `d` or under it (path.relative is case-bli
 
 export function hooksOf(dir) {  // the hooks folder (`core.hooksPath` honoured) of the repository whose top is `dir`, or ""
   try {
-    if (!same(git(dir, "rev-parse", "--show-toplevel"), dir)) return ""  // the kit's templates, a subfolder
-    return resolve(git(dir, "rev-parse", "--path-format=absolute", "--git-path", "hooks"))
+    if (git(dir, "rev-parse", "--show-cdup") !== "") return ""  // the kit's templates, a subfolder; git, not a path compare
+    return real(git(dir, "rev-parse", "--path-format=absolute", "--git-path", "hooks"))
   } catch {
     return ""
   }
@@ -142,10 +159,10 @@ export function plan(hooks) {  // per hook: install, current, rewrite, chain or 
 
 export function install(dir) {  // one line: what it did
   const hooks = hooksOf(dir)
-  if (!hooks) return "not a repository's top: no hook"
-  const common = resolve(git(dir, "rev-parse", "--path-format=absolute", "--git-common-dir"))
-  if (within(hooks, dir) && !within(hooks, common))  // `core.hooksPath=.husky`: a hook written there is committed
-    return `refused: the hooks folder ${relative(dir, hooks)} is in the work tree; main is not guarded at the ref ` +
+  if (!hooks) return `${missed(dir)}: no hook`
+  const top = real(dir), common = real(git(dir, "rev-parse", "--path-format=absolute", "--git-common-dir"))
+  if (within(hooks, top) && !within(hooks, common))  // `core.hooksPath=.husky`: a hook written there is committed
+    return `refused: the hooks folder ${relative(top, hooks)} is in the work tree; main is not guarded at the ref ` +
       `here: add ${Object.keys(TEXT).join(" and ")} there by hand (their text: \`TEXT\` in tools/work/main_hook.mjs)`
   const steps = Object.entries(plan(hooks))
   const bad = steps.filter(([, s]) => s === "refuse").map(([n]) => n)
@@ -164,7 +181,7 @@ export function install(dir) {  // one line: what it did
 
 export function remove(dir) {
   const hooks = hooksOf(dir)
-  if (!hooks) return "not a repository's top: nothing to remove"
+  if (!hooks) return `${missed(dir)}: nothing to remove`
   const gone = []
   for (const n of Object.keys(TEXT)) {
     const p = join(hooks, n)
@@ -180,8 +197,8 @@ if (process.argv[1] && same(process.argv[1], fileURLToPath(import.meta.url))) {
   const [verb = "print", dir = "."] = process.argv.slice(2)
   const hooks = hooksOf(resolve(dir))
   const said = verb === "install" ? install(resolve(dir)) : verb === "remove" ? remove(resolve(dir))
-    : verb === "print" ? (hooks ? `${hooks}: ${JSON.stringify(plan(hooks))}` : "not a repository's top") : ""
+    : verb === "print" ? (hooks ? `${hooks}: ${JSON.stringify(plan(hooks))}` : missed(resolve(dir))) : ""
   if (!said) console.error("usage: node tools/work/main_hook.mjs install|remove|print [<repository top>]")
   else console.log(said)
-  process.exitCode = !said ? 2 : /^(refused|not a)/.test(said) ? 1 : 0
+  process.exitCode = !said ? 2 : /^(refused|not )/.test(said) ? 1 : 0
 }

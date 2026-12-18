@@ -12,7 +12,8 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 - **`main` is guarded at the ref, not only by the command typed:** `tools/work/main_hook.mjs` installs git's
   `reference-transaction` and `pre-push` hooks (git-guard puts them back at each start). In every shell without the
   permit `VIBECODE_MAIN=1`, `main` moves only by a new commit on it, a merge that changes only `docs/` (a product or
-  architect pass) or a fast-forward to its remote; `integrate.py`, `gate.py ship` and the owner's hand merge set it.
+  architect pass) or a fast-forward to its remote; `integrate.py` and `gate.py ship` set it, and so does the owner for
+  a hand move on `main` (a code merge, `commit --amend`, `reset`).
   git-guard refuses an agent's call that sets the permit, `GIT_CONFIG*`, `HOME`, `USERPROFILE` or `XDG_CONFIG_HOME`.
   Three review rounds had each found a new spelling (`git.exe push origin lane:main` then a pull, a remote retargeted at
   a lane's clone); the hook stops every one of them. git-guard also refuses `git remote add`, `set-url`, `rename` and

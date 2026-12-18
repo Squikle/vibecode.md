@@ -401,6 +401,32 @@ class MainHook(unittest.TestCase):
         self.assertIn("is in the work tree", said.stdout)
         self.assertEqual(run("status", "--porcelain").stdout, "")
 
+    def test_a_repository_reached_by_a_link_is_read_as_itself(self):  # round 9 M1: macOS /var is /private/var
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        real, link = tmp / "r", tmp / "l"
+        (real / "sub").mkdir(parents=True)
+        if os.name == "nt":  # a junction needs no admin right
+            import _winapi
+            _winapi.CreateJunction(str(real), str(link))
+        else:
+            os.symlink(real, link, target_is_directory=True)
+        run = lambda *a: subprocess.run([GIT, "-C", str(real), *a], capture_output=True, text=True, encoding="utf-8")
+        hook = lambda d: subprocess.run([NODE, str(WORK / "main_hook.mjs"), "install", str(d)], capture_output=True,
+                                        text=True, encoding="utf-8", timeout=60)
+        run("init", "-q", "-b", "main")
+        for name, where, hooks, said, rc in [  # (row, the path given, core.hooksPath, the line's start, exit)
+            ("the top by its link", link, None, "installed: reference-transaction, pre-push", 0),
+            ("a subfolder says whose", real / "sub", None, f"not the repository's top (it is ", 1),
+            (".husky named through the link", link, (link / ".husky").as_posix(), "refused: the hooks folder", 1),
+        ]:
+            with self.subTest(row=name):
+                if hooks:
+                    run("config", "core.hooksPath", hooks)
+                done = hook(where)
+                self.assertEqual((done.returncode, done.stdout[:len(said)]), (rc, said), done.stdout + done.stderr)
+        self.assertFalse((real / ".husky").exists())
+
 
 @unittest.skipIf(NODE is None or GIT is None, "no node or git")
 class ConfigElsewhere(unittest.TestCase):

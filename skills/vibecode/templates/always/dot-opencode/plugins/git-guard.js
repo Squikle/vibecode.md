@@ -158,7 +158,7 @@ export default {
     if (Object.values(roles).some((r) => r.ffOnly)) {  // the ref-level guard (main_hook.mjs), put back at each start
       try {
         const said = install(ROOT)
-        if (!/^(current|not a)/.test(said)) console.error(`[git-guard] main hook: ${said}`)
+        if (!/^(current|not a repository:)/.test(said)) console.error(`[git-guard] main hook: ${said}`)  // a subfolder says so
       } catch (x) {
         console.error(`[git-guard] main hook not installed: ${x?.message ?? x}`)
       }
