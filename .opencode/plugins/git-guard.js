@@ -112,7 +112,8 @@ function mainRefusal(command, main, workdir, ffOnly) {
     const lines = (...a) => git(dir, ...a).split("\n").map((l) => l.trim()).filter(Boolean)
     const top = git(dir, "rev-parse", "--show-toplevel").trim()  // git's real path: macOS `/var` is `/private/var`
     const real = (p) => { try { return realpathSync.native(p) } catch { return dirname(p) === p ? p : join(real(dirname(p)), basename(p)) } }
-    const path = (at, p) => (isAbsolute(p) ? relative(real(top), real(p)).replace(/\\/g, "/")  // an absolute path: from the top
+    const path = (at, p) => (isAbsolute(p)  // an absolute path: from the top, its folder's real path (git commits a link file itself)
+      ? relative(real(top), join(real(dirname(p)), basename(p))).replace(/\\/g, "/")
       : posix.normalize((git(at, "rev-parse", "--show-prefix").trim() + p).replace(/\\/g, "/")))
     // no pathspec: the staged files and each `git add <path>` of this command; every changed one when `-a` or
     // another call in it can stage them

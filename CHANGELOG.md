@@ -594,11 +594,10 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 - **The guard tests pass at the kit's own top and on macOS** (kit-test-git-argv-env): the root `tools/work/roles.json`
   gets the product, architect and plan-review `delete_guard` it missed, and `scripts/tests/test_self_deploy.py` holds
-  each registry guard key to the template's. `git-guard.js` reads a commit's absolute paths by their real path (macOS
-  `/var` is `/private/var`: an allowed `docs/` file was refused on `main`). `no_ssh.py` takes only an absolute path
+  each registry guard key to the template's. `git-guard.js` reads a commit's absolute paths by their folder's real
+  path (macOS `/var` is `/private/var`: an allowed `docs/` file was refused on `main`; a path through a folder link
+  out of the tree is refused, a link file is its own path, as git commits it). `no_ssh.py` takes only an absolute path
   under the temp folder for a test's stand-in (a relative one resolved by the working folder, the temp one in a
-  deployed suite). `test_git_argv.py` makes its moved-config hook executable; `test_opencode_load.py` compares real
-  paths.
   deployed suite). `test_git_argv.py` makes its moved-config hook executable; `test_opencode_load.py` reads a log
   value OpenCode writes bare (logfmt quotes a macOS path only when it holds a space).
 - **The team coordinator core says `glab`/`gh` "but their reads"**, so the reads it allows are the clients' own;
