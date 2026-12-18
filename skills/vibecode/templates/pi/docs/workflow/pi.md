@@ -21,10 +21,12 @@
 | the background jobs' automations (`tools/jobs/jobs.py sync --apply`) | `.pi/extensions/jobs.ts` | while a session is the coordinator's, each `tools/jobs/jobs.json` job runs as `jobs.py run <name>` on its `every`, one at a time, stamped in `<main tree>/.work/pi-jobs/<name>`; an ALERT reaches the chat through `.work/pi-inbox/`. On a pi seat `jobs.py sync --apply` deletes this project's automations and makes none |
 | OpenCode's view of a child session | `/children [id]` (`.pi/extensions/subagent.ts`) | the newest 8 children with their last 3 steps; an id: that child's last 15, read from its pi session file |
 | the owner opening a new session for another role | the `hop` tool (`.pi/extensions/role-model.ts`) | the same chat goes on as `/<role>` once the turn settles; a role the coordinator hopped to hops back to `/coordinator` when its pass ends, so the owner's chat stays the coordinator's; a reply holding its command's end line (`PLANNED ...`) with no hop back gets `/coordinator` from the extension (`passEnd`) |
+| a session past its `budget.retire` handing over to a fresh one | in the owner's chat: compaction (`role-model.ts` `compactDue`); in a child: the same `RETIRE` refusal (`guards.ts`) | a turn that hits the retire gets `ctx: COMPACT: ...` (end the turn, never "start a fresh session"); once it settles past the next role's retire, or past half of it on a hop, the chat compacts and goes on as that role (`/<role> Go on ...`, or the hop's line) |
 | the owner's reply rules (`.opencode/owner-profile.md`) | `.pi/APPEND_SYSTEM.md` | `owner_profile.py sync` writes it (gitignored) unless pi's agent folder's `AGENTS.md` or `APPEND_SYSTEM.md` holds them |
 | a lane's `DONE <id>` checked against the lane brief | `.pi/extensions/subagent.ts` (`doneMiss`) | a builder's `DONE <id>` with no `GATE <sha>` line or no `<main tree>/.work/<id>/report.md` comes back with a `NOT DONE by the lane brief: ...` line, its record's outcome `not done by the brief` |
 | `.opencode/plugins/core-keep.js` | `.pi/extensions/core-keep.ts` | after a compaction, one message: core, checkpoint, live state |
-| `.opencode/plugins/nested-rules.js` | `.pi/extensions/nested-rules.ts` | above |
+| `.opencode/plugins/nested-rules.js` | `.pi/extensions/nested-rules.ts` | above; on claude-sub, Claude Code's own `Read`, `Grep` and `Glob` get the same files through claude-sub's PostToolUse hook |
+| `.opencode/plugins/alive-alarm.js` | `.pi/extensions/alive-alarm.ts` | the same `tools/work/alive.mjs` lines, appended to the owner's typed line (not a `/command`, not in a child); a pi seat's restart line names the coordinator's pi chat |
 
 `roles.py gen` writes `.pi/prompts/` and `settings.json`'s model keys (tools/work/roles_pi.py); `roles.py check` fails on a missing or stale one. pi's role in a session: `$PI_ROLE` (a subagent child), else the last `/<role>` typed (role-model.ts keeps it as a `role-seat` entry).
 
@@ -34,7 +36,7 @@
 
 | Part | What pi sends |
 |---|---|
-| System prompt | none of pi's: Claude Code's own preset and cache breakpoints; pi's `--append-system-prompt` text → `--append-system-prompt`; the `AGENTS.md` files pi loaded → a `<system-reminder>` in the session's first user message |
+| System prompt | none of pi's: Claude Code's own preset and cache breakpoints; pi's `--append-system-prompt` text, plus what extensions add for it (`globalThis.__piSystemAppend`: role-model.ts's hop rule) → `--append-system-prompt`; the `AGENTS.md` files pi loaded and pi's skills list → a `<system-reminder>` in the session's first user message. An extension's `before_agent_start` `systemPrompt` alone never reaches Claude |
 | Tools | Claude Code's own `Read`, `Edit`, `Write`, `Bash`, `PowerShell`, `Grep`, `Glob`, `WebFetch`, `WebSearch`, `ToolSearch` run inside the CLI (pi's `read`, `bash`, `edit`, `write`, `grep`, `find`, `ls` are not offered); pi's other tools (`subagent`, ...) as MCP server `pi` (`mcp__pi__<name>`); every other tool off (`OFF` in claude-sub.ts, `--disallowedTools`): `Task`, `Agent` (subagents are pi's), `AskUserQuestion` (no one answers in `-p`), and the ones no guard covers that act outside the project: crons, worktrees, remote triggers, pushes, other projects, workflows, skills; and plan mode, whose approval no one gives in `-p`. A tool a later `claude` adds is on until `OFF` names it: check its init's `tools` after an update |
 | Thinking | pi's `medium` or `off`: Claude Code's per-model default; `minimal`/`low` → `--effort low`, `high`, `xhigh`, `max` the same |
 | Session | one `claude` per pi session; its id derives from pi's, so a reopened pi session resumes it (`--resume`); after a compaction or `/tree`, a fresh one with pi's history as text |
@@ -51,11 +53,9 @@ Claude Code's own checks hold too: it reads a delete's path before the command r
 
 | OpenCode piece | In pi | Why |
 |---|---|---|
-| `.opencode/plugins/alive-alarm.js` | none | not ported |
 | `permission:` lines of an agent file | none | pi asks for no permission per tool |
-| nested `AGENTS.md` on Claude Code's own tools (claude-sub) | none | nested-rules.ts reads pi's `tool_result`; Claude Code's `Read` runs inside the CLI |
-| pi skills on claude-sub | not passed | claude-sub sends pi's appended prompt and context files, not its skills list |
 | the watchdog's READY, shell, context and idle checks on pi children | none | `ready.py`, `role_ctx.py` and `idle_watch.py` read OpenCode's database |
+| the machine-wide pacer plugin (`/pacer`: batching, pacing, global hold) | none | it holds and releases runs through OpenCode's server; a pi session is one process with no server to hold |
 
 Lanes may run in pi (`subagent`), OpenCode or Claude Code: `tools/work` and `.work/` are the same files for every tool.
 

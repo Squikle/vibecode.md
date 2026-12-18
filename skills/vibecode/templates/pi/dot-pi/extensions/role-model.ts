@@ -11,6 +11,10 @@
 // owner's chat's system prompt). A subagent child ($PI_ROLE) gets neither. A model may forget that hop back (the
 // kit-pi-all-green live run 2026-12-18: the product pass ended `PLANNED ...` and the owner's chat stayed /product), so
 // a role's last reply holding its command's end line (`End with PLANNED ...`: passEnd) sends `/coordinator` itself.
+// One chat for every role grows past a role's `budget.retire` (the same live run: the builder hopped in at the chat's
+// size, hit its 175k retire mid-merge, every tool was refused and it told the owner to start a fresh session): once a
+// turn settles past the next role's retire, or past half of it on a hop, the chat compacts and goes on as that role
+// (compactDue); guards.ts tells a turn that hits the retire to end, not to hand over.
 import { existsSync, readFileSync, rmSync } from "node:fs"
 import { join } from "node:path"
 import { Type } from "typebox"
@@ -24,6 +28,11 @@ export const HOP_RULE = "\n\nThis chat is the owner's only chat with the project
   "goes on as that role once your turn ends. A role other than the coordinator, when its pass ends (its brief's last " +
   "step, or the owner's word), calls `hop` with to=coordinator and one line of what it did; the owner never switches " +
   "roles by hand."
+
+export const KEEP = "Keep what the role in this chat needs to go on as if fresh: its task and batch id, its branch, " +
+  "what is done (commits, gate lines), what is left, the owner's open words and choices, and the files to re-read."
+export const GO_ON = "Go on from the summary above: this chat compacted past your context retire. Re-read your " +
+  "brief's start files, then go on where you stopped."
 
 const read = (p: string) => { try { return readFileSync(p, "utf8") } catch { return "" } }
 const registry = (cwd: string) => { try { return JSON.parse(read(join(cwd, "tools", "work", "roles.json"))) } catch { return {} } }
@@ -42,6 +51,13 @@ export function modelOf(cwd: string, who: string) {
   const [spec, variant = ""] = m.split("#", 2)
   const [provider, id] = spec.split("/", 2)
   return { provider, id, thinking: LEVELS.has(variant) ? variant : "" }
+}
+
+// Whether the owner's chat compacts before the next role's turn: past its `budget.retire` (roles.json), or past
+// half of it when the role comes in by a hop (it starts about as lean as a fresh session of it would).
+export function compactDue(cwd: string, next: string, tokens: number | null | undefined, hop: boolean) {
+  const cap = Number(registry(cwd)?.roles?.[next]?.budget?.retire) || 0
+  return !!(tokens && cap && tokens > (hop ? cap / 2 : cap))
 }
 
 // The command a hop sends, or why it cannot: `to` is a role's prompt (`.pi/prompts/<to>.md`, roles_pi.py).
@@ -75,6 +91,7 @@ const lastText = (messages: any[]) => {
 export default function (pi: any) {
   let pending = ""  // the hop's command, sent once the turn settles
   let ended = ""  // a hopped role's pass-end line from the last run (passEnd)
+  let seat = ""  // the command the chat's role came in by (`/builder`), for the line after a compaction
   if (!process.env.PI_ROLE) {
     pi.registerTool({
       name: "hop",
@@ -106,9 +123,19 @@ export default function (pi: any) {
       const end = existsSync(join(ctx.cwd, ".pi", "prompts", "coordinator.md")) ? passEnd(ctx.cwd, role, lastText(e?.messages)) : ""
       ended = end ? `/coordinator The ${role} pass ended: ${end}` : ""
     })
-    pi.on("agent_settled", async (e: any) => {
+    pi.on("agent_settled", async (e: any, ctx: any) => {
       if (!pending && ended && !e?.aborted) pending = ended
       ended = ""
+      const cmd = /^\/([\w-]+)/.exec(pending)?.[1] ?? ""
+      const next = cmd ? roleOf(ctx.cwd, cmd) : g.__piRole || ""
+      if (!e?.aborted && ctx?.compact && compactDue(ctx.cwd, next, ctx.getContextUsage?.()?.tokens, !!pending)) {
+        const line = pending || (seat ? `/${seat} ${GO_ON}` : "")
+        pending = ""
+        const go = () => { if (line) pi.sendUserMessage(line, { expandPromptTemplates: true }) }
+        ctx.compact({ customInstructions: KEEP, onComplete: go,
+          onError: (err: any) => { console.error(`[role-model] compaction failed: ${err?.message ?? err}`); go() } })
+        return
+      }
       if (!pending) return
       const line = pending
       pending = ""
@@ -118,6 +145,7 @@ export default function (pi: any) {
   pi.on("session_start", async (_e: any, ctx: any) => {
     const kept = (ctx.sessionManager?.getEntries?.() ?? []).filter((x: any) => x.type === "custom" && x.customType === MARK)
     g.__piRole = process.env.PI_ROLE || kept.at(-1)?.data?.role || g.__piRole || ""
+    seat = kept.at(-1)?.data?.command || kept.at(-1)?.data?.role || seat
     const hop = read(join(ctx.cwd, HOP)).trim()
     if (!hop) return
     rmSync(join(ctx.cwd, HOP), { force: true })
@@ -128,7 +156,8 @@ export default function (pi: any) {
     const who = name ? roleOf(ctx.cwd, name) : ""
     if (!who) return
     if (!process.env.PI_ROLE) g.__piRole = who
-    pi.appendEntry(MARK, { role: who })
+    seat = name!
+    pi.appendEntry(MARK, { role: who, command: name })
     const want = modelOf(ctx.cwd, who)
     const model = want && ctx.modelRegistry?.find?.(want.provider, want.id)
     if (model) await pi.setModel(model)

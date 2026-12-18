@@ -215,7 +215,8 @@ GUARDS = """const m = await import(new URL("file:///" + process.argv[1].replace(
 const handlers = {}; m.default({ on: (n, f) => { handlers[n] = f } })
 const out = []
 for (const [role, tokens, tool, input] of JSON.parse(process.argv[3])) {
-  process.env.PI_ROLE = role
+  if (role.startsWith("=")) { delete process.env.PI_ROLE; globalThis.__piRole = role.slice(1) }  // the owner's chat
+  else process.env.PI_ROLE = role
   const ctx = { cwd: process.argv[2], getContextUsage: () => ({ tokens }), sessionManager: { getSessionId: () => "s9" } }
   if (!out.length) await handlers.session_start({}, ctx)
   const r = await handlers.tool_call({ toolName: tool, input }, ctx)
@@ -293,6 +294,23 @@ for (const [role, text, aborted] of [["product", "Done.\\n\\n**PLANNED 2 `a`, 3 
 }
 const app = globalThis.__piSystemAppend?.hop ?? null
 console.log(JSON.stringify({ tools: Object.keys(tools), bad, good, early, sent, sp, back, app }))"""
+COMPACT = """const m = await import(new URL("file:///" + process.argv[1].replace(/\\\\/g, "/")).href)
+const handlers = {}, tools = {}, sent = [], packed = []
+m.default({ on: (n, f) => { handlers[n] = f }, registerTool: (t) => { tools[t.name] = t },
+  sendUserMessage: (x) => sent.push(x), appendEntry: () => {}, setModel: async () => {}, setThinkingLevel: () => {} })
+let tokens = 0
+const ctx = { cwd: process.argv[2], getContextUsage: () => ({ tokens }),
+  compact: (o) => { packed.push(o.customInstructions === m.KEEP); o.onComplete?.({}) } }
+await handlers.input?.({ text: "/builder build x" }, ctx)
+const out = []
+for (const [k, hop, aborted] of [[50, "", false], [120, "", false], [60, "coordinator", false], [40, "coordinator", false],
+    [120, "", true]]) {
+  tokens = k * 1000
+  if (hop) await tools.hop?.execute("c", { to: hop, words: "merged x" }, null, null, ctx)
+  await handlers.agent_settled?.({ aborted }, ctx)
+  out.push([packed.splice(0), sent.splice(0)])
+}
+console.log(JSON.stringify({ out, go: m.GO_ON }))"""
 
 
 def typebox_stub(t):
@@ -402,14 +420,17 @@ class Greens(unittest.TestCase):
         roles_json(t, {"builder": {"budget": {"retire": 100000}}})
         steps = [("builder", 5000, "bash", {"command": "git status"}), ("builder", 5000, "bash", {"command": "git push"}),
                  ("builder", 5000, "subagent", {"subagent_type": "nope", "prompt": "P", "description": "d"}),
-                 ("builder", 150000, "read", {"path": "x"}), ("reviewer", 150000, "read", {"path": "x"})]
+                 ("builder", 150000, "read", {"path": "x"}), ("reviewer", 150000, "read", {"path": "x"}),
+                 ("=builder", 150000, "read", {"path": "x"}), ("=builder", 5000, "read", {"path": "x"})]
         got = node_env(GUARDS, clean_env(), EXT / "guards.ts", t, json.dumps(steps))
         self.assertEqual(got[0], "")
         self.assertEqual(got[1], "git: builder may not push")
         self.assertEqual(got[2], "gate: P")
         self.assertTrue(got[3].startswith("ctx: RETIRE: builder session s9 is at 150k"), got[3])
         self.assertEqual(got[4], "")  # no budget for that role
-        self.assertEqual(got[5], "git: reviewer may not push")  # claude-sub.ts's way in
+        self.assertTrue(got[5].startswith("ctx: COMPACT: builder is at 150k"), got[5])  # the owner's one chat
+        self.assertIn("compacts and goes on as builder by itself", got[5])
+        self.assertEqual(got[6:], ["", "git: builder may not push"])  # compacted: tools run; claude-sub.ts's way in
 
     def test_guards_hold_each_role_to_its_agent_file_s_permissions(self):
         t = self.t
@@ -512,6 +533,31 @@ console.log(JSON.stringify(out))"""
         got = node_env(script, clean_env(), EXT / "jobs.ts", t, work)
         self.assertEqual(got, [300000, 14400000, 0, "a", "", "a"])
 
+    @unittest.skipUnless((GUARD_TOOLS / "alive.mjs").is_file(), "a solo deploy: no alive.mjs, alive-alarm.ts says nothing")
+    def test_alive_alarm_appends_an_unseen_alert_to_the_owner_s_line_once(self):
+        """pi.md's "What pi cannot do" listed alive-alarm.js as not ported: alive-alarm.ts is its pi twin."""
+        t = self.t
+        (t / "tools/work").mkdir(parents=True)
+        shutil.copyfile(GUARD_TOOLS / "alive.mjs", t / "tools/work/alive.mjs")
+        (t / "tools/jobs").mkdir(parents=True)
+        (t / "tools/a.py").write_text("", encoding="utf-8")
+        (t / "tools/jobs/jobs.json").write_text(json.dumps({"jobs": [{"name": "a", "every": "5 minutes",
+                                                                       "run": ["tools/a.py"]}]}), encoding="utf-8")
+        (t / ".pi/extensions").mkdir(parents=True)
+        (t / ".pi/extensions/jobs.ts").write_text("", encoding="utf-8")  # a pi seat: its restart line
+        script = """const m = await import(new URL("file:///" + process.argv[1].replace(/\\\\/g, "/")).href)
+const handlers = {}; m.default({ on: (n, f) => { handlers[n] = f } })
+const ctx = { cwd: process.argv[2], sessionManager: { getSessionId: () => "s1" } }
+const out = []
+for (const text of ["hi", "hi again", "/coordinator"]) out.push(handlers.input ? await handlers.input({ text }, ctx) : null)
+console.log(JSON.stringify(out))"""
+        got = node_env(script, clean_env(), EXT / "alive-alarm.ts", t)
+        self.assertEqual(got[0]["action"], "transform")
+        self.assertEqual(got[0]["text"].split("\n\n"), ["hi", "ALERT critical off: a, no beat yet; restart: open the "
+                         "coordinator's pi chat (`pi \"/coordinator\"`): .pi/extensions/jobs.ts runs the jobs there"])
+        self.assertEqual(got[1:], [{"action": "continue"}] * 2)  # seen once; a /command goes as typed
+        self.assertEqual(node_env(script, clean_env(PI_ROLE="builder"), EXT / "alive-alarm.ts", t), [None] * 3)
+
     def test_a_builder_s_done_needs_its_gate_and_report_and_children_shows_each_child(self):
         """Misha's pi try 2026-12-18: a builder answered DONE with no gate run and no report; pi had no child view."""
         t = self.t
@@ -593,6 +639,25 @@ console.log(JSON.stringify({ bare: m.doneMiss(w, "builder", "DONE b1"), gate: m.
                                        [], [], []])  # a question to the owner, the coordinator's own, an Esc: none
         child = node_env(HOP, clean_env(PI_ROLE="builder"), t / "role-model.ts", t)  # a subagent: neither
         self.assertEqual((child["tools"], child["sp"], child["sent"], child["back"]), ([], None, [], [[], [], [], []]))
+
+    def test_the_owner_s_chat_compacts_past_a_role_s_retire_and_goes_on_as_that_role(self):
+        """The kit-pi-all-green live run: the builder hopped into a 170k chat, hit its 175k retire mid-merge, every tool
+        was refused and it told the owner to start a fresh session."""
+        t = self.t
+        roles_json(t, {r: {"model": "claude-agent/opus", "budget": {"retire": 100000}} for r in ("coordinator", "builder")})
+        (t / ".pi/prompts").mkdir(parents=True)
+        for role in ("coordinator", "builder"):
+            (t / f".pi/prompts/{role}.md").write_text("brief\n", encoding="utf-8")
+        typebox_stub(t)
+        shutil.copyfile(EXT / "role-model.ts", t / "role-model.ts")
+        got = node_env(COMPACT, clean_env(), t / "role-model.ts", t)
+        self.assertEqual(got["out"], [[[], []],  # under the retire: nothing
+                                      [[True], [f"/builder {got['go']}"]],  # past it: compacts, goes on as builder
+                                      [[True], ["/coordinator merged x"]],  # a hop past half the next role's retire
+                                      [[], ["/coordinator merged x"]],  # a hop under half: as is
+                                      [[], []]])  # an Esc: nothing
+        child = node_env(COMPACT, clean_env(PI_ROLE="builder"), t / "role-model.ts", t)  # a subagent hands over instead
+        self.assertEqual(child["out"], [[[], []]] * 5)
 
 
 if __name__ == "__main__":

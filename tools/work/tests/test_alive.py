@@ -71,6 +71,10 @@ class Alive(unittest.TestCase):
         (self.root / "tools" / "work" / "critical.json").unlink()  # the jobs need no registry
         self.assertEqual(alive.alerts(self.work, NOW, self.root, "linux"), got[1:])
         self.twin()
+        (self.root / ".pi" / "extensions").mkdir(parents=True)
+        (self.root / ".pi" / "extensions" / "jobs.ts").write_text("", encoding="utf-8")  # a pi seat: no automation
+        self.assertEqual(alive.alerts(self.work, NOW, self.root, "linux"), [got[1].replace(RESTART, alive.PI_RESTART)])
+        self.twin()
 
     def test_no_registry_is_no_line_and_a_torn_one_says_so(self):
         reg = self.root / "tools" / "work" / "critical.json"

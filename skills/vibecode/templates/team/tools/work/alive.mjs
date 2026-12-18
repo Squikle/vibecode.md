@@ -13,6 +13,7 @@ const json = (path) => JSON.parse(readFileSync(path, "utf8"))
 
 export const JOBS = { manifest: "tools/jobs/jobs.json", grace_min: 60, grace_part: 4,
   restart: "python3 -I -X utf8 tools/jobs/jobs.py sync --apply" }
+export const PI_RESTART = "open the coordinator's pi chat (`pi \"/coordinator\"`): .pi/extensions/jobs.ts runs the jobs there"
 const UNIT = { minute: 1, hour: 60, day: 1440 }
 
 export function minutes(every) {
@@ -43,6 +44,7 @@ export function systems(root, platform = process.platform) {
   const reg = optional(join(root, "tools", "work", "critical.json"), {})
   const out = (reg.systems ?? []).filter(here)
   const jobs = { ...JOBS, ...(reg.jobs ?? {}) }
+  if (isFile(join(root, ".pi", "extensions", "jobs.ts"))) jobs.restart = PI_RESTART  // a pi seat: no automation
   const man = optional(join(root, jobs.manifest), null)
   for (const j of man === null ? [] : man.jobs) {
     if (!here(j) || !isFile(join(root, j.run[0]))) continue

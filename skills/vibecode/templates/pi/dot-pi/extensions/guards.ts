@@ -93,14 +93,20 @@ export function permitted(cwd: string, who: string, tool: string, input: any) {
   return ""
 }
 
-export function retire(cwd: string, who: string, tokens: number | null | undefined, sid: string) {
+// Past the role's retire: a child hands over; the owner's one chat ($PI_ROLE unset) ends the turn and compacts
+// (role-model.ts compactDue), since there is no fresh session to hand to.
+export function retire(cwd: string, who: string, tokens: number | null | undefined, sid: string, owner = false) {
   if (!who || !tokens) return ""
   try {
     const reg = JSON.parse(readFileSync(join(cwd, "tools", "work", "roles.json"), "utf8"))
     const cap = Number(reg?.roles?.[who]?.budget?.retire) || 0
     const k = (n: number) => `${Math.round(n / 1000)}k`
-    return cap && tokens > cap ? `ctx: RETIRE: ${who} session ${sid} is at ${k(tokens)} context, past its ${k(cap)} ` +
-      "retire (`budget.retire`): hand over to a fresh session with a pointer brief; no tool runs here any more" : ""
+    if (!cap || tokens <= cap) return ""
+    return owner ? `ctx: COMPACT: ${who} is at ${k(tokens)} context, past its ${k(cap)} retire (\`budget.retire\`): end ` +
+      `this turn now with one line of where you stopped; this chat then compacts and goes on as ${who} by itself. ` +
+      "Never tell the owner to start a fresh session" :
+      `ctx: RETIRE: ${who} session ${sid} is at ${k(tokens)} context, past its ${k(cap)} ` +
+      "retire (`budget.retire`): hand over to a fresh session with a pointer brief; no tool runs here any more"
   } catch { return "" }
 }
 
@@ -126,7 +132,7 @@ export default function (pi: any) {
 
   const check = async (tool: string, input: any, cwd = ctxRef?.cwd ?? process.cwd()) => {
     const sid = ctxRef?.sessionManager?.getSessionId?.() ?? ""
-    const ctx = retire(cwd, role(), ctxRef?.getContextUsage?.()?.tokens, sid)
+    const ctx = retire(cwd, role(), ctxRef?.getContextUsage?.()?.tokens, sid, !process.env.PI_ROLE)
     if (ctx) return ctx
     const no = permitted(cwd, role(), tool, input)
     if (no) return no
