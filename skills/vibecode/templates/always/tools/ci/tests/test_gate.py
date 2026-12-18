@@ -779,11 +779,17 @@ class RedHistory(Base):
                 self.assertEqual(gate_history.seen(hist, "unit", test), want)
 
     def test_a_result_with_no_at_sorts_by_its_file_time(self):
+        """And a tie in `at` by the file written later, never by sha (round 7: two gates ending in one second; the
+        carry took the older red gate as the newest and ran the part whole, `KeyError: 'reused'` 7 of 30 alone)."""
+        folder = self.main / ".work" / "ci"
         self.result("a" * 40, None, new=["t::a"])
-        os.utime(self.main / ".work" / "ci" / "aaaaaaaa.json", (10, 10))
+        os.utime(folder / "aaaaaaaa.json", (10, 10))
         self.result("b" * 40, 5, new=["t::a"])
-        self.assertEqual([g["sha"][:8] for g in gate_history.gates(self.main / ".work" / "ci")],
-                         ["bbbbbbbb", "aaaaaaaa"])
+        for sha, written in (("c" * 40, 20), ("1" * 40, 30)):  # one `at`, the newer with the lower sha
+            self.result(sha, 7, new=["t::a"])
+            os.utime(folder / f"{sha[:8]}.json", (written, written))
+        self.assertEqual([g["sha"][:8] for g in gate_history.gates(folder)],
+                         ["bbbbbbbb", "cccccccc", "11111111", "aaaaaaaa"])
 
     def test_the_new_line_says_it_and_the_gate_itself_is_left_out(self):
         self.result("a" * 40, 100, new=["t::a"])
