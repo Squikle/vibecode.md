@@ -502,6 +502,12 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   its `ci` suite unless `VIBECODE_FULL=1` is set; set, it runs all 5 parts and the runner's own tests (1480 s per
   Python before). `scripts/tests` alone: 1770 s before. A line that must stay OS-only is counted in the commit that
   adds it: `python3 -X utf8 scripts/tests/test_portable.py --update` sets `ALLOWED`'s counts, then its comment says why.
+- **A crashing job no longer pins a blank alert:** `tools/jobs/jobs.py` puts a crashed job's exception line into its
+  `.work/jobs/alerts.md` line, and a job with no output pins `exit <n>, no output: see its log`; each part of an
+  alert line is capped at 200 chars, with the value of an env var named like KEY, TOKEN, SECRET or PASSWORD masked as
+  `***`. The cause here, `tools/work/role_value.py`'s helper table, shows `-` per run for a role week with helper
+  spawns but no runs, where it divided by zero (the role-telemetry job crashed on every run); a role with a 0
+  `budget.week` shows `-` of its budget.
 - **Trial fixes, round 7:** the product, architect and plan-review roles get the delete guard (only `.work/` and the
   temp folder pass); a test log, a scratch script and an app run's data file go in `.work/<id>/` (root `AGENTS.md`;
   the `rtk` line moves to the integrator brief in team setups, 11,231 B under the 11,264 B cap);
