@@ -26,6 +26,8 @@ PORTED = {
     "tools/work/tests/test_relpath_guard.py": ("team-2",),
     "tools/work/role_gate.py": ("solo", "team-2"),  # tools/coordinate/role_gate.py
     "tools/work/tests/test_role_gate.py": ("solo", "team-2"),
+    "tools/work/tests/test_role_ctx.py": ("solo", "team-2"),  # test_role_gate.py's, split at 400 lines
+    "tools/work/tests/test_spawn_gate_check.py": ("solo", "team-2"),
     "tools/work/role_ctx.py": ("solo", "team-2"),
     "tools/work/gate_log.py": ("solo", "team-2"),  # role_gate.py's log and --stats
     "tools/work/gate_coord.py": ("solo", "team-2"),
