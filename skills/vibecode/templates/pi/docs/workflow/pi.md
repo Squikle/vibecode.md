@@ -30,7 +30,7 @@
 | `permission:` lines of an agent file | none | pi asks for no permission per tool |
 | the watchdog's delivery into a running session | not measured | the watchdog posts to OpenCode's server; pi's `--mode rpc` takes a prompt on stdin, a running TUI no outside call |
 
-So a lane runs in OpenCode, Claude Code or a detached pi (`claude_lane.py --env pi`, "Closing the window") while the coordinator sits in pi: `tools/work` and `.work/` are the same files for every tool.
+So lanes run in OpenCode (or Claude Code) while the coordinator sits in pi: `tools/work` and `.work/` are the same files for every tool.
 
 ## Closing the window
 
