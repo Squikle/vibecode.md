@@ -285,14 +285,18 @@ const bad = await said({ to: "nope" }), good = await said({ to: "/product", word
 const early = sent.length
 const sp = handlers.before_agent_start ? (await handlers.before_agent_start({ systemPrompt: "S" }, ctx))?.systemPrompt : null
 for (const i of [1, 2]) await handlers.agent_settled?.({}, ctx)
-const reply = (text) => ({ messages: [{ role: "assistant", content: [{ type: "text", text: "old\\nPLANNED 9 `x`" }] },
-  { role: "user", content: "u" }, { role: "assistant", content: [{ type: "text", text }] }] })
+const reply = (text, stop = "stop", tool = "ok") => ({ messages: [
+  { role: "assistant", stopReason: "stop", content: [{ type: "text", text: "old\\nPLANNED 9 `x`" }] },
+  { role: "user", content: "u" }, { role: "toolResult", content: [{ type: "text", text: tool }] },
+  { role: "assistant", stopReason: stop, content: [{ type: "text", text }] }] })
 const back = []
-for (const [role, text, aborted] of [["product", "Done.\\n\\n**PLANNED 2 `a`, 3 `b` review=PLAN OK**\\nWhere it differs: x", false],
+for (const [role, text, aborted, stop, tool] of [["product", "Done.\\n\\n**PLANNED 2 `a`, 3 `b` review=PLAN OK**\\nWhere it differs: x", false],
     ["product", "Two calls are yours: 1a or 1b?", false], ["coordinator", "PLANNED 2 `a`", false],
-    ["product", "PLANNED 2 `a`", true]]) {
+    ["product", "PLANNED 2 `a`", true], ["builder", "Merged b9d4d77.\\n\\n**Next:** convert-core.\\n", false],
+    ["builder", "Stopped at the merge.", false, "stop", "ctx: COMPACT: builder is at 183k"],
+    ["builder", "x", false, "error"], ["builder", "x", true]]) {
   globalThis.__piRole = role
-  await handlers.agent_end?.(reply(text), ctx); await handlers.agent_settled?.({ aborted }, ctx)
+  await handlers.agent_end?.(reply(text, stop, tool), ctx); await handlers.agent_settled?.({ aborted }, ctx)
   back.push(sent.splice(1).map((s) => s[0]))
 }
 const app = globalThis.__piSystemAppend?.hop ?? null
@@ -645,9 +649,12 @@ console.log(JSON.stringify({ bare: m.doneMiss(w, "builder", "DONE b1"), gate: m.
         self.assertEqual("S" + got["app"], got["sp"])  # what claude-sub.ts appends: Claude never sees pi's prompt
         # the kit-pi-all-green live run: the product pass ended `PLANNED ...` without its hop back; the extension sends it
         self.assertEqual(got["back"], [["/coordinator The product pass ended: PLANNED 2 `a`, 3 `b` review=PLAN OK"],
-                                       [], [], []])  # a question to the owner, the coordinator's own, an Esc: none
+                                       [], [], [],  # a question to the owner, the coordinator's own, an Esc: none
+                                       # the Owner try: a builder's round ended with no hop; its last line goes back
+                                       ["/coordinator The builder pass ended: Next: convert-core."],
+                                       [], [], []])  # a retire stop (goes on as builder), an error, an Esc: none
         child = node_env(HOP, clean_env(PI_ROLE="builder"), t / "role-model.ts", t)  # a subagent: neither
-        self.assertEqual((child["tools"], child["sp"], child["sent"], child["back"]), ([], None, [], [[], [], [], []]))
+        self.assertEqual((child["tools"], child["sp"], child["sent"], child["back"]), ([], None, [], [[]] * 8))
 
     def test_the_owner_s_chat_compacts_past_a_role_s_retire_and_goes_on_as_that_role(self):
         """The kit-pi-all-green live run: the builder hopped into a 170k chat, hit its 175k retire mid-merge, every tool

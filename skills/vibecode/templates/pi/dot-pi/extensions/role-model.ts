@@ -10,7 +10,8 @@
 // new session and type /<role>"; a role the coordinator hopped to hops back when its pass ends (HOP_RULE, in the
 // owner's chat's system prompt). A subagent child ($PI_ROLE) gets neither. A model may forget that hop back (the
 // kit-pi-all-green live run 2026-12-18: the product pass ended `PLANNED ...` and the owner's chat stayed /product), so
-// a role's last reply holding its command's end line (`End with PLANNED ...`: passEnd) sends `/coordinator` itself.
+// a role's last reply holding its command's end line (`End with PLANNED ...`: passEnd), or a builder's clean run
+// (roundEnd), sends `/coordinator` itself.
 // One chat for every role grows past a role's `budget.retire` (the same live run: the builder hopped in at the chat's
 // size, hit its 175k retire mid-merge, every tool was refused and it told the owner to start a fresh session): once a
 // turn settles past the next role's retire, or past half of it on a hop, the chat compacts and goes on as that role
@@ -83,6 +84,20 @@ export function passEnd(cwd: string, role: string, text: string) {
   return ""
 }
 
+// A builder's round in the owner's chat ends on the coordinator too (Misha 2026-12-18: the coordinator's prompt is the
+// last one he sees; the kit-pi-all-green Owner try: an opus builder merged, ended "the coordinator should decide" and
+// never hopped): its last reply's last line, when the run ended cleanly (`stop`) and no `ctx: COMPACT:` stopped it
+// (that one goes on as the builder after the compaction); "" for any other role or run.
+export function roundEnd(role: string, messages: any[]) {
+  if (role !== "builder") return ""
+  const all = [...(messages ?? [])]
+  const run = all.slice(all.map((x: any) => x?.role).lastIndexOf("user") + 1)
+  const last = [...run].reverse().find((x: any) => x?.role === "assistant")
+  if (last?.stopReason !== "stop" || JSON.stringify(run).includes("ctx: COMPACT:")) return ""
+  const lines = lastText(run).split(/\r?\n/).map((s) => s.replace(/\*\*|__/g, "").replace(/^[\s>`-]+|\s+$/g, "")).filter(Boolean)
+  return (lines.at(-1) ?? "").slice(0, 300)
+}
+
 const lastText = (messages: any[]) => {
   const m = [...(messages ?? [])].reverse().find((x: any) => x?.role === "assistant")
   const c = m?.content
@@ -122,7 +137,8 @@ export default function (pi: any) {
     })
     pi.on("agent_end", async (e: any, ctx: any) => {
       const role = g.__piRole || ""
-      const end = existsSync(join(ctx.cwd, ".pi", "prompts", "coordinator.md")) ? passEnd(ctx.cwd, role, lastText(e?.messages)) : ""
+      const end = existsSync(join(ctx.cwd, ".pi", "prompts", "coordinator.md"))
+        ? passEnd(ctx.cwd, role, lastText(e?.messages)) || roundEnd(role, e?.messages) : ""
       ended = end ? `/coordinator The ${role} pass ended: ${end}` : ""
     })
     pi.on("agent_settled", async (e: any, ctx: any) => {
