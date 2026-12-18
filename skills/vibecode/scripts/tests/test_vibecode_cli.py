@@ -372,6 +372,10 @@ class Install(Base):
                 self.assertEqual(Path(shim).parent, want)
                 self.assertIn(str(cli.HERE.parents[2] / "bin"), Path(shim).read_text(encoding="utf-8"))
                 Path(shim).unlink()
+                if os.name == "nt":  # Git Bash's (Claude Code's shell): no `.cmd` by its bare name
+                    bash = want / "vibecode"
+                    self.assertIn((cli.HERE.parents[2] / "bin/vibecode.cmd").as_posix(), bash.read_text(encoding="utf-8"))
+                    bash.unlink()
 
     def test_install_keeps_a_file_it_did_not_write(self):
         local = self.folder / ".local" / "bin"

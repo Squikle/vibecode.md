@@ -511,16 +511,22 @@ def install(home=None, path=None) -> int:
     folder, on_path = shim_dir(os.environ.get("PATH", "") if path is None else path, home)
     bin_dir = HERE.parents[2] / "bin"
     nt = os.name == "nt"
-    shim = folder / ("vibecode.cmd" if nt else "vibecode")
-    text = (f'@echo off\r\nrem vibecode shim\r\ncall "{bin_dir / "vibecode.cmd"}" %*\r\n' if nt
-            else f'#!/bin/sh\n# vibecode shim\nexec "{bin_dir / "vibecode"}" "$@"\n')
-    if shim.is_file() and "vibecode shim" not in shim.read_text(encoding="utf-8", errors="replace"):
-        print(f"{shim} is there and is no vibecode shim: left as it is", file=sys.stderr)
-        return 1
+    # Windows: cmd's `.cmd`, and an extensionless one for Git Bash, where Claude Code's shell finds no `.cmd` by its
+    # bare name (the kit-pi-all-green Owner try: the coordinator's `vibecode update --check` said no `vibecode`)
+    shims = ([("vibecode.cmd", f'@echo off\r\nrem vibecode shim\r\ncall "{bin_dir / "vibecode.cmd"}" %*\r\n'),
+              ("vibecode", f'#!/bin/sh\n# vibecode shim\nexec "{(bin_dir / "vibecode.cmd").as_posix()}" "$@"\n')]
+             if nt else [("vibecode", f'#!/bin/sh\n# vibecode shim\nexec "{bin_dir / "vibecode"}" "$@"\n')])
+    for name, _ in shims:
+        shim = folder / name
+        if shim.is_file() and "vibecode shim" not in shim.read_text(encoding="utf-8", errors="replace"):
+            print(f"{shim} is there and is no vibecode shim: left as it is", file=sys.stderr)
+            return 1
     folder.mkdir(parents=True, exist_ok=True)
-    shim.write_bytes(text.encode("utf-8"))
-    if not nt:
-        shim.chmod(0o755)
+    for name, text in shims:
+        (folder / name).write_bytes(text.encode("utf-8"))
+        if not name.endswith(".cmd"):
+            (folder / name).chmod(0o755)
+    shim = folder / shims[0][0]
     print(f"vibecode: {shim} runs {bin_dir}")
     print("open a new terminal, then type `vibecode` in any folder" if on_path else
           f"{folder} is not on PATH: add it (README, Start here), then open a new terminal")
