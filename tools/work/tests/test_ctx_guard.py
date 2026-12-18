@@ -2,7 +2,7 @@
 `ses_old*`: past the retire a spawn, a search or a web read is refused with the `ctx: RETIRE: ` line and the session's
 next prompt carries it; a read, an edit or a shell still runs (the session finishes); the owner's quoted yes frees
 the session; a crash lets everything through; each session is checked once per RECHECK_MS. The `roles.py ctx` cases
-live in test_role_gate.py. `python3 -I -X utf8 -m unittest discover -s tools/work/tests -p test_ctx_guard.py`."""
+live in test_role_ctx.py. `python3 -I -X utf8 -m unittest discover -s tools/work/tests -p test_ctx_guard.py`."""
 import json
 import os
 import shutil

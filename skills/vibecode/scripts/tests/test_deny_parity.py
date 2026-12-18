@@ -95,6 +95,46 @@ class DenyParity(unittest.TestCase):
                          snapshot_of(Path(os.environ["VIBECODE_SOURCE"])), "refresh: --refresh <source folder>")
 
 
+# The kit's own coordinator denies beyond the source's (tools/work/coord_denies.py): no spawn from the shell, nothing
+# outward. Every kit coordinator file refuses each, alone, in a chain and behind text; the owner runs a send himself.
+COORD_DENIES = ("opencode run 'do x'", "opencode --model p/m run x", "git push", "git push origin main",
+                "git -C ../x-wt/y push -u origin y",
+                # its own policy (kit-spawn-guards r2 #4): a shell write to the registry, an agent file, the config
+                "echo x > tools/work/roles.json", "sed -i s/a/b/ tools/work/roles.json", "tee -a tools/work/roles.json",
+                "cp .work/r.json tools/work/roles.json", "mv .work/c.md .opencode/agents/coordinator.md",
+                "python3 -c \"open('opencode.json', 'w')\"")
+# kit-sync r2 #2: of `glab` and `gh` only their reads run, so a write no list names is refused too; r3 #1: only where
+# a subcommand starts (alone or after `&&`, `||`, `;`, `|`), so quoted text naming them runs; a wrapper (`time gh`) is
+# not refused (coord_denies.py)
+CLIENT_DENIES = ("glab mr create --title x", "glab mr merge 12", "glab mr comment 12 --body x", "glab mr note 12",
+                 "glab -R g/r mr comment 12", "gh issue create --title x", "gh issue comment 7 --body x",
+                 "gh issue edit 7", "gh issue close 7", "gh -R o/r issue create --title x",
+                 "glab mr update 12 --title x", "gh issue reopen 7", "gh pr create --title x", "gh pr merge 3",
+                 "glab mr approve 12", "gh api -X POST repos/o/r/issues", "gh api repos/o/r/issues -f title=x",
+                 "glab api --method PUT projects/1", "gh -R o/r pr view 3", "gh pr view 3 && gh pr close 3")
+COORD_RUNS = ("opencode session list", "git log -3", "glab mr show 12", "glab mr list", "gh issue view 7",
+              "gh issue list", "gh pr view 3", "glab mr diff 12", "glab ci status", "gh pr diff 3 --name-only",
+              "gh pr status", "gh pr checks 3", "gh run list", 'git commit -m "fix gh x"',
+              "git commit -m 'glab mr create stays with the owner'", 'rg -n "gh pr create" docs',
+              "cd x && gh pr view 3")
+
+
+class KitCoordinator(unittest.TestCase):
+    def test_every_kit_coordinator_refuses_a_shell_spawn_and_every_outward_send(self):
+        files = kit_agents("coordinator")
+        self.assertEqual(len(files), 3, files)  # solo, team and the global one
+        for f in files:
+            h = head(f)
+            for cmd, wraps in [*((c, ("time ",)) for c in COORD_DENIES), *((c, ()) for c in CLIENT_DENIES)]:
+                for form in (cmd, f"cd x && {cmd}", f"cd x; {cmd}", f"true || {cmd}", f"ls | {cmd}",
+                             *(w + cmd for w in wraps)):
+                    with self.subTest(kit=str(f.relative_to(SKILL)), cmd=form):
+                        self.assertEqual(decide(h, "shell", form), "deny")
+            for cmd in COORD_RUNS:
+                with self.subTest(kit=str(f.relative_to(SKILL)), runs=cmd):
+                    self.assertEqual(decide(h, "shell", cmd), "allow")
+
+
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--refresh"]:
         src = Path(sys.argv[2])

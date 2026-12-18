@@ -60,8 +60,9 @@ GATE_JSON = re.compile(r"^[0-9a-f]{8}\.json$")  # `<sha8>.json`: never `.only`, 
 
 
 def gates(folder: Path) -> list[dict]:
-    """The gates' results in `folder`, oldest first by `at` (the file's time for a result with none); a file not read
-    or not a gate's (no `sha` or `parts`) is left out."""
+    """The gates' results in `folder`, oldest first by `at_ns` (an older result's `at` in seconds, the file's time for
+    one with neither), a tie by the order the files were written; a file not read or not a gate's (no `sha` or
+    `parts`) is left out."""
     out = []
     for path in Path(folder).glob("*.json"):
         if not GATE_JSON.match(path.name):
@@ -73,10 +74,17 @@ def gates(folder: Path) -> list[dict]:
         if isinstance(data, dict) and data.get("sha") and isinstance(data.get("parts"), list):
             at = data.get("at")
             at = at if isinstance(at, (int, float)) and not isinstance(at, bool) else written / 1e9
-            out.append((at, written, data["sha"], {**data, "at": at}))
-    # a tie in `at` (a result written to the second: a red and its fix gate ending in one second) goes by the order the
-    # files were written, never by sha: the carry took the red gate as the newest (kit-trial-fixes-6 review)
+            g = {**data, "at": at}
+            out.append((at_ns(g), written, data["sha"], g))
+    # a tie in `at_ns` (an older result's `at` to the second: a red and its fix gate ending in one second) goes by the
+    # order the files were written, never by sha: the carry took the red gate as the newest (kit-trial-fixes-6 review)
     return [g for *_, g in sorted(out, key=lambda t: t[:3])]
+
+
+def at_ns(result: dict) -> int:
+    """A gate's end in nanoseconds: its `at_ns`, else its `at` (seconds, an older result's)."""
+    ns = result.get("at_ns")
+    return ns if isinstance(ns, int) and not isinstance(ns, bool) else int(float(result["at"]) * 1_000_000_000)
 
 
 def red_history(results: list[dict], skip: str = "") -> dict[tuple[str, str], dict]:

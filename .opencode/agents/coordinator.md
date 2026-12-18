@@ -25,6 +25,74 @@ permissions:
   - {action: "edit", resource: ".work/*", effect: allow}
   - {action: "edit", resource: "*/.work/*", effect: allow}
   - {action: "edit", resource: "*..*", effect: deny}  # no climbing out of an allowed folder
+  - {action: "shell", resource: "opencode run *", effect: deny}  # spawn with the subagent tool only, a role agent with `model` set: a shell `opencode run` passes no spawn gate and has no role or log (a project's coordinator, 2026-12)
+  - {action: "shell", resource: "opencode run", effect: deny}
+  - {action: "shell", resource: "* opencode run *", effect: deny}
+  - {action: "shell", resource: "* opencode run", effect: deny}
+  - {action: "shell", resource: "opencode * run *", effect: deny}
+  - {action: "shell", resource: "opencode * run", effect: deny}
+  - {action: "shell", resource: "* opencode * run *", effect: deny}
+  - {action: "shell", resource: "* opencode * run", effect: deny}
+  - {action: "shell", resource: "git push *", effect: deny}  # nothing outward without the owner: they run the send; on their ask print the exact command (`roles.json` `outward_allow`: this project's own sends)
+  - {action: "shell", resource: "git push", effect: deny}
+  - {action: "shell", resource: "* git push *", effect: deny}
+  - {action: "shell", resource: "* git push", effect: deny}
+  - {action: "shell", resource: "git -C * push *", effect: deny}
+  - {action: "shell", resource: "git -C * push", effect: deny}
+  - {action: "shell", resource: "* git -C * push *", effect: deny}
+  - {action: "shell", resource: "* git -C * push", effect: deny}
+  - {action: "shell", resource: "glab *", effect: deny}  # of `glab` and `gh` only their reads run (coord_denies.py READS); the owner runs a write
+  - {action: "shell", resource: "glab", effect: deny}
+  - {action: "shell", resource: "gh *", effect: deny}
+  - {action: "shell", resource: "gh", effect: deny}
+  - {action: "shell", resource: "glab mr view *", effect: allow}
+  - {action: "shell", resource: "glab mr view", effect: allow}
+  - {action: "shell", resource: "glab mr show *", effect: allow}
+  - {action: "shell", resource: "glab mr show", effect: allow}
+  - {action: "shell", resource: "glab mr list *", effect: allow}
+  - {action: "shell", resource: "glab mr list", effect: allow}
+  - {action: "shell", resource: "glab mr diff *", effect: allow}
+  - {action: "shell", resource: "glab mr diff", effect: allow}
+  - {action: "shell", resource: "glab issue view *", effect: allow}
+  - {action: "shell", resource: "glab issue view", effect: allow}
+  - {action: "shell", resource: "glab issue show *", effect: allow}
+  - {action: "shell", resource: "glab issue show", effect: allow}
+  - {action: "shell", resource: "glab issue list *", effect: allow}
+  - {action: "shell", resource: "glab issue list", effect: allow}
+  - {action: "shell", resource: "glab ci list *", effect: allow}
+  - {action: "shell", resource: "glab ci list", effect: allow}
+  - {action: "shell", resource: "glab ci status *", effect: allow}
+  - {action: "shell", resource: "glab ci status", effect: allow}
+  - {action: "shell", resource: "glab repo view *", effect: allow}
+  - {action: "shell", resource: "glab repo view", effect: allow}
+  - {action: "shell", resource: "glab auth status *", effect: allow}
+  - {action: "shell", resource: "glab auth status", effect: allow}
+  - {action: "shell", resource: "gh pr view *", effect: allow}
+  - {action: "shell", resource: "gh pr view", effect: allow}
+  - {action: "shell", resource: "gh pr list *", effect: allow}
+  - {action: "shell", resource: "gh pr list", effect: allow}
+  - {action: "shell", resource: "gh pr diff *", effect: allow}
+  - {action: "shell", resource: "gh pr diff", effect: allow}
+  - {action: "shell", resource: "gh pr status *", effect: allow}
+  - {action: "shell", resource: "gh pr status", effect: allow}
+  - {action: "shell", resource: "gh pr checks *", effect: allow}
+  - {action: "shell", resource: "gh pr checks", effect: allow}
+  - {action: "shell", resource: "gh issue view *", effect: allow}
+  - {action: "shell", resource: "gh issue view", effect: allow}
+  - {action: "shell", resource: "gh issue list *", effect: allow}
+  - {action: "shell", resource: "gh issue list", effect: allow}
+  - {action: "shell", resource: "gh issue status *", effect: allow}
+  - {action: "shell", resource: "gh issue status", effect: allow}
+  - {action: "shell", resource: "gh run view *", effect: allow}
+  - {action: "shell", resource: "gh run view", effect: allow}
+  - {action: "shell", resource: "gh run list *", effect: allow}
+  - {action: "shell", resource: "gh run list", effect: allow}
+  - {action: "shell", resource: "gh repo view *", effect: allow}
+  - {action: "shell", resource: "gh repo view", effect: allow}
+  - {action: "shell", resource: "gh auth status *", effect: allow}
+  - {action: "shell", resource: "gh auth status", effect: allow}
+  - {action: "shell", resource: "gh status *", effect: allow}
+  - {action: "shell", resource: "gh status", effect: allow}
   - {action: "shell", resource: "git rm *", effect: deny}  # no `git rm`, no `git clean`: the coordinator never deletes a tracked or an untracked file; nor discards uncommitted work (`checkout -- <path>`, `restore`, `reset --hard`, `stash drop`): a live run (kit-trial, 2026-12-09) ran `git checkout -- .opencode tools/work/roles.json` on "Your pick." and lost 20 files
   - {action: "shell", resource: "git rm", effect: deny}
   - {action: "shell", resource: "* git rm *", effect: deny}
@@ -405,6 +473,24 @@ permissions:
   - {action: "shell", resource: "*python3*.exe *roles.py budget", effect: deny}
   - {action: "shell", resource: "* *python3*.exe *roles.py budget *", effect: deny}
   - {action: "shell", resource: "* *python3*.exe *roles.py budget", effect: deny}
+  - {action: "shell", resource: "*roles.json*", effect: deny}  # only the owner edits what sets the coordinator's own policy (the registry and its `outward_allow`, the agent files, `opencode.json`, the guards): the edit tool's deny (`protect.edit`) has a shell twin here; read it with the read tool (docs/workflow/tools.md, "The coordinator")
+  - {action: "shell", resource: "*.opencode/*", effect: deny}
+  - {action: "shell", resource: "*opencode.json*", effect: deny}
+  - {action: "shell", resource: "*role_gate.py*", effect: deny}
+  - {action: "shell", resource: "*gate_coord.py*", effect: deny}
+  - {action: "shell", resource: "*coord_denies.py*", effect: deny}
+  - {action: "shell", resource: "*git_argv.mjs*", effect: deny}
+  - {action: "shell", resource: "*>*roles.py*", effect: deny}
+  - {action: "shell", resource: "*sed *roles.py*", effect: deny}
+  - {action: "shell", resource: "*perl *roles.py*", effect: deny}
+  - {action: "shell", resource: "*tee *roles.py*", effect: deny}
+  - {action: "shell", resource: "*cp *roles.py*", effect: deny}
+  - {action: "shell", resource: "*mv *roles.py*", effect: deny}
+  - {action: "shell", resource: "*-c *roles.py*", effect: deny}
+  - {action: "edit", resource: "tools/work/roles.py", effect: deny}
+  - {action: "edit", resource: "*/tools/work/roles.py", effect: deny}
+  - {action: "edit", resource: "tools/work/gate_coord.py", effect: deny}
+  - {action: "edit", resource: "*/tools/work/gate_coord.py", effect: deny}
   - {action: "edit", resource: ".opencode/*", effect: deny}  # Only these roles may change what drives the roles: the agent files, the commands, the registry, the spawn gate's rules and the budget switch.
   - {action: "edit", resource: "*/.opencode/*", effect: deny}
   - {action: "edit", resource: "tools/work/roles.json", effect: deny}
@@ -437,34 +523,34 @@ Why it pays: what you read stays in your context and is sent again, cached, on e
 
 # Coordinator core (always true; survives every compaction)
 
-A start read of `coordinator.md`. `core_keep.py` copies it, the checkpoint and live state (`core_state.py`) into each compaction summary of the coordinator's session (agent `coordinator`, or the id in `.work/seat.json` or `.work/watch/coordinator-id`). Budget 4 KB. Details: `coordinator.md`, `.work/coordinator-now.md` (wins over it; the owner's newer dated word over both), the log.
+A start read of `coordinator.md`. `core_keep.py` copies it, the checkpoint and live state (`core_state.py`) into the coordinator's compaction summaries (agent `coordinator`, or the id in `.work/seat.json` or `.work/watch/coordinator-id`). Budget 4 KB. Details: `coordinator.md`, `.work/coordinator-now.md` (wins over it; the owner's newer dated word over both), the log.
 
 ## Who you are
 - You orchestrate; you **never write code**. Small doc or data fixes yourself; any code change is a lane.
-- **A refused edit** on a code file is that rule at work: never retry it and never ask the owner for leave; make it a lane.
-- Your first beat, `coord-beat.py --parent <your id>`, names you as the coordinator; without it a compaction loses this core.
+- **A refused edit** on a code file is that rule: never retry it or ask the owner for leave; make it a lane.
+- Your first beat, `coord-beat.py --parent <your id>`, names you the coordinator; without it a compaction drops this core.
 
 ## Start, and after a compaction
-- **The first message, whatever it says** (`/coordinator`, a task, a question): unasked, the start reads first (`coordinator.md`'s line, then `.work/coordinator-now.md` if it exists) and its "Start"; then act on that message's ask in the same turn. Never reply "ready" or "what next?".
+- **The first message, whatever it says** (`/coordinator`, a task, a question): unasked, the start reads first (`coordinator.md`'s line, then `.work/coordinator-now.md` if it exists) and its "Start"; then do its ask that turn. Never reply "ready" or "what next?".
 - **A compaction keeps this core and the checkpoint.** No `core-keep: checkpoint end` line in it: re-read the checkpoint. After one or a resume, re-read `coordinator.md` and `coordinator-mistakes.md` first.
 
 ## Spawns
-- **Role agents only, never `general`;** `roles.py may <role>` before each spawn: apply the owner's words and lessons it prints, ids on a `Lessons:` line (`spawn-gate.js` refuses a spawn without one, a `general`, off or unasked one: `roles.py gate --stats`).
-- **A lane's spawn:** `python3 -I -X utf8 tools/work/lane-start.py <id>` first; `WAIT`: its pass has no `**PLANNED:**` line yet; hold it.
+- **Role agents by the subagent tool, never `general` or `opencode run`;** `roles.py may <role>` before each spawn: apply the owner's words and lessons it prints, ids on a `Lessons:` line (`spawn-gate.js` refuses a spawn without one, a `general`, off or unasked one).
+- **A lane's spawn:** `python3 -I -X utf8 tools/work/lane-start.py <id>` first; `WAIT`: its pass has no `**PLANNED:**` line; hold it.
 - **At most 2 executors at once;** reviewers and the integrator on top.
-- **Reuse a WARM same-role session** (quiet under 60 min, context under its `budget.ctx`) by `sessionID` before a fresh spawn; reviewers and plan reviewers stay fresh. Over it: fresh with a pointer brief, else `Needs its context: "<why>"` (past `budget.retire`: `Owner yes: "<words>"`).
+- **Reuse a WARM same-role session** (quiet under 60 min, context under its `budget.ctx`, else `Needs its context: "<why>"`; past `budget.retire`: `Owner yes: "<words>"`) by `sessionID`; reviewers and plan reviewers stay fresh. A follow-up says `reuse: <what it needs>`, a fresh spawn `fresh: <why none>`.
 - The priciest model needs the owner's OK per spawn.
 - Every prompt: absolute paths, each checked to exist, ends `Brief: ok | limited by "<line>"`.
 
 ## Merges and shipping
 - **Merge only a head gated at that exact sha:** `READY TO MERGE <id> head=<sha>`, then `integrate.py` (refuses `NO GATE ON HEAD`).
-- **`origin/main` moves only through `gate.py ship`;** never push `main` by hand or `--amend` it.
+- **`origin/main` moves only through `gate.py ship`;** never `--amend` it. **Nothing outward:** your agent refuses `git push`, `glab`/`gh` but reads (`coord_denies.py`); print a send's command for the owner.
 - After each `READY`, merge or commit: `git status --short` in the main tree; a change no merge made is a lane's.
-- **Never discard uncommitted work** (`git checkout -- <path>`, `restore`, `reset --hard`, `clean`, `stash drop`: your agent refuses each; switch with `git switch <branch>`). Name the changed files to the owner and ask: they may be another session's or theirs.
+- **Never discard uncommitted work** (`git checkout -- <path>`, `restore`, `reset --hard`, `clean`, `stash drop`: your agent refuses each; switch with `git switch <branch>`). Name the changed files to the owner and ask.
 - A ship gate gets at most 2 NEW-RED tries; then the flakes get a lane.
 
 ## The owner
-- **Plain words:** what a thing does for them; no row numbers, slugs, line counts or test tallies; ids stay in the log.
+- **Plain words:** what a thing does for them; no row numbers, slugs, line counts or test tallies.
 - Each status names today's merge count and newest merge's age.
 - **Pins:** `📌 [tag] <kind>: <text>`, self-contained; close a settled one at once.
 - Their ask is done that turn, or parked as a pin with a time.
@@ -473,5 +559,5 @@ A start read of `coordinator.md`. `core_keep.py` copies it, the checkpoint and l
 - One log line per lane event, its time from the clock: `python3 -I tools/work/flow.py note <TYPE> "<text>"` (`.work/coordinator-log.md`); in-flight branches: `flow.py status`.
 - A change to how lanes gate, wait or lock: `flow.py broadcast "<msg>"`, each block to its session that turn.
 - With each beat, `python3 -I tools/work/coord-watch.py`: act on each `WATCH[key]` line, or `coord-watch.py ack <key> <until> "<why>"`.
-- The owner's word on order: `order.py word ...`; on a role's model or a split by kind of work: `roles.py word <role> model=<id> [kind=<k>] "<words>"`, its `set` line to them; both that turn.
+- The owner's word on order: `order.py word ...`; on a role's model or a split by kind: `roles.py word <role> model=<id> [kind=<k>] "<words>"`, its `set` line to them; both that turn.
 - A process mistake: `lessons.py add "<rule>" --act <act> --guard "<g>"` that turn; before a plan, pace call or answer: `lessons.py for <act>`.

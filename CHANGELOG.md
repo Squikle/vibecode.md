@@ -295,6 +295,43 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 - **A staged conflict marker is refused** (kit-sync-next, merge-marker-guard): the `pre-commit` hook `precommit.py` installs refuses, on every branch, a commit whose staged lines hold one (`git diff --cached --check`), so a failed resolve is never committed. Run `precommit.py install` again to get it.
 - **A queued gate of a stale head stops** (kit-sync-next): the watchdog writes the gate's `stop` file when its branch moved on or is gone while it waited in the gate line (`gate_slots.stale_queued`, `stop_stale`); it ends `STOPPED`, nothing run, and the coordinator gets `WATCH[gate-stale-<sha8>]`. A gate holding a slot, an `--only` run and `main` are never stopped.
 - **`flow.py ready` writes the lane's done line; `flow.py sid` names a session** (kit-owed-guards): `ready <id> base=<sha> head=<sha>` (`ready_write.py`) runs `ready-check`, then writes `READY FOR REVIEW <id> base=<b> head=<h>` last in the batch's report and prints it; `lane-brief.md` 4b and `lane-more.md` answer with its line, never one typed from memory. `sid <prefix>` (`sid.py`) gives the one full session id a prefix names from `.work/watch/expect.json` and the coordinator's log, or says none or ambiguous. `test_role_registry` checks the solo merge (always, solo, reviewers) beside the team one: a `roles.json` edit regenerated in one merge only left solo's `coordinator.md` stale.
+- **The coordinator's five text-only rules are guards now** (kit-spawn-guards). Its agent refuses `opencode run`
+  (spawns go through the subagent tool) and every outward send: `git push`, and every `glab` and `gh` call but
+  their reads, `READS` (view, list, diff, status; `api` too, as a glob cannot tell a GET from a write), each only
+  where a subcommand starts: quoted text naming them runs (`git commit -m "fix gh x"`), a wrapped call (`time gh`)
+  is not denied. The denies
+  live in `tools/work/coord_denies.py`, the kit's code, so an upgrade brings them; a project's own send clients go in
+  `roles.json` `coordinator.agent.outward_deny`, its own sends in `outward_allow`. The
+  spawn gate refuses the coordinator's follow-up with no `reuse:` line and its fresh spawn with no `fresh:` line
+  (`spawn-line`), and any spawn before read-tool reads covering every line of `docs/workflow/coordinator.md`
+  since its last compaction (`start-read`; `tools/work/gate_coord.py`), counting the lines each read returned: a read
+  of line 1 alone, or one cut short by the read tool's byte cap, is refused.
+  The gate's log and `--stats` moved from `role_gate.py` to `tools/work/gate_log.py`, unchanged. `roles.py set`
+  refuses a `#variant` in `model` or `alt.<name>`.
+  Every stock prompt the coordinator sends carries its line: `docs/PROMPTS.md`'s executor, reviewer, integrator,
+  architect and librarian (`fresh:`), the resume words and a new coordinator's adopt message (`reuse:`,
+  `coordinator-ops.md`, `coordinator-more.md`), and `flow.py prompt`'s `flow-templates/`;
+  `test_role_gate.py` and `test_flow.py` pass each through the gate and see it refused without the line. `/ask`
+  is a `subtask` command: its helper starts outside the subagent tool, so the gate never sees it (a run
+  showed the child and no `spawn-gate.log` line); a direct `subagent` call to `helper` needs its `fresh:` line.
+  A push is read by git's own words too: `git_argv.mjs` set `push`, which `kitSets` gives the coordinator from the
+  kit's code, refuses it after any global option (`-C`, `-c k=v`, `--git-dir`, `--work-tree`, `--no-pager`) unless
+  a `git push <words>` of `outward_allow` starts it, and that only in the project's own repository: not after
+  `-C`, `--git-dir`, `--work-tree` or a `cd`, nor in another `workdir`, nor with `env` or a `GIT_DIR`,
+  `GIT_WORK_TREE` or `GIT_COMMON_DIR` anywhere in the call (each shell call starts a fresh env, measured)
+  (`test_git_argv.py` `GitGuard`, `OwnSends`).
+  `start-read` counts only a read-tool read of the session's own checkout's brief: a relative path reads from its
+  folder (`session_v2.directory`), links followed; a shell read (a silent `head -n 0` proves nothing) and another
+  worktree's copy are no read (`test_role_gate.py` `BriefRead`; a real run: refused after the other copy, passed
+  after its own).
+  Only the owner edits the coordinator's own policy (`outward_allow` and the rest of `roles.json`, `.opencode/`,
+  `opencode.json`, the guard code): its agent refuses, last among its shell rules, any call naming one
+  (`coord_denies.py` `SELF`: a redirect, `sed -i`, `tee`, `cp`/`mv`, `python3 -c`; `test_role_registry.py`), and
+  the edit tool and those writes on the spawn gate's entry point `roles.py` (any `sed` or `perl` call, whatever its
+  flags: `sed -E -i` too), whose `may` and `show` still run; `git-guard.js` refuses a coordinator call with a TAB or
+  a `\`-newline that names `roles.json`, `roles.py` or `gate_coord.py`, which the globs would miss (a real run). A
+  script that names none of them can still write one; review catches that (`docs/workflow/tools.md`).
+  Tests: `test_role_gate.py`, `test_role_registry.py`, `scripts/tests/test_deny_parity.py` `KitCoordinator`.
 - **`flow.py ready-check` checks what the merge refuses** (kit-sync-1215): conflicts with `main` that `integrate.py` does not settle, the head's own gate (`merge_gate.check`), and the exit checks (`exit_checks.run`, with `--brief` for its `Sweep:` lines); a head holding `main` regates only from its fork; the tree's dirt read with `-z`. The lane brief runs it last; `lane-more.md` and `coordinator-ops.md` name the `Sweep:` lines. The builder CLI's deny policy refuses an `npx` without `--no`, `uvx` and `pipx`. A vault build in a new minute or at a new rev no longer rewrites the hub alone (`vault_merge.VOLATILE` drops its `> [!info] rev` line).
 - **The gate reuses a green part.** `tools/ci/gate_cache.py`: a part that ran whole and green under 12 h
   ago, on the same inputs (a part's new `inputs` globs, else its `paths`), gate code, config, plan options and
@@ -684,6 +721,13 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   database.
 - **`role_gate.py stats` re-judges a ctx-cap refusal by both its facts** (kit-outside-check): a logged
   refusal whose prompt held a `Needs its context:` line counts as wrong; its test now covers it.
+- **Facts from the source, today.** `coordinator-mistakes.md` is folded into conclusions, one bold line a topic,
+  with five new ones: re-measure an old "can't" or a one-source fact before a plan rests on it, ask people last, hand
+  over every blocking sign-in in one turn, plan to a set date backward, and look at a diagram's picture before its
+  merge. The coordinator core's claim line says an old ticket, note or memory is a lead to check on current data;
+  the lane brief's "Outside facts" re-queries an old or one-source fact; the helper block says a lookup through
+  another command-line client is a builder's research job. Merge the three docs and regenerate the agents
+  (`roles.py gen`).
 - **The history is rewritten once; every tag moves to the rewritten copy of its commit.** Only commit messages
   change: each commit's tree and each tag's files stay the same. A clone made before: `git fetch --force --tags`, then
   `git reset --hard origin/main`, or a fresh clone; a plain `git fetch --tags` refuses a moved tag and keeps the old
@@ -694,6 +738,19 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   post or a reply to a child (`coordinator-core.md` and the coordinator's agent file). A coordinator that read
   the old line as leave to work by itself did a docs rebuild inline; `coordinator-mistakes.md` now says such work
   goes to the librarian; the compaction plugin's reminder (`core-keep.js`) says the same.
+- **Two gates in one second keep their order.** A gate result's `at` is whole seconds and `gate_history.gates`
+  broke a tie by sha, so a red and its fix gated in one second could read in the wrong order and the fix's next
+  re-gate carried nothing (`test_gate_cache.py` Carry: red 6 in 20 runs, 2 in 3 deployed, the same at base). A
+  result now also holds `at_ns` (`time.time_ns()`), the first sort key, beside its `at` to the ms; an older result
+  without it sorts by its `at`; a tie goes by the order the files were written, never by sha. `Carry` checks two
+  sibling lanes of one second in both orders. Merge `tools/ci/gate.py`, `gate_history.py` and `tests/test_gate_cache.py`.
+- **The vault reads a ROADMAP row's uppercase id when a batch has it.** `TICK_ID` stays lowercase (a backticked
+  word such as `QA` is no id); `vault_parse.themes` also reads a backticked id of either case when BACKLOG or a spec
+  names that batch, and a ROADMAP row of the wrong cell count is a miss, not a crash. Merge
+  `tools/vault/vault_parse.py`, `vault_build.py` and `tests/test_vault_parse.py` (`Ids`).
+- **The vault tests hold no whole decision token.** `test_vault_parse.py` and `test_vault_build.py` wrote a lane's
+  token whole, so `integrate.py` refused a merge that carried them; each builds it at run time (`"DNEW" + "-alpha"`).
+  Merge both.
 - **The set-up asks no install about another machine.** `/vibecode`'s interview is two questions (paying, pace);
   **Remote** is an optional feature, off by default, asked as a second question in the setup pick (SKILL.md
   section 5). Only its pick asks the second machine's ssh host, folder and system and probes it. An answers file
@@ -1112,6 +1169,16 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
     file is never written). `deploy.py --global` again: the pacer's `oc_cli.py`; the snippet's new `M_ARCH` limit is
     yours to merge. Check: `deploy.py status <folder>` names no `fix missing`, and
     `python3 -I -X utf8 -m unittest discover -s tools/work/tests -p test_machine_check.py` ends `OK`.
+33. All setups: copy `tools/work/gate_coord.py` and `tools/work/coord_denies.py` (new: `role_gate.py` and `roles.py`
+    import them, an `ImportError` without), merge `tools/work/role_gate.py`, `roles.py`, `roles.json` (the
+    coordinator's `outward_allow`), `tests/test_role_gate.py`, `tests/test_role_registry.py`, the `coord_denies.py`
+    and `roles.py gate` lines of `docs/workflow/tools.md` and `docs/workflow/coordinator-core.md`; team also the
+    model-id line of `docs/workflow/coordinator-mistakes.md` and the outward line of `coordinator-more.md`; merge
+    `docs/PROMPTS.md`, `tools/work/git_argv.mjs`, `.opencode/plugins/git-guard.js`, `tests/test_git_argv.py` and,
+    team, `tools/work/flow-templates/` and `tests/test_flow.py`. Then
+    `python3 -I -X utf8 tools/work/roles.py gen`; a send your project makes by hand goes into `outward_allow` first.
+    Check: `roles.py check` prints `the files match the registry`; the global agent: `deploy.py --global --force
+    --real-home`.
 35. **A worktree removal asks again** (`kit-force-remove`): `upgrade --apply` takes `tools/work/roles.py` (its
     `agent.ask`). Your `tools/work/roles.json` is yours: add to the coordinator's `agent`
     `"ask": ["opencode_worktree_remove"]` and an `"ask_why"`, then `python3 -I -X utf8 tools/work/roles.py gen`.

@@ -6,4 +6,5 @@ You review one batch of this project. Read `docs/workflow/reviewer-brief.md` and
 
 {delta}
 {focus}
+fresh: a reviewer starts fresh each time
 Write `{next_review}`. Reply `READY TO MERGE {id} head=<sha>` or the verdict, at most 8 lines.
