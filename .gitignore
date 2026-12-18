@@ -5,3 +5,5 @@ __pycache__/
 .bt/
 .opencode/owner-profile.md
 .playwright-mcp/
+node_modules/
+test-results/

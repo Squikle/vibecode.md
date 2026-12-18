@@ -111,6 +111,15 @@ class Pins(Repo):
             "news-one": ("", 0), "box-ip-news": ("", 0),  # a tag is a whole word: `box-ip` is not `box-ip-news`
             "rechecked": ("", 0)})            # `other`, `repo2` (a sibling folder's name) and `nowhere`: not this repo's
 
+    def test_a_review_or_round_branchs_merge_merges_its_batch(self):
+        """A review's fix branch or a round's (`<id>-rev`, `<id>-r2`) merges its batch's id too: else that pin is never
+        `merged`."""
+        for s in ("Merge feat-b-rev: the review's fixes.", "Merge feat-c-r2, feat-d: two rounds."):
+            git(self.repo, "commit", "-q", "--allow-empty", "-m", s)
+        got = self.pins.merged_ids(self.repo)
+        self.assertLessEqual({"feat-a", "feat-b", "feat-b-rev", "feat-c", "feat-d"}, got)
+        self.assertNotIn("feat-bx", got)
+
     def test_a_done_line_since_its_update_closes_a_bug_or_news_never_a_wait(self):
         """pin-done-close: the plugin checks a pin only for a done of the session that pinned it; any session's done
         line (`dones.json`) after the pin's update closes a bug or a news, a wait only the owner's check."""

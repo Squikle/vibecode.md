@@ -268,18 +268,23 @@ class Idle(unittest.TestCase):
         self.assertEqual(keys(self.idle([BUSY] * 4, None)), [])  # seen merged once: never asked again
 
     def test_a_live_integrator_quiets_the_merge_line(self):
-        """A READY TO MERGE waits in the integrator's queue while an `integrator` child runs: no line then."""
-        for kid, parked, want in [
-            (("integrator", 30, 30, None), (), []),            # busy merging the queue's head
-            (INTEGRATOR + (20,), (), []),                      # idle on its own shell
-            (INTEGRATOR, (4,), []),                            # parked on its gate
-            (INTEGRATOR, (), ["idle-integrator-feat-a"]),      # ended: nobody merges
-            (INTEGRATOR + (300,), (), ["idle-integrator-feat-a"]),  # a lost job row
+        """A READY TO MERGE under INTEGRATOR_MIN waits in the integrator's queue while an `integrator` child runs: no
+        line then; from INTEGRATOR_MIN on, or with none running, the line, ending in the verdict's `(head=<sha>)`."""
+        for kid, parked, age, want in [
+            (("integrator", 30, 30, None), (), 30, []),             # busy merging the queue's head
+            (("integrator", 70, 70, None), (), 61, ["idle-integrator-feat-a"]),  # busy, but an hour on: stuck
+            (INTEGRATOR + (20,), (), 20, []),                       # idle on its own shell
+            (INTEGRATOR, (4,), 20, []),                             # parked on its gate
+            (INTEGRATOR, (), 20, ["idle-integrator-feat-a"]),       # ended: nobody merges
+            (INTEGRATOR + (300,), (), 20, ["idle-integrator-feat-a"]),  # a lost job row
         ]:
-            with self.subTest(kid=kid, parked=parked):
+            with self.subTest(kid=kid, parked=parked, age=age):
                 self.fresh()
-                write(self.work / "feat-a" / "review.md", READY, 20)
-                self.assertEqual(keys(self.idle([BUSY] * 4 + [kid], None, parked=parked)), want)
+                write(self.work / "feat-a" / "review.md", READY, age)
+                got = self.idle([BUSY] * 4 + [kid], None, parked=parked)
+                self.assertEqual(keys(got), want, got)
+                if want:
+                    self.assertTrue(got[0].endswith(" (head=abc1234)"), got)
 
     def test_fix_round_ids(self):
         """`FIX` matches `-r<N>`, `-minor`, and one digit after a word batch id: an answered fix round is given;

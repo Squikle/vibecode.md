@@ -67,13 +67,16 @@ def gates(folder: Path) -> list[dict]:
         if not GATE_JSON.match(path.name):
             continue
         try:
-            data, written = json.loads(path.read_text(encoding="utf-8")), path.stat().st_mtime
+            data, written = json.loads(path.read_text(encoding="utf-8")), path.stat().st_mtime_ns
         except (OSError, ValueError):
             continue
         if isinstance(data, dict) and data.get("sha") and isinstance(data.get("parts"), list):
             at = data.get("at")
-            out.append({**data, "at": at if isinstance(at, (int, float)) and not isinstance(at, bool) else written})
-    return sorted(out, key=lambda g: (g["at"], g["sha"]))
+            at = at if isinstance(at, (int, float)) and not isinstance(at, bool) else written / 1e9
+            out.append((at, written, data["sha"], {**data, "at": at}))
+    # a tie in `at` (a result written to the second: a red and its fix gate ending in one second) goes by the order the
+    # files were written, never by sha: the carry took the red gate as the newest (kit-trial-fixes-6 review)
+    return [g for *_, g in sorted(out, key=lambda t: t[:3])]
 
 
 def red_history(results: list[dict], skip: str = "") -> dict[tuple[str, str], dict]:

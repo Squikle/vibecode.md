@@ -60,11 +60,10 @@ Who starts whom: the owner starts the coordinator and the product lead. The prod
 - **Non-ASCII text never goes through a shell pipe into a file:** use the file tools or a script file. Never pipe a script into `python -` or `node -` (it can hang on stdin): write the file, then run it. `python3 -I` ignores `PYTHON*` variables: add `-X utf8`.
 - **Shell traps** (`friction.py` counts them): `lk.py grep <pat> <path> -A 8` (a hand-quoted `git grep` with an option after the pattern: `unable to resolve revision`); the venv python for project modules; list a folder, never guess a path or search from `/`. **In PowerShell:** `rg` only in a shell newer than its install; trim by `$s[0..199] -join ''`, never `.Substring(0,N)`; a function named like an alias never runs (`R` = Invoke-History: `Get-Alias <name>`, or verb-noun); `git show`/console capture mangles non-ASCII: diff revisions as bytes (Python `subprocess`). **In zsh and bash:** zsh runs a command in a variable as one word (`c="git status"; $c`: `command not found`; use a function), stops on a glob that matches nothing (`no matches found`: quote it) and looks up a word that starts with `=` (`echo ===`: `== not found`); a login shell (`-l`) on macOS finds `/usr/bin/python3` 3.9 first: check `python3 --version`. **An environment error twice:** end your reply with `friction: <error> xN`.
 - **One step, many calls:** each step re-sends the whole context: independent calls share one step; a sequence you can plan (look up then query, try then fall back) is one script, its branches written in.
-- **With `rtk` on PATH,** prefix `git log` and `git status` (about half the output); not `git diff`/`show`, scripts or pipes.
 - **Keep each file's line endings;** never rewrite a file's endings in a commit. `.gitattributes` pins them (one ending per file type).
 - **Each brief has one tracked copy** in `docs/workflow/`: your worktree's, not the main tree's.
 - **Never change git config** in a worktree.
-- **`.work/` is git-ignored run state.** Reviews, reports, locks and shared logs live in the **main checkout's** `.work/` (the folder holding `.git`); a worktree's `.work/` holds only its ledgers (`.work/<id>/progress.md`).
+- **`.work/` is git-ignored run state.** Reviews, reports, locks and shared logs live in the **main checkout's** `.work/` (the folder holding `.git`); a worktree's `.work/` holds its ledger (`.work/<id>/progress.md`). A test log, a scratch script and an app run's data file go in `.work/<id>/` too, not a scratchpad or the owner's data.
 
 ## 6. Where things are
 

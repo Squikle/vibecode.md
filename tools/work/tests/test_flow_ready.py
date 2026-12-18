@@ -64,6 +64,19 @@ class Ready(unittest.TestCase):
         self.git("commit", "-q", "--allow-empty", "-m", msg)
         return self.git("rev-parse", "HEAD")
 
+    def test_a_report_with_a_placeholder_fails(self):
+        """`placeholder` (`cause.placeholder`): a report whose `## Suites` holds a `*_PENDING` token or nothing fails,
+        so an unfinished report never reaches a reviewer; a counted one passes."""
+        base = self.commit({"README.md": "x\n"}, "base")
+        head = self.commit({"tools/x.py": "x\n"}, "head")
+        for suites, want in [("- 4 passed\n", "PASS"), ("SUITES_PENDING\n", "FAIL report holds SUITES_PENDING"),
+                             ("", "FAIL report holds empty ## Suites")]:
+            with self.subTest(suites=suites):
+                (self.main / ".work" / "rc" / "report.md").write_text(
+                    f"From: `rc`\nRow: none\n\n## Suites\n{suites}\nREADY FOR REVIEW rc head={head}\n", encoding="utf-8")
+                got = {name: (said, fix) for name, said, fix in rc.checks("rc", head, base, None, self.main)}
+                self.assertEqual(got["placeholder"], (want, "finish the report; the READY line is written last"))
+
     def test_a_spaced_or_em_dash_path_is_one_file_of_the_diff(self):
         """ship-split-paths: `checks` cut `git diff --name-only` with `.split()`, so a path with a space was several
         files and an em-dash path a quoted one; read with `-z`, one path per NUL, in a project whose own folder has a
