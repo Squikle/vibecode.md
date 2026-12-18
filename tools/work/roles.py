@@ -25,7 +25,8 @@ python3 -I -X utf8 tools/work/roles.py set <role> key=value ...  edits the regis
     (on|on-request|off), model (provider/id, no #variant), alt.<name> (a variant's provider/id: `show` prints it),
     effort, when, color (#rrggbb), budget.run, budget.week, budget.cap_resume (true|false: `gate` refuses a resume over budget.run in 7 days), budget.ctx and budget.retire (tokens: role_ctx.py), value.<n>.threshold
 python3 -I -X utf8 tools/work/roles.py add <name> --from <role>   a new role copied from <role>, then gen: its agent
-    block (the permissions), its brief `docs/workflow/<name>.md` (the source's text, to edit) and its command `/<name>`.
+    block (the permissions), its brief `docs/workflow/<name>.md` (the source's first brief here, to edit; its one brief:
+    the copy's description and command name it for each of the source's) and its command `/<name>`.
     Never wider than the source: no name-bound grant (`protect.may_edit`, another role's `subagent` list), mode
     `on-request` (`set <name> mode=on` widens it), a seed budget, no colour; `from` names the source, whose own
     spawn-gate rules hold for it (role_gate.kind). The coordinator is not copied: its guards are bound to its name
@@ -441,7 +442,13 @@ def add(reg, name, src, root=ROOT):
     r.update(mode="on-request", briefs=[], commands=[], **{"from": s.get("from", src)})
     r["budget"]["seed"] = True
     src_brief = next((b for b in s.get("briefs", []) if (root / b).is_file()), None)
-    swap = (lambda t: t.replace(src_brief, brief_rel)) if src_brief else (lambda t: t)
+    # the copy reads its one brief: every brief of the source its texts name becomes it (`product`'s 2nd, PLANNING.md)
+    olds = sorted(s.get("briefs", []), key=len, reverse=True) if src_brief else []
+
+    def swap(t):
+        for b in olds:
+            t = t.replace(b, brief_rel)
+        return t
     r["agent"]["description"] = swap(r["agent"]["description"])
     wrote = []
     if src_brief:
@@ -464,7 +471,9 @@ def remove(reg, name, root=ROOT):
         raise refuse(f"no role {name!r}", "`roles.py show` lists them")
     if "from" not in r:
         raise refuse(f"{name} is the kit's role: an upgrade brings it back", f"`roles.py set {name} mode=off`")
-    before = expected(reg, root)
+    forced = copy.deepcopy(reg)  # its files, also when the owner deleted its brief first (`present` reads the briefs)
+    forced["roles"][name].update(briefs=[], unless=[])
+    before = expected(forced, root)
     del reg["roles"][name]
     after = expected(reg, root)
     gone = [p for p in before if p not in after and p.is_file()]
@@ -601,7 +610,8 @@ def main(argv=None):
             raise refuse("add <name> --from <role>", "name the role to copy: `roles.py add security-review --from reviewer`")
         wrote = add(reg, rest[0], rest[2], root)
         save(reg, reg_path)
-        print("\n".join(f"wrote {p.relative_to(root).as_posix()}" for p in wrote))
+        print("\n".join(f"wrote {p.relative_to(root).as_posix()}" for p in wrote
+                        if p.parent != config_dir(root) / "commands"))  # `gen` says the command (it sets its head)
         gen(reg, root)
         print(f"roles: {rest[0]} added from {rest[2]}, on-request (`roles.py set {rest[0]} mode=on` widens it);"
               f" edit its brief{': ' + reg['roles'][rest[0]]['briefs'][0] if reg['roles'][rest[0]]['briefs'] else ''}")

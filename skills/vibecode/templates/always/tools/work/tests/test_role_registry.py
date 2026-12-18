@@ -785,6 +785,15 @@ class Cli(unittest.TestCase):
             command = (cmds / "sec.md").read_text(encoding="utf-8")
             self.assertTrue("agent: sec" in command and "docs/workflow/sec.md" in command and src_brief not in command,
                             command)
+            self.assertEqual(out.count("commands/sec.md"), 1, out)  # `gen` says it wrote the command; `add` not again
+        if "product" in FILES:
+            with self.subTest(verb="add", src="product"):  # the copy names only its own brief: no other source brief
+                self.assertEqual(self.roles("add", "zp", "--from", "product")[0], 0)
+                r = json.loads(reg_file.read_text(encoding="utf-8"))["roles"]["zp"]
+                said = re.findall(r"docs/[\w/.-]+\.md", r["agent"]["description"] + (cmds / "zp.md").read_text(
+                    encoding="utf-8"))
+                self.assertEqual((r["briefs"], sorted(set(said) - {"docs/workflow/zp.md"} & set(
+                    REG["roles"]["product"]["briefs"]))), (["docs/workflow/zp.md"], []), r["agent"]["description"])
         granted = next((n for n in REG["protect"]["may_edit"] if n in FILES), None)
         if granted:
             with self.subTest(verb="add", grant=granted):  # a name-bound grant stays with its name
@@ -825,6 +834,13 @@ class Cli(unittest.TestCase):
             self.assertNotIn("sec", json.loads(reg_file.read_text(encoding="utf-8"))["roles"])
             self.assertEqual(self.roles("check")[0], 0)
             self.assertTrue(brief.is_file() and "docs/workflow/sec.md" in out, out)
+        with self.subTest(verb="remove", brief="deleted"):  # its files go even when the owner deleted its brief first
+            self.assertEqual(self.roles("add", "sec-b", "--from", "reviewer")[0], 0)
+            (brief.parent / "sec-b.md").unlink()
+            rc, out = self.roles("remove", "sec-b")
+            self.assertEqual(rc, 0, out)
+            self.assertFalse((agents / "sec-b.md").exists() or (cmds / "sec-b.md").exists(), out)
+            self.assertEqual(self.roles("check")[0], 0)
 
     def test_a_star_beside_a_letter_is_only_a_known_path_shape(self):
         for tok, ok in (("*python3*.exe", True), ("*roles.py", True), ("*tools?up.py", True), ("python*", True),
