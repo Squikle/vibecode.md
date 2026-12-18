@@ -79,6 +79,10 @@ class Habits(unittest.TestCase):
         self.assertEqual(loads, ["ses_boss", "ses_other"])
         self.assertEqual(run(NOW + hw.AUDIT_MIN * 60, session(FINE)), [])  # due again: the habit is gone
         self.assertEqual(loads, ["ses_boss", "ses_other", "ses_boss"])
+        keys = lambda: set(json.loads((self.work / hw.STATE).read_text(encoding="utf-8")))  # noqa: E731
+        self.assertEqual(keys(), {"ses_boss", "ses_other"})
+        run(NOW + hw.AUDIT_MIN * 60 + 60, parent="ses_new")  # ses_other is due again: dropped, so the file never grows
+        self.assertEqual(keys(), {"ses_boss", "ses_new"})
 
     def test_nothing_to_read_is_no_line_and_no_crash(self):
         def boom(sid):
