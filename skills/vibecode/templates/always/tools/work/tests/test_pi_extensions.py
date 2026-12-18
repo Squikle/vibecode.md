@@ -630,6 +630,8 @@ console.log(JSON.stringify(out))"""
                                                                        "run": ["tools/a.py"]}]}), encoding="utf-8")
         (t / ".pi/extensions").mkdir(parents=True)
         (t / ".pi/extensions/jobs.ts").write_text("", encoding="utf-8")  # a pi seat: its restart line
+        (t / ".work/watch").mkdir(parents=True, exist_ok=True)
+        (t / ".work/watch/alive-since").write_text("1\n", encoding="utf-8")  # looked long ago: no first grace (N8)
         script = """const m = await import(new URL("file:///" + process.argv[1].replace(/\\\\/g, "/")).href)
 const handlers = {}; m.default({ on: (n, f) => { handlers[n] = f } })
 const ctx = { cwd: process.argv[2], sessionManager: { getSessionId: () => "s1" } }

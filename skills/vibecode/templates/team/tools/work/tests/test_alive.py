@@ -47,6 +47,7 @@ class Alive(unittest.TestCase):
         for name, minutes in (("backup", 150), ("fresh", 20)):
             alive.beat(self.work, name)
             os.utime(self.work / alive.ALIVE / name, (NOW - minutes * 60,) * 2)
+        (self.work / "watch/alive-since").write_text("1\n", encoding="utf-8")  # looked long ago: no first grace (N8)
 
     def test_a_stale_or_missing_beat_is_an_alert(self):
         got = alive.alerts(self.work, NOW, self.root, "linux")
@@ -65,6 +66,7 @@ class Alive(unittest.TestCase):
         for name, minutes in (("audit", 299), ("watch", 66), ("tick", 30)):
             alive.beat(self.work, name)
             os.utime(self.work / alive.ALIVE / name, (NOW - minutes * 60,) * 2)
+        (self.work / "watch/alive-since").write_text("1\n", encoding="utf-8")  # looked long ago: no first grace (N8)
         got = alive.alerts(self.work, NOW, self.root, "linux", skip=("sync",))
         self.assertEqual(got, ["ALERT critical off: backup, last beat 2 h 30 min ago; restart: jobs.py run backup",
                                f"ALERT critical off: watch, last beat 66 min ago; restart: {RESTART}"])

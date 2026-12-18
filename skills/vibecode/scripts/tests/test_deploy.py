@@ -94,6 +94,33 @@ class HandOffLast(unittest.TestCase):
         self.assertEqual(deploy(then, env="pi", setup_dir=start, LOCAL_MACHINE="local", NOTES="-"), "done")
 
 
+    @unittest.skipUnless(shutil.which("node"), "no node")
+    def test_a_fresh_pi_deploy_calls_no_job_off_before_its_first_interval(self):
+        """review3 N8, the owner's try 2026-12-18: a fresh project's first lines got `ALERT critical off: <job>, no beat
+        yet` for each job (role-telemetry, coord-audit, flow-mine, watchdog). A job not yet due is not off: it gets its
+        first limit from the alarm's first look; then it is, in alive.mjs (pi, OpenCode) and alive.py alike."""
+        def then(target):
+            work = target / ".work"
+            js = """const m = await import(new URL("file:///" + process.argv[1].replace(/\\\\/g, "/")).href)
+const [work, root] = process.argv.slice(2), now = Date.now(), far = now + 60000 * (1 + Math.max(...m.systems(root).map((s) => s.max_min)))
+console.log(JSON.stringify([m.alerts(work, now, root), m.alerts(work, far, root), m.systems(root).length]))"""
+            py = ("import json, sys, time; from pathlib import Path; sys.path.insert(0, 'tools/work'); import alive; "
+                  "r = Path('.'); far = time.time() + 60 * (1 + max(s['max_min'] for s in alive.systems(r))); "
+                  "print(json.dumps([alive.alerts(Path(sys.argv[1]), time.time(), r), alive.alerts(Path(sys.argv[1]), far, r)]))")
+            got = []
+            for cmd in (["node", "--input-type=module", "-e", js, str(target / "tools/work/alive.mjs"), str(work), str(target)],
+                        [sys.executable, "-I", "-X", "utf8", "-c", py, str(work)]):
+                done = subprocess.run(cmd, cwd=target, capture_output=True, text=True, encoding="utf-8", timeout=60)
+                self.assertEqual(done.returncode, 0, done.stderr[-600:])
+                got.append(json.loads(done.stdout.strip().splitlines()[-1]))
+            (now, later, count), (py_now, py_later) = got
+            self.assertGreater(count, 0)
+            self.assertEqual((now, py_now), ([], []))
+            self.assertEqual(len(later), count, later)
+            self.assertTrue(all("no beat yet" in x for x in later + py_later), later + py_later)
+            return "done"
+        self.assertEqual(deploy(then, env="pi", SCALE="team", LOCAL_MACHINE="local", NOTES="-"), "done")
+
 class PiFilled(unittest.TestCase):
     """The owner's pi try 2026-12-18: a hand-made answers file left `{{M_EXEC}}` in the registry and no builder ran."""
 
@@ -474,6 +501,8 @@ class JobsSync(unittest.TestCase):
                     self.assertEqual(len(step), 1, out)
                     # deploy.py prints the resolved target: macOS's temp folder /var/... is /private/var/...
                     self.assertIn(f"run `{sync}` in {(tmp / 'p').resolve()} once", step[0])
+                    (tmp / "p/.work/watch").mkdir(parents=True, exist_ok=True)  # the alarm looked long ago: past N8's grace
+                    (tmp / "p/.work/watch/alive-since").write_text("1\n", encoding="utf-8")
                     rc, alarm = run(tmp / "p/tools/work/alive.py", "--work", tmp / "p/.work", cwd=tmp / "p")
                     lines = alarm.splitlines()
                     self.assertEqual(rc, 0, alarm)
@@ -493,6 +522,8 @@ class JobsSync(unittest.TestCase):
             self.assertEqual(len(step), 1, out)
             self.assertIn(".pi/extensions/jobs.ts", step[0])
             self.assertNotIn("run `python3", step[0])
+            (p / ".work/watch").mkdir(parents=True, exist_ok=True)  # the alarm looked long ago: past N8's grace
+            (p / ".work/watch/alive-since").write_text("1\n", encoding="utf-8")
             rc, alarm = run(p / "tools/work/alive.py", "--work", p / ".work", cwd=p)
             self.assertEqual(rc, 0, alarm)
             self.assertTrue(alarm.strip(), alarm)

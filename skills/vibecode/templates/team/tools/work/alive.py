@@ -78,6 +78,24 @@ def ago(minutes_: int) -> str:
     return f"{minutes_} min" if minutes_ < 120 else f"{minutes_ // 60} h {minutes_ % 60} min"
 
 
+def since(work, now: float) -> float:
+    """When the alarm first looked (`<work>/watch/alive-since`, ms, written then; alive.mjs shares it), in seconds: a
+    job with no beat yet is off only once its limit has passed since (review3 N8: a fresh project's jobs are not due)."""
+    p = Path(work) / "watch" / "alive-since"
+    try:
+        t = float(p.read_text(encoding="utf-8").strip()) / 1000
+        if t > 0:
+            return t
+    except (OSError, ValueError):
+        pass
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(f"{int(now * 1000)}\n", encoding="utf-8")
+    except OSError:
+        pass
+    return now
+
+
 def alerts(work, now: float, root: Path = ROOT, platform: str = sys.platform, skip=()) -> list[str]:
     """One `ALERT critical off` line per system whose beat is older than its max age or missing; `now` in seconds.
     `skip`: the caller's own name (a watchdog that beats after it prints never reports itself)."""
@@ -85,13 +103,15 @@ def alerts(work, now: float, root: Path = ROOT, platform: str = sys.platform, sk
         known = systems(root, platform)
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
         return [f"ALERT critical off: the jobs manifest or tools/work/critical.json can't be read ({e})"]
-    out = []
+    out, first = [], since(work, now)
     for s in known:
         if s["name"] in skip:
             continue
         try:
             age = int((now - (Path(work) / ALIVE / s["name"]).stat().st_mtime) // 60)
         except OSError:
+            if now - first <= s["max_min"] * 60:
+                continue
             out.append(f"ALERT critical off: {s['name']}, no beat yet; restart: {s['restart']}")
             continue
         if age > s["max_min"]:

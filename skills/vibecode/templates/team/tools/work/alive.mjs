@@ -57,6 +57,21 @@ export function systems(root, platform = process.platform) {
 
 const ago = (m) => (m < 120 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`)
 
+// When the alarm first looked (`<work>/watch/alive-since`, ms, written then; alive.py shares it): a job with no beat
+// yet is off only once its limit has passed since (review3 N8: a fresh project's jobs are not due yet, not off).
+export function since(work, nowMs) {
+  const p = join(work, "watch", "alive-since")
+  try {
+    const t = Number(readFileSync(p, "utf8").trim())
+    if (Number.isFinite(t) && t > 0) return t
+  } catch {}
+  try {
+    mkdirSync(join(work, "watch"), { recursive: true })
+    writeFileSync(p, `${nowMs}\n`)
+  } catch {}
+  return nowMs
+}
+
 export function alerts(work, nowMs, root, platform = process.platform) {
   let known
   try {
@@ -64,12 +79,13 @@ export function alerts(work, nowMs, root, platform = process.platform) {
   } catch (e) {
     return [`ALERT critical off: the jobs manifest or tools/work/critical.json can't be read (${e.message})`]
   }
-  const out = []
+  const out = [], first = since(work, nowMs)
   for (const s of known) {
     let age
     try {
       age = Math.floor((nowMs - statSync(join(work, "watch", "alive", s.name)).mtimeMs) / 60000)
     } catch {
+      if (nowMs - first <= s.max_min * 60000) continue
       out.push(`ALERT critical off: ${s.name}, no beat yet; restart: ${s.restart}`)
       continue
     }
