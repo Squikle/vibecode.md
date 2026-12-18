@@ -254,7 +254,8 @@ class JobsSync(unittest.TestCase):
                         self.assertEqual(step, [])
                         continue
                     self.assertEqual(len(step), 1, out)
-                    self.assertIn(f"run `{sync}` in {tmp / 'p'} once", step[0])
+                    # deploy.py prints the resolved target: macOS's temp folder /var/... is /private/var/...
+                    self.assertIn(f"run `{sync}` in {(tmp / 'p').resolve()} once", step[0])
                     rc, alarm = run(tmp / "p/tools/work/alive.py", "--work", tmp / "p/.work", cwd=tmp / "p")
                     lines = alarm.splitlines()
                     self.assertEqual(rc, 0, alarm)

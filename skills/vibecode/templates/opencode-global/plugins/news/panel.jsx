@@ -1,5 +1,5 @@
 // news-panel UI slots, in their own file so a JSX/slot failure leaves /todo alone (tui.js imports it in a try):
-//   sidebar.content      "📌 Todo: N waits on you" + top 5 of those: "⏳ [tag]" then 1-2 text lines cut with
+//   sidebar.content      "📌 Todo: N waits on you" + top 5 of those: "🟠 [tag]" then 1-2 text lines cut with
 //                        "…", then one "FYI: 2 bugs, 10 news (/todo)" line (full text only in the /todo pop-up)
 //   prompt.footer.status "📌 N waits on you" ("📌 FYI" when only bugs/news are left, empty when nothing is);
 //                        a left click opens /todo
@@ -35,7 +35,7 @@ export function mountPanel(context, views) {
     const lines = () => { n(); return safe(() => views.sidebar(max), []) }
     return (
       <box flexDirection="column">
-        {/* "⏳ [tag]" head lines in the base colour, the indented (already cut) text lines muted; no re-wrap */}
+        {/* "🟠 [tag]" head lines in the base colour, the indented (already cut) text lines muted; no re-wrap */}
         <For each={lines()}>{(l) => <text wrapMode="none" fg={l.startsWith("  ") ? muted : base}>{l}</text>}</For>
       </box>
     )

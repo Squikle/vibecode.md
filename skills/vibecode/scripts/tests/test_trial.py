@@ -253,13 +253,18 @@ class Dry(unittest.TestCase):
     def test_a_run_with_no_answered_turn_gets_no_judge_and_no_score(self):
         judge = "```json\n" + json.dumps({"items": [{"id": "A1", "score": 1}], "summary": "ok"}) + "\n```"
         credit = "Your credit balance is too low to access the Anthropic API."
-        for turns, flags, judged in (([{"error": credit}], (), False),
-                                     ([{"error": credit}], ("--no-judge",), False),
-                                     ([{"text": "Working."}, {"error": credit}], (), True)):
-            with self.subTest(turns=len(turns), flags=flags):
+        # a first turn cut by the cap after real tool work, with no text yet, is judged (review of kit-trial-fix, 2)
+        tools = {"tools": [{"name": "write", "input": {"filePath": "app.js"}}], "files": {"app.js": "//"}, "cost": 11}
+        for turns, flags, judged, stop in (([{"error": credit}], (), False, "opencode: " + credit),
+                                           ([{"error": credit}], ("--no-judge",), False, "opencode: " + credit),
+                                           ([{"text": "Working."}, {"error": credit}], (), True, "opencode: " + credit),
+                                           ([tools], (), True, "cost cap: $11.00 of $10.00"),
+                                           # tool calls ended by OpenCode's error: a failed turn, not judged
+                                           ([dict(tools, error=credit)], (), False, "opencode: " + credit)):
+            with self.subTest(turns=len(turns), flags=flags, stop=stop):
                 report, _, root = dry(turns, judge, *flags)
                 out = (root.parent / "out.txt").read_text(encoding="utf-8")
-                self.assertIn("Stop: opencode: " + credit, report)
+                self.assertIn("Stop: " + stop, report)
                 self.assertEqual((root / "judge").is_dir(), judged)
                 if judged:
                     self.assertRegex(report, r"- Score: \*\*[\d.]+/100\*\*")
@@ -269,9 +274,17 @@ class Dry(unittest.TestCase):
 
     def test_the_precheck_stops_the_trial_before_the_seed_on_a_model_with_no_answer(self):
         credit = "Your credit balance is too low to access the Anthropic API."
+        stderr = {"stderr": "INFO starting\nError: Model not found: fake/fake-1\n\n"}  # no JSON: OpenCode's own line
         for flags, fails, line in (((), {}, ""),
+                                   ((), {"fake/fake-1": {"cost": 0.1}}, ""),
                                    ((), {"fake/fake-1": credit}, f"precheck: fake/fake-1: {credit}"),
+                                   (("--project", "existing"), {"fake/fake-1": credit},
+                                    f"precheck: fake/fake-1: {credit}"),
                                    ((), {"fake/fake-1": ""}, "precheck: fake/fake-1: no answer"),
+                                   ((), {"fake/fake-1": stderr}, "precheck: fake/fake-1: Error: Model not found"),
+                                   ((), {"fake/fake-1": {"error": credit, "stderr": "INFO starting\n"}},  # JSON first
+                                    f"precheck: fake/fake-1: {credit}"),
+                                   ((), {"fake/fake-1": {"timeout": 600}}, "precheck: fake/fake-1: timeout after 600 s"),
                                    (("--judge-model", "fake/judge#high"), {"fake/judge#high": "not logged in"},
                                     "precheck: fake/judge#high: not logged in"),
                                    (("--no-judge", "--judge-model", "fake/judge#high"),
@@ -281,10 +294,15 @@ class Dry(unittest.TestCase):
                 out = (root.parent / "out.txt").read_text(encoding="utf-8")
                 if line:
                     self.assertIn(line, out)
+                    self.assertNotIn("Traceback", out)
                     self.assertEqual((calls, report, (root / "trial-state.json").is_file()), ([], "", False))
+                    # the seed never ran: no `stock` commit, no seeded file
+                    self.assertEqual(list((root / "project").iterdir()), [])
                 else:
                     self.assertEqual(len(calls), 2)
                     self.assertNotIn("precheck:", out)
+                    usd = sum(v.get("cost", 0) for v in fails.values() if isinstance(v, dict))
+                    self.assertIn(f"+ precheck ${usd:.2f};", out)  # its spend is on the cost line
 
     def test_the_state_is_saved_before_the_judge_and_the_report(self):
         report, _, root = dry([{"text": "Working."}], "RAISE", ok=False)

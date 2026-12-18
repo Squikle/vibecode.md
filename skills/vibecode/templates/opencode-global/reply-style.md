@@ -46,8 +46,9 @@
 - **One step, many calls:** independent calls go in one step; a sequence you can plan is one script.
 
 ## 📌 lines = my `/todo` list (top-level sessions only; subagents skip)
-- Only for what outlives this reply: one line at a line start, never in code: `📌 [tag] <waits on you|bug|news>: <≤80 chars>`.
-- Tag `a-z0-9._-`, ≤40; same tag = update. `📌 [tag] done` closes your own bug/news; waits close when I check or walk them.
+- Only for what outlives this reply: one line at a line start, never in code: `📌 [tag] <blocks|waits on you|bug|news>: <≤80 chars>`.
+- `blocks` (red, listed first): work stops until I answer; else `waits on you` (orange). `bug` yellow, `news` green.
+- Tag `a-z0-9._-`, ≤40; same tag = update. `📌 [tag] done` closes your own bug/news; waits and blocks close when I check or walk them.
 
 ## Learn, don't repeat
 - When I correct a process mistake, or you fix a bottleneck: write it down **the same turn** as a rule in the project's lessons file, with its **guard** (a test, a script, a brief line) and the act it governs (a kit project: `python3 -I -X utf8 tools/work/lessons.py add`; that act's tool then prints it).

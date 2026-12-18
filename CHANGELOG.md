@@ -140,6 +140,16 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   whose merge with `main` misses the vault (`merge_vault.watch_refusal`, one build a run). `integrate.py`'s vault
   check is `merge_vault.misses`, the same code ready-check runs. The briefs: no 📌 pins from a reviewer or the
   integrator; a rescue's `report-N.md` is whole; `From:` never an absolute path.
+- **Child sessions can call `helper`; the coordinator sees its own token habits** (kit-optimizer-gaps): `roles.py gen`
+  writes `experimental.subagent_depth` 2 (`SUBAGENT_DEPTH`; an owner's deeper one stays, a top-level
+  `subagent_depth`, which `@opencode/cli` ignores, moves in) into the project's `.opencode/opencode.json`. OpenCode's default of 1 refused every `helper` call from a builder or a reviewer
+  ("Subagent depth limit reached (1)"): in one project, for 3 days, no lane handed off a read. The watchdog's new
+  key `WATCH[habits]` (`tools/work/habit_watch.py`) audits the coordinator's live session hourly over its last 200
+  turns and raises when its one-call steps, polling or mean context pass `session-audit.py`'s SMELLS constants:
+  that coordinator ran 3,567 of 4,167 steps with one call, 65 polling steps and ~174k context per step while the
+  SMELLS line that showed it was printed only for a retired session. `session-audit.habits` holds the counts both
+  use. Tests: `test_role_registry.py`, `test_session_audit.py`, `test_coord_watch_habits.py`. **To merge by hand:**
+  nothing; `deploy.py upgrade` runs `roles.py gen`. Restart OpenCode so the new depth loads.
 - **Folders carry their own rules:** `docs/AGENTS.md`, `docs/workflow/AGENTS.md`, `tools/AGENTS.md` and
   `.opencode/AGENTS.md` load only when a session reads a file there (OpenCode 2.4.1 measured; Claude Code reads a
   nested `AGENTS.md` when no `CLAUDE.md` sits there; Gemini CLI with `context.fileName`). One rule left the root
@@ -175,6 +185,12 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   `docs/specs/done/` counts when a commit straight on `main` wrote or changed it after the ask was sent; a project
   with no done specs counts any merge, as before. Why: a trial reported 4/4 asks merged while `main` held 3/4, two
   batches planned before the 4th ask standing in for it.
+- **`trial.py`'s precheck and score tell the truth when a call fails:** a precheck call with no answer stops with
+  stderr's last line, and one past 600 s with `precheck: <model>: timeout after 600 s` (both were `no answer` or a
+  traceback); its $ is on the `cost:` line (`+ precheck $X`); a first turn cut by `--cap` or `--hours` after tool
+  calls and before any text is judged (was `no score: no answered turn`); tool calls OpenCode's error ended still
+  are not. A test proves the precheck stops an
+  `--project existing` trial before its seed.
 - **No gate test reaches another machine** (`tools/ci/tests/no_ssh.py`): an audit hook refuses a process that runs
   ssh, scp, sftp or rsync (as is, or inside `sh -c`, `cmd /c`, `pwsh -c`), a program under the temp folder excepted,
   and the environment sets `protocol.ssh.allow=never` and `GIT_SSH_COMMAND=false`, since Git for Windows finds its
@@ -498,6 +514,16 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### Changed or broken
 
+- **A faster kit suite** (kit-test-diet): `scripts/tests/test_deployed_suites.py` deploys the team setup and runs only
+  its `ci` suite unless `VIBECODE_FULL=1` is set; set, it runs all 5 parts and the runner's own tests (1480 s per
+  Python before). `scripts/tests` alone: 1770 s before. A line that must stay OS-only is counted in the commit that
+  adds it: `python3 -X utf8 scripts/tests/test_portable.py --update` sets `ALLOWED`'s counts, then its comment says why.
+- **A crashing job no longer pins a blank alert:** `tools/jobs/jobs.py` puts a crashed job's exception line into its
+  `.work/jobs/alerts.md` line, and a job with no output pins `exit <n>, no output: see its log`; each part of an
+  alert line is capped at 200 chars, with the value of an env var named like KEY, TOKEN, SECRET or PASSWORD masked as
+  `***`. The cause here, `tools/work/role_value.py`'s helper table, shows `-` per run for a role week with helper
+  spawns but no runs, where it divided by zero (the role-telemetry job crashed on every run); a role with a 0
+  `budget.week` shows `-` of its budget.
 - **Trial fixes, round 7:** the product, architect and plan-review roles get the delete guard (only `.work/` and the
   temp folder pass); a test log, a scratch script and an app run's data file go in `.work/<id>/` (root `AGENTS.md`;
   the `rtk` line moves to the integrator brief in team setups, 11,231 B under the 11,264 B cap);
@@ -521,6 +547,11 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 - **A review's or a round's merge settles its batch's pin:** `news_pins.py` `merged_ids` read a merge of
   `<id>-rev` or `<id>-r2` as a batch of that name, so the pin of `<id>` never showed `merged` (`flow.py pins`,
   `WATCH[pins-stale]`); it now counts the id without the suffix too.
+- **A worktree removal through OpenCode's tool asks the owner again** (kit-force-remove): the coordinator's kept
+  `opencode_*` allow let `opencode_worktree_remove` run, `force` too (it deletes uncommitted work), with no prompt.
+  `roles.json` `agent.ask` adds one `ask` rule after the `keep` allows (`roles.py agent_rules`), so the coordinator's
+  last match asks; every call asks, as UNVERIFIED whether a non-shell tool's rule sees its arguments. `lane.py remove`
+  and `flow.py prune --yes` stay prompt-free. Upgrade: step 35 (your `roles.json` takes the key by hand).
 - **`gate.py` reads the caller's worktree, not its own** (kit-sync-next10): `gate.py run` from another worktree of the
   repository (main's `gate.py` from a lane's folder) takes that tree's `HEAD` (`gate_core.caller`; from a folder
   outside the repository, the script's tree). `gate_slots.branch(sha)` marks a gate with the caller's branch, and
@@ -1050,6 +1081,11 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
     file is never written). `deploy.py --global` again: the pacer's `oc_cli.py`; the snippet's new `M_ARCH` limit is
     yours to merge. Check: `deploy.py status <folder>` names no `fix missing`, and
     `python3 -I -X utf8 -m unittest discover -s tools/work/tests -p test_machine_check.py` ends `OK`.
+35. **A worktree removal asks again** (`kit-force-remove`): `upgrade --apply` takes `tools/work/roles.py` (its
+    `agent.ask`). Your `tools/work/roles.json` is yours: add to the coordinator's `agent`
+    `"ask": ["opencode_worktree_remove"]` and an `"ask_why"`, then `python3 -I -X utf8 tools/work/roles.py gen`.
+    Check: `.opencode/agents/coordinator.md` holds `{action: "opencode_worktree_remove", resource: "*", effect: ask}`
+    after its `opencode_*` allow, and `deploy.py status <folder>` names no `fix missing`.
 
 ## v2.3.0
 
