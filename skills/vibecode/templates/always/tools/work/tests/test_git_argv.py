@@ -274,6 +274,14 @@ class GitGuard(unittest.TestCase):
             ("git remote add x .; git config branch.main.remote x", G, G, G),
             ("git.exe config branch.main.remote .", G, G, G),
         ]
+        out = Path(tempfile.mkdtemp())  # kit-minors-1218 review: a link file is its own path, a folder link's target
+        self.addCleanup(shutil.rmtree, out, True)
+        try:
+            os.symlink(repo / "src" / "b.js", repo / "docs" / "l.md")
+            os.symlink(out, repo / "docs" / "out", target_is_directory=True)
+            on_main += [(f'git commit -m r -- "{repo}/docs/l.md"', P, R, R), (f'git commit -m r -- "{repo}/docs/out/f.md"', R, R, R)]
+        except OSError:  # a user without the right to make a link
+            pass
         astray = [  # main's upstream set to the lane by a real `git branch -u lane main`
             ("git merge --ff-only '@{u}'", R, R, P), ("git merge --ff-only", R, R, P), ("git pull --ff-only", R, R, P),
             ("git merge --ff-only origin/main", P, P, P),
@@ -498,6 +506,7 @@ class ConfigElsewhere(unittest.TestCase):
         git({}, "init", "-q")
         git({}, "config", "user.name", "t"), git({}, "config", "user.email", "t@t")
         (repo / ".git" / "hooks" / "pre-commit").write_text("#!/bin/sh\nexit 1\n", encoding="utf-8", newline="\n")
+        (repo / ".git" / "hooks" / "pre-commit").chmod(0o755)  # git skips a hook without its run bit (macOS, Linux)
         self.assertNotEqual(git({}, "commit", "-q", "--allow-empty", "-m", "x").returncode, 0, "the hook fires")
         moved = {"GIT_CONFIG_GLOBAL": tmp / "cfg", "GIT_CONFIG_SYSTEM": tmp / "cfg", "HOME": home, "XDG_CONFIG_HOME": xdg}
         commands = []
