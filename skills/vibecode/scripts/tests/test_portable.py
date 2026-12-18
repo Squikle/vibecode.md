@@ -3,8 +3,8 @@
 The scan: every tracked line that names one OS's shell, paths or process calls is a place to look, not a fault (a
 README line that names Windows counts too). A file may hold such lines only as many as `ALLOWED` lists: a new one
 fails, and so does a count that fell, until the table falls with it. A line that must stay OS-only is listed in the
-commit that adds it: `python3 -X utf8 scripts/tests/test_portable.py --update` sets the counts, then its comment says
-why."""
+commit that adds it: after `git add` (the scan reads tracked files),
+`python3 -X utf8 scripts/tests/test_portable.py --update` sets the counts, then its comment says why."""
 import ast
 import re
 import subprocess
@@ -258,7 +258,8 @@ class Scan(unittest.TestCase):
                  + (f" (lines {', '.join(map(str, found[f][:12]))})" if f not in ALLOWED else "")
                  for f in sorted(set(found) | set(ALLOWED)) if len(found.get(f, [])) != ALLOWED.get(f, 0)]
         self.assertEqual(wrong, [], "a new OS-only line: make it portable, or list it in the same commit with "
-                                    f"`{UPDATE}`; a count that fell: the same command lowers `ALLOWED`")
+                                    f"`{UPDATE}` (a new file: after `git add`); a count that fell: the same command "
+                                    "lowers `ALLOWED`")
 
     def test_update_sets_only_the_counts_that_moved(self):
         with tempfile.TemporaryDirectory() as tmp:
