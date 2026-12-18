@@ -333,7 +333,7 @@
   "tools/work/tests/test_opencode_calls.py": "1102681037a037bc047c69e2729445deb41cfd3fa886c712f016df619746b90b",
   "tools/work/tests/test_order.py": "5a417e61346294cb8500259f59018bb0f8076e9a62a724d57cece1a6bb0f54e4",
   "tools/work/tests/test_owner_profile.py": "1475f778b042672b1e26ea9c1d6666edf0d9f1204dd4ad345f38b24682d630e7",
-  "tools/work/tests/test_pi_extensions.py": "f8778f32f010a3cb88103dc7b7814fdb57182d0a4e53d49fbc5e66cea8a27648",
+  "tools/work/tests/test_pi_extensions.py": "9ba889a8d697387f852c38f689421b8d913e2488f4e0a63d1397ff0478672650",
   "tools/work/tests/test_pi_sessions.py": "23623606d156c61f477edd9371ab7ea800ab97b590c3ac45b89680a3aa922ef9",
   "tools/work/tests/test_precommit.py": "ae00b6d357ea1da0a0dc20fb6f510a7f1d2af73e320123cef3140e752cd5ca7f",
   "tools/work/tests/test_provider.py": "ef0e4f34a3164b06404b2a8ae83b7545c15e12984c428430584e086819438b26",

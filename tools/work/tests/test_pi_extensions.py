@@ -9,11 +9,13 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 WORK = Path(__file__).resolve().parents[1]
+KIT = WORK.parents[1] / "skills/vibecode"  # at the kit's root: no `.pi/` there, so setUpModule deploys one
 EXT = WORK.parents[1] / ".pi" / "extensions"
 if not EXT.is_dir():  # the kit keeps it in its pi group, un-dotted
     EXT = WORK.parents[2] / "pi" / "dot-pi" / "extensions"
@@ -21,6 +23,10 @@ GUARD, GUARD_TOOLS = WORK.parents[1] / ".opencode/plugins/relpath-guard.js", WOR
 if not GUARD.is_file():  # the kit's team group
     GUARD, GUARD_TOOLS = WORK.parents[2] / "team/dot-opencode/plugins/relpath-guard.js", WORK.parents[2] / "team/tools/work"
 NODE = shutil.which("node")
+DEPLOY_ANSWERS = {"PROJECT": "demo", "SCALE": "team", "REVIEWERS": "none", "TESTS": "unit", "VAULT": False,
+                  "M_REVIEW": "top/model", "M_INTEG": "mid/model", "M_HELPER": "small/model", "M_COORD": "top/model",
+                  "M_EXEC": "mid/model", "M_EXEC_HARD": "top/model", "M_BUILDER": "mid/model", "EXECUTORS": 1,
+                  "LOCAL_MACHINE": "local", "NOTES": "-"}  # test_deploy.py's answers, the pi interview's all
 
 
 def ts_node(node):
@@ -37,6 +43,26 @@ def ts_node(node):
 
 
 TS, TS_WHY = ts_node(NODE)
+
+
+def setUpModule():
+    """The kit's root holds no `.pi/`: its extensions are tested in a pi team project deployed into a scratch folder
+    (review3 N5: 21 silent skips there proved nothing). A deploy that fails fails the module, never skips it."""
+    global EXT, PACER_JS
+    if EXT.is_dir() or not (NODE and TS):
+        return
+    if not (KIT / "scripts/deploy.py").is_file():
+        raise unittest.SkipTest("pi not deployed here")
+    tmp = Path(tempfile.mkdtemp()).resolve()
+    unittest.addModuleCleanup(shutil.rmtree, tmp, True)
+    (tmp / "a.json").write_text(json.dumps(DEPLOY_ANSWERS), encoding="utf-8")
+    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(KIT / "scripts/deploy.py"), str(tmp / "p"),
+                           str(tmp / "a.json"), "--env", "pi"], capture_output=True, text=True, encoding="utf-8",
+                          timeout=300)
+    EXT, PACER_JS = tmp / "p/.pi/extensions", KIT / "templates/opencode-global/plugins/pacer"
+    if done.returncode or not EXT.is_dir():
+        raise RuntimeError(f"deploy.py --env pi left no {EXT} (rc {done.returncode}):\n"
+                           f"{(done.stdout + done.stderr)[-2000:]}")
 NESTED = """const m = await import(new URL("file:///" + process.argv[1].replace(/\\\\/g, "/")).href)
 const handlers = {}; const pi = {on: (n, f) => { handlers[n] = f }}; m.default(pi)
 const out = []
@@ -72,7 +98,7 @@ def git(*args, cwd):
     subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True)
 
 
-@unittest.skipUnless(EXT.is_dir() and NODE, "pi not deployed here, or no node")
+@unittest.skipUnless(NODE, "no node")
 @unittest.skipUnless(TS, TS_WHY)
 class NestedRules(unittest.TestCase):
     def test_each_nested_rules_file_comes_once_from_its_top_down(self):
@@ -108,7 +134,7 @@ class NestedRules(unittest.TestCase):
             self.assertEqual(got, want)
 
 
-@unittest.skipUnless(EXT.is_dir() and NODE, "pi not deployed here, or no node")
+@unittest.skipUnless(NODE, "no node")
 @unittest.skipUnless(TS, TS_WHY)
 class CoreKeep(unittest.TestCase):
     def test_a_coordinator_session_gets_its_core_back_after_a_compaction(self):
@@ -355,7 +381,7 @@ def node_env(script, env, *args):
     return json.loads(done.stdout.strip().splitlines()[-1])
 
 
-@unittest.skipUnless(EXT.is_dir() and NODE, "pi not deployed here, or no node")
+@unittest.skipUnless(NODE, "no node")
 @unittest.skipUnless(TS, TS_WHY)
 class Greens(unittest.TestCase):
     """claude-sub.ts against a stub `claude` speaking stream-json; guards, subagent, inbox and role-model on stubs."""
@@ -905,7 +931,7 @@ if (handlers.input) {
 console.log(JSON.stringify(out))"""
 
 
-@unittest.skipUnless(EXT.is_dir() and NODE, "pi not deployed here, or no node")
+@unittest.skipUnless(NODE, "no node")
 @unittest.skipUnless(TS, TS_WHY)
 class Pacer(unittest.TestCase):
     """pi.md's "What pi cannot do" listed the whole pacer: pacer.ts is its global hold, notices and `/pacer` in pi."""
