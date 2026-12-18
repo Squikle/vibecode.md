@@ -13,6 +13,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import pi_sessions  # noqa: E402
 import role_data  # noqa: E402
+import role_gate  # noqa: E402
 
 NOW_MS = int(time.time() * 1000)
 
@@ -56,6 +57,14 @@ class PiSessions(unittest.TestCase):
         got = pi_sessions.spend(self.work, since, self.agent)
         self.assertEqual({k: v["role"] for k, v in got.items()}, {"c-lane": "builder", "seat-1": "coordinator"})
         self.assertEqual(got["c-lane"]["usage"], {("claude-agent", "haiku"): [0.0, 1000000, 0, 0, 0, 0]})
+
+    def test_the_spawn_gate_knows_a_pi_child_on_resume(self):
+        facts = role_gate.Facts(self.t / "none.db", self.t, None)  # no opencode database
+        self.assertEqual((facts.parent("c-lane"), facts.role("c-lane")), ((True, "seat-1"), "builder"))
+        self.assertIsNone(role_gate.r_resume_id(None, {"session": "c-lane"}, facts, {}))  # was: "no session … in the database"
+        self.assertIsNone(pi_sessions.record(self.work, "../c-lane"))
+        with self.assertRaises(role_gate.NoData):  # an id pi does not know: the database's question, as before
+            facts.parent("ses_unknown")
 
     def test_week_spend_prices_pi_with_and_without_a_database(self):
         prices = role_data.load_prices()

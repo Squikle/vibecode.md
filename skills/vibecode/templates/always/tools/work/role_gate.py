@@ -20,6 +20,7 @@ import re
 import sys
 import time
 
+import pi_sessions
 import role_ctx
 import role_data
 import role_rounds
@@ -48,7 +49,7 @@ class NoData(Exception):
 class Facts:
     """What the session database says, read only when a rule asks; `may` is `roles.py may`'s judgement."""
     def __init__(self, db_path, root, may):
-        self.db_path, self.root, self.may, self._db = db_path, pathlib.Path(root), may, None
+        self.db_path, self.root, self.may, self._db, self._main_work = db_path, pathlib.Path(root), may, None, None
 
     def db(self):
         if self._db is None:
@@ -70,12 +71,23 @@ class Facts:
     def _row(self, sid):
         return self.db().execute("select parent_id, agent, title from session_v2 where id = ?", (sid,)).fetchone()
 
+    def _pi(self, sid):  # a pi child: its record in `.work/pi-children` (pi has no session database)
+        if not sid:
+            return None
+        if self._main_work is None:  # one git call per gate run
+            self._main_work = role_data.main_work(self.root)
+        return pi_sessions.record(self._main_work, sid)
+
     def parent(self, sid):
-        """(known, parent id): whether the database holds `sid`, and its parent."""
+        """(known, parent id): whether the database (or pi's record) holds `sid`, and its parent."""
+        if rec := self._pi(sid):
+            return True, rec.get("parent")
         row = self._row(sid) if sid else None
         return (row is not None, row[0] if row else None)
 
     def role(self, sid):
+        if rec := self._pi(sid):
+            return rec.get("role")
         row = self._row(sid)
         return role_data.role_of(row[1], role_data.first_user(self.db(), sid), row[2]) if row else None
 

@@ -7,11 +7,13 @@ tokens and $ are in its pi session file, `<agent dir>/sessions/<cwd>/<stamp>_<id
 `$PI_CODING_AGENT_DIR`, else `~/.pi/agent`), one `message` line per assistant reply with its `usage`.
 
 Read by `tools/work/coord-watch.py` (`children`, `seat`: the watchdog's child alarms) and `role_data.week_spend`
-(`spend`: the role budgets). The coordinators counted: the live seat and every parent a child names.
+(`spend`: the role budgets), and `role_gate.Facts` (`record`: a resume's id, parent and role). The coordinators
+counted: the live seat and every parent a child names.
 """
 import json
 import os
 import pathlib
+import re
 import time
 
 SEAT_LIVE_S = 120  # inbox.ts touches the seat every 30 s
@@ -32,6 +34,17 @@ def records(work):
         if isinstance(r, dict) and r.get("id"):
             out.append(r)
     return sorted(out, key=lambda r: -int(r.get("updated") or 0))
+
+
+def record(work, sid):
+    """Child `sid`'s record, or None (none, unreadable, or an id that is no file name)."""
+    if not sid or not re.fullmatch(r"[\w.-]+", sid):
+        return None
+    try:
+        r = json.loads((pathlib.Path(work) / "pi-children" / f"{sid}.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return r if isinstance(r, dict) and r.get("id") == sid else None
 
 
 def seat(work, now=None):
