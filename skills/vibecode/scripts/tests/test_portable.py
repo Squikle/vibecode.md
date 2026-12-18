@@ -6,6 +6,7 @@ fails, and so does a count that fell, until the table falls with it. A line that
 commit that adds it: after `git add` (the scan reads tracked files),
 `python3 -X utf8 scripts/tests/test_portable.py --update` sets the counts, then its comment says why."""
 import ast
+import json
 import re
 import subprocess
 import sys
@@ -36,6 +37,9 @@ ALLOWED = {
     "CHANGELOG.md": 36,  # +3: pi lanes' brief past `pi.cmd`, not detached; +1: round 8's moved `USERPROFILE`; +1: round 7's main hook names `git.exe`; +2: the gate tests' ssh guard names `cmd /c` and Git for Windows; +1: the delete guard skips pwsh's `-ErrorAction` value and `Env:` drive; +2: relpath-guard, a Windows-only trap; +1: /digest's time `--windows`; +3: kit-coord-fix's delete rule names the commands; +2: r3's wrapped deletes (cmd, pwsh); +2: git-guard reads `git.exe`, pwsh's escapes and `-EncodedCommand`; +2: round 2's renamed git (`Set-Alias`, `%g%`) and moved HOME, USERPROFILE; +1: Claude Code lanes per OS
     # +1: restart-oc's child per OS; +1: the pacer's quota windows (kit-providers)
     "docs/archive/optimizations-log.md": 9,
+    ".gitattributes": 2,  # the kit's own deploy added `*.cmd` and `*.bat` eol=crlf (its `.gitignore` lines: no hit)
+    "docs/MACHINES.md": 1,  # the kit's own: machine A runs Windows, B macOS
+    "docs/VISION.md": 1,  # the kit's own limits: Windows, macOS, Linux
     "S/scripts/tests/test_opencode_load.py": 1,  # USERPROFILE beside HOME: the temp home on every OS
     "S/scripts/tests/test_deployed_suites.py": 3,  # temp home's USERPROFILE; own session; a crash's group
     "S/scripts/tests/test_first_message.py": 21,  # the delete commands the coordinator refuses or runs, both shells
@@ -64,7 +68,7 @@ ALLOWED = {
     "T/always/dot-opencode/plugins/ctx-guard.js": 1,  # the same launcher choice
     # git-guard: git as each shell spells it (`git.exe`, pwsh's `` ` `` and here-strings, cmd's `^`, a Windows path)
     "T/always/dot-opencode/plugins/git-guard.js": 1,
-    "T/always/dot-opencode/plugins/nested-rules.js": 1,  # paths compared without case on win32
+    "T/always/tools/work/nested_rules.mjs": 1,  # paths compared without case on win32
     "T/always/tools/work/main_hook.mjs": 2,  # paths compare case-blind on Windows; +1: `path.relative` is too
     "T/always/tools/work/git_argv.mjs": 23,  # +1: round 8's `HOMEDRIVE`/`HOMEPATH` refusal text; +3: the delete guard reads pwsh's parameter values, `Env:`, `$x =`;
     # +1: the delete guard's temp-folder forms; +5: round 2, git renamed (pwsh `Set-Alias`, cmd `%g%`) and HOME,
@@ -73,6 +77,7 @@ ALLOWED = {
     "T/always/gitattributes": 2,
     "T/always/tools/work/claude_lane.py": 12,  # a lane out of the chat's tree per OS: Windows' console and job flags, POSIX's own session; +5: why no brief passes npm's `pi.cmd` and why not DETACHED_PROCESS
     "T/always/tools/work/tests/test_claude_env.py": 16,  # the chat's tree kill per OS: `taskkill /T` on Windows, killpg elsewhere; +12: a kill-on-close job (Windows), a `pi.cmd` stand-in, the hook command's sh and its Windows pick
+    "T/team/tools/work/tests/test_core_keep.py": 3,  # a failing python per OS: a `.cmd` (node will not start one), a script
     "T/always/tools/ci/autodeploy.py": 7,
     "T/always/tools/ci/tests/no_ssh.py": 7,  # the ssh guard reads Windows' ssh.exe, `cmd /c` and Git for Windows too
     "T/always/tools/ci/tests/test_no_ssh.py": 1,  # its case: Windows' OpenSSH path is refused
@@ -132,7 +137,7 @@ ALLOWED = {
     "T/always/tools/work/tests/test_friction.py": 25,
     "T/always/tools/work/tests/test_integrate_vault.py": 1,
     "T/always/tools/work/tests/test_opencode_calls.py": 3,
-    "T/always/tools/work/tests/test_owner_profile.py": 2,  # a fake home: USERPROFILE, a Windows path pattern
+    "T/always/tools/work/tests/test_owner_profile.py": 3,  # a fake home: USERPROFILE (OpenCode's, pi's), a Windows path
     "T/always/tools/work/tests/test_role_npx.py": 6,  # npx-guard's rows: the `npx.cmd` shim, an `e2e.sh --cmd` string
     "T/always/tools/work/tests/test_role_registry.py": 51,
     "T/always/tools/work/tests/test_role_telemetry.py": 47,  # sessions' real commands it sorts: pwsh words, C:/ paths
@@ -162,6 +167,9 @@ ALLOWED = {
     "T/team/docs/workflow/lane-more.md": 1,
     "T/team/tools/work/coord-audit.py": 3,
     "T/team/dot-opencode/plugins/core-keep.js": 1,
+    "T/pi/dot-pi/extensions/core-keep.ts": 1,  # as core-keep.js: `python` on win32, `python3` elsewhere
+    "T/pi/dot-pi/extensions/claude-sub.ts": 1,  # an append over Windows' command-line limit goes into the reminder
+    "T/pi/dot-pi/extensions/subagent.ts": 2,  # that limit, and npm's `pi.cmd` shim, which only a shell starts
     "T/team/dot-opencode/agents/coordinator.md": 105,
     "T/team/dot-opencode/agents/builder.md": 8,  # npx-guard's `npx.cmd` denies, as in integrator.md
     "T/team/dot-opencode/agents/integrator.md": 8,
@@ -197,6 +205,17 @@ def tracked(root: Path = REPO) -> list[str]:
     return [f for f in done.stdout.split("\0") if f]
 
 
+def root_copy(root: Path = REPO) -> set[str]:
+    """The kit's own deploy at its top (`docs/ARCHITECTURE.md` "Layout"): the owned files its record lists, held equal
+    to `templates/` by test_self_deploy.py, so the templates' counts stand for them."""
+    record = root / "tools" / "work" / "kit.json"
+    if not record.is_file():
+        return set()
+    owned = json.loads((root / "skills" / "vibecode" / "setups.json").read_text(encoding="utf-8"))["classes"]["owned"]
+    files = json.loads(record.read_text(encoding="utf-8"))["files"]
+    return {f for f in files if any(f == o or (o.endswith("/") and f.startswith(o)) for o in owned)}
+
+
 def short(path: str) -> str:
     for long, s in SHORT:
         if path.startswith(long):
@@ -205,11 +224,11 @@ def short(path: str) -> str:
 
 
 def scan() -> dict[str, list[int]]:
-    """Each tracked file's hit line numbers by its table name, this file left out."""
+    """Each tracked file's hit line numbers by its table name, this file and the root copy left out."""
     me = Path(__file__).resolve().relative_to(REPO).as_posix()
-    found = {}
+    found, copy = {}, root_copy()
     for rel in tracked():
-        if rel == me:
+        if rel == me or rel in copy:
             continue
         try:
             text = (REPO / rel).read_text(encoding="utf-8", errors="replace")

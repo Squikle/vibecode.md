@@ -1,5 +1,5 @@
-"""Claude Code's files and hooks: role_envs.py (what `roles.py gen` writes under `.claude/`) and claude_hook.py (the
-twins of core-keep.js and spawn-gate.js). Run: python3 -X utf8 -m unittest discover -s tools/work/tests"""
+"""Claude Code's files and hooks: role_envs.py (what `roles.py gen` writes under `.claude/`) and claude_hook.py's
+`pre-tool` (spawn-gate.js's twin; `session-start`, a shim over core_keep.py: team's test_core_keep.py). Run: python3 -X utf8 -m unittest discover -s tools/work/tests"""
 import json
 import os
 import shutil
@@ -52,23 +52,6 @@ class Hooks(unittest.TestCase):
         self.work.mkdir()
         (self.root / "docs/workflow/coordinator-core.md").write_text("CORE-RULE-1", encoding="utf-8")
         (self.work / "coordinator-now.md").write_text("CHECKPOINT-2", encoding="utf-8")
-
-    def test_session_start_speaks_to_the_coordinator_alone(self):
-        (self.work / "seat.json").write_text(json.dumps({"env": "claude", "session": "s-seat"}), encoding="utf-8")
-        for event, told in (({"agent_type": "coordinator", "session_id": "a"}, True),
-                            ({"session_id": "s-seat", "source": "compact"}, True),
-                            ({"session_id": "other"}, False), ({"agent_type": "builder", "session_id": "b"}, False)):
-            with self.subTest(event=event):
-                out = claude_hook.session_start(event, self.root, self.work)
-                self.assertEqual(all(m in out for m in ("CORE-RULE-1", "CHECKPOINT-2", "coordinator.md")), told, out)
-                self.assertEqual(out == "", not told)
-
-    def test_a_checkpoint_over_the_cap_becomes_a_pointer_to_read(self):
-        (self.work / "coordinator-now.md").write_text("x" * (claude_hook.CAP + 1), encoding="utf-8")
-        out = claude_hook.session_start({"agent_type": "coordinator"}, self.root, self.work)
-        self.assertIn("checkpoint not pushed", out)
-        self.assertIn("coordinator-now.md", out.rsplit("## First after this", 1)[1])
-        self.assertLess(len(out), claude_hook.CAP)
 
     def test_pre_tool_blocks_a_refusal_and_passes_the_rest(self):
         (self.root / "tools/work").mkdir(parents=True)

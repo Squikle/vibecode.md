@@ -9,6 +9,26 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### New
 
+- **`deploy.py --env pi`: a project set up for the Pi coding agent too** (`pi`, npm `@earendil-works/pi-coding-agent`).
+  Every OpenCode file as before, plus `.pi/`: a prompt template per OpenCode command carrying its role's whole body
+  (`roles.py gen`, `tools/work/roles_pi.py`), the startup model in `.pi/settings.json`, `.pi/AGENTS.md`, and two
+  extensions: `nested-rules.ts` (pi loads no nested `AGENTS.md` by itself) and `core-keep.ts`. What pi lacks
+  (subagents, a model per role, the guards): `docs/workflow/pi.md`. Start: `pi "/coordinator"`.
+- **The kit runs its own roles on itself:** this repository is deployed by its own templates (scale `team`,
+  reviewers `all`, vault off; record `tools/work/kit.json`): a product, architect or librarian session started at its
+  top reads the kit's own `AGENTS.md`, role files and short docs (`docs/VISION.md`, `docs/BACKLOG.md`,
+  `docs/ARCHITECTURE.md`). A product session's start reads are 21,200 B, against 131,371 B in the source project.
+  The root copy is generated: `scripts/tests/test_self_deploy.py` is red when a template changed and
+  `deploy.py upgrade . --apply` was not run at the top, when the copy was edited by hand, when a role file no longer
+  matches the registry, or when a role's start read is missing. `check-docs.py` gives a red line, not a traceback,
+  for a role file `AGENTS.md` section 2 names that is missing (`tests/test_check_docs.py`).
+- **One core per guard, a shim per env:** `tools/work/core_keep.py push --env opencode|claude` builds the
+  coordinator's text after a compaction (who gets it, the order of right within each env's cap, the log); the
+  OpenCode plugin `core-keep.js` (45 lines) and Claude Code's `claude_hook.py session-start` only carry it;
+  `core-keep.js` keeps a fallback that still gives the coordinator its core when the core cannot run.
+  `tools/work/nested_rules.mjs` holds nested-rules' logic (which nested `AGENTS.md` files a path in another worktree
+  brings); the plugin `nested-rules.js` imports it. A project deployed before: nothing to merge by hand; an edited
+  `core-keep.js` or `nested-rules.js` moves its change into the core.
 - **The `vibecode` command** (`skills/vibecode/scripts/vibecode_cli.py`; the two shims in `bin/` put it on PATH, one
   line per OS: README, Start here): in any folder it asks the env (OpenCode, Claude Code or pi; the default is
   `.work/seat.json`'s, else the first whose `--version` runs; a missing one is shown with its install line), runs
@@ -63,6 +83,14 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   agent other than letters, digits, `.`, `_`, `-`, stops with exit 2 and one line, not a traceback.
 - **Claude Code seat handover:** the deployed `CLAUDE.md` tells the coordinator to read `.work/seat-handover.md`
   first when it is newer than the checkpoint (`vibecode switch claude` writes it).
+  extensions: `nested-rules.ts` (pi loads no nested `AGENTS.md` by itself) and `core-keep.ts`. Start: `pi "/coordinator"`.
+- **pi runs a whole team, on the Claude subscription** (`docs/workflow/pi.md`): `.pi/extensions/claude-sub.ts`
+  (provider `claude-agent` through the installed `claude` CLI, Claude Code's own prompt, tools and effort kept),
+  `subagent.ts` (background children on their role's model, answers posted back), `guards.ts` (the OpenCode guard
+  plugins run on pi's and Claude Code's tool calls; ctx-guard by pi's context count), `role-model.ts` (a typed
+  `/<role>` switches the model), `inbox.ts` (the watchdog's messages into a live pi coordinator), `owner_profile.py`
+  writing `.pi/APPEND_SYSTEM.md`, and `tools/work/seat_measure.py` (one task in a Claude Code seat and a pi seat:
+  calls, tool errors, cache-read share).
 - **`main` is guarded at the ref, not only by the command typed:** `tools/work/main_hook.mjs` installs git's
   `reference-transaction` and `pre-push` hooks (git-guard puts them back at each start). In every shell without the
   permit `VIBECODE_MAIN=1`, `main` moves only by a new commit on it, a merge that changes only `docs/` (a product or

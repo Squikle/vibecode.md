@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>vibecode.md: how the agents work together</title>
+<style>
+  :root { --bg:#14161b; --card:#1d2027; --ink:#e6e8ee; --dim:#9aa1ae; --line:#2c313b; --acc:#7cc4ff; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { padding:28px 40px 8px; } h1 { margin:0 0 4px; font-size:24px; } header p { margin:0; color:var(--dim); }
+  nav { padding:8px 40px 0; display:flex; gap:14px; flex-wrap:wrap; } nav a { color:var(--acc); text-decoration:none; font-size:14px; }
+  main { padding:12px 40px 60px; display:grid; gap:24px; }
+  section { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:20px 24px; }
+  section h2 { margin:0 0 6px; font-size:18px; } section > p { margin:0 0 14px; color:var(--dim); max-width:980px; }
+  .mermaid { overflow-x:auto; }
+  table { border-collapse:collapse; font-size:14px; margin-top:6px; }
+  th, td { border:1px solid var(--line); padding:6px 10px; text-align:left; vertical-align:top; } th { color:var(--dim); font-weight:600; }
+  code { background:#262a33; padding:1px 5px; border-radius:4px; font-size:13px; }
+  footer { color:var(--dim); font-size:13px; padding:0 40px 30px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>vibecode.md: how the agents work together</h1>
+  <p>The owner talks to the coordinator. The product lead decides what to build (with a pre-groomer per heavy task), the architect decides how it is built, a fresh plan reviewer checks the plan against the owner's words, the coordinator owns the order, lanes build it, reviewers judge it, the coordinator merges it (an integrator only where that stops), the librarian keeps the docs short. Sources: <code>docs/workflow/</code> (coordinator, product, architect, plan-review, librarian, pregroomer, telemetry, briefs), <code>docs/PLANNING.md</code>, <code>docs/HANDOVER.md</code>.</p>
+</header>
+<nav>
+  <a href="#roles">1. Who starts whom</a><a href="#big">2. A big task</a><a href="#t">3. T-shaped grooming</a>
+  <a href="#loop">4. The batch loop</a><a href="#stage">5. Clean stages</a><a href="#machinery">6. The machinery</a><a href="#models">7. Models and efforts</a><a href="#knowledge">8. What relates</a>
+</nav>
+<main>
+<section id="roles">
+  <h2>1. Who starts whom</h2>
+  <p>The owner starts two sessions: the coordinator (their entry point) and, to plan, the product lead. The product lead starts its pre-groomers, the architect's gate and a fresh plan reviewer for each pass; everything else is started by the coordinator. Helpers (a cheap read) and the knowledge map can be used by any session.</p>
+  <pre class="mermaid">
+flowchart LR
+  M((Owner)) --> C[Coordinator<br/>entry point, owns the order]
+  M --> P[Product lead<br/>what and why]
+  C -->|forwards their words| P
+  P -->|one per heavy task| G[Pre-groomer]
+  P -->|each pass: the gate| A[Architect<br/>how it is built]
+  P -->|each pass, fresh| PR[Plan reviewer]
+  C -->|sweeps, design calls| A
+  C --> L[Librarian<br/>docs only]
+  C --> E[Lanes<br/>builders]
+  C --> R[Reviewer<br/>fresh per review]
+  C --> I[Integrator]
+  R -. "[smell] tags" .-> A
+  I -. "size line" .-> L
+  ANY["any session"] -. "/ask: one lookup<br/>or up to 5 at once" .-> H[Small-model lookup]
+  ANY -. "kmap.py: what relates<br/>no model" .-> K[(knowledge map)]
+  </pre>
+</section>
+<section id="big">
+  <h2>2. A big task, from the owner's words to the app</h2>
+  <p>The owner's yes covers the whole pass. An owner word about the order goes into the backlog in the same turn (<code>order.py word</code>), never into a planning session.</p>
+  <pre class="mermaid">
+sequenceDiagram
+  autonumber
+  actor M as Owner
+  participant C as Coordinator
+  participant P as Product lead
+  participant G as Pre-groomers
+  participant A as Architect
+  participant R as Plan reviewer
+  participant E as Lanes
+  M->>C: a feature, feedback, "X first"
+  C->>C: an order word: order.py word, BACKLOG that turn
+  C->>P: .work/inbox/product.md (their words, ids)
+  P->>M: which tasks get a pre-groomer? (one question)
+  P->>G: one brief per chosen task
+  G-->>P: .work/groom/id.md (options, requirements, tech weight)
+  P->>P: writes the specs with Links lines, proposes each row's place
+  P->>A: the gate: How to build (heavy), a Fit line (light)
+  A-->>P: sections written, open edges back
+  P->>R: .work/plan/pass/ (their words, the pass)
+  R-->>P: PLAN OK, OK WITH NOTES or CHANGES, a coverage table
+  P->>M: ONE question: open calls, the review's owner items
+  P-->>C: PLANNED ids tech=.. review=..
+  C->>C: order.py check
+  C->>E: lanes build in order (section 4)
+  </pre>
+</section>
+<section id="t">
+  <h2>3. T-shaped grooming</h2>
+  <p>The product lead is the bar: it sees every spec, decision and the order. Each pre-groomer is a stem: it digs into one task with a fresh, small context and writes a report; the product lead checks it against the wide view, steers it, and writes the spec itself.</p>
+  <pre class="mermaid">
+flowchart TB
+  P["Product lead: all specs, decisions, order, architecture budgets"]
+  P --- G1["Pre-groomer: task A<br/>need, today, options, requirements"]
+  P --- G2["Pre-groomer: task B"]
+  P --- G3["Product lead grooms small task C itself"]
+  G1 --> R1[".work/groom/A.md"] --> S1["spec A (product lead)"]
+  G2 --> R2[".work/groom/B.md"] --> S2["spec B (product lead)"]
+  G3 --> S3["spec C"]
+  </pre>
+</section>
+<section id="loop">
+  <h2>4. The batch loop</h2>
+  <p>Review before the slow tests. A green or green-with-notes review ends in the reviewer's own fixes and gate, so the executor retires at <code>READY FOR REVIEW</code>; only a real major goes back to it, and a fresh reviewer then checks the delta only (docs or tools only: on the mid model). A reviewer averages ~44k context per call, an executor 86-148k. A design question goes to the architect, a product question to the product lead.</p>
+  <pre class="mermaid">
+flowchart LR
+  A["spec ready<br/>How to build if heavy"] --> B["executor builds<br/>types + unit, docs, report"]
+  B -->|"READY FOR REVIEW<br/>(executor retires)"| R{reviewer}
+  R -->|"green, or only minors and nits"| F["reviewer fixes its own notes<br/>in the executor's worktree, runs the gate"]
+  F -->|"READY TO MERGE"| I["coordinator: integrate.py, gate, ship<br/>(an integrator on a stop)"]
+  R -->|"real blocker or major"| E2["executor fixes<br/>(it knows the design)"]
+  E2 -->|"READY FOR REVIEW"| R2{"fresh reviewer<br/>delta only"}
+  R2 --> F
+  R -->|design question| T[Architect]
+  T --> E2
+  I --> APP[(running app)]
+  </pre>
+</section>
+<section id="stage">
+  <h2>5. Clean stages</h2>
+  <p>Every ~10 feature batches, on a 🔴 smell, or when known reds keep growing, the coordinator proposes a stage: no new features until the code and docs are clean again. The first one is heavy.</p>
+  <pre class="mermaid">
+flowchart LR
+  S[features paused] --> W[architect health sweep<br/>refactor rows 🔴🟠🟡]
+  W --> O[the coordinator places them<br/>the owner sees the list]
+  O --> X[lanes refactor<br/>no behaviour change]
+  X --> D[librarian pass<br/>contradictions, compaction, budgets]
+  D --> Z[features again]
+  </pre>
+</section>
+<section id="machinery">
+  <h2>6. The machinery around the agents</h2>
+  <p>The scripts between the sessions. Every one saves model calls or context: one script call instead of many reads, a merge with no model at all. Opt-in parts are off until turned on: the pacer, prompt-polish and ctxpick live in your OpenCode config (<code>deploy.py --global</code> of the vibecode skill), autodeploy is <code>"autodeploy": true</code> in <code>.work/ci/machine.json</code> (<code>tools/ci/README.md</code>). The pacer is a gate in front of the coordinator: whatever would wake it waits one period and goes in as one call.</p>
+  <pre class="mermaid">
+flowchart TB
+  M((Owner)) -->|types| PP["prompt-polish · opt-in<br/>typos, English, contradictions"]
+  W["children's reports,<br/>shell results, heartbeats"] --> PG
+  PP --> PG(["pacer gate · opt-in<br/>wakes wait one period, then one call; /now skips"])
+  PG --> C[Coordinator]
+  CB["tools/work/coord-beat.py<br/>one heartbeat call, not ~6 reads"] --> C
+  C --> E[Executors]
+  E -->|READY FOR REVIEW| R[Reviewer<br/>reads its review pack first]
+  R -->|READY TO MERGE| I[Integrator]
+  I --> G["tools/ci/gate.py run, in Docker<br/>one JSON verdict, known reds"]
+  G -->|GREEN or KNOWN-RED| S["gate.py ship<br/>log, push, vault, deploy: no model call"]
+  S --> HK["git hook on main"]
+  HK --> V["tools/vault: docs vault, no model"]
+  HK --> AD["tools/ci/autodeploy.py · opt-in<br/>the app follows main"]
+  S -. "waits for it" .-> AD
+  AD --> APP[(running app)]
+  subgraph ALL["in every session"]
+    direction TB
+    RT["rtk on git log / status"]
+    CP["early auto-compaction"]
+    X["ctxpick · opt-in<br/>then tick what stays"]
+    CP --> X
+  end
+  </pre>
+</section>
+<section id="models">
+  <h2>7. Models and efforts</h2>
+  <table>
+    <tr><th>Role</th><th>Registry role (its model: <code>roles.py show</code>)</th><th>Reads at start</th></tr>
+    <tr><td>Coordinator</td><td><code>coordinator</code></td><td><code>AGENTS.md</code>, <code>docs/workflow/coordinator.md</code>, its log</td></tr>
+    <tr><td>Product lead</td><td><code>product</code></td><td><code>docs/workflow/product.md</code>, vision, backlog; <code>docs/PLANNING.md</code> by section</td></tr>
+    <tr><td>Pre-groomer</td><td><code>pregroomer</code></td><td><code>docs/workflow/pregroomer.md</code> + its brief</td></tr>
+    <tr><td>Architect</td><td><code>architect</code>; <code>architect</code> <code>alt.quick</code> for a design call</td><td><code>docs/workflow/architect.md</code>, the architecture</td></tr>
+    <tr><td>Plan reviewer (fresh, per pass)</td><td><code>plan-review</code></td><td><code>docs/workflow/plan-review.md</code>, the pass folder</td></tr>
+    <tr><td>Librarian</td><td><code>librarian</code>; <code>architect</code> <code>alt.quick</code> for a heavy job (rebuilding the docs vault)</td><td><code>docs/workflow/librarian.md</code></td></tr>
+    <tr><td>Executor</td><td><code>builder</code>; <code>builder</code> <code>alt.hard</code> when it needs thinking</td><td><code>docs/workflow/lane-brief.md</code>, its spec</td></tr>
+    <tr><td>Reviewer</td><td><code>reviewer</code></td><td>its brief, the diff (<code>reviewer</code> <code>alt.delta</code> for a delta review of docs or tools only)</td></tr>
+    <tr><td>Integrator (on a stop, short-lived)</td><td><code>integrator</code></td><td>its brief, <code>.work/integrator-queue.md</code>, the batch's report; retires after ~4 merges or 150k</td></tr>
+    <tr><td>Read helper, real-agent checks</td><td><code>helper</code></td><td>its brief</td></tr>
+  </table>
+  <p style="margin-top:12px">Doc budgets (what each session pays at its start): <code>AGENTS.md</code> 11 KB, <code>docs/HANDOVER.md</code>, <code>docs/ARCHITECTURE.md</code> and <code>docs/PLANNING.md</code> 30 KB each (<code>docs/workflow/librarian.md</code>). Each role's start reads total at most 60 KB, held by <code>tools/work/check-docs.py</code>. The product lead and the architect retire at ~140k context, before auto-compaction (~150k) cuts their wide view; the next one starts from the docs.</p>
+</section>
+<section id="knowledge">
+  <h2>8. What relates, and how roles use their tools</h2>
+  <p><code>tools/kmap/kmap.py</code> builds a map of the project from what is already written (specs and their <code>Links:</code> lines, the backlog, decisions, the architecture's tables, <code>docs/kmap/modules.md</code>, imports, tests, git merges) with no model, in about a second, and answers "what relates to X" ranked and cut to a budget. <code>tools/work/role-telemetry.py</code> counts, per role, the raw commands a tool covers and the reads the map never gave; a flag climbs <code>docs/workflow/telemetry.md</code>'s rungs, measured, not blocked.</p>
+  <pre class="mermaid">
+flowchart LR
+  S["specs, backlog, decisions,<br/>architecture, modules, code, git"] --> B["kmap.py build<br/>no model, ~1-2 s"]
+  B --> DB[(".work/kmap/state.db")]
+  DB --> Q["kmap.py topic --level 0-3<br/>ranked, budgeted, says when to stop"]
+  Q --> RO["roles"]
+  RO -. "miss: a link it lacked" .-> S
+  RO --> T["role-telemetry.py every 4 h<br/>raw commands, off-map reads"]
+  T --> F["a fix: a tool, a brief line,<br/>a link"]
+  </pre>
+</section></main>
+<footer>Prompts: <code>docs/PROMPTS.md</code>. Models are written <code>provider/model#variant</code>.</footer>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+mermaid.initialize({ startOnLoad: true, theme: "dark", securityLevel: "strict" });
+</script>
+</body>
+</html>

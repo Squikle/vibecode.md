@@ -12,6 +12,8 @@ Usage: python3 -I -X utf8 tools/work/owner_profile.py sync
 - Two of MARKERS across them: the machine has the rules, so the copy is removed and nothing loads twice. Else the
   tracked text is copied there. It writes no other file; deploy.py, `deploy.py upgrade --apply` and the coordinator's
   start call it; tools/work/machine_check.py reads the same files.
+- A pi seat (`.pi/extensions/nested-rules.ts`) gets the same copy as `.pi/APPEND_SYSTEM.md`, removed where pi's agent
+  folder ($PI_CODING_AGENT_DIR, else ~/.pi/agent; only read) holds the rules: `sync_pi`, a second line.
 - Prints one line (a config with no `instructions` entry for the copy adds a WARN); exit 0, or 2 with no tracked text.
 """
 import sys
@@ -25,6 +27,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 SOURCE = "docs/workflow/owner-profile.md"
 COPY = ".opencode/owner-profile.md"
 CONFIG = ".opencode/opencode.json"
+PI_COPY = ".pi/APPEND_SYSTEM.md"
+PI_MARK = ".pi/extensions/nested-rules.ts"  # roles_pi.on's mark: pi is deployed here
 MARKERS = ("Off your words:", "Line 1 = the answer", "📌 [tag]")  # 2 of 3 across the machine's rules: it holds them
 STRING = r'"(?:[^"\\]|\\.)*"'
 COMMENT = re.compile(STRING + r"|//[^\n]*|/\*.*?\*/", re.S)  # a string first, so a `//` inside one stays
@@ -139,10 +143,45 @@ def sync(root: pathlib.Path = ROOT) -> tuple[int, str]:
     return 0, line
 
 
+def pi_rules() -> list[pathlib.Path]:
+    """pi's machine-wide rules files: its agent folder's ($PI_CODING_AGENT_DIR, else ~/.pi/agent) context files and
+    APPEND_SYSTEM.md (pi's configuration.md); pi reads nothing of OpenCode's or ~/.claude."""
+    env = os.environ
+    agent = pathlib.Path(env["PI_CODING_AGENT_DIR"]).expanduser() if env.get("PI_CODING_AGENT_DIR") else \
+        pathlib.Path.home() / ".pi" / "agent"
+    names = ("AGENTS.override.md", "AGENTS.md", "AGENTS.MD", "CLAUDE.md", "CLAUDE.MD", "APPEND_SYSTEM.md")
+    return list({(agent / n).resolve(): agent / n for n in names if (agent / n).is_file()}.values())
+
+
+def sync_pi(root: pathlib.Path = ROOT) -> str:
+    """The pi seat's line, "" where pi is not deployed: the rules as PI_COPY (pi appends a trusted project's
+    `.pi/APPEND_SYSTEM.md` to its system prompt; it replaces the agent folder's), removed where pi's own rules hold
+    them. A PI_COPY with no marker is the owner's own: kept, with a WARN."""
+    if not (root / PI_MARK).is_file():
+        return ""
+    src, dst, rules = root / SOURCE, root / PI_COPY, pi_rules()
+    held, had = holders(rules), dst.is_file()
+    if had and not any(m in read(dst) for m in MARKERS):
+        return f"owner profile (pi): WARN {PI_COPY} is not the kit's copy, so it stays; the rules do not reach pi"
+    if held:
+        if had:
+            dst.unlink()
+        return f"owner profile (pi) off ({', '.join(p.as_posix() for p in held)} hold the rules): {PI_COPY} " + \
+            ("removed" if had else "absent")
+    text = src.read_bytes()
+    same = had and dst.read_bytes() == text
+    if not same:
+        dst.write_bytes(text)
+    return f"owner profile (pi) on (pi's agent folder lacks the rules): {PI_COPY} " + \
+        ("current" if same else f"written ({len(text)} B)")
+
+
 if __name__ == "__main__":
     if sys.argv[1:] != ["sync"]:
         print(__doc__.strip().splitlines()[2], file=sys.stderr)
         sys.exit(2)
     code, out = sync()
+    pi = sync_pi() if code == 0 else ""
+    out += f"\n{pi}" if pi else ""
     print(out)
     sys.exit(code)

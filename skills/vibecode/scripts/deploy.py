@@ -4,7 +4,7 @@ Usage: python3 -I -X utf8 deploy.py <target> <answers.json> [--no-vault] [--env 
 
 - --env (else the answers' "ENV", else opencode): the work tool it is set up for. opencode: as always. claude: the same
   files, plus templates/claude (CLAUDE.md pointing at AGENTS.md, .claude/settings.json's hooks) and `roles.py gen`'s
-  `.claude/agents/` and `.claude/commands/`; the record keeps "ENV". pi: deploy_pi, which writes nothing yet.
+  `.claude/agents/` and `.claude/commands/`; the record keeps "ENV". pi: the group `pi`, then `.pi/` from roles.py gen (env_pi.py).
 
 - Copies templates/<group>/** into <target> for each group whose flag is on:
   always, team (team or fleet), solo, reviewers (all or risky), e2e (e2e or perf), remote.
@@ -209,13 +209,6 @@ LITE = {"--lite": (lite_attach, 2), "--lite-check": (lite_check, 1), "--lite-det
 ENVS = ("opencode", "claude", "pi")  # --env: the work tool the project is set up for; opencode's files always come
 
 
-def deploy_pi(target: pathlib.Path, answers: dict) -> int:
-    """`--env pi`: the seam pi's deploy fills (its files, its start line); until then it stops before any write."""
-    print("deploy.py --env pi: pi lands in kit-pi-env; nothing deployed (deploy with --env opencode or claude)",
-          file=sys.stderr)
-    return 2
-
-
 def env_of(argv: list) -> tuple:
     """(env, argv without `--env <env>`); exits 2 on an env outside ENVS."""
     if "--env" not in argv:
@@ -263,6 +256,7 @@ def claude_hooks(target: pathlib.Path) -> tuple:
 
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # -I leaves this folder off the path
+import env_pi
 import kit_upgrade
 if sys.argv[1:2] in (["--global"], ["--install"]):
     import kit_install
@@ -288,8 +282,6 @@ if len(args) != 2 or args[0].startswith("-"):
 target = pathlib.Path(args[0]).resolve()
 a = json.loads(pathlib.Path(args[1]).read_text(encoding="utf-8"))
 env = env if "--env" in sys.argv else env_of(["--env", str(a.get("ENV") or "opencode")])[0]  # or the answers' ENV
-if env == "pi":
-    sys.exit(deploy_pi(target, a))
 if env != "opencode":  # the record keeps it, so an upgrade renders the env's files too; opencode's record is as before
     a["ENV"] = env
 vault = "--no-vault" not in sys.argv and a.get("VAULT", True) is not False  # the docs vault: on unless opted out
@@ -488,6 +480,10 @@ if claude_on:
     made, said = claude_gen(target)
     written.update(made)
     print("claude: " + said)
+if env == "pi":
+    made, said = env_pi.deploy_pi(target)
+    written.update(made)
+    print("pi: " + said)
 old = json.loads((target / kit_upgrade.RECORD).read_text(encoding="utf-8")) if (target / kit_upgrade.RECORD).is_file() else {}
 kit_upgrade.write_record(target, kit_upgrade.record_of(  # as on disk: `roles.py set` rewrote some (`deploy.py status` reads it)
     a, {p: (target / p).read_text(encoding="utf-8") for p in written}, old.get("files")))

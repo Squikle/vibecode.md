@@ -1,0 +1,446 @@
+"""pi's `.pi/extensions/*.ts` through node (docs/workflow/pi.md): `nested-rules.ts` brings each AGENTS.md between a
+read, listed or searched path and its top, nearest first, once per session, the top's own excluded, from the session's
+folder or another worktree of its repository and from no other; a failed call or another tool gets none.
+`core-keep.ts` gives a coordinator session (typed `/coordinator`, or kept so in its entries) the core, the checkpoint
+whole (over its budget: a line, and the file on the re-read list) and the live state after a compaction; another
+session nothing. Skipped where pi is not deployed or node is missing.
+`python3 -I -X utf8 -m unittest discover -s tools/work/tests -p test_pi_extensions.py`."""
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+WORK = Path(__file__).resolve().parents[1]
+EXT = WORK.parents[1] / ".pi" / "extensions"
+if not EXT.is_dir():  # the kit keeps it in its pi group, un-dotted
+    EXT = WORK.parents[2] / "pi" / "dot-pi" / "extensions"
+GUARD, GUARD_TOOLS = WORK.parents[1] / ".opencode/plugins/relpath-guard.js", WORK  # a team project's
+if not GUARD.is_file():  # the kit's team group
+    GUARD, GUARD_TOOLS = WORK.parents[2] / "team/dot-opencode/plugins/relpath-guard.js", WORK.parents[2] / "team/tools/work"
+NODE = shutil.which("node")
+
+
+def ts_node(node):
+    """(this node runs a 1-line `.ts`, why not): pi loads its `.ts` extensions itself; a node without type stripping
+    cannot run them here, so these tests skip with the node's version, never by OS name."""
+    if not node:
+        return False, "no node"
+    with tempfile.TemporaryDirectory() as d:
+        probe = Path(d, "probe.ts")
+        probe.write_text("const n: number = 1; console.log(n)\n", encoding="utf-8")
+        run = lambda *a: subprocess.run([node, *a], capture_output=True, text=True, encoding="utf-8", timeout=60)
+        ok = run(str(probe)).stdout.strip() == "1"
+        return ok, f"node {run('--version').stdout.strip()} cannot run .ts (pi loads its extensions itself)"
+
+
+TS, TS_WHY = ts_node(NODE)
+NESTED = """const m = await import(new URL("file:///" + process.argv[1].replace(/\\\\/g, "/")).href)
+const handlers = {}; const pi = {on: (n, f) => { handlers[n] = f }}; m.default(pi)
+const out = []
+for (const [cwd, tool, isError, path] of JSON.parse(process.argv[2])) {
+  if (cwd === "new") { await handlers.session_start({}, {}); continue }
+  const r = await handlers.tool_result({toolName: tool, isError, input: {path}, content: [{type: "text", text: "x"}]}, {cwd})
+  out.push(r ? r.content.slice(1).map((c) => c.text.split("\\n")[4]) : []) }
+console.log(JSON.stringify(out))"""
+KEEP = """const m = await import(new URL("file:///" + process.argv[1].replace(/\\\\/g, "/")).href)
+const handlers = {}, sent = [], kept = []
+const pi = {on: (n, f) => { handlers[n] = f }, sendMessage: (x, o) => sent.push([x, o]), appendEntry: (t, d) => kept.push(t)}
+m.default(pi)
+const ctx = (entries) => ({cwd: process.argv[2], sessionManager: {getEntries: () => entries, getSessionId: () => "s1"}})
+const out = []
+for (const [step, arg] of JSON.parse(process.argv[3])) {
+  const n = sent.length
+  if (step === "start") await handlers.session_start({}, ctx(arg))
+  if (step === "input") await handlers.input({text: arg})
+  if (step === "compact") await handlers.session_compact({}, ctx([]))
+  out.push([sent.slice(n).map(([x, o]) => [x.customType, x.content, o.deliverAs]), kept.length]) }
+console.log(JSON.stringify(out))"""
+
+
+def node(script, *args):
+    done = subprocess.run([NODE, "--input-type=module", "-e", script, *map(str, args)], capture_output=True, text=True,
+                          encoding="utf-8", timeout=60)
+    if done.returncode:
+        raise AssertionError(done.stderr)
+    return json.loads(done.stdout.strip().splitlines()[-1])
+
+
+def git(*args, cwd):
+    subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True)
+
+
+@unittest.skipUnless(EXT.is_dir() and NODE, "pi not deployed here, or no node")
+@unittest.skipUnless(TS, TS_WHY)
+class NestedRules(unittest.TestCase):
+    def test_each_nested_rules_file_comes_once_from_its_top_down(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp).resolve()
+            for rel in ("main/AGENTS.md", "main/tools/AGENTS.md", "main/tools/work/AGENTS.md", "main/docs/AGENTS.md",
+                        "other/tools/AGENTS.md", "loose/tools/AGENTS.md"):
+                (t / rel).parent.mkdir(parents=True, exist_ok=True)
+                (t / rel).write_text(f"# rules\n\n{rel}\n", encoding="utf-8")
+            (t / "main/tools/work/x.py").write_text("", encoding="utf-8")
+            for repo in ("main", "other"):
+                git("init", "-q", cwd=t / repo)
+                git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "seed", "--allow-empty", cwd=t / repo)
+            git("add", "-A", cwd=t / "main")
+            git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "rules", cwd=t / "main")
+            git("worktree", "add", "-q", str(t / "lane"), cwd=t / "main")
+            main = str(t / "main")
+            cases = [  # (session folder, tool, failed, path, the files it brings, nearest first)
+                (main, "read", False, "tools/work/x.py", ["main/tools/work/AGENTS.md", "main/tools/AGENTS.md"]),
+                (main, "read", False, "tools/work/x.py", []),  # once per session
+                (main, "grep", False, "docs", ["main/docs/AGENTS.md"]),
+                (main, "ls", True, str(t / "lane/tools"), []),  # a failed call
+                (main, "edit", False, str(t / "lane/tools"), []),  # another tool
+                (main, "find", False, str(t / "lane/tools"), ["main/tools/AGENTS.md"]),  # the lane's twin of it
+                (main, "read", False, "AGENTS.md", []),  # the top's own: pi loaded it
+                (main, "read", False, str(t / "other/tools/AGENTS.md"), []),  # another repository
+                (main, "read", False, str(t / "loose/tools/AGENTS.md"), []),  # no repository
+                ("new", "", False, "", None),
+                (main, "ls", False, "tools", ["main/tools/AGENTS.md"]),  # a new session gets it again
+            ]
+            got = node(NESTED, EXT / "nested-rules.ts", json.dumps([c[:4] for c in cases]))
+            want = [c[4] for c in cases if c[0] != "new"]
+            self.assertEqual(got, want)
+
+
+@unittest.skipUnless(EXT.is_dir() and NODE, "pi not deployed here, or no node")
+@unittest.skipUnless(TS, TS_WHY)
+class CoreKeep(unittest.TestCase):
+    def test_a_coordinator_session_gets_its_core_back_after_a_compaction(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            (t / "docs/workflow").mkdir(parents=True)
+            (t / "docs/workflow/coordinator-core.md").write_text("CORE-RULES\n", encoding="utf-8")
+            (t / ".work/watch").mkdir(parents=True)
+            now = t / ".work/coordinator-now.md"
+            now.write_text("CHECKPOINT-TEXT\n", encoding="utf-8")
+            steps = [("compact", None), ("input", "/coordinatorx"), ("compact", None), ("input", "/coordinator go"),
+                     ("compact", None), ("start", []), ("compact", None),
+                     ("start", [{"type": "custom", "customType": "core-keep"}]), ("compact", None)]
+            got = node(KEEP, EXT / "core-keep.ts", t, json.dumps(steps))
+            self.assertEqual([len(s) for s, _ in got], [0, 0, 0, 0, 1, 0, 0, 0, 1])
+            self.assertEqual([k for _, k in got], [0, 0, 0, 1, 1, 1, 1, 1, 1])
+            (kind, text, how), = got[4][0]
+            self.assertEqual((kind, how), ("core-keep", "steer"))
+            for part in ("CORE-RULES", "CHECKPOINT-TEXT", "core-keep: checkpoint end", "## Live state"):
+                self.assertIn(part, text)
+            self.assertNotIn(str(now), text.rpartition("## First after this summary")[2])
+            now.write_text("x" * 60000, encoding="utf-8")
+            (_, text, _), = node(KEEP, EXT / "core-keep.ts", t, json.dumps([("input", "/coordinator"),
+                                                                              ("compact", None)]))[1][0]
+            self.assertIn("checkpoint not pushed", text)
+            self.assertIn(str(now), text.rpartition("## First after this summary")[2])
+            self.assertTrue((t / ".work/watch/core-keep.log").is_file())
+
+
+PI_AI = """const streams = []
+export function createAssistantMessageEventStream() {
+  const events = []; let done; const result = new Promise((r) => { done = r })
+  return { push: (e) => events.push(e), end: () => done(events), result } }
+export function calculateCost() {}
+export function getCurrentTools(messages) { const tools = new Map()  // pi-ai 1.10's utils/transcript.js
+  for (const m of messages) if (m.role === "system") { for (const t of m.toolsRemoved ?? []) tools.delete(t.name)
+    for (const t of m.toolsAdded ?? []) tools.set(t.name, t) }
+  return [...tools.values()] }
+export function getCurrentSystemPrompt(messages) { return messages.find((m) => m.role === "system")?.content ?? "" }"""
+STUB_CLAUDE = """import fs from "node:fs"; import readline from "node:readline"
+const log = (o) => fs.appendFileSync(process.env.STUB_LOG, JSON.stringify(o) + "\\n")
+log({ argv: process.argv.slice(2) })
+const out = (o) => process.stdout.write(JSON.stringify(o) + "\\n")
+const ev = (event) => out({ type: "stream_event", event, parent_tool_use_id: null })
+const pending = new Map()
+const ask = (id, request) => new Promise((r) => { pending.set(id, r); out({ type: "control_request", request_id: id, request }) })
+const text = (i, t) => { ev({ type: "content_block_start", index: i, content_block: { type: "text", text: "" } })
+  ev({ type: "content_block_delta", index: i, delta: { type: "text_delta", text: t } }); ev({ type: "content_block_stop", index: i }) }
+readline.createInterface({ input: process.stdin }).on("line", async (line) => {
+  const m = JSON.parse(line); log({ got: m })
+  if (m.type === "control_request" && m.request.subtype === "initialize")
+    return out({ type: "control_response", response: { subtype: "success", request_id: m.request_id, response: {} } })
+  if (m.type === "control_response") return pending.get(m.response.request_id)?.(m.response.response)
+  if (m.type !== "user") return
+  ev({ type: "message_start", message: { usage: { input_tokens: 10, cache_read_input_tokens: 90, cache_creation_input_tokens: 5 } } })
+  text(0, "Hello")
+  ev({ type: "content_block_start", index: 1, content_block: { type: "tool_use", name: "Bash" } })
+  ev({ type: "content_block_delta", index: 1, delta: { type: "input_json_delta", partial_json: '{"command":"rm x"}' } })
+  ev({ type: "content_block_stop", index: 1 })
+  log({ hook: await ask("h1", { subtype: "hook_callback", callback_id: "pi_guard",
+    input: { tool_name: "Bash", tool_input: { command: "rm x" } } }) })
+  out({ type: "user", message: { content: [{ type: "tool_result", is_error: true, content: "denied by the hook" }] },
+    parent_tool_use_id: null })
+  log({ list: await ask("m0", { subtype: "mcp_message", server_name: "pi", message: { jsonrpc: "2.0", id: 6,
+    method: "tools/list" } }) })
+  log({ mcp: await ask("m1", { subtype: "mcp_message", server_name: "pi", message: { jsonrpc: "2.0", id: 7,
+    method: "tools/call", params: { name: "subagent", arguments: { prompt: "p" } } } }) })
+  ev({ type: "message_start", message: { usage: { input_tokens: 3, cache_read_input_tokens: 200, cache_creation_input_tokens: 0 } } })
+  text(0, "Done")
+  ev({ type: "message_delta", usage: { output_tokens: 4 } })
+  out({ type: "result", subtype: "success", is_error: false, result: "Done", total_cost_usd: 0 }) })"""
+SUB = """const m = await import(new URL("file:///" + process.argv[1].replace(/\\\\/g, "/")).href)
+const handlers = {}; let provider
+const pi = { on: (n, f) => { handlers[n] = f }, registerProvider: (name, p) => { provider = [name, p] } }
+m.default(pi)
+globalThis.__piGuards = async (tool, input) => tool === "bash" && /^rm /.test(input.command) ? "git-guard: no rm" : ""
+handlers.before_agent_start({ systemPromptOptions: { appendSystemPrompt: "ROLE-ADDENDUM", cwd: process.argv[2],
+  contextFiles: [{ path: "/p/AGENTS.md", content: "PROJECT-RULES" }] } })
+const model = { id: "opus-lane", api: "claude-agent-cli", provider: "claude-agent" }
+const tools = [{ name: "read" }, { name: "bash" }, { name: "subagent", description: "d", parameters: { type: "object" } }]
+const sum = (evs) => { const last = evs.at(-1), msg = last.message ?? last.error
+  return { end: last.type, stop: msg.stopReason, text: msg.content.filter((c) => c.type === "text").map((c) => c.text),
+    calls: msg.content.filter((c) => c.type === "toolCall").map((c) => [c.name, c.id]), cacheRead: msg.usage.cacheRead, msg } }
+const user = { role: "user", content: "hi", timestamp: 1 }
+// pi 1.10's normalizeContext: the prompt and the tools ride in a leading system message
+const sys = { role: "system", content: "PI-PROMPT", toolsAdded: tools, timestamp: 0 }
+const t1 = sum(await provider[1].streamSimple(model, { messages: [sys, user] }, { sessionId: "s-1", reasoning: "high" }).result)
+const result = { role: "toolResult", toolCallId: t1.calls[0]?.[1], toolName: "subagent", content: [{ type: "text", text: "STARTED" }], isError: false }
+const t2 = sum(await provider[1].streamSimple(model, { messages: [sys, user, t1.msg, result] }, { sessionId: "s-1", reasoning: "high" }).result)
+await handlers.session_shutdown()
+delete t1.msg; delete t2.msg
+console.log(JSON.stringify({ name: provider[0], models: provider[1].models.map((x) => x.id), t1, t2, replay: m.replay([sys, user]) }))"""
+GUARDS = """const m = await import(new URL("file:///" + process.argv[1].replace(/\\\\/g, "/")).href)
+const handlers = {}; m.default({ on: (n, f) => { handlers[n] = f } })
+const out = []
+for (const [role, tokens, tool, input] of JSON.parse(process.argv[3])) {
+  process.env.PI_ROLE = role
+  const ctx = { cwd: process.argv[2], getContextUsage: () => ({ tokens }), sessionManager: { getSessionId: () => "s9" } }
+  if (!out.length) await handlers.session_start({}, ctx)
+  const r = await handlers.tool_call({ toolName: tool, input }, ctx)
+  out.push(r ? r.reason : "") }
+out.push(await globalThis.__piGuards("bash", { command: "git push" }, process.argv[2]))
+console.log(JSON.stringify(out))"""
+SHELLS = """const url = (f) => new URL("file:///" + f.replace(/\\\\/g, "/")).href
+const g = await import(url(process.argv[1] + "/guards.ts")), handlers = {}
+g.default({ on: (n, f) => { handlers[n] = f } })
+await handlers.session_start({}, { cwd: process.argv[2], getContextUsage: () => ({ tokens: 0 }),
+  sessionManager: { getSessionId: () => "s9" } })
+const s = await import(url(process.argv[1] + "/claude-sub.ts"))
+const out = []
+for (const [name, command] of JSON.parse(process.argv[3])) out.push(await s.guard({ tool_name: name, tool_input: { command } }, process.argv[2]))
+console.log(JSON.stringify(out))"""
+SPAWN = """const m = await import(new URL("file:///" + process.argv[1].replace(/\\\\/g, "/")).href)
+const sent = [], tools = {}, handlers = {}
+m.default({ registerTool: (t) => { tools[t.name] = t }, on: (n, f) => { handlers[n] = f }, sendMessage: (x, o) => sent.push([x, o]) })
+const ctx = { cwd: process.argv[2] }
+const a = await tools.subagent.execute("c1", { description: "d", prompt: "FIRST", subagent_type: "builder" }, null, null, ctx)
+const id = a.details.sessionId
+const b = await tools.subagent.execute("c2", { description: "d", prompt: "SECOND", subagent_type: "builder", session_id: id }, null, null, ctx)
+const c = await tools.subagent.execute("c3", { description: "d", prompt: "THIRD", subagent_type: "builder", session_id: "../../x" }, null, null, ctx)
+const d = await tools.subagent.execute("c4", { description: "d", prompt: "FOURTH", subagent_type: "builder", session_id: ".." }, null, null, ctx)
+for (let i = 0; i < 200 && sent.length < 2; i++) await new Promise((r) => setTimeout(r, 50))
+console.log(JSON.stringify({ id, a: a.content[0].text, b: b.content[0].text, c: c.content[0].text, d: d.content[0].text,
+  sent: sent.map(([x, o]) => [x.customType, x.content, o.triggerTurn, o.deliverAs]) }))"""
+STUB_PI = """import fs from "node:fs"
+fs.appendFileSync(process.env.STUB_LOG, JSON.stringify({ argv: process.argv.slice(2), role: process.env.PI_ROLE }) + "\\n")
+setTimeout(() => { const t = "ANSWER " + process.argv.at(-1)
+  console.log(JSON.stringify({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: t }] } })) }, 300)"""
+INBOX = """const m = await import(new URL("file:///" + process.argv[1].replace(/\\\\/g, "/")).href)
+const handlers = {}, sent = []
+m.default({ on: (n, f) => { handlers[n] = f }, sendUserMessage: (t, o) => sent.push([t, o ?? null]) })
+const fs = await import("node:fs"), dir = process.argv[2] + "/.work/pi-inbox"
+let idle = true
+await handlers.session_start({}, { cwd: process.argv[2], isIdle: () => idle, sessionManager: { getSessionId: () => "s7" } })
+const wait = () => new Promise((r) => setTimeout(r, 300))
+const out = []
+for (const [role, busy] of [["builder", false], ["coordinator", false], ["coordinator", true]]) {
+  globalThis.__piRole = role; idle = !busy
+  fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(dir + "/1.md", "WATCH " + role + busy)
+  await wait()
+  out.push([sent.splice(0), fs.existsSync(dir + "/1.md"), fs.existsSync(dir + "/.seat")]); fs.rmSync(dir + "/1.md", { force: true }) }
+await handlers.session_shutdown()
+console.log(JSON.stringify(out))"""
+ROLE = """const m = await import(new URL("file:///" + process.argv[1].replace(/\\\\/g, "/")).href)
+const handlers = {}, did = []
+m.default({ on: (n, f) => { handlers[n] = f }, appendEntry: (t, d) => did.push(["entry", d.role]),
+  setModel: async (x) => did.push(["model", x]), setThinkingLevel: (l) => did.push(["thinking", l]) })
+const ctx = { cwd: process.argv[2], modelRegistry: { find: (p, id) => p + "/" + id } }
+const out = []
+for (const text of JSON.parse(process.argv[3])) { await handlers.input({ text }, ctx); out.push([did.splice(0), globalThis.__piRole ?? ""]) }
+console.log(JSON.stringify(out))"""
+
+
+def roles_json(root, roles):
+    (root / "tools/work").mkdir(parents=True, exist_ok=True)
+    (root / "tools/work/roles.json").write_text(json.dumps({"roles": roles}), encoding="utf-8")
+
+
+def clean_env(**extra):
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("PI_", "CLAUDE_", "XDG_"))}
+    return {**env, **extra}
+
+
+def node_env(script, env, *args):
+    done = subprocess.run([NODE, "--input-type=module", "-e", script, *map(str, args)], capture_output=True, text=True,
+                          encoding="utf-8", timeout=90, env=env)
+    if done.returncode:
+        raise AssertionError(done.stderr + done.stdout)
+    return json.loads(done.stdout.strip().splitlines()[-1])
+
+
+@unittest.skipUnless(EXT.is_dir() and NODE, "pi not deployed here, or no node")
+@unittest.skipUnless(TS, TS_WHY)
+class Greens(unittest.TestCase):
+    """claude-sub.ts against a stub `claude` speaking stream-json; guards, subagent, inbox and role-model on stubs."""
+
+    def setUp(self):
+        self.t = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, self.t, True)
+
+    def test_claude_sub_drives_claude_code_and_hands_pi_its_own_tools(self):
+        t = self.t
+        (t / "ext").mkdir()
+        shutil.copyfile(EXT / "claude-sub.ts", t / "ext/claude-sub.ts")
+        ai = t / "node_modules/@earendil-works/pi-ai"
+        ai.mkdir(parents=True)
+        (ai / "package.json").write_text('{"name":"@earendil-works/pi-ai","type":"module","main":"index.js"}',
+                                         encoding="utf-8")
+        (ai / "index.js").write_text(PI_AI, encoding="utf-8")
+        (t / "stub.mjs").write_text(STUB_CLAUDE, encoding="utf-8")
+        (t / "cfg").mkdir()
+        log = t / "log.jsonl"
+        env = clean_env(PI_CLAUDE_BIN=json.dumps([NODE, str(t / "stub.mjs")]), STUB_LOG=str(log),
+                        CLAUDE_CONFIG_DIR=str(t / "cfg"), XDG_CONFIG_HOME=str(t / "cfg"))
+        got = node_env(SUB, env, t / "ext/claude-sub.ts", t)
+        lines = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()]
+        argv = lines[0]["argv"]
+        self.assertEqual(got["name"], "claude-agent")
+        self.assertIn("opus", got["models"])
+        self.assertEqual(got["t1"]["stop"], "toolUse")
+        self.assertEqual(got["t1"]["text"][0], "Hello")
+        self.assertTrue(got["t1"]["text"][1].startswith("⏺ Bash(rm x)"), got["t1"]["text"])
+        self.assertIn("error: denied by the hook", got["t1"]["text"][2])
+        self.assertEqual([c[0] for c in got["t1"]["calls"]], ["subagent"])
+        self.assertEqual((got["t2"]["stop"], got["t2"]["text"], got["t2"]["cacheRead"]), ("stop", ["Done"], 200))
+        for flag, value in (("--model", "opus"), ("--effort", "high"), ("--append-system-prompt", "ROLE-ADDENDUM"),
+                            ("--permission-prompt-tool", "stdio")):
+            self.assertEqual(argv[argv.index(flag) + 1], value, flag)
+        off = argv[argv.index("--disallowedTools") + 1].split(",")
+        for name in ("Task", "Agent", "AskUserQuestion", "RemoteTrigger", "PushNotification", "SendToProject",
+                     "Monitor", "Workflow", "CronCreate", "ExitPlanMode"):  # no guard covers them: off
+            self.assertIn(name, off)
+        for name in ("Bash", "PowerShell", "Read", "Edit", "Write"):  # guarded or read-only: on
+            self.assertNotIn(name, off)
+        self.assertNotIn("--system-prompt", argv)  # Claude Code keeps its own prompt and its cache breakpoints
+        self.assertIn("--session-id", argv)
+        self.assertIn("--mcp-config", argv)  # pi's tools, read from its system message (pi 1.10)
+        listed = next(x["list"] for x in lines if "list" in x)["mcp_response"]["result"]["tools"]
+        self.assertEqual([x["name"] for x in listed], ["subagent"])  # pi's own read and bash: Claude Code's
+        self.assertIn("hi", got["replay"])
+        self.assertNotIn("PI-PROMPT", got["replay"])  # pi's system message is no conversation turn
+        users = [x["got"] for x in lines if x.get("got", {}).get("type") == "user"]
+        self.assertEqual(len(users), 1)  # the second turn only answers the MCP call
+        first = json.dumps(users[0])
+        self.assertIn("PROJECT-RULES", first)
+        self.assertIn("<system-reminder>", first)
+        hook = next(x["hook"] for x in lines if "hook" in x)
+        self.assertEqual(hook["hookSpecificOutput"]["permissionDecision"], "deny")
+        self.assertIn("git-guard: no rm", hook["hookSpecificOutput"]["permissionDecisionReason"])
+        mcp = next(x["mcp"] for x in lines if "mcp" in x)["mcp_response"]
+        self.assertEqual((mcp["id"], mcp["result"]["content"][0]["text"], mcp["result"]["isError"]), (7, "STARTED", False))
+
+    def test_guards_run_the_opencode_plugins_and_retire_a_full_session(self):
+        t = self.t
+        plugins = t / ".opencode/plugins"
+        plugins.mkdir(parents=True)
+        (plugins / "git-guard.js").write_text(
+            "export default { setup: async (ctx) => ctx.tool.hook('execute.before', async (e) => {\n"
+            "  if (e.tool === 'bash' && /git push/.test(e.input.command)) throw new Error(`git: ${e.agent} may not push`)\n"
+            "  if (e.tool === 'subagent' && e.input.agent === 'nope') throw new Error(`gate: ${e.input.prompt}`) }) }\n",
+            encoding="utf-8")
+        roles_json(t, {"builder": {"budget": {"retire": 100000}}})
+        steps = [("builder", 5000, "bash", {"command": "git status"}), ("builder", 5000, "bash", {"command": "git push"}),
+                 ("builder", 5000, "subagent", {"subagent_type": "nope", "prompt": "P", "description": "d"}),
+                 ("builder", 150000, "read", {"path": "x"}), ("reviewer", 150000, "read", {"path": "x"})]
+        got = node_env(GUARDS, clean_env(), EXT / "guards.ts", t, json.dumps(steps))
+        self.assertEqual(got[0], "")
+        self.assertEqual(got[1], "git: builder may not push")
+        self.assertEqual(got[2], "gate: P")
+        self.assertTrue(got[3].startswith("ctx: RETIRE: builder session s9 is at 150k"), got[3])
+        self.assertEqual(got[4], "")  # no budget for that role
+        self.assertEqual(got[5], "git: reviewer may not push")  # claude-sub.ts's way in
+
+    @unittest.skipUnless(GUARD.is_file(), "no relpath-guard (a solo project)")
+    def test_claude_code_s_shells_meet_the_real_shell_guard(self):
+        t = self.t
+        plugins, work = t / ".opencode/plugins", t / "tools/work"
+        plugins.mkdir(parents=True)
+        work.mkdir(parents=True)
+        shutil.copyfile(GUARD, plugins / "relpath-guard.js")
+        for f in ("alive.mjs", "relpath.mjs"):
+            shutil.copyfile(GUARD_TOOLS / f, work / f)
+        (t / "ext").mkdir()
+        for f in ("claude-sub.ts", "guards.ts"):
+            shutil.copyfile(EXT / f, t / "ext" / f)
+        ai = t / "node_modules/@earendil-works/pi-ai"
+        ai.mkdir(parents=True)
+        (ai / "package.json").write_text('{"name":"@earendil-works/pi-ai","type":"module","main":"index.js"}',
+                                         encoding="utf-8")
+        (ai / "index.js").write_text(PI_AI, encoding="utf-8")
+        cmd = "[IO.File]::WriteAllText('x.txt','a')"
+        got = node_env(SHELLS, clean_env(PI_ROLE="helper"), t / "ext", t,
+                       json.dumps([["Bash", cmd], ["PowerShell", cmd], ["Read", cmd]]))
+        self.assertIn("relpath", got[0].lower())
+        self.assertEqual(got[1], got[0])  # PowerShell reaches the plugins as `shell`, refused like Bash
+        self.assertEqual(got[2], "")
+
+    def test_subagent_returns_at_once_and_posts_each_answer_back(self):
+        t = self.t
+        roles_json(t, {"builder": {"model": "claude-agent/opus-lane#high"}})
+        (t / ".pi/prompts").mkdir(parents=True)
+        (t / ".pi/prompts/builder.md").write_text("brief\n", encoding="utf-8")
+        (t / "stub.mjs").write_text(STUB_PI, encoding="utf-8")
+        log = t / "log.jsonl"
+        env = clean_env(PI_SUBAGENT_BIN=json.dumps([NODE, str(t / "stub.mjs")]), STUB_LOG=str(log))
+        box = t / "node_modules/typebox"  # pi's own copy is not on this node's path
+        box.mkdir(parents=True)
+        (box / "package.json").write_text('{"name":"typebox","type":"module","main":"index.js"}', encoding="utf-8")
+        (box / "index.js").write_text("const id = (o = {}) => o\nexport const Type = { Object: (p) => ({ type: "
+                                      "'object', properties: p }), String: id, Optional: id }\n", encoding="utf-8")
+        shutil.copyfile(EXT / "subagent.ts", t / "subagent.ts")
+        got = node_env(SPAWN, env, t / "subagent.ts", t)
+        self.assertIn(f"session_id {got['id']}", got["a"])
+        self.assertIn("claude-agent/opus-lane:high", got["a"])
+        self.assertTrue(got["b"].startswith("Queued"), got["b"])
+        self.assertTrue(got["c"].startswith("No session_id ../../x"), got["c"])  # a path never reaches record()
+        self.assertFalse((t / "x.json").exists())
+        self.assertTrue(got["d"].startswith("No session_id .."), got["d"])  # pi itself refuses an id it would get
+        runs = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual([r["argv"][-1] for r in runs], ["/builder FIRST", "/builder SECOND"])
+        self.assertEqual({r["role"] for r in runs}, {"builder"})
+        for r in runs:
+            self.assertEqual(r["argv"][r["argv"].index("--session-id") + 1], got["id"])
+            self.assertEqual(r["argv"][r["argv"].index("--model") + 1], "claude-agent/opus-lane:high")
+            self.assertIn("--approve", r["argv"])  # the parent runs this project's extensions: so does its child
+        self.assertEqual([s[0] for s in got["sent"]], ["subagent-result"] * 2)
+        self.assertIn("ANSWER /builder FIRST", got["sent"][0][1])
+        self.assertEqual(got["sent"][0][2:], [True, "followUp"])
+        rec = json.loads((t / ".work/pi-children" / f"{got['id']}.json").read_text(encoding="utf-8"))  # the watchdog's
+        self.assertEqual({k: rec[k] for k in ("id", "role", "title", "busy", "outcome")},
+                         {"id": got["id"], "role": "builder", "title": "d", "busy": False, "outcome": "succeeded"})
+
+    def test_inbox_sends_the_watchdog_s_files_into_a_coordinator_chat(self):
+        got = node_env(INBOX, clean_env(PI_INBOX_MS="50"), EXT / "inbox.ts", self.t)
+        self.assertEqual(got[0], [[], True, False])  # not the coordinator: untouched, no heartbeat
+        self.assertEqual(got[1], [[["WATCH coordinatorfalse", None]], False, True])
+        self.assertEqual(got[2], [[["WATCH coordinatortrue", {"deliverAs": "followUp"}]], False, True])
+
+    def test_a_typed_role_template_switches_to_its_model(self):
+        t = self.t
+        roles_json(t, {"coordinator": {"model": "claude-agent/opus#xhigh"}, "lane": {"model": "{{" + "M_LANE}}"}})  # split: a deploy fills a whole one
+        (t / ".opencode/commands").mkdir(parents=True)
+        (t / ".opencode/commands/review.md").write_text("---\nagent: coordinator\n---\nx\n", encoding="utf-8")
+        got = node_env(ROLE, clean_env(), EXT / "role-model.ts", t,
+                       json.dumps(["/coordinator go", "/review", "/lane", "/nothing", "plain text"]))
+        want_c = [["entry", "coordinator"], ["model", "claude-agent/opus"], ["thinking", "xhigh"]]
+        self.assertEqual(got[0], [want_c, "coordinator"])
+        self.assertEqual(got[1], [want_c, "coordinator"])
+        self.assertEqual(got[2], [[["entry", "lane"]], "lane"])  # an unfilled model: the role only
+        self.assertEqual(got[3], [[], "lane"])
+        self.assertEqual(got[4], [[], "lane"])
+
+
+if __name__ == "__main__":
+    unittest.main()

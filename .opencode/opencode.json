@@ -1,0 +1,17 @@
+{
+  "instructions": [
+    ".opencode/owner-profile.md"
+  ],
+  "agent": {
+    "general": {
+      "permission": {
+        "skill": {
+          "*": "deny"
+        }
+      }
+    }
+  },
+  "experimental": {
+    "subagent_depth": 2
+  }
+}

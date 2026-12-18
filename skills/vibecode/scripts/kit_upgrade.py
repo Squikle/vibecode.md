@@ -36,14 +36,15 @@ import kit_fixes
 SKILL = pathlib.Path(__file__).resolve().parent.parent
 BASE = SKILL / "templates"
 RECORD = "tools/work/kit.json"
-GROUPS = ("always", "team", "solo", "reviewers", "e2e", "remote", "claude")  # deploy order: the first group's file wins
+GROUPS = ("always", "team", "solo", "reviewers", "e2e", "remote", "claude", "pi")  # deploy order: the first group's file wins
 READERS = ("vault_parse.py", "vault_text.py")  # the docs' readers kmap and cause.py share: kept with the vault off
 LINES = (".gitignore", ".gitattributes")  # the kit's lines are appended, the file is never replaced
 CODE = (".opencode/", "tools/")  # what --take-kit replaces on an install with no record; the other owned files are docs
 CARD = ".opencode/skills/this-project/SKILL.md"  # a lite card grown by a full deploy sets the `card` flag
 BLOCK = re.compile(r"<!-- if:(!?\w+) -->\r?\n?((?:(?!<!-- if:).)*?)<!-- endif -->\r?\n?", re.S)  # innermost first
 WORDS = ("ADDED", "UPDATED", "REMOVED", "EDITED", "DIFFERS")
-GENERATED = (".opencode/agents/", "tools/work/helper.md", ".claude/agents/", ".claude/commands/")  # roles.py gen writes them whole from the registry: never EDITED
+GENERATED = (".opencode/agents/", "tools/work/helper.md", ".claude/agents/", ".claude/commands/", ".pi/prompts/",
+             ".pi/settings.json")  # roles.py gen writes them whole from the registry: never EDITED
 HEAD = (b"model:", b"agent:", b"subtask:")  # a command's head lines roles.py gen sets from the registry
 
 
@@ -116,6 +117,7 @@ def flags_of(a: dict, card: bool) -> dict:
         "e2e": tests in ("e2e", "perf") or bool(a.get("REMOTE")),  # a second machine keeps the if:e2e lines that print the lock command
         "perf": tests == "perf",
         "remote": bool(a.get("REMOTE")),
+        "pi": a.get("ENV") == "pi",  # deploy.py --env pi: .pi/ beside .opencode/ (scripts/env_pi.py)
         "cap": a.get("USAGE") == "cap",
         "local": a.get("USAGE") == "local",
         "vault": a.get("VAULT", True) is not False,

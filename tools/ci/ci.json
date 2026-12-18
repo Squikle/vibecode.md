@@ -1,0 +1,23 @@
+{
+ "_doc": "The gate's parts (tools/ci/README.md). The set-up's GATE_TYPES and GATE_UNIT fill types and unit; the first batch fills an empty cmd; a part with no cmd is an ERROR. An empty base: local main, else origin/main.",
+ "base": "",
+ "lock_minutes": 50,
+ "wait_minutes": 180,
+ "cpu_slots": 3,
+ "cpu_max": 90,
+ "software_slots": 1,
+ "gate_slots": 2,
+ "gate_wait_minutes": 300,
+ "precheck": "",
+ "precheck_minutes": 2,
+ "setup": "",
+ "docs_only": ["docs/*", "*.md"],
+ "nightly": {"hours": [1, 7], "idle_minutes": 30, "idle_cpu": 40},
+ "parts": [
+  {"name": "types", "cmd": "", "paths": ["*"], "light": true, "timeout": 10},
+  {"name": "unit", "cmd": "python3 -I -X utf8 -m unittest discover -s skills/vibecode/scripts/tests", "paths": ["*"], "junit": "", "stop_flag": "", "timeout": 20} ],
+ "busy": {"processes": []},
+ "docker": {"compose": "docker-compose.ci.yml", "service": "ci"},
+ "remote": null,
+ "ship": {"deploy": "", "health": ""}
+}
