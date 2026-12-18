@@ -11,7 +11,11 @@
 //   pi's turn with `toolUse` so pi runs it, its result answering the pending MCP call on the next turn;
 // - its per-model thinking and effort: pi's `medium` (and `off`) leave Claude Code's default; other levels set
 //   `--effort`.
-// Each Claude Code tool call passes guards.ts's checks through a PreToolUse hook callback. One live `claude` per pi
+// Each Claude Code tool call passes guards.ts's checks through a PreToolUse hook callback; a Read, Grep or Glob below a
+// folder with its own AGENTS.md gets it back through a PostToolUse one (nested-rules.ts's `__piNestedRules`). pi's
+// skills list goes into the first user message beside the AGENTS.md files. A message's usage is its turn's sum (each
+// API call's), `totalTokens` and `usage.last` its last call's (pi's compaction count; OpenCode's step tokens).
+// One live `claude` per pi
 // session; its Claude session id comes from pi's, so a restart resumes it (`--resume`). pi's history no longer
 // extending the last turn (a compaction, /tree) starts a fresh Claude session with pi's history replayed as text.
 // `PI_CLAUDE_BIN` (a path, or a JSON argv) replaces `claude` (the tests' stub).
@@ -102,6 +106,12 @@ export function prompts(opts: any, systemPrompt = "") {
   let append = String(opts?.appendSystemPrompt ?? "")
   const files: any[] = opts?.contextFiles ?? []
   const parts = files.map((f) => `Contents of ${f.path}:\n\n${f.content}`)
+  const skills = (opts?.skills ?? []).filter((s: any) => s?.name && !s.disableModelInvocation)
+  if (skills.length) parts.push(["The following skills provide specialized instructions for specific tasks. Use the " +
+    "Read tool to load a skill's file when the task matches its description; resolve relative paths against the " +
+    "skill's directory.", "<available_skills>", ...skills.map((s: any) => `  <skill>\n    <name>${s.name}</name>\n` +
+      `    <description>${s.description ?? ""}</description>\n    <location>${s.filePath}</location>\n  </skill>`),
+    "</available_skills>"].join("\n"))
   if (!opts) {  // no before_agent_start yet: pi's own rendering of the same files
     const i = systemPrompt.indexOf("Project-specific instructions and guidelines:")
     if (i >= 0) parts.push(systemPrompt.slice(i))
@@ -146,6 +156,15 @@ export async function guard(input: any, cwd: string) {
   } catch (e: any) { return `guard: ${e?.message ?? e}` }
 }
 
+// A PostToolUse hook's input after Claude Code's Read, Grep or Glob: the nested AGENTS.md files it brings, as
+// nested-rules.ts appends them to pi's own read; "" when none or that extension is not loaded.
+export function rules(input: any, cwd: string) {
+  const find = (globalThis as any).__piNestedRules
+  const i = input?.tool_input ?? {}
+  if (typeof find !== "function") return ""
+  try { return String(find(String(i.file_path ?? i.path ?? "."), cwd) || "") } catch { return "" }
+}
+
 async function control(seat: any, o: any) {
   const r = o.request ?? {}
   const reply = (response: any) =>
@@ -166,6 +185,8 @@ async function control(seat: any, o: any) {
     return rpc({ error: { code: -32601, message: `pi: no ${m.method}` } })
   }
   if (r.subtype === "can_use_tool") return reply({ behavior: "allow", updatedInput: r.input ?? {} })
+  if (r.subtype === "hook_callback" && r.callback_id === "pi_rules")
+    return reply((t => t ? { hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: t } } : {})(rules(r.input, seat.cwd)))
   if (r.subtype === "hook_callback") {
     const why = await guard(r.input, seat.cwd)
     return reply(why ? { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny",
@@ -216,7 +237,8 @@ function open(sid: string, n: number, key: string, o: any) {
   child.on("error", (e: any) => { seat.err += String(e?.message ?? e) })
   child.on("close", () => { seat.dead = true; seat.sink?.({ type: "exit" }) })
   write(seat, { type: "control_request", request_id: `init_${uuid}`, request: { subtype: "initialize",
-    hooks: { PreToolUse: [{ matcher: null, hookCallbackIds: ["pi_guard"] }] } } })
+    hooks: { PreToolUse: [{ matcher: null, hookCallbackIds: ["pi_guard"] }],
+      PostToolUse: [{ matcher: "Read|Grep|Glob", hookCallbackIds: ["pi_rules"] }] } } })
   return seat
 }
 
@@ -278,6 +300,7 @@ function streamSimple(model: any, context: any, options: any) {
     stream.push({ type: "start", partial: output })
     const blocks = new Map<number, any>()
     const calls: any[] = []
+    const last = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }  // this turn's newest API call
     let callTimer: any = null
     await new Promise<void>((resolve) => {
       const finish = (reason: string, error = "") => {
@@ -292,7 +315,8 @@ function streamSimple(model: any, context: any, options: any) {
           stream.push({ type: "toolcall_end", contentIndex: i, toolCall: c, partial: output })
         }
         const u = output.usage
-        u.totalTokens = u.input + u.output + u.cacheRead + u.cacheWrite
+        u.last = last
+        u.totalTokens = last.input + last.output + last.cacheRead + last.cacheWrite
         try { calculateCost(model, u) } catch {}
         seat.seen = msgs.length + 1
         seat.lastTs = output.timestamp
@@ -324,6 +348,8 @@ function streamSimple(model: any, context: any, options: any) {
           return
         }
         if (m.type === "result") {
+          const cw = Object.values<any>(m.modelUsage ?? {}).map((x) => Number(x?.contextWindow) || 0).find(Boolean)
+          if (cw && !process.env.PI_CLAUDE_CONTEXT) model.contextWindow = cw  // the window Claude Code reports
           if (seat.calls.size) return
           return m.is_error || m.subtype !== "success"
             ? finish("error", `claude: ${m.subtype}: ${String(m.result ?? (m.errors ?? []).join("; ")).slice(0, 500)}`)
@@ -338,12 +364,16 @@ function streamSimple(model: any, context: any, options: any) {
         const e = m.event ?? {}
         if (e.type === "message_start") {
           const u = e.message?.usage ?? {}
-          output.usage.input = u.input_tokens ?? 0
-          output.usage.cacheRead = u.cache_read_input_tokens ?? 0
-          output.usage.cacheWrite = u.cache_creation_input_tokens ?? 0
+          Object.assign(last, { input: u.input_tokens ?? 0, output: u.output_tokens ?? 0,
+            cacheRead: u.cache_read_input_tokens ?? 0, cacheWrite: u.cache_creation_input_tokens ?? 0 })
+          output.usage.input += last.input
+          output.usage.cacheRead += last.cacheRead
+          output.usage.cacheWrite += last.cacheWrite
+          output.usage.output += last.output
           blocks.clear()
         } else if (e.type === "message_delta") {
-          output.usage.output = e.usage?.output_tokens ?? output.usage.output
+          const n = e.usage?.output_tokens  // the call's output so far: replaces its count in the sum
+          if (n != null) { output.usage.output += n - last.output; last.output = n }
           if (e.delta?.stop_reason === "max_tokens") output.stopReason = "length"
         } else if (e.type === "content_block_start") {
           const cb = e.content_block ?? {}

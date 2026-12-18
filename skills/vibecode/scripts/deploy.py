@@ -8,7 +8,8 @@ Usage: python3 -I -X utf8 deploy.py <target> <answers.json> [--no-vault] [--env 
 
 - Copies templates/<group>/** into <target> for each group whose flag is on:
   always, team (team or fleet), solo, reviewers (all or risky), e2e (e2e or perf), remote.
-- A <target> in no repository gets `git init -b main` (nothing committed); one inside a repository is kept.
+- A <target> in no repository gets `git init -b main` and its first commit (first_commit); one inside a repository is
+  kept, uncommitted.
 - The docs vault (tools/vault/) is on: in a repository whose top is <target> it installs its git hooks
   (tools/vault/hook.py install); else it prints the command for after `git init -b main`. `--no-vault` or `"VAULT": false`
   in the answers leaves tools/vault/ out (the gate and integrate skip it) but its two doc readers, `vault_parse.py` and
@@ -315,6 +316,17 @@ created, skipped, written = [], [], {}
 NOTE = pathlib.Path(".work", "first-run.md")  # the first-run tour's note (tools/work/tour.py): a fresh deploy only
 worked = (target / "docs/BACKLOG.md").is_file() or (target / ".work/coordinator-log.md").is_file()
 rendered = kit_upgrade.render(a, bool(card))
+# A registry or a coordinator core with a `{{KEY}}` left runs no builder (Misha's pi try 2026-12-18: a hand-made
+# answers file left `{{M_EXEC}}` and `{{EXECUTORS}}`, the watch fired `idle-builder-cap`): refused before any write,
+# on pi (this batch's seat; OpenCode and Claude Code keep the UNFILLED warning below, their fixtures deploy partial answers).
+MUST_FILL = ("tools/work/roles.json", "docs/workflow/coordinator-core.md")
+unfilled = {p: sorted(set(re.findall(r"\{\{([A-Z_0-9]+)\}\}", rendered[p]))) for p in MUST_FILL
+            if env == "pi" and p in rendered and not (target / p).exists()}
+if unfilled := {p: k for p, k in unfilled.items() if k}:
+    print("UNFILLED, nothing deployed: " + "; ".join(f"{p} needs {', '.join(k)}" for p, k in unfilled.items())
+          + ". Write each key into the answers (SKILL.md sections 4 to 6: `SETUP`, the `M_*` models), then run it again.",
+          file=sys.stderr)
+    sys.exit(2)
 for path, text in rendered.items():  # the vault off: only its two doc readers, the gate skips it
     rel = pathlib.Path(path)
     if rel.name in kit_upgrade.LINES:
@@ -408,7 +420,24 @@ def git_init() -> str:
                                                   capture_output=True, text=True)
     if r.returncode:
         return f"`git init -b main` failed ({(r.stderr or r.stdout).strip()[-200:]}): run it by hand"
-    return "`git init -b main` done; nothing committed yet"
+    return "`git init -b main` done"
+
+
+FIRST_COMMIT = "Set up the vibecode workflow."
+
+
+def first_commit() -> str:
+    """Everything into the first commit of the repository git_init made (Misha's pi try 2026-12-18: none was made,
+    `roles.py may builder` failed on `bad revision 'HEAD'`): the tools want a HEAD; a kept repository is the owner's."""
+    if subprocess.run(["git", "-C", str(target), "rev-parse", "-q", "--verify", "HEAD"], capture_output=True).returncode == 0:
+        return "kept: the repository has commits"
+    for c in (["add", "-A"], ["commit", "-q", "-m", FIRST_COMMIT]):
+        r = subprocess.run(["git", "-C", str(target), *c], capture_output=True, text=True)
+        if r.returncode:
+            return (f"`git {' '.join(c[:2])}` failed ({(r.stderr or r.stdout).strip()[-200:]}): commit everything by hand"
+                    f" with the message `{FIRST_COMMIT}`")
+    sha = subprocess.run(["git", "-C", str(target), "rev-parse", "--short", "HEAD"], capture_output=True, text=True)
+    return f"committed {sha.stdout.strip()} `{FIRST_COMMIT}`"
 
 
 def vault_hook() -> str:
@@ -489,9 +518,14 @@ kit_upgrade.write_record(target, kit_upgrade.record_of(  # as on disk: `roles.py
     a, {p: (target / p).read_text(encoding="utf-8") for p in written}, old.get("files")))
 print(kit_upgrade.sync_profile(target) or "owner profile: no tools/work/owner_profile.py", kit_upgrade.machine(target),
       sep="\n")
-print("git: " + git_init())
+made_repo = (git_said := git_init()).startswith("`git init -b main` done")
+print("git: " + git_said)
+if env == "pi" and (said := env_pi.exclude_setup(target)):
+    print("pi setup: " + said)
+if made_repo:
+    print("first commit: " + first_commit())
 print("vault hook: " + vault_hook() + ("; how it works: tools/vault/README.md" if vault else ""))
-print(("start Claude Code here: " if env == "claude" else "start OpenCode here: ") + start_note())
+print({"claude": "start Claude Code here: ", "pi": "start pi here: "}.get(env, "start OpenCode here: ") + start_note())
 if note := jobs_note():
     print(note)
 prompts = (target / "docs/PROMPTS.md")
@@ -501,7 +535,11 @@ if prompts.exists():
     print("\n" + (t[i:j] if i >= 0 else t[:3000]))
 # Last, so the setup session ends on it: a live run's setup offered "Build it directly now" and the work never
 # reached the product lead (kit-trial-final split-1-b, 2026-12-16; SKILL.md section 7).
-hop = "/coordinator" if (target / "docs/workflow/lane-brief.md").is_file() else "/product"
+hop = "/coordinator" if (target / "docs/workflow/lane-brief.md").is_file() or env == "pi" else "/product"  # cli.hop
 how = f" with `claude --agent {hop[1:]}`" if claude_on else ""  # the role's agent keeps its body over compactions
-print(f"\nHAND-OFF (end your answer with it, then stop: this setup session builds nothing and offers no build): "
-      f"Open a new session in `{target}`{how} and type `{hop}`.")
+if env == "pi" and env_pi.setup_on(target):  # the `vibecode` CLI's pi setup chat hands itself off (pi-setup/index.ts)
+    print(f"\nHAND-OFF (end your answer with it, then stop: this setup session builds nothing and offers no build): "
+          f"Setup done: this chat goes on as `{hop}` by itself once this turn ends.")
+else:
+    print(f"\nHAND-OFF (end your answer with it, then stop: this setup session builds nothing and offers no build): "
+          f"Open a new session in `{target}`{how} and type `{hop}`.")

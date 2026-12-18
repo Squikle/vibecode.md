@@ -165,8 +165,11 @@ class Lines(Base):
                   "press Tab to the `coordinator` agent, pick the model (/models)"),
                  ("opencode", "/vibecode", "", "", ["opencode", str(f)],
                   "OpenCode: idle; pick the model (/models), then type: /vibecode"),
-                 ("pi", "/coordinator", "Then read it.", "", ["pi"],
-                  "pi: idle; pick the model (/model), then type: /coordinator Then read it."))
+                 ("pi", "/coordinator", "Then read it.", "", ["pi", "--approve"],
+                  "pi: idle; pick the model (/model), then type: /coordinator Then read it."),
+                 # pi's setup chat: its extension puts `/vibecode` in the editor on the setup model; Enter starts it
+                 ("pi", "/vibecode", "", "", ["pi", "--approve", "--provider", "claude-agent", "--model", "sonnet"],
+                  "pi: the setup chat on sonnet; press Enter (or type your idea)"))
         for env, command, prompt, sid, argv, line in cases:
             with self.subTest(env=env, command=command):
                 got, said = cli.launch_cmd(env, f, command, prompt, sid)
@@ -183,13 +186,14 @@ class Lines(Base):
                     with self.subTest(env=env, command=command, prompt=bool(prompt)):
                         argv, said = cli.launch_cmd(env, f, command, prompt, "sid")
                         self.assertEqual(typed(argv, f), [])
-                        self.assertIn(f"then type: {command}", said)
+                        self.assertIn("press Enter" if (env, command) == ("pi", "/vibecode") else f"then type: {command}",
+                                      said)
             with self.subTest(env=env, resume=True):
                 self.assertEqual(typed(cli.resume_cmd(env, f, "sid")[0], f), [])
 
     def test_resume_cmd(self):
         f = self.folder
-        for env, argv in (("claude", ["claude", "--resume", "sid"]), ("pi", ["pi", "-c"]),
+        for env, argv in (("claude", ["claude", "--resume", "sid"]), ("pi", ["pi", "--approve", "-c"]),
                           ("opencode", ["opencode", str(f), "--continue"])):
             with self.subTest(env=env):
                 self.assertEqual(cli.resume_cmd(env, f, "sid")[0], argv)
@@ -198,6 +202,8 @@ class Lines(Base):
         self.assertEqual(cli.hop(self.folder), "/product")
         write(self.folder, "docs/workflow/lane-brief.md")
         self.assertEqual(cli.hop(self.folder), "/coordinator")
+        (self.folder / "docs/workflow/lane-brief.md").unlink()
+        self.assertEqual(cli.hop(self.folder, "pi"), "/coordinator")  # solo too: Misha 2026-12-18
 
 
 class Start(Base):

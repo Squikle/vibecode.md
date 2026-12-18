@@ -32,7 +32,10 @@ def deploy(then=None, env=None, own=None, **models):
     tmp = Path(tempfile.mkdtemp())
     try:
         answers = {"PROJECT": "demo", "SCALE": "solo", "REVIEWERS": "none", "TESTS": "unit", "VAULT": False,
-                   "M_REVIEW": "top/model", "M_INTEG": "mid/model", "M_HELPER": "small/model", **models}
+                   "M_REVIEW": "top/model", "M_INTEG": "mid/model", "M_HELPER": "small/model", "M_COORD": "top/model",
+                   "M_EXEC": "mid/model", "M_EXEC_HARD": "top/model", "M_BUILDER": "mid/model", "EXECUTORS": 1,
+                   **models}
+        answers = {k: v for k, v in answers.items() if v is not None}  # a key passed as None: left out
         (tmp / "a.json").write_text(json.dumps(answers), encoding="utf-8")
         for rel, text in (own or {}).items():
             (tmp / "p" / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -54,6 +57,30 @@ class HandOffLast(unittest.TestCase):
                 last = out.rstrip().splitlines()[-1]
                 self.assertTrue(last.startswith("HAND-OFF (") and "builds nothing" in last, last)
                 self.assertTrue(last.endswith(f"and type `{hop}`."), last)
+
+    def test_pi_hands_off_to_the_coordinator_solo_too(self):
+        """Misha 2026-12-18: the setup chat "becomes my chat with coordinator"; in the `vibecode` CLI's setup chat
+        (its files there, kit_install.pi_setup) the same chat goes on by itself."""
+        setup = {".pi/prompts/vibecode.md": "x", ".pi/extensions/vibecode-setup/index.ts": "x"}
+        for scale, own, want in (("solo", None, "and type `/coordinator`."),
+                                 ("solo", setup, "Setup done: this chat goes on as `/coordinator` by itself once this turn ends."),
+                                 ("team", setup, "Setup done: this chat goes on as `/coordinator` by itself once this turn ends.")):
+            with self.subTest(scale=scale, setup=bool(own)):
+                rc, out = deploy(env="pi", SCALE=scale, own=own)
+                self.assertEqual(rc, 0, out)
+                self.assertTrue(out.rstrip().splitlines()[-1].endswith(want), out[-400:])
+
+
+class PiFilled(unittest.TestCase):
+    """Misha's pi try 2026-12-18: a hand-made answers file left `{{M_EXEC}}` in the registry and no builder ran."""
+
+    def test_pi_refuses_a_registry_left_unfilled_and_writes_nothing(self):
+        rc, out = deploy(env="pi", M_EXEC=None, M_BUILDER=None)
+        self.assertEqual(rc, 2, out)
+        self.assertIn("UNFILLED, nothing deployed: tools/work/roles.json needs M_BUILDER, M_EXEC", out)
+        rc, out = deploy(M_EXEC=None, M_BUILDER=None)
+        self.assertEqual(rc, 0, out)
+        self.assertRegex(out, r"UNFILLED placeholders: [A-Z_, ]*M_BUILDER, M_EXEC")
 
 
 RULES_FOR = """const m = await import(new URL("file:///" + process.argv[1].replace(/\\\\/g, "/")).href)
@@ -367,14 +394,22 @@ class MainBranch(unittest.TestCase):
         try:
             (tmp / "a.json").write_text(json.dumps({"PROJECT": "demo", "SCALE": "solo", "VAULT": False}), "utf-8")
             (tmp / "p").mkdir()
-            rc, out = run(DEPLOY, tmp / "p", tmp / "a.json")
+            env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
+                   "GIT_COMMITTER_EMAIL": "t@t"}  # a machine with no git identity
+            rc, out = run(DEPLOY, tmp / "p", tmp / "a.json", env=env)
             self.assertEqual(rc, 0, out)
             self.assertIn("git: `git init -b main` done", out)
             self.assertTrue((tmp / "p/.git").is_dir(), out)
             self.assertEqual((tmp / "p/.git/HEAD").read_text(encoding="utf-8").strip(), "ref: refs/heads/main")
-            rc, out = run(DEPLOY, tmp / "p/sub", tmp / "a.json")
+            # Misha's pi try 2026-12-18: no first commit, `roles.py may builder` failed on `bad revision 'HEAD'`
+            self.assertRegex(out, r"first commit: committed [0-9a-f]+ `Set up the vibecode workflow.`")
+            git = lambda *a: subprocess.run(["git", "-C", str(tmp / "p"), *a], capture_output=True, text=True).stdout
+            self.assertEqual(git("log", "--format=%s"), "Set up the vibecode workflow.\n")
+            self.assertEqual(git("status", "--short"), "")
+            rc, out = run(DEPLOY, tmp / "p/sub", tmp / "a.json", env=env)
             self.assertEqual(rc, 0, out)
             self.assertIn("git: kept: the folder is in the repository", out)
+            self.assertNotIn("first commit:", out)  # the owner's repository: theirs to commit
             self.assertFalse((tmp / "p/sub/.git").exists(), out)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)

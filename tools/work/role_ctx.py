@@ -176,7 +176,7 @@ def contexts(db_path, ids, reg_path):
     `role_data.role_of`; {} when the database (opened read-only) or the registry can't say."""
     try:
         reg = json.loads(reg_path.read_text(encoding="utf-8"))
-        con = sqlite3.connect(db_path.as_uri() + "?mode=ro", uri=True, timeout=2)
+        con = role_data.connect(db_path, timeout=2)
         try:
             rows = con.execute(f"select id, agent, title, parent_id from session_v2 where id in "
                                f"({','.join('?' * len(ids))})", ids).fetchall()
@@ -184,7 +184,7 @@ def contexts(db_path, ids, reg_path):
             return {i: (last_context(con, i), ceiling(reg, r), retire_of(reg, r), r) for i, r in roles.items()}
         finally:
             con.close()
-    except (OSError, ValueError, sqlite3.Error):
+    except (OSError, ValueError, sqlite3.Error, SystemExit):  # SystemExit: no database (role_data.connect)
         return {}
 
 

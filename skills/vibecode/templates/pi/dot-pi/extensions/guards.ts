@@ -6,9 +6,12 @@
 // ctx-guard reads OpenCode's database, which holds no pi session; its pi form is here: past the role's
 // `budget.retire` (tools/work/roles.json) by pi's own context count, every call is refused with a `ctx: RETIRE:` line.
 // The role: `$PI_ROLE` (subagent.ts sets it on a child), else role-model.ts's (the `/<role>` typed in the session).
+// Its agent file's `permissions:` list (`.opencode/agents/<role>.md`) holds too: the last rule whose action and
+// resource match the call decides, as in OpenCode; `deny` refuses it, `ask` too (no one is asked in pi); no rule: on.
+// A shell command is checked whole and by each of its `&&`, `||`, `;`, `|` parts.
 // A plugin that fails to load is said once on stderr and skipped (the session keeps working).
-import { existsSync, readFileSync } from "node:fs"
-import { join } from "node:path"
+import { existsSync, readFileSync, statSync } from "node:fs"
+import { isAbsolute, join, relative, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 
 const PLUGINS = ["spawn-gate", "git-guard", "relpath-guard"]
@@ -22,6 +25,72 @@ export function opencodeEvent(tool: string, input: any, sid: string) {
   if (tool === "subagent") ev.input = { agent: input?.subagent_type, prompt: input?.prompt,
     description: input?.description, ...(input?.session_id ? { sessionID: input.session_id } : {}) }
   return ev
+}
+
+// pi's and Claude Code's tool names as the `action` of a permission rule; the rest keep their own name.
+const ACTION: Record<string, string> = { write: "edit", multiedit: "edit", ls: "list", find: "glob", bash: "shell" }
+const rulesSeen = new Map<string, [number, [string, string, string][]]>()
+
+// The `permissions:` rules of `who`'s agent file: [[action, resource, effect]], in the file's order.
+export function permissions(cwd: string, who: string): [string, string, string][] {
+  const file = join(cwd, ".opencode", "agents", `${who}.md`)
+  try {
+    const at = statSync(file).mtimeMs
+    const had = rulesSeen.get(file)
+    if (had && had[0] === at) return had[1]
+    const head = readFileSync(file, "utf8").split(/^---\s*$/m)[1] ?? ""
+    const q = String.raw`"((?:[^"\\]|\\.)*)"`
+    const re = new RegExp(String.raw`^\s*-\s*\{action:\s*${q},\s*resource:\s*${q},\s*effect:\s*(\w+)\s*\}`, "gm")
+    const out = [...head.matchAll(re)].map((m) => [JSON.parse(`"${m[1]}"`), JSON.parse(`"${m[2]}"`), m[3]] as [string, string, string])
+    rulesSeen.set(file, [at, out])
+    return out
+  } catch { return [] }
+}
+
+const wild = (pat: string) => new RegExp("^" + pat.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, "[\\s\\S]*")
+  .replace(/\?/g, "[\\s\\S]") + "$")
+
+// The call's action and the resources its rules match: a path relative to the session's folder (`/` separators), a
+// shell command whole and by its parts, a subagent's type.
+export function asked(tool: string, input: any, cwd: string): [string, string[]] {
+  const action = ACTION[tool] ?? tool
+  if (action === "shell") {
+    const cmd = String(input?.command ?? "").trim()
+    const parts: string[] = []
+    let cur = "", quote = ""
+    for (let i = 0; i < cmd.length; i++) {  // split outside quotes only: `grep 'a|b'` is one command
+      const c = cmd[i]
+      if (quote) { if (c === quote) quote = ""; cur += c; continue }
+      if (c === "'" || c === '"') { quote = c; cur += c; continue }
+      if (c === ";" || c === "|" || c === "&" && cmd[i + 1] === "&") {
+        parts.push(cur); cur = ""
+        if (cmd[i + 1] === c) i++
+        continue
+      }
+      cur += c
+    }
+    parts.push(cur)
+    return [action, [cmd, ...parts.map((s) => s.trim()).filter((s) => s && s !== cmd)]]
+  }
+  if (tool === "subagent") return [action, [String(input?.subagent_type ?? "")]]
+  const p = input?.file_path ?? input?.filePath ?? input?.path
+  if (p === undefined) return [action, ["*"]]
+  const abs = resolve(cwd, String(p)), rel = relative(cwd, abs)
+  return [action, [(rel && !rel.startsWith("..") && !isAbsolute(rel) ? rel : abs).replace(/\\/g, "/")]]
+}
+
+// `who`'s agent file on this call: its refusal, or "".
+export function permitted(cwd: string, who: string, tool: string, input: any) {
+  const rules = who ? permissions(cwd, who) : []
+  if (!rules.length) return ""
+  const [action, things] = asked(tool, input, cwd)
+  for (const thing of things) {
+    let effect = "allow", hit = ""
+    for (const [a, r, e] of rules) if (wild(a).test(action) && wild(r).test(thing)) { effect = e; hit = `${a} ${r}` }
+    if (effect !== "allow") return `permission: ${who} may not ${action} \`${thing.slice(0, 120)}\` (` +
+      `.opencode/agents/${who}.md: {action: "${hit.split(" ")[0]}", resource: "${hit.slice(hit.indexOf(" ") + 1)}", effect: ${effect}})`
+  }
+  return ""
 }
 
 export function retire(cwd: string, who: string, tokens: number | null | undefined, sid: string) {
@@ -59,6 +128,8 @@ export default function (pi: any) {
     const sid = ctxRef?.sessionManager?.getSessionId?.() ?? ""
     const ctx = retire(cwd, role(), ctxRef?.getContextUsage?.()?.tokens, sid)
     if (ctx) return ctx
+    const no = permitted(cwd, role(), tool, input)
+    if (no) return no
     const ev = opencodeEvent(tool, input, sid)
     for (const h of await load(cwd)) {
       try { await h.f(ev) } catch (e: any) { return String(e?.message ?? e) }

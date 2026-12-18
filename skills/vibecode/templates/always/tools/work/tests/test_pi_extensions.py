@@ -172,6 +172,8 @@ readline.createInterface({ input: process.stdin }).on("line", async (line) => {
     input: { tool_name: "Bash", tool_input: { command: "rm x" } } }) })
   out({ type: "user", message: { content: [{ type: "tool_result", is_error: true, content: "denied by the hook" }] },
     parent_tool_use_id: null })
+  log({ rules: await ask("h2", { subtype: "hook_callback", callback_id: "pi_rules",
+    input: { hook_event_name: "PostToolUse", tool_name: "Read", tool_input: { file_path: "docs/a.md" } } }) })
   log({ list: await ask("m0", { subtype: "mcp_message", server_name: "pi", message: { jsonrpc: "2.0", id: 6,
     method: "tools/list" } }) })
   log({ mcp: await ask("m1", { subtype: "mcp_message", server_name: "pi", message: { jsonrpc: "2.0", id: 7,
@@ -179,19 +181,25 @@ readline.createInterface({ input: process.stdin }).on("line", async (line) => {
   ev({ type: "message_start", message: { usage: { input_tokens: 3, cache_read_input_tokens: 200, cache_creation_input_tokens: 0 } } })
   text(0, "Done")
   ev({ type: "message_delta", usage: { output_tokens: 4 } })
-  out({ type: "result", subtype: "success", is_error: false, result: "Done", total_cost_usd: 0 }) })"""
+  ev({ type: "message_start", message: { usage: { input_tokens: 1, output_tokens: 1, cache_read_input_tokens: 300,
+    cache_creation_input_tokens: 2 } } })  // a second API call in the same turn
+  ev({ type: "message_delta", usage: { output_tokens: 6 } })
+  out({ type: "result", subtype: "success", is_error: false, result: "Done", total_cost_usd: 0,
+    modelUsage: { "claude-opus-5-5": { contextWindow: 1000000 } } }) })"""
 SUB = """const m = await import(new URL("file:///" + process.argv[1].replace(/\\\\/g, "/")).href)
 const handlers = {}; let provider
 const pi = { on: (n, f) => { handlers[n] = f }, registerProvider: (name, p) => { provider = [name, p] } }
 m.default(pi)
 globalThis.__piGuards = async (tool, input) => tool === "bash" && /^rm /.test(input.command) ? "git-guard: no rm" : ""
+globalThis.__piNestedRules = (path, cwd) => path === "docs/a.md" && cwd === process.argv[2] ? "DOCS-RULES" : ""
 handlers.before_agent_start({ systemPromptOptions: { appendSystemPrompt: "ROLE-ADDENDUM", cwd: process.argv[2],
-  contextFiles: [{ path: "/p/AGENTS.md", content: "PROJECT-RULES" }] } })
+  contextFiles: [{ path: "/p/AGENTS.md", content: "PROJECT-RULES" }],
+  skills: [{ name: "tdd", description: "test first", filePath: "/s/tdd/SKILL.md" }] } })
 const model = { id: "opus-lane", api: "claude-agent-cli", provider: "claude-agent" }
 const tools = [{ name: "read" }, { name: "bash" }, { name: "subagent", description: "d", parameters: { type: "object" } }]
 const sum = (evs) => { const last = evs.at(-1), msg = last.message ?? last.error
   return { end: last.type, stop: msg.stopReason, text: msg.content.filter((c) => c.type === "text").map((c) => c.text),
-    calls: msg.content.filter((c) => c.type === "toolCall").map((c) => [c.name, c.id]), cacheRead: msg.usage.cacheRead, msg } }
+    calls: msg.content.filter((c) => c.type === "toolCall").map((c) => [c.name, c.id]), usage: msg.usage, msg } }
 const user = { role: "user", content: "hi", timestamp: 1 }
 // pi 1.10's normalizeContext: the prompt and the tools ride in a leading system message
 const sys = { role: "system", content: "PI-PROMPT", toolsAdded: tools, timestamp: 0 }
@@ -200,7 +208,8 @@ const result = { role: "toolResult", toolCallId: t1.calls[0]?.[1], toolName: "su
 const t2 = sum(await provider[1].streamSimple(model, { messages: [sys, user, t1.msg, result] }, { sessionId: "s-1", reasoning: "high" }).result)
 await handlers.session_shutdown()
 delete t1.msg; delete t2.msg
-console.log(JSON.stringify({ name: provider[0], models: provider[1].models.map((x) => x.id), t1, t2, replay: m.replay([sys, user]) }))"""
+console.log(JSON.stringify({ name: provider[0], models: provider[1].models.map((x) => x.id), t1, t2, replay: m.replay([sys, user]),
+  window: model.contextWindow }))"""
 GUARDS = """const m = await import(new URL("file:///" + process.argv[1].replace(/\\\\/g, "/")).href)
 const handlers = {}; m.default({ on: (n, f) => { handlers[n] = f } })
 const out = []
@@ -254,12 +263,32 @@ await handlers.session_shutdown()
 console.log(JSON.stringify(out))"""
 ROLE = """const m = await import(new URL("file:///" + process.argv[1].replace(/\\\\/g, "/")).href)
 const handlers = {}, did = []
-m.default({ on: (n, f) => { handlers[n] = f }, appendEntry: (t, d) => did.push(["entry", d.role]),
+m.default({ on: (n, f) => { handlers[n] = f }, registerTool: () => {}, appendEntry: (t, d) => did.push(["entry", d.role]),
   setModel: async (x) => did.push(["model", x]), setThinkingLevel: (l) => did.push(["thinking", l]) })
 const ctx = { cwd: process.argv[2], modelRegistry: { find: (p, id) => p + "/" + id } }
 const out = []
 for (const text of JSON.parse(process.argv[3])) { await handlers.input({ text }, ctx); out.push([did.splice(0), globalThis.__piRole ?? ""]) }
 console.log(JSON.stringify(out))"""
+HOP = """const m = await import(new URL("file:///" + process.argv[1].replace(/\\\\/g, "/")).href)
+const handlers = {}, tools = {}, sent = []
+m.default({ on: (n, f) => { handlers[n] = f }, registerTool: (t) => { tools[t.name] = t },
+  sendUserMessage: (x, o) => sent.push([x, o]), appendEntry: () => {}, setModel: async () => {}, setThinkingLevel: () => {} })
+const ctx = { cwd: process.argv[2] }
+const said = async (p) => tools.hop ? (await tools.hop.execute("c", p, null, null, ctx)).content[0].text : null
+const bad = await said({ to: "nope" }), good = await said({ to: "/product", words: " plan it " })
+const early = sent.length
+const sp = handlers.before_agent_start ? (await handlers.before_agent_start({ systemPrompt: "S" }, ctx))?.systemPrompt : null
+for (const i of [1, 2]) await handlers.agent_settled?.({}, ctx)
+console.log(JSON.stringify({ tools: Object.keys(tools), bad, good, early, sent, sp }))"""
+
+
+def typebox_stub(t):
+    """pi's own `typebox` is not on this node's path: a stub beside the copied extension."""
+    box = t / "node_modules/typebox"
+    box.mkdir(parents=True, exist_ok=True)
+    (box / "package.json").write_text('{"name":"typebox","type":"module","main":"index.js"}', encoding="utf-8")
+    (box / "index.js").write_text("const id = (o = {}) => o\nexport const Type = { Object: (p) => ({ type: "
+                                  "'object', properties: p }), String: id, Optional: id }\n", encoding="utf-8")
 
 
 def roles_json(root, roles):
@@ -313,7 +342,11 @@ class Greens(unittest.TestCase):
         self.assertTrue(got["t1"]["text"][1].startswith("⏺ Bash(rm x)"), got["t1"]["text"])
         self.assertIn("error: denied by the hook", got["t1"]["text"][2])
         self.assertEqual([c[0] for c in got["t1"]["calls"]], ["subagent"])
-        self.assertEqual((got["t2"]["stop"], got["t2"]["text"], got["t2"]["cacheRead"]), ("stop", ["Done"], 200))
+        self.assertEqual((got["t2"]["stop"], got["t2"]["text"]), ("stop", ["Done"]))
+        u = got["t2"]["usage"]  # the turn's two API calls summed; pi's context count: the last one's
+        self.assertEqual((u["input"], u["output"], u["cacheRead"], u["cacheWrite"], u["totalTokens"]), (4, 10, 500, 2, 309))
+        self.assertEqual(u["last"], {"input": 1, "output": 6, "cacheRead": 300, "cacheWrite": 2})
+        self.assertEqual(got["window"], 1000000)  # Claude Code's reported window replaces the 200000 default
         for flag, value in (("--model", "opus"), ("--effort", "high"), ("--append-system-prompt", "ROLE-ADDENDUM"),
                             ("--permission-prompt-tool", "stdio")):
             self.assertEqual(argv[argv.index(flag) + 1], value, flag)
@@ -335,6 +368,9 @@ class Greens(unittest.TestCase):
         first = json.dumps(users[0])
         self.assertIn("PROJECT-RULES", first)
         self.assertIn("<system-reminder>", first)
+        self.assertIn("<location>/s/tdd/SKILL.md</location>", first)  # pi's skills list rides beside the rules
+        rules = next(x["rules"] for x in lines if "rules" in x)["hookSpecificOutput"]
+        self.assertEqual((rules["hookEventName"], rules["additionalContext"]), ("PostToolUse", "DOCS-RULES"))
         hook = next(x["hook"] for x in lines if "hook" in x)
         self.assertEqual(hook["hookSpecificOutput"]["permissionDecision"], "deny")
         self.assertIn("git-guard: no rm", hook["hookSpecificOutput"]["permissionDecisionReason"])
@@ -361,6 +397,32 @@ class Greens(unittest.TestCase):
         self.assertTrue(got[3].startswith("ctx: RETIRE: builder session s9 is at 150k"), got[3])
         self.assertEqual(got[4], "")  # no budget for that role
         self.assertEqual(got[5], "git: reviewer may not push")  # claude-sub.ts's way in
+
+    def test_guards_hold_each_role_to_its_agent_file_s_permissions(self):
+        t = self.t
+        (t / ".opencode/agents").mkdir(parents=True)
+        for who in ("coordinator", "helper", "product"):  # the real files: a project's, else the kit's groups
+            src = next(p for p in (WORK.parents[1] / f".opencode/agents/{who}.md",
+                                   WORK.parents[2] / f"team/dot-opencode/agents/{who}.md",
+                                   WORK.parents[2] / f"always/dot-opencode/agents/{who}.md") if p.is_file())
+            shutil.copyfile(src, t / f".opencode/agents/{who}.md")
+        steps = [("coordinator", 0, "edit", {"path": "src/a.ts"}), ("coordinator", 0, "write", {"path": str(t / "docs/x.md")}),
+                 ("coordinator", 0, "bash", {"command": "opencode run hi"}),
+                 ("helper", 0, "bash", {"command": "git log --grep 'a|b'"}), ("helper", 0, "bash", {"command": "git log && rm x"}),
+                 ("helper", 0, "edit", {"path": "a.md"}),
+                 ("product", 0, "subagent", {"subagent_type": "architect", "prompt": "P", "description": "d"}),
+                 ("product", 0, "subagent", {"subagent_type": "builder", "prompt": "P", "description": "d"}),
+                 ("nobody", 0, "edit", {"path": "src/a.ts"})]
+        got = node_env(GUARDS, clean_env(), EXT / "guards.ts", t, json.dumps(steps))
+        self.assertTrue(got[0].startswith("permission: coordinator may not edit `src/a.ts`"), got[0])
+        self.assertEqual(got[1], "")  # docs/*: allowed after the deny-all, the last match wins
+        self.assertIn("may not shell `opencode run hi`", got[2])
+        self.assertEqual(got[3], "")  # a quoted `|` is no second command
+        self.assertTrue(got[4].startswith("permission: helper may not shell"), got[4])  # a chain with an `rm`
+        self.assertIn("helper may not edit", got[5])
+        self.assertEqual(got[6], "")
+        self.assertIn("product may not subagent `builder`", got[7])
+        self.assertEqual(got[8], "")  # no agent file: no rule
 
     @unittest.skipUnless(GUARD.is_file(), "no relpath-guard (a solo project)")
     def test_claude_code_s_shells_meet_the_real_shell_guard(self):
@@ -394,11 +456,7 @@ class Greens(unittest.TestCase):
         (t / "stub.mjs").write_text(STUB_PI, encoding="utf-8")
         log = t / "log.jsonl"
         env = clean_env(PI_SUBAGENT_BIN=json.dumps([NODE, str(t / "stub.mjs")]), STUB_LOG=str(log))
-        box = t / "node_modules/typebox"  # pi's own copy is not on this node's path
-        box.mkdir(parents=True)
-        (box / "package.json").write_text('{"name":"typebox","type":"module","main":"index.js"}', encoding="utf-8")
-        (box / "index.js").write_text("const id = (o = {}) => o\nexport const Type = { Object: (p) => ({ type: "
-                                      "'object', properties: p }), String: id, Optional: id }\n", encoding="utf-8")
+        typebox_stub(t)
         shutil.copyfile(EXT / "subagent.ts", t / "subagent.ts")
         got = node_env(SPAWN, env, t / "subagent.ts", t)
         self.assertIn(f"session_id {got['id']}", got["a"])
@@ -432,7 +490,9 @@ class Greens(unittest.TestCase):
         roles_json(t, {"coordinator": {"model": "claude-agent/opus#xhigh"}, "lane": {"model": "{{" + "M_LANE}}"}})  # split: a deploy fills a whole one
         (t / ".opencode/commands").mkdir(parents=True)
         (t / ".opencode/commands/review.md").write_text("---\nagent: coordinator\n---\nx\n", encoding="utf-8")
-        got = node_env(ROLE, clean_env(), EXT / "role-model.ts", t,
+        typebox_stub(t)
+        shutil.copyfile(EXT / "role-model.ts", t / "role-model.ts")
+        got = node_env(ROLE, clean_env(), t / "role-model.ts", t,
                        json.dumps(["/coordinator go", "/review", "/lane", "/nothing", "plain text"]))
         want_c = [["entry", "coordinator"], ["model", "claude-agent/opus"], ["thinking", "xhigh"]]
         self.assertEqual(got[0], [want_c, "coordinator"])
@@ -440,6 +500,26 @@ class Greens(unittest.TestCase):
         self.assertEqual(got[2], [[["entry", "lane"]], "lane"])  # an unfilled model: the role only
         self.assertEqual(got[3], [[], "lane"])
         self.assertEqual(got[4], [[], "lane"])
+
+    def test_hop_goes_on_in_the_same_chat_as_the_role_once_the_turn_settles(self):
+        """Misha 2026-12-18: the setup chat "becomes my chat with coordinator"; the owner never switches roles."""
+        t = self.t
+        roles_json(t, {"coordinator": {"model": "claude-agent/opus"}, "product": {"model": "claude-agent/opus"}})
+        (t / ".pi/prompts").mkdir(parents=True)
+        for role in ("coordinator", "product"):
+            (t / f".pi/prompts/{role}.md").write_text("brief\n", encoding="utf-8")
+        typebox_stub(t)
+        shutil.copyfile(EXT / "role-model.ts", t / "role-model.ts")
+        got = node_env(HOP, clean_env(), t / "role-model.ts", t)
+        self.assertEqual(got["tools"], ["hop"])
+        self.assertTrue(got["bad"].startswith('No role "nope"'), got["bad"])
+        self.assertIn("/product plan it goes into this chat", got["good"])
+        self.assertEqual(got["early"], 0)  # never mid-turn
+        self.assertEqual(got["sent"], [["/product plan it", {"expandPromptTemplates": True}]])  # once
+        self.assertTrue(got["sp"].startswith("S\n\nThis chat is the owner's only chat"), got["sp"])
+        self.assertIn("calls `hop` with to=coordinator", got["sp"])
+        child = node_env(HOP, clean_env(PI_ROLE="builder"), t / "role-model.ts", t)  # a subagent: neither
+        self.assertEqual((child["tools"], child["sp"], child["sent"]), ([], None, []))
 
 
 if __name__ == "__main__":

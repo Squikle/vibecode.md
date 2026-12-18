@@ -111,11 +111,32 @@ def main_work(root, timeout=30):
     return root / ".work"
 
 
-def connect(path=None):
+def with_pi(path=None):
+    """True when `path` is this machine's opencode database (none given, or the default's file): pi's sessions are
+    added to it. A test's or `--db`'s other file is read alone."""
+    return not path or pathlib.Path(path).resolve() == default_db().resolve()
+
+
+def have_db(path=None):
+    """A database to read: the opencode one, or pi's sessions in its place (`with_pi`)."""
+    return pathlib.Path(path or default_db()).is_file() or (with_pi(path) and bool(pi_sessions.files()))
+
+
+_WORK = []
+
+
+def connect(path=None, timeout=5):
+    """The opencode database read-only, with pi's sessions in its tables when it is this machine's
+    (`pi_sessions.attach`); pi's alone in an empty database when only pi runs here."""
     path = pathlib.Path(path or default_db())
-    if not path.is_file():
+    if not have_db(path):
         raise SystemExit(f"no opencode database at {path} (--db)")
-    return sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=5)
+    con = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=timeout) if path.is_file() \
+        else sqlite3.connect(":memory:")
+    if with_pi(path):
+        _WORK[:] = _WORK or [main_work(HERE.parents[1])]
+        pi_sessions.attach(con, _WORK[0])
+    return con
 
 
 def load_prices(path=None):
@@ -366,13 +387,15 @@ def project_spend(db, since=None, prices=None):
 def week_spend(db, since=None, prices=None, work=None):
     """{role: {"runs", "api", "list"}}: this project's sessions active since `since` (default: this week), their $ from
     the requests made since then: OpenCode's from `db` (None: none) and pi's (`pi_sessions.spend` of `work`, default
-    the main tree's `.work`). The one reader `roles.py show`/`may` and the rating share."""
+    the main tree's `.work`). The one reader `roles.py show`/`may` and the rating share. A pi session `db` shows too
+    (`connect`) counts once, by `pi_sessions.spend`; one that names no child nor seat (a top-level product lead) by `db`."""
     since = since or week_start()
     prices = prices or load_prices()
-    ss = sessions(db, since, prices=prices) if db else {}
+    pis = pi_sessions.spend(work or main_work(HERE.parent.parent), since)
+    ss = {k: v for k, v in sessions(db, since, prices=prices).items() if k not in pis} if db else {}
     spent = message_spend(db, since, set(ss), prices) if db else {}
     out = {}
-    for s in pi_sessions.spend(work or main_work(HERE.parent.parent), since).values():
+    for s in pis.values():
         o = out.setdefault(s["role"], {"runs": 0, "api": 0.0, "list": 0.0})
         o["runs"] += 1
         for (prov, mid), (cost, *tok) in s["usage"].items():

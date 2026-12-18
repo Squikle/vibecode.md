@@ -38,9 +38,10 @@ LEDGER_TAIL = 20  # design.md "Switch while running"
 LAYOUT = {  # env: (its role agents' folder, its commands' folder, its root context file); design.md "Per env"
     "opencode": (".opencode/agents", ".opencode/commands", "AGENTS.md"),
     "claude": (".claude/agents", ".claude/commands", "CLAUDE.md"),
-    "pi": (None, ".pi/prompts", "AGENTS.md"),  # UNVERIFIED until the pi deploy lands: pi 0.73.1 has no agent files
+    "pi": (None, ".pi/prompts", "AGENTS.md"),  # pi 1.10.0 has no agent files: roles_pi.py writes a prompt per role
 }
 SHOW = 8  # missing files named per env; the rest counted
+PI_SETUP_MODEL = "sonnet"  # pi's setup chat, on the subscription (claude-sub.ts); $VIBECODE_PI_MODEL overrides it
 PIN = re.compile(r"^📌 \[([a-z0-9._-]{1,40})\] (.*)$")
 
 
@@ -150,8 +151,12 @@ def gap_line(env: str, miss: list) -> str:
     return f"{env} lacks {len(miss)}: " + ", ".join(miss[:SHOW]) + more
 
 
-def hop(folder: pathlib.Path) -> str:
-    """The coordinator's command, as deploy.py's HAND-OFF picks it: solo (no lane brief) starts at the product lead."""
+def hop(folder: pathlib.Path, env: str = "") -> str:
+    """The command a chat opens on, as deploy.py's HAND-OFF picks it: solo (no lane brief) starts at the product lead;
+    pi always at the coordinator, which hops the same chat to the product lead and back (role-model.ts's `hop`; Misha
+    2026-12-18: the setup chat "becomes my chat with coordinator")."""
+    if env == "pi":
+        return "/coordinator"
     return "/coordinator" if (folder / "docs/workflow/lane-brief.md").is_file() else "/product"
 
 
@@ -165,19 +170,22 @@ def claude_chat(folder: pathlib.Path, session: str) -> bool:
 
 def resume_cmd(env: str, folder: pathlib.Path, session: str) -> tuple:
     """(argv, line) back into the seat's last chat. Measured flags: claude 2.1.317 `--resume <id>`, OpenCode 2.4.1
-    `--continue`; pi `-c` from pi 0.73.1's README (not run here)."""
+    `--continue`, pi 1.10.0 `-c` (`--approve`: launch_cmd)."""
     if env == "claude":
         return [env, "--resume", session], f"claude: resuming {session}"
     if env == "pi":
-        return [env, "-c"], "pi: continuing the last session (-c)"
+        return [env, "--approve", "-c"], "pi: continuing the last session (-c)"
     return [env, str(folder), "--continue"], "OpenCode: continuing the last session (--continue)"
 
 
 def launch_cmd(env: str, folder: pathlib.Path, command: str, prompt: str = "", session: str = "") -> tuple:
     """(argv, the line to print first) for `env`'s chat in `folder`, idle: the argv carries no prompt, so nothing is
     spent before the owner picks the model and types `command` (`/vibecode` or a role's) and `prompt` himself.
-    Measured: claude 2.1.317 `--agent`, `--session-id <uuid>`; OpenCode 2.4.1 has no agent start flag; pi has no
-    agent files (its roles are `.pi/prompts/<command>.md`)."""
+    Measured: claude 2.1.317 `--agent`, `--session-id <uuid>`; OpenCode 2.4.1 has no agent start flag; pi 1.10.0 has
+    no agent files (its roles are `.pi/prompts/<command>.md`). pi's `--approve` trusts the project's `.pi/` for this
+    process only (running `vibecode` here is the consent; nothing goes to `~/.pi/agent/trust.json`). pi's setup chat
+    starts on PI_SETUP_MODEL (no `.pi/settings.json` yet) with the editor on `/vibecode`: Enter starts it
+    (skills/vibecode/pi-setup/index.ts)."""
     agent, text = command.lstrip("/"), " ".join(x for x in (command, prompt) if x)
     pick = f"pick the model ({MODEL[env]}), then type: {text}"
     if env == "claude":
@@ -185,7 +193,11 @@ def launch_cmd(env: str, folder: pathlib.Path, command: str, prompt: str = "", s
         sid = ["--session-id", session] if session else []
         return [env, *role, *sid], f"claude: idle as {agent if role else 'default'}; {pick}"
     if env == "pi":
-        return [env], f"pi: idle; {pick}"
+        if agent == "vibecode":
+            model = os.environ.get("VIBECODE_PI_MODEL") or PI_SETUP_MODEL
+            return [env, "--approve", "--provider", "claude-agent", "--model", model], (
+                f"pi: the setup chat on {model}; press Enter (or type your idea): it asks about the project")
+        return [env, "--approve"], f"pi: idle; {pick}"
     tab = f"press Tab to the `{agent}` agent, " if agent != "vibecode" else ""
     return [env, str(folder)], f"OpenCode: idle; {tab}{pick}"
 
@@ -419,7 +431,7 @@ def switch(folder: pathlib.Path, env: str) -> int:
     print(f"open pins: {len(open_pins(ledger))} (the ledger's 📌 lines, which every env's coordinator reads)")
     if gap := start_text_gap(folder, env):
         print(f"WARN {env}'s start text ({gap}) does not name {HANDOVER.as_posix()}: type the line below")
-    return launch(env, folder, hop(folder), first_prompt(), seat["session"])
+    return launch(env, folder, hop(folder, env), first_prompt(), seat["session"])
 
 
 def status(folder: pathlib.Path) -> int:
@@ -459,10 +471,13 @@ def start(folder: pathlib.Path, env_flag: str | None, ask=input, new: bool = Fal
     if fresh:
         if rc := deploy(folder, env, upgrade=False):
             return rc
-        launch(env, folder, "/vibecode")
+        rc = launch(env, folder, "/vibecode")
         if not deployed(folder):
             print("the setup chat ended with no kit deployed: run `vibecode` here again to go on")
             return 0
+        if env == "pi":  # its setup chat went on as the coordinator's role (pi-setup/index.ts): no second chat
+            move_seat(folder, env, stamp())
+            return rc
     else:
         if env != read_seat(folder)["env"] and (rc := hold(folder, False)):  # refused before any deploy
             return rc
@@ -474,7 +489,7 @@ def start(folder: pathlib.Path, env_flag: str | None, ask=input, new: bool = Fal
     back = had and (claude_chat(folder, seat["session"]) if env == "claude" else not fresh)
     if not back and (env != seat["env"] or not had or env == "claude"):  # a fresh claude chat takes a new id
         move_seat(folder, env, stamp())
-    return launch(env, folder, hop(folder), "", read_seat(folder)["session"], back)
+    return launch(env, folder, hop(folder, env), "", read_seat(folder)["session"], back)
 
 
 def shim_dir(path: str, home: pathlib.Path) -> tuple:

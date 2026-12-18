@@ -27,6 +27,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # `python3 -I` leaves it off
 import audit_prompts  # noqa: E402
+import role_data  # noqa: E402  (pi's sessions beside opencode's: `connect`)
 from audit_prompts import check_briefs, check_owner, check_prompts, finding, words  # noqa: E402,F401
 
 XDG = Path(os.environ.get("XDG_DATA_HOME") or "")  # relative: invalid (XDG spec); `/x`: absolute to Node
@@ -223,7 +224,7 @@ def children(c, since_ms, where):
 def load_db(path, since_ms, where):
     """This project's child sessions (their folder or their root's like `where`) since `since_ms`:
     (children, prompts, lanes for the kmap check)."""
-    c = sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True, timeout=5)
+    c = role_data.connect(path)
     try:
         kids, prompts, lanes = [], [], []
         for sid, ag, title in children(c, since_ms, where):
@@ -247,7 +248,7 @@ def load_db(path, since_ms, where):
 def owner_texts(path, since_ms, where):
     """[{'id', 'text'}]: what a session with no parent said to the owner (a `text` part) and asked them (a `question`
     tool's questions with their options, ' / ' between), since since_ms, in a folder matching where."""
-    c = sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True, timeout=5)
+    c = role_data.connect(path)
     out = []
     try:
         for sid, typ, d in c.execute("select p.session_id, p.type, p.data from session_part p join session_v2 s on "

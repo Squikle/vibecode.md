@@ -58,6 +58,7 @@ STEP_H = 1                                   # `broadcast`: an idle lane quiet l
 FILL = re.compile(r"<fill: [^>]+>")
 sys.path.insert(0, str(HERE))  # `-I` leaves it off
 import merge_gate  # noqa: E402
+import role_data  # noqa: E402  (pi's sessions beside opencode's: `connect`)
 
 
 def load(name: str, path: Path):
@@ -146,10 +147,10 @@ def gate_word(work: Path, sha: str) -> str:
 
 def lane_state(db: Path, branch: str, now: float) -> str:
     """The newest session titled with the branch: BUSY or its idle outcome, and how long quiet."""
-    if not db.is_file():
+    if not role_data.have_db(db):
         return "no db"
     try:
-        con = sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True, timeout=2)
+        con = role_data.connect(db, timeout=2)
         try:
             rows = con.execute("select id, time_updated, time_busy, time_idle, idle_outcome, title from session_v2 "
                                "where lower(title) like ? order by time_updated desc",

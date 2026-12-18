@@ -3,12 +3,25 @@
 // `.opencode/commands/<template>.md`. Its `model:` (`provider/id#variant`) is found in pi's model registry; a
 // variant that is one of pi's thinking levels sets the level. The role is kept as a `role-seat` entry (a resumed
 // session keeps it) and in globalThis.__piRole for guards.ts; `$PI_ROLE` (a subagent child) wins.
-import { readFileSync } from "node:fs"
+// The vibecode setup's hop (skills/vibecode/pi-setup/index.ts): a `.pi/vibecode-hop` left by its reload holds the
+// role's command; the new runtime deletes it and sends it, so the setup chat goes on as that role.
+// The owner has one chat (Misha 2026-12-18: the setup chat "becomes my chat with coordinator where i continue to
+// work"): the `hop` tool goes on in this same chat as another role once the turn settles, where a brief says "open a
+// new session and type /<role>"; a role the coordinator hopped to hops back when its pass ends (HOP_RULE, in the
+// owner's chat's system prompt). A subagent child ($PI_ROLE) gets neither.
+import { existsSync, readFileSync, rmSync } from "node:fs"
 import { join } from "node:path"
+import { Type } from "typebox"
 
 const MARK = "role-seat"
+const HOP = join(".pi", "vibecode-hop")
 const LEVELS = new Set(["off", "minimal", "low", "medium", "high", "xhigh", "max"])
 const g = globalThis as any
+export const HOP_RULE = "\n\nThis chat is the owner's only chat with the project (pi). Never tell them to open a new " +
+  "session or to type a role's command (`/product`, `/coordinator`, ...): call the `hop` tool instead, and this chat " +
+  "goes on as that role once your turn ends. A role other than the coordinator, when its pass ends (its brief's last " +
+  "step, or the owner's word), calls `hop` with to=coordinator and one line of what it did; the owner never switches " +
+  "roles by hand."
 
 const read = (p: string) => { try { return readFileSync(p, "utf8") } catch { return "" } }
 const registry = (cwd: string) => { try { return JSON.parse(read(join(cwd, "tools", "work", "roles.json"))) } catch { return {} } }
@@ -29,10 +42,52 @@ export function modelOf(cwd: string, who: string) {
   return { provider, id, thinking: LEVELS.has(variant) ? variant : "" }
 }
 
+// The command a hop sends, or why it cannot: `to` is a role's prompt (`.pi/prompts/<to>.md`, roles_pi.py).
+export function hopLine(cwd: string, to: string, words = "") {
+  const name = String(to ?? "").trim().replace(/^\//, "")
+  if (!/^[\w-]+$/.test(name) || !existsSync(join(cwd, ".pi", "prompts", `${name}.md`)))
+    return { error: `No role ${JSON.stringify(to)}: one of .pi/prompts/*.md (coordinator, product, ...)` }
+  return { line: `/${name} ${String(words ?? "").trim()}`.trim() }
+}
+
 export default function (pi: any) {
+  let pending = ""  // the hop's command, sent once the turn settles
+  if (!process.env.PI_ROLE) {
+    pi.registerTool({
+      name: "hop",
+      label: "Hop",
+      description: "Go on in this same chat as another role once your turn ends (pi has one chat for the owner): " +
+        "use it where your brief says to open a new session and type /<role>. to: the role's command without the " +
+        "slash (coordinator, product, ...); words: what the role gets (the owner's words, or one line of what you did).",
+      promptSnippet: "Go on in this chat as another role (instead of asking the owner to switch)",
+      parameters: Type.Object({
+        to: Type.String({ description: "The role's command, e.g. coordinator or product" }),
+        words: Type.Optional(Type.String({ description: "What the role gets, after its command" })),
+      }),
+      async execute(_id: string, params: any, _signal: any, _onUpdate: any, ctx: any) {
+        const got = hopLine(ctx?.cwd ?? process.cwd(), params.to, params.words)
+        if (got.error) return { content: [{ type: "text", text: got.error }], details: {} }
+        pending = got.line!
+        return { content: [{ type: "text", text: `Hop set: ${pending} goes into this chat once this turn ends. ` +
+          "End your turn now with one line saying so." }], details: {} }
+      },
+    })
+    pi.on("before_agent_start", async (e: any, ctx: any) =>
+      existsSync(join(ctx.cwd, "tools", "work", "roles.json")) ? { systemPrompt: e.systemPrompt + HOP_RULE } : undefined)
+    pi.on("agent_settled", async () => {
+      if (!pending) return
+      const line = pending
+      pending = ""
+      pi.sendUserMessage(line, { expandPromptTemplates: true })
+    })
+  }
   pi.on("session_start", async (_e: any, ctx: any) => {
     const kept = (ctx.sessionManager?.getEntries?.() ?? []).filter((x: any) => x.type === "custom" && x.customType === MARK)
     g.__piRole = process.env.PI_ROLE || kept.at(-1)?.data?.role || g.__piRole || ""
+    const hop = read(join(ctx.cwd, HOP)).trim()
+    if (!hop) return
+    rmSync(join(ctx.cwd, HOP), { force: true })
+    setTimeout(() => pi.sendUserMessage(hop, { expandPromptTemplates: true }), 0)  // after the reload settles
   })
   pi.on("input", async (event: any, ctx: any) => {
     const name = /^\/([\w-]+)/.exec(String(event?.text ?? "").trim())?.[1]

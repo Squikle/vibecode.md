@@ -76,6 +76,65 @@ class PiSessions(unittest.TestCase):
         self.assertAlmostEqual(got["builder"]["list"], rate)  # 1M input tokens at its list price
         self.assertEqual((got["coordinator"]["api"], got["coordinator"]["list"]), (2.5, 0.0))  # pi's own cost
 
+    def native(self):
+        """A pi session on a pi-native provider (its own tool calls), its role typed in it, compacted once."""
+        at = NOW_MS - 50000
+        es = [{"type": "session", "version": 3, "id": "p-nat", "timestamp": "2026-12-18T06:00:00.000Z", "cwd": "/p"},
+              {"type": "model_change", "timestamp": "2026-12-18T06:00:01.000Z", "provider": "openai", "modelId": "gpt"},
+              {"type": "custom", "customType": "role-seat", "data": {"role": "product"}},
+              {"type": "message", "id": "u1", "message": {"role": "user", "content": [{"type": "text", "text": "You are the product lead"}]}},
+              {"type": "message", "id": "a1", "message": {**reply("gpt", at, 10, 20, 30, 40)["message"], "provider": "openai",
+                                                          "stopReason": "toolUse", "content": [
+                  {"type": "text", "text": "checking"}, {"type": "toolCall", "id": "t1", "name": "bash", "arguments": {"command": "ls"}}]}},
+              {"type": "message", "id": "r1", "message": {"role": "toolResult", "toolCallId": "t1", "isError": True,
+                                                          "content": [{"type": "text", "text": "boom"}]}},
+              {"type": "message", "id": "a2", "message": {**reply("gpt", at + 1, 4, 10, 500, 2)["message"], "usage": {
+                  "input": 4, "output": 10, "cacheRead": 500, "cacheWrite": 2,  # claude-sub: the turn's two calls summed
+                  "last": {"input": 1, "output": 6, "cacheRead": 300, "cacheWrite": 2}}}},
+              {"type": "compaction", "id": "k1", "timestamp": "2026-12-18T06:00:05.000Z", "summary": "S", "tokensBefore": 9}]
+        (self.agent / "sessions" / "--p--").mkdir()
+        (self.agent / "sessions" / "--p--" / "x_p-nat.jsonl").write_text("\n".join(json.dumps(e) for e in es))
+        claude = self.t / "claude" / "projects" / "-p"  # seat-1 runs on claude-sub: its tools are in Claude Code's transcript
+        claude.mkdir(parents=True)
+        (claude / f"{pi_sessions.uuid_of('seat-1')}.jsonl").write_text("\n".join(json.dumps(e) for e in (
+            {"timestamp": "2026-12-18T06:00:00.000Z", "message": {"content": [
+                {"type": "tool_use", "id": "cu1", "name": "Read", "input": {"file_path": "/p/a.md"}}]}},
+            {"message": {"content": [{"type": "tool_result", "tool_use_id": "cu1", "content": "text of a"}]}})))
+
+    def test_attach_puts_pi_in_the_opencode_tables(self):
+        import sqlite3
+        from unittest import mock
+        self.native()
+        oc = sqlite3.connect(":memory:")  # an opencode database: one session, its columns in its own order
+        oc.execute("create table session_v2 (time_updated, id, agent, title, directory, parent_id, time_created, model, cost,"
+                   " tokens_input, tokens_output, tokens_reasoning, tokens_cache_read, tokens_cache_write, time_busy, time_idle)")
+        oc.execute("insert into session_v2 (id, agent, time_updated) values ('ses_oc', 'helper', 1)")
+        oc.execute("create table session_message (id, session_id, type, seq, time_created, time_updated, data)")
+        oc.execute("create table session_part (message_id, session_id, ordinal, type, call_id, time_created, time_updated, data)")
+        for con in (oc, sqlite3.connect(":memory:")):  # beside opencode's rows, and alone (only pi runs here)
+            self.assertEqual(pi_sessions.attach(con, self.work, self.agent, self.t / "claude"), 3)
+            ids = {r[0]: r[1:] for r in con.execute("select id, agent, parent_id, time_idle, tokens_cache_write from session_v2")}
+            self.assertEqual(set(ids), {"c-lane", "seat-1", "p-nat"} | ({"ses_oc"} if con is oc else set()))
+            self.assertEqual(ids["c-lane"][:3], ("builder", "seat-1", None))  # its record: busy
+            self.assertEqual((ids["p-nat"][0], ids["p-nat"][3]), ("product", 42))  # the session: every call summed
+            self.assertEqual(role_data.first_user(con, "p-nat"), "You are the product lead")
+            tools = {json.loads(d)["id"]: json.loads(d) for (d,) in con.execute("select data from session_part where type = 'tool'")}
+            self.assertEqual((tools["t1"]["name"], tools["t1"]["state"]["status"], tools["t1"]["state"]["error"]), ("bash", "error", "boom"))
+            self.assertEqual((tools["cu1"]["name"], tools["cu1"]["state"]["input"]["filePath"], tools["cu1"]["state"]["status"]),
+                             ("read", "/p/a.md", "completed"))
+            kinds = [k for (k,) in con.execute("select type from session_message where session_id = 'p-nat' order by seq")]
+            self.assertEqual(kinds, ["user", "assistant", "assistant", "compaction"])
+            tok = {i: json.loads(d)["tokens"] for i, d in con.execute("select id, data from session_message where id like 'a_'")}
+            self.assertEqual(tok["a1"], {"input": 10, "output": 20, "reasoning": 0, "cache": {"read": 30, "write": 40}})
+            self.assertEqual(tok["a2"], {"input": 1, "output": 6, "reasoning": 0, "cache": {"read": 300, "write": 2}})
+            if con is not oc:
+                con.close()
+        with mock.patch.object(role_data, "project_of", lambda *a, **k: "this"), \
+                mock.patch.dict(os.environ, {"PI_CODING_AGENT_DIR": str(self.agent)}):  # pi's spend counts once
+            got = role_data.week_spend(oc, NOW_MS - 7 * 86400000, role_data.load_prices(), self.work)
+        oc.close()
+        self.assertEqual((got["builder"]["runs"], got["coordinator"]["runs"], got["product"]["runs"]), (1, 1, 1))
+
 
 if __name__ == "__main__":
     unittest.main()

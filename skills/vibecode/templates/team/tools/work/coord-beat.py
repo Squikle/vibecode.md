@@ -47,6 +47,7 @@ from beat_lines import (COORDINATOR_ID, DAY_MS, ago, alerts, coordinator_id, gat
 from beat_waits import gone, waiting, waits  # noqa: E402,F401  (`waits`, `gone`: coord-watch.py)
 import oc_cli  # noqa: E402
 import role_ctx  # noqa: E402
+import role_data  # noqa: E402  (pi's sessions beside opencode's: `connect`)
 MAX_LINES = 25
 GATES, KIDS = 5, 8  # gate rows, child rows
 RUNNING_S = 3600  # a run folder with no verdict counts as running this long
@@ -185,10 +186,10 @@ def children(db: Path, parent: str) -> list[tuple] | None:
     """(id, title, updated, busy, outcome) of `parent`'s children not archived, newest first; None when the db can't
     say (no file, another schema: the caller falls back to the CLI list). Archiving sets `time_updated` to now: an
     archived dead lane read as "ended 2 min ago"."""
-    if not db.is_file():
+    if not role_data.have_db(db):
         return None
     try:
-        con = sqlite3.connect(db.as_uri() + "?mode=ro", uri=True, timeout=2)
+        con = role_data.connect(db, timeout=2)
         try:
             rows = con.execute("select id, title, time_updated, time_busy, time_idle, idle_outcome from session_v2 "
                                "where parent_id = ? and coalesce(time_archived, 0) = 0 "

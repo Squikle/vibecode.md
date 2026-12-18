@@ -71,17 +71,21 @@ export function rulesFor(path: string, cwd: string, seen: Set<string>): [string,
   return out
 }
 
+const render = (found: [string, string][]) =>
+  found.map(([f, t]) => `Rules of ${f} (nested-rules; the root rules hold too):\n\n${t.trim()}`)
+
 export default function (pi: any) {
   let seen = new Set<string>()
   pi.on("session_start", async () => {
     seen = new Set<string>()
   })
+  // claude-sub.ts's PostToolUse hook: Claude Code's own Read, Grep and Glob run inside the CLI, past `tool_result`
+  ;(globalThis as any).__piNestedRules = (path: string, cwd: string) => render(rulesFor(path, cwd, seen)).join("\n\n")
   pi.on("tool_result", async (event: any, ctx: any) => {
     try {
       if (event.isError || !TOOLS.has(event.toolName)) return
-      const found = rulesFor(String(event.input?.path ?? "."), ctx.cwd, seen)
-      if (!found.length) return
-      const text = found.map(([f, t]) => `Rules of ${f} (nested-rules; the root rules hold too):\n\n${t.trim()}`)
+      const text = render(rulesFor(String(event.input?.path ?? "."), ctx.cwd, seen))
+      if (!text.length) return
       return { content: [...(event.content ?? []), ...text.map((t) => ({ type: "text", text: t }))] }
     } catch (e: any) {
       console.error(`[nested-rules] ${e?.message ?? e}`)
