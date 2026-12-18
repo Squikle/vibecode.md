@@ -12,8 +12,14 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 - **`deploy.py --env pi`: a project set up for the Pi coding agent too** (`pi`, npm `@earendil-works/pi-coding-agent`).
   Every OpenCode file as before, plus `.pi/`: a prompt template per OpenCode command carrying its role's whole body
   (`roles.py gen`, `tools/work/roles_pi.py`), the startup model in `.pi/settings.json`, `.pi/AGENTS.md`, and two
-  extensions: `nested-rules.ts` (pi loads no nested `AGENTS.md` by itself) and `core-keep.ts`. What pi lacks
-  (subagents, a model per role, the guards): `docs/workflow/pi.md`. Start: `pi "/coordinator"`.
+  extensions: `nested-rules.ts` (pi loads no nested `AGENTS.md` by itself) and `core-keep.ts`. Start: `pi "/coordinator"`.
+- **pi runs a whole team, on the Claude subscription** (`docs/workflow/pi.md`): `.pi/extensions/claude-sub.ts`
+  (provider `claude-agent` through the installed `claude` CLI, Claude Code's own prompt, tools and effort kept),
+  `subagent.ts` (background children on their role's model, answers posted back), `guards.ts` (the OpenCode guard
+  plugins run on pi's and Claude Code's tool calls; ctx-guard by pi's context count), `role-model.ts` (a typed
+  `/<role>` switches the model), `inbox.ts` (the watchdog's messages into a live pi coordinator), `owner_profile.py`
+  writing `.pi/APPEND_SYSTEM.md`, and `tools/work/seat_measure.py` (one task in a Claude Code seat and a pi seat:
+  calls, tool errors, cache-read share).
 - **`main` is guarded at the ref, not only by the command typed:** `tools/work/main_hook.mjs` installs git's
   `reference-transaction` and `pre-push` hooks (git-guard puts them back at each start). In every shell without the
   permit `VIBECODE_MAIN=1`, `main` moves only by a new commit on it, a merge that changes only `docs/` (a product or
