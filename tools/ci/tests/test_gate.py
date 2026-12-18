@@ -1263,6 +1263,23 @@ class Run(unittest.TestCase):
                 time.sleep(0.1)
             self.assertFalse(core.alive(int(pid.read_text())))
 
+    def test_a_git_call_is_bounded(self):
+        """`git()` had no timeout: a test's local `git clone` hung 28 min, and kept every Git bash's `/tmp` pinned."""
+        import subprocess
+        from unittest import mock
+        seen = []
+
+        def hung(args, cwd=None, timeout=None, **kw):
+            seen.append(timeout)
+            return subprocess.CompletedProcess(args, -9, "", "timed out")
+        with mock.patch.object(core, "run", hung):
+            with self.assertRaises(SystemExit) as stop:
+                core.git("clone", "-q", "origin.git", "tree")
+            with self.assertRaises(SystemExit):
+                core.git("status", timeout=5)
+        self.assertEqual(seen, [core.GIT_S, 5])
+        self.assertIn("git clone -q origin.git tree: timed out", str(stop.exception.code))
+
     def test_an_empty_stdin_never_waits(self):
         import subprocess
         import sys

@@ -264,10 +264,12 @@ def clauses(text: str) -> list[frozenset]:
 
 
 def logs(work: Path, main: Path, head: str) -> str:
-    """The batch's run logs: `.work/<id>/runs.log` (`lk test`'s summaries), `.work/<id>/gate-*.log` and each
-    `.work/ci/<sha8>/*.log` they or the head name."""
-    shas = {head[:8]} | {p.stem.split("-", 1)[1] for p in work.glob("gate-*.log")}
-    files = [*work.glob("runs.log"), *work.glob("gate-*.log"),
+    """The batch's run logs: `runs.log` (`lk test`'s summaries), `gate-*.log` and a lane's own `r<n>-*.log`
+    (`r3-vitest.log`) in `.work/<id>/` and (when present) `.work/<id>-stamp/` (a second branch of the same batch), and
+    each `.work/ci/<sha8>/*.log` the gate logs or the head name."""
+    dirs = [d for d in (work, work.parent / (work.name + "-stamp")) if d.is_dir()]
+    shas = {head[:8]} | {p.stem.split("-", 1)[1] for d in dirs for p in d.glob("gate-*.log")}
+    files = [*(p for d in dirs for pat in ("runs.log", "gate-*.log", "r[0-9]*-*.log") for p in d.glob(pat)),
              *(p for s in shas for p in (main / ".work" / "ci" / s).glob("*.log"))]
     return "\n".join(p.read_text(encoding="utf-8", errors="replace") for p in files)
 
