@@ -1,7 +1,7 @@
 """Why a pytest run's reds are red (`lk why <saved output>`): pytest's output, its lines already stripped of colour,
 read into rows. Pure: text in, lines out.
 
-Each red's row is its summary line, `FAILED|ERROR <id> - <reason>`: the id whole (a space in its brackets too), the
+Each red's row is its summary line, `FAILED|ERROR|SUBFAILED<label> <id> - <reason>`: the id whole (a space in its brackets too), the
 reason cut. `--why` gives the first red's block instead: its `E` lines and the `file:line` lines under them, from the
 first head after whichever of `= FAILURES =` or `= ERRORS =` stands first, then `+<n> more reds`.
 """
@@ -10,7 +10,8 @@ import re
 IDS_SHOWN = 15  # failing test ids shown without --all
 WHY_LINES = 30  # lines of the first red's block that `--why` shows
 
-RED = re.compile(r"^(FAILED|ERROR) (\S.*?)(?: - (.*))?$")  # split at the first ` - `; `ERROR    <logger>` is a log line
+RED = re.compile(r"^(FAILED|ERROR|SUBFAILED(?:\[[^\]]*\])?(?: ?\([^)]*\))?) (\S.*?)(?: - (.*))?$")  # split at the
+# first ` - `; `ERROR    <logger>` is a log line; a failed subtest is only `SUBFAILED[<msg>] (<k=v>) <id>`, kind and label kept
 SECTION = re.compile(r"^=+ (FAILURES|ERRORS) =+$")
 HEAD = re.compile(r"^_{3,} .+ _{3,}$")
 WHERE = re.compile(r"^[^\s>].*:\d+: \S")  # `<file>:<line>: <error>`, or `: in <function>` of a frame above it
@@ -47,7 +48,7 @@ def red_rows(lines: list[str], every: bool, why: bool, clip, reason_chars: int) 
     rows = [f"  {kind} {name}" + (f" - {clip(reason, reason_chars)}" if reason else "") for kind, name, reason in found]
     if why and rows:
         kind, shown = block(lines)
-        first = next((n for n, red in enumerate(found) if red[0] == kind), 0)
+        first = next((n for n, red in enumerate(found) if re.sub(r"^SUB|[\[ (].*", "", red[0]) == kind), 0)
         rest = rows[:first] + rows[first + 1:]
         more = rest if every or not rest else [f"  +{len(rest)} more reds"]
         return [rows[first]] + [f"    {clip(line)}" for line in shown] + more

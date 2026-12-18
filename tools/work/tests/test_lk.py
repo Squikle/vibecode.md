@@ -345,6 +345,34 @@ class Why(unittest.TestCase):
             self.assertEqual(run("why", log)[0], 1)
 
 
+def pytest_runs() -> dict[str, subprocess.CompletedProcess]:
+    """`samples/pytest_subtests.txt`'s runs by case: real pytest 9 output with subtests."""
+    text = (Path(__file__).parent / "samples" / "pytest_subtests.txt").read_text(encoding="utf-8")
+    runs = re.findall(r"^#### (\w+) exit (\d)\n(.*?)(?=^#### |\Z)", text, re.M | re.S)
+    return {case: subprocess.CompletedProcess([], int(code), body.encode("utf-8"), b"") for case, code, body in runs}
+
+
+class Subtests(unittest.TestCase):
+    """lk-subtests-summary: a pytest run with subtests ends `…, 3 subtests passed in 0.01s`, which `<n> <word>` missed,
+    so the run was an ERROR row with no red named; a failed unittest subTest is only a `SUBFAILED(i=1) <id>` line."""
+
+    def test_a_run_with_subtests_gives_its_counts_and_each_red_by_its_id(self):
+        runs, a = pytest_runs(), "  SUBFAILED(i=1) test_sub.py::Failed::test_one_subtest_fails - AssertionError: 1 != 0"
+        for case, rows in (
+                ("passed", ["pytest t 2 passed, 3 deselected, 3 subtests passed"]),
+                ("failed", ["pytest t 1 failed, 1 passed, 4 deselected, 1 subtests passed", a]),
+                ("mixed", ["pytest t 4 failed, 3 passed, 5 subtests passed", a,
+                           "  FAILED test_sub.py::test_plain_red - assert 1 == 2",
+                           "  SUBFAILED[half] (i=1) test_sub.py::test_fixture_subtests - assert 1 == 0",
+                           "  FAILED test_sub.py::test_fixture_subtests - contains 1 failed subtest"])):
+            with self.subTest(case=case):
+                got = lk.lk_test.run_rows("pytest t", runs[case], {"--pytest"}, lk)
+                self.assertEqual(got, rows)
+                self.assertTrue(lk.lk_test.SUMMARY_ROW.match(got[0]), got[0])  # logged to runs.log
+        self.assertEqual(lk.lk_test.run_rows("pytest t", runs["mixed"], {"--pytest", "--why"}, lk)[1:], [
+            a, "    E               AssertionError: 1 != 0", "    test_sub.py:15: AssertionError", "  +3 more reds"])
+
+
 RED_ONE = ("import unittest\n\n\nclass T(unittest.TestCase):\n    def test_ok(self):\n        pass\n\n"
            "    def test_red(self):\n        self.assertEqual(1, 2)\n")
 

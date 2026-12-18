@@ -591,6 +591,11 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### Changed or broken
 
+- **`lk test --pytest` and `lk why` read a run with subtests** (kit-lk-subtests): pytest 9 ends such a run
+  `1 failed, 3 passed, 5 subtests passed in 0.08s`, which the summary reader (`<n> <word>`) missed. The run showed
+  as `ERROR (exit 1)` with no red named, and was not logged to `runs.log`. Now the counts show, and a failed
+  subtest's row is pytest's own `SUBFAILED[<msg>] (<k=v>) <id> - <reason>` (`lk_why.RED`); `--why` takes it as a
+  `FAILED`. Fixture: real pytest 9.2.0 output in `tools/work/tests/samples/pytest_subtests.txt`.
 - **`lk test` keeps the user's `TEMP` and `TMP`** (kit-lk-test-temp): a run's own `<tree>/.bt/<pid>-<n>` is its
   `TMPDIR` alone (`lk_test.TEMP_VARS`, also `exit_runs.py`), which `tempfile` reads first on every OS. Before, a Git
   bash a test started first pinned every later bash's `/tmp` to that folder, deleted after a green run.
