@@ -373,6 +373,18 @@ def parse_value(v):
         return v
 
 
+def with_provider(reg, model_id):
+    """A bare model id under the one provider the registry's roles run on (`claude-agent/<id>` on a pi seat); several
+    providers: refused, naming each, since a guess would route a role to the wrong bill."""
+    have = sorted({str(r.get("model", "")).split("/", 1)[0] for r in reg["roles"].values()
+                   if "/" in str(r.get("model", "")) and "{{" not in str(r.get("model", ""))})
+    if len(have) != 1:
+        raise SystemExit(f"roles: model {model_id!r} has no provider: write it as <provider>/{model_id}"
+                         + (f" ({' or '.join(have)} here)" if have else ""))
+    print(f"roles: model {model_id!r} has no provider: set as {have[0]}/{model_id}, the provider every role runs on")
+    return f"{have[0]}/{model_id}"
+
+
 def set_keys(reg, role, pairs):
     r = reg["roles"].get(role)
     if r is None:
@@ -383,6 +395,8 @@ def set_keys(reg, role, pairs):
             raise SystemExit(f"roles: {pair!r}: want key=value")
         if key == "mode" and val not in MODES:
             raise SystemExit(f"roles: mode must be one of {', '.join(MODES)}")
+        if key.split(".")[0] in ("model", "alt") and "/" not in val and "#" not in val and val:
+            val = with_provider(reg, val)  # a bare id (Misha's pi try 2026-12-18: refused, set again by hand)
         if key.split(".")[0] in ("model", "alt") and ("/" not in val or "#" in val):  # alt.<name>: roles.json `alt`
             raise SystemExit("roles: model is provider/id, no #variant (that is `effort`): provider/model")
         if key == "color" and not re.fullmatch(r"#[0-9a-fA-F]{6}", val):
@@ -400,6 +414,37 @@ def set_keys(reg, role, pairs):
         else:
             node[last] = parse_value(val) if parts[0] in ("budget", "value") else val
     return reg
+
+
+OWN = ("tools/work/roles.json", ".opencode", ".claude", ".pi", "opencode.json")  # what set, add, remove write
+
+
+def dirty(root):
+    """The paths under OWN that differ from HEAD, or None off `main` (a lane commits its own batch) or before the first
+    commit."""
+    import subprocess
+    git = lambda *a: subprocess.run(["git", "-C", str(root), *a], capture_output=True, text=True)
+    if git("rev-parse", "--abbrev-ref", "HEAD").stdout.strip() != "main" or git("rev-parse", "-q", "--verify", "HEAD").returncode:
+        return None
+    out = git("status", "--porcelain", "-z", "-uall", "--", *OWN).stdout
+    return {e[3:] for e in out.split("\0") if len(e) > 3}
+
+
+def commit_own(root, before, what):
+    """On `main`, the files this call changed go into one commit, by path (Misha's pi try 2026-12-18: the main guard
+    refused the coordinator's hand commit of roles.json and its agent files); one already changed before is the
+    owner's, left as it is."""
+    import subprocess
+    after = dirty(root) if before is not None else None
+    mine = sorted((after or set()) - before) if after is not None else []
+    if not mine:
+        return
+    done = subprocess.run(["git", "-C", str(root), "add", "-A", "--", *mine], capture_output=True, text=True)
+    if not done.returncode:
+        done = subprocess.run(["git", "-C", str(root), "commit", "-q", "-m", f"Run roles.py {what}.", "--", *mine],
+                              capture_output=True, text=True)
+    print(f"roles: committed {len(mine)} file(s) on main: roles.py {what}" if not done.returncode else
+          f"roles: commit failed ({(done.stderr or done.stdout).strip()[-200:]}): commit {' '.join(mine)} by path")
 
 
 NAME = re.compile(r"[a-z][a-z-]*")  # SPAWN's shape: a doc names the role as role `<name>`
@@ -579,6 +624,16 @@ def main(argv=None):
         return role_gate.run(reg_path, argv[1:], db, root, lambda *a: may(*a, log=lambda line: budget_log(line, root)))
     reg = load(reg_path)
     cmd, rest = argv[0], argv[1:]
+    if cmd in ("set", "add", "remove", "budget", "provider") and reg_path == REGISTRY:
+        before = dirty(root)
+        try:
+            return run(reg, reg_path, root, db, cmd, rest)
+        finally:
+            commit_own(root, before, " ".join([cmd, *rest]))
+    return run(reg, reg_path, root, db, cmd, rest)
+
+
+def run(reg, reg_path, root, db, cmd, rest):
     if cmd == "gen":
         return gen(reg, root)
     if cmd == "check":

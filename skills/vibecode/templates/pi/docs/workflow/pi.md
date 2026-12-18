@@ -37,6 +37,8 @@
 
 Models: `claude-agent/<id>`, `<id>` an OpenCode alias of `provider.claude-agent.models` in the owner's `opencode.jsonc` (`opus-lane` → `opus`), else Claude Code's own (`opus`, `sonnet`, `haiku`, `fable`, a full id). Claude Code's tool calls show in pi's chat as `⏺ Name(…)` lines.
 
+Claude Code's own checks hold too: it reads a delete's path before the command runs and cannot expand a variable, so `Set-Location C:\; Remove-Item -Recurse $d` is refused as a delete of `C:\`, and the whole command, output and all, never runs (the owner's pi try, 2026-12-18). Delete by `-LiteralPath` with a literal or a path under the folder you are in, never after a `Set-Location` to a drive root.
+
 ## Same task, two seats
 
 `python3 -I -X utf8 tools/work/seat_measure.py <claude-session-id> <pi-session-id>` prints, per session: prompts, model calls, tool calls, tool errors, cache-read share. A pi seat on `claude-agent` leaves a Claude Code transcript too (`~/.claude/projects/*/<id>.jsonl`): measure both.

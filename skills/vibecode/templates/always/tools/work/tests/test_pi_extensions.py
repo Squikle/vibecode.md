@@ -232,7 +232,8 @@ for (const [name, command] of JSON.parse(process.argv[3])) out.push(await s.guar
 console.log(JSON.stringify(out))"""
 SPAWN = """const m = await import(new URL("file:///" + process.argv[1].replace(/\\\\/g, "/")).href)
 const sent = [], tools = {}, handlers = {}
-m.default({ registerTool: (t) => { tools[t.name] = t }, on: (n, f) => { handlers[n] = f }, sendMessage: (x, o) => sent.push([x, o]) })
+m.default({ registerTool: (t) => { tools[t.name] = t }, registerCommand: (n) => { tools["/" + n] = 1 }, on: (n, f) => { handlers[n] = f },
+  sendMessage: (x, o) => sent.push([x, o]) })
 const ctx = { cwd: process.argv[2] }
 const a = await tools.subagent.execute("c1", { description: "d", prompt: "FIRST", subagent_type: "builder" }, null, null, ctx)
 const id = a.details.sessionId
@@ -478,6 +479,39 @@ class Greens(unittest.TestCase):
         rec = json.loads((t / ".work/pi-children" / f"{got['id']}.json").read_text(encoding="utf-8"))  # the watchdog's
         self.assertEqual({k: rec[k] for k in ("id", "role", "title", "busy", "outcome")},
                          {"id": got["id"], "role": "builder", "title": "d", "busy": False, "outcome": "succeeded"})
+
+    def test_a_builder_s_done_needs_its_gate_and_report_and_children_shows_each_child(self):
+        """Misha's pi try 2026-12-18: a builder answered DONE with no gate run and no report; pi had no child view."""
+        t = self.t
+        work = t / ".work"
+        (work / "b1").mkdir(parents=True)
+        (work / "b1/report.md").write_text("# b1\n", encoding="utf-8")
+        (work / "pi-children").mkdir()
+        (work / "pi-children/kid-1.json").write_text(json.dumps(
+            {"id": "kid-1", "role": "builder", "title": "build b1", "busy": True, "updated": 0}), encoding="utf-8")
+        sess = t / "agent/sessions/--x--"
+        sess.mkdir(parents=True)
+        (sess / "2026_kid-1.jsonl").write_text("\n".join(json.dumps(x) for x in (
+            {"type": "session"}, {"type": "message", "message": {"role": "assistant", "content": [
+                {"type": "text", "text": "Reading the brief"}, {"type": "toolCall", "name": "bash", "arguments": {"command": "git status"}}]}},
+            {"type": "message", "message": {"role": "user", "content": [{"type": "text", "text": "x"}]}})), encoding="utf-8")
+        typebox_stub(t)
+        shutil.copyfile(EXT / "subagent.ts", t / "subagent.ts")
+        script = """const m = await import(new URL("file:///" + process.argv[1].replace(/\\\\/g, "/")).href)
+const [w, a] = [process.argv[2], process.argv[3]]
+console.log(JSON.stringify({ bare: m.doneMiss(w, "builder", "DONE b1"), gate: m.doneMiss(w, "builder", "DONE b1\\nGATE abc1234 pass"),
+  noreport: m.doneMiss(w, "builder", "DONE b2 GATE abc1234"), other: m.doneMiss(w, "reviewer", "DONE b1"),
+  all: m.childrenView(w, "", a, 120000), one: m.childrenView(w, "kid", a), none: m.childrenView(w, "zz", a) }))"""
+        got = node_env(script, clean_env(), t / "subagent.ts", work, t / "agent")
+        self.assertIn("NOT DONE by the lane brief: no `GATE` line", got["bare"])
+        self.assertEqual(got["gate"], "")
+        self.assertIn("report.md", got["noreport"])
+        self.assertNotIn("GATE", got["noreport"])
+        self.assertEqual(got["other"], "")  # only a builder's DONE is held to the lane brief
+        self.assertEqual(got["all"].splitlines(), ['builder "build b1" kid-1: RUNNING, updated 2m ago',
+                                                   "  says: Reading the brief", '  runs bash {"command":"git status"}'])
+        self.assertTrue(got["one"].startswith('builder "build b1" kid-1'), got["one"])
+        self.assertTrue(got["none"].startswith("No child zz"), got["none"])
 
     def test_inbox_sends_the_watchdog_s_files_into_a_coordinator_chat(self):
         got = node_env(INBOX, clean_env(PI_INBOX_MS="50"), EXT / "inbox.ts", self.t)

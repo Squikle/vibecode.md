@@ -9,9 +9,13 @@
 // Each child's state goes to `<main tree>/.work/pi-children/<id>.json` ({id, parent, role, title, started, updated, busy,
 // outcome}, `record`): the watchdog's child alarms and the spend readers (`tools/work/pi_sessions.py`) read it.
 // `PI_SUBAGENT_BIN` (a JSON argv) replaces pi's own command (the tests' stub).
+// A builder's `DONE <id>` with no `GATE` line or no `.work/<id>/report.md` comes back marked NOT DONE (doneMiss; Misha's
+// pi try 2026-12-18: a haiku builder answered DONE with neither). `/children [id]` shows each child's state and the
+// tail of its session file (pi has no child view; same try).
 import { spawn } from "node:child_process"
 import { randomUUID } from "node:crypto"
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
+import { homedir } from "node:os"
 import { join } from "node:path"
 import { Type } from "typebox"
 
@@ -63,6 +67,69 @@ export function record(cwd: string, id: string, state: any) {
   } catch {}
 }
 
+const mainWork = (cwd: string): string => (globalThis as any).__piMainWork?.(cwd) ?? join(cwd, ".work")
+
+// Why a builder's DONE answer is not done by the lane brief (docs/workflow/lane-brief.md steps 4 and 5), or "".
+export function doneMiss(work: string, who: string, text: string) {
+  const id = who === "builder" ? /^\W*DONE\W+([\w.-]+)/m.exec(text)?.[1] : ""
+  if (!id) return ""
+  const miss = [...(/\bGATE [0-9a-f]{7,}/.test(text) ? [] : ["no `GATE` line (step 5: `tools/ci/gate.py run <head> --base <sha>`)"]),
+    ...(existsSync(join(work, id, "report.md")) ? [] : [`no \`${join(work, id, "report.md")}\` (step 4)`])]
+  return miss.length ? `NOT DONE by the lane brief: ${miss.join("; ")}. Send it back to the builder (subagent with its ` +
+    "session_id) to finish them; never merge it as it is." : ""
+}
+
+// A child's pi session file (`<agent dir>/sessions/<cwd>/<stamp>_<id>.jsonl`, pi_sessions.session_file), or "".
+export function sessionFile(id: string, root = process.env.PI_CODING_AGENT_DIR || join(homedir(), ".pi", "agent")) {
+  const dir = join(root, "sessions")
+  try {
+    for (const d of readdirSync(dir)) {
+      const f = (() => { try { return readdirSync(join(dir, d)).find((x) => x.endsWith(`_${id}.jsonl`)) } catch { return "" } })()
+      if (f) return join(dir, d, f)
+    }
+  } catch {}
+  return ""
+}
+
+const one = (s: string, n = 160) => { const x = s.replace(/\s+/g, " ").trim(); return x.length > n ? x.slice(0, n - 1) + "…" : x }
+
+// The last `n` steps of a session file: what the child said and which tools it called.
+export function tail(file: string, n: number) {
+  const out: string[] = []
+  let text = ""
+  try { text = readFileSync(file, "utf8") } catch { return out }
+  for (const line of text.split("\n")) {
+    let e: any
+    try { e = JSON.parse(line) } catch { continue }
+    if (e?.type !== "message" || e.message?.role !== "assistant") continue
+    for (const c of e.message.content ?? []) {
+      if (c?.type === "text" && c.text?.trim()) out.push(`says: ${one(c.text)}`)
+      else if (c?.type === "toolCall") out.push(`runs ${c.name} ${one(JSON.stringify(c.arguments ?? {}), 120)}`)
+    }
+    if (e.message.errorMessage) out.push(`error: ${one(e.message.errorMessage)}`)
+  }
+  return out.slice(-n)
+}
+
+// `/children [id]`: the newest children first (8), each with its last 3 steps; an id: that one, its last 15.
+export function childrenView(work: string, id = "", root?: string, now = Date.now()) {
+  const dir = join(work, "pi-children")
+  let recs: any[] = []
+  try {
+    recs = readdirSync(dir).filter((f) => f.endsWith(".json")).map((f) => {
+      try { return JSON.parse(readFileSync(join(dir, f), "utf8")) } catch { return null } }).filter(Boolean)
+  } catch {}
+  recs = recs.filter((r) => !id || String(r.id).startsWith(id)).sort((a, b) => (b.updated ?? 0) - (a.updated ?? 0)).slice(0, 8)
+  if (!recs.length) return id ? `No child ${id} in ${dir}.` : `No children yet (${dir}).`
+  const ago = (ms: number) => { const s = Math.max(0, Math.round((now - (ms ?? now)) / 1000)); return s < 120 ? `${s}s` : `${Math.round(s / 60)}m` }
+  return recs.flatMap((r) => {
+    const f = sessionFile(String(r.id), root)
+    const steps = f ? tail(f, id ? 15 : 3) : ["(no session file yet)"]
+    return [`${r.role ?? "?"} "${r.title ?? ""}" ${r.id}: ${r.busy ? "RUNNING" : r.outcome ?? "?"}, updated ${ago(r.updated)} ago`,
+      ...steps.map((s) => `  ${s}`)]
+  }).join("\n")
+}
+
 // The child's last assistant text in pi's json event stream.
 export function lastAnswer(lines: string[]) {
   let out = ""
@@ -105,10 +172,12 @@ export default function (pi: any) {
       live.delete(id)
       const text = lastAnswer([...job.lines, job.buf]) || job.err.trim() || "(no answer)"
       const status = code === 0 ? "idle" : `failed, exit ${code}`
-      record(cwd, id, { busy: false, outcome: code === 0 ? "succeeded" : status })
+      const miss = doneMiss(mainWork(cwd), who, text)
+      record(cwd, id, { busy: false, outcome: code !== 0 ? status : miss ? "not done by the brief" : "succeeded" })
       pi.sendMessage({ customType: "subagent-result", display: true, details: { agent: who, sessionId: id, code },
         content: `<subagent-result agent="${who}" session_id="${id}" status="${status}">\n${text}\n</subagent-result>\n` +
-          `A follow-up: the subagent tool with session_id "${id}".` }, { triggerTurn: true, deliverAs: "followUp" })
+          (miss ? `${miss}\n` : "") + `A follow-up: the subagent tool with session_id "${id}".` },
+        { triggerTurn: true, deliverAs: "followUp" })
       if (job.queue.length) run(cwd, who, id, job.queue.join("\n\n"))
     })
   }
@@ -144,6 +213,14 @@ export default function (pi: any) {
         : `Started ${who} in the background: session_id ${id} (model ${piModel(cwd, who) || "pi's default"}). Its ` +
           "answer arrives as a subagent-result message when it goes idle."
       return { content: [{ type: "text", text }], details: { sessionId: id, agent: who } }
+    },
+  })
+
+  pi.registerCommand("children", {
+    description: "The subagents this project started: state and last steps (an id: that one's last 15)",
+    handler: async (args: string, ctx: any) => {
+      pi.sendMessage({ customType: "children", display: true, details: {},
+        content: childrenView(mainWork(ctx?.cwd ?? process.cwd()), String(args ?? "").trim()) })
     },
   })
 
