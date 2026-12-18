@@ -22,17 +22,14 @@ Install the vibecode kit for me. Do exactly this and nothing else:
 ### Or: the `vibecode` command: open a folder, type `vibecode`
 
 It asks which env runs the chat (OpenCode, Claude Code or pi), deploys or upgrades the kit for it, then opens that env's chat idle: it sends nothing, so you pick the model first, then type the line it prints.
-Once: clone the kit, put its `bin/` on your PATH (one line for your OS), open a new terminal. It needs git and Python 3.10 or later.
+Once: one line clones the kit and puts `vibecode` on PATH (a shim in `~/.local/bin`, else the first writable PATH folder in your home); then open a new terminal. It needs git and Python 3.10 or later; `git pull` in the clone upgrades it.
 
-```sh
-git clone https://github.com/Squikle/vibecode.md ~/vibecode.md
-```
-
-| OS | The line that puts `vibecode` on PATH |
+| OS | The install line |
 |---|---|
-| Windows | `[Environment]::SetEnvironmentVariable("Path", [Environment]::GetEnvironmentVariable("Path", "User") + ";$HOME\vibecode.md\bin", "User")` |
-| macOS (zsh) | `echo 'export PATH="$HOME/vibecode.md/bin:$PATH"' >> ~/.zshrc` |
-| Linux (bash) | `echo 'export PATH="$HOME/vibecode.md/bin:$PATH"' >> ~/.bashrc` |
+| Windows (PowerShell) | `git clone https://github.com/Squikle/vibecode.md $HOME\vibecode.md; python $HOME\vibecode.md\skills\vibecode\scripts\vibecode_cli.py install` |
+| macOS, Linux | `git clone https://github.com/Squikle/vibecode.md ~/vibecode.md && python3 ~/vibecode.md/skills/vibecode/scripts/vibecode_cli.py install` |
+
+When it says the folder is not on PATH, add `~/.local/bin` once: Windows `[Environment]::SetEnvironmentVariable("Path", [Environment]::GetEnvironmentVariable("Path", "User") + ";$HOME\.local\bin", "User")`; zsh `echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc`; bash the same into `~/.bashrc`.
 
 | Command | What it does |
 |---|---|

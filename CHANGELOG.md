@@ -19,7 +19,8 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   moves `.work/seat.json` (the old env stays `lane_host` while lanes it started run) and opens the new chat on the
   handover; `vibecode status` names the seat, each env's lanes and its missing agents, commands or context file.
   Another env than OpenCode passes `--env <env>` to `deploy.py` from one function. Every chat opens idle: no prompt in its command line, so the owner picks the model before anything is sent, and types the line it prints. A deployed folder resumes the seat's last chat
-  (`claude --resume <session>`, `opencode --continue`, `pi -c`); `vibecode --new` starts one. The pi install line names `@earendil-works/pi-coding-agent`. Tests: `scripts/tests/test_vibecode_cli.py`.
+  (`claude --resume <session>`, `opencode --continue`, `pi -c`); `vibecode --new` starts one. The pi install line names `@earendil-works/pi-coding-agent`. `vibecode_cli.py install` puts a `vibecode` shim on PATH (`~/.local/bin`, else a writable PATH folder in the home), so one line
+  clones and installs it. Tests: `scripts/tests/test_vibecode_cli.py`.
 - **Folders carry their own rules:** `docs/AGENTS.md`, `docs/workflow/AGENTS.md`, `tools/AGENTS.md` and
   `.opencode/AGENTS.md` load only when a session reads a file there (OpenCode 2.4.1 measured; Claude Code reads a
   nested `AGENTS.md` when no `CLAUDE.md` sits there; Gemini CLI with `context.fileName`). One rule left the root

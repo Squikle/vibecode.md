@@ -6,6 +6,7 @@ import importlib.util
 import io
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -324,6 +325,34 @@ class Switch(Base):
         with mock.patch.object(cli.pathlib.Path, "cwd", return_value=self.folder):
             rc, out = self.go(fake, cli.main, ["switch", "claude"])
         self.assertEqual((rc, out.strip()), (0, "the seat is claude already"))
+
+
+class Install(Base):
+    def test_install_puts_a_shim_that_resolves_on_path(self):
+        home, other = self.folder / "home", self.folder / "sys"
+        local, mine = home / ".local" / "bin", home / "tools"
+        for d in (other, mine):
+            d.mkdir(parents=True)
+        for dirs, want, said in (([other, mine, local], local, "open a new terminal"),
+                                 ([other, mine], mine, "open a new terminal"),
+                                 ([other], local, "is not on PATH")):
+            with self.subTest(want=want.name, said=said):
+                local.mkdir(parents=True, exist_ok=True) if dirs[-1] == local else None
+                rc, out = self.go(Fake(self.folder), cli.install, home, os.pathsep.join(map(str, dirs)))
+                self.assertEqual(rc, 0, out)
+                self.assertIn(said, out)
+                shim = shutil.which("vibecode", path=os.pathsep.join(map(str, [*dirs, want])))
+                self.assertIsNotNone(shim, out)
+                self.assertEqual(Path(shim).parent, want)
+                self.assertIn(str(cli.HERE.parents[2] / "bin"), Path(shim).read_text(encoding="utf-8"))
+                Path(shim).unlink()
+
+    def test_install_keeps_a_file_it_did_not_write(self):
+        local = self.folder / ".local" / "bin"
+        write(local, "vibecode.cmd" if os.name == "nt" else "vibecode", "mine")
+        rc, out = self.go(Fake(self.folder), cli.install, self.folder, str(local))
+        self.assertEqual(rc, 1)
+        self.assertIn("no vibecode shim: left as it is", out)
 
 
 class Status(Base):

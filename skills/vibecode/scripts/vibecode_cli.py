@@ -13,6 +13,7 @@ Usage: vibecode switch <env>   - writes `.work/seat-handover.md` (the checkpoint
   ledger's last 20 lines), moves the seat in `.work/seat.json` (the old env stays `lane_host` while lanes it started
   run), opens the new env's coordinator idle and prints the line that reads the handover. Lanes never move.
 Usage: vibecode status         - the seat and the lanes each env hosts.
+Usage: vibecode_cli.py install  - once: a `vibecode` shim on PATH that runs this clone's bin/ shim.
 """
 import sys
 if sys.version_info < (3, 10):
@@ -361,6 +362,41 @@ def start(folder: pathlib.Path, env_flag: str | None, ask=input, new: bool = Fal
     return launch(env, folder, hop(folder), "", read_seat(folder)["session"], back)
 
 
+def shim_dir(path: str, home: pathlib.Path) -> tuple:
+    """(the shim's folder, PATH has it): `~/.local/bin` or `~/bin` when PATH has it, else the first writable PATH
+    folder in `home` (not an app package's), else `~/.local/bin`, which a PATH line then adds."""
+    key = lambda d: os.path.normcase(os.path.abspath(d))
+    on = [pathlib.Path(d) for d in path.split(os.pathsep) if d and os.path.isdir(d) and os.access(d, os.W_OK)]
+    for want in (home / ".local" / "bin", home / "bin"):
+        if key(want) in map(key, on):
+            return want, True
+    mine = [d for d in on if key(d).startswith(key(home) + os.sep) and "WindowsApps" not in d.parts]
+    return (mine[0], True) if mine else (home / ".local" / "bin", False)
+
+
+def install(home=None, path=None) -> int:
+    """Writes the `vibecode` shim: a fresh terminal then runs `vibecode` in any folder, and `git pull` in the clone
+    upgrades what it runs. Refuses to overwrite a file that is not a vibecode shim."""
+    home = pathlib.Path(home or pathlib.Path.home())
+    folder, on_path = shim_dir(os.environ.get("PATH", "") if path is None else path, home)
+    bin_dir = HERE.parents[2] / "bin"
+    nt = os.name == "nt"
+    shim = folder / ("vibecode.cmd" if nt else "vibecode")
+    text = (f'@echo off\r\nrem vibecode shim\r\ncall "{bin_dir / "vibecode.cmd"}" %*\r\n' if nt
+            else f'#!/bin/sh\n# vibecode shim\nexec "{bin_dir / "vibecode"}" "$@"\n')
+    if shim.is_file() and "vibecode shim" not in shim.read_text(encoding="utf-8", errors="replace"):
+        print(f"{shim} is there and is no vibecode shim: left as it is", file=sys.stderr)
+        return 1
+    folder.mkdir(parents=True, exist_ok=True)
+    shim.write_bytes(text.encode("utf-8"))
+    if not nt:
+        shim.chmod(0o755)
+    print(f"vibecode: {shim} runs {bin_dir}")
+    print("open a new terminal, then type `vibecode` in any folder" if on_path else
+          f"{folder} is not on PATH: add it (README, Start here), then open a new terminal")
+    return 0
+
+
 def upgrade(folder: pathlib.Path, env: str) -> None:
     if rc := deploy(folder, env, upgrade=True):
         print(f"WARN the upgrade stopped (exit {rc}); opening the chat on what is there")
@@ -374,7 +410,10 @@ def main(argv: list) -> int:
     sw = sub.add_parser("switch", help="move the coordinator's seat to another env")
     sw.add_argument("env", choices=ENVS)
     sub.add_parser("status", help="the seat and the lanes each env hosts")
+    sub.add_parser("install", help="once: put `vibecode` on PATH (a shim in ~/.local/bin or a PATH folder of yours)")
     a = p.parse_args(argv)
+    if a.verb == "install":
+        return install()
     folder = pathlib.Path.cwd().resolve()
     if a.verb == "switch":
         if a.env == read_seat(folder)["env"]:
