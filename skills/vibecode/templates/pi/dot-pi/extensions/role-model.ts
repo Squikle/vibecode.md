@@ -8,7 +8,9 @@
 // The owner has one chat (Misha 2026-12-18: the setup chat "becomes my chat with coordinator where i continue to
 // work"): the `hop` tool goes on in this same chat as another role once the turn settles, where a brief says "open a
 // new session and type /<role>"; a role the coordinator hopped to hops back when its pass ends (HOP_RULE, in the
-// owner's chat's system prompt). A subagent child ($PI_ROLE) gets neither.
+// owner's chat's system prompt). A subagent child ($PI_ROLE) gets neither. A model may forget that hop back (the
+// kit-pi-all-green live run 2026-12-18: the product pass ended `PLANNED ...` and the owner's chat stayed /product), so
+// a role's last reply holding its command's end line (`End with PLANNED ...`: passEnd) sends `/coordinator` itself.
 import { existsSync, readFileSync, rmSync } from "node:fs"
 import { join } from "node:path"
 import { Type } from "typebox"
@@ -50,8 +52,29 @@ export function hopLine(cwd: string, to: string, words = "") {
   return { line: `/${name} ${String(words ?? "").trim()}`.trim() }
 }
 
+// The line a role's pass ends on, when `text` (its last reply) holds it: the `End with <WORD>` of its
+// `.opencode/commands/<role>.md` (product: PLANNED) at a line's start; "" for the coordinator or no such line.
+export function passEnd(cwd: string, role: string, text: string) {
+  if (!role || role === "coordinator") return ""
+  const word = /End with ([A-Z][A-Z_]{2,})\b/.exec(read(join(cwd, ".opencode", "commands", `${role}.md`)))?.[1]
+  if (!word) return ""
+  const re = new RegExp(`^[\\s*>_\`-]*(${word}\\b.*)$`)
+  for (const line of String(text ?? "").split(/\r?\n/).reverse()) {
+    const m = re.exec(line)
+    if (m) return m[1].replace(/[*_]+\s*$/, "").trim().slice(0, 300)
+  }
+  return ""
+}
+
+const lastText = (messages: any[]) => {
+  const m = [...(messages ?? [])].reverse().find((x: any) => x?.role === "assistant")
+  const c = m?.content
+  return typeof c === "string" ? c : (c ?? []).filter((p: any) => p?.type === "text").map((p: any) => p.text).join("\n")
+}
+
 export default function (pi: any) {
   let pending = ""  // the hop's command, sent once the turn settles
+  let ended = ""  // a hopped role's pass-end line from the last run (passEnd)
   if (!process.env.PI_ROLE) {
     pi.registerTool({
       name: "hop",
@@ -74,7 +97,14 @@ export default function (pi: any) {
     })
     pi.on("before_agent_start", async (e: any, ctx: any) =>
       existsSync(join(ctx.cwd, "tools", "work", "roles.json")) ? { systemPrompt: e.systemPrompt + HOP_RULE } : undefined)
-    pi.on("agent_settled", async () => {
+    pi.on("agent_end", async (e: any, ctx: any) => {
+      const role = g.__piRole || ""
+      const end = existsSync(join(ctx.cwd, ".pi", "prompts", "coordinator.md")) ? passEnd(ctx.cwd, role, lastText(e?.messages)) : ""
+      ended = end ? `/coordinator The ${role} pass ended: ${end}` : ""
+    })
+    pi.on("agent_settled", async (e: any) => {
+      if (!pending && ended && !e?.aborted) pending = ended
+      ended = ""
       if (!pending) return
       const line = pending
       pending = ""

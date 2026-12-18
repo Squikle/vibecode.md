@@ -280,7 +280,17 @@ const bad = await said({ to: "nope" }), good = await said({ to: "/product", word
 const early = sent.length
 const sp = handlers.before_agent_start ? (await handlers.before_agent_start({ systemPrompt: "S" }, ctx))?.systemPrompt : null
 for (const i of [1, 2]) await handlers.agent_settled?.({}, ctx)
-console.log(JSON.stringify({ tools: Object.keys(tools), bad, good, early, sent, sp }))"""
+const reply = (text) => ({ messages: [{ role: "assistant", content: [{ type: "text", text: "old\\nPLANNED 9 `x`" }] },
+  { role: "user", content: "u" }, { role: "assistant", content: [{ type: "text", text }] }] })
+const back = []
+for (const [role, text, aborted] of [["product", "Done.\\n\\n**PLANNED 2 `a`, 3 `b` review=PLAN OK**\\nWhere it differs: x", false],
+    ["product", "Two calls are yours: 1a or 1b?", false], ["coordinator", "PLANNED 2 `a`", false],
+    ["product", "PLANNED 2 `a`", true]]) {
+  globalThis.__piRole = role
+  await handlers.agent_end?.(reply(text), ctx); await handlers.agent_settled?.({ aborted }, ctx)
+  back.push(sent.splice(1).map((s) => s[0]))
+}
+console.log(JSON.stringify({ tools: Object.keys(tools), bad, good, early, sent, sp, back }))"""
 
 
 def typebox_stub(t):
@@ -562,6 +572,9 @@ console.log(JSON.stringify({ bare: m.doneMiss(w, "builder", "DONE b1"), gate: m.
         (t / ".pi/prompts").mkdir(parents=True)
         for role in ("coordinator", "product"):
             (t / f".pi/prompts/{role}.md").write_text("brief\n", encoding="utf-8")
+        (t / ".opencode/commands").mkdir(parents=True)
+        (t / ".opencode/commands/product.md").write_text("---\nagent: product\n---\nPlan. End with PLANNED <ids>.\n",
+                                                         encoding="utf-8")
         typebox_stub(t)
         shutil.copyfile(EXT / "role-model.ts", t / "role-model.ts")
         got = node_env(HOP, clean_env(), t / "role-model.ts", t)
@@ -572,8 +585,11 @@ console.log(JSON.stringify({ bare: m.doneMiss(w, "builder", "DONE b1"), gate: m.
         self.assertEqual(got["sent"], [["/product plan it", {"expandPromptTemplates": True}]])  # once
         self.assertTrue(got["sp"].startswith("S\n\nThis chat is the owner's only chat"), got["sp"])
         self.assertIn("calls `hop` with to=coordinator", got["sp"])
+        # the kit-pi-all-green live run: the product pass ended `PLANNED ...` without its hop back; the extension sends it
+        self.assertEqual(got["back"], [["/coordinator The product pass ended: PLANNED 2 `a`, 3 `b` review=PLAN OK"],
+                                       [], [], []])  # a question to the owner, the coordinator's own, an Esc: none
         child = node_env(HOP, clean_env(PI_ROLE="builder"), t / "role-model.ts", t)  # a subagent: neither
-        self.assertEqual((child["tools"], child["sp"], child["sent"]), ([], None, []))
+        self.assertEqual((child["tools"], child["sp"], child["sent"], child["back"]), ([], None, [], [[], [], [], []]))
 
 
 if __name__ == "__main__":

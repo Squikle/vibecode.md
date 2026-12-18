@@ -196,6 +196,7 @@ ALLOWED = {
     "T/team/tools/work/tests/test_relpath_guard.py": 13,  # 25 cases are Windows paths by nature
     "T/pi/docs/workflow/pi.md": 1,  # the owner's pi try's refused Windows delete (`Set-Location C:\; Remove-Item`),
     # quoted as the case Claude Code's own check refuses
+    "T/pi/dot-pi/extensions/jobs.ts": 2,  # the job's python: `python` on Windows (no python3 there), `python3` elsewhere
 }
 
 
