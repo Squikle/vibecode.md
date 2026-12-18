@@ -29,7 +29,7 @@ GROUPS = {
 HIT = re.compile("|".join(f"(?:{g})" for g in GROUPS.values()))
 
 ALLOWED = {
-    "CHANGELOG.md": 32,  # +1: round 8's moved `USERPROFILE`; +1: round 7's main hook names `git.exe`; +2: the gate tests' ssh guard names `cmd /c` and Git for Windows; +1: the delete guard skips pwsh's `-ErrorAction` value and `Env:` drive; +2: relpath-guard, a Windows-only trap; +1: /digest's time `--windows`; +3: kit-coord-fix's delete rule names the commands; +2: r3's wrapped deletes (cmd, pwsh); +2: git-guard reads `git.exe`, pwsh's escapes and `-EncodedCommand`; +2: round 2's renamed git (`Set-Alias`, `%g%`) and moved HOME, USERPROFILE;
+    "CHANGELOG.md": 33,  # +1: round 8's moved `USERPROFILE`; +1: round 7's main hook names `git.exe`; +2: the gate tests' ssh guard names `cmd /c` and Git for Windows; +1: the delete guard skips pwsh's `-ErrorAction` value and `Env:` drive; +2: relpath-guard, a Windows-only trap; +1: /digest's time `--windows`; +3: kit-coord-fix's delete rule names the commands; +2: r3's wrapped deletes (cmd, pwsh); +2: git-guard reads `git.exe`, pwsh's escapes and `-EncodedCommand`; +2: round 2's renamed git (`Set-Alias`, `%g%`) and moved HOME, USERPROFILE; +1: Claude Code lanes per OS
     # +1: restart-oc's child per OS; +1: the pacer's quota windows (kit-providers)
     "docs/archive/optimizations-log.md": 9,
     "S/scripts/tests/test_opencode_load.py": 1,  # USERPROFILE beside HOME: the temp home on every OS
@@ -64,6 +64,8 @@ ALLOWED = {
     # USERPROFILE moved; +1: main-guard reads pwsh's `$env:GIT_DIR =`
     "T/always/tools/work/tests/test_git_argv.py": 48,  # +2: product, architect, plan-review deletes; +1: round 9's junction for a linked path; +7: round 8's env-write rows (`Env:`, `cmd /c set`, `USERPROFILE`); +7: round 7's `git.exe`, `$env:` and path rows; +7: trial existing-1-c's pwsh cleanups; +2: the review's wrapped, listed and absolute deletes; +5: the builder's delete and discard forms; +10: round 2's pwsh and cmd forms, its real-git test's env; +1: round 3's `$env:GIT_DIR`
     "T/always/gitattributes": 2,
+    "T/always/tools/work/claude_lane.py": 7,  # a lane out of the chat's tree per OS: Windows' detach and job flags, POSIX's own session
+    "T/always/tools/work/tests/test_claude_env.py": 4,  # the chat's tree kill per OS: `taskkill /T` on Windows, killpg elsewhere
     "T/always/tools/ci/autodeploy.py": 7,
     "T/always/tools/ci/tests/no_ssh.py": 7,  # the ssh guard reads Windows' ssh.exe, `cmd /c` and Git for Windows too
     "T/always/tools/ci/tests/test_no_ssh.py": 1,  # its case: Windows' OpenSSH path is refused

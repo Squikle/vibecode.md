@@ -28,7 +28,8 @@ python3 -I -X utf8 tools/work/roles.py gen      writes what the registry drives:
     (model unless its `agent.pin_model` is false, colour, tools, permissions; the kit's own `dot-opencode/`),
     `tools/work/helper.md` and the head of each
     command it lists (`model:`; `agent: <role>` when the role has an agent file; a `mode: subagent` role's also
-    `subtask: true`: a child session)
+    `subtask: true`: a child session); where `.claude/settings.json` names tools/work/claude_hook.py, also
+    `.claude/agents/<role>.md` and `.claude/commands/<name>.md` (tools/work/role_envs.py)
 python3 -I -X utf8 tools/work/roles.py check    exit 1 on any drift between the registry and those files
 python3 -I -X utf8 tools/work/roles.py provider [<name> [<model>]]   which provider the builders run on, and every
     set-up provider's limits; a name switches (`opencode`, the default, or a CLI adapter in tools/work/provider.py)
@@ -54,6 +55,7 @@ import lessons  # noqa: E402
 import owner_words  # noqa: E402
 import provider  # noqa: E402
 import role_ctx  # noqa: E402
+import role_envs  # noqa: E402
 import role_gate  # noqa: E402
 import spawn_check  # noqa: E402
 
@@ -283,15 +285,15 @@ def expected(reg, root=ROOT):
     want = {root / "tools" / "work" / "helper.md": helper_doc(reg)}
     want[config_dir(root) / "opencode.json"] = general_config(root)
     agents = config_dir(root) / "agents"
-    for name, r in reg["roles"].items():
-        if not present(root, r):
-            continue
+    here = {name: r for name, r in reg["roles"].items() if present(root, r)}
+    for name, r in here.items():
         if r["agent"].get("file"):
             want[agents / f"{name}.md"] = agent_file(reg, name, r, root)
         for c in r.get("commands", []):
             p = config_dir(root) / "commands" / f"{c}.md"
             if p in want or p.is_file():  # a command this checkout's setup did not ship is not drift
                 want[p] = with_command_head(want.get(p) or p.read_text(encoding="utf-8"), name, r)
+    want.update(role_envs.extra(reg, root, here, want, config_dir(root), HEADER))  # `.claude/` and the like: role_envs.py
     return want
 
 

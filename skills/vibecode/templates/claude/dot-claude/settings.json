@@ -1,0 +1,28 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "compact|resume",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -I -X utf8 \"$CLAUDE_PROJECT_DIR/tools/work/claude_hook.py\" session-start",
+            "timeout": 20
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Task|Agent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -I -X utf8 \"$CLAUDE_PROJECT_DIR/tools/work/claude_hook.py\" pre-tool",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
