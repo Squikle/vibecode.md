@@ -37,6 +37,7 @@ from role_data import main_work  # noqa: E402
 
 END = "core-keep: checkpoint end"
 STATE_S = 12
+GIT_S = 5  # within a shim's wait: Claude Code's hook gets 20 s (`settings.json`), OpenCode's 20 s
 RESERVE = 400  # room kept for the one-line fallbacks
 # The core alone let a coordinator run on the summary and skip its briefs (a project, 2026-12-09): the text ends with
 # the files a compaction dropped, by full path, to read again before anything else (a project, 2026-12-16: "before
@@ -118,7 +119,7 @@ def log(work, entry):
 def push(env_name, agent, sid, root=ROOT, work=None, source=""):
     """The text for the coordinator's session in env `env_name`; '' for any other session."""
     env, root = ENVS[env_name], pathlib.Path(root)
-    work = pathlib.Path(work or main_work(root))
+    work = pathlib.Path(work or main_work(root, GIT_S))
     if not is_coordinator(agent, sid, work):
         return ""
     now = work / "coordinator-now.md"

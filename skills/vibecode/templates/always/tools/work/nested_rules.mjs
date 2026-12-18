@@ -1,6 +1,7 @@
 // nested-rules' one core: which nested AGENTS.md files a path in another worktree of the same repository brings to a
-// session started elsewhere. Each env's shim (OpenCode's `.opencode/plugins/nested-rules.js`, pi's extension) imports
-// it in process and only puts what it returns into the session.
+// session started elsewhere. OpenCode's shim `.opencode/plugins/nested-rules.js` imports it in process and only puts
+// what it returns into the session (pi's extension keeps its own copy until lean-kit item 6; Claude Code loads
+// nested rules itself).
 // Why: OpenCode loads a nested AGENTS.md when a read or a listing targets a file under it, but only below the folder the
 // session started in (measured on 2.4.1: a read of `<repo>-wt/<lane>/tools/x.py` from a session started in the main
 // tree loads none of that lane's nested files). So for a path that lies in another worktree of this repository, each

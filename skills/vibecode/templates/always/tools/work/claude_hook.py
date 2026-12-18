@@ -112,7 +112,7 @@ def main(argv):
         event = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace") or "{}")
     except ValueError:
         event = {}
-    work = main_work(ROOT)
+    work = main_work(ROOT, core_keep.GIT_S)  # a hung git: this checkout's `.work`, the hook in time
     log_event(work, argv[0], event)
     if argv[0] == "session-start":
         text = session_start(event, ROOT, work)

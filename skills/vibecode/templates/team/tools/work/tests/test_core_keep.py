@@ -4,6 +4,7 @@ by part, `core_keep.py push` builds the text per env for a coordinator session a
 import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -197,15 +198,41 @@ class Shims(unittest.TestCase):
                 self.assertEqual(got.split("## Live state")[0], want.split("## Live state")[0])
                 self.assertEqual(got == "", agent != "coordinator")
 
+    def failing_python(self):
+        """A `python` that starts and fails as an old one does (exit 2); on Windows a `.cmd`, which node refuses to
+        start at all (EINVAL, thrown at the call)."""
+        if os.name == "nt":
+            fake = self.work / "python.cmd"
+            fake.write_text("@echo needs Python 3.10 1>&2\r\n@exit /b 2\r\n", encoding="utf-8")
+        else:
+            fake = self.work / "python"
+            fake.write_text("#!/bin/sh\necho 'needs Python 3.10' >&2\nexit 2\n", encoding="utf-8")
+            fake.chmod(0o755)
+        return str(fake)
+
     @unittest.skipUnless(shutil.which("node") and PLUGIN.exists(), "node and the deployed plugin")
-    def test_a_core_that_did_not_run_names_what_to_read_again(self):
-        for agent, said in (("coordinator", True), ("builder", False)):
-            with self.subTest(agent=agent):
-                msgs = self.opencode(agent, "s1", "no-such-python-here")
-                self.assertEqual(len(msgs), int(said))
-                if said:
-                    self.assertIn("core-keep: not run (no python", msgs[0])
-                    self.assertIn("coordinator-now.md", msgs[0])
+    def test_a_core_that_did_not_run_still_gives_the_coordinator_its_core(self):
+        """Python missing or failing: a coordinator session (by agent, the beat's id or the seat) still gets its core
+        rules whole, told to the summarizer to copy, and the files to read again by full path; others get nothing."""
+        (self.work / "watch/coordinator-id").write_text("s-beat", encoding="utf-8")
+        (self.work / "seat.json").write_text(json.dumps({"session": "s-seat"}), encoding="utf-8")
+        core = (WORK.parents[1] / "docs/workflow/coordinator-core.md").read_text(encoding="utf-8").strip()
+        for python in ("no-such-python-here", self.failing_python()):
+            for agent, sid, said in (("coordinator", "s1", True), ("build", "s-beat", True), ("build", "s-seat", True),
+                                     ("builder", "s9", False)):
+                with self.subTest(python=Path(python).name, agent=agent, sid=sid):
+                    msgs = self.opencode(agent, sid, python)
+                    self.assertEqual(len(msgs), int(said), msgs)
+                    if not said:
+                        continue
+                    self.assertTrue(msgs[0].startswith("core-keep: "), msgs[0][:120])
+                    self.assertIn("verbatim", msgs[0].split("\n")[0])
+                    self.assertIn(f"## Coordinator core\n\n{core}", msgs[0].replace("\r\n", "\n"))
+                    again = re.findall(r"`([^`]+\.md)`", msgs[0].rsplit("## First after this summary", 1)[-1])
+                    self.assertEqual([Path(p).name for p in again],
+                                     ["coordinator.md", "coordinator-mistakes.md", "coordinator-now.md"])
+                    self.assertTrue(all(Path(p).is_absolute() for p in again), again)
+                    self.assertEqual(Path(again[-1]), self.work / "coordinator-now.md")
 
 
 class Proof(unittest.TestCase):

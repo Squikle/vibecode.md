@@ -78,12 +78,12 @@ def default_db():
     return (base if base.root else pathlib.Path.home() / ".local" / "share") / "opencode" / "opencode.db"
 
 
-def main_work(root):
+def main_work(root, timeout=30):
     """The main tree's `.work` for a checkout (a worktree's git common dir is the main tree's `.git`)."""
     root = pathlib.Path(root)
     try:
         out = subprocess.run(["git", "-C", str(root), "rev-parse", "--show-toplevel", "--git-common-dir"],
-                             capture_output=True, text=True, timeout=30,  # a watchdog calls it: a hung git must not hang it
+                             capture_output=True, text=True, timeout=timeout,  # a watchdog calls it: a hung git must not hang it
                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))  # every 5 min: no window
         lines = out.stdout.split("\n") if out.returncode == 0 else []
         top_ok = len(lines) > 1 and pathlib.Path(lines[0]).resolve() == root.resolve()  # not a folder inside a checkout

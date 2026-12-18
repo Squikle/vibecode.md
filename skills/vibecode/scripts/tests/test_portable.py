@@ -66,6 +66,7 @@ ALLOWED = {
     "T/always/gitattributes": 2,
     "T/always/tools/work/claude_lane.py": 7,  # a lane out of the chat's tree per OS: Windows' detach and job flags, POSIX's own session
     "T/always/tools/work/tests/test_claude_env.py": 4,  # the chat's tree kill per OS: `taskkill /T` on Windows, killpg elsewhere
+    "T/team/tools/work/tests/test_core_keep.py": 3,  # a failing python per OS: a `.cmd` (node will not start one), a script
     "T/always/tools/ci/autodeploy.py": 7,
     "T/always/tools/ci/tests/no_ssh.py": 7,  # the ssh guard reads Windows' ssh.exe, `cmd /c` and Git for Windows too
     "T/always/tools/ci/tests/test_no_ssh.py": 1,  # its case: Windows' OpenSSH path is refused
