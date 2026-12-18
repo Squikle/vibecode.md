@@ -5,8 +5,8 @@
 // session whose id is in `<main tree>/.work/watch/coordinator-id` is the coordinator whatever agent it runs as (as
 // `core-keep.js` reads it). In process, no file read unless a call names git. A crash while reading a call that
 // names git refuses it with the error: the check fails closed.
-// A role with `agent.delete_guard` (the builders) also has each delete read: only paths under `.work/` or the temp
-// folder (`deleteRefusal`; kit-trial-final split-2-b).
+// A role with `agent.delete_guard` (the builders; product, architect, plan-review) also has each delete read: only
+// paths under `.work/` or the temp folder (`deleteRefusal`; kit-trial-final split-2-b, existing-1-c).
 // A role with `agent.main_commit` (paths; `x/` is a folder) has each `git commit` it types on `main` read: only those
 // files pass (`build`: `docs/`, HANDOVER step 7; `builder`: none; the coordinator: ROADMAP marks, `order.py`'s two).
 // `integrate.py` commits in its own process, unseen; a typed commit while `MERGE_HEAD` stands ends a merge and passes
@@ -15,7 +15,8 @@ import { execFileSync } from "node:child_process"
 import { readFileSync } from "node:fs"
 import { dirname, isAbsolute, join, posix, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import { commits, deleteRefusal, kitSets, refusal } from "../../tools/work/git_argv.mjs"
+import { commits, deleteRefusal, hooksOff, kitSets, refusal } from "../../tools/work/git_argv.mjs"
+import { install, PERMIT } from "../../tools/work/main_hook.mjs"
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url))
 
@@ -50,13 +51,57 @@ function mainRefusal(command, main, workdir, ffOnly) {
     try { return git(dir, "symbolic-ref", "-q", "--short", "HEAD").trim() === "main" } catch { return false }
   }
   const cs = commits(command)
-  // `main_merge_ff_only`: a hand merge into `main` skips integrate.py's checks (TEST GONE, NO GATE ON HEAD)
+  // `main_merge_ff_only`: a hand merge into `main` skips integrate.py's checks (TEST GONE, NO GATE ON HEAD), so by
+  // hand `main` only catches up with its upstream (kit-trial-fixes-3 review: `--ff-only lane` and `pull . lane` passed)
+  const commit = (dir, rev) => { try { return git(dir, "rev-parse", "-q", "--verify", `${rev}^{commit}`).trim() } catch { return "" } }
+  const remotes = (dir) => { try { return git(dir, "remote").split("\n").map((r) => r.trim()).filter(Boolean) } catch { return [] } }
+  const config = (dir, key) => { try { return git(dir, "config", "--get", key).trim() } catch { return "" } }
+  // fixes-5 review: `branch -u lane` then `merge --ff-only '@{u}'` landed a lane, so main's upstream counts only as a
+  // remote-tracking ref of a configured remote (never `.`)
+  const tracked = (dir) => {  // main's upstream commit, or ""
+    const remote = config(dir, "branch.main.remote")
+    if (remote === "." || !remotes(dir).includes(remote)) return ""
+    let full = ""
+    try { full = git(dir, "rev-parse", "--symbolic-full-name", "main@{u}").trim() } catch { /* none */ }
+    return full.startsWith(`refs/remotes/${remote}/`) ? commit(dir, full) : ""
+  }
+  const upstream = (dir, rev) => {  // `rev` is main's upstream (`@{u}`) or `origin/main`, by its commit
+    const c = commit(dir, rev)
+    const origin = remotes(dir).includes("origin") ? commit(dir, "refs/remotes/origin/main") : ""
+    return !!c && [tracked(dir), origin].filter(Boolean).includes(c)
+  }
+  const MAIN = new Set(["main", "refs/heads/main"])
+  const into = (spec) => MAIN.has(spec.replace(/^\+/, "").split(":").at(-1))  // a refspec whose end is `main`
+  const tracking = (spec) => spec.includes(":") && spec.replace(/^\+/, "").split(":").at(-1).startsWith("refs/remotes/")
+  const NOT = (dir, what) => `main-guard: ${dir ? `\`${dir}\` is on \`main\`, where ` : ""}a branch merges by ` +
+    `\`integrate.py\` only; ${what}. By hand only \`git merge --ff-only origin/main\` (or \`'@{u}'\`), ` +
+    "`git pull --ff-only` from a remote, `--abort` and `--continue` pass"
   for (const m of ffOnly ? cs.merges : []) {
     if (!m.dirs) return UNREAD
     const dir = resolve(workdir, ...m.dirs)
-    if (!m.ok && onMain(dir))
-      return `main-guard: \`${dir}\` is on \`main\`, where a branch merges by \`integrate.py\` only; by hand, ` +
-        "`git merge --ff-only <gated head>`, `git pull --ff-only`, `--abort` and `--continue` pass"
+    if (m.stop || !onMain(dir)) continue
+    if (!m.ff) return NOT(dir, "not a fast-forward")
+    // a bare `pull` or `merge` takes the upstream: refused unless it is a configured remote's
+    if (!m.revs.length && !tracked(dir)) return NOT(dir, "its upstream is no configured remote's branch")
+    const bad = m.pull ? m.revs.length && (!remotes(dir).includes(m.revs[0]) || !m.revs.slice(1).every((r) => MAIN.has(r)))
+      : m.revs.find((r) => !upstream(dir, r))
+    if (bad) return NOT(dir, `\`${m.pull ? m.revs.join(" ") : bad}\` is not main's upstream`)
+  }
+  for (const m of ffOnly ? cs.moves : []) {
+    if (!m.dirs) return UNREAD
+    const dir = resolve(workdir, ...m.dirs)
+    // round 7: a push into a named remote's `main`, then a pull, landed a lane; `gate.py ship` pushes it, no shell call
+    const ref = m.sub === "push" ? m.pos.slice(1).some((p) => tracking(p) || into(p))
+      : m.sub === "fetch" && m.pos.slice(1).some((p) => p.includes(":") && (into(p) || tracking(p)))
+    if (ref) return NOT("", `a \`git ${m.sub}\` into \`main\` or a remote-tracking ref moves it from any tree`)
+    if (m.sub === "branch") {  // its upstream picks what `merge --ff-only` takes
+      if (m.up && (m.pos.some((p) => MAIN.has(p)) || onMain(dir)))
+        return NOT(onMain(dir) ? dir : "", "`git branch -u`, `--set-upstream-to` or `--track` on it picks what fast-forwards into `main`")
+      continue
+    }
+    if (!["cherry-pick", "rebase", "revert", "am", "reset"].includes(m.sub) || m.stop || !onMain(dir)) continue
+    if (m.sub !== "reset" || (!m.dd && m.pos.length === 1 && ![commit(dir, "HEAD"), ""].includes(commit(dir, m.pos[0]))))
+      return NOT(dir, `\`git ${m.sub}\` moves it`)
   }
   for (const c of cs) {
     if (!c.dirs) return UNREAD
@@ -116,6 +161,14 @@ export default {
   id: "git-guard",
   async setup(ctx) {
     const roles = guarded()
+    if (Object.values(roles).some((r) => r.ffOnly)) {  // the ref-level guard (main_hook.mjs), put back at each start
+      try {
+        const said = install(ROOT)
+        if (!/^(current|not a repository:)/.test(said)) console.error(`[git-guard] main hook: ${said}`)  // a subfolder says so
+      } catch (x) {
+        console.error(`[git-guard] main hook not installed: ${x?.message ?? x}`)
+      }
+    }
     await ctx.tool.hook("execute.before", async (e) => {
       if (e?.tool !== "shell" && e?.tool !== "bash") return
       const command = String(e.input?.command ?? "")
@@ -133,13 +186,20 @@ export default {
       if (/\t|\\\r?\n/.test(command) && SPLIT_SELF.test(command) && (agentName(e.agent) === "coordinator"
           || (e.sessionID && e.sessionID === coordinatorId())))
         throw new Error("git-guard: a TAB or a `\\`-newline beside the coordinator's own policy files: use spaces")
+      // main_hook.mjs's permit, and git config moved by the environment (a `core.hooksPath` that skips the hooks:
+      // round 8 review, `GIT_CONFIG_GLOBAL` or a moved `HOME`), with or without a git call in the same line
+      const bound = g || (roles.coordinator && e.sessionID && e.sessionID === coordinatorId())
+      if (bound && new RegExp(PERMIT, "i").test(command))
+        throw new Error(`main-guard: ${PERMIT} is set by integrate.py and gate.py ship in their own process, or by ` +
+          "the owner, never by an agent's shell call")
+      if (bound && hooksOff(command)) throw new Error(hooksOff(command))
       if (!/git/i.test(command.replace(/[`^\\'"]/g, ""))) return
       if (!g && roles.coordinator && e.sessionID && e.sessionID === coordinatorId()) g = roles.coordinator
       if (g?.main) {
         let why
         try {
           const cs = commits(command)
-          if (cs.length || cs.merges.length) {
+          if (cs.length || cs.merges.length || cs.moves.length) {
             const dir = resolve(await sessionDir(ctx, e.sessionID), String(e.input?.workdir ?? "."))
             why = mainRefusal(command, g.main, dir, g.ffOnly)
           }

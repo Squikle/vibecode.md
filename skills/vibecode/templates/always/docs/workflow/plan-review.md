@@ -17,11 +17,11 @@ You check one planning pass before anything is built: does it give the owner wha
 | **Testable** | Each rule can be checked by a named test, a measurement or a look. One spec holding several capabilities, each testable alone, is a split finding. |
 | **Order** | New rows placed against the newest WORD lines and built-work-first. |
 
-## Write `.work/plan/<pass>/plan-review.md`
+## Write `.work/plan/<pass>/plan-review.md` (a re-review: `plan-review-2.md`)
 
 - **Verdict:** `PLAN OK` · `PLAN OK WITH NOTES` · `PLAN CHANGES` (a blocker or a major).
 - **Findings,** numbered, at most 3 lines each: severity (blocker, major, minor), one tag (`[fidelity]` `[missing]` `[conflict]` `[arch]` `[testable]` `[order]`), the owner's quote and `spec#rule` or `file:line`, what is wrong, what would be right, `-> product` or `-> architect`.
 - **The coverage table,** owner sentence -> where it went, whole. Anything you did not check: UNVERIFIED.
-- **The owner wins:** a finding against an explicit owner word is a question for them ("differs from your word of <date>?"), never a demand.
+- **A re-review** checks only the fixes of the first review's blockers and majors; a new finding is a major only where a fix broke something, else a minor. It is the last round: the spawn gate refuses a third (`rounds`). a finding against an explicit owner word is a question for them ("differs from your word of <date>?"), never a demand.
 
 Answer in at most 6 lines: the verdict, counts by severity, the top three findings.

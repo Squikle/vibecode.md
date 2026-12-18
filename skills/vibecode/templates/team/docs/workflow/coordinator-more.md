@@ -20,7 +20,7 @@ The details behind `coordinator.md`'s pointers: read a section once when one poi
 - **A clean merge-tree is no semantic check:** grep what main added since the lane was cut for new cases of its pattern; a source-scan unit test holds them all.
 - **A report's shas are the merged ones:** after a rebase, a rollback commit it names gets its new sha.
 - **A row built in several lanes** merges lane by lane, `--batch <row>-a`, `<row>-b`, ...; only the last lane merges as `<row>`, so ship checks its ROADMAP mark only then.
-- **Product and architect passes** merge by a plain `git merge --no-ff <branch>` and the docs test (`tools/work/check-docs.py`), not `integrate.py`.
+- **Product and architect passes** merge by `git merge --no-ff <branch>` and `check-docs.py` (`main_hook.mjs`: `docs/` only), not `integrate.py`.
 - **Hold a refactor that moves shared files** while batches touching those files are in review.
 - **After a ship:** `new-flaky=` in the `SHIP` line goes into `tools/ci/known-reds.json` and `docs/QUESTIONS.md` (the next integrator or lane lists it); `vault=<written>/<misses>` with misses over 0 queues the librarian.
 

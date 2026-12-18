@@ -13,10 +13,11 @@ key holds no count, so an ack outlives a count's change.
   fix round (`<batch>-r2`, `-3`, `-minor`, or a row naming `.work/<batch>/review`) is given while a builder names
   `<batch>` or `<batch>`'s folder has a report or review newer than the row. Not "newer than the last turn start":
   any builder's turn resets that. The cap unread: `idle-builder-cap`.
-- idle-integrator-<batch>: no `integrator` child of the coordinator busy, shelled or parked (its queue can run past
-  an hour), and the batch's newest `review*.md` (`ready.newest`) whose verdict (`ready.first`: its line 1 when final,
-  else `ready.judged`) is READY TO MERGE, IDLE_MIN to `ready.READY_H` old, and not merged by git (`ready.done`: its
-  `head=` or branch in main) nor closed (`CLOSED <batch>` in its newest report). Git, not a log `MERGED <id>` line:
+- idle-integrator-<batch>: the batch's newest `review*.md` (`ready.newest`) whose verdict (`ready.first`: its line 1 when final,
+  else `ready.judged`) is READY TO MERGE, IDLE_MIN (INTEGRATOR_MIN while an `integrator` child of the coordinator is
+  busy, shelled or parked: its queue can run past an hour) to `ready.READY_H` old, and not merged by git (`ready.done`:
+  its `head=` or branch in main, a round's `-r<n>`/`-rev` merge too) nor closed (`CLOSED <batch>` in its newest
+  report); the line ends in the verdict's `(head=<sha>)`. Git, not a log `MERGED <id>` line:
   the log is the coordinator's own word, the one that lapsed; git is the merge itself.
 - merge-drought: no first-parent merge on the main tree's `main` for DROUGHT_H while DROUGHT_BUILDERS or more `ses_`
   keys of `<work>/watch/expect.json` owe a `READY <batch>` (a reviewer's `READY TO MERGE` is no builder's); it names
@@ -39,6 +40,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 IDLE_MIN = 15  # 3 runs of the 5-min watchdog
+INTEGRATOR_MIN = 60  # a busy integrator quiets a READY TO MERGE this long: past it, its queue is stuck
 DROUGHT_H, DROUGHT_BUILDERS = 2, 2  # merge-drought: hours without a merge, builders owing a READY
 CORE = HERE.parents[1] / "docs" / "workflow" / "coordinator-core.md"  # the cap's one place
 CAP = re.compile(r"At most \**(\d+) executors at once")  # its line
@@ -156,8 +158,7 @@ def idle_integrator(work: Path, now: float, merged, team=None) -> list[str]:
     """The `idle-integrator-<batch>` lines (the module's rule); `merged(rev)` as `ready.in_main`, `team` as `children`
     gives it (None: no coordinator named, no integrator known). A verdict line seen done is kept in
     `<work>/MERGED_SEEN` and never asked again: asking git each run took seconds cold."""
-    if team and any(k[1] == "integrator" and k[-1] for k in team[0]):
-        return []  # it works through its queue
+    busy = bool(team and any(k[1] == "integrator" and k[-1] for k in team[0]))
     out, seen = [], work / MERGED_SEEN
     try:
         was = set(json.loads(seen.read_text(encoding="utf-8")))
@@ -177,11 +178,17 @@ def idle_integrator(work: Path, now: float, merged, team=None) -> list[str]:
             continue
         if not said or said[1] != "READY TO MERGE":
             continue
-        if (key := f"{batch} {said[0].strip()}") in was or ready.done(batch, said[0], merged, text):
+        if (key := f"{batch} {said[0].strip()}") in was:
             kept.add(key)  # only this window's: the file stays as small as the window
             continue
+        if busy and age < INTEGRATOR_MIN:
+            continue  # it works through its queue
+        if ready.done(batch, said[0], merged, text):
+            kept.add(key)
+            continue
+        sha = f" ({m[0]})" if (m := ready.SHA.search(said[0])) else ""
         out.append(f"WATCH[idle-integrator-{batch}]: {review} says READY TO MERGE {int(age)} min ago and main has no "
-                   f"merge of it: start the integrator, or log CLOSED {batch} in its report")
+                   f"merge of it: start the integrator, or log CLOSED {batch} in its report{sha}")
     if kept != was:
         try:
             seen.parent.mkdir(parents=True, exist_ok=True)

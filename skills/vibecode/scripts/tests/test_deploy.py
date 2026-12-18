@@ -26,15 +26,21 @@ def run(*args, cwd=None, env=None):
     return done.returncode, done.stdout + done.stderr
 
 
-def deploy(then=None, **models):
-    """Deploys into a scratch folder; `then(target)` runs on the deployed tree before it is removed."""
+def deploy(then=None, env=None, own=None, **models):
+    """Deploys into a scratch folder (`env`: its `--env`; `own`: {path: text} the folder holds before); `then(target,
+    out)` (or `then(target)`) runs on the deployed tree before it is removed."""
     tmp = Path(tempfile.mkdtemp())
     try:
         answers = {"PROJECT": "demo", "SCALE": "solo", "REVIEWERS": "none", "TESTS": "unit", "VAULT": False,
                    "M_REVIEW": "top/model", "M_INTEG": "mid/model", "M_HELPER": "small/model", **models}
         (tmp / "a.json").write_text(json.dumps(answers), encoding="utf-8")
-        rc, out = run(DEPLOY, tmp / "p", tmp / "a.json")
-        return (rc, out) if then is None or rc else then(tmp / "p")
+        for rel, text in (own or {}).items():
+            (tmp / "p" / rel).parent.mkdir(parents=True, exist_ok=True)
+            (tmp / "p" / rel).write_text(text, encoding="utf-8")
+        rc, out = run(DEPLOY, tmp / "p", tmp / "a.json", *(["--env", env] if env else []))
+        if then is None or rc:
+            return rc, out
+        return then(tmp / "p", out) if then.__code__.co_argcount == 2 else then(tmp / "p")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -48,6 +54,95 @@ class HandOffLast(unittest.TestCase):
                 last = out.rstrip().splitlines()[-1]
                 self.assertTrue(last.startswith("HAND-OFF (") and "builds nothing" in last, last)
                 self.assertTrue(last.endswith(f"and type `{hop}`."), last)
+
+
+def tree(root):
+    """{relative posix path: sha256} of a deployed tree, .git left out."""
+    return {p.relative_to(root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in root.rglob("*") if p.is_file() and ".git" not in p.relative_to(root).parts}
+
+
+class Envs(unittest.TestCase):
+    """`--env`: opencode is the deploy with no flag, file for file; claude adds a Claude Code twin to every agent,
+    command and folder rules file OpenCode gets; pi stops before any write."""
+
+    def test_each_env_against_the_plain_deploy(self):
+        plain = deploy(lambda t: tree(t), SCALE="team", REVIEWERS="all", M_COORD="anthropic/claude-opus-4-5")
+        for env in ("opencode", "claude", "pi"):
+            with self.subTest(env=env):
+                got = deploy(lambda t: (tree(t), {p.relative_to(t).as_posix(): p.read_text(encoding="utf-8")
+                                                  for p in t.rglob("CLAUDE.md")}),
+                             env=env, SCALE="team", REVIEWERS="all", M_COORD="anthropic/claude-opus-4-5")
+                if env == "pi":
+                    self.assertEqual(got[0], 2, got[1])
+                    self.assertIn("pi lands in kit-pi-env", got[1])
+                    continue
+                files, rules = got
+                self.assertEqual([p for p, t in rules.items() if "@AGENTS.md" not in t], [])
+                differs = {p for p in files.keys() | plain.keys() if files.get(p) != plain.get(p)}
+                if env == "opencode":
+                    self.assertEqual(differs, set())
+                    continue
+                self.assertEqual({p for p in differs if p in plain}, {"tools/work/kit.json"})  # its record's ENV
+                self.assertEqual(twins_missing(plain, files), [])
+
+    def test_a_claude_deploy_names_its_start_and_agents_load_their_model(self):
+        def look(t):
+            return ((t / ".claude/agents/coordinator.md").read_text(encoding="utf-8"),
+                    json.loads((t / "tools/work/kit.json").read_text(encoding="utf-8")))
+        rc, out = run(DEPLOY, "x", "y", "--env", "vim")
+        self.assertEqual(rc, 2, out)
+        agent, record = deploy(look, env="claude", SCALE="team", M_COORD="anthropic/claude-opus-4-5")
+        self.assertIn("\nname: coordinator\n", agent)
+        self.assertIn("\nmodel: claude-opus-4-5\n---\n", agent)
+        self.assertEqual(json.dumps(record).count('"ENV": "claude"'), 1, record)
+        rc, out = deploy(env="claude", SCALE="team")
+        self.assertTrue(out.rstrip().endswith("with `claude --agent coordinator` and type `/coordinator`."), out[-300:])
+
+    def test_a_claude_deploy_into_a_projects_own_claude_settings(self):
+        """Its own JSON: the kit's hooks join it, the rest stays, `.claude/` is written, one ⚠️ line. Not JSON: kept
+        as it is, nothing under `.claude/`, a ⚠️ line, and the HAND-OFF names no agent file."""
+        mine = {"permissions": {"allow": ["Bash(npm test)"]},
+                "hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "echo mine"}]}]}}
+        for name, text in (("json", json.dumps(mine)), ("not json", "{ mine, half written")):
+            with self.subTest(own=name):
+                def look(t, out):
+                    return ((t / ".claude/settings.json").read_text(encoding="utf-8"),
+                            (t / ".claude/agents/product.md").is_file(), out)
+                got, agents, out = deploy(look, env="claude", own={".claude/settings.json": text})
+                warn = [l for l in out.splitlines() if l.startswith("⚠️ your own .claude/settings.json")]
+                self.assertEqual(len(warn), 1, out[-1500:])
+                if name == "json":
+                    s = json.loads(got)
+                    self.assertEqual(s["permissions"], mine["permissions"])
+                    self.assertEqual([h["hooks"][0]["command"] for h in s["hooks"]["PreToolUse"]][0], "echo mine")
+                    self.assertIn("tools/work/claude_hook", json.dumps(s["hooks"]["PreToolUse"][1:]))
+                    self.assertIn("tools/work/claude_hook", json.dumps(s["hooks"]["SessionStart"]))
+                    self.assertTrue(agents)
+                    self.assertTrue(out.rstrip().endswith("with `claude --agent product` and type `/product`."))
+                else:
+                    self.assertEqual((got, agents), (text, False))
+                    self.assertTrue(out.rstrip().endswith("` and type `/product`."), out[-300:])
+                    self.assertNotIn("--agent", out.rstrip().splitlines()[-1])
+
+    def test_a_claude_start_reads_a_newer_seat_handover_first(self):
+        for scale in ("team", "solo"):
+            with self.subTest(scale=scale):
+                text = deploy(lambda t: (t / "CLAUDE.md").read_text(encoding="utf-8"), env="claude", SCALE=scale)
+                self.assertIn("if `.work/seat-handover.md` exists and is newer than the checkpoint"
+                              " (`.work/coordinator-now.md`), read it first", text)
+
+
+def twins_missing(opencode, claude):
+    """The OpenCode files of a deploy with no Claude twin in `claude`'s: an agent, a command, a folder's AGENTS.md (its
+    CLAUDE.md must import it)."""
+    want = {}
+    for p in opencode:
+        if p.startswith((".opencode/agents/", ".opencode/commands/")):
+            want[p] = ".claude/" + p.split("/", 1)[1]
+        elif p == "AGENTS.md" or p.endswith("/AGENTS.md"):
+            want[p] = p[:-len("AGENTS.md")] + "CLAUDE.md"
+    return sorted(f"{p} -> {c}" for p, c in want.items() if c not in claude)
 
 
 class PlanReviewerModel(unittest.TestCase):
@@ -66,7 +161,10 @@ class PlanReviewerModel(unittest.TestCase):
 
 class DeployedDocsFit(unittest.TestCase):
     """A fresh deploy passes its own budget check: AGENTS.md went over its 10 KB by 0.3 KB, seen only on a real run."""
-    NAMES = {"PROJECT": "household-budget-tracker", "OWNER": "Alexandra Petrova", "M_HELPER": "claude-agent/haiku#low"}
+    NAMES = {"PROJECT": "household-budget-tracker", "OWNER": "Alexandra Petrova", "M_HELPER": "claude-agent/haiku#low",
+             "DATE": "2026-12-17", "EXECUTORS": "2", "LOCAL_MACHINE": "16 cores, 64 GB", "NOTES": "two lanes fit",
+             "M_BUILDER": "mid/model", "M_COORD": "top/model", "M_EXEC": "mid/model", "REMOTE_MACHINE": "box",
+             "REMOTE_PATH": "/srv/p", "REMOTE_OS": "linux", "IDEA": "A budget app for two."}  # every answer SKILL.md gives: check-docs reds a `{{KEY}}` left
 
     def test_each_scale_passes_check_docs(self):
         for scale, rev, tests, remote in (("solo", "all", "e2e", False), ("team", "all", "e2e", False),
@@ -116,17 +214,23 @@ class FirstRunNote(unittest.TestCase):
                                     SKILL_BASE=LONG_BASE), 5)
 
     def test_a_folder_with_a_backlog_or_a_coordinators_log_gets_no_note(self):
-        for rel in ("docs/BACKLOG.md", ".work/coordinator-log.md"):
+        # and docs/log/order.md is there after it, the project's own kept (kit-trial-fixes-2 4.1: none, no order check)
+        for rel, log in (("docs/BACKLOG.md", "- kept WORD line\n"), (".work/coordinator-log.md", None)):
             with self.subTest(rel=rel):
                 tmp = Path(tempfile.mkdtemp())
                 try:
                     (tmp / "p" / rel).parent.mkdir(parents=True)
                     (tmp / "p" / rel).write_text("x\n", encoding="utf-8")
+                    if log:
+                        (tmp / "p/docs/log").mkdir(parents=True)
+                        (tmp / "p/docs/log/order.md").write_text(log, encoding="utf-8")
                     (tmp / "a.json").write_text(json.dumps({"SCALE": "team", "VAULT": False}), encoding="utf-8")
                     rc, out = run(DEPLOY, tmp / "p", tmp / "a.json")
                     self.assertEqual(rc, 0, out)
                     self.assertIn("first-run note: none", out)
                     self.assertFalse((tmp / "p/.work/first-run.md").exists())
+                    order = (tmp / "p/docs/log/order.md").read_text(encoding="utf-8")
+                    self.assertTrue(order.startswith(log or "# Order words\n"), order)
                 finally:
                     shutil.rmtree(tmp, ignore_errors=True)
 
@@ -150,7 +254,8 @@ class JobsSync(unittest.TestCase):
                         self.assertEqual(step, [])
                         continue
                     self.assertEqual(len(step), 1, out)
-                    self.assertIn(f"run `{sync}` in {tmp / 'p'} once", step[0])
+                    # deploy.py prints the resolved target: macOS's temp folder /var/... is /private/var/...
+                    self.assertIn(f"run `{sync}` in {(tmp / 'p').resolve()} once", step[0])
                     rc, alarm = run(tmp / "p/tools/work/alive.py", "--work", tmp / "p/.work", cwd=tmp / "p")
                     lines = alarm.splitlines()
                     self.assertEqual(rc, 0, alarm)
@@ -341,7 +446,8 @@ class Lite(unittest.TestCase):
         card = (p / CARD).read_bytes()
         a = self.tmp / "solo.json"
         a.write_text(json.dumps({"SCALE": "solo", "REVIEWERS": "none", "TESTS": "unit", "VAULT": False,
-                                 "M_REVIEW": "top/model", "M_INTEG": "mid/model", "M_HELPER": "small/model"}),
+                                 "M_REVIEW": "top/model", "M_INTEG": "mid/model", "M_HELPER": "small/model",
+                                 **{k: v for k, v in DeployedDocsFit.NAMES.items() if k not in ("PROJECT", "IDEA", "M_HELPER")}}),
                      encoding="utf-8")
         rc, out = run(DEPLOY, p, a)
         self.assertEqual(rc, 0, out)

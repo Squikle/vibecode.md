@@ -19,6 +19,7 @@ sys.path.insert(0, str(HERE))
 import gate_coord  # noqa: E402
 import role_ctx  # noqa: E402
 import role_gate  # noqa: E402
+import role_rounds  # noqa: E402
 import roles  # noqa: E402
 
 REG = json.loads((HERE / "roles.json").read_text(encoding="utf-8"))
@@ -47,9 +48,10 @@ REUSE = "reuse: its ledger and the parity map it read"
 class Facts:
     """What the database would say: the top-level coordinator `top` and product lead `prod`, the child `kid` of `top`,
     and other sessions by role, 7-day $ and the last turn's context (tokens; none when not given)."""
-    def __init__(self, spend=None, sessions=None, now=1000, broken=False, taught=(), said=(), brief=(0, 5)):
+    def __init__(self, spend=None, sessions=None, now=1000, broken=False, taught=(), said=(), brief=(0, 5),
+                 work=None):
         self.week, self.size, self.broken, self.brief = spend, now, broken, brief
-        self.taught, self.said = list(taught), list(said)
+        self.taught, self.said, self.dir = list(taught), list(said), work or Path("/no/such/.work")
         self.sessions = {"top": ("coordinator", 0), "prod": ("product", 0), "kid": ("builder", 0), **(sessions or {})}
 
     def may(self, *a):
@@ -73,6 +75,9 @@ class Facts:
 
     def context(self, sid):
         return (self.sessions.get(sid, ()) + (None, None, None))[2]
+
+    def work(self):
+        return self.dir
 
     def now_size(self):
         return "/main/.work/coordinator-now.md", self.size
@@ -287,7 +292,38 @@ class Gate(unittest.TestCase):
     def test_the_rules_are_one_table(self):
         self.assertEqual([r[0] for r in role_gate.RULES], ["resume-id", "general", "plan-yes", "spawn-line",
                                                           "start-read", "may", "owner-word", "resume-cap", "ctx-cap",
-                                                          "checkpoint", "model-tier", "reviewer-limits", "lessons"])
+                                                          "checkpoint", "model-tier", "reviewer-limits", "lessons",
+                                                          "rounds"])
+
+    def test_a_fresh_review_past_its_rounds_goes_to_the_owner(self):
+        # kit trials: 11 plan-review rounds on one pass, a 4th code review round (role_rounds.py)
+        work = self.tmp / ".work"
+        (work / "plan" / "p1").mkdir(parents=True)
+        (work / "b1").mkdir()
+        more = '\nMore rounds: "one more"'
+        for agent, prompt, files, decision in [
+            ("plan-review", "Asked: x\nReview the pass .work/plan/p1/.", ["plan-review.md"], "pass"),
+            ("plan-review", "Asked: x\nReview the pass .work/plan/p1/.", ["plan-review-2.md"], "refuse (rounds)"),
+            ("plan-review", "Asked: x\nReview the pass .work/plan/p1/." + more, [], "pass"),
+            ("plan-review", "Asked: x\nReview the pass .work/plan/p2/.", [], "pass"),
+            ("reviewer", "READY FOR REVIEW b1 base=a head=b", ["review.md", "review-2.md"], "pass"),
+            ("reviewer", "Review .work/b1/review-3.md's delta.", ["review-3.md"], "refuse (rounds)"),
+            ("reviewer", "READY FOR REVIEW `b1` base=a head=b" + more, [], "pass"),
+            ("reviewer", "READY FOR REVIEW b9 base=a head=b", [], "pass"),
+            # fixes-5 review: a brief citing an earlier batch's reviews is the named batch's first round
+            ("reviewer", "READY FOR REVIEW b9 base=a head=b\nAs in .work/b1/review-3.md.", [], "pass"),
+        ]:
+            for f in files:
+                folder = work / "plan" / "p1" if agent == "plan-review" else work / "b1"
+                (folder / f).write_text("- **Verdict:** `CHANGES NEEDED` (1 major)\n", encoding="utf-8")
+            with self.subTest(agent=agent, prompt=prompt):
+                code, line, got, seen = role_gate.gate(REG, call(agent, prompt=prompt), Facts(work=work))
+                self.assertEqual(got, decision, line)
+                if code:
+                    self.assertIn("More rounds:", line)
+                    self.assertIs(role_gate.right("rounds", agent, "fresh", seen), True)
+        (work / "b1" / "review-4.md").write_text("- **Verdict:** `GREEN`\n", encoding="utf-8")
+        self.assertEqual(role_rounds.rounds(work, "reviewer", ".work/b1/")[1], 3)  # a green verdict is no round
 
     def test_the_coordinators_stock_prompts_pass_the_gate_and_fail_without_their_fresh_line(self):
         """Each prompt docs/PROMPTS.md gives the coordinator to send passes the gate as its fresh spawn, after the

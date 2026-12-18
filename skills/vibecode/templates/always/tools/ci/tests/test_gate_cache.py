@@ -40,6 +40,30 @@ sys.exit(1 if bad else 0)
 """
 
 
+class ReportFolder(Base):
+    """A part's `junit` folder is there before its run: a trial's first gate went red on a runner that writes its report
+    into `.work/junit/` but never makes it (kit-trial-fixes-2 4.3)."""
+
+    def test_the_report_folder_is_made_before_the_run(self):
+        repo = Repo(self.main)
+        repo.commit("root", {"run.py": "from pathlib import Path\nPath('.work/junit/u.xml').write_text("
+                             "'<testsuite><testcase classname=\"t\" name=\"a\" file=\"t.py\"/></testsuite>')\n"})
+        repo.git("checkout", "-q", "-b", "lane")
+        sha = repo.commit("lane", {"src/a.py": "1"})
+        part = {"name": "unit", "cmd": f'"{sys.executable}" -I run.py', "junit": ".work/junit/u*.xml", "paths": ["*"],
+                "light": True, "timeout": 5}
+        config = {**self.config, "name": "dev", "parts": [part], "remote": None, "stop_reds": 0, "cache": False}
+        hook, here = gate_reds.load_known, os.getcwd()
+        gate_reds.load_known = lambda: []
+        os.chdir(self.main)
+        try:
+            result = gate.do_run(config, gate.build_plan(config, sha, "main", None, None), False, False, "lane")
+        finally:
+            gate_reds.load_known = hook
+            os.chdir(here)
+        self.assertEqual(result["verdict"], "GREEN", result.get("line"))
+
+
 class Carry(Base):
     """A lane's re-gate runs the test files its fix touched and carries the rest from an earlier gate of the lane."""
 

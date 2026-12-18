@@ -195,7 +195,7 @@ def do_run(config: dict, plan: dict, keep: bool, queue: bool = False, name: str 
                 gate_slots.remove(tree)
     flaky = [{"part": p["name"], "id": i} for p in parts for i in p.get("new_flaky", [])]
     now_ns = time.time_ns()  # `at_ns`: two gates of one second never tie (`gate_history.gates`)
-    result = {"sha": sha, "at": round(now_ns / 1e9), "at_ns": now_ns, "verdict": "STOPPED" if stopped else gate_reds.verdict(parts),
+    result = {"sha": sha, "at": round(now_ns / 1e9, 3), "at_ns": now_ns, "verdict": "STOPPED" if stopped else gate_reds.verdict(parts),
               "seconds": round(time.monotonic() - started), "queued_s": queued, "mode": plan["mode"],
               "base": plan["base"], "options": plan["options"], "parts": parts, "skipped": plan["skipped"],
               "new_flaky": flaky, "shipped": {}, "logs": str(logs.relative_to(config["main"])).replace("\\", "/") + "/",
