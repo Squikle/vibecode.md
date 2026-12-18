@@ -20,6 +20,11 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   and state back, `PreToolUse` (`Task|Agent`) runs `roles.py gate` and blocks a refusal. Not carried over: OpenCode's
   per-agent `permission:` rules and effort. `--env opencode` (the default) deploys byte for byte as before;
   `--env pi` exits 2 before any write (`deploy_pi`, the seam pi's deploy fills; `role_envs.pi_files` for its gen).
+- **Claude Code lanes outlive the chat:** Claude Code runs no service, so closing the chat ends its subagents and
+  background shells. `tools/work/claude_lane.py start <id> <worktree> <brief file>` runs `roles.py gate`, then a
+  headless `claude -p --agent builder` through a middle process that exits (Windows: detached, its own process group,
+  out of the job where allowed; POSIX: its own session), recorded in `.work/lanes/<id>.json`; `list` shows each lane
+  and its `claude --resume <session>` line. A closed chat resumes with `claude --agent coordinator --continue`.
 - **Folders carry their own rules:** `docs/AGENTS.md`, `docs/workflow/AGENTS.md`, `tools/AGENTS.md` and
   `.opencode/AGENTS.md` load only when a session reads a file there (OpenCode 2.4.1 measured; Claude Code reads a
   nested `AGENTS.md` when no `CLAUDE.md` sits there; Gemini CLI with `context.fileName`). One rule left the root

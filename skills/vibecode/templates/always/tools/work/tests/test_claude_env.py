@@ -17,7 +17,8 @@ class Model(unittest.TestCase):
     def test_a_registry_model_as_claude_code_takes_it(self):
         for given, want in (("anthropic/claude-sonnet-4-5", "claude-sonnet-4-5"), ("claude-agent/haiku#low", "haiku"),
                             ("openrouter/anthropic/claude-opus-4.5", "opus"), ("other/gpt-5", "inherit"),
-                            ("{{" + "M_COORD}}", "inherit"),  # split: a deploy fills the whole placeholder ("", "inherit"), (None, "inherit")):
+                            ("{{" + "M_COORD}}", "inherit"),  # split: a deploy fills the whole placeholder
+                            ("", "inherit"), (None, "inherit")):
             with self.subTest(given=given):
                 self.assertEqual(role_envs.claude_model(given), want)
 
@@ -90,6 +91,74 @@ class Hooks(unittest.TestCase):
                 if event["tool_name"] == "Task":
                     self.assertEqual(seen[0][:4], ["--agent", "general", "--caller", "c1"])
         self.assertIn("ERROR (exit 3: Boom)", (self.work / "telemetry/spawn-gate.log").read_text(encoding="utf-8"))
+
+
+class Lane(unittest.TestCase):
+    """claude_lane.py: a lane started from a chat lives on when the chat's whole process tree is killed. `claude` is a
+    stand-in Python loop that beats into a file; no paid run."""
+    BEAT = "import pathlib, sys, time\nfor _ in range(600):\n    pathlib.Path(sys.argv[1]).write_text(str(time.time()))\n" \
+           "    time.sleep(0.1)\n"
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+        (self.root / "lane").mkdir()
+        (self.root / "brief.md").write_text("do it", encoding="utf-8")
+
+    def beats(self, f):
+        try:
+            return float(f.read_text())
+        except (OSError, ValueError):
+            return 0.0
+
+    def stop(self, pid):
+        import os
+        import signal
+        try:
+            os.kill(pid, signal.SIGTERM)  # Windows: TerminateProcess
+        except OSError:
+            pass
+
+    def test_a_lane_outlives_the_killed_tree_of_the_chat_that_started_it(self):
+        import os
+        import signal
+        import subprocess
+        import time
+        beat = self.root / "beat.txt"
+        chat = self.root / "chat.py"  # the chat: starts the lane, prints its record, then waits to be killed
+        chat.write_text(
+            f"import json, sys\nsys.path.insert(0, {str(HERE)!r})\nimport claude_lane\n"
+            f"code, rec = claude_lane.start('l1', {str(self.root / 'lane')!r}, {str(self.root / 'brief.md')!r},"
+            f" root=__import__('pathlib').Path({str(self.root)!r}), work={str(self.root / '.work')!r},"
+            f" claude=[sys.executable, '-c', {self.BEAT!r}, {str(beat)!r}])\n"
+            "print(json.dumps([code, rec]), flush=True)\nimport time\ntime.sleep(120)\n", encoding="utf-8")
+        win = sys.platform == "win32"
+        p = subprocess.Popen([sys.executable, "-I", str(chat)], stdout=subprocess.PIPE, text=True,
+                             **({} if win else {"start_new_session": True}))
+        code, rec = json.loads(p.stdout.readline())
+        self.assertEqual(code, 0, rec)
+        self.addCleanup(self.stop, rec["pid"])
+        if win:  # what closing the chat does at worst: its whole tree
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True)
+        else:
+            os.killpg(p.pid, signal.SIGKILL)
+        p.wait(10)
+        p.stdout.close()
+        time.sleep(0.5)
+        first = self.beats(beat)
+        time.sleep(1.0)
+        self.assertGreater(self.beats(beat), first, "the lane stopped with its chat")
+        self.assertEqual(json.loads((self.root / ".work/lanes/l1.json").read_text(encoding="utf-8"))["pid"], rec["pid"])
+        self.assertEqual(rec["look"], f"claude --resume {rec['session']}")
+
+    def test_a_refused_gate_starts_nothing(self):
+        import claude_lane
+        (self.root / "tools/work").mkdir(parents=True)
+        (self.root / "tools/work/roles.py").write_text("", encoding="utf-8")
+        code, why = claude_lane.start("l2", self.root / "lane", self.root / "brief.md", root=self.root,
+                                      work=self.root / ".work", gate=lambda a, r: (1, "gate: builder is busy\n", ""))
+        self.assertEqual((code, why), (1, "gate: builder is busy"))
+        self.assertFalse((self.root / ".work/lanes").exists())
 
 
 if __name__ == "__main__":
