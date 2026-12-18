@@ -32,6 +32,37 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   one line, exit 3 for `update`, the start goes on. The team and solo coordinators run `vibecode update --check`
   at start and name `vibecode update` as a Next step. Tests: `scripts/tests/test_kit_update.py` (real git: a
   bare repository for GitHub).
+- **Claude Code deploy:** `deploy.py <target> <answers.json> --env claude` (or `"ENV": "claude"` in the answers; the
+  record keeps it, so `upgrade` renders the same set) writes everything the OpenCode deploy does, plus its Claude Code
+  twin: a root `CLAUDE.md` and one in each rules folder (`docs/`, `docs/workflow/`, `tools/`, `.opencode/`), each
+  importing its `AGENTS.md` (`kit_upgrade.claude_twins`, from the same list as the nested rules);
+  `.claude/agents/<role>.md` (`name`, `description`, `model` mapped: a `claude-...` id as is, else `opus`, `sonnet`,
+  `haiku` or `inherit`; body = the OpenCode agent's) and `.claude/commands/<name>.md`, both from `roles.py gen`
+  (`tools/work/role_envs.py`, on where `.claude/settings.json` names the hook); `.claude/settings.json` with two
+  hooks in `tools/work/claude_hook.py`: `SessionStart` (`compact|resume`) gives the coordinator its core, checkpoint
+  and state back, `PreToolUse` (`Task|Agent`) runs `roles.py gate` and blocks a refusal. Each hook command picks
+  the python as `spawn-gate.js` does, at run time (`SPAWN_GATE_PYTHON`, else `python` where `$OS` is `Windows_NT`,
+  else `python3`); with none it logs `skip (no python: <name>)` to
+  `.work/telemetry/spawn-gate.log` and lets the call through. A project's own `.claude/settings.json` is kept: the
+  kit's hook groups are added to it, with a ⚠️ line; one that is not a JSON object stays as it is, nothing is written
+  under `.claude/`, a ⚠️ line says so and the HAND-OFF names no `claude --agent`. Not carried over: OpenCode's
+  per-agent `permission:` rules and effort. `--env opencode` (the default) deploys as before, plus the files every
+  deploy now carries: `tools/work/claude_hook.py`, `claude_lane.py`, `role_envs.py`,
+  `tests/test_claude_env.py`, and a changed `roles.py`; `--env pi` exits 2 before any write (`deploy_pi`, the seam pi's deploy fills; `role_envs.pi_files` for its gen).
+- **Claude Code lanes outlive the chat:** Claude Code runs no service, so closing the chat ends its subagents and
+  background shells. `tools/work/claude_lane.py start <id> <worktree> <brief file>` runs `roles.py gate`, then a
+  headless `claude -p --agent builder` through a middle process that exits (Windows: a hidden console and process
+  group of its own, out of the job where allowed, tested in a kill-on-close job; not detached, since a `.cmd` such as
+  npm's `pi.cmd` then hung on a console read; POSIX: its own session), recorded in `.work/lanes/<id>.json`; `list`
+  shows each lane and its `claude --resume <session>` line. A closed chat resumes with
+  `claude --agent coordinator --continue`. The same runner starts pi lanes (`--env pi`, default: `.work/seat.json`'s
+  env): `pi -p --session-id <id> --approve` with `/<agent> <brief>` on stdin (`.work/lanes/<id>.pi-in.md`; no brief
+  text passes through `pi.cmd`'s cmd.exe, which cut it at its first newline), its output in `.work/lanes/<id>.log`,
+  resumed with `pi --session-id <id>` in the worktree; the record names its `env`. The brief is a file or
+  `--prompt-text "<text>"` (kept in `.work/lanes/<id>.prompt.md`); a prompt file that does not exist, or a lane id or
+  agent other than letters, digits, `.`, `_`, `-`, stops with exit 2 and one line, not a traceback.
+- **Claude Code seat handover:** the deployed `CLAUDE.md` tells the coordinator to read `.work/seat-handover.md`
+  first when it is newer than the checkpoint (`vibecode switch claude` writes it).
 - **`main` is guarded at the ref, not only by the command typed:** `tools/work/main_hook.mjs` installs git's
   `reference-transaction` and `pre-push` hooks (git-guard puts them back at each start). In every shell without the
   permit `VIBECODE_MAIN=1`, `main` moves only by a new commit on it, a merge that changes only `docs/` (a product or

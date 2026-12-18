@@ -1,6 +1,10 @@
 """Deploy the vibecode templates into a project folder.
 
-Usage: python3 -I -X utf8 deploy.py <target> <answers.json> [--no-vault]
+Usage: python3 -I -X utf8 deploy.py <target> <answers.json> [--no-vault] [--env opencode|claude|pi]
+
+- --env (else the answers' "ENV", else opencode): the work tool it is set up for. opencode: as always. claude: the same
+  files, plus templates/claude (CLAUDE.md pointing at AGENTS.md, .claude/settings.json's hooks) and `roles.py gen`'s
+  `.claude/agents/` and `.claude/commands/`; the record keeps "ENV". pi: deploy_pi, which writes nothing yet.
 
 - Copies templates/<group>/** into <target> for each group whose flag is on:
   always, team (team or fleet), solo, reviewers (all or risky), e2e (e2e or perf), remote.
@@ -202,6 +206,62 @@ def lite_detach(folder: pathlib.Path) -> int:
 
 
 LITE = {"--lite": (lite_attach, 2), "--lite-check": (lite_check, 1), "--lite-detach": (lite_detach, 1)}
+ENVS = ("opencode", "claude", "pi")  # --env: the work tool the project is set up for; opencode's files always come
+
+
+def deploy_pi(target: pathlib.Path, answers: dict) -> int:
+    """`--env pi`: the seam pi's deploy fills (its files, its start line); until then it stops before any write."""
+    print("deploy.py --env pi: pi lands in kit-pi-env; nothing deployed (deploy with --env opencode or claude)",
+          file=sys.stderr)
+    return 2
+
+
+def env_of(argv: list) -> tuple:
+    """(env, argv without `--env <env>`); exits 2 on an env outside ENVS."""
+    if "--env" not in argv:
+        return "opencode", argv
+    i = argv.index("--env")
+    env = argv[i + 1] if i + 1 < len(argv) else ""
+    if env not in ENVS:
+        print(f"deploy.py --env takes {' | '.join(ENVS)}, not {env!r}", file=sys.stderr)
+        sys.exit(2)
+    return env, argv[:i] + argv[i + 2:]
+
+
+def claude_gen(target: pathlib.Path) -> tuple:
+    """`roles.py gen` in the target once `.claude/settings.json` is there: ({path: text} it wrote, its one line)."""
+    r = subprocess.run([sys.executable, "-I", "-X", "utf8", str(target / "tools/work/roles.py"), "gen"], cwd=target,
+                       capture_output=True, text=True, encoding="utf-8")
+    if r.returncode:
+        return {}, f"roles.py gen failed ({(r.stderr or r.stdout).strip()[-200:]}): run it in {target}"
+    wrote = [p for p in re.findall(r"^wrote (\S+)$", r.stdout, re.M) if p.startswith(".claude/")]
+    return ({p: (target / p).read_text(encoding="utf-8") for p in wrote},
+            f"{len(wrote)} files under .claude/ (roles.py gen: an agent per role, a command per OpenCode command)")
+
+
+def claude_hooks(target: pathlib.Path) -> tuple:
+    """(Claude Code loads the kit's hooks, a ⚠️ line or ""): a project's own `.claude/settings.json` (never
+    overwritten) without them gets the kit's hook groups added per event, its other keys and hooks kept; one that is
+    not a JSON object stays as it is, and then nothing is written under `.claude/`."""
+    mine, kit = target / ".claude/settings.json", base / "claude/dot-claude/settings.json"
+    text = mine.read_text(encoding="utf-8", errors="replace") if mine.is_file() else "{}"
+    if "tools/work/claude_hook" in text:  # role_envs.CLAUDE_HOOK: the kit's own, or one already merged
+        return True, ""
+    ours = json.loads(kit.read_text(encoding="utf-8"))["hooks"]
+    try:
+        s = json.loads(text)
+        hooks = s.setdefault("hooks", {})
+        for event, groups in ours.items():
+            hooks.setdefault(event, []).extend(groups)
+    except (ValueError, AttributeError, TypeError) as e:
+        return False, (f"⚠️ your own .claude/settings.json is kept and is not a JSON object with a `hooks` object ({e}):"
+                       f" nothing was written under .claude/. Add the hooks in {kit} to it, then run"
+                       f" `python3 -I -X utf8 tools/work/roles.py gen`")
+    mine.write_text(json.dumps(s, indent=2) + "\n", encoding="utf-8")
+    return True, (f"⚠️ your own .claude/settings.json is kept, with the kit's hooks added ({', '.join(ours)}: the spawn"
+                  f" gate and the coordinator's state after a compaction): check them in its diff")
+
+
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # -I leaves this folder off the path
 import kit_upgrade
 if sys.argv[1:2] in (["--global"], ["--install"]):
@@ -215,9 +275,11 @@ if sys.argv[1:2] and sys.argv[1] in LITE:
         print(f"usage: deploy.py {sys.argv[1]} <folder>" + (" <answers.json>" if n == 2 else ""), file=sys.stderr)
         sys.exit(2)
     sys.exit(fn(*(pathlib.Path(x).resolve() for x in sys.argv[2:])))
-args = [x for x in sys.argv[1:] if x != "--no-vault"]
+env, argv = env_of(sys.argv[1:])
+args = [x for x in argv if x != "--no-vault"]
 if len(args) != 2 or args[0].startswith("-"):
-    print("usage: deploy.py <target> <answers.json> [--no-vault] | deploy.py --install [--upgrade] [<folder>]"
+    print("usage: deploy.py <target> <answers.json> [--no-vault] [--env opencode|claude|pi]"
+          " | deploy.py --install [--upgrade] [<folder>]"
           " | deploy.py --global [--force] [--real-home]"
           " | deploy.py upgrade <folder> [<answers.json>] [--take-kit] [--keep-mine] [--apply]"
           " | deploy.py status <folder>"
@@ -225,6 +287,11 @@ if len(args) != 2 or args[0].startswith("-"):
     sys.exit(2)
 target = pathlib.Path(args[0]).resolve()
 a = json.loads(pathlib.Path(args[1]).read_text(encoding="utf-8"))
+env = env if "--env" in sys.argv else env_of(["--env", str(a.get("ENV") or "opencode")])[0]  # or the answers' ENV
+if env == "pi":
+    sys.exit(deploy_pi(target, a))
+if env != "opencode":  # the record keeps it, so an upgrade renders the env's files too; opencode's record is as before
+    a["ENV"] = env
 vault = "--no-vault" not in sys.argv and a.get("VAULT", True) is not False  # the docs vault: on unless opted out
 setup = None
 if a.get("SETUP"):  # the row picked from setups.json: its shape fills what the answers leave out
@@ -308,7 +375,7 @@ if "AGENTS.md" in skipped and not (target / "AGENTS.md").read_text(
         encoding="utf-8", errors="replace").partition("\n")[0].rstrip().endswith(KIT_AGENTS):
     print("⚠️ your own AGENTS.md is kept, so the kit's rules for every session are not loaded: merge the kit's"
           " templates/always/AGENTS.md into it by hand")
-elif "AGENTS.md" in created and (target / "CLAUDE.md").is_file():
+elif "AGENTS.md" in created and (target / "CLAUDE.md").is_file() and "CLAUDE.md" not in created:  # not the kit's own
     print("⚠️ the kit's AGENTS.md is written beside your own CLAUDE.md: OpenCode reads AGENTS.md now and no longer"
           " reads your CLAUDE.md; merge it into AGENTS.md by hand")
 for rules, text in kit_upgrade.nested_rules(rendered).items():  # a folder's own rules file: the root file's two warnings
@@ -316,9 +383,13 @@ for rules, text in kit_upgrade.nested_rules(rendered).items():  # a folder's own
     if str(rules) in skipped and dst.read_text(encoding="utf-8", errors="replace").partition("\n")[0] != text.partition("\n")[0]:
         print(f"⚠️ your own {rules.as_posix()} is kept, so the kit's rules for {rules.parent.as_posix()}/ are not loaded:"
               f" merge the kit's into it by hand")
-    elif str(rules) in created and mine.is_file():
+    elif str(rules) in created and mine.is_file() and str(mine.relative_to(target)) not in created:  # not the twin
         print(f"⚠️ the kit's {rules.as_posix()} is written beside your own {mine.relative_to(target).as_posix()}: OpenCode"
               " no longer reads that CLAUDE.md; merge it into the AGENTS.md by hand")
+for twin in (kit_upgrade.claude_twins(rendered) | {"CLAUDE.md": ""}) if env == "claude" else ():
+    if str(pathlib.Path(twin)) in skipped and "@AGENTS.md" not in (target / twin).read_text(encoding="utf-8", errors="replace"):
+        print(f"⚠️ your own {twin} is kept, so Claude Code does not load the kit's rules beside it: add a line"
+              " `@AGENTS.md` to it")
 left = sorted({m for c in created if not c.endswith(")") for m in re.findall(r"\{\{([A-Z_0-9]+)\}\}", (target / c).read_text(encoding="utf-8"))})
 dropped = sorted(c for c in created if c.startswith(".opencode") and c.endswith(".md") and "{{" in (target / c).read_text(encoding="utf-8").split("\n---", 1)[0])
 if left:  # a warning, not a refusal (the files are written); dropped: OpenCode 2.4.1's `debug agents` lists no agent
@@ -410,6 +481,13 @@ def apply_setup() -> str:
 
 if setup:
     print(f"setup {a['SETUP']}: " + apply_setup())
+claude_on, said = claude_hooks(target) if env == "claude" else (False, "")
+if said:
+    print(said)
+if claude_on:
+    made, said = claude_gen(target)
+    written.update(made)
+    print("claude: " + said)
 old = json.loads((target / kit_upgrade.RECORD).read_text(encoding="utf-8")) if (target / kit_upgrade.RECORD).is_file() else {}
 kit_upgrade.write_record(target, kit_upgrade.record_of(  # as on disk: `roles.py set` rewrote some (`deploy.py status` reads it)
     a, {p: (target / p).read_text(encoding="utf-8") for p in written}, old.get("files")))
@@ -417,7 +495,7 @@ print(kit_upgrade.sync_profile(target) or "owner profile: no tools/work/owner_pr
       sep="\n")
 print("git: " + git_init())
 print("vault hook: " + vault_hook() + ("; how it works: tools/vault/README.md" if vault else ""))
-print("start OpenCode here: " + start_note())
+print(("start Claude Code here: " if env == "claude" else "start OpenCode here: ") + start_note())
 if note := jobs_note():
     print(note)
 prompts = (target / "docs/PROMPTS.md")
@@ -428,5 +506,6 @@ if prompts.exists():
 # Last, so the setup session ends on it: a live run's setup offered "Build it directly now" and the work never
 # reached the product lead (kit-trial-final split-1-b, 2026-12-16; SKILL.md section 7).
 hop = "/coordinator" if (target / "docs/workflow/lane-brief.md").is_file() else "/product"
+how = f" with `claude --agent {hop[1:]}`" if claude_on else ""  # the role's agent keeps its body over compactions
 print(f"\nHAND-OFF (end your answer with it, then stop: this setup session builds nothing and offers no build): "
-      f"Open a new session in `{target}` and type `{hop}`.")
+      f"Open a new session in `{target}`{how} and type `{hop}`.")

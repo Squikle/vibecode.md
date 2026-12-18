@@ -36,14 +36,14 @@ import kit_fixes
 SKILL = pathlib.Path(__file__).resolve().parent.parent
 BASE = SKILL / "templates"
 RECORD = "tools/work/kit.json"
-GROUPS = ("always", "team", "solo", "reviewers", "e2e", "remote")  # deploy order: the first group's file wins
+GROUPS = ("always", "team", "solo", "reviewers", "e2e", "remote", "claude")  # deploy order: the first group's file wins
 READERS = ("vault_parse.py", "vault_text.py")  # the docs' readers kmap and cause.py share: kept with the vault off
 LINES = (".gitignore", ".gitattributes")  # the kit's lines are appended, the file is never replaced
 CODE = (".opencode/", "tools/")  # what --take-kit replaces on an install with no record; the other owned files are docs
 CARD = ".opencode/skills/this-project/SKILL.md"  # a lite card grown by a full deploy sets the `card` flag
 BLOCK = re.compile(r"<!-- if:(!?\w+) -->\r?\n?((?:(?!<!-- if:).)*?)<!-- endif -->\r?\n?", re.S)  # innermost first
 WORDS = ("ADDED", "UPDATED", "REMOVED", "EDITED", "DIFFERS")
-GENERATED = (".opencode/agents/", "tools/work/helper.md")  # roles.py gen writes them whole from the registry: never EDITED
+GENERATED = (".opencode/agents/", "tools/work/helper.md", ".claude/agents/", ".claude/commands/")  # roles.py gen writes them whole from the registry: never EDITED
 HEAD = (b"model:", b"agent:", b"subtask:")  # a command's head lines roles.py gen sets from the registry
 
 
@@ -122,6 +122,7 @@ def flags_of(a: dict, card: bool) -> dict:
         "card": card,
         "existing": bool(a.get("EXISTING")),
         "gate": bool(str(a.get("GATE_TYPES", "")).strip() and str(a.get("GATE_UNIT", "")).strip()),
+        "claude": a.get("ENV") == "claude",  # deploy.py --env claude: CLAUDE.md and .claude/settings.json beside .opencode/
     }
 
 
@@ -168,7 +169,22 @@ def render(a: dict, card: bool = False) -> dict:
                 out[path] += "\n" + text
             else:
                 out.setdefault(path, text)
+    if flags["claude"]:
+        for path, text in claude_twins(out).items():
+            out.setdefault(path, text)
     return out
+
+
+# Claude Code 2.1.317 loads a folder's `CLAUDE.md` and what it imports (`@AGENTS.md`) when a session reads a file there;
+# a bare `AGENTS.md` reached the probe's context too, by no hook of its machine: my guess, an account feature flag
+# (`tengu_agents_md_mod` in ~/.claude/.claude.json), not a promise (measured 2026-12-17): each one gets this twin.
+CLAUDE_TWIN = "<!-- Claude Code's pointer: this folder's rules are AGENTS.md, imported below; edit that file -->\n@AGENTS.md\n"
+
+
+def claude_twins(rendered: dict) -> dict:
+    """{`<folder>/CLAUDE.md`: CLAUDE_TWIN} for each folder's own `AGENTS.md` among render()'s: the one list both work
+    tools' rules files come from. The root's `CLAUDE.md` is templates/claude's."""
+    return {str(p.parent / "CLAUDE.md").replace("\\", "/"): CLAUDE_TWIN for p in nested_rules(rendered)}
 
 
 def nested_rules(rendered: dict) -> dict:
