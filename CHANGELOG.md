@@ -467,6 +467,10 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### Changed or broken
 
+- **A faster kit suite** (kit-test-diet): `scripts/tests/test_deployed_suites.py` deploys the team setup and runs only
+  its `ci` suite unless `VIBECODE_FULL=1` is set; set, it runs all 5 parts and the runner's own tests (1480 s per
+  Python before). `scripts/tests` alone: 1770 s before. A line that must stay OS-only is counted in the commit that
+  adds it: `python3 -X utf8 scripts/tests/test_portable.py --update` sets `ALLOWED`'s counts, then its comment says why.
 - **Trial fixes, round 7:** the product, architect and plan-review roles get the delete guard (only `.work/` and the
   temp folder pass); a test log, a scratch script and an app run's data file go in `.work/<id>/` (root `AGENTS.md`;
   the `rtk` line moves to the integrator brief in team setups, 11,231 B under the 11,264 B cap);
