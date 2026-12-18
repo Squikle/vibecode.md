@@ -30,7 +30,7 @@
 | `permission:` lines of an agent file | none | pi asks for no permission per tool |
 | the watchdog's delivery into a running session | not measured | the watchdog posts to OpenCode's server; pi's `--mode rpc` takes a prompt on stdin, a running TUI no outside call |
 
-So lanes run in OpenCode (or Claude Code) while the coordinator sits in pi: `tools/work` and `.work/` are the same files for every tool.
+So a lane runs in OpenCode, Claude Code or a detached pi (`claude_lane.py --env pi`, "Closing the window") while the coordinator sits in pi: `tools/work` and `.work/` are the same files for every tool.
 
 ## Closing the window
 
@@ -41,6 +41,6 @@ pi has no server: each `pi` process is one session, and closing its window ends 
 | reopen the last session here | `pi -c` |
 | pick one | `pi -r` |
 | reopen one by id | `pi --session-id <id>` |
-| run a lane that outlives the window | a separate `pi -p --session-id <lane-id> "/builder <brief>"`, started detached (no child of the window); open it later with `pi --session-id <lane-id>` |
+| run a lane that outlives the window | `python tools/work/claude_lane.py start <id> <dir> <prompt-file> --env pi`: a detached `pi -p --session-id <id>` (no child of the window), its output in `.work/lanes/<id>.log`; open it later with `pi --session-id <id>` |
 
 Lanes started by OpenCode run in its service and outlive any window, pi's too.
