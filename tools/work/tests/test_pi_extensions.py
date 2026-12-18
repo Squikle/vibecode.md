@@ -714,6 +714,92 @@ console.log(JSON.stringify(m.childrenView(process.argv[2], "", process.argv[3], 
         got = node_env(script, clean_env(), t / "subagent.ts", work, t / "agent")
         self.assertIn("says: PLAN OK\n\narchitect ", got)
 
+    def test_children_shows_running_claude_agent_child_steps_from_live_lines_and_transcript(self):
+        """Finding 7: `/children` shows steps for a running `claude-agent` child from live `job.lines`
+        (`message_update` `text_end`/`toolcall_end`) and falls back to Claude Code's transcript when pi's session file
+        has no completed `assistant` entry yet."""
+        t = self.t
+        work = t / ".work"
+        roles_json(t, {"plan-review": {"model": "claude-agent/opus"}})
+        stub = t / "stub_live.mjs"
+        ready = t / "ready.flag"
+        stub.write_text(
+            "import fs from 'node:fs'\n"
+            "const ev = (e) => process.stdout.write(JSON.stringify({ type: 'message_update', assistantMessageEvent: e }) + '\\n')\n"
+            "ev({ type: 'text_end', content: 'Checking the plan' })\n"
+            "ev({ type: 'text_end', content: '⏺ Read(docs/BACKLOG.md)' })\n"
+            "fs.writeFileSync(process.env.READY_FLAG, '1')\n"
+            "setTimeout(() => {}, 10000)\n", encoding="utf-8")
+        # Also seed a second running child not in `live` (e.g. after reload) whose steps live in Claude's transcript
+        (work / "pi-children").mkdir(parents=True)
+        (work / "pi-children/kid-tr.json").write_text(json.dumps(
+            {"id": "kid-tr", "role": "architect", "title": "arch check", "busy": True, "updated": 1000}), encoding="utf-8")
+        sess = t / "agent/sessions/--x--"
+        sess.mkdir(parents=True)
+        (sess / "2026_kid-tr.jsonl").write_text("\n".join(json.dumps(x) for x in (
+            {"type": "session", "id": "kid-tr"},
+            {"type": "message", "message": {"role": "user", "content": [{"type": "text", "text": "go"}]}})), encoding="utf-8")
+        claude_dir = t / "claude/projects/-x"
+        claude_dir.mkdir(parents=True)
+        import hashlib
+        h = hashlib.sha256(b"kid-tr").hexdigest()
+        tr_uuid = f"{h[:8]}-{h[8:12]}-4{h[13:16]}-a{h[17:20]}-{h[20:32]}"
+        (claude_dir / f"{tr_uuid}.jsonl").write_text("\n".join(json.dumps(x) for x in (
+            {"type": "assistant", "message": {"role": "assistant", "content": [
+                {"type": "text", "text": "Inspecting spec"},
+                {"type": "tool_use", "id": "tu1", "name": "Read", "input": {"file_path": "/p/docs/VISION.md"}}]}},
+        )), encoding="utf-8")
+        typebox_stub(t)
+        shutil.copyfile(EXT / "subagent.ts", t / "subagent.ts")
+        script = """import fs from "node:fs"
+const m = await import(new URL("file:///" + process.argv[1].replace(/\\\\/g, "/")).href)
+const tools = {}, cmds = {}, handlers = {}, sent = []
+m.default({ registerTool: (t) => { tools[t.name] = t }, registerCommand: (n, c) => { cmds[n] = c },
+  on: (n, f) => { handlers[n] = f }, sendMessage: (x, o) => sent.push([x, o]) })
+const ctx = { cwd: process.argv[2] }
+await tools.subagent.execute("c1", { description: "Plan review p2", prompt: "review", subagent_type: "plan-review" }, null, null, ctx)
+for (let i = 0; i < 100 && !fs.existsSync(process.env.READY_FLAG); i++) await new Promise((r) => setTimeout(r, 30))
+await new Promise((r) => setTimeout(r, 100))
+await cmds.children.handler("", ctx)
+await handlers.session_shutdown()
+console.log(JSON.stringify({ liveView: sent.find(([x]) => x.customType === "children")?.[0]?.content ?? "",
+  trView: m.childrenView(process.argv[3], "kid-tr", process.argv[4], 61000) }))"""
+        env = clean_env(PI_SUBAGENT_BIN=json.dumps([NODE, str(stub)]), READY_FLAG=str(ready),
+                        PI_CODING_AGENT_DIR=str(t / "agent"), CLAUDE_CONFIG_DIR=str(t / "claude"))
+        got = node_env(script, env, t / "subagent.ts", t, work, t / "agent")
+        self.assertIn("says: Checking the plan", got["liveView"])
+        self.assertIn("says: ⏺ Read(docs/BACKLOG.md)", got["liveView"])
+        self.assertIn("says: Inspecting spec", got["trView"])
+        self.assertIn("runs Read", got["trView"])
+        self.assertIn("VISION.md", got["trView"])
+
+    def test_children_command_escapes_windows_backslashes_before_send_message(self):
+        """Finding 10: `/children` escapes backslashes in Windows paths before `sendMessage` so Markdown does not strip
+        `\\.` (e.g. `\\.work`), while keeping inline code spans intact."""
+        t = self.t
+        work = t / ".work"
+        (work / "pi-children").mkdir(parents=True)
+        (work / "pi-children/kid-w.json").write_text(json.dumps(
+            {"id": "kid-w", "role": "plan-review", "title": "review", "busy": False, "outcome": "succeeded", "updated": 2000}),
+            encoding="utf-8")
+        sess = t / "agent/sessions/--x--"
+        sess.mkdir(parents=True)
+        raw = r"Wrote C:\scratch\rv2-pi-exist2\.work\plan\p1\plan-review.md and kept `C:\keep\.work\a.md`"
+        (sess / "2026_kid-w.jsonl").write_text("\n".join(json.dumps(x) for x in (
+            {"type": "session"}, {"type": "message", "message": {"role": "assistant", "content": [
+                {"type": "text", "text": raw}]}})), encoding="utf-8")
+        typebox_stub(t)
+        shutil.copyfile(EXT / "subagent.ts", t / "subagent.ts")
+        script = """const m = await import(new URL("file:///" + process.argv[1].replace(/\\\\/g, "/")).href)
+const cmds = {}, sent = []
+m.default({ registerTool: () => {}, registerCommand: (n, c) => { cmds[n] = c }, on: () => {},
+  sendMessage: (x, o) => sent.push([x, o]) })
+await cmds.children.handler("", { cwd: process.argv[2] })
+console.log(JSON.stringify(sent[0]?.[0]?.content ?? ""))"""
+        got = node_env(script, clean_env(PI_CODING_AGENT_DIR=str(t / "agent")), t / "subagent.ts", t)
+        self.assertIn(r"C:\\scratch\\rv2-pi-exist2\\.work\\plan\\p1\\plan-review.md", got)
+        self.assertIn(r"`C:\keep\.work\a.md`", got)
+
     def test_inbox_sends_the_watchdog_s_files_into_a_coordinator_chat(self):
         got = node_env(INBOX, clean_env(PI_INBOX_MS="50"), EXT / "inbox.ts", self.t)
         self.assertEqual(got[0], [[], True, False])  # not the coordinator: untouched, no heartbeat

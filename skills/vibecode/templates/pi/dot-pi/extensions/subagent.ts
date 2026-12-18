@@ -13,13 +13,14 @@
 // pi try 2026-12-18: a haiku builder answered DONE with neither). `/children [id]` shows each child's state and the
 // tail of its session file (pi has no child view; same try).
 import { spawn } from "node:child_process"
-import { randomUUID } from "node:crypto"
+import { createHash, randomUUID } from "node:crypto"
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
 import { Type } from "typebox"
 
 const BRIEF_MAX = 6000
+const ROTATE_GAP = 4
 const LEVELS = new Set(["off", "minimal", "low", "medium", "high", "xhigh", "max"])
 
 const registry = (cwd: string) => {
@@ -93,6 +94,71 @@ export function sessionFile(id: string, root = process.env.PI_CODING_AGENT_DIR |
 
 const one = (s: string, n = 160) => { const x = s.replace(/\s+/g, " ").trim(); return x.length > n ? x.slice(0, n - 1) + "…" : x }
 
+// pi renders custom messages as Markdown, where `\` before ASCII punctuation (e.g. `\.work`) is stripped; doubling
+// `\` outside inline code spans keeps Windows paths intact.
+export function escapePaths(text: string) {
+  return text.replace(/`[^`]*`|\\/g, (m) => (m === "\\" ? "\\\\" : m))
+}
+
+function uuidOf(sid: string) {
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sid)) return sid.toLowerCase()
+  const h = createHash("sha256").update(sid).digest("hex")
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`
+}
+
+// The last `n` steps of a running child's `pi --mode json` stdout lines (`job.lines`).
+export function tailLines(lines: string[], n: number) {
+  const done: string[] = [], turn: string[] = []
+  for (const line of lines) {
+    let e: any
+    try { e = JSON.parse(line) } catch { continue }
+    if (e?.type === "message_update") {
+      const ev = e.assistantMessageEvent
+      if (ev?.type === "text_end" && ev.content?.trim()) turn.push(`says: ${one(ev.content)}`)
+      else if (ev?.type === "toolcall_end" && ev.toolCall)
+        turn.push(`runs ${ev.toolCall.name} ${one(JSON.stringify(ev.toolCall.arguments ?? {}), 120)}`)
+    } else if (e?.type === "message_end" && e.message?.role === "assistant") {
+      turn.length = 0
+      for (const c of e.message.content ?? []) {
+        if (c?.type === "text" && c.text?.trim()) done.push(`says: ${one(c.text)}`)
+        else if (c?.type === "toolCall") done.push(`runs ${c.name} ${one(JSON.stringify(c.arguments ?? {}), 120)}`)
+      }
+      if (e.message.errorMessage) done.push(`error: ${one(e.message.errorMessage)}`)
+    }
+  }
+  return [...done, ...turn].slice(-n)
+}
+
+// Fallback for a running `claude-agent` child not in `live` (e.g. after reload): Claude Code's own flushed transcript.
+export function claudeTail(id: string, n: number, claude = process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude")) {
+  const base = join(claude, "projects")
+  let dirs: string[] = []
+  try { dirs = readdirSync(base) } catch { return [] }
+  const out: string[] = []
+  for (let rot = 0, miss = 0; miss < ROTATE_GAP; rot++) {
+    const name = `${uuidOf(rot ? `${id}#${rot}` : id)}.jsonl`
+    let hit = false
+    for (const d of dirs) {
+      const p = join(base, d, name)
+      if (!existsSync(p)) continue
+      hit = true
+      let text = ""
+      try { text = readFileSync(p, "utf8") } catch { continue }
+      for (const line of text.split("\n")) {
+        let e: any
+        try { e = JSON.parse(line) } catch { continue }
+        if (e?.type !== "assistant") continue
+        for (const c of e.message?.content ?? []) {
+          if (c?.type === "text" && c.text?.trim()) out.push(`says: ${one(c.text)}`)
+          else if (c?.type === "tool_use") out.push(`runs ${c.name} ${one(JSON.stringify(c.input ?? {}), 120)}`)
+        }
+      }
+    }
+    miss = hit ? 0 : (rot ? miss + 1 : 0)
+  }
+  return out.slice(-n)
+}
+
 // The last `n` steps of a session file: what the child said and which tools it called.
 export function tail(file: string, n: number) {
   const out: string[] = []
@@ -112,7 +178,7 @@ export function tail(file: string, n: number) {
 }
 
 // `/children [id]`: the newest children first (8), each with its last 3 steps; an id: that one, its last 15.
-export function childrenView(work: string, id = "", root?: string, now = Date.now()) {
+export function childrenView(work: string, id = "", root?: string, now = Date.now(), live?: Map<string, any>) {
   const dir = join(work, "pi-children")
   let recs: any[] = []
   try {
@@ -122,9 +188,16 @@ export function childrenView(work: string, id = "", root?: string, now = Date.no
   recs = recs.filter((r) => !id || String(r.id).startsWith(id)).sort((a, b) => (b.updated ?? 0) - (a.updated ?? 0)).slice(0, 8)
   if (!recs.length) return id ? `No child ${id} in ${dir}.` : `No children yet (${dir}).`
   const ago = (ms: number) => { const s = Math.max(0, Math.round((now - (ms ?? now)) / 1000)); return s < 120 ? `${s}s` : `${Math.round(s / 60)}m` }
+  const limit = id ? 15 : 3
   return recs.map((r) => {
-    const f = sessionFile(String(r.id), root)
-    const steps = f ? tail(f, id ? 15 : 3) : ["(no session file yet)"]
+    const rid = String(r.id)
+    const job = live?.get(rid)
+    const f = sessionFile(rid, root)
+    let steps = job?.lines?.length ? tailLines(job.lines, limit) : []
+    if (!steps.length && r.busy) steps = claudeTail(rid, limit)
+    if (!steps.length && f) steps = tail(f, limit)
+    if (!steps.length && !r.busy) steps = claudeTail(rid, limit)
+    if (!steps.length && !f) steps = ["(no session file yet)"]
     return [`${r.role ?? "?"} "${r.title ?? ""}" ${r.id}: ${r.busy ? "RUNNING" : r.outcome ?? "?"}, updated ${ago(r.updated)} ago`,
       ...steps.map((s) => `  ${s}`)].join("\n")
   }).join("\n\n")
@@ -221,8 +294,8 @@ export default function (pi: any) {
   pi.registerCommand("children", {
     description: "The subagents this project started: state and last steps (an id: that one's last 15)",
     handler: async (args: string, ctx: any) => {
-      pi.sendMessage({ customType: "children", display: true, details: {},
-        content: childrenView(mainWork(ctx?.cwd ?? process.cwd()), String(args ?? "").trim()) })
+      const text = childrenView(mainWork(ctx?.cwd ?? process.cwd()), String(args ?? "").trim(), undefined, Date.now(), live)
+      pi.sendMessage({ customType: "children", display: true, details: {}, content: escapePaths(text) })
     },
   })
 

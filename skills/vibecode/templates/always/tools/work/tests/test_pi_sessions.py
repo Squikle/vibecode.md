@@ -174,6 +174,69 @@ class PiSessions(unittest.TestCase):
         self.assertEqual(got[2:], [3, 3])
         self.assertIsNone(gate_coord.start_read(got, {}))
 
+    def test_claude_sub_read_counts_after_hop_and_compaction_rotated_transcripts(self):
+        """Finding 8: rotated Claude transcripts (`#n` after hop/model switch or divergence, `@ts` and `@ts#n` after
+        compaction) with Claude Code's `     1→` Read format count for `start-read` and pass the spawn gate."""
+        import sqlite3
+        import gate_coord
+        proj = self.t / "proj2"
+        (proj / "docs/workflow").mkdir(parents=True)
+        brief = proj / "docs/workflow/coordinator.md"
+        brief.write_text("# Coord\nline 2\nline 3\n", encoding="utf-8")
+        sid = "01a28b05-b867-72b6-9b55-edd21349196b"
+        pi_dir = self.agent / "sessions" / "--proj2--"
+        pi_dir.mkdir(parents=True)
+        comp_iso = "2026-12-18T21:10:00.123Z"
+        comp_ms = pi_sessions._ms(comp_iso)
+        es = [{"type": "session", "version": 3, "id": sid, "timestamp": "2026-12-18T20:40:16.601Z", "cwd": str(proj)},
+              {"type": "model_change", "timestamp": "2026-12-18T20:40:16.798Z", "provider": "claude-agent", "modelId": "sonnet"},
+              {"type": "custom", "customType": "role-seat", "data": {"role": "coordinator", "command": "coordinator"}},
+              {"type": "message", "id": "a1", "message": {**reply("sonnet", comp_ms - 5000, 10, 20, 30, 40)["message"],
+                                                          "stopReason": "toolUse", "content": [
+                  {"type": "toolCall", "id": "mcp_0_2", "name": "hop", "arguments": {"to": "product"}}]}}]
+        pi_file = pi_dir / f"2026_{sid}.jsonl"
+        pi_file.write_text("\n".join(json.dumps(e) for e in es), encoding="utf-8")
+        claude_dir = self.t / "claude" / "projects" / "-proj2"
+        claude_dir.mkdir(parents=True)
+        # Prime _parsed cache before rotated `#1` transcript appears (after hop)
+        con = sqlite3.connect(":memory:")
+        self.addCleanup(con.close)
+        pi_sessions.attach(con, self.work, self.agent, self.t / "claude")
+        self.assertIsNone(gate_coord.brief_read(con, sid, proj)[1])
+        # After hop, Claude Code writes Read (`     1→` format) into rotated `#1` transcript
+        read_out = "     1→# Coord\n     2→line 2\n     3→line 3\n"
+        rot1 = [
+            {"type": "assistant", "timestamp": "2026-12-18T21:05:10.635Z", "message": {"role": "assistant", "content": [
+                {"type": "tool_use", "id": "toolu_rot1", "name": "Read", "input": {"file_path": str(brief)}}]}},
+            {"type": "user", "timestamp": "2026-12-18T21:05:10.662Z", "message": {"role": "user", "content": [
+                {"type": "tool_result", "tool_use_id": "toolu_rot1", "content": read_out}]}},
+        ]
+        (claude_dir / f"{pi_sessions.uuid_of(f'{sid}#1')}.jsonl").write_text(
+            "\n".join(json.dumps(e) for e in rot1), encoding="utf-8")
+        pi_sessions.attach(con, self.work, self.agent, self.t / "claude")
+        got = gate_coord.brief_read(con, sid, proj)
+        self.assertIsNotNone(got[1], f"expected rotated #1 Read to count, got {got}")
+        self.assertEqual(got[2:], [3, 3])
+        self.assertIsNone(gate_coord.start_read(got, {}))
+        # After compaction + another hop rotation (`@ts#1`), prior Read is before compaction; new Read in `@ts#1` passes
+        es.append({"type": "compaction", "id": "c1", "timestamp": comp_iso, "summary": "S", "tokensBefore": 99})
+        pi_file.write_text("\n".join(json.dumps(e) for e in es), encoding="utf-8")
+        pi_sessions.attach(con, self.work, self.agent, self.t / "claude")
+        self.assertIsNone(gate_coord.brief_read(con, sid, proj)[1])
+        rot2 = [
+            {"type": "assistant", "timestamp": "2026-12-18T21:11:10.000Z", "message": {"role": "assistant", "content": [
+                {"type": "tool_use", "id": "toolu_rot2", "name": "Read", "input": {"file_path": str(brief)}}]}},
+            {"type": "user", "timestamp": "2026-12-18T21:11:10.050Z", "message": {"role": "user", "content": [
+                {"type": "tool_result", "tool_use_id": "toolu_rot2", "content": read_out}]}},
+        ]
+        (claude_dir / f"{pi_sessions.uuid_of(f'{sid}@{comp_ms}#1')}.jsonl").write_text(
+            "\n".join(json.dumps(e) for e in rot2), encoding="utf-8")
+        pi_sessions.attach(con, self.work, self.agent, self.t / "claude")
+        got2 = gate_coord.brief_read(con, sid, proj)
+        self.assertIsNotNone(got2[1], f"expected compacted+rotated @ts#1 Read to count, got {got2}")
+        self.assertEqual(got2[2:], [3, 3])
+        self.assertIsNone(gate_coord.start_read(got2, {}))
+
 
 if __name__ == "__main__":
     unittest.main()

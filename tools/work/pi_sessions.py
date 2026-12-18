@@ -25,6 +25,7 @@ import time
 from datetime import datetime
 
 SEAT_LIVE_S = 120  # inbox.ts touches the seat every 30 s
+ROTATE_GAP = 4  # consecutive missing `#n` Claude transcript rotations before stopping the probe
 TABLES = {  # the opencode columns the readers use, when there is no opencode database to copy them from
     "session_v2": ("id", "project_id", "parent_id", "slug", "directory", "title", "version", "cost", "tokens_input",
                    "tokens_output", "tokens_reasoning", "tokens_cache_read", "tokens_cache_write", "agent", "model",
@@ -144,7 +145,7 @@ def _ms(ts):
     if isinstance(ts, (int, float)):
         return int(ts)
     try:
-        return int(datetime.fromisoformat(str(ts).replace("Z", "+00:00")).timestamp() * 1000)
+        return round(datetime.fromisoformat(str(ts).replace("Z", "+00:00")).timestamp() * 1000)
     except ValueError:
         return 0
 
@@ -172,15 +173,25 @@ def _text(content):
 
 
 def _claude_files(sid, claude=None, seeds=()):
+    """Claude Code transcripts for pi session `sid` and its compaction/rotation seeds (`s`, `s#1`, `s#2`, ...)."""
     base = pathlib.Path(claude or os.environ.get("CLAUDE_CONFIG_DIR") or pathlib.Path.home() / ".claude") / "projects"
     if not base.is_dir():
         return []
+    dirs = [d for d in sorted(base.iterdir()) if d.is_dir()]
     out, seen = [], set()
     for s in (sid, *seeds):
-        for p in sorted(base.glob(f"*/{uuid_of(s)}.jsonl")):
-            if p not in seen:
-                seen.add(p)
-                out.append(p)
+        n, miss = 0, 0
+        while miss < ROTATE_GAP:
+            name, hit = f"{uuid_of(f'{s}#{n}' if n else s)}.jsonl", False
+            for d in dirs:
+                p = d / name
+                if p.is_file():
+                    hit = True
+                    if p not in seen:
+                        seen.add(p)
+                        out.append(p)
+            miss = 0 if hit else (miss + 1 if n else 0)
+            n += 1
     return out
 
 
@@ -194,7 +205,7 @@ def _claude_tools(sid, claude=None, seeds=()):
             for c in (e.get("message") or {}).get("content") or []:
                 if not isinstance(c, dict):
                     continue
-                if c.get("type") == "tool_use" and c.get("id"):
+                if c.get("type") == "tool_use" and c.get("id") and c["id"] not in calls:
                     inp = dict(c.get("input") or {})
                     if "file_path" in inp:
                         inp.setdefault("filePath", inp["file_path"])
@@ -208,11 +219,20 @@ def _claude_tools(sid, claude=None, seeds=()):
     return [(t, calls[i]) for t, i in order]
 
 
-def _session(f, recs, claude=None):
+def _merge_claude(sid, msgs, parts, calls, seeds, claude):
+    """Append Claude Code's transcript tool parts into `parts` for a claude-sub session."""
+    asks = [(at, mid) for mid, kind, at, _ in msgs if kind == "assistant"]
+    for at, data in _claude_tools(sid, claude, seeds):
+        if data["id"] not in calls:
+            mid = next((i for t, i in asks if t >= at), asks[-1][1] if asks else f"{sid}-live")
+            parts.append((mid, "tool", data["id"], at, data))
+
+
+def _session(f, recs, claude=None, with_seeds=False):
     """(session row, [message rows], [part rows]) of one pi session file, in OpenCode's shape; None if no header."""
     es = _lines(f)
     if not es or es[0].get("type") != "session" or not es[0].get("id"):
-        return None
+        return (None, ()) if with_seeds else None
     sid = str(es[0]["id"])
     rec = recs.get(sid) or {}
     born = _ms(es[0].get("timestamp"))
@@ -278,17 +298,12 @@ def _session(f, recs, claude=None):
                 st, out = calls[m["toolCallId"]]["state"], _text(m.get("content"))
                 st.update({"status": "error", "error": out} if m.get("isError") else {"status": "completed", "output": out})
     if "claude-agent" in prov:  # claude-sub: Claude Code's own tools are in its transcript even when pi MCP tools ran too
-        asks = [(at, mid) for mid, kind, at, _ in msgs if kind == "assistant"]
-        for at, data in _claude_tools(sid, claude, seeds):
-            if data["id"] in calls:
-                continue
-            mid = next((i for t, i in asks if t >= at), asks[-1][1] if asks else f"{sid}-live")
-            parts.append((mid, "tool", data["id"], at, data))
+        _merge_claude(sid, msgs, parts, calls, seeds, claude)
     if rec:  # a child's own record knows when it went busy or idle
         s["idle_outcome"] = rec.get("outcome")
         upd = int(rec.get("updated") or s["time_updated"])
         s["time_busy"], s["time_idle"] = (upd, None) if rec.get("busy") else (s["time_busy"] or s["time_created"], upd)
-    return s, msgs, parts
+    return ((s, msgs, parts), tuple(seeds)) if with_seeds else (s, msgs, parts)
 
 
 _SEEN = {}  # a watcher's beat reconnects often: a session file parsed once while it and its record stay the same
@@ -300,11 +315,16 @@ def _parsed(f, recs, claude):
     except OSError:
         return None
     sid = f.stem.split("_", 1)[-1]
-    c_stats = tuple((str(p), p.stat().st_mtime_ns, p.stat().st_size) for p in _claude_files(sid, claude))
-    key = (st.st_mtime_ns, st.st_size, json.dumps(recs.get(sid), sort_keys=True), str(claude), c_stats)
-    if _SEEN.get(f, (None,))[0] != key:
-        _SEEN[f] = (key, _session(f, recs, claude))
-    return _SEEN[f][1]
+    f_key = (st.st_mtime_ns, st.st_size, json.dumps(recs.get(sid), sort_keys=True), str(claude))
+    prev = _SEEN.get(f)
+    if prev and prev[0] == f_key:
+        c_stats = tuple((str(p), p.stat().st_mtime_ns, p.stat().st_size) for p in _claude_files(sid, claude, prev[2]))
+        if prev[1] == c_stats:
+            return prev[3]
+    res, seeds = _session(f, recs, claude, with_seeds=True)
+    c_stats = tuple((str(p), p.stat().st_mtime_ns, p.stat().st_size) for p in _claude_files(sid, claude, seeds))
+    _SEEN[f] = (f_key, c_stats, seeds, res)
+    return res
 
 
 def attach(con, work=None, root=None, claude=None):

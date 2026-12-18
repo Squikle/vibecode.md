@@ -529,8 +529,56 @@ class MainBranch(unittest.TestCase):
             rc, out = run(DEPLOY, tmp / "p/sub", tmp / "a.json", env=env)
             self.assertEqual(rc, 0, out)
             self.assertIn("git: kept: the folder is in the repository", out)
-            self.assertNotIn("first commit:", out)  # the owner's repository: theirs to commit
+            self.assertRegex(out, r"first commit: committed [0-9a-f]+ `Set up the vibecode workflow.`")
             self.assertFalse((tmp / "p/sub/.git").exists(), out)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_existing_git_repo_gets_kit_commit_without_staging_dirty_owner_files(self):
+        """Finding 9: deploying into an existing git repo (with commits, or 0-commit) commits the kit files only
+        and never stages a dirty, untracked, or pre-staged owner file."""
+        tmp = Path(tempfile.mkdtemp())
+        try:
+            (tmp / "a.json").write_text(json.dumps({"PROJECT": "demo", "SCALE": "solo", "VAULT": False}), "utf-8")
+            env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
+                   "GIT_COMMITTER_EMAIL": "t@t"}
+            g = lambda d, *a: subprocess.run(["git", "-C", str(d), *a], env=env, capture_output=True, text=True, check=True).stdout
+            # 1. Existing repo with commits + dirty tracked + pre-staged + untracked owner files
+            repo = tmp / "exist"
+            repo.mkdir()
+            g(repo, "init", "-q", "-b", "main")
+            (repo / "calc.py").write_text("def add(a, b): return a + b\n", encoding="utf-8")
+            g(repo, "add", "calc.py")
+            g(repo, "commit", "-q", "-m", "init")
+            (repo / "calc.py").write_text("def add(a, b): return a + b  # wip\n", encoding="utf-8")
+            (repo / "staged.py").write_text("x = 1\n", encoding="utf-8")
+            g(repo, "add", "staged.py")
+            (repo / "notes.txt").write_text("mine\n", encoding="utf-8")
+            rc, out = run(DEPLOY, repo, tmp / "a.json", env=env)
+            self.assertEqual(rc, 0, out)
+            self.assertIn("git: kept: the folder is in the repository", out)
+            self.assertRegex(out, r"first commit: committed [0-9a-f]+ `Set up the vibecode workflow.`")
+            self.assertEqual(g(repo, "log", "--format=%s").splitlines(), ["Set up the vibecode workflow.", "init"])
+            committed = set(g(repo, "show", "--name-only", "--format=", "HEAD").splitlines())
+            for kit_f in ("AGENTS.md", "tools/work/kit.json", "docs/log/order.md", ".gitignore"):
+                self.assertIn(kit_f, committed)
+            for own_f in ("calc.py", "staged.py", "notes.txt"):
+                self.assertNotIn(own_f, committed)
+            self.assertEqual(sorted(g(repo, "status", "--short").splitlines()),
+                             [" M calc.py", "?? notes.txt", "A  staged.py"])
+            # 2. Existing 0-commit repo (`git init` only) gets HEAD of kit files only; owner file stays untracked
+            zero = tmp / "zero"
+            zero.mkdir()
+            g(zero, "init", "-q", "-b", "main")
+            (zero / "calc.py").write_text("x = 1\n", encoding="utf-8")
+            rc, out = run(DEPLOY, zero, tmp / "a.json", env=env)
+            self.assertEqual(rc, 0, out)
+            self.assertRegex(out, r"first commit: committed [0-9a-f]+ `Set up the vibecode workflow.`")
+            self.assertEqual(g(zero, "log", "--format=%s").splitlines(), ["Set up the vibecode workflow."])
+            committed0 = set(g(zero, "show", "--name-only", "--format=", "HEAD").splitlines())
+            self.assertIn("AGENTS.md", committed0)
+            self.assertNotIn("calc.py", committed0)
+            self.assertEqual(g(zero, "status", "--short").splitlines(), ["?? calc.py"])
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
@@ -717,7 +765,7 @@ class Lite(unittest.TestCase):
         p, _, out = self.grow("sub", repo=True, GIT="machine")
         self.assertNotIn("this-project", (p / ".git/info/exclude").read_text(encoding="utf-8"))
         self.assertIn("lite card: removed /.opencode/skills/this-project/ from", out)
-        self.assertIn(f"?? {CARD.split('/')[0]}/", git(p, "status", "--short", "--untracked-files=normal"))
+        self.assertEqual(git(p, "ls-files", CARD).strip(), CARD)
 
     def test_a_foreign_card_is_never_detached(self):
         p = self.target("foreign")

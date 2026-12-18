@@ -169,7 +169,7 @@ ALLOWED = {
     "T/team/dot-opencode/plugins/core-keep.js": 1,
     "T/pi/dot-pi/extensions/core-keep.ts": 1,  # as core-keep.js: `python` on win32, `python3` elsewhere
     "T/pi/dot-pi/extensions/claude-sub.ts": 3,  # an append over Windows' command-line limit goes into the reminder; +2: stop() kills tree with taskkill on win32, detached process group elsewhere
-    "T/pi/dot-pi/extensions/subagent.ts": 2,  # that limit, and npm's `pi.cmd` shim, which only a shell starts
+    "T/pi/dot-pi/extensions/subagent.ts": 3,  # that limit, npm's `pi.cmd` shim, and escapePaths keeping Windows paths intact in Markdown
     "T/team/dot-opencode/agents/coordinator.md": 121,
     "T/team/dot-opencode/agents/builder.md": 8,  # npx-guard's `npx.cmd` denies, as in integrator.md
     "T/team/dot-opencode/agents/integrator.md": 8,
@@ -198,7 +198,7 @@ ALLOWED = {
     # quoted as the case Claude Code's own check refuses
     "T/pi/dot-pi/extensions/jobs.ts": 2,  # the job's python: `python` on Windows (no python3 there), `python3` elsewhere
     "T/pi/dot-pi/extensions/pacer.ts": 1,  # pacer.py's python: `python` on win32, `python3` elsewhere
-    "T/always/tools/work/tests/test_pi_extensions.py": 9,  # H1 detached grandchild on win32; H6 Windows Stop-Process and taskkill refusal cases
+    "T/always/tools/work/tests/test_pi_extensions.py": 13,  # H1 detached grandchild on win32; H6 Windows Stop-Process and taskkill refusal cases; +4: Finding 10 Windows path backslash escaping test
     "T/pi/dot-pi/extensions/guards.ts": 4,  # H6 killRefusal matches Windows shell wrappers, taskkill, and kill.exe beside POSIX kill
 }
 

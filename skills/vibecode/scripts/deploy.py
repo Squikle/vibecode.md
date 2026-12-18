@@ -9,7 +9,7 @@ Usage: python3 -I -X utf8 deploy.py <target> <answers.json> [--no-vault] [--env 
 - Copies templates/<group>/** into <target> for each group whose flag is on:
   always, team (team or fleet), solo, reviewers (all or risky), e2e (e2e or perf), remote.
 - A <target> in no repository gets `git init -b main` and its first commit (first_commit); one inside a repository is
-  kept, uncommitted.
+  kept and gets one commit of the kit files only (never staging dirty owner files).
 - The docs vault (tools/vault/) is on: in a repository whose top is <target> it installs its git hooks
   (tools/vault/hook.py install); else it prints the command for after `git init -b main`. `--no-vault` or `"VAULT": false`
   in the answers leaves tools/vault/ out (the gate and integrate skip it) but its two doc readers, `vault_parse.py` and
@@ -426,13 +426,47 @@ def git_init() -> str:
 FIRST_COMMIT = "Set up the vibecode workflow."
 
 
-def first_commit() -> str:
-    """Everything into the first commit of the repository git_init made (the owner's pi try 2026-12-18: none was made,
-    `roles.py may builder` failed on `bad revision 'HEAD'`): the tools want a HEAD; a kept repository is the owner's."""
-    if subprocess.run(["git", "-C", str(target), "rev-parse", "-q", "--verify", "HEAD"], capture_output=True).returncode == 0:
-        return "kept: the repository has commits"
-    for c in (["add", "-A"], ["commit", "-q", "-m", FIRST_COMMIT]):
-        r = subprocess.run(["git", "-C", str(target), *c], capture_output=True, text=True)
+def kit_files() -> list:
+    """Relative posix paths of files this deploy created or updated under `target` (for an existing repo's kit commit)."""
+    paths = {pathlib.Path(p).as_posix() for p in written}
+    paths.update(pathlib.Path(c.removesuffix(" (lines added)")).as_posix() for c in created)
+    paths.add(kit_upgrade.RECORD)
+    if claude_on and said:
+        paths.add(".claude/settings.json")
+    if card:
+        paths.add(CARD.as_posix())
+    return sorted(p for p in paths if (target / p).is_file())
+
+
+def first_commit(made_repo: bool = True, paths: list = ()) -> str:
+    """Commit the kit setup (`FIRST_COMMIT`): in a repository git_init made, everything goes into the initial commit;
+    in an existing repository (with or without commits), only the kit's own non-ignored files are staged and committed
+    so dirty, untracked, or pre-staged owner files are never touched."""
+    if made_repo:
+        if subprocess.run(["git", "-C", str(target), "rev-parse", "-q", "--verify", "HEAD"], capture_output=True).returncode == 0:
+            return "kept: the repository has commits"
+        cmds = (["add", "-A"], ["commit", "-q", "-m", FIRST_COMMIT])
+    else:
+        cand = list(paths)
+        if not cand:
+            return "kept: no kit files to commit"
+        ign = subprocess.run(["git", "-C", str(target), "check-ignore", "-z", "--stdin"],
+                             input=("\0".join(cand) + "\0").encode("utf-8"), capture_output=True)
+        ignored = {p for p in ign.stdout.decode("utf-8", "replace").split("\0") if p} if ign.returncode == 0 else set()
+        keep = [p for p in cand if p not in ignored]
+        if not keep:
+            return "kept: no kit files to commit"
+        r = subprocess.run(["git", "-C", str(target), "add", "--", *keep], capture_output=True, text=True, encoding="utf-8")
+        if r.returncode:
+            return (f"`git add` failed ({(r.stderr or r.stdout).strip()[-200:]}): commit the kit files by hand"
+                    f" with the message `{FIRST_COMMIT}`")
+        has_head = subprocess.run(["git", "-C", str(target), "rev-parse", "-q", "--verify", "HEAD"], capture_output=True).returncode == 0
+        if has_head and subprocess.run(["git", "-C", str(target), "diff", "--cached", "--quiet", "--", *keep],
+                                       capture_output=True).returncode == 0:
+            return "kept: no kit changes to commit"
+        cmds = (["commit", "-q", "-m", FIRST_COMMIT, "--", *keep],)
+    for c in cmds:
+        r = subprocess.run(["git", "-C", str(target), *c], capture_output=True, text=True, encoding="utf-8")
         if r.returncode:
             return (f"`git {' '.join(c[:2])}` failed ({(r.stderr or r.stdout).strip()[-200:]}): commit everything by hand"
                     f" with the message `{FIRST_COMMIT}`")
@@ -525,8 +559,8 @@ made_repo = (git_said := git_init()).startswith("`git init -b main` done")
 print("git: " + git_said)
 if env == "pi" and (said := env_pi.exclude_setup(target)):
     print("pi setup: " + said)
-if made_repo:
-    print("first commit: " + first_commit())
+if made_repo or git_said.startswith("kept:"):
+    print("first commit: " + first_commit(made_repo, kit_files()))
 print("vault hook: " + vault_hook() + ("; how it works: tools/vault/README.md" if vault else ""))
 print({"claude": "start Claude Code here: ", "pi": "start pi here: "}.get(env, "start OpenCode here: ") + start_note(env))
 if note := jobs_note():
