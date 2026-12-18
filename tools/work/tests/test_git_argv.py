@@ -498,6 +498,7 @@ class ConfigElsewhere(unittest.TestCase):
         git({}, "init", "-q")
         git({}, "config", "user.name", "t"), git({}, "config", "user.email", "t@t")
         (repo / ".git" / "hooks" / "pre-commit").write_text("#!/bin/sh\nexit 1\n", encoding="utf-8", newline="\n")
+        (repo / ".git" / "hooks" / "pre-commit").chmod(0o755)  # git skips a hook without its run bit (macOS, Linux)
         self.assertNotEqual(git({}, "commit", "-q", "--allow-empty", "-m", "x").returncode, 0, "the hook fires")
         moved = {"GIT_CONFIG_GLOBAL": tmp / "cfg", "GIT_CONFIG_SYSTEM": tmp / "cfg", "HOME": home, "XDG_CONFIG_HOME": xdg}
         commands = []
