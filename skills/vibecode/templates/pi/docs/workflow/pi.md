@@ -30,3 +30,16 @@
 | the watchdog's delivery into a running session | not measured | the watchdog posts to OpenCode's server; pi's `--mode rpc` takes a prompt on stdin, a running TUI no outside call |
 
 So lanes run in OpenCode (or Claude Code) while the coordinator sits in pi: `tools/work` and `.work/` are the same files for every tool.
+
+## Closing the window
+
+pi has no server: each `pi` process is one session, and closing its window ends it (a turn in flight stops). The session file stays under `~/.pi/agent/sessions/`:
+
+| To | Run in the project's folder |
+|---|---|
+| reopen the last session here | `pi -c` |
+| pick one | `pi -r` |
+| reopen one by id | `pi --session-id <id>` |
+| run a lane that outlives the window | a separate `pi -p --session-id <lane-id> "/builder <brief>"`, started detached (no child of the window); open it later with `pi --session-id <lane-id>` |
+
+Lanes started by OpenCode run in its service and outlive any window, pi's too.
