@@ -708,15 +708,23 @@ const refused = await gHandlers.tool_call({ toolName: "subagent", input: { descr
 const allowed = await gHandlers.tool_call({ toolName: "subagent", input: { description: "d", prompt: "P", subagent_type: "architect", model: "claude-agent/haiku" } }, ctx)
 const res = await tools.subagent.execute("c1", { description: "d", prompt: "P", subagent_type: "architect", model: "claude-agent/haiku#low" }, null, null, ctx)
 for (let i = 0; i < 100 && sent.length < 1; i++) await new Promise((r) => setTimeout(r, 50))
+const sid = res.details.sessionId, again = { description: "d", subagent_type: "architect", session_id: sid }
+await tools.subagent.execute("c2", { ...again, prompt: "F1" }, null, null, ctx)  // the child is idle: a new run
+await tools.subagent.execute("c3", { ...again, prompt: "F2" }, null, null, ctx)  // it runs: queued behind F1
+for (let i = 0; i < 100 && sent.length < 3; i++) await new Promise((r) => setTimeout(r, 50))
 console.log(JSON.stringify({ hasParam: Boolean(tools.subagent.parameters?.properties?.model),
-  refused: refused?.reason ?? "", allowed: allowed?.reason ?? "", text: res.content[0].text }))"""
+  refused: refused?.reason ?? "", allowed: allowed?.reason ?? "", text: res.content[0].text, sid }))"""
         got = node_env(script, env, t, t)
         self.assertTrue(got["hasParam"], got)
         self.assertIn("pass model=claude-agent/haiku", got["refused"])
         self.assertEqual(got["allowed"], "")
         self.assertIn("claude-agent/haiku:low", got["text"])
         runs = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()]
-        self.assertEqual(runs[0]["argv"][runs[0]["argv"].index("--model") + 1], "claude-agent/haiku:low")
+        # review3 N1: the owner's word holds for each follow-up (session_id, no model), idle or queued, not roles.json's
+        self.assertEqual([r["argv"][-1] for r in runs], ["/architect P", "/architect F1", "/architect F2"])
+        self.assertEqual([r["argv"][r["argv"].index("--model") + 1] for r in runs], ["claude-agent/haiku:low"] * 3)
+        kept = json.loads((t / f".work/pi-children/{got['sid']}.json").read_text(encoding="utf-8"))
+        self.assertEqual(kept["model"], "claude-agent/haiku#low")  # the gate reads it (role_gate.Facts.child_model)
 
     def test_children_view_separates_multiple_children_with_a_blank_line(self):
         """Finding 6: `/children` prints a blank line between children so markdown never runs one child onto the last."""

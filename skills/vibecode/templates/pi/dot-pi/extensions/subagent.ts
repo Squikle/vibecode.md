@@ -70,6 +70,11 @@ export function record(cwd: string, id: string, state: any) {
 
 const mainWork = (cwd: string): string => (globalThis as any).__piMainWork?.(cwd) ?? join(cwd, ".work")
 
+// The model a child was started on by a `model` override (the owner's word), kept in its record; "": its role's.
+export function childModel(cwd: string, id: string) {
+  try { return String(JSON.parse(readFileSync(join(mainWork(cwd), "pi-children", `${id}.json`), "utf8")).model ?? "") } catch { return "" }
+}
+
 // Why a builder's DONE answer is not done by the lane brief (docs/workflow/lane-brief.md steps 4 and 5), or "".
 export function doneMiss(work: string, who: string, text: string) {
   const id = who === "builder" ? /^\W*DONE\W+([\w.-]+)/m.exec(text)?.[1] : ""
@@ -223,13 +228,13 @@ export default function (pi: any) {
   const live = new Map<string, any>()  // session id → {child, queue}
 
   const run = (cwd: string, who: string, id: string, task: string, modelOverride = "") => {
-    record(cwd, id, { role: who, busy: true, outcome: null })
+    record(cwd, id, { role: who, busy: true, outcome: null, ...(modelOverride ? { model: modelOverride } : {}) })
     let seen = Date.now()
     const [cmd, ...pre] = piCommand()
     const child = spawn(cmd, [...pre, ...childArgs(cwd, who, id, task, undefined, modelOverride)], { cwd, windowsHide: true,
       shell: process.platform === "win32" && cmd === "pi", env: { ...process.env, PI_ROLE: who },
       stdio: ["ignore", "pipe", "pipe"] })
-    const job = { child, cwd, queue: [] as string[], lines: [] as string[], buf: "", err: "" }
+    const job = { child, cwd, queue: [] as string[], lines: [] as string[], buf: "", err: "", model: modelOverride }
     live.set(id, job)
     child.stdout.setEncoding("utf8")
     child.stdout.on("data", (d: string) => {
@@ -276,7 +281,8 @@ export default function (pi: any) {
       const cwd = ctx?.cwd ?? process.cwd()
       const who = String(params.subagent_type ?? "")
       const id = String(params.session_id || randomUUID())
-      const model = String(params.model ?? "").trim()
+      // A follow-up keeps the model its child was started on (review3 N1: it fell back to roles.json's).
+      const model = String(params.model ?? "").trim() || (params.session_id ? childModel(cwd, id) : "")
       if (!/^[A-Za-z0-9](?:[\w.-]*[A-Za-z0-9])?$/.test(id))  // a file under .work/pi-children/; pi's own assertValidSessionId
         return { content: [{ type: "text", text: `No session_id ${id}: letters, digits, _ . - only, a letter or digit at each end`}], details: {} }
       const job = live.get(id)

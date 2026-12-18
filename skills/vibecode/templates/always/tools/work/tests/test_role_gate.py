@@ -49,8 +49,8 @@ class Facts:
     """What the database would say: the top-level coordinator `top` and product lead `prod`, the child `kid` of `top`,
     and other sessions by role, 7-day $ and the last turn's context (tokens; none when not given)."""
     def __init__(self, spend=None, sessions=None, now=1000, broken=False, taught=(), said=(), brief=(0, 5),
-                 work=None):
-        self.week, self.size, self.broken, self.brief = spend, now, broken, brief
+                 work=None, kids=None):
+        self.week, self.size, self.broken, self.brief, self.kids = spend, now, broken, brief, kids or {}
         self.taught, self.said, self.dir = list(taught), list(said), work or Path("/no/such/.work")
         self.sessions = {"top": ("coordinator", 0), "prod": ("product", 0), "kid": ("builder", 0), **(sessions or {})}
 
@@ -87,6 +87,9 @@ class Facts:
 
     def words(self, role):
         return [w for w in self.said if w["role"] == role]
+
+    def child_model(self, sid):  # a pi child's recorded model ("": its role's); None: no pi child
+        return self.kids.get(sid)
 
     def brief_read(self, sid):  # (the last compaction, the newest read of the brief after it); None: no brief here
         return None if self.brief is None else list(self.brief)
@@ -222,6 +225,13 @@ CASES = [  # (id, reg, call, facts, decision, a word of the line, a part of the 
      "roles.py set builder model=p/mid", {"word": {"n": 3, "want": "p/mid", "got": "p/builder", "kind": None}}),
     ("owner-word: a resume with no model is not judged", REG, call("designer", "ses_d", prompt=ASKED),
      Facts(sessions={"ses_d": ("designer", 1.0)}, said=SPLIT), "pass", "", {}),
+    # review3 N1: a pi follow-up with no model runs on its child's recorded model (subagent.ts), else on roles.json's
+    ("owner-word: a pi follow-up on its child's word model", REG, call("builder", "ses_p"),
+     Facts(sessions={"ses_p": ("builder", 1.0)}, said=SPLIT, kids={"ses_p": "p/mid#low"}), "pass", "",
+     {"word": {"n": 3, "want": "p/mid", "got": "p/mid", "kind": None}}),
+    ("owner-word: a pi follow-up of a child started on roles.json's", REG, call("builder", "ses_p"),
+     Facts(sessions={"ses_p": ("builder", 1.0)}, said=SPLIT, kids={"ses_p": ""}), "refuse (owner-word)",
+     "pass `model=p/mid`", {"word": {"n": 3, "want": "p/mid", "got": "p/builder", "kind": None}}),
     ("model-tier: the owner gave the role that model", REG, call("helper", model=TOP), Facts(said=SPLIT), "pass", "",
      {"word": {"n": 4, "want": "p/top", "got": "p/top", "kind": None}}),
     ("lessons: the coordinator's spawn names none", REG, call("designer", caller="top", prompt=f"{ASKED}\n{FRESH}"),

@@ -117,6 +117,10 @@ class Facts:
     def words(self, role):  # the owner's words held for that role (owner_words.py)
         return of_role(role_data.main_work(self.root), role)
 
+    def child_model(self, sid):  # a pi child's `model` override (subagent.ts keeps it; "": its role's); None: no pi child
+        rec = self._pi(sid)
+        return None if rec is None else str(rec.get("model") or "")
+
 
 def asked_line(prompt):
     m = ASKED.search(prompt or "")

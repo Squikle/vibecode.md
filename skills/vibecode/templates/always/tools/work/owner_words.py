@@ -117,9 +117,13 @@ def cli(reg, rest, work, now=None):
 
 def r_owner_word(reg, c, facts, seen):
     """A spawn of a role the owner gave a model runs on it: a fresh spawn on the call's `model` or the registry's; a
-    resume only when it passes one. A role split by kind needs the prompt's `Kind:` line first."""
+    resume with none keeps its session's (OpenCode: not judged), a pi child's its recorded one, else the registry's
+    (review3 N1). A role split by kind needs the prompt's `Kind:` line first."""
     role = (facts.role(c["session"]) if c["session"] else None) or c["agent"]
-    words = facts.words(role) if not c["session"] or c.get("model") else []
+    model = c.get("model")
+    if c["session"] and not model and (model := facts.child_model(c["session"])) is None:
+        return None
+    words = facts.words(role)
     if not words:
         return None
     kinds = {w["kind"]: w for w in words if w.get("kind")}
@@ -133,7 +137,7 @@ def r_owner_word(reg, c, facts, seen):
     w = kinds.get(kind) or next((x for x in words if not x.get("kind")), None)
     if not w:
         return None
-    got = base_model(c.get("model") or reg["roles"].get(role, {}).get("model"))
+    got = base_model(model or reg["roles"].get(role, {}).get("model"))
     seen["word"] = {"n": w["n"], "want": base_model(w["model"]), "got": got, "kind": kind}
     if got == base_model(w["model"]):
         return None
