@@ -133,8 +133,8 @@ export default function (pi: any) {
       const cwd = ctx?.cwd ?? process.cwd()
       const who = String(params.subagent_type ?? "")
       const id = String(params.session_id || randomUUID())
-      if (!/^[\w.-]+$/.test(id))  // it names a file under .work/pi-children/: pi_sessions.record's shape
-        return { content: [{ type: "text", text: `No session_id ${id}: an id has only letters, digits, _ . -`}], details: {} }
+      if (!/^[A-Za-z0-9](?:[\w.-]*[A-Za-z0-9])?$/.test(id))  // a file under .work/pi-children/; pi's own assertValidSessionId
+        return { content: [{ type: "text", text: `No session_id ${id}: letters, digits, _ . - only, a letter or digit at each end`}], details: {} }
       const job = live.get(id)
       if (!job) record(cwd, id, { parent: String(ctx?.sessionManager?.getSessionId?.() ?? ""), role: who,
         title: String(params.description ?? ""), started: Date.now() })

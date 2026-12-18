@@ -229,8 +229,9 @@ const a = await tools.subagent.execute("c1", { description: "d", prompt: "FIRST"
 const id = a.details.sessionId
 const b = await tools.subagent.execute("c2", { description: "d", prompt: "SECOND", subagent_type: "builder", session_id: id }, null, null, ctx)
 const c = await tools.subagent.execute("c3", { description: "d", prompt: "THIRD", subagent_type: "builder", session_id: "../../x" }, null, null, ctx)
+const d = await tools.subagent.execute("c4", { description: "d", prompt: "FOURTH", subagent_type: "builder", session_id: ".." }, null, null, ctx)
 for (let i = 0; i < 200 && sent.length < 2; i++) await new Promise((r) => setTimeout(r, 50))
-console.log(JSON.stringify({ id, a: a.content[0].text, b: b.content[0].text, c: c.content[0].text,
+console.log(JSON.stringify({ id, a: a.content[0].text, b: b.content[0].text, c: c.content[0].text, d: d.content[0].text,
   sent: sent.map(([x, o]) => [x.customType, x.content, o.triggerTurn, o.deliverAs]) }))"""
 STUB_PI = """import fs from "node:fs"
 fs.appendFileSync(process.env.STUB_LOG, JSON.stringify({ argv: process.argv.slice(2), role: process.env.PI_ROLE }) + "\\n")
@@ -405,6 +406,7 @@ class Greens(unittest.TestCase):
         self.assertTrue(got["b"].startswith("Queued"), got["b"])
         self.assertTrue(got["c"].startswith("No session_id ../../x"), got["c"])  # a path never reaches record()
         self.assertFalse((t / "x.json").exists())
+        self.assertTrue(got["d"].startswith("No session_id .."), got["d"])  # pi itself refuses an id it would get
         runs = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()]
         self.assertEqual([r["argv"][-1] for r in runs], ["/builder FIRST", "/builder SECOND"])
         self.assertEqual({r["role"] for r in runs}, {"builder"})
