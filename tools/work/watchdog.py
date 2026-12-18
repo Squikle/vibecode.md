@@ -28,6 +28,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 REPEAT_S = 2 * 3600        # an unchanged set of keys is said again after this
 WATCH_S, SEND_S = 170, 60
+PI_LIVE_S = 120  # a pi seat's inbox heartbeat (every 30 s) younger than this: the seat is live
 NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # no console flash every 5 min where consoles flash
 ACT = ("Act on each (docs/workflow/coordinator.md): move a waiter, wake or restart the lane, kill an orphan you "
        "started; accept a known one with `coord-watch.py ack <key> <until>`; keep .work/watch/expect.json current.")
@@ -75,6 +76,26 @@ def send(sid: str, text: str) -> tuple[bool, str]:
     return code == 0 and "error" not in head and "401" not in head, out[:300]
 
 
+def pi_inbox(work: Path, now: float) -> Path | None:
+    """The inbox of a live pi coordinator seat: `.pi/extensions/inbox.ts` touches `<main tree>/.work/pi-inbox/.seat`
+    every 30 s while its session is the coordinator's; older than PI_LIVE_S, or none: None (OpenCode's send)."""
+    seat = work / "pi-inbox" / ".seat"
+    try:
+        return seat.parent if now - seat.stat().st_mtime < PI_LIVE_S else None
+    except OSError:
+        return None
+
+
+def drop(inbox: Path, text: str, now: float) -> tuple[bool, str]:
+    """The message as a file the pi seat's inbox.ts sends into its chat (a follow-up while it works)."""
+    try:
+        path = inbox / f"{int(now * 1000)}.md"
+        path.write_text(text, encoding="utf-8")
+        return True, str(path)
+    except OSError as e:
+        return False, str(e)
+
+
 def pick(text: str) -> tuple[list[str], list[str]]:
     """(the first line of each key, the sorted keys) of the `WATCH[<key>]` lines."""
     lines: dict[str, str] = {}
@@ -113,11 +134,13 @@ def main(argv: list[str], collect=collect, send=send, now: float | None = None, 
         print(__doc__.split("\n\n")[1], file=sys.stderr)
         return 2
     work = work or beat().main_work()
-    parents = list(dict.fromkeys(a for a in argv if not a.startswith("--"))) or [p for p in [coordinator_id(work)] if p]
+    now = time.time() if now is None else now
+    inbox = pi_inbox(work, now)
+    parents = list(dict.fromkeys(a for a in argv if not a.startswith("--"))) or [p for p in [coordinator_id(work)] if p] \
+        or (["pi-seat"] if inbox else [])
     if not parents:
         print("watchdog: no coordinator given and none named in .work/watch/coordinator-id", file=sys.stderr)
         return 2
-    now = time.time() if now is None else now
     state = state or work / "watch" / "watchdog-state.json"
     old = json.loads(state.read_text(encoding="utf-8")) if state.exists() else {"keys": [], "last": 0}
     try:
@@ -132,7 +155,7 @@ def main(argv: list[str], collect=collect, send=send, now: float | None = None, 
         if dry:
             print(msg)
         else:
-            ok, out = send(parents[0], msg)
+            ok, out = drop(inbox, msg, now) if inbox else send(parents[0], msg)
             if not ok:
                 print(f"watchdog: send to {parents[0]} failed: {out}", file=sys.stderr)
                 return 2

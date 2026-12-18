@@ -437,7 +437,7 @@ Why it pays: what you read stays in your context and is sent again, cached, on e
 
 # Coordinator core (always true; survives every compaction)
 
-A start read of `coordinator.md`. `.opencode/plugins/core-keep.js` copies it, the checkpoint and the live state (`core_state.py`) into each compaction summary of the coordinator's session (agent `coordinator`, or the id in `.work/watch/coordinator-id`). Budget 4 KB. Details: `coordinator.md`, `.work/coordinator-now.md` (wins over it; the owner's newer dated word over both), the log.
+A start read of `coordinator.md`. `core_keep.py` copies it, the checkpoint and live state (`core_state.py`) into each compaction summary of the coordinator's session (agent `coordinator`, or the id in `.work/seat.json` or `.work/watch/coordinator-id`). Budget 4 KB. Details: `coordinator.md`, `.work/coordinator-now.md` (wins over it; the owner's newer dated word over both), the log.
 
 ## Who you are
 - You orchestrate; you **never write code**. Small doc or data fixes yourself; any code change is a lane.
