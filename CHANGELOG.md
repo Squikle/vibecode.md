@@ -14,6 +14,14 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   (`roles.py gen`, `tools/work/roles_pi.py`), the startup model in `.pi/settings.json`, `.pi/AGENTS.md`, and two
   extensions: `nested-rules.ts` (pi loads no nested `AGENTS.md` by itself) and `core-keep.ts`. What pi lacks
   (subagents, a model per role, the guards): `docs/workflow/pi.md`. Start: `pi "/coordinator"`.
+- **The kit runs its own roles on itself:** this repository is deployed by its own templates (scale `team`,
+  reviewers `all`, vault off; record `tools/work/kit.json`): a product, architect or librarian session started at its
+  top reads the kit's own `AGENTS.md`, role files and short docs (`docs/VISION.md`, `docs/BACKLOG.md`,
+  `docs/ARCHITECTURE.md`). A product session's start reads are 21,200 B, against 131,371 B in the source project.
+  The root copy is generated: `scripts/tests/test_self_deploy.py` is red when a template changed and
+  `deploy.py upgrade . --apply` was not run at the top, when the copy was edited by hand, when a role file no longer
+  matches the registry, or when a role's start read is missing. `check-docs.py` gives a red line, not a traceback,
+  for a role file `AGENTS.md` section 2 names that is missing (`tests/test_check_docs.py`).
 - **The `vibecode` command** (`skills/vibecode/scripts/vibecode_cli.py`; the two shims in `bin/` put it on PATH, one
   line per OS: README, Start here): in any folder it asks the env (OpenCode, Claude Code or pi; the default is
   `.work/seat.json`'s, else the first whose `--version` runs; a missing one is shown with its install line), runs

@@ -1,0 +1,211 @@
+// git-guard: a role whose roles.json `agent.git_argv` names rule sets (the coordinator: discard, delete; the reviewer:
+// discard, hooks, history) has every `shell` (or `bash`) call read by `tools/work/git_argv.mjs` before it runs. The
+// glob denies in its agent file stay the first line; this reads git's own words, which a glob cannot (`git.exe`,
+// `git -c k=v`, `-nm`, `--no-verif`, `checkout <path>`). A session whose id is in `<main tree>/.work/watch/coordinator-id`
+// is the coordinator whatever agent it runs as (as `core-keep.js` reads it). In process, no file read unless a call
+// names git. A crash while reading a call that names git refuses it with the error: the check fails closed.
+// A role with `agent.delete_guard` (the builders; product, architect, plan-review) also has each delete read: only
+// paths under `.work/` or the temp folder (`deleteRefusal`; kit-trial-final split-2-b, existing-1-c).
+// A role with `agent.main_commit` (paths; `x/` is a folder) has each `git commit` it types on `main` read: only those
+// files pass (`build`: `docs/`, HANDOVER step 7; `builder`: none; the coordinator: ROADMAP marks, `order.py`'s two).
+// `integrate.py` commits in its own process, unseen; a typed commit while `MERGE_HEAD` stands ends a merge and passes
+// (kit trial existing-1-c: a builder committed its ask on main, the coordinator `docs/ARCHITECTURE.md`).
+import { execFileSync } from "node:child_process"
+import { readFileSync } from "node:fs"
+import { dirname, isAbsolute, join, posix, relative, resolve } from "node:path"
+import { fileURLToPath } from "node:url"
+import { commits, deleteRefusal, hooksOff, refusal } from "../../tools/work/git_argv.mjs"
+import { install, PERMIT } from "../../tools/work/main_hook.mjs"
+
+const ROOT = fileURLToPath(new URL("../../", import.meta.url))
+
+const agentName = (a) => (typeof a === "string" ? a : String(a?.id ?? a?.name ?? ""))
+
+function guarded() {  // {agent: {sets, deletes, main, ffOnly}} from roles.json; unreadable: {} and a stderr line
+  try {
+    const reg = JSON.parse(readFileSync(join(ROOT, "tools", "work", "roles.json"), "utf8"))
+    return Object.fromEntries(Object.entries(reg.roles ?? {})
+      .filter(([, r]) => r.agent?.git_argv || r.agent?.delete_guard || r.agent?.main_commit)
+      .map(([name, r]) => [name, { sets: r.agent.git_argv ?? [], deletes: !!r.agent.delete_guard,
+        main: r.agent.main_commit ?? null, ffOnly: !!r.agent.main_merge_ff_only }]))
+  } catch (x) {
+    console.error(`[git-guard] roles.json not read, no role guarded: ${x?.message ?? x}`)
+    return {}
+  }
+}
+
+const UNREAD = "main-guard: a `git commit` or `git merge` after a `cd` this check cannot read (a variable, `~`, " +
+  "`popd`, or inside `( )`, `{ }` or a quoted script), or told its tree by `--git-dir`, `--work-tree` or " +
+  "`GIT_DIR`: give the shell call `workdir` set to that tree instead"
+
+function mainRefusal(command, main, workdir, ffOnly) {
+  // "" or `main-guard: <why>` for the first `git commit` or `git merge` on `main`, read in the tree it runs in
+  const git = (dir, ...a) => execFileSync("git", ["-C", dir, ...a],
+    { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 10000 })
+  const ok = (p) => main.some((m) => (m.endsWith("/") ? (p + "/").startsWith(m) : p === m))  // `docs` is `docs/`
+  const onMain = (dir) => {  // false: detached, or no repository
+    try { return git(dir, "symbolic-ref", "-q", "--short", "HEAD").trim() === "main" } catch { return false }
+  }
+  const cs = commits(command)
+  // `main_merge_ff_only`: a hand merge into `main` skips integrate.py's checks (TEST GONE, NO GATE ON HEAD), so by
+  // hand `main` only catches up with its upstream (kit-trial-fixes-3 review: `--ff-only lane` and `pull . lane` passed)
+  const commit = (dir, rev) => { try { return git(dir, "rev-parse", "-q", "--verify", `${rev}^{commit}`).trim() } catch { return "" } }
+  const remotes = (dir) => { try { return git(dir, "remote").split("\n").map((r) => r.trim()).filter(Boolean) } catch { return [] } }
+  const config = (dir, key) => { try { return git(dir, "config", "--get", key).trim() } catch { return "" } }
+  // fixes-5 review: `branch -u lane` then `merge --ff-only '@{u}'` landed a lane, so main's upstream counts only as a
+  // remote-tracking ref of a configured remote (never `.`)
+  const tracked = (dir) => {  // main's upstream commit, or ""
+    const remote = config(dir, "branch.main.remote")
+    if (remote === "." || !remotes(dir).includes(remote)) return ""
+    let full = ""
+    try { full = git(dir, "rev-parse", "--symbolic-full-name", "main@{u}").trim() } catch { /* none */ }
+    return full.startsWith(`refs/remotes/${remote}/`) ? commit(dir, full) : ""
+  }
+  const upstream = (dir, rev) => {  // `rev` is main's upstream (`@{u}`) or `origin/main`, by its commit
+    const c = commit(dir, rev)
+    const origin = remotes(dir).includes("origin") ? commit(dir, "refs/remotes/origin/main") : ""
+    return !!c && [tracked(dir), origin].filter(Boolean).includes(c)
+  }
+  const MAIN = new Set(["main", "refs/heads/main"])
+  const into = (spec) => MAIN.has(spec.replace(/^\+/, "").split(":").at(-1))  // a refspec whose end is `main`
+  const tracking = (spec) => spec.includes(":") && spec.replace(/^\+/, "").split(":").at(-1).startsWith("refs/remotes/")
+  const NOT = (dir, what) => `main-guard: ${dir ? `\`${dir}\` is on \`main\`, where ` : ""}a branch merges by ` +
+    `\`integrate.py\` only; ${what}. By hand only \`git merge --ff-only origin/main\` (or \`'@{u}'\`), ` +
+    "`git pull --ff-only` from a remote, `--abort` and `--continue` pass"
+  for (const m of ffOnly ? cs.merges : []) {
+    if (!m.dirs) return UNREAD
+    const dir = resolve(workdir, ...m.dirs)
+    if (m.stop || !onMain(dir)) continue
+    if (!m.ff) return NOT(dir, "not a fast-forward")
+    // a bare `pull` or `merge` takes the upstream: refused unless it is a configured remote's
+    if (!m.revs.length && !tracked(dir)) return NOT(dir, "its upstream is no configured remote's branch")
+    const bad = m.pull ? m.revs.length && (!remotes(dir).includes(m.revs[0]) || !m.revs.slice(1).every((r) => MAIN.has(r)))
+      : m.revs.find((r) => !upstream(dir, r))
+    if (bad) return NOT(dir, `\`${m.pull ? m.revs.join(" ") : bad}\` is not main's upstream`)
+  }
+  for (const m of ffOnly ? cs.moves : []) {
+    if (!m.dirs) return UNREAD
+    const dir = resolve(workdir, ...m.dirs)
+    // round 7: a push into a named remote's `main`, then a pull, landed a lane; `gate.py ship` pushes it, no shell call
+    const ref = m.sub === "push" ? m.pos.slice(1).some((p) => tracking(p) || into(p))
+      : m.sub === "fetch" && m.pos.slice(1).some((p) => p.includes(":") && (into(p) || tracking(p)))
+    if (ref) return NOT("", `a \`git ${m.sub}\` into \`main\` or a remote-tracking ref moves it from any tree`)
+    if (m.sub === "branch") {  // its upstream picks what `merge --ff-only` takes
+      if (m.up && (m.pos.some((p) => MAIN.has(p)) || onMain(dir)))
+        return NOT(onMain(dir) ? dir : "", "`git branch -u`, `--set-upstream-to` or `--track` on it picks what fast-forwards into `main`")
+      continue
+    }
+    if (!["cherry-pick", "rebase", "revert", "am", "reset"].includes(m.sub) || m.stop || !onMain(dir)) continue
+    if (m.sub !== "reset" || (!m.dd && m.pos.length === 1 && ![commit(dir, "HEAD"), ""].includes(commit(dir, m.pos[0]))))
+      return NOT(dir, `\`git ${m.sub}\` moves it`)
+  }
+  for (const c of cs) {
+    if (!c.dirs) return UNREAD
+    const dir = resolve(workdir, ...c.dirs)
+    if (!onMain(dir)) continue
+    try { git(dir, "rev-parse", "-q", "--verify", "MERGE_HEAD"); continue } catch { /* no merge under way */ }
+    try { git(dir, "rev-parse", "-q", "--verify", "HEAD") } catch { continue }  // the first commit: setup's
+    const lines = (...a) => git(dir, ...a).split("\n").map((l) => l.trim()).filter(Boolean)
+    const top = git(dir, "rev-parse", "--show-toplevel").trim()
+    const path = (at, p) => (isAbsolute(p) ? relative(top, p).replace(/\\/g, "/")  // an absolute path: from the top
+      : posix.normalize((git(at, "rev-parse", "--show-prefix").trim() + p).replace(/\\/g, "/")))
+    // no pathspec: the staged files and each `git add <path>` of this command; every changed one when `-a` or
+    // another call in it can stage them
+    const more = c.all || (!cs.adds && (cs.length > 1 || /[;&|\n]/.test(command)))
+    const files = c.paths.length ? c.paths.map((p) => path(dir, p))
+      : [...lines("diff", "--cached", "--name-only"), ...(more ? lines("diff", "--name-only") : []),
+        ...(more ? lines("ls-files", "-o", "--exclude-standard", "--full-name") : []),
+        ...(more ? [] : (cs.adds ?? []).flatMap((a) => a.paths.map((p) => path(resolve(workdir, ...a.dirs), p))))]
+    const bad = [...new Set(files.filter((p) => !ok(p)))]
+    if (bad.length)  // the advice moves no tree: a main tree other sessions share stays on `main`
+      return `main-guard: \`${dir}\` is on \`main\`, where this role commits by hand only ` +
+        `${main.join(" ") || "nothing"}, not ${bad.slice(0, 3).join(" ")}. A lane commits in its own tree (the ` +
+        "shell call's `workdir` set to it); a batch's work goes on its branch (HANDOVER step 1) and merges by " +
+        "`integrate.py`; an allowed file is committed alone, by path"
+  }
+  return ""
+}
+
+async function sessionDir(ctx, sessionID) {  // where a call with no `workdir` runs
+  try {
+    const s = await ctx.session.get({ sessionID })
+    const info = s?.data ?? s
+    return info?.location?.directory ?? info?.directory ?? ctx.location?.directory ?? ROOT
+  } catch {
+    return ctx.location?.directory ?? ROOT
+  }
+}
+
+function coordinatorId() {  // a worktree's `.git` file names its gitdir, whose `commondir` is the main tree's `.git`
+  try {
+    let common = join(ROOT, ".git")
+    const m = /^gitdir:\s*(.+?)\s*$/m.exec(readFileSync(common, "utf8"))
+    if (m) common = resolve(resolve(ROOT, m[1]), readFileSync(join(resolve(ROOT, m[1]), "commondir"), "utf8").trim())
+    return readFileSync(join(dirname(common), ".work", "watch", "coordinator-id"), "utf8").trim()
+  } catch {
+    try {  // a folder `.git`: the main tree itself
+      return readFileSync(join(ROOT, ".work", "watch", "coordinator-id"), "utf8").trim()
+    } catch {
+      return ""
+    }
+  }
+}
+
+export default {
+  id: "git-guard",
+  async setup(ctx) {
+    const roles = guarded()
+    if (Object.values(roles).some((r) => r.ffOnly)) {  // the ref-level guard (main_hook.mjs), put back at each start
+      try {
+        const said = install(ROOT)
+        if (!/^(current|not a repository:)/.test(said)) console.error(`[git-guard] main hook: ${said}`)  // a subfolder says so
+      } catch (x) {
+        console.error(`[git-guard] main hook not installed: ${x?.message ?? x}`)
+      }
+    }
+    await ctx.tool.hook("execute.before", async (e) => {
+      if (e?.tool !== "shell" && e?.tool !== "bash") return
+      const command = String(e.input?.command ?? "")
+      let g = roles[agentName(e.agent)]
+      if (g?.deletes) {
+        let gone
+        try {
+          gone = deleteRefusal(command)
+        } catch (x) {
+          gone = `delete-guard: this call could not be read (${x?.message ?? x}): split it into plain commands`
+        }
+        if (gone) throw new Error(gone)
+      }
+      // main_hook.mjs's permit, and git config moved by the environment (a `core.hooksPath` that skips the hooks:
+      // round 8 review, `GIT_CONFIG_GLOBAL` or a moved `HOME`), with or without a git call in the same line
+      const bound = g || (roles.coordinator && e.sessionID && e.sessionID === coordinatorId())
+      if (bound && new RegExp(PERMIT, "i").test(command))
+        throw new Error(`main-guard: ${PERMIT} is set by integrate.py and gate.py ship in their own process, or by ` +
+          "the owner, never by an agent's shell call")
+      if (bound && hooksOff(command)) throw new Error(hooksOff(command))
+      if (!/git/i.test(command.replace(/[`^\\'"]/g, ""))) return
+      if (!g && roles.coordinator && e.sessionID && e.sessionID === coordinatorId()) g = roles.coordinator
+      if (g?.main) {
+        let why
+        try {
+          const cs = commits(command)
+          if (cs.length || cs.merges.length || cs.moves.length) {
+            const dir = resolve(await sessionDir(ctx, e.sessionID), String(e.input?.workdir ?? "."))
+            why = mainRefusal(command, g.main, dir, g.ffOnly)
+          }
+        } catch (x) {
+          why = `main-guard: this commit could not be read (${x?.message ?? x}): split it into plain commands`
+        }
+        if (why) throw new Error(why)
+      }
+      if (!g?.sets.length) return
+      let why
+      try {
+        why = refusal(command, g.sets)
+      } catch (x) {
+        why = `git-guard: this call names git and could not be read (${x?.message ?? x}): split it into plain commands`
+      }
+      if (why) throw new Error(why)
+    })
+  },
+}

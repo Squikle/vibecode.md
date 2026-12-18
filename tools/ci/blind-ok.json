@@ -1,0 +1,4 @@
+{
+ "_": "Tests every part of their suite skips (tools/ci/skips.py), each named BLIND by the gate unless listed here: {\"id\": \"<classname>::<name>\", \"reason\": \"why no machine runs it\", \"date\": \"YYYY-MM-DD\"}. A lane adds its own with its reason; the reviewer judges the entry.",
+ "blind": []
+}
