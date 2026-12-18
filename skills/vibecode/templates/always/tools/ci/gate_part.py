@@ -108,6 +108,9 @@ def run_cmds(part: dict, config: dict, tree: Path, logs: Path, got: dict, cmds: 
         if part.get("junit"):
             for j in glob.glob(str(at / part["junit"])):
                 Path(j).unlink(missing_ok=True)  # a report from an earlier run is not this run's
+            folder = Path(part["junit"]).parent  # made here, so a runner that writes but never makes it reports
+            if not part.get("host") and not glob.has_magic(str(folder)):
+                (at / folder).mkdir(parents=True, exist_ok=True)
         log = logs / (f"{name}.log" if k == 0 else f"{name}.run{k + 1}.log")
         args, shell, cwd = core.command(part, config, tree, core.fill(one, got))
         done = core.run(args, cwd=cwd, shell=shell, env=core.held_env(got),

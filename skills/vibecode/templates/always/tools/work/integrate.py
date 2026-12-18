@@ -77,6 +77,9 @@ SHARED = {"docs/HANDOVER.md", "docs/BACKLOG.md", ARCHIVE, BUILT, REPORT}  # a co
 WRITES = SHARED | {DEC} | {f"docs/specs/{d}{i}.md" for i in [*ids, *covers] for d in ("", "done/")}
 
 
+os.environ["VIBECODE_MAIN"] = "1"  # main_hook.mjs's permit: this merge, its resume and its log move main
+
+
 def git(*a, check=True):
     r = subprocess.run(["git", *a], capture_output=True, text=True, encoding="utf-8")
     if check and r.returncode:

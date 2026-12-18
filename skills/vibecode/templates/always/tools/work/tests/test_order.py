@@ -110,7 +110,7 @@ class Order(unittest.TestCase):
         rc, out = self.run_tool("check")
         self.assertIn("RED  `alpha` goes after `beta` by the owner's word, now on the wrong side", out)
         self.assertIn("RED  `delta` came first by the owner's word, now under unstamped `alpha`", out)
-        self.assertIn("RED  the # column is not 1..n in order (renumber)", out)
+        self.assertIn("RED  the # column is not 1..n in order: `#` is the build position", out)
 
     def test_check_finds_a_row_under_a_later_tier(self):
         """The owner's ask in tier 2 sat under tier 3's rows and was built last (trial split-2-c)."""
@@ -169,7 +169,8 @@ class Order(unittest.TestCase):
         for args, want in ((("epsilon", "--by", "product"), (0, "14")), (("epsilon", "--by", "product"), (0, "14")),
                            (("zeta", "--by", "coordinator", "--note", "from the owner"), (0, "15"))):
             rc, out = res(*args)
-            self.assertEqual((rc, out.strip()), want, args)
+            self.assertEqual((rc, out.split()[0]), want, args)
+            self.assertIn("its `#` cell is its place in the table: `order.py renumber`", out)  # an id, not a `#`
         before = led.read_bytes()
         rc, out = res("epsilon", "--by", "coordinator")
         self.assertEqual((rc, "`epsilon` is taken by product" in out), (1, True), out)  # two sessions, one name
@@ -189,6 +190,11 @@ class Order(unittest.TestCase):
         self.assertIn("RED  `theta`: no line in the ledger", out)
         self.assertIn("RED  `alpha`: the ledger gives it 2 numbers (10, 16)", out)
         self.assertIn("WARN ledger line ", out)
+        self.assertIn("never a `reserve` number (`order.py renumber` sets it)", out)  # `theta` sits at 4 with # 5
+        self.assertEqual(self.run_tool("renumber")[0], 0)
+        rc, out = self.run_tool("check", "--ledger", str(led))
+        self.assertNotIn("the # column", out)
+        self.assertIn("| 4 | `theta` Fifth |", self.backlog.read_bytes().decode())
 
 
 if __name__ == "__main__":
