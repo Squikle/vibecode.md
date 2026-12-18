@@ -237,6 +237,31 @@ def claude_gen(target: pathlib.Path) -> tuple:
     wrote = [p for p in re.findall(r"^wrote (\S+)$", r.stdout, re.M) if p.startswith(".claude/")]
     return ({p: (target / p).read_text(encoding="utf-8") for p in wrote},
             f"{len(wrote)} files under .claude/ (roles.py gen: an agent per role, a command per OpenCode command)")
+
+
+def claude_hooks(target: pathlib.Path) -> tuple:
+    """(Claude Code loads the kit's hooks, a ⚠️ line or ""): a project's own `.claude/settings.json` (never
+    overwritten) without them gets the kit's hook groups added per event, its other keys and hooks kept; one that is
+    not a JSON object stays as it is, and then nothing is written under `.claude/`."""
+    mine, kit = target / ".claude/settings.json", base / "claude/dot-claude/settings.json"
+    text = mine.read_text(encoding="utf-8", errors="replace") if mine.is_file() else "{}"
+    if "tools/work/claude_hook" in text:  # role_envs.CLAUDE_HOOK: the kit's own, or one already merged
+        return True, ""
+    ours = json.loads(kit.read_text(encoding="utf-8"))["hooks"]
+    try:
+        s = json.loads(text)
+        hooks = s.setdefault("hooks", {})
+        for event, groups in ours.items():
+            hooks.setdefault(event, []).extend(groups)
+    except (ValueError, AttributeError, TypeError) as e:
+        return False, (f"⚠️ your own .claude/settings.json is kept and is not a JSON object with a `hooks` object ({e}):"
+                       f" nothing was written under .claude/. Add the hooks in {kit} to it, then run"
+                       f" `python3 -I -X utf8 tools/work/roles.py gen`")
+    mine.write_text(json.dumps(s, indent=2) + "\n", encoding="utf-8")
+    return True, (f"⚠️ your own .claude/settings.json is kept, with the kit's hooks added ({', '.join(ours)}: the spawn"
+                  f" gate and the coordinator's state after a compaction): check them in its diff")
+
+
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # -I leaves this folder off the path
 import kit_upgrade
 if sys.argv[1:2] in (["--global"], ["--install"]):
@@ -456,7 +481,10 @@ def apply_setup() -> str:
 
 if setup:
     print(f"setup {a['SETUP']}: " + apply_setup())
-if env == "claude":
+claude_on, said = claude_hooks(target) if env == "claude" else (False, "")
+if said:
+    print(said)
+if claude_on:
     made, said = claude_gen(target)
     written.update(made)
     print("claude: " + said)
@@ -478,6 +506,6 @@ if prompts.exists():
 # Last, so the setup session ends on it: a live run's setup offered "Build it directly now" and the work never
 # reached the product lead (kit-trial-final split-1-b, 2026-12-16; SKILL.md section 7).
 hop = "/coordinator" if (target / "docs/workflow/lane-brief.md").is_file() else "/product"
-how = f" with `claude --agent {hop[1:]}`" if env == "claude" else ""  # the role's agent keeps its body over compactions
+how = f" with `claude --agent {hop[1:]}`" if claude_on else ""  # the role's agent keeps its body over compactions
 print(f"\nHAND-OFF (end your answer with it, then stop: this setup session builds nothing and offers no build): "
       f"Open a new session in `{target}`{how} and type `{hop}`.")

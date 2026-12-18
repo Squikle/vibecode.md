@@ -15,6 +15,60 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   `tools/work/nested_rules.mjs` holds nested-rules' logic (which nested `AGENTS.md` files a path in another worktree
   brings); the plugin `nested-rules.js` imports it. A project deployed before: nothing to merge by hand; an edited
   `core-keep.js` or `nested-rules.js` moves its change into the core.
+- **The `vibecode` command** (`skills/vibecode/scripts/vibecode_cli.py`; the two shims in `bin/` put it on PATH, one
+  line per OS: README, Start here): in any folder it asks the env (OpenCode, Claude Code or pi; the default is
+  `.work/seat.json`'s, else the first whose `--version` runs; a missing one is shown with its install line), runs
+  `deploy.py --install` (no kit there; then the setup chat, then the coordinator's) or `deploy.py upgrade --apply`,
+  and opens that env's chat with the coordinator ready (`claude --agent coordinator --session-id <uuid>`; OpenCode
+  2.4.1 has no agent start flag, so it prints the Tab line). `vibecode switch <env>` refuses while this project's work runs: a lane's process, or a gate or suites run whose command line, or a parent's, names the project's folder or one of its worktrees (another project's runs never count); it lists each by pid, and `--wait` waits until none runs. Then it
+  deploys the new env's files, writes `.work/seat-handover.md` (the lanes with their env and session, the
+  checkpoint's `## State`, open pins, the ledger's last 20 lines), moves `.work/seat.json` (the old env stays
+  `lane_host` of the worktrees started in it); OpenCode's coordinator command reads the handover first and opens the new chat on the
+  handover; `vibecode status` names the seat, each env's lanes and its missing agents, commands or context file.
+  Another env than OpenCode passes `--env <env>` to `deploy.py` from one function. Every chat opens idle: no prompt in its command line, so the owner picks the model before anything is sent, and types the line it prints. A deployed folder resumes the seat's last chat
+  (`claude --resume <session>`, `opencode --continue`, `pi -c`); `vibecode --new` starts one. The pi install line names `@earendil-works/pi-coding-agent`. `vibecode_cli.py install` puts a `vibecode` shim on PATH (`~/.local/bin`, else a writable PATH folder in the home), so one line
+  clones and installs it. Tests: `scripts/tests/test_vibecode_cli.py`.
+- **`vibecode update`** (`skills/vibecode/scripts/kit_update.py`): fetches `main` from the clone's `origin` and
+  fast-forwards it (another branch, own commits or edited tracked files: refused, nothing changed), then syncs
+  each copy installed in OpenCode's config folder (the skill, `commands/vibecode.md`, each `--global` item) file
+  by file: a file whose blob is in the clone's history of that path is the kit's and is replaced (UPDATED,
+  REMOVED), a missing one ADDED, any other the owner's (EDITED, kept). It never writes a project; its `Next:` line
+  names `vibecode` there. `vibecode` checks once a day (10 s fetch cap) and prints the line to run;
+  `--auto on` updates instead (state in the clone's `.git/vibecode-update.json`); `--check` only says. Offline:
+  one line, exit 3 for `update`, the start goes on. The team and solo coordinators run `vibecode update --check`
+  at start and name `vibecode update` as a Next step. Tests: `scripts/tests/test_kit_update.py` (real git: a
+  bare repository for GitHub).
+- **Claude Code deploy:** `deploy.py <target> <answers.json> --env claude` (or `"ENV": "claude"` in the answers; the
+  record keeps it, so `upgrade` renders the same set) writes everything the OpenCode deploy does, plus its Claude Code
+  twin: a root `CLAUDE.md` and one in each rules folder (`docs/`, `docs/workflow/`, `tools/`, `.opencode/`), each
+  importing its `AGENTS.md` (`kit_upgrade.claude_twins`, from the same list as the nested rules);
+  `.claude/agents/<role>.md` (`name`, `description`, `model` mapped: a `claude-...` id as is, else `opus`, `sonnet`,
+  `haiku` or `inherit`; body = the OpenCode agent's) and `.claude/commands/<name>.md`, both from `roles.py gen`
+  (`tools/work/role_envs.py`, on where `.claude/settings.json` names the hook); `.claude/settings.json` with two
+  hooks in `tools/work/claude_hook.py`: `SessionStart` (`compact|resume`) gives the coordinator its core, checkpoint
+  and state back, `PreToolUse` (`Task|Agent`) runs `roles.py gate` and blocks a refusal. Each hook command picks
+  the python as `spawn-gate.js` does, at run time (`SPAWN_GATE_PYTHON`, else `python` where `$OS` is `Windows_NT`,
+  else `python3`); with none it logs `skip (no python: <name>)` to
+  `.work/telemetry/spawn-gate.log` and lets the call through. A project's own `.claude/settings.json` is kept: the
+  kit's hook groups are added to it, with a ⚠️ line; one that is not a JSON object stays as it is, nothing is written
+  under `.claude/`, a ⚠️ line says so and the HAND-OFF names no `claude --agent`. Not carried over: OpenCode's
+  per-agent `permission:` rules and effort. `--env opencode` (the default) deploys as before, plus the files every
+  deploy now carries: `tools/work/claude_hook.py`, `claude_lane.py`, `role_envs.py`,
+  `tests/test_claude_env.py`, and a changed `roles.py`; `--env pi` exits 2 before any write (`deploy_pi`, the seam pi's deploy fills; `role_envs.pi_files` for its gen).
+- **Claude Code lanes outlive the chat:** Claude Code runs no service, so closing the chat ends its subagents and
+  background shells. `tools/work/claude_lane.py start <id> <worktree> <brief file>` runs `roles.py gate`, then a
+  headless `claude -p --agent builder` through a middle process that exits (Windows: a hidden console and process
+  group of its own, out of the job where allowed, tested in a kill-on-close job; not detached, since a `.cmd` such as
+  npm's `pi.cmd` then hung on a console read; POSIX: its own session), recorded in `.work/lanes/<id>.json`; `list`
+  shows each lane and its `claude --resume <session>` line. A closed chat resumes with
+  `claude --agent coordinator --continue`. The same runner starts pi lanes (`--env pi`, default: `.work/seat.json`'s
+  env): `pi -p --session-id <id> --approve` with `/<agent> <brief>` on stdin (`.work/lanes/<id>.pi-in.md`; no brief
+  text passes through `pi.cmd`'s cmd.exe, which cut it at its first newline), its output in `.work/lanes/<id>.log`,
+  resumed with `pi --session-id <id>` in the worktree; the record names its `env`. The brief is a file or
+  `--prompt-text "<text>"` (kept in `.work/lanes/<id>.prompt.md`); a prompt file that does not exist, or a lane id or
+  agent other than letters, digits, `.`, `_`, `-`, stops with exit 2 and one line, not a traceback.
+- **Claude Code seat handover:** the deployed `CLAUDE.md` tells the coordinator to read `.work/seat-handover.md`
+  first when it is newer than the checkpoint (`vibecode switch claude` writes it).
 - **`main` is guarded at the ref, not only by the command typed:** `tools/work/main_hook.mjs` installs git's
   `reference-transaction` and `pre-push` hooks (git-guard puts them back at each start). In every shell without the
   permit `VIBECODE_MAIN=1`, `main` moves only by a new commit on it, a merge that changes only `docs/` (a product or
@@ -92,28 +146,16 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   whose merge with `main` misses the vault (`merge_vault.watch_refusal`, one build a run). `integrate.py`'s vault
   check is `merge_vault.misses`, the same code ready-check runs. The briefs: no 📌 pins from a reviewer or the
   integrator; a rescue's `report-N.md` is whole; `From:` never an absolute path.
-- **Claude Code deploy:** `deploy.py <target> <answers.json> --env claude` (or `"ENV": "claude"` in the answers; the
-  record keeps it, so `upgrade` renders the same set) writes everything the OpenCode deploy does, plus its Claude Code
-  twin: a root `CLAUDE.md` and one in each rules folder (`docs/`, `docs/workflow/`, `tools/`, `.opencode/`), each
-  importing its `AGENTS.md` (`kit_upgrade.claude_twins`, from the same list as the nested rules);
-  `.claude/agents/<role>.md` (`name`, `description`, `model` mapped: a `claude-...` id as is, else `opus`, `sonnet`,
-  `haiku` or `inherit`; body = the OpenCode agent's) and `.claude/commands/<name>.md`, both from `roles.py gen`
-  (`tools/work/role_envs.py`, on where `.claude/settings.json` names the hook); `.claude/settings.json` with two
-  hooks in `tools/work/claude_hook.py`: `SessionStart` (`compact|resume`) gives the coordinator its core, checkpoint
-  and state back, `PreToolUse` (`Task|Agent`) runs `roles.py gate` and blocks a refusal. Not carried over: OpenCode's
-  per-agent `permission:` rules and effort. `--env opencode` (the default) deploys byte for byte as before;
-  `--env pi` exits 2 before any write (`deploy_pi`, the seam pi's deploy fills; `role_envs.pi_files` for its gen).
-- **Claude Code lanes outlive the chat:** Claude Code runs no service, so closing the chat ends its subagents and
-  background shells. `tools/work/claude_lane.py start <id> <worktree> <brief file>` runs `roles.py gate`, then a
-  headless `claude -p --agent builder` through a middle process that exits (Windows: detached, its own process group,
-  out of the job where allowed; POSIX: its own session), recorded in `.work/lanes/<id>.json`; `list` shows each lane
-  and its `claude --resume <session>` line. A closed chat resumes with `claude --agent coordinator --continue`.
-  The same runner starts pi lanes (`--env pi`, default: `.work/seat.json`'s env): `pi -p --session-id <id> --approve
-  "/<agent> <brief>"`, its output in `.work/lanes/<id>.log`, resumed with `pi --session-id <id>` in the worktree; the
-  record names its `env`. The brief is a file or `--prompt-text "<text>"` (kept in `.work/lanes/<id>.prompt.md`);
-  a prompt file that does not exist stops with exit 2 and one line, not a traceback.
-- **Claude Code seat handover:** the deployed `CLAUDE.md` tells the coordinator to read `.work/seat-handover.md`
-  first when it is newer than the checkpoint (`vibecode switch claude` writes it).
+- **Child sessions can call `helper`; the coordinator sees its own token habits** (kit-optimizer-gaps): `roles.py gen`
+  writes `experimental.subagent_depth` 2 (`SUBAGENT_DEPTH`; an owner's deeper one stays, a top-level
+  `subagent_depth`, which `@opencode/cli` ignores, moves in) into the project's `.opencode/opencode.json`. OpenCode's default of 1 refused every `helper` call from a builder or a reviewer
+  ("Subagent depth limit reached (1)"): in one project, for 3 days, no lane handed off a read. The watchdog's new
+  key `WATCH[habits]` (`tools/work/habit_watch.py`) audits the coordinator's live session hourly over its last 200
+  turns and raises when its one-call steps, polling or mean context pass `session-audit.py`'s SMELLS constants:
+  that coordinator ran 3,567 of 4,167 steps with one call, 65 polling steps and ~174k context per step while the
+  SMELLS line that showed it was printed only for a retired session. `session-audit.habits` holds the counts both
+  use. Tests: `test_role_registry.py`, `test_session_audit.py`, `test_coord_watch_habits.py`. **To merge by hand:**
+  nothing; `deploy.py upgrade` runs `roles.py gen`. Restart OpenCode so the new depth loads.
 - **Folders carry their own rules:** `docs/AGENTS.md`, `docs/workflow/AGENTS.md`, `tools/AGENTS.md` and
   `.opencode/AGENTS.md` load only when a session reads a file there (OpenCode 2.4.1 measured; Claude Code reads a
   nested `AGENTS.md` when no `CLAUDE.md` sits there; Gemini CLI with `context.fileName`). One rule left the root
@@ -149,6 +191,12 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   `docs/specs/done/` counts when a commit straight on `main` wrote or changed it after the ask was sent; a project
   with no done specs counts any merge, as before. Why: a trial reported 4/4 asks merged while `main` held 3/4, two
   batches planned before the 4th ask standing in for it.
+- **`trial.py`'s precheck and score tell the truth when a call fails:** a precheck call with no answer stops with
+  stderr's last line, and one past 600 s with `precheck: <model>: timeout after 600 s` (both were `no answer` or a
+  traceback); its $ is on the `cost:` line (`+ precheck $X`); a first turn cut by `--cap` or `--hours` after tool
+  calls and before any text is judged (was `no score: no answered turn`); tool calls OpenCode's error ended still
+  are not. A test proves the precheck stops an
+  `--project existing` trial before its seed.
 - **No gate test reaches another machine** (`tools/ci/tests/no_ssh.py`): an audit hook refuses a process that runs
   ssh, scp, sftp or rsync (as is, or inside `sh -c`, `cmd /c`, `pwsh -c`), a program under the temp folder excepted,
   and the environment sets `protocol.ssh.allow=never` and `GIT_SSH_COMMAND=false`, since Git for Windows finds its
@@ -472,6 +520,16 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### Changed or broken
 
+- **A faster kit suite** (kit-test-diet): `scripts/tests/test_deployed_suites.py` deploys the team setup and runs only
+  its `ci` suite unless `VIBECODE_FULL=1` is set; set, it runs all 5 parts and the runner's own tests (1480 s per
+  Python before). `scripts/tests` alone: 1770 s before. A line that must stay OS-only is counted in the commit that
+  adds it: `python3 -X utf8 scripts/tests/test_portable.py --update` sets `ALLOWED`'s counts, then its comment says why.
+- **A crashing job no longer pins a blank alert:** `tools/jobs/jobs.py` puts a crashed job's exception line into its
+  `.work/jobs/alerts.md` line, and a job with no output pins `exit <n>, no output: see its log`; each part of an
+  alert line is capped at 200 chars, with the value of an env var named like KEY, TOKEN, SECRET or PASSWORD masked as
+  `***`. The cause here, `tools/work/role_value.py`'s helper table, shows `-` per run for a role week with helper
+  spawns but no runs, where it divided by zero (the role-telemetry job crashed on every run); a role with a 0
+  `budget.week` shows `-` of its budget.
 - **Trial fixes, round 7:** the product, architect and plan-review roles get the delete guard (only `.work/` and the
   temp folder pass); a test log, a scratch script and an app run's data file go in `.work/<id>/` (root `AGENTS.md`;
   the `rtk` line moves to the integrator brief in team setups, 11,231 B under the 11,264 B cap);
@@ -495,6 +553,11 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 - **A review's or a round's merge settles its batch's pin:** `news_pins.py` `merged_ids` read a merge of
   `<id>-rev` or `<id>-r2` as a batch of that name, so the pin of `<id>` never showed `merged` (`flow.py pins`,
   `WATCH[pins-stale]`); it now counts the id without the suffix too.
+- **A worktree removal through OpenCode's tool asks the owner again** (kit-force-remove): the coordinator's kept
+  `opencode_*` allow let `opencode_worktree_remove` run, `force` too (it deletes uncommitted work), with no prompt.
+  `roles.json` `agent.ask` adds one `ask` rule after the `keep` allows (`roles.py agent_rules`), so the coordinator's
+  last match asks; every call asks, as UNVERIFIED whether a non-shell tool's rule sees its arguments. `lane.py remove`
+  and `flow.py prune --yes` stay prompt-free. Upgrade: step 35 (your `roles.json` takes the key by hand).
 - **`gate.py` reads the caller's worktree, not its own** (kit-sync-next10): `gate.py run` from another worktree of the
   repository (main's `gate.py` from a lane's folder) takes that tree's `HEAD` (`gate_core.caller`; from a folder
   outside the repository, the script's tree). `gate_slots.branch(sha)` marks a gate with the caller's branch, and
@@ -1024,6 +1087,11 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
     file is never written). `deploy.py --global` again: the pacer's `oc_cli.py`; the snippet's new `M_ARCH` limit is
     yours to merge. Check: `deploy.py status <folder>` names no `fix missing`, and
     `python3 -I -X utf8 -m unittest discover -s tools/work/tests -p test_machine_check.py` ends `OK`.
+35. **A worktree removal asks again** (`kit-force-remove`): `upgrade --apply` takes `tools/work/roles.py` (its
+    `agent.ask`). Your `tools/work/roles.json` is yours: add to the coordinator's `agent`
+    `"ask": ["opencode_worktree_remove"]` and an `"ask_why"`, then `python3 -I -X utf8 tools/work/roles.py gen`.
+    Check: `.opencode/agents/coordinator.md` holds `{action: "opencode_worktree_remove", resource: "*", effect: ask}`
+    after its `opencode_*` allow, and `deploy.py status <folder>` names no `fix missing`.
 
 ## v2.3.0
 

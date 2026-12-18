@@ -118,10 +118,23 @@ def live_call(a, root):
         folder = root / "precheck"
         folder.mkdir(parents=True, exist_ok=True)
         env = side_home(a, root / "precheck-home", model, folder)
-        return subprocess.run([opencode_exe(a.opencode), "run", "--standalone", "--auto", "--format", "json", "-m",
-                               model, "Reply with the one word: ok"], cwd=folder, env=env, capture_output=True,
-                              text=True, encoding="utf-8", errors="replace", timeout=600).stdout
+        return precheck_reply(lambda: subprocess.run(
+            [opencode_exe(a.opencode), "run", "--standalone", "--auto", "--format", "json", "-m", model,
+             "Reply with the one word: ok"], cwd=folder, env=env, capture_output=True, text=True, encoding="utf-8",
+            errors="replace", timeout=600))
     return call
+
+
+def precheck_reply(run):
+    """The JSON lines of `run()` (the precheck's `subprocess.run`). With no answer, stderr's last line is its error
+    (OpenCode prints some failures there, not as JSON); a hang is the error `timeout after <s> s`, not a traceback."""
+    error = lambda message: json.dumps({"type": "error", "error": {"message": message}}) + "\n"
+    try:
+        r = run()
+    except subprocess.TimeoutExpired as e:
+        return error(f"timeout after {e.timeout:g} s")
+    last = next((l.strip() for l in reversed((r.stderr or "").splitlines()) if l.strip()), "")
+    return r.stdout if st.turn_of(r.stdout)["texts"] or not last else f"{r.stdout}\n{error(last)}"
 
 
 def precheck(models, call):

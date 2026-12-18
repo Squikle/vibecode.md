@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Claude Code's hooks for this kit (`.claude/settings.json`, written by `deploy.py --env claude`): the twins of the
 OpenCode plugins `core-keep.js` and `spawn-gate.js`, each a shim over the same core. Claude Code passes the event as
-JSON on stdin.
+JSON on stdin. Each hook command picks the python as spawn-gate.js does, at run time: `SPAWN_GATE_PYTHON`, else
+`python` where `$OS` is `Windows_NT` (a python.org install has no `python3`), else `python3`; with none it logs
+`skip (no python: <name>)` to the main tree's `.work/telemetry/spawn-gate.log` and exits 0. Inline, since the kit
+tracks no shell script (tests/test_portable.py).
 
 python3 -I -X utf8 tools/work/claude_hook.py session-start
     SessionStart, matcher `compact|resume`: prints `core_keep.py push --env claude`'s text (the coordinator's core,

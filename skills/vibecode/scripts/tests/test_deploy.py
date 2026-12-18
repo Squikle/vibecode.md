@@ -26,16 +26,21 @@ def run(*args, cwd=None, env=None):
     return done.returncode, done.stdout + done.stderr
 
 
-def deploy(then=None, env=None, **models):
-    """Deploys into a scratch folder (`env`: its `--env`); `then(target)` runs on the deployed tree before it is
-    removed."""
+def deploy(then=None, env=None, own=None, **models):
+    """Deploys into a scratch folder (`env`: its `--env`; `own`: {path: text} the folder holds before); `then(target,
+    out)` (or `then(target)`) runs on the deployed tree before it is removed."""
     tmp = Path(tempfile.mkdtemp())
     try:
         answers = {"PROJECT": "demo", "SCALE": "solo", "REVIEWERS": "none", "TESTS": "unit", "VAULT": False,
                    "M_REVIEW": "top/model", "M_INTEG": "mid/model", "M_HELPER": "small/model", **models}
         (tmp / "a.json").write_text(json.dumps(answers), encoding="utf-8")
+        for rel, text in (own or {}).items():
+            (tmp / "p" / rel).parent.mkdir(parents=True, exist_ok=True)
+            (tmp / "p" / rel).write_text(text, encoding="utf-8")
         rc, out = run(DEPLOY, tmp / "p", tmp / "a.json", *(["--env", env] if env else []))
-        return (rc, out) if then is None or rc else then(tmp / "p")
+        if then is None or rc:
+            return rc, out
+        return then(tmp / "p", out) if then.__code__.co_argcount == 2 else then(tmp / "p")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -93,6 +98,32 @@ class Envs(unittest.TestCase):
         self.assertEqual(json.dumps(record).count('"ENV": "claude"'), 1, record)
         rc, out = deploy(env="claude", SCALE="team")
         self.assertTrue(out.rstrip().endswith("with `claude --agent coordinator` and type `/coordinator`."), out[-300:])
+
+    def test_a_claude_deploy_into_a_projects_own_claude_settings(self):
+        """Its own JSON: the kit's hooks join it, the rest stays, `.claude/` is written, one ⚠️ line. Not JSON: kept
+        as it is, nothing under `.claude/`, a ⚠️ line, and the HAND-OFF names no agent file."""
+        mine = {"permissions": {"allow": ["Bash(npm test)"]},
+                "hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "echo mine"}]}]}}
+        for name, text in (("json", json.dumps(mine)), ("not json", "{ mine, half written")):
+            with self.subTest(own=name):
+                def look(t, out):
+                    return ((t / ".claude/settings.json").read_text(encoding="utf-8"),
+                            (t / ".claude/agents/product.md").is_file(), out)
+                got, agents, out = deploy(look, env="claude", own={".claude/settings.json": text})
+                warn = [l for l in out.splitlines() if l.startswith("⚠️ your own .claude/settings.json")]
+                self.assertEqual(len(warn), 1, out[-1500:])
+                if name == "json":
+                    s = json.loads(got)
+                    self.assertEqual(s["permissions"], mine["permissions"])
+                    self.assertEqual([h["hooks"][0]["command"] for h in s["hooks"]["PreToolUse"]][0], "echo mine")
+                    self.assertIn("tools/work/claude_hook", json.dumps(s["hooks"]["PreToolUse"][1:]))
+                    self.assertIn("tools/work/claude_hook", json.dumps(s["hooks"]["SessionStart"]))
+                    self.assertTrue(agents)
+                    self.assertTrue(out.rstrip().endswith("with `claude --agent product` and type `/product`."))
+                else:
+                    self.assertEqual((got, agents), (text, False))
+                    self.assertTrue(out.rstrip().endswith("` and type `/product`."), out[-300:])
+                    self.assertNotIn("--agent", out.rstrip().splitlines()[-1])
 
     def test_a_claude_start_reads_a_newer_seat_handover_first(self):
         for scale in ("team", "solo"):
@@ -223,7 +254,8 @@ class JobsSync(unittest.TestCase):
                         self.assertEqual(step, [])
                         continue
                     self.assertEqual(len(step), 1, out)
-                    self.assertIn(f"run `{sync}` in {tmp / 'p'} once", step[0])
+                    # deploy.py prints the resolved target: macOS's temp folder /var/... is /private/var/...
+                    self.assertIn(f"run `{sync}` in {(tmp / 'p').resolve()} once", step[0])
                     rc, alarm = run(tmp / "p/tools/work/alive.py", "--work", tmp / "p/.work", cwd=tmp / "p")
                     lines = alarm.splitlines()
                     self.assertEqual(rc, 0, alarm)

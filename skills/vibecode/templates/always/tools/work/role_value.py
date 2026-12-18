@@ -285,7 +285,7 @@ def rating_md(rows, stamp):
     out = ["| Role | Mode | Runs this week | API $ | Subscription at list $ | Of the weekly budget | Value vs threshold "
            "| Verdict |", "|---|---|---:|---:|---:|---|---|---|"]
     for name, mode, runs, api, lst, cap, lines, verdict in rows:
-        out.append(f"| {name} | {mode} | {runs} | {api:.0f} | {lst:.0f} | {(api + lst) / cap:.0%} of ${cap:g} | "
+        out.append(f"| {name} | {mode} | {runs} | {api:.0f} | {lst:.0f} | {f'{(api + lst) / cap:.0%}' if cap else '-'} of ${cap:g} | "
                    f"{'; '.join(lines)} | **{verdict}** |")
     return "\n".join(out + ["", f"Rated {stamp}. `unknown` = too little data or no source yet (never a guess); "
                             "`trim` = a cheaper model or fewer runs; `cut candidate` = over budget and under its value."])
@@ -324,7 +324,8 @@ def value_section(db, reg, work, root, sessions_since, week_start, now=None):
     hu = helper_use(hist)
     md += ["", "Cells: runs / tokens / API $ + subscription at list $ (this project's sessions only).", "",
            "## Helper use per role per week", "", "| Role | Week | Runs | `helper` spawns | Per run |", "|---|---|---:|---:|---:|"]
-    md += [f"| {r} | {w} | {n} | {h} | {h / n:.2f} |" for (r, w), (n, h) in sorted(hu.items()) if r not in ("helper", "other")]
+    md += [f"| {r} | {w} | {n} | {h} | {f'{h / n:.2f}' if n else '-'} |"  # 0 runs: its helper started a week later
+           for (r, w), (n, h) in sorted(hu.items()) if r not in ("helper", "other")]
     md += ["",
            "## Spec quality per week", "",
            (f"Baseline before the gate: `[spec-gap]` {BASELINE[0]} of {BASELINE[1]} tagged findings "

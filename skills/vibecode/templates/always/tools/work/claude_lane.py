@@ -11,8 +11,15 @@ python3 -I -X utf8 tools/work/claude_lane.py start <id> <dir> (<prompt file> | -
     `lane.py new`), by `--env` (default: `.work/seat.json`'s env, else claude):
     claude: `claude -p --agent <agent> --session-id <new id> --permission-mode <mode> --output-format stream-json
         --verbose`, the prompt file on stdin, its events in `.work/lanes/<id>.jsonl`.
-    pi: `pi -p --session-id <id> --approve "/<agent> <prompt>"` (`--approve`: a headless run cannot answer pi's
-        trust prompt, and `.pi/` loads only in a trusted project), its output in `.work/lanes/<id>.log`.
+    pi: `pi -p --session-id <id> --approve` (`--approve`: a headless run cannot answer pi's trust prompt, and `.pi/`
+        loads only in a trusted project), `/<agent> <prompt>` on stdin from `.work/lanes/<id>.pi-in.md`, its output in
+        `.work/lanes/<id>.log`. Stdin, not an argument: npm installs pi as `pi.cmd`, which Windows runs through
+        cmd.exe, which cuts an argument at its first newline and reads `&`, `|`, `"` as its own; and no 32,767-character
+        command-line cap. pi's docs (`docs/cli.md`): "Piped stdin | Prepend its contents to the first prompt"; with no
+        message argument stdin alone is that prompt (`src/cli/initial-message.ts` `buildInitialMessage`), sent by the
+        same `session.prompt` as a message argument (`src/modes/print-mode.ts`), so `/<agent>` still opens a template.
+    `<id>` and `--agent`: letters, digits, `.`, `_`, `-`, starting and ending with a letter or digit (pi's session
+    id rule; the id names files in `.work/lanes/`); another stops with exit 2.
     A middle process starts it and exits, so a tree kill of the chat (Windows `taskkill /T`, a POSIX process group)
     cannot reach it; on Windows it also leaves the chat's job where the job allows it.
 python3 -I -X utf8 tools/work/claude_lane.py list
@@ -31,6 +38,7 @@ if sys.version_info < (3, 10):
 import argparse
 import json
 import pathlib
+import re
 import shutil
 import subprocess
 import time
@@ -44,9 +52,14 @@ from role_data import main_work  # noqa: E402
 
 WIN = sys.platform == "win32"
 MIDDLE_S = 30  # the middle process starts the lane and exits; it never waits on it
-FLAGS = 0x00000008 | 0x00000200  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP, as tools/work/restart_oc.py
+# CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP: a hidden console of its own. Not DETACHED_PROCESS: a `.cmd` (npm's
+# `pi.cmd`, `claude.cmd`) started without a console runs its program in a new console that reads that console, not
+# the brief's file: measured 2026-12-18, `findstr` and `node` behind a `.cmd` hung; tests/test_claude_env.py
+# `test_a_pi_lane_gets_a_many_line_brief_whole_through_a_cmd_shim`.
+FLAGS = 0x08000000 | 0x00000200
 BREAKAWAY = 0x01000000  # CREATE_BREAKAWAY_FROM_JOB: refused by a job that forbids it, then started inside it
 ENVS = ("claude", "pi")
+NAME = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?")
 
 
 def popen_out(argv, cwd, stdin, stdout, popen=subprocess.Popen):
@@ -83,21 +96,31 @@ def seat_env(work):
     return env if env in ENVS else "claude"
 
 
-def lane_argv(env, exe, lane, agent, mode, prompt):
-    """(argv, session, stdin file or None, log suffix, resume line) of one lane in `env`."""
+def lane_argv(env, exe, lane, agent, mode, prompt, lanes):
+    """(argv, session, stdin file, log suffix, resume line) of one lane in `env`; no brief text in the argv."""
     if env == "pi":
-        text = pathlib.Path(prompt).read_text(encoding="utf-8")
-        return ([*exe, "-p", "--session-id", lane, "--approve", f"/{agent} {text}"], lane, None, ".log",
-                f"pi --session-id {lane}")
+        stdin = pathlib.Path(lanes) / f"{lane}.pi-in.md"
+        stdin.write_bytes(f"/{agent} ".encode("utf-8") + pathlib.Path(prompt).read_bytes())
+        return [*exe, "-p", "--session-id", lane, "--approve"], lane, str(stdin), ".log", f"pi --session-id {lane}"
     sid = str(uuid.uuid4())
     return ([*exe, "-p", "--agent", agent, "--session-id", sid, "--permission-mode", mode, "--output-format",
              "stream-json", "--verbose"], sid, str(prompt), ".jsonl", f"claude --resume {sid}")
+
+
+def bad_name(lane, agent):
+    """Why `lane` or `agent` cannot be used, or None (they name files and pass through a Windows `.cmd`)."""
+    for what, name in (("lane id", lane), ("agent", agent)):
+        if not NAME.fullmatch(str(name)):
+            return f"{what} {name!r}: letters, digits, '.', '_', '-' only, starting and ending with a letter or digit"
+    return None
 
 
 def start(lane, folder, prompt, agent="builder", mode="acceptEdits", caller="", root=ROOT, work=None, exe=None,
           gate=claude_hook.gate_call, env=None):
     """(0, record) or (1, why): the gate, then the lane through a middle process this call waits for. `exe`: the
     program's argv head (default: `claude` or `pi` on PATH)."""
+    if why := bad_name(lane, agent):
+        return 1, f"lane not started: {why}"
     work = pathlib.Path(work or main_work(root))
     env = env or seat_env(work)
     if not pathlib.Path(prompt).is_file():
@@ -108,9 +131,9 @@ def start(lane, folder, prompt, agent="builder", mode="acceptEdits", caller="", 
             return 1, out.strip()
     exe = exe or [shutil.which(env) or env]
     prompt = pathlib.Path(prompt).resolve()
-    argv, sid, stdin, suffix, look = lane_argv(env, exe, lane, agent, mode, prompt)
     lanes = work / "lanes"
     lanes.mkdir(parents=True, exist_ok=True)
+    argv, sid, stdin, suffix, look = lane_argv(env, exe, lane, agent, mode, prompt, lanes)
     spec = {"id": lane, "env": env, "agent": agent, "dir": str(pathlib.Path(folder).resolve()), "session": sid,
             "prompt": str(prompt), "stdin": stdin, "log": str(lanes / f"{lane}{suffix}"), "look": look,
             "record": str(lanes / f"{lane}.json"), "argv": argv}
@@ -167,7 +190,8 @@ def main(argv):
     a = ap.parse_args(argv)
     work = main_work(ROOT)
     if a.cmd == "start":
-        prompt, why = prompt_of(work, a.id, a.prompt, a.prompt_text)
+        why = bad_name(a.id, a.agent)
+        prompt, why = (None, why) if why else prompt_of(work, a.id, a.prompt, a.prompt_text)
         if why:
             print(f"claude_lane: lane {a.id} not started: {why}", file=sys.stderr)
             return 2
