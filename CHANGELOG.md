@@ -22,6 +22,13 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   `deploy.py upgrade . --apply` was not run at the top, when the copy was edited by hand, when a role file no longer
   matches the registry, or when a role's start read is missing. `check-docs.py` gives a red line, not a traceback,
   for a role file `AGENTS.md` section 2 names that is missing (`tests/test_check_docs.py`).
+- **One core per guard, a shim per env:** `tools/work/core_keep.py push --env opencode|claude` builds the
+  coordinator's text after a compaction (who gets it, the order of right within each env's cap, the log); the
+  OpenCode plugin `core-keep.js` (45 lines) and Claude Code's `claude_hook.py session-start` only carry it;
+  `core-keep.js` keeps a fallback that still gives the coordinator its core when the core cannot run.
+  `tools/work/nested_rules.mjs` holds nested-rules' logic (which nested `AGENTS.md` files a path in another worktree
+  brings); the plugin `nested-rules.js` imports it. A project deployed before: nothing to merge by hand; an edited
+  `core-keep.js` or `nested-rules.js` moves its change into the core.
 - **The `vibecode` command** (`skills/vibecode/scripts/vibecode_cli.py`; the two shims in `bin/` put it on PATH, one
   line per OS: README, Start here): in any folder it asks the env (OpenCode, Claude Code or pi; the default is
   `.work/seat.json`'s, else the first whose `--version` runs; a missing one is shown with its install line), runs
