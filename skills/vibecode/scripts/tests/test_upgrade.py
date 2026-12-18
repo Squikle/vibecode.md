@@ -59,7 +59,8 @@ def older(p: Path, path: str, text: str) -> None:
     if path.endswith(".json"):
         doc = json.loads(old)
         for r in doc["roles"].values():
-            r.get("budget", {}).pop(json.loads(text), None)
+            for part in ("budget", "agent"):
+                r.get(part, {}).pop(json.loads(text), None)
         old = json.dumps(doc, indent=2) + "\n"
     write(p, path, old.replace(text, ""))
     record(p, lambda f: f.update({path: ku.sha((p / path).read_bytes(), path)}))

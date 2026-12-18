@@ -367,6 +367,11 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### Changed or broken
 
+- **A worktree removal through OpenCode's tool asks the owner again** (kit-force-remove): the coordinator's kept
+  `opencode_*` allow let `opencode_worktree_remove` run, `force` too (it deletes uncommitted work), with no prompt.
+  `roles.json` `agent.ask` adds one `ask` rule after the `keep` allows (`roles.py agent_rules`), so the coordinator's
+  last match asks; every call asks, as UNVERIFIED whether a non-shell tool's rule sees its arguments. `lane.py remove`
+  and `flow.py prune --yes` stay prompt-free. Upgrade: step 35 (your `roles.json` takes the key by hand).
 - **`gate.py` reads the caller's worktree, not its own** (kit-sync-next10): `gate.py run` from another worktree of the
   repository (main's `gate.py` from a lane's folder) takes that tree's `HEAD` (`gate_core.caller`; from a folder
   outside the repository, the script's tree). `gate_slots.branch(sha)` marks a gate with the caller's branch, and
@@ -896,6 +901,11 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
     file is never written). `deploy.py --global` again: the pacer's `oc_cli.py`; the snippet's new `M_ARCH` limit is
     yours to merge. Check: `deploy.py status <folder>` names no `fix missing`, and
     `python3 -I -X utf8 -m unittest discover -s tools/work/tests -p test_machine_check.py` ends `OK`.
+35. **A worktree removal asks again** (`kit-force-remove`): `upgrade --apply` takes `tools/work/roles.py` (its
+    `agent.ask`). Your `tools/work/roles.json` is yours: add to the coordinator's `agent`
+    `"ask": ["opencode_worktree_remove"]` and an `"ask_why"`, then `python3 -I -X utf8 tools/work/roles.py gen`.
+    Check: `.opencode/agents/coordinator.md` holds `{action: "opencode_worktree_remove", resource: "*", effect: ask}`
+    after its `opencode_*` allow, and `deploy.py status <folder>` names no `fix missing`.
 
 ## v2.3.0
 
