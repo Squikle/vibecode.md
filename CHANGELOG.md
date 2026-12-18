@@ -591,6 +591,14 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### Changed or broken
 
+- **`lk test <touched file>` runs the tests that name it** (kit-lk-test-names): a file given that is no test
+  (`lk_test.is_test`: `test_*.py`, or `*_test.py` in a `tests` folder) is replaced by every tracked test whose text
+  names it, `added <test>: it names <tail> (touched <file>)` a line each (`lk_test.named`). The needle is its name, or
+  a longer path tail when more than 3 tracked files share it (`lk_test.COMMON`: `AGENTS.md`, `README.md`); a `.py` is
+  also found by its module in an import line (`it imports <module>`). No test names it: a line, nothing run (never
+  the whole discovery). Before, a reworded template ran no test that reads it by path
+  (`scripts/tests/test_first_message.py`, which imports nothing) until the full suites, and `tools/work/lk_test.py`
+  given as a path ran as a test (`*_test.py`): `NO TESTS RAN`.
 - **`lk test` keeps the user's `TEMP` and `TMP`** (kit-lk-test-temp): a run's own `<tree>/.bt/<pid>-<n>` is its
   `TMPDIR` alone (`lk_test.TEMP_VARS`, also `exit_runs.py`), which `tempfile` reads first on every OS. Before, a Git
   bash a test started first pinned every later bash's `/tmp` to that folder, deleted after a green run.

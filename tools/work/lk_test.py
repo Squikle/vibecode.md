@@ -4,9 +4,13 @@ first on `PYTHONPATH`, each run in a new temp folder `<tree>/.bt/<pid>-<n>` (`TM
 removed when it passes. unittest by default: a run per path (a folder: `discover -s` it; a file:
 `discover -s` its folder `-p` it; `x.py::case`: `-k case`), its other args on each. `--pytest`: one pytest run with
 every arg (a python without pytest exits 2 with the fix). A line per run, then each red with its reason (`--why`: the first red's `file:line` and error lines).
-Paths are mapped by `lk_args.test_paths`; a path that is nowhere exits 2 with the nearest test files. In a worktree on
-a branch, each run's summary row is appended to `<main tree>/.work/<branch>/runs.log` (`logged`).
+Paths are mapped by `lk_args.test_paths`; a path that is nowhere exits 2 with the nearest test files. A touched file
+(a file given that is no test, `is_test`) runs the tracked tests whose text names it, a line each (`named`: its name,
+or a longer path tail when more than `COMMON` files share it; a `.py`: also its module in an import line); none names
+it: a line, nothing run.
+In a worktree on a branch, each run's summary row is appended to `<main tree>/.work/<branch>/runs.log` (`logged`).
 """
+import fnmatch
 import os
 import re
 import shutil
@@ -30,6 +34,8 @@ UNIT_RED = re.compile(r"^(FAIL|ERROR): (\S+) \(([^)]*)\)")
 FRAME = re.compile(r'^\s+File ".*", line \d+')
 RULE = re.compile(r"^[=-]{20,}$")
 SUMMARY_ROW = re.compile(r"^\S.* (?:\d+ tests?: (?:OK|FAILED)\b.*|\d+ [a-z]+(?:, \d+ [a-z]+)*|no tests ran)$")  # a run's row
+TEST_FILES = ("test_*.py", "*_test.py")  # a test file's name; any other file given is a touched file
+COMMON = 3  # a name more tracked files share is too common to find a file's tests by: a longer path tail is the needle
 
 
 def basetemp(root: Path, n: int = 1) -> Path:
@@ -155,6 +161,51 @@ def unit_runs(args: list[str], run: Path) -> list[tuple[str, list[str]]]:
     return runs or [("unittest discover", ["discover", *rest])]
 
 
+def needle(rel: str, every: list[str]) -> str:
+    """`rel`'s shortest path tail (its name first) held by at most `COMMON` of `every`, the tracked files: a test that
+    names it names this file, not one of many alike (`AGENTS.md`, `README.md`)."""
+    parts = rel.split("/")
+    for n in range(1, len(parts) + 1):
+        tail = "/".join(parts[-n:])
+        if sum(f == tail or f.endswith("/" + tail) for f in every) <= COMMON:
+            return tail
+    return rel
+
+
+def is_test(rel: str) -> bool:
+    """A test file: `test_*.py`, or `*_test.py` in a `tests`/`test` folder (`tools/work/lk_test.py` is a tool)."""
+    path = Path(rel)
+    return fnmatch.fnmatch(path.name, TEST_FILES[0]) or \
+        (fnmatch.fnmatch(path.name, TEST_FILES[1]) and bool({"tests", "test"} & set(path.parts[:-1])))
+
+
+def named(args: list[str], run: Path, every: list[str], tests: list[str]) -> tuple[list[str], list[str]]:
+    """`args` with each touched file (a file path that is no test file) replaced by the tracked `tests` whose text
+    names it (`needle`; a `.py` also by its module in an import line), and a line per test added and per touched
+    file no test names."""
+    at, out, rows, added, texts = set(lk_args.path_at(args)), [], [], {}, {}
+    tests = [t for t in tests if is_test(t)]
+    for k, arg in enumerate(args):
+        if k not in at or "::" in arg or not (run / arg).is_file() or is_test(arg):
+            out.append(arg)
+            continue
+        rel = Path(arg).as_posix()
+        tail, stem = needle(rel, every), Path(rel).stem
+        said = re.compile(r"(?<![\w.-])" + re.escape(tail) + r"(?![\w-])")
+        imported = re.compile(r"^[ \t]*(?:from|import)[ \t][^\n]*\b" + re.escape(stem) + r"\b", re.M)
+        hit = False
+        for t in tests:
+            if t not in texts:  # each test read once; one deleted but still tracked reads as empty
+                texts[t] = (run / t).read_text(encoding="utf-8", errors="replace") if (run / t).is_file() else ""
+            why = f"it names {tail}" if said.search(texts[t]) else \
+                f"it imports {stem}" if rel.endswith(".py") and imported.search(texts[t]) else ""
+            if why:
+                hit = added.setdefault(t, f"added {t}: {why} (touched {rel})") is not None
+        rows += [] if hit else [f"touched {rel}: no test names {tail}"]
+    out += [t for t in added if t not in out]
+    return out, list(added.values()) + rows
+
+
 def test(argv: list[str], kit) -> int:
     """`lk test`; `kit` is `lk` itself."""
     options, flags, rest = lk_args.test_split(argv)
@@ -171,13 +222,18 @@ def test(argv: list[str], kit) -> int:
     rest = lk_args.test_paths(rest, run, prefix, tracked)
     if lost := lk_args.lost(rest, run, kit.nearest, tracked):
         raise kit.Bad(lost)
+    given = bool(lk_args.path_at(rest))
+    rest, adds = named(rest, run, kit.git_paths(run, "ls-files"), tracked)
+    if given and not lk_args.path_at(rest):  # never the whole discovery for a touched file no test names
+        print("\n".join(["ran: (no test names a touched file)", *adds]))
+        return 0
     pytest = "--pytest" in flags
     runs = [("pytest " + " ".join(rest), rest)] if pytest else unit_runs(rest, run)
     if pytest and subprocess.run([str(python), "-c", "import pytest"], cwd=run, capture_output=True,
                                  env=run_env(run, tree)).returncode:
         raise kit.Bad(f"no pytest in {python}: `{python} -m pip install pytest`, or name one that has it: --python "
                       "<exe>; or drop --pytest (unittest)")
-    rows, code = [lk_args.ran(rest)], 0
+    rows, code = [lk_args.ran(rest), *adds], 0
     for n, (label, args) in enumerate(runs, 1):
         temp = basetemp(tree, n)
         env = run_env(run, temp)
