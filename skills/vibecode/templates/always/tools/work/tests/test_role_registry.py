@@ -270,6 +270,27 @@ class Rules(unittest.TestCase):
         cfg = json.loads((TREE / ".opencode" / "opencode.json").read_text(encoding="utf-8"))
         self.assertEqual(cfg["agent"]["general"], {"permission": {"skill": {"*": "deny"}}})
 
+    def test_a_child_session_may_call_helper(self):
+        """OpenCode refuses a subagent call past `experimental.subagent_depth` (default 1: "Subagent depth limit
+        reached"), so a lane or a reviewer, itself a child, could hand no read to `helper`. The project config sets
+        at least SUBAGENT_DEPTH and keeps an owner's deeper one and the other keys."""
+        cfg = json.loads((TREE / ".opencode" / "opencode.json").read_text(encoding="utf-8"))
+        self.assertEqual(cfg["experimental"]["subagent_depth"], roles.SUBAGENT_DEPTH)
+        self.assertEqual(roles.SUBAGENT_DEPTH, 2)
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        (tmp / ".opencode").mkdir()
+        for before, want in [(None, 2), ({}, 2), ({"experimental": {"subagent_depth": 1, "x": 1}}, 2),
+                             ({"experimental": {"subagent_depth": 3}}, 3), ({"experimental": {"subagent_depth": "x"}}, 2)]:
+            with self.subTest(before=before):
+                p = tmp / ".opencode" / "opencode.json"
+                p.unlink(missing_ok=True)
+                if before is not None:
+                    p.write_text(json.dumps(before), encoding="utf-8")
+                got = json.loads(roles.general_config(tmp))
+                self.assertEqual(got["experimental"]["subagent_depth"], want)
+                self.assertEqual(got["experimental"].get("x"), (before or {}).get("experimental", {}).get("x"))
+
     def test_no_program_hides_behind_an_allowed_word(self):
         """The leading `*` of `* rg` also holds the program, so a script ran behind a read word (roles.json `allowlist`)."""
         smuggled = ["python tools/ci/gate.py ship rg", "python -m pip install x cat", "python x.py ls",
