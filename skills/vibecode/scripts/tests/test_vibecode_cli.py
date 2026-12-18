@@ -89,6 +89,9 @@ class Base(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.folder = Path(tmp.name).resolve()
+        quiet = mock.patch.object(cli, "update_notice", lambda: None)  # kit_update has its own tests
+        quiet.start()
+        self.addCleanup(quiet.stop)
 
     def go(self, fake, fn, *args):
         out = io.StringIO()

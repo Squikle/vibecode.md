@@ -14,6 +14,8 @@ Usage: vibecode switch <env> [--wait]   - refuses while work runs (a lane's proc
   ledger's last 20 lines), moves the seat in `.work/seat.json` (the old env stays `lane_host` while lanes it started
   run), opens the new env's coordinator idle and prints the line that reads the handover. Lanes never move.
 Usage: vibecode status         - the seat and the lanes each env hosts.
+Usage: vibecode update [--check] [--auto on|off]  - the kit from GitHub and its copies outside projects
+  (kit_update.py); `vibecode` checks once a day.
 Usage: vibecode_cli.py install  - once: a `vibecode` shim on PATH that runs this clone's bin/ shim.
 """
 import sys
@@ -467,6 +469,14 @@ def install(home=None, path=None) -> int:
     return 0
 
 
+def update_notice() -> None:
+    """The kit's daily update check (kit_update.notice) before a chat opens; quiet when it ran today."""
+    try:
+        module(HERE / "kit_update.py").notice()
+    except (OSError, subprocess.SubprocessError) as e:
+        print(f"kit: update check skipped: {e}")
+
+
 def upgrade(folder: pathlib.Path, env: str) -> None:
     if rc := deploy(folder, env, upgrade=True):
         print(f"WARN the upgrade stopped (exit {rc}); opening the chat on what is there")
@@ -481,7 +491,10 @@ def main(argv: list) -> int:
     sw.add_argument("env", choices=ENVS)
     sw.add_argument("--wait", action="store_true", help="wait for running lanes, gates and suites, not refuse")
     sub.add_parser("status", help="the seat and the lanes each env hosts")
+    sub.add_parser("update", help="the kit from GitHub and its copies outside projects: update --help")
     sub.add_parser("install", help="once: put `vibecode` on PATH (a shim in ~/.local/bin or a PATH folder of yours)")
+    if argv[:1] == ["update"]:  # its own flags: kit_update.main
+        return module(HERE / "kit_update.py").main(argv[1:], pathlib.Path.cwd().resolve())
     a = p.parse_args(argv)
     if a.verb == "install":
         return install()
@@ -500,6 +513,7 @@ def main(argv: list) -> int:
         return switch(folder, a.env)
     if a.verb == "status":
         return status(folder)
+    update_notice()
     return start(folder, a.env, new=a.new)
 
 
