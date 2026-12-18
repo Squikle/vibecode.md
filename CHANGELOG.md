@@ -17,8 +17,8 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   check is `merge_vault.misses`, the same code ready-check runs. The briefs: no 📌 pins from a reviewer or the
   integrator; a rescue's `report-N.md` is whole; `From:` never an absolute path.
 - **Child sessions can call `helper`; the coordinator sees its own token habits** (kit-optimizer-gaps): `roles.py gen`
-  writes `experimental.subagent_depth` 2 (`SUBAGENT_DEPTH`; an owner's deeper one stays) into the project's
-  `.opencode/opencode.json`. OpenCode's default of 1 refused every `helper` call from a builder or a reviewer
+  writes `experimental.subagent_depth` 2 (`SUBAGENT_DEPTH`; an owner's deeper one stays, a top-level
+  `subagent_depth`, which `@opencode/cli` ignores, moves in) into the project's `.opencode/opencode.json`. OpenCode's default of 1 refused every `helper` call from a builder or a reviewer
   ("Subagent depth limit reached (1)"): in one project, for 3 days, no lane handed off a read. The watchdog's new
   key `WATCH[habits]` (`tools/work/habit_watch.py`) audits the coordinator's live session hourly over its last 200
   turns and raises when its one-call steps, polling or mean context pass `session-audit.py`'s SMELLS constants:
