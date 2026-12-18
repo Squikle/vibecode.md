@@ -599,7 +599,17 @@ if prompts.exists():
 # reached the product lead (kit-trial-final split-1-b, 2026-12-16; SKILL.md section 7).
 hop = "/coordinator" if (target / "docs/workflow/lane-brief.md").is_file() or env == "pi" else "/product"  # cli.hop
 how = f" with `claude --agent {hop[1:]}`" if claude_on else ""  # the role's agent keeps its body over compactions
-if env == "pi" and env_pi.setup_on(target):  # the `vibecode` CLI's pi setup chat hands itself off (pi-setup/index.ts)
+# The pi setup chat's folder (pi-setup/index.ts sets it; the shell may have `cd`-ed): another one than the target gets
+# the target in its `.pi/vibecode-target`, and the setup moves the chat there, forked (review3 N6: the owner's try
+# 2026-12-18 ran `vibecode` in his home folder, deployed elsewhere, and the chat stayed home with no `hop`).
+setup_dir = pathlib.Path(os.environ.get("VIBECODE_SETUP") or target).resolve()
+moved = env == "pi" and setup_dir != target and env_pi.setup_on(setup_dir) and not env_pi.setup_on(target)
+if moved:
+    (setup_dir / ".pi" / "vibecode-target").write_text(f"{target}\n", encoding="utf-8")
+if moved:
+    print(f"\nHAND-OFF (end your answer with it, then stop: this setup session builds nothing and offers no build): "
+          f"Setup done: this chat moves to `{target}` and goes on there as `{hop}` by itself once this turn ends.")
+elif env == "pi" and env_pi.setup_on(target):  # the `vibecode` CLI's pi setup chat hands itself off (pi-setup/index.ts)
     print(f"\nHAND-OFF (end your answer with it, then stop: this setup session builds nothing and offers no build): "
           f"Setup done: this chat goes on as `{hop}` by itself once this turn ends.")
 else:

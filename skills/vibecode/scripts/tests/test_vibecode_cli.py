@@ -32,7 +32,7 @@ class Fake:
     def __init__(self, folder, versions=("opencode", "claude"), lanes=(), on_launch=None, deploy_rc=0, procs=()):
         self.folder, self.versions, self.lanes = folder, set(versions), list(lanes)
         self.procs = list(procs)  # one list of (pid, command line) per process listing; the last one repeats
-        self.on_launch, self.deploy_rc, self.deploys, self.launches = on_launch, deploy_rc, [], []
+        self.on_launch, self.deploy_rc, self.deploys, self.launches, self.cwds = on_launch, deploy_rc, [], [], []
 
     def __call__(self, cmd, cwd=None, capture=True):
         done = lambda rc=0, out="": subprocess.CompletedProcess(cmd, rc, out, "")
@@ -53,6 +53,7 @@ class Fake:
             self.deploys.append(cmd[cmd.index(str(cli.DEPLOY)) + 1:])
             return done(self.deploy_rc, "deployed\n")
         self.launches.append(cmd)
+        self.cwds.append(cwd)
         if self.on_launch:
             self.on_launch(cmd)
         return done()
@@ -222,6 +223,61 @@ class Start(Base):
         self.assertIn("then type: /vibecode", out)
         self.assertIn("then type: /coordinator", out)
         self.assertFalse((self.folder / cli.HANDOVER).exists())
+
+    def test_pi_setup_deployed_elsewhere_goes_on_there_as_a_fork(self):
+        """review3 N6, the owner's try 2026-12-18: `vibecode` in his home folder, the setup deployed into another
+        folder and the chat stayed home (no `hop`). Its extension hands {target, session} to `$VIBECODE_HANDOFF` and
+        exits; the CLI forks that session into the target (pi 1.10.0 `--fork`): the same chat, now the coordinator."""
+        start, target = self.folder / "home", self.folder / "proj"
+        start.mkdir()
+
+        def setup_chat(cmd):
+            if len(fake.launches) == 1:
+                deploy_kit(target, ("pi",))
+                Path(os.environ["VIBECODE_HANDOFF"]).write_text(
+                    json.dumps({"target": str(target), "session": "S.jsonl"}), encoding="utf-8")
+        fake = Fake(start, versions=("pi",), on_launch=setup_chat)
+        rc, out = self.go(fake, cli.start, start, "pi")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(fake.launches[1:], [["pi", "--approve", "--fork", "S.jsonl"]])
+        self.assertEqual(fake.cwds, [str(start), str(target)])
+        self.assertEqual(json.loads((target / cli.SEAT).read_text(encoding="utf-8"))["env"], "pi")
+        self.assertFalse((start / cli.SEAT).exists())
+        self.assertIn(f"pi: the setup deployed into {target}; the same chat goes on there", out)
+        self.assertNotIn("VIBECODE_HANDOFF", os.environ)
+
+    @unittest.skipUnless(shutil.which("node"), "no node")
+    def test_pi_setup_extension_moves_to_the_target_and_leaves_no_setup_file(self):
+        """review3 N6: the setup's half of the move (pi-setup/index.ts), on node with a stub pi."""
+        start, target, handoff = self.folder / "home", self.folder / "proj", self.folder / "handoff.json"
+        ext = start / ".pi/extensions/vibecode-setup"
+        ext.mkdir(parents=True)
+        shutil.copy(cli.HERE.parent / "pi-setup/index.ts", ext / "index.ts")
+        write(ext, "claude-sub.ts", "export default () => {}\n")  # the kit's needs pi's packages
+        write(start, ".pi/prompts/vibecode.md", "x")
+        write(start, ".pi/agent/settings.json", "{}")  # a home folder's pi data: kept
+        write(start, ".pi/vibecode-target", f"{target}\n")  # deploy.py's line for this setup
+        write(target, "tools/work/kit.json", "{}")
+        script = """const m = await import(new URL("file:///" + process.argv[1].replace(/\\\\/g, "/")).href)
+const h = {}, sent = []
+let down = 0
+m.default({ on: (n, f) => (h[n] = f), registerCommand: () => {}, sendUserMessage: (t) => sent.push(t) })
+const ctx = { cwd: process.cwd(), hasUI: true, ui: { notify: () => {}, setEditorText: () => {} }, shutdown: () => down++,
+  sessionManager: { getEntries: () => [], getSessionFile: () => "S.jsonl" } }
+await h.agent_settled({}, ctx)
+console.log(JSON.stringify({ down, sent, setup: process.env.VIBECODE_SETUP }))"""
+        done = subprocess.run(["node", "--input-type=module", "-e", script, str(ext / "index.ts")], cwd=start,
+                              env={**os.environ, "VIBECODE_HANDOFF": str(handoff)}, capture_output=True, text=True,
+                              encoding="utf-8", timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        got = json.loads(done.stdout.strip().splitlines()[-1])
+        self.assertEqual((got["down"], got["sent"]), (1, []), got)
+        self.assertEqual(Path(got["setup"]).resolve(), start)
+        self.assertEqual(json.loads(handoff.read_text(encoding="utf-8")), {"target": str(target), "session": "S.jsonl"})
+        self.assertEqual((target / ".pi/vibecode-hop").read_text(encoding="utf-8"), "/coordinator\n")
+        for gone in (".pi/prompts/vibecode.md", ".pi/extensions/vibecode-setup", ".pi/vibecode-target"):
+            self.assertFalse((start / gone).exists(), gone)
+        self.assertTrue((start / ".pi/agent/settings.json").is_file())
 
     def test_setup_left_unfinished_opens_no_coordinator(self):
         fake = Fake(self.folder)

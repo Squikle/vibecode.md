@@ -23,7 +23,7 @@ if sys.version_info < (3, 10):
     print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
     sys.exit(2)
 
-import argparse, datetime, importlib.util, json, os, pathlib, re, shutil, subprocess, time, uuid
+import argparse, datetime, importlib.util, json, os, pathlib, re, shutil, subprocess, tempfile, time, uuid
 
 ENVS = ("opencode", "claude", "pi")
 INSTALL = {"opencode": "https://opencode.ai/docs/",  # kit README's Install block
@@ -206,6 +206,34 @@ def launch(env: str, folder: pathlib.Path, command: str, prompt: str = "", sessi
     argv, line = resume_cmd(env, folder, session) if back else launch_cmd(env, folder, command, prompt, session)
     print(line)
     return run(argv, cwd=str(folder), capture=False).returncode
+
+
+def setup_chat(env: str, folder: pathlib.Path) -> tuple:
+    """The setup chat (`/vibecode`) in `folder`; (exit code, the folder the kit is in). pi's may deploy into another
+    folder: its extension (pi-setup/index.ts) cleans its files here, writes {target, session} to `$VIBECODE_HANDOFF` and
+    exits; that session goes on in the target, forked (pi 1.10.0 `--fork <path|id>`), as the coordinator (review3 N6)."""
+    if env != "pi":
+        return launch(env, folder, "/vibecode"), folder
+    fd, name = tempfile.mkstemp(prefix="vibecode-handoff-", suffix=".json")
+    os.close(fd)
+    path = pathlib.Path(name)
+    path.unlink()
+    os.environ["VIBECODE_HANDOFF"] = name
+    try:
+        rc = launch(env, folder, "/vibecode")
+        text = path.read_text(encoding="utf-8") if path.is_file() else "{}"
+    finally:
+        os.environ.pop("VIBECODE_HANDOFF", None)
+        path.unlink(missing_ok=True)
+    try:
+        moved = json.loads(text)
+    except ValueError:
+        moved = {}
+    to = pathlib.Path(moved.get("target") or folder) if isinstance(moved, dict) else folder
+    if not isinstance(moved, dict) or not moved.get("session") or not deployed(to):
+        return rc, folder
+    print(f"pi: the setup deployed into {to}; the same chat goes on there (pi --fork)")
+    return run([env, "--approve", "--fork", moved["session"]], cwd=str(to), capture=False).returncode, to
 
 
 def lanes(folder: pathlib.Path) -> list:
@@ -478,7 +506,7 @@ def start(folder: pathlib.Path, env_flag: str | None, ask=input, new: bool = Fal
     if fresh:
         if rc := deploy(folder, env, upgrade=False):
             return rc
-        rc = launch(env, folder, "/vibecode")
+        rc, folder = setup_chat(env, folder)
         if not deployed(folder):
             print("the setup chat ended with no kit deployed: run `vibecode` here again to go on")
             return 0

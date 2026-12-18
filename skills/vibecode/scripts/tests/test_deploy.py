@@ -26,9 +26,10 @@ def run(*args, cwd=None, env=None):
     return done.returncode, done.stdout + done.stderr
 
 
-def deploy(then=None, env=None, own=None, **models):
-    """Deploys into a scratch folder (`env`: its `--env`; `own`: {path: text} the folder holds before); `then(target,
-    out)` (or `then(target)`) runs on the deployed tree before it is removed."""
+def deploy(then=None, env=None, own=None, setup_dir=None, **models):
+    """Deploys into a scratch folder (`env`: its `--env`; `own`: {path: text} the folder holds before; `setup_dir`: the
+    pi setup chat's folder, `$VIBECODE_SETUP`); `then(target, out)` (or `then(target)`) runs on the deployed tree before
+    it is removed."""
     tmp = Path(tempfile.mkdtemp())
     try:
         answers = {"PROJECT": "demo", "SCALE": "solo", "REVIEWERS": "none", "TESTS": "unit", "VAULT": False,
@@ -40,7 +41,8 @@ def deploy(then=None, env=None, own=None, **models):
         for rel, text in (own or {}).items():
             (tmp / "p" / rel).parent.mkdir(parents=True, exist_ok=True)
             (tmp / "p" / rel).write_text(text, encoding="utf-8")
-        rc, out = run(DEPLOY, tmp / "p", tmp / "a.json", *(["--env", env] if env else []))
+        rc, out = run(DEPLOY, tmp / "p", tmp / "a.json", *(["--env", env] if env else []), cwd=tmp,
+                      env={**os.environ, "VIBECODE_SETUP": str(setup_dir)} if setup_dir else None)
         if then is None or rc:
             return rc, out
         return then(tmp / "p", out) if then.__code__.co_argcount == 2 else then(tmp / "p")
@@ -71,6 +73,25 @@ class HandOffLast(unittest.TestCase):
                 self.assertTrue(out.rstrip().splitlines()[-1].endswith(want), out[-400:])
                 # every answer given: no file's own text reads as a placeholder (the Owner try: check-docs.py's comment)
                 self.assertEqual([l for l in out.splitlines() if "UNFILLED" in l], [])
+
+
+    def test_pi_setup_started_in_another_folder_moves_the_chat_to_the_target(self):
+        """review3 N6, the owner's try 2026-12-18: `vibecode` in his home folder, the setup deployed into another one
+        and the chat stayed in the home folder. The setup's folder (pi-setup/index.ts sets `$VIBECODE_SETUP`) gets the
+        target in `.pi/vibecode-target`: the setup moves the chat there (a fork) and goes on as the coordinator."""
+        start = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, start, True)
+        for rel in (".pi/prompts/vibecode.md", ".pi/extensions/vibecode-setup/index.ts"):
+            (start / rel).parent.mkdir(parents=True, exist_ok=True)
+            (start / rel).write_text("x", encoding="utf-8")
+
+        def then(target, out):
+            target = target.resolve()
+            self.assertTrue(out.rstrip().endswith(f"Setup done: this chat moves to `{target}` and goes on there as "
+                                                  "`/coordinator` by itself once this turn ends."), out[-400:])
+            self.assertEqual((start / ".pi/vibecode-target").read_text(encoding="utf-8").strip(), str(target))
+            return "done"
+        self.assertEqual(deploy(then, env="pi", setup_dir=start, LOCAL_MACHINE="local", NOTES="-"), "done")
 
 
 class PiFilled(unittest.TestCase):
