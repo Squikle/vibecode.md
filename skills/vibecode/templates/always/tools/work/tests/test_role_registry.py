@@ -398,8 +398,9 @@ class Rules(unittest.TestCase):
             for name, (head, body) in prompts.items():
                 with self.subTest(frontmatter=name):
                     strict(head)
-                with self.subTest(handover=name):  # `vibecode switch pi` writes it; pi's coordinator reads it first
-                    self.assertEqual(roles.roles_pi.HANDOVER in body, name == "coordinator.md")
+                with self.subTest(handover=name):  # the OpenCode command's line alone, and it names no single env
+                    self.assertLessEqual(body.count(".work/seat-handover.md"), 1)
+                    self.assertNotIn("vibecode switch opencode", body)
             owners = {c: n for n, r in here(REG).items() for c in r.get("commands", [])}
             for src in {p for p in want if p.parent == cfg / "commands"} | set((cfg / "commands").glob("*.md")):
                 with self.subTest(command=src.stem):
