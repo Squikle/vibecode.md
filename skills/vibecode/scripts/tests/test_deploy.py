@@ -26,14 +26,15 @@ def run(*args, cwd=None, env=None):
     return done.returncode, done.stdout + done.stderr
 
 
-def deploy(then=None, **models):
-    """Deploys into a scratch folder; `then(target)` runs on the deployed tree before it is removed."""
+def deploy(then=None, flags=(), **models):
+    """Deploys into a scratch folder (`flags`: deploy.py's own, as `--env pi`); `then(target)` runs on the deployed tree
+    before it is removed."""
     tmp = Path(tempfile.mkdtemp())
     try:
         answers = {"PROJECT": "demo", "SCALE": "solo", "REVIEWERS": "none", "TESTS": "unit", "VAULT": False,
                    "M_REVIEW": "top/model", "M_INTEG": "mid/model", "M_HELPER": "small/model", **models}
         (tmp / "a.json").write_text(json.dumps(answers), encoding="utf-8")
-        rc, out = run(DEPLOY, tmp / "p", tmp / "a.json")
+        rc, out = run(DEPLOY, tmp / "p", tmp / "a.json", *flags)
         return (rc, out) if then is None or rc else then(tmp / "p")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -48,6 +49,58 @@ class HandOffLast(unittest.TestCase):
                 last = out.rstrip().splitlines()[-1]
                 self.assertTrue(last.startswith("HAND-OFF (") and "builds nothing" in last, last)
                 self.assertTrue(last.endswith(f"and type `{hop}`."), last)
+
+
+RULES_FOR = """const m = await import(new URL("file:///" + process.argv[1].replace(/\\\\/g, "/")).href)
+console.log(JSON.stringify(m.rulesFor(process.argv[3], process.argv[2], new Set()).map(([f]) => f)))"""
+
+
+class PiEnv(unittest.TestCase):
+    """`--env pi` (scripts/env_pi.py): every agent and context file the OpenCode deploy writes has its pi twin
+    (templates/pi/docs/workflow/pi.md's map); a missing one fails. An OpenCode deploy has no `.pi/`."""
+
+    def twins(self, p):
+        prompts = {f.name: f.read_text(encoding="utf-8") for f in (p / ".pi/prompts").glob("*.md")}
+        for f in (p / ".opencode/commands").glob("*.md"):
+            with self.subTest(command=f.name):
+                self.assertIn(f.name, prompts)
+        for f in (p / ".opencode/agents").glob("*.md"):
+            body = f.read_text(encoding="utf-8").split("\n---\n", 1)[1].strip()
+            with self.subTest(agent=f.name):
+                self.assertTrue(any(body in t for t in prompts.values()), f.name)
+        node = shutil.which("node")
+        for f in p.rglob("AGENTS.md"):
+            rel = f.relative_to(p).as_posix()
+            with self.subTest(rules=rel):
+                if rel == "AGENTS.md":  # pi loads the working folder's own
+                    continue
+                twin = p / ".pi/AGENTS.md" if rel.startswith(".opencode/") else f
+                self.assertTrue(twin.is_file(), rel)
+                if node:  # the extension that brings a nested one in pi
+                    got = subprocess.run([node, "--input-type=module", "-e", RULES_FOR,
+                                          str(p / ".pi/extensions/nested-rules.ts"), str(p), str(twin.parent)],
+                                         capture_output=True, text=True, encoding="utf-8", timeout=60)
+                    self.assertEqual((json.loads(got.stdout or "null") or [None])[0], str(twin), got.stderr)  # nearest
+        rc, out = run(p / "tools/work/roles.py", "check", cwd=p)
+        self.assertEqual(rc, 0, out)
+        return json.loads((p / ".pi/settings.json").read_text(encoding="utf-8")), sorted(prompts)
+
+    def test_each_opencode_agent_and_rules_file_has_its_pi_twin(self):
+        for scale, flags, env in (("team", ("--env", "pi"), {}), ("solo", (), {"ENV": "pi"})):
+            with self.subTest(scale=scale, flags=flags):
+                out = deploy(lambda p: (self.twins(p), run(p / "tools/work/roles.py", "gen", cwd=p)), flags=flags,
+                             SCALE=scale, M_COORD="prov/coord-model", M_PRODUCT="prov/lead-model", **env)
+                (cfg, prompts), (rc, again) = out
+                self.assertEqual(cfg["defaultProvider"] + "/" + cfg["defaultModel"],
+                                 "prov/coord-model" if scale == "team" else "prov/lead-model")
+                self.assertIn("coordinator.md" if scale == "team" else "product.md", prompts)
+                self.assertNotIn("wrote .pi/", again)  # gen again: nothing left to write
+
+    def test_opencode_alone_has_no_pi_and_an_unknown_env_stops(self):
+        self.assertEqual(deploy(lambda p: sorted(x.name for x in p.glob(".pi*"))), [])
+        rc, out = deploy(flags=("--env", "vim"))
+        self.assertEqual(rc, 2, out)
+        self.assertIn("--env takes opencode | pi", out)
 
 
 class PlanReviewerModel(unittest.TestCase):

@@ -9,6 +9,11 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### New
 
+- **`deploy.py --env pi`: a project set up for the Pi coding agent too** (`pi`, npm `@earendil-works/pi-coding-agent`).
+  Every OpenCode file as before, plus `.pi/`: a prompt template per OpenCode command carrying its role's whole body
+  (`roles.py gen`, `tools/work/roles_pi.py`), the startup model in `.pi/settings.json`, `.pi/AGENTS.md`, and two
+  extensions: `nested-rules.ts` (pi loads no nested `AGENTS.md` by itself) and `core-keep.ts`. What pi lacks
+  (subagents, a model per role, the guards): `docs/workflow/pi.md`. Start: `pi "/coordinator"`.
 - **Folders carry their own rules:** `docs/AGENTS.md`, `docs/workflow/AGENTS.md`, `tools/AGENTS.md` and
   `.opencode/AGENTS.md` load only when a session reads a file there (OpenCode 2.4.1 measured; Claude Code reads a
   nested `AGENTS.md` when no `CLAUDE.md` sits there; Gemini CLI with `context.fileName`). One rule left the root

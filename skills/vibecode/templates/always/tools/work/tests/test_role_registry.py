@@ -371,6 +371,39 @@ class Rules(unittest.TestCase):
                     self.assertEqual(f"agent: {role}\n" in head, bool(r["agent"].get("file")))
                     self.assertEqual("subtask: true\n" in head, r["agent"].get("mode") == "subagent")
 
+    def test_pi_gets_each_command_with_its_roles_body_only_where_pi_is_deployed(self):
+        """pi has no agent files (docs/workflow/pi.md): `.pi/prompts/<c>.md` is the command's description, the role's
+        whole agent body, then the command's text; `.pi/settings.json` starts on the seat role's model. No `.pi/`:
+        nothing. Every OpenCode agent file and command has its twin there (a missing one fails)."""
+        want, cfg = roles.expected(REG, TREE), roles.config_dir(TREE)
+        here = lambda reg: {n: r for n, r in reg["roles"].items() if roles.present(TREE, r)}
+        pi_of = lambda root, reg=REG: roles.roles_pi.files(reg, root, here(reg), want, cfg, roles.HEADER)
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertFalse(roles.roles_pi.on(tmp))
+            got = pi_of(Path(tmp))
+            prompts = {p.name: roles.roles_pi.split(t) for p, t in got.items() if p.parent.name == "prompts"}
+            owners = {c: n for n, r in here(REG).items() for c in r.get("commands", [])}
+            for src in {p for p in want if p.parent == cfg / "commands"} | set((cfg / "commands").glob("*.md")):
+                with self.subTest(command=src.stem):
+                    head, body = prompts[src.name]
+                    own = roles.roles_pi.split(want.get(src) or src.read_text(encoding="utf-8"))
+                    self.assertEqual([l for l in head if not l.startswith("#")],
+                                     [l for l in own[0] if l.startswith("description:")])
+                    self.assertTrue(body.rstrip().endswith(own[1].strip()), src)
+                    r = REG["roles"].get(owners.get(src.stem), {"agent": {}})
+                    self.assertEqual(body.startswith(roles.HEAD_TITLE), bool(r["agent"].get("file")), src)
+            for agent in (p for p in want if p.parent == cfg / "agents"):
+                with self.subTest(agent=agent.stem):
+                    self.assertTrue(any(roles.roles_pi.split(want[agent])[1].strip() in b for _, b in prompts.values()))
+            reg = json.loads(json.dumps(REG))
+            for model, effort, keys in (("prov/some-id", "high", {"defaultProvider": "prov", "defaultModel": "some-id",
+                                                                   "defaultThinkingLevel": "high"}),
+                                        ("prov/some-id#low", "fast", {"defaultProvider": "prov", "defaultModel": "some-id"}),
+                                        ("{" + "{M_COORD}}", None, {})):  # split: a deploy fills a whole one
+                with self.subTest(model=model, effort=effort):
+                    reg["roles"]["product"].update(model=model, effort=effort)  # no lane brief in tmp: /product first
+                    self.assertEqual(json.loads(pi_of(Path(tmp), reg)[Path(tmp, ".pi", "settings.json")]), keys)
+
     def test_pin_model_false_leaves_the_model_to_the_session(self):
         """`agent.pin_model: false` writes no `model:` line, so the session keeps the model the owner opened it on (a
         coordinator whose owner picks per session); unset, the role's pin. `model` still feeds `show` and the costs."""

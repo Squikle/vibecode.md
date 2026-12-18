@@ -203,6 +203,7 @@ def lite_detach(folder: pathlib.Path) -> int:
 
 LITE = {"--lite": (lite_attach, 2), "--lite-check": (lite_check, 1), "--lite-detach": (lite_detach, 1)}
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # -I leaves this folder off the path
+import env_pi
 import kit_upgrade
 if sys.argv[1:2] in (["--global"], ["--install"]):
     import kit_install
@@ -215,9 +216,11 @@ if sys.argv[1:2] and sys.argv[1] in LITE:
         print(f"usage: deploy.py {sys.argv[1]} <folder>" + (" <answers.json>" if n == 2 else ""), file=sys.stderr)
         sys.exit(2)
     sys.exit(fn(*(pathlib.Path(x).resolve() for x in sys.argv[2:])))
-args = [x for x in sys.argv[1:] if x != "--no-vault"]
+env, argv = env_pi.env_of(sys.argv[1:])
+args = [x for x in argv if x != "--no-vault"]
 if len(args) != 2 or args[0].startswith("-"):
-    print("usage: deploy.py <target> <answers.json> [--no-vault] | deploy.py --install [--upgrade] [<folder>]"
+    print("usage: deploy.py <target> <answers.json> [--no-vault] [--env opencode|pi]"
+          " | deploy.py --install [--upgrade] [<folder>]"
           " | deploy.py --global [--force] [--real-home]"
           " | deploy.py upgrade <folder> [<answers.json>] [--take-kit] [--keep-mine] [--apply]"
           " | deploy.py status <folder>"
@@ -225,6 +228,8 @@ if len(args) != 2 or args[0].startswith("-"):
     sys.exit(2)
 target = pathlib.Path(args[0]).resolve()
 a = json.loads(pathlib.Path(args[1]).read_text(encoding="utf-8"))
+if env == "pi":  # the record keeps it, so an upgrade renders the group `pi` too (env_pi.py)
+    a["ENV"] = "pi"
 vault = "--no-vault" not in sys.argv and a.get("VAULT", True) is not False  # the docs vault: on unless opted out
 setup = None
 if a.get("SETUP"):  # the row picked from setups.json: its shape fills what the answers leave out
@@ -395,6 +400,10 @@ def apply_setup() -> str:
 
 if setup:
     print(f"setup {a['SETUP']}: " + apply_setup())
+if a.get("ENV") == "pi":
+    made, said = env_pi.deploy_pi(target)
+    written.update(made)
+    print("pi: " + said)
 old = json.loads((target / kit_upgrade.RECORD).read_text(encoding="utf-8")) if (target / kit_upgrade.RECORD).is_file() else {}
 kit_upgrade.write_record(target, kit_upgrade.record_of(  # as on disk: `roles.py set` rewrote some (`deploy.py status` reads it)
     a, {p: (target / p).read_text(encoding="utf-8") for p in written}, old.get("files")))

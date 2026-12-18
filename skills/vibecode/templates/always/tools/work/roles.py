@@ -28,7 +28,7 @@ python3 -I -X utf8 tools/work/roles.py gen      writes what the registry drives:
     (model unless its `agent.pin_model` is false, colour, tools, permissions; the kit's own `dot-opencode/`),
     `tools/work/helper.md` and the head of each
     command it lists (`model:`; `agent: <role>` when the role has an agent file; a `mode: subagent` role's also
-    `subtask: true`: a child session)
+    `subtask: true`: a child session); where `.pi/extensions/nested-rules.ts` is, pi's prompt templates and model (tools/work/roles_pi.py)
 python3 -I -X utf8 tools/work/roles.py check    exit 1 on any drift between the registry and those files
 python3 -I -X utf8 tools/work/roles.py provider [<name> [<model>]]   which provider the builders run on, and every
     set-up provider's limits; a name switches (`opencode`, the default, or a CLI adapter in tools/work/provider.py)
@@ -55,6 +55,7 @@ import owner_words  # noqa: E402
 import provider  # noqa: E402
 import role_ctx  # noqa: E402
 import role_gate  # noqa: E402
+import roles_pi  # noqa: E402
 import spawn_check  # noqa: E402
 
 ROOT = HERE.parents[1]
@@ -292,6 +293,9 @@ def expected(reg, root=ROOT):
             p = config_dir(root) / "commands" / f"{c}.md"
             if p in want or p.is_file():  # a command this checkout's setup did not ship is not drift
                 want[p] = with_command_head(want.get(p) or p.read_text(encoding="utf-8"), name, r)
+    if roles_pi.on(root):  # pi: `.pi/prompts/`, `.pi/settings.json`
+        want.update(roles_pi.files(reg, root, {n: r for n, r in reg["roles"].items() if present(root, r)}, want,
+                                   config_dir(root), HEADER))
     return want
 
 
