@@ -301,12 +301,15 @@ class Lane(unittest.TestCase):
         self.assertEqual([spec["argv"][-1], Path(spec["stdin"]).read_text(encoding="utf-8")],
                          ["--approve", "/builder fix the login, then stop"])
 
-    def test_a_pi_lane_gets_a_many_line_brief_whole_through_a_cmd_shim(self):
-        """npm installs pi as `pi.cmd`: Windows runs it through cmd.exe, which cuts an argument at its first newline and
-        reads `&`, `|` and `"` as its own. The stand-in shim records its arguments and its stdin."""
+    def test_a_pi_lane_gets_a_long_many_line_brief_whole_through_a_cmd_shim(self):
+        """npm installs pi as `pi.cmd`: Windows runs it through cmd.exe, which cuts an argument at its first newline,
+        reads `&`, `|` and `"` as its own, and fails a line over ~8,000 characters (measured: 7,000 work, 8,000 fail).
+        The stand-in shim records its arguments and its stdin."""
+        import subprocess
         import time
         import claude_lane
         brief = 'line one "quoted" & echo injected\nline two | sort\nline three %PATH% 100%\n'
+        brief += ("x" * 99 + "\n") * (40_000 // 100)
         (self.root / "brief.md").write_bytes(brief.encode("utf-8"))
         got, rec_py = self.root / "got.json", self.root / "rec.py"
         rec_py.write_text(f"import json, sys\nopen({str(got)!r}, 'w', encoding='utf-8').write(json.dumps("
@@ -330,6 +333,8 @@ class Lane(unittest.TestCase):
         else:
             self.fail(f"the shim never ran: {(self.root / '.work/lanes/pi2.log').read_text(errors='replace')}")
         self.assertEqual([args, stdin], [["-p", "--session-id", "pi2", "--approve"], "/builder " + brief])
+        argv = json.loads((self.root / ".work/lanes/pi2.spec.json").read_text(encoding="utf-8"))["argv"]
+        self.assertLess(len(subprocess.list2cmdline(argv)), 8000, "the brief went on pi's command line")
 
     def test_a_refused_gate_starts_nothing(self):
         import claude_lane
