@@ -235,7 +235,7 @@ class Jobs(unittest.TestCase):
                     self.assertTrue(sent[0][1].endswith("2 pins not marked done."), sent[0][1])
                 if pinned and not push:
                     self.assertIn("pinned, not pushed", out)
-                with mock.patch.object(jobs, "alive", None), mock.patch.dict(os.environ, {"T_TOKEN": "s3cret-value"}):  # a solo deploy: no alive.py, the run still works
+                with mock.patch.object(jobs, "alive", None):  # a solo deploy: no alive.py, the run still works
                     self.assertEqual(quiet(jobs.run, {"prefix": PRE, "jobs": [job]}, "t", tmp, work=tmp / "w",
                                            push=lambda name, text: None)[0], 0)
 
