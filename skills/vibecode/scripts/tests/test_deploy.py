@@ -153,6 +153,37 @@ class PiEnv(unittest.TestCase):
         self.assertEqual(rc, 2, out)
         self.assertIn("--env takes opencode | claude | pi", out)
 
+    def test_pi_upgrade_prints_no_opencode_compaction_or_scope_lines(self):
+        """H8: on a pi project, `deploy.py upgrade --apply` drops OpenCode compaction WARNs and the
+        `machine_check.py scope --yes .../.config/opencode/AGENTS.md` ask."""
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            home, pi_dir, systmp = t / "home", t / "pi-agent", t / "systmp"
+            (home / ".config/opencode").mkdir(parents=True)
+            pi_dir.mkdir(parents=True)
+            systmp.mkdir(parents=True)
+            (home / ".config/opencode/AGENTS.md").write_text("Don't spawn subagents.\n", encoding="utf-8")
+            (home / ".config/opencode/opencode.json").write_text("{}\n", encoding="utf-8")
+            env = {k: v for k, v in os.environ.items() if not k.startswith("OPENCODE")}
+            env.update(HOME=str(home), USERPROFILE=str(home), XDG_CONFIG_HOME=str(home / ".config"),
+                       XDG_CACHE_HOME=str(home / ".cache"), PI_CODING_AGENT_DIR=str(pi_dir),
+                       TMPDIR=str(systmp), TEMP=str(systmp), TMP=str(systmp))
+            answers = {"PROJECT": "demo", "SCALE": "solo", "REVIEWERS": "none", "TESTS": "unit", "VAULT": False,
+                       "M_REVIEW": "top/model", "M_INTEG": "mid/model", "M_HELPER": "small/model",
+                       "M_COORD": "top/model", "M_EXEC": "mid/model", "M_EXEC_HARD": "top/model",
+                       "M_BUILDER": "mid/model", "EXECUTORS": 1, "LOCAL_MACHINE": "local", "NOTES": "-"}
+            (t / "a.json").write_text(json.dumps(answers), encoding="utf-8")
+            for seat, want_oc in (("opencode", True), ("pi", False)):
+                with self.subTest(env=seat):
+                    p = t / f"proj-{seat}"
+                    rc, out = run(DEPLOY, p, t / "a.json", "--env", seat, env=env)
+                    self.assertEqual(rc, 0, out)
+                    rc, out = run(DEPLOY, "upgrade", p, "--apply", env=env)
+                    self.assertEqual(rc, 0, out)
+                    self.assertEqual("WARN machine: compaction:" in out, want_oc, out)
+                    self.assertEqual("WARN machine: rules" in out and ".config/opencode/AGENTS.md" in out, want_oc, out)
+                    self.assertEqual("machine_check.py scope --yes" in out, want_oc, out)
+
 
 def tree(root):
     """{relative posix path: sha256} of a deployed tree, .git left out."""

@@ -473,14 +473,14 @@ def jobs_note() -> str:
             " `ALERT critical off: <job>, no beat yet`")
 
 
-def start_note() -> str:
+def start_note(tool: str = "opencode") -> str:
     """OpenCode loads `.opencode/` (agents, commands, plugins) and `AGENTS.md` from the folder it starts in and above,
     never below (`scripts/tests/test_opencode_load.py`): a target under its repository's top says where to start."""
     top = subprocess.run(["git", "-C", str(target), "rev-parse", "--show-toplevel"], capture_output=True, text=True)
     if top.returncode or os.path.normcase(str(pathlib.Path(top.stdout.strip()).resolve())) == os.path.normcase(str(target)):
         return str(target)
     return (f"{target}, not the repository's top {top.stdout.strip()}: a session started at the top loads none of"
-            f" this folder's agents, commands, plugins or AGENTS.md (`cd {target}`, then `opencode`)")
+            f" this folder's agents, commands, plugins or AGENTS.md (`cd {target}`, then `{tool}`)")
 
 
 def apply_setup() -> str:
@@ -528,7 +528,7 @@ if env == "pi" and (said := env_pi.exclude_setup(target)):
 if made_repo:
     print("first commit: " + first_commit())
 print("vault hook: " + vault_hook() + ("; how it works: tools/vault/README.md" if vault else ""))
-print({"claude": "start Claude Code here: ", "pi": "start pi here: "}.get(env, "start OpenCode here: ") + start_note())
+print({"claude": "start Claude Code here: ", "pi": "start pi here: "}.get(env, "start OpenCode here: ") + start_note(env))
 if note := jobs_note():
     print(note)
 prompts = (target / "docs/PROMPTS.md")

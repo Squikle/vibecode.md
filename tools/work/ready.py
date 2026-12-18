@@ -192,20 +192,36 @@ def reports(db: Path, sids: list[str]) -> dict[str, str]:
 def shelled(db: Path, sids: list[str], now_ms: float | None = None) -> set[str]:
     """The children of `sids` idle on a background shell of their own (a reviewer waiting on its suites read as
     ended): a `running` shell row in the OpenCode db's `job` table, which holds live jobs only (a session part's
-    `running` stays after its shell ends), younger than JOB_MIN."""
-    if not sids or not db.is_file():
+    `running` stays after its shell ends), or a pi session's (`version = 'pi'`) running shell tool part, younger
+    than JOB_MIN."""
+    if not sids or not role_data.have_db(db):
         return set()
     since = (time.time() * 1000 if now_ms is None else now_ms) - JOB_MIN * 60_000
+    marks, out = ",".join("?" * len(sids)), set()
     try:
-        con = sqlite3.connect(db.as_uri() + "?mode=ro", uri=True, timeout=2)
-        try:
-            return {sid for (sid,) in con.execute(
-                f"select session_id from job where kind = 'shell' and status = 'running' and time_created >= ? and "
-                f"session_id in ({','.join('?' * len(sids))})", (since, *sids))}
-        finally:
-            con.close()
-    except sqlite3.Error:
+        con = role_data.connect(db, timeout=2)
+    except (sqlite3.Error, SystemExit):
         return set()
+    try:
+        try:
+            out |= {sid for (sid,) in con.execute(
+                f"select session_id from job where kind = 'shell' and status = 'running' and time_created >= ? and "
+                f"session_id in ({marks})", (since, *sids))}
+        except sqlite3.Error:
+            pass
+        try:
+            out |= {sid for (sid,) in con.execute(
+                f"select distinct p.session_id from session_part p join session_v2 s on s.id = p.session_id "
+                f"where s.version = 'pi' and p.type = 'tool' and p.time_created >= ? "
+                f"and json_extract(p.data, '$.name') in ('bash', 'shell') "
+                f"and json_extract(p.data, '$.state.status') = 'running' "
+                f"and (s.time_idle is null or p.time_created >= s.time_idle) "
+                f"and p.session_id in ({marks})", (since, *sids))}
+        except sqlite3.Error:
+            pass
+    finally:
+        con.close()
+    return out
 
 
 def in_main(repo: Path, rev: str) -> bool:

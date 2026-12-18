@@ -148,9 +148,10 @@ export function getCurrentTools(messages) { const tools = new Map()  // pi-ai 1.
     for (const t of m.toolsAdded ?? []) tools.set(t.name, t) }
   return [...tools.values()] }
 export function getCurrentSystemPrompt(messages) { return messages.find((m) => m.role === "system")?.content ?? "" }"""
-STUB_CLAUDE = """import fs from "node:fs"; import readline from "node:readline"
+STUB_CLAUDE = """import { spawn } from "node:child_process"; import fs from "node:fs"; import readline from "node:readline"
 const log = (o) => fs.appendFileSync(process.env.STUB_LOG, JSON.stringify(o) + "\\n")
-log({ argv: process.argv.slice(2) })
+const kid = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { stdio: "ignore", detached: process.platform === "win32", windowsHide: true })
+log({ argv: process.argv.slice(2), grandchild: kid.pid })
 const out = (o) => process.stdout.write(JSON.stringify(o) + "\\n")
 const ev = (event) => out({ type: "stream_event", event, parent_tool_use_id: null })
 const pending = new Map()
@@ -304,24 +305,27 @@ for (const [role, text, aborted, stop, tool] of [["product", "Done.\\n\\n**PLANN
 const app = globalThis.__piSystemAppend?.hop ?? null
 console.log(JSON.stringify({ tools: Object.keys(tools), bad, good, early, sent, sp, back, app }))"""
 COMPACT = """const m = await import(new URL("file:///" + process.argv[1].replace(/\\\\/g, "/")).href)
-const handlers = {}, tools = {}, sent = [], packed = []
+const handlers = {}, tools = {}, sent = [], packed = [], errs = []
+console.error = (...a) => errs.push(a.join(" "))
 m.default({ on: (n, f) => { handlers[n] = f }, registerTool: (t) => { tools[t.name] = t },
   sendUserMessage: (x) => sent.push(x), appendEntry: () => {}, setModel: async () => {}, setThinkingLevel: () => {} })
-let tokens = 0, fail = false
+let tokens = 0, fail = ""
 const ctx = { cwd: process.argv[2], getContextUsage: () => ({ tokens }),
-  compact: (o) => { packed.push(o.customInstructions === m.KEEP); fail ? o.onError?.(new Error("Nothing to compact")) : o.onComplete?.({}) } }
+  compact: (o) => { packed.push(o.customInstructions === m.KEEP); fail ? o.onError?.(new Error(fail)) : o.onComplete?.({}) } }
 const out = []
-// [k tokens, a hop, aborted, the owner's line first, the compaction fails]
+// [k tokens, a hop, aborted, the owner's line first, the compaction error]
 for (const [k, hop, aborted, typed, broke] of [[50, "", false, "/builder build x"], [120, "", false, "go"],
     [120, "", false, ""], [60, "coordinator", false, "go"], [40, "coordinator", false, ""], [120, "", true, "go"],
-    [120, "", false, "go", true], [120, "", false, "", true], [190, "coordinator", false, "go", true]]) {
-  tokens = k * 1000; fail = !!broke
+    [120, "", false, "go", "Nothing to compact (session too small)"], [120, "", false, "", "Nothing to compact"],
+    [190, "coordinator", false, "go", "Nothing to compact (session too small)"],
+    [120, "", false, "go", "API 500"]]) {
+  tokens = k * 1000; fail = broke || ""
   if (typed) await handlers.input?.({ text: typed, source: "interactive" }, ctx)
   if (hop) await tools.hop?.execute("c", { to: hop, words: "merged x" }, null, null, ctx)
   await handlers.agent_settled?.({ aborted }, ctx)
   out.push([packed.splice(0), sent.splice(0)])
 }
-console.log(JSON.stringify({ out, go: m.GO_ON }))"""
+console.log(JSON.stringify({ out, errs, go: m.GO_ON }))"""
 
 
 def typebox_stub(t):
@@ -376,6 +380,16 @@ class Greens(unittest.TestCase):
                         CLAUDE_CONFIG_DIR=str(t / "cfg"), XDG_CONFIG_HOME=str(t / "cfg"))
         got = node_env(SUB, env, t / "ext/claude-sub.ts", t)
         lines = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()]
+        gpid = lines[0]["grandchild"]
+        self.addCleanup(subprocess.run, [NODE, "-e", "try { process.kill(+process.argv[1], 'SIGKILL') } catch {}", str(gpid)],
+                        capture_output=True)
+        alive = lambda p: subprocess.run([NODE, "-e", "try { process.kill(+process.argv[1], 0); console.log(1) } catch { console.log(0) }",
+                                          str(p)], capture_output=True, text=True).stdout.strip() == "1"
+        for _ in range(30):  # POSIX SIGKILL is async; wait briefly for exit
+            if not alive(gpid):
+                break
+            __import__("time").sleep(0.05)
+        self.assertFalse(alive(gpid), f"grandchild PID {gpid} survived session_shutdown")
         argv = lines[0]["argv"]
         self.assertEqual(got["name"], "claude-agent")
         self.assertIn("opus", got["models"])
@@ -472,6 +486,36 @@ class Greens(unittest.TestCase):
         self.assertEqual(got[6], "")
         self.assertIn("product may not subagent `builder`", got[7])
         self.assertEqual(got[8], "")  # no agent file: no rule
+
+    def test_guards_refuse_killing_a_pid_the_role_did_not_start(self):
+        t = self.t
+        steps = [
+            ("product", 0, "shell", {"command": "Stop-Process -Id 47468,36736"}),
+            ("product", 0, "bash", {"command": "Stop-Process -Force 47468"}),
+            ("builder", 0, "bash", {"command": "taskkill /F /PID 47468"}),
+            ("builder", 0, "bash", {"command": "kill -9 47468"}),
+            ("product", 0, "shell", {"command": "Stop-Process -Name node"}),
+            ("product", 0, "bash", {"command": "git status && kill 47468"}),
+            ("builder", 0, "bash", {"command": "kill -0 47468"}),
+            ("builder", 0, "bash", {"command": "kill $pid"}),
+            ("builder", 0, "shell", {"command": "Stop-Process -Id $p.Id"}),
+            ("builder", 0, "bash", {"command": "git log --grep 'Stop-Process -Id 47468'"}),
+        ]
+        got = node_env(GUARDS, clean_env(), EXT / "guards.ts", t, json.dumps(steps))
+        for i in range(6):
+            self.assertIn("kill", got[i].lower(), (i, steps[i], got[i]))
+        self.assertIn("47468", got[0])
+        self.assertIn("36736", got[0])
+        self.assertEqual(got[6:10], ["", "", "", ""])
+        # a PID this role explicitly started passes; a second unowned PID in the same call is still refused
+        own_script = "globalThis.__piOwnPids = new Set([47468]);\n" + GUARDS
+        own = node_env(own_script, clean_env(), EXT / "guards.ts", t, json.dumps([
+            ("builder", 0, "shell", {"command": "Stop-Process -Id 47468"}),
+            ("builder", 0, "shell", {"command": "Stop-Process -Id 47468,36736"}),
+        ]))
+        self.assertEqual(own[0], "")
+        self.assertIn("36736", own[1])
+        self.assertNotIn("47468", own[1])
 
     @unittest.skipUnless(GUARD.is_file(), "no relpath-guard (a solo project)")
     def test_claude_code_s_shells_meet_the_real_shell_guard(self):
@@ -677,9 +721,11 @@ console.log(JSON.stringify({ bare: m.doneMiss(w, "builder", "DONE b1"), gate: m.
                                       [[], []],  # an Esc: nothing
                                       [[True], []],  # a failed compaction: no go-on line, so no loop
                                       [[], []],
-                                      [[True], ["/coordinator merged x"]]])  # a failed one still sends the hop
+                                      [[True], ["/coordinator merged x"]],  # a failed one still sends the hop
+                                      [[True], []]])  # a real compaction error still logs
+        self.assertEqual(got["errs"], ["[role-model] compaction failed: API 500"])
         child = node_env(COMPACT, clean_env(PI_ROLE="builder"), t / "role-model.ts", t)  # a subagent hands over instead
-        self.assertEqual(child["out"], [[[], []]] * 9)
+        self.assertEqual(child["out"], [[[], []]] * 10)
 
 
 if __name__ == "__main__":

@@ -38,6 +38,8 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path[:0] = [str(HERE), str(HERE.parent / "jobs")]  # `-I` leaves them off
 import flow  # noqa: E402
+import pi_sessions  # noqa: E402
+import role_data  # noqa: E402
 
 # Optional: a one-time job of the system's scheduler instead of the detached child (empty: the child). An argv;
 # `{sec}`, `{min}`, `{at}` (ISO local time), `{hhmm}` (its HH:MM) and `{task}` are filled in; an item that is just
@@ -121,10 +123,10 @@ def busy_sessions(db: Path, now_ms: float) -> list[tuple[str, str, str, str]] | 
     """(id, role, title, what it runs) of each session the restart cuts: busy after its last idle (coord-beat's
     `children` rule), touched within BUSY_H. Left out: a child whose parent runs a subagent call (the parent's rerun
     repeats it) and the asker's own `restart-oc` call. None when the database can't say."""
-    if not db.is_file():
+    if not role_data.have_db(db):
         return None
     try:
-        con = sqlite3.connect(db.as_uri() + "?mode=ro", uri=True, timeout=2)
+        con = role_data.connect(db, timeout=2)
         try:
             rows = con.execute("select id, parent_id, agent, title from session_v2 where time_busy is not null and "
                                "(time_idle is null or time_busy > time_idle) and time_archived is null and "
@@ -133,7 +135,7 @@ def busy_sessions(db: Path, now_ms: float) -> list[tuple[str, str, str, str]] | 
                                       "time_updated desc limit 1", (sid,)).fetchone() for sid, *_ in rows}
         finally:
             con.close()
-    except sqlite3.Error:
+    except (sqlite3.Error, SystemExit):
         return None
     runs = {sid: running(got[0] if got else None) for sid, got in tools.items()}
     return [(sid, agent or "?", title or "", runs[sid][1]) for sid, parent, agent, title in rows
@@ -320,11 +322,25 @@ def pids(xs: list[int] | None) -> str:
     return "not listed" if xs is None else ",".join(map(str, xs)) or "none"
 
 
+def is_pi_seat(work: Path) -> bool:
+    """True when this project's active seat is pi (`.work/seat.json` says `pi`, or a live pi inbox seat)."""
+    try:
+        if json.loads((work / "seat.json").read_text(encoding="utf-8")).get("seat") == "pi":
+            return True
+    except (OSError, ValueError, AttributeError):
+        pass
+    return bool(pi_sessions.seat(work))
+
+
 def main(argv: list[str], real=None, work: Path | None = None) -> int:
     real = real or Real()
+    work = work or flow.main_work(ROOT)
     args, dry = [a for a in argv if a != "--dry"], "--dry" in argv
     if args[:1] == ["--run"] and (len(args) == 1 or len(args) == 3 and args[1] == "--after" and args[2].isdigit()):
-        return run(real, work or flow.main_work(ROOT), int(args[2]) if len(args) == 3 else 0)
+        if is_pi_seat(work):
+            print("restart-oc: pi: not tracked (pi has no background server to restart)", file=sys.stderr)
+            return 1
+        return run(real, work, int(args[2]) if len(args) == 3 else 0)
     minutes = IN_MIN
     if args[:1] == ["--in"] and len(args) == 2 and args[1].isdigit():
         minutes = int(args[1])
@@ -333,7 +349,10 @@ def main(argv: list[str], real=None, work: Path | None = None) -> int:
     if not 1 <= minutes <= MAX_MIN:
         print(__doc__.split("\n\n")[1], file=sys.stderr)
         return 2
-    return schedule(minutes, dry, real, work or flow.main_work(ROOT))
+    if is_pi_seat(work):
+        print("restart-oc: pi: not tracked (pi has no background server to restart)", file=sys.stderr)
+        return 1
+    return schedule(minutes, dry, real, work)
 
 
 if __name__ == "__main__":

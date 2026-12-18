@@ -34,7 +34,7 @@ GROUPS = {
 HIT = re.compile("|".join(f"(?:{g})" for g in GROUPS.values()))
 
 ALLOWED = {
-    "CHANGELOG.md": 36,  # +3: pi lanes' brief past `pi.cmd`, not detached; +1: round 8's moved `USERPROFILE`; +1: round 7's main hook names `git.exe`; +2: the gate tests' ssh guard names `cmd /c` and Git for Windows; +1: the delete guard skips pwsh's `-ErrorAction` value and `Env:` drive; +2: relpath-guard, a Windows-only trap; +1: /digest's time `--windows`; +3: kit-coord-fix's delete rule names the commands; +2: r3's wrapped deletes (cmd, pwsh); +2: git-guard reads `git.exe`, pwsh's escapes and `-EncodedCommand`; +2: round 2's renamed git (`Set-Alias`, `%g%`) and moved HOME, USERPROFILE; +1: Claude Code lanes per OS
+    "CHANGELOG.md": 38,  # +2: pi Windows shim and taskkill tree-kill entries; +3: pi lanes' brief past `pi.cmd`, not detached; +1: round 8's moved `USERPROFILE`; +1: round 7's main hook names `git.exe`; +2: the gate tests' ssh guard names `cmd /c` and Git for Windows; +1: the delete guard skips pwsh's `-ErrorAction` value and `Env:` drive; +2: relpath-guard, a Windows-only trap; +1: /digest's time `--windows`; +3: kit-coord-fix's delete rule names the commands; +2: r3's wrapped deletes (cmd, pwsh); +2: git-guard reads `git.exe`, pwsh's escapes and `-EncodedCommand`; +2: round 2's renamed git (`Set-Alias`, `%g%`) and moved HOME, USERPROFILE; +1: Claude Code lanes per OS
     # +1: restart-oc's child per OS; +1: the pacer's quota windows (kit-providers)
     "docs/archive/optimizations-log.md": 9,
     ".gitattributes": 2,  # the kit's own deploy added `*.cmd` and `*.bat` eol=crlf (its `.gitignore` lines: no hit)
@@ -51,7 +51,7 @@ ALLOWED = {
     "S/scripts/tests/test_vibecode_cli.py": 4,  # the shim name install() writes on this OS; +1: the fake answers either process lister
     "S/scripts/kit_install.py": 5,  # +4: real_home() reads the profile from the OS (Windows' shell32, else pwd), lesson 677
     "S/scripts/tests/test_upgrade.py": 1,  # a fake home for owner_profile.py sync: USERPROFILE beside HOME
-    "S/scripts/tests/test_deploy.py": 2,  # real_home() ignores HOME and USERPROFILE: a test sets both
+    "S/scripts/tests/test_deploy.py": 3,  # real_home() ignores HOME and USERPROFILE: a test sets both; +1: pi upgrade temp home USERPROFILE
     "S/scripts/tests/test_opencode_min.py": 3,  # a fake opencode on PATH per OS (an opencode.cmd on Windows); temp home
     "S/scripts/trial.py": 3,  # a turn's tree kill (taskkill, its own session)
     "S/scripts/trial_login.py": 3,  # the trial's temp home sets USERPROFILE; npm's opencode.cmd
@@ -168,7 +168,7 @@ ALLOWED = {
     "T/team/tools/work/coord-audit.py": 3,
     "T/team/dot-opencode/plugins/core-keep.js": 1,
     "T/pi/dot-pi/extensions/core-keep.ts": 1,  # as core-keep.js: `python` on win32, `python3` elsewhere
-    "T/pi/dot-pi/extensions/claude-sub.ts": 1,  # an append over Windows' command-line limit goes into the reminder
+    "T/pi/dot-pi/extensions/claude-sub.ts": 3,  # an append over Windows' command-line limit goes into the reminder; +2: stop() kills tree with taskkill on win32, detached process group elsewhere
     "T/pi/dot-pi/extensions/subagent.ts": 2,  # that limit, and npm's `pi.cmd` shim, which only a shell starts
     "T/team/dot-opencode/agents/coordinator.md": 121,
     "T/team/dot-opencode/agents/builder.md": 8,  # npx-guard's `npx.cmd` denies, as in integrator.md
@@ -197,6 +197,8 @@ ALLOWED = {
     "T/pi/docs/workflow/pi.md": 1,  # the owner's pi try's refused Windows delete (`Set-Location C:\; Remove-Item`),
     # quoted as the case Claude Code's own check refuses
     "T/pi/dot-pi/extensions/jobs.ts": 2,  # the job's python: `python` on Windows (no python3 there), `python3` elsewhere
+    "T/always/tools/work/tests/test_pi_extensions.py": 9,  # H1 detached grandchild on win32; H6 Windows Stop-Process and taskkill refusal cases
+    "T/pi/dot-pi/extensions/guards.ts": 4,  # H6 killRefusal matches Windows shell wrappers, taskkill, and kill.exe beside POSIX kill
 }
 
 

@@ -152,7 +152,11 @@ export default function (pi: any) {
         packed = true
         const go = (say: string) => { if (say) pi.sendUserMessage(say, { expandPromptTemplates: true }) }
         ctx.compact({ customInstructions: KEEP, onComplete: () => go(line),
-          onError: (err: any) => { console.error(`[role-model] compaction failed: ${err?.message ?? err}`); go(hop) } })
+          onError: (err: any) => {
+            const msg = String(err?.message ?? err ?? "")
+            if (!/nothing to compact/i.test(msg)) console.error(`[role-model] compaction failed: ${msg}`)
+            go(hop)
+          } })
         return
       }
       if (!pending) return

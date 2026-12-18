@@ -509,6 +509,32 @@ class Ready(unittest.TestCase):
                     got = self.problems(merged=lambda rev: ready.in_main(self.work.parent, rev))
                     self.assertEqual(keys(got), [] if quiet else [f"{kind}-feat-a"], got)
 
+    def test_shelled_reads_pi_running_shell_tool_parts_without_an_opencode_db(self):
+        agent, xdg = self.work.parent / "pi-agent", self.work.parent / "xdg"
+        folder = agent / "sessions" / "--p--"
+        folder.mkdir(parents=True)
+        ms = lambda m: int((NOW - m * 60) * 1000)
+        for sid, events in (
+            ("pi_rev1", [{"type": "session", "id": "pi_rev1", "timestamp": ms(40), "cwd": "/p"},
+                         {"type": "message", "id": "a1", "timestamp": ms(30), "message": {"role": "assistant",
+                          "stopReason": "toolUse", "timestamp": ms(30), "content": [
+                              {"type": "toolCall", "id": "t1", "name": "bash", "arguments": {"command": "pytest"}}]}}]),
+            ("pi_done", [{"type": "session", "id": "pi_done", "timestamp": ms(40), "cwd": "/p"},
+                         {"type": "message", "id": "a1", "timestamp": ms(30), "message": {"role": "assistant",
+                          "stopReason": "toolUse", "timestamp": ms(30), "content": [
+                              {"type": "toolCall", "id": "t1", "name": "bash", "arguments": {"command": "pytest"}}]}},
+                         {"type": "message", "id": "r1", "timestamp": ms(25), "message": {"role": "toolResult",
+                          "toolCallId": "t1", "content": [{"type": "text", "text": "ok"}]}}]),
+            ("pi_old", [{"type": "session", "id": "pi_old", "timestamp": ms(320), "cwd": "/p"},
+                        {"type": "message", "id": "a1", "timestamp": ms(300), "message": {"role": "assistant",
+                         "stopReason": "toolUse", "timestamp": ms(300), "content": [
+                             {"type": "toolCall", "id": "t1", "name": "bash", "arguments": {"command": "pytest"}}]}}]),
+        ):
+            (folder / f"2026_{sid}.jsonl").write_text("\n".join(json.dumps(e) for e in events) + "\n", encoding="utf-8")
+        with mock.patch.dict(os.environ, {"PI_CODING_AGENT_DIR": str(agent), "XDG_DATA_HOME": str(xdg)}):
+            got = ready.shelled(ready.role_data.default_db(), ["pi_rev1", "pi_done", "pi_old"], NOW * 1000)
+        self.assertEqual(got, {"pi_rev1"})
+
 
 if __name__ == "__main__":
     unittest.main()

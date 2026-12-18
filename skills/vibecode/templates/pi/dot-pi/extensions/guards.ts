@@ -54,27 +54,31 @@ export function permissions(cwd: string, who: string): [string, string, string][
 const wild = (pat: string) => new RegExp("^" + pat.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, "[\\s\\S]*")
   .replace(/\?/g, "[\\s\\S]") + "$")
 
+function shellParts(cmd: string): string[] {
+  const parts: string[] = []
+  let cur = "", quote = ""
+  for (let i = 0; i < cmd.length; i++) {  // split outside quotes only: `grep 'a|b'` is one command
+    const c = cmd[i]
+    if (quote) { if (c === quote) quote = ""; cur += c; continue }
+    if (c === "'" || c === '"') { quote = c; cur += c; continue }
+    if (c === ";" || c === "|" || c === "\n" || c === "&" && cmd[i + 1] === "&") {
+      parts.push(cur); cur = ""
+      if (c !== "\n" && cmd[i + 1] === c) i++
+      continue
+    }
+    cur += c
+  }
+  parts.push(cur)
+  return parts.map((s) => s.trim()).filter(Boolean)
+}
+
 // The call's action and the resources its rules match: a path relative to the session's folder (`/` separators), a
 // shell command whole and by its parts, a subagent's type.
 export function asked(tool: string, input: any, cwd: string): [string, string[]] {
   const action = ACTION[tool] ?? tool
   if (action === "shell") {
     const cmd = String(input?.command ?? "").trim()
-    const parts: string[] = []
-    let cur = "", quote = ""
-    for (let i = 0; i < cmd.length; i++) {  // split outside quotes only: `grep 'a|b'` is one command
-      const c = cmd[i]
-      if (quote) { if (c === quote) quote = ""; cur += c; continue }
-      if (c === "'" || c === '"') { quote = c; cur += c; continue }
-      if (c === ";" || c === "|" || c === "&" && cmd[i + 1] === "&") {
-        parts.push(cur); cur = ""
-        if (cmd[i + 1] === c) i++
-        continue
-      }
-      cur += c
-    }
-    parts.push(cur)
-    return [action, [cmd, ...parts.map((s) => s.trim()).filter((s) => s && s !== cmd)]]
+    return [action, [cmd, ...shellParts(cmd).filter((s) => s !== cmd)]]
   }
   if (tool === "subagent") return [action, [String(input?.subagent_type ?? "")]]
   const p = input?.file_path ?? input?.filePath ?? input?.path
@@ -95,6 +99,66 @@ export function permitted(cwd: string, who: string, tool: string, input: any) {
       `.opencode/agents/${who}.md: {action: "${hit.split(" ")[0]}", resource: "${hit.slice(hit.indexOf(" ") + 1)}", effect: ${effect}})`
   }
   return ""
+}
+
+// Refuse killing a PID (or process name) this role did not start (`own`: PIDs this session started, default empty;
+// `kill -0` liveness probes and shell-variable PIDs like `kill $pid` or `Stop-Process -Id $p.Id` pass).
+const SHELL_WRAP = new Set(["sh", "bash", "pwsh", "pwsh.exe", "powershell", "powershell.exe", "cmd", "cmd.exe"])
+const unq = (s: string) => s.replace(/^["']|["']$/g, "")
+const words = (s: string) => (s.match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g) ?? []).map(unq)
+
+export function killRefusal(tool: string, input: any, own?: ReadonlySet<number>, depth = 0): string {
+  if ((ACTION[tool] ?? tool) !== "shell" || depth > 2) return ""
+  const kept: ReadonlySet<number> = own ?? (g.__piOwnPids instanceof Set ? g.__piOwnPids : new Set())
+  const pids: number[] = []
+  for (const seg of shellParts(String(input?.command ?? ""))) {
+    const clean = seg.replace(/^[(\s]+/, "").replace(/^(?:[A-Za-z_]\w*=\S*\s+)+/, "")
+    const toks = words(clean)
+    if (!toks.length) continue
+    const verb = toks[0].replace(/^.*[\\/]/, "").toLowerCase(), rest = toks.slice(1)
+    if (SHELL_WRAP.has(verb)) {
+      const k = rest.findIndex((t) => /^(?:-c|-command|\/c)$/i.test(t))
+      if (k >= 0 && rest[k + 1]) {
+        const inner = killRefusal(tool, { command: rest.slice(k + 1).join(" ") }, kept, depth + 1)
+        if (inner) return inner
+      }
+      continue
+    }
+    if (verb === "pkill" || verb === "killall")
+      return `kill-guard: ${role() || "role"} may not kill processes by name (\`${seg.slice(0, 120)}\`); kill only processes you started`
+    if (verb === "stop-process" || verb === "spps") {
+      if (rest.some((t) => /^-(?:name|processname|inputobject)(?::|$)/i.test(t)))
+        return `kill-guard: ${role() || "role"} may not kill processes by name (\`${seg.slice(0, 120)}\`); kill only processes you started`
+      for (const t of rest) {
+        if (t.includes("$")) continue
+        const body = /^-id:/i.test(t) ? t.slice(4) : t.startsWith("-") ? "" : t
+        for (const m of body.match(/\b\d+\b/g) ?? []) if (+m > 0) pids.push(+m)
+      }
+    } else if (verb === "taskkill" || verb === "taskkill.exe") {
+      if (rest.some((t) => /^[/-]im(?::|$)/i.test(t)))
+        return `kill-guard: ${role() || "role"} may not kill processes by name (\`${seg.slice(0, 120)}\`); kill only processes you started`
+      for (let i = 0; i < rest.length; i++) {
+        const m = /^[/-]pid(?::(\d+))?$/i.exec(rest[i])
+        const v = m ? (m[1] ?? rest[++i] ?? "") : ""
+        if (/^\d+$/.test(v) && +v > 0) pids.push(+v)
+      }
+    } else if (verb === "kill" || verb === "kill.exe") {
+      if (rest.some((t) => t === "-l" || t === "--list")) continue
+      let sig = "", end = false
+      const found: number[] = []
+      for (let i = 0; i < rest.length; i++) {
+        const t = rest[i]
+        if (!end && t === "--") { end = true; continue }
+        if (!end && (t === "-s" || t === "-n" || t === "--signal")) { sig = rest[++i] ?? ""; continue }
+        if (!end && t.startsWith("--signal=")) { sig = t.slice(9); continue }
+        if (!end && /^-[A-Za-z0-9]+$/.test(t)) { sig = t.slice(1); continue }
+        if (!t.includes("$") && /^-?\d+$/.test(t) && Math.abs(+t) > 0) found.push(Math.abs(+t))
+      }
+      if (sig !== "0") pids.push(...found)
+    }
+  }
+  const bad = [...new Set(pids)].filter((p) => !kept.has(p))
+  return bad.length ? `kill-guard: ${role() || "role"} may not kill PID ${bad.join(", ")} (this role did not start it; kill only processes you started)` : ""
 }
 
 // Past the role's retire: a child hands over; the owner's one chat ($PI_ROLE unset) ends the turn and compacts
@@ -140,6 +204,8 @@ export default function (pi: any) {
     if (ctx) return ctx
     const no = permitted(cwd, role(), tool, input)
     if (no) return no
+    const killed = killRefusal(tool, input)
+    if (killed) return killed
     const ev = opencodeEvent(tool, input, sid)
     for (const h of await load(cwd)) {
       try { await h.f(ev) } catch (e: any) { return String(e?.message ?? e) }

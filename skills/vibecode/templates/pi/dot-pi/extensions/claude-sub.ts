@@ -25,7 +25,7 @@
 // pre-compaction session (the kit-pi-all-green live run: pi compacted, /reload resumed the 183k Claude session, the
 // context stayed past the builder's retire and the chat compacted in a loop).
 // `PI_CLAUDE_BIN` (a path, or a JSON argv) replaces `claude` (the tests' stub).
-import { spawn } from "node:child_process"
+import { spawn, spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { existsSync, readdirSync, readFileSync } from "node:fs"
 import { homedir } from "node:os"
@@ -216,7 +216,12 @@ async function control(seat: any, o: any) {
 function stop(seat: any) {
   seat.dead = true
   for (const answer of seat.calls.values()) answer({ content: [{ type: "text", text: "pi: the session restarted" }], isError: true })
-  try { seat.child.kill() } catch {}
+  const pid = seat.child?.pid
+  try {
+    if (pid && process.platform === "win32") spawnSync("taskkill", ["/T", "/F", "/PID", String(pid)], { windowsHide: true, stdio: "ignore", timeout: 5000 })
+    else if (pid) process.kill(-pid, "SIGKILL")
+    else seat.child.kill()
+  } catch { try { seat.child.kill() } catch {} }
 }
 
 export function argv(o: { model: string, effort: string, uuid: string, resume: boolean, append: string, mcp: boolean }) {
@@ -233,7 +238,7 @@ function open(sid: string, n: number, key: string, o: any) {
   const uuid = uuidOf(n ? `${sid}#${n}` : sid)
   const resume = hasTranscript(uuid)
   const [cmd, ...pre] = bin()
-  const child = spawn(cmd, [...pre, ...argv({ ...o, uuid, resume })], { cwd: o.cwd, stdio: ["pipe", "pipe", "pipe"], windowsHide: true })
+  const child = spawn(cmd, [...pre, ...argv({ ...o, uuid, resume })], { cwd: o.cwd, stdio: ["pipe", "pipe", "pipe"], windowsHide: true, detached: process.platform !== "win32" })
   const seat: any = { sid, n, key, child, uuid, resume, cwd: o.cwd, tools: o.tools, buf: "", err: "", queue: [],
     sink: null, drain: false, calls: new Map(), seen: 0, lastTs: 0, dead: false, turns: 0 }
   child.stdout.setEncoding("utf8")

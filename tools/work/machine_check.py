@@ -94,10 +94,26 @@ def managed(path, tool_files: set) -> str | None:
     return None if os.access(target, os.W_OK) else "it is not writable"
 
 
+def project_env(root: pathlib.Path) -> str:
+    """The project's env (`opencode`, `claude`, `pi`): `.work/seat.json`'s `seat`, else `tools/work/kit.json`'s
+    `answers.ENV`, else `pi` when `.pi/extensions/nested-rules.ts` is there, else `opencode`."""
+    for rel, keys in ((".work/seat.json", ("seat",)), ("tools/work/kit.json", ("answers", "ENV"))):
+        try:
+            v = json.loads((root / rel).read_text(encoding="utf-8"))
+            for k in keys:
+                v = v[k]
+            if v in ("opencode", "claude", "pi"):
+                return v
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+    return "pi" if (root / owner_profile.PI_MARK).is_file() else "opencode"
+
+
 def rules_lines(root: pathlib.Path) -> tuple[list[str], list[str]]:
     """(one line per steering rules file, the files `scope` may write: the owner's own, not scoped yet)."""
-    out, offer, tool_files = [], [], injected(root)
-    for p in owner_profile.machine_rules(root):
+    is_pi = project_env(root) == "pi"
+    out, offer, tool_files = [], [], set() if is_pi else injected(root)
+    for p in owner_profile.pi_rules() if is_pi else owner_profile.machine_rules(root):
         text = owner_profile.read(p)
         found = kinds(text)
         if not found:
@@ -251,7 +267,7 @@ def compaction_lines(root: pathlib.Path) -> list[str]:
 
 def check(root: pathlib.Path = ROOT) -> list[str]:
     rules, offer = rules_lines(root)
-    found = rules + agents_lines(root) + compaction_lines(root) + oc_cli.lines()
+    found = rules if project_env(root) == "pi" else rules + agents_lines(root) + compaction_lines(root) + oc_cli.lines()
     if offer:  # one question for every file, never run unasked
         found.append(f"WARN machine: ask the owner first, and run it only on their yes: `{SCOPE} {' '.join(offer)}`"
                      " copies each file beside it, then appends the role-session block: a role session follows this"
@@ -261,7 +277,9 @@ def check(root: pathlib.Path = ROOT) -> list[str]:
 
 
 def scope(root: pathlib.Path, names: list[str], yes: bool) -> tuple[int, list[str]]:
-    rules, tool_files, out, refused = {real(p): p for p in owner_profile.machine_rules(root)}, injected(root), [], 0
+    is_pi = project_env(root) == "pi"
+    sources = owner_profile.pi_rules() if is_pi else owner_profile.machine_rules(root)
+    rules, tool_files, out, refused = {real(p): p for p in sources}, set() if is_pi else injected(root), [], 0
     for name in names:
         target = real(name)
         why = "not a machine-wide rules file a session here loads" if target not in rules else managed(target,
