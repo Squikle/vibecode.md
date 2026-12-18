@@ -2,10 +2,10 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import {
   parseMarkers, applyMarkers, isOpen, checkItem, uncheckItem, openList, historyList,
-  pruneItems, pruneChecks, pushToast, freshItems, parseStore, footerText, sidebarLines,
-  rowsOpen, rowsHistory, rowsToasts, promptRoute, relTime, HISTORY_MS,
-  walkPrompt, walkRow, WALK, WALK_MAX, isLeftClick, SLASH,
-  MARKS, textWidth, cutTo, wrapTo, dialogWidth, titleWidth, SIDEBAR_W,
+  pruneItems, pruneChecks, freshItems, parseStore, footerText, sidebarLines,
+  rowsOpen, rowsHistory, rowsPins, ARCHIVE, promptRoute, relTime, HISTORY_MS,
+  walkPrompt, WALK_MAX, isLeftClick, SLASH,
+  MARKS, KINDS, URGENCY, pinsView, pinsLines, textWidth, cutTo, wrapTo, dialogWidth, titleWidth, SIDEBAR_W,
   clipTo, scrollTitle, maxScroll, SCROLL_STEP, PIN_MIN, WALK_HEAD, walkTags, parseDone, applyWalkDone, pruneDones, doneKey,
   shownList, fyiList, needsYou,
 } from "../../plugins/news/news-core.js"
@@ -173,17 +173,6 @@ test("pruneItems: a reopened item (text changed after the check) is never pruned
   assert.ok(pruneItems(items, checks, T0 + HISTORY_MS * 2).a)
 })
 
-// ---------------------------------------------------------------- toast log
-test("toast log: newest first, capped, 14 days", () => {
-  let log = []
-  for (let i = 0; i < 310; i++) log = pushToast(log, { message: `m${i}`, variant: "info", source: "self" }, T0 + i)
-  assert.equal(log.length, 300)
-  assert.equal(log[0].message, "m309")
-  log = pushToast(log, { message: "late", variant: "info", source: "bus" }, T0 + HISTORY_MS + 400)
-  assert.deepEqual(log.map((t) => t.message), ["late"])
-  assert.deepEqual(pushToast(log, { message: "" }, T0), log) // empty message is not logged
-})
-
 test("freshItems: first load is a silent baseline; then new/changed open items toast once", () => {
   let items = applyMarkers({}, parseMarkers("📌 [a] news: a"), meta(), T0).items
   let r = freshItems(undefined, items, {})
@@ -204,8 +193,8 @@ test("parseStore: bad / missing JSON -> empty defaults, ok flag false", () => {
   assert.deepEqual(parseStore(null, "items"), { ok: false, value: {} })
   assert.deepEqual(parseStore("{nope", "items"), { ok: false, value: {} })
   assert.deepEqual(parseStore('{"v":1,"items":{"a":{"tag":"a"}}}', "items"), { ok: true, value: { a: { tag: "a" } } })
-  assert.deepEqual(parseStore('{"v":1,"toasts":[{"message":"x"}]}', "toasts"), { ok: true, value: [{ message: "x" }] })
-  assert.deepEqual(parseStore('{"v":1,"toasts":"bad"}', "toasts"), { ok: false, value: [] })
+  assert.deepEqual(parseStore('{"v":1,"dones":[{"tag":"x"}]}', "dones"), { ok: true, value: [{ tag: "x" }] })
+  assert.deepEqual(parseStore('{"v":1,"dones":"bad"}', "dones"), { ok: false, value: [] })
 })
 
 // ---------------------------------------------------------------- views
@@ -214,7 +203,7 @@ test("footer + sidebar text", () => {
   assert.equal(footerText({}, {}), "")
   assert.equal(footerText(items, {}), "📌 1 waits on you") // the bug is FYI: not counted
   const lines = sidebarLines(items, {}, 5)
-  assert.deepEqual(lines, ["📌 Todo: 1 waits on you", "⏳ [w]", "  approve", "FYI: 1 bug (/todo)"])
+  assert.deepEqual(lines, ["📌 Todo: 1 waits on you", "🟠 [w]", "  approve", "FYI: 1 bug (/todo)"])
   const many = applyMarkers({}, parseMarkers([1, 2, 3, 4, 5, 6, 7].map((n) => `📌 [n${n}] waits on you: x`).join("\n")), meta(), T0).items
   assert.equal(sidebarLines(many, {}, 5).at(-1), "… +2 more (/todo)")
   // only FYI left: no count anywhere, the footer stays clickable
@@ -230,7 +219,7 @@ test("side panel: mark + tag on one line, text on at most 2 indented lines cut w
   const items = applyMarkers({}, parseMarkers(`📌 [block-corners] waits on you: ${LONG}\n📌 [short] news: ok`), meta(), T0).items
   for (const w of [SIDEBAR_W, 24, 60]) {
     const lines = sidebarLines(items, {}, 5, w)
-    const i = lines.indexOf("⏳ [block-corners]")
+    const i = lines.indexOf("🟠 [block-corners]")
     assert.ok(i > 0, `head line at width ${w}`)
     const end = lines.findIndex((l, n) => n > i && !l.startsWith("  "))
     const body = lines.slice(i + 1, end < 0 ? undefined : end)
@@ -243,9 +232,34 @@ test("side panel: mark + tag on one line, text on at most 2 indented lines cut w
 })
 
 // ---------------------------------------------------------------- width (what the dialog + slots measure)
-test("marks: ⏳ waits on you, 🐞 bug, 📰 news; each is 2 columns wide (Emoji_Presentation, East Asian Wide)", () => {
-  assert.deepEqual(MARKS, { "waits on you": "⏳", bug: "🐞", news: "📰" })
-  for (const m of Object.values(MARKS)) assert.equal(textWidth(m), 2)
+// one row per urgency: [kind, colour, mark, toast variant]; KINDS order = the view's order (red first)
+const URG = [["blocks", "red", "🔴", "error"], ["waits on you", "orange", "🟠", "warning"], ["bug", "yellow", "🟡", "warning"], ["news", "green", "🟢", "info"]]
+for (const [n, [kind, colour, mark, variant]] of URG.entries()) {
+  test(`pins view: ${kind} = ${colour} ${mark}, rank ${n}; newest first inside it; closed -> Archive`, () => {
+    assert.equal(KINDS[n], kind)
+    assert.deepEqual(URGENCY[kind], { colour, mark, variant })
+    assert.equal(MARKS[kind], mark)
+    assert.equal(textWidth(mark), 2) // Emoji_Presentation, East Asian Wide
+    // one older + one newer pin of every kind; this kind's pair sits at 2n, 2n+1 (newer first), after every redder kind
+    const text = URG.map(([k], i) => `📌 [old-${i}] ${k}: o\n`).join("")
+    let items = applyMarkers({}, parseMarkers(text), meta(), T0).items
+    items = applyMarkers(items, parseMarkers(URG.map(([k], i) => `📌 [new-${i}] ${k}: n`).join("\n")), meta(), T0 + 9).items
+    const v = pinsView(items, {}, T0 + 60e3)
+    assert.deepEqual(v.open.slice(2 * n, 2 * n + 2).map((p) => [p.tag, p.colour, p.mark]), [[`new-${n}`, colour, mark], [`old-${n}`, colour, mark]])
+    assert.deepEqual(v.archive, [])
+    assert.equal(needsYou(items[`new-${n}`]), n < 2) // blocks + waits need the user; bug + news are FYI
+    // closed: out of the open list, into the Archive (newest close first), the whole view in plain lines
+    const checks = checkItem(checkItem({}, items[`old-${n}`], T0 + 100), items[`new-${n}`], T0 + 200, "claude")
+    const c = pinsView(items, checks, T0 + 300)
+    assert.ok(!c.open.some((p) => p.kind === kind))
+    assert.deepEqual(c.archive.map((p) => [p.tag, p.by, p.closed]), [[`new-${n}`, "claude", T0 + 200], [`old-${n}`, undefined, T0 + 100]])
+    assert.deepEqual(pinsLines(c, T0 + 300).slice(-1), ["▸ Archive (2)"]) // collapsed
+    assert.deepEqual(pinsLines(c, T0 + 300, { archive: true }).slice(-2), [`  ✓ ${mark} [new-${n}] n · 0s`, `  ✓ ${mark} [old-${n}] o · 0s`])
+    assert.equal(pinsLines(c, T0 + 300)[0], `${URG[n === 0 ? 1 : 0][2]} [new-${n === 0 ? 1 : 0}] n · 0s`)
+  })
+}
+
+test("marks are 2 columns wide; text width basics", () => {
   assert.equal(textWidth("abc"), 3)
   assert.equal(textWidth("é"), 1) // combining accent
   assert.equal(textWidth("日本"), 4)
@@ -325,17 +339,13 @@ test("walkPrompt: falls back to the stored title, then the session id; cut at ~3
   assert.match(p, /^## Open 📌 items \(45\)$/m)
 })
 
-test("walkPrompt: nothing waits on you -> null (nothing to send), even with bugs + news open; walkRow + isLeftClick", () => {
+test("walkPrompt: nothing waits on you -> null (nothing to send), even with bugs + news open; isLeftClick", () => {
   const items = walkItems()
   const all = Object.values(items).reduce((c, i) => checkItem(c, i, T0), {})
   assert.equal(walkPrompt(items, all, "ses_a"), null)
   assert.equal(walkPrompt({}, {}, "ses_a"), null)
   const waitsDone = checkItem(checkItem({}, items.w, T0), items.o, T0)
   assert.equal(walkPrompt(items, waitsDone, "ses_a"), null) // b, old, done still unchecked: FYI only
-  const r = walkRow(3)
-  assert.equal(r.value, WALK)
-  assert.match(r.title, /walk me through all 3/)
-  assert.ok(!/^[a-z0-9]/.test(WALK)) // can never equal a tag
   assert.equal(isLeftClick({ button: 0 }), true)
   assert.equal(isLeftClick(undefined), true) // no event info: treat as a click
   assert.equal(isLeftClick({ button: 2 }), false)
@@ -346,20 +356,22 @@ test("rows: mark, tag, text on one line; footer = age; detail = full text + sess
   const items = applyMarkers({}, parseMarkers("📌 [w] waits on you: approve"), meta(), T0).items
   const [row] = rowsOpen(items, {}, T0 + 5 * 60e3, () => "Coordinator", 80)
   assert.equal(row.value, "w")
-  assert.equal(row.title, "⏳ [w] approve")
+  assert.equal(row.title, "🟠 [w] approve")
   assert.equal(row.truncateTitle, false) // we cut by display width ourselves; the built-in counts UTF-16 units
   assert.equal(row.category, "waits on you")
   assert.equal(row.footer, "5m")
   assert.equal(row.detail, "approve\nCoordinator · 5m ago")
   const checks = checkItem({}, items.w, T0 + 60e3)
   const [h] = rowsHistory(items, checks, T0 + 3 * 3600e3, () => undefined, 80)
-  assert.equal(h.title, "⏳ [w] approve")
+  assert.equal(h.title, "🟠 [w] approve")
   assert.equal(h.footer, "✓ 2h")
   assert.equal(h.detail, "approve\ncoord · checked 2h ago") // falls back to the stored title
-  const [t] = rowsToasts([{ at: T0, title: "news", message: "hello", variant: "info", source: "self" }], T0 + 30e3, 80)
-  assert.match(t.title, /hello/)
-  assert.match(t.footer, /30s/)
-  assert.match(t.detail, /^news: hello\n/)
+  // the pop-up list: open pins, then one collapsed Archive row; expanded lists the closed pins under it
+  const rp = rowsPins(items, checks, T0 + 3 * 3600e3, () => undefined, 80)
+  assert.deepEqual(rp.map((r) => [r.value, r.title, r.category]), [[null, "nothing open: all caught up", undefined], [ARCHIVE, "▸ Archive (1)", "archive"]])
+  assert.deepEqual(rowsPins(items, checks, T0 + 3 * 3600e3, () => undefined, 80, true).slice(1).map((r) => [r.value, r.category]), [[ARCHIVE, "archive"], ["w", "archive"]])
+  assert.ok(!/^[a-z0-9]/.test(ARCHIVE)) // can never equal a tag
+  assert.deepEqual(rowsPins(items, {}, T0, () => "", 80).map((r) => r.value), ["w"]) // nothing closed: no Archive row
   assert.deepEqual(rowsOpen({}, {}, T0, () => "")[0].disabled, true) // empty list -> one disabled hint row
 })
 
@@ -372,12 +384,12 @@ test("rows at 40 and 80 columns: one line each, clipped (no …) to the title wi
       assert.ok(!r.title.includes("\n"))
     }
     const long = rows.find((r) => r.value === "block-corners")
-    assert.ok(long.title.startsWith(cols === 40 ? "⏳ [block-corners] t" : "⏳ [block-corners] the corner blocks"))
+    assert.ok(long.title.startsWith(cols === 40 ? "🟠 [block-corners] t" : "🟠 [block-corners] the corner blocks"))
     assert.ok(!long.title.includes("…"))
     assert.equal(textWidth(long.title), titleWidth(cols, long.footer)) // uses the whole row
     assert.equal(long.detail, `${LONG}\nCoordinator · 14d ago`)
   }
-  assert.equal(rowsOpen(items, {}, T0, () => "", 80).find((r) => r.value === "b").title, "🐞 [b] crash 🐞 in the 日本 parser") // fits: no …
+  assert.equal(rowsOpen(items, {}, T0, () => "", 80).find((r) => r.value === "b").title, "🟡 [b] crash 🐞 in the 日本 parser") // fits: no …
   // no width given -> 80 columns
   assert.equal(rowsOpen(items, {}, T0, () => "")[0].title, rowsOpen(items, {}, T0, () => "", 80)[0].title)
 })
@@ -409,7 +421,7 @@ test("scroll: the selected row slides its text by an offset at 40 and 80 cols; m
     const w = titleWidth(cols, r.footer)
     assert.equal(scrollTitle(r, 0), r.title)
     const max = maxScroll(r)
-    const HEAD = "⏳ [block-corners] "
+    const HEAD = "🟠 [block-corners] "
     const pinned = w - textWidth(HEAD) >= PIN_MIN // 80 cols: yes; 40 cols: only 2 columns left -> the whole line slides
     assert.equal(pinned, cols === 80)
     assert.equal(max, pinned ? textWidth(LONG) - (w - textWidth(HEAD)) : textWidth(HEAD + LONG) - w)
@@ -420,7 +432,7 @@ test("scroll: the selected row slides its text by an offset at 40 and 80 cols; m
       assert.ok(textWidth(t) <= w, `${cols}/${off}: "${t}" fits ${w}`)
     }
     if (pinned) assert.equal(scrollTitle(r, SCROLL_STEP), HEAD + clipTo(LONG.slice(SCROLL_STEP), w - textWidth(HEAD)))
-    else assert.equal(scrollTitle(r, SCROLL_STEP), clipTo([...(HEAD + LONG)].slice(SCROLL_STEP - 1).join(""), w)) // ⏳ is 2 wide = 1 code point
+    else assert.equal(scrollTitle(r, SCROLL_STEP), clipTo([...(HEAD + LONG)].slice(SCROLL_STEP - 1).join(""), w)) // 🟠 is 2 wide = 1 code point
     assert.ok(scrollTitle(r, max).endsWith("(my pick: clip)")) // the end is reachable
     assert.equal(scrollTitle(r, max + 50), scrollTitle(r, max)) // clamped
     assert.equal(scrollTitle(r, -5), r.title)
@@ -428,9 +440,8 @@ test("scroll: the selected row slides its text by an offset at 40 and 80 cols; m
     assert.equal(maxScroll(s), 0) // fits: nothing to scroll
     assert.equal(scrollTitle(s, 30), s.title)
   }
-  // the walk row and hint rows don't scroll (and don't break)
-  assert.equal(maxScroll(walkRow(3, 40)), 0)
-  assert.ok(!walkRow(3, 20).title.includes("…"))
+  // the Archive row and hint rows don't scroll (and don't break)
+  assert.equal(maxScroll(rowsPins(items, checkItem({}, items.b, T0), T0, () => "", 40).find((x) => x.value === ARCHIVE)), 0)
   assert.equal(scrollTitle({ title: "x" }, 4), "x")
 })
 

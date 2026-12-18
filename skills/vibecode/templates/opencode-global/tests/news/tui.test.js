@@ -62,7 +62,7 @@ function fakeContext({ script = [], route = { type: "home" }, layerThrows = fals
 const setup = (dir, ctx, over = {}) => setupNews(ctx, { dir, now: () => T0 + 60e3, interval: 0, ui: false, clip: over.clip ?? (() => true), ...over })
 const cmds = (calls) => calls.layers.flatMap((l) => l.commands)
 const todoCmd = (calls) => cmds(calls).find((c) => c.slash?.name === "todo")
-const WALK_ROW = "__walk__"
+const ARCHIVE = "__archive__"
 
 test("registers /todo (slash + palette); /news is gone (no alias); palette titles match", () => {
   const dir = mkdtempSync(join(tmpdir(), "news-tui-"))
@@ -82,7 +82,7 @@ test("registers /todo (slash + palette); /news is gone (no alias); palette title
   }
 })
 
-test("/todo lists open items under a walk row (cursor on the first item); ctrl+f checks; no client use", async () => {
+test("/todo lists the pins only (red first; no walk row); ctrl+f closes one into the Archive row; no client use", async () => {
   const dir = mkdtempSync(join(tmpdir(), "news-tui-"))
   itemsFile(dir, { a: item("a"), w: item("w", { kind: "waits on you", updated: T0 - 1 }) })
   const seen = []
@@ -94,25 +94,25 @@ test("/todo lists open items under a walk row (cursor on the first item); ctrl+f
   })
   const api = setup(dir, ctx)
   await api.open()
-  assert.deepEqual(seen[0].v, [WALK_ROW, "w", "a"]) // walk button on top, then waits on you first
-  assert.equal(seen[0].current, "w") // a plain Enter jumps to the top item, it never sends by accident
-  assert.deepEqual(seen[1].v, [WALK_ROW, "w"])
+  assert.deepEqual(seen[0].v, ["w", "a"]) // waits on you (orange) before news (green); no walk row: Enter never sends
+  assert.equal(seen[0].current, undefined)
+  assert.deepEqual(seen[1].v, ["w", ARCHIVE]) // the closed pin sits in the collapsed Archive
   const j = JSON.parse(readFileSync(join(dir, "checks.json"), "utf8"))
   assert.equal(j.checks.a.text, "t-a")
   assert.equal(calls.navigate.length, 0)
   assert.deepEqual(calls.client, []) // checking never touches a session
 })
 
-test("only waits on you counts: title, walk row, footer; bugs + news are FYI rows under them (bugs first)", async () => {
+test("only blocks + waits on you count: title, walk key, footer; bugs + news are FYI rows under them (bugs first)", async () => {
   const dir = mkdtempSync(join(tmpdir(), "news-tui-"))
   itemsFile(dir, { n: item("n", { updated: T0 + 9 }), g: item("g", { kind: "bug" }), w: item("w", { kind: "waits on you" }) })
   const seen = []
   const { ctx } = fakeContext({ script: [(o) => { seen.push(o); return { esc: true } }] })
   const api = setup(dir, ctx)
   await api.open()
-  assert.equal(seen[0].title, "Todo · open: 1 waits on you · 2 FYI")
-  assert.deepEqual(seen[0].options.map((x) => [x.value, x.category]), [[WALK_ROW, undefined], ["w", "waits on you"], ["g", "bug · FYI"], ["n", "news · FYI"]])
-  assert.match(seen[0].options[0].title, /all 1 /)
+  assert.equal(seen[0].title, "Todo · 1 waits on you · 2 FYI")
+  assert.deepEqual(seen[0].options.map((x) => [x.value, x.category]), [["w", "waits on you"], ["g", "bug · FYI"], ["n", "news · FYI"]])
+  assert.match(seen[0].actions.find((a) => a.bind === "ctrl+s").title, /all 1$/)
   assert.equal(api.views.footer(), "📌 1 waits on you")
   assert.deepEqual(api.views.open().map((i) => i.tag), ["w"])
 })
@@ -135,10 +135,10 @@ test("walk me through: ctrl+s sends ONE prompt to the session you're in, then cl
   assert.equal(calls.navigate.length, 0)
 })
 
-test("walk me through: Enter on the walk row does the same", async () => {
+test("walk me through: a pin from another session is named by its live title", async () => {
   const dir = mkdtempSync(join(tmpdir(), "news-tui-"))
   itemsFile(dir, { a: item("a", { kind: "waits on you" }) })
-  const { ctx, calls } = fakeContext({ route: { type: "session", sessionID: "ses_x" }, script: [() => ({ pick: WALK_ROW })] })
+  const { ctx, calls } = fakeContext({ route: { type: "session", sessionID: "ses_x" }, script: [() => ({ action: "ctrl+s" })] })
   await setup(dir, ctx).open()
   assert.equal(calls.prompts.length, 1)
   assert.equal(calls.prompts[0].sessionID, "ses_x")
@@ -146,21 +146,20 @@ test("walk me through: Enter on the walk row does the same", async () => {
   assert.equal(calls.navigate.length, 0)
 })
 
-test("walk me through: empty list -> toast, nothing sent; no session open -> toast, nothing sent", async () => {
+test("walk me through: nothing waits on you -> no ctrl+s key, nothing sent; no session open -> toast, nothing sent", async () => {
   const dir = mkdtempSync(join(tmpdir(), "news-tui-"))
   itemsFile(dir, { a: item("a") })
   writeFileSync(join(dir, "checks.json"), JSON.stringify({ v: 1, checks: { a: { at: T0, kind: "news", text: "t-a" } } }))
-  let r = fakeContext({ route: { type: "session", sessionID: "ses_a" }, script: [(o) => { assert.ok(!o.options.some((x) => x.value === WALK_ROW)); return { action: "ctrl+s" } }] })
+  const noWalk = (o) => { assert.ok(!o.actions.some((x) => x.bind === "ctrl+s")); return { esc: true } }
+  let r = fakeContext({ route: { type: "session", sessionID: "ses_a" }, script: [noWalk] })
   await setup(dir, r.ctx).open()
   assert.equal(r.calls.prompts.length, 0)
   assert.deepEqual(r.calls.client, [])
-  assert.ok(r.calls.toasts.some((x) => /nothing open/i.test(x.message)))
-  // only FYI (bug + news) open: no walk row either, ctrl+s sends nothing
+  // only FYI (bug + news) open: no walk key either
   itemsFile(dir, { n: item("n"), g: item("g", { kind: "bug" }) })
-  r = fakeContext({ route: { type: "session", sessionID: "ses_a" }, script: [(o) => { assert.ok(!o.options.some((x) => x.value === WALK_ROW)); return { action: "ctrl+s" } }] })
+  r = fakeContext({ route: { type: "session", sessionID: "ses_a" }, script: [noWalk] })
   await setup(dir, r.ctx).open()
   assert.equal(r.calls.prompts.length, 0)
-  assert.ok(r.calls.toasts.some((x) => /nothing open that waits on you/i.test(x.message)))
   itemsFile(dir, { b: item("b", { kind: "waits on you" }) })
   r = fakeContext({ route: { type: "home" }, script: [() => ({ action: "ctrl+s" })] })
   await setup(dir, r.ctx).open()
@@ -180,19 +179,19 @@ test("walk me through: send fails -> whole text to the clipboard + toast, no thr
   assert.ok(calls.toasts.some((x) => /failed/i.test(x.message) && /Ctrl\+V/.test(x.message)))
 })
 
-test("press-only guard: setup, tick (new-item toasts), views, history/toast views, click-check, ctrl+o never touch the client", async () => {
+test("press-only guard: setup, tick (new-item toasts), views, close, Archive, ctrl+o never touch the client", async () => {
   const dir = mkdtempSync(join(tmpdir(), "news-tui-"))
   itemsFile(dir, { a: item("a") })
   const { ctx, calls } = fakeContext({
     route: { type: "session", sessionID: "ses_a" },
-    script: [() => ({ action: "ctrl+n" }), () => ({ action: "ctrl+n" }), () => ({ action: "ctrl+n" }), () => ({ pick: "a" }), () => ({ action: "ctrl+o", value: "b" })],
+    script: [() => ({ pick: "a" }), () => ({ pick: ARCHIVE }), () => ({ action: "ctrl+o", value: "b" })],
   })
   const api = setup(dir, ctx)
   itemsFile(dir, { a: item("a"), b: item("b", { updated: T0 + 5 }) })
   const f = join(dir, "items.json"); const { utimesSync } = await import("node:fs"); utimesSync(f, new Date(), new Date(Date.now() + 5000))
   api.tick()
   api.views.footer(); api.views.sidebar(); api.views.open()
-  await api.open() // open -> history -> toasts -> open -> Enter on an item (checks it) -> ctrl+o (jumps, no send)
+  await api.open() // Enter on a pin (closes it) -> Enter on the Archive (expands) -> ctrl+o (jumps, no send)
   assert.ok(calls.toasts.some((x) => /\[b\]/.test(x.message))) // the tick did toast
   assert.equal(calls.navigate.length, 1)
   assert.deepEqual(calls.client, [])
@@ -222,21 +221,22 @@ test("footer click: views.click() opens the pop-up once (a second click while op
   assert.deepEqual(calls.client, [])
 })
 
-test("history view toggle (ctrl+n) shows checked items; ctrl+f there unchecks", async () => {
+test("Archive: one collapsed row; Enter expands it; ctrl+f on an archived pin reopens it", async () => {
   const dir = mkdtempSync(join(tmpdir(), "news-tui-"))
   itemsFile(dir, { a: item("a") })
   writeFileSync(join(dir, "checks.json"), JSON.stringify({ v: 1, checks: { a: { at: T0, kind: "news", text: "t-a" } } }))
   const titles = []
   const { ctx } = fakeContext({
     script: [
-      (o) => { titles.push(o.title); return { action: "ctrl+n" } },
-      (o) => { titles.push(o.title); assert.deepEqual(o.options.map((x) => x.value), ["a"]); return { action: "ctrl+f", value: "a" } },
-      (o) => { titles.push(o.title); return { esc: true } },
+      (o) => { titles.push(o.options.map((x) => x.title)); return { pick: ARCHIVE } },
+      (o) => { titles.push(o.options.map((x) => x.title)); assert.equal(o.current, ARCHIVE); return { action: "ctrl+f", value: "a" } },
+      (o) => { titles.push(o.options.map((x) => x.value)); return { esc: true } },
     ],
   })
   await setup(dir, ctx).open()
-  assert.match(titles[0], /open/i)
-  assert.match(titles[1], /history/i)
+  assert.deepEqual(titles[0].slice(1), ["▸ Archive (1)"]) // after the "nothing open" hint
+  assert.deepEqual(titles[1].slice(1), ["▾ Archive (1)", "🟢 [a] t-a"])
+  assert.deepEqual(titles[2], ["a"]) // reopened: open again, nothing left to archive
   const j = JSON.parse(readFileSync(join(dir, "checks.json"), "utf8"))
   assert.equal(j.checks.a, undefined)
 })
@@ -257,10 +257,10 @@ test("click / Enter on an item checks it; the pop-up stays open with the cursor 
     ],
   })
   await setup(dir, ctx).open()
-  assert.deepEqual(seen[0], { v: [WALK_ROW, "a", "b", "c"], current: "a" })
-  assert.deepEqual(seen[1], { v: [WALK_ROW, "a", "c"], current: "c" })
-  assert.deepEqual(seen[2], { v: [WALK_ROW, "a"], current: "a" })
-  assert.equal(seen[3].v.length, 1) // "nothing open" hint
+  assert.deepEqual(seen[0], { v: ["a", "b", "c"], current: undefined })
+  assert.deepEqual(seen[1], { v: ["a", "c", ARCHIVE], current: "c" })
+  assert.deepEqual(seen[2], { v: ["a", ARCHIVE], current: "a" })
+  assert.deepEqual(seen[3].v, [null, ARCHIVE]) // "nothing open" hint + the Archive
   assert.equal(calls.selects.length, 4) // stayed open after every check
   const j = JSON.parse(readFileSync(join(dir, "checks.json"), "utf8"))
   assert.deepEqual(Object.keys(j.checks).sort(), ["a", "b", "c"])
@@ -278,26 +278,25 @@ test("ctrl+f also keeps the cursor on the next item", async () => {
   assert.deepEqual(cur, ["b"])
 })
 
-test("history: click / Enter un-checks the item and stays open", async () => {
+test("Archive: click / Enter on an archived pin reopens it and stays open", async () => {
   const dir = mkdtempSync(join(tmpdir(), "news-tui-"))
   itemsFile(dir, { a: item("a"), b: item("b") })
   writeFileSync(join(dir, "checks.json"), JSON.stringify({ v: 1, checks: { a: { at: T0 + 2, kind: "news", text: "t-a", by: "walk" }, b: { at: T0 + 1, kind: "news", text: "t-b" } } }))
   const seen = []
   const { ctx, calls } = fakeContext({
-    script: [() => ({ action: "ctrl+n" }), (o) => { seen.push(o.options.map((x) => x.value)); return { pick: "a" } }, (o) => { seen.push({ v: o.options.map((x) => x.value), current: o.current, title: o.title }); return { esc: true } }],
+    script: [() => ({ pick: ARCHIVE }), (o) => { seen.push(o.options.map((x) => x.value)); return { pick: "a" } }, (o) => { seen.push({ v: o.options.map((x) => x.value), current: o.current }); return { esc: true } }],
   })
   await setup(dir, ctx).open()
-  assert.deepEqual(seen[0], ["a", "b"])
-  assert.deepEqual(seen[1].v, ["b"])
+  assert.deepEqual(seen[0], [null, ARCHIVE, "a", "b"]) // newest close first
+  assert.deepEqual(seen[1].v, ["a", ARCHIVE, "b"])
   assert.equal(seen[1].current, "b")
-  assert.match(seen[1].title, /history/i)
   const j = JSON.parse(readFileSync(join(dir, "checks.json"), "utf8"))
   assert.equal(j.checks.a, undefined)
   assert.ok(j.checks.b)
   assert.equal(calls.navigate.length, 0)
 })
 
-test("ctrl+o opens the item's session (the old Enter); shown in the key hints; not in the toast log view", async () => {
+test("ctrl+o opens the item's session (the old Enter); shown in the key hints; works on an archived pin", async () => {
   const dir = mkdtempSync(join(tmpdir(), "news-tui-"))
   itemsFile(dir, { a: item("a", { sessionID: "ses_o" }) })
   const binds = []
@@ -308,13 +307,11 @@ test("ctrl+o opens the item's session (the old Enter); shown in the key hints; n
   const o = binds[0].find(([b]) => b === "ctrl+o")
   assert.match(o[1], /open session/)
   assert.ok(!existsSync(join(dir, "checks.json"))) // opening doesn't check
-  let r = fakeContext({ script: [() => ({ action: "ctrl+n" }), (x) => { binds.push(x.actions.map((a) => a.bind)); return { action: "ctrl+o", value: "a" } }] })
+  const r = fakeContext({ script: [() => ({ pick: ARCHIVE }), (x) => { binds.push(x.actions.map((a) => a.bind)); return { action: "ctrl+o", value: "a" } }] })
   writeFileSync(join(dir, "checks.json"), JSON.stringify({ v: 1, checks: { a: { at: T0, kind: "news", text: "t-a" } } }))
-  await setup(dir, r.ctx).open() // history: ctrl+o works there too
+  await setup(dir, r.ctx).open() // archived: ctrl+o works there too
   assert.deepEqual(r.calls.navigate, [{ type: "session", sessionID: "ses_o" }])
-  r = fakeContext({ script: [() => ({ action: "ctrl+n" }), () => ({ action: "ctrl+n" }), (x) => { binds.push(x.actions.map((a) => a.bind)); return { esc: true } }] })
-  await setup(dir, r.ctx).open()
-  assert.ok(!binds.at(-1).includes("ctrl+o"))
+  assert.ok(!binds.at(-1).includes("ctrl+n")) // one list: no view switch
 })
 
 const LONGT = "the corner blocks overlap the minimap when the editor is narrower than 90 columns; pick: clip them, hide them, or move the minimap (my pick: clip)"
@@ -345,8 +342,8 @@ test("inline scroll (live signal): →/← slide the selected row, home resets, 
     await setup(dir, ctx, { createSignal: plainSignal }).open()
     const w = titleWidthOf(cols, "1m")
     assert.equal(calls.selects.length, 1, "scrolling never re-opens the dialog")
-    assert.ok(got.t0.startsWith("⏳ [w] the corner"))
-    assert.ok(got.t1.startsWith("⏳ [w] ") && !got.t1.startsWith("⏳ [w] the corner"), `${cols}: ${got.t1}`)
+    assert.ok(got.t0.startsWith("🟠 [w] the corner"))
+    assert.ok(got.t1.startsWith("🟠 [w] ") && !got.t1.startsWith("🟠 [w] the corner"), `${cols}: ${got.t1}`)
     assert.notEqual(got.t2, got.t1)
     assert.equal(got.t3, got.t1)
     assert.ok(got.end.endsWith("(my pick: clip)"), `${cols}: ${got.end}`)
@@ -377,8 +374,8 @@ test("inline scroll fallback (no live signal): → re-shows the pop-up with that
     ],
   })
   await setup(dir, ctx).open()
-  assert.ok(got[0].startsWith("⏳ [w] the corner"))
-  assert.ok(!got[1].startsWith("⏳ [w] the corner") && got[1].startsWith("⏳ [w] "))
+  assert.ok(got[0].startsWith("🟠 [w] the corner"))
+  assert.ok(!got[1].startsWith("🟠 [w] the corner") && got[1].startsWith("🟠 [w] "))
   assert.equal(got[2], "w")
   assert.equal(got[3], got[0])
 })
@@ -409,7 +406,7 @@ test("walk records {sid, tags, at} before sending; a later `📌 [tag] done` fro
   assert.ok(calls.toasts.some((x) => x.message === "walk: 1 checked · ai: 1 closed"))
   assert.match(readFileSync(join(dir, "tui.log"), "utf8"), /walk-done \{"tags":\["w"\],"closed":\["a"\]/)
   // un-check one in history (a click); the same done line must not re-check it on later ticks
-  const r = fakeContext({ script: [() => ({ action: "ctrl+n" }), () => ({ pick: "w" })] })
+  const r = fakeContext({ script: [() => ({ pick: ARCHIVE }), () => ({ pick: "w" })] })
   await setupNews(r.ctx, { dir, now: () => t, interval: 0, ui: false }).open()
   assert.equal(JSON.parse(readFileSync(join(dir, "checks.json"), "utf8")).checks.w, undefined)
   await bump(join(dir, "dones.json"))
@@ -456,21 +453,7 @@ test("ctrl+y: other session -> navigate with prompt prefill; same session -> cli
   assert.ok(r.calls.toasts.some((t) => /Ctrl\+V/i.test(t.message)))
 })
 
-test("toast log: bus tui.toast.show + own toasts land in toasts.json; toasts view lists them", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "news-tui-"))
-  itemsFile(dir, {})
-  const { ctx, calls } = fakeContext({
-    script: [() => ({ action: "ctrl+n" }), () => ({ action: "ctrl+n" }), (o) => { assert.ok(o.options.some((x) => /from bus/.test(x.title))); return { esc: true } }],
-  })
-  const api = setup(dir, ctx)
-  calls.on["tui.toast.show"]({ type: "tui.toast.show", data: { title: "srv", message: "from bus", variant: "info" } })
-  await api.open()
-  const j = JSON.parse(readFileSync(join(dir, "toasts.json"), "utf8"))
-  assert.equal(j.toasts[0].message, "from bus")
-  assert.equal(j.toasts[0].source, "bus")
-})
-
-test("poll: a new open item toasts once (with sessionID) and is logged as own toast; baseline silent", () => {
+test("poll: a new open item toasts once (with sessionID, its urgency's variant); baseline silent", () => {
   const dir = mkdtempSync(join(tmpdir(), "news-tui-"))
   itemsFile(dir, { a: item("a") })
   const { ctx, calls } = fakeContext()
@@ -483,8 +466,8 @@ test("poll: a new open item toasts once (with sessionID) and is logged as own to
   assert.equal(calls.toasts.length, 1)
   assert.equal(calls.toasts[0].sessionID, "ses_a")
   assert.match(calls.toasts[0].message, /\[b\] crash/)
-  const j = JSON.parse(readFileSync(join(dir, "toasts.json"), "utf8"))
-  assert.equal(j.toasts[0].source, "self")
+  assert.equal(calls.toasts[0].variant, "warning") // bug = yellow
+  assert.ok(!existsSync(join(dir, "toasts.json"))) // no toast log any more
 })
 
 test("fail-open: keymap throws, files missing/corrupt, clip throws -> no throw", async () => {
@@ -506,17 +489,17 @@ test("pop-up rows: cut to the terminal width (large dialog), detail = full text,
     const dir = mkdtempSync(join(tmpdir(), "news-tui-"))
     itemsFile(dir, { w: item("w", { kind: "waits on you", text: LONG }), b: item("b", { kind: "bug", text: "short" }) })
     const opts = []
-    const { ctx, calls } = fakeContext({ cols, script: [(o) => { opts.push(o); return { action: "ctrl+n" } }, (o) => { opts.push(o); return { esc: true } }] })
+    const { ctx, calls } = fakeContext({ cols, script: [(o) => { opts.push(o); return { pick: ARCHIVE } }, (o) => { opts.push(o); return { esc: true } }] })
     await setup(dir, ctx).open()
-    const rows = opts[0].options.filter((o) => o.value !== WALK_ROW)
+    const rows = opts[0].options
     const w = rows.find((r) => r.value === "w")
-    assert.ok(w.title.startsWith("⏳ [w] xxxx"))
+    assert.ok(w.title.startsWith("🟠 [w] xxxx"))
     assert.ok(!w.title.includes("…"))
     const dw = Math.min(88, cols - 2)
     assert.ok([...w.title].length <= dw - 13 - (w.footer.length + 1), `${cols}: ${w.title}`)
     assert.equal(w.truncateTitle, false)
     assert.match(w.detail, new RegExp(`^${LONG}\\nCoordinator · `))
-    assert.equal(rows.find((r) => r.value === "b").title, "🐞 [b] short")
+    assert.equal(rows.find((r) => r.value === "b").title, "🟡 [b] short")
     // dialog.select resets the size to medium on every open: set large right after each select call
     assert.deepEqual(calls.sizes, [{ size: "large", after: 1 }, { size: "large", after: 2 }])
   }
@@ -531,4 +514,40 @@ test("pop-up without renderer width or dialog.set still works (80-column fallbac
   const w = opts[0].options.find((o) => o.value === "w")
   assert.ok(!w.title.includes("…"))
   assert.ok([...w.title].length <= 78 - 13)
+})
+
+// ---------------------------------------------------------------- one store for every CLI (pins.js)
+test("one pin store: closed via pins.js (another CLI) is closed in the /todo pop-up and any reader; capture adds pins; closed via /todo shows in pins.js", async () => {
+  const { main, view } = await import("../../plugins/news/pins.js")
+  const dir = mkdtempSync(join(tmpdir(), "news-pins-"))
+  const at = Date.now() // pins.js runs on the real clock (a capture prunes pins older than 14 days)
+  itemsFile(dir, { a: item("a", { created: at, updated: at }), w: item("w", { kind: "waits on you", created: at, updated: at }) })
+  const out = []
+  const run = (argv, stdin) => main(argv, { dir, out: (s) => out.push(...s.split("\n")), stdin: () => stdin })
+  // another CLI closes [w] (the Claude Code / pi twin's call)
+  assert.equal(await run(["close", "w", "--by", "claude"]), 0)
+  assert.equal(await run(["close", "nope"]), 1)
+  assert.equal(await run(["reopen", "a"]), 1) // open, never closed: nothing to reopen
+  assert.equal(JSON.parse(readFileSync(join(dir, "checks.json"), "utf8")).checks.w.by, "claude")
+  // the OpenCode pop-up sees it closed: Archive, not open
+  const seen = []
+  const { ctx } = fakeContext({ script: [(o) => { seen.push(o.options.map((x) => x.value)); return { pick: "a" } }, (o) => { seen.push(o.options.map((x) => x.value)); return { esc: true } }] })
+  await setupNews(ctx, { dir, interval: 0, ui: false, clip: () => true }).open()
+  assert.deepEqual(seen[0], ["a", ARCHIVE])
+  // ... and the pop-up's close of [a] is closed for every other reader
+  assert.deepEqual(seen[1], [null, ARCHIVE])
+  const v = view(dir)
+  assert.deepEqual([v.open.length, v.archive.map((p) => p.tag).sort()], [0, ["a", "w"]])
+  // a CLI with no server plugin captures its reply: a blocks pin lands red first
+  assert.equal(await run(["capture", "--session", "ses_c", "--dir", "/p", "--by", "pi"], "done.\n📌 [r] blocks: need a key\n📌 [n2] news: shipped"), 0)
+  out.length = 0
+  assert.equal(await run([]), 0)
+  assert.match(out[0], /^🔴 \[r\] need a key · /)
+  assert.match(out[1], /^🟢 \[n2\] shipped · /)
+  assert.equal(out[2], "▸ Archive (2)")
+  // its done line closes its own FYI pin (not the blocks one); reopen brings a pin back
+  await run(["capture", "--session", "ses_c", "--by", "pi"], "📌 [n2] done\n📌 [r] done")
+  assert.deepEqual(view(dir).open.map((p) => p.tag), ["r"])
+  assert.equal(await run(["reopen", "w"]), 0)
+  assert.deepEqual(view(dir).open.map((p) => [p.tag, p.colour]), [["r", "red"], ["w", "orange"]])
 })

@@ -21,6 +21,8 @@ FIXES = (  # (CHANGELOG upgrade step, the issue, ((a deployed file, a text it ho
          " on the owner's yes", (("tools/work/machine_check.py", ""),)),
     (34, "the tools refuse a PATH opencode of another major line than the session's server",
      (("tools/work/oc_cli.py", ""), ("tools/work/role_data.py", "import oc_cli"))),
+    (35, "a worktree removal through OpenCode's tool asks the owner first, a forced one too",
+     (("tools/work/roles.py", 'a.get("ask", [])'), ("tools/work/roles.json", '"ask_why"'))),
 )
 
 

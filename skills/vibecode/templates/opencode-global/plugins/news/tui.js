@@ -1,26 +1,25 @@
-// news-panel TUI plugin: /todo pop-up (open / history / toasts views), a toast per new item, toast log, and
+// news-panel TUI plugin: /todo pop-up (the pins, red first, then a collapsed Archive), a toast per new pin, and
 // (panel.jsx) sidebar + clickable footer count + session panel. Reads items.json + dones.json (written only by
-// index.js); writes checks.json, toasts.json and walk.json. Checking just writes a file. The ONE send: "walk me
-// through" (ctrl+s or its row, open view only) puts one prompt into the session you're in, only on that press.
-// "Open" = waits on you (counts, footer, walk); bugs + news are FYI rows under them.
-// Keys in the pop-up: click / Enter = check (history: un-check), stays open, cursor to the next row;
-// ctrl+o = open the item's session; ←/→ slide the selected row's text, home = back to the start.
-// `📌 [tag] done` lines (dones.json): walked waits -> checked by:"walk"; FYI from its own session -> by:"ai".
-// Fails open: setup never throws, every handler is wrapped, errors go to ~/.local/share/news/tui.log.
+// index.js); writes checks.json (through pins.js, the store every CLI shares) and walk.json. Checking just writes a
+// file. The ONE send: "walk me through" (ctrl+s) puts one prompt into the session you're in, only on that press.
+// "Open" = blocks + waits on you (counts, footer, walk); bugs + news are FYI rows under them.
+// Keys in the pop-up: click / Enter = close the pin (Archive: reopen it; on the Archive row: expand / collapse),
+// stays open, cursor to the next row; ctrl+o = open the pin's session; ←/→ slide the selected row's text, home =
+// back to the start. `📌 [tag] done` lines (dones.json): walked waits -> checked by:"walk"; FYI from its own
+// session -> by:"ai". Fails open: setup never throws, every handler is wrapped, errors go to <store>/tui.log.
 import { Plugin } from "@opencode/plugin/tui"
 import { readFileSync, writeFileSync, renameSync, mkdirSync, appendFileSync, statSync } from "node:fs"
 import { spawnSync } from "node:child_process"
 import { join } from "node:path"
-import { homedir } from "node:os"
 import {
-  parseStore, checkItem, uncheckItem, pruneChecks, pushToast, freshItems, isOpen,
-  rowsOpen, rowsHistory, rowsToasts, footerText, sidebarLines, promptRoute, openList, fyiList,
-  SLASH, WALK, walkPrompt, walkRow, walkTags, isLeftClick,
+  parseStore, pruneChecks, freshItems, isOpen,
+  rowsPins, ARCHIVE, URGENCY, footerText, sidebarLines, promptRoute, openList, fyiList,
+  SLASH, walkPrompt, walkTags, isLeftClick,
   scrollTitle, maxScroll, SCROLL_STEP, applyWalkDone, doneKey,
 } from "./news-core.js"
+import { storeDir, setPin } from "./pins.js"
 
-const DEFAULT_DIR = process.env.NEWS_DATA || join(homedir(), ".local", "share", "news")
-const VIEWS = ["open", "history", "toasts"]
+const isObj = (v) => v !== null && typeof v === "object"
 const msg = (e) => (e instanceof Error ? e.message : String(e)).slice(0, 200)
 
 export function sysClip(text) {
@@ -36,13 +35,13 @@ export function sysClip(text) {
 // opts: dir, now, interval (poll ms; 0 = none), ui (mount panel.jsx), clip(text) -> bool,
 // createSignal (solid's; else panel.jsx's once loaded; none = ←/→ re-show the pop-up instead)
 export function setupNews(context, opts = {}) {
-  const dir = opts.dir ?? DEFAULT_DIR
+  const dir = opts.dir ?? storeDir()
   const now = opts.now ?? Date.now
   const clip = opts.clip ?? sysClip
   let panelSignal
   const signalFn = () => opts.createSignal ?? panelSignal
   const F = {
-    items: join(dir, "items.json"), checks: join(dir, "checks.json"), toasts: join(dir, "toasts.json"), log: join(dir, "tui.log"),
+    items: join(dir, "items.json"), checks: join(dir, "checks.json"), log: join(dir, "tui.log"),
     dones: join(dir, "dones.json"), walk: join(dir, "walk.json"),
   }
   const log = (what, obj) => {
@@ -62,7 +61,6 @@ export function setupNews(context, opts = {}) {
   }
   const readItems = () => parseStore(text(F.items), "items")
   const readChecks = () => parseStore(text(F.checks), "checks").value
-  const readToasts = () => parseStore(text(F.toasts), "toasts").value
   // walk.json = { v:1, walk: { sid, tags, at } | null, seen: [doneKey...] } (done lines already handled)
   const readWalk = () => {
     let j
@@ -81,25 +79,14 @@ export function setupNews(context, opts = {}) {
     return snapVal
   }
 
-  const logToast = (t, source) => {
-    try { write(F.toasts, { v: 1, toasts: pushToast(readToasts(), { ...t, source }, now()) }) } catch (e) { log("ERR toast-log", { e: msg(e) }) }
-  }
-  // our own toasts: shown and logged (the plugin cannot see the TUI's internal toasts, only bus + own)
-  const toast = (o) => {
-    try { context.ui.toast.show(o) } catch {}
-    logToast(o, "self")
-  }
+  const toast = (o) => { try { context.ui.toast.show(o) } catch {} }
   const titleOf = (sid) => { try { return context.data.session.get(sid)?.title } catch { return undefined } }
   // terminal columns as opentui sees them; unknown -> 80 (dialogWidth's default)
   const termCols = () => { try { const w = context.renderer?.width; return Number.isFinite(w) && w > 0 ? w : 80 } catch { return 80 } }
   const routeNow = () => { try { return context.ui.router.current() } catch { return undefined } }
 
   const setCheck = (tag, on, by) => {
-    const it = readItems()
-    const item = it.value[tag]
-    let checks = readChecks()
-    if (on) { if (!item) return false; checks = checkItem(checks, item, now(), by) } else checks = uncheckItem(checks, tag)
-    write(F.checks, { v: 1, checks: pruneChecks(checks, it.ok ? it.value : undefined, now()) })
+    if (!setPin(dir, tag, on, now(), by)) return false
     log(on ? "check" : "uncheck", { tag, ...(by ? { by } : {}) })
     return true
   }
@@ -148,7 +135,7 @@ export function setupNews(context, opts = {}) {
   async function open() {
     if (busySince && now() - busySince < 60e3) return
     busySince = now()
-    let view = "open", current
+    let expanded = false, current
     let scroll = { v: undefined, off: 0 } // fallback only (no live signal): the row slid on the last re-show
     try {
       while (true) {
@@ -158,15 +145,11 @@ export function setupNews(context, opts = {}) {
         let next
         const n = openList(items, checks).length, nFyi = fyiList(items, checks).length
         const cols = termCols()
-        let rows = view === "open" ? rowsOpen(items, checks, t, titleOf, cols)
-          : view === "history" ? rowsHistory(items, checks, t, titleOf, cols)
-          : rowsToasts(readToasts(), t, cols)
-        const itemVals = rows.map((r) => r.value).filter((v) => v && v !== WALK)
+        const rows = rowsPins(items, checks, t, titleOf, cols, expanded)
+        const itemVals = rows.map((r) => r.value).filter((v) => v && v !== ARCHIVE)
         // the row the cursor goes to after `v` leaves the list: the one below, else the one above
         const after = (v) => { const i = itemVals.indexOf(v); return i < 0 ? undefined : itemVals[i + 1] ?? itemVals[i - 1] }
-        // the walk row sits on top (only when something waits on you), but the cursor starts on the first
-        // item: a plain Enter never sends
-        if (view === "open" && n) { if (current === undefined) current = rows[0]?.value; rows = [walkRow(n, cols), ...rows] }
+        const archived = (v) => isObj(items[v]) && !isOpen(items[v], checks[v])
 
         // inline scroll: with solid's createSignal each scrollable row gets a live titleView (no re-open);
         // without it, ←/→ close + re-show with that row slid and the cursor kept
@@ -190,7 +173,7 @@ export function setupNews(context, opts = {}) {
               ent.set(off ? scrollTitle(ent.row, off) : ent.row.title)
               return
             }
-            if (live.size || mk) return // live mode, but this row doesn't scroll (walk row, hint)
+            if (live.size || mk) return // live mode, but this row doesn't scroll (Archive row, hint)
             const row = rows.find((r) => r.value === v)
             if (!row || typeof row.scrollBody !== "string") return
             const off = clamp(row, f(sc.v === v ? sc.off : 0))
@@ -199,20 +182,14 @@ export function setupNews(context, opts = {}) {
           } catch (e) { log("ERR scroll", { e: msg(e) }) }
         }
 
-        const title = view === "open" ? `Todo · open: ${n} waits on you${nFyi ? ` · ${nFyi} FYI` : ""}${it.ok || !text(F.items) ? "" : " · items.json unreadable"}`
-          : view === "history" ? "Todo · history (checked, 14 days)" : "Todo · toast log (bus + news-panel)"
+        const title = `Todo · ${n} waits on you${nFyi ? ` · ${nFyi} FYI` : ""}${it.ok || !text(F.items) ? "" : " · items.json unreadable"}`
         const close = () => { try { context.ui.dialog.clear() } catch {} }
         const actions = [
-          { bind: "ctrl+n", title: `view: ${VIEWS[(VIEWS.indexOf(view) + 1) % 3]}`, side: "right", selection: "none", onTrigger: () => { next = "view"; close() } },
+          { bind: "ctrl+f", title: "close / reopen (click/Enter)", onTrigger: (v) => { next = { op: "check", v }; close() } },
+          { bind: "ctrl+o", title: "open session", onTrigger: (v) => { next = { op: "nav", v }; close() } },
+          { bind: "ctrl+y", title: "[tag] → prompt", onTrigger: (v) => { next = { op: "prefill", v }; close() } },
         ]
-        if (view !== "toasts") {
-          actions.unshift(
-            { bind: "ctrl+f", title: view === "open" ? "check (click/Enter)" : "uncheck (click/Enter)", onTrigger: (v) => { next = { op: "check", v }; close() } },
-            { bind: "ctrl+o", title: "open session", onTrigger: (v) => { next = { op: "nav", v }; close() } },
-            { bind: "ctrl+y", title: "[tag] → prompt", onTrigger: (v) => { next = { op: "prefill", v }; close() } },
-          )
-        }
-        if (view === "open") actions.push({ bind: "ctrl+s", title: "walk me through", selection: "none", onTrigger: () => { next = "walk"; close() } })
+        if (n) actions.push({ bind: "ctrl+s", title: `walk me through all ${n}`, selection: "none", onTrigger: () => { next = "walk"; close() } })
         actions.push(
           { bind: "right", title: "→ scroll", onTrigger: (v) => slide(v, (o) => o + SCROLL_STEP) },
           { bind: "left", title: "← scroll", onTrigger: (v) => slide(v, (o) => o - SCROLL_STEP) },
@@ -222,15 +199,15 @@ export function setupNews(context, opts = {}) {
         // select -> dialog.replace() resets the size to medium; widen it now (rows were cut for large)
         try { context.ui.dialog.set?.({ size: "large" }) } catch {}
         const picked = await shown
-        if (next === "view") { view = VIEWS[(VIEWS.indexOf(view) + 1) % 3]; current = undefined; continue }
         if (next?.op === "scroll") { scroll = { v: next.v, off: next.off }; current = next.v; continue }
-        if (next === "walk" || (view === "open" && picked === WALK)) { await walk(); return }
-        // ctrl+f, or a click / Enter on an item row (both reach the select's onSelect): check it
-        // (history: un-check), stay open, cursor to the next row
-        const toggle = next?.op === "check" ? next.v : view !== "toasts" && !next && picked != null ? picked : undefined
+        if (next === "walk") { await walk(); return }
+        // ctrl+f, or a click / Enter on a row (both reach the select's onSelect): the Archive row expands /
+        // collapses; a pin closes (archived: reopens), the pop-up stays open, cursor to the next row
+        const toggle = next?.op === "check" ? next.v : !next && picked != null ? picked : undefined
+        if (toggle === ARCHIVE) { expanded = !expanded; current = ARCHIVE; continue }
         if (toggle !== undefined) {
-          if (toggle && toggle !== WALK) {
-            try { setCheck(toggle, view === "open") } catch (e) { toast({ title: "todo", message: `check failed: ${msg(e)}`, variant: "error" }) }
+          if (toggle) {
+            try { setCheck(toggle, !archived(toggle)) } catch (e) { toast({ title: "todo", message: `check failed: ${msg(e)}`, variant: "error" }) }
             current = after(toggle)
           } else current = undefined
           continue
@@ -247,14 +224,7 @@ export function setupNews(context, opts = {}) {
           prefill(item)
           return
         }
-        if (picked === undefined || picked === null) return // Escape
-        if (view === "toasts") {
-          const e = readToasts()[Number(String(picked).split(":")[1])]
-          if (e) { try { await context.ui.dialog.alert({ title: e.title || "toast", message: e.message }) } catch {} }
-          current = picked
-          continue
-        }
-        return
+        return // Escape
       }
     } catch (e) {
       log("ERR open", { e: String(e?.stack ?? e).slice(0, 400) })
@@ -320,7 +290,7 @@ export function setupNews(context, opts = {}) {
       for (const i of fresh) {
         toast({
           title: `📌 ${i.kind}`, message: `[${i.tag}] ${i.text}`, sessionID: i.sessionID, duration: 6000,
-          variant: i.kind === "waits on you" ? "warning" : i.kind === "bug" ? "error" : "info",
+          variant: URGENCY[i.kind]?.variant ?? "info",
         })
       }
       if (r.fresh.length > fresh.length) toast({ title: "📌 todo", message: `+${r.fresh.length - fresh.length} more: /${SLASH}`, variant: "info" })
@@ -328,11 +298,6 @@ export function setupNews(context, opts = {}) {
   }
 
   const offs = []
-  try {
-    offs.push(context.data.on("tui.toast.show", (e) => {
-      try { const d = e?.data ?? e?.properties ?? e; logToast({ title: d?.title, message: d?.message, variant: d?.variant }, "bus") } catch {}
-    }))
-  } catch (e) { log("ERR toast-listen", { e: msg(e) }) }
 
   try {
     context.keymap.layer(() => ({
@@ -341,7 +306,7 @@ export function setupNews(context, opts = {}) {
         {
           id: "todo.open",
           title: "todo: open items (📌 markers)",
-          description: "checklist of 📌 markers from coordinator replies; click/Enter/ctrl+f check, ctrl+o open session, ←/→ scroll, ctrl+n views, ctrl+y [tag] → prompt, ctrl+s walk me through",
+          description: "the 📌 pins, red first, then the Archive; click/Enter/ctrl+f close (Archive: reopen), ctrl+o open session, ←/→ scroll, ctrl+y [tag] → prompt, ctrl+s walk me through",
           group: "Session",
           palette: true,
           slash: { name: SLASH },
