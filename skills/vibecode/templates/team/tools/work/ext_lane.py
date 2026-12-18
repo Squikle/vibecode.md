@@ -32,9 +32,10 @@ a handoff, or fails, ends the run. Each conversation is its own run number `<n>`
     python; `.bt/lane/report.md` is the job; a commit, a change outside `.bt/` or no report fails it; last line
     `RESEARCH DONE <id> report=<path>` (exit 0).
 Before the CLI starts, `LANE FAILED <id> <why>` (exit 1) when: `--worktree` is a main tree (the main checkout or the
-`main` worktree: the launcher commits in it); the brief names another worktree or none (`WORKTREE`, its first
-backticked absolute path; `flow.py prompt lane` names it); on a CLI run, the brief's first `From:` line names no known
-ref (`cause.known`), or it has none and the batch no spec; on `--accept-outside`, the newest run (the highest
+`main` worktree: the launcher commits in it); the brief names another worktree or none (`WORKTREE`: the backticked
+absolute path after `Worktree:`, as `flow.py prompt lane` writes it, else the first); on a CLI run, the brief's first
+`From:` line names no known ref (`cause.known`), or it has none and the batch no spec and no BACKLOG or HANDOVER row
+(`cause.row_cause`); on `--accept-outside`, the newest run (the highest
 `<cli>-<n>.*`: `.err` is written before the CLI starts) left no reply. Before each run it deletes
 `.bt/lane/commit.txt` (an earlier run's message), and `report.md` on `--research` only: a build round appends to it.
 A run whose reply is no SUCCESS (quota, crash, cut off) is not committed and runs no check.
@@ -83,9 +84,11 @@ import roles  # noqa: E402
 
 LANE = pathlib.Path(".bt") / "lane"  # the lane's own files: report.md, commit.txt
 LANE_FILES = ("commit.txt",)  # `.bt/` outlives a run: an earlier run's message is not this one's
-# a brief's worktree: its first backticked absolute path, with its drive on Windows, of two parts or more elsewhere
-# (a slash command such as `/ask` before it is no path)
-WORKTREE = re.compile(r"`([A-Za-z]:[\\/][^`]*)`" if os.name == "nt" else r"`(/[^`/\s]+/[^`]*)`")
+# a brief's worktree: the backticked absolute path after its `Worktree:` label (flow-templates/lane.md names the spec,
+# an absolute path in the main tree, before it), else its first one; with its drive on Windows, of two parts or more
+# elsewhere (a slash command such as `/ask` is no path)
+ABS = r"[A-Za-z]:[\\/][^`]*" if os.name == "nt" else r"/[^`/\s]+/[^`]*"
+WORKTREE = (re.compile(rf"Worktree:\**\s*`({ABS})`"), re.compile(rf"`({ABS})`"))
 FLOW = HERE / "flow.py"  # `ready-check` before the gate
 SHOWN = 5  # paths named per tree in a `wrote outside` line
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # a lane started with no console: the CLI opens no window
@@ -243,9 +246,10 @@ def last_run(out, prov):
 
 def brief_tree(brief, wt):
     """Fail reason when `brief` names no worktree, or another one than `wt` (`WORKTREE`), else None."""
-    m = WORKTREE.search(read(brief))
+    text = read(brief)
+    m = next((m for rx in WORKTREE if (m := rx.search(text))), None)
     if not m:
-        return f"brief {brief} names no worktree; fix: name it first, as a backticked absolute path"
+        return f"brief {brief} names no worktree; fix: **Worktree:** `<its absolute path>`"
     named = pathlib.Path(m.group(1)).resolve()
     if os.path.normcase(named) != os.path.normcase(wt):
         return f"--worktree {wt} is not the brief's worktree {named}"
@@ -254,8 +258,9 @@ def brief_tree(brief, wt):
 
 def brief_from(brief, batch, main, wt):
     """Fail reason when `brief`'s first `From:` line names no known ref (`cause.known`), or when it has none and the
-    batch has no spec either (a batch with no spec carries a `From:` line: docs/workflow/coordinator-more.md), else
-    None. A line quoted whole in backticks counts; one that quotes `From:` itself is an example, not the line."""
+    batch has no spec and no BACKLOG or HANDOVER row either (each is its cause, `cause.row_cause`; a batch with none
+    carries a `From:` line: docs/workflow/coordinator-more.md; `flow.py prompt lane` writes none), else None. A line
+    quoted whole in backticks counts; one that quotes `From:` itself is an example, not the line."""
     fix = f"fix: From: `{batch}`; <who> <date>: <source>"
     for raw in read(brief).splitlines():
         s = raw.strip()
@@ -268,7 +273,9 @@ def brief_from(brief, batch, main, wt):
             ok = any(cause.known(r, batch, main) for r in cause.refs_of(m.group(1)))
             return None if ok else f"brief From: line names no ref: {s}; {fix}"
     spec = any((tree / "docs" / "specs" / d / f"{batch}.md").is_file() for tree in (wt, main) for d in ("", "done"))
-    return None if spec else f"brief has no From: line and {batch} no spec; {fix}"
+    row = any(cause.row_cause(batch, lambda rel: read(tree / rel) if (tree / rel).is_file() else "")
+              for tree in (wt, main))
+    return None if spec or row else f"brief has no From: line, and {batch} no spec and no BACKLOG or HANDOVER row; {fix}"
 
 
 def research_why(wt, first, head, report):

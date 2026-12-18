@@ -21,14 +21,23 @@ import kit_tree
 HERE = kit_tree.WORK
 sys.path.insert(0, str(HERE))
 import ext_lane  # noqa: E402
+import flow  # noqa: E402
 import provider  # noqa: E402
 
 AGY = provider.ADAPTERS["agy"]
 USAGE = ('{{"status": "SUCCESS", "command": {{"data": {{"groups": [{{"name": "Gemini Models", "buckets": [{{"window": '
          '"5h", "remaining_fraction": {five}}}, {{"window": "weekly", "remaining_fraction": {week}}}]}}]}}}}}}')  # agy 1.5.28
 LANE = {"src.txt": "x\n", ".bt/lane/commit.txt": "Add src.", ".bt/lane/report.md": "# b1\n\ndone"}
-# a lane brief as `flow.py prompt lane` starts one: the spec a relative path, the worktree the first absolute one
-BRIEF = "**Batch:** `b1`, spec `docs/specs/b1.md`. **Worktree:** `{wt}`, base `main`.\nFrom: `b1`\n"
+
+def brief_of(wt, cause="From: `b1`\n", spec=True):
+    """A lane brief as `flow.py prompt lane` writes it (flow-templates/lane.md, filled as `flow.facts` fills it): the
+    spec an absolute path in the main tree before the `**Worktree:**` one (no spec: its `<fill: ..>` hole); `cause`
+    after it, the coordinator's `From:` line."""
+    main = Path(wt).parent.parent / "proj"
+    return flow.prompt("lane", {"id": "b1", "worktree": str(wt), "base": "main", "main_tree": str(main),
+                                "work": str(main / ".work"), "review": "",
+                                "spec": str(main / "docs" / "specs" / "b1.md") if spec else "<fill: spec path>"}) + cause
+
 INSIDE = {f"proj-wt/b1/{k}": v for k, v in LANE.items()}
 OWED = "FAIL gate          NO GATE ON HEAD 1: no run\nREADY-CHECK b1 FAIL 1 (0s)"  # no gate of the head yet
 RED_CHECK = "\n".join(["READY-CHECK b1 head=1 base=2 tree=x",  # ready_check.main's rows
@@ -73,7 +82,7 @@ class Lane(unittest.TestCase):
         and the files it writes) and a fake gate that writes `gate_files` and exits `gate`; `brief` defaults to
         `BRIEF` for `wt`; `extra` args; with `accept`, a second run `--accept-outside <accept>`. (exit, last line,
         every argv called)."""
-        (t / "brief.md").write_text(BRIEF.format(wt=wt) if brief is None else brief, encoding="utf-8")
+        (t / "brief.md").write_text(brief_of(wt) if brief is None else brief, encoding="utf-8")
         seen, usages = [], [USAGE.format(five=0.75, week=0.9)] * 2 + [USAGE.format(five=0.3, week=0.875)]
 
         def call(argv, **kw):
@@ -314,27 +323,35 @@ class Lane(unittest.TestCase):
     def test_the_brief_names_this_worktree_and_its_cause_and_no_main_tree_is_a_lane(self):
         """The source project's lessons 842 (a lane relaunched with `--worktree` at the main tree: the launcher
         commits there) and 813 (a brief whose `From:` line named no known ref). A slash command's one-part path is no
-        worktree; a brief with no `From:` line passes when its batch has a spec (a spec is its cause)."""
+        worktree, nor is the spec's absolute path named before the `**Worktree:**` one (the review of the port: every
+        templated brief was refused); a brief with no `From:` line passes when its batch has a spec or its own BACKLOG
+        or HANDOVER row (each its cause, `cause.row_cause`): a templated brief carries no `From:` line."""
         for name, where, brief, want in [
             ("the main checkout", "proj", None, "is a main tree"),
             ("the main worktree", "proj-wt/main", None, "is a main tree"),
-            ("no path", None, "From: `b1`\n", "names no worktree; fix: name it first"),
+            ("no path", None, "From: `b1`\n", "names no worktree; fix: **Worktree:** `<its absolute path>`"),
             ("another tree", None, "b2", "is not the brief's worktree"),
             ("a slash command first", None, "Run `/ask` when stuck.\n", None),
             ("an unknown From: ref", None, "endpoint", "brief From: line names no ref: From: `endpoint`; fix: From: `b1`"),
-            ("no From: line and no spec", None, "", "brief has no From: line and b1 no spec"),
+            ("no From: line, no spec and no row", None, "", "brief has no From: line, and b1 no spec and no BACKLOG"),
             ("no From: line and a spec", None, "", None),
+            ("no From: line, no spec and a BACKLOG row", None, "nospec", None),
+            ("no From: line, no spec and a HANDOVER row", None, "nospec", None),
         ]:
             with self.subTest(name):
                 t, wt = self.trees()
                 at = t / where if where else wt
-                text = {"b2": BRIEF.format(wt=t / "proj-wt" / "b2"), "endpoint": BRIEF.format(wt=wt).replace(
-                    "`b1`\n", "`endpoint`\n"), "": BRIEF.format(wt=wt).split("From:")[0]}.get(brief, brief)
+                text = {"b2": brief_of(t / "proj-wt" / "b2"), "endpoint": brief_of(wt, "From: `endpoint`\n"),
+                        "": brief_of(wt, ""), "nospec": brief_of(wt, "", spec=False)}.get(brief, brief)
                 if brief and brief.startswith("Run"):
-                    text = brief + BRIEF.format(wt=wt)
+                    text = brief + brief_of(wt)
                 if name.endswith("a spec"):
                     (wt / "docs" / "specs").mkdir(parents=True)
                     (wt / "docs" / "specs" / "b1.md").write_text("# b1\n", encoding="utf-8")
+                if name.endswith("row") and "no row" not in name:
+                    (wt / "docs").mkdir(parents=True, exist_ok=True)
+                    (wt / "docs" / f"{name.split()[-2]}.md").write_text("| Id | Why |\n|---|---|\n| `b1` | x |\n",
+                                                                         encoding="utf-8")
                 start = sh(at, "rev-parse", "HEAD")
                 code, line, seen = self.lane(t, at, INSIDE, brief=text)
                 if want is None:
@@ -410,7 +427,7 @@ class Lane(unittest.TestCase):
     def test_accept_outside_with_no_earlier_run_fails_and_a_vanished_file_has_no_mtime(self):
         t, wt = self.trees()
         self.assertIsNone(ext_lane.mtime(t / "gone"))
-        (t / "brief.md").write_text(BRIEF.format(wt=wt), encoding="utf-8")
+        (t / "brief.md").write_text(brief_of(wt), encoding="utf-8")
         with mock.patch.object(AGY, "exe", lambda: "agy"), contextlib.redirect_stdout(io.StringIO()) as out:
             code = ext_lane.main(["b1", "--worktree", str(wt), "--brief", str(t / "brief.md"), "--provider", "agy",
                                   "--model", "gemini-4-carbon-high", "--accept-outside", "x"], lambda *a, **k: None)
