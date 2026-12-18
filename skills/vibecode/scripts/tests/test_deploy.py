@@ -529,7 +529,9 @@ class MainBranch(unittest.TestCase):
             rc, out = run(DEPLOY, tmp / "p/sub", tmp / "a.json", env=env)
             self.assertEqual(rc, 0, out)
             self.assertIn("git: kept: the folder is in the repository", out)
-            self.assertRegex(out, r"first commit: committed [0-9a-f]+ `Set up the vibecode workflow.`")
+            # review3 N2: a folder inside a repository gets no kit commit in that parent; the line says why
+            self.assertIn("first commit: none: the folder is inside the repository", out)
+            self.assertEqual(git("log", "--format=%s"), "Set up the vibecode workflow.\n")
             self.assertFalse((tmp / "p/sub/.git").exists(), out)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
@@ -579,6 +581,24 @@ class MainBranch(unittest.TestCase):
             self.assertIn("AGENTS.md", committed0)
             self.assertNotIn("calc.py", committed0)
             self.assertEqual(g(zero, "status", "--short").splitlines(), ["?? calc.py"])
+            # 3. review3 N2: a file the kit adds lines to that held the owner's uncommitted edits stays out of the commit
+            own = tmp / "own"
+            own.mkdir()
+            g(own, "init", "-q", "-b", "main")
+            (own / ".gitignore").write_text("build/\n", encoding="utf-8")
+            g(own, "add", ".gitignore")
+            g(own, "commit", "-q", "-m", "init")
+            (own / ".gitignore").write_text("build/\nsecret.env\n", encoding="utf-8")
+            (own / ".gitattributes").write_text("*.bin binary\n", encoding="utf-8")
+            rc, out = run(DEPLOY, own, tmp / "a.json", env=env)
+            self.assertEqual(rc, 0, out)
+            self.assertRegex(out, r"first commit: committed [0-9a-f]+ `Set up the vibecode workflow.`; left out, they "
+                                  r"held your uncommitted edits: \.gitattributes, \.gitignore")
+            committed3 = set(g(own, "show", "--name-only", "--format=", "HEAD").splitlines())
+            self.assertIn("AGENTS.md", committed3)
+            self.assertEqual(committed3 & {".gitignore", ".gitattributes"}, set())
+            self.assertIn("secret.env", (own / ".gitignore").read_text(encoding="utf-8"))
+            self.assertEqual(sorted(g(own, "status", "--short").splitlines()), [" M .gitignore", "?? .gitattributes"])
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 

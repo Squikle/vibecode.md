@@ -9,7 +9,8 @@ Usage: python3 -I -X utf8 deploy.py <target> <answers.json> [--no-vault] [--env 
 - Copies templates/<group>/** into <target> for each group whose flag is on:
   always, team (team or fleet), solo, reviewers (all or risky), e2e (e2e or perf), remote.
 - A <target> in no repository gets `git init -b main` and its first commit (first_commit); one inside a repository is
-  kept and gets one commit of the kit files only (never staging dirty owner files).
+  kept and gets one commit of the kit files only (never staging dirty owner files, nor a kit file that held the owner's
+  uncommitted edits); a subfolder of a repository gets none (that history is the owner's).
 - The docs vault (tools/vault/) is on: in a repository whose top is <target> it installs its git hooks
   (tools/vault/hook.py install); else it prints the command for after `git init -b main`. `--no-vault` or `"VAULT": false`
   in the answers leaves tools/vault/ out (the gate and integrate skip it) but its two doc readers, `vault_parse.py` and
@@ -90,6 +91,18 @@ def card_of(folder: pathlib.Path) -> dict | None:
 
 def git(folder: pathlib.Path, *args) -> subprocess.CompletedProcess:
     return subprocess.run(["git", "-C", str(folder), *args], capture_output=True, text=True, encoding="utf-8")
+
+
+def owner_dirty(folder: pathlib.Path) -> set:
+    """Files under folder holding the owner's uncommitted edits (changed, staged or untracked), as posix paths relative
+    to it; read before the deploy writes, so the kit commit leaves out a file the kit added lines to (review3 N2)."""
+    if not folder.is_dir():
+        return set()
+    out = set()
+    for args in (("ls-files", "-z", "-m", "-o", "--exclude-standard"), ("diff", "--cached", "--name-only", "--relative", "-z")):
+        r = git(folder, *args)
+        out.update(p for p in (r.stdout or "").split("\0") if p and not r.returncode)
+    return out
 
 
 def exclude_of(folder: pathlib.Path) -> tuple:
@@ -281,6 +294,7 @@ if len(args) != 2 or args[0].startswith("-"):
           " | deploy.py --lite <folder> <answers.json> | --lite-check <folder> | --lite-detach <folder>", file=sys.stderr)
     sys.exit(2)
 target = pathlib.Path(args[0]).resolve()
+dirty = owner_dirty(target)  # before any write
 a = json.loads(pathlib.Path(args[1]).read_text(encoding="utf-8"))
 env = env if "--env" in sys.argv else env_of(["--env", str(a.get("ENV") or "opencode")])[0]  # or the answers' ENV
 if env != "opencode":  # the record keeps it, so an upgrade renders the env's files too; opencode's record is as before
@@ -438,10 +452,17 @@ def kit_files() -> list:
     return sorted(p for p in paths if (target / p).is_file())
 
 
-def first_commit(made_repo: bool = True, paths: list = ()) -> str:
+def first_commit(made_repo: bool = True, paths: list = (), held: set = frozenset()) -> str:
     """Commit the kit setup (`FIRST_COMMIT`): in a repository git_init made, everything goes into the initial commit;
     in an existing repository (with or without commits), only the kit's own non-ignored files are staged and committed
-    so dirty, untracked, or pre-staged owner files are never touched."""
+    so dirty, untracked, or pre-staged owner files are never touched; a kit file in `held` (it had the owner's
+    uncommitted edits before the deploy, owner_dirty) stays out too and is named (review3 N2)."""
+    out = sorted(set(paths) & set(held)) if not made_repo else []
+    note = f"; left out, they held your uncommitted edits: {', '.join(out)}" if out else ""
+    return _first_commit(made_repo, [p for p in paths if p not in out]) + note
+
+
+def _first_commit(made_repo: bool, paths: list) -> str:
     if made_repo:
         if subprocess.run(["git", "-C", str(target), "rev-parse", "-q", "--verify", "HEAD"], capture_output=True).returncode == 0:
             return "kept: the repository has commits"
@@ -559,8 +580,12 @@ made_repo = (git_said := git_init()).startswith("`git init -b main` done")
 print("git: " + git_said)
 if env == "pi" and (said := env_pi.exclude_setup(target)):
     print("pi setup: " + said)
-if made_repo or git_said.startswith("kept:"):
-    print("first commit: " + first_commit(made_repo, kit_files()))
+top = git_said.removeprefix("kept: the folder is in the repository ")
+if not made_repo and top != git_said and not pathlib.Path(top).samefile(target):  # review3 N2: the parent's history
+    print(f"first commit: none: the folder is inside the repository {top}, whose history is yours: commit the kit"
+          f" files there by hand if you want them, with the message `{FIRST_COMMIT}`")
+elif made_repo or git_said.startswith("kept:"):
+    print("first commit: " + first_commit(made_repo, kit_files(), dirty))
 print("vault hook: " + vault_hook() + ("; how it works: tools/vault/README.md" if vault else ""))
 print({"claude": "start Claude Code here: ", "pi": "start pi here: "}.get(env, "start OpenCode here: ") + start_note(env))
 if note := jobs_note():
