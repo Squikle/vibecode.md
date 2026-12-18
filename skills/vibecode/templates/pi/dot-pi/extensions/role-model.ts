@@ -16,7 +16,11 @@
 // size, hit its 175k retire mid-merge, every tool was refused and it told the owner to start a fresh session): once a
 // turn settles past the next role's retire, or past half of it on a hop, the chat compacts and goes on as that role
 // (compactDue); guards.ts tells a turn that hits the retire to end, not to hand over. At most one compaction per
-// owner's line, and a failed one sends only a hop's line: a compaction that frees nothing never loops.
+// owner's line, and a failed one sends only a hop's line: a compaction that frees nothing never loops. On a claude-sub
+// model pi's history can be too small to compact while the Claude session is past the retire (the weather-dashboard
+// try: `Nothing to compact (session too small)` at 151k, every tool refused): the chat goes on in a fresh Claude
+// session seeded from pi's history (claude-sub.ts __piClaudeFresh) with its line; still past the retire after that
+// turn, the owner gets one plain line and nothing retries.
 import { existsSync, readFileSync, rmSync } from "node:fs"
 import { join } from "node:path"
 import { Type } from "typebox"
@@ -109,6 +113,7 @@ export default function (pi: any) {
   let ended = ""  // a hopped role's pass-end line from the last run (passEnd)
   let seat = ""  // the command the chat's role came in by (`/builder`), for the line after a compaction
   let packed = false  // a compaction ran since the owner's last line
+  let freshed = false  // pi could not compact: the last turn ran in a fresh Claude session
   if (!process.env.PI_ROLE) {
     pi.registerTool({
       name: "hop",
@@ -146,6 +151,18 @@ export default function (pi: any) {
       ended = ""
       const cmd = /^\/([\w-]+)/.exec(pending)?.[1] ?? ""
       const next = cmd ? roleOf(ctx.cwd, cmd) : g.__piRole || ""
+      if (freshed && !e?.aborted) {
+        freshed = false
+        const tokens = ctx.getContextUsage?.()?.tokens
+        if (compactDue(ctx.cwd, next, tokens, false)) {
+          const cap = Number(registry(ctx.cwd)?.roles?.[next]?.budget?.retire) || 0
+          pending = ""
+          ctx.ui?.notify?.(`This chat is still at ${Math.round(tokens / 1000)}k context after a fresh Claude session ` +
+            `from pi's history, past ${next}'s ${Math.round(cap / 1000)}k retire (budget.retire): no tool runs as ` +
+            `${next} here; /new, then /${seat || next}, goes on fresh.`, "warning")
+          return
+        }
+      }
       if (!e?.aborted && !packed && ctx?.compact && compactDue(ctx.cwd, next, ctx.getContextUsage?.()?.tokens, !!pending)) {
         const hop = pending, line = hop || (seat ? `/${seat} ${GO_ON}` : "")
         pending = ""
@@ -154,7 +171,12 @@ export default function (pi: any) {
         ctx.compact({ customInstructions: KEEP, onComplete: () => go(line),
           onError: (err: any) => {
             const msg = String(err?.message ?? err ?? "")
-            if (!/nothing to compact/i.test(msg)) console.error(`[role-model] compaction failed: ${msg}`)
+            const nothing = /nothing to compact/i.test(msg)
+            if (nothing && g.__piClaudeFresh?.(ctx.sessionManager?.getSessionId?.() ?? "", ctx.model)) {
+              freshed = true
+              return go(line)
+            }
+            if (!nothing) console.error(`[role-model] compaction failed: ${msg}`)
             go(hop)
           } })
         return
@@ -175,7 +197,7 @@ export default function (pi: any) {
     setTimeout(() => pi.sendUserMessage(hop, { expandPromptTemplates: true }), 0)  // after the reload settles
   })
   pi.on("input", async (event: any, ctx: any) => {
-    if (event?.source !== "extension") packed = false
+    if (event?.source !== "extension") packed = freshed = false
     const name = /^\/([\w-]+)/.exec(String(event?.text ?? "").trim())?.[1]
     const who = name ? roleOf(ctx.cwd, name) : ""
     if (!who) return

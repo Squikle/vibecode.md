@@ -23,7 +23,12 @@
 // extending the last turn (a compaction, /tree) starts a fresh Claude session with pi's history replayed as text.
 // A compacted history is its own Claude session (seedOf), so a restart or /reload resumes that one, never the full
 // pre-compaction session (the kit-pi-all-green live run: pi compacted, /reload resumed the 183k Claude session, the
-// context stayed past the builder's retire and the chat compacted in a loop).
+// context stayed past the builder's retire and the chat compacted in a loop). When pi's own history is too small to
+// compact (the Claude session holds the size: Claude Code's tools ran inside it; the weather-dashboard try: 151k, 63
+// pi entries, `Nothing to compact`, every tool refused), role-model.ts asks for a fresh one (globalThis.__piClaudeFresh):
+// the next turn opens an unused `#n` of the seed with pi's history replayed. globalThis.__piClaudeContext is the
+// Claude session's own newest API call, for guards.ts's retire check: pi's count is its last message's, stale
+// until the fresh turn's reply lands.
 // `PI_CLAUDE_BIN` (a path, or a JSON argv) replaces `claude` (the tests' stub).
 import { spawn, spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
@@ -51,6 +56,8 @@ const QUIET = Number(process.env.PI_CLAUDE_QUIET_MS) || 60000  // streamSimple: 
 
 let promptOpts: any = null  // the last before_agent_start's systemPromptOptions
 const seats = new Map<string, any>()
+const fresh = new Set<string>()  // pi sessions whose next turn opens a fresh Claude session
+const live = new Map<string, number>()  // pi session -> its Claude session's newest API call's context
 
 const bin = () => {
   const b = process.env.PI_CLAUDE_BIN || "claude"
@@ -110,6 +117,12 @@ export function seedOf(sid: string, msgs: any[]) {
   const first = msgs?.[0]
   const text = typeof first?.content === "string" ? first.content : first?.content?.[0]?.text ?? ""
   return first?.role === "user" && text.startsWith(COMPACTED) ? `${sid}@${first.timestamp}` : sid
+}
+
+// The first `#n` of a seed past `n` with no Claude transcript: a fresh session, never a resume.
+function unused(seed: string, n: number) {
+  do n++; while (hasTranscript(uuidOf(`${seed}#${n}`)))
+  return n
 }
 
 function hasTranscript(uuid: string) {
@@ -327,14 +340,17 @@ function streamSimple(model: any, context: any, options: any) {
       cwd: promptOpts?.cwd || process.cwd() }
     const key = JSON.stringify([o.model, o.effort, o.append, tools.map((t: any) => t.name)])
     const seed = seedOf(sid, msgs)
+    const renew = fresh.delete(sid)
     let seat = seats.get(sid)
     const diverged = seat && seat.seen > 0 && !(msgs.length >= seat.seen && msgs[seat.seen - 1]?.timestamp === seat.lastTs)
-    if (seat && (seat.dead || seat.key !== key || diverged)) {
+    if (seat && (renew || seat.dead || seat.key !== key || diverged)) {
       stop(seat)
-      seat = open(seed, seat.sid !== seed ? 0 : seat.n + (diverged || seat.dead && !seat.turns ? 1 : 0), key, o)
+      const n = seat.sid !== seed ? 0 : seat.n
+      seat = open(seed, renew ? unused(seed, n) : seat.sid !== seed ? 0 : n + (diverged || seat.dead && !seat.turns ? 1 : 0), key, o)
       seats.set(sid, seat)
     }
-    if (!seat) seats.set(sid, seat = open(seed, 0, key, o))
+    if (!seat) seats.set(sid, seat = open(seed, renew ? unused(seed, 0) : 0, key, o))
+    if (renew) live.set(sid, 0)
     const { parts, answered } = turnOf(seat, msgs, reminder)
     if (parts.length) write(seat, { type: "user", message: { role: "user", content: parts }, parent_tool_use_id: null,
       session_id: seat.uuid })
@@ -426,6 +442,7 @@ function streamSimple(model: any, context: any, options: any) {
           output.usage.cacheRead += last.cacheRead
           output.usage.cacheWrite += last.cacheWrite
           output.usage.output += last.output
+          live.set(sid, last.input + last.cacheRead + last.cacheWrite + last.output)
           blocks.clear()
         } else if (e.type === "message_delta") {
           const n = e.usage?.output_tokens  // the call's output so far: replaces its count in the sum
@@ -474,6 +491,14 @@ function streamSimple(model: any, context: any, options: any) {
 export default function (pi: any) {
   pi.on("before_agent_start", (e: any) => { promptOpts = e?.systemPromptOptions ?? promptOpts })
   pi.on("session_shutdown", () => { for (const s of seats.values()) stop(s); seats.clear() })
+  const g = globalThis as any
+  g.__piClaudeFresh = (sid: string, model: any) => {
+    if (model?.provider !== PROVIDER) return false
+    fresh.add(sid)
+    live.delete(sid)
+    return true
+  }
+  g.__piClaudeContext = (sid: string, model: any) => model?.provider === PROVIDER ? live.get(sid) : undefined
   pi.registerProvider(PROVIDER, { baseUrl: "claude-code-cli", apiKey: "subscription", api: "claude-agent-cli",
     models: models(process.cwd()), streamSimple })
 }

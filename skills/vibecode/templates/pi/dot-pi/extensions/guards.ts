@@ -201,7 +201,9 @@ export default function (pi: any) {
 
   const check = async (tool: string, input: any, cwd = ctxRef?.cwd ?? process.cwd()) => {
     const sid = ctxRef?.sessionManager?.getSessionId?.() ?? ""
-    const ctx = retire(cwd, role(), ctxRef?.getContextUsage?.()?.tokens, sid, !process.env.PI_ROLE)
+    // claude-sub.ts's own count of its Claude session (a fresh one: pi's last message still holds the old size)
+    const live = g.__piClaudeContext?.(sid, ctxRef?.model)
+    const ctx = retire(cwd, role(), live ?? ctxRef?.getContextUsage?.()?.tokens, sid, !process.env.PI_ROLE)
     if (ctx) return ctx
     const no = permitted(cwd, role(), tool, input)
     if (no) return no

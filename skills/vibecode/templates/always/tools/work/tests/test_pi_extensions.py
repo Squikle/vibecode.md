@@ -243,6 +243,45 @@ const packed = { role: "user", timestamp: 77, content: [{ type: "text", text: "T
 const seeds = [m.seedOf("s-1", [user]), m.seedOf("s-1", [packed, user]), m.seedOf("s-1", [])]
 console.log(JSON.stringify({ name: provider[0], models: provider[1].models.map((x) => x.id), t1, t2, replay: m.replay([sys, user]),
   window: model.contextWindow, seeds }))"""
+FRESH = """const url = (p) => new URL("file:///" + p.replace(/\\\\/g, "/")).href
+const [dir, root] = [process.argv[1], process.argv[2]]
+const sub = await import(url(dir + "/claude-sub.ts")), guards = await import(url(dir + "/guards.ts"))
+const rm = await import(url(dir + "/role-model.ts"))
+const handlers = {}, tools = {}, sent = [], notes = []; let provider, packed = 0
+const fire = async (n, e, c) => { for (const f of handlers[n] ?? []) await f(e, c) }
+const pi = { on: (n, f) => { (handlers[n] ??= []).push(f) }, registerProvider: (n, p) => { provider = p },
+  registerTool: (t) => { tools[t.name] = t }, sendUserMessage: (x) => sent.push(x), appendEntry: () => {},
+  setModel: async () => {}, setThinkingLevel: () => {} }
+sub.default(pi); guards.default(pi); rm.default(pi)
+let tokens = 151000  // pi's count: its last message's usage, the Claude session's size; pi's own history is small
+const model = { id: "haiku", api: "claude-agent-cli", provider: "claude-agent" }
+const ctx = { cwd: root, model, getContextUsage: () => ({ tokens }), ui: { notify: (x) => notes.push(x) },
+  sessionManager: { getSessionId: () => "s-1", getEntries: () => [] },
+  compact: (o) => { packed++; o.onError?.(new Error("Nothing to compact (session too small)")) } }
+fs.mkdirSync(root + "/cfg/projects/p", { recursive: true })  // the 151k Claude session a plain restart resumes
+fs.writeFileSync(root + "/cfg/projects/p/" + sub.uuidOf("s-1") + ".jsonl", "{}\\n")
+await fire("session_start", {}, ctx)
+await fire("input", { text: "/product go", source: "interactive" }, ctx)
+const before = await globalThis.__piGuards("bash", { command: "ls" })
+await fire("agent_settled", { aborted: false }, ctx)
+const sys = { role: "system", content: "P", toolsAdded: [{ name: "subagent", description: "d", parameters: { type: "object" } }], timestamp: 0 }
+const hist = [sys, { role: "user", content: "/product go", timestamp: 1 },
+  { role: "assistant", content: [{ type: "text", text: "EARLIER-REPLY" }], timestamp: 2 }, { role: "user", content: sent[0] ?? "", timestamp: 3 }]
+const evs = await provider.streamSimple(model, { messages: hist }, { sessionId: "s-1" }).result
+const last = evs.at(-1), msg = last.message ?? last.error
+tokens = msg.usage.totalTokens  // pi's count once the fresh session's reply is in
+const after = await globalThis.__piGuards("bash", { command: "ls" })
+await fire("agent_settled", { aborted: false }, ctx)
+const fresh = [packed, sent.length, notes.length]
+// never a loop: the owner's next line, the fresh session still past the retire: one plain line, no second try
+await fire("input", { text: "go", source: "interactive" }, ctx)
+tokens = 151000
+await fire("agent_settled", { aborted: false }, ctx)
+await fire("agent_settled", { aborted: false }, ctx)
+await fire("agent_settled", { aborted: false }, ctx)
+await fire("session_shutdown", {}, ctx)
+console.log(JSON.stringify({ before, after, fresh, packed, sent, notes, tokens: msg.usage.totalTokens, stale: sub.uuidOf("s-1"),
+  go: rm.GO_ON }))"""
 GUARDS = """const m = await import(new URL("file:///" + process.argv[1].replace(/\\\\/g, "/")).href)
 const handlers = {}; m.default({ on: (n, f) => { handlers[n] = f } })
 const out = []
@@ -460,6 +499,46 @@ class Greens(unittest.TestCase):
         self.assertIn("git-guard: no rm", hook["hookSpecificOutput"]["permissionDecisionReason"])
         mcp = next(x["mcp"] for x in lines if "mcp" in x)["mcp_response"]
         self.assertEqual((mcp["id"], mcp["result"]["content"][0]["text"], mcp["result"]["isError"]), (7, "STARTED", False))
+
+    def test_a_claude_sub_chat_pi_cannot_compact_goes_on_in_a_fresh_claude_session(self):
+        """review3 N9 (the owner's weather-dashboard try): 151k in the Claude session, 63 pi entries, pi's compaction
+        `Nothing to compact`, every tool refused. The chat goes on in a fresh Claude session seeded from pi's history."""
+        t = self.t
+        (t / "ext").mkdir()
+        for name in ("claude-sub.ts", "guards.ts", "role-model.ts"):
+            shutil.copyfile(EXT / name, t / "ext" / name)
+        typebox_stub(t)
+        ai = t / "node_modules/@earendil-works/pi-ai"
+        ai.mkdir(parents=True)
+        (ai / "package.json").write_text('{"name":"@earendil-works/pi-ai","type":"module","main":"index.js"}',
+                                         encoding="utf-8")
+        (ai / "index.js").write_text(PI_AI, encoding="utf-8")
+        (t / "stub.mjs").write_text(STUB_CLAUDE, encoding="utf-8")
+        roles_json(t, {"product": {"model": "claude-agent/haiku", "budget": {"retire": 140000}}})
+        log = t / "log.jsonl"
+        env = clean_env(PI_CLAUDE_BIN=json.dumps([NODE, str(t / "stub.mjs")]), STUB_LOG=str(log),
+                        CLAUDE_CONFIG_DIR=str(t / "cfg"), XDG_CONFIG_HOME=str(t / "cfg"))
+        got = node_env('import fs from "node:fs"\n' + FRESH, env, t / "ext", t)
+        lines = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()]
+        for gpid in [x["grandchild"] for x in lines if "grandchild" in x]:
+            self.addCleanup(subprocess.run, [NODE, "-e", "try { process.kill(+process.argv[1], 'SIGKILL') } catch {}",
+                                             str(gpid)], capture_output=True)
+        self.assertTrue(got["before"].startswith("ctx: COMPACT: product is at 151k"), got["before"])
+        go = "/product " + got["go"]
+        argv = lines[0]["argv"]  # a fresh Claude session, not a resume of the 151k one
+        self.assertNotIn("--resume", argv)
+        self.assertNotEqual(argv[argv.index("--session-id") + 1], got["stale"])
+        first = json.dumps(next(x["got"] for x in lines if x.get("got", {}).get("type") == "user"))
+        self.assertIn("EARLIER-REPLY", first)  # seeded from pi's history
+        self.assertIn(got["go"][:40], first)
+        hook = next(x["hook"] for x in lines if "hook" in x)  # Claude Code's tool in the fresh turn: no retire
+        self.assertNotIn("ctx: COMPACT", json.dumps(hook))
+        self.assertLess(got["tokens"], 140000)
+        self.assertEqual(got["after"], "")  # the next tool call is allowed
+        self.assertEqual(got["fresh"], [1, 1, 0])  # under the retire: no second compaction, no line to the owner
+        self.assertEqual((got["packed"], got["sent"]), (2, [go, go]))  # one try per owner's line
+        self.assertEqual(len(got["notes"]), 1, got["notes"])
+        self.assertIn("151k", got["notes"][0])
 
     def test_guards_run_the_opencode_plugins_and_retire_a_full_session(self):
         t = self.t
