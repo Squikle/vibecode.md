@@ -2,7 +2,12 @@
 `tools/<part>/tests` run there, the parts side by side. The team tests only pass in their deployed layout
 (`relpath-guard.js` under `.opencode/`, `merge_gate.py` beside `flow.py`), so no other kit suite guards them; the
 one-letter folder catches a rule built from the project's folder name that matches too much (`role_data.project_rules`
-took `<parent>/other-app` as this project when the parent was `p`)."""
+took `<parent>/other-app` as this project when the parent was `p`).
+
+Unset `VIBECODE_FULL`, it is a smoke: the deploy and its `ci` suite; the `templates/*` runs hold the other parts' tests.
+The full run (all 5 parts, 1480 s per Python on a loaded machine, and the runner's own tests `SuiteRun` and
+`Interrupted`) is for a change to `deploy.py`, a template's folder layout or this runner:
+`VIBECODE_FULL=1 python3 -X utf8 -m unittest discover -s scripts/tests -p test_deployed_suites.py`."""
 import concurrent.futures
 import json
 import os
@@ -21,6 +26,8 @@ sys.path.insert(0, str(SKILL / "scripts"))
 from trial import kill  # noqa: E402  (the process and its children)
 
 PARTS = ("ci", "jobs", "kmap", "vault", "work")
+FULL = bool(os.environ.get("VIBECODE_FULL"))  # set: every part and the runner's own tests; unset: the `ci` smoke
+SMOKE = ("ci",)
 ANSWERS = {"PROJECT": "demo", "SETUP": "fleet-6", "VAULT": True, "USAGE": "tokens", "M_PRODUCT": "p/top",
            "M_REVIEW": "p/top", "M_PLANREV": "q/top", "M_INTEG": "p/mid", "M_HELPER": "p/small"}
 TIMEOUT = 1500  # s per part: the deploy, and a suite until its skip; `tools/work` took 4-6 min, and 1679.5 s
@@ -140,6 +147,7 @@ class DeployedSuites(unittest.TestCase):
         self.assertTrue((app / ".opencode" / "plugins" / "relpath-guard.js").is_file(), "not a team tree")
         parts = [p for p in PARTS if (app / "tools" / p / "tests").is_dir()]
         self.assertEqual(parts, list(PARTS))
+        parts = parts if FULL else list(SMOKE)
 
         def suite(part):
             return part, suite_run(suite_cmd(app / "tools" / part / "tests"), app, env, tmp / part)
@@ -159,8 +167,10 @@ TICK = ("import os, sys, time\nend = time.time() + 120\n"
         "while time.time() < end and not os.path.exists(sys.argv[2]):\n    open(sys.argv[1], 'a').write('.')\n"
         "    time.sleep(0.2)\n")
 CHILD = "        subprocess.Popen([sys.executable, '-c', {tick!r}, {dots!r}, {stop!r}])\n"
+RUNNER_TESTS = "VIBECODE_FULL=1 runs the runner's own tests (~30 s): with the full deployed run, not per merge"
 
 
+@unittest.skipUnless(FULL, RUNNER_TESTS)
 class SuiteRun(unittest.TestCase):
     """`suite_run` and `judge` on a tiny suite, TIMEOUT 20 s: a red shown before the limit fails on any Python, a hang
     names its test, and neither a grandchild on the suite's output nor a crash leaves this waiting or a process
@@ -216,6 +226,7 @@ def grows(*files) -> list:
     return [f.stat().st_size - s for f, s in zip(files, sizes)]
 
 
+@unittest.skipUnless(FULL, RUNNER_TESTS)
 class Interrupted(unittest.TestCase):
     """A Ctrl-C (or any exception) while a turn or a suite runs stops it and its children: started in their own
     session, they no longer get the terminal's SIGINT (POSIX)."""
