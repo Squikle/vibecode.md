@@ -301,8 +301,14 @@ export default function (pi: any) {
     description: "The subagents this project started: state and last steps (an id: that one's last 15)",
     handler: async (args: string, ctx: any) => {
       const text = childrenView(mainWork(ctx?.cwd ?? process.cwd()), String(args ?? "").trim(), undefined, Date.now(), live)
-      pi.sendMessage({ customType: "children", display: true, details: {}, content: escapePaths(text) })
+      // For the owner's eyes only (review3 N7): no turn (pi 1.10.0 steers a message into a running turn unless
+      // `triggerTurn: false`) and out of the model's context (the `context` hook below).
+      pi.sendMessage({ customType: "children", display: true, details: {}, content: escapePaths(text) }, { triggerTurn: false })
     },
+  })
+  pi.on("context", async (e: any) => {
+    const messages = (e?.messages ?? []).filter((x: any) => !(x?.role === "custom" && x?.customType === "children"))
+    return messages.length === (e?.messages ?? []).length ? undefined : { messages }
   })
 
   pi.on("session_shutdown", async () => {

@@ -809,7 +809,9 @@ console.log(JSON.stringify({ liveView: sent.find(([x]) => x.customType === "chil
 
     def test_children_command_escapes_windows_backslashes_before_send_message(self):
         """Finding 10: `/children` escapes backslashes in Windows paths before `sendMessage` so Markdown does not strip
-        `\\.` (e.g. `\\.work`), while keeping inline code spans intact."""
+        `\\.` (e.g. `\\.work`), while keeping inline code spans intact. review3 N7, the owner's try 2026-12-18: the
+        model answered `/children`'s message as his words ("No child a" taken for an interview answer): it starts no
+        turn (`triggerTurn: false`: pi 1.10.0 steers it into a running turn else) and the `context` hook keeps it out."""
         t = self.t
         work = t / ".work"
         (work / "pi-children").mkdir(parents=True)
@@ -825,14 +827,19 @@ console.log(JSON.stringify({ liveView: sent.find(([x]) => x.customType === "chil
         typebox_stub(t)
         shutil.copyfile(EXT / "subagent.ts", t / "subagent.ts")
         script = """const m = await import(new URL("file:///" + process.argv[1].replace(/\\\\/g, "/")).href)
-const cmds = {}, sent = []
-m.default({ registerTool: () => {}, registerCommand: (n, c) => { cmds[n] = c }, on: () => {},
+const cmds = {}, sent = [], on = {}
+m.default({ registerTool: () => {}, registerCommand: (n, c) => { cmds[n] = c }, on: (n, f) => { on[n] = f },
   sendMessage: (x, o) => sent.push([x, o]) })
 await cmds.children.handler("", { cwd: process.argv[2] })
-console.log(JSON.stringify(sent[0]?.[0]?.content ?? ""))"""
-        got = node_env(script, clean_env(PI_CODING_AGENT_DIR=str(t / "agent")), t / "subagent.ts", t)
+const said = { role: "user", content: "go on" }, shown = { role: "custom", ...sent[0]?.[0] }
+const ctx = await on.context?.({ type: "context", messages: [said, shown, { role: "assistant", content: [] }] }, {})
+console.log(JSON.stringify([sent[0]?.[0]?.content ?? "", sent[0]?.[1] ?? null,
+  (ctx?.messages ?? [said, shown]).map((x) => x.role)]))"""
+        got, opts, kept = node_env(script, clean_env(PI_CODING_AGENT_DIR=str(t / "agent")), t / "subagent.ts", t)
         self.assertIn(r"C:\\scratch\\rv2-pi-exist2\\.work\\plan\\p1\\plan-review.md", got)
         self.assertIn(r"`C:\keep\.work\a.md`", got)
+        self.assertEqual((opts or {}).get("triggerTurn"), False, opts)
+        self.assertEqual(kept, ["user", "assistant"])  # the next prompt's context: no `/children` text
 
     def test_inbox_sends_the_watchdog_s_files_into_a_coordinator_chat(self):
         got = node_env(INBOX, clean_env(PI_INBOX_MS="50"), EXT / "inbox.ts", self.t)
