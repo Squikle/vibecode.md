@@ -11,6 +11,11 @@ stable key. Zero LLM; it writes only that file and never raises.
 """
 from __future__ import annotations
 
+import sys
+if sys.version_info < (3, 10):
+    print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
+    sys.exit(2)
+
 import importlib.util
 import json
 import os
@@ -65,7 +70,7 @@ def watch(work: Path, now: float, parent: str | None, load=None) -> list[str]:
     state = load_state(work)
     seen = state.get(parent)
     if isinstance(seen, dict) and isinstance(seen.get("at"), (int, float)) and now - seen["at"] < AUDIT_MIN * 60:
-        return [seen["line"]] if seen.get("line") else []
+        return [seen["line"]] if isinstance(seen.get("line"), str) and seen["line"] else []
     try:
         o = (load or load_session)(parent)
         got = line(sa().habits(o, WINDOW)) if o else None
