@@ -3,7 +3,10 @@
 // Agent SDK speaks (the SDK is not installed and the kit installs nothing); no API key, no OAuth token handled here.
 // What makes Claude Code good on Claude stays Claude Code's:
 // - its own system prompt and cache breakpoints: pi's prompt is not sent; pi's `--append-system-prompt` text is
-//   appended (`--append-system-prompt`), and the AGENTS.md files pi loaded go into the session's first user message
+//   appended (`--append-system-prompt`), with what other extensions add to pi's prompt for it
+//   (`globalThis.__piSystemAppend`, name -> text: role-model.ts's HOP_RULE; the kit-pi-all-green live run 2026-12-18:
+//   a `before_agent_start` systemPrompt change alone never reached Claude), and the AGENTS.md files pi loaded go into
+//   the session's first user message
 //   as a <system-reminder>, where Claude Code puts CLAUDE.md;
 // - its own Read/Edit/Write/Bash/PowerShell/Grep/Glob (the rest: OFF): pi's read/bash/edit/write/grep/find/ls are
 //   not offered; pi's other tools
@@ -102,8 +105,8 @@ function hasTranscript(uuid: string) {
 }
 
 // (append, reminder): what Claude Code's prompt gets after it, and the first user message's context.
-export function prompts(opts: any, systemPrompt = "") {
-  let append = String(opts?.appendSystemPrompt ?? "")
+export function prompts(opts: any, systemPrompt = "", extra = "") {
+  let append = String(opts?.appendSystemPrompt ?? "") + extra
   const files: any[] = opts?.contextFiles ?? []
   const parts = files.map((f) => `Contents of ${f.path}:\n\n${f.content}`)
   const skills = (opts?.skills ?? []).filter((s: any) => s?.name && !s.disableModelInvocation)
@@ -280,7 +283,8 @@ function streamSimple(model: any, context: any, options: any) {
     const all = context.messages ?? []
     const msgs = all.filter((m: any) => m.role !== "system")
     const tools = getCurrentTools(all).filter((t: any) => !OWN.has(t.name))
-    const { append, reminder } = prompts(promptOpts, getCurrentSystemPrompt(all))
+    const extra = Object.values((globalThis as any).__piSystemAppend ?? {}).join("")
+    const { append, reminder } = prompts(promptOpts, getCurrentSystemPrompt(all), extra)
     const o = { model: cliModel(model.id), effort: EFFORT[options?.reasoning] ?? "", append, tools, mcp: tools.length > 0,
       cwd: promptOpts?.cwd || process.cwd() }
     const key = JSON.stringify([o.model, o.effort, o.append, tools.map((t: any) => t.name)])

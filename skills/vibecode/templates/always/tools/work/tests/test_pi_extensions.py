@@ -192,6 +192,7 @@ const pi = { on: (n, f) => { handlers[n] = f }, registerProvider: (name, p) => {
 m.default(pi)
 globalThis.__piGuards = async (tool, input) => tool === "bash" && /^rm /.test(input.command) ? "git-guard: no rm" : ""
 globalThis.__piNestedRules = (path, cwd) => path === "docs/a.md" && cwd === process.argv[2] ? "DOCS-RULES" : ""
+globalThis.__piSystemAppend = { hop: "+HOP", off: "" }  // role-model.ts's HOP_RULE rides here
 handlers.before_agent_start({ systemPromptOptions: { appendSystemPrompt: "ROLE-ADDENDUM", cwd: process.argv[2],
   contextFiles: [{ path: "/p/AGENTS.md", content: "PROJECT-RULES" }],
   skills: [{ name: "tdd", description: "test first", filePath: "/s/tdd/SKILL.md" }] } })
@@ -290,7 +291,8 @@ for (const [role, text, aborted] of [["product", "Done.\\n\\n**PLANNED 2 `a`, 3 
   await handlers.agent_end?.(reply(text), ctx); await handlers.agent_settled?.({ aborted }, ctx)
   back.push(sent.splice(1).map((s) => s[0]))
 }
-console.log(JSON.stringify({ tools: Object.keys(tools), bad, good, early, sent, sp, back }))"""
+const app = globalThis.__piSystemAppend?.hop ?? null
+console.log(JSON.stringify({ tools: Object.keys(tools), bad, good, early, sent, sp, back, app }))"""
 
 
 def typebox_stub(t):
@@ -358,7 +360,7 @@ class Greens(unittest.TestCase):
         self.assertEqual((u["input"], u["output"], u["cacheRead"], u["cacheWrite"], u["totalTokens"]), (4, 10, 500, 2, 309))
         self.assertEqual(u["last"], {"input": 1, "output": 6, "cacheRead": 300, "cacheWrite": 2})
         self.assertEqual(got["window"], 1000000)  # Claude Code's reported window replaces the 200000 default
-        for flag, value in (("--model", "opus"), ("--effort", "high"), ("--append-system-prompt", "ROLE-ADDENDUM"),
+        for flag, value in (("--model", "opus"), ("--effort", "high"), ("--append-system-prompt", "ROLE-ADDENDUM+HOP"),
                             ("--permission-prompt-tool", "stdio")):
             self.assertEqual(argv[argv.index(flag) + 1], value, flag)
         off = argv[argv.index("--disallowedTools") + 1].split(",")
@@ -585,6 +587,7 @@ console.log(JSON.stringify({ bare: m.doneMiss(w, "builder", "DONE b1"), gate: m.
         self.assertEqual(got["sent"], [["/product plan it", {"expandPromptTemplates": True}]])  # once
         self.assertTrue(got["sp"].startswith("S\n\nThis chat is the owner's only chat"), got["sp"])
         self.assertIn("calls `hop` with to=coordinator", got["sp"])
+        self.assertEqual("S" + got["app"], got["sp"])  # what claude-sub.ts appends: Claude never sees pi's prompt
         # the kit-pi-all-green live run: the product pass ended `PLANNED ...` without its hop back; the extension sends it
         self.assertEqual(got["back"], [["/coordinator The product pass ended: PLANNED 2 `a`, 3 `b` review=PLAN OK"],
                                        [], [], []])  # a question to the owner, the coordinator's own, an Esc: none

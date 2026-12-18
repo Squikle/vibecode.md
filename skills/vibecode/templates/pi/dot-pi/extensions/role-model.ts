@@ -95,8 +95,12 @@ export default function (pi: any) {
           "End your turn now with one line saying so." }], details: {} }
       },
     })
-    pi.on("before_agent_start", async (e: any, ctx: any) =>
-      existsSync(join(ctx.cwd, "tools", "work", "roles.json")) ? { systemPrompt: e.systemPrompt + HOP_RULE } : undefined)
+    pi.on("before_agent_start", async (e: any, ctx: any) => {
+      const on = existsSync(join(ctx.cwd, "tools", "work", "roles.json"))
+      // claude-sub.ts sends Claude Code no pi system prompt, only its appends: it reads this one from here
+      g.__piSystemAppend = { ...(g.__piSystemAppend ?? {}), hop: on ? HOP_RULE : "" }
+      return on ? { systemPrompt: e.systemPrompt + HOP_RULE } : undefined
+    })
     pi.on("agent_end", async (e: any, ctx: any) => {
       const role = g.__piRole || ""
       const end = existsSync(join(ctx.cwd, ".pi", "prompts", "coordinator.md")) ? passEnd(ctx.cwd, role, lastText(e?.messages)) : ""
