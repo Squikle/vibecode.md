@@ -23,14 +23,14 @@ COLUMNS = 400  # pytest's width: its summary keeps a red's reason only as far as
 # a run's own temp folder: `TMPDIR` alone, which `tempfile` reads before `TEMP` and `TMP` on every OS; the user's
 # `TEMP` stays, since a Git bash a test starts first pins every bash's `/tmp` to its `TEMP`, gone after a green run
 TEMP_VARS = ("TMPDIR",)
-COUNT = r"\d+ (?:subtests )?[a-z]+"  # `4 passed`; pytest 9's `3 subtests passed` (lk-subtests-summary)
-SUMMARY = re.compile(rf"^=*\s*({COUNT}(?:, {COUNT})*|no tests ran) in \d")  # pytest's last line
+TALLY = r"\d+ (?:subtests )?[a-z]+"  # `4 passed`; pytest 9's `3 subtests passed` (lk-subtests-summary)
+SUMMARY = re.compile(rf"^=*\s*({TALLY}(?:, {TALLY})*|no tests ran) in \d")  # pytest's last line
 RAN = re.compile(r"^Ran (\d+) tests? in ")  # unittest's
 VERDICT = re.compile(r"^(OK|FAILED)\b.*$")
 UNIT_RED = re.compile(r"^(FAIL|ERROR): (\S+) \(([^)]*)\)")
 FRAME = re.compile(r'^\s+File ".*", line \d+')
 RULE = re.compile(r"^[=-]{20,}$")
-SUMMARY_ROW = re.compile(rf"^\S.* (?:\d+ tests?: (?:OK|FAILED)\b.*|{COUNT}(?:, {COUNT})*|no tests ran)$")  # a run's row
+SUMMARY_ROW = re.compile(rf"^\S.* (?:\d+ tests?: (?:OK|FAILED)\b.*|{TALLY}(?:, {TALLY})*|no tests ran)$")  # a run's row
 
 
 def basetemp(root: Path, n: int = 1) -> Path:
