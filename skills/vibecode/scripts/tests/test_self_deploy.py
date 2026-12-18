@@ -1,6 +1,7 @@
 """The kit is deployed onto itself (`docs/ARCHITECTURE.md` "Layout", the root copy): its roles, docs and tools at the
 repository's top, rendered from `templates/` by the answers in the record `tools/work/kit.json`. Red when a template
-changed and the copy was not upgraded, when the copy was edited by hand, when a role file no longer matches the
+changed and the copy was not upgraded, when the copy was edited by hand, when it lacks an upgrade step's fix by hand
+(`kit_fixes.py`), when a role file no longer matches the
 registry, or when a role's start read is missing at the top: a session started there would read a file that is not
 there, or an old one. Run: python3 -X utf8 -m unittest discover -s scripts/tests."""
 import shutil
@@ -14,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_portable import REPO  # noqa: E402
 
 sys.path.insert(0, str(REPO / "skills" / "vibecode" / "scripts"))
+import kit_fixes  # noqa: E402
 import kit_upgrade  # noqa: E402
 
 FIX = ("the root copy is generated: edit skills/vibecode/templates/<group>/<path> instead, then run"
@@ -32,6 +34,11 @@ class SelfDeploy(unittest.TestCase):
         rows = kit_upgrade.plan(REPO)[0]
         off = [f"{word} {path}" + (f" ({note})" if note else "") for word, path, note in rows if word != "SAME"]
         self.assertEqual(off, [], FIX)
+
+    def test_the_root_copy_lacks_no_upgrade_fix(self):
+        """A fix in a file the upgrade never writes (the registry): `plan` is SAME, `roles.py check` green, the fix
+        still missing; its CHANGELOG upgrade step says what to merge by hand."""
+        self.assertEqual(kit_fixes.missing(REPO, kit_upgrade.plan(REPO)[3]), [])
 
     def test_the_root_role_files_match_the_registry(self):
         done = run("tools/work/roles.py", "check", cwd=REPO)
