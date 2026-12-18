@@ -14,9 +14,10 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   `.work/seat.json`'s, else the first whose `--version` runs; a missing one is shown with its install line), runs
   `deploy.py --install` (no kit there; then the setup chat, then the coordinator's) or `deploy.py upgrade --apply`,
   and opens that env's chat with the coordinator ready (`claude --agent coordinator --session-id <uuid>`; OpenCode
-  2.4.1 has no agent start flag, so it prints the Tab line). `vibecode switch <env>` deploys the new env's files,
-  writes `.work/seat-handover.md` (running lanes, the checkpoint's `## State`, open pins, the ledger's last 20 lines),
-  moves `.work/seat.json` (the old env stays `lane_host` while lanes it started run) and opens the new chat on the
+  2.4.1 has no agent start flag, so it prints the Tab line). `vibecode switch <env>` refuses while this project's work runs: a lane's process, or a gate or suites run whose command line, or a parent's, names the project's folder or one of its worktrees (another project's runs never count); it lists each by pid, and `--wait` waits until none runs. Then it
+  deploys the new env's files, writes `.work/seat-handover.md` (the lanes with their env and session, the
+  checkpoint's `## State`, open pins, the ledger's last 20 lines), moves `.work/seat.json` (the old env stays
+  `lane_host` of the worktrees started in it); OpenCode's coordinator command reads the handover first and opens the new chat on the
   handover; `vibecode status` names the seat, each env's lanes and its missing agents, commands or context file.
   Another env than OpenCode passes `--env <env>` to `deploy.py` from one function. Every chat opens idle: no prompt in its command line, so the owner picks the model before anything is sent, and types the line it prints. A deployed folder resumes the seat's last chat
   (`claude --resume <session>`, `opencode --continue`, `pi -c`); `vibecode --new` starts one. The pi install line names `@earendil-works/pi-coding-agent`. `vibecode_cli.py install` puts a `vibecode` shim on PATH (`~/.local/bin`, else a writable PATH folder in the home), so one line

@@ -4,14 +4,14 @@ Usage: vibecode [--env opencode|claude|pi]   (the shims in bin/ run this file; P
 - Asks the env (default: `.work/seat.json`'s, else the first installed: a CLI whose `--version` does not run is
   missing and is offered with its install line), deploys or upgrades the kit for it, opens its chat idle: no
   prompt goes in its command line, so nothing is spent before the owner picks the model and types the printed line.
-- A folder with no kit (no `tools/work/`): `deploy.py --install <folder>`, then the env's chat with `/vibecode` (the
+- A folder with no kit (no `tools/work/kit.json` or `roles.json`): `deploy.py --install <folder>`, then the env's chat with `/vibecode` (the
   setup interview); when that chat ends with the kit deployed, the coordinator's chat opens.
 - A deployed folder: `deploy.py upgrade <folder> --apply` (files you edited are kept), then the coordinator's chat:
   the seat's last one resumes (claude `--resume <session>`, OpenCode `--continue`, pi `-c`); `--new` starts one.
 - Another env than the seat's: `switch` below.
-Usage: vibecode switch <env> [--wait]   - refuses while work runs (a lane's process, a gate or a suites run),
-  listing it by pid; `--wait` waits for it instead. Then writes `.work/seat-handover.md` (the checkpoint's state, running lanes, open pins, the
-  ledger's last 20 lines), moves the seat in `.work/seat.json` (the old env stays `lane_host` while lanes it started
+Usage: vibecode switch <env> [--wait]   - refuses while this project's work runs (`live_work`), listing it by
+  pid; `--wait` waits for it instead. Then writes `.work/seat-handover.md` (the checkpoint's state, the lanes with
+  their env and session, open pins, the ledger's last 20 lines), moves the seat in `.work/seat.json` (the old env stays `lane_host` while lanes it started
   run), opens the new env's coordinator idle and prints the line that reads the handover. Lanes never move.
 Usage: vibecode status         - the seat and the lanes each env hosts.
 Usage: vibecode_cli.py install  - once: a `vibecode` shim on PATH that runs this clone's bin/ shim.
@@ -249,8 +249,9 @@ def open_pins(ledger: str) -> list:
 def handover_text(folder: pathlib.Path, old: dict, new_env: str, when: str) -> str:
     now = (folder / NOW).read_text(encoding="utf-8") if (folder / NOW).is_file() else ""
     ledger = (folder / LEDGER).read_text(encoding="utf-8") if (folder / LEDGER).is_file() else ""
-    rows = [f"| `{b}` | `{p}` | {host_of(old, t)} | {t.isoformat(timespec='seconds') if t else '?'} |"
-            for p, b, t in lanes(folder)]
+    sessions = {norm(r.get("dir", "")): r.get("session") for r in lane_records(folder)}
+    rows = [f"| `{b}` | `{p}` | {host_of(old, t)} | {t.isoformat(timespec='seconds') if t else '?'} | "
+            + (f"`{s}` |" if (s := sessions.get(norm(p))) else "- |") for p, b, t in lanes(folder)]
     tail = ledger.splitlines()[-LEDGER_TAIL:]
     return "\n".join([
         f"# Seat handover: {old['env']} to {new_env}, {when}",
@@ -260,8 +261,9 @@ def handover_text(folder: pathlib.Path, old: dict, new_env: str, when: str) -> s
         "`.work/<id>/report.md`.",
         f"Then read `{NOW.as_posix()}` whole (it wins over the docs).",
         "",
-        "## Running lanes", "",
-        *(["| Branch | Folder | Env | Started |", "|---|---|---|---|", *rows] if rows else ["none (no worktree)"]),
+        "## Lanes (each worktree but the main one; Session: `claude_lane.py`'s record, else -)", "",
+        *(["| Branch | Folder | Env | Started | Session |", "|---|---|---|---|---|", *rows] if rows
+          else ["none (no worktree)"]),
         "", f"## The checkpoint's state (`{NOW.as_posix()}`)", "",
         state_part(now) or ("no `## State` part" if now else "no checkpoint"),
         "", "## Open pins", "", *(open_pins(ledger) or ["none"]),
@@ -288,7 +290,7 @@ def move_seat(folder: pathlib.Path, env: str, when: str) -> dict:
 
 
 def first_prompt() -> str:
-    return f"Then read `{HANDOVER.as_posix()}` first: you take the seat from another env, with no work running."
+    return f"Then read `{HANDOVER.as_posix()}` first: you take the seat from another env."
 
 
 BUSY = re.compile(r"gate\.py|suites\.py|unittest discover|kit_merge")  # a gate or a kit suites run (lesson 815's set)
@@ -296,42 +298,74 @@ WAIT_S = 30
 
 
 def processes() -> list:
-    """(pid, command line) of each process the user may see, through the seam."""
+    """(pid, parent pid, command line) of each process the user may see, through the seam. A command line's line
+    breaks become spaces (a multi-line shell command); a row that does not start with two numbers is skipped."""
     if os.name == "nt":
-        r = run(["powershell", "-NoProfile", "-Command",
-                 "Get-CimInstance Win32_Process | ForEach-Object { \"$($_.ProcessId)`t$($_.CommandLine)\" }"])
+        r = run(["powershell", "-NoProfile", "-Command", "Get-CimInstance Win32_Process | ForEach-Object { \"$($_.ProcessId)`t$($_.ParentProcessId)`t$($_.CommandLine -replace '\\r?\\n', ' ')\" }"])
     else:
-        r = run(["ps", "-axo", "pid=,command="])
+        r = run(["ps", "-axo", "pid=,ppid=,command="])
     out = []
     for line in (r.stdout or "").splitlines():
-        pid, cmd = (line.strip().split(None, 1) + [""])[:2]  # a tab or spaces between pid and command
-        if pid.isdigit() and int(pid) not in (os.getpid(), os.getppid()):
-            out.append((int(pid), cmd.strip()))
+        pid, ppid, cmd = (line.strip().split(None, 2) + ["", "", ""])[:3]  # tabs or spaces between the fields
+        if pid.isdigit() and ppid.isdigit() and int(pid) not in (os.getpid(), os.getppid()):
+            out.append((int(pid), int(ppid), cmd.strip()))
+    return out
+
+
+def norm(path: str) -> str:
+    """A path as `git worktree list` (`C:/x`) and a Windows command line (`C:\\x`) both match it."""
+    return path.replace("\\", "/").casefold().rstrip("/")
+
+
+def names(cmd: str, path: str) -> bool:
+    """`cmd` names `path` or a file in it; not a sibling folder whose name starts the same."""
+    return bool(path) and re.search(re.escape(norm(path)) + r"(?![^/\s\"';])", norm(cmd)) is not None
+
+
+def lane_records(folder: pathlib.Path) -> list:
+    """`tools/work/claude_lane.py`'s lane records (`.work/lanes/<id>.json`: id, env, dir, session, pid)."""
+    out = []
+    for rec in sorted((folder / ".work" / "lanes").glob("*.json")):
+        try:
+            r = json.loads(rec.read_text(encoding="utf-8")) if not rec.name.endswith(".spec.json") else None
+        except (OSError, ValueError):
+            continue
+        out += [{"id": rec.stem, **r}] if isinstance(r, dict) else []
     return out
 
 
 def live_work(folder: pathlib.Path) -> list:
-    """What must end before the seat moves, one line each: a lane recorded by `tools/work/claude_lane.py`
-    (`.work/lanes/<id>.json`) whose pid runs, a process whose command line names a lane's worktree, a gate or a kit
-    suites run. A lane that runs inside an OpenCode server has no process of its own and is not seen here."""
+    """This project's work that must end before the seat moves, one line each: a lane recorded by
+    `tools/work/claude_lane.py` whose pid runs; a process whose command line names a lane's worktree; a gate or a kit
+    suites run (BUSY) whose command line, or a parent's, names this folder or one of its worktrees. Another project's
+    run never counts. Neither Win32_Process nor ps gives a process's folder, so a run started with relative paths from
+    a shell whose command line names no folder of the project is not seen; nor is a lane inside an OpenCode server,
+    which has no process of its own."""
     procs = processes()
-    pids = {pid for pid, _ in procs}
-    found = []
-    for rec in sorted((folder / ".work" / "lanes").glob("*.json")):
-        if rec.name.endswith(".spec.json"):
-            continue
-        try:
-            r = json.loads(rec.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            continue
-        if r.get("pid") in pids:
-            found.append(f"lane {r.get('id', rec.stem)}: pid {r['pid']} in {r.get('dir', '?')}")
+    cmds, parent = {p: c for p, _, c in procs}, {p: pp for p, pp, _ in procs}
+    found, seen = [], set()
+    for r in lane_records(folder):
+        if r.get("pid") in cmds:
+            seen.add(r["pid"])
+            found.append(f"lane {r['id']}: pid {r['pid']} in {r.get('dir', '?')}")
     trees = [p for p, _, _ in lanes(folder)]
-    for pid, cmd in procs:
-        tree = next((t for t in trees if t and t.lower() in cmd.lower()), None)
-        if tree and not any(f"pid {pid} " in x for x in found):
+
+    def ours(pid: int) -> bool:
+        for _ in range(16):  # up the parent chain: the shell that started a gate names the folder it ran in
+            if pid not in cmds:
+                return False
+            if any(names(cmds[pid], t) for t in [str(folder), *trees]):
+                return True
+            pid = parent[pid]
+        return False
+
+    for pid, _, cmd in procs:
+        tree = next((t for t in trees if names(cmd, t)), None)
+        if pid in seen:
+            continue
+        if tree:
             found.append(f"lane process: pid {pid} in {tree}: {cmd[:100]}")
-        elif BUSY.search(cmd):
+        elif BUSY.search(cmd) and ours(pid):
             found.append(f"gate or suites: pid {pid}: {cmd[:100]}")
     return found
 
@@ -368,8 +402,8 @@ def switch(folder: pathlib.Path, env: str) -> int:
     seat = read_seat(folder)
     if miss := lacks(folder)[env]:
         print("WARN " + gap_line(env, miss) + f" (the deploy for {env} did not write them)")
-    print(f"seat: {old['env']} to {env}" + (f"; {seat['lane_host']} keeps hosting its lanes, which run without its"
-                                           " chat: close it when you like" if seat["lane_host"] else "")
+    print(f"seat: {old['env']} to {env}" + (f"; {seat['lane_host']} stays lane_host of the worktrees started in it"
+                                           " (a lane that runs again runs there)" if seat["lane_host"] else "")
           + f"; handover: {HANDOVER.as_posix()}")
     ledger = (folder / LEDGER).read_text(encoding="utf-8") if (folder / LEDGER).is_file() else ""
     print(f"open pins: {len(open_pins(ledger))} (the ledger's 📌 lines, which every env's coordinator reads)")
@@ -421,10 +455,12 @@ def start(folder: pathlib.Path, env_flag: str | None, ask=input, new: bool = Fal
             print("the setup chat ended with no kit deployed: run `vibecode` here again to go on")
             return 0
     else:
+        if env != read_seat(folder)["env"] and (rc := hold(folder, False)):  # refused before any deploy
+            return rc
         upgrade(folder, env)
     seat = read_seat(folder)
     if not fresh and env != seat["env"]:  # a running project: its coordinator moves, with the handover
-        return hold(folder, False) or switch(folder, env)
+        return switch(folder, env)
     had = (folder / SEAT).is_file() and not new
     back = had and (claude_chat(folder, seat["session"]) if env == "claude" else not fresh)
     if not back and (env != seat["env"] or not had or env == "claude"):  # a fresh claude chat takes a new id
