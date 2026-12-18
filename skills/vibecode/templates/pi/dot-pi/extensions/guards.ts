@@ -18,10 +18,14 @@ const PLUGINS = ["spawn-gate", "git-guard", "relpath-guard"]
 const g = globalThis as any
 
 export const role = () => process.env.PI_ROLE || g.__piRole || ""
+// The OpenCode agent the plugins read: the owner's own builder chat is OpenCode's `build` (it commits a merge's
+// ROADMAP on `main`, HANDOVER step 7); a builder child is a lane, `builder` (the kit-pi-all-green Owner try:
+// `/builder` in the owner's chat got the lane's `main_commit: []` and its ROADMAP commit was refused).
+export const agent = () => process.env.PI_ROLE || (g.__piRole === "builder" ? "build" : g.__piRole) || ""
 
 // pi's (or Claude Code's) tool and input as OpenCode's plugins read them.
 export function opencodeEvent(tool: string, input: any, sid: string) {
-  const ev: any = { tool, input: input ?? {}, sessionID: sid, agent: role() }
+  const ev: any = { tool, input: input ?? {}, sessionID: sid, agent: agent() }
   if (tool === "subagent") ev.input = { agent: input?.subagent_type, prompt: input?.prompt,
     description: input?.description, ...(input?.session_id ? { sessionID: input.session_id } : {}) }
   return ev
@@ -123,7 +127,7 @@ export default function (pi: any) {
         const m = await import(pathToFileURL(file).href)
         const fake = { directory: cwd, worktree: cwd,
           tool: { hook: async (n: string, f: any) => { if (n === "execute.before") out.push({ name, f }) } },
-          session: { get: async ({ sessionID }: any) => ({ data: { id: sessionID, agent: role(), directory: cwd } }) } }
+          session: { get: async ({ sessionID }: any) => ({ data: { id: sessionID, agent: agent(), directory: cwd } }) } }
         await (m.default?.setup ?? m.default)?.(fake)
       } catch (e: any) { console.error(`[guards] ${name}: not loaded: ${e?.message ?? e}`) }
     }

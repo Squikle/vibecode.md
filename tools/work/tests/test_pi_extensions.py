@@ -437,7 +437,9 @@ class Greens(unittest.TestCase):
         self.assertEqual(got[4], "")  # no budget for that role
         self.assertTrue(got[5].startswith("ctx: COMPACT: builder is at 150k"), got[5])  # the owner's one chat
         self.assertIn("compacts and goes on as builder by itself", got[5])
-        self.assertEqual(got[6:], ["", "git: builder may not push"])  # compacted: tools run; claude-sub.ts's way in
+        # compacted: tools run; claude-sub.ts's way in, where the owner's own builder chat is OpenCode's `build` agent
+        # (its `main_commit`), a child (got[1]) the lane `builder`
+        self.assertEqual(got[6:], ["", "git: build may not push"])
 
     def test_guards_hold_each_role_to_its_agent_file_s_permissions(self):
         t = self.t
