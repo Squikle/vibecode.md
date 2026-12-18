@@ -1,6 +1,7 @@
 """session-audit.py with no `opencode` on PATH: a session id is read from OpenCode's database, one it lacks is refused
 with the fix, a database it cannot open (here a relative `XDG_DATA_HOME`) is one it lacks, a saved export still reads
 (`python3 -I -X utf8 -m unittest discover -s tools/work/tests`)."""
+import importlib.util
 import json
 import os
 import shutil
@@ -53,6 +54,30 @@ class NoOpencode(unittest.TestCase):
                     self.assertIn(err, done.stderr)
                 else:
                     self.assertNotIn("no export", done.stdout)
+
+
+def turn(calls, ctx=1000, cmd="git status"):
+    """An assistant turn with `calls` shell calls running `cmd` at `ctx` prompt tokens."""
+    return {"type": "assistant", "tokens": {"input": ctx, "cache": {"read": 0, "write": 0}},
+            "content": [{"type": "tool", "name": "shell", "state": {"input": {"command": cmd}}}] * calls}
+
+
+class Habits(unittest.TestCase):
+    """`habits`: the counts the SMELLS line and the coordinator's watchdog judge a session by, over its last turns."""
+
+    def test_counts_over_the_last_turns(self):
+        spec = importlib.util.spec_from_file_location("session_audit", TOOL)
+        sa = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(sa)
+        old = [turn(1, 9000, "sleep 30")] * 4
+        o = {"messages": [{"type": "user"}, *old, turn(1), turn(0, 3000), turn(2), turn(1), turn(1), turn(3, 5000)]}
+        for window, want in [(None, {"turns": 10, "steps": 9, "one": 7, "polls": 4, "avg_ctx": 4800, "run": 5}),
+                             (6, {"turns": 6, "steps": 5, "one": 3, "polls": 0, "avg_ctx": 2000, "run": 2}),
+                             (99, {"turns": 10, "steps": 9, "one": 7, "polls": 4, "avg_ctx": 4800, "run": 5})]:
+            with self.subTest(window=window):
+                self.assertEqual(sa.habits(o, window), want)
+        self.assertEqual(sa.habits({"messages": []}), {"turns": 0, "steps": 0, "one": 0, "polls": 0, "avg_ctx": 0,
+                                                       "run": 0})
 
 
 if __name__ == "__main__":

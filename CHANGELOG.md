@@ -9,6 +9,16 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### New
 
+- **Child sessions can call `helper`; the coordinator sees its own token habits** (kit-optimizer-gaps): `roles.py gen`
+  writes `experimental.subagent_depth` 2 (`SUBAGENT_DEPTH`; an owner's deeper one stays) into the project's
+  `.opencode/opencode.json`. OpenCode's default of 1 refused every `helper` call from a builder or a reviewer
+  ("Subagent depth limit reached (1)"): in one project, for 3 days, no lane handed off a read. The watchdog's new
+  key `WATCH[habits]` (`tools/work/habit_watch.py`) audits the coordinator's live session hourly over its last 200
+  turns and raises when its one-call steps, polling or mean context pass `session-audit.py`'s SMELLS constants:
+  that coordinator ran 3,567 of 4,167 steps with one call, 65 polling steps and ~174k context per step while the
+  SMELLS line that showed it was printed only for a retired session. `session-audit.habits` holds the counts both
+  use. Tests: `test_role_registry.py`, `test_session_audit.py`, `test_coord_watch_habits.py`. **To merge by hand:**
+  nothing; `deploy.py upgrade` runs `roles.py gen`. Restart OpenCode so the new depth loads.
 - **Folders carry their own rules:** `docs/AGENTS.md`, `docs/workflow/AGENTS.md`, `tools/AGENTS.md` and
   `.opencode/AGENTS.md` load only when a session reads a file there (OpenCode 2.4.1 measured; Claude Code reads a
   nested `AGENTS.md` when no `CLAUDE.md` sits there; Gemini CLI with `context.fileName`). One rule left the root
