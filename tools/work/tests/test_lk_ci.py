@@ -266,6 +266,7 @@ class Named(Base):
                                reads('SKILL / f"templates/{name}/dot-opencode/agents/coordinator.md"'),
                            "tests/test_names.py": reads('ROOT / "coordinator.md", ROOT / "README.md"'),
                            "tests/test_docs.py": reads('ROOT / "docs/README.md"'),
+                           "tests/test_sub.py": reads('ROOT / "subagents/coordinator.md"'),  # no agents/coordinator.md
                            "tools/run_test.py": "", "tools/tests/test_run.py":
                                "import unittest\n\nif False:\n    import run_test\n\n\nclass A(unittest.TestCase):\n"
                                "    def test_green(self):\n        pass\n"})
@@ -291,6 +292,7 @@ class Named(Base):
             "ran: tests/test_docs.py",  # `tests/test_names.py` names README.md, held by 5 files: not this one's test
             "added tests/test_docs.py: it names docs/README.md (touched docs/README.md)",
             "unittest tests/test_docs.py 1 tests: OK"]))
+        (self.repo / "tests/test_names.py").unlink()  # deleted, still tracked: read as empty, no traceback
         code, out, _ = run("test", "docs/only.md", "--repo", self.repo)
         self.assertEqual((code, out), (0, ["ran: (no test names a touched file)",
                                            "touched docs/only.md: no test names only.md"]))

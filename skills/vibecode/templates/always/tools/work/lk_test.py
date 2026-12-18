@@ -183,7 +183,7 @@ def named(args: list[str], run: Path, every: list[str], tests: list[str]) -> tup
     """`args` with each touched file (a file path that is no test file) replaced by the tracked `tests` whose text
     names it (`needle`; a `.py` also by its module in an import line), and a line per test added and per touched
     file no test names."""
-    at, out, rows, added = set(lk_args.path_at(args)), [], [], {}
+    at, out, rows, added, texts = set(lk_args.path_at(args)), [], [], {}, {}
     tests = [t for t in tests if is_test(t)]
     for k, arg in enumerate(args):
         if k not in at or "::" in arg or not (run / arg).is_file() or is_test(arg):
@@ -195,9 +195,10 @@ def named(args: list[str], run: Path, every: list[str], tests: list[str]) -> tup
         imported = re.compile(r"^[ \t]*(?:from|import)[ \t][^\n]*\b" + re.escape(stem) + r"\b", re.M)
         hit = False
         for t in tests:
-            text = (run / t).read_text(encoding="utf-8", errors="replace") if t != rel else ""
-            why = f"it names {tail}" if said.search(text) else \
-                f"it imports {stem}" if rel.endswith(".py") and imported.search(text) else ""
+            if t not in texts:  # each test read once; one deleted but still tracked reads as empty
+                texts[t] = (run / t).read_text(encoding="utf-8", errors="replace") if (run / t).is_file() else ""
+            why = f"it names {tail}" if said.search(texts[t]) else \
+                f"it imports {stem}" if rel.endswith(".py") and imported.search(texts[t]) else ""
             if why:
                 hit = added.setdefault(t, f"added {t}: {why} (touched {rel})") is not None
         rows += [] if hit else [f"touched {rel}: no test names {tail}"]
