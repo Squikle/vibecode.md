@@ -1,5 +1,5 @@
 """core-keep: the beat names the coordinator (`.work/watch/coordinator-id`), `core_state.py` prints the live state part
-by part, and the plugin pushes the core with it into a coordinator session's compaction, nothing elsewhere.
+by part, `core_keep.py push` builds the text per env for a coordinator session alone, and each env's shim carries it.
 `python3 -I -X utf8 -m unittest discover -s tools/work/tests`."""
 import importlib.util
 import json
@@ -17,7 +17,9 @@ import kit_tree
 WORK = kit_tree.WORK
 PLUGIN = WORK.parents[1] / ".opencode" / "plugins" / "core-keep.js"
 sys.path.insert(0, str(WORK))
+import claude_hook  # noqa: E402
 import compaction_proof  # noqa: E402
+import core_keep  # noqa: E402
 import core_state  # noqa: E402
 
 spec = importlib.util.spec_from_file_location("coord_beat", WORK / "coord-beat.py")
@@ -77,60 +79,128 @@ class State(unittest.TestCase):
         self.assertFalse(any("[b]" in x or "[c]" in x or "[d]" in x for x in out))
 
 
-@unittest.skipUnless(shutil.which("node") and PLUGIN.exists(), "node and the deployed plugin")
-class Plugin(unittest.TestCase):
-    def compact(self, agent, session, named, work=None):
+class Push(unittest.TestCase):
+    """`core_keep.py push`, once per env: who gets the text, its order of right within the env's cap, its log."""
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root, True)
+        self.work = self.root / ".work"
+        (self.root / "docs/workflow").mkdir(parents=True)
+        (self.root / "tools/work").mkdir(parents=True)
+        (self.work / "watch").mkdir(parents=True)
+        (self.root / "docs/workflow/coordinator-core.md").write_text("CORE-RULE-1", encoding="utf-8")
+
+    def state_prints(self, code):
+        (self.root / "tools/work/core_state.py").write_text(code, encoding="utf-8")
+
+    def push(self, env, agent="coordinator", sid="s1"):
+        return core_keep.push(env, agent, sid, self.root, self.work, "compact")
+
+    def test_only_a_coordinator_session_gets_it(self):
+        (self.work / "watch/coordinator-id").write_text("s-beat", encoding="utf-8")
+        (self.work / "seat.json").write_text(json.dumps({"env": "claude", "session": "s-seat"}), encoding="utf-8")
+        (self.work / "coordinator-now.md").write_text("CHECKPOINT-2", encoding="utf-8")
+        for env in core_keep.ENVS:
+            for agent, sid, pushed in (("coordinator", "s1", True), ("build", "s-beat", True),
+                                       ("build", "s-seat", True), ("build", "s3", False), ("builder", "", False)):
+                with self.subTest(env=env, agent=agent, sid=sid):
+                    text = self.push(env, agent, sid)
+                    self.assertEqual(text != "", pushed)
+                    if pushed:
+                        self.assertTrue(text.startswith("core-keep: this is the coordinator's session"), text[:80])
+                        self.assertIn("## Coordinator core\n\nCORE-RULE-1", text)
+                        self.assertIn("CHECKPOINT-2", text)
+                        # the core alone let a coordinator run on the summary (a project, 2026-12-09): the text ends
+                        # with the files to read again, each by its full path, before any other step (2026-12-16)
+                        first = text.split(f"\n{core_keep.ENVS[env]['first']}\n")[1]
+                        self.assertIn("Before any other step", first)
+                        for f in ("docs/workflow/coordinator.md", "docs/workflow/coordinator-mistakes.md"):
+                            self.assertIn(f, first.replace("\\", "/"))
+
+    def test_the_checkpoint_goes_whole_or_on_the_reread_list(self):
+        """Whole with its end line within the env's cap, else named to re-read; each push logs its sizes."""
+        for env, e in core_keep.ENVS.items():
+            for name, body, whole, why in (("fits", "## Rules\n- keep A\n- LAST LINE\n", True, "- LAST LINE"),
+                                           ("over the cap", "x" * (e["cap"] + 1000), False, "checkpoint not pushed: "),
+                                           # what the head takes counts: one that fits the cap alone still overshoots
+                                           ("over beside the head", "x" * (e["cap"] - 200), False,
+                                            "checkpoint not pushed: "),
+                                           ("none", None, False, "checkpoint not read: ")):
+                with self.subTest(env=env, case=name):
+                    now = self.work / "coordinator-now.md"
+                    now.unlink(missing_ok=True)
+                    (self.work / "watch/core-keep.log").unlink(missing_ok=True)
+                    if body is not None:
+                        now.write_text(body, encoding="utf-8")
+                    text = self.push(env)
+                    self.assertLessEqual(e["size"](text), e["cap"])
+                    self.assertIn(why, text)
+                    self.assertEqual(f"{core_keep.END} (" in text, whole)
+                    self.assertEqual("coordinator-now.md" in text.split(f"\n{e['first']}\n")[1], not whole)
+                    log = (self.work / "watch/core-keep.log").read_text(encoding="utf-8").splitlines()
+                    self.assertEqual([(json.loads(x)["env"], json.loads(x)["whole"]) for x in log], [(env, whole)])
+
+    def test_the_live_state_goes_first(self):
+        (self.work / "coordinator-now.md").write_text("CHECKPOINT-2", encoding="utf-8")
+        for env, e in core_keep.ENVS.items():
+            for name, code, want in (("read", "print('STATE-3')", "STATE-3"),
+                                     ("over the cap", f"print('y' * {e['cap']})", "state not pushed: "),
+                                     ("broken", "import sys; print('boom', file=sys.stderr); sys.exit(3)",
+                                      "state not read: exit 3: boom")):
+                with self.subTest(env=env, case=name):
+                    self.state_prints(code)
+                    text = self.push(env)
+                    self.assertIn(want, text)
+                    self.assertIn(f"{core_keep.END} (", text)  # the checkpoint outranks the state
+
+
+class Shims(unittest.TestCase):
+    """Each env's shim carries the core's text and adds nothing: OpenCode's plugin (through node) and Claude Code's
+    `claude_hook.py session-start`."""
+
+    def setUp(self):
+        self.work = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.work, True)
+        (self.work / "watch").mkdir()
+        (self.work / "coordinator-now.md").write_text("CHECKPOINT-2", encoding="utf-8")
+
+    def opencode(self, agent, session, python):
         js = (f"import {{ onCompaction }} from {json.dumps(PLUGIN.as_uri())};"
               f"const d = {{ agent: {json.dumps(agent)}, sessionID: {json.dumps(session)}, messages: [] }};"
-              f"await onCompaction(d, () => {json.dumps(named)}, {json.dumps(str(work)) if work else 'undefined'});"
-              "console.log(JSON.stringify(d.messages))")
+              f"await onCompaction(d, {json.dumps(str(self.work))});"
+              "console.log(JSON.stringify(d.messages.map((m) => m.content[0].text)))")
         got = subprocess.run(["node", "--input-type=module", "-e", js], capture_output=True, text=True, encoding="utf-8",
-                             env={**os.environ, "CORE_KEEP_PYTHON": "no-such-python-here"}, timeout=60)
+                             env={**os.environ, "CORE_KEEP_PYTHON": python}, timeout=60)
         self.assertEqual(got.returncode, 0, got.stderr)
         return json.loads(got.stdout)
 
-    def test_only_a_coordinator_session_gets_the_core(self):
-        for agent, session, named, pushed in (("coordinator", "s1", "", True), ("build", "s2", "s2", True),
-                                              ("build", "s3", "s2", False), ("builder", "", "", False)):
-            with self.subTest(agent=agent, session=session):
-                msgs = self.compact(agent, session, named)
-                self.assertEqual(len(msgs), int(pushed))
-                if pushed:
-                    text = msgs[0]["content"][0]["text"]
-                    self.assertTrue(text.startswith("core-keep: this is the coordinator's session"), text[:80])
-                    self.assertIn("## Coordinator core", text)
-                    self.assertIn("state not read: no python", text)
-                    # the core alone let a coordinator run on the summary (a project, 2026-12-09): the summary ends
-                    # with the files to read again, each by its full path, before anything else
-                    first = text.split("\n## First after this summary\n")[1]
-                    for f in ("docs/workflow/coordinator.md", "docs/workflow/coordinator-mistakes.md",
-                              ".work/coordinator-now.md"):
-                        self.assertIn(f, first.replace("\\", "/"))
-                    # "before any spawn" read as leave to do role work inline (2026-12-16): before any step
-                    self.assertIn("Before any other step", first)
+    def test_each_shim_carries_the_cores_text(self):
+        root = WORK.parents[1]
+        for env, agent in (("opencode", "coordinator"), ("opencode", "builder"), ("claude", "coordinator"),
+                           ("claude", "builder")):
+            with self.subTest(env=env, agent=agent):
+                want = core_keep.push(env, agent, "s1", root, self.work, "compact")
+                if env == "claude":
+                    got = claude_hook.session_start({"agent_type": agent, "session_id": "s1", "source": "compact"},
+                                                    root, self.work)
+                elif not (shutil.which("node") and PLUGIN.exists()):
+                    continue
+                else:
+                    got = "".join(self.opencode(agent, "s1", sys.executable))
+                # the live state reads the clock: compare all but its block
+                self.assertEqual(got.split("## Live state")[0], want.split("## Live state")[0])
+                self.assertEqual(got == "", agent != "coordinator")
 
-    def test_the_checkpoint_goes_whole_or_on_the_reread_list(self):
-        """The checkpoint is pushed whole with its end line, within the 50 KB budget (a longer summary fails the
-        compaction), else named to re-read; each push logs its bytes."""
-        for name, body, whole, why in (("fits", "## Rules\n- keep A\n- LAST LINE\n", True, "- LAST LINE"),
-                                       ("over the budget", "x" * 60000, False, "checkpoint not pushed: "),
-                                       # what the head takes counts: one that fits the budget alone still overshoots
-                                       ("over beside the head", "x" * 50000, False, "checkpoint not pushed: "),
-                                       ("none", None, False, "checkpoint not read: ")):
-            with self.subTest(name):
-                work = Path(tempfile.mkdtemp())
-                self.addCleanup(shutil.rmtree, work, True)
-                (work / "watch").mkdir()
-                if body is not None:
-                    (work / "coordinator-now.md").write_text(body, encoding="utf-8")
-                text = self.compact("coordinator", "s1", "", work)[0]["content"][0]["text"]
-                self.assertLessEqual(len(text.encode("utf-8")), 51200)
-                self.assertIn(why, text)
-                self.assertEqual("core-keep: checkpoint end (" in text, whole)
-                first = text.split("\n## First after this summary\n")[1]
-                self.assertEqual("coordinator-now.md" in first, not whole)
-                log = (work / "watch" / "core-keep.log").read_text(encoding="utf-8").splitlines()
-                self.assertEqual((len(log), json.loads(log[-1])["whole"]), (1, whole))
+    @unittest.skipUnless(shutil.which("node") and PLUGIN.exists(), "node and the deployed plugin")
+    def test_a_core_that_did_not_run_names_what_to_read_again(self):
+        for agent, said in (("coordinator", True), ("builder", False)):
+            with self.subTest(agent=agent):
+                msgs = self.opencode(agent, "s1", "no-such-python-here")
+                self.assertEqual(len(msgs), int(said))
+                if said:
+                    self.assertIn("core-keep: not run (no python", msgs[0])
+                    self.assertIn("coordinator-now.md", msgs[0])
 
 
 class Proof(unittest.TestCase):

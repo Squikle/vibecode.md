@@ -2,7 +2,8 @@
 main tree that reads, lists or globs a file in the other worktree gets each AGENTS.md between that file and the
 worktree's top, nearest first, once per session, an unreadable one left out; a session started in the lane gets the
 main tree's the same way; a path below the session's start folder, in another repository or in none, a failed call
-or another tool gets none. `python3 -I -X utf8 -m unittest discover -s tools/work/tests -p test_nested_rules.py`."""
+or another tool gets none. The core `tools/work/nested_rules.mjs`, imported alone as pi's shim does, returns the same
+files for the same calls. `python3 -I -X utf8 -m unittest discover -s tools/work/tests -p test_nested_rules.py`."""
 import json
 import os
 import re
@@ -16,6 +17,7 @@ WORK = Path(__file__).resolve().parents[1]
 PLUGIN = WORK.parents[1] / ".opencode" / "plugins" / "nested-rules.js"
 if not PLUGIN.is_file():  # the kit keeps it un-dotted
     PLUGIN = WORK.parents[1] / "dot-opencode" / "plugins" / "nested-rules.js"
+CORE = WORK / "nested_rules.mjs"
 NODE = shutil.which("node")
 HARNESS = """const m = await import(process.argv[2]); let tool; const puts = []
 await m.default.setup({location: {directory: process.argv[3]}, tool: {hook: async (_n, f) => { tool = f }},
@@ -26,6 +28,12 @@ for (const [sid, name, status, path] of JSON.parse(process.argv[4])) {
   const n = puts.length
   await tool({tool: name, status, sessionID: sid, input: name === "read" ? {filePath: path} : {path}})
   console.log(JSON.stringify(puts.slice(n).map((p) => [p.key, p.value.split("\\n")[2]]))) }"""
+CORE_RUN = """const m = await import(process.argv[2]); const seen = {}
+for (const [sid, name, status, path] of JSON.parse(process.argv[4])) {
+  if (status !== "completed" || !["read", "list", "glob"].includes(name)) { console.log("[]"); continue }
+  const done = (seen[sid] ??= new Set()), got = m.rulesFor(path, sid === "s4" ? process.argv[5] : process.argv[3], done)
+  for (const [file] of got) done.add(m.norm(file))
+  console.log(JSON.stringify(got.map(([file, text]) => [m.keyOf(file), text.split("\\n")[1]]))) }"""
 FILES = {  # the folders' own rules: the token each one's text holds
     "main/tools/AGENTS.md": "MAIN-TOOLS", "lane/AGENTS.md": "LANE-ROOT", "lane/tools/AGENTS.md": "LANE-TOOLS",
     "lane/tools/work/AGENTS.md": "LANE-WORK", "other/tools/AGENTS.md": "OTHER-TOOLS", "loose/AGENTS.md": "LOOSE",
@@ -83,15 +91,20 @@ class NestedRules(unittest.TestCase):
             (tmp / rel).write_text(f"# Rules\n{token}: rules\n", encoding="utf-8")
         (tmp / UNREADABLE).mkdir(parents=True)
         (tmp / "h.mjs").write_text(HARNESS, encoding="utf-8")
+        (tmp / "c.mjs").write_text(CORE_RUN, encoding="utf-8")
         events = [[s, t, st, str(tmp / p)] for s, t, st, p, _ in CASES]
-        run = subprocess.run([NODE, str(tmp / "h.mjs"), PLUGIN.as_uri(), str(tmp / "main"), json.dumps(events),
-                              str(tmp / "lane")], capture_output=True, text=True, timeout=60)
-        self.assertEqual(run.returncode, 0, run.stderr)
-        self.assertIn("[nested-rules]", run.stderr)  # the unreadable file, said
-        lines = run.stdout.splitlines()
-        self.assertEqual(len(lines), len(CASES), run.stdout + run.stderr)
+        for via, script, module in (("plugin", "h.mjs", PLUGIN), ("core", "c.mjs", CORE)):
+            run = subprocess.run([NODE, str(tmp / script), module.as_uri(), str(tmp / "main"), json.dumps(events),
+                                  str(tmp / "lane")], capture_output=True, text=True, timeout=60)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            self.assertIn("[nested-rules]", run.stderr)  # the unreadable file, said
+            lines = run.stdout.splitlines()
+            self.assertEqual(len(lines), len(CASES), run.stdout + run.stderr)
+            self.check(via, lines)
+
+    def check(self, via, lines):
         for (sid, tool, status, path, want), line in zip(CASES, lines):
-            with self.subTest(session=sid, tool=tool, status=status, path=path):
+            with self.subTest(via=via, session=sid, tool=tool, status=status, path=path):
                 got = json.loads(line)
                 self.assertEqual([text.split(":")[0] for _, text in got], want)
                 for key, _ in got:

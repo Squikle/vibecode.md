@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""The coordinator's live state for its compaction. `.opencode/plugins/core-keep.js` runs it and pushes its block, with
-`docs/workflow/coordinator-core.md`, as one user message to the summarizer so both stay verbatim.
+"""The coordinator's live state for its compaction. `tools/work/core_keep.py push` runs it and gives its block, with
+`docs/workflow/coordinator-core.md`, to each env's shim (OpenCode: one user message to the summarizer, verbatim).
 
 Three parts, each read on its own: the beat (`coord-beat.py --parent <session>`: gates, locks, children, queue), the
 log's last 20 lines (`.work/coordinator-log.md`), and the session's open pins (the news plug-in's `items.json`: kind

@@ -9,6 +9,12 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### New
 
+- **One core per guard, a shim per env:** `tools/work/core_keep.py push --env opencode|claude` builds the
+  coordinator's text after a compaction (who gets it, the order of right within each env's cap, the log); the
+  OpenCode plugin `core-keep.js` (30 lines) and Claude Code's `claude_hook.py session-start` only carry it.
+  `tools/work/nested_rules.mjs` holds nested-rules' logic (which nested `AGENTS.md` files a path in another worktree
+  brings); the plugin `nested-rules.js` imports it. A project deployed before: nothing to merge by hand; an edited
+  `core-keep.js` or `nested-rules.js` moves its change into the core.
 - **`main` is guarded at the ref, not only by the command typed:** `tools/work/main_hook.mjs` installs git's
   `reference-transaction` and `pre-push` hooks (git-guard puts them back at each start). In every shell without the
   permit `VIBECODE_MAIN=1`, `main` moves only by a new commit on it, a merge that changes only `docs/` (a product or
