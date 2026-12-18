@@ -47,6 +47,7 @@ const SHELLS: Record<string, string> = { Bash: "bash", PowerShell: "shell" }  //
 const EFFORT: Record<string, string> = { minimal: "low", low: "low", high: "high", xhigh: "xhigh", max: "max" }
 const ARG_MAX = 24000  // an append over this goes into the reminder: Windows' command line ends at 32767 chars
 const BASE = ["opus", "sonnet", "haiku", "fable"]
+const QUIET = Number(process.env.PI_CLAUDE_QUIET_MS) || 60000  // streamSimple: a result before any API call
 
 let promptOpts: any = null  // the last before_agent_start's systemPromptOptions
 const seats = new Map<string, any>()
@@ -321,11 +322,17 @@ function streamSimple(model: any, context: any, options: any) {
     const calls: any[] = []
     const last = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }  // this turn's newest API call
     let callTimer: any = null
+    // A `--resume` finds a background shell the last Claude process left running and answers its <task-notification>
+    // first, with no API call: that `result` is not this turn's (the kit-pi-all-green Owner try: the hop to
+    // /coordinator ended empty in 0.7 s and the coordinator's reply went to the queue unseen). It is skipped; a turn
+    // with no API call at all (a local slash command) ends on it after `QUIET` ms of silence.
+    let began = false, quiet: any = null
     await new Promise<void>((resolve) => {
       const finish = (reason: string, error = "") => {
         if (!seat.sink) return
         seat.sink = null
         clearTimeout(callTimer)
+        clearTimeout(quiet)
         options?.signal?.removeEventListener?.("abort", abort)
         output.stopReason = error ? (reason === "aborted" ? "aborted" : "error") : reason
         for (const c of reason === "toolUse" ? calls : []) {
@@ -370,6 +377,11 @@ function streamSimple(model: any, context: any, options: any) {
           const cw = Object.values<any>(m.modelUsage ?? {}).map((x) => Number(x?.contextWindow) || 0).find(Boolean)
           if (cw && !process.env.PI_CLAUDE_CONTEXT) model.contextWindow = cw  // the window Claude Code reports
           if (seat.calls.size) return
+          if (!began && !m.is_error && m.subtype === "success") {
+            clearTimeout(quiet)
+            quiet = setTimeout(() => finish("stop"), QUIET)
+            return
+          }
           return m.is_error || m.subtype !== "success"
             ? finish("error", `claude: ${m.subtype}: ${String(m.result ?? (m.errors ?? []).join("; ")).slice(0, 500)}`)
             : finish("stop")
@@ -382,6 +394,8 @@ function streamSimple(model: any, context: any, options: any) {
         if (m.type !== "stream_event" || m.parent_tool_use_id) return
         const e = m.event ?? {}
         if (e.type === "message_start") {
+          began = true
+          clearTimeout(quiet)
           const u = e.message?.usage ?? {}
           Object.assign(last, { input: u.input_tokens ?? 0, output: u.output_tokens ?? 0,
             cacheRead: u.cache_read_input_tokens ?? 0, cacheWrite: u.cache_creation_input_tokens ?? 0 })

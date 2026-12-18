@@ -163,6 +163,8 @@ readline.createInterface({ input: process.stdin }).on("line", async (line) => {
     return out({ type: "control_response", response: { subtype: "success", request_id: m.request_id, response: {} } })
   if (m.type === "control_response") return pending.get(m.response.request_id)?.(m.response.response)
   if (m.type !== "user") return
+  // a --resume answers a left-over <task-notification> first, with no API call (the Owner try's empty hop)
+  if (!globalThis.stale) { globalThis.stale = 1; out({ type: "result", subtype: "success", is_error: false, result: "" }) }
   ev({ type: "message_start", message: { usage: { input_tokens: 10, cache_read_input_tokens: 90, cache_creation_input_tokens: 5 } } })
   text(0, "Hello")
   ev({ type: "content_block_start", index: 1, content_block: { type: "tool_use", name: "Bash" } })
