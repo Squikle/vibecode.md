@@ -6,13 +6,15 @@ turn), "minutes" (the fake clock moves on, default 1), "agent" (default: the one
 [{"name", "status", "input", "error"}], "deploy" (answers: `deploy.py <project> <answers>` runs), "files"
 ({path: text} written), "delete" ([path]), "git" ([[args]] run in the project), "error" (an OpenCode error, no reply),
 "model" (the session's `provider/id`, default `fake/fake-1`). After the last turn every run returns the error "dry
-script ended". The judge "RAISE" makes the judge step fail. "precheck": {model: error} fails that model's precheck.
+script ended". The judge "RAISE" makes the judge step fail. "precheck": {model: error or how} (`Fake.precheck`).
 """
 import json
 import sqlite3
 import subprocess
 import sys
 from pathlib import Path
+
+import trial_login as login  # trial.py put the scripts' folder on the path
 
 SKILL = Path(__file__).resolve().parents[2]
 SCHEMA = """
@@ -43,11 +45,26 @@ class Fake:
         return self.s.get("judge", "")
 
     def precheck(self, model):
-        """`login.precheck`'s call: "ok", or the script's `precheck` {model: OpenCode's error} ("" for no output)."""
-        err = self.s.get("precheck", {}).get(model)
-        if err is None:
-            return json.dumps({"type": "text", "part": {"text": "ok"}}) + "\n"
-        return err and json.dumps({"type": "error", "error": {"message": err}}) + "\n"
+        """`login.precheck`'s call, through `login.precheck_reply` as a live one: "ok", or the script's `precheck`
+        {model: how}: OpenCode's error ("" for no output), {"stderr": text} (no JSON, its failure on stderr),
+        {"timeout": s} (a hang), {"cost": $} (an answer, its session in `precheck-home/`'s database)."""
+        how = self.s.get("precheck", {}).get(model)
+        how = {} if how is None else how if isinstance(how, dict) else {"error": how}
+        if how.get("cost"):
+            db = self.home.parent / "precheck-home/.local/share/opencode/opencode.db"
+            db.parent.mkdir(parents=True, exist_ok=True)
+            with sqlite3.connect(db) as c:
+                c.executescript(SCHEMA)
+            self.record(f"ses_precheck{self.seq:03d}", "", "Reply with the one word: ok", how, db)
+
+        def run():
+            if "timeout" in how:
+                raise subprocess.TimeoutExpired("opencode", how["timeout"])
+            out = "" if set(how) - {"cost"} else json.dumps({"type": "text", "part": {"text": "ok"}}) + "\n"
+            if how.get("error"):
+                out = json.dumps({"type": "error", "error": {"message": how["error"]}}) + "\n"
+            return subprocess.CompletedProcess([], 0, out, how.get("stderr", ""))
+        return login.precheck_reply(run)
 
     def run(self, agent, session, message, poll):
         self.calls.append((agent, session, message))
@@ -83,9 +100,9 @@ class Fake:
         for args in t.get("git", []):
             subprocess.run(["git", "-C", str(self.proj), *args], capture_output=True, check=True)
 
-    def record(self, sid, agent, message, t):
+    def record(self, sid, agent, message, t, db=None):
         self.seq += 1
-        with sqlite3.connect(self.db) as c:
+        with sqlite3.connect(db or self.db) as c:
             have = c.execute("select cost from session_v2 where id = ?", (sid,)).fetchone()
             if have:
                 c.execute("update session_v2 set cost = cost + ? where id = ?", (t.get("cost", 0), sid))

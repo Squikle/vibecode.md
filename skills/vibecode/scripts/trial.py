@@ -8,7 +8,8 @@ Usage: python3 -I -X utf8 scripts/trial.py --model <provider/model> [--cap 10] [
    `--kit-sha` (default HEAD) is installed there (`deploy.py --install`, `--global`) with `scripts/trial/` and these
    scripts taken out again; its `opencode.json` sets `--model` and refuses file tools outside the folder. Before the
    seed, one tiny call per model (`--model`, the judge's) in `precheck-home/`: a model with no answer stops the trial
-   there with OpenCode's line ("credit balance is too low"), exit 1 (`trial_login.precheck`).
+   there with OpenCode's line ("credit balance is too low"), exit 1 (`trial_login.precheck`); its $ is on the
+   `cost:` line.
 2. The coordinator gets the 4 asks of `scripts/trial/asks.json` on one session; the owner's moves come from
    `trial_steer.steer`: "Your pick." to a question, a handed-off `/command` run in its own session (expanded here:
    `opencode run` does not expand it), a child's last words back to the coordinator, the next ask once the last one
@@ -21,7 +22,7 @@ Usage: python3 -I -X utf8 scripts/trial.py --model <provider/model> [--cap 10] [
    10 s during a turn, which is stopped there; `--hours` of wall time.
 4. The judge (`--judge-model`, its own home, never seen by the trial) gets every session's log, the git history, a
    copy of the project, `facts.json` and the hidden rubric and acceptance cases; `trial-report.md` gets its score.
-   A run with no answered turn is not judged: its score is `no score: no answered turn`.
+   A run with no answered turn (no text, no tool call) is not judged: its score is `no score: no answered turn`.
 `--project existing` (default `split`): the project is not empty but `stock`, a Python command line with its tests
 and 5 commits (`trial_seed.py`), the kit deployed over it with `deploy.py` and committed as an owner does; the asks,
 cases and rubric are `scripts/trial/existing/`; K1-K3 (the deploy kept the seed's files, its tests pass, its history
@@ -230,7 +231,7 @@ def trial(a, runner, root, home, proj, db, spent):
         head, was, at = rep.git(proj, "rev-parse", "--verify", "-q", "HEAD").strip(), rep.dirty(proj), rep.refs(proj)
         out, cut = runner.run(agent, session, msg, lambda: st.over_cap(spent(), a.cap, t0, runner.now(), a.hours))
         turn = st.turn_of(out)
-        answered += bool(turn["texts"])
+        answered += bool(turn["texts"] or turn["tools"])  # a turn cut after tool work, before its text, counts
         if turn["errors"] and not turn["texts"]:
             stop = "opencode: " + turn["errors"][0]
             break
@@ -323,7 +324,8 @@ def main():
         shutil.rmtree(root / "kit")  # inside the trial's reach no longer: the install copied what it needs
         login.ensure_model(login.opencode_exe(a.opencode), env, home, a.model, a.key_db)
         runner = Real(login.opencode_exe(a.opencode), env, proj, a.model, db)
-    cost = lambda: sum(s["usd"] for s in rep.sessions(db, prices, work.price_session, work.model_of)) if db.is_file() else 0.0
+    usd = lambda d: sum(s["usd"] for s in rep.sessions(d, prices, work.price_session, work.model_of))  # 0: no file
+    cost = lambda: usd(db)
     print(f"trial: {root} (kit {sha}, {a.model}, cap ${a.cap:g}, {a.hours:g} h)", flush=True)
     r = trial(a, runner, root, home, proj, db, cost)
     (root / "trial-state.json").write_text(json.dumps(r, indent=1, default=str), encoding="utf-8")  # outlives a crash below
@@ -347,8 +349,9 @@ def main():
     print(f"report: {(root / 'trial-report.md').as_posix()}")
     sc = rep.score(r["judge"].get("items"), rep.hidden_of(a.project))[0] if r.get("judge") else \
         "no score: " + r.get("judge_error", "judge not run")
+    pre = usd(root / "precheck-home/.local/share/opencode/opencode.db")
     print(f"score: {sc}; "
-          f"cost: ${f['usd']:.2f} + judge ${r.get('judge_usd', 0):.2f}; stop: {r['stop']}")
+          f"cost: ${f['usd']:.2f} + judge ${r.get('judge_usd', 0):.2f} + precheck ${pre:.2f}; stop: {r['stop']}")
 
 
 if __name__ == "__main__":

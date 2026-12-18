@@ -44,6 +44,11 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   `docs/specs/done/` counts when a commit straight on `main` wrote or changed it after the ask was sent; a project
   with no done specs counts any merge, as before. Why: a trial reported 4/4 asks merged while `main` held 3/4, two
   batches planned before the 4th ask standing in for it.
+- **`trial.py`'s precheck and score tell the truth when a call fails:** a precheck call with no answer stops with
+  stderr's last line, and one past 600 s with `precheck: <model>: timeout after 600 s` (both were `no answer` or a
+  traceback); its $ is on the `cost:` line (`+ precheck $X`); a first turn cut by `--cap` or `--hours` after tool
+  calls and before any text is judged (was `no score: no answered turn`). A test proves the precheck stops an
+  `--project existing` trial before its seed.
 - **No gate test reaches another machine** (`tools/ci/tests/no_ssh.py`): an audit hook refuses a process that runs
   ssh, scp, sftp or rsync (as is, or inside `sh -c`, `cmd /c`, `pwsh -c`), a program under the temp folder excepted,
   and the environment sets `protocol.ssh.allow=never` and `GIT_SSH_COMMAND=false`, since Git for Windows finds its
