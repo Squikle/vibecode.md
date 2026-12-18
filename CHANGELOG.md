@@ -11,7 +11,8 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 - **One core per guard, a shim per env:** `tools/work/core_keep.py push --env opencode|claude` builds the
   coordinator's text after a compaction (who gets it, the order of right within each env's cap, the log); the
-  OpenCode plugin `core-keep.js` (30 lines) and Claude Code's `claude_hook.py session-start` only carry it.
+  OpenCode plugin `core-keep.js` (45 lines) and Claude Code's `claude_hook.py session-start` only carry it;
+  `core-keep.js` keeps a fallback that still gives the coordinator its core when the core cannot run.
   `tools/work/nested_rules.mjs` holds nested-rules' logic (which nested `AGENTS.md` files a path in another worktree
   brings); the plugin `nested-rules.js` imports it. A project deployed before: nothing to merge by hand; an edited
   `core-keep.js` or `nested-rules.js` moves its change into the core.
