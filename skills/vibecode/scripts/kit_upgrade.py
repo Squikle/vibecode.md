@@ -205,6 +205,18 @@ def sha(data: bytes, path: str = "") -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def added_role_files(reg: pathlib.Path, new: dict) -> list:
+    """The project's own briefs and commands of the roles `roles.py add` made (a `from`), which the kit does not ship."""
+    try:
+        roles = json.loads(reg.read_text(encoding="utf-8"))["roles"]
+    except (OSError, ValueError, KeyError):
+        return []
+    paths = [p for r in roles.values() if isinstance(r, dict) and "from" in r
+             for p in r.get("briefs", []) + [f".opencode/commands/{c}.md" for c in r.get("commands", [])]]
+    return [p for p in paths if p not in new and ".." not in pathlib.PurePosixPath(p).parts
+            and not pathlib.PurePosixPath(p).is_absolute() and (reg.parents[2] / p).is_file()]
+
+
 def generated(new: dict, target: pathlib.Path) -> tuple:
     """({path: text}, warning): what this kit's roles.py gen writes from the project's tools/work/roles.json (its agents,
     its commands' heads, opencode.json's `general`, helper.md), run on the rendered files in a scratch folder. The
@@ -218,6 +230,9 @@ def generated(new: dict, target: pathlib.Path) -> tuple:
             (t / path).parent.mkdir(parents=True, exist_ok=True)
             (t / path).write_text(text, encoding="utf-8", newline="\n")
         shutil.copyfile(reg, t / "tools" / "work" / "roles.json")
+        for path in added_role_files(reg, new):  # gen writes a role whose brief is there (roles.py present)
+            (t / path).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(target / path, t / path)
         r = subprocess.run([sys.executable, "-I", "-X", "utf8", str(t / "tools/work/roles.py"), "gen"], cwd=t,
                            capture_output=True, text=True, encoding="utf-8")
         if r.returncode:

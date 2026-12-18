@@ -588,11 +588,21 @@ class Rules(unittest.TestCase):
             self.assertEqual({decide(role, "edit", p) for p in protected}, {want}, role)
             for cmd in ("python3 -I -X utf8 tools/work/roles.py set builder mode=on", "python3 tools/work/roles.py gen",
                         "python -I tools/work/roles.py gen", "C:\\Py\\python3.exe -I tools/work/roles.py gen",
-                        "C:\\Py\\python.exe tools/work/roles.py set builder mode=on"):
+                        "C:\\Py\\python.exe tools/work/roles.py set builder mode=on",
+                        "python3 tools/work/roles.py add sec --from reviewer", "python -I tools/work/roles.py remove sec"):
                 self.assertEqual(shell(role, cmd), {want}, (role, cmd))
         if "reviewer" in FILES:  # it fixes minors itself (GREEN WITH NOTES), but never its own rules
             self.assertEqual(decide("reviewer", "edit", "C:/p/x-wt/y/src/a.ts"), "allow")
             self.assertEqual(decide("reviewer", "edit", "C:/p/x-wt/y/.opencode/agents/reviewer.md"), "deny")
+
+    def test_the_spend_roles_come_from_the_registry(self):
+        """role_data counts a session under its agent's role when the registry names it (a role `roles.py add` made
+        too), else `other`; a role counted as another (`spend_as`) is no agent of its own."""
+        reg = json.loads((HERE / "roles.json").read_text(encoding="utf-8"))
+        self.assertEqual(role_data.ROLES, {n for n, r in reg["roles"].items() if "spend_as" not in r})
+        self.assertEqual(role_data.role_of("sec", None, None, roles=role_data.names(reg)), "other")
+        reg["roles"]["sec"] = dict(reg["roles"]["helper"], **{"from": "helper"})
+        self.assertEqual(role_data.role_of("sec", None, None, roles=role_data.names(reg)), "sec")
 
 
 def week_db(path, usd, agent="builder"):
@@ -752,6 +762,69 @@ class Cli(unittest.TestCase):
         self.assertIn("0 passed, 3 refused, 3 skipped, 0 ERROR", out)
         self.assertRegex(out, r"(?m)^general +1 +0 +0 +0$")
         self.assertRegex(out, r"(?m)^may +2 +0 +0 +0$")
+
+    def test_add_copies_a_role_never_wider_and_remove_leaves_none_of_its_files(self):
+        """`add <name> --from <role>`: the source's agent block, brief and command under the new name; never wider (no
+        name-bound grant, `on-request`, a seed budget, no colour); the spawn gate holds the source's rules for it.
+        `remove` takes its agent and command files and keeps the brief, the owner's text. Each refusal names its fix."""
+        if "reviewer" not in FILES:
+            self.skipTest("no reviewer in this checkout")
+        reg_file, agents, cmds = Path(self.reg), self.tree / ".opencode" / "agents", self.tree / ".opencode" / "commands"
+        brief = self.tree / "docs" / "workflow" / "sec.md"
+        src_brief = next(b for b in REG["roles"]["reviewer"]["briefs"] if (self.tree / b).is_file())
+        prompt = self.tmp / "p.txt"
+        with self.subTest(verb="add"):
+            rc, out = self.roles("add", "sec", "--from", "reviewer")
+            self.assertEqual(rc, 0, out)
+            self.assertEqual(self.roles("check")[0], 0)
+            r = json.loads(reg_file.read_text(encoding="utf-8"))["roles"]["sec"]
+            self.assertEqual((r["mode"], r.get("color"), r["budget"]["seed"], r["from"], r["briefs"]),
+                             ("on-request", None, True, "reviewer", ["docs/workflow/sec.md"]))
+            self.assertEqual(rules_of("sec", self.tree), rules_of("reviewer", self.tree))
+            self.assertEqual(brief.read_text(encoding="utf-8"), (self.tree / src_brief).read_text(encoding="utf-8"))
+            command = (cmds / "sec.md").read_text(encoding="utf-8")
+            self.assertTrue("agent: sec" in command and "docs/workflow/sec.md" in command and src_brief not in command,
+                            command)
+        granted = next((n for n in REG["protect"]["may_edit"] if n in FILES), None)
+        if granted:
+            with self.subTest(verb="add", grant=granted):  # a name-bound grant stays with its name
+                self.assertEqual(self.roles("add", "copy", "--from", granted)[0], 0)
+                self.assertEqual(decide(granted, "edit", "tools/work/roles.json", self.tree), "allow")
+                self.assertEqual(decide("copy", "edit", "tools/work/roles.json", self.tree), "deny")
+                self.assertEqual(shell("copy", "python3 tools/work/roles.py set copy mode=on", tree=self.tree), {"deny"})
+        with self.subTest(verb="may"):
+            rc, out = self.roles(*self.no_db, "may", "sec")
+            self.assertTrue(rc == 1 and "sec is on-request" in out, out)
+            rc, out = self.roles(*self.no_db, "may", "sec", "--asked")
+            self.assertTrue(rc == 0 and "agent: sec" in out and "uncalibrated" in out, out)
+        for text, said in (("review x", "gate: sec is on-request"),
+                           ('review x, no commits\nAsked: owner 12-18 "a security pass"\n', "gate: a reviewer told")):
+            with self.subTest(verb="gate", text=text):  # the source's own rule (reviewer-limits) holds for the copy
+                prompt.write_text(text, encoding="utf-8")
+                rc, out = self.roles(*self.no_db, "gate", "--agent", "sec", "--caller", "ses_c", "--prompt-file",
+                                     str(prompt))[:2]
+                self.assertTrue(rc == 1 and out.startswith(said), out)
+        before = reg_file.read_bytes()
+        for args, said in ((("add", "sec", "--from", "reviewer"), "sec is a role already"),
+                           (("add", "sec-two", "--from", "nobody"), "no role 'nobody'"),
+                           (("add", "sec-two", "--from", "coordinator"), "bound to its name"),
+                           (("add", "Sec_2", "--from", "reviewer"), "a name is lowercase"),
+                           (("add", "lane", "--from", "reviewer"), "lane stands for builder"),
+                           (("add", "general", "--from", "reviewer"), "general is opencode's own agent"),
+                           (("add", "sec-two"), "add <name> --from <role>"),
+                           (("remove", "reviewer"), "mode=off"),
+                           (("remove", "nobody"), "no role 'nobody'")):
+            with self.subTest(verb="refuse", args=args):
+                rc, out = self.roles(*args)
+                self.assertTrue(rc != 0 and said in out and "fix: " in out, out)
+                self.assertEqual(reg_file.read_bytes(), before)
+        with self.subTest(verb="remove"):
+            rc, out = self.roles("remove", "sec")
+            self.assertEqual(rc, 0, out)
+            self.assertFalse((agents / "sec.md").exists() or (cmds / "sec.md").exists(), out)
+            self.assertNotIn("sec", json.loads(reg_file.read_text(encoding="utf-8"))["roles"])
+            self.assertEqual(self.roles("check")[0], 0)
+            self.assertTrue(brief.is_file() and "docs/workflow/sec.md" in out, out)
 
     def test_a_star_beside_a_letter_is_only_a_known_path_shape(self):
         for tok, ok in (("*python3*.exe", True), ("*roles.py", True), ("*tools?up.py", True), ("python*", True),

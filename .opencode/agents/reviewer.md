@@ -213,6 +213,30 @@ permissions:
   - {action: "shell", resource: "*python3*.exe *roles.py budget", effect: deny}
   - {action: "shell", resource: "* *python3*.exe *roles.py budget *", effect: deny}
   - {action: "shell", resource: "* *python3*.exe *roles.py budget", effect: deny}
+  - {action: "shell", resource: "python*roles.py add *", effect: deny}
+  - {action: "shell", resource: "python*roles.py add", effect: deny}
+  - {action: "shell", resource: "* python*roles.py add *", effect: deny}
+  - {action: "shell", resource: "* python*roles.py add", effect: deny}
+  - {action: "shell", resource: "python*roles.py remove *", effect: deny}
+  - {action: "shell", resource: "python*roles.py remove", effect: deny}
+  - {action: "shell", resource: "* python*roles.py remove *", effect: deny}
+  - {action: "shell", resource: "* python*roles.py remove", effect: deny}
+  - {action: "shell", resource: "*python.exe *roles.py add *", effect: deny}
+  - {action: "shell", resource: "*python.exe *roles.py add", effect: deny}
+  - {action: "shell", resource: "* *python.exe *roles.py add *", effect: deny}
+  - {action: "shell", resource: "* *python.exe *roles.py add", effect: deny}
+  - {action: "shell", resource: "*python.exe *roles.py remove *", effect: deny}
+  - {action: "shell", resource: "*python.exe *roles.py remove", effect: deny}
+  - {action: "shell", resource: "* *python.exe *roles.py remove *", effect: deny}
+  - {action: "shell", resource: "* *python.exe *roles.py remove", effect: deny}
+  - {action: "shell", resource: "*python3*.exe *roles.py add *", effect: deny}
+  - {action: "shell", resource: "*python3*.exe *roles.py add", effect: deny}
+  - {action: "shell", resource: "* *python3*.exe *roles.py add *", effect: deny}
+  - {action: "shell", resource: "* *python3*.exe *roles.py add", effect: deny}
+  - {action: "shell", resource: "*python3*.exe *roles.py remove *", effect: deny}
+  - {action: "shell", resource: "*python3*.exe *roles.py remove", effect: deny}
+  - {action: "shell", resource: "* *python3*.exe *roles.py remove *", effect: deny}
+  - {action: "shell", resource: "* *python3*.exe *roles.py remove", effect: deny}
   - {action: "edit", resource: ".opencode/*", effect: deny}  # Only these roles may change what drives the roles: the agent files, the commands, the registry, the spawn gate's rules and the budget switch.
   - {action: "edit", resource: "*/.opencode/*", effect: deny}
   - {action: "edit", resource: "tools/work/roles.json", effect: deny}

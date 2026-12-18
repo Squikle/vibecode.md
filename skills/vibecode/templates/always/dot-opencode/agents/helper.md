@@ -423,6 +423,30 @@ permissions:
   - {action: "shell", resource: "*python3*.exe *roles.py budget", effect: deny}
   - {action: "shell", resource: "* *python3*.exe *roles.py budget *", effect: deny}
   - {action: "shell", resource: "* *python3*.exe *roles.py budget", effect: deny}
+  - {action: "shell", resource: "python*roles.py add *", effect: deny}
+  - {action: "shell", resource: "python*roles.py add", effect: deny}
+  - {action: "shell", resource: "* python*roles.py add *", effect: deny}
+  - {action: "shell", resource: "* python*roles.py add", effect: deny}
+  - {action: "shell", resource: "python*roles.py remove *", effect: deny}
+  - {action: "shell", resource: "python*roles.py remove", effect: deny}
+  - {action: "shell", resource: "* python*roles.py remove *", effect: deny}
+  - {action: "shell", resource: "* python*roles.py remove", effect: deny}
+  - {action: "shell", resource: "*python.exe *roles.py add *", effect: deny}
+  - {action: "shell", resource: "*python.exe *roles.py add", effect: deny}
+  - {action: "shell", resource: "* *python.exe *roles.py add *", effect: deny}
+  - {action: "shell", resource: "* *python.exe *roles.py add", effect: deny}
+  - {action: "shell", resource: "*python.exe *roles.py remove *", effect: deny}
+  - {action: "shell", resource: "*python.exe *roles.py remove", effect: deny}
+  - {action: "shell", resource: "* *python.exe *roles.py remove *", effect: deny}
+  - {action: "shell", resource: "* *python.exe *roles.py remove", effect: deny}
+  - {action: "shell", resource: "*python3*.exe *roles.py add *", effect: deny}
+  - {action: "shell", resource: "*python3*.exe *roles.py add", effect: deny}
+  - {action: "shell", resource: "* *python3*.exe *roles.py add *", effect: deny}
+  - {action: "shell", resource: "* *python3*.exe *roles.py add", effect: deny}
+  - {action: "shell", resource: "*python3*.exe *roles.py remove *", effect: deny}
+  - {action: "shell", resource: "*python3*.exe *roles.py remove", effect: deny}
+  - {action: "shell", resource: "* *python3*.exe *roles.py remove *", effect: deny}
+  - {action: "shell", resource: "* *python3*.exe *roles.py remove", effect: deny}
   - {action: "shell", resource: "python *", effect: deny}  # an allowlist: no program runs behind an allowed word
   - {action: "shell", resource: "python", effect: deny}
   - {action: "shell", resource: "* python *", effect: deny}
@@ -1055,6 +1079,30 @@ permissions:
   - {action: "shell", resource: "*python3*.exe *roles.py budget", effect: deny}
   - {action: "shell", resource: "* *python3*.exe *roles.py budget *", effect: deny}
   - {action: "shell", resource: "* *python3*.exe *roles.py budget", effect: deny}
+  - {action: "shell", resource: "python*roles.py add *", effect: deny}
+  - {action: "shell", resource: "python*roles.py add", effect: deny}
+  - {action: "shell", resource: "* python*roles.py add *", effect: deny}
+  - {action: "shell", resource: "* python*roles.py add", effect: deny}
+  - {action: "shell", resource: "python*roles.py remove *", effect: deny}
+  - {action: "shell", resource: "python*roles.py remove", effect: deny}
+  - {action: "shell", resource: "* python*roles.py remove *", effect: deny}
+  - {action: "shell", resource: "* python*roles.py remove", effect: deny}
+  - {action: "shell", resource: "*python.exe *roles.py add *", effect: deny}
+  - {action: "shell", resource: "*python.exe *roles.py add", effect: deny}
+  - {action: "shell", resource: "* *python.exe *roles.py add *", effect: deny}
+  - {action: "shell", resource: "* *python.exe *roles.py add", effect: deny}
+  - {action: "shell", resource: "*python.exe *roles.py remove *", effect: deny}
+  - {action: "shell", resource: "*python.exe *roles.py remove", effect: deny}
+  - {action: "shell", resource: "* *python.exe *roles.py remove *", effect: deny}
+  - {action: "shell", resource: "* *python.exe *roles.py remove", effect: deny}
+  - {action: "shell", resource: "*python3*.exe *roles.py add *", effect: deny}
+  - {action: "shell", resource: "*python3*.exe *roles.py add", effect: deny}
+  - {action: "shell", resource: "* *python3*.exe *roles.py add *", effect: deny}
+  - {action: "shell", resource: "* *python3*.exe *roles.py add", effect: deny}
+  - {action: "shell", resource: "*python3*.exe *roles.py remove *", effect: deny}
+  - {action: "shell", resource: "*python3*.exe *roles.py remove", effect: deny}
+  - {action: "shell", resource: "* *python3*.exe *roles.py remove *", effect: deny}
+  - {action: "shell", resource: "* *python3*.exe *roles.py remove", effect: deny}
   - {action: "shell", resource: "python * python3 *", effect: deny}  # no interpreter in front of a launcher
   - {action: "shell", resource: "* python * python3 *", effect: deny}
   - {action: "shell", resource: "python3* * python3 *", effect: deny}
