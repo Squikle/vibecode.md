@@ -63,6 +63,8 @@ ALLOWED = {
     # USERPROFILE moved; +1: main-guard reads pwsh's `$env:GIT_DIR =`
     "T/always/tools/work/tests/test_git_argv.py": 31,  # +7: trial existing-1-c's pwsh cleanups; +2: the review's wrapped, listed and absolute deletes; +5: the builder's delete and discard forms; +10: round 2's pwsh and cmd forms, its real-git test's env; +1: round 3's `$env:GIT_DIR`
     "T/always/gitattributes": 2,
+    "T/always/tools/work/claude_lane.py": 6,  # a lane out of the chat's tree per OS: Windows' detach and job flags, POSIX's own session
+    "T/always/tools/work/tests/test_claude_env.py": 4,  # the chat's tree kill per OS: `taskkill /T` on Windows, killpg elsewhere
     "T/always/tools/ci/autodeploy.py": 7,
     "T/always/tools/ci/tests/no_ssh.py": 7,  # the ssh guard reads Windows' ssh.exe, `cmd /c` and Git for Windows too
     "T/always/tools/ci/tests/test_no_ssh.py": 1,  # its case: Windows' OpenSSH path is refused
