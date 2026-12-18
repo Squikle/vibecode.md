@@ -32,8 +32,23 @@ import pi_sessions  # noqa: E402
 HERE = pathlib.Path(__file__).resolve().parent
 PRICES = HERE / "model-prices.json"
 PARTS = ("in", "out", "read", "write")  # a request's $ by kind: input, output (with reasoning), cache read, cache write
-AGENT_ROLES = ROLES = {"coordinator", "product", "architect", "plan-review", "pregroomer", "reviewer",
-                       "integrator", "librarian", "designer", "researcher", "helper", "builder"}
+KIT_ROLES = {"coordinator", "product", "architect", "plan-review", "pregroomer", "reviewer", "integrator",
+             "librarian", "designer", "researcher", "helper", "builder"}  # when the registry beside this file is unreadable
+
+
+def names(reg):
+    """The roles a session counts under (`roles.json`, a `roles.py add` role too); `spend_as` counts as another."""
+    return {n for n, r in reg["roles"].items() if "spend_as" not in r}
+
+
+def registry_names(path=HERE / "roles.json"):
+    try:
+        return names(json.loads(path.read_text(encoding="utf-8")))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return set(KIT_ROLES)
+
+
+AGENT_ROLES = ROLES = registry_names()
 ALIASES = {"planner": "product", "cto": "architect", "pre-groomer": "pregroomer", "scout": "pregroomer",
            "plan-reviewer": "plan-review", "executor": "builder", "lane": "builder"}
 BY_BRIEF = [  # the first user message (the commands and briefs); first match wins
@@ -58,11 +73,11 @@ COLS = ("id", "parent_id", "agent", "title", "directory", "time_created", "time_
         "tokens_input", "tokens_output", "tokens_reasoning", "tokens_cache_read", "tokens_cache_write")
 
 
-def role_of(agent, brief, title, parent=None):
+def role_of(agent, brief, title, parent=None, roles=None):
     """A spawned session (one with a `parent`) is `coordinator` only by its `agent` column, never by a pattern: the
-    coordinator's spawns name its files and say who sent them."""
+    coordinator's spawns name its files and say who sent them. `roles`: the registry's `names` (default: this tree's)."""
     agent = ALIASES.get((agent or "").lower(), (agent or "").lower())
-    if agent in AGENT_ROLES:
+    if agent in (AGENT_ROLES if roles is None else roles):
         return agent
     for cut in (400, 3000):  # who it is, in its first lines, wins over a file the brief merely names
         for name, pat in BY_BRIEF:

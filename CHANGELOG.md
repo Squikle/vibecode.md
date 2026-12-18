@@ -9,6 +9,12 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### New
 
+- **`roles.py add <name> --from <role>` and `roles.py remove <name>`: a role of your own.** The copy takes the source's
+  `agent` block, its brief (`docs/workflow/<name>.md`, to edit) and its command (`/<name>`); it starts `on-request`
+  with a seed budget and no colour, joins no name-bound grant, and the spawn gate holds the source's rules for it
+  (`from`). The coordinator is not copied. `remove` takes an added role's agent and command files and keeps its brief.
+  An added role's spend counts under its own name (`role_data` reads the names from `roles.json`), and
+  `deploy.py upgrade` keeps it and regenerates its agent. Only `builder` and `integrator` run either verb.
 - **`deploy.py --env pi`: a project set up for the Pi coding agent too** (`pi`, npm `@earendil-works/pi-coding-agent`).
   Every OpenCode file as before, plus `.pi/`: a prompt template per OpenCode command carrying its role's whole body
   (`roles.py gen`, `tools/work/roles_pi.py`), the startup model in `.pi/settings.json`, `.pi/AGENTS.md`, and two

@@ -266,6 +266,8 @@ The roles, models, schema, link tiers, decay checks, evals, background jobs and 
 | **Designer** (on request) | the look lead: a look spec (every state, sizes from the scale, motion, contrast) or a look review of a built thing; never feature code | top, high |
 | **Lookup helper** | `/ask` (agent `helper`, read-only; every role may hand it a big read with a small answer): finds a fact in the docs or code with `grep` and answers in 10 lines with `file:line`; up to 5 numbered questions in one call, each answered under its number | small, low |
 
+**A role of your own:** `python3 -I -X utf8 tools/work/roles.py add security-review --from reviewer` copies a role (its permissions, brief and command) under a new name, never wider than its source and `on-request` until you `set` it; `roles.py remove <name>` takes it out again ([tools](docs/workflow/tools.md)).
+
 **Renamed:** the planner is now the product lead (`/product`, `docs/workflow/product.md`) and the CTO the architect (`/architect`, `docs/workflow/architect.md`). An answers file with the old keys `M_PLANNER` and `M_CTO` still deploys; projects set up before keep their files (deploy never overwrites).
 
 ## Commands
