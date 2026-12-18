@@ -592,6 +592,12 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### Changed or broken
 
+- **`lk test --pytest` and `lk why` read a run with subtests** (kit-lk-subtests): pytest 9 ends such a run
+  `1 failed, 3 passed, 5 subtests passed in 0.08s`, which the summary reader (`<n> <word>`) missed. The run showed
+  as `ERROR (exit 1)` with no red named, and was not logged to `runs.log`. Now the counts show, and a failed
+  subtest's row is pytest's own `SUBFAILED[<msg>] (<k=v>) <id> - <reason>` (`lk_why.RED`; a label may hold `]` or
+  `)`); `--why` takes it as a
+  `FAILED`. Fixture: real pytest 9.2.0 output in `tools/work/tests/samples/pytest_subtests.txt`.
 - **`lk test <touched file>` runs the tests that name it** (kit-lk-test-names): a file given that is no test
   (`lk_test.is_test`: `test_*.py`, or `*_test.py` in a `tests` folder) is replaced by every tracked test whose text
   names it, `added <test>: it names <tail> (touched <file>)` a line each (`lk_test.named`). The needle is its name, or
