@@ -50,6 +50,24 @@ class SourceProjectStories(unittest.TestCase):
                 self.assertEqual(got, rc, out)
                 self.assertEqual("naming tour.py" in out, rc == 1, out)
 
+    def test_a_missing_role_file_or_start_read_is_a_red_line(self):
+        (self.tree / "AGENTS.md").write_text("## 2. Sessions\n\n| **Role** | `docs/workflow/role.md` |\n\n## 3. Work\n",
+                                             encoding="utf-8")
+        start = "**Start reads** (at most 60 KB): `AGENTS.md`, `docs/workflow/role.md`, `docs/VISION.md`.\n"
+        for case, role, vision, gone in (("both there", start, True, None), ("role file", None, True, "docs/workflow/role.md"),
+                                         ("a start read", start, False, "docs/VISION.md")):
+            with self.subTest(case=case):
+                for rel, text in (("docs/workflow/role.md", role), ("docs/VISION.md", "# Vision\n" if vision else None)):
+                    p = self.tree / rel
+                    p.unlink(missing_ok=True)
+                    if text:
+                        p.write_text(text, encoding="utf-8")
+                rc, out = self.check()
+                self.assertEqual(rc, 1 if gone else 0, out)
+                self.assertNotIn("Traceback", out)
+                if gone:
+                    self.assertIn(gone, out)
+
 
 class HelperLine(unittest.TestCase):
     """Each planning role that reads code or logs points at the helper's rule, so a big read goes to the cheap model."""

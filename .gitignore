@@ -1,2 +1,7 @@
 __pycache__/
 *.pyc
+.work/
+.serena/
+.bt/
+.opencode/owner-profile.md
+.playwright-mcp/

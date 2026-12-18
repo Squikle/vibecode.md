@@ -4,6 +4,7 @@ The scan: every tracked line that names one OS's shell, paths or process calls i
 README line that names Windows counts too). A file may hold such lines only as many as `ALLOWED` lists: a new one
 fails, and so does a count that fell, until the table falls with it."""
 import ast
+import json
 import re
 import subprocess
 import unittest
@@ -32,6 +33,9 @@ ALLOWED = {
     "CHANGELOG.md": 30,  # +2: the gate tests' ssh guard names `cmd /c` and Git for Windows; +1: the delete guard skips pwsh's `-ErrorAction` value and `Env:` drive; +2: relpath-guard, a Windows-only trap; +1: /digest's time `--windows`; +3: kit-coord-fix's delete rule names the commands; +2: r3's wrapped deletes (cmd, pwsh); +2: git-guard reads `git.exe`, pwsh's escapes and `-EncodedCommand`; +2: round 2's renamed git (`Set-Alias`, `%g%`) and moved HOME, USERPROFILE;
     # +1: restart-oc's child per OS; +1: the pacer's quota windows (kit-providers)
     "docs/archive/optimizations-log.md": 9,
+    ".gitattributes": 2,  # the kit's own deploy added `*.cmd` and `*.bat` eol=crlf (its `.gitignore` lines: no hit)
+    "docs/MACHINES.md": 1,  # the kit's own: machine A runs Windows, B macOS
+    "docs/VISION.md": 1,  # the kit's own limits: Windows, macOS, Linux
     "S/scripts/tests/test_opencode_load.py": 1,  # USERPROFILE beside HOME: the temp home on every OS
     "S/scripts/tests/test_deployed_suites.py": 3,  # temp home's USERPROFILE; own session; a crash's group
     "S/scripts/tests/test_first_message.py": 21,  # the delete commands the coordinator refuses or runs, both shells
@@ -187,6 +191,17 @@ def tracked(root: Path = REPO) -> list[str]:
     return [f for f in done.stdout.split("\0") if f]
 
 
+def root_copy(root: Path = REPO) -> set[str]:
+    """The kit's own deploy at its top (`docs/ARCHITECTURE.md` "Layout"): the owned files its record lists, held equal
+    to `templates/` by test_self_deploy.py, so the templates' counts stand for them."""
+    record = root / "tools" / "work" / "kit.json"
+    if not record.is_file():
+        return set()
+    owned = json.loads((root / "skills" / "vibecode" / "setups.json").read_text(encoding="utf-8"))["classes"]["owned"]
+    files = json.loads(record.read_text(encoding="utf-8"))["files"]
+    return {f for f in files if any(f == o or (o.endswith("/") and f.startswith(o)) for o in owned)}
+
+
 def short(path: str) -> str:
     for long, s in SHORT:
         if path.startswith(long):
@@ -199,9 +214,9 @@ class Scan(unittest.TestCase):
 
     def test_each_file_holds_only_its_listed_os_lines(self):
         me = Path(__file__).resolve().relative_to(REPO).as_posix()
-        found = {}
+        found, copy = {}, root_copy()
         for rel in tracked():
-            if rel == me:
+            if rel == me or rel in copy:
                 continue
             try:
                 text = (REPO / rel).read_text(encoding="utf-8", errors="replace")

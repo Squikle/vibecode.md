@@ -1,0 +1,217 @@
+"""`gate_cache.py`: a part that ran whole and green on the same inputs is reused, never one red, capped or stale;
+a lane's re-gate carries the green test files its fix did not touch."""
+import json
+import os
+import sys
+import time
+import unittest
+
+from test_gate import Base, Repo, core, gate, gate_reds
+import gate_history  # noqa: E402
+
+gate_cache = sys.modules["gate_cache"]
+
+UNIT = """import sys
+from pathlib import Path
+ran = Path(sys.argv[1]) / "ran.txt"  # the test's main folder: the part runs in the sha's export
+ran.write_text((ran.read_text() if ran.exists() else "") + "x")
+out = Path(".work/junit/u.xml")
+out.parent.mkdir(parents=True, exist_ok=True)
+red = (Path(sys.argv[1]) / "red.txt").exists()
+out.write_text('<testsuite><testcase classname="t" name="a" file="t.py">' + ('<failure>boom</failure>' if red else '')
+               + '</testcase></testsuite>')
+sys.exit(1 if red else 0)
+"""
+
+
+RUN = """import sys
+from pathlib import Path
+files = sys.argv[2:] or sorted(f.as_posix() for f in Path("tests").glob("t_*.py"))
+log = Path(sys.argv[1]) / "ran.txt"  # the test's main folder: one line a run, the files it ran
+log.write_text((log.read_text() if log.exists() else "") + " ".join(files) + "\\n")
+out = Path(".work/junit/u.xml")
+out.parent.mkdir(parents=True, exist_ok=True)
+bad = [f for f in files if "bad" in Path(f).read_text()]
+out.write_text("<testsuite>" + "".join(f'<testcase classname="t" name="{f}" file="{f}">'
+               + ("<failure>boom</failure>" if f in bad else "") + "</testcase>" for f in files) + "</testsuite>")
+sys.exit(1 if bad else 0)
+"""
+
+
+class Carry(Base):
+    """A lane's re-gate runs the test files its fix touched and carries the rest from an earlier gate of the lane."""
+
+    def setUp(self):
+        super().setUp()
+        self.repo = Repo(self.main)
+        self.repo.commit("root", {"run.py": RUN, "src/a.py": "1", "tests/t_a.py": "ok", "tests/t_b.py": "ok"})
+        self.repo.git("checkout", "-q", "-b", "lane")
+        run = f'"{sys.executable}" -I run.py "{self.main}"'
+        self.part = {"name": "unit", "cmd": run, "files_cmd": run + " {files}", "match": ["tests/t_*.py"],
+                     "junit": ".work/junit/u.xml", "paths": ["*"], "inputs": ["src/*", "tests/*", "run.py"],
+                     "light": True, "timeout": 5}
+        self.config = {**self.config, "name": "dev", "parts": [self.part], "remote": None, "stop_reds": 0}
+        self.hook, self.here = gate_reds.load_known, os.getcwd()
+        gate_reds.load_known = lambda: []
+        os.chdir(self.main)  # the plan's git runs where `gate.py` runs: the main tree
+
+    def tearDown(self):
+        gate_reds.load_known = self.hook
+        os.chdir(self.here)
+        super().tearDown()
+
+    def gate(self, sha: str) -> tuple[dict, dict]:
+        plan = gate.build_plan(self.config, sha, "main", None, None)
+        return plan, gate.do_run(self.config, plan, False, False, "lane")
+
+    def ran(self) -> list[str]:
+        return (self.main / "ran.txt").read_text().splitlines()
+
+    def test_a_fix_regate_runs_only_what_it_touched(self):
+        red = self.repo.commit("red", {"tests/t_b.py": "bad", "tests/t_c.py": "ok"})
+        result = self.gate(red)[1]
+        self.assertEqual((result["verdict"], self.ran()[-1]), ("NEW-RED", "tests/t_a.py tests/t_b.py tests/t_c.py"))
+        fix = self.repo.commit("fix", {"tests/t_b.py": "ok"})
+        plan, result = self.gate(fix)
+        self.assertIn(f"carry=(1 run: tests/t_b.py; 2 carried from {red[:8]})", gate.describe(plan))
+        self.assertEqual((result["verdict"], self.ran()[-1]), ("GREEN", "tests/t_b.py"))
+        self.assertIn(f"| unit 1/0 (carried {red[:8]}, 2 files) |", result["line"])
+        docs = self.repo.commit("docs", {"docs/x.md": "1"})
+        runs, (plan, result) = len(self.ran()), self.gate(docs)
+        part = result["parts"][0]
+        # a red once seen under load (3 of 10 runs, never again in 88): say the part and the gates it read, each with what
+        # `gate_cache.sources` skips a source for (its `carry` key against the docs gate's, a `CARRY_OFF` flag, `at`)
+        read = [(r["sha"][:8], r.get("at"), r.get("verdict"), {k: p[k] for k in ("carry", "passed", *gate_cache.CARRY_OFF)
+                                                               if k in p})
+                for r in gate_history.gates(core.out_dir(self.config)) for p in r.get("parts", [])[:1] if isinstance(p, dict)]
+        self.assertIn("reused", part, f"{part}\n{gate.describe(plan)}\n{read}")
+        self.assertEqual((result["verdict"], len(self.ran()), part["reused"], part["carried_files"]),
+                         ("GREEN", runs, f"carried {fix[:8]}, 3 files",
+                          {"tests/t_a.py": red[:8], "tests/t_b.py": fix[:8], "tests/t_c.py": red[:8]}))
+        src = self.repo.commit("src", {"src/a.py": "2"})
+        plan, result = self.gate(src)
+        self.assertEqual(("carried" in plan["parts"][0], self.ran()[-1]),
+                         (False, "tests/t_a.py tests/t_b.py tests/t_c.py"))
+
+    def test_what_never_carries(self):
+        root = self.repo.git("rev-parse", "main")
+        red = self.repo.commit("red", {"tests/t_b.py": "bad"})
+        self.gate(red)
+        fix = self.repo.commit("fix", {"tests/t_b.py": "fixed"})
+        self.repo.git("checkout", "-q", "-b", "side", "main")
+        side = self.repo.commit("side", {"tests/t_b.py": "side"})
+        path = core.out_dir(self.config) / f"{red[:8]}.json"
+        entry = json.loads(path.read_text(encoding="utf-8"))
+        for name, sha, config, change, picked, only, want in (
+                ("carries", fix, self.config, {}, None, None, True),
+                ("its `at` rounded up", fix, self.config, {"at": time.time() + 0.5}, None, None, True),
+                ("13 h old", fix, self.config, {"at": time.time() - 13 * 3600}, None, None, False),
+                ("another config", fix, {**self.config, "parts": [{**self.part, "timeout": 6}]}, {}, None, None, False),
+                ("--fresh", fix, {**self.config, "cache": "fresh"}, {}, None, None, False),
+                ("cache off", fix, {**self.config, "cache": False}, {}, None, None, False),
+                ("--only", fix, self.config, {}, None, ["unit"], False),
+                ("not an ancestor", side, self.config, {}, None, None, False),
+                ("a sha in the base", root, self.config, {}, ["unit"], None, False)):
+            with self.subTest(name):
+                path.write_text(json.dumps({**entry, **change}), encoding="utf-8")
+                plan = gate.build_plan(config, sha, "main", picked, only)
+                self.assertEqual("carried" in plan["parts"][0], want)
+
+
+class Reuse(Base):
+    def setUp(self):
+        super().setUp()
+        self.repo = Repo(self.main)
+        self.repo.commit("root", {"unit.py": UNIT, "src/a.py": "1", "docs/x.md": "1"})
+        self.part = {"name": "unit", "cmd": f'"{sys.executable}" -I unit.py "{self.main}"', "paths": ["*"],
+                     "inputs": ["src/*", "*.py"], "junit": ".work/junit/u.xml", "light": True, "timeout": 5}
+        self.config = {**self.config, "name": "dev", "parts": [self.part], "remote": None, "stop_reds": 0}
+        self.hook = gate_reds.load_known
+        gate_reds.load_known = lambda: []
+
+    def tearDown(self):
+        gate_reds.load_known = self.hook
+        super().tearDown()
+
+    def gate(self, sha: str, config: dict | None = None, mode: str = "auto") -> dict:
+        config = config or self.config
+        plan = {"sha": sha, "base": "", "since": "", "mode": mode, "files": 1, "why": {}, "skipped": [], "options": {},
+                "parts": [dict(p) for p in config["parts"]]}
+        return gate.do_run(config, plan, False, False, "")
+
+    def runs(self) -> int:
+        ran = self.main / "ran.txt"
+        return len(ran.read_text()) if ran.exists() else 0
+
+    def test_a_green_part_on_the_same_inputs_is_reused(self):
+        first = self.repo.git("rev-parse", "HEAD")
+        self.assertEqual(self.gate(first)["verdict"], "GREEN")
+        docs = self.repo.commit("docs only", {"docs/x.md": "2"})
+        src = self.repo.commit("src", {"src/a.py": "2"})
+        for name, sha, config, runs, reused in (
+                ("the same sha", first, None, 1, f"reused {first[:8]} 0m"),
+                ("a file outside its inputs", docs, None, 1, f"reused {first[:8]} 0m"),
+                ("an input changed", src, None, 2, None),
+                ("--fresh", src, {**self.config, "cache": "fresh"}, 3, None),
+                ("cache off", src, {**self.config, "cache": False}, 4, None),
+                ("another part config", src, {**self.config, "parts": [{**self.part, "timeout": 6}]}, 5, None)):
+            with self.subTest(name):
+                result = self.gate(sha, config)
+                self.assertEqual((self.runs(), result["parts"][0].get("reused"), result["verdict"]),
+                                 (runs, reused, "GREEN"))
+                if reused:
+                    self.assertIn(f"| unit 1/0 ({reused}) |", result["line"])
+
+    def test_what_is_never_stored_or_reused(self):
+        sha = self.repo.git("rev-parse", "HEAD")
+        for name, part in (("a red", {"name": "unit", "passed": 0, "failed": 1, "reds": [{"id": "a"}]}),
+                           ("capped", {"name": "unit", "passed": 3, "failed": 0, "capped": {"stopped": 5}}),
+                           ("an error", {"name": "unit", "error": "exit 2"}),
+                           ("waited", {"name": "unit", "waited": "180 min"}),
+                           ("busy", {"name": "unit", "busy": True, "reason": "game"}),
+                           ("remote", {"name": "unit", "passed": 1, "failed": 0, "where": "remote"}),
+                           ("reused", {"name": "unit", "passed": 1, "failed": 0, "reused": "reused 1 0m"})):
+            with self.subTest(name):
+                cache = gate_cache.Cache(self.config, {"sha": sha, "mode": "auto", "parts": [self.part]})
+                self.assertEqual(cache.keep([part]), [])
+        cache = gate_cache.Cache(self.config, {"sha": sha, "mode": "auto", "parts": [self.part]})
+        self.assertEqual(cache.keep([{"name": "unit", "passed": 1, "failed": 0, "where": "host"}]), ["unit"])
+
+    def test_a_stale_entry_or_another_series_runs(self):
+        sha = self.repo.git("rev-parse", "HEAD")
+        plan = {"sha": sha, "mode": "auto", "parts": [self.part]}
+        gate_cache.Cache(self.config, plan).keep([{"name": "unit", "passed": 1, "failed": 0}])
+        path = next((self.main / ".work" / "ci" / "cache").glob("*.json"))
+        entry = json.loads(path.read_text(encoding="utf-8"))
+        for name, change, hit in (("fresh", {}, True), ("13 h old", {"at": time.time() - 13 * 3600}, False),
+                                  ("another series", {"series": "f" * 40}, False), ("another version", {"v": 0}, False)):
+            with self.subTest(name):
+                path.write_text(json.dumps({**entry, **change}), encoding="utf-8")
+                self.assertEqual("unit" in gate_cache.Cache(self.config, plan).hits, hit)
+
+    def test_an_only_run_reuses_a_full_run_never_the_other_way(self):
+        sha = self.repo.git("rev-parse", "HEAD")
+        full, only = ({"sha": sha, "mode": m, "parts": [self.part]} for m in ("auto", "only"))
+        gate_cache.Cache(self.config, only).keep([{"name": "unit", "passed": 1, "failed": 0}])
+        self.assertNotIn("unit", gate_cache.Cache(self.config, full).hits)
+        gate_cache.Cache(self.config, full).keep([{"name": "unit", "passed": 1, "failed": 0}])
+        self.assertIn("unit", gate_cache.Cache(self.config, only).hits)
+
+    def test_a_fault_is_a_miss(self):
+        cache = gate_cache.Cache(self.config, {"sha": "0" * 40, "mode": "auto", "parts": [self.part]})
+        self.assertEqual((cache.hits, cache.keep([{"name": "unit", "passed": 1, "failed": 0}])), ({}, []))
+
+    def test_the_code_hash_leaves_the_judging_files_out(self):
+        root = self.main / "ci"
+        (root / "tests").mkdir(parents=True)
+        (root / "gate.py").write_text("a")
+        before = gate_cache.code_hash(root)
+        for name, change, same in (("known-reds.json", "x", True), ("blind-ok.json", "x", True),
+                                   ("tests/test_x.py", "x", True), ("gate_x.py", "x", False)):
+            with self.subTest(name):
+                (root / name).write_text(change)
+                self.assertEqual(gate_cache.code_hash(root) == before, same)
+
+
+if __name__ == "__main__":
+    unittest.main()

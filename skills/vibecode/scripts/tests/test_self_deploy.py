@@ -1,0 +1,60 @@
+"""The kit is deployed onto itself (`docs/ARCHITECTURE.md` "Layout", the root copy): its roles, docs and tools at the
+repository's top, rendered from `templates/` by the answers in the record `tools/work/kit.json`. Red when a template
+changed and the copy was not upgraded, when the copy was edited by hand, when a role file no longer matches the
+registry, or when a role's start read is missing at the top: a session started there would read a file that is not
+there, or an old one. Run: python3 -X utf8 -m unittest discover -s scripts/tests."""
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_portable import REPO  # noqa: E402
+
+sys.path.insert(0, str(REPO / "skills" / "vibecode" / "scripts"))
+import kit_upgrade  # noqa: E402
+
+FIX = ("the root copy is generated: edit skills/vibecode/templates/<group>/<path> instead, then run"
+       " `python3 -I -X utf8 skills/vibecode/scripts/deploy.py upgrade . --apply` at the top and commit both")
+# what the doc check reads besides the docs: copied with them into a temp top for the red case
+CHECK_READS = ("AGENTS.md", "docs", ".opencode/agents", "tools/work/helper.md", "tools/work/check-docs.py")
+
+
+def run(*args: str, cwd: Path) -> subprocess.CompletedProcess:
+    return subprocess.run([sys.executable, "-I", "-X", "utf8", *args], cwd=cwd, capture_output=True, text=True,
+                          encoding="utf-8", errors="replace")
+
+
+class SelfDeploy(unittest.TestCase):
+    def test_the_root_copy_equals_its_templates(self):
+        rows = kit_upgrade.plan(REPO)[0]
+        off = [f"{word} {path}" + (f" ({note})" if note else "") for word, path, note in rows if word != "SAME"]
+        self.assertEqual(off, [], FIX)
+
+    def test_the_root_role_files_match_the_registry(self):
+        done = run("tools/work/roles.py", "check", cwd=REPO)
+        self.assertEqual(done.returncode, 0, (done.stdout + done.stderr)[-600:])
+
+    def test_every_start_read_is_at_the_top(self):
+        done = run("tools/work/check-docs.py", cwd=REPO)
+        self.assertEqual(done.returncode, 0, (done.stdout + done.stderr)[-600:])
+
+    def test_a_missing_start_read_is_red(self):
+        for role, gone in (("product", "docs/VISION.md"), ("architect", "docs/ARCHITECTURE.md"),
+                           ("librarian", "docs/workflow/librarian.md")):
+            with self.subTest(role=role), tempfile.TemporaryDirectory() as tmp:
+                top = Path(tmp)
+                for rel in CHECK_READS:
+                    src, dst = REPO / rel, top / rel
+                    dst.parent.mkdir(parents=True, exist_ok=True)
+                    (shutil.copytree if src.is_dir() else shutil.copyfile)(src, dst)
+                (top / gone).unlink()
+                done = run("tools/work/check-docs.py", cwd=top)
+                self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+                self.assertIn(gone, done.stdout + done.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

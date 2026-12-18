@@ -77,6 +77,9 @@ for path, kb in FILE_KB.items():
         if size > kb * 1024:
             reds.append(f"{path}: {size / 1024:.1f} KB > {kb} KB")
 for role in roles():
+    if not (ROOT / role).is_file():  # named in AGENTS.md section 2: a red line, not a traceback
+        reds.append(f"{role}: missing (AGENTS.md section 2 names it)")
+        continue
     found = start_reads(role)
     if not found:
         reds.append(f"{role}: no `**Start reads** (at most N KB):` line in its first ten lines")
