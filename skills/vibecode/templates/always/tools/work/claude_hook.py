@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Claude Code's hooks for this kit (`.claude/settings.json`, written by `deploy.py --env claude`): the twins of the
-OpenCode plugins `core-keep.js` and `spawn-gate.js`. Claude Code passes the event as JSON on stdin.
+OpenCode plugins `core-keep.js` and `spawn-gate.js`. Claude Code passes the event as JSON on stdin. The hook command
+is `sh tools/work/claude_hook.sh <event>`: it picks the python as spawn-gate.js does and runs this file with it.
 
 python3 -I -X utf8 tools/work/claude_hook.py session-start
     SessionStart, matcher `compact|resume`: in the coordinator's session (agent `coordinator` in the event, or the

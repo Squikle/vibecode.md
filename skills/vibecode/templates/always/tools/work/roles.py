@@ -28,7 +28,7 @@ python3 -I -X utf8 tools/work/roles.py gen      writes what the registry drives:
     (model unless its `agent.pin_model` is false, colour, tools, permissions; the kit's own `dot-opencode/`),
     `tools/work/helper.md` and the head of each
     command it lists (`model:`; `agent: <role>` when the role has an agent file; a `mode: subagent` role's also
-    `subtask: true`: a child session); where `.claude/settings.json` names tools/work/claude_hook.py, also
+    `subtask: true`: a child session); where `.claude/settings.json` names tools/work/claude_hook, also
     `.claude/agents/<role>.md` and `.claude/commands/<name>.md` (tools/work/role_envs.py)
 python3 -I -X utf8 tools/work/roles.py check    exit 1 on any drift between the registry and those files
 python3 -I -X utf8 tools/work/roles.py provider [<name> [<model>]]   which provider the builders run on, and every

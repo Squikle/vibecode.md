@@ -1,6 +1,7 @@
 """Claude Code's files and hooks: role_envs.py (what `roles.py gen` writes under `.claude/`) and claude_hook.py (the
 twins of core-keep.js and spawn-gate.js). Run: python3 -X utf8 -m unittest discover -s tools/work/tests"""
 import json
+import os
 import shutil
 import sys
 import tempfile
@@ -93,6 +94,48 @@ class Hooks(unittest.TestCase):
         self.assertIn("ERROR (exit 3: Boom)", (self.work / "telemetry/spawn-gate.log").read_text(encoding="utf-8"))
 
 
+class HookLauncher(unittest.TestCase):
+    """claude_hook.sh, the command in `.claude/settings.json`: the python spawn-gate.js picks, and a logged pass when
+    there is none. Stand-in pythons on PATH; Claude Code runs hooks in a POSIX shell (Git Bash on Windows)."""
+
+    def setUp(self):
+        sh = shutil.which("sh") or next((str(p) for g in [shutil.which("git")] if g for p in (
+            Path(g).resolve().parents[1] / "usr/bin/sh.exe", Path(g).resolve().parents[1] / "bin/sh.exe")
+            if p.is_file()), None)
+        if not sh:
+            self.skipTest("no sh (Git Bash on Windows)")
+        self.sh, self.root = sh, Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+        self.tree = self.root / "p/tools/work"  # no git: the main tree is `p`
+        self.tree.mkdir(parents=True)
+        shutil.copy(HERE / "claude_hook.sh", self.tree)
+        self.bin = self.root / "bin"
+        self.bin.mkdir()
+        for name, body in (("python3", "exit 49"),  # the Store stub: never a real run
+                           ("python", 'echo "$@" > "${0%/*}/ran.txt"; exit 2')):
+            (self.bin / name).write_bytes(f"#!/bin/sh\n{body}\n".encode())
+            (self.bin / name).chmod(0o755)
+
+    def run_hook(self, **env):
+        import subprocess
+        e = {k: v for k, v in os.environ.items() if k != "SPAWN_GATE_PYTHON"}
+        e["PATH"] = os.pathsep.join([str(self.bin), str(Path(self.sh).parent), e["PATH"]])  # sh's tools, as Git Bash
+        return subprocess.run([self.sh, str(self.tree / "claude_hook.sh"), "pre-tool"], input="{}", text=True,  # `\`s on Windows
+                              capture_output=True, timeout=60, env=e | env)
+
+    def test_windows_takes_python_and_passes_its_exit_on(self):
+        done = self.run_hook(OS="Windows_NT")
+        self.assertEqual(done.returncode, 2, done.stderr)  # the stand-in's 2: a refusal reaches Claude Code
+        ran = (self.bin / "ran.txt").read_text(encoding="utf-8").split()
+        self.assertEqual(ran[:3] + [Path(ran[3]).name, ran[4]], ["-I", "-X", "utf8", "claude_hook.py", "pre-tool"])
+
+    def test_no_python_logs_a_skip_and_lets_the_call_through(self):
+        done = self.run_hook(OS="Windows_NT", SPAWN_GATE_PYTHON=str(self.root / "nopython"))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        log = (self.root / "p/.work/telemetry/spawn-gate.log").read_text(encoding="utf-8")
+        self.assertIn(" claude pre-tool skip (no python: ", log)
+
+
 class Lane(unittest.TestCase):
     """claude_lane.py: a lane started from a chat lives on when the chat's whole process tree is killed. `claude` is a
     stand-in Python loop that beats into a file; no paid run."""
@@ -125,7 +168,7 @@ class Lane(unittest.TestCase):
                 ("claude", None, ["-p", "--agent", "builder", "--session-id", "{sid}", "--permission-mode",
                                   "acceptEdits", "--output-format", "stream-json", "--verbose"], ".jsonl",
                  "claude --resume {sid}"),
-                ("pi", "pi", ["-p", "--session-id", "pi1", "--approve", "/builder do it"], ".log",
+                ("pi", "pi", ["-p", "--session-id", "pi1", "--approve"], ".log",
                  "pi --session-id pi1")):
             with self.subTest(env=env):
                 if seat:
@@ -138,9 +181,43 @@ class Lane(unittest.TestCase):
                 self.assertEqual([rec["log"], rec["look"]], [str(self.root / f".work/lanes/{lane}{suffix}"),
                                                              look.format(sid=rec["session"])])
 
-    def outlives(self, lane):
-        """Starts `lane` from a chat process (a stand-in program as `claude` or `pi`), kills the chat's whole tree,
-        asserts the lane still beats: its record."""
+    @unittest.skipUnless(sys.platform == "win32", "job objects are Windows'")
+    def test_a_lane_outlives_the_kill_on_close_job_its_chat_runs_in(self):
+        """A terminal or an IDE that holds its chat in a kill-on-close job: closing the job kills every process in
+        it; the lane left it by CREATE_BREAKAWAY_FROM_JOB (the job allows breakaway)."""
+        self.outlives("j1", job=True)
+
+    def job(self):
+        """A kill-on-close job that allows breakaway, by ctypes: (kernel32, its handle)."""
+        import ctypes
+        from ctypes import wintypes
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.CreateJobObjectW.restype = wintypes.HANDLE
+        k32.CreateJobObjectW.argtypes = (ctypes.c_void_p, ctypes.c_wchar_p)
+        for f in (k32.SetInformationJobObject, k32.AssignProcessToJobObject, k32.CloseHandle):
+            f.restype = wintypes.BOOL
+
+        class Basic(ctypes.Structure):
+            _fields_ = [("PerProcessUserTimeLimit", ctypes.c_int64), ("PerJobUserTimeLimit", ctypes.c_int64),
+                        ("LimitFlags", wintypes.DWORD), ("MinimumWorkingSetSize", ctypes.c_size_t),
+                        ("MaximumWorkingSetSize", ctypes.c_size_t), ("ActiveProcessLimit", wintypes.DWORD),
+                        ("Affinity", ctypes.c_size_t), ("PriorityClass", wintypes.DWORD),
+                        ("SchedulingClass", wintypes.DWORD)]
+
+        class Extended(ctypes.Structure):
+            _fields_ = [("Basic", Basic), ("Io", ctypes.c_uint64 * 6), ("ProcessMemoryLimit", ctypes.c_size_t),
+                        ("JobMemoryLimit", ctypes.c_size_t), ("PeakProcessMemoryUsed", ctypes.c_size_t),
+                        ("PeakJobMemoryUsed", ctypes.c_size_t)]
+        job = k32.CreateJobObjectW(None, None)
+        info = Extended()
+        info.Basic.LimitFlags = 0x2000 | 0x800  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_BREAKAWAY_OK
+        ok = k32.SetInformationJobObject(wintypes.HANDLE(job), 9, ctypes.byref(info), ctypes.sizeof(info))  # extended
+        self.assertTrue(job and ok, ctypes.get_last_error())
+        return k32, job
+
+    def outlives(self, lane, job=False):
+        """Starts `lane` from a chat process (a stand-in program as `claude` or `pi`), kills the chat's whole tree
+        (`job`: closes the kill-on-close job the chat runs in), asserts the lane still beats: its record."""
         import os
         import signal
         import subprocess
@@ -148,27 +225,36 @@ class Lane(unittest.TestCase):
         beat = self.root / f"{lane}.beat"
         chat = self.root / "chat.py"  # the chat: starts the lane, prints its record, then waits to be killed
         chat.write_text(
-            f"import json, sys\nsys.path.insert(0, {str(HERE)!r})\nimport claude_lane\n"
+            f"import json, sys\n{'sys.stdin.readline()' if job else ''}\nsys.path.insert(0, {str(HERE)!r})\n"
+            "import claude_lane\n"
             f"code, rec = claude_lane.start({lane!r}, {str(self.root / 'lane')!r}, {str(self.root / 'brief.md')!r},"
             f" root=__import__('pathlib').Path({str(self.root)!r}), work={str(self.root / '.work')!r},"
             f" exe=[sys.executable, '-c', {self.BEAT!r}, {str(beat)!r}])\n"
             "print(json.dumps([code, rec]), flush=True)\nimport time\ntime.sleep(120)\n", encoding="utf-8")
         win = sys.platform == "win32"
         p = subprocess.Popen([sys.executable, "-I", str(chat)], stdout=subprocess.PIPE, text=True,
-                             **({} if win else {"start_new_session": True}))
+                             stdin=subprocess.PIPE if job else None, **({} if win else {"start_new_session": True}))
+        if job:  # the chat joins the job before it starts anything
+            from ctypes import wintypes
+            k32, handle = self.job()
+            self.assertTrue(k32.AssignProcessToJobObject(wintypes.HANDLE(handle), wintypes.HANDLE(int(p._handle))))
+            p.stdin.write("go\n")
+            p.stdin.close()
         code, rec = json.loads(p.stdout.readline())
         self.assertEqual(code, 0, rec)
         self.addCleanup(self.stop, rec["pid"])
-        if win:  # what closing the chat does at worst: its whole tree
+        if job:
+            k32.CloseHandle(wintypes.HANDLE(handle))
+        elif win:  # what closing the chat does at worst: its whole tree
             subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True)
         else:
             os.killpg(p.pid, signal.SIGKILL)
         p.wait(10)
         p.stdout.close()
-        time.sleep(0.5)
-        first = self.beats(beat)
-        time.sleep(1.0)
-        self.assertGreater(self.beats(beat), first, "the lane stopped with its chat")
+        killed, deadline = time.time(), time.monotonic() + 15  # a beat stamped after the kill, not a fixed sleep
+        while self.beats(beat) <= killed and time.monotonic() < deadline:
+            time.sleep(0.1)
+        self.assertGreater(self.beats(beat), killed, "the lane stopped with its chat")
         self.assertEqual(json.loads((self.root / f".work/lanes/{lane}.json").read_text(encoding="utf-8"))["pid"],
                          rec["pid"])
         return rec
@@ -179,16 +265,21 @@ class Lane(unittest.TestCase):
         tools.mkdir(parents=True)
         for f in HERE.glob("*.py"):  # its imports, and theirs
             shutil.copy(f, tools / f.name)
-        for args, said in ((["do the thing"], "no prompt file do the thing (literal text goes in --prompt-text)"),
-                           ([str(self.root / "brief.md"), "--prompt-text", "x"], "give the brief once"),
-                           ([], "give the brief once")):
-            with self.subTest(args=args):
-                done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(tools / "claude_lane.py"), "start", "l3",
+        brief = str(self.root / "brief.md")
+        for lane, args, said in (
+                ("l3", ["do the thing"], "no prompt file do the thing (literal text goes in --prompt-text)"),
+                ("l3", [brief, "--prompt-text", "x"], "give the brief once"),
+                ("l3", [], "give the brief once"),
+                ("../x", ["--prompt-text", "x"], "lane id '../x': letters, digits, '.', '_', '-' only"),
+                ("l3", [brief, "--agent", "a&b"], "agent 'a&b': letters, digits")):
+            with self.subTest(lane=lane, args=args):
+                done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(tools / "claude_lane.py"), "start", lane,
                                        str(self.root / "lane"), *args], capture_output=True, text=True, timeout=60)
                 self.assertEqual(done.returncode, 2, done.stderr)
-                self.assertIn(f"claude_lane: lane l3 not started: {said}", done.stderr)
+                self.assertIn(f"claude_lane: lane {lane} not started: {said}", done.stderr)
                 self.assertNotIn("Traceback", done.stderr)
-                self.assertFalse((self.root / "copy/.work/lanes/l3.json").exists())
+                self.assertEqual([p.name for p in self.root.glob("copy/**/*.json")], [])
+                self.assertFalse((self.root / "copy/x.prompt.md").exists())
         import claude_lane
         self.assertEqual(claude_lane.start("l3", self.root / "lane", self.root / "gone.md", root=self.root,
                                            work=self.root / ".work")[0], 1)  # the function too: no traceback
@@ -203,7 +294,38 @@ class Lane(unittest.TestCase):
         self.assertEqual(code, 0, rec)
         self.addCleanup(self.stop, rec["pid"])
         spec = json.loads((work / "lanes/t1.spec.json").read_text(encoding="utf-8"))
-        self.assertEqual(spec["argv"][-1], "/builder fix the login, then stop")
+        self.assertEqual([spec["argv"][-1], Path(spec["stdin"]).read_text(encoding="utf-8")],
+                         ["--approve", "/builder fix the login, then stop"])
+
+    def test_a_pi_lane_gets_a_many_line_brief_whole_through_a_cmd_shim(self):
+        """npm installs pi as `pi.cmd`: Windows runs it through cmd.exe, which cuts an argument at its first newline and
+        reads `&`, `|` and `"` as its own. The stand-in shim records its arguments and its stdin."""
+        import time
+        import claude_lane
+        brief = 'line one "quoted" & echo injected\nline two | sort\nline three %PATH% 100%\n'
+        (self.root / "brief.md").write_bytes(brief.encode("utf-8"))
+        got, rec_py = self.root / "got.json", self.root / "rec.py"
+        rec_py.write_text(f"import json, sys\nopen({str(got)!r}, 'w', encoding='utf-8').write(json.dumps("
+                          "[sys.argv[1:], sys.stdin.buffer.read().decode('utf-8')]))\n", encoding="utf-8")
+        if sys.platform == "win32":
+            shim = self.root / "pi.cmd"
+            shim.write_text(f'@"{sys.executable}" -I "{rec_py}" %*\r\n', encoding="utf-8")
+        else:
+            shim = self.root / "pi"
+            shim.write_text(f'#!/bin/sh\nexec "{sys.executable}" -I "{rec_py}" "$@"\n', encoding="utf-8")
+            shim.chmod(0o755)
+        code, rec = claude_lane.start("pi2", self.root / "lane", self.root / "brief.md", root=self.root,
+                                      work=self.root / ".work", env="pi", exe=[str(shim)])
+        self.assertEqual(code, 0, rec)
+        for _ in range(100):
+            try:
+                args, stdin = json.loads(got.read_text(encoding="utf-8"))
+                break
+            except (OSError, ValueError):
+                time.sleep(0.1)
+        else:
+            self.fail(f"the shim never ran: {(self.root / '.work/lanes/pi2.log').read_text(errors='replace')}")
+        self.assertEqual([args, stdin], [["-p", "--session-id", "pi2", "--approve"], "/builder " + brief])
 
     def test_a_refused_gate_starts_nothing(self):
         import claude_lane

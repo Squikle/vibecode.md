@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -I -X utf8 \"$CLAUDE_PROJECT_DIR/tools/work/claude_hook.py\" session-start",
+            "command": "sh \"$CLAUDE_PROJECT_DIR/tools/work/claude_hook.sh\" session-start",
             "timeout": 20
           }
         ]
@@ -18,7 +18,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -I -X utf8 \"$CLAUDE_PROJECT_DIR/tools/work/claude_hook.py\" pre-tool",
+            "command": "sh \"$CLAUDE_PROJECT_DIR/tools/work/claude_hook.sh\" pre-tool",
             "timeout": 10
           }
         ]

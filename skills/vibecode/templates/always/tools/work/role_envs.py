@@ -1,8 +1,8 @@
 """The other work tools' files, written by `roles.py gen` from the same registry as `.opencode/`: one writer per env,
 on only where its marker is in the tree, so a project deployed for OpenCode alone gets none of them (`ENVS`).
 
-claude (Claude Code): on when `.claude/settings.json` names `tools/work/claude_hook.py` (`deploy.py --env claude`
-    writes it). `.claude/agents/<role>.md`: frontmatter `name`, `description` and `model` (`claude_model`); the body
+claude (Claude Code): on when `.claude/settings.json` names `tools/work/claude_hook` (its launcher, or the `.py`
+    in a file an older kit wrote; `deploy.py --env claude` writes it). `.claude/agents/<role>.md`: frontmatter `name`, `description` and `model` (`claude_model`); the body
     is the OpenCode agent's whole, so a role reads the same rules in either tool. `.claude/commands/<name>.md`: each
     `.opencode/commands/<name>.md`, its head cut to `description`, `argument-hint` and a primary role's `model`; a
     subagent role's command hands its text to that subagent, a primary role's names its agent file. OpenCode's
@@ -14,7 +14,7 @@ import json
 import pathlib
 
 CLAUDE_MARK = pathlib.Path(".claude", "settings.json")
-CLAUDE_HOOK = "tools/work/claude_hook.py"
+CLAUDE_HOOK = "tools/work/claude_hook"
 ALIASES = ("opus", "sonnet", "haiku")  # what Claude Code takes besides a full `claude-...` id and `inherit`
 
 
