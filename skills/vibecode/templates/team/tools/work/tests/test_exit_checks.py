@@ -174,6 +174,19 @@ class Results(Base):
                                             "`3 failed, 40 passed`.", runs).startswith("PASS 4 quoted"), runs)
         self.assertTrue(exit_checks.results("`3 passed`", runs).startswith(
             "WARN quoted test results no run shows: 3 passed"))
+        for work, extra, quote, said in (  # a sibling `<id>-stamp` folder, a lane's own `r<n>-*.log`, no folder
+                ("lane-x", {".work/lane-x-stamp/gate-deadbeef.log": "pytest tests/test_b.py 2 passed\n",
+                            ".work/ci/deadbeef/api.log": "pytest tests/test_c.py 7 passed\n"},
+                 "Stamp `2 passed`, ci `7 passed`.", "PASS 2 quoted"),
+                ("lane-x", {".work/lane-x/r3-vitest.log": "      Tests  5087 passed (5087)\n"},
+                 "Vitest `Tests 5087 passed (5087)`.", "PASS 1 quoted"),
+                ("lane-z", {}, "`2 passed`", "WARN quoted test results no run shows: 2 passed")):
+            with self.subTest(extra=extra):
+                for rel, text in extra.items():
+                    (main / rel).parent.mkdir(parents=True, exist_ok=True)
+                    (main / rel).write_text(text, encoding="utf-8")
+                got = exit_checks.results(quote, exit_checks.logs(main / ".work" / work, main, head))
+                self.assertTrue(got.startswith(said), got)
 
 
 class Tokens(Base):
