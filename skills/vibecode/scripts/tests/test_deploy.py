@@ -56,6 +56,75 @@ class HandOffLast(unittest.TestCase):
                 self.assertTrue(last.endswith(f"and type `{hop}`."), last)
 
 
+RULES_FOR = """const m = await import(new URL("file:///" + process.argv[1].replace(/\\\\/g, "/")).href)
+console.log(JSON.stringify(m.rulesFor(process.argv[3], process.argv[2], new Set()).map(([f]) => f)))"""
+
+
+def ts_node(node):
+    """(this node runs a 1-line `.ts`, why not): pi loads its `.ts` extensions itself; a node without type stripping
+    cannot run them here, so a check through it is skipped with the node's version, never by OS name."""
+    if not node:
+        return False, "no node"
+    with tempfile.TemporaryDirectory() as d:
+        probe = Path(d, "probe.ts")
+        probe.write_text("const n: number = 1; console.log(n)\n", encoding="utf-8")
+        run_node = lambda *a: subprocess.run([node, *a], capture_output=True, text=True, encoding="utf-8", timeout=60)
+        ok = run_node(str(probe)).stdout.strip() == "1"
+        return ok, f"node {run_node('--version').stdout.strip()} cannot run .ts (pi loads its extensions itself)"
+
+
+NODE = shutil.which("node")
+NODE_TS, NODE_TS_WHY = ts_node(NODE)
+
+
+class PiEnv(unittest.TestCase):
+    """`--env pi` (scripts/env_pi.py): every agent and context file the OpenCode deploy writes has its pi twin
+    (templates/pi/docs/workflow/pi.md's map); a missing one fails. An OpenCode deploy has no `.pi/`."""
+
+    def twins(self, p):
+        prompts = {f.name: f.read_text(encoding="utf-8") for f in (p / ".pi/prompts").glob("*.md")}
+        for f in (p / ".opencode/commands").glob("*.md"):
+            with self.subTest(command=f.name):
+                self.assertIn(f.name, prompts)
+        for f in (p / ".opencode/agents").glob("*.md"):
+            body = f.read_text(encoding="utf-8").split("\n---\n", 1)[1].strip()
+            with self.subTest(agent=f.name):
+                self.assertTrue(any(body in t for t in prompts.values()), f.name)
+        for f in p.rglob("AGENTS.md"):
+            rel = f.relative_to(p).as_posix()
+            with self.subTest(rules=rel):
+                if rel == "AGENTS.md":  # pi loads the working folder's own
+                    continue
+                twin = p / ".pi/AGENTS.md" if rel.startswith(".opencode/") else f
+                self.assertTrue(twin.is_file(), rel)
+                if not NODE_TS:  # the twin is checked; only the extension's run needs a node that runs `.ts`
+                    self.skipTest(NODE_TS_WHY)
+                got = subprocess.run([NODE, "--input-type=module", "-e", RULES_FOR,  # the extension, nearest one
+                                      str(p / ".pi/extensions/nested-rules.ts"), str(p), str(twin.parent)],
+                                     capture_output=True, text=True, encoding="utf-8", timeout=60)
+                self.assertEqual((json.loads(got.stdout or "null") or [None])[0], str(twin), got.stderr)
+        rc, out = run(p / "tools/work/roles.py", "check", cwd=p)
+        self.assertEqual(rc, 0, out)
+        return json.loads((p / ".pi/settings.json").read_text(encoding="utf-8")), sorted(prompts)
+
+    def test_each_opencode_agent_and_rules_file_has_its_pi_twin(self):
+        for scale, env, answer in (("team", "pi", {}), ("solo", None, {"ENV": "pi"})):  # solo: the answers' ENV
+            with self.subTest(scale=scale, env=env):
+                out = deploy(lambda p: (self.twins(p), run(p / "tools/work/roles.py", "gen", cwd=p)), env=env,
+                             SCALE=scale, M_COORD="prov/coord-model", M_PRODUCT="prov/lead-model", **answer)
+                (cfg, prompts), (rc, again) = out
+                self.assertEqual(cfg["defaultProvider"] + "/" + cfg["defaultModel"],
+                                 "prov/coord-model" if scale == "team" else "prov/lead-model")
+                self.assertIn("coordinator.md" if scale == "team" else "product.md", prompts)
+                self.assertNotIn("wrote .pi/", again)  # gen again: nothing left to write
+
+    def test_opencode_alone_has_no_pi_and_an_unknown_env_stops(self):
+        self.assertEqual(deploy(lambda p: sorted(x.name for x in p.glob(".pi*"))), [])
+        rc, out = deploy(env="vim")
+        self.assertEqual(rc, 2, out)
+        self.assertIn("--env takes opencode | claude | pi", out)
+
+
 def tree(root):
     """{relative posix path: sha256} of a deployed tree, .git left out."""
     return {p.relative_to(root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
@@ -64,7 +133,8 @@ def tree(root):
 
 class Envs(unittest.TestCase):
     """`--env`: opencode is the deploy with no flag, file for file; claude adds a Claude Code twin to every agent,
-    command and folder rules file OpenCode gets; pi stops before any write."""
+    command and folder rules file OpenCode gets; pi adds `.pi/` and its group (its twins: `PiEnv`), OpenCode's files as
+    they are."""
 
     def test_each_env_against_the_plain_deploy(self):
         plain = deploy(lambda t: tree(t), SCALE="team", REVIEWERS="all", M_COORD="anthropic/claude-opus-4-5")
@@ -73,10 +143,6 @@ class Envs(unittest.TestCase):
                 got = deploy(lambda t: (tree(t), {p.relative_to(t).as_posix(): p.read_text(encoding="utf-8")
                                                   for p in t.rglob("CLAUDE.md")}),
                              env=env, SCALE="team", REVIEWERS="all", M_COORD="anthropic/claude-opus-4-5")
-                if env == "pi":
-                    self.assertEqual(got[0], 2, got[1])
-                    self.assertIn("pi lands in kit-pi-env", got[1])
-                    continue
                 files, rules = got
                 self.assertEqual([p for p, t in rules.items() if "@AGENTS.md" not in t], [])
                 differs = {p for p in files.keys() | plain.keys() if files.get(p) != plain.get(p)}
@@ -84,7 +150,8 @@ class Envs(unittest.TestCase):
                     self.assertEqual(differs, set())
                     continue
                 self.assertEqual({p for p in differs if p in plain}, {"tools/work/kit.json"})  # its record's ENV
-                self.assertEqual(twins_missing(plain, files), [])
+                if env == "claude":
+                    self.assertEqual(twins_missing(plain, files), [])
 
     def test_a_claude_deploy_names_its_start_and_agents_load_their_model(self):
         def look(t):

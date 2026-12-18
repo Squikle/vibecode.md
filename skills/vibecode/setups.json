@@ -88,6 +88,7 @@
   "classes": {
     "_doc": "Each template's class by its deployed path (an entry ending in / is a folder; the longest entry that names a path wins). `owned`: the kit's, `deploy.py upgrade` replaces them where the project left them as deployed. `state`: the project's, never opened by the upgrade. `optional`: a tool the project switches by its answer in tools/work/kit.json, then `deploy.py upgrade <folder> --apply`. Only the vault is optional: tools/work imports tools/kmap/ and tools/jobs/, so neither can be switched off. scripts/tests/test_upgrade.py fails on a template with no class.",
     "owned": [".opencode/agents/", ".opencode/commands/", ".opencode/plugins/", ".opencode/opencode.json", "tools/",
+              ".pi/AGENTS.md", ".pi/extensions/", ".pi/prompts/", ".pi/settings.json",
               "docs/workflow/", "docs/PLANNING.md", "docs/PROMPTS.md", "AGENTS.md", ".opencode/AGENTS.md", "docs/AGENTS.md",
               ".gitignore", ".gitattributes", "CLAUDE.md", ".claude/", ".opencode/CLAUDE.md", "docs/CLAUDE.md"],
     "state": ["docs/BACKLOG.md", "docs/HANDOVER.md", "docs/DECISIONS.md", "docs/QUESTIONS.md", "docs/ROADMAP.md",

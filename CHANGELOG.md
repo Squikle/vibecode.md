@@ -9,6 +9,11 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### New
 
+- **`deploy.py --env pi`: a project set up for the Pi coding agent too** (`pi`, npm `@earendil-works/pi-coding-agent`).
+  Every OpenCode file as before, plus `.pi/`: a prompt template per OpenCode command carrying its role's whole body
+  (`roles.py gen`, `tools/work/roles_pi.py`), the startup model in `.pi/settings.json`, `.pi/AGENTS.md`, and two
+  extensions: `nested-rules.ts` (pi loads no nested `AGENTS.md` by itself) and `core-keep.ts`. What pi lacks
+  (subagents, a model per role, the guards): `docs/workflow/pi.md`. Start: `pi "/coordinator"`.
 - **The `vibecode` command** (`skills/vibecode/scripts/vibecode_cli.py`; the two shims in `bin/` put it on PATH, one
   line per OS: README, Start here): in any folder it asks the env (OpenCode, Claude Code or pi; the default is
   `.work/seat.json`'s, else the first whose `--version` runs; a missing one is shown with its install line), runs
