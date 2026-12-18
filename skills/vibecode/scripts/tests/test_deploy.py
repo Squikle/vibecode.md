@@ -361,6 +361,23 @@ class JobsSync(unittest.TestCase):
                     shutil.rmtree(tmp, ignore_errors=True)
         self.assertIn(f"`{sync}`", (DEPLOY.parents[1] / "SKILL.md").read_text(encoding="utf-8"))  # §6 step 4
 
+    def test_a_pi_seat_names_no_sync_and_its_alarm_names_the_coordinator_s_chat(self):
+        """Misha's pi try 2026-12-18: `jobs.py sync --apply` made 4 machine-wide `demo:*` automations that outlived the
+        project; a pi deploy runs the jobs in the coordinator's pi chat (.pi/extensions/jobs.ts)."""
+        def then(p, out):
+            step = [l for l in out.splitlines() if l.startswith("background jobs: ")]
+            self.assertEqual(len(step), 1, out)
+            self.assertIn(".pi/extensions/jobs.ts", step[0])
+            self.assertNotIn("run `python3", step[0])
+            rc, alarm = run(p / "tools/work/alive.py", "--work", p / ".work", cwd=p)
+            self.assertEqual(rc, 0, alarm)
+            self.assertTrue(alarm.strip(), alarm)
+            for line in alarm.splitlines():
+                self.assertRegex(line, r"^ALERT critical off: [\w-]+, no beat yet; restart: open the coordinator's pi chat")
+            return 0, out
+        rc, out = deploy(then, env="pi", SCALE="team")
+        self.assertEqual(rc, 0, out)
+
 
 class VaultOff(unittest.TestCase):
     """`VAULT: false` leaves the vault out but keeps its two doc readers: kmap and cause.py read specs through them."""

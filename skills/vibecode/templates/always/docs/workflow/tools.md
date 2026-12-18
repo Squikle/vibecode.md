@@ -104,7 +104,7 @@ The coordinator reads this guide once per new project, and again when a tool ref
 
 ## Background jobs
 
-- `tools/jobs/jobs.py`: keeps this machine's opencode automations named `<prefix><name>` equal to `tools/jobs/jobs.json` (`list`, `sync [--apply]`, `run <job>`; an alert is pinned in `.work/jobs/alerts.md`) · **adapt:** `jobs.json` `prefix`, your project's name and a colon (`deploy.py` fills `{{PROJECT}}:`; a prefix still holding `{{` is refused with that fix); check: `python3 -I -X utf8 tools/jobs/jobs.py sync` prints its plan and no refusal; after `sync --apply`, `jobs.py sync` prints `jobs: the live automations match the manifest`.
+- `tools/jobs/jobs.py`: keeps this machine's opencode automations named `<prefix><name>` equal to `tools/jobs/jobs.json` (`list`, `sync [--apply]`, `run <job>`; an alert is pinned in `.work/jobs/alerts.md`) · **adapt:** `jobs.json` `prefix`: `auto` (the folder's name and 6 hex of its path's hash, so two projects of one name never share an automation) or your own name and a colon (a prefix still holding `{{` is refused); every `sync` also deletes a kit job's automation whose folder is gone; a pi seat (`.pi/extensions/jobs.ts`) runs the jobs in its coordinator's chat and `sync --apply` only deletes this project's; check: `python3 -I -X utf8 tools/jobs/jobs.py sync` prints its plan and no refusal; after `sync --apply`, `jobs.py sync` prints `jobs: the live automations match the manifest`.
 
 ## The vault
 

@@ -194,6 +194,8 @@ ALLOWED = {
     "T/team/dot-opencode/plugins/relpath-guard.js": 1,  # relpath-guard: a Windows-only trap (.NET reads a relative
     "T/team/tools/work/relpath.mjs": 6,                 # path against the process folder); its matcher and its
     "T/team/tools/work/tests/test_relpath_guard.py": 13,  # 25 cases are Windows paths by nature
+    "T/pi/docs/workflow/pi.md": 1,  # the owner's pi try's refused Windows delete (`Set-Location C:\; Remove-Item`),
+    # quoted as the case Claude Code's own check refuses
 }
 
 

@@ -465,6 +465,9 @@ def jobs_note() -> str:
     `alive.py` and the alive alarm say `no beat yet` for each job (kit-port-watch r2 review, finding 1)."""
     if not ((target / "tools/work/alive.py").is_file() and (target / "tools/jobs/jobs.py").is_file()):
         return ""
+    if (target / ".pi/extensions/jobs.ts").is_file():  # Misha's pi try 2026-12-18: automations outlived the project
+        return ("background jobs: they run in the coordinator's pi chat (`.pi/extensions/jobs.ts`) while it is open,"
+                " as no OpenCode automation; never run `jobs.py sync --apply` for them")
     return (f"background jobs: after the first commit, run `{JOBS_SYNC}` in {target} once, with OpenCode installed"
             " (it makes the jobs' automations and runs each once); until then each new session's prompt gets"
             " `ALERT critical off: <job>, no beat yet`")

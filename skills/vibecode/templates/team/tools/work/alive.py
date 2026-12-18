@@ -26,6 +26,7 @@ ALIVE = Path("watch") / "alive"  # under the main tree's .work
 USAGE = "usage: alive.py [--work <main tree>/.work]"
 JOBS = {"manifest": "tools/jobs/jobs.json", "grace_min": 60, "grace_part": 4,
         "restart": "python3 -I -X utf8 tools/jobs/jobs.py sync --apply"}
+PI_RESTART = "open the coordinator's pi chat (`pi \"/coordinator\"`): .pi/extensions/jobs.ts runs the jobs there"
 UNIT = {"minute": 1, "hour": 60, "day": 1440}
 
 
@@ -52,6 +53,8 @@ def systems(root: Path = ROOT, platform: str = sys.platform) -> list[dict]:
     reg = optional(root / "tools" / "work" / "critical.json", {})
     out = [s for s in reg.get("systems") or [] if here(s)]
     jobs = {**JOBS, **(reg.get("jobs") or {})}
+    if (root / ".pi" / "extensions" / "jobs.ts").is_file():  # a pi seat makes no automation (jobs.py pi_seat)
+        jobs["restart"] = PI_RESTART
     man = optional(root / jobs["manifest"], None)
     for j in [] if man is None else man["jobs"]:
         if here(j) and (root / j["run"][0]).is_file():

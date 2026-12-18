@@ -480,6 +480,26 @@ class Greens(unittest.TestCase):
         self.assertEqual({k: rec[k] for k in ("id", "role", "title", "busy", "outcome")},
                          {"id": got["id"], "role": "builder", "title": "d", "busy": False, "outcome": "succeeded"})
 
+    def test_jobs_run_in_the_coordinator_s_chat_each_on_its_interval(self):
+        """Misha's pi try 2026-12-18: `jobs.py sync --apply` made machine-wide automations that outlived the project;
+        a pi seat runs tools/jobs/jobs.json's jobs itself, due by each one's stamp in `.work/pi-jobs/`."""
+        t = self.t
+        (t / "tools/jobs").mkdir(parents=True)
+        (t / "tools/a.py").write_text("", encoding="utf-8")
+        (t / "tools/jobs/jobs.json").write_text(json.dumps({"prefix": "auto", "jobs": [
+            {"name": "mac", "every": "1 minute", "os": ["darwin"], "run": ["tools/a.py"]},
+            {"name": "none", "every": "1 minute", "run": ["tools/missing.py"]},
+            {"name": "a", "every": "5 minutes", "run": ["tools/a.py"]}]}), encoding="utf-8")
+        work = t / ".work"
+        script = """const m = await import(new URL("file:///" + process.argv[1].replace(/\\\\/g, "/")).href)
+const fs = await import("node:fs"), [root, work] = [process.argv[2], process.argv[3]]
+const out = [m.everyMs("5 minutes"), m.everyMs("4 hours"), m.everyMs("soon"), m.due(root, work, Date.now(), "plan9")]
+fs.mkdirSync(work + "/pi-jobs", { recursive: true }); fs.writeFileSync(work + "/pi-jobs/a", "")
+out.push(m.due(root, work, Date.now(), "plan9"), m.due(root, work, Date.now() + 301000, "plan9"))
+console.log(JSON.stringify(out))"""
+        got = node_env(script, clean_env(), EXT / "jobs.ts", t, work)
+        self.assertEqual(got, [300000, 14400000, 0, "a", "", "a"])
+
     def test_a_builder_s_done_needs_its_gate_and_report_and_children_shows_each_child(self):
         """Misha's pi try 2026-12-18: a builder answered DONE with no gate run and no report; pi had no child view."""
         t = self.t

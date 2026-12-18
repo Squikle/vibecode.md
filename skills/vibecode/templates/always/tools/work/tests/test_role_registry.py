@@ -697,7 +697,7 @@ class Cli(unittest.TestCase):
                 rc, out = self.roles("set", "architect", pair)
                 self.assertTrue(rc != 0 and "no #variant" in out, out)
         import roles  # a bare id (Misha's pi try 2026-12-18): the one provider the roles run on, else refused
-        one = {"roles": {"a": {"model": "claude-agent/opus"}, "b": {"model": "{{M_EXEC}}"}}}
+        one = {"roles": {"a": {"model": "claude-agent/opus"}, "b": {"model": "{{" + "M_EXEC}}"}}}  # built: deploy.py fills a literal marker
         self.assertEqual(roles.set_keys(one, "b", ["model=haiku"])["roles"]["b"]["model"], "claude-agent/haiku")
         two = {"roles": {"a": {"model": "claude-agent/opus"}, "b": {"model": "openai/gpt"}}}
         with self.assertRaisesRegex(SystemExit, r"write it as <provider>/haiku \(claude-agent or openai here\)"):
