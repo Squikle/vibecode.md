@@ -29,8 +29,9 @@ class Fake:
     """`run` for the tests: `--version` from `versions`, `git worktree list` from `lanes`, deploy.py and launches
     recorded; `on_launch` may change the folder as a setup chat would."""
 
-    def __init__(self, folder, versions=("opencode", "claude"), lanes=(), on_launch=None, deploy_rc=0):
+    def __init__(self, folder, versions=("opencode", "claude"), lanes=(), on_launch=None, deploy_rc=0, procs=()):
         self.folder, self.versions, self.lanes = folder, set(versions), list(lanes)
+        self.procs = list(procs)  # one list of (pid, command line) per process listing; the last one repeats
         self.on_launch, self.deploy_rc, self.deploys, self.launches = on_launch, deploy_rc, [], []
 
     def __call__(self, cmd, cwd=None, capture=True):
@@ -39,6 +40,9 @@ class Fake:
             if cmd[0] not in self.versions:
                 raise FileNotFoundError(cmd[0])
             return done(0, f"{cmd[0]} 9.9.9\n")
+        if cmd[0] in ("powershell", "ps"):
+            rows = self.procs.pop(0) if len(self.procs) > 1 else (self.procs or [[]])[0]
+            return done(0, "\n".join(f"{p}\t{c}" for p, c in rows))
         if cmd[0] == "git":
             rows = [f"worktree {self.folder}", "branch refs/heads/main", ""]
             for path, branch in self.lanes:
@@ -295,6 +299,13 @@ class Switch(Base):
         self.assertEqual(argv, ["claude", "--agent", "coordinator", "--session-id", seat["session"]])
         self.assertIn(f"then type: /coordinator Then read `{cli.HANDOVER.as_posix()}`", out)
         self.assertIn("opencode keeps hosting its lanes, which run without its chat", out)
+        self.assertIn("open pins: 1 ", out)
+        self.assertIn("WARN claude's start text (.claude/agents/coordinator.md, .claude/commands/coordinator.md,"
+                      " CLAUDE.md) does not name .work/seat-handover.md", out)
+        write(self.folder, ".claude/agents/coordinator.md", "At start, read .work/seat-handover.md when it is there.")
+        write(self.folder, cli.SEAT, json.dumps({"env": "opencode"}))
+        rc, out = self.go(Fake(self.folder), cli.switch, self.folder, "claude")
+        self.assertNotIn("start text", out)
 
     def test_switch_with_no_lanes_leaves_no_lane_host(self):
         deploy_kit(self.folder, ("opencode", "claude"))
@@ -353,6 +364,40 @@ class Install(Base):
         rc, out = self.go(Fake(self.folder), cli.install, self.folder, str(local))
         self.assertEqual(rc, 1)
         self.assertIn("no vibecode shim: left as it is", out)
+
+
+class Hold(Base):
+    def test_switch_refuses_while_work_runs(self):
+        f = self.folder
+        deploy_kit(f, ("opencode", "claude"))
+        wt = lane(f, "lane-a", datetime.datetime.fromisoformat(SINCE))
+        write(f, ".work/lanes/b1.json", json.dumps({"id": "b1", "pid": 4242, "dir": str(f / "wt" / "b1")}))
+        write(f, ".work/lanes/b1.spec.json", "{}")
+        for name, procs, said in (
+                ("claude_lane record", [(4242, "claude -p --agent builder")], "lane b1: pid 4242 in "),
+                ("worktree process", [(77, f"node opencode run --dir {wt[0]}")], "lane process: pid 77 in "),
+                ("gate", [(88, "python3 tools/ci/gate.py ship")], "gate or suites: pid 88"),
+                ("suites", [(89, "python3 -m unittest discover -s scripts/tests")], "gate or suites: pid 89")):
+            with self.subTest(name):
+                fake = Fake(f, lanes=[wt], procs=[procs])
+                with mock.patch.object(cli.pathlib.Path, "cwd", return_value=f):
+                    rc, out = self.go(fake, cli.main, ["switch", "claude"])
+                self.assertEqual((rc, fake.deploys, fake.launches), (1, [], []), out)
+                self.assertIn(said, out)
+                self.assertIn("--wait", out)
+                self.assertFalse((f / cli.HANDOVER).exists())
+        rc, out = self.go(Fake(f, lanes=[wt], procs=[[(4243, "claude -p")]]), cli.hold, f, False)
+        self.assertEqual((rc, out), (0, ""))  # a recorded lane whose pid ended
+
+    def test_wait_waits_then_moves(self):
+        deploy_kit(self.folder, ("opencode", "claude"))
+        naps = []
+        fake = Fake(self.folder, procs=[[(88, "python gate.py ship")], [(88, "python gate.py ship")], []])
+        with mock.patch.object(cli.pathlib.Path, "cwd", return_value=self.folder), \
+                mock.patch.object(cli.time, "sleep", naps.append):
+            rc, out = self.go(fake, cli.main, ["switch", "claude", "--wait"])
+        self.assertEqual((rc, naps), (0, [cli.WAIT_S, cli.WAIT_S]), out)
+        self.assertEqual(self.seat()["env"], "claude")
 
 
 class Status(Base):

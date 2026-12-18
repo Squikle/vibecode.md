@@ -39,8 +39,8 @@ ALLOWED = {
     "README.md": 10,  # +2: Install's Windows lines (the pwsh heading, its Test-Path), beside the macOS ones; +1: /digest's time windows; +2: Start here's PATH line per OS, the Layout's bin/vibecode.cmd; +1: the install line per OS
     "bin/vibecode.cmd": 1,  # the vibecode shim for cmd and pwsh: python, as a Windows install names it
     "S/knowledge-and-roles.md": 3,
-    "S/scripts/vibecode_cli.py": 3,  # install(): a Windows shim is `vibecode.cmd`, a POSIX one is chmod +x
-    "S/scripts/tests/test_vibecode_cli.py": 1,  # the shim name install() writes on this OS
+    "S/scripts/vibecode_cli.py": 6,  # install(): a Windows shim is `vibecode.cmd`, a POSIX one is chmod +x; +3: processes() lists them with Get-CimInstance on Windows, else ps
+    "S/scripts/tests/test_vibecode_cli.py": 2,  # the shim name install() writes on this OS; +1: the fake answers either process lister
     "S/scripts/kit_install.py": 5,  # +4: real_home() reads the profile from the OS (Windows' shell32, else pwd), lesson 677
     "S/scripts/tests/test_upgrade.py": 1,  # a fake home for owner_profile.py sync: USERPROFILE beside HOME
     "S/scripts/tests/test_deploy.py": 2,  # real_home() ignores HOME and USERPROFILE: a test sets both
