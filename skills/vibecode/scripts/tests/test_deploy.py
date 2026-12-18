@@ -66,7 +66,10 @@ class PlanReviewerModel(unittest.TestCase):
 
 class DeployedDocsFit(unittest.TestCase):
     """A fresh deploy passes its own budget check: AGENTS.md went over its 10 KB by 0.3 KB, seen only on a real run."""
-    NAMES = {"PROJECT": "household-budget-tracker", "OWNER": "Alexandra Petrova", "M_HELPER": "claude-agent/haiku#low"}
+    NAMES = {"PROJECT": "household-budget-tracker", "OWNER": "Alexandra Petrova", "M_HELPER": "claude-agent/haiku#low",
+             "DATE": "2026-12-17", "EXECUTORS": "2", "LOCAL_MACHINE": "16 cores, 64 GB", "NOTES": "two lanes fit",
+             "M_BUILDER": "mid/model", "M_COORD": "top/model", "M_EXEC": "mid/model", "REMOTE_MACHINE": "box",
+             "REMOTE_PATH": "/srv/p", "REMOTE_OS": "linux", "IDEA": "A budget app for two."}  # every answer SKILL.md gives: check-docs reds a `{{KEY}}` left
 
     def test_each_scale_passes_check_docs(self):
         for scale, rev, tests, remote in (("solo", "all", "e2e", False), ("team", "all", "e2e", False),
@@ -116,17 +119,23 @@ class FirstRunNote(unittest.TestCase):
                                     SKILL_BASE=LONG_BASE), 5)
 
     def test_a_folder_with_a_backlog_or_a_coordinators_log_gets_no_note(self):
-        for rel in ("docs/BACKLOG.md", ".work/coordinator-log.md"):
+        # and docs/log/order.md is there after it, the project's own kept (kit-trial-fixes-2 4.1: none, no order check)
+        for rel, log in (("docs/BACKLOG.md", "- kept WORD line\n"), (".work/coordinator-log.md", None)):
             with self.subTest(rel=rel):
                 tmp = Path(tempfile.mkdtemp())
                 try:
                     (tmp / "p" / rel).parent.mkdir(parents=True)
                     (tmp / "p" / rel).write_text("x\n", encoding="utf-8")
+                    if log:
+                        (tmp / "p/docs/log").mkdir(parents=True)
+                        (tmp / "p/docs/log/order.md").write_text(log, encoding="utf-8")
                     (tmp / "a.json").write_text(json.dumps({"SCALE": "team", "VAULT": False}), encoding="utf-8")
                     rc, out = run(DEPLOY, tmp / "p", tmp / "a.json")
                     self.assertEqual(rc, 0, out)
                     self.assertIn("first-run note: none", out)
                     self.assertFalse((tmp / "p/.work/first-run.md").exists())
+                    order = (tmp / "p/docs/log/order.md").read_text(encoding="utf-8")
+                    self.assertTrue(order.startswith(log or "# Order words\n"), order)
                 finally:
                     shutil.rmtree(tmp, ignore_errors=True)
 
@@ -341,7 +350,8 @@ class Lite(unittest.TestCase):
         card = (p / CARD).read_bytes()
         a = self.tmp / "solo.json"
         a.write_text(json.dumps({"SCALE": "solo", "REVIEWERS": "none", "TESTS": "unit", "VAULT": False,
-                                 "M_REVIEW": "top/model", "M_INTEG": "mid/model", "M_HELPER": "small/model"}),
+                                 "M_REVIEW": "top/model", "M_INTEG": "mid/model", "M_HELPER": "small/model",
+                                 **{k: v for k, v in DeployedDocsFit.NAMES.items() if k not in ("PROJECT", "IDEA", "M_HELPER")}}),
                      encoding="utf-8")
         rc, out = run(DEPLOY, p, a)
         self.assertEqual(rc, 0, out)

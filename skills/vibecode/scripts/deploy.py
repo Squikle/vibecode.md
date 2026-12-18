@@ -244,6 +244,11 @@ if card:  # growing a lite card: its project and idea, never asked twice
 # An existing project (the set-up's `EXISTING`; no answer: kit_upgrade.looks_existing, before the deploy) gets no
 # `bootstrap` row; its gate commands are `GATE_TYPES` and `GATE_UNIT` (kit_upgrade.answers_of), kept in the record.
 a.setdefault("EXISTING", kit_upgrade.looks_existing(target))
+# No answer left `{{DATE}}`, `{{IDEA}}` and `{{OWNER}}` in ROADMAP, VISION and AGENTS (kit-trial-fixes-2 4.2); the
+# record keeps these.
+a.setdefault("DATE", datetime.date.today().isoformat())
+a.setdefault("OWNER", "The owner")
+a.setdefault("IDEA", "(none given at the set-up)")
 scale = a.get("SCALE", "team")
 a["VAULT"] = vault  # the record keeps it: the project's switch for the optional vault (setups.json `classes`)
 a = kit_upgrade.answers_of(a)
@@ -275,6 +280,16 @@ for path, text in rendered.items():  # the vault off: only its two doc readers, 
 
 for d in ["docs/specs/done", ".work"]:
     (target / d).mkdir(parents=True, exist_ok=True)
+# The order log, the head `order.py word` writes; out of the record (its WORD lines grow): with none, no plan review ran
+# the order check (kit-trial-fixes-2 4.1). Kept when there.
+ORDER_LOG = target / "docs/log/order.md"
+if not ORDER_LOG.exists():
+    import ast
+    src = (base / "always/tools/work/order.py").read_text(encoding="utf-8")
+    head = next(n.value for n in ast.parse(src).body if isinstance(n, ast.Assign) and n.targets[0].id == "LOG_HEAD")
+    ORDER_LOG.parent.mkdir(parents=True, exist_ok=True)
+    ORDER_LOG.write_text(ast.literal_eval(head), encoding="utf-8", newline="\n")
+    created.append("docs/log/order.md")
 grown = grow_card(target, card["scale"], scale) if card else []
 
 print(f"created {len(created)}:")

@@ -90,6 +90,7 @@ def answers_of(a: dict) -> dict:
             a[k] = a.get(fallback) or a.get("M_ARCH") or a.get("M_BUILDER", "")
     a.setdefault("M_REVIEW_DELTA", a.get("M_INTEG") or a.get("M_REVIEW", ""))  # a delta review of docs or tools: the mid model
     a.setdefault("SKILL_BASE", SKILL.as_posix())  # the first-run note names the installed skill's folder
+    a.setdefault("OWNER", "The owner")  # no answer left `{{OWNER}}` in AGENTS.md (kit-trial-fixes-2 4.2)
     # the gate's commands (set-up answers GATE_TYPES, GATE_UNIT) as JSON string bodies for tools/ci/ci.json; derived
     # each time from the raw answer the record keeps, so an upgrade renders them the same; no JUnit file: one test
     for k in ("GATE_TYPES", "GATE_UNIT"):
