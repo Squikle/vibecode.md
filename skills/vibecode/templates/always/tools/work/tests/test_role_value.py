@@ -163,6 +163,16 @@ class Value(unittest.TestCase):
         self.assertIn("**unknown**", note)
         self.assertIn(f"| builder | {time.strftime('%G-W%V')} | 1 | 1 | 1.00 |", out)  # its helper child counts
 
+    def test_a_helper_a_week_after_its_parent_rates_without_a_crash(self):
+        """The parent's role has no run in the helper's week: `-` per run, never a ZeroDivisionError."""
+        week, now = 7 * 86400 * 1000, int(time.time() * 1000)
+        cost = {"tokens": 1, "api_usd": 0.0, "list_usd": 0.1, "usd": 0.1}
+        hist = {"p": {"role": "builder", "created": now - week, "parent": None, **cost},
+                "h": {"role": "helper", "created": now, "parent": "p", **cost}}
+        db = role_data.connect(self.env / "o.db")
+        md, *_ = role_value.value_section(db, REG, self.env / "work", ROOT, lambda since: hist, now - 86400 * 1000)
+        self.assertIn(f"| builder | {role_value.week_of(now)} | 0 | 1 | - |", md)
+
     def test_each_session_gets_its_project_and_only_this_counts(self):
         rc, out = self.tel("--json", "--value", "--work", str(self.env / "work"))
         js = json.loads(out)

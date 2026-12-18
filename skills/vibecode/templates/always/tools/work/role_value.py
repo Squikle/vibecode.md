@@ -324,7 +324,8 @@ def value_section(db, reg, work, root, sessions_since, week_start, now=None):
     hu = helper_use(hist)
     md += ["", "Cells: runs / tokens / API $ + subscription at list $ (this project's sessions only).", "",
            "## Helper use per role per week", "", "| Role | Week | Runs | `helper` spawns | Per run |", "|---|---|---:|---:|---:|"]
-    md += [f"| {r} | {w} | {n} | {h} | {h / n:.2f} |" for (r, w), (n, h) in sorted(hu.items()) if r not in ("helper", "other")]
+    md += [f"| {r} | {w} | {n} | {h} | {f'{h / n:.2f}' if n else '-'} |"  # 0 runs: its helper started a week later
+           for (r, w), (n, h) in sorted(hu.items()) if r not in ("helper", "other")]
     md += ["",
            "## Spec quality per week", "",
            (f"Baseline before the gate: `[spec-gap]` {BASELINE[0]} of {BASELINE[1]} tagged findings "
