@@ -4,6 +4,7 @@ changed and the copy was not upgraded, when the copy was edited by hand, when it
 (`kit_fixes.py`), when a role file no longer matches the
 registry, or when a role's start read is missing at the top: a session started there would read a file that is not
 there, or an old one. Run: python3 -X utf8 -m unittest discover -s scripts/tests."""
+import json
 import shutil
 import subprocess
 import sys
@@ -22,6 +23,8 @@ FIX = ("the root copy is generated: edit skills/vibecode/templates/<group>/<path
        " `python3 -I -X utf8 skills/vibecode/scripts/deploy.py upgrade . --apply` at the top and commit both")
 # what the doc check reads besides the docs: copied with them into a temp top for the red case
 CHECK_READS = ("AGENTS.md", "docs", ".opencode/agents", "tools/work/helper.md", "tools/work/check-docs.py")
+# the registry's agent keys a plugin reads to refuse a call (git-guard.js `guarded`, git_argv.mjs `kitSets`)
+GUARDS = ("delete_guard", "git_argv", "git_deny", "main_commit", "main_merge_ff_only")
 
 
 def run(*args: str, cwd: Path) -> subprocess.CompletedProcess:
@@ -39,6 +42,17 @@ class SelfDeploy(unittest.TestCase):
         """A fix in a file the upgrade never writes (the registry): `plan` is SAME, `roles.py check` green, the fix
         still missing; its CHANGELOG upgrade step says what to merge by hand."""
         self.assertEqual(kit_fixes.missing(REPO, kit_upgrade.plan(REPO)[3]), [])
+
+    def test_the_root_registry_keeps_each_guard_its_template_sets(self):
+        """A guard key the template's registry sets on a role, the root's sets alike: a key other roles hold already
+        passes `kit_fixes` (70efe0a's `delete_guard` on the planning roles missed the root; only the root's
+        tools/work tests ran red, and no merge runs them)."""
+        read = lambda p: json.loads(p.read_text(encoding="utf-8"))["roles"]
+        mine, kit = read(REPO / "tools/work/roles.json"), read(REPO / "skills/vibecode/templates/always/tools/work/roles.json")
+        off = [f"{role}.agent.{key}: {mine.get(role, {}).get('agent', {}).get(key)!r}, the template's {r['agent'][key]!r}"
+               for role, r in kit.items() for key in GUARDS if key in r.get("agent", {})
+               and mine.get(role, {}).get("agent", {}).get(key) != r["agent"][key]]
+        self.assertEqual(off, [], "merge each into tools/work/roles.json (`roles.py set` or by hand)")
 
     def test_the_root_role_files_match_the_registry(self):
         done = run("tools/work/roles.py", "check", cwd=REPO)

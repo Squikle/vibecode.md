@@ -17,7 +17,8 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   `deploy.py upgrade` keeps it and regenerates its agent. Only `builder` and `integrator` run either verb.
 - **`ext_lane.py` refuses a wrong tree or cause before the CLI, and runs research lanes** (`--research`). It
   refuses a main tree as `--worktree`, a brief that names another worktree or none (the backticked absolute path
-  after `Worktree:`, as `flow.py prompt lane` writes it, else the first), and a brief whose `From:` line names no
+  after `Worktree:`, as `flow.py prompt lane` writes it, else the first), a brief whose `**Batch:**` line names
+  another batch than `<id>`, and a brief whose `From:` line names no
   known ref (or that has none, for a batch with no spec and no BACKLOG or HANDOVER row). A research lane writes `.bt/lane/report.md` only: no commit, ready-check or gate, last line `RESEARCH DONE <id>
   report=<path>`. Each run deletes the last run's `.bt/lane/commit.txt` (a build round keeps `report.md`), writes
   `<cli>-<n>.err` before the CLI starts, and `--accept-outside` refuses when that newest run left no reply.
@@ -599,6 +600,16 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   the whole discovery). Before, a reworded template ran no test that reads it by path
   (`scripts/tests/test_first_message.py`, which imports nothing) until the full suites, and `tools/work/lk_test.py`
   given as a path ran as a test (`*_test.py`): `NO TESTS RAN`.
+- **The guard tests pass at the kit's own top and on macOS** (kit-test-git-argv-env): the root `tools/work/roles.json`
+  gets the product, architect and plan-review `delete_guard` it missed, and `scripts/tests/test_self_deploy.py` holds
+  each registry guard key to the template's. `git-guard.js` reads a commit's absolute paths by their folder's real
+  path (macOS `/var` is `/private/var`: an allowed `docs/` file was refused on `main`; a path through a folder link
+  out of the tree is refused, a link file is its own path, as git commits it). `no_ssh.py` takes only an absolute path
+  under the temp folder for a test's stand-in (a relative one resolved by the working folder, the temp one in a
+  deployed suite). `test_git_argv.py` makes its moved-config hook executable; `test_opencode_load.py` reads a log
+  value OpenCode writes bare (logfmt quotes a macOS path only when it holds a space).
+- **The team coordinator core says `glab`/`gh` "but their reads"**, so the reads it allows are the clients' own;
+  "reviewers and integrator on top" pays for it under the core's 4 KB budget.
 - **`lk test` keeps the user's `TEMP` and `TMP`** (kit-lk-test-temp): a run's own `<tree>/.bt/<pid>-<n>` is its
   `TMPDIR` alone (`lk_test.TEMP_VARS`, also `exit_runs.py`), which `tempfile` reads first on every OS. Before, a Git
   bash a test started first pinned every later bash's `/tmp` to that folder, deleted after a green run.

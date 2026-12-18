@@ -33,7 +33,8 @@ a handoff, or fails, ends the run. Each conversation is its own run number `<n>`
     `RESEARCH DONE <id> report=<path>` (exit 0).
 Before the CLI starts, `LANE FAILED <id> <why>` (exit 1) when: `--worktree` is a main tree (the main checkout or the
 `main` worktree: the launcher commits in it); the brief names another worktree or none (`WORKTREE`: the backticked
-absolute path after `Worktree:`, as `flow.py prompt lane` writes it, else the first); on a CLI run, the brief's first
+absolute path after `Worktree:`, as `flow.py prompt lane` writes it, else the first), or another batch than `<id>` on
+its `**Batch:**` line (`BATCH`); on a CLI run, the brief's first
 `From:` line names no known ref (`cause.known`), or it has none and the batch no spec and no BACKLOG or HANDOVER row
 (`cause.row_cause`); on `--accept-outside`, the newest run (the highest
 `<cli>-<n>.*`: `.err` is written before the CLI starts) left no reply. Before each run it deletes
@@ -89,6 +90,7 @@ LANE_FILES = ("commit.txt",)  # `.bt/` outlives a run: an earlier run's message 
 # elsewhere (a slash command such as `/ask` is no path)
 ABS = r"[A-Za-z]:[\\/][^`]*" if os.name == "nt" else r"/[^`/\s]+/[^`]*"
 WORKTREE = (re.compile(rf"Worktree:\**\s*`({ABS})`"), re.compile(rf"`({ABS})`"))
+BATCH = re.compile(r"\*\*Batch:\*\*\s*`([^`\s]+)`")  # flow-templates/lane.md, resume.md, review.md: its first word
 FLOW = HERE / "flow.py"  # `ready-check` before the gate
 SHOWN = 5  # paths named per tree in a `wrote outside` line
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # a lane started with no console: the CLI opens no window
@@ -256,6 +258,14 @@ def brief_tree(brief, wt):
     return None
 
 
+def brief_batch(brief, bid):
+    """Fail reason when `brief`'s `**Batch:**` line (`BATCH`) names another batch than `bid`, else None (a brief
+    with no such line: its worktree and `From:` checks hold it)."""
+    m = BATCH.search(read(brief))
+    return f"the brief is for batch {m.group(1)}, not {bid}: run it as {m.group(1)}, or give {bid}'s brief" \
+        if m and m.group(1) != bid else None
+
+
 def brief_from(brief, batch, main, wt):
     """Fail reason when `brief`'s first `From:` line names no known ref (`cause.known`), or when it has none and the
     batch has no spec and no BACKLOG or HANDOVER row either (each is its cause, `cause.row_cause`; a batch with none
@@ -358,7 +368,7 @@ def run(a, call=None):
     if any(os.path.normcase(t.resolve()) == os.path.normcase(wt) for t in trees):
         print(f"LANE FAILED {a.id} --worktree {wt} is a main tree: the launcher commits in its worktree")
         return 1
-    if bad := brief_tree(brief, wt):
+    if bad := brief_tree(brief, wt) or brief_batch(brief, a.id):
         print(f"LANE FAILED {a.id} {bad}")
         return 1
     out = main / ".work" / a.id

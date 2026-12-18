@@ -40,8 +40,8 @@ def stem(word: str) -> str:
     return name.rsplit(".", 1)[0] if name.endswith((".exe", ".cmd", ".bat", ".com")) else name
 
 
-def stand_in(word: str) -> bool:
-    return bool(re.search(r"[\\/]", word)) and Path(word).resolve().is_relative_to(TEMP)
+def stand_in(word: str) -> bool:  # absolute only: a relative one resolves by the working folder, in a test the temp one
+    return os.path.isabs(word) and Path(word).resolve().is_relative_to(TEMP)
 
 
 def reach(argv: list[str]) -> str | None:
