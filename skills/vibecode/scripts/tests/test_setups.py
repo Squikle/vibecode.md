@@ -86,6 +86,19 @@ def deploy(tmp, name):
 # (scale, deployed file, a line it holds, a line it must not hold): the rules agree with each other (kit trial
 # 2026-12-17: a product lead skipped a pass's gate as "a small task"; a builder left its ROADMAP commit on main ungated)
 RULES = [
+    # kit-trial-fixes-2 2.4: the reviewer runs a browser file through the gate; no browser tool, a fake view
+    ("team", "docs/workflow/reviewer-brief.md", "gate.py run <head> --only <file>`, never the runner by hand", None),
+    ("solo", "docs/HANDOVER.md", "on a fake view (a plain object for each element", None),
+    # kit-trial-fixes-2 groups 2-3: a met ask, a quoted answer, a proposed row, a crash a page reaches
+    ("solo", "docs/workflow/coordinator-core.md", '"Built so far" holds: say where', None),
+    # fixes-5 review: the short form had lost both outcomes
+    ("solo", "docs/workflow/coordinator-core.md", "say where, route nothing", None),
+    ("solo", "docs/workflow/coordinator-core.md", "`.work/plan/<pass>/words.md`: a quote found there stands", None),
+    ("team", "docs/workflow/coordinator-ops.md", "say where, route nothing", None),
+    ("team", "docs/workflow/coordinator-ops.md", "`.work/plan/<pass>/words.md`: a quote found there stands", None),
+    ("solo", "docs/workflow/product.md", "only on the owner's yes to that row", None),
+    ("team", "docs/workflow/product.md", "your answer is that `PLANNED` line", None),
+    ("team", "docs/workflow/reviewer-brief.md", "a hang a page action reaches is at least a major", None),
     ("solo", "AGENTS.md", "**never for a small task** (a pass is not one)", None),
     ("team", "AGENTS.md", "**never for a small task** (a pass is not one)", "except `docs/HANDOVER.md` step 7"),
     ("solo", "AGENTS.md", "Builders never commit to `main`, except `docs/HANDOVER.md` step 7", None),
@@ -96,6 +109,10 @@ RULES = [
     # a builder's plan lives in git-ignored `.work/` and stays: no delete outside `.work/` (the same trial)
     ("solo", ".gitignore", ".work/", None),
     ("team", ".gitignore", ".work/", None),
+    ("solo", ".gitignore", "node_modules/\ntest-results/", None),  # a trial committed both (kit-trial-fixes-2 4.4)
+    ("solo", "docs/workflow/product.md", "spec is at `docs/specs/done/<id>.md`, and cited there", None),  # 4.5
+    ("solo", "docs/workflow/product.md", "is cancelled: take each recommended choice", None),  # 5.2: 8 retries
+    ("team", "docs/HANDOVER.md", "the report stays untracked (`.work/` is git-ignored: never `git add -f`)", None),  # 5.5
     ("solo", "docs/HANDOVER.md", "plan in `.work/<id>/plan.md`", "docs/plans"),
     ("solo", "docs/HANDOVER.md", "moves it to `done/`).", "Delete the plan"),
     ("team", "docs/workflow/lane-brief.md", "Plan in `.work/<id>/plan.md`", "docs/plans"),

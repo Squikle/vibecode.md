@@ -44,7 +44,7 @@ if sys.version_info < (3, 10):
     print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
     sys.exit(2)
 
-import argparse, itertools, json, os, pathlib, re, shutil, subprocess, tempfile, time
+import argparse, itertools, os, pathlib, re, shutil, subprocess, tempfile, time
 
 # Parsed before anything runs: a `-h` once read as a branch name and the merge went on.
 _ap = argparse.ArgumentParser(prog="integrate.py", description="Merge a finished batch branch into the checked-out "
@@ -60,6 +60,7 @@ _args = _ap.parse_args()
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # `python3 -I` leaves it off
 import lessons  # noqa: E402
 import merge_gate  # noqa: E402
+import merge_vault  # noqa: E402
 from cause import (TEST_FILE, handover_rows, report_cause, reports, row_cause, row_none, spec_at, tests_gone,  # noqa: E402
                    try_refusal, untested)
 from merge_text import (BACKLOG_ROW, DNEW, SETTLED, archived, backlog_after, number_folder, numbered,  # noqa: E402
@@ -74,6 +75,9 @@ HANDOVER_KB = 30  # FILE_KB["docs/HANDOVER.md"] of tools/work/check-docs.py; a t
 HANDOVER_ROOM = 512  # left under the budget for the planning edits between two merges
 SHARED = {"docs/HANDOVER.md", "docs/BACKLOG.md", ARCHIVE, BUILT, REPORT}  # a conflict here keeps main's side
 WRITES = SHARED | {DEC} | {f"docs/specs/{d}{i}.md" for i in [*ids, *covers] for d in ("", "done/")}
+
+
+os.environ["VIBECODE_MAIN"] = "1"  # main_hook.mjs's permit: this merge, its resume and its log move main
 
 
 def git(*a, check=True):
@@ -228,9 +232,8 @@ def vault_misses(numbers):
     """The vault built from the merged docs (this tree's `docs/` and `AGENTS.md`, copied, with this run's report
     parts and decision numbers) into a temp folder, never `.work/vault`: its misses, [] when clean. None with no
     vaultify.py (a project without the vault)."""
-    tool = next((p for p in (top / "tools/vault/vaultify.py", pathlib.Path(__file__).resolve().parents[1] / "vault/vaultify.py")
-                 if p.is_file()), None)
-    if tool is None:
+    if not any(p.is_file() for p in (top / "tools/vault/vaultify.py",
+                                     pathlib.Path(__file__).resolve().parents[1] / "vault/vaultify.py")):
         return None
     with tempfile.TemporaryDirectory() as tmp:
         src = pathlib.Path(tmp) / "tree"
@@ -243,36 +246,9 @@ def vault_misses(numbers):
         rp.parent.mkdir(parents=True, exist_ok=True)
         rp.write_text(appended(rp.read_text(encoding="utf-8") if rp.is_file() else ""), encoding="utf-8", newline="\n")
         number_folder(str(src / "docs"), numbers)
-        got = subprocess.run([sys.executable, "-I", "-B", "-X", "utf8", str(tool), "--src", str(src),
-                              "--vault", str(pathlib.Path(tmp) / "out" / "vault")],
-                             capture_output=True, text=True, encoding="utf-8")
-        found = [l[len("miss: "):] for l in got.stderr.splitlines() if l.startswith("miss: ")]
-        try:  # vaultify prints its first 8 misses only; its JSON line counts them all
-            more = json.loads(got.stdout.strip().splitlines()[-1]).get("misses", 0) - len(found)
-        except (ValueError, IndexError, AttributeError):
-            more = 0
-        if more > 0:
-            found.append(f"and {more} more (vaultify prints its first 8)")
-        if got.returncode and not found:
-            found = ["the vault build failed: " + got.stderr.strip()[-300:]]
-        found += repeated_headings(tool.parent, src)
-    return found
-
-
-def repeated_headings(vault: pathlib.Path, src: pathlib.Path) -> list:
-    """REPEATED HEADING lines: a `##` heading twice in a changed doc or the report file, where the vault's notes
-    would collide. The check is the vault's own (`vault_build.repeated_parts`); a vault without it checks nothing."""
-    sys.dont_write_bytecode = True
-    sys.path.insert(0, str(vault))
-    try:
-        from vault_build import repeated_parts
-    except ImportError:
-        return []  # an older vault: no such check
-    finally:
-        sys.path.remove(str(vault))
-    return [f"REPEATED HEADING in {f}: '## {h}' a second time (the note '{n}')"
-            for f in sorted({f for f in changed(f"HEAD...{head}", "--", "docs") if f.endswith(".md")} | {REPORT}) if (src / f).is_file()
-            for h, n in repeated_parts(f, (src / f).read_text(encoding="utf-8"))]
+        # the build and its REPEATED HEADING check are ready-check's and the READY watch's too (`merge_vault.misses`)
+        docs = {f for f in changed(f"HEAD...{head}", "--", "docs") if f.endswith(".md")} | {REPORT}
+        return merge_vault.misses(src, pathlib.Path(__file__).resolve().parent, docs, say=print)
 
 
 # The vault main's next build makes, built first from the merged docs: a table row of the wrong shape (a stray cell

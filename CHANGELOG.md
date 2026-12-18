@@ -9,6 +9,83 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### New
 
+- **`main` is guarded at the ref, not only by the command typed:** `tools/work/main_hook.mjs` installs git's
+  `reference-transaction` and `pre-push` hooks (git-guard puts them back at each start). In every shell without the
+  permit `VIBECODE_MAIN=1`, `main` moves only by a new commit on it, a merge that changes only `docs/` (a product or
+  architect pass) or a fast-forward to its remote; `integrate.py` and `gate.py ship` set it, and so does the owner for
+  a hand move on `main` (a code merge, `commit --amend`, `reset`).
+  git-guard refuses an agent's call that sets the permit, `GIT_CONFIG*`, `HOME`, `USERPROFILE` or `XDG_CONFIG_HOME`.
+  Three review rounds had each found a new spelling (`git.exe push origin lane:main` then a pull, a remote retargeted at
+  a lane's clone); the hook stops every one of them. git-guard also refuses `git remote add`, `set-url`, `rename` and
+  `set-branches`, a push into any remote's `main`, and a call naming `VIBECODE_MAIN` or `GIT_CONFIG_*`. Costs ~100 ms
+  per ref update. Your own hook keeps running, first, as `<name>.main-chained`.
+- **A gate's `at` is to the millisecond, and a tie goes by the order the results were written:** two gates ending in
+  one second sorted by sha, so a fix's regate could carry from the older red gate and run a part whole.
+- **The main-guard closes the two-step upstream bypass:** `git branch -u lane` (or `--set-upstream-to`, `--track`) on
+  `main`, and a `fetch` or `push` into `refs/remotes/`, are refused for `build` and `builder`; main's upstream counts
+  only as a configured remote's `refs/remotes/<remote>/` ref, so `merge --ff-only '@{u}'` after a local `-u` is
+  refused too.
+- **`cause.py` reads a class-attribute table** (`for ... in self.CASES:`, an indented `CASES = [...]`), and a
+  `## Removed tests` line exempts a file only by its exact name (`test_s.py.bak` no longer exempts `test_s.py`).
+- **The review round cap counts the batch `READY FOR REVIEW <id>` names,** not another batch whose review folder the
+  brief cites (that batch's first review was refused).
+- **The coordinator's routing rule keeps its outcomes again:** an ask already built: say where, "route nothing"; an
+  owner answer a session quotes and `words.md` holds "stands" (solo `coordinator-core.md`, team `coordinator-ops.md`).
+- **`gate.py` makes a part's `junit` folder before its run** (a trial's first gate went red on a runner that writes
+  `.work/junit/` but never makes it); the deployed `.gitignore` adds `node_modules/` and `test-results/` (a trial
+  committed both).
+- **An existing project's first session starts from its code:** `PLANNING.md` asks only what the code and README leave
+  open, maps the code into `ARCHITECTURE.md` and fills HANDOVER section 4 (a trial left both empty); `deploy.py`
+  fills `DATE`, `IDEA` and `OWNER` when the answers lack them (a trial's ROADMAP kept `### Since {{DATE}}`, its
+  AGENTS `{{OWNER}}`).
+- **HANDOVER step 5 keeps the report untracked:** "Commit the rest", never `git add -f` (a trial force-added one).
+- **A failed or cancelled question call is not retried:** the product lead takes each recommended choice, one row each
+  in `docs/QUESTIONS.md` (a trial's unattended run called it 8 times).
+- **`product.md` names a merged batch's spec at `docs/specs/done/<id>.md`** (a trial's sessions grepped the old path).
+- **A reviewer runs one test file, a browser one too, by `gate.py run <head> --only <file>`**, never the runner by hand
+  (a trial's reviewer was refused `npx playwright test`); a project with no browser tool in `ARCHITECTURE.md` tests
+  wiring by a unit test on a fake view (HANDOVER step 2). Pinned in `test_setups.RULES`.
+- **`deploy.py` writes `docs/log/order.md`** (the head `order.py word` writes) when the project has none, kept when it
+  has; with none, no plan review read the order words. Out of the record: its WORD lines grow.
+- **`order.py reserve` and `check` agree on `#`:** `reserve` prints the number as the row's id and says its `#` cell is
+  its place; `check`'s red on the `#` column names it; new `order.py renumber` sets `#` to 1..n. `product.md` says the
+  same. No tag before (v3.0.0-beta.1 to beta.19) tried it.
+- **Routing and severity lines a trial missed:** the coordinator checks HANDOVER "Built so far" before routing a met
+  ask, and `.work/plan/<pass>/words.md` before disputing a quoted owner answer; a product session that finds a
+  `PLANNED` pass for the ask answers with that line; a proposed row is groomed only on the owner's yes to it; an
+  uncaught exception or hang a page action reaches is at least a major. Each line pinned in `test_setups.RULES`.
+  No tag before (v3.0.0-beta.1 to beta.19) had them.
+- **A builder's hand fast-forward of `main` goes only to main's upstream** (main-guard, `agent.main_merge_ff_only`):
+  `git merge --ff-only <rev>` passes only when `<rev>` is the commit of `'@{u}'` or `origin/main`; `git pull
+  --ff-only` only from a configured remote's `main` (`pull --ff-only . lane` was the way round). On `main` a
+  `cherry-pick`, `rebase`, `revert`, `am` or a `reset` to another commit is refused; from any tree a `push .` or a
+  `fetch` whose refspec ends in `main`. Why: a review found `--ff-only <ungated lane>` and each of these moved `main`
+  past `integrate.py`. The earlier rule passed any `--ff-only` (its refusal even advised `--ff-only <gated head>`).
+- **A case dropped from a test table stops the merge** (`TEST GONE`): `cause.tests_gone` counts the rows of each
+  `parametrize` list, list a `subTest` loop walks (inline or a NAME the file assigns) and `it.each` list or template,
+  summed over the branch's changed test files; fewer on the head stops the merge unless `## Removed tests` names each
+  file that lost some. An edited row stays one row; a row moved to another file is no loss. Why: a trial dropped a
+  `subTest` row and merged. The earlier entry left table cases to the report by design (words only); no tag before
+  (v3.0.0-beta.1 to beta.19) counted them.
+- **Review rounds have a cap the spawn gate holds** (`roles.py gate` rule `rounds`, `tools/work/role_rounds.py`): a
+  fresh plan reviewer for a pass whose folder holds 2 `plan-review*.md` files, or a fresh reviewer for a batch whose
+  `review*.md` files hold 3 `CHANGES NEEDED` verdicts, is refused unless the prompt quotes the owner on a line
+  `More rounds: "<their words>"`. A plan re-review (`plan-review-2.md`) checks only the fixes of blockers and majors;
+  only an open blocker or major keeps a row out of `PLANNED`. Why: trials ran 11 plan-review rounds on one pass and a
+  4th code review round. The caps before (`product.md` "one round", the reviewer brief's third `CHANGES NEEDED`) were
+  words only; no tag before (v3.0.0-beta.1 to beta.19) counted rounds in a gate.
+- **A hand fast-forward of `main` takes only a gated head** (`main-guard`): for `build` and `builder`, a
+  `git merge --ff-only <rev>` on `main` passes only when `<main tree>/.work/ci/<sha8>.json` holds that commit's own
+  GREEN or KNOWN-RED gate in mode `auto` or `all`, as `merge_gate.py` counts one; a rev naming no commit is refused.
+  `git pull --ff-only`, `--abort` and `--continue` pass as before. Why: the guard let any fast-forward through, so a
+  builder could skip `integrate.py`'s gate check by hand. No tag before (v3.0.0-beta.1 to beta.19) read the gate there.
+- **An unfinished report reaches no reviewer** (kit-port-owed7): `cause.placeholder` names a `## Suites` body holding
+  `*_PENDING`, `PLACEHOLDER`, nothing or no count, or a `Gate` line holding a token; `ready-check` fails its new
+  `placeholder` row and the READY watch (`ready.py`) fires `ready-shape-<id>` naming it instead of `ready-<id>`. The
+  watch also takes a review naming the READY head's sha in prose as its review, and refuses (`ready-try-<id>`) a head
+  whose merge with `main` misses the vault (`merge_vault.watch_refusal`, one build a run). `integrate.py`'s vault
+  check is `merge_vault.misses`, the same code ready-check runs. The briefs: no 📌 pins from a reviewer or the
+  integrator; a rescue's `report-N.md` is whole; `From:` never an absolute path.
 - **Folders carry their own rules:** `docs/AGENTS.md`, `docs/workflow/AGENTS.md`, `tools/AGENTS.md` and
   `.opencode/AGENTS.md` load only when a session reads a file there (OpenCode 2.4.1 measured; Claude Code reads a
   nested `AGENTS.md` when no `CLAUDE.md` sits there; Gemini CLI with `context.fileName`). One rule left the root
@@ -378,6 +455,18 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   **Upgrade:** re-merge `AGENTS.md`, `docs/workflow/architect.md`, `product.md`, `PLANNING.md`,
   `docs/specs/_template.md`, `ARCHITECTURE.md`'s table and the reviewer brief; `roles.py gen` for the guard.
 
+- **A busy integrator quiets a READY TO MERGE for an hour, not for good:** `idle_watch.py`'s `idle-integrator-<batch>`
+  line waits `INTEGRATOR_MIN` (60 min) while an `integrator` child runs, then fires, ending in the verdict's
+  `(head=<sha>)`; before, a stuck queue hid it for as long as the integrator lived.
+- **One round-suffix rule:** `news_pins.ROUND_EXT` (`-r<n>`, `-rev`, `-rev<n>`) is read by `news_pins.merged_ids`
+  and `ready.in_main`'s merge-subject grep, so a `Merge <batch>-r2:` or `<batch>-rev2:` merge counts as
+  `<batch>`'s in both (`in_main` knew neither).
+- **`nested-rules.js` follows a linked folder:** a path through a link (macOS's `/var`, which is `/private/var`;
+  a junction) never matched the real path git writes for a worktree, so no nested rules came and no
+  error was said; paths are compared with their links resolved (`test_nested_rules.py` runs through one).
+- **A review's or a round's merge settles its batch's pin:** `news_pins.py` `merged_ids` read a merge of
+  `<id>-rev` or `<id>-r2` as a batch of that name, so the pin of `<id>` never showed `merged` (`flow.py pins`,
+  `WATCH[pins-stale]`); it now counts the id without the suffix too.
 - **`gate.py` reads the caller's worktree, not its own** (kit-sync-next10): `gate.py run` from another worktree of the
   repository (main's `gate.py` from a lane's folder) takes that tree's `HEAD` (`gate_core.caller`; from a folder
   outside the repository, the script's tree). `gate_slots.branch(sha)` marks a gate with the caller's branch, and

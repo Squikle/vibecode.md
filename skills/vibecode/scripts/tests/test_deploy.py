@@ -119,17 +119,23 @@ class FirstRunNote(unittest.TestCase):
                                     SKILL_BASE=LONG_BASE), 5)
 
     def test_a_folder_with_a_backlog_or_a_coordinators_log_gets_no_note(self):
-        for rel in ("docs/BACKLOG.md", ".work/coordinator-log.md"):
+        # and docs/log/order.md is there after it, the project's own kept (kit-trial-fixes-2 4.1: none, no order check)
+        for rel, log in (("docs/BACKLOG.md", "- kept WORD line\n"), (".work/coordinator-log.md", None)):
             with self.subTest(rel=rel):
                 tmp = Path(tempfile.mkdtemp())
                 try:
                     (tmp / "p" / rel).parent.mkdir(parents=True)
                     (tmp / "p" / rel).write_text("x\n", encoding="utf-8")
+                    if log:
+                        (tmp / "p/docs/log").mkdir(parents=True)
+                        (tmp / "p/docs/log/order.md").write_text(log, encoding="utf-8")
                     (tmp / "a.json").write_text(json.dumps({"SCALE": "team", "VAULT": False}), encoding="utf-8")
                     rc, out = run(DEPLOY, tmp / "p", tmp / "a.json")
                     self.assertEqual(rc, 0, out)
                     self.assertIn("first-run note: none", out)
                     self.assertFalse((tmp / "p/.work/first-run.md").exists())
+                    order = (tmp / "p/docs/log/order.md").read_text(encoding="utf-8")
+                    self.assertTrue(order.startswith(log or "# Order words\n"), order)
                 finally:
                     shutil.rmtree(tmp, ignore_errors=True)
 

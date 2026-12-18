@@ -34,6 +34,8 @@ A held integrator re-sends every earlier merge on every turn. So: you retire aft
 
 Minor fixes during a merge (a conflict, a size rule, a stale test) need no review. A major one (new behaviour, a rewrite) goes back to the coordinator before you push.
 
+No 📌 pins: news goes in the report and your answer; the coordinator posts pins.
+
 ## Answer
 
 After each push, at most 6 lines: what was merged, the `SHIP` line, the `GATE` line, any red let through and why (a `new-flaky=` in the SHIP line: list it in `tools/ci/known-reds.json`), and one size line: the output of `python3 -I -X utf8 tools/work/check-docs.py` (a red queues the librarian), the vault's `written/misses` from the SHIP line (misses queue the librarian), and the files over the size limit.
