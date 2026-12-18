@@ -94,6 +94,13 @@ class Envs(unittest.TestCase):
         rc, out = deploy(env="claude", SCALE="team")
         self.assertTrue(out.rstrip().endswith("with `claude --agent coordinator` and type `/coordinator`."), out[-300:])
 
+    def test_a_claude_start_reads_a_newer_seat_handover_first(self):
+        for scale in ("team", "solo"):
+            with self.subTest(scale=scale):
+                text = deploy(lambda t: (t / "CLAUDE.md").read_text(encoding="utf-8"), env="claude", SCALE=scale)
+                self.assertIn("if `.work/seat-handover.md` exists and is newer than the checkpoint"
+                              " (`.work/coordinator-now.md`), read it first", text)
+
 
 def twins_missing(opencode, claude):
     """The OpenCode files of a deploy with no Claude twin in `claude`'s: an agent, a command, a folder's AGENTS.md (its

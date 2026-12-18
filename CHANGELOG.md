@@ -29,6 +29,8 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   "/<agent> <brief>"`, its output in `.work/lanes/<id>.log`, resumed with `pi --session-id <id>` in the worktree; the
   record names its `env`. The brief is a file or `--prompt-text "<text>"` (kept in `.work/lanes/<id>.prompt.md`);
   a prompt file that does not exist stops with exit 2 and one line, not a traceback.
+- **Claude Code seat handover:** the deployed `CLAUDE.md` tells the coordinator to read `.work/seat-handover.md`
+  first when it is newer than the checkpoint (`vibecode switch claude` writes it).
 - **Folders carry their own rules:** `docs/AGENTS.md`, `docs/workflow/AGENTS.md`, `tools/AGENTS.md` and
   `.opencode/AGENTS.md` load only when a session reads a file there (OpenCode 2.4.1 measured; Claude Code reads a
   nested `AGENTS.md` when no `CLAUDE.md` sits there; Gemini CLI with `context.fileName`). One rule left the root
