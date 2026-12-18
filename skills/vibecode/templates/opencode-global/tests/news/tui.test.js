@@ -527,6 +527,7 @@ test("one pin store: closed via pins.js (another CLI) is closed in the /todo pop
   // another CLI closes [w] (the Claude Code / pi twin's call)
   assert.equal(await run(["close", "w", "--by", "claude"]), 0)
   assert.equal(await run(["close", "nope"]), 1)
+  assert.equal(await run(["reopen", "a"]), 1) // open, never closed: nothing to reopen
   assert.equal(JSON.parse(readFileSync(join(dir, "checks.json"), "utf8")).checks.w.by, "claude")
   // the OpenCode pop-up sees it closed: Archive, not open
   const seen = []

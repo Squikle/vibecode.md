@@ -67,7 +67,7 @@ export async function main(argv, { dir = DATA, out = (s) => process.stdout.write
   }
   if ((args[0] === "close" || args[0] === "reopen") && args.length === 2) {
     const on = args[0] === "close"
-    if (on && !readItems(dir).value[args[1]]) { out(`no pin [${args[1]}]`); return 1 }
+    if (!(on ? readItems(dir).value : readChecks(dir))[args[1]]) { out(`no ${on ? "" : "closed "}pin [${args[1]}]`); return 1 }
     setPin(dir, args[1], on, now, flags["--by"])
     out(`${on ? "closed" : "reopened"} [${args[1]}]`)
     return 0
