@@ -81,7 +81,7 @@ class Build:
         s.text = {d: (root / d).read_bytes().decode("utf-8", "replace") for d in s.docs}
         add = s.miss.append
         s.entries, s.merged, orders = vp.merges(s.text.get("docs/MERGES.md", ""), add)
-        got = vi.read(root, orders, add) if s.items else vp.old_shape(lambda d: s.text.get(d, ""), s.text, orders, add)
+        got = vi.read(root, orders, add) if s.items else vp.old_shape(lambda d: s.text.get(d, ""), s.text, orders, add, s.specs)
         if s.items:                              # the pages the docs' links name, printed from the items
             s.text.update(vi.pages(s.text, got))
             s.docs = list(dict.fromkeys(s.docs + sorted(s.text)))

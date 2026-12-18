@@ -154,7 +154,7 @@ permissions:
 - **The rule (a count, not a mood):** exact tools first (`map.py --find`, `lk.py look`, `lk.py grep`, a line range). When they did not answer, before a **3rd file you will not edit** for one question (start reads do not count), or **one over 300 lines you will not edit**, stop and make one `helper` call instead of the read. Read it yourself only to edit it or to quote it exactly. A refused call: say so in your report, then read by range.
 
 - **Use it for:** multi-file reads or summaries; "find where X is used" sweeps; log triage (what failed first); gathering the inventory for `kmap list`.
-- **Not for:** judgment calls, edits, or anything whose answer you would re-check line by line anyway.
+- **Not for:** judgment calls, edits, a lookup through another command-line client (its shell runs only reads and the lookup tools; that lookup is a builder's research-only job), or anything whose answer you would re-check line by line anyway.
 - **How:** the subagent tool, agent `helper`, with a brief that stands alone: the question, the paths, the answer's form (at most 20 lines, a `file:line` per claim, "not found" allowed only after a search that ran; a refused call is reported as refused). Read the lines it points at before you build on them.
 
 Why it pays: what you read stays in your context and is sent again, cached, on every later request until a compaction. A cached read costs a fraction of a fresh one, never nothing; the helper pays for the read once, on the small model's lower price, and only its short answer joins your context (prices: `tools/work/model-prices.json`).

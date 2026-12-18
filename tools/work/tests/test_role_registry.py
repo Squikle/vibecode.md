@@ -17,13 +17,14 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parents[1]
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
+import coord_denies  # noqa: E402
 import roles  # noqa: E402
 import role_data  # noqa: E402
 
 TOOL = HERE / "roles.py"
 TEMPLATE = ROOT.name == "always" and (ROOT.parent / "team").is_dir()  # the kit's own copy: its groups, unfilled
 RULE = re.compile(r'\{action: ("(?:[^"\\]|\\.)+"), resource: ("(?:[^"\\]|\\.)*"), effect: (\w+)\}')  # JSON strings
-ALLOW_WORDS = ("Remove-Item", "rm", "pwsh", "pwsh.exe", "powershell", "powershell.exe")  # the coordinator's allows
+ALLOW_WORDS = ("Remove-Item", "rm", "pwsh", "pwsh.exe", "powershell", "powershell.exe", "glab", "gh")  # the coordinator's
 PREFIXES = ("", "C:/x/git.exe ")  # an `.exe` command had text before it (2026-11-28), none on 2026-12-01 (`shell_note`)
 RUNS = ("",)  # a read that must run: the command starts with its program (2026-12-01), so no prefix form
 CHAIN = re.compile(r"\|\||&&|[|;]")
@@ -80,11 +81,11 @@ def wild(pat):
     return re.compile("".join(".*" if c == "*" else "." if c == "?" else re.escape(c) for c in pat), re.I | re.S)
 
 
-def decide(role, action, resource):
+def decide(role, action, resource, tree=None):
     """opencode's reading: the base policy allows, then every matching rule in order, the last one wins.
     Like opencode 2.4.1, a `\\` reads as `/` in the rule and in the resource."""
     effect = "allow"
-    for act, res, eff in rules_of(role):
+    for act, res, eff in rules_of(role, tree):
         if wild(act).fullmatch(action) and wild(res.replace("\\", "/")).fullmatch(resource.replace("\\", "/")):
             effect = eff
     return effect
@@ -108,9 +109,12 @@ def parts(cmd):
     return [p for p in out + [cur.strip()] if p]
 
 
-def shell(role, cmd, prefixes=PREFIXES):
-    """{allow} or {deny} (a set: one per prefix form): a chain is refused when any of its subcommands is."""
-    return {"deny" if any(decide(role, "shell", p + part) == "deny" for part in parts(cmd)) else "allow"
+def shell(role, cmd, prefixes=PREFIXES, tree=None):
+    """{allow} or {deny} (a set: one per prefix form): a chain is refused when any of its subcommands is; git-guard.js
+    refuses a coordinator call with a TAB or a `\\`-newline that names roles.json, roles.py or gate_coord.py."""
+    if role == "coordinator" and re.search(r"\t|\\\r?\n", cmd) and re.search(r"roles\.(json|py)|gate_coord\.py", cmd, re.I):
+        return {"deny"}
+    return {"deny" if any(decide(role, "shell", p + part, tree) == "deny" for part in parts(cmd)) else "allow"
             for p in prefixes}
 
 
@@ -166,7 +170,8 @@ class Rules(unittest.TestCase):
                         for tok in res.split(" "):                          # no `*` touching a letter, but inside a
                             if re.search(r"\*[A-Za-z]|[A-Za-z]\*", tok):   # flag, a path shape, npx's 2nd-npx deny
                                 second = eff == "deny" and re.fullmatch(r"(\*[ \"'])?npx \*npx\*( \*)?", res)
-                                self.assertTrue(tok.startswith("-") or PATH_SHAPE.match(tok) or second, (res, tok))
+                                self.assertTrue(tok.startswith("-") or PATH_SHAPE.match(tok) or second  # or the coordinator's
+                                                or res in coord_denies.SELF_RULES, (res, tok))  # own policy's files
                 r = REG["roles"][role]
                 self.assertEqual(decide(role, "question", "*"), "allow" if r["agent"].get("question") else "deny")
                 self.assertEqual(decide(role, "websearch", "x"),
@@ -492,7 +497,8 @@ class Rules(unittest.TestCase):
 
     def test_only_the_helper_has_a_shell_allowlist(self):
         """Only the helper refuses every command first; another role's allow reopens a delete its own deny closed (the
-        coordinator: one file under `.work/` or the OS temp folder; a script by `pwsh -File`, its interpreters denied)."""
+        coordinator: one file under `.work/` or the OS temp folder; a script by `pwsh -File`, its interpreters denied;
+        the reads of `glab` and `gh`, `coord_denies.READS`)."""
         for name in FILES:
             rules = [(res, eff) for act, res, eff in rules_of(name) if act == "shell"]
             self.assertEqual(("*", "deny") in rules, name == "helper", name)
@@ -676,6 +682,10 @@ class Cli(unittest.TestCase):
         self.assertTrue(rc == 0 and "budget was not checked" in out, out)
         self.assertIn("uncalibrated", out)  # a shipped budget is a seed until the owner sets their own
         self.assertNotEqual(self.roles("set", "helper", "mode=sometimes")[0], 0)
+        for pair in ("model=provider/model#max", "alt.quick=provider/model#high"):
+            with self.subTest(pair=pair):  # a variant is `effort`, or the agent tool's own field: never in the id
+                rc, out = self.roles("set", "architect", pair)
+                self.assertTrue(rc != 0 and "no #variant" in out, out)
         for word, want in (("false", False), ("true", True)):  # a bool: the string "false" is truthy, a cap left on
             with self.subTest(cap_resume=word):
                 self.assertEqual(self.roles("set", "designer", f"budget.cap_resume={word}")[0], 0)
@@ -819,6 +829,68 @@ class Cli(unittest.TestCase):
         self.assertEqual(self.roles("gen")[0], 0)
         self.assertFalse((self.tree / ".opencode").exists())
         self.assertEqual(self.roles("check"), (0, "roles: the files match the registry\n"))
+
+    def test_the_coordinator_runs_only_its_projects_own_sends(self):
+        """`coordinator.agent.outward_allow` (the project's own sends, docs/workflow/tools.md) runs, with any argument
+        after its words; the kit's outward denies and the project's `outward_deny` hold around it, and every other
+        deny still wins behind its words."""
+        if "coordinator" not in FILES:
+            self.skipTest("no coordinator agent in this tree")
+        mine = "glab mr comment 12 --body-file .work/mr.md"
+        for cmd, want in (("python3 tools/publish.py", "allow"), (mine, "deny"), ("git push origin main", "deny")):
+            self.assertEqual(shell("coordinator", cmd, RUNS, self.tree), {want}, cmd)
+        reg = json.loads(Path(self.reg).read_text(encoding="utf-8"))
+        reg["roles"]["coordinator"]["agent"]["outward_allow"] = ["glab mr comment 12"]
+        reg["roles"]["coordinator"]["agent"]["outward_deny"] = ["tickets create", "chat * --confirm"]
+        Path(self.reg).write_text(json.dumps(reg), encoding="utf-8")
+        self.assertEqual(self.roles("gen")[0], 0)
+        for cmd, want in ((mine, "allow"), ("glab mr comment 12", "allow"), ("python3 tools/publish.py", "allow"),
+                          ("glab mr comment 13 --body x", "deny"), ("git push origin main", "deny"),
+                          (f"{mine} && git push", "deny"), ("glab mr comment 12 x git rm y", "deny"),
+                          ("tickets create --title x", "deny"), ("chat post 4", "allow"),
+                          ("chat post 4 --confirm", "deny"), ("tickets view 3", "allow")):
+            self.assertEqual(shell("coordinator", cmd, RUNS, self.tree), {want}, cmd)
+        self.assertEqual(self.roles("check")[0], 0)
+
+    def test_the_coordinator_writes_no_file_that_holds_its_own_policy(self):
+        """kit-spawn-guards r2 #4: the edit tool's deny (`protect.edit`) left the shell: a redirect, `sed -i`, `tee`,
+        `cp`/`mv` or a script naming the registry, the agent files, `opencode.json` or the guard code. Each such call
+        is refused, last among its shell rules, so neither `outward_allow` nor an allow before it lets one by. A
+        script that names none of them can still write one: review catches that (docs/workflow/tools.md)."""
+        if "coordinator" not in FILES:
+            self.skipTest("no coordinator agent in this tree")
+        reg = json.loads(Path(self.reg).read_text(encoding="utf-8"))
+        reg["roles"]["coordinator"]["agent"]["outward_allow"] = ["glab mr comment 12", "python3 tools/x.py"]
+        Path(self.reg).write_text(json.dumps(reg), encoding="utf-8")
+        self.assertEqual(self.roles("gen")[0], 0)
+        for path in ("tools/work/roles.json", "./tools/work/roles.json", "/abs/p/tools/work/roles.json", "roles.json",
+                     "tools\\work\\roles.json", ".opencode/agents/coordinator.md", ".opencode/plugins/git-guard.js",
+                     "opencode.json", "opencode.jsonc", "tools/work/role_gate.py", "tools/work/gate_coord.py",
+                     "tools/work/coord_denies.py", "tools/work/git_argv.mjs"):
+            for cmd in (f"echo '{{}}' > {path}", f"echo x >> {path}", f"sed -i 's/a/b/' {path}", f"sed -i.bak s/a/b/ {path}",
+                        f"echo x | tee {path}", f"tee -a {path} < .work/x", f"cp .work/r.json {path}",
+                        f"mv .work/r.json {path}", f"python3 -c \"open('{path}', 'w').write('{{}}')\"",
+                        f"python3 tools/x.py > {path}", f"glab mr comment 12 > {path}",
+                        f"cat > .work/w.py <<'EOF'\nopen('{path}', 'w')\nEOF"):
+                with self.subTest(cmd=cmd):
+                    self.assertEqual(shell("coordinator", cmd, RUNS, self.tree), {"deny"}, cmd)
+        entry = "tools/work/roles.py"  # r4 #2: the spawn gate's entry point: no write to it, its calls still run
+        for cmd in (f"echo x > {entry}", f"echo x >> {entry}", f"sed -i 's/a/b/' {entry}", f"sed -i.bak s/a/b/ {entry}",
+                    f"echo x | tee {entry}", f"cp .work/r.py {entry}", f"mv .work/r.py {entry}",
+                    f"python3 -c \"open('{entry}', 'w')\"", f"cat > .work/w.py <<'EOF'\nopen('{entry}', 'w')\nEOF"):
+            self.assertEqual(shell("coordinator", cmd, RUNS, self.tree), {"deny"}, cmd)
+        for path in (entry, "tools/work/gate_coord.py", "tools/work/roles.json"):  # r5: any sed or perl, any flags
+            for cmd in (f"sed -E -i '' s/a/b/ {path}", f"sed -Ei s/a/b/ {path}", f"sed -i '' s/a/b/ {path}",
+                        f"sed -i.bak s/a/b/ {path}", f"perl -pi -e s/a/b/ {path}", f"sed\t-i s/a/b/ {path}",
+                        f"sed \\\n-i s/a/b/ {path}", f"sed\\\n-i s/a/b/ {path}", f"sed  -i s/a/b/ {path}"):
+                self.assertEqual(shell("coordinator", cmd, RUNS, self.tree), {"deny"}, cmd)
+        for path in (entry, "tools/work/gate_coord.py", ".opencode/plugins/spawn-gate.js"):
+            self.assertEqual(decide("coordinator", "edit", path, self.tree), "deny", path)
+        for cmd in ("python3 tools/x.py", "python3 -I -X utf8 tools/work/roles.py check", "git log -3",
+                    "python3 tools/work/flow.py sessions", "python3 -I -X utf8 tools/work/roles.py may builder",
+                    "python3 -I -X utf8 tools/work/roles.py show", "python3 tools/work/roles.py show > .work/roles.txt",
+                    "sed\t-n 1p docs/x.md"):
+            self.assertEqual(shell("coordinator", cmd, RUNS, self.tree), {"allow"}, cmd)
 
     def test_check_finds_a_hand_edit(self):
         f = self.tree / ".opencode" / "agents" / "architect.md"

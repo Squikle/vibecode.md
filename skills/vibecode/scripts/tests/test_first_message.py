@@ -62,15 +62,19 @@ class FirstMessage(unittest.TestCase):
                 head, text = body(part / ".opencode/agents/coordinator.md")
                 self.assertIn("\nmode: primary\n", head)  # still in the Tab list after setup
                 self.assertIn("**The first message, whatever it says**", text)
-                self.assertIn("then act on that message's ask in the same turn", text)
+                # its meaning, not one wording (3b221b6 reworded team's to "then do its ask that turn"): the start
+                # reads unasked, then that message's ask in the same turn
+                rule = text.split("**The first message, whatever it says**", 1)[1].split("\n- **", 1)[0]
+                self.assertRegex(" ".join(rule.split()), r"\bunasked\b.*\bthen (?:act on|do)\b[^.]*\bask\b[^.]*"
+                                                         r"\b(?:same|that) turn\b")
                 self.assertIn('Never reply "ready" or "what next?"', text)
                 self.assertEqual("**A compaction keeps this core and the checkpoint.**" in text, team)
                 # a live run (2026-12-10) on a project deployed before its first ask: the coordinator skipped its
                 # start reads, wrote the feature's tests itself, was refused 15 times and asked the owner for leave;
                 # the route and the meaning of a refused edit live in the core, which every turn holds
                 flat = " ".join(text.split())  # a rule wrapped over lines reads as one
-                self.assertIn("**A refused edit**", flat)
-                self.assertIn("never retry it and never ask the owner for leave", flat)
+                self.assertRegex(flat, r"\*\*A refused edit\*\*[^.]*\bnever retry it,? (?:and never|or) ask the owner "
+                                       r"for leave\b")  # team's since 3b221b6: "never retry it or ask .."
                 self.assertIn("any code change is a lane" if team else "type `/product <their words>`", flat)
                 cmd = (part / ".opencode/commands/coordinator.md").read_text(encoding="utf-8")
                 prompt = cmd.split("\n---\n", 1)[1].replace("$ARGUMENTS", FIRST)  # what opencode sends

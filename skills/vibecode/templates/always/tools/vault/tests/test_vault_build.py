@@ -34,7 +34,7 @@ FILES = {
         "# Decisions\n\n| # | Decision | Why | Where |\n|---|---|---|---|\n"
         "| 1 | Everything runs here (reading). | no cost | `src/` |\n"
         "| 2 | **The bold lead is short.** Then the long rest of it. | - | - |\n"
-        "| DNEW-alpha | A lane's own | later | - |\n"),
+        "| " + "DNEW" + "-alpha | A lane's own | later | - |\n"),
     "docs/QUESTIONS.md": (
         "# Questions\n\n## Open questions (the choice taken until they answer)\n\n"
         "| Question | Choice taken | Where to change it | Asked by |\n|---|---|---|---|\n"
