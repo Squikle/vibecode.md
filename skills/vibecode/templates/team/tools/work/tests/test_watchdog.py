@@ -62,6 +62,21 @@ class Watchdog(unittest.TestCase):
                     self.assertEqual([l for l in text.splitlines() if l.startswith("WATCH[")],
                                      ["WATCH[a]: lane a idle 40 min", "WATCH[b]: gate held"])
 
+    def test_a_live_pi_seat_gets_the_message_as_an_inbox_file_and_a_stale_one_does_not(self):
+        import os
+        for age, to_inbox in ((10, True), (1000, False)):
+            with self.subTest(age=age):
+                inbox = self.tmp / "pi-inbox"
+                shutil.rmtree(inbox, True)
+                inbox.mkdir()
+                (inbox / ".seat").write_text("ses", encoding="utf-8")
+                os.utime(inbox / ".seat", (NOW - age, NOW - age))
+                code, sent, _, _ = self.run_it(None)
+                dropped = [p for p in inbox.iterdir() if p.suffix == ".md"]
+                self.assertEqual((code, bool(sent), len(dropped)), (0, not to_inbox, int(to_inbox)))
+                if to_inbox:
+                    self.assertIn("WATCH[b]: gate held", dropped[0].read_text(encoding="utf-8"))
+
     def test_a_failed_send_exits_2_and_keeps_the_old_state(self):
         old = {"keys": ["a"], "last": NOW - 60}
         code, sent, after, _ = self.run_it(old, ok=False)

@@ -1,0 +1,146 @@
+"""The owner's words that have a machine home: a model for a role, or for one kind of a role's work ("visuals on the mid
+model"). Held only in prose, such a word was ignored the same day; held here, the spawn gate's `owner-word` rule
+refuses a spawn off it, and the registry line that makes it the agent's own is printed for the owner (the coordinator
+may not run `roles.py set`: `roles.json` `protect`).
+
+python3 -I -X utf8 tools/work/roles.py word                     the words held, numbered
+python3 -I -X utf8 tools/work/roles.py word <role> model=<provider/id> [kind=<word>] "<their words, verbatim>"
+python3 -I -X utf8 tools/work/roles.py word drop <n> "<their words that take it back>"
+
+Held in the main tree's `.work/owner-words.json`, written only by this tool. A word for a role and kind the owner
+already gave replaces it (their latest word wins). A word with a kind splits the role: each fresh spawn of it names
+its kind on a line `Kind: <word>` and runs on that kind's model (a kind no word names, such as `Kind: other`: the
+registry's model). A word with no kind holds each fresh spawn of the role to its model (passed as `model`, or the
+registry's once the owner ran the printed `roles.py set` line). A resume is judged only when it passes a `model`.
+"""
+import json
+import pathlib
+import re
+import time
+
+FILE = "owner-words.json"
+KIND = re.compile(r"(?m)^[ \t]*Kind:[ \t]*([a-z][a-z-]*)[ \t]*\r?$")
+WORD = re.compile(r"[a-z][a-z-]*")
+USAGE = ('roles: word [<role> model=<provider/id> [kind=<word>] "<their words>" | drop <n> "<their words>"]')
+
+
+def base_model(m):
+    return (m or "").split("#")[0].strip().lower()
+
+
+def load(work):
+    try:
+        got = json.loads((pathlib.Path(work) / FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    return [w for w in got if isinstance(w, dict) and w.get("role") and w.get("model")] if isinstance(got, list) else []
+
+
+def save(work, words):
+    p = pathlib.Path(work) / FILE
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(words, ensure_ascii=False, indent=1) + "\n", encoding="utf-8", newline="\n")
+
+
+def of_role(work, role):
+    return [w for w in load(work) if w["role"] == role]
+
+
+def kind_of(prompt):
+    m = KIND.search(prompt or "")
+    return m[1] if m else None
+
+
+def text(w):
+    return f"#{w['n']} {w['role']}{' kind ' + w['kind'] if w.get('kind') else ''}: {w['model']} \"{w['words']}\""
+
+
+def owner_line(w):
+    key = f"alt.{w['kind']}" if w.get("kind") else "model"
+    return f"python3 -I -X utf8 tools/work/roles.py set {w['role']} {key}={w['model']}"
+
+
+def notes(work, role):
+    """What `roles.py may <role>` adds: each word that holds this role's spawns."""
+    return [f"owner word {text(w)}: pass `model={w['model']}`" + (f" and a line `Kind: {w['kind']}`" if w.get("kind")
+            else "") for w in of_role(work, role)]
+
+
+def put(reg, work, rest, now=None):
+    """`word <role> model=<id> [kind=<k>] "<words>"`: holds it; returns the lines to print. ValueError on a bad one."""
+    role, pairs, said = rest[0], dict(p.partition("=")[::2] for p in rest[1:-1]), rest[-1].strip()
+    if role not in reg["roles"]:
+        raise ValueError(f"no role {role!r} (roles.py show)")
+    if set(pairs) - {"model", "kind"} or "/" not in pairs.get("model", ""):
+        raise ValueError(USAGE)
+    if pairs.get("kind") and not WORD.fullmatch(pairs["kind"]):
+        raise ValueError("a kind is one lowercase word, e.g. kind=visual")
+    if not said or said.startswith("<") or "=" in said.split()[0]:
+        raise ValueError("the last argument is the owner's words, verbatim")
+    words, kind = load(work), pairs.get("kind") or None
+    old = [w for w in words if w["role"] == role and (w.get("kind") or None) == kind]
+    w = {"n": 1 + max((x["n"] for x in words), default=0), "role": role, "model": pairs["model"], "kind": kind,
+         "words": said, "at": time.strftime("%Y-%m-%d %H:%M", time.localtime(now))}
+    save(work, [x for x in words if x not in old] + [w])
+    gate = (f"each fresh {role} spawn with a line `Kind: {kind}` runs on {w['model']}" if kind
+            else f"each fresh {role} spawn runs on {w['model']}")
+    return [f"word {text(w)}" + (f" (replaces #{old[0]['n']})" if old else ""),
+            f"the spawn gate holds it ({gate}); the owner makes it the registry's own with:", f"  {owner_line(w)}"]
+
+
+def drop(work, n, said):
+    words = load(work)
+    if not said.strip() or said.strip().startswith("<"):
+        raise ValueError("drop needs the owner's words that take it back")
+    keep = [w for w in words if str(w["n"]) != str(n)]
+    if len(keep) == len(words):
+        raise ValueError(f"no word #{n} (roles.py word)")
+    save(work, keep)
+    return [f"word #{n} dropped on the owner's words \"{said.strip()}\""]
+
+
+def cli(reg, rest, work, now=None):
+    """`roles.py word ...`: (exit code, lines)."""
+    try:
+        if not rest:
+            return 0, [text(w) for w in load(work)] or ["no owner words held"]
+        if rest[0] == "drop" and len(rest) == 3:
+            return 0, drop(work, rest[1], rest[2])
+        if len(rest) >= 3 and rest[0] != "drop":
+            return 0, put(reg, work, rest, now)
+        raise ValueError(USAGE)
+    except ValueError as e:
+        return 2, [f"roles: {e}"]
+
+
+def r_owner_word(reg, c, facts, seen):
+    """A spawn of a role the owner gave a model runs on it: a fresh spawn on the call's `model` or the registry's; a
+    resume only when it passes one. A role split by kind needs the prompt's `Kind:` line first."""
+    role = (facts.role(c["session"]) if c["session"] else None) or c["agent"]
+    words = facts.words(role) if not c["session"] or c.get("model") else []
+    if not words:
+        return None
+    kinds = {w["kind"]: w for w in words if w.get("kind")}
+    kind = kind_of(c["prompt"])
+    if kinds and not kind:
+        seen.update(kinds=sorted(kinds), kind=None)
+        return (f"the owner split {role} by kind of work ("
+                + "; ".join(f"{k}: {w['model']}" for k, w in sorted(kinds.items())) + ") and the prompt names no kind",
+                f"a line `Kind: <{'|'.join(sorted(kinds))}|other>` and that kind's model (`model=<id>`); "
+                "`roles.py word` quotes the owner")
+    w = kinds.get(kind) or next((x for x in words if not x.get("kind")), None)
+    if not w:
+        return None
+    got = base_model(c.get("model") or reg["roles"].get(role, {}).get("model"))
+    seen["word"] = {"n": w["n"], "want": base_model(w["model"]), "got": got, "kind": kind}
+    if got == base_model(w["model"]):
+        return None
+    return (f"{role} on {got or 'no model'}, but the owner said {w['model']}{' for ' + kind if kind else ''}: "
+            f"\"{w['words']}\"", f"pass `model={w['model']}`" + ("" if kind else
+                                                                  f"; the owner makes it the agent's own: `{owner_line(w)}`"))
+
+
+def j_word(agent, kind, f):
+    if "kinds" in f:
+        return f.get("kind") is None
+    return f["word"]["want"] != f["word"]["got"] if "word" in f else None

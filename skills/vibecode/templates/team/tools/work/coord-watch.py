@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """The coordinator's watchdog: zero LLM, prints `OK hh:mm` or one `WATCH[key]: ...` line per problem. Exit 0 (2 on a
-usage error). Run it beside each beat, or from any scheduler every 5 min; it reads `.work` and the opencode database
+usage error). Run it beside each beat, or from any scheduler every 5 min; it reads `.work` (a pi seat's children:
+`.work/pi-children`, `pi_sessions.py`) and the opencode database
 and writes only `.work/watch/ack.json` (`ack`), `watch/ready-quiet.json` (`ready.py`), `watch/idle-merged.json`
 (`idle_watch.py`) and its own beat.
 
@@ -189,10 +190,15 @@ def ahead(repo: Path):
         return None
 
 
-def kids(parent: str):
+def kids(parent: str, work: Path):
+    """`parent`'s children: OpenCode's from its database, pi's from `.work/pi-children` (`pi_sessions`); a pi seat's
+    from `.work` only."""
     try:
+        own = tool("pi_sessions").children(work, parent)
+        if parent == tool("pi_sessions").seat(work):
+            return own
         b = beat()
-        return b.children(b.opencode_db(), parent) or []
+        return (b.children(b.opencode_db(), parent) or []) + own
     except Exception:  # the watchdog never crashes
         return None
 
@@ -327,10 +333,10 @@ def main(argv: list[str]) -> int:
             print(f"unknown argument: {a}\n{USAGE}", file=sys.stderr)
             return 2
     work = Path(opts["--work"]) if "--work" in opts else beat().main_work()
-    parent = opts.get("--parent") or beat().coordinator_id(work)
+    parent = opts.get("--parent") or tool("pi_sessions").seat(work, now) or beat().coordinator_id(work)
     ready, db = tool("ready"), beat().opencode_db()
     merged = lambda rev: ready.in_main(work.parent, rev)  # noqa: E731
-    rows = kids(parent) if parent else []
+    rows = kids(parent, work) if parent else []
     ids = watched(parent, rows, now)
     ctxs = beat().role_ctx.contexts(db, ids, HERE / "roles.json") if ids else {}
     probs = problems(work, parent, now, kids=rows, ahead=ahead(work.parent), merged=merged,

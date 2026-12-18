@@ -1,17 +1,15 @@
 #!/usr/bin/env python3
 """Claude Code's hooks for this kit (`.claude/settings.json`, written by `deploy.py --env claude`): the twins of the
-OpenCode plugins `core-keep.js` and `spawn-gate.js`. Claude Code passes the event as JSON on stdin. Each hook command
-picks the python as spawn-gate.js does, at run time: `SPAWN_GATE_PYTHON`, else `python` where `$OS` is `Windows_NT` (a
-python.org install has no `python3`), else `python3`; with none it logs `skip (no python: <name>)` to the main tree's
-`.work/telemetry/spawn-gate.log` and exits 0. Inline, since the kit tracks no shell script (tests/test_portable.py).
+OpenCode plugins `core-keep.js` and `spawn-gate.js`, each a shim over the same core. Claude Code passes the event as
+JSON on stdin. Each hook command picks the python as spawn-gate.js does, at run time: `SPAWN_GATE_PYTHON`, else
+`python` where `$OS` is `Windows_NT` (a python.org install has no `python3`), else `python3`; with none it logs
+`skip (no python: <name>)` to the main tree's `.work/telemetry/spawn-gate.log` and exits 0. Inline, since the kit
+tracks no shell script (tests/test_portable.py).
 
 python3 -I -X utf8 tools/work/claude_hook.py session-start
-    SessionStart, matcher `compact|resume`: in the coordinator's session (agent `coordinator` in the event, or the
-    session id in `<main tree>/.work/seat.json` `session` or `.work/watch/coordinator-id`) it prints the core
-    (`docs/workflow/coordinator-core.md`), the checkpoint (`.work/coordinator-now.md`) whole, the live state
-    (`tools/work/core_state.py`, where the scale ships it) and the files to read again; Claude Code adds what it prints
-    to the session's context. Within `CAP` characters: the state goes first, then the checkpoint, each to a one-line
-    pointer. Any other session: nothing. Always exit 0.
+    SessionStart, matcher `compact|resume`: prints `core_keep.py push --env claude`'s text (the coordinator's core,
+    checkpoint, live state and files to read again; nothing for any other session); Claude Code adds it to the
+    session's context. Always exit 0.
 python3 -I -X utf8 tools/work/claude_hook.py pre-tool
     PreToolUse on the subagent tool (`Task`, `Agent`): `roles.py gate`, as spawn-gate.js runs it. A refusal (exit 1 with
     a `gate: ` line) exits 2 with that line on stderr, which Claude Code shows the model and blocks the call; anything
@@ -32,69 +30,18 @@ import time
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))  # `python3 -I` leaves it off
+import core_keep  # noqa: E402
 from role_data import main_work  # noqa: E402
 
-CAP = 10000  # characters; Claude Code cuts a hook's added context near 10,000 (UNVERIFIED: its hooks docs, 2.1)
 SUBAGENT_TOOLS = ("Task", "Agent")  # Claude Code's subagent tool, under its older and newer name
 BUILT_IN = {"general-purpose": "general"}  # as the gate knows it: a fresh `general` spawn is no role (role_gate)
-STATE_S = 12  # core-keep.js waits as long
 GATE_S = 3
-AGAIN = ("docs/workflow/coordinator.md", "docs/workflow/coordinator-mistakes.md")
-
-
-def read_or(path, what):
-    try:
-        return pathlib.Path(path).read_text(encoding="utf-8").replace("\r\n", "\n").strip()
-    except OSError as e:
-        return None if what is None else f"{what} not read: {path}: {e.strerror or e}"
-
-
-def is_coordinator(event, work):
-    if (event.get("agent_type") or event.get("agent") or "") == "coordinator":
-        return True
-    sid = str(event.get("session_id") or "")
-    try:
-        seat = json.loads(read_or(work / "seat.json", None) or "{}").get("session", "")
-    except ValueError:
-        seat = ""
-    return bool(sid) and sid in (seat, read_or(work / "watch" / "coordinator-id", None))
-
-
-def state(sid, work, root):
-    script = root / "tools" / "work" / "core_state.py"
-    if not script.is_file():
-        return ""
-    try:
-        done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(script), "--session", sid, "--work", str(work)],
-                              capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=STATE_S)
-        return done.stdout.strip() or f"state not read: exit {done.returncode}"
-    except (OSError, subprocess.SubprocessError) as e:
-        return f"state not read: {e}"
 
 
 def session_start(event, root=ROOT, work=None):
     """The text to add to the coordinator's context; '' for any other session."""
-    work = pathlib.Path(work or main_work(root))
-    if not is_coordinator(event, work):
-        return ""
-    sid, now = str(event.get("session_id") or ""), work / "coordinator-now.md"
-    head = [f"claude_hook: this is the coordinator's session after a {event.get('source') or 'restart'}: the blocks"
-            " below are its standing rules, its checkpoint and where it stands; they hold over the summary above.",
-            "## Coordinator core", read_or(root / "docs/workflow/coordinator-core.md", "core")]
-    cp = read_or(now, "checkpoint")
-    cp = f"## Checkpoint (`{now}`)\n{cp}" if not cp.startswith("checkpoint not read") else cp
-    st = state(sid, work, root)
-    again = [str(root / p) for p in AGAIN]
-    tail = lambda extra: ("## First after this\n\nBefore any other step, read these again (the last one when it"
-                          " exists): " + ", ".join(f"`{p}`" for p in extra + again) + ".")
-    size = lambda parts: sum(len(p) + 2 for p in parts if p)
-    if size([*head, cp, st, tail([])]) > CAP and st:
-        st = f"state not pushed: over {CAP} characters; run `python3 -I -X utf8 tools/work/core_state.py --session {sid}`"
-    if size([*head, cp, st, tail([])]) > CAP:
-        cp, again_cp = f"checkpoint not pushed: over {CAP} characters", [str(now)]
-    else:
-        again_cp = []
-    return "\n\n".join(p for p in [*head, cp, st, tail(again_cp)] if p)
+    return core_keep.push("claude", str(event.get("agent_type") or event.get("agent") or ""),
+                          str(event.get("session_id") or ""), root, work, str(event.get("source") or ""))
 
 
 def gate_call(args, root=ROOT):
@@ -168,7 +115,7 @@ def main(argv):
         event = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace") or "{}")
     except ValueError:
         event = {}
-    work = main_work(ROOT)
+    work = main_work(ROOT, core_keep.GIT_S)  # a hung git: this checkout's `.work`, the hook in time
     log_event(work, argv[0], event)
     if argv[0] == "session-start":
         text = session_start(event, ROOT, work)

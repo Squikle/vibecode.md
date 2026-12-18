@@ -1,2 +1,10 @@
 __pycache__/
 *.pyc
+.work/
+.serena/
+.bt/
+.opencode/owner-profile.md
+.playwright-mcp/
+node_modules/
+test-results/
+.pi/APPEND_SYSTEM.md

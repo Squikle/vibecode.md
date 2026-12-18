@@ -1,2 +1,10 @@
 * text=auto eol=lf
 CHANGELOG.md merge=union
+*.cmd text eol=crlf
+*.bat text eol=crlf
+*.png binary
+*.jpg binary
+*.gif binary
+*.ico binary
+*.woff2 binary
+*.pdf binary

@@ -27,6 +27,7 @@ import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # `python3 -I` leaves it off
 import oc_cli  # noqa: E402
+import pi_sessions  # noqa: E402
 
 HERE = pathlib.Path(__file__).resolve().parent
 PRICES = HERE / "model-prices.json"
@@ -78,12 +79,12 @@ def default_db():
     return (base if base.root else pathlib.Path.home() / ".local" / "share") / "opencode" / "opencode.db"
 
 
-def main_work(root):
+def main_work(root, timeout=30):
     """The main tree's `.work` for a checkout (a worktree's git common dir is the main tree's `.git`)."""
     root = pathlib.Path(root)
     try:
         out = subprocess.run(["git", "-C", str(root), "rev-parse", "--show-toplevel", "--git-common-dir"],
-                             capture_output=True, text=True, timeout=30,  # a watchdog calls it: a hung git must not hang it
+                             capture_output=True, text=True, timeout=timeout,  # a watchdog calls it: a hung git must not hang it
                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))  # every 5 min: no window
         lines = out.stdout.split("\n") if out.returncode == 0 else []
         top_ok = len(lines) > 1 and pathlib.Path(lines[0]).resolve() == root.resolve()  # not a folder inside a checkout
@@ -347,13 +348,21 @@ def project_spend(db, since=None, prices=None):
     return out
 
 
-def week_spend(db, since=None, prices=None):
+def week_spend(db, since=None, prices=None, work=None):
     """{role: {"runs", "api", "list"}}: this project's sessions active since `since` (default: this week), their $ from
-    the requests made since then. The one reader `roles.py show`/`may` and the rating share."""
+    the requests made since then: OpenCode's from `db` (None: none) and pi's (`pi_sessions.spend` of `work`, default
+    the main tree's `.work`). The one reader `roles.py show`/`may` and the rating share."""
     since = since or week_start()
-    ss = sessions(db, since, prices=prices)
-    spent = message_spend(db, since, set(ss), prices)
+    prices = prices or load_prices()
+    ss = sessions(db, since, prices=prices) if db else {}
+    spent = message_spend(db, since, set(ss), prices) if db else {}
     out = {}
+    for s in pi_sessions.spend(work or main_work(HERE.parent.parent), since).values():
+        o = out.setdefault(s["role"], {"runs": 0, "api": 0.0, "list": 0.0})
+        o["runs"] += 1
+        for (prov, mid), (cost, *tok) in s["usage"].items():
+            usd, kind = price_session(prices, prov, mid, cost, tuple(tok))
+            o["api" if kind == "db" else "list"] += usd if kind in ("db", "list") else 0.0
     for sid, s in ss.items():
         o = out.setdefault(s["role"], {"runs": 0, "api": 0.0, "list": 0.0})
         o["runs"] += 1

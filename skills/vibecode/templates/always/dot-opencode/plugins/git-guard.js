@@ -3,8 +3,8 @@
 // call read by `tools/work/git_argv.mjs` before it runs. The glob denies in its agent file stay the first line; this
 // reads git's own words, which a glob cannot (`git.exe`, `git -c k=v`, `-nm`, `--no-verif`, `checkout <path>`). A
 // session whose id is in `<main tree>/.work/watch/coordinator-id` is the coordinator whatever agent it runs as (as
-// `core-keep.js` reads it). In process, no file read unless a call names git. A crash while reading a call that
-// names git refuses it with the error: the check fails closed.
+// `tools/work/core_keep.py` reads it). In process, no file read unless a call names git. A crash while reading a call
+// that names git refuses it with the error: the check fails closed.
 // A role with `agent.delete_guard` (the builders; product, architect, plan-review) also has each delete read: only
 // paths under `.work/` or the temp folder (`deleteRefusal`; kit-trial-final split-2-b, existing-1-c).
 // A role with `agent.main_commit` (paths; `x/` is a folder) has each `git commit` it types on `main` read: only those

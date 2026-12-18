@@ -8,10 +8,13 @@ claude (Claude Code): on when `.claude/settings.json` names `tools/work/claude_h
     subagent role's command hands its text to that subagent, a primary role's names its agent file. OpenCode's
     `permissions:` have no twin here: the spawn gate and the coordinator's state after a compaction are the hooks in
     `.claude/settings.json` (tools/work/claude_hook.py).
-pi: `pi_files`, the seam its writer fills; off until then.
+pi: on where `.pi/extensions/nested-rules.ts` is (`deploy.py --env pi` writes it); `.pi/prompts/<name>.md` and
+    `.pi/settings.json`'s model (tools/work/roles_pi.py).
 """
 import json
 import pathlib
+
+import roles_pi
 
 CLAUDE_MARK = pathlib.Path(".claude", "settings.json")
 CLAUDE_HOOK = "tools/work/claude_hook"
@@ -81,13 +84,8 @@ def claude_files(reg, root, here, want, opencode_dir, header):
     return out
 
 
-def pi_files(reg, root, here, want, opencode_dir, header):
-    """The pi writer's seam: {path: text} of pi's files; none until it lands (its marker in `ENVS` is off)."""
-    return {}
-
-
 # (env, on(root), writer): roles.expected adds each env's files where its marker is in the tree.
-ENVS = (("claude", claude_on, claude_files), ("pi", lambda root: False, pi_files))
+ENVS = (("claude", claude_on, claude_files), ("pi", roles_pi.on, roles_pi.files))
 
 
 def extra(reg, root, here, want, opencode_dir, header):
