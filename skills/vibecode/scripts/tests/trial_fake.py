@@ -4,7 +4,7 @@ writes (`session_v2`, `session_message`, `session_part`: only the columns the tr
 The script: {"turns": [turn, ...], "judge": "<the judge's reply>"}. A turn: "text" (the reply), "cost" ($ of this
 turn), "minutes" (the fake clock moves on, default 1), "agent" (default: the one asked; none leaves it empty, as OpenCode does for its default agent), "tools":
 [{"name", "status", "input", "error"}], "deploy" (answers: `deploy.py <project> <answers>` runs), "files"
-({path: text} written), "delete" ([path]), "git" ([[args]] run in the project), "error" (an OpenCode error, no reply),
+({path: text} written), "delete" ([path]), "git" ([[args]] run in the project), "error" (an OpenCode error after the turn's "tools", no reply),
 "model" (the session's `provider/id`, default `fake/fake-1`). After the last turn every run returns the error "dry
 script ended". The judge "RAISE" makes the judge step fail. "precheck": {model: error or how} (`Fake.precheck`).
 """
@@ -74,14 +74,15 @@ class Fake:
         t, self.i = self.s["turns"][self.i], self.i + 1
         self.clock += 60 * t.get("minutes", 1)
         sid = session or f"ses_fake{self.i:03d}"
-        if t.get("error"):
-            self.record(sid, t.get("agent") or agent, message, dict(t, text=""))  # OpenCode keeps the session
-            return json.dumps({"type": "error", "sessionID": sid, "error": {"message": t["error"]}}) + "\n", ""
-        self.effects(t)
-        self.record(sid, t.get("agent") or agent, message, t)
         lines = [{"type": "tool_use", "sessionID": sid, "part": {"tool": x["name"], "state": {
             "status": x.get("status", "completed"), "input": x.get("input", {}), "error": x.get("error")}}}
             for x in t.get("tools", [])]
+        if t.get("error"):
+            self.record(sid, t.get("agent") or agent, message, dict(t, text=""))  # OpenCode keeps the session
+            lines.append({"type": "error", "sessionID": sid, "error": {"message": t["error"]}})
+            return "".join(json.dumps(x) + "\n" for x in lines), ""
+        self.effects(t)
+        self.record(sid, t.get("agent") or agent, message, t)
         lines += [{"type": "text", "sessionID": sid, "part": {"text": t.get("text", "")}},
                   {"type": "step_finish", "sessionID": sid, "part": {"cost": t.get("cost", 0), "tokens": {}}}]
         return "".join(json.dumps(x) + "\n" for x in lines), poll()

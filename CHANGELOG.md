@@ -47,7 +47,8 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 - **`trial.py`'s precheck and score tell the truth when a call fails:** a precheck call with no answer stops with
   stderr's last line, and one past 600 s with `precheck: <model>: timeout after 600 s` (both were `no answer` or a
   traceback); its $ is on the `cost:` line (`+ precheck $X`); a first turn cut by `--cap` or `--hours` after tool
-  calls and before any text is judged (was `no score: no answered turn`). A test proves the precheck stops an
+  calls and before any text is judged (was `no score: no answered turn`); tool calls OpenCode's error ended still
+  are not. A test proves the precheck stops an
   `--project existing` trial before its seed.
 - **No gate test reaches another machine** (`tools/ci/tests/no_ssh.py`): an audit hook refuses a process that runs
   ssh, scp, sftp or rsync (as is, or inside `sh -c`, `cmd /c`, `pwsh -c`), a program under the temp folder excepted,

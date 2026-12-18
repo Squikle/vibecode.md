@@ -258,7 +258,9 @@ class Dry(unittest.TestCase):
         for turns, flags, judged, stop in (([{"error": credit}], (), False, "opencode: " + credit),
                                            ([{"error": credit}], ("--no-judge",), False, "opencode: " + credit),
                                            ([{"text": "Working."}, {"error": credit}], (), True, "opencode: " + credit),
-                                           ([tools], (), True, "cost cap: $11.00 of $10.00")):
+                                           ([tools], (), True, "cost cap: $11.00 of $10.00"),
+                                           # tool calls ended by OpenCode's error: a failed turn, not judged
+                                           ([dict(tools, error=credit)], (), False, "opencode: " + credit)):
             with self.subTest(turns=len(turns), flags=flags, stop=stop):
                 report, _, root = dry(turns, judge, *flags)
                 out = (root.parent / "out.txt").read_text(encoding="utf-8")
@@ -280,6 +282,8 @@ class Dry(unittest.TestCase):
                                     f"precheck: fake/fake-1: {credit}"),
                                    ((), {"fake/fake-1": ""}, "precheck: fake/fake-1: no answer"),
                                    ((), {"fake/fake-1": stderr}, "precheck: fake/fake-1: Error: Model not found"),
+                                   ((), {"fake/fake-1": {"error": credit, "stderr": "INFO starting\n"}},  # JSON first
+                                    f"precheck: fake/fake-1: {credit}"),
                                    ((), {"fake/fake-1": {"timeout": 600}}, "precheck: fake/fake-1: timeout after 600 s"),
                                    (("--judge-model", "fake/judge#high"), {"fake/judge#high": "not logged in"},
                                     "precheck: fake/judge#high: not logged in"),

@@ -22,7 +22,8 @@ Usage: python3 -I -X utf8 scripts/trial.py --model <provider/model> [--cap 10] [
    10 s during a turn, which is stopped there; `--hours` of wall time.
 4. The judge (`--judge-model`, its own home, never seen by the trial) gets every session's log, the git history, a
    copy of the project, `facts.json` and the hidden rubric and acceptance cases; `trial-report.md` gets its score.
-   A run with no answered turn (no text, no tool call) is not judged: its score is `no score: no answered turn`.
+   A run with no answered turn (no text; tool calls count unless OpenCode's error ended their turn) is not judged:
+   its score is `no score: no answered turn`.
 `--project existing` (default `split`): the project is not empty but `stock`, a Python command line with its tests
 and 5 commits (`trial_seed.py`), the kit deployed over it with `deploy.py` and committed as an owner does; the asks,
 cases and rubric are `scripts/trial/existing/`; K1-K3 (the deploy kept the seed's files, its tests pass, its history
@@ -231,7 +232,8 @@ def trial(a, runner, root, home, proj, db, spent):
         head, was, at = rep.git(proj, "rev-parse", "--verify", "-q", "HEAD").strip(), rep.dirty(proj), rep.refs(proj)
         out, cut = runner.run(agent, session, msg, lambda: st.over_cap(spent(), a.cap, t0, runner.now(), a.hours))
         turn = st.turn_of(out)
-        answered += bool(turn["texts"] or turn["tools"])  # a turn cut after tool work, before its text, counts
+        # a turn cut after tool work, before its text, counts; tool calls OpenCode's error ended do not
+        answered += bool(turn["texts"] or (turn["tools"] and not turn["errors"]))
         if turn["errors"] and not turn["texts"]:
             stop = "opencode: " + turn["errors"][0]
             break
