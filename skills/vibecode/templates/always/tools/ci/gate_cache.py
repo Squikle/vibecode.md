@@ -222,7 +222,7 @@ def sources(results: list[dict], name: str, key: str, sha: str, cwd, now: float)
         p = next((x for x in r.get("parts", []) if isinstance(x, dict) and x.get("name") == name), None)
         if (p is None or r["sha"] == sha or r.get("mode") == "only" or r.get("verdict") == "STOPPED"
                 or p.get("carry") != key or "passed" not in p or any(p.get(k) for k in CARRY_OFF)
-                or not -1 <= now - float(r.get("at") or 0) < MAX_AGE_S):  # `at`: rounded to the second
+                or not -1 <= now - float(r.get("at") or 0) < MAX_AGE_S):  # `at`: to the ms (older results: the second)
             continue
         if core.run(["git", "merge-base", "--is-ancestor", r["sha"], sha], cwd=cwd).returncode == 0:
             out.append((r, p))

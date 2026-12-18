@@ -274,6 +274,7 @@
       ],
       "agent": {
         "file": true,
+        "delete_guard": true,
         "mode": "all",
         "question": true,
         "subagent": [
@@ -335,6 +336,7 @@
       ],
       "agent": {
         "file": true,
+        "delete_guard": true,
         "mode": "all",
         "question": false,
         "subagent": [
@@ -391,6 +393,7 @@
       ],
       "agent": {
         "file": true,
+        "delete_guard": true,
         "mode": "subagent",
         "question": false,
         "subagent": [

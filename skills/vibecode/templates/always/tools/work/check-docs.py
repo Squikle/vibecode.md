@@ -3,7 +3,8 @@
 Each role file names what its session reads at its start, in its first ten lines:
   **Start reads** (at most 60 KB): `AGENTS.md`, `docs/PLANNING.md`, `docs/HANDOVER.md#3`
 `file#3` counts section `## 3.` only. A red is the librarian's job: cut a listed file or drop it from the list.
-A budget is raised only on the owner's word. Also red: "source project" in a brief, an agent file or helper.md.
+A budget is raised only on the owner's word. Also red: "source project" in a brief, an agent file or helper.md; a set-up placeholder (`{{OWNER}}`) left in
+a file the kit deployed (the rules, `docs/*.md`, the briefs, `.opencode/`'s agents and commands).
 """
 import sys
 if sys.version_info < (3, 10):
@@ -100,5 +101,14 @@ for p in sorted(f for f in read if f.is_file()):
     for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
         if STORY.search(line):
             reds.append(f"{p.relative_to(ROOT).as_posix()}:{n}: names the source project: keep the rule, drop the story")
+# A set-up's answer never given stays `{{KEY}}` (deploy.py); in a file the kit deployed it is a hole a session reads.
+HOLE = re.compile(r"\{\{[A-Z][A-Z0-9_]*\}\}")
+deployed = [ROOT / "AGENTS.md", ROOT / "tools/AGENTS.md", ROOT / "tools/work/helper.md",  # not node_modules, specs
+            *(f for d in ("docs", "docs/workflow", ".opencode", ".opencode/agents", ".opencode/commands")
+              for f in (ROOT / d).glob("*.md"))]
+for p in sorted({f for f in deployed if f.is_file()}):
+    for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
+        if m := HOLE.search(line):
+            reds.append(f"{p.relative_to(ROOT).as_posix()}:{n}: placeholder {m.group()} left: write its answer in")
 print("size:", " ".join(sizes) + ("; " + "; ".join(reds) if reds else "; start reads ok"))
 sys.exit(1 if reds else 0)

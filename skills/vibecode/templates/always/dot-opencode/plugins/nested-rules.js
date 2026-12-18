@@ -7,13 +7,24 @@
 // folder. A path below the session's start folder, in no worktree or in another repository is left to OpenCode. A
 // crash adds nothing, an unreadable file is left out; both say so on stderr.
 import { createHash } from "node:crypto"
-import { existsSync, readFileSync, statSync } from "node:fs"
-import { dirname, isAbsolute, join, relative, resolve } from "node:path"
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs"
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path"
 
 export const TOOLS = new Set(["read", "list", "glob"])
 const RULES = "AGENTS.md"
 
-const norm = (p) => (process.platform === "win32" ? resolve(p).toLowerCase() : resolve(p))
+// A path with its nearest existing folder's links resolved: git writes a worktree's real path, a session may name a
+// linked one (macOS's /var is /private/var; a junction).
+const real = (p) => {
+  for (let d = resolve(p), rest = ""; ; rest = join(basename(d), rest), d = dirname(d)) {
+    try {
+      return join(realpathSync.native(d), rest)
+    } catch {
+      if (dirname(d) === d) return resolve(p)
+    }
+  }
+}
+const norm = (p) => (process.platform === "win32" ? real(p).toLowerCase() : real(p))
 const inside = (p, top) => {
   const r = relative(norm(top), norm(p))
   return r === "" || (!!r && !r.startsWith("..") && !isAbsolute(r))
