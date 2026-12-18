@@ -280,7 +280,7 @@ class GitGuard(unittest.TestCase):
             os.symlink(repo / "src" / "b.js", repo / "docs" / "l.md")
             os.symlink(out, repo / "docs" / "out", target_is_directory=True)
             on_main += [(f'git commit -m r -- "{repo}/docs/l.md"', P, R, R), (f'git commit -m r -- "{repo}/docs/out/f.md"', R, R, R)]
-        except OSError:  # Windows without the right to make a link
+        except OSError:  # a user without the right to make a link
             pass
         astray = [  # main's upstream set to the lane by a real `git branch -u lane main`
             ("git merge --ff-only '@{u}'", R, R, P), ("git merge --ff-only", R, R, P), ("git pull --ff-only", R, R, P),

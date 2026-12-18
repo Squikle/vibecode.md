@@ -308,7 +308,7 @@
   "tools/work/tests/test_flow_sessions.py": "89f0652d5e0f0cd7b175a53ede858463194ae9f366e6c777c9a719cab66fc9f7",
   "tools/work/tests/test_friction.py": "4906a1e5756ef2a9faf8172b870483dc7e1c46dca11cd5f1b7a4b31005710f93",
   "tools/work/tests/test_gate_coord.py": "b7e4f27a3662873ab3294cae7d5a5c01afbbebd805ee46323128ac00f93505ba",
-  "tools/work/tests/test_git_argv.py": "3e732748b4325fac5874dee29d00211414749dbb1db892542e4a46d1d2da1b01",
+  "tools/work/tests/test_git_argv.py": "6383c2bc2ed495626404204f32c6abdb24ad8388f7ca7c8ae6a287036fd38715",
   "tools/work/tests/test_guard_debt.py": "dd3bce36ab93d5ceae9465c973a26a57e6e1937a9f5966fc9cc4bac176cc7394",
   "tools/work/tests/test_guard_paths.py": "217e70b282f57c10f3f26ea6b4924c6b3f2656a9ce6150cf5da717c9fe73ba8b",
   "tools/work/tests/test_guards_owed.py": "20f89edab5ce79706bee98079a0eec958e3772efc4e49f1ea3729787da1b11cd",
