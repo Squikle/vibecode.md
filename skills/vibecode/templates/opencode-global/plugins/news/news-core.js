@@ -1,18 +1,26 @@
 // news-panel pure core: no OpenCode imports, no I/O. Shared by index.js (server capture, sole writer of
-// items.json) and tui.js (views; sole writer of checks.json + toasts.json). Everything here is a pure function
-// over plain JSON so it can be tested with node --test.
+// items.json), tui.js (the OpenCode pop-up) and pins.js (the one pin store + CLI every other CLI's view calls).
+// The filter, the order and the colours of the pins live here only (`pinsView`). Everything here is a pure
+// function over plain JSON so it can be tested with node --test.
 //
 // Marker (one line per item, written by the coordinator in its reply text; zero model cost, no tool call):
 //   📌 [<tag>] <kind>: <short text>
-//   kind = "waits on you" (alias "waits") | "bug" | "news"; tag = [a-z0-9][a-z0-9._-]{0,39} (lowercased)
+//   kind = "blocks" | "waits on you" (alias "waits") | "bug" | "news"; tag = [a-z0-9][a-z0-9._-]{0,39} (lowercased)
 // A marker inside a ``` / ~~~ fence or inline code is not an item. Same tag again = update, never a duplicate.
 
 export const HISTORY_MS = 14 * 864e5
-export const TOAST_CAP = 300
 export const TEXT_CAP = 200
-export const KINDS = ["waits on you", "bug", "news"]
+// urgency order = KINDS order: red, orange, yellow, green. `mark` is the colour every CLI shows (an emoji
+// circle: coloured in any terminal, 2 columns wide); `variant` is the OpenCode toast's.
+export const URGENCY = {
+  blocks: { colour: "red", mark: "🔴", variant: "error" },
+  "waits on you": { colour: "orange", mark: "🟠", variant: "warning" },
+  bug: { colour: "yellow", mark: "🟡", variant: "warning" },
+  news: { colour: "green", mark: "🟢", variant: "info" },
+}
+export const KINDS = Object.keys(URGENCY)
 const TAG_RE = /^[a-z0-9][a-z0-9._-]{0,39}$/
-const KIND_ALIAS = { "waits on you": "waits on you", waits: "waits on you", bug: "bug", news: "news" }
+const KIND_ALIAS = { blocks: "blocks", "waits on you": "waits on you", waits: "waits on you", bug: "bug", news: "news" }
 // optional bullets / numbers / quotes, optional bold, then the pin
 const MARKER_RE = /^\s*(?:(?:[-*+]|\d+[.)]|>)\s*)*(?:\*\*|__)?\s*📌\s*\[([^\]]*)\]\s*([^:\]]+?)\s*:\s*(.*)$/u
 const FENCE_RE = /^\s{0,3}(`{3,}|~{3,})(.*)$/
@@ -92,13 +100,13 @@ export const isOpen = (item, check) => !check || check.kind !== item?.kind || ch
 export const checkItem = (checks, item, now, by) => ({ ...(checks ?? {}), [item.tag]: { at: now, kind: item.kind, text: item.text, ...(by ? { by } : {}) } })
 export function uncheckItem(checks, tag) { const c = { ...(checks ?? {}) }; delete c[tag]; return c }
 
-// waits on you -> bugs -> news (anything else last), newest first inside a kind
+// blocks -> waits on you -> bugs -> news (anything else last), newest first inside a kind
 const rank = (i) => { const n = KINDS.indexOf(i.kind); return n < 0 ? KINDS.length : n }
 const valid = (items) => Object.values(isObj(items) ? items : {}).filter((i) => isObj(i) && typeof i.tag === "string")
-// Only "waits on you" needs the user: that is what "open" means (counts, footer, walk). Bugs + news are FYI:
-// shown under the waits until the AI writes `📌 [tag] done` in their session, or the user checks them.
-export const needsYou = (i) => i?.kind === "waits on you"
-// every unchecked item, in pop-up order: waits on you -> bugs -> news, newest first inside a kind
+// Only blocks + "waits on you" need the user: that is what "open" means (counts, footer, walk). Bugs + news are
+// FYI: shown under them until the AI writes `📌 [tag] done` in their session, or the user checks them.
+export const needsYou = (i) => i?.kind === "blocks" || i?.kind === "waits on you"
+// every unchecked item, in pop-up order: red, orange, yellow, green, newest first inside a kind
 export function shownList(items, checks) {
   return valid(items).filter((i) => isOpen(i, checks?.[i.tag]))
     .sort((a, b) => rank(a) - rank(b) || (b.updated ?? 0) - (a.updated ?? 0))
@@ -108,6 +116,26 @@ export const fyiList = (items, checks) => shownList(items, checks).filter((i) =>
 export function historyList(items, checks, now) {
   return valid(items).filter((i) => { const c = checks?.[i.tag]; return c && !isOpen(i, c) && now - (c.at ?? 0) <= HISTORY_MS })
     .sort((a, b) => (checks[b.tag].at ?? 0) - (checks[a.tag].at ?? 0))
+}
+
+// THE pin view, shared by every CLI (OpenCode's /todo, Claude Code's, pi's): pins only, open ones red first then
+// newest first, each with its urgency colour + mark; `archive` = the pins closed in the last 14 days, newest
+// close first, with when (`closed`) and by whom (`by`: "walk", "ai", a CLI name; absent = a press).
+const pinOf = (i) => ({ tag: i.tag, kind: i.kind, text: i.text, sessionID: i.sessionID, directory: i.directory, updated: i.updated, ...(URGENCY[i.kind] ?? { colour: "grey", mark: "⚪", variant: "info" }) })
+export function pinsView(items, checks, now) {
+  return {
+    open: shownList(items, checks).map(pinOf),
+    archive: historyList(items, checks, now).map((i) => ({ ...pinOf(i), closed: checks[i.tag].at, ...(checks[i.tag].by ? { by: checks[i.tag].by } : {}) })),
+  }
+}
+// the same view as plain lines (a CLI with no pop-up prints these): the Archive is one collapsed line unless asked
+export function pinsLines(view, now, { archive = false } = {}) {
+  const line = (p, t) => `${p.mark} [${p.tag}] ${flat(p.text)} · ${relTime(t, now)}`
+  const out = view.open.length ? view.open.map((p) => line(p, p.updated)) : ["no open pins"]
+  if (!view.archive.length) return out
+  out.push(`${archive ? "▾" : "▸"} Archive (${view.archive.length})`)
+  if (archive) for (const p of view.archive) out.push(`  ✓ ${line(p, p.closed)}`)
+  return out
 }
 
 // server, on each write: drop items checked (and unchanged) more than 14 days ago; open items stay
@@ -131,13 +159,6 @@ export function pruneChecks(checks, items, now) {
   return out
 }
 
-// ---------------------------------------------------------------- toast log
-export function pushToast(log, t, now) {
-  if (!t || typeof t.message !== "string" || !t.message.trim()) return log
-  const e = { at: now, title: t.title ? String(t.title) : undefined, message: cap(t.message, 500), variant: t.variant ?? "info", source: t.source ?? "self" }
-  return [e, ...(Array.isArray(log) ? log : [])].filter((x) => now - (x?.at ?? 0) <= HISTORY_MS).slice(0, TOAST_CAP)
-}
-
 // new / changed open items since the last snapshot (first call = silent baseline)
 const sig = (i) => `${i.kind}\u0000${i.text}`
 export function freshItems(snap, items, checks) {
@@ -149,7 +170,7 @@ export function freshItems(snap, items, checks) {
 }
 
 // ---------------------------------------------------------------- storage (fail-open)
-const LISTS = new Set(["toasts", "dones", "seen"])
+const LISTS = new Set(["dones", "seen"])
 export function parseStore(raw, key) {
   const def = LISTS.has(key) ? [] : {}
   if (typeof raw !== "string") return { ok: false, value: def }
@@ -187,9 +208,9 @@ function fyiLine(items, checks) {
 export const SLASH = "todo"
 
 // ---------------------------------------------------------------- display width
-// Kind marks. All three are Emoji_Presentation + East Asian Wide: 2 columns, no VS16 needed, so opentui
-// (which measures with Bun.stringWidth) lays them out like CJK.
-export const MARKS = { "waits on you": "⏳", bug: "🐞", news: "📰" }
+// Kind marks = the urgency colours. All four are Emoji_Presentation + East Asian Wide: 2 columns, no VS16
+// needed, so opentui (which measures with Bun.stringWidth) lays them out like CJK.
+export const MARKS = Object.fromEntries(KINDS.map((k) => [k, URGENCY[k].mark]))
 const markOf = (i) => MARKS[i?.kind] ?? "·"
 
 // Same runtime as the TUI (Bun) -> Bun.stringWidth, exactly what opentui measures. Node (tests) -> a
@@ -242,7 +263,7 @@ function dropCols(s, n) {
   return gs.slice(i).join("")
 }
 // Inline scroll of one pop-up row: rows carry scrollHead (mark + tag, pinned), scrollBody (the text that
-// slides) and scrollW (the title width). Rows without them (walk row, hints) never move.
+// slides) and scrollW (the title width). Rows without them (the Archive row, hints) never move.
 export const SCROLL_STEP = 8
 export const PIN_MIN = 12 // columns the text needs next to a pinned mark + tag
 const room = (row) => Math.max(1, (row.scrollW ?? 0) - textWidth(row.scrollHead ?? ""))
@@ -300,7 +321,6 @@ export function sidebarLines(items, checks, max = 5, w = SIDEBAR_W) {
 // numbered `N. [tag] kind: text` list (so "answer by number" works), plus `(from <title>)` for items from
 // another session than `sid`. No ids beyond that fallback. A heading + list = structured text, so
 // prompt-polish passes it through unchanged. Nothing open -> null (send nothing).
-export const WALK = "__walk__" // pop-up row value; tags start with [a-z0-9], so it can't collide
 export const WALK_MAX = 30
 export const WALK_HEAD = "Go through all my open 📌 items in ONE `question` tool call: one question per item that waits on me (your pick first, marked Recommended). After my answers, end your reply with one `📌 [tag] done` line per item my answers settled; skip any I left open."
 // the tags the walk prompt lists (what a `📌 [tag] done` line may check afterwards)
@@ -315,12 +335,6 @@ export function walkPrompt(items, checks, sid, titleOf) {
   if (open.length > WALK_MAX) lines.push(`- … and ${open.length - WALK_MAX} more`)
   return lines.join("\n")
 }
-export const walkRow = (n, cols = 80) => ({
-  value: WALK,
-  title: clipTo(`▶ walk me through all ${n} (ctrl+s)`, titleWidth(cols)),
-  truncateTitle: false,
-  detail: `Sends ONE prompt into the session you're in: the ${n} items that wait on you, as one \`question\` pop-up. The reply's \`📌 [tag] done\` lines check them off here.`,
-})
 
 // ---------------------------------------------------------------- walk -> done lines -> checks
 // walk = { sid, tags, at } (tui.js writes it before sending); dones = [{ tag, sessionID, messageID, role, at }]
@@ -401,15 +415,18 @@ export function rowsHistory(items, checks, now, titleOf, cols = 80) {
     return itemRow(i, `✓ ${by}${t}`, titleOf, cols, `checked ${c.by ? `by ${c.by} ` : ""}${t} ago`)
   })
 }
-export function rowsToasts(log, now, cols = 80) {
-  if (!Array.isArray(log) || !log.length) return hint("no toasts logged yet")
-  return log.map((t, n) => {
-    const text = `${t.title ? `${t.title}: ` : ""}${t.message}`
-    const footer = `${t.variant ?? "info"} · ${relTime(t.at, now)}`
-    const category = t.source === "bus" ? "bus (server-published)" : "news-panel"
-    const w = titleWidth(cols, footer)
-    return { value: `toast:${n}`, title: clipTo(flat(text), w), truncateTitle: false, category, footer, detail: `${text}\n${category} · ${relTime(t.at, now)} ago`, scrollHead: "", scrollBody: flat(text), scrollW: w }
-  })
+// The one pop-up list: the open pins, then the Archive (closed pins, 14 days) as one collapsed row; `expanded`
+// lists them under it (category "archive"). Pins only: no walk row, no other views.
+export const ARCHIVE = "__archive__" // row value; tags start with [a-z0-9], so it can't collide
+export function rowsPins(items, checks, now, titleOf, cols = 80, expanded = false) {
+  const open = rowsOpen(items, checks, now, titleOf, cols)
+  const n = historyList(items, checks, now).length
+  if (!n) return open
+  const head = {
+    value: ARCHIVE, title: clipTo(`${expanded ? "▾" : "▸"} Archive (${n})`, titleWidth(cols)), truncateTitle: false, category: "archive",
+    detail: expanded ? "Enter: collapse. Enter on an archived pin: reopen it." : `Enter: show the ${n} pins closed in the last 14 days.`,
+  }
+  return [...open, head, ...(expanded ? rowsHistory(items, checks, now, titleOf, cols).map((r) => ({ ...r, category: "archive" })) : [])]
 }
 
 export const promptRoute = (item) => ({ type: "session", sessionID: item.sessionID, prompt: { text: `[${item.tag}] `, files: [], agents: [], pasted: [] } })
