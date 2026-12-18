@@ -15,6 +15,11 @@ Usage: vibecode update [--check] [--auto on|off]
   on runs the update. Kept in the clone's git folder, `vibecode-update.json`.
 Exit: 0 done or up to date; 1 behind (--check); 2 refused, or no clone; 3 offline.
 """
+import sys
+if sys.version_info < (3, 10):
+    print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
+    sys.exit(2)
+
 import argparse, hashlib, json, os, pathlib, shutil, subprocess, sys, time
 
 REPO = "https://github.com/Squikle/vibecode.md"
@@ -66,7 +71,7 @@ def commits(clone: pathlib.Path, a: str, b: str) -> list:
 
 
 def blobs(data: bytes) -> set:
-    """The git blob ids `data` may stand for: as it is, and with CRLF read as LF (a Windows checkout's copy)."""
+    """The git blob ids `data` may stand for: as it is, and with CRLF read as LF (a copy checked out with CRLF line ends)."""
     return {hashlib.sha1(b"blob %d\0" % len(d) + d).hexdigest() for d in {data, data.replace(b"\r\n", b"\n")}}
 
 

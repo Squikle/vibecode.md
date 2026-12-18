@@ -31,6 +31,8 @@ Once: one line clones the kit and puts `vibecode` on PATH (a shim in `~/.local/b
 
 When it says the folder is not on PATH, add `~/.local/bin` once: Windows `[Environment]::SetEnvironmentVariable("Path", [Environment]::GetEnvironmentVariable("Path", "User") + ";$HOME\.local\bin", "User")`; zsh `echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc`; bash the same into `~/.bashrc`.
 
+**Updates:** `vibecode update` fetches the kit from GitHub into this clone (fast-forward only; a clone with edits or commits of its own is refused, untouched) and brings the copies outside your projects up: the skill, its command and each `--global` item installed in OpenCode's config folder. A file you edited there is kept and named. Your projects' files are never touched: `vibecode` in a project upgrades its kit files. `vibecode` checks once a day and says when the kit is behind; `vibecode update --auto on` updates by itself instead, `vibecode update --check` only says. Offline: one line, and everything runs on the kit you have.
+
 | Command | What it does |
 |---|---|
 | `vibecode` | Asks the env: the default is the seat's (`.work/seat.json`), else the first that runs; one whose `--version` does not run is shown with its install line. A folder with no kit: `deploy.py --install`, then the setup chat (`/vibecode`); when you quit it with the kit deployed, the coordinator's chat opens. A deployed folder: `deploy.py upgrade --apply` (your edited files are kept), then the coordinator's chat: the seat's last one resumes (`claude --resume <session>`, `opencode --continue`, `pi -c`), else a new one. |
@@ -38,6 +40,7 @@ When it says the folder is not on PATH, add `~/.local/bin` once: Windows `[Envir
 | `vibecode --env claude` | The same, without the question. |
 | `vibecode switch <env>` | Moves the coordinator to another env. It refuses while this project's work runs: a lane's process, or a gate or suites run whose command line, or a parent's, names the project's folder or one of its worktrees (another project's runs never count); it lists each by pid, and `--wait` waits until none runs. Then it deploys that env's agents and commands, writes `.work/seat-handover.md` (the lanes with their env and session, the checkpoint's state, open pins, the ledger's last 20 lines), points `.work/seat.json` at it (the old env stays `lane_host` of the worktrees started in it), opens the new chat idle and prints the line that reads the handover. |
 | `vibecode status` | The seat, the lanes each env hosts, and each env's missing agents, commands or context file. |
+| `vibecode update` | The kit from GitHub and its copies outside projects (Updates, above); exit 0 done, 1 behind (`--check`), 2 refused, 3 offline. |
 
 How each env's chat opens: idle, with no prompt in its command line, so nothing is spent before you pick the model (`/model`; OpenCode `/models`). Claude Code opens as the `coordinator` agent; OpenCode (2.4.1 has no agent start flag) prints "press Tab to the `coordinator` agent"; pi opens plain. Each prints the line to type (`/coordinator`, or `/vibecode` in a new folder).
 
@@ -426,6 +429,7 @@ The picked setup (`setups.json`) decides which template sets are deployed, and i
 skills/vibecode/SKILL.md          the skill
 skills/vibecode/scripts/deploy.py copies and fills the templates
 skills/vibecode/scripts/vibecode_cli.py  the `vibecode` command (bin/vibecode, bin/vibecode.cmd run it): env, deploy, chat, switch
+skills/vibecode/scripts/kit_update.py    `vibecode update`: the clone from GitHub, the installed copies by git history
 skills/vibecode/vault.md          the vault: append-only logs as a zero-LLM database
 skills/vibecode/knowledge-and-roles.md  the planning roles, the build order, the knowledge map, role telemetry, the role registry, background jobs
 skills/vibecode/templates/        always/ team/ solo/ reviewers/ e2e/ remote/ (opencode-global/: opt-in, deploy.py --global;

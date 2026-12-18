@@ -22,6 +22,16 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   Another env than OpenCode passes `--env <env>` to `deploy.py` from one function. Every chat opens idle: no prompt in its command line, so the owner picks the model before anything is sent, and types the line it prints. A deployed folder resumes the seat's last chat
   (`claude --resume <session>`, `opencode --continue`, `pi -c`); `vibecode --new` starts one. The pi install line names `@earendil-works/pi-coding-agent`. `vibecode_cli.py install` puts a `vibecode` shim on PATH (`~/.local/bin`, else a writable PATH folder in the home), so one line
   clones and installs it. Tests: `scripts/tests/test_vibecode_cli.py`.
+- **`vibecode update`** (`skills/vibecode/scripts/kit_update.py`): fetches `main` from the clone's `origin` and
+  fast-forwards it (another branch, own commits or edited tracked files: refused, nothing changed), then syncs
+  each copy installed in OpenCode's config folder (the skill, `commands/vibecode.md`, each `--global` item) file
+  by file: a file whose blob is in the clone's history of that path is the kit's and is replaced (UPDATED,
+  REMOVED), a missing one ADDED, any other the owner's (EDITED, kept). It never writes a project; its `Next:` line
+  names `vibecode` there. `vibecode` checks once a day (10 s fetch cap) and prints the line to run;
+  `--auto on` updates instead (state in the clone's `.git/vibecode-update.json`); `--check` only says. Offline:
+  one line, exit 3 for `update`, the start goes on. The team and solo coordinators run `vibecode update --check`
+  at start and name `vibecode update` as a Next step. Tests: `scripts/tests/test_kit_update.py` (real git: a
+  bare repository for GitHub).
 - **Folders carry their own rules:** `docs/AGENTS.md`, `docs/workflow/AGENTS.md`, `tools/AGENTS.md` and
   `.opencode/AGENTS.md` load only when a session reads a file there (OpenCode 2.4.1 measured; Claude Code reads a
   nested `AGENTS.md` when no `CLAUDE.md` sits there; Gemini CLI with `context.fileName`). One rule left the root

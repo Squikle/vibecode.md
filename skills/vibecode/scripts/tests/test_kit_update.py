@@ -51,7 +51,7 @@ class Base(unittest.TestCase):
         self.git(t, "clone", "-q", str(self.origin), str(self.dev))
         self.commit(V1, "v1")
         self.git(t, "clone", "-q", str(self.origin), str(self.clone))
-        # installed from v1 (deploy.py --install, --global plugins/news): a Windows copy of a.py, the owner's edit
+        # installed from v1 (deploy.py --install, --global plugins/news): a CRLF copy of a.py, the owner's edit
         put(self.home, {"skills/vibecode/VERSION": "1\n", "skills/vibecode/scripts/a.py": "a1\r\n",
                         "skills/vibecode/scripts/gone.py": "g\n", "skills/vibecode/scripts/mine.py": "my own\n",
                         "skills/vibecode/scripts/notes.txt": "the owner's\n", "commands/vibecode.md": "c1\n",
