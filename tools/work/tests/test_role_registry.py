@@ -456,7 +456,8 @@ class Rules(unittest.TestCase):
                     own = roles.roles_pi.split(want.get(src) or src.read_text(encoding="utf-8"))
                     self.assertEqual(strict(head), {"description": l[len("description: "):]
                                                     for l in own[0] if l.startswith("description: ")})
-                    self.assertTrue(body.rstrip().endswith(own[1].strip()), src)
+                    last = roles.roles_pi.HOP_LINE if src.stem == "coordinator" else ""  # the owner's one chat: hop
+                    self.assertTrue(body.rstrip().endswith((own[1].strip() + "\n\n" + last).strip()), src)
                     r = REG["roles"].get(owners.get(src.stem), {"agent": {}})
                     self.assertEqual(body.startswith(roles.HEAD_TITLE), bool(r["agent"].get("file")), src)
             for agent in (p for p in want if p.parent == cfg / "agents"):
