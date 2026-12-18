@@ -4,6 +4,7 @@ worktree's top, nearest first, once per session, an unreadable one left out; a s
 main tree's the same way; a path below the session's start folder, in another repository or in none, a failed call
 or another tool gets none. `python3 -I -X utf8 -m unittest discover -s tools/work/tests -p test_nested_rules.py`."""
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -48,6 +49,14 @@ CASES = [  # (session, tool, status, path under the temp folder, the tokens it b
 ]
 
 
+def unlink(link):
+    """A folder link: a symlink goes with `unlink`, a junction or a folder symlink elsewhere with `rmdir`."""
+    try:
+        os.unlink(link)
+    except OSError:
+        os.rmdir(link)
+
+
 def git(cwd, *args):
     subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=cwd, check=True, capture_output=True)
 
@@ -55,8 +64,15 @@ def git(cwd, *args):
 @unittest.skipIf(NODE is None, "no node")
 class NestedRules(unittest.TestCase):
     def test_another_worktrees_folder_rules_reach_the_session_once(self):
-        tmp = Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, tmp, True)
+        real = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, real, True)
+        tmp = real.with_name(real.name + "-via")  # a linked folder, as macOS's /var is /private/var: git
+        try:                                       # writes the real path, a session may name the linked one
+            tmp.symlink_to(real, target_is_directory=True)
+        except OSError:  # no right to make a symlink: a junction
+            import _winapi
+            _winapi.CreateJunction(str(real), str(tmp))
+        self.addCleanup(unlink, tmp)
         for repo in ("main", "other"):
             (tmp / repo).mkdir()
             git(tmp / repo, "init", "-q", "-b", "main")
