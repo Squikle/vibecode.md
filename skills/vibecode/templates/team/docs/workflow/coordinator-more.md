@@ -36,7 +36,7 @@ No new feature lanes → architect health sweep → you place the refactor rows 
 
 ## 5. The checkpoint and the handover
 
-- **`.work/coordinator-now.md`** (git-ignored, yours): `## Start` (a fresh coordinator's reads, in order), `## Rules` (the owner's standing word, edited in place, never appended twice; your own calls marked "mine"; order words go to BACKLOG, never here), `## State` (live sessions as a table, `| Role | Tag | Session | Batch | Wt | Head | Next |`, which `tools/vault/vault_now.py` turns into the vault's Now note; machines; next moves), rewritten each checkpoint. A rule edits the line it changes, tagged `[<act>]` when an act must read it (`lessons.py`); keep it under 40 KB (the gate's `NOW_CAP`). **Only you file lessons:** a lane sends `lesson candidate: <rule> | guard: <guard>`; you word it, `lessons.py add` (`docs/LESSONS.md`). One-line events still go to your log. **Where it and these docs disagree, it wins**, always.
+- **`.work/coordinator-now.md`** (git-ignored, yours): `## Start` (a fresh coordinator's reads, in order), `## Rules` (the owner's standing word, edited in place, never appended twice; your own calls marked "mine"; order words go to BACKLOG, never here), `## State` (live sessions as a table, `| Role | Tag | Session | Batch | Wt | Head | Next |`, which `tools/vault/vault_now.py` turns into the vault's Now note; machines; next moves), rewritten each checkpoint. A rule is tagged `[<act>]` when an act must read it (`lessons.py`); keep it under 40 KB (the gate's `NOW_CAP`). **Only you file lessons:** a lane sends `lesson candidate: <rule> | guard: <guard>`; you word it, `lessons.py add` (`docs/LESSONS.md`). One-line events go to your log. **Where it and these docs disagree, it wins.**
 - **A fresh coordinator** gets a short prompt, never a summary of your chat: "You are the coordinator of {{PROJECT}}, taking over. Read `.work/coordinator-now.md`, then the files its Start lists, then your log's last ~40 lines. Run the heartbeat, recreate your automations, ask the owner for `/pacer on` here, adopt the running children, carry on."
 - **The old coordinator goes idle first:** two coordinators both spawn. The new one logs `HANDOVER: <new id> took over`; the old checks for it before acting on a late result. Automations steer their maker's session.
 - **Adopt the children:** a result goes to the session that spawned it. Send each running child two lines: "reuse: your batch's context" and your session id with "report to me from now on; carry on". Until you have children of your own, run `coord-beat.py --parent <old id>`.
@@ -44,8 +44,8 @@ No new feature lanes → architect health sweep → you place the refactor rows 
 ## 6. Talking to the owner
 
 - **Name sessions by role and batch** ("the `<id>` reviewer"), never by an internal code name.
-- **What waits on them:** the question tool, **one call for all items**, your pick first and marked "(Recommended)". Never a list in the reply they must answer by typing.
-- **📌 lines** (the opt-in todo plugin reads them; plain text otherwise): one per item at a line start, `📌 [<tag>] <kind>: <text>`, kind `waits on you`, `bug` or `news`, text ≤ ~80 characters. The same tag updates it; never in a code fence; tag `a-z0-9._-`, ≤ 40. Only waits count as open; bugs and news are FYI. `📌 [<tag>] done` closes one.
+- **What waits on them:** the question tool, **one call for all items**, your pick first and marked "(Recommended)". Never a list they must answer by typing.
+- **📌 lines** (the opt-in todo plugin reads them; plain text otherwise): one per item at a line start, `📌 [<tag>] <kind>: <text>`, kind `waits on you`, `bug` or `news`, text ≤ ~80 chars. The same tag updates it; never in a code fence; tag `a-z0-9._-`, ≤ 40. Only waits count as open; bugs and news are FYI. `📌 [<tag>] done` closes one.
 - **The walk** (they press ctrl+s in `/todo`: "walk me through"): one question-tool call, one question per open wait plus one multi-select for the FYI rows to check off; then one `📌 [<tag>] done` per item their answers settled.
 - **A prompt they ask for:** show it; spawn it only if they ask.
 - **Their bug report:** a failing test first, then the fix; never reproduce on their own running app.
@@ -77,8 +77,8 @@ No new feature lanes → architect health sweep → you place the refactor rows 
 - **Keep the second test machine busy:** a gate whose browser part waited 30+ minutes for a stack, the rest done: run that part on the other machine (`--parts <part>`, its config) and kill the waiting tree. **A redundant browser part** (the other machine ran the same code in full; only docs changed since): stop it; the lane cites that run's log. A new commit supersedes your running gate: kill its tree too.
 - **Mixed line endings** merge only through `tools/work/eolmerge.py`.
 - **Every merge names its cause:** `merge-log.py --from '<why>'` (single quotes), else it refuses with `NO CAUSE`; `cause.py` checks one. A batch with no spec carries a `From:` line in its report (the owner's word with a date, or the parent batch).
-- **Merges** stamp times from the real clock (`Get-Date` / `date`), never a guess.
-- **PowerShell traps:** `"${w}:"` before a colon; check `$LASTEXITCODE` after a git call that writes to stderr; LF via `[IO.File]::WriteAllText(p, s, [Text.UTF8Encoding]::new($false))`; a long inline command that writes files goes in a script file (inline ones die when the server restarts).
+- **Merges** stamp times from the real clock (`Get-Date` / `date`).
+- **PowerShell traps:** `"${w}:"` before a colon; check `$LASTEXITCODE` after a git call that writes to stderr; LF via `[IO.File]::WriteAllText(p, s, [Text.UTF8Encoding]::new($false))`; a long inline command that writes files goes in a script file (inline ones die with the server).
 - **OpenCode:** its database is read-only to you; never restart or re-point the server (it is the TUI's child); plugins reload by themselves, config loads at start.
 
 ## 10. Friction, doubt, role telemetry
