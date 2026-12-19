@@ -282,6 +282,28 @@ await fire("agent_settled", { aborted: false }, ctx)
 await fire("session_shutdown", {}, ctx)
 console.log(JSON.stringify({ before, after, fresh, packed, sent, notes, tokens: msg.usage.totalTokens, stale: sub.uuidOf("s-1"),
   go: rm.GO_ON }))"""
+TIMERS = """const url = (p) => new URL("file:///" + p.replace(/\\\\/g, "/")).href
+const ivs = [], cleared = new Set(), real = globalThis.setInterval, realClear = globalThis.clearInterval
+globalThis.setInterval = (f, ms) => { const h = real(f, ms); ivs.push([h, f]); return h }
+globalThis.clearInterval = (h) => { cleared.add(h); realClear(h) }
+const out = {}
+for (const name of process.argv.slice(3)) {
+  const m = await import(url(process.argv[1] + "/" + name)), handlers = {}
+  m.default({ on: (n, f) => { (handlers[n] ??= []).push(f) }, registerCommand: () => {}, registerTool: () => {},
+    sendUserMessage: () => {}, sendMessage: () => {} })
+  let stale = false  // pi's ctx after /reload: every read throws (pi 1.10's "This extension ctx is stale ...")
+  const base = { cwd: process.argv[2], sessionManager: { getSessionId: () => "s" }, isIdle: () => true }
+  const ctx = new Proxy(base, { get: (t, k) => { if (stale) throw new Error("This extension ctx is stale"); return t[k] } })
+  const from = ivs.length
+  for (const f of handlers.session_start ?? []) await f({}, ctx)
+  for (const f of handlers.session_shutdown ?? []) await f({ type: "session_shutdown", reason: "reload" }, ctx)
+  stale = true
+  const mine = ivs.slice(from), errs = []
+  for (const [, f] of mine) { try { f() } catch (e) { errs.push(String(e?.message ?? e)) } }
+  out[name] = { armed: mine.length, left: mine.filter(([h]) => !cleared.has(h)).length, errs }
+}
+for (const [h] of ivs) realClear(h)
+console.log(JSON.stringify(out))"""
 GUARDS = """const m = await import(new URL("file:///" + process.argv[1].replace(/\\\\/g, "/")).href)
 const handlers = {}; m.default({ on: (n, f) => { handlers[n] = f } })
 const out = []
@@ -539,6 +561,15 @@ class Greens(unittest.TestCase):
         self.assertEqual((got["packed"], got["sent"]), (2, [go, go]))  # one try per owner's line
         self.assertEqual(len(got["notes"]), 1, got["notes"])
         self.assertIn("151k", got["notes"][0])
+
+    def test_no_extension_timer_outlives_a_reload(self):
+        """review4 F4: pacer.ts's 60 s interval outlived /reload and read the stale ctx: `pi exiting due to
+        uncaughtException: Error: This extension ctx is stale ... pacer.ts:119:43`. Each extension that arms one."""
+        names = ["pacer.ts", "inbox.ts", "jobs.ts"]  # every extension that arms an interval
+        got = node_env(TIMERS, clean_env(PACER_DATA=str(self.t / "pacer")), EXT, self.t, *names)
+        for name in names:
+            with self.subTest(name):
+                self.assertEqual(got[name], {"armed": 1, "left": 0, "errs": []})
 
     def test_guards_run_the_opencode_plugins_and_retire_a_full_session(self):
         t = self.t
@@ -1052,7 +1083,7 @@ class Pacer(unittest.TestCase):
         (ai / "index.js").write_text(PI_AI, encoding="utf-8")
         got = node_env(PACE, clean_env(PACER_DATA=str(data), PACER_PLUGIN=str(t / "none")), ext, t, plugin)
         why = "pacer: HOLD (5 h at 95%), global hold on"
-        self.assertEqual((got["loaded"], got["cmds"]), (["input", "session_start", "tool_call"], ["now", "pacer"]))
+        self.assertEqual((got["loaded"], got["cmds"]), (["input", "session_shutdown", "session_start", "tool_call"], ["now", "pacer"]))
         self.assertEqual((got["typed"], got["inbox"]), ({"action": "handled"}, {"action": "continue"}))
         self.assertEqual(got["notes"][0], f"{why}: this line was not sent. Start it with `now:` to send it anyway.")
         self.assertEqual(got["bash"], {"block": True, "terminate": True,

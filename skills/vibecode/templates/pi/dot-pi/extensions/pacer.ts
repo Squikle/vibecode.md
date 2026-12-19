@@ -114,11 +114,14 @@ export default function (pi: any) {
 
   pi.on("session_start", async (_e: any, ctx: any) => {
     sid = String(ctx?.sessionManager?.getSessionId?.() ?? "pi")
-    refresh(ctx.cwd)
+    const cwd = ctx.cwd  // read once: after /reload or /new the captured ctx throws on every read (review4 F4)
+    refresh(cwd)
     if (timer) clearInterval(timer)
-    timer = setInterval(() => refresh(ctx.cwd), 60e3)
+    timer = setInterval(() => refresh(cwd), 60e3)
     timer.unref?.()
   })
+
+  pi.on("session_shutdown", async () => { if (timer) clearInterval(timer); timer = null })
 
   pi.on("input", async (e: any, ctx: any) => {
     try {
