@@ -12,8 +12,8 @@
 // `integrate.py` commits in its own process, unseen; a typed commit while `MERGE_HEAD` stands ends a merge and passes
 // (kit trial existing-1-c: a builder committed its ask on main, the coordinator `docs/ARCHITECTURE.md`).
 import { execFileSync } from "node:child_process"
-import { readFileSync } from "node:fs"
-import { dirname, isAbsolute, join, posix, relative, resolve } from "node:path"
+import { readFileSync, realpathSync } from "node:fs"
+import { basename, dirname, isAbsolute, join, posix, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { commits, deleteRefusal, hooksOff, kitSets, refusal } from "../../tools/work/git_argv.mjs"
 import { install, PERMIT } from "../../tools/work/main_hook.mjs"
@@ -110,8 +110,10 @@ function mainRefusal(command, main, workdir, ffOnly) {
     try { git(dir, "rev-parse", "-q", "--verify", "MERGE_HEAD"); continue } catch { /* no merge under way */ }
     try { git(dir, "rev-parse", "-q", "--verify", "HEAD") } catch { continue }  // the first commit: setup's
     const lines = (...a) => git(dir, ...a).split("\n").map((l) => l.trim()).filter(Boolean)
-    const top = git(dir, "rev-parse", "--show-toplevel").trim()
-    const path = (at, p) => (isAbsolute(p) ? relative(top, p).replace(/\\/g, "/")  // an absolute path: from the top
+    const top = git(dir, "rev-parse", "--show-toplevel").trim()  // git's real path: macOS `/var` is `/private/var`
+    const real = (p) => { try { return realpathSync.native(p) } catch { return dirname(p) === p ? p : join(real(dirname(p)), basename(p)) } }
+    const path = (at, p) => (isAbsolute(p)  // an absolute path: from the top, its folder's real path (git commits a link file itself)
+      ? relative(real(top), join(real(dirname(p)), basename(p))).replace(/\\/g, "/")
       : posix.normalize((git(at, "rev-parse", "--show-prefix").trim() + p).replace(/\\/g, "/")))
     // no pathspec: the staged files and each `git add <path>` of this command; every changed one when `-a` or
     // another call in it can stage them

@@ -26,8 +26,9 @@ OPENCODE = shutil.which("opencode")
 ANSWERS = {"PROJECT": "demo", "SETUP": "team-2", "VAULT": False, "USAGE": "tokens", "M_PRODUCT": "p/top",
            "M_COORD": "p/top", "M_EXEC": "p/mid", "M_EXEC_HARD": "p/top", "M_REVIEW": "p/top", "M_REVIEW_DELTA": "p/mid",
            "M_PLANREV": "q/top", "M_INTEG": "p/mid", "M_HELPER": "p/small", "M_BUILDER": "p/mid"}
-LOADED = re.compile(r'msg="loading plugin" id="([^"]+)"')
-WATCHED = re.compile(r'message="watcher subscribe" path="([^"]+)"')
+# logfmt quotes a value only when it must (a backslash or a space): a macOS temp path comes bare
+LOADED = re.compile(r'msg="loading plugin" id=(?:"([^"]+)"|(\S+))')
+WATCHED = re.compile(r'message="watcher subscribe" path=(?:"([^"]+)"|(\S+))')
 
 
 def norm(path) -> str:
@@ -75,8 +76,8 @@ class OpencodeLoad(unittest.TestCase):
             return json.loads(done.stdout), done.stderr
         agents, log = run("agents", "--print-logs", "--log-level", "info")
         config, _ = run("config")
-        return {"agents": {a["id"]: a for a in agents}, "plugins": {norm(p) for p in LOADED.findall(log)},
-                "watched": {norm(p) for p in WATCHED.findall(log)},
+        return {"agents": {a["id"]: a for a in agents}, "plugins": {norm("".join(p)) for p in LOADED.findall(log)},
+                "watched": {norm("".join(p)) for p in WATCHED.findall(log)},
                 "config": {(c.get("type"), norm(c.get("path", ""))) for c in config}}
 
     def shipped(self, tree):
