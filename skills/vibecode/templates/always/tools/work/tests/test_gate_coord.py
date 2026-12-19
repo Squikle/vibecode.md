@@ -120,6 +120,23 @@ class BriefRead(unittest.TestCase):
                 if got[2] and hit:
                     self.assertIn("whole with the read tool (no offset or limit)", hit[1])
 
+    def test_start_read_owner_waiver_passes_and_logs_words(self):
+        got = [200, None, 0, LINES]
+        for label, prompt, waived in (
+            ("no waiver", "fresh: new batch", None),
+            ("empty waiver", 'Waive start-read: ""', None),
+            ("placeholder waiver", 'Waive start-read: "<their words>"', None),
+            ("owner waiver", 'fresh: new batch\nWaive start-read: "waive, go ahead"', 'Waive start-read: "waive, go ahead"'),
+        ):
+            with self.subTest(label):
+                seen = {}
+                hit = gate_coord.start_read(got, seen, prompt)
+                self.assertEqual(seen.get("waive"), waived)
+                self.assertEqual(hit is None, waived is not None)
+                self.assertIs(gate_coord.JUDGES["start-read"]("builder", "fresh", seen), waived is None)
+                if hit:
+                    self.assertIn("Waive start-read:", hit[1])
+
 
 if __name__ == "__main__":
     unittest.main()
