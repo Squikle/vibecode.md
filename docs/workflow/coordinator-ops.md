@@ -16,7 +16,7 @@ More details behind `coordinator.md`'s pointers, beside `coordinator-more.md`: r
 - **The owner's feedback on a batch still building:** hold its merge; the executor changes it, then a fresh reviewer for the delta.
 - **A burst of notes** (several at once): `.work/owner-notes-<date>.md`, their words verbatim; mark each line that went to a lane, hand the rest to the product lead, delete the file once groomed.
 - **A role's queue is one file:** `.work/inbox/<role>.md` (the integrator's: `.work/integrator-queue.md`); its spawn brief or follow-up points at it, never a list in the message.
-- **The spawn gate** refuses with `gate: <why>; fix: <what>`: do the `fix:`. A role on request (`roles.py show`) spawns only with an `Asked: <the owner's words>` line in its prompt.
+- **The spawn gate** refuses with `gate: <why>; fix: <what>`: do the `fix:`. A role on request (`roles.py show`) spawns only with an `Asked: <the owner's words>` line in its prompt. On the owner's waiver, quote their words verbatim — `Waive start-read: "<their words>"` in the spawn prompt (logged in `.work/telemetry/spawn-gate.log`), or `flow.py ready-check`/`flow.py ready ... --waive "<their words>"` (or a report line `Waive ready-check: "<their words>"`, logged in `.work/telemetry/ready-check.log`) — never ask the owner to edit kit code.
 - **A fix with siblings:** a `Sweep: <regex>` line per pattern in the executor's prompt and in `.work/<id>/brief.md` (the file ready-check reads); ready-check wants each hit under the report's `## Siblings`, each dropped guard line under `## Removed checks`.
 
 ## 3. How to decide

@@ -315,6 +315,70 @@ class Ready(unittest.TestCase):
                     self.assertEqual(rc.main(["rc", "--head", "h", "--base", "b", "--ready"]), 2)  # the flag is gone
                 self.assertEqual("OWED AT MERGE 1" in out.getvalue(), said.startswith("OWED"), out.getvalue())
 
+    def test_non_python_project_uses_green_gate_for_tests_item(self):
+        """A non-Python project (empty ready_tests, or non-Python commands) with configured gate parts satisfies
+        `tests` via its green gate on the head; without a green gate or with no gate parts it still FAILs."""
+        vitest_parts = [{"name": "types", "cmd": "npx --no tsc --noEmit"}, {"name": "unit", "cmd": "npx --no vitest run"}]
+        base = self.commit({"README.md": "x\n"}, "base")
+        (self.main / ".work" / "rc" / "report.md").write_text(GOOD, encoding="utf-8")
+        for label, cfg, gate_res, want_prefix, want_word in [
+            ("empty ready_tests + green gate", {"ready_tests": [], "parts": vitest_parts},
+             {"sha": None, "verdict": "GREEN", "mode": "auto", "parts": [{"name": "types"}, {"name": "unit"}]},
+             "PASS ", "GREEN"),
+            ("non-python cmd + green gate", {"ready_tests": [["npx", "--no", "vitest", "run"]], "parts": vitest_parts},
+             {"sha": None, "verdict": "GREEN", "mode": "all", "parts": [{"name": "unit"}]}, "PASS ", "GREEN"),
+            ("empty ready_tests + no gate", {"ready_tests": [], "parts": vitest_parts}, None, "FAIL ", "no green gate"),
+            ("empty ready_tests + red gate", {"ready_tests": [], "parts": vitest_parts},
+             {"sha": None, "verdict": "NEW-RED", "mode": "auto"}, "FAIL ", "NEW-RED"),
+            ("no ready_tests + empty cmd parts", {"ready_tests": [], "parts": [{"name": "unit", "cmd": ""}]},
+             {"sha": None, "verdict": "GREEN", "mode": "auto"}, "FAIL ", "no `ready_tests`"),
+        ]:
+            with self.subTest(label):
+                shutil.rmtree(self.main / ".work" / "ci", ignore_errors=True)
+                head = self.commit({"tools/ci/ci.json": json.dumps(cfg), "src/app.ts": label + "\n"}, label)
+                if gate_res is not None:
+                    ci = self.main / ".work" / "ci"
+                    ci.mkdir(parents=True, exist_ok=True)
+                    (ci / f"{head[:8]}.json").write_text(json.dumps({**gate_res, "sha": head}), encoding="utf-8")
+                got = {n: s for n, s, _ in rc.checks("rc", head, base, self.repo, self.main)}
+                self.assertTrue(got["tests"].startswith(want_prefix), got["tests"])
+                self.assertIn(want_word, got["tests"])
+
+    def test_owner_waiver_passes_ready_check_and_logs_words(self):
+        """An owner waiver (`--waive` or report line `Waive ready-check: "<words>"`) turns FAIL into WAIVED,
+        exits 0, and logs the owner's words; missing or placeholder waivers still FAIL."""
+        base = self.commit({"tools/ci/ci.json": "{}"}, "base")
+        self.git("checkout", "-q", "-b", "rc")
+        head = self.commit({"src/a.ts": "x\n"}, "head")
+        self.git("checkout", "-q", "main")
+        root = rc.ROOT
+        rc.ROOT = self.repo
+        self.addCleanup(setattr, rc, "ROOT", root)
+        (self.repo / ".work" / "rc").mkdir(parents=True)
+        for label, extra_report, cli_args, want_code, want_log in [
+            ("absent", "", [], 1, None),
+            ("blank cli", "", ["--waive", ""], 1, None),
+            ("placeholder cli", "", ["--waive", "<their words>"], 1, None),
+            ("cli waive", "", ["--waive", "go ready-check"], 0, "go ready-check"),
+            ("report waive", '\nWaive ready-check: "waive for bootstrap"\n', [], 0, "waive for bootstrap"),
+        ]:
+            with self.subTest(label):
+                log = self.repo / ".work" / "telemetry" / "ready-check.log"
+                if log.is_file():
+                    log.unlink()
+                (self.repo / ".work" / "rc" / "report.md").write_text(GOOD + extra_report, encoding="utf-8")
+                buf = io.StringIO()
+                with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
+                    code = rc.main(["rc", *cli_args])
+                self.assertEqual(code, want_code, buf.getvalue())
+                if want_log:
+                    self.assertIn("WAIVED", buf.getvalue())
+                    self.assertTrue(log.is_file())
+                    self.assertIn(want_log, log.read_text(encoding="utf-8"))
+                else:
+                    self.assertIn("--waive", buf.getvalue())
+                    self.assertFalse(log.is_file())
+
 
 class ReadyLine(unittest.TestCase):
     """`flow.py ready` (`ready_write.py`): a tool writes the done line `ready.py` reads, last in the report and once,
@@ -361,6 +425,32 @@ class ReadyLine(unittest.TestCase):
                 self.assertEqual((out.getvalue().strip(), text.count(line), text.rstrip().splitlines()[-1]),
                                  (line, 1, line))
                 self.assertEqual(rw.ready.ready_line(text)[0].strip(), line)
+
+    def test_ready_forwards_owner_waiver_to_ready_check(self):
+        spec = importlib.util.spec_from_file_location("ready_write", WORK / "ready_write.py")
+        rw = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(rw)
+        env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(rmtree, tmp)
+        repo, work = tmp / "repo", tmp / "main" / ".work"
+        repo.mkdir()
+        git = lambda *a: subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t",
+                                         "-c", "commit.gpgsign=false", *a], env=env, capture_output=True,
+                                        text=True, check=True).stdout.strip()  # noqa: E731
+        git("init", "-q")
+        for i in (0, 1):
+            git("commit", "-q", "--allow-empty", "-m", f"c{i}")
+        b, h = git("log", "--reverse", "--format=%H").split()
+        (work / "rc").mkdir(parents=True)
+        (work / "rc" / "report.md").write_text(GOOD, encoding="utf-8")
+        checked, out = [], io.StringIO()
+        with mock.patch.object(rw, "ROOT", repo), \
+                mock.patch.object(rw.ready_check, "main", lambda a: checked.append(a) or 0), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(rw.main(["rc", f"base={b[:9]}", f"head={h[:9]}", "--waive", "go ready"], work=work), 0)
+            self.assertEqual(rw.main(["rc", f"base={b[:9]}", f"head={h[:9]}", "--nope"], work=work), 2)
+        self.assertEqual(checked, [["rc", "--head", h[:12], "--base", b[:12], "--waive", "go ready"]])
 
 
 if __name__ == "__main__":

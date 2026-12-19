@@ -19,6 +19,7 @@ BRIEF = "docs/workflow/coordinator.md"
 RULE = 'docs/workflow/coordinator-core.md, "Spawns"'
 READ_LIMIT = 2000  # lines: the read tool's default `limit` (opencode), a read with no `limit` covers this many
 NUMBERED = re.compile(r"(?m)^[ \t]*(\d+)(?:: |\t|→)")  # a line the read tool returned: `<n>: `, `<n>\t` or `<n>→`
+WAIVE = re.compile(r'(?m)^[ \t]*(Waive start-read:[ \t]*"(?![ \t]*<[^"\r\n]*>[ \t]*")[^"\r\n]*\S[^"\r\n]*")[ \t]*\r?$')
 
 
 def spawn_line(c, seen):
@@ -115,22 +116,32 @@ def brief_read(db, sid, root, total=None):
     return [since, at, len(seen), total]
 
 
-def start_read(got, seen):
-    """None, or (why, fix) when `got` (`brief_read`'s pair; None: no brief in this tree) holds no read."""
+def waive_line(prompt):
+    m = WAIVE.search(prompt or "")
+    return m.group(1) if m else None
+
+
+def start_read(got, seen, prompt=""):
+    """None, or (why, fix) when `got` (`brief_read`'s tuple; None: no brief in this tree) holds no read.
+    The owner's quoted waiver on a line `Waive start-read: "<their words>"` passes it (logged in `seen["waive"]`)."""
     if got is None:
         return None
     seen["brief"] = got
     if got[1] is not None:
         return None
+    seen["waive"] = waive_line(prompt)
+    if seen["waive"]:
+        return None
     when = "last compaction" if got[0] else "start"
+    waiver = '; or on the owner\'s waiver, quote their words on a line `Waive start-read: "<their words>"`'
     if got[2:] and got[2]:
         return (f"only {got[2]} of the {got[3]} lines of {BRIEF} read since its {when} ({RULE})",
-                f"read {BRIEF} whole with the read tool (no offset or limit) and the start reads it names, then spawn")
+                f"read {BRIEF} whole with the read tool (no offset or limit) and the start reads it names, then spawn{waiver}")
     return (f"no read of {BRIEF} since its {when} ({RULE})",
-            f"read {BRIEF} with the read tool and the start reads it names again, then spawn")
+            f"read {BRIEF} with the read tool and the start reads it names again, then spawn{waiver}")
 
 
 JUDGES = {  # a logged refusal re-read from its facts (role_gate.right)
     "spawn-line": lambda agent, kind, f: f["line"] is None if "line" in f else None,
-    "start-read": lambda agent, kind, f: f["brief"][1] is None if "brief" in f else None,
+    "start-read": lambda agent, kind, f: (f["brief"][1] is None and not f.get("waive")) if "brief" in f else None,
 }

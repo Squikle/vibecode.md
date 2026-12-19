@@ -40,8 +40,12 @@ Each check is the one its gate or merge runs, never a copy:
                        head
   tree                 the tree's uncommitted changes, an untracked file anywhere included (a profile names no fixed
                        source folders, so none is skipped): the tests ran on them
-  tests                `lk.py test <args>` in the tree, once per entry of `ready_tests` in the head's
-                       `tools/ci/ci.json` (a list of arg lists, e.g. `[["tests"]]`); none set is a FAIL with that fix
+  tests                `lk.py test <args>` in the tree for each Python entry of `ready_tests` in the head's
+                       `tools/ci/ci.json`; for a non-Python project (empty `ready_tests` or non-Python commands) with
+                       configured gate `parts`, the head's green gate in `.work/ci/<sha8>.json` satisfies `tests`;
+                       neither set is a FAIL naming what to add
+  waiver               `--waive "<owner's words>"` or a report line `Waive ready-check: "<owner's words>"` turns FAIL
+                       rows into WAIVED (exit 0) and logs the owner's words in `.work/telemetry/ready-check.log`
 Not checked, so a PASS is no merge: VAULT MISS on the report parts and decision numbers the merge adds, integrate.py's
 other refusals that read the merged tree, a `--covers` id's row, and git's own merge refusal.
 Not ported from the source project, each a copy of a refusal this kit's integrate.py and gate don't make: `rule-9-text`
@@ -80,6 +84,10 @@ LABEL = re.compile(r"Try (?:spec|on the board)(?::|\*\*:)")
 LEAD = re.compile(r"^\s*(?:- )?(?:#{1,4}\s+)?(?:\*\*)?")
 DOCS_ONLY = ["docs/*", "*.md"]  # gate.py's default `docs_only`
 TAIL = 8   # a red test run's lines shown
+NON_PYTHON_CMDS = frozenset(
+    "npm npx pnpm yarn bun deno node vitest jest mocha ava playwright tsc cargo go dotnet mvn gradle rspec ctest make ruby java bash sh".split())
+WAIVE = re.compile(r'(?m)^[ \t]*(Waive ready-check:[ \t]*"(?![ \t]*<[^"\r\n]*>[ \t]*")[^"\r\n]*\S[^"\r\n]*")[ \t]*\r?$')
+WAIVE_LOG = Path("telemetry") / "ready-check.log"
 
 
 def git(*args: str, check: bool = False) -> subprocess.CompletedProcess:
@@ -224,29 +232,90 @@ def dirty(tree: Path) -> list[str]:
     return lines
 
 
-def tree_rows(head: str, tree: Path | None, config: dict) -> list[tuple[str, str, str]]:
-    """The tree's dirt and its quick tests (`ready_tests`)."""
+def is_non_python(entry) -> bool:
+    """True when a `ready_tests` entry names a non-Python command (e.g. `["npx", "--no", "vitest", "run"]`)."""
+    head = str(entry[0]) if isinstance(entry, list) and entry else (entry if isinstance(entry, str) else "")
+    first = (head.split() or [""])[0]
+    if not first or first.startswith("-"):
+        return False
+    norm = first.replace("\\", "/")
+    return Path(norm).stem.lower() in NON_PYTHON_CMDS and (
+        "/" not in norm or ".bin/" in norm or "/bin/" in norm or Path(first).is_absolute())
+
+
+def gate_parts(config: dict) -> list[dict]:
+    parts = config.get("parts")
+    return [p for p in parts if isinstance(p, dict) and str(p.get("cmd") or "").strip()] if isinstance(parts, list) else []
+
+
+def gate_tests_row(head: str, main: Path | None) -> tuple[str, str, str]:
+    """Satisfy `tests` from the head's recorded gate result (`.work/ci/<head[:8]>.json`)."""
+    fix = f"python3 -I -X utf8 tools/ci/gate.py run {head[:8]} --base <main's sha> --queue"
+    if main is None:
+        return ("tests", f"FAIL no green gate on {head[:8]}: no main tree", fix)
+    ci = main / ".work" / "ci"
+    found = merge_gate.found_of(ci, head, True)
+    if found == "running":
+        return ("tests", f"TODO gate of {head[:8]} is running: wait for it", fix)
+    if isinstance(found, dict):
+        why = merge_gate.counts(found) if found.get("sha") == head else f"names {str(found.get('sha'))[:8]}, not {head[:8]}"
+        if not why:
+            ran = [p["name"] for p in (found.get("parts") or []) if isinstance(p, dict) and p.get("name")]
+            return ("tests", f"PASS gate {head[:8]} {found['verdict']}" + (f" ({', '.join(ran)})" if ran else ""), fix)
+        return ("tests", f"FAIL no green gate on {head[:8]}: its gate {why}", fix)
+    return ("tests", f"FAIL no green gate on {head[:8]}: {found or f'no gate result in {ci}'}", fix)
+
+
+def waive_text(words: str | None, report: str | None = None) -> str | None:
+    if words is not None:
+        clean = " ".join(words.replace('"', "'").split())
+        return f'Waive ready-check: "{clean}"' if clean and not re.fullmatch(r"<[^<>]*>", clean) else None
+    m = WAIVE.search(report or "")
+    return m.group(1) if m else None
+
+
+def apply_waiver(rows: list[tuple[str, str, str]], batch: str, head: str, main: Path,
+                 waived: str | None) -> list[tuple[str, str, str]]:
+    failed = [name for name, said, _ in rows if said.startswith("FAIL")]
+    if not (failed and waived):
+        return rows
+    p = main / ".work" / WAIVE_LOG
+    p.parent.mkdir(parents=True, exist_ok=True)
+    with p.open("a", encoding="utf-8", newline="\n") as f:
+        f.write(f"{time.strftime('%Y-%m-%d %H:%M')} {batch} {head[:8]} waive "
+                f"{json.dumps({'checks': failed, 'waive': waived}, ensure_ascii=False)}\n")
+    return [(n, "WAIVED" + s[4:] if s.startswith("FAIL") else s, fx) for n, s, fx in rows] + [
+        ("waiver", f"PASS {waived}", "")]
+
+
+def tree_rows(head: str, tree: Path | None, config: dict, main: Path | None = None) -> list[tuple[str, str, str]]:
+    """The tree's dirt and its tests (`ready_tests` for Python, or the head's green gate for non-Python projects)."""
+    wanted = config.get("ready_tests")
+    entries = wanted if isinstance(wanted, list) and all(isinstance(a, (list, str)) for a in wanted) else []
+    py_entries = [a for a in entries if isinstance(a, list) and a and not is_non_python(a)]
+    non_py, parts = [a for a in entries if is_non_python(a)], gate_parts(config)
+    dirt = dirty(tree) if tree is not None else []
+    out = [("tree", f"FAIL {tree} has uncommitted changes ({len(dirt)}): tests ran on them",
+            f"commit or delete them, then rerun ({dirt[0][3:]})")] if dirt else []
+    if py_entries:
+        if tree is None:
+            return [("tests", f"FAIL no worktree at {head[:8]}", "rerun with --tree <a worktree at the head>")]
+        for args in py_entries:
+            red, said = run_tests(tree, [str(a) for a in args])
+            out.append(("tests", f"FAIL {red}" if red else f"PASS {said}",
+                        f"python3 -I tools/work/lk.py test {' '.join(map(str, args))}"))
+        return out + ([gate_tests_row(head, main)] if non_py else [])
+    if parts:
+        return out + [gate_tests_row(head, main)]
     if tree is None:
         return [("tests", f"FAIL no worktree at {head[:8]}", "rerun with --tree <a worktree at the head>")]
-    out = []
-    dirt = dirty(tree)
-    if dirt:
-        out.append(("tree", f"FAIL {tree} has uncommitted changes ({len(dirt)}): tests ran on them",
-                    f"commit or delete them, then rerun ({dirt[0][3:]})"))
-    wanted = config.get("ready_tests")
-    if not wanted or not all(isinstance(a, list) for a in wanted):
-        return out + [("tests", "FAIL no `ready_tests` in the head's tools/ci/ci.json",
-                       'set `"ready_tests": [["<a test folder or file>", ...]]` there: each list one '
-                       "`python3 -I tools/work/lk.py test` run")]
-    for args in wanted:
-        red, said = run_tests(tree, [str(a) for a in args])
-        out.append(("tests", f"FAIL {red}" if red else f"PASS {said}",
-                    f"python3 -I tools/work/lk.py test {' '.join(map(str, args))}"))
-    return out
+    return out + [("tests", "FAIL no `ready_tests` and no gate `parts` in the head's tools/ci/ci.json",
+                   'set `"ready_tests": [["<a test folder or file>", ...]]` for Python tests (`lk.py test`), '
+                   'or configure gate `"parts"` with `"cmd"` in tools/ci/ci.json and gate the head')]
 
 
 def checks(batch: str, head: str, base: str, tree: Path | None, main: Path,
-           brief: Path | None = None) -> list[tuple[str, str, str]]:
+           brief: Path | None = None, waive: str | None = None) -> list[tuple[str, str, str]]:
     """Every check of `head`: (check, "PASS <what>" / "FAIL <why>" / "TODO <why>", the fix)."""
     files = [f for f in git("diff", "--name-only", "-z", f"{base}...{head}").stdout.split("\0") if f]
     out = [("diff", f"PASS {len(files)} files" if files else f"FAIL 0 files: {head[:8]} is in {base[:8]}",
@@ -271,17 +340,16 @@ def checks(batch: str, head: str, base: str, tree: Path | None, main: Path,
                 f"python3 -I -X utf8 tools/ci/gate.py run {head[:8]} --base <main's sha> --queue, then gate.py wait"))
     if report is not None:
         out += exit_checks.run(git, batch, head, base, tree, main, report, brief)
-    return out + tree_rows(head, tree, config)
+    out += tree_rows(head, tree, config, main)
+    return apply_waiver(out, batch, head, main, waive_text(waive, report))
 
 
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(prog="flow.py ready-check", description="A batch's report and quick rule checks.")
-    ap.add_argument("id")
-    ap.add_argument("--branch")
-    ap.add_argument("--head")
-    ap.add_argument("--base")
-    ap.add_argument("--tree", type=Path)
-    ap.add_argument("--brief", type=Path)
+    for opt in ("id", "--branch", "--head", "--base", "--waive"):
+        ap.add_argument(opt)
+    for opt in ("--tree", "--brief"):
+        ap.add_argument(opt, type=Path)
     try:
         a = ap.parse_args(argv)
     except SystemExit:
@@ -304,13 +372,17 @@ def main(argv: list[str]) -> int:
         print(f"flow ready-check: no base {a.base or 'main'}", file=sys.stderr)
         return 2
     print(f"READY-CHECK {a.id} head={head[:8]} base={base[:8]} tree={tree or 'none'}")
-    rows = checks(a.id, head, base, tree, main_tree, a.brief)
+    rows = checks(a.id, head, base, tree, main_tree, a.brief, a.waive)
     for name, said, fix in rows:
         print(f"{said.split(' ', 1)[0]:4} {name:14} {said.partition(' ')[2]}"
-              + (f"\n     fix: {fix}" if not said.startswith("PASS") else ""))
-    fails, todo, warn, owed = (sum(said.startswith(k) for _, said, _ in rows)
-                               for k in ("FAIL", "TODO", "WARN", "OWED"))
-    print(f"READY-CHECK {a.id} {'FAIL ' + str(fails) if fails else 'PASS'}{f', TODO {todo}' if todo else ''}"
+              + (f"\n     fix: {fix}" if not said.startswith(("PASS", "WAIVED")) else ""))
+    fails, waived_n, todo, warn, owed = (sum(said.startswith(k) for _, said, _ in rows)
+                                         for k in ("FAIL", "WAIVED", "TODO", "WARN", "OWED"))
+    if fails:
+        print('waiver: on the owner\'s waiver, rerun with --waive "<their words>" or add '
+              '`Waive ready-check: "<their words>"` to the report')
+    print(f"READY-CHECK {a.id} {'FAIL ' + str(fails) if fails else 'PASS'}"
+          f"{f', WAIVED {waived_n}' if waived_n else ''}{f', TODO {todo}' if todo else ''}"
           f"{f', WARN {warn}' if warn else ''}{f', OWED AT MERGE {owed}' if owed else ''} ({time.monotonic() - start:.0f}s)")
     return verdict(rows)
 

@@ -26,7 +26,7 @@ import ready  # noqa: E402  (`newest`, `ready_line`)
 import ready_check  # noqa: E402
 import role_data  # noqa: E402
 
-USAGE = "usage: flow.py ready <id> base=<sha> head=<sha>"
+USAGE = 'usage: flow.py ready <id> base=<sha> head=<sha> [--waive "<owner\'s words>"]'
 FIELD = re.compile(r"^(base|head)=([0-9a-fA-F]{4,40})$")
 SHORT = 12
 
@@ -47,11 +47,18 @@ def fail(msg: str) -> int:
 
 
 def main(argv: list[str], work: Path | None = None) -> int:
-    fields = dict(m.groups() for m in map(FIELD.match, argv[1:]) if m)
-    if len(argv) != 3 or set(fields) != {"base", "head"}:
+    waive, rest = None, list(argv)
+    if "--waive" in rest:
+        i = rest.index("--waive")
+        if i + 1 >= len(rest):
+            print(USAGE, file=sys.stderr)
+            return 2
+        waive, rest = rest[i + 1], rest[:i] + rest[i + 2:]
+    fields = dict(m.groups() for m in map(FIELD.match, rest[1:]) if m)
+    if len(rest) != 3 or set(fields) != {"base", "head"}:
         print(USAGE, file=sys.stderr)
         return 2
-    batch = argv[0]
+    batch = rest[0]
     work = work or role_data.main_work(ROOT)
     report = ready.newest(work / batch, "report")
     if report is None:
@@ -61,7 +68,8 @@ def main(argv: list[str], work: Path | None = None) -> int:
         return fail(f"base={fields['base']} or head={fields['head']} is no commit here")
     if subprocess.run(["git", "-C", str(ROOT), "merge-base", "--is-ancestor", base, head]).returncode:
         return fail(f"base={base} is not under head={head}")
-    if ready_check.main([batch, "--head", head, "--base", base]) != 0:
+    rc_args = [batch, "--head", head, "--base", base] + (["--waive", waive] if waive is not None else [])
+    if ready_check.main(rc_args) != 0:
         return fail("`flow.py ready-check` did not pass")
     line = f"READY FOR REVIEW {batch} base={base} head={head}"
     text = report.read_text(encoding="utf-8")

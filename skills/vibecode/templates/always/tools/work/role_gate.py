@@ -187,7 +187,7 @@ def r_spawn_line(reg, c, facts, seen):
 
 
 def r_start_read(reg, c, facts, seen):
-    return gate_coord.start_read(facts.brief_read(c["caller"]), seen) if by_coordinator(c, facts) else None
+    return gate_coord.start_read(facts.brief_read(c["caller"]), seen, c.get("prompt", "")) if by_coordinator(c, facts) else None
 
 
 def r_may(reg, c, facts, seen):
