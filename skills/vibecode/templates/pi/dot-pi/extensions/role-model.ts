@@ -157,7 +157,11 @@ export default function (pi: any) {
         if (compactDue(ctx.cwd, next, tokens, false)) {
           const cap = Number(registry(ctx.cwd)?.roles?.[next]?.budget?.retire) || 0
           pending = ""
-          ctx.ui?.notify?.(`This chat is still at ${Math.round(tokens / 1000)}k context after a fresh Claude session ` +
+          const seed = Number(g.__piClaudeSeed?.(ctx.sessionManager?.getSessionId?.() ?? "")) || 0
+          if (cap && seed >= cap) ctx.ui?.notify?.(`This chat is at ${Math.round(tokens / 1000)}k: a fresh Claude session from pi's history alone starts at ` +
+            `${Math.round(seed / 1000)}k, past ${next}'s ${Math.round(cap / 1000)}k retire (budget.retire): no tool ` +
+            `runs as ${next} in this chat; /new, then /${seat || next}, goes on fresh.`, "warning")
+          else ctx.ui?.notify?.(`This chat is still at ${Math.round(tokens / 1000)}k context after a fresh Claude session ` +
             `from pi's history, past ${next}'s ${Math.round(cap / 1000)}k retire (budget.retire): no tool runs as ` +
             `${next} here; /new, then /${seat || next}, goes on fresh.`, "warning")
           return

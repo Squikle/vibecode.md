@@ -58,6 +58,7 @@ let promptOpts: any = null  // the last before_agent_start's systemPromptOptions
 const seats = new Map<string, any>()
 const fresh = new Set<string>()  // pi sessions whose next turn opens a fresh Claude session
 const live = new Map<string, number>()  // pi session -> its Claude session's newest API call's context
+const seeded = new Map<string, number>()  // pi session -> its fresh Claude session's first API call (pi's history alone)
 
 const bin = () => {
   const b = process.env.PI_CLAUDE_BIN || "claude"
@@ -442,6 +443,7 @@ function streamSimple(model: any, context: any, options: any) {
           output.usage.cacheRead += last.cacheRead
           output.usage.cacheWrite += last.cacheWrite
           output.usage.output += last.output
+          if (live.get(sid) === 0) seeded.set(sid, last.input + last.cacheRead + last.cacheWrite + last.output)
           live.set(sid, last.input + last.cacheRead + last.cacheWrite + last.output)
           blocks.clear()
         } else if (e.type === "message_delta") {
@@ -496,9 +498,11 @@ export default function (pi: any) {
     if (model?.provider !== PROVIDER) return false
     fresh.add(sid)
     live.delete(sid)
+    seeded.delete(sid)
     return true
   }
   g.__piClaudeContext = (sid: string, model: any) => model?.provider === PROVIDER ? live.get(sid) : undefined
+  g.__piClaudeSeed = (sid: string) => seeded.get(sid)
   pi.registerProvider(PROVIDER, { baseUrl: "claude-code-cli", apiKey: "subscription", api: "claude-agent-cli",
     models: models(process.cwd()), streamSimple })
 }

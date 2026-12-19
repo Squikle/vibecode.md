@@ -271,16 +271,18 @@ const evs = await provider.streamSimple(model, { messages: hist }, { sessionId: 
 const last = evs.at(-1), msg = last.message ?? last.error
 tokens = msg.usage.totalTokens  // pi's count once the fresh session's reply is in
 const after = await globalThis.__piGuards("bash", { command: "ls" })
+const seed = globalThis.__piClaudeSeed?.("s-1")  // the fresh session's first API call: its start size
 await fire("agent_settled", { aborted: false }, ctx)
 const fresh = [packed, sent.length, notes.length]
 // never a loop: the owner's next line, the fresh session still past the retire: one plain line, no second try
 await fire("input", { text: "go", source: "interactive" }, ctx)
 tokens = 151000
+globalThis.__piClaudeSeed = () => 145000  // review4 F5: pi's history alone seeds the fresh session past the retire
 await fire("agent_settled", { aborted: false }, ctx)
 await fire("agent_settled", { aborted: false }, ctx)
 await fire("agent_settled", { aborted: false }, ctx)
 await fire("session_shutdown", {}, ctx)
-console.log(JSON.stringify({ before, after, fresh, packed, sent, notes, tokens: msg.usage.totalTokens, stale: sub.uuidOf("s-1"),
+console.log(JSON.stringify({ before, after, seed, fresh, packed, sent, notes, tokens: msg.usage.totalTokens, stale: sub.uuidOf("s-1"),
   go: rm.GO_ON }))"""
 TIMERS = """const url = (p) => new URL("file:///" + p.replace(/\\\\/g, "/")).href
 const ivs = [], cleared = new Set(), real = globalThis.setInterval, realClear = globalThis.clearInterval
@@ -561,6 +563,8 @@ class Greens(unittest.TestCase):
         self.assertEqual((got["packed"], got["sent"]), (2, [go, go]))  # one try per owner's line
         self.assertEqual(len(got["notes"]), 1, got["notes"])
         self.assertIn("151k", got["notes"][0])
+        self.assertTrue(0 < got["seed"] < 140000, got["seed"])
+        self.assertIn("pi's history alone starts at 145k", got["notes"][0])  # review4 F5: says why /new is the way out
 
     def test_no_extension_timer_outlives_a_reload(self):
         """review4 F4: pacer.ts's 60 s interval outlived /reload and read the stale ctx: `pi exiting due to
