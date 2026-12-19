@@ -366,14 +366,15 @@ def over(kit, proj, model, env, who):
     answers = proj.parent / "owner-answers.json"
     answers.write_text(json.dumps({**ANSWERS, **{m: model for m in sorted(roles)}}), encoding="utf-8")
     deploy = [sys.executable, "-I", "-X", "utf8", str(Path(kit, "scripts/deploy.py")), str(proj), str(answers)]
-    d = subprocess.run(deploy, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")
-    if d.returncode:
+    d = subprocess.run(deploy, env=stamped(env, who), capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if d.returncode:  # `who`: deploy.py commits its own files (deploy.first_commit)
         raise SystemExit(f"deploy.py over the seed failed: {(d.stderr or d.stdout)[-400:]}")
     changed = touched(before, proj)
-    git(proj, "add", "-A", env=env)
-    c = git(proj, "commit", "-q", "-m", "Set up the vibecode kit (deploy.py).", env=stamped(env, who), check=False)
-    if c.returncode:
-        raise SystemExit(f"committing the deploy failed: {(c.stderr or c.stdout)[-400:]}")
+    if git(proj, "status", "--porcelain", env=env).stdout.strip():  # what its commit leaves out
+        git(proj, "add", "-A", env=env)
+        c = git(proj, "commit", "-q", "-m", "Set up the vibecode kit (deploy.py).", env=stamped(env, who), check=False)
+        if c.returncode:
+            raise SystemExit(f"committing the deploy failed: {(c.stderr or c.stdout)[-400:]}")
     warn = [l for l in d.stdout.splitlines() if l.startswith(("UNFILLED", "WARN", "??"))]
     return {"head": head, "files": files, "tests": tests, "touched": changed, "deploy_warnings": warn}
 

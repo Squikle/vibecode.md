@@ -143,8 +143,8 @@ class DeployedSuites(unittest.TestCase):
         py = [sys.executable, "-I", "-X", "utf8"]
         done = run(py + [str(SKILL / "scripts" / "deploy.py"), str(app), str(tmp / "a.json")], tmp, env)
         self.assertEqual(done.returncode, 0, done.stdout[-2000:] + done.stderr[-2000:])
-        for args in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "deploy"]):
-            self.assertEqual(run(["git", *args], app, env).returncode, 0, args)
+        for args, want in ((["log", "-1", "--format=%s"], "Set up the vibecode workflow."), (["status", "--porcelain"], "")):
+            self.assertEqual(run(["git", *args], app, env).stdout.strip(), want, args)  # deploy.first_commit
         self.assertTrue((app / ".opencode" / "plugins" / "relpath-guard.js").is_file(), "not a team tree")
         parts = [p for p in PARTS if (app / "tools" / p / "tests").is_dir()]
         self.assertEqual(parts, list(PARTS))
