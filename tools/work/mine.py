@@ -41,6 +41,9 @@ import subprocess
 import time
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # `-I` leaves it off
+import role_data  # noqa: E402  (pi's sessions beside opencode's: `connect`)
+
 HERE = Path(__file__).resolve().parent
 MIN_TIMES = 3          # a routine done by hand 3 times becomes a verb
 GROW = 2.0             # a settled `watch`/`scripted` routine surfaces again at this many times its settled rank
@@ -159,7 +162,7 @@ def mine(db: Path, days: float, roles: set[str] | None = None, project: str = ""
     """The window's clusters, its metrics and every `flow.py` verb's uses over the last `STALE_DAYS` days."""
     now = now or time.time()
     since, since_verbs = (now - days * 86400) * 1000, (now - STALE_DAYS * 86400) * 1000
-    con = sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True, timeout=5)
+    con = role_data.connect(db)
     try:
         sess = {sid: role_of(title, parent) for sid, title, parent in con.execute(
             "select id, title, parent_id from session_v2 where directory like ?", (f"%{project}%",))}
@@ -400,7 +403,7 @@ def main(argv: list[str]) -> int:
     project = opts.get("--project") or work.parent.name
     roles = set(opts["--roles"].split(",")) if opts.get("--roles") else None
     db = Path(opts["--db"]) if "--db" in opts else opencode_db()
-    if not db.is_file():
+    if not role_data.have_db(db):
         print(f"flow-mine: no opencode database at {db}")
         return 0
     print("\n".join(run(db, work, float(opts.get("--days", 7)), roles, project, int(opts.get("--top", 30)),

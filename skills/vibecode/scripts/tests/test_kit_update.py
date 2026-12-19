@@ -176,6 +176,28 @@ class Check(Base):
         self.assertEqual(self.git(self.clone, "rev-parse", "HEAD"), self.git(self.dev, "rev-parse", "HEAD"))
         self.assertEqual(self.read("skills/vibecode/scripts/a.py"), "a2\n")
 
+    def test_local_branch_or_ahead_checkout_never_advises_vibecode_update(self):
+        """Finding 4b: a local branch or a local checkout ahead of GitHub must not say 'N new commits on GitHub'."""
+        self.commit(V2, "v2 kit")
+        head = self.git(self.clone, "rev-parse", "HEAD")
+        cases = (
+            ("local branch", lambda: (self.git(self.clone, "checkout", "-q", "-b", "kit-pi-fix1"),
+                                      put(self.clone, {"local.txt": "x"}), self.git(self.clone, "add", "local.txt"),
+                                      self.git(self.clone, "commit", "-q", "-m", "local"))),
+            ("local main ahead", lambda: (put(self.clone, {"ahead.txt": "y"}), self.git(self.clone, "add", "ahead.txt"),
+                                          self.git(self.clone, "commit", "-q", "-m", "ahead"))),
+        )
+        for name, setup in cases:
+            with self.subTest(name):
+                self.git(self.clone, "checkout", "-q", "-f", "main")
+                self.git(self.clone, "reset", "-q", "--hard", head)
+                setup()
+                rc, out = self.go(ku.update, self.clone, check=True, home=self.home)
+                self.assertEqual(rc, 0, out)
+                self.assertNotIn("new commits on GitHub", out)
+                _, note = self.go(ku.notice, self.clone, now=900000.0, home=self.home)
+                self.assertEqual(note.strip(), "", note)
+
 
 if __name__ == "__main__":
     unittest.main()

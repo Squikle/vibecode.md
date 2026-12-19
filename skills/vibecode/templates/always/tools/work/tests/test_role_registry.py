@@ -456,7 +456,8 @@ class Rules(unittest.TestCase):
                     own = roles.roles_pi.split(want.get(src) or src.read_text(encoding="utf-8"))
                     self.assertEqual(strict(head), {"description": l[len("description: "):]
                                                     for l in own[0] if l.startswith("description: ")})
-                    self.assertTrue(body.rstrip().endswith(own[1].strip()), src)
+                    last = roles.roles_pi.HOP_LINE if src.stem == "coordinator" else ""  # the owner's one chat: hop
+                    self.assertTrue(body.rstrip().endswith((own[1].strip() + "\n\n" + last).strip()), src)
                     r = REG["roles"].get(owners.get(src.stem), {"agent": {}})
                     self.assertEqual(body.startswith(roles.HEAD_TITLE), bool(r["agent"].get("file")), src)
             for agent in (p for p in want if p.parent == cfg / "agents"):
@@ -696,6 +697,37 @@ class Cli(unittest.TestCase):
             with self.subTest(pair=pair):  # a variant is `effort`, or the agent tool's own field: never in the id
                 rc, out = self.roles("set", "architect", pair)
                 self.assertTrue(rc != 0 and "no #variant" in out, out)
+        import roles  # a bare id (the owner's pi try 2026-12-18): the one provider the roles run on, else refused
+        one = {"roles": {"a": {"model": "claude-agent/opus"}, "b": {"model": "{{" + "M_EXEC}}"}}}  # built: deploy.py fills a literal marker
+        self.assertEqual(roles.set_keys(one, "b", ["model=haiku"])["roles"]["b"]["model"], "claude-agent/haiku")
+        two = {"roles": {"a": {"model": "claude-agent/opus"}, "b": {"model": "openai/gpt"}}}
+        with self.assertRaisesRegex(SystemExit, r"write it as <provider>/haiku \(claude-agent or openai here\)"):
+            roles.set_keys(two, "b", ["model=haiku"])
+
+    def test_on_main_a_call_commits_the_files_it_changed_and_no_other(self):
+        """The owner's pi try 2026-12-18: the main guard refused the coordinator's hand commit of roles.json and its agent
+        files; an owner's file changed before the call stays uncommitted, a lane branch commits its own batch."""
+        import roles
+        with tempfile.TemporaryDirectory() as d:
+            t = Path(d)
+            git = lambda *a: subprocess.run(["git", "-C", d, "-c", "user.name=t", "-c", "user.email=t@t", *a],
+                                            capture_output=True, text=True, check=True).stdout
+            for rel in ("tools/work/roles.json", ".pi/prompts/builder.md", ".opencode/agents/builder.md", "src.py"):
+                (t / rel).parent.mkdir(parents=True, exist_ok=True)
+                (t / rel).write_text("v1\n", encoding="utf-8")
+            git("init", "-q", "-b", "main"), git("add", "-A"), git("commit", "-q", "-m", "first")
+            (t / ".opencode/agents/builder.md").write_text("owner's\n", encoding="utf-8")
+            before = roles.dirty(t)
+            for rel in ("tools/work/roles.json", ".pi/prompts/builder.md", "src.py"):
+                (t / rel).write_text("v2\n", encoding="utf-8")
+            roles.commit_own(t, before, "set builder model=a/b")
+            self.assertEqual(git("show", "--name-only", "--format=%s", "HEAD").split(),
+                             ["Run", "roles.py", "set", "builder", "model=a/b.", ".pi/prompts/builder.md",
+                              "tools/work/roles.json"])
+            self.assertEqual(sorted(git("status", "--porcelain").splitlines()),
+                             [" M .opencode/agents/builder.md", " M src.py"])
+            git("switch", "-q", "-c", "lane")
+            self.assertIsNone(roles.dirty(t))
         for word, want in (("false", False), ("true", True)):  # a bool: the string "false" is truthy, a cap left on
             with self.subTest(cap_resume=word):
                 self.assertEqual(self.roles("set", "designer", f"budget.cap_resume={word}")[0], 0)
@@ -714,6 +746,8 @@ class Cli(unittest.TestCase):
         self.assertTrue(rc == 0 and "roles.py set designer alt.visual=p/mid" in out, out)
         rc, out = self.roles("word", lane, "model=p/mid", "all builds on mid")
         self.assertTrue(rc == 0 and f"roles.py set {lane} model=p/mid" in out, out)
+        self.assertIn("roles.json still lists", out)
+        self.assertNotIn(f"each fresh {lane} spawn runs on p/mid", out)
         for args, said in ((["designer", "model=nope", "x"], "model=<provider/id>"), (["nobody", "model=p/m", "x"],
                            "no role 'nobody'"), (["designer", "model=p/m", "kind=Two Words", "x"], "one lowercase word"),
                            (["designer", "model=p/m", "kind=visual"], "the owner's words"),

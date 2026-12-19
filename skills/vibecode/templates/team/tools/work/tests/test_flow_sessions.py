@@ -255,6 +255,36 @@ class Sessions(unittest.TestCase):
                 self.assertEqual((code, server.calls), (want, calls))
                 self.assertIn(said, err)
 
+    def test_pi_seat_lists_pi_children_and_marks_archive_not_tracked(self):
+        work = Path(tempfile.mkdtemp(dir=self.work))
+        (work / "pi-inbox").mkdir()
+        (work / "pi-inbox" / ".seat").write_text("pi_coord", encoding="utf-8")
+        kids = work / "pi-children"
+        kids.mkdir()
+        (kids / "pi_run.json").write_text(json.dumps({
+            "id": "pi_run", "parent": "pi_coord", "role": "builder", "title": "Lane: feat-a",
+            "started": NOW - 10 * MIN, "updated": NOW - MIN, "busy": True, "outcome": None}), encoding="utf-8")
+        (kids / "pi_done.json").write_text(json.dumps({
+            "id": "pi_done", "parent": "pi_coord", "role": "reviewer", "title": "Review feat-b",
+            "started": NOW - 150 * MIN, "updated": NOW - 120 * MIN, "busy": False, "outcome": "succeeded"}), encoding="utf-8")
+        real = sessions.Real(work.parent)
+        real.merged = lambda b: False
+        real.gates = lambda: set()
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = sessions.main([], real, work, NOW)
+        self.assertEqual(code, 0, err.getvalue())
+        self.assertIn("sessions of pi_coord: RUNNING 1, WAITING 0, KEEP 0, WARM 0, DONE 1", out.getvalue())
+        self.assertIn("pi_run", out.getvalue())
+        self.assertIn("pi_done", out.getvalue())
+        self.assertIn("pi: not tracked", out.getvalue())
+        for argv in (["--clean"], ["--restore", "pi_done"]):
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = sessions.main(argv, real, work, NOW)
+            self.assertEqual(code, 1, argv)
+            self.assertIn("pi: not tracked", err.getvalue() + out.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

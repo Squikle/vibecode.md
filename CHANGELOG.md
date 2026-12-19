@@ -104,6 +104,24 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   `/<role>` switches the model), `inbox.ts` (the watchdog's messages into a live pi coordinator), `owner_profile.py`
   writing `.pi/APPEND_SYSTEM.md`, and `tools/work/seat_measure.py` (one task in a Claude Code seat and a pi seat:
   calls, tool errors, cache-read share).
+- **pi — single-chat setup handoff and first commit:** the pi setup chat ends as `/coordinator` and hops roles in the same chat; `deploy.py` makes the first commit, refuses an unfilled pi registry, and the gate names a missing command.
+- **pi — bare model ids, builder DONE guard and `/children`:** `roles.py` takes a bare model id and commits its own files on `main`, a builder's `DONE` requires its `GATE` line and report, and `/children` shows each child's steps.
+- **pi — in-chat background jobs:** a pi seat runs its `tools/jobs/jobs.json` jobs inside the coordinator chat (`.pi/extensions/jobs.ts`) with no OpenCode automations; `jobs.py` prefixes automations with folder and path hash and sweeps gone folders.
+- **pi — automatic hop back on pass end:** `role-model.ts` sends `/coordinator` when a hopped role's reply ends its pass without calling `hop`.
+- **pi — hop rule on Claude subscription:** `claude-sub.ts` carries `role-model.ts`'s hop rule to Claude Code through its appended prompt (`__piSystemAppend`).
+- **pi — retire compaction and alive-alarm:** the owner's pi chat compacts past a role's `budget.retire` instead of refusing every tool, and `alive-alarm.ts` is ported to pi.
+- **pi — compacted Claude session isolation:** `claude-sub.ts` gives a compacted pi history its own Claude session (`seedOf`) so `/reload` never resumes the full pre-compaction one, and `role-model.ts` compacts at most once per owner line.
+- **pi — owner builder chat maps to `build`:** `guards.ts` maps the owner's own `/builder` chat to OpenCode's `build` agent so its merge's `ROADMAP` commit on `main` passes.
+- **pi — automatic hop back on builder round end:** `role-model.ts` sends `/coordinator` with a cleanly ended builder round's last line (`roundEnd`).
+- **pi — extensionless `vibecode` shim on Windows:** `vibecode_cli.py install` also writes an extensionless `vibecode` shim on Windows so Git Bash finds `vibecode`.
+- **pi — coordinator prompt ends with hop:** `roles_pi.py` appends the hop line to the pi coordinator prompt instead of telling the owner to open a new session.
+- **pi — clean `check-docs.py` comments:** `check-docs.py` removes literal placeholders from its comments so a full pi deploy prints no `UNFILLED` warning.
+- **pi — skip stale resumed Claude result:** `claude-sub.ts` skips a resumed session's no-API `result` so a hop's first turn waits for its real answer.
+- **pi — full process-tree kill on stop:** `claude-sub.ts` `stop()` kills the whole Claude process tree (`taskkill /T /F` on Windows, process-group `SIGKILL` with `detached` spawn elsewhere) so shell grandchildren do not survive `session_shutdown`.
+- **pi — quiet `Nothing to compact`:** `role-model.ts` suppresses `[role-model] compaction failed: Nothing to compact` noise while still logging real compaction failures.
+- **pi — unowned PID kill guard:** `guards.ts` refuses shell commands that kill a PID the role did not start (or kill by process name), while allowing `kill -0`, shell-variable PIDs, and PIDs in `__piOwnPids`.
+- **pi — no OpenCode-only lines on pi upgrade:** `machine_check.py` and `deploy.py` omit OpenCode compaction, global-agent, CLI, and `~/.config/opencode/AGENTS.md` checks on pi projects and inspect pi's own rules folder instead.
+- **pi — switched `ready`, `sessions` and `restart-oc` readers:** `ready.shelled` and `restart_oc.busy_sessions` read pi sessions via `role_data.connect`, `flow.py sessions` lists `.work/pi-children` on a pi seat, and OpenCode-only archiving and server restarts report `pi: not tracked`.
 - **`main` is guarded at the ref, not only by the command typed:** `tools/work/main_hook.mjs` installs git's
   `reference-transaction` and `pre-push` hooks (git-guard puts them back at each start). In every shell without the
   permit `VIBECODE_MAIN=1`, `main` moves only by a new commit on it, a merge that changes only `docs/` (a product or

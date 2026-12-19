@@ -316,6 +316,32 @@ class RestartOc(unittest.TestCase):
         self.assertEqual(restart_oc.lane_blocks(lines), [("ses_a", "text a\nmore"), ("ses_b", "text b")])
         self.assertEqual(restart_oc.lane_blocks(["broadcast: no live lane"]), [])
 
+    def test_pi_seat_busy_sessions_and_restart_not_tracked(self):
+        import os
+        import role_data
+        agent, xdg = self.tmp / "pi-agent", self.tmp / "xdg"
+        folder = agent / "sessions" / "--p--"
+        folder.mkdir(parents=True)
+        now = NOW * 1000
+        events = [
+            {"type": "session", "id": "pi_busy", "timestamp": now - 120000, "cwd": "/p"},
+            {"type": "custom", "customType": "role-seat", "data": {"role": "builder"}},
+            {"type": "session_info", "name": "Lane: pi-x"},
+            {"type": "message", "id": "u1", "timestamp": now - 60000, "message": {"role": "user", "timestamp": now - 60000,
+             "content": [{"type": "text", "text": "build"}]}},
+            {"type": "message", "id": "a1", "timestamp": now - 30000, "message": {"role": "assistant", "stopReason": "toolUse",
+             "timestamp": now - 30000, "content": [{"type": "toolCall", "id": "t1", "name": "bash",
+              "arguments": {"command": "pytest"}}]}},
+        ]
+        (folder / "2026_pi_busy.jsonl").write_text("\n".join(json.dumps(e) for e in events) + "\n", encoding="utf-8")
+        with mock.patch.dict(os.environ, {"PI_CODING_AGENT_DIR": str(agent), "XDG_DATA_HOME": str(xdg)}):
+            got = restart_oc.busy_sessions(role_data.default_db(), now)
+        self.assertEqual(got, [("pi_busy", "builder", "Lane: pi-x", "bash `pytest`")])
+        (self.tmp / "seat.json").write_text('{"seat": "pi"}\n', encoding="utf-8")
+        code, out, err = self.main(["--dry"], restart_oc.Real())
+        self.assertEqual(code, 1)
+        self.assertIn("pi: not tracked", out + err)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -43,7 +43,7 @@ Kit update check: `coordinator-ops.md#7`.
 
 A tool that refuses for a missing setting: its line in `docs/workflow/tools.md` names the setting and the check.
 
-Then merge what waits (the loop's merge step) and spawn executors from the backlog's top; no row there: none, and end with "Open a new session in this folder and type `/product`: it plans the first batches."
+Then merge what waits (the loop's merge step) and spawn executors from the backlog's top; no row there: none, and <!-- if:!pi -->end with "Open a new session in this folder and type `/product`: it plans the first batches."<!-- endif --><!-- if:pi -->tell the owner what the product lead will do, and call the `hop` tool with `to="product"` once they say go.<!-- endif -->
 
 ## Picking work
 

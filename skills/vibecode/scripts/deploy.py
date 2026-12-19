@@ -8,7 +8,9 @@ Usage: python3 -I -X utf8 deploy.py <target> <answers.json> [--no-vault] [--env 
 
 - Copies templates/<group>/** into <target> for each group whose flag is on:
   always, team (team or fleet), solo, reviewers (all or risky), e2e (e2e or perf), remote.
-- A <target> in no repository gets `git init -b main` (nothing committed); one inside a repository is kept.
+- A <target> in no repository gets `git init -b main` and its first commit (first_commit); one inside a repository is
+  kept and gets one commit of the kit files only (never staging dirty owner files, nor a kit file that held the owner's
+  uncommitted edits); a subfolder of a repository gets none (that history is the owner's).
 - The docs vault (tools/vault/) is on: in a repository whose top is <target> it installs its git hooks
   (tools/vault/hook.py install); else it prints the command for after `git init -b main`. `--no-vault` or `"VAULT": false`
   in the answers leaves tools/vault/ out (the gate and integrate skip it) but its two doc readers, `vault_parse.py` and
@@ -89,6 +91,18 @@ def card_of(folder: pathlib.Path) -> dict | None:
 
 def git(folder: pathlib.Path, *args) -> subprocess.CompletedProcess:
     return subprocess.run(["git", "-C", str(folder), *args], capture_output=True, text=True, encoding="utf-8")
+
+
+def owner_dirty(folder: pathlib.Path) -> set:
+    """Files under folder holding the owner's uncommitted edits (changed, staged or untracked), as posix paths relative
+    to it; read before the deploy writes, so the kit commit leaves out a file the kit added lines to (review3 N2)."""
+    if not folder.is_dir():
+        return set()
+    out = set()
+    for args in (("ls-files", "-z", "-m", "-o", "--exclude-standard"), ("diff", "--cached", "--name-only", "--relative", "-z")):
+        r = git(folder, *args)
+        out.update(p for p in (r.stdout or "").split("\0") if p and not r.returncode)
+    return out
 
 
 def exclude_of(folder: pathlib.Path) -> tuple:
@@ -280,6 +294,7 @@ if len(args) != 2 or args[0].startswith("-"):
           " | deploy.py --lite <folder> <answers.json> | --lite-check <folder> | --lite-detach <folder>", file=sys.stderr)
     sys.exit(2)
 target = pathlib.Path(args[0]).resolve()
+dirty = owner_dirty(target)  # before any write
 a = json.loads(pathlib.Path(args[1]).read_text(encoding="utf-8"))
 env = env if "--env" in sys.argv else env_of(["--env", str(a.get("ENV") or "opencode")])[0]  # or the answers' ENV
 if env != "opencode":  # the record keeps it, so an upgrade renders the env's files too; opencode's record is as before
@@ -315,6 +330,17 @@ created, skipped, written = [], [], {}
 NOTE = pathlib.Path(".work", "first-run.md")  # the first-run tour's note (tools/work/tour.py): a fresh deploy only
 worked = (target / "docs/BACKLOG.md").is_file() or (target / ".work/coordinator-log.md").is_file()
 rendered = kit_upgrade.render(a, bool(card))
+# A registry or a coordinator core with a `{{KEY}}` left runs no builder (the owner's pi try 2026-12-18: a hand-made
+# answers file left `{{M_EXEC}}` and `{{EXECUTORS}}`, the watch fired `idle-builder-cap`): refused before any write,
+# on pi (this batch's seat; OpenCode and Claude Code keep the UNFILLED warning below, their fixtures deploy partial answers).
+MUST_FILL = ("tools/work/roles.json", "docs/workflow/coordinator-core.md")
+unfilled = {p: sorted(set(re.findall(r"\{\{([A-Z_0-9]+)\}\}", rendered[p]))) for p in MUST_FILL
+            if env == "pi" and p in rendered and not (target / p).exists()}
+if unfilled := {p: k for p, k in unfilled.items() if k}:
+    print("UNFILLED, nothing deployed: " + "; ".join(f"{p} needs {', '.join(k)}" for p, k in unfilled.items())
+          + ". Write each key into the answers (SKILL.md sections 4 to 6: `SETUP`, the `M_*` models), then run it again.",
+          file=sys.stderr)
+    sys.exit(2)
 for path, text in rendered.items():  # the vault off: only its two doc readers, the gate skips it
     rel = pathlib.Path(path)
     if rel.name in kit_upgrade.LINES:
@@ -408,7 +434,65 @@ def git_init() -> str:
                                                   capture_output=True, text=True)
     if r.returncode:
         return f"`git init -b main` failed ({(r.stderr or r.stdout).strip()[-200:]}): run it by hand"
-    return "`git init -b main` done; nothing committed yet"
+    return "`git init -b main` done"
+
+
+FIRST_COMMIT = "Set up the vibecode workflow."
+
+
+def kit_files() -> list:
+    """Relative posix paths of files this deploy created or updated under `target` (for an existing repo's kit commit)."""
+    paths = {pathlib.Path(p).as_posix() for p in written}
+    paths.update(pathlib.Path(c.removesuffix(" (lines added)")).as_posix() for c in created)
+    paths.add(kit_upgrade.RECORD)
+    if claude_on and said:
+        paths.add(".claude/settings.json")
+    if card:
+        paths.add(CARD.as_posix())
+    return sorted(p for p in paths if (target / p).is_file())
+
+
+def first_commit(made_repo: bool = True, paths: list = (), held: set = frozenset()) -> str:
+    """Commit the kit setup (`FIRST_COMMIT`): in a repository git_init made, everything goes into the initial commit;
+    in an existing repository (with or without commits), only the kit's own non-ignored files are staged and committed
+    so dirty, untracked, or pre-staged owner files are never touched; a kit file in `held` (it had the owner's
+    uncommitted edits before the deploy, owner_dirty) stays out too and is named (review3 N2)."""
+    out = sorted(set(paths) & set(held)) if not made_repo else []
+    note = f"; left out, they held your uncommitted edits: {', '.join(out)}" if out else ""
+    return _first_commit(made_repo, [p for p in paths if p not in out]) + note
+
+
+def _first_commit(made_repo: bool, paths: list) -> str:
+    if made_repo:
+        if subprocess.run(["git", "-C", str(target), "rev-parse", "-q", "--verify", "HEAD"], capture_output=True).returncode == 0:
+            return "kept: the repository has commits"
+        cmds = (["add", "-A"], ["commit", "-q", "-m", FIRST_COMMIT])
+    else:
+        cand = list(paths)
+        if not cand:
+            return "kept: no kit files to commit"
+        ign = subprocess.run(["git", "-C", str(target), "check-ignore", "-z", "--stdin"],
+                             input=("\0".join(cand) + "\0").encode("utf-8"), capture_output=True)
+        ignored = {p for p in ign.stdout.decode("utf-8", "replace").split("\0") if p} if ign.returncode == 0 else set()
+        keep = [p for p in cand if p not in ignored]
+        if not keep:
+            return "kept: no kit files to commit"
+        r = subprocess.run(["git", "-C", str(target), "add", "--", *keep], capture_output=True, text=True, encoding="utf-8")
+        if r.returncode:
+            return (f"`git add` failed ({(r.stderr or r.stdout).strip()[-200:]}): commit the kit files by hand"
+                    f" with the message `{FIRST_COMMIT}`")
+        has_head = subprocess.run(["git", "-C", str(target), "rev-parse", "-q", "--verify", "HEAD"], capture_output=True).returncode == 0
+        if has_head and subprocess.run(["git", "-C", str(target), "diff", "--cached", "--quiet", "--", *keep],
+                                       capture_output=True).returncode == 0:
+            return "kept: no kit changes to commit"
+        cmds = (["commit", "-q", "-m", FIRST_COMMIT, "--", *keep],)
+    for c in cmds:
+        r = subprocess.run(["git", "-C", str(target), *c], capture_output=True, text=True, encoding="utf-8")
+        if r.returncode:
+            return (f"`git {' '.join(c[:2])}` failed ({(r.stderr or r.stdout).strip()[-200:]}): commit everything by hand"
+                    f" with the message `{FIRST_COMMIT}`")
+    sha = subprocess.run(["git", "-C", str(target), "rev-parse", "--short", "HEAD"], capture_output=True, text=True)
+    return f"committed {sha.stdout.strip()} `{FIRST_COMMIT}`"
 
 
 def vault_hook() -> str:
@@ -436,19 +520,22 @@ def jobs_note() -> str:
     `alive.py` and the alive alarm say `no beat yet` for each job (kit-port-watch r2 review, finding 1)."""
     if not ((target / "tools/work/alive.py").is_file() and (target / "tools/jobs/jobs.py").is_file()):
         return ""
+    if (target / ".pi/extensions/jobs.ts").is_file():  # the owner's pi try 2026-12-18: automations outlived the project
+        return ("background jobs: they run in the coordinator's pi chat (`.pi/extensions/jobs.ts`) while it is open,"
+                " as no OpenCode automation; never run `jobs.py sync --apply` for them")
     return (f"background jobs: after the first commit, run `{JOBS_SYNC}` in {target} once, with OpenCode installed"
             " (it makes the jobs' automations and runs each once); until then each new session's prompt gets"
             " `ALERT critical off: <job>, no beat yet`")
 
 
-def start_note() -> str:
+def start_note(tool: str = "opencode") -> str:
     """OpenCode loads `.opencode/` (agents, commands, plugins) and `AGENTS.md` from the folder it starts in and above,
     never below (`scripts/tests/test_opencode_load.py`): a target under its repository's top says where to start."""
     top = subprocess.run(["git", "-C", str(target), "rev-parse", "--show-toplevel"], capture_output=True, text=True)
     if top.returncode or os.path.normcase(str(pathlib.Path(top.stdout.strip()).resolve())) == os.path.normcase(str(target)):
         return str(target)
     return (f"{target}, not the repository's top {top.stdout.strip()}: a session started at the top loads none of"
-            f" this folder's agents, commands, plugins or AGENTS.md (`cd {target}`, then `opencode`)")
+            f" this folder's agents, commands, plugins or AGENTS.md (`cd {target}`, then `{tool}`)")
 
 
 def apply_setup() -> str:
@@ -489,9 +576,18 @@ kit_upgrade.write_record(target, kit_upgrade.record_of(  # as on disk: `roles.py
     a, {p: (target / p).read_text(encoding="utf-8") for p in written}, old.get("files")))
 print(kit_upgrade.sync_profile(target) or "owner profile: no tools/work/owner_profile.py", kit_upgrade.machine(target),
       sep="\n")
-print("git: " + git_init())
+made_repo = (git_said := git_init()).startswith("`git init -b main` done")
+print("git: " + git_said)
+if env == "pi" and (said := env_pi.exclude_setup(target)):
+    print("pi setup: " + said)
+top = git_said.removeprefix("kept: the folder is in the repository ")
+if not made_repo and top != git_said and not pathlib.Path(top).samefile(target):  # review3 N2: the parent's history
+    print(f"first commit: none: the folder is inside the repository {top}, whose history is yours: commit the kit"
+          f" files there by hand if you want them, with the message `{FIRST_COMMIT}`")
+elif made_repo or git_said.startswith("kept:"):
+    print("first commit: " + first_commit(made_repo, kit_files(), dirty))
 print("vault hook: " + vault_hook() + ("; how it works: tools/vault/README.md" if vault else ""))
-print(("start Claude Code here: " if env == "claude" else "start OpenCode here: ") + start_note())
+print({"claude": "start Claude Code here: ", "pi": "start pi here: "}.get(env, "start OpenCode here: ") + start_note(env))
 if note := jobs_note():
     print(note)
 prompts = (target / "docs/PROMPTS.md")
@@ -501,7 +597,21 @@ if prompts.exists():
     print("\n" + (t[i:j] if i >= 0 else t[:3000]))
 # Last, so the setup session ends on it: a live run's setup offered "Build it directly now" and the work never
 # reached the product lead (kit-trial-final split-1-b, 2026-12-16; SKILL.md section 7).
-hop = "/coordinator" if (target / "docs/workflow/lane-brief.md").is_file() else "/product"
+hop = "/coordinator" if (target / "docs/workflow/lane-brief.md").is_file() or env == "pi" else "/product"  # cli.hop
 how = f" with `claude --agent {hop[1:]}`" if claude_on else ""  # the role's agent keeps its body over compactions
-print(f"\nHAND-OFF (end your answer with it, then stop: this setup session builds nothing and offers no build): "
-      f"Open a new session in `{target}`{how} and type `{hop}`.")
+# The pi setup chat's folder (pi-setup/index.ts sets it; the shell may have `cd`-ed): another one than the target gets
+# the target in its `.pi/vibecode-target`, and the setup moves the chat there, forked (review3 N6: the owner's try
+# 2026-12-18 ran `vibecode` in his home folder, deployed elsewhere, and the chat stayed home with no `hop`).
+setup_dir = pathlib.Path(os.environ.get("VIBECODE_SETUP") or target).resolve()
+moved = env == "pi" and setup_dir != target and env_pi.setup_on(setup_dir) and not env_pi.setup_on(target)
+if moved:
+    (setup_dir / ".pi" / "vibecode-target").write_text(f"{target}\n", encoding="utf-8")
+if moved:
+    print(f"\nHAND-OFF (end your answer with it, then stop: this setup session builds nothing and offers no build): "
+          f"Setup done: this chat moves to `{target}` and goes on there as `{hop}` by itself once this turn ends.")
+elif env == "pi" and env_pi.setup_on(target):  # the `vibecode` CLI's pi setup chat hands itself off (pi-setup/index.ts)
+    print(f"\nHAND-OFF (end your answer with it, then stop: this setup session builds nothing and offers no build): "
+          f"Setup done: this chat goes on as `{hop}` by itself once this turn ends.")
+else:
+    print(f"\nHAND-OFF (end your answer with it, then stop: this setup session builds nothing and offers no build): "
+          f"Open a new session in `{target}`{how} and type `{hop}`.")

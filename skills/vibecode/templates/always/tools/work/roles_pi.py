@@ -42,12 +42,18 @@ def described(head):
     return out
 
 
-def prompt(header, command, role_body):
-    """A pi prompt template: the command's `description`, the role's body, then the command's text (the
-    coordinator's names `.work/seat-handover.md`, which `vibecode switch <env>` writes)."""
+# pi's last word to the coordinator, whose shared brief says to open a new session (the kit-pi-all-green Owner try: a
+# haiku coordinator told the owner to open one, though role-model.ts's HOP_RULE says to hop)
+HOP_LINE = ("pi: this chat is the owner's only one. Where this brief says to open a new session or to type `/<role> "
+            "<words>`, tell the owner what that role will do and call the `hop` tool once they say go.")
+
+
+def prompt(header, command, role_body, last=""):
+    """A pi prompt template: the command's `description`, the role's body, the command's text (the coordinator's
+    names `.work/seat-handover.md`, which `vibecode switch <env>` writes), then `last`."""
     head, body = split(command)
     desc = described(head)
-    parts = [p.strip("\n") for p in (role_body, body) if p.strip()]
+    parts = [p.strip("\n") for p in (role_body, body, last) if p.strip()]
     return "\n".join(["---", header, *desc, "---", "\n\n".join(parts), ""])
 
 
@@ -79,7 +85,8 @@ def files(reg, root, here, want, opencode_dir, header):
     cmds = {p for p in want if p.parent == opencode_dir / "commands"} | set((opencode_dir / "commands").glob("*.md"))
     for p in sorted(cmds):
         out[root / PI / "prompts" / p.name] = prompt(header, want.get(p) or p.read_text(encoding="utf-8"),
-                                                    body.get(owners.get(p.stem), ""))
+                                                    body.get(owners.get(p.stem), ""),
+                                                    HOP_LINE if p.stem == "coordinator" else "")
     for name, text in body.items():
         if not any(owners.get(p.stem) == name for p in cmds) and (q := root / PI / "prompts" / f"{name}.md") not in out:
             desc = described(split(want[opencode_dir / "agents" / f"{name}.md"])[0])

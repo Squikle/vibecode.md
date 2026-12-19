@@ -66,13 +66,45 @@ def version_of(skill: pathlib.Path) -> str:
     return v.read_text(encoding="utf-8").strip() if v.is_file() else f"before {FIRST_VERSION}"
 
 
+ENVS = ("opencode", "claude", "pi")  # deploy.py's
+PI_SETUP = base.parent / "pi-setup"  # the setup chat in pi: its prompt and extension (pi-setup/index.ts says how)
+
+
+def pi_setup(folder: pathlib.Path) -> list:
+    """The setup chat in pi, in a `folder` with no kit: `.pi/prompts/vibecode.md` (the skill's path filled) and
+    `.pi/extensions/vibecode-setup/` (index.ts and the kit's claude-sub.ts). Returns the files written."""
+    if (folder / "tools/work/kit.json").is_file() or (folder / "tools/work/roles.json").is_file():
+        return []
+    ext = folder / ".pi" / "extensions" / "vibecode-setup"
+    out = {folder / ".pi" / "prompts" / "vibecode.md":
+           (PI_SETUP / "vibecode.md").read_text(encoding="utf-8").replace("{{SKILL}}", base.parent.as_posix()),
+           ext / "index.ts": (PI_SETUP / "index.ts").read_text(encoding="utf-8"),
+           ext / "claude-sub.ts": (base / "pi" / "dot-pi" / "extensions" / "claude-sub.ts").read_text(encoding="utf-8")}
+    for path, text in out.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8", newline="\n")
+    return [p.relative_to(folder).as_posix() for p in out]
+
+
 def install(args: list) -> int:
-    """Copies this skill and its command into the OpenCode config folder; makes the project folder, empty."""
+    """Copies this skill and its command into the OpenCode config folder; makes the project folder, empty. `--env pi`:
+    no OpenCode copy; the project folder gets the setup chat in pi (pi_setup). `--env claude`: as OpenCode."""
     upgrade = "--upgrade" in args
+    env = args[args.index("--env") + 1] if "--env" in args and args.index("--env") + 1 < len(args) else ""
     rest = [x for x in args if x != "--upgrade"]
-    if len(rest) > 1 or any(x.startswith("-") for x in rest):
-        print("usage: deploy.py --install [--upgrade] [<project folder>]", file=sys.stderr)
+    rest = [x for i, x in enumerate(rest) if x != "--env" and (i == 0 or rest[i - 1] != "--env")]
+    if len(rest) > 1 or any(x.startswith("-") for x in rest) or ("--env" in args and env not in ENVS):
+        print("usage: deploy.py --install [--upgrade] [<project folder>] [--env opencode|claude|pi]", file=sys.stderr)
         return 2
+    if env == "pi":
+        if not rest:
+            print("usage: deploy.py --install <project folder> --env pi", file=sys.stderr)
+            return 2
+        p = pathlib.Path(rest[0]).expanduser().resolve()
+        p.mkdir(parents=True, exist_ok=True)
+        wrote = pi_setup(p)
+        print(f"pi setup in {p.as_posix()}: " + (", ".join(wrote) if wrote else "none, the kit is there"))
+        return 0
     oc_cli = tools_module("oc_cli")  # refused when of another major line than the server
     exe = oc_cli.which()  # none: the README's block names it missing before this runs
     line = exe and too_old(exe)

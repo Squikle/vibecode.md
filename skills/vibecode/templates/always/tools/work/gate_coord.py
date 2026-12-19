@@ -18,7 +18,7 @@ LINE = re.compile(r"(?mi)^[ \t]*((reuse|fresh):[ \t]*\S.*?)[ \t]*\r?$")
 BRIEF = "docs/workflow/coordinator.md"
 RULE = 'docs/workflow/coordinator-core.md, "Spawns"'
 READ_LIMIT = 2000  # lines: the read tool's default `limit` (opencode), a read with no `limit` covers this many
-NUMBERED = re.compile(r"(?m)^(\d+): ")  # a line the read tool returned: `<n>: <text>`
+NUMBERED = re.compile(r"(?m)^[ \t]*(\d+)(?:: |\t|→)")  # a line the read tool returned: `<n>: `, `<n>\t` or `<n>→`
 
 
 def spawn_line(c, seen):

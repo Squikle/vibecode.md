@@ -11,9 +11,7 @@ The product lead's brief is `docs/workflow/product.md`; this file holds its rule
    - Specs for the next 5 to 10 batches (`docs/specs/<id>.md`, from `_template.md`), and their rows in `docs/BACKLOG.md` in order, by "The order" below.
    - `docs/kmap/modules.md`: a first row per part of the product you can already name (its id, one line, the spec ids and paths it starts from), so `tools/kmap/kmap.py` groups what belongs together.
    - `docs/ROADMAP.md`, by the rules at its end: the themes in build order with the planned rows (what they get, what they'll try), the "Build order across themes" line, and a "Planned" line in the newest "What's new" part. Every later planning pass updates it the same way.
-4. **Commit; never push:** the first `gate.py ship` pushes it (if there is a remote). Tell them in a short reply what the first batches give them, then last the hand-off: "Open a new session in this folder and type `/coordinator`: it builds the first batches in order, each one reviewed."
-
-## A spec
+4. **Commit; never push:** the first `gate.py ship` pushes it (if there is a remote). Tell them in a short reply what the first batches give them, then last the hand-off: "Open a new session in this folder and type `/coordinator`: it builds the first batches in order, each one reviewed."## A spec
 
 - **Small:** one session builds it (about 1 to 4 hours of agent work). Split anything bigger; a spike or a measurement may be its own batch.
 - **Testable:** "What must be true" is a numbered list; each rule can be checked by a test, a measurement or a look named in "Checks". **A rule with no failing test doesn't ship:** a builder writes its test first and sees it red.

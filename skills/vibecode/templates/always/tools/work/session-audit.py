@@ -23,6 +23,7 @@ import collections, json, os, pathlib, re, sqlite3, subprocess, sys, time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # `python3 -I` leaves it off
 import oc_cli  # noqa: E402
+import role_data  # noqa: E402  (pi's sessions beside opencode's: `connect`)
 
 KINDS = [("wait/poll", r"wait-process|start-sleep|get-process|\bsleep \d|\bwait \$"),
          ("e2e", r"playwright|\be2e\b|cypress"), ("tests", r"pytest|vitest|jest|go test|cargo test|unittest"),
@@ -55,11 +56,11 @@ def kind(tool, inp):
 def from_db(sid):
     """The export's shape from the database (each message's parts in `session_part`): an `opencode` with no `session
     export` still reads; None when the database lacks the session or can't be opened."""
-    if not DB.is_file():
+    if not role_data.have_db(DB):
         return None
     try:
-        con = sqlite3.connect(DB.as_uri() + "?mode=ro", uri=True, timeout=2)
-    except (sqlite3.Error, ValueError):  # ValueError: a relative XDG_DATA_HOME has no file URI
+        con = role_data.connect(DB, timeout=2)
+    except (sqlite3.Error, ValueError, SystemExit):  # ValueError: a relative XDG_DATA_HOME has no file URI
         return None
     try:
         parts = collections.defaultdict(list)

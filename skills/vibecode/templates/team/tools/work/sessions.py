@@ -37,6 +37,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "jobs")]  # `-I` leaves them off
 import flow  # noqa: E402
+import pi_sessions  # noqa: E402
 
 STATES = ("RUNNING", "WAITING", "KEEP", "WARM", "DONE")
 IDLE_MIN = 30        # a superseded or merged batch's session quiet this long is done
@@ -267,21 +268,56 @@ def options(argv: list[str]) -> tuple[dict, set[str]] | None:
     return (opts, flags) if flags <= {"--clean", "--all"} and len(args) == len(flags) and lone else None
 
 
+def pi_list(work: Path, parent: str) -> list[dict]:
+    """pi's children of `parent` from `<work>/pi-children/*.json`, in OpenCode's `session.list` shape."""
+    out = []
+    for r in pi_sessions.records(work):
+        if r.get("parent") != parent:
+            continue
+        upd = int(r.get("updated") or 0)
+        born = int(r.get("started") or upd)
+        out.append({"id": str(r["id"]), "parentID": parent, "title": str(r.get("title") or r.get("role") or ""),
+                    "time": {"created": born, "updated": upd, "busy": upd if r.get("busy") else born,
+                             "idle": None if r.get("busy") else upd}})
+    return out
+
+
+def is_pi_seat(work: Path, parent: str | None = None) -> bool:
+    """True when `work` is a live pi seat (or `parent` owns pi children in `<work>/pi-children`)."""
+    seat = pi_sessions.seat(work)
+    if seat and (not parent or parent == seat):
+        return True
+    return bool(parent and any(r.get("parent") == parent for r in pi_sessions.records(work)))
+
+
 def main(argv: list[str], real=None, work: Path | None = None, now_ms: float | None = None) -> int:
     real, got = real or Real(), options(argv)
     if got is None:
         return usage()
     opts, flags = got
+    work = work or flow.main_work(real.repo)
     if "--restore" in opts:
+        if is_pi_seat(work) or pi_sessions.record(work, opts["--restore"]):
+            print("sessions: pi: not tracked (pi has no session archive API)", file=sys.stderr)
+            return 1
         ok, why = real.patch(opts["--restore"], False)
         ok, why = archived(real, opts["--restore"], False) if ok else (ok, why)
         print(f"restored {opts['--restore']}" if ok else f"FAILED {opts['--restore']}: {why}")
         return 0 if ok else 1
-    work = work or flow.main_work(real.repo)
-    parent = opts.get("--parent") or real.coordinator()
+    parent = opts.get("--parent") or pi_sessions.seat(work) or real.coordinator()
     if not parent:
         print("sessions: no coordinator id (`.work/watch/coordinator-id`); name one: --parent <id>", file=sys.stderr)
         return 1
+    if is_pi_seat(work, parent):
+        if "--clean" in flags:
+            print("sessions: pi: not tracked (pi has no session archive API)", file=sys.stderr)
+            return 1
+        rows = table(pi_list(work, parent), now_ms or time.time() * 1000, keep_ids(work),
+                     functools.cache(real.merged), real.gates(), {})
+        out = lines(parent, rows, "--all" in flags)
+        out.append("pi: not tracked (background shells and --clean/--restore archiving are OpenCode-only)")
+        print("\n".join(out))
+        return 0
     data = real.sessions(parent)
     if data is None:
         print(f"sessions: `opencode api session.list` gave no list for parent {parent}", file=sys.stderr)

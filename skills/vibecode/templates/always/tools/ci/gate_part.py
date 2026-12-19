@@ -160,7 +160,9 @@ def run_part(part: dict, config: dict, tree: Path, logs: Path, sha: str) -> dict
         return {**got, "busy": True, "reason": why}
     cmd = part.get("cmd", "").strip()
     if not cmd:
-        return {**got, "error": "no cmd in tools/ci/ci.json (docs/BACKLOG.md's first batch sets it)"}
+        return {**got, "error": f"no cmd in tools/ci/ci.json: set this part's `cmd` to the project's "
+                       f"{'test' if part['name'] == 'unit' else 'lint, type or build'} command (the set-up's "
+                       f"GATE_{part['name'].upper()}, else docs/BACKLOG.md's first batch sets it)"}
     who, slots = f"gate-{sha[:8]}", []
     end = time.monotonic() + config["wait_minutes"] * 60  # one wait clock: ship gate, software slot, lock, CPU slot
     if part.get("heavy") and not part.get("remote") and (waited := gate_hold.pause(config, end, name)):

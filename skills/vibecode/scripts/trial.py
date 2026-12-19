@@ -122,10 +122,12 @@ def pin_models(proj, model):
     if not roles.is_file():
         return []
     reg = json.loads((proj / "tools/work/roles.json").read_text(encoding="utf-8"))["roles"]
+    env = dict(os.environ, GIT_AUTHOR_NAME=PIN_ID[0], GIT_AUTHOR_EMAIL=PIN_ID[1], GIT_COMMITTER_NAME=PIN_ID[0],
+               GIT_COMMITTER_EMAIL=PIN_ID[1])  # on `main` roles.py commits what it set (roles.commit_own): as the pins
     for role, r in reg.items():
         if r.get("model") != model:
             subprocess.run([sys.executable, "-I", "-X", "utf8", str(roles), "set", role, f"model={model}"],
-                           cwd=proj, capture_output=True, text=True, encoding="utf-8")
+                           cwd=proj, env=env, capture_output=True, text=True, encoding="utf-8")
     by_hand = []  # roles.py could not reach them: the trial writes the model line itself, the report names each
     for md in sorted((proj / ".opencode").glob("*/*.md")):
         text = md.read_text(encoding="utf-8")

@@ -38,6 +38,9 @@ import subprocess
 import time
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # `-I` leaves it off
+import role_data  # noqa: E402  (pi's sessions beside opencode's: `connect`)
+
 HERE = Path(__file__).resolve().parent
 IDLE_MIN = 15  # 3 runs of the 5-min watchdog
 INTEGRATOR_MIN = 60  # a busy integrator quiets a READY TO MERGE this long: past it, its queue is stuck
@@ -82,10 +85,10 @@ def children(db: Path, parent: str, now: float, parked: set[str]):
     db, and read as idle it would fire this all day), or parked on its gate. `parent`'s children include the ones it
     adopted: a `subagent` call of its own naming their `sessionID` (an adopted child keeps its first parent in the
     db)."""
-    if not db.is_file():
+    if not role_data.have_db(db):
         return None
     try:
-        con = sqlite3.connect(db.as_uri() + "?mode=ro", uri=True, timeout=2)
+        con = role_data.connect(db, timeout=2)
         try:
             rows = con.execute("select id, agent, title, time_created, time_busy, time_idle from session_v2 where "
                                "agent in ('builder', 'integrator') and coalesce(time_archived, 0) = 0 and "

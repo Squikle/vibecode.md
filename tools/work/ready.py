@@ -30,6 +30,9 @@ import subprocess
 import time
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # `-I` leaves it off
+import role_data  # noqa: E402  (pi's sessions beside opencode's: `connect`)
+
 HERE = Path(__file__).resolve().parent
 READY_MIN = 15    # a READY lane with no reviewer after this is raised
 READY_H = 24      # an older report is no live batch's (most batch folders of `.work` are merged ones)
@@ -171,10 +174,10 @@ def unrouted(work: Path, now: float, merged, ledger: str = LEDGER_FILE) -> list[
 def reports(db: Path, sids: list[str]) -> dict[str, str]:
     """{id: the batches whose `.work/<batch>/report*.md` that child wrote or read in a tool call, one per line}: its
     lane or a reviewer. {} when the opencode db can't say."""
-    if not sids or not db.is_file():
+    if not sids or not role_data.have_db(db):
         return {}
     try:
-        con = sqlite3.connect(db.as_uri() + "?mode=ro", uri=True, timeout=2)
+        con = role_data.connect(db, timeout=2)
         ask = ("select json_extract(data, '$.state.input') from session_part where session_id = ? and type = 'tool' "
                "and data like '%report%'")  # the call's input: an output that prints a report's path touches none
         try:
@@ -189,20 +192,36 @@ def reports(db: Path, sids: list[str]) -> dict[str, str]:
 def shelled(db: Path, sids: list[str], now_ms: float | None = None) -> set[str]:
     """The children of `sids` idle on a background shell of their own (a reviewer waiting on its suites read as
     ended): a `running` shell row in the OpenCode db's `job` table, which holds live jobs only (a session part's
-    `running` stays after its shell ends), younger than JOB_MIN."""
-    if not sids or not db.is_file():
+    `running` stays after its shell ends), or a pi session's (`version = 'pi'`) running shell tool part, younger
+    than JOB_MIN."""
+    if not sids or not role_data.have_db(db):
         return set()
     since = (time.time() * 1000 if now_ms is None else now_ms) - JOB_MIN * 60_000
+    marks, out = ",".join("?" * len(sids)), set()
     try:
-        con = sqlite3.connect(db.as_uri() + "?mode=ro", uri=True, timeout=2)
-        try:
-            return {sid for (sid,) in con.execute(
-                f"select session_id from job where kind = 'shell' and status = 'running' and time_created >= ? and "
-                f"session_id in ({','.join('?' * len(sids))})", (since, *sids))}
-        finally:
-            con.close()
-    except sqlite3.Error:
+        con = role_data.connect(db, timeout=2)
+    except (sqlite3.Error, SystemExit):
         return set()
+    try:
+        try:
+            out |= {sid for (sid,) in con.execute(
+                f"select session_id from job where kind = 'shell' and status = 'running' and time_created >= ? and "
+                f"session_id in ({marks})", (since, *sids))}
+        except sqlite3.Error:
+            pass
+        try:
+            out |= {sid for (sid,) in con.execute(
+                f"select distinct p.session_id from session_part p join session_v2 s on s.id = p.session_id "
+                f"where s.version = 'pi' and p.type = 'tool' and p.time_created >= ? "
+                f"and json_extract(p.data, '$.name') in ('bash', 'shell') "
+                f"and json_extract(p.data, '$.state.status') = 'running' "
+                f"and (s.time_idle is null or p.time_created >= s.time_idle) "
+                f"and p.session_id in ({marks})", (since, *sids))}
+        except sqlite3.Error:
+            pass
+    finally:
+        con.close()
+    return out
 
 
 def in_main(repo: Path, rev: str) -> bool:

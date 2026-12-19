@@ -38,6 +38,7 @@ import argparse, collections, json, os, pathlib, re, sqlite3, subprocess, sys, t
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # `python3 -I` leaves it off
 import oc_cli  # noqa: E402
+import role_data  # noqa: E402  (pi's sessions beside opencode's: `connect`)
 
 # Known traps: (name, line regex, command regex or None, the fix in one line). First match wins.
 TRAPS = [
@@ -227,10 +228,11 @@ def since_ms(text):
 
 
 def read_db(scan, path, since, everyone):
-    if not pathlib.Path(path).is_file():
+    if not role_data.have_db(path):
         raise SystemExit(f"friction: no database at {path} (--db, or name session exports)")
-    db = sqlite3.connect(pathlib.Path(path).resolve().as_uri() + "?mode=ro", uri=True, timeout=5)
-    tables = {r[0] for r in db.execute("select name from sqlite_master where type='table'")}
+    db = role_data.connect(path)
+    tables = {r[0] for r in db.execute("select name from sqlite_master where type='table' union "
+                                         "select name from sqlite_temp_master where type='view'")}
     if not {"session_v2", "session_part"} <= tables:
         raise SystemExit("friction: no session_v2/session_part tables: name exports (opencode session export <id>)")
     kids = {r[0] for r in db.execute("select id from session_v2 where time_updated > ?" +

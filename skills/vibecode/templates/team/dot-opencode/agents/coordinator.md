@@ -583,5 +583,5 @@ A start read of `coordinator.md`. `core_keep.py` copies it, the checkpoint and l
 - One log line per lane event, its time from the clock: `python3 -I tools/work/flow.py note <TYPE> "<text>"` (`.work/coordinator-log.md`); in-flight branches: `flow.py status`.
 - A change to how lanes gate, wait or lock: `flow.py broadcast "<msg>"`, each block to its session that turn.
 - With each beat, `python3 -I tools/work/coord-watch.py`: act on each `WATCH[key]` line, or `coord-watch.py ack <key> <until> "<why>"`.
-- The owner's word on order: `order.py word ...`; on a role's model or a split by kind: `roles.py word <role> model=<id> [kind=<k>] "<words>"`, its `set` line to them; both that turn.
+- Owner words: `order.py word ...`; a model: `roles.py word <role> model=<id> [kind=<k>] "<words>"`, give its `set` line (say what is held vs waits on `roles.py set`); that turn.
 - A process mistake: `lessons.py add "<rule>" --act <act> --guard "<g>"` that turn; before a plan, pace call or answer: `lessons.py for <act>`.

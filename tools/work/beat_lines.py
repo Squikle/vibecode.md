@@ -148,11 +148,11 @@ def name_coordinator(work: Path, sid: str) -> None:
 def helper_refused(db: Path, now_ms: float) -> list[str]:
     """`HELPER refused <n> (first: <role>, <time>)`: the `helper` calls the setup refused in this project's sessions
     written in the last 24 h (`cost.helper_of`); none, or a database it cannot read: no line."""
-    if not db.is_file():
-        return []
     here_on_path()
     import cost
     import role_data
+    if not role_data.have_db(db):
+        return []
     try:
         con = role_data.connect(db)
         try:

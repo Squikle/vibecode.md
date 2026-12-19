@@ -23,7 +23,7 @@ if sys.version_info < (3, 10):
     print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
     sys.exit(2)
 
-import argparse, datetime, importlib.util, json, os, pathlib, re, shutil, subprocess, time, uuid
+import argparse, datetime, importlib.util, json, os, pathlib, re, shutil, subprocess, tempfile, time, uuid
 
 ENVS = ("opencode", "claude", "pi")
 INSTALL = {"opencode": "https://opencode.ai/docs/",  # kit README's Install block
@@ -38,9 +38,10 @@ LEDGER_TAIL = 20  # design.md "Switch while running"
 LAYOUT = {  # env: (its role agents' folder, its commands' folder, its root context file); design.md "Per env"
     "opencode": (".opencode/agents", ".opencode/commands", "AGENTS.md"),
     "claude": (".claude/agents", ".claude/commands", "CLAUDE.md"),
-    "pi": (None, ".pi/prompts", "AGENTS.md"),  # UNVERIFIED until the pi deploy lands: pi 0.73.1 has no agent files
+    "pi": (None, ".pi/prompts", "AGENTS.md"),  # pi 1.10.0 has no agent files: roles_pi.py writes a prompt per role
 }
 SHOW = 8  # missing files named per env; the rest counted
+PI_SETUP_MODEL = "sonnet"  # pi's setup chat, on the subscription (claude-sub.ts); $VIBECODE_PI_MODEL overrides it
 PIN = re.compile(r"^📌 \[([a-z0-9._-]{1,40})\] (.*)$")
 
 
@@ -150,8 +151,12 @@ def gap_line(env: str, miss: list) -> str:
     return f"{env} lacks {len(miss)}: " + ", ".join(miss[:SHOW]) + more
 
 
-def hop(folder: pathlib.Path) -> str:
-    """The coordinator's command, as deploy.py's HAND-OFF picks it: solo (no lane brief) starts at the product lead."""
+def hop(folder: pathlib.Path, env: str = "") -> str:
+    """The command a chat opens on, as deploy.py's HAND-OFF picks it: solo (no lane brief) starts at the product lead;
+    pi always at the coordinator, which hops the same chat to the product lead and back (role-model.ts's `hop`; the owner
+    2026-12-18: the setup chat "becomes my chat with coordinator")."""
+    if env == "pi":
+        return "/coordinator"
     return "/coordinator" if (folder / "docs/workflow/lane-brief.md").is_file() else "/product"
 
 
@@ -165,19 +170,22 @@ def claude_chat(folder: pathlib.Path, session: str) -> bool:
 
 def resume_cmd(env: str, folder: pathlib.Path, session: str) -> tuple:
     """(argv, line) back into the seat's last chat. Measured flags: claude 2.1.317 `--resume <id>`, OpenCode 2.4.1
-    `--continue`; pi `-c` from pi 0.73.1's README (not run here)."""
+    `--continue`, pi 1.10.0 `-c` (`--approve`: launch_cmd)."""
     if env == "claude":
         return [env, "--resume", session], f"claude: resuming {session}"
     if env == "pi":
-        return [env, "-c"], "pi: continuing the last session (-c)"
+        return [env, "--approve", "-c"], "pi: continuing the last session (-c)"
     return [env, str(folder), "--continue"], "OpenCode: continuing the last session (--continue)"
 
 
 def launch_cmd(env: str, folder: pathlib.Path, command: str, prompt: str = "", session: str = "") -> tuple:
     """(argv, the line to print first) for `env`'s chat in `folder`, idle: the argv carries no prompt, so nothing is
     spent before the owner picks the model and types `command` (`/vibecode` or a role's) and `prompt` himself.
-    Measured: claude 2.1.317 `--agent`, `--session-id <uuid>`; OpenCode 2.4.1 has no agent start flag; pi has no
-    agent files (its roles are `.pi/prompts/<command>.md`)."""
+    Measured: claude 2.1.317 `--agent`, `--session-id <uuid>`; OpenCode 2.4.1 has no agent start flag; pi 1.10.0 has
+    no agent files (its roles are `.pi/prompts/<command>.md`). pi's `--approve` trusts the project's `.pi/` for this
+    process only (running `vibecode` here is the consent; nothing goes to `~/.pi/agent/trust.json`). pi's setup chat
+    starts on PI_SETUP_MODEL (no `.pi/settings.json` yet) with the editor on `/vibecode`: Enter starts it
+    (skills/vibecode/pi-setup/index.ts)."""
     agent, text = command.lstrip("/"), " ".join(x for x in (command, prompt) if x)
     pick = f"pick the model ({MODEL[env]}), then type: {text}"
     if env == "claude":
@@ -185,7 +193,11 @@ def launch_cmd(env: str, folder: pathlib.Path, command: str, prompt: str = "", s
         sid = ["--session-id", session] if session else []
         return [env, *role, *sid], f"claude: idle as {agent if role else 'default'}; {pick}"
     if env == "pi":
-        return [env], f"pi: idle; {pick}"
+        if agent == "vibecode":
+            model = os.environ.get("VIBECODE_PI_MODEL") or PI_SETUP_MODEL
+            return [env, "--approve", "--provider", "claude-agent", "--model", model], (
+                f"pi: the setup chat on {model}; press Enter (or type your idea): it asks about the project")
+        return [env, "--approve"], f"pi: idle; {pick}"
     tab = f"press Tab to the `{agent}` agent, " if agent != "vibecode" else ""
     return [env, str(folder)], f"OpenCode: idle; {tab}{pick}"
 
@@ -194,6 +206,34 @@ def launch(env: str, folder: pathlib.Path, command: str, prompt: str = "", sessi
     argv, line = resume_cmd(env, folder, session) if back else launch_cmd(env, folder, command, prompt, session)
     print(line)
     return run(argv, cwd=str(folder), capture=False).returncode
+
+
+def setup_chat(env: str, folder: pathlib.Path) -> tuple:
+    """The setup chat (`/vibecode`) in `folder`; (exit code, the folder the kit is in). pi's may deploy into another
+    folder: its extension (pi-setup/index.ts) cleans its files here, writes {target, session} to `$VIBECODE_HANDOFF` and
+    exits; that session goes on in the target, forked (pi 1.10.0 `--fork <path|id>`), as the coordinator (review3 N6)."""
+    if env != "pi":
+        return launch(env, folder, "/vibecode"), folder
+    fd, name = tempfile.mkstemp(prefix="vibecode-handoff-", suffix=".json")
+    os.close(fd)
+    path = pathlib.Path(name)
+    path.unlink()
+    os.environ["VIBECODE_HANDOFF"] = name
+    try:
+        rc = launch(env, folder, "/vibecode")
+        text = path.read_text(encoding="utf-8") if path.is_file() else "{}"
+    finally:
+        os.environ.pop("VIBECODE_HANDOFF", None)
+        path.unlink(missing_ok=True)
+    try:
+        moved = json.loads(text)
+    except ValueError:
+        moved = {}
+    to = pathlib.Path(moved.get("target") or folder) if isinstance(moved, dict) else folder
+    if not isinstance(moved, dict) or not moved.get("session") or not deployed(to):
+        return rc, folder
+    print(f"pi: the setup deployed into {to}; the same chat goes on there (pi --fork)")
+    return run([env, "--approve", "--fork", moved["session"]], cwd=str(to), capture=False).returncode, to
 
 
 def lanes(folder: pathlib.Path) -> list:
@@ -210,6 +250,8 @@ def lanes(folder: pathlib.Path) -> list:
         elif not line and cur:
             found.append(cur)
             cur = {}
+    if not found or not same_path(found[0]["path"], folder):
+        return []
     out = []
     for wt in found[1:]:
         dot = pathlib.Path(wt["path"]) / ".git"  # its `.git` file is written once, by `git worktree add`
@@ -327,9 +369,14 @@ def norm(path: str) -> str:
     return path.replace("\\", "/").casefold().rstrip("/")
 
 
+def same_path(a: str | pathlib.Path, b: str | pathlib.Path) -> bool:
+    """Two paths name the same folder, across slash styles, case and symlinks."""
+    return norm(str(a)) == norm(str(b)) or norm(str(pathlib.Path(a).resolve())) == norm(str(pathlib.Path(b).resolve()))
+
+
 def names(cmd: str, path: str) -> bool:
     """`cmd` names `path` or a file in it; not a sibling folder whose name starts the same."""
-    return bool(path) and re.search(re.escape(norm(path)) + r"(?![^/\s\"';])", norm(cmd)) is not None
+    return bool(path) and re.search(r"(?<![^\s\"'=;,(])" + re.escape(norm(path)) + r"(?![^/\s\"';,)])", norm(cmd)) is not None
 
 
 def lane_records(folder: pathlib.Path) -> list:
@@ -419,7 +466,7 @@ def switch(folder: pathlib.Path, env: str) -> int:
     print(f"open pins: {len(open_pins(ledger))} (the ledger's 📌 lines, which every env's coordinator reads)")
     if gap := start_text_gap(folder, env):
         print(f"WARN {env}'s start text ({gap}) does not name {HANDOVER.as_posix()}: type the line below")
-    return launch(env, folder, hop(folder), first_prompt(), seat["session"])
+    return launch(env, folder, hop(folder, env), first_prompt(), seat["session"])
 
 
 def status(folder: pathlib.Path) -> int:
@@ -459,10 +506,13 @@ def start(folder: pathlib.Path, env_flag: str | None, ask=input, new: bool = Fal
     if fresh:
         if rc := deploy(folder, env, upgrade=False):
             return rc
-        launch(env, folder, "/vibecode")
+        rc, folder = setup_chat(env, folder)
         if not deployed(folder):
             print("the setup chat ended with no kit deployed: run `vibecode` here again to go on")
             return 0
+        if env == "pi":  # its setup chat went on as the coordinator's role (pi-setup/index.ts): no second chat
+            move_seat(folder, env, stamp())
+            return rc
     else:
         if env != read_seat(folder)["env"] and (rc := hold(folder, False)):  # refused before any deploy
             return rc
@@ -474,7 +524,7 @@ def start(folder: pathlib.Path, env_flag: str | None, ask=input, new: bool = Fal
     back = had and (claude_chat(folder, seat["session"]) if env == "claude" else not fresh)
     if not back and (env != seat["env"] or not had or env == "claude"):  # a fresh claude chat takes a new id
         move_seat(folder, env, stamp())
-    return launch(env, folder, hop(folder), "", read_seat(folder)["session"], back)
+    return launch(env, folder, hop(folder, env), "", read_seat(folder)["session"], back)
 
 
 def shim_dir(path: str, home: pathlib.Path) -> tuple:
@@ -496,16 +546,22 @@ def install(home=None, path=None) -> int:
     folder, on_path = shim_dir(os.environ.get("PATH", "") if path is None else path, home)
     bin_dir = HERE.parents[2] / "bin"
     nt = os.name == "nt"
-    shim = folder / ("vibecode.cmd" if nt else "vibecode")
-    text = (f'@echo off\r\nrem vibecode shim\r\ncall "{bin_dir / "vibecode.cmd"}" %*\r\n' if nt
-            else f'#!/bin/sh\n# vibecode shim\nexec "{bin_dir / "vibecode"}" "$@"\n')
-    if shim.is_file() and "vibecode shim" not in shim.read_text(encoding="utf-8", errors="replace"):
-        print(f"{shim} is there and is no vibecode shim: left as it is", file=sys.stderr)
-        return 1
+    # Windows: cmd's `.cmd`, and an extensionless one for Git Bash, where Claude Code's shell finds no `.cmd` by its
+    # bare name (the kit-pi-all-green Owner try: the coordinator's `vibecode update --check` said no `vibecode`)
+    shims = ([("vibecode.cmd", f'@echo off\r\nrem vibecode shim\r\ncall "{bin_dir / "vibecode.cmd"}" %*\r\n'),
+              ("vibecode", f'#!/bin/sh\n# vibecode shim\nexec "{(bin_dir / "vibecode.cmd").as_posix()}" "$@"\n')]
+             if nt else [("vibecode", f'#!/bin/sh\n# vibecode shim\nexec "{bin_dir / "vibecode"}" "$@"\n')])
+    for name, _ in shims:
+        shim = folder / name
+        if shim.is_file() and "vibecode shim" not in shim.read_text(encoding="utf-8", errors="replace"):
+            print(f"{shim} is there and is no vibecode shim: left as it is", file=sys.stderr)
+            return 1
     folder.mkdir(parents=True, exist_ok=True)
-    shim.write_bytes(text.encode("utf-8"))
-    if not nt:
-        shim.chmod(0o755)
+    for name, text in shims:
+        (folder / name).write_bytes(text.encode("utf-8"))
+        if not name.endswith(".cmd"):
+            (folder / name).chmod(0o755)
+    shim = folder / shims[0][0]
     print(f"vibecode: {shim} runs {bin_dir}")
     print("open a new terminal, then type `vibecode` in any folder" if on_path else
           f"{folder} is not on PATH: add it (README, Start here), then open a new terminal")

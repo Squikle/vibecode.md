@@ -119,10 +119,58 @@ class Jobs(unittest.TestCase):
         self.assertEqual(calls, [])
 
     @unittest.skipUnless(TEMPLATE, "a project's jobs.json holds its own prefix, filled or renamed")
-    def test_the_template_ships_the_unfilled_prefix(self):
+    def test_the_template_ships_the_auto_prefix(self):
         """A fixed prefix would be every project's: sync deletes by prefix, so two projects would delete each
-        other's jobs, and the refusal above would never fire."""
-        self.assertEqual(jobs.load()["prefix"], UNFILLED)
+        other's jobs; a project's name alone too (the owner's pi try 2026-12-18: `demo:*`, a common name)."""
+        self.assertEqual(json.loads(jobs.MANIFEST.read_text(encoding="utf-8"))["prefix"], "auto")
+        self.assertEqual(jobs.load()["prefix"], jobs.prefix_of("auto", ROOT))
+
+    def test_the_auto_prefix_is_the_folder_and_its_path_s_hash(self):
+        a, b = self.tmp / "x" / "My App", self.tmp / "y" / "My App"
+        for d in (a, b):
+            d.mkdir(parents=True)
+        pa = jobs.prefix_of("auto", a)
+        self.assertRegex(pa, r"^my-app-[0-9a-f]{6}:$")
+        self.assertNotEqual(pa, jobs.prefix_of("auto", b))  # one name, two folders: two prefixes
+        self.assertEqual(pa, jobs.prefix_of("auto", a))
+        self.assertEqual(jobs.prefix_of("demo:", a), "demo:")  # a project's own prefix stands
+
+    def test_sync_deletes_a_gone_folder_s_kit_jobs_and_nothing_else(self):
+        gone = (self.tmp / "gone").as_posix()
+        kit = lambda i, folder, cmd: {"id": i, "name": "other:" + i, "status": "active", "directory": folder,
+                                      "trigger": {"type": "every", "every": "1 hour"}, "action": {"type": "shell", "command": cmd}}
+        live = [kit("a1", gone, f"py -I -X utf8 {gone}/tools/jobs/jobs.py run watchdog"),
+                kit("a2", gone + " x", f'py -I -X utf8 "{gone} x/tools/jobs/jobs.py" run flow-mine'),
+                kit("a3", self.tmp.as_posix(), f"py -I -X utf8 {self.tmp.as_posix()}/tools/jobs/jobs.py run watchdog"),
+                kit("a4", gone, "py backup.py"),  # another tool's, in a gone folder: never touched
+                kit("a5", gone, f"py -I -X utf8 {self.tmp.as_posix()}/tools/jobs/jobs.py run watchdog")]
+        self.assertEqual(jobs.stale(live), ["a1", "a2"])
+        self.assertEqual(jobs.plan({}, live, PRE), ([], ["a1", "a2"]))
+
+    def test_a_pi_seat_deletes_its_automations_makes_none_and_pushes_into_the_pi_inbox(self):
+        """The owner's pi try 2026-12-18: `sync --apply` made 4 machine-wide `demo:*` automations that outlived the
+        project; on a pi seat the jobs run in the coordinator's pi chat (.pi/extensions/jobs.ts)."""
+        (self.tmp / ".pi/extensions").mkdir(parents=True)
+        (self.tmp / ".pi/extensions/jobs.ts").write_text("//\n", encoding="utf-8")
+        live = self.live() + [{"id": "aut_x", "name": "other:watchdog", "status": "active"}]
+        patch, calls = fake_server(live)
+        with patch:
+            rc, out = quiet(jobs.sync, MAN, True, self.tmp, work=self.tmp / "w")
+        self.assertEqual(rc, 0)
+        self.assertIn("a pi seat", out)
+        self.assertEqual([c[0] for c in calls if c[0] != "experimental.automation.delete"], ["experimental.automation.list"])
+        self.assertEqual(sorted(c[2] for c in calls if c[0] == "experimental.automation.delete"),
+                         sorted(f"automationID={a['id']}" for a in live if a["name"].startswith(PRE)))
+        with mock.patch.object(jobs, "api", lambda *a: (_ for _ in ()).throw(SystemExit("jobs: no `opencode` on PATH"))):
+            rc, out = quiet(jobs.sync, MAN, True, self.tmp, work=self.tmp / "w")
+        self.assertEqual(rc, 0, out)  # no OpenCode: nothing of its own to clean
+        (self.tmp / "t.py").write_text("print('NEW TRIP: x')\nraise SystemExit(1)\n", encoding="utf-8")
+        job = {"name": "t", "every": "1 hour", "alert_exit": [1], "run": ["t.py"]}
+        with mock.patch.object(jobs, "alive", None):
+            self.assertEqual(quiet(jobs.run, {"prefix": PRE, "jobs": [job]}, "t", self.tmp, work=self.tmp / "w")[0], 0)
+        sent = list((self.tmp / "w/pi-inbox").glob("*-t.md"))
+        self.assertEqual(len(sent), 1)
+        self.assertIn("ALERT t: NEW TRIP: x", sent[0].read_text(encoding="utf-8"))
 
     def test_a_refused_create_deletes_nothing(self):
         """The old jobs go only after every new one exists, so a refused create (a permission miss) keeps them."""

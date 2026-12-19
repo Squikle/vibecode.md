@@ -22,6 +22,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))  # `-I` leaves it off
 import flow  # noqa: E402
+import role_data  # noqa: E402  (pi's sessions beside opencode's: `connect`)
 
 COLD_MIN = 60    # the prompt cache's life
 REVIEWER = re.compile(r"^\s*(?:delta\s+|re-)?review\b", re.I)
@@ -41,13 +42,13 @@ def verdict(session: dict, now: float) -> tuple[str, int]:
 def session(db: Path, sid: str) -> dict | None:
     """`sid`'s `session_v2` row in `session.list`'s shape; None when it has none or the database is unreadable."""
     try:
-        con = sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True, timeout=2)
+        con = role_data.connect(db, timeout=2)
         try:
             row = con.execute("select id, title, time_updated, time_busy, time_idle from session_v2 where id = ?",
                               (sid,)).fetchone()
         finally:
             con.close()
-    except sqlite3.Error:
+    except (sqlite3.Error, SystemExit):  # SystemExit: no database at all (role_data.connect)
         return None
     if not row:
         return None
@@ -67,7 +68,7 @@ def check(repo, work: Path, sid: str, warm: str = "", db: Path | None = None,
     now = now or time.time()
     if db is None:
         db = flow.load("coord_beat", HERE / "coord-beat.py").opencode_db()
-    if not db or not Path(db).is_file():
+    if not db or not role_data.have_db(db):
         return 1, (f"flow prompt: no opencode database at {db}: set XDG_DATA_HOME to the folder that holds "
                    "opencode/opencode.db\n")
     s = session(Path(db), sid)

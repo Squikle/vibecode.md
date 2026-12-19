@@ -26,18 +26,23 @@ def run(*args, cwd=None, env=None):
     return done.returncode, done.stdout + done.stderr
 
 
-def deploy(then=None, env=None, own=None, **models):
-    """Deploys into a scratch folder (`env`: its `--env`; `own`: {path: text} the folder holds before); `then(target,
-    out)` (or `then(target)`) runs on the deployed tree before it is removed."""
+def deploy(then=None, env=None, own=None, setup_dir=None, **models):
+    """Deploys into a scratch folder (`env`: its `--env`; `own`: {path: text} the folder holds before; `setup_dir`: the
+    pi setup chat's folder, `$VIBECODE_SETUP`); `then(target, out)` (or `then(target)`) runs on the deployed tree before
+    it is removed."""
     tmp = Path(tempfile.mkdtemp())
     try:
         answers = {"PROJECT": "demo", "SCALE": "solo", "REVIEWERS": "none", "TESTS": "unit", "VAULT": False,
-                   "M_REVIEW": "top/model", "M_INTEG": "mid/model", "M_HELPER": "small/model", **models}
+                   "M_REVIEW": "top/model", "M_INTEG": "mid/model", "M_HELPER": "small/model", "M_COORD": "top/model",
+                   "M_EXEC": "mid/model", "M_EXEC_HARD": "top/model", "M_BUILDER": "mid/model", "EXECUTORS": 1,
+                   **models}
+        answers = {k: v for k, v in answers.items() if v is not None}  # a key passed as None: left out
         (tmp / "a.json").write_text(json.dumps(answers), encoding="utf-8")
         for rel, text in (own or {}).items():
             (tmp / "p" / rel).parent.mkdir(parents=True, exist_ok=True)
             (tmp / "p" / rel).write_text(text, encoding="utf-8")
-        rc, out = run(DEPLOY, tmp / "p", tmp / "a.json", *(["--env", env] if env else []))
+        rc, out = run(DEPLOY, tmp / "p", tmp / "a.json", *(["--env", env] if env else []), cwd=tmp,
+                      env={**os.environ, "VIBECODE_SETUP": str(setup_dir)} if setup_dir else None)
         if then is None or rc:
             return rc, out
         return then(tmp / "p", out) if then.__code__.co_argcount == 2 else then(tmp / "p")
@@ -54,6 +59,78 @@ class HandOffLast(unittest.TestCase):
                 last = out.rstrip().splitlines()[-1]
                 self.assertTrue(last.startswith("HAND-OFF (") and "builds nothing" in last, last)
                 self.assertTrue(last.endswith(f"and type `{hop}`."), last)
+
+    def test_pi_hands_off_to_the_coordinator_solo_too(self):
+        """The owner 2026-12-18: the setup chat "becomes my chat with coordinator"; in the `vibecode` CLI's setup chat
+        (its files there, kit_install.pi_setup) the same chat goes on by itself."""
+        setup = {".pi/prompts/vibecode.md": "x", ".pi/extensions/vibecode-setup/index.ts": "x"}
+        for scale, own, want in (("solo", None, "and type `/coordinator`."),
+                                 ("solo", setup, "Setup done: this chat goes on as `/coordinator` by itself once this turn ends."),
+                                 ("team", setup, "Setup done: this chat goes on as `/coordinator` by itself once this turn ends.")):
+            with self.subTest(scale=scale, setup=bool(own)):
+                rc, out = deploy(env="pi", SCALE=scale, own=own, LOCAL_MACHINE="local", NOTES="-")  # the interview's all
+                self.assertEqual(rc, 0, out)
+                self.assertTrue(out.rstrip().splitlines()[-1].endswith(want), out[-400:])
+                # every answer given: no file's own text reads as a placeholder (the Owner try: check-docs.py's comment)
+                self.assertEqual([l for l in out.splitlines() if "UNFILLED" in l], [])
+
+
+    def test_pi_setup_started_in_another_folder_moves_the_chat_to_the_target(self):
+        """review3 N6, the owner's try 2026-12-18: `vibecode` in his home folder, the setup deployed into another one
+        and the chat stayed in the home folder. The setup's folder (pi-setup/index.ts sets `$VIBECODE_SETUP`) gets the
+        target in `.pi/vibecode-target`: the setup moves the chat there (a fork) and goes on as the coordinator."""
+        start = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, start, True)
+        for rel in (".pi/prompts/vibecode.md", ".pi/extensions/vibecode-setup/index.ts"):
+            (start / rel).parent.mkdir(parents=True, exist_ok=True)
+            (start / rel).write_text("x", encoding="utf-8")
+
+        def then(target, out):
+            target = target.resolve()
+            self.assertTrue(out.rstrip().endswith(f"Setup done: this chat moves to `{target}` and goes on there as "
+                                                  "`/coordinator` by itself once this turn ends."), out[-400:])
+            self.assertEqual((start / ".pi/vibecode-target").read_text(encoding="utf-8").strip(), str(target))
+            return "done"
+        self.assertEqual(deploy(then, env="pi", setup_dir=start, LOCAL_MACHINE="local", NOTES="-"), "done")
+
+
+    @unittest.skipUnless(shutil.which("node"), "no node")
+    def test_a_fresh_pi_deploy_calls_no_job_off_before_its_first_interval(self):
+        """review3 N8, the owner's try 2026-12-18: a fresh project's first lines got `ALERT critical off: <job>, no beat
+        yet` for each job (role-telemetry, coord-audit, flow-mine, watchdog). A job not yet due is not off: it gets its
+        first limit from the alarm's first look; then it is, in alive.mjs (pi, OpenCode) and alive.py alike."""
+        def then(target):
+            work = target / ".work"
+            js = """const m = await import(new URL("file:///" + process.argv[1].replace(/\\\\/g, "/")).href)
+const [work, root] = process.argv.slice(2), now = Date.now(), far = now + 60000 * (1 + Math.max(...m.systems(root).map((s) => s.max_min)))
+console.log(JSON.stringify([m.alerts(work, now, root), m.alerts(work, far, root), m.systems(root).length]))"""
+            py = ("import json, sys, time; from pathlib import Path; sys.path.insert(0, 'tools/work'); import alive; "
+                  "r = Path('.'); far = time.time() + 60 * (1 + max(s['max_min'] for s in alive.systems(r))); "
+                  "print(json.dumps([alive.alerts(Path(sys.argv[1]), time.time(), r), alive.alerts(Path(sys.argv[1]), far, r)]))")
+            got = []
+            for cmd in (["node", "--input-type=module", "-e", js, str(target / "tools/work/alive.mjs"), str(work), str(target)],
+                        [sys.executable, "-I", "-X", "utf8", "-c", py, str(work)]):
+                done = subprocess.run(cmd, cwd=target, capture_output=True, text=True, encoding="utf-8", timeout=60)
+                self.assertEqual(done.returncode, 0, done.stderr[-600:])
+                got.append(json.loads(done.stdout.strip().splitlines()[-1]))
+            (now, later, count), (py_now, py_later) = got
+            self.assertGreater(count, 0)
+            self.assertEqual((now, py_now), ([], []))
+            self.assertEqual(len(later), count, later)
+            self.assertTrue(all("no beat yet" in x for x in later + py_later), later + py_later)
+            return "done"
+        self.assertEqual(deploy(then, env="pi", SCALE="team", LOCAL_MACHINE="local", NOTES="-"), "done")
+
+class PiFilled(unittest.TestCase):
+    """The owner's pi try 2026-12-18: a hand-made answers file left `{{M_EXEC}}` in the registry and no builder ran."""
+
+    def test_pi_refuses_a_registry_left_unfilled_and_writes_nothing(self):
+        rc, out = deploy(env="pi", M_EXEC=None, M_BUILDER=None)
+        self.assertEqual(rc, 2, out)
+        self.assertIn("UNFILLED, nothing deployed: tools/work/roles.json needs M_BUILDER, M_EXEC", out)
+        rc, out = deploy(M_EXEC=None, M_BUILDER=None)
+        self.assertEqual(rc, 0, out)
+        self.assertRegex(out, r"UNFILLED placeholders: [A-Z_, ]*M_BUILDER, M_EXEC")
 
 
 RULES_FOR = """const m = await import(new URL("file:///" + process.argv[1].replace(/\\\\/g, "/")).href)
@@ -124,6 +201,105 @@ class PiEnv(unittest.TestCase):
         self.assertEqual(rc, 2, out)
         self.assertIn("--env takes opencode | claude | pi", out)
 
+    def test_pi_upgrade_prints_no_opencode_compaction_or_scope_lines(self):
+        """H8: on a pi project, `deploy.py upgrade --apply` drops OpenCode compaction WARNs and the
+        `machine_check.py scope --yes .../.config/opencode/AGENTS.md` ask."""
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            home, pi_dir, systmp = t / "home", t / "pi-agent", t / "systmp"
+            (home / ".config/opencode").mkdir(parents=True)
+            pi_dir.mkdir(parents=True)
+            systmp.mkdir(parents=True)
+            (home / ".config/opencode/AGENTS.md").write_text("Don't spawn subagents.\n", encoding="utf-8")
+            (home / ".config/opencode/opencode.json").write_text("{}\n", encoding="utf-8")
+            env = {k: v for k, v in os.environ.items() if not k.startswith("OPENCODE")}
+            env.update(HOME=str(home), USERPROFILE=str(home), XDG_CONFIG_HOME=str(home / ".config"),
+                       XDG_CACHE_HOME=str(home / ".cache"), PI_CODING_AGENT_DIR=str(pi_dir),
+                       TMPDIR=str(systmp), TEMP=str(systmp), TMP=str(systmp))
+            answers = {"PROJECT": "demo", "SCALE": "solo", "REVIEWERS": "none", "TESTS": "unit", "VAULT": False,
+                       "M_REVIEW": "top/model", "M_INTEG": "mid/model", "M_HELPER": "small/model",
+                       "M_COORD": "top/model", "M_EXEC": "mid/model", "M_EXEC_HARD": "top/model",
+                       "M_BUILDER": "mid/model", "EXECUTORS": 1, "LOCAL_MACHINE": "local", "NOTES": "-"}
+            (t / "a.json").write_text(json.dumps(answers), encoding="utf-8")
+            for seat, want_oc in (("opencode", True), ("pi", False)):
+                with self.subTest(env=seat):
+                    p = t / f"proj-{seat}"
+                    rc, out = run(DEPLOY, p, t / "a.json", "--env", seat, env=env)
+                    self.assertEqual(rc, 0, out)
+                    rc, out = run(DEPLOY, "upgrade", p, "--apply", env=env)
+                    self.assertEqual(rc, 0, out)
+                    self.assertEqual("WARN machine: compaction:" in out, want_oc, out)
+                    self.assertEqual("WARN machine: rules" in out and ".config/opencode/AGENTS.md" in out, want_oc, out)
+                    self.assertEqual("machine_check.py scope --yes" in out, want_oc, out)
+
+    def test_pi_setup_and_initial_deploy_skip_opencode_compaction_and_scope_lines(self):
+        """Finding 4a: pi setup (`--install --env pi`, before deploy) and initial `--env pi` deploy skip OpenCode
+        compaction WARNs and the `.config/opencode/AGENTS.md` scope ask; `.work/seat.json` `env: pi` is recognized."""
+        mc = DEPLOY.parent.parent / "templates/always/tools/work/machine_check.py"
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            home, pi_dir, systmp = t / "home", t / "pi-agent", t / "systmp"
+            (home / ".config/opencode").mkdir(parents=True)
+            pi_dir.mkdir(parents=True)
+            systmp.mkdir(parents=True)
+            (home / ".config/opencode/AGENTS.md").write_text("Don't spawn subagents.\n", encoding="utf-8")
+            (home / ".config/opencode/opencode.json").write_text("{}\n", encoding="utf-8")
+            env = {k: v for k, v in os.environ.items() if not k.startswith("OPENCODE")}
+            env.update(HOME=str(home), USERPROFILE=str(home), XDG_CONFIG_HOME=str(home / ".config"),
+                       XDG_CACHE_HOME=str(home / ".cache"), PI_CODING_AGENT_DIR=str(pi_dir),
+                       TMPDIR=str(systmp), TEMP=str(systmp), TMP=str(systmp))
+            p = t / "proj-setup"
+            rc, out = run(DEPLOY, "--install", p, "--env", "pi", env=env)
+            self.assertEqual(rc, 0, out)
+            rc, out = run(mc, "check", "--root", p, env=env)
+            self.assertEqual(rc, 0, out)
+            self.assertNotIn("WARN machine: compaction:", out)
+            self.assertFalse("WARN machine: rules" in out and ".config/opencode/AGENTS.md" in out, out)
+            self.assertNotIn("machine_check.py scope --yes", out)
+            seat_only = t / "proj-seat"
+            (seat_only / ".work").mkdir(parents=True)
+            (seat_only / ".work/seat.json").write_text('{"env":"pi"}\n', encoding="utf-8")
+            rc, out = run(mc, "check", "--root", seat_only, env=env)
+            self.assertEqual(rc, 0, out)
+            self.assertNotIn("WARN machine: compaction:", out)
+            self.assertNotIn(".config/opencode/AGENTS.md", out)
+            answers = {"PROJECT": "demo", "SCALE": "solo", "REVIEWERS": "none", "TESTS": "unit", "VAULT": False,
+                       "M_REVIEW": "top/model", "M_INTEG": "mid/model", "M_HELPER": "small/model",
+                       "M_COORD": "top/model", "M_EXEC": "mid/model", "M_EXEC_HARD": "top/model",
+                       "M_BUILDER": "mid/model", "EXECUTORS": 1, "LOCAL_MACHINE": "local", "NOTES": "-"}
+            (t / "a.json").write_text(json.dumps(answers), encoding="utf-8")
+            rc, out = run(DEPLOY, p, t / "a.json", "--env", "pi", env=env)
+            self.assertEqual(rc, 0, out)
+            self.assertNotIn("WARN machine: compaction:", out)
+            self.assertFalse("WARN machine: rules" in out and ".config/opencode/AGENTS.md" in out, out)
+            self.assertNotIn("machine_check.py scope --yes", out)
+
+    def test_pi_coordinator_and_tour_hop_instead_of_opening_a_new_session(self):
+        """Finding 1: on pi, neither coordinator.md, coordinator-core.md, PLANNING.md nor tour.py tells the owner
+        'Open a new session in this folder'; OpenCode keeps its wording."""
+        for scale in ("solo", "team"):
+            with self.subTest(scale=scale):
+                def check_pi(p):
+                    rc, tour = run(p / "tools/work/tour.py", cwd=p)
+                    self.assertEqual(rc, 0, tour)
+                    texts = {rel: (p / rel).read_text(encoding="utf-8") for rel in (
+                        "docs/workflow/coordinator.md", "docs/workflow/coordinator-core.md",
+                        ".work/first-run.md", "docs/PLANNING.md", ".pi/prompts/coordinator.md")}
+                    texts["tour"] = tour
+                    return texts
+                pi_texts = deploy(check_pi, env="pi", SCALE=scale, M_COORD="prov/c", M_PRODUCT="prov/p",
+                                  M_BUILDER="prov/b", M_EXEC="prov/e", M_EXEC_HARD="prov/eh",
+                                  M_REVIEW="prov/r", M_INTEG="prov/i", M_HELPER="prov/h", EXECUTORS=1)
+                for name, text in pi_texts.items():
+                    self.assertNotIn("Open a new session in this folder", text, f"{scale} {name}")
+                self.assertIn("hop", pi_texts["docs/workflow/coordinator.md"])
+                self.assertIn("hop", pi_texts["tour"])
+                oc_texts = deploy(lambda p: ((p / "docs/workflow/coordinator.md").read_text(encoding="utf-8"),
+                                             (p / ".work/first-run.md").read_text(encoding="utf-8")),
+                                  env="opencode", SCALE=scale)
+                for text in oc_texts:
+                    self.assertIn("Open a new session in this folder and type `/product`:", text)
+
 
 def tree(root):
     """{relative posix path: sha256} of a deployed tree, .git left out."""
@@ -149,7 +325,9 @@ class Envs(unittest.TestCase):
                 if env == "opencode":
                     self.assertEqual(differs, set())
                     continue
-                self.assertEqual({p for p in differs if p in plain}, {"tools/work/kit.json"})  # its record's ENV
+                want = {"tools/work/kit.json"} | ({"docs/workflow/coordinator.md", ".work/first-run.md", "docs/PLANNING.md"}
+                                                  if env == "pi" else set())
+                self.assertEqual({p for p in differs if p in plain}, want)  # its record's ENV (and pi's hop wording)
                 if env == "claude":
                     self.assertEqual(twins_missing(plain, files), [])
 
@@ -323,6 +501,8 @@ class JobsSync(unittest.TestCase):
                     self.assertEqual(len(step), 1, out)
                     # deploy.py prints the resolved target: macOS's temp folder /var/... is /private/var/...
                     self.assertIn(f"run `{sync}` in {(tmp / 'p').resolve()} once", step[0])
+                    (tmp / "p/.work/watch").mkdir(parents=True, exist_ok=True)  # the alarm looked long ago: past N8's grace
+                    (tmp / "p/.work/watch/alive-since").write_text("1\n", encoding="utf-8")
                     rc, alarm = run(tmp / "p/tools/work/alive.py", "--work", tmp / "p/.work", cwd=tmp / "p")
                     lines = alarm.splitlines()
                     self.assertEqual(rc, 0, alarm)
@@ -333,6 +513,25 @@ class JobsSync(unittest.TestCase):
                 finally:
                     shutil.rmtree(tmp, ignore_errors=True)
         self.assertIn(f"`{sync}`", (DEPLOY.parents[1] / "SKILL.md").read_text(encoding="utf-8"))  # §6 step 4
+
+    def test_a_pi_seat_names_no_sync_and_its_alarm_names_the_coordinator_s_chat(self):
+        """The owner's pi try 2026-12-18: `jobs.py sync --apply` made 4 machine-wide `demo:*` automations that outlived the
+        project; a pi deploy runs the jobs in the coordinator's pi chat (.pi/extensions/jobs.ts)."""
+        def then(p, out):
+            step = [l for l in out.splitlines() if l.startswith("background jobs: ")]
+            self.assertEqual(len(step), 1, out)
+            self.assertIn(".pi/extensions/jobs.ts", step[0])
+            self.assertNotIn("run `python3", step[0])
+            (p / ".work/watch").mkdir(parents=True, exist_ok=True)  # the alarm looked long ago: past N8's grace
+            (p / ".work/watch/alive-since").write_text("1\n", encoding="utf-8")
+            rc, alarm = run(p / "tools/work/alive.py", "--work", p / ".work", cwd=p)
+            self.assertEqual(rc, 0, alarm)
+            self.assertTrue(alarm.strip(), alarm)
+            for line in alarm.splitlines():
+                self.assertRegex(line, r"^ALERT critical off: [\w-]+, no beat yet; restart: open the coordinator's pi chat")
+            return 0, out
+        rc, out = deploy(then, env="pi", SCALE="team")
+        self.assertEqual(rc, 0, out)
 
 
 class VaultOff(unittest.TestCase):
@@ -367,15 +566,91 @@ class MainBranch(unittest.TestCase):
         try:
             (tmp / "a.json").write_text(json.dumps({"PROJECT": "demo", "SCALE": "solo", "VAULT": False}), "utf-8")
             (tmp / "p").mkdir()
-            rc, out = run(DEPLOY, tmp / "p", tmp / "a.json")
+            env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
+                   "GIT_COMMITTER_EMAIL": "t@t"}  # a machine with no git identity
+            rc, out = run(DEPLOY, tmp / "p", tmp / "a.json", env=env)
             self.assertEqual(rc, 0, out)
             self.assertIn("git: `git init -b main` done", out)
             self.assertTrue((tmp / "p/.git").is_dir(), out)
             self.assertEqual((tmp / "p/.git/HEAD").read_text(encoding="utf-8").strip(), "ref: refs/heads/main")
-            rc, out = run(DEPLOY, tmp / "p/sub", tmp / "a.json")
+            # the owner's pi try 2026-12-18: no first commit, `roles.py may builder` failed on `bad revision 'HEAD'`
+            self.assertRegex(out, r"first commit: committed [0-9a-f]+ `Set up the vibecode workflow.`")
+            git = lambda *a: subprocess.run(["git", "-C", str(tmp / "p"), *a], capture_output=True, text=True).stdout
+            self.assertEqual(git("log", "--format=%s"), "Set up the vibecode workflow.\n")
+            self.assertEqual(git("status", "--short"), "")
+            rc, out = run(DEPLOY, tmp / "p/sub", tmp / "a.json", env=env)
             self.assertEqual(rc, 0, out)
             self.assertIn("git: kept: the folder is in the repository", out)
+            # review3 N2: a folder inside a repository gets no kit commit in that parent; the line says why
+            self.assertIn("first commit: none: the folder is inside the repository", out)
+            self.assertEqual(git("log", "--format=%s"), "Set up the vibecode workflow.\n")
             self.assertFalse((tmp / "p/sub/.git").exists(), out)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_existing_git_repo_gets_kit_commit_without_staging_dirty_owner_files(self):
+        """Finding 9: deploying into an existing git repo (with commits, or 0-commit) commits the kit files only
+        and never stages a dirty, untracked, or pre-staged owner file."""
+        tmp = Path(tempfile.mkdtemp())
+        try:
+            (tmp / "a.json").write_text(json.dumps({"PROJECT": "demo", "SCALE": "solo", "VAULT": False}), "utf-8")
+            env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
+                   "GIT_COMMITTER_EMAIL": "t@t"}
+            g = lambda d, *a: subprocess.run(["git", "-C", str(d), *a], env=env, capture_output=True, text=True, check=True).stdout
+            # 1. Existing repo with commits + dirty tracked + pre-staged + untracked owner files
+            repo = tmp / "exist"
+            repo.mkdir()
+            g(repo, "init", "-q", "-b", "main")
+            (repo / "calc.py").write_text("def add(a, b): return a + b\n", encoding="utf-8")
+            g(repo, "add", "calc.py")
+            g(repo, "commit", "-q", "-m", "init")
+            (repo / "calc.py").write_text("def add(a, b): return a + b  # wip\n", encoding="utf-8")
+            (repo / "staged.py").write_text("x = 1\n", encoding="utf-8")
+            g(repo, "add", "staged.py")
+            (repo / "notes.txt").write_text("mine\n", encoding="utf-8")
+            rc, out = run(DEPLOY, repo, tmp / "a.json", env=env)
+            self.assertEqual(rc, 0, out)
+            self.assertIn("git: kept: the folder is in the repository", out)
+            self.assertRegex(out, r"first commit: committed [0-9a-f]+ `Set up the vibecode workflow.`")
+            self.assertEqual(g(repo, "log", "--format=%s").splitlines(), ["Set up the vibecode workflow.", "init"])
+            committed = set(g(repo, "show", "--name-only", "--format=", "HEAD").splitlines())
+            for kit_f in ("AGENTS.md", "tools/work/kit.json", "docs/log/order.md", ".gitignore"):
+                self.assertIn(kit_f, committed)
+            for own_f in ("calc.py", "staged.py", "notes.txt"):
+                self.assertNotIn(own_f, committed)
+            self.assertEqual(sorted(g(repo, "status", "--short").splitlines()),
+                             [" M calc.py", "?? notes.txt", "A  staged.py"])
+            # 2. Existing 0-commit repo (`git init` only) gets HEAD of kit files only; owner file stays untracked
+            zero = tmp / "zero"
+            zero.mkdir()
+            g(zero, "init", "-q", "-b", "main")
+            (zero / "calc.py").write_text("x = 1\n", encoding="utf-8")
+            rc, out = run(DEPLOY, zero, tmp / "a.json", env=env)
+            self.assertEqual(rc, 0, out)
+            self.assertRegex(out, r"first commit: committed [0-9a-f]+ `Set up the vibecode workflow.`")
+            self.assertEqual(g(zero, "log", "--format=%s").splitlines(), ["Set up the vibecode workflow."])
+            committed0 = set(g(zero, "show", "--name-only", "--format=", "HEAD").splitlines())
+            self.assertIn("AGENTS.md", committed0)
+            self.assertNotIn("calc.py", committed0)
+            self.assertEqual(g(zero, "status", "--short").splitlines(), ["?? calc.py"])
+            # 3. review3 N2: a file the kit adds lines to that held the owner's uncommitted edits stays out of the commit
+            own = tmp / "own"
+            own.mkdir()
+            g(own, "init", "-q", "-b", "main")
+            (own / ".gitignore").write_text("build/\n", encoding="utf-8")
+            g(own, "add", ".gitignore")
+            g(own, "commit", "-q", "-m", "init")
+            (own / ".gitignore").write_text("build/\nsecret.env\n", encoding="utf-8")
+            (own / ".gitattributes").write_text("*.bin binary\n", encoding="utf-8")
+            rc, out = run(DEPLOY, own, tmp / "a.json", env=env)
+            self.assertEqual(rc, 0, out)
+            self.assertRegex(out, r"first commit: committed [0-9a-f]+ `Set up the vibecode workflow.`; left out, they "
+                                  r"held your uncommitted edits: \.gitattributes, \.gitignore")
+            committed3 = set(g(own, "show", "--name-only", "--format=", "HEAD").splitlines())
+            self.assertIn("AGENTS.md", committed3)
+            self.assertEqual(committed3 & {".gitignore", ".gitattributes"}, set())
+            self.assertIn("secret.env", (own / ".gitignore").read_text(encoding="utf-8"))
+            self.assertEqual(sorted(g(own, "status", "--short").splitlines()), [" M .gitignore", "?? .gitattributes"])
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
@@ -562,7 +837,7 @@ class Lite(unittest.TestCase):
         p, _, out = self.grow("sub", repo=True, GIT="machine")
         self.assertNotIn("this-project", (p / ".git/info/exclude").read_text(encoding="utf-8"))
         self.assertIn("lite card: removed /.opencode/skills/this-project/ from", out)
-        self.assertIn(f"?? {CARD.split('/')[0]}/", git(p, "status", "--short", "--untracked-files=normal"))
+        self.assertEqual(git(p, "ls-files", CARD).strip(), CARD)
 
     def test_a_foreign_card_is_never_detached(self):
         p = self.target("foreign")

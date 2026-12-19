@@ -212,6 +212,7 @@ class Alive(unittest.TestCase):
         root, work = self.tmp / "repo", self.tmp / "work"
         (root / "tools" / "work").mkdir(parents=True)
         (work / "watch" / "alive").mkdir(parents=True)
+        (work / "watch" / "alive-since").write_text("1\n", encoding="utf-8")  # looked long ago: no first grace (N8)
         js = (f"import {{ alerts, due }} from {json.dumps(MJS)}; const r = {json.dumps(str(root))}, w = {json.dumps(str(work))};"
               "const now = Date.now(), a = alerts(w, now, r, 'linux');"
               "const s = ['SCRIPT? ab 3/3 1k chars'];"

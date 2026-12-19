@@ -91,7 +91,7 @@ def limits_line():
 
 def busy_children(db, parent):
     """How many of `parent`'s children are busy now (`coord-beat.py`'s `children` query); None when none can say."""
-    if not parent or not pathlib.Path(db).is_file():
+    if not parent or not tool("role_data").have_db(db):
         return None
     try:
         con = tool("role_data").connect(db)

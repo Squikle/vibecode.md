@@ -13,6 +13,7 @@ import subprocess
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # `python3 -I` leaves it off
 from mine import opencode_db  # noqa: E402
+import role_data  # noqa: E402  (pi's sessions beside opencode's: `connect`)
 
 END = "core-keep: checkpoint end"
 
@@ -37,7 +38,7 @@ def main(argv=None) -> int:
     o = a.parse_args(argv)
     work = pathlib.Path(o.work)
     ses = o.session or (work / "watch" / "coordinator-id").read_text(encoding="utf-8").strip()
-    row = sqlite3.connect(f"file:{o.db}?mode=ro", uri=True).execute(
+    row = role_data.connect(o.db).execute(
         "select data from session_message where session_id=? and type='compaction' order by time_created desc limit 1",
         (ses,)).fetchone()
     print(f"{ses}: " + (proof(json.loads(row[0]), (work / "coordinator-now.md").read_text(encoding="utf-8"))

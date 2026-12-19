@@ -13,6 +13,7 @@ const json = (path) => JSON.parse(readFileSync(path, "utf8"))
 
 export const JOBS = { manifest: "tools/jobs/jobs.json", grace_min: 60, grace_part: 4,
   restart: "python3 -I -X utf8 tools/jobs/jobs.py sync --apply" }
+export const PI_RESTART = "open the coordinator's pi chat (`pi \"/coordinator\"`): .pi/extensions/jobs.ts runs the jobs there"
 const UNIT = { minute: 1, hour: 60, day: 1440 }
 
 export function minutes(every) {
@@ -43,6 +44,7 @@ export function systems(root, platform = process.platform) {
   const reg = optional(join(root, "tools", "work", "critical.json"), {})
   const out = (reg.systems ?? []).filter(here)
   const jobs = { ...JOBS, ...(reg.jobs ?? {}) }
+  if (isFile(join(root, ".pi", "extensions", "jobs.ts"))) jobs.restart = PI_RESTART  // a pi seat: no automation
   const man = optional(join(root, jobs.manifest), null)
   for (const j of man === null ? [] : man.jobs) {
     if (!here(j) || !isFile(join(root, j.run[0]))) continue
@@ -55,6 +57,21 @@ export function systems(root, platform = process.platform) {
 
 const ago = (m) => (m < 120 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`)
 
+// When the alarm first looked (`<work>/watch/alive-since`, ms, written then; alive.py shares it): a job with no beat
+// yet is off only once its limit has passed since (review3 N8: a fresh project's jobs are not due yet, not off).
+export function since(work, nowMs) {
+  const p = join(work, "watch", "alive-since")
+  try {
+    const t = Number(readFileSync(p, "utf8").trim())
+    if (Number.isFinite(t) && t > 0) return t
+  } catch {}
+  try {
+    mkdirSync(join(work, "watch"), { recursive: true })
+    writeFileSync(p, `${nowMs}\n`)
+  } catch {}
+  return nowMs
+}
+
 export function alerts(work, nowMs, root, platform = process.platform) {
   let known
   try {
@@ -62,12 +79,13 @@ export function alerts(work, nowMs, root, platform = process.platform) {
   } catch (e) {
     return [`ALERT critical off: the jobs manifest or tools/work/critical.json can't be read (${e.message})`]
   }
-  const out = []
+  const out = [], first = since(work, nowMs)
   for (const s of known) {
     let age
     try {
       age = Math.floor((nowMs - statSync(join(work, "watch", "alive", s.name)).mtimeMs) / 60000)
     } catch {
+      if (nowMs - first <= s.max_min * 60000) continue
       out.push(`ALERT critical off: ${s.name}, no beat yet; restart: ${s.restart}`)
       continue
     }

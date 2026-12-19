@@ -3,7 +3,10 @@
 // Agent SDK speaks (the SDK is not installed and the kit installs nothing); no API key, no OAuth token handled here.
 // What makes Claude Code good on Claude stays Claude Code's:
 // - its own system prompt and cache breakpoints: pi's prompt is not sent; pi's `--append-system-prompt` text is
-//   appended (`--append-system-prompt`), and the AGENTS.md files pi loaded go into the session's first user message
+//   appended (`--append-system-prompt`), with what other extensions add to pi's prompt for it
+//   (`globalThis.__piSystemAppend`, name -> text: role-model.ts's HOP_RULE; the kit-pi-all-green live run 2026-12-18:
+//   a `before_agent_start` systemPrompt change alone never reached Claude), and the AGENTS.md files pi loaded go into
+//   the session's first user message
 //   as a <system-reminder>, where Claude Code puts CLAUDE.md;
 // - its own Read/Edit/Write/Bash/PowerShell/Grep/Glob (the rest: OFF): pi's read/bash/edit/write/grep/find/ls are
 //   not offered; pi's other tools
@@ -11,11 +14,23 @@
 //   pi's turn with `toolUse` so pi runs it, its result answering the pending MCP call on the next turn;
 // - its per-model thinking and effort: pi's `medium` (and `off`) leave Claude Code's default; other levels set
 //   `--effort`.
-// Each Claude Code tool call passes guards.ts's checks through a PreToolUse hook callback. One live `claude` per pi
+// Each Claude Code tool call passes guards.ts's checks through a PreToolUse hook callback; a Read, Grep or Glob below a
+// folder with its own AGENTS.md gets it back through a PostToolUse one (nested-rules.ts's `__piNestedRules`). pi's
+// skills list goes into the first user message beside the AGENTS.md files. A message's usage is its turn's sum (each
+// API call's), `totalTokens` and `usage.last` its last call's (pi's compaction count; OpenCode's step tokens).
+// One live `claude` per pi
 // session; its Claude session id comes from pi's, so a restart resumes it (`--resume`). pi's history no longer
 // extending the last turn (a compaction, /tree) starts a fresh Claude session with pi's history replayed as text.
+// A compacted history is its own Claude session (seedOf), so a restart or /reload resumes that one, never the full
+// pre-compaction session (the kit-pi-all-green live run: pi compacted, /reload resumed the 183k Claude session, the
+// context stayed past the builder's retire and the chat compacted in a loop). When pi's own history is too small to
+// compact (the Claude session holds the size: Claude Code's tools ran inside it; the weather-dashboard try: 151k, 63
+// pi entries, `Nothing to compact`, every tool refused), role-model.ts asks for a fresh one (globalThis.__piClaudeFresh):
+// the next turn opens an unused `#n` of the seed with pi's history replayed. globalThis.__piClaudeContext is the
+// Claude session's own newest API call, for guards.ts's retire check: pi's count is its last message's, stale
+// until the fresh turn's reply lands.
 // `PI_CLAUDE_BIN` (a path, or a JSON argv) replaces `claude` (the tests' stub).
-import { spawn } from "node:child_process"
+import { spawn, spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { existsSync, readdirSync, readFileSync } from "node:fs"
 import { homedir } from "node:os"
@@ -37,9 +52,13 @@ const SHELLS: Record<string, string> = { Bash: "bash", PowerShell: "shell" }  //
 const EFFORT: Record<string, string> = { minimal: "low", low: "low", high: "high", xhigh: "xhigh", max: "max" }
 const ARG_MAX = 24000  // an append over this goes into the reminder: Windows' command line ends at 32767 chars
 const BASE = ["opus", "sonnet", "haiku", "fable"]
+const QUIET = Number(process.env.PI_CLAUDE_QUIET_MS) || 60000  // streamSimple: a result before any API call
 
 let promptOpts: any = null  // the last before_agent_start's systemPromptOptions
 const seats = new Map<string, any>()
+const fresh = new Set<string>()  // pi sessions whose next turn opens a fresh Claude session
+const live = new Map<string, number>()  // pi session -> its Claude session's newest API call's context
+const seeded = new Map<string, number>()  // pi session -> its fresh Claude session's first API call (pi's history alone)
 
 const bin = () => {
   const b = process.env.PI_CLAUDE_BIN || "claude"
@@ -90,6 +109,23 @@ export function uuidOf(sid: string) {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`
 }
 
+// pi's summary text a compacted history opens with (pi's messages.js COMPACTION_SUMMARY_PREFIX)
+const COMPACTED = "The conversation history before this point was compacted into the following summary:"
+
+// The id a pi history's Claude sessions are made from: pi's session id, or, once its history opens with a compaction
+// summary, that id and the summary's time.
+export function seedOf(sid: string, msgs: any[]) {
+  const first = msgs?.[0]
+  const text = typeof first?.content === "string" ? first.content : first?.content?.[0]?.text ?? ""
+  return first?.role === "user" && text.startsWith(COMPACTED) ? `${sid}@${first.timestamp}` : sid
+}
+
+// The first `#n` of a seed past `n` with no Claude transcript: a fresh session, never a resume.
+function unused(seed: string, n: number) {
+  do n++; while (hasTranscript(uuidOf(`${seed}#${n}`)))
+  return n
+}
+
 function hasTranscript(uuid: string) {
   try {
     const p = join(configDir(), "projects")
@@ -98,10 +134,16 @@ function hasTranscript(uuid: string) {
 }
 
 // (append, reminder): what Claude Code's prompt gets after it, and the first user message's context.
-export function prompts(opts: any, systemPrompt = "") {
-  let append = String(opts?.appendSystemPrompt ?? "")
+export function prompts(opts: any, systemPrompt = "", extra = "") {
+  let append = String(opts?.appendSystemPrompt ?? "") + extra
   const files: any[] = opts?.contextFiles ?? []
   const parts = files.map((f) => `Contents of ${f.path}:\n\n${f.content}`)
+  const skills = (opts?.skills ?? []).filter((s: any) => s?.name && !s.disableModelInvocation)
+  if (skills.length) parts.push(["The following skills provide specialized instructions for specific tasks. Use the " +
+    "Read tool to load a skill's file when the task matches its description; resolve relative paths against the " +
+    "skill's directory.", "<available_skills>", ...skills.map((s: any) => `  <skill>\n    <name>${s.name}</name>\n` +
+      `    <description>${s.description ?? ""}</description>\n    <location>${s.filePath}</location>\n  </skill>`),
+    "</available_skills>"].join("\n"))
   if (!opts) {  // no before_agent_start yet: pi's own rendering of the same files
     const i = systemPrompt.indexOf("Project-specific instructions and guidelines:")
     if (i >= 0) parts.push(systemPrompt.slice(i))
@@ -146,6 +188,31 @@ export async function guard(input: any, cwd: string) {
   } catch (e: any) { return `guard: ${e?.message ?? e}` }
 }
 
+// A PreToolUse hook's input through pacer.ts's global hold (`mcp__pi__subagent` → `subagent`): its refusal, or "".
+export function pacerHold(input: any) {
+  const hold = (globalThis as any).__piPacerHold
+  try { return typeof hold === "function" ? String(hold(String(input?.tool_name ?? "").replace(/^mcp__pi__/, "")) || "") : "" }
+  catch { return "" }
+}
+
+// The PreToolUse hook response for pacer.ts's global hold: a spawn is denied alone; any other tool ends the turn.
+export function pacerReply(input: any) {
+  const held = pacerHold(input)
+  if (!held) return null
+  const stop = String(input?.tool_name ?? "").replace(/^mcp__pi__/, "") !== "subagent"
+  return { ...(stop ? { continue: false, stopReason: held } : {}),
+    hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: held } }
+}
+
+// A PostToolUse hook's input after Claude Code's Read, Grep or Glob: the nested AGENTS.md files it brings, as
+// nested-rules.ts appends them to pi's own read; "" when none or that extension is not loaded.
+export function rules(input: any, cwd: string) {
+  const find = (globalThis as any).__piNestedRules
+  const i = input?.tool_input ?? {}
+  if (typeof find !== "function") return ""
+  try { return String(find(String(i.file_path ?? i.path ?? "."), cwd) || "") } catch { return "" }
+}
+
 async function control(seat: any, o: any) {
   const r = o.request ?? {}
   const reply = (response: any) =>
@@ -166,7 +233,11 @@ async function control(seat: any, o: any) {
     return rpc({ error: { code: -32601, message: `pi: no ${m.method}` } })
   }
   if (r.subtype === "can_use_tool") return reply({ behavior: "allow", updatedInput: r.input ?? {} })
+  if (r.subtype === "hook_callback" && r.callback_id === "pi_rules")
+    return reply((t => t ? { hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: t } } : {})(rules(r.input, seat.cwd)))
   if (r.subtype === "hook_callback") {
+    const held = pacerReply(r.input)  // pacer.ts's global hold: spawn denied, any other tool ends Claude Code's turn
+    if (held) return reply(held)
     const why = await guard(r.input, seat.cwd)
     return reply(why ? { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny",
       permissionDecisionReason: why } } : {})
@@ -177,7 +248,12 @@ async function control(seat: any, o: any) {
 function stop(seat: any) {
   seat.dead = true
   for (const answer of seat.calls.values()) answer({ content: [{ type: "text", text: "pi: the session restarted" }], isError: true })
-  try { seat.child.kill() } catch {}
+  const pid = seat.child?.pid
+  try {
+    if (pid && process.platform === "win32") spawnSync("taskkill", ["/T", "/F", "/PID", String(pid)], { windowsHide: true, stdio: "ignore", timeout: 5000 })
+    else if (pid) process.kill(-pid, "SIGKILL")
+    else seat.child.kill()
+  } catch { try { seat.child.kill() } catch {} }
 }
 
 export function argv(o: { model: string, effort: string, uuid: string, resume: boolean, append: string, mcp: boolean }) {
@@ -194,7 +270,7 @@ function open(sid: string, n: number, key: string, o: any) {
   const uuid = uuidOf(n ? `${sid}#${n}` : sid)
   const resume = hasTranscript(uuid)
   const [cmd, ...pre] = bin()
-  const child = spawn(cmd, [...pre, ...argv({ ...o, uuid, resume })], { cwd: o.cwd, stdio: ["pipe", "pipe", "pipe"], windowsHide: true })
+  const child = spawn(cmd, [...pre, ...argv({ ...o, uuid, resume })], { cwd: o.cwd, stdio: ["pipe", "pipe", "pipe"], windowsHide: true, detached: process.platform !== "win32" })
   const seat: any = { sid, n, key, child, uuid, resume, cwd: o.cwd, tools: o.tools, buf: "", err: "", queue: [],
     sink: null, drain: false, calls: new Map(), seen: 0, lastTs: 0, dead: false, turns: 0 }
   child.stdout.setEncoding("utf8")
@@ -216,7 +292,8 @@ function open(sid: string, n: number, key: string, o: any) {
   child.on("error", (e: any) => { seat.err += String(e?.message ?? e) })
   child.on("close", () => { seat.dead = true; seat.sink?.({ type: "exit" }) })
   write(seat, { type: "control_request", request_id: `init_${uuid}`, request: { subtype: "initialize",
-    hooks: { PreToolUse: [{ matcher: null, hookCallbackIds: ["pi_guard"] }] } } })
+    hooks: { PreToolUse: [{ matcher: null, hookCallbackIds: ["pi_guard"] }],
+      PostToolUse: [{ matcher: "Read|Grep|Glob", hookCallbackIds: ["pi_rules"] }] } } })
   return seat
 }
 
@@ -258,18 +335,23 @@ function streamSimple(model: any, context: any, options: any) {
     const all = context.messages ?? []
     const msgs = all.filter((m: any) => m.role !== "system")
     const tools = getCurrentTools(all).filter((t: any) => !OWN.has(t.name))
-    const { append, reminder } = prompts(promptOpts, getCurrentSystemPrompt(all))
+    const extra = Object.values((globalThis as any).__piSystemAppend ?? {}).join("")
+    const { append, reminder } = prompts(promptOpts, getCurrentSystemPrompt(all), extra)
     const o = { model: cliModel(model.id), effort: EFFORT[options?.reasoning] ?? "", append, tools, mcp: tools.length > 0,
       cwd: promptOpts?.cwd || process.cwd() }
     const key = JSON.stringify([o.model, o.effort, o.append, tools.map((t: any) => t.name)])
+    const seed = seedOf(sid, msgs)
+    const renew = fresh.delete(sid)
     let seat = seats.get(sid)
     const diverged = seat && seat.seen > 0 && !(msgs.length >= seat.seen && msgs[seat.seen - 1]?.timestamp === seat.lastTs)
-    if (seat && (seat.dead || seat.key !== key || diverged)) {
+    if (seat && (renew || seat.dead || seat.key !== key || diverged)) {
       stop(seat)
-      seat = open(sid, seat.n + (diverged || seat.dead && !seat.turns ? 1 : 0), key, o)
+      const n = seat.sid !== seed ? 0 : seat.n
+      seat = open(seed, renew ? unused(seed, n) : seat.sid !== seed ? 0 : n + (diverged || seat.dead && !seat.turns ? 1 : 0), key, o)
       seats.set(sid, seat)
     }
-    if (!seat) seats.set(sid, seat = open(sid, 0, key, o))
+    if (!seat) seats.set(sid, seat = open(seed, renew ? unused(seed, 0) : 0, key, o))
+    if (renew) live.set(sid, 0)
     const { parts, answered } = turnOf(seat, msgs, reminder)
     if (parts.length) write(seat, { type: "user", message: { role: "user", content: parts }, parent_tool_use_id: null,
       session_id: seat.uuid })
@@ -278,12 +360,19 @@ function streamSimple(model: any, context: any, options: any) {
     stream.push({ type: "start", partial: output })
     const blocks = new Map<number, any>()
     const calls: any[] = []
+    const last = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }  // this turn's newest API call
     let callTimer: any = null
+    // A `--resume` finds a background shell the last Claude process left running and answers its <task-notification>
+    // first, with no API call: that `result` is not this turn's (the kit-pi-all-green Owner try: the hop to
+    // /coordinator ended empty in 0.7 s and the coordinator's reply went to the queue unseen). It is skipped; a turn
+    // with no API call at all (a local slash command) ends on it after `QUIET` ms of silence.
+    let began = false, quiet: any = null
     await new Promise<void>((resolve) => {
       const finish = (reason: string, error = "") => {
         if (!seat.sink) return
         seat.sink = null
         clearTimeout(callTimer)
+        clearTimeout(quiet)
         options?.signal?.removeEventListener?.("abort", abort)
         output.stopReason = error ? (reason === "aborted" ? "aborted" : "error") : reason
         for (const c of reason === "toolUse" ? calls : []) {
@@ -292,7 +381,8 @@ function streamSimple(model: any, context: any, options: any) {
           stream.push({ type: "toolcall_end", contentIndex: i, toolCall: c, partial: output })
         }
         const u = output.usage
-        u.totalTokens = u.input + u.output + u.cacheRead + u.cacheWrite
+        u.last = last
+        u.totalTokens = last.input + last.output + last.cacheRead + last.cacheWrite
         try { calculateCost(model, u) } catch {}
         seat.seen = msgs.length + 1
         seat.lastTs = output.timestamp
@@ -324,7 +414,14 @@ function streamSimple(model: any, context: any, options: any) {
           return
         }
         if (m.type === "result") {
+          const cw = Object.values<any>(m.modelUsage ?? {}).map((x) => Number(x?.contextWindow) || 0).find(Boolean)
+          if (cw && !process.env.PI_CLAUDE_CONTEXT) model.contextWindow = cw  // the window Claude Code reports
           if (seat.calls.size) return
+          if (!began && !m.is_error && m.subtype === "success") {
+            clearTimeout(quiet)
+            quiet = setTimeout(() => finish("stop"), QUIET)
+            return
+          }
           return m.is_error || m.subtype !== "success"
             ? finish("error", `claude: ${m.subtype}: ${String(m.result ?? (m.errors ?? []).join("; ")).slice(0, 500)}`)
             : finish("stop")
@@ -337,13 +434,21 @@ function streamSimple(model: any, context: any, options: any) {
         if (m.type !== "stream_event" || m.parent_tool_use_id) return
         const e = m.event ?? {}
         if (e.type === "message_start") {
+          began = true
+          clearTimeout(quiet)
           const u = e.message?.usage ?? {}
-          output.usage.input = u.input_tokens ?? 0
-          output.usage.cacheRead = u.cache_read_input_tokens ?? 0
-          output.usage.cacheWrite = u.cache_creation_input_tokens ?? 0
+          Object.assign(last, { input: u.input_tokens ?? 0, output: u.output_tokens ?? 0,
+            cacheRead: u.cache_read_input_tokens ?? 0, cacheWrite: u.cache_creation_input_tokens ?? 0 })
+          output.usage.input += last.input
+          output.usage.cacheRead += last.cacheRead
+          output.usage.cacheWrite += last.cacheWrite
+          output.usage.output += last.output
+          if (live.get(sid) === 0) seeded.set(sid, last.input + last.cacheRead + last.cacheWrite + last.output)
+          live.set(sid, last.input + last.cacheRead + last.cacheWrite + last.output)
           blocks.clear()
         } else if (e.type === "message_delta") {
-          output.usage.output = e.usage?.output_tokens ?? output.usage.output
+          const n = e.usage?.output_tokens  // the call's output so far: replaces its count in the sum
+          if (n != null) { output.usage.output += n - last.output; last.output = n }
           if (e.delta?.stop_reason === "max_tokens") output.stopReason = "length"
         } else if (e.type === "content_block_start") {
           const cb = e.content_block ?? {}
@@ -388,6 +493,16 @@ function streamSimple(model: any, context: any, options: any) {
 export default function (pi: any) {
   pi.on("before_agent_start", (e: any) => { promptOpts = e?.systemPromptOptions ?? promptOpts })
   pi.on("session_shutdown", () => { for (const s of seats.values()) stop(s); seats.clear() })
+  const g = globalThis as any
+  g.__piClaudeFresh = (sid: string, model: any) => {
+    if (model?.provider !== PROVIDER) return false
+    fresh.add(sid)
+    live.delete(sid)
+    seeded.delete(sid)
+    return true
+  }
+  g.__piClaudeContext = (sid: string, model: any) => model?.provider === PROVIDER ? live.get(sid) : undefined
+  g.__piClaudeSeed = (sid: string) => seeded.get(sid)
   pi.registerProvider(PROVIDER, { baseUrl: "claude-code-cli", apiKey: "subscription", api: "claude-agent-cli",
     models: models(process.cwd()), streamSimple })
 }

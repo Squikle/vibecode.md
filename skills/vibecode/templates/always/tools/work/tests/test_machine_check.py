@@ -203,6 +203,24 @@ class Machine(unittest.TestCase):
         self.assertEqual({p: p.read_bytes() for p in done}, done)
         self.assertEqual(len(list(self.home.rglob("*.vibecode-bak-*"))), 2)
 
+    def test_pi_project_skips_opencode_checks_and_reads_pi_rules(self):
+        put(self.cfg / "AGENTS.md", "Don't spawn subagents.\n")
+        put(self.cfg / "agents/builder.md", '---\ndescription: "mine"\nmodel: a/b\n---\n')
+        put(self.proj / ".opencode/agents/builder.md", '---\ndescription: "the lane"\n---\n')
+        put(self.proj / "tools/work/roles.json", json.dumps({"roles": {"architect": {"model": "p/m"}}}))
+        put(self.proj / "tools/work/kit.json", json.dumps({"answers": {"ENV": "pi"}}))
+        pi_dir = self.tmp / "pi-agent"
+        pi_dir.mkdir()
+        self.inside(PI_CODING_AGENT_DIR=str(pi_dir))
+        got = machine_check.check(self.proj)
+        self.assertEqual(got, ["machine: nothing steers role sessions"], got)
+        pi_rules = put(pi_dir / "AGENTS.md", "Don't spawn subagents.\n")
+        got = machine_check.check(self.proj)
+        self.assertTrue(any(pi_rules.as_posix().lower() in l.lower() for l in got), got)
+        self.assertFalse(any("compaction" in l or "opencode/AGENTS.md" in l or "opencode on PATH" in l for l in got), got)
+        rc, out = machine_check.scope(self.proj, [str(pi_rules)], yes=True)
+        self.assertEqual((rc, out[0].startswith("scoped ")), (0, True), out)
+
 
 class OpencodeCli(unittest.TestCase):
     def test_the_server_is_the_nearest_opencode_ancestor_above_the_shell_host(self):

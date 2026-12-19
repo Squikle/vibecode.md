@@ -19,12 +19,19 @@ python3 -I -X utf8 tools/jobs/jobs.py run <job>          runs one job now (what 
 
 Run `sync` from the checkout the jobs should run from (the main tree, or the worktree that holds `main`):
 its path goes into each command. The outputs go to the main tree's `.work` (`{work}`).
+
+jobs.json's `prefix` "auto" is `<folder>-<6 hex of its path>:` (prefix_of), so two projects of one name never share
+automations. Every `sync` also deletes a kit job's automation whose folder is gone (`stale`). A pi seat (this checkout
+has `.pi/extensions/jobs.ts`) runs the jobs in its coordinator's pi chat instead: `sync` deletes this project's
+automations and makes none, and an ALERT goes into `.work/pi-inbox/` (the owner's pi try 2026-12-18: `sync --apply` made
+4 machine-wide `demo:*` automations that outlived the project).
 """
 import sys
 if sys.version_info < (3, 10):
     print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
     sys.exit(2)
 
+import hashlib
 import importlib.util
 import json
 import os
@@ -51,7 +58,22 @@ except ImportError:
 
 
 def load(path=MANIFEST):
-    return json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
+    man = json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
+    return {**man, "prefix": prefix_of(man["prefix"], pathlib.Path(path).resolve().parents[2])}
+
+
+def prefix_of(prefix, root):
+    """`auto`: the folder's name and the first 6 hex of its path's sha256 (lower-cased, `/`), e.g. `demo-3fa2c1:`."""
+    if prefix != "auto":
+        return prefix
+    path = str(pathlib.Path(root).resolve()).replace("\\", "/").lower()
+    name = re.sub(r"[^a-z0-9.-]+", "-", pathlib.Path(root).resolve().name.lower()).strip("-") or "project"
+    return f"{name}-{hashlib.sha256(path.encode('utf-8')).hexdigest()[:6]}:"
+
+
+def pi_seat(root=ROOT):
+    """A pi seat runs the jobs in its coordinator's chat (`.pi/extensions/jobs.ts`), never as OpenCode automations."""
+    return (pathlib.Path(root) / ".pi" / "extensions" / "jobs.ts").is_file()
 
 
 def session_title(prefix):
@@ -124,7 +146,22 @@ def plan(want, live, prefix):
             create.append(body)
     delete += [a["id"] for n, have in ours.items() if n not in want for a in have]
     delete += [a["id"] for a in live if a.get("name", "").startswith(alert_prefix(prefix)) and a.get("status") == "done"]
-    return create, delete
+    return create, delete + [i for i in stale(live) if i not in delete]
+
+
+KIT_JOB = re.compile(r'-I -X utf8 "?(?P<root>.+?)/tools/jobs/jobs\.py"? run [\w.-]+')
+
+
+def stale(live):
+    """The ids of kit jobs' automations (`<python> -I -X utf8 <root>/tools/jobs/jobs.py run <job>`, in `<root>`) whose
+    folder is gone: a deleted project's jobs, any prefix. Another tool's automation is never touched."""
+    out = []
+    for a in live:
+        found = KIT_JOB.search(str((a.get("action") or {}).get("command", "")))
+        folder = str(a.get("directory") or "")
+        if found and folder and found["root"].rstrip("/") == folder.rstrip("/") and not pathlib.Path(folder).is_dir():
+            out.append(a["id"])
+    return out
 
 
 def opencode():
@@ -207,13 +244,20 @@ def sync(man, apply, root=ROOT, work=None):
     try:  # both lists before anything is made
         live = live_automations()
     except SystemExit as e:
+        if pi_seat(root):  # nothing of OpenCode's to clean
+            print(f"{e} -> a pi seat: no automation to delete; the jobs run in the coordinator's pi chat")
+            return 0
         if apply:  # a blind create would run every job twice; an old OpenCode's line stands alone
             raise (e if isinstance(e, OldOpenCode) else SystemExit(f"{e}\njobs: refusing --apply without the live"
                                                                     " automations")) from None
         print(f"{e} -> treating every job as missing")
         live = []
-    session = jobs_session([b["action"]["command"] for b in desired(man, root).values()], apply, man["prefix"])
-    want = desired(man, root, session=session)
+    if pi_seat(root):
+        print("jobs: a pi seat: the jobs run in the coordinator's pi chat (.pi/extensions/jobs.ts), as no automation")
+        want = {}
+    else:
+        session = jobs_session([b["action"]["command"] for b in desired(man, root).values()], apply, man["prefix"])
+        want = desired(man, root, session=session)
     create, delete = plan(want, live, man["prefix"])
     names = {a["id"]: a.get("name") for a in live}
     made = set()
@@ -277,6 +321,21 @@ def push_prompt(name, text, prefix=""):
         return None
 
 
+def pi_push(work):
+    """A pi seat's push: the alert as a file in `<work>/pi-inbox/`, which `.pi/extensions/inbox.ts` sends into the
+    coordinator's chat (a closed one gets it when it opens); the inbox's name, or None when it cannot be written."""
+    def push(name, text):
+        box = pathlib.Path(work) / "pi-inbox"
+        try:
+            box.mkdir(parents=True, exist_ok=True)
+            (box / f"{int(time.time() * 1000)}-{name}.md").write_text(text, encoding="utf-8")
+            return "pi-inbox"
+        except OSError as e:
+            print(f"jobs: no push ({e})")
+            return None
+    return push
+
+
 def alert_part(text, cap=200):
     """One part of an ALERT line, pushed to a model: a secret-named env var's value masked, at most `cap` chars."""
     for key, val in os.environ.items():
@@ -319,7 +378,7 @@ def run(man, name, root=ROOT, work=None, push=None):
     alert = job.get("alert_exit", [])
     if done.returncode in alert:
         print(f"ALERT {name}: exit {done.returncode} (see its log)")
-        pusher = push or (lambda n, text: push_prompt(n, text, man["prefix"]))
+        pusher = push or (pi_push(work) if pi_seat(root) else lambda n, text: push_prompt(n, text, man["prefix"]))
         alarm(name, done.stdout, work, pusher if job.get("push", True) else None, done.stderr or "", done.returncode)
     tail = (done.stdout.strip().splitlines() or [""])[:3] + (done.stderr.strip().splitlines()[-5:] if done.stderr else [])
     print("\n".join(tail))
