@@ -237,6 +237,76 @@ class PiSessions(unittest.TestCase):
         self.assertEqual(got2[2:], [3, 3])
         self.assertIsNone(gate_coord.start_read(got2, {}))
 
+    def test_start_read_of_a_pi_coordinator_beside_an_opencode_db(self):
+        """The owner's case (weather-dashboard, 2026-12-18): a pi coordinator, this machine's opencode.db present and
+        lacking it, reads the brief after a compaction. Through claude-sub the Read is in the Claude session seeded
+        `<sid>@<compaction ms>`; pi's own `read` returns lines without numbers (nested-rules.ts adds parts after)."""
+        import sqlite3
+        from unittest import mock
+        proj = self.t / "proj3"
+        (proj / "docs/workflow").mkdir(parents=True)
+        brief = proj / "docs/workflow/coordinator.md"
+        brief.write_text("# Coord\nline 2\nline 3\n", encoding="utf-8")
+        db = self.t / "xdg" / "opencode" / "opencode.db"
+        db.parent.mkdir(parents=True)
+        oc = sqlite3.connect(db)
+        for table, cols in pi_sessions.TABLES.items():
+            oc.execute(f"create table {table} ({', '.join(cols)})")
+        oc.execute("insert into session_v2 (id, agent, time_updated) values ('ses_oc', 'helper', 1)")
+        oc.commit()
+        oc.close()
+        comp_iso = "2026-12-18T21:10:00.123Z"
+        comp_ms = pi_sessions._ms(comp_iso)
+        whole, two = "# Coord\nline 2\nline 3", "# Coord\nline 2\n\n[1 more lines in file. Use offset=3 to continue.]"
+        refused = "no read of docs/workflow/coordinator.md since its last compaction"
+        cases = (  # name, provider, pi's own read after the compaction (arguments, text), Claude's Read (seed, time), want
+            ("claude-sub Read in the post-compaction Claude session", "claude-agent", None,
+             (f"@{comp_ms}", "2026-12-18T21:11:00.000Z"), None),
+            ("pi's own read, whole", "openai", ({"path": "docs/workflow/coordinator.md"}, whole), None, None),
+            ("pi's own read, 2 of 3 lines", "openai", ({"path": str(brief), "limit": 2}, two), None, "only 2 of the 3 lines"),
+            ("a Claude Read before the compaction only", "claude-agent", None, ("", "2026-12-18T21:05:00.000Z"), refused),
+            ("no read", "claude-agent", None, None, refused))
+        for i, (name, prov, own, claude_read, want) in enumerate(cases):
+            with self.subTest(name):
+                sid = f"0000000{i}-0000-4000-a000-000000000000"
+                content = [{"type": "toolCall", "id": "r1", "name": "read", "arguments": own[0]}] if own else []
+                es = [{"type": "session", "version": 3, "id": sid, "timestamp": "2026-12-18T21:00:00.000Z", "cwd": str(proj)},
+                      {"type": "model_change", "timestamp": "2026-12-18T21:00:00.100Z", "provider": prov, "modelId": "m"},
+                      {"type": "custom", "customType": "role-seat", "data": {"role": "coordinator"}},
+                      {"type": "message", "id": "u1", "message": {"role": "user", "timestamp": comp_ms - 9000, "content": "go"}},
+                      {"type": "compaction", "id": "k1", "timestamp": comp_iso, "summary": "S", "tokensBefore": 9},
+                      {"type": "message", "id": "a1", "message": {**reply("m", comp_ms + 60000, 1, 1, 0, 0)["message"],
+                                                                  "provider": prov, "stopReason": "toolUse", "content": content}}]
+                if own:
+                    es.append({"type": "message", "id": "t1", "message": {"role": "toolResult", "toolCallId": "r1", "content": [
+                        {"type": "text", "text": own[1]}, {"type": "text", "text": "Rules of docs/AGENTS.md:\nx\ny\nz"}]}})
+                pi_dir = self.agent / "sessions" / f"--proj3-{i}--"
+                pi_dir.mkdir(parents=True)
+                (pi_dir / f"2026_{sid}.jsonl").write_text("\n".join(json.dumps(e) for e in es), encoding="utf-8")
+                if claude_read:
+                    seed, at = claude_read
+                    cdir = self.t / "claude" / "projects" / "-proj3"
+                    cdir.mkdir(parents=True, exist_ok=True)
+                    (cdir / f"{pi_sessions.uuid_of(sid + seed)}.jsonl").write_text("\n".join(json.dumps(e) for e in (
+                        {"type": "assistant", "timestamp": at, "message": {"role": "assistant", "content": [
+                            {"type": "tool_use", "id": f"toolu_{i}", "name": "Read", "input": {"file_path": str(brief)}}]}},
+                        {"type": "user", "timestamp": at, "message": {"role": "user", "content": [
+                            {"type": "tool_result", "tool_use_id": f"toolu_{i}", "content": "1\t# Coord\n2\tline 2\n3\tline 3\n"}]}})),
+                        encoding="utf-8")
+                env = {"XDG_DATA_HOME": str(self.t / "xdg"), "PI_CODING_AGENT_DIR": str(self.agent),
+                       "CLAUDE_CONFIG_DIR": str(self.t / "claude")}
+                with mock.patch.dict(os.environ, env), mock.patch.object(role_data, "_WORK", []):
+                    facts = role_gate.Facts(db, proj, None)
+                    try:
+                        got = role_gate.r_start_read(None, {"caller": sid}, facts, {})
+                    finally:
+                        if facts._db is not None:
+                            facts._db.close()
+                if want is None:
+                    self.assertIsNone(got)
+                else:
+                    self.assertIn(want, (got or ("",))[0])
+
 
 if __name__ == "__main__":
     unittest.main()

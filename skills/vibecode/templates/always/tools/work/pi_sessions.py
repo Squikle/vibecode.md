@@ -15,6 +15,7 @@ file becomes rows of OpenCode's shape in TEMP tables `pi_session_v2`, `pi_sessio
 TEMP views `session_v2`, `session_message`, `session_part` (SQLite looks in `temp` first) are OpenCode's rows UNION
 ALL pi's. A claude-sub session (provider `claude-agent`) holds Claude Code's tool calls as text lines only; its tool
 parts come from Claude Code's transcript, `<$CLAUDE_CONFIG_DIR or ~/.claude>/projects/*/<uuid_of(id)>.jsonl`.
+pi's own `read` returns its lines unnumbered: its part gets OpenCode's `metadata.display` span (`_pi_read_span`).
 """
 import hashlib
 import json
@@ -172,6 +173,29 @@ def _text(content):
     return "\n".join(c.get("text") or "" for c in content or [] if isinstance(c, dict) and c.get("type") == "text")
 
 
+PI_READ_NOTE = re.compile(r"\n\n\[(?:Showing lines (\d+)-(\d+) of \d+[^\]\n]*|\d+ more lines in file\. Use offset=(\d+) "
+                          r"to continue\.)\]$")  # the note pi's read.js closes a partial read with
+PI_READ_LONG = re.compile(r"\[Line \d+ is [^\]\n]*, exceeds [^\]\n]* limit\. Use bash: [^\n]*\]")  # a line it cannot show
+
+
+def _pi_read_span(args, content):
+    """The lines pi's own `read` returned, as OpenCode's `metadata.display` ({lineStart, lineEnd}), or None: pi returns
+    them unnumbered (its read.js), so they are its offset on, counted in its first text part up to its closing note
+    (nested-rules.ts adds parts after it)."""
+    text = next((c.get("text") for c in content or [] if isinstance(c, dict) and c.get("type") == "text"), None)
+    if not isinstance(text, str) or PI_READ_LONG.fullmatch(text):
+        return None
+    try:
+        start = max(1, int((args or {}).get("offset") or 1))
+    except (TypeError, ValueError):
+        return None
+    note = PI_READ_NOTE.search(text)
+    if note and note[1]:
+        return {"lineStart": int(note[1]), "lineEnd": int(note[2])}
+    end = int(note[3]) - 1 if note else start + len(text.splitlines()) - 1
+    return {"lineStart": start, "lineEnd": end} if end >= start else None
+
+
 def _claude_files(sid, claude=None, seeds=()):
     """Claude Code transcripts for pi session `sid` and its compaction/rotation seeds (`s`, `s#1`, `s#2`, ...)."""
     base = pathlib.Path(claude or os.environ.get("CLAUDE_CONFIG_DIR") or pathlib.Path.home() / ".claude") / "projects"
@@ -295,8 +319,11 @@ def _session(f, recs, claude=None, with_seeds=False):
                                           "state": {"status": "running", "input": c.get("arguments") or {}}}
                         parts.append((eid, "tool", c["id"], at, calls[c["id"]]))
             elif role == "toolResult" and m.get("toolCallId") in calls:
-                st, out = calls[m["toolCallId"]]["state"], _text(m.get("content"))
+                call = calls[m["toolCallId"]]
+                st, out = call["state"], _text(m.get("content"))
                 st.update({"status": "error", "error": out} if m.get("isError") else {"status": "completed", "output": out})
+                if call["name"] == "read" and not m.get("isError") and (span := _pi_read_span(st["input"], m.get("content"))):
+                    st["metadata"] = {"display": span}  # gate_coord.read_lines: the span, as OpenCode's read stores it
     if "claude-agent" in prov:  # claude-sub: Claude Code's own tools are in its transcript even when pi MCP tools ran too
         _merge_claude(sid, msgs, parts, calls, seeds, claude)
     if rec:  # a child's own record knows when it went busy or idle
