@@ -187,8 +187,10 @@ export default function (pi: any) {
         pending = ""
         packedAt = tokens || 1
         const go = (say: string) => { if (say) pi.sendUserMessage(say, { expandPromptTemplates: true }) }
-        ctx.compact({ customInstructions: KEEP, onComplete: () => go(line),
+        g.__piCompactFor = next  // core-keep.ts: the coordinator core only into a chat that goes on as coordinator
+        ctx.compact({ customInstructions: next ? `${KEEP} The chat goes on as ${next}.` : KEEP, onComplete: () => go(line),
           onError: (err: any) => {
+            g.__piCompactFor = ""
             const msg = String(err?.message ?? err ?? "")
             const nothing = /nothing to compact/i.test(msg)
             if (nothing && g.__piClaudeFresh?.(ctx.sessionManager?.getSessionId?.() ?? "", ctx.model)) {

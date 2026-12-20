@@ -81,6 +81,8 @@ for (const [step, arg] of JSON.parse(process.argv[3])) {
   const n = sent.length
   if (step === "start") await handlers.session_start({}, ctx(arg))
   if (step === "input") await handlers.input({text: arg})
+  if (step === "for") globalThis.__piCompactFor = arg  // role-model.ts: the role a compaction goes on as
+  if (step === "role") globalThis.__piRole = arg
   if (step === "compact") await handlers.session_compact({}, ctx([]))
   out.push([sent.slice(n).map(([x, o]) => [x.customType, x.content, o.deliverAs]), kept.length]) }
 console.log(JSON.stringify(out))"""
@@ -147,10 +149,13 @@ class CoreKeep(unittest.TestCase):
             now.write_text("CHECKPOINT-TEXT\n", encoding="utf-8")
             steps = [("compact", None), ("input", "/coordinatorx"), ("compact", None), ("input", "/coordinator go"),
                      ("compact", None), ("start", []), ("compact", None),
-                     ("start", [{"type": "custom", "customType": "core-keep"}]), ("compact", None)]
+                     ("start", [{"type": "custom", "customType": "core-keep"}]), ("compact", None),
+                     # the owner's one chat goes on as product: no coordinator core (weather-dashboard 2026-12-19)
+                     ("for", "product"), ("compact", None), ("role", "product"), ("compact", None),
+                     ("for", "coordinator"), ("compact", None)]
             got = node(KEEP, EXT / "core-keep.ts", t, json.dumps(steps))
-            self.assertEqual([len(s) for s, _ in got], [0, 0, 0, 0, 1, 0, 0, 0, 1])
-            self.assertEqual([k for _, k in got], [0, 0, 0, 1, 1, 1, 1, 1, 1])
+            self.assertEqual([len(s) for s, _ in got], [0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1])
+            self.assertEqual([k for _, k in got], [0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1])
             (kind, text, how), = got[4][0]
             self.assertEqual((kind, how), ("core-keep", "steer"))
             for part in ("CORE-RULES", "CHECKPOINT-TEXT", "core-keep: checkpoint end", "## Live state"):
@@ -400,7 +405,7 @@ m.default({ on: (n, f) => { handlers[n] = f }, registerTool: (t) => { tools[t.na
   sendUserMessage: (x) => sent.push(x), appendEntry: () => {}, setModel: async () => {}, setThinkingLevel: () => {} })
 let tokens = 0, fail = ""
 const ctx = { cwd: process.argv[2], getContextUsage: () => ({ tokens }), ui: { notify: (x) => notes.push(x) },
-  compact: (o) => { packed.push(o.customInstructions === m.KEEP); fail ? o.onError?.(new Error(fail)) : o.onComplete?.({}) } }
+  compact: (o) => { packed.push(o.customInstructions === `${m.KEEP} The chat goes on as ${globalThis.__piCompactFor}.`); fail ? o.onError?.(new Error(fail)) : o.onComplete?.({}) } }
 const out = []
 // [k tokens, a hop, aborted, the owner's line first (`~`: the inbox's), the compaction error, guards.ts refused a tool]
 for (const [k, hop, aborted, typed, broke, refused] of [[50, "", false, "/builder build x"], [120, "", false, "go"],

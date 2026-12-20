@@ -104,6 +104,11 @@ export default function (pi: any) {
     try {
       const id = String(ctx.sessionManager.getSessionId() ?? "")
       if (!coordinator && (!id || id !== idFile(ctx.cwd))) return
+      // pi's one owner chat runs every role: past `/coordinator` it may go on as product (role-model.ts sets the role
+      // a compaction is for); that one gets no coordinator core (the weather-dashboard chat 2026-12-19)
+      const g = globalThis as any, who = g.__piCompactFor || g.__piRole || ""
+      g.__piCompactFor = ""
+      if (who && who !== "coordinator") return
       pi.sendMessage({ customType: MARK, content: await keep(ctx.cwd, id), display: false }, { deliverAs: "steer" })
     } catch (e: any) {
       console.error(`[core-keep] ${e?.message ?? e}`)
