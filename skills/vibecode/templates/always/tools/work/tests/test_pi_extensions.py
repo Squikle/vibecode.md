@@ -387,13 +387,15 @@ const reply = (text, stop = "stop", tool = "ok") => ({ messages: [
   { role: "user", content: "u" }, { role: "toolResult", content: [{ type: "text", text: tool }] },
   { role: "assistant", stopReason: stop, content: [{ type: "text", text }] }] })
 const back = []
-for (const [role, text, aborted, stop, tool] of [["product", "Done.\\n\\n**PLANNED 2 `a`, 3 `b` review=PLAN OK**\\nWhere it differs: x", false],
+for (const [role, text, aborted, stop, tool, typed] of [["product", "Done.\\n\\n**PLANNED 2 `a`, 3 `b` review=PLAN OK**\\nWhere it differs: x", false],
     ["product", "Two calls are yours: 1a or 1b?", false], ["coordinator", "PLANNED 2 `a`", false],
     ["product", "PLANNED 2 `a`", true], ["builder", "Merged b9d4d77.\\n\\n**Next:** convert-core.\\n", false],
     ["builder", "Stopped at the merge.", false, "stop", "ctx: COMPACT: builder is at 183k"],
-    ["builder", "x", false, "error"], ["builder", "x", true]]) {
+    ["builder", "x", false, "error"], ["builder", "x", true], ["product", "Two calls are yours.", false, "stop", "ok", "1a"]]) {
   globalThis.__piRole = role
   await handlers.agent_end?.(reply(text, stop, tool), ctx); await handlers.agent_settled?.({ aborted }, ctx)
+  if (typed) await handlers.input?.({ text: typed, source: "interactive" }, ctx)
+  await new Promise((r) => setTimeout(r, 150))  // past PI_IDLE_MS
   back.push(sent.splice(1).map((s) => s[0]))
 }
 const app = globalThis.__piSystemAppend?.hop ?? null
@@ -1002,7 +1004,7 @@ console.log(JSON.stringify([sent[0]?.[0]?.content ?? "", sent[0]?.[1] ?? null,
                                                          encoding="utf-8")
         typebox_stub(t)
         shutil.copyfile(EXT / "role-model.ts", t / "role-model.ts")
-        got = node_env(HOP, clean_env(), t / "role-model.ts", t)
+        got = node_env(HOP, clean_env(PI_IDLE_MS="50"), t / "role-model.ts", t)
         self.assertEqual(got["tools"], ["hop"])
         self.assertTrue(got["bad"].startswith('No role "nope"'), got["bad"])
         self.assertIn("/product plan it goes into this chat", got["good"])
@@ -1013,12 +1015,15 @@ console.log(JSON.stringify([sent[0]?.[0]?.content ?? "", sent[0]?.[1] ?? null,
         self.assertEqual("S" + got["app"], got["sp"])  # what claude-sub.ts appends: Claude never sees pi's prompt
         # the kit-pi-all-green live run: the product pass ended `PLANNED ...` without its hop back; the extension sends it
         self.assertEqual(got["back"], [["/coordinator The product pass ended: PLANNED 2 `a`, 3 `b` review=PLAN OK"],
-                                       [], [], [],  # a question to the owner, the coordinator's own, an Esc: none
+                                       # the weather-dashboard chat 2026-12-19: product ended with a question and
+                                       # sat 14.5 h; no line for PI_IDLE_MS sends it back. The coordinator's own, an Esc: none
+                                       ["/coordinator The product chat went idle: Two calls are yours: 1a or 1b?"], [], [],
                                        # the Owner try: a builder's round ended with no hop; its last line goes back
                                        ["/coordinator The builder pass ended: Next: convert-core."],
-                                       [], [], []])  # a retire stop (goes on as builder), an error, an Esc: none
-        child = node_env(HOP, clean_env(PI_ROLE="builder"), t / "role-model.ts", t)  # a subagent: neither
-        self.assertEqual((child["tools"], child["sp"], child["sent"], child["back"]), ([], None, [], [[]] * 8))
+                                       [], [], [],  # a retire stop (goes on as builder), an error, an Esc: none
+                                       []])  # the owner answered in time: stays product
+        child = node_env(HOP, clean_env(PI_ROLE="builder", PI_IDLE_MS="50"), t / "role-model.ts", t)  # a subagent: neither
+        self.assertEqual((child["tools"], child["sp"], child["sent"], child["back"]), ([], None, [], [[]] * 9))
 
     def test_the_owner_s_chat_compacts_past_a_role_s_retire_and_goes_on_as_that_role(self):
         """The kit-pi-all-green live run: the builder hopped into a 170k chat, hit its 175k retire mid-merge, every tool

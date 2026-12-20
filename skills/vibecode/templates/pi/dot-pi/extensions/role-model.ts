@@ -11,7 +11,9 @@
 // owner's chat's system prompt). A subagent child ($PI_ROLE) gets neither. A model may forget that hop back (the
 // kit-pi-all-green live run 2026-12-18: the product pass ended `PLANNED ...` and the owner's chat stayed /product), so
 // a role's last reply holding its command's end line (`End with PLANNED ...`: passEnd), or a builder's clean run
-// (roundEnd), sends `/coordinator` itself.
+// (roundEnd), sends `/coordinator` itself. A role that ends any other way and gets no line for IDLE_MS (10 min,
+// `PI_IDLE_MS`) goes back too (the weather-dashboard chat 2026-12-19: product ended without its line and sat 14.5 h;
+// inbox.ts and jobs.ts run only in the coordinator).
 // One chat for every role grows past a role's `budget.retire` (the same live run: the builder hopped in at the chat's
 // size, hit its 175k retire mid-merge, every tool was refused and it told the owner to start a fresh session): once a
 // turn settles past the next role's retire, or past half of it on a hop, the chat compacts and goes on as that role
@@ -30,6 +32,7 @@ import { Type } from "typebox"
 
 const MARK = "role-seat"
 const HOP = join(".pi", "vibecode-hop")
+const IDLE_MS = Number(process.env.PI_IDLE_MS) || 600000
 const LEVELS = new Set(["off", "minimal", "low", "medium", "high", "xhigh", "max"])
 const g = globalThis as any
 export const HOP_RULE = "\n\nThis chat is the owner's only chat with the project (pi). Never tell them to open a new " +
@@ -98,8 +101,10 @@ export function passEnd(cwd: string, role: string, text: string) {
 // last one he sees; the kit-pi-all-green Owner try: an opus builder merged, ended "the coordinator should decide" and
 // never hopped): its last reply's last line, when the run ended cleanly (`stop`) and no `ctx: COMPACT:` stopped it
 // (that one goes on as the builder after the compaction); "" for any other role or run.
-export function roundEnd(role: string, messages: any[]) {
-  if (role !== "builder") return ""
+export const roundEnd = (role: string, messages: any[]) => role === "builder" ? cleanEnd(messages) : ""
+
+// A run's last reply's last line when it ended cleanly (`stop`) and no `ctx: COMPACT:` stopped it, else "".
+function cleanEnd(messages: any[]) {
   const all = [...(messages ?? [])]
   const run = all.slice(all.map((x: any) => x?.role).lastIndexOf("user") + 1)
   const last = [...run].reverse().find((x: any) => x?.role === "assistant")
@@ -120,6 +125,8 @@ export default function (pi: any) {
   let seat = ""  // the command the chat's role came in by (`/builder`), for the line after a compaction
   let packedAt = 0  // the tokens before this owner's line's last compaction, until a later turn shows it freed some
   let freshed = false  // pi could not compact: the last turn ran in a fresh Claude session
+  let idle = ""  // the line back to the coordinator once a hopped role sits idle
+  let idler: any = null
   if (!process.env.PI_ROLE) {
     pi.registerTool({
       name: "hop",
@@ -151,8 +158,11 @@ export default function (pi: any) {
       const end = existsSync(join(ctx.cwd, ".pi", "prompts", "coordinator.md"))
         ? passEnd(ctx.cwd, role, lastText(e?.messages)) || roundEnd(role, e?.messages) : ""
       ended = end ? `/coordinator The ${role} pass ended: ${end}` : ""
+      const last = end || !role || role === "coordinator" ? "" : cleanEnd(e?.messages)
+      idle = last && existsSync(join(ctx.cwd, ".pi", "prompts", "coordinator.md")) ? `/coordinator The ${role} chat went idle: ${last}` : ""
     })
     pi.on("agent_settled", async (e: any, ctx: any) => {
+      clearTimeout(idler)
       const refused = !!g.__piCompactRefused
       g.__piCompactRefused = false
       if (!pending && ended && !e?.aborted) pending = ended
@@ -202,7 +212,11 @@ export default function (pi: any) {
           } })
         return
       }
-      if (!pending) return
+      if (!pending) {
+        const back = idle
+        if (back && !e?.aborted) (idler = setTimeout(() => pi.sendUserMessage(back, { expandPromptTemplates: true }), IDLE_MS)).unref?.()
+        return
+      }
       const line = pending
       pending = ""
       pi.sendUserMessage(line, { expandPromptTemplates: true })
@@ -218,6 +232,7 @@ export default function (pi: any) {
     setTimeout(() => pi.sendUserMessage(hop, { expandPromptTemplates: true }), 0)  // after the reload settles
   })
   pi.on("input", async (event: any, ctx: any) => {
+    clearTimeout(idler)
     if (event?.source !== "extension") { packedAt = 0; freshed = false }
     const name = /^\/([\w-]+)/.exec(String(event?.text ?? "").trim())?.[1]
     const who = name ? roleOf(ctx.cwd, name) : ""
