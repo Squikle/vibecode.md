@@ -316,7 +316,7 @@ for (const [role, tokens, tool, input] of JSON.parse(process.argv[3])) {
   if (!out.length) await handlers.session_start({}, ctx)
   const r = await handlers.tool_call({ toolName: tool, input }, ctx)
   out.push(r ? r.reason : "") }
-out.push(await globalThis.__piGuards("bash", { command: "git push" }, process.argv[2]))
+out.push(await globalThis.__piGuards("bash", { command: "git push" }, process.argv[2]), globalThis.__piCompactRefused ?? null)
 console.log(JSON.stringify(out))"""
 SHELLS = """const url = (f) => new URL("file:///" + f.replace(/\\\\/g, "/")).href
 const g = await import(url(process.argv[1] + "/guards.ts")), handlers = {}
@@ -394,27 +394,29 @@ for (const [role, text, aborted, stop, tool] of [["product", "Done.\\n\\n**PLANN
 const app = globalThis.__piSystemAppend?.hop ?? null
 console.log(JSON.stringify({ tools: Object.keys(tools), bad, good, early, sent, sp, back, app }))"""
 COMPACT = """const m = await import(new URL("file:///" + process.argv[1].replace(/\\\\/g, "/")).href)
-const handlers = {}, tools = {}, sent = [], packed = [], errs = []
+const handlers = {}, tools = {}, sent = [], packed = [], errs = [], notes = []
 console.error = (...a) => errs.push(a.join(" "))
 m.default({ on: (n, f) => { handlers[n] = f }, registerTool: (t) => { tools[t.name] = t },
   sendUserMessage: (x) => sent.push(x), appendEntry: () => {}, setModel: async () => {}, setThinkingLevel: () => {} })
 let tokens = 0, fail = ""
-const ctx = { cwd: process.argv[2], getContextUsage: () => ({ tokens }),
+const ctx = { cwd: process.argv[2], getContextUsage: () => ({ tokens }), ui: { notify: (x) => notes.push(x) },
   compact: (o) => { packed.push(o.customInstructions === m.KEEP); fail ? o.onError?.(new Error(fail)) : o.onComplete?.({}) } }
 const out = []
-// [k tokens, a hop, aborted, the owner's line first, the compaction error]
-for (const [k, hop, aborted, typed, broke] of [[50, "", false, "/builder build x"], [120, "", false, "go"],
+// [k tokens, a hop, aborted, the owner's line first (`~`: the inbox's), the compaction error, guards.ts refused a tool]
+for (const [k, hop, aborted, typed, broke, refused] of [[50, "", false, "/builder build x"], [120, "", false, "go"],
     [120, "", false, ""], [60, "coordinator", false, "go"], [40, "coordinator", false, ""], [120, "", true, "go"],
     [120, "", false, "go", "Nothing to compact (session too small)"], [120, "", false, "", "Nothing to compact"],
     [190, "coordinator", false, "go", "Nothing to compact (session too small)"],
-    [120, "", false, "go", "API 500"]]) {
+    [120, "", false, "go", "API 500"], [30, "", false, "~drop"], [80, "coordinator", false, "~drop"],
+    [30, "", false, "~drop"], [90, "", false, "~drop", "", true], [90, "", false, "~drop", "", true]]) {
   tokens = k * 1000; fail = broke || ""
-  if (typed) await handlers.input?.({ text: typed, source: "interactive" }, ctx)
+  if (typed) await handlers.input?.({ text: typed.replace(/^~/, ""), source: typed[0] === "~" ? "extension" : "interactive" }, ctx)
   if (hop) await tools.hop?.execute("c", { to: hop, words: "merged x" }, null, null, ctx)
+  globalThis.__piCompactRefused = !!refused
   await handlers.agent_settled?.({ aborted }, ctx)
   out.push([packed.splice(0), sent.splice(0)])
 }
-console.log(JSON.stringify({ out, errs, go: m.GO_ON }))"""
+console.log(JSON.stringify({ out, errs, notes, go: m.GO_ON }))"""
 
 
 def typebox_stub(t):
@@ -588,8 +590,10 @@ class Greens(unittest.TestCase):
         steps = [("builder", 5000, "bash", {"command": "git status"}), ("builder", 5000, "bash", {"command": "git push"}),
                  ("builder", 5000, "subagent", {"subagent_type": "nope", "prompt": "P", "description": "d"}),
                  ("builder", 150000, "read", {"path": "x"}), ("reviewer", 150000, "read", {"path": "x"}),
-                 ("=builder", 150000, "read", {"path": "x"}), ("=builder", 5000, "read", {"path": "x"})]
+                 ("=builder", 150000, "read", {"path": "x"}), ("builder", 150000, "hop", {"to": "coordinator"}),
+                 ("=builder", 150000, "hop", {"to": "coordinator"}), ("=builder", 5000, "read", {"path": "x"})]
         got = node_env(GUARDS, clean_env(), EXT / "guards.ts", t, json.dumps(steps))
+        self.assertIs(got.pop(), True)  # the owner's refused turn is marked: role-model.ts compacts once it settles
         self.assertEqual(got[0], "")
         self.assertEqual(got[1], "git: builder may not push")
         self.assertEqual(got[2], "gate: P")
@@ -597,9 +601,11 @@ class Greens(unittest.TestCase):
         self.assertEqual(got[4], "")  # no budget for that role
         self.assertTrue(got[5].startswith("ctx: COMPACT: builder is at 150k"), got[5])  # the owner's one chat
         self.assertIn("compacts and goes on as builder by itself", got[5])
+        self.assertTrue(got[6].startswith("ctx: RETIRE: builder"), got[6])  # a child's hop: no way past its retire
+        self.assertEqual(got[7], "")  # the owner's chat: `hop` hands over past the retire, the chat compacts first
         # compacted: tools run; claude-sub.ts's way in, where the owner's own builder chat is OpenCode's `build` agent
         # (its `main_commit`), a child (got[1]) the lane `builder`
-        self.assertEqual(got[6:], ["", "git: build may not push"])
+        self.assertEqual(got[8:], ["", "git: build may not push"])
 
     def test_guards_hold_each_role_to_its_agent_file_s_permissions(self):
         t = self.t
@@ -1029,10 +1035,17 @@ console.log(JSON.stringify([sent[0]?.[0]?.content ?? "", sent[0]?.[1] ?? null,
                                       [[True], []],  # a failed compaction: no go-on line, so no loop
                                       [[], []],
                                       [[True], ["/coordinator merged x"]],  # a failed one still sends the hop
-                                      [[True], []]])  # a real compaction error still logs
+                                      [[True], []],  # a real compaction error still logs
+                                      # the weather-dashboard chat 2026-12-19: only the inbox's lines since a
+                                      # compaction; it freed tokens, so a hop at 161k compacts again
+                                      [[], []], [[True], ["/coordinator merged x"]], [[], []],
+                                      [[True], [f"/builder {got['go']}"]],  # refused under pi's count: compacts
+                                      [[], []]])  # that one freed nothing: no loop, one line to the owner
         self.assertEqual(got["errs"], ["[role-model] compaction failed: API 500"])
+        self.assertEqual(len(got["notes"]), 1, got["notes"])
+        self.assertIn("/new, then /builder", got["notes"][0])
         child = node_env(COMPACT, clean_env(PI_ROLE="builder"), t / "role-model.ts", t)  # a subagent hands over instead
-        self.assertEqual(child["out"], [[[], []]] * 10)
+        self.assertEqual(child["out"], [[[], []]] * 15)
 
 
 PACER_JS = WORK.parents[2] / "opencode-global" / "plugins" / "pacer"  # the kit's pacer plugin: its parseArgs, applyOp

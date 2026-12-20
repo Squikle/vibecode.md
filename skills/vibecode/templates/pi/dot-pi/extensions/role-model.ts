@@ -15,8 +15,11 @@
 // One chat for every role grows past a role's `budget.retire` (the same live run: the builder hopped in at the chat's
 // size, hit its 175k retire mid-merge, every tool was refused and it told the owner to start a fresh session): once a
 // turn settles past the next role's retire, or past half of it on a hop, the chat compacts and goes on as that role
-// (compactDue); guards.ts tells a turn that hits the retire to end, not to hand over. At most one compaction per
-// owner's line, and a failed one sends only a hop's line: a compaction that frees nothing never loops. On a claude-sub
+// (compactDue); guards.ts tells a turn that hits the retire to end, not to hand over, and marks it
+// (`__piCompactRefused`): such a turn is due even where pi's count is under the retire. Another compaction runs only
+// once the last one freed tokens (`packedAt`, freed), and a failed one sends only a hop's line: a compaction that frees
+// nothing never loops, and a refused turn it blocks tells the owner (the weather-dashboard chat 2026-12-19: a one-shot
+// flag, reset only by a typed line, let a hop bring product in at 161k; every tool was refused, then silence). On a claude-sub
 // model pi's history can be too small to compact while the Claude session is past the retire (the weather-dashboard
 // try: `Nothing to compact (session too small)` at 151k, every tool refused): the chat goes on in a fresh Claude
 // session seeded from pi's history (claude-sub.ts __piClaudeFresh) with its line; still past the retire after that
@@ -66,6 +69,9 @@ export function compactDue(cwd: string, next: string, tokens: number | null | un
   return !!(tokens && cap && tokens > (hop ? cap / 2 : cap))
 }
 
+// Whether a compaction at `before` tokens freed some (1k): pi's count may sit under the retire the guard refused at.
+const freed = (before: number, now: number | undefined) => !!now && before - now >= 1000
+
 // The command a hop sends, or why it cannot: `to` is a role's prompt (`.pi/prompts/<to>.md`, roles_pi.py).
 export function hopLine(cwd: string, to: string, words = "") {
   const name = String(to ?? "").trim().replace(/^\//, "")
@@ -112,7 +118,7 @@ export default function (pi: any) {
   let pending = ""  // the hop's command, sent once the turn settles
   let ended = ""  // a hopped role's pass-end line from the last run (passEnd)
   let seat = ""  // the command the chat's role came in by (`/builder`), for the line after a compaction
-  let packed = false  // a compaction ran since the owner's last line
+  let packedAt = 0  // the tokens before this owner's line's last compaction, until a later turn shows it freed some
   let freshed = false  // pi could not compact: the last turn ran in a fresh Claude session
   if (!process.env.PI_ROLE) {
     pi.registerTool({
@@ -147,13 +153,15 @@ export default function (pi: any) {
       ended = end ? `/coordinator The ${role} pass ended: ${end}` : ""
     })
     pi.on("agent_settled", async (e: any, ctx: any) => {
+      const refused = !!g.__piCompactRefused
+      g.__piCompactRefused = false
       if (!pending && ended && !e?.aborted) pending = ended
       ended = ""
       const cmd = /^\/([\w-]+)/.exec(pending)?.[1] ?? ""
       const next = cmd ? roleOf(ctx.cwd, cmd) : g.__piRole || ""
+      const tokens = ctx.getContextUsage?.()?.tokens
       if (freshed && !e?.aborted) {
         freshed = false
-        const tokens = ctx.getContextUsage?.()?.tokens
         if (compactDue(ctx.cwd, next, tokens, false)) {
           const cap = Number(registry(ctx.cwd)?.roles?.[next]?.budget?.retire) || 0
           pending = ""
@@ -167,10 +175,17 @@ export default function (pi: any) {
           return
         }
       }
-      if (!e?.aborted && !packed && ctx?.compact && compactDue(ctx.cwd, next, ctx.getContextUsage?.()?.tokens, !!pending)) {
+      if (packedAt && freed(packedAt, tokens)) packedAt = 0
+      const due = !e?.aborted && ctx?.compact && (compactDue(ctx.cwd, next, tokens, !!pending) || refused)
+      if (due && packedAt && !pending) {
+        if (refused) ctx.ui?.notify?.(`This chat is still at ${Math.round((tokens || 0) / 1000)}k context and its ` +
+          `last compaction freed nothing: no tool runs as ${next} here; /new, then /${seat || next}, goes on fresh.`, "warning")
+        return
+      }
+      if (due && !packedAt) {
         const hop = pending, line = hop || (seat ? `/${seat} ${GO_ON}` : "")
         pending = ""
-        packed = true
+        packedAt = tokens || 1
         const go = (say: string) => { if (say) pi.sendUserMessage(say, { expandPromptTemplates: true }) }
         ctx.compact({ customInstructions: KEEP, onComplete: () => go(line),
           onError: (err: any) => {
@@ -201,7 +216,7 @@ export default function (pi: any) {
     setTimeout(() => pi.sendUserMessage(hop, { expandPromptTemplates: true }), 0)  // after the reload settles
   })
   pi.on("input", async (event: any, ctx: any) => {
-    if (event?.source !== "extension") packed = freshed = false
+    if (event?.source !== "extension") { packedAt = 0; freshed = false }
     const name = /^\/([\w-]+)/.exec(String(event?.text ?? "").trim())?.[1]
     const who = name ? roleOf(ctx.cwd, name) : ""
     if (!who) return
