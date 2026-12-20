@@ -11,12 +11,17 @@
 // owner's chat's system prompt). A subagent child ($PI_ROLE) gets neither. A model may forget that hop back (the
 // kit-pi-all-green live run 2026-12-18: the product pass ended `PLANNED ...` and the owner's chat stayed /product), so
 // a role's last reply holding its command's end line (`End with PLANNED ...`: passEnd), or a builder's clean run
-// (roundEnd), sends `/coordinator` itself.
+// (roundEnd), sends `/coordinator` itself. A role that ends any other way and gets no line for IDLE_MS (10 min,
+// `PI_IDLE_MS`) goes back too (the weather-dashboard chat 2026-12-19: product ended without its line and sat 14.5 h;
+// inbox.ts and jobs.ts run only in the coordinator).
 // One chat for every role grows past a role's `budget.retire` (the same live run: the builder hopped in at the chat's
 // size, hit its 175k retire mid-merge, every tool was refused and it told the owner to start a fresh session): once a
 // turn settles past the next role's retire, or past half of it on a hop, the chat compacts and goes on as that role
-// (compactDue); guards.ts tells a turn that hits the retire to end, not to hand over. At most one compaction per
-// owner's line, and a failed one sends only a hop's line: a compaction that frees nothing never loops. On a claude-sub
+// (compactDue); guards.ts tells a turn that hits the retire to end, not to hand over, and marks it
+// (`__piCompactRefused`): such a turn is due even where pi's count is under the retire. Another compaction runs only
+// once the last one freed tokens (`packedAt`, freed), and a failed one sends only a hop's line: a compaction that frees
+// nothing never loops, and a refused turn it blocks tells the owner (the weather-dashboard chat 2026-12-19: a one-shot
+// flag, reset only by a typed line, let a hop bring product in at 161k; every tool was refused, then silence). On a claude-sub
 // model pi's history can be too small to compact while the Claude session is past the retire (the weather-dashboard
 // try: `Nothing to compact (session too small)` at 151k, every tool refused): the chat goes on in a fresh Claude
 // session seeded from pi's history (claude-sub.ts __piClaudeFresh) with its line; still past the retire after that
@@ -27,6 +32,7 @@ import { Type } from "typebox"
 
 const MARK = "role-seat"
 const HOP = join(".pi", "vibecode-hop")
+const IDLE_MS = Number(process.env.PI_IDLE_MS) || 600000
 const LEVELS = new Set(["off", "minimal", "low", "medium", "high", "xhigh", "max"])
 const g = globalThis as any
 export const HOP_RULE = "\n\nThis chat is the owner's only chat with the project (pi). Never tell them to open a new " +
@@ -66,6 +72,9 @@ export function compactDue(cwd: string, next: string, tokens: number | null | un
   return !!(tokens && cap && tokens > (hop ? cap / 2 : cap))
 }
 
+// Whether a compaction at `before` tokens freed some (1k): pi's count may sit under the retire the guard refused at.
+const freed = (before: number, now: number | undefined) => !!now && before - now >= 1000
+
 // The command a hop sends, or why it cannot: `to` is a role's prompt (`.pi/prompts/<to>.md`, roles_pi.py).
 export function hopLine(cwd: string, to: string, words = "") {
   const name = String(to ?? "").trim().replace(/^\//, "")
@@ -92,8 +101,10 @@ export function passEnd(cwd: string, role: string, text: string) {
 // last one he sees; the kit-pi-all-green Owner try: an opus builder merged, ended "the coordinator should decide" and
 // never hopped): its last reply's last line, when the run ended cleanly (`stop`) and no `ctx: COMPACT:` stopped it
 // (that one goes on as the builder after the compaction); "" for any other role or run.
-export function roundEnd(role: string, messages: any[]) {
-  if (role !== "builder") return ""
+export const roundEnd = (role: string, messages: any[]) => role === "builder" ? cleanEnd(messages) : ""
+
+// A run's last reply's last line when it ended cleanly (`stop`) and no `ctx: COMPACT:` stopped it, else "".
+function cleanEnd(messages: any[]) {
   const all = [...(messages ?? [])]
   const run = all.slice(all.map((x: any) => x?.role).lastIndexOf("user") + 1)
   const last = [...run].reverse().find((x: any) => x?.role === "assistant")
@@ -112,8 +123,10 @@ export default function (pi: any) {
   let pending = ""  // the hop's command, sent once the turn settles
   let ended = ""  // a hopped role's pass-end line from the last run (passEnd)
   let seat = ""  // the command the chat's role came in by (`/builder`), for the line after a compaction
-  let packed = false  // a compaction ran since the owner's last line
+  let packedAt = 0  // the tokens before this owner's line's last compaction, until a later turn shows it freed some
   let freshed = false  // pi could not compact: the last turn ran in a fresh Claude session
+  let idle = ""  // the line back to the coordinator once a hopped role sits idle
+  let idler: any = null
   if (!process.env.PI_ROLE) {
     pi.registerTool({
       name: "hop",
@@ -145,15 +158,20 @@ export default function (pi: any) {
       const end = existsSync(join(ctx.cwd, ".pi", "prompts", "coordinator.md"))
         ? passEnd(ctx.cwd, role, lastText(e?.messages)) || roundEnd(role, e?.messages) : ""
       ended = end ? `/coordinator The ${role} pass ended: ${end}` : ""
+      const last = end || !role || role === "coordinator" ? "" : cleanEnd(e?.messages)
+      idle = last && existsSync(join(ctx.cwd, ".pi", "prompts", "coordinator.md")) ? `/coordinator The ${role} chat went idle: ${last}` : ""
     })
     pi.on("agent_settled", async (e: any, ctx: any) => {
+      clearTimeout(idler)
+      const refused = !!g.__piCompactRefused
+      g.__piCompactRefused = false
       if (!pending && ended && !e?.aborted) pending = ended
       ended = ""
       const cmd = /^\/([\w-]+)/.exec(pending)?.[1] ?? ""
       const next = cmd ? roleOf(ctx.cwd, cmd) : g.__piRole || ""
+      const tokens = ctx.getContextUsage?.()?.tokens
       if (freshed && !e?.aborted) {
         freshed = false
-        const tokens = ctx.getContextUsage?.()?.tokens
         if (compactDue(ctx.cwd, next, tokens, false)) {
           const cap = Number(registry(ctx.cwd)?.roles?.[next]?.budget?.retire) || 0
           pending = ""
@@ -167,13 +185,22 @@ export default function (pi: any) {
           return
         }
       }
-      if (!e?.aborted && !packed && ctx?.compact && compactDue(ctx.cwd, next, ctx.getContextUsage?.()?.tokens, !!pending)) {
+      if (packedAt && freed(packedAt, tokens)) packedAt = 0
+      const due = !e?.aborted && ctx?.compact && (compactDue(ctx.cwd, next, tokens, !!pending) || refused)
+      if (due && packedAt && !pending) {
+        if (refused) ctx.ui?.notify?.(`This chat is still at ${Math.round((tokens || 0) / 1000)}k context and its ` +
+          `last compaction freed nothing: no tool runs as ${next} here; /new, then /${seat || next}, goes on fresh.`, "warning")
+        return
+      }
+      if (due && !packedAt) {
         const hop = pending, line = hop || (seat ? `/${seat} ${GO_ON}` : "")
         pending = ""
-        packed = true
+        packedAt = tokens || 1
         const go = (say: string) => { if (say) pi.sendUserMessage(say, { expandPromptTemplates: true }) }
-        ctx.compact({ customInstructions: KEEP, onComplete: () => go(line),
+        g.__piCompactFor = next  // core-keep.ts: the coordinator core only into a chat that goes on as coordinator
+        ctx.compact({ customInstructions: next ? `${KEEP} The chat goes on as ${next}.` : KEEP, onComplete: () => go(line),
           onError: (err: any) => {
+            g.__piCompactFor = ""
             const msg = String(err?.message ?? err ?? "")
             const nothing = /nothing to compact/i.test(msg)
             if (nothing && g.__piClaudeFresh?.(ctx.sessionManager?.getSessionId?.() ?? "", ctx.model)) {
@@ -185,7 +212,11 @@ export default function (pi: any) {
           } })
         return
       }
-      if (!pending) return
+      if (!pending) {
+        const back = idle
+        if (back && !e?.aborted) (idler = setTimeout(() => pi.sendUserMessage(back, { expandPromptTemplates: true }), IDLE_MS)).unref?.()
+        return
+      }
       const line = pending
       pending = ""
       pi.sendUserMessage(line, { expandPromptTemplates: true })
@@ -201,7 +232,8 @@ export default function (pi: any) {
     setTimeout(() => pi.sendUserMessage(hop, { expandPromptTemplates: true }), 0)  // after the reload settles
   })
   pi.on("input", async (event: any, ctx: any) => {
-    if (event?.source !== "extension") packed = freshed = false
+    clearTimeout(idler)
+    if (event?.source !== "extension") { packedAt = 0; freshed = false }
     const name = /^\/([\w-]+)/.exec(String(event?.text ?? "").trim())?.[1]
     const who = name ? roleOf(ctx.cwd, name) : ""
     if (!who) return

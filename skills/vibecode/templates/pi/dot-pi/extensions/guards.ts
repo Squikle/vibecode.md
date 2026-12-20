@@ -163,9 +163,10 @@ export function killRefusal(tool: string, input: any, own?: ReadonlySet<number>,
 }
 
 // Past the role's retire: a child hands over; the owner's one chat ($PI_ROLE unset) ends the turn and compacts
-// (role-model.ts compactDue), since there is no fresh session to hand to.
-export function retire(cwd: string, who: string, tokens: number | null | undefined, sid: string, owner = false) {
-  if (!who || !tokens) return ""
+// (role-model.ts compactDue), since there is no fresh session to hand to. Its `hop` still runs: it hands the chat
+// over, and the chat compacts before the next role (the weather-dashboard chat 2026-12-19: product's hop back refused).
+export function retire(cwd: string, who: string, tokens: number | null | undefined, sid: string, owner = false, tool = "") {
+  if (!who || !tokens || owner && tool === "hop") return ""
   try {
     const reg = JSON.parse(readFileSync(join(cwd, "tools", "work", "roles.json"), "utf8"))
     const cap = Number(reg?.roles?.[who]?.budget?.retire) || 0
@@ -203,7 +204,8 @@ export default function (pi: any) {
     const sid = ctxRef?.sessionManager?.getSessionId?.() ?? ""
     // claude-sub.ts's own count of its Claude session (a fresh one: pi's last message still holds the old size)
     const live = g.__piClaudeContext?.(sid, ctxRef?.model)
-    const ctx = retire(cwd, role(), live ?? ctxRef?.getContextUsage?.()?.tokens, sid, !process.env.PI_ROLE)
+    const ctx = retire(cwd, role(), live ?? ctxRef?.getContextUsage?.()?.tokens, sid, !process.env.PI_ROLE, tool)
+    if (ctx && !process.env.PI_ROLE) g.__piCompactRefused = true  // role-model.ts compacts once the turn settles
     if (ctx) return ctx
     const no = permitted(cwd, role(), tool, input)
     if (no) return no
