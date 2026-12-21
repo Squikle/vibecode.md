@@ -378,6 +378,19 @@ def moved(word: str, path: str, note: str, rec: dict | None, take_kit: bool) -> 
             or word == "UPDATED" and rec is None and note.startswith("generated"))
 
 
+def prune(folder: pathlib.Path, target: pathlib.Path) -> None:
+    """A folder a removal emptied goes, and each parent it empties, up to the target (a switched-off pack's
+    `tools/kmap/`); one holding only `__pycache__`, the removed modules' bytecode, counts as empty."""
+    while folder != target and target in folder.parents and folder.is_dir():
+        left = list(folder.iterdir())
+        if any(p.name != "__pycache__" or not p.is_dir() for p in left):
+            return
+        for p in left:
+            shutil.rmtree(p)
+        folder.rmdir()
+        folder = folder.parent
+
+
 def apply(target: pathlib.Path, rows: list, rec: dict | None, a: dict, new: dict, take_kit: bool,
           keep: bool = False) -> None:
     """Write the plan's rows and the new record. take_kit: replace code of origin unknown; keep: record the kit's text
@@ -397,6 +410,7 @@ def apply(target: pathlib.Path, rows: list, rec: dict | None, a: dict, new: dict
             dst.write_text(text, encoding="utf-8", newline="\n")
         elif word == "REMOVED":
             dst.unlink()
+            prune(dst.parent, target)
         elif word in ("EDITED", "DIFFERS") and text is not None:
             (park / path).parent.mkdir(parents=True, exist_ok=True)
             (park / path).write_text(text, encoding="utf-8", newline="\n")

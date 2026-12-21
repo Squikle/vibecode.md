@@ -62,9 +62,11 @@ def farm_off(parts: list[dict], config: dict, skipped: list[dict]) -> None:
     for p in [p for p in parts if p.get("host") or p.get("split")]:
         if not config.get("no_remote"):
             raise SystemExit(f"part {p['name']}: `{'host' if p.get('host') else 'split'}` {FARM_OFF}; or run with --no-remote")
-        if p.pop("split", None) is None:
+        if p.get("host"):  # a host's part, split or not, runs on that host alone
             parts.remove(p)
             skipped.append({"name": p["name"], "off": True, "reason": "--no-remote"})
+        else:
+            p.pop("split")
 
 
 def build_plan(config: dict, sha: str, base: str, picked: list[str] | None, only: list[str] | None,

@@ -1346,6 +1346,30 @@ class Run(unittest.TestCase):
         self.assertEqual((done.returncode, done.stdout.strip()), (0, "0"))
 
 
+class FarmOff(unittest.TestCase):
+    def test_with_no_ci_farm_a_host_part_never_runs_here_and_a_split_one_runs_whole(self):
+        """farm_off (no tools/ci/hosts.py): a part that names a host, a split too, is refused or, with --no-remote, left
+        out; one split alone runs whole here, its split dropped."""
+        cases = (  # (the part's extra keys, --no-remote, the refusal's text or the parts that run, the parts left out)
+            ({}, False, [{"name": "a"}], []),
+            ({"host": "box"}, False, "part a: `host` needs the ci-farm pack", []),
+            ({"split": ["box", "box2"]}, False, "part a: `split` needs the ci-farm pack", []),
+            ({"host": "box"}, True, [], ["a"]),
+            ({"split": ["box", "box2"]}, True, [{"name": "a"}], []),
+            ({"host": "box", "split": ["box", "box2"]}, True, [], ["a"]),
+        )
+        for extra, no_remote, want, out in cases:
+            with self.subTest(extra=extra, no_remote=no_remote):
+                parts, skipped = [{"name": "a", **extra}], []
+                if isinstance(want, str):
+                    with self.assertRaises(SystemExit) as stop:
+                        gate.farm_off(parts, {"no_remote": no_remote}, skipped)
+                    self.assertIn(want, str(stop.exception.code))
+                    continue
+                gate.farm_off(parts, {"no_remote": no_remote}, skipped)
+                self.assertEqual((parts, [s["name"] for s in skipped]), (want, out))
+
+
 class ThisOs(unittest.TestCase):
     """The calls that branch by OS, run on the OS the suite runs on (Windows, macOS, Linux)."""
 

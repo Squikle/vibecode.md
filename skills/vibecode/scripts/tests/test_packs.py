@@ -75,8 +75,8 @@ def run(cmd: list, cwd: Path, env: dict) -> tuple:
     return done.returncode, done.stdout + done.stderr
 
 
-def deploy(tmp: Path, name: str, env: dict, *extra) -> tuple:
-    (tmp / "a.json").write_text(json.dumps(ANSWERS), encoding="utf-8")
+def deploy(tmp: Path, name: str, env: dict, *extra, **more) -> tuple:
+    (tmp / "a.json").write_text(json.dumps({**ANSWERS, **more}), encoding="utf-8")
     rc, out = run(PY + [DEPLOY, tmp / name, tmp / "a.json", *extra], tmp, env)
     return rc, out, tmp / name
 
@@ -102,7 +102,7 @@ class Trees(unittest.TestCase):
     def setUpClass(cls):
         cls.tmp = Path(tempfile.mkdtemp())
         cls.env = own_env(cls.tmp)
-        cls.core = deploy(cls.tmp, "core", cls.env)
+        cls.core = deploy(cls.tmp, "core", cls.env, WIN_COMPAT=False)  # every pack off, on Windows too
         cls.full = deploy(cls.tmp, "full", cls.env, "--with", ALL)
 
     @classmethod
@@ -192,6 +192,8 @@ class Trees(unittest.TestCase):
         state = {f for files in pack_files().values() for f in files if ku.class_of(f, cls) != "owned"}
         self.assertIn("tools/jobs/jobs.json", state)
         kept = {f: (p / f).read_bytes() for f in {edited} | state if (p / f).is_file()}
+        (p / "tools/vault/__pycache__").mkdir(exist_ok=True)  # the removed modules' bytecode: it goes with them
+        (p / "tools/vault/__pycache__/vault_app.cpython-3.pyc").write_bytes(b"")
         answers(p, lambda a: a.update({x["answer"]: False for x in ku.packs().values()}))
         rc, out = run(PY + [DEPLOY, "upgrade", p, "--apply"], self.tmp, self.env)
         self.assertEqual(rc, 0, out[-2000:])
@@ -200,6 +202,9 @@ class Trees(unittest.TestCase):
         self.assertEqual({f: (p / f).read_bytes() for f in kept}, kept)
         left = sorted(f for files in pack_files().values() for f in files if (p / f).exists())
         self.assertEqual(left, sorted(kept))
+        held = {f.split("/")[0] + "/" + f.split("/")[1] for f in kept}  # a folder a kept file holds stays
+        self.assertEqual(sorted(d for d in ("tools/vault", "tools/kmap", "tools/jobs", "docs/kmap") if (p / d).exists()),
+                         sorted(held))
         core = self.core[2]
         for doc in ("docs/workflow/tools.md", "docs/PLANNING.md", ".opencode/agents/coordinator.md"):
             self.assertEqual((p / doc).read_bytes(), (core / doc).read_bytes(), doc)
@@ -232,6 +237,12 @@ class Switches(unittest.TestCase):
                 got = ku.pack_answers(given, picked, windows)
                 self.assertEqual(set(got), {x["answer"] for x in ku.packs().values()})
                 self.assertEqual({k for k, v in got.items() if v is True}, want)
+        tmp = Path(tempfile.mkdtemp())  # and a real deploy that names no pack, on the OS this runs on
+        self.addCleanup(shutil.rmtree, tmp, True)
+        rc, out, p = deploy(tmp, "p", own_env(tmp))
+        self.assertEqual(rc, 0, out[-2000:])
+        on = json.loads((p / ku.RECORD).read_text(encoding="utf-8"))["answers"]["WIN_COMPAT"]
+        self.assertEqual((on, (p / ".opencode/plugins/relpath-guard.js").is_file()), (os.name == "nt",) * 2)
 
     def test_an_unknown_pack_deploys_nothing(self):
         tmp = Path(tempfile.mkdtemp())
