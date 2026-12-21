@@ -632,6 +632,17 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### Changed or broken
 
+- **A lean core and five opt-in packs** (upgrade step 43; `setups.json` `packs`). A fresh deploy writes the core
+  alone: `vault` (`tools/vault/`, its git hook), `kmap` (`tools/kmap/`, `docs/kmap/`), `ci-farm` (other gate hosts,
+  `nightly.py`, `autodeploy.py`, `push_lts.py`), `ops-watch` (`tools/jobs/`, the alive alarm, the watchdog and its
+  watches) and `win-compat` (the relative-path guard, the store-stub check, `eolmerge.py`) are off unless
+  `deploy.py ... --with <pack>[,<pack>]` names one or its answer is true; `win-compat` is on by itself on Windows.
+  **The vault is off by default now** (it was on): `--with vault` or `"VAULT": true`. The core never needs a pack:
+  `cause.py` reads a spec's Try itself (no stderr line when `tools/vault/` is absent), `oc_cli.py` holds `opencode()`,
+  `main_work.mjs` finds the main tree, and `gate.py` refuses a part that needs another host with the pack's name
+  (`gate.py hosts`: `HOSTS none: ...`). The docs show a pack's lines only while it is on. A record from before the
+  packs names no pack answer, so each stays on (`(kept)`); switching one off in `kit.json` and `upgrade --apply`
+  removes its untouched files and keeps an edited one (`EDITED`) and its state files.
 - **The checkpoint warns, the start read and the owner's yes fit the project** (upgrade step 38). The
   coordinator's checkpoint over `NOW_CAP` is a heartbeat `WARN checkpoint:` line, no longer a refusal of every
   spawn. `start-read` passes at 90% of `docs/workflow/coordinator.md`'s lines (`gate_coord.READ_SHARE`), so a
@@ -1384,6 +1395,14 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
     line, `docs/workflow/tools.md`; team `coordinator.md`'s start reads, `coordinator-more.md` section 7 and
     `lane-brief.md`; with reviewers `reviewer-brief.md`. Check: `python3 -I -X utf8 tools/work/check-docs.py`
     ends `start reads ok`.
+
+43. **The opt-in packs:** `deploy.py upgrade <folder>` prints `packs: ... (kept)`: a record from before the packs
+    keeps each one on, so nothing goes. Take `tools/work/cause.py`, `oc_cli.py`, `jobs.py`, `restart_oc.py`,
+    `sessions.py`, `tools/vault/vault_parse.py` and team `tools/work/main_work.mjs`, `alive.mjs`,
+    `.opencode/plugins/core-keep.js` and `relpath-guard.js` together: the readers and `opencode()` moved into the
+    core. To drop a pack, set its answer false in `tools/work/kit.json` (`"KMAP": false`) and run `upgrade --apply`;
+    a file of it you edited stays, yours to delete. Check: `deploy.py status <folder>` names no
+    `fix missing (CHANGELOG upgrade step 43)`.
 
 ## v2.3.0
 

@@ -16,8 +16,7 @@ A start read of `coordinator.md`; each line a conclusion paid for once, binding 
 - **Gates:** a check piped into `tail` never stops `&&`: gate on its text. A timed-out wait waits again (`gate.py status`), never a new `run`; stop by the stored pid's tree. A "flake" names where else it is red. An empty pre-review check stops the READY.
 - **No cap, budget or threshold change** without its owner's word (grep it and DECISIONS).
 - **Three reports on one look in an hour:** stop patching; the look's contract and the architect's audit first. A fact, or a lane stuck two rounds: the web first.
-- **Every background result** gets its action that turn. A new job after `jobs.py sync --apply` gets one `jobs.py run <job>`.
-- **A JSON state file** is edited through its tool or a parser, then read back.
+- **Every background result** gets its action that turn. A new job after `jobs.py sync --apply` gets one `jobs.py run <job>`.- **A JSON state file** is edited through its tool or a parser, then read back.
 - **Ports and installs:** port a fix only after its review is green; a review minor naming a safety hazard blocks a global install.
 - **A diagram merges only after its rendered picture was looked at** (text checks pass with arrows on the wrong nodes): a picture in its report.
 - **Role work is never yours:** an owner's doc ask past a small fix (a vault rebuild, a script), in any repo, is the librarian's. Guard: the core's start reads come "before any other step".

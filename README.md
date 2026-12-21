@@ -188,14 +188,14 @@ flowchart TB
 |---|---|---|
 | prompt-polish, pacer, ctxpick, todo (news) | `templates/opencode-global/` (your OpenCode config, not the project) | 34, 33, 35, 47 |
 | coord-beat, review-pack | `tools/work/` | 32, 26 |
-| flow (spawn prompts filled from git and `.work`, clock-stamped log lines, in-flight status), coord-watch (zero-LLM `WATCH[key]` lines, `ack`), core-keep (the coordinator's core through compaction), relpath-guard (refuses a lane's `[IO.File]` call on a relative path, which .NET reads against the main tree) | `tools/work/flow.py`, `coord-watch.py`, `core_state.py`, `relpath.mjs`; `.opencode/plugins/core-keep.js`, `relpath-guard.js` | - |
+| flow (spawn prompts filled from git and `.work`, clock-stamped log lines, in-flight status), coord-watch (zero-LLM `WATCH[key]` lines, `ack`), core-keep (the coordinator's core through compaction), relpath-guard (refuses a lane's `[IO.File]` call on a relative path, which .NET reads against the main tree; coord-watch: the `ops-watch` pack, relpath-guard: `win-compat`) | `tools/work/flow.py`, `coord-watch.py`, `core_state.py`, `relpath.mjs`; `.opencode/plugins/core-keep.js`, `relpath-guard.js` | - |
 | merge cause (`cause.py`, `merge-log.py --from`), tokens-since, union, cost (per role, in 15 lines) | `tools/work/` | 46, 51 |
-| the knowledge map (what relates to a spec, file, decision or module; no model) | `tools/kmap/`, `docs/kmap/` | 80, 83 |
+| the knowledge map (what relates to a spec, file, decision or module; no model; the `kmap` pack) | `tools/kmap/`, `docs/kmap/` | 80, 83 |
 | the role registry (mode, model, budget per role; agent files generated; `may` before a spawn), the read-only `helper` | `tools/work/roles.py`, `roles.json`, `helper.md`; `.opencode/agents/` | 84 |
-| background jobs (one manifest, one Python command on either OS) | `tools/jobs/` | 84 |
+| background jobs (one manifest, one Python command on either OS; the `ops-watch` pack) | `tools/jobs/` | 84 |
 | the build order (an owner word into BACKLOG, stamped and logged; the order check) | `tools/work/order.py` | 76 |
-| gate run + ship, known reds, autodeploy; the gated-head merge (`merge_gate.py`) | `tools/ci/` ([its README](skills/vibecode/templates/always/tools/ci/README.md)), `tools/work/` | 2, 23, 27, 43 |
-| vaultify (docs and logs as notes, table views) and its git hook; the gate's history log | `tools/vault/`, `tools/ci/gate.py` | 28, 54, 71 |
+| gate run + ship, known reds, autodeploy (the `ci-farm` pack, with the other hosts and nightly); the gated-head merge (`merge_gate.py`) | `tools/ci/` ([its README](skills/vibecode/templates/always/tools/ci/README.md)), `tools/work/` | 2, 23, 27, 43 |
+| vaultify (docs and logs as notes, table views) and its git hook (the `vault` pack); the gate's history log | `tools/vault/`, `tools/ci/gate.py` | 28, 54, 71 |
 | rtk, compaction config | `AGENTS.md`; the compaction snippet from `deploy.py --global` | 10, 17, 36 |
 
 ### 7. The vault: what happened, as a database, for no model tokens
@@ -216,7 +216,7 @@ flowchart LR
 | **Open** | `<main checkout>/.work/vault` as a vault in Obsidian 1.9+; Dataview reads the same properties |
 | **Your edits** | kept: the next build merges into them; a clash is parked, never overwritten |
 | **Not a code project?** | research, writing, ops: the coordinator proposes a log shape for your events (`SOURCE`, `CLAIM`, `DEPLOY`, `INCIDENT`...) |
-| **Off** | `deploy.py <target> <answers> --no-vault` |
+| **On** | the `vault` pack, off by default: `deploy.py <target> <answers> --with vault` or `"VAULT": true` in the answers ([Template flags](#template-flags)) |
 
 What's logged, who writes it, the cost model, the line format and the ideas not built yet: **[skills/vibecode/vault.md](skills/vibecode/vault.md)**.
 
@@ -242,6 +242,7 @@ flowchart LR
 | **Levels** | 0 a line per node · 1 facts (rules, declarations, decision text) · 2 sections and outlines with line numbers · 3 only what to read |
 | **Stop signals** | a footer saying what was cut and what next; `(seen)` for nodes shown before in the session; a LOOP line on the third same ask; ambiguous topics exit 3 with candidates, never a guess |
 | **Telemetry, measured** | 19-39% of each role's shell calls were raw commands a tool covers (7 days, upper bounds); `cut` typed inline 243 times |
+| **On** | the `kmap` pack, off by default: `deploy.py <target> <answers> --with kmap` or `"KMAP": true` in the answers |
 
 The roles, models, schema, link tiers, decay checks, evals, background jobs and the rollout: **[skills/vibecode/knowledge-and-roles.md](skills/vibecode/knowledge-and-roles.md)**.
 
@@ -403,7 +404,10 @@ python3 -I -X utf8 <kit>/skills/vibecode/scripts/deploy.py status .
 - **No record (deployed by 2.3.0 or older):** add the answers file (`upgrade . <answers.json>`). A differing file is
   `DIFFERS (origin unknown)`, its kit text parked, and counts as behind until `--take-kit` (replaces the code ones,
   `.opencode/`, `tools/`; yours go to `.work/kit-upgrade/<version>/old/`, as the generated agents do) or `--keep-mine`.
-- **Optional:** only the vault: set `VAULT` in `kit.json`, then `upgrade . --apply` (its git hooks stay, inert).
+- **Packs:** the plan prints `packs: vault off, kmap on, ...`. Switch one by its answer in `kit.json` (`"KMAP": false`),
+  then `upgrade . --apply`: its untouched files go (`REMOVED`), an edited one stays (`EDITED`, yours now: delete it or
+  turn the pack on), its state files (`jobs.json`, `docs/kmap/`) stay; the vault's git hooks stay, inert. A record from
+  before the packs names none: each stays on (`(kept)`), and `status` says so.
 - **Check:** `status`: `KIT 2.4.0 (kit 2.4.0): 0 behind, 2 edited, 0 missing`, then no `fix missing` line; exit 1 if
   behind or missing. Edited: the kit's text, parked in `.work/kit-upgrade/<version>/`, is still yours to merge.
 
@@ -418,7 +422,7 @@ The picked setup (`setups.json`) decides which template sets are deployed, and i
 | **Tests** | `unit` · `e2e` · `perf` | e2e adds a shared stack and lock scripts; perf adds a performance gate on one reference machine |
 | **Remote** | on · off (default) | a second machine over SSH for test runs and builder lanes; picked among the optional features of the set-up's pick, the only way it is asked; off: no `templates/remote/` file and no doc line of it |
 | **Card** | a lite card in the target, or none | set by `deploy.py` itself: the product lead's prompt names the card's path, the mark takes the scale, the project and idea come from it |
-| **Vault** | on (default) · off | on: `tools/vault/` and its git hook ([section 7](#7-the-vault-what-happened-as-a-database-for-no-model-tokens)); off: `deploy.py ... --no-vault` or `"VAULT": false` in the answers |
+| **Packs** | `vault` · `kmap` · `ci-farm` · `ops-watch` · `win-compat`, each off by default (`win-compat` on by itself on Windows) | opt-in tools beside the core: `deploy.py ... --with kmap,ops-watch` or the answer true (`"KMAP": true`); `vault`: `tools/vault/` and its git hook ([section 7](#7-the-vault-what-happened-as-a-database-for-no-model-tokens)); `kmap`: the knowledge map ([section 8](#8-the-knowledge-map)); `ci-farm`: gate parts on other hosts, nightly, autodeploy; `ops-watch`: background jobs and the alive alarm; `win-compat`: Windows helpers. What each holds: `setups.json` `packs` and `docs/workflow/tools.md` |
 | **Env** | `opencode` (default), `claude` or `pi` | the work tool: `deploy.py ... --env claude` (or `"ENV"` in the answers) adds Claude Code's twins beside the OpenCode files: `CLAUDE.md` importing `AGENTS.md` in the root and each rules folder, `.claude/agents/` and `.claude/commands/` (`roles.py gen`, from `roles.json`), `.claude/settings.json`'s hooks (the coordinator's core after a compaction, the spawn gate); start with `claude --agent coordinator`. `pi` lands in a later release and writes nothing yet |
 
 ## Layout

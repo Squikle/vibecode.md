@@ -26,8 +26,7 @@
 </header>
 <nav>
   <a href="#roles">1. Who starts whom</a><a href="#big">2. A big task</a><a href="#t">3. T-shaped grooming</a>
-  <a href="#loop">4. The batch loop</a><a href="#stage">5. Clean stages</a><a href="#machinery">6. The machinery</a><a href="#models">7. Models and efforts</a><a href="#knowledge">8. What relates</a>
-</nav>
+  <a href="#loop">4. The batch loop</a><a href="#stage">5. Clean stages</a><a href="#machinery">6. The machinery</a><a href="#models">7. Models and efforts</a><a href="#knowledge">8. What relates</a></nav>
 <main>
 <section id="roles">
   <h2>1. Who starts whom</h2>
@@ -140,7 +139,6 @@ flowchart TB
   I --> G["tools/ci/gate.py run, in Docker<br/>one JSON verdict, known reds"]
   G -->|GREEN or KNOWN-RED| S["gate.py ship<br/>log, push, vault, deploy: no model call"]
   S --> HK["git hook on main"]
-  HK --> V["tools/vault: docs vault, no model"]
   HK --> AD["tools/ci/autodeploy.py · opt-in<br/>the app follows main"]
   S -. "waits for it" .-> AD
   AD --> APP[(running app)]

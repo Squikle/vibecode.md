@@ -257,7 +257,7 @@ part of a gate's verdict, its result file or a merge's checks. An empty `cmd`, t
 - One line: `SHIP <sha8> OK pushed=.. deploy=yes|no vault=w/m remote=ok|skip [new-flaky=..]` or
   `SHIP <sha8> FAIL <step>: <reason>`. A FAIL leaves the steps after it to do by hand, in that order.
 
-## Nightly: a whole run of main at idle
+<!-- if:ci_farm -->## Nightly: a whole run of main at idle
 
 `nightly.py` runs `gate.py run <main's head> --all --fresh --queue` from the main tree once a night, so a `main` red the
 lanes' narrow gates skip gets an owner within a day. It never ships and never pushes.
@@ -330,7 +330,7 @@ its share of the part's files through `files_cmd`: its `--only` files, else ever
   `match` or `junit`, no file matching, a share's name already a part. `--no-remote` runs the part whole here, and its
   plan line says so.
 
-## Blind tests
+<!-- endif -->## Blind tests
 
 Parts that run one suite on different machines (this one, a host, a container) share a `suite` name. A test every one
 of them skipped (its JUnit `<skipped>`) ran nowhere: `skips.py` names it under the gate's line, `BLIND unit t::a:

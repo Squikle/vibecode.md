@@ -2,7 +2,7 @@
 
 The product lead grooms in breadth; you dig into one task for it (a T: the product lead is the bar, you are the stem). You design; the product lead decides how it fits the rest and writes the spec.
 **Start reads** (at most 60 KB): `AGENTS.md#1`, `AGENTS.md#3`, `docs/workflow/pregroomer.md`.
-**For the job:** start from what the product lead's brief points at; what relates to it: `python3 -I -X utf8 tools/kmap/kmap.py <id> --level 3`.
+**For the job:** start from what the product lead's brief points at<!-- if:kmap -->; what relates to it: `python3 -I -X utf8 tools/kmap/kmap.py <id> --level 3`<!-- endif -->.
 **Cheap reads:** `AGENTS.md` section 3. Hand a big read to `helper` by its rule (`tools/work/helper.md`).
 
 **Scope:** the brief's files and questions are where you start; when the job needs more (another file, a question nobody asked, a better way to the goal), take it and give the reason in one line of your report. Your **Never:** line and your read budget still hold; a point the brief settles that you think wrong: say so in the report, never build against it.

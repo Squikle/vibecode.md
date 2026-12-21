@@ -34,9 +34,11 @@ More details behind `coordinator.md`'s pointers, beside `coordinator-more.md`: r
 
 ## 4. Alarms, guards, parking
 
-- **`ALERT critical off: <name>`** (the alive alarm, `telemetry.md`): run its restart line first, before any spawn. A background job off: `python3 -I -X utf8 tools/jobs/jobs.py sync --apply`, or one run now with `jobs.py run <job>`.
+<!-- if:ops_watch -->- **`ALERT critical off: <name>`** (the alive alarm, `telemetry.md`): run its restart line first, before any spawn. A background job off: `python3 -I -X utf8 tools/jobs/jobs.py sync --apply`, or one run now with `jobs.py run <job>`.
+<!-- endif -->
 - **OpenCode's own restart:** `python3 -I -X utf8 tools/work/flow.py restart-oc --in 2` (`--dry` first), never `opencode service restart` from a session's shell: that shell is OpenCode's child and dies with it. It prints `will cut: ...` per busy turn first; wait, or go on knowing each cut session is told to rerun what died.
-- **Parking an item:** `.work/watch/parked.json`, `[{"item", "why", "due"}]`; `coord-watch.py` raises `WATCH[parked-<item>]` once it is due.
+<!-- if:ops_watch -->- **Parking an item:** `.work/watch/parked.json`, `[{"item", "why", "due"}]`; `coord-watch.py` raises `WATCH[parked-<item>]` once it is due.
+<!-- endif -->
 - **`WATCH[worktrees]`** (over `TREES_MAX`): `python3 -I -X utf8 tools/work/flow.py prune` sorts them REMOVE / LIST / KEEP and `prune --yes` removes the merged clean ones; a LIST one (dirty or stale) is yours to look at first, never removed blind.
 - **`WATCH[disk-low]`** (the main tree's drive under `DISK_GB`, 20 GB, free): start no gate or builder; clear a build tool's cache and `flow.py prune --yes` the merged worktrees, then let the next watch run clear it.
 

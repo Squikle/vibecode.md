@@ -26,7 +26,7 @@
 </header>
 <nav>
   <a href="#roles">1. Who starts whom</a><a href="#big">2. A big task</a><a href="#t">3. T-shaped grooming</a>
-  <a href="#loop">4. The batch loop</a><a href="#stage">5. Clean stages</a><a href="#machinery">6. The machinery</a><a href="#models">7. Models and efforts</a><a href="#knowledge">8. What relates</a>
+  <a href="#loop">4. The batch loop</a><a href="#stage">5. Clean stages</a><a href="#machinery">6. The machinery</a><a href="#models">7. Models and efforts</a><!-- if:kmap --><a href="#knowledge">8. What relates</a><!-- endif -->
 </nav>
 <main>
 <section id="roles">
@@ -48,7 +48,8 @@ flowchart LR
   R -. "[smell] tags" .-> A
   I -. "size line" .-> L
   ANY["any session"] -. "/ask: one lookup<br/>or up to 5 at once" .-> H[Small-model lookup]
-  ANY -. "kmap.py: what relates<br/>no model" .-> K[(knowledge map)]
+<!-- if:kmap -->  ANY -. "kmap.py: what relates<br/>no model" .-> K[(knowledge map)]
+<!-- endif -->
   </pre>
 </section>
 <section id="big">
@@ -126,7 +127,7 @@ flowchart LR
 </section>
 <section id="machinery">
   <h2>6. The machinery around the agents</h2>
-  <p>The scripts between the sessions. Every one saves model calls or context: one script call instead of many reads, a merge with no model at all. Opt-in parts are off until turned on: the pacer, prompt-polish and ctxpick live in your OpenCode config (<code>deploy.py --global</code> of the vibecode skill), autodeploy is <code>"autodeploy": true</code> in <code>.work/ci/machine.json</code> (<code>tools/ci/README.md</code>). The pacer is a gate in front of the coordinator: whatever would wake it waits one period and goes in as one call.</p>
+  <p>The scripts between the sessions. Every one saves model calls or context: one script call instead of many reads, a merge with no model at all. Opt-in parts are off until turned on: the pacer, prompt-polish and ctxpick live in your OpenCode config (<code>deploy.py --global</code> of the vibecode skill)<!-- if:ci_farm -->, autodeploy is <code>"autodeploy": true</code> in <code>.work/ci/machine.json</code> (<code>tools/ci/README.md</code>)<!-- endif -->. The pacer is a gate in front of the coordinator: whatever would wake it waits one period and goes in as one call.</p>
   <pre class="mermaid">
 flowchart TB
   M((Owner)) -->|types| PP["prompt-polish · opt-in<br/>typos, English, contradictions"]
@@ -140,10 +141,12 @@ flowchart TB
   I --> G["tools/ci/gate.py run, in Docker<br/>one JSON verdict, known reds"]
   G -->|GREEN or KNOWN-RED| S["gate.py ship<br/>log, push, vault, deploy: no model call"]
   S --> HK["git hook on main"]
-  HK --> V["tools/vault: docs vault, no model"]
-  HK --> AD["tools/ci/autodeploy.py · opt-in<br/>the app follows main"]
+<!-- if:vault -->  HK --> V["tools/vault: docs vault, no model"]
+<!-- endif -->
+<!-- if:ci_farm -->  HK --> AD["tools/ci/autodeploy.py · opt-in<br/>the app follows main"]
   S -. "waits for it" .-> AD
   AD --> APP[(running app)]
+<!-- endif -->
   subgraph ALL["in every session"]
     direction TB
     RT["rtk on git log / status"]
@@ -170,7 +173,7 @@ flowchart TB
   </table>
   <p style="margin-top:12px">Doc budgets (what each session pays at its start): <code>AGENTS.md</code> 11 KB, <code>docs/HANDOVER.md</code>, <code>docs/ARCHITECTURE.md</code> and <code>docs/PLANNING.md</code> 30 KB each (<code>docs/workflow/librarian.md</code>). Each role's start reads total at most 60 KB, held by <code>tools/work/check-docs.py</code>. The product lead and the architect retire at ~140k context, before auto-compaction (~150k) cuts their wide view; the next one starts from the docs.</p>
 </section>
-<section id="knowledge">
+<!-- if:kmap --><section id="knowledge">
   <h2>8. What relates</h2>
   <p><code>tools/kmap/kmap.py</code> builds a map of the project from what is already written (specs and their <code>Links:</code> lines, the backlog, decisions, the architecture's tables, <code>docs/kmap/modules.md</code>, imports, tests, git merges) with no model, in about a second, and answers "what relates to X" ranked and cut to a budget.</p>
   <pre class="mermaid">
@@ -181,7 +184,7 @@ flowchart LR
   Q --> RO["roles"]
   RO -. "miss: a link it lacked" .-> S
   </pre>
-</section></main>
+</section><!-- endif --></main>
 <footer>Prompts: <code>docs/PROMPTS.md</code>. Models are written <code>provider/model#variant</code>.</footer>
 <script type="module">
 import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";

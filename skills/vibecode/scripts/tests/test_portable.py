@@ -34,7 +34,7 @@ GROUPS = {
 HIT = re.compile("|".join(f"(?:{g})" for g in GROUPS.values()))
 
 ALLOWED = {
-    "CHANGELOG.md": 38,  # +2: pi Windows shim and taskkill tree-kill entries; +3: pi lanes' brief past `pi.cmd`, not detached; +1: round 8's moved `USERPROFILE`; +1: round 7's main hook names `git.exe`; +2: the gate tests' ssh guard names `cmd /c` and Git for Windows; +1: the delete guard skips pwsh's `-ErrorAction` value and `Env:` drive; +2: relpath-guard, a Windows-only trap; +1: /digest's time `--windows`; +3: kit-coord-fix's delete rule names the commands; +2: r3's wrapped deletes (cmd, pwsh); +2: git-guard reads `git.exe`, pwsh's escapes and `-EncodedCommand`; +2: round 2's renamed git (`Set-Alias`, `%g%`) and moved HOME, USERPROFILE; +1: Claude Code lanes per OS
+    "CHANGELOG.md": 39,  # +2: pi Windows shim and taskkill tree-kill entries; +3: pi lanes' brief past `pi.cmd`, not detached; +1: round 8's moved `USERPROFILE`; +1: round 7's main hook names `git.exe`; +2: the gate tests' ssh guard names `cmd /c` and Git for Windows; +1: the delete guard skips pwsh's `-ErrorAction` value and `Env:` drive; +2: relpath-guard, a Windows-only trap; +1: /digest's time `--windows`; +3: kit-coord-fix's delete rule names the commands; +2: r3's wrapped deletes (cmd, pwsh); +2: git-guard reads `git.exe`, pwsh's escapes and `-EncodedCommand`; +2: round 2's renamed git (`Set-Alias`, `%g%`) and moved HOME, USERPROFILE; +1: Claude Code lanes per OS; +1: the opt-in packs' win-compat, on by itself on Windows
     # +1: restart-oc's child per OS; +1: the pacer's quota windows (kit-providers)
     "docs/archive/optimizations-log.md": 9,
     ".gitattributes": 2,  # the kit's own deploy added `*.cmd` and `*.bat` eol=crlf (its `.gitignore` lines: no hit)
@@ -44,7 +44,7 @@ ALLOWED = {
     "S/scripts/tests/test_deployed_suites.py": 3,  # temp home's USERPROFILE; own session; a crash's group
     "S/scripts/tests/test_first_message.py": 21,  # the delete commands the coordinator refuses or runs, both shells
     "S/scripts/tests/source-denies.json": 10,  # the source project's agents' denies: both shells' deletes, python.exe
-    "README.md": 10,  # +2: Install's Windows lines (the pwsh heading, its Test-Path), beside the macOS ones; +1: /digest's time windows; +2: Start here's PATH line per OS, the Layout's bin/vibecode.cmd; +1: the install line per OS
+    "README.md": 11,  # +2: Install's Windows lines (the pwsh heading, its Test-Path), beside the macOS ones; +1: /digest's time windows; +2: Start here's PATH line per OS, the Layout's bin/vibecode.cmd; +1: the install line per OS; +1: the Packs flag's win-compat, on by itself on Windows
     "bin/vibecode.cmd": 1,  # the vibecode shim for cmd and pwsh: python, as a Windows install names it
     "S/knowledge-and-roles.md": 3,
     "S/scripts/vibecode_cli.py": 8,  # install(): a Windows shim is `vibecode.cmd`, a POSIX one is chmod +x; +3: processes() lists them with Get-CimInstance on Windows, else ps
@@ -55,7 +55,7 @@ ALLOWED = {
     "S/scripts/tests/test_opencode_min.py": 3,  # a fake opencode on PATH per OS (an opencode.cmd on Windows); temp home
     "S/scripts/trial.py": 3,  # a turn's tree kill (taskkill, its own session)
     "S/scripts/trial_login.py": 3,  # the trial's temp home sets USERPROFILE; npm's opencode.cmd
-    "S/SKILL.md": 2,
+    "S/SKILL.md": 3,  # +1: the Optional features' WIN_COMPAT, on by itself on Windows
     "T/always/AGENTS.md": 2,
     "T/always/dot-opencode/agents/architect.md": 40,
     "T/always/dot-opencode/agents/designer.md": 40,
@@ -81,7 +81,7 @@ ALLOWED = {
     "T/always/tools/ci/autodeploy.py": 7,
     "tools/ci/tests/no_ssh.py": 7,  # the ssh guard reads Windows' ssh.exe, `cmd /c` and Git for Windows too
     "tools/ci/tests/test_no_ssh.py": 1,  # its case: Windows' OpenSSH path is refused
-    "T/always/docs/workflow/tools.md": 4,  # the main hook's measured cost (Windows); npx-guard's refused `npx.cmd`; restart-oc's child and gate PIDs per OS; git-guard's unread `Start-Process`; the pacer's quota windows
+    "T/always/docs/workflow/tools.md": 6,  # the main hook's measured cost (Windows); npx-guard's refused `npx.cmd`; restart-oc's child and gate PIDs per OS; git-guard's unread `Start-Process`; the pacer's quota windows; the win-compat pack's heading and its relpath-guard line
     "T/always/tools/ci/gate.py": 8,  # +2: `if a.cmd == "wait":` and `"mutate":` (verbs), which `\.cmd\b` reads as a .cmd
     # script; +1: the same for the verb `hosts`
     "T/always/tools/ci/gate_base.py": 1,  # the base check runs ci.json's `setup` in the base's tree with shell=True,
@@ -96,7 +96,7 @@ ALLOWED = {
     "tools/ci/tests/test_gate.py": 2,
     "tools/ci/tests/test_lock.py": 1,
     "T/always/tools/jobs/jobs.json": 1,
-    "T/always/tools/jobs/jobs.py": 8,
+    "T/always/tools/jobs/jobs.py": 6,
     "tools/jobs/tests/test_jobs.py": 5,
     "T/always/tools/kmap/kmap_found.py": 1,
     "T/always/tools/kmap/kmap_parse.py": 1,
@@ -119,7 +119,7 @@ ALLOWED = {
     "tools/work/tests/test_digest.py": 6,  # time windows
     "T/always/dot-opencode/commands/digest.md": 1,  # time windows
     "T/always/tools/work/role_data.py": 2,  # 1 after the lessons port, +1: its git call with no console window (0 off Windows)
-    "T/always/tools/work/oc_cli.py": 5,  # opencode's shim names per OS, the process list per OS (ps, Win32_Process)
+    "T/always/tools/work/oc_cli.py": 8,  # opencode's shim names per OS, the process list per OS (ps, Win32_Process); +3: `opencode()`, moved in from jobs.py
     "tools/work/tests/test_machine_check.py": 5,  # a fake home (USERPROFILE), opencode per OS, a C:/ server
     "T/always/tools/work/roles.json": 96,  # +18: the coordinator's cmd, pwsh and powershell denies and -File allows
     "T/always/tools/work/row_ledger.py": 4,
@@ -138,7 +138,7 @@ ALLOWED = {
     "T/opencode-global/plugins/news/index.js": 1,
     "T/opencode-global/plugins/news/tui.js": 1,
     "T/opencode-global/plugins/pacer/index.js": 1,
-    "T/opencode-global/plugins/pacer/oc_cli.py": 5,  # a copy of tools/work/oc_cli.py (test_opencode_min)
+    "T/opencode-global/plugins/pacer/oc_cli.py": 8,  # a copy of tools/work/oc_cli.py (test_opencode_min)
     "T/opencode-global/plugins/pacer/pacer.py": 15,  # +7: agy's Windows installer place (LOCALAPPDATA), the quota
     # `windows` of `limits`, its `a.cmd` verb table
     "T/opencode-global/plugins/pacer/tui-core.js": 1,  # a group's quota `windows`
@@ -189,6 +189,9 @@ ALLOWED = {
     "T/always/tools/ci/ci.json": 1,  # `mutate.cmd` (a key), which `\.cmd\b` reads as a .cmd
     "T/always/tools/ci/gate_mutate.py": 2,  # its `cmd` key; Windows quotes the files by `list2cmdline`
     "tools/ci/tests/test_gate_mutate.py": 1,  # the verb `mutate` read from `a.cmd`
+    "S/scripts/deploy.py": 1,  # its usage line: the win-compat pack, on by itself on Windows
+    "S/setups.json": 2,  # the packs' `_doc` and the win-compat pack's `what`: both name Windows
+    "S/scripts/kit_upgrade.py": 3,  # pack_answers: the win-compat pack, on by itself on Windows (`os.name`)
 }
 
 

@@ -3,7 +3,7 @@ tour: done=0 starts=0 first=-
 
 ## 1
 when: now, at the first start
-First run `python3 -I -X utf8 tools/jobs/jobs.py sync --apply` (the background jobs). Tell the owner who they are talking to: you, their one entry point. They say what they want in their own words, any time; you route it to the session that does it and answer with what happens next. With no row in `docs/BACKLOG.md` you start no executor and <!-- if:!pi -->end with: "Open a new session in this folder and type `/product`: it plans the first batches."<!-- endif --><!-- if:pi -->tell the owner what the product lead will do, and call the `hop` tool with `to="product"` once they say go.<!-- endif -->
+<!-- if:ops_watch -->First run `python3 -I -X utf8 tools/jobs/jobs.py sync --apply` (the background jobs). <!-- endif -->Tell the owner who they are talking to: you, their one entry point. They say what they want in their own words, any time; you route it to the session that does it and answer with what happens next. With no row in `docs/BACKLOG.md` you start no executor and <!-- if:!pi -->end with: "Open a new session in this folder and type `/product`: it plans the first batches."<!-- endif --><!-- if:pi -->tell the owner what the product lead will do, and call the `hop` tool with `to="product"` once they say go.<!-- endif -->
 {role:coordinator}
 
 ## 2
