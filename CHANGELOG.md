@@ -632,6 +632,10 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### Changed or broken
 
+- **`/catchup` reads outside code repositories, PRs or MRs and trackers** (`docs/workflow/catchup.md`): each
+  repository the work is in gets the same git reads, which branches are pushed included; each open PR or MR its
+  checks, unresolved threads, approvals and what it waits on; each tracker item the work names its status, assignee
+  and newest comment. Time-boxed blocks follow the owner's working hours, not a fixed time of day.
 - **`reply.py check --repo` takes a lane in an outside code repository** (`tools/work/reply.py`): when that
   repository's main tree has no `tools/ci/gate.py` (its checks run on its PR or MR), the shas are checked there and
   the report is looked up in this project's `.work/<id>/` first (before: only the outside repository's main tree, so

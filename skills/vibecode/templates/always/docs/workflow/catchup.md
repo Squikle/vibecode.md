@@ -6,10 +6,10 @@ For the owner back after time away, or for a session handed a tangle of updates:
 
 Never from a summary, a checkpoint or an earlier recap: each is a lead, not the state.
 
-- **The repository:** `git status`, `git log --oneline -20 main`, `git worktree list` and the branches; the newest gate results (`.work/ci/<sha8>.json`, their `line`).
+- **Each repository:** this one, and each outside code repository the work is in (a `git -C <dir>` entry of `outward_allow`, a lane's tree): `git status`, `git log --oneline -20 main`, `git worktree list`, the branches and which are pushed; this one's newest gate results (`.work/ci/<sha8>.json`, their `line`).
 - **The plan:** `docs/BACKLOG.md` (open rows in order), `docs/HANDOVER.md` section 1 (what is built), `docs/QUESTIONS.md` (open questions, known reds), `docs/MERGES.md` and `docs/ROADMAP.md`, each by grep or section.
 - **Work in flight:** each `.work/<id>/` with a report or a review: its last verdict line (`READY FOR REVIEW`, `READY TO MERGE`, `CHANGES NEEDED`).
-- **Outside the repository** (a tracker, a chat thread, a merge request): read verbs only, the owner's own newest messages included.
+- **Outside the repositories,** read verbs only, the owner's own newest messages included: each open PR or MR (its checks, unresolved threads, approvals, what it waits on), each tracker item the work names (status, assignee, newest comment), a chat thread.
 
 Sort what you found before any recommendation:
 
@@ -49,7 +49,7 @@ Then ask whether it matches the owner's view, and where it does not, before you 
 
 - **One decision a step,** the most leverage first: the pick and why in one or two sentences, a table `Option | Upside | Trade-off / risk | Reversibility`, then the exact next action (a command, a draft to approve, a session to start).
 - **Asks to other people:** each with its recipient, a send-by hour in their time zone (early enough for a reply the same day) and a fallback if none comes. A draft only: it is sent on the owner's yes.
-- **The rest in time-boxed blocks,** with gaps between them: the decisions that need judgment early in the day, mechanical reviews later; never over the owner's focus time or buffer.
+- **The rest in time-boxed blocks,** with gaps between them, inside the hours the owner works: judgment calls in their sharpest block, mechanical reviews in another; never over their focus time or buffer.
 
 ## Done when
 
