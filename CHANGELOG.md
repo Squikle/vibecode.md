@@ -9,6 +9,13 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### New
 
+- **`/catchup`: a catch-up after time away** (every setup; `.opencode/commands/catchup.md`,
+  `docs/workflow/catchup.md`): four stages. The live state read today and sorted into verified, unknown and waiting;
+  written to `.work/catchup/<date>.md` in reading order; the root constraint behind clustered questions; then the
+  decisions one at a time, each ask to another person with its send-by hour and a fallback. It reads outside code
+  repositories (the same git reads, which branches are pushed included), each open PR or MR (checks, unresolved
+  threads, approvals, what it waits on) and each tracker item the work names (status, assignee, newest comment);
+  time-boxed blocks follow the owner's working hours (upgrade step 38).
 - **`ready-check` satisfies `tests` via a green gate for non-Python projects, and `start-read` / `ready-check` take logged owner-word waivers:** empty or non-Python `ready_tests` with configured `parts` in `tools/ci/ci.json` pass `tests` from `.work/ci/<sha8>.json` (while Python `ready_tests` keep running `lk.py test` and no tests + no gate parts still FAIL); `Waive start-read: "<their words>"`, `flow.py ready-check`/`ready --waive "<their words>"`, and `Waive ready-check: "<their words>"` let the coordinator apply an owner's waiver and log their words in `.work/telemetry/`.
 - **`roles.py add <name> --from <role>` and `roles.py remove <name>`: a role of your own.** The copy takes the source's
   `agent` block, its brief (`docs/workflow/<name>.md`, to edit) and its command (`/<name>`); it starts `on-request`
@@ -1364,6 +1371,9 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
     `machine_check.py`, `tests/test_role_ctx.py`, `tests/test_machine_check.py` and the `tokens-since.py` line of
     `docs/workflow/tools.md`; team also `tools/work/coord-watch.py`. Check: `python3 -I -X utf8 -m unittest discover -s tools/work/tests -p <file>`
     ends `OK` for `test_role_ctx.py` and `test_machine_check.py`.
+38. **`/catchup`:** copy `.opencode/commands/catchup.md` and `docs/workflow/catchup.md`; merge the `/catchup` line
+    of `docs/workflow/tools.md` and the `docs/workflow/catchup.md` budget of `tools/work/check-docs.py`. Check:
+    `python3 -I -X utf8 tools/work/check-docs.py` names no `docs/workflow/catchup.md` line.
 
 ## v2.3.0
 

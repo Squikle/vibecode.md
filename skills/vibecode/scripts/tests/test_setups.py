@@ -199,6 +199,11 @@ class EverySetupDeploys(unittest.TestCase):
                 self.assertIn(HAND + ("`/coordinator`:" if team else "`/builder`:"), planning)
                 # the list of what is coming, and the pointers to it (kit-port-audit r2 review, finding 1)
                 self.assertTrue((tmp / name / "docs/PREVIEWS.md").is_file())
+                # every setup: `/catchup` and the stages it follows, its project's name filled in
+                catchup = (tmp / name / ".opencode/commands/catchup.md").read_text(encoding="utf-8")
+                self.assertIn("`docs/workflow/catchup.md`", catchup)
+                self.assertNotIn("{{", catchup)
+                self.assertIn("## 4. Walk the decisions", (tmp / name / "docs/workflow/catchup.md").read_text(encoding="utf-8"))
                 # not AGENTS.md: a pointer in its ROADMAP row (+36 B) fits, but leaves under 24 B of its 11 KB cap
                 # (kit-port-audit r3, finding 1); ROADMAP and PLANNING point on
                 for rel in ("docs/ROADMAP.md", "docs/PLANNING.md"):
@@ -206,13 +211,13 @@ class EverySetupDeploys(unittest.TestCase):
                 self.assertIn("tools/work/order.py reserve",
                               (tmp / name / "docs/workflow/product.md").read_text(encoding="utf-8"))  # finding 2
                 # PROMPTS line 3 names each role command: a `subtask: true` one as a child session, the others as
-                # making the session that role (finding 3); `/digest` is a report, no role
+                # making the session that role (finding 3); `/digest` and `/catchup` are reports, no role
                 line = (tmp / name / "docs/PROMPTS.md").read_text(encoding="utf-8").splitlines()[2]
                 head, own = line.split(" run as a child session of the one they are typed in")
                 listed, child = head.rsplit(". ", 1)
                 own = own.split(" make the session they are typed in that role")[0]
                 for cmd in sorted((tmp / name / ".opencode/commands").glob("*.md")):
-                    if cmd.stem == "digest":
+                    if cmd.stem in ("digest", "catchup"):
                         continue
                     sub = "\nsubtask: true\n" in cmd.read_text(encoding="utf-8").split("\n---\n", 1)[0]
                     self.assertRegex(listed, rf"`/{re.escape(cmd.stem)}[` ]", cmd.stem)  # `/ask <question>`
