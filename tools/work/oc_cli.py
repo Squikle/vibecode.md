@@ -11,6 +11,7 @@ project) equal to this file.
 """
 import functools
 import os
+import pathlib
 import re
 import shutil
 import subprocess
@@ -114,6 +115,16 @@ def which() -> str | None:
     if line:
         raise SystemExit(f"refused: {line}")
     return found
+
+
+def opencode() -> str | None:
+    """`which()`, but on Windows the binary behind npm's `.cmd` shim, so a JSON body passed as an argument keeps its
+    quotes; None when PATH has none."""
+    exe = which()  # refused when of another major line than the server
+    if exe and exe.lower().endswith(".cmd"):
+        real = pathlib.Path(exe).parent / "node_modules" / "@opencode" / "cli" / "bin" / "opencode.exe"
+        exe = str(real) if real.is_file() else exe
+    return exe
 
 
 def lines() -> list[str]:

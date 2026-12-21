@@ -337,7 +337,8 @@ def main(argv: list[str]) -> int:
                      asks=lambda sids: ready.reports(db, sids), again=lambda: time.sleep(20),
                      shells=lambda sids: ready.shelled(db, sids), ctxs=ctxs,
                      disk_gb=round(shutil.disk_usage(work.parent).free / 1073741824, 1))
-    probs += quieted(work, now, tool("python_stub").lines())  # this machine's: not in `problems`
+    stub = tool("python_stub").lines() if (HERE / "python_stub.py").is_file() else []  # the win-compat pack's
+    probs += quieted(work, now, stub)  # this machine's: not in `problems`
     print("\n".join(probs) if probs else f"OK {time.strftime('%H:%M', time.localtime(now))}")
     tool("alive").beat(work, "watchdog")  # after its lines: a run that crashes before them never beats
     return 0

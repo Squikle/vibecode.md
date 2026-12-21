@@ -167,9 +167,9 @@ class Try(unittest.TestCase):
                     put(Path(tree), spec[0], f"# b\n\n{spec[1]}\n")
                 self.assertEqual(cause.try_in("b", Path(tree), Path(main)), want)
 
-    def test_with_the_vault_and_kmap_left_out_the_report_try_holds_and_one_line_names_the_fix(self):
-        """`deploy.py --no-vault` once left out the spec reader too: cause.py (so merge-log.py and integrate.py) runs
-        without `tools/vault/` and `tools/kmap/`, takes the report's Try and says once how to get the spec's back."""
+    def test_with_the_vault_and_kmap_left_out_the_spec_try_is_read_and_nothing_is_said(self):
+        """`deploy.py --no-vault` once left out the spec reader too: cause.py (so merge-log.py and integrate.py) holds
+        the reader itself, so with no `tools/vault/` and no `tools/kmap/` it takes the spec's Try and warns of nothing."""
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             put(root, "tools/work/cause.py", (Path(cause.__file__)).read_text(encoding="utf-8"))
@@ -179,10 +179,7 @@ class Try(unittest.TestCase):
                     "print(cause.try_in('b', Path('.'), Path('.'))); print(cause.try_in('b', Path('.'), Path('.')))")
             r = subprocess.run([sys.executable, "-I", "-X", "utf8", "-c", code], cwd=root, capture_output=True,
                                text=True, encoding="utf-8", timeout=60)
-            self.assertEqual((r.returncode, r.stdout), (0, "the report's\nthe report's\n"), r.stderr)
-            self.assertEqual(len(r.stderr.splitlines()), 1, r.stderr)
-            self.assertIn("tools/vault/vault_parse.py", r.stderr)
-            self.assertIn("deploy.py", r.stderr)
+            self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "the spec's\nthe spec's\n", ""))
 
 
 class TryRefusal(unittest.TestCase):

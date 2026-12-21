@@ -337,7 +337,10 @@ def command(part: dict, config: dict, tree: Path, cmd: str) -> tuple[list[str] |
         return (["docker", "compose", "-f", compose, "run", "--rm", "-T", "-v", f"{tree}:/src", "-w", "/src",
                  "-e", "TMPDIR=/tmp", d.get("service", "ci"), "sh", "-c", cmd], False, str(tree))
     if part.get("host"):
-        import hosts  # noqa: PLC0415 - it imports this module
+        try:
+            import hosts  # noqa: PLC0415 - it imports this module
+        except ImportError:  # no ci-farm pack: gate.py's plan refused the part first
+            raise SystemExit(f"part {part['name']}: a host's part needs the ci-farm pack (tools/ci/hosts.py)") from None
         return hosts.remote_cmd(hosts.named(config, part["host"]), config["_sha"], part, cmd), False, str(tree)
     if part.get("remote"):
         r = config["remote"]
