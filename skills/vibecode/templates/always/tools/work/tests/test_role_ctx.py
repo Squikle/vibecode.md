@@ -2,6 +2,7 @@
 ctx`, run by `.opencode/plugins/ctx-guard.js`), the watchdog's retire and compaction lines and the shipped ceilings.
 The ctx-cap rule's cases live in test_role_gate.py.
 `python3 -I -X utf8 -m unittest discover -s tools/work/tests -p test_role_ctx.py`."""
+import importlib.util
 import json
 import shutil
 import sqlite3
@@ -71,6 +72,59 @@ class Ctx(unittest.TestCase):
         self.assertEqual([ln.split(":")[0] for ln in lines],
                          ["WATCH[retire-ses_arch]", "WATCH[retire-ses_big]", "WATCH[compaction-off]"])
         self.assertEqual(role_ctx.watch({"ses_ok": (90000, 100000, 140000, "architect")}), [])
+
+    def test_a_ceiling_raised_past_compact_off_moves_the_compaction_warning_and_the_gate_offers_compacting(self):
+        """A project whose `budget.ctx` is past COMPACT_OFF compacts there: a context under its own ceiling is no sign
+        that compaction is off, one past it is (`compact_off`, read by `retire_line` and `watch`). Over the ceiling
+        and under the retire, the ctx-cap refusal offers compacting and resuming before a fresh session."""
+        self.assertEqual([role_ctx.compact_off(c) for c in (None, 100000, 280000)], [250000, 250000, 280000])
+        for cap, ctx, fix in ((None, 260000, True), (125000, 260000, True), (280000, 260000, False),
+                              (280000, 290000, True)):
+            with self.subTest(cap=cap, ctx=ctx):
+                line = role_ctx.retire_line("builder", "ses_x", ctx, 200000, False, cap)
+                self.assertEqual("opencode.snippet.jsonc" in line, fix, line)
+        big = {"ses_a": (270000, 280000, 400000, "builder"), "ses_b": (260000, 125000, 175000, "reviewer")}
+        for got, want in (({"ses_a": big["ses_a"]}, []), (big, ["WATCH[retire-ses_b]", "WATCH[compaction-off]"]),
+                          ({"ses_a": (290000, 280000, 400000, "builder")}, ["WATCH[compaction-off]"])):
+            with self.subTest(got=got):
+                self.assertEqual([ln.split(":")[0] for ln in role_ctx.watch(got)], want)
+        self.assertIn("ran to 260k", role_ctx.watch(big)[-1])
+
+        class Facts:
+            def role(self, sid):
+                return "builder"
+
+            def context(self, sid):
+                return {"ses_over": 300000, "ses_past": 410000}[sid]
+
+        reg = {"roles": {"builder": {"budget": {"ctx": 280000, "retire": 400000}}}}
+        for sid, said, compact in (("ses_over", "over its 280k ceiling", True), ("ses_past", "past its 400k retire",
+                                                                                   False)):
+            with self.subTest(sid=sid):
+                why, fix = role_ctx.r_ctx_cap(reg, {"session": sid, "prompt": "go on"}, Facts(), {})
+                self.assertIn(said, why)
+                self.assertEqual(f"opencode api post /api/session/{sid}/compact" in fix, compact, fix)
+                self.assertIn("a fresh session with a pointer brief", fix)
+
+    def test_tokens_since_marks_compact_past_the_sessions_role_ceiling(self):
+        """`tokens-since.py` marks COMPACT past the `budget.ctx` of the role a row's name starts with, else the
+        registry's most common one; COMPACT_AT only with no registry or no ceiling in it. The shipped registry keeps
+        an unnamed row at 125k."""
+        spec = importlib.util.spec_from_file_location("tokens_since", HERE / "tokens-since.py")
+        ts = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(ts)
+        reg = {"roles": {"builder": {"budget": {"ctx": 280000}}, "coordinator": {"budget": {"ctx": 280000}},
+                         "architect": {"budget": {"ctx": 100000}}, "plan-review": {"budget": {"ctx": 150000}},
+                         "plan": {"budget": {"ctx": 90000}}}}
+        for r, name, want in ((reg, "builder", 280000), (reg, "builder-2", 280000), (reg, "architect", 100000),
+                              (reg, "plan-review-1", 150000), (reg, "plan", 90000), (reg, "lane", 280000),
+                              (REG, "lane", 125000), (REG, "integrator", 150000), ({}, "builder", ts.COMPACT_AT),
+                              ({"roles": {"builder": {"budget": {}}}}, "builder", ts.COMPACT_AT)):
+            with self.subTest(name=name, roles=sorted(r.get("roles", {}))):
+                self.assertEqual(ts.compact_at(r, name), want)
+        self.assertEqual(ts.COMPACT_AT, 125000)
+        self.assertEqual(ts.registry(self.tmp / "none.json"), {})
+        self.assertEqual(ts.registry(HERE / "roles.json")["roles"].keys(), REG["roles"].keys())
 
     def test_the_shipped_registry_sets_each_roles_context_ceiling(self):
         """docs/workflow/coordinator.md, "Sessions and context": the planning roles 100k, an integrator 150k, the rest

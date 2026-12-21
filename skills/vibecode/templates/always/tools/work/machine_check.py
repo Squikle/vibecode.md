@@ -11,8 +11,9 @@ the one this file is in), so a project deployed before it is checked too.
 - agents: a global agent named like one of this project's. OpenCode 2.4.5 merges the two (measured): this project's
   body and description win, the global's model and colour fill a gap, its permissions come first, so a rule of its that
   this project's never matches still holds.
-- compaction: a role model whose compaction point is unknown or past role_ctx.COMPACT_OFF (the machine's
-  `compaction.buffer` off its `limit.input`, else off the window OpenCode's models list gives), with the retire.
+- compaction: a role model whose compaction point is unknown or past role_ctx.compact_off of its roles' highest
+  `budget.ctx` (the machine's `compaction.buffer` off its `limit.input`, else off the window OpenCode's models list
+  gives), with the retire.
 - opencode: PATH's `opencode` against this session's server, every `opencode` on PATH (oc_cli.lines).
 
 `scope`, only on the owner's yes (`--yes`; without it, what it would do): for each named file `check` lists that is
@@ -258,7 +259,7 @@ def compaction_lines(root: pathlib.Path) -> list[str]:
     for m, roles in models.items():
         tokens, where = window(m, cfg)
         at = point(tokens, buffer)
-        if at is not None and at <= role_ctx.COMPACT_OFF:
+        if at is not None and at <= role_ctx.compact_off(max(role_ctx.ceiling(reg, x) or 0 for x in roles)):
             continue
         retire = sorted({role_ctx.retire_of(reg, x) for x in roles} - {None})
         when = (f"compacts at ~{k(at)}, off its {k(tokens)} `limit` in this machine's config" if where == "config"

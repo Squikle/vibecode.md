@@ -20,6 +20,7 @@ RESUME_DAYS = 7  # resume-cap and model-tier count a resumed session's spend ove
 DOC = 'docs/workflow/coordinator.md, "Sessions and context"'
 RETIRE_X = 1.4  # a role with no `budget.retire` retires at this many times its `budget.ctx` (100k: the 140k of the docs)
 COMPACT_OFF = 250000  # an uncompacted context past this: no compaction point of the kit's snippet is this high (~250k)
+COMPACT_CALL = "opencode api post /api/session/{sid}/compact --data '{{}}'"  # compacts a session from the shell
 
 
 def last_context(db, sid):
@@ -44,6 +45,12 @@ def last_context(db, sid):
 def ceiling(reg, role):
     """The role's `budget.ctx`, None for a role the registry lacks or one with none set."""
     return ((reg.get("roles") or {}).get(role or "") or {}).get("budget", {}).get("ctx")
+
+
+def compact_off(cap):
+    """The context past which a session ran uncompacted: COMPACT_OFF, or the role's ceiling `cap` when a project set
+    it higher (its config compacts there, so a context under it is no sign)."""
+    return max(COMPACT_OFF, cap or 0)
 
 
 def retire_of(reg, role):
@@ -110,8 +117,9 @@ def r_ctx_cap(reg, c, facts, seen):
     if seen["needs"]:
         return None
     return (f"{role} session {c['session']} is at {k(ctx)} context, over its {k(cap)} ceiling",
-            f"a fresh session with a pointer brief; a job that needs this context: a line "
-            f'`Needs its context: "<why>"` (docs/workflow/coordinator.md)')
+            f"under its {k(retire)} retire, compact it and resume it (`{COMPACT_CALL.format(sid=c['session'])}`): "
+            "its summary keeps the work; else a fresh session with a pointer brief; a job that needs this context: "
+            'a line `Needs its context: "<why>"` (docs/workflow/coordinator.md)')
 
 
 def j_ctx(agent, kind, f):
@@ -124,14 +132,14 @@ def j_ctx(agent, kind, f):
     return not f.get("yes") if retire and ctx > retire else not f.get("needs")
 
 
-def retire_line(role, sid, ctx, retire, top):
+def retire_line(role, sid, ctx, retire, top, cap=None):
     """`roles.py ctx`'s line for a session past its retire: what it does now, and what the owner does about it."""
     line = (f"ctx: RETIRE: {role} session {sid} is at {k(ctx)} context, past its {k(retire)} retire (`budget.retire`, "
             "tools/work/roles.json): take no new job; commit what you wrote, write where you stopped and what is left, "
             "answer, and end: the next job goes to a fresh session with a pointer brief")
     if top:
         line += "; a top-level session: tell the owner to compact it (`/compact`) or to open a fresh one"
-    if top or ctx > COMPACT_OFF:
+    if top or ctx > compact_off(cap):
         line += (f"; no compaction ran by {k(ctx)}: OpenCode compacts at 70% of a model's `limit.input`, which the "
                  "kit's `opencode.snippet.jsonc` sets per model: tell the owner to merge it into their global "
                  "opencode.jsonc (the kit's `deploy.py --global` prints it)")
@@ -150,7 +158,7 @@ def self_check(reg, db, sid):
     if not ctx:
         return 0, f"ctx: {role} session {sid}: no context yet, or a compaction since; retire {k(retire)}"
     if ctx > retire:
-        return 1, retire_line(role, sid, ctx, retire, not row[0])
+        return 1, retire_line(role, sid, ctx, retire, not row[0], cap)
     return 0, f"ctx: {role} session {sid} at {k(ctx)}; ceiling {k(cap)}, retire {k(retire)}"
 
 
@@ -197,14 +205,14 @@ def cell(ctx):
 def watch(got, top=None):
     """The watchdog's lines from `contexts` of the coordinator (`top`) and its children: each session past its retire
     (no follow-up passes the gate: its next job goes to a fresh one; the coordinator's own fix is the owner's), and
-    `compaction-off` once one ran past COMPACT_OFF uncompacted (nothing else tells the owner their config never
-    compacts)."""
+    `compaction-off` once one ran uncompacted past `compact_off` of its ceiling (nothing else tells the owner their
+    config never compacts)."""
     out = [f"WATCH[retire-{i[-8:]}]: {role} {i} is at {k(tok)} context, past its {k(retire)} retire: " + (
            "write the checkpoint and tell the owner to compact this session (`/compact`) or open a fresh one"
            if i == top else f"queue nothing to it; its next job goes to a fresh {role} with a pointer brief")
            for i, (tok, _cap, retire, role) in got.items() if tok and retire and tok > retire]
-    peak = max((v[0] or 0 for v in got.values()), default=0)
-    if peak > COMPACT_OFF:
+    peak = max((v[0] for v in got.values() if v[0] and v[0] > compact_off(v[1])), default=0)
+    if peak:
         out.append(f"WATCH[compaction-off]: a session ran to {k(peak)} context uncompacted: OpenCode compacts at 70% "
                    "of a model's `limit.input`, unset here; tell the owner to merge the kit's `opencode.snippet.jsonc` "
                    "into their global opencode.jsonc (the kit's `deploy.py --global` prints it)")

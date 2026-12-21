@@ -2,16 +2,18 @@
 
 Usage: python3 -I -X utf8 tools/work/tokens-since.py [--since ISO] [--anchor H] <name>=<session id> [...]
 
-ctxNow is the last turn's context; COMPACT marks a session over 125k (compact or hand it over). The 5-hour windows
-start every 5 hours from `--anchor` (an hour in UTC, default 2: what one account showed; the pacer's pop-up and the
-provider's usage page show your real reset, so pass `--since` when they differ). Reads `opencode session export`,
-writes nothing.
+ctxNow is the last turn's context; COMPACT marks a session over its ceiling (compact or hand it over): the
+`budget.ctx` in `tools/work/roles.json` of the role its name starts with (`builder`, `builder-2`), else the registry's
+most common one, else 125k. The 5-hour windows start every 5 hours from `--anchor` (an hour in UTC, default 2: what
+one account showed; the pacer's pop-up and the provider's usage page show your real reset, so pass `--since` when they
+differ). Reads `opencode session export` and the registry, writes nothing.
 """
 import sys
 if sys.version_info < (3, 10):
     print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
     sys.exit(2)
 
+import collections
 import datetime
 import json
 import pathlib
@@ -21,8 +23,29 @@ import subprocess
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # `python3 -I` leaves it off
 import oc_cli  # noqa: E402
 
-COMPACT_AT = 125_000
+COMPACT_AT = 125_000  # the ceiling with no registry, or no `budget.ctx` in it
+REGISTRY = pathlib.Path(__file__).resolve().parent / "roles.json"
 NO_OPENCODE = "no `opencode` on PATH: install OpenCode or add its folder to PATH"
+
+
+def registry(path: pathlib.Path) -> dict:
+    """The role registry at `path`; {} when it is missing or unreadable."""
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def compact_at(reg: dict, name: str) -> int:
+    """The context past which `name`'s row gets COMPACT: the `budget.ctx` of the longest role name it is or starts
+    with before a `-`, else the registry's most common `budget.ctx`, else COMPACT_AT."""
+    ctx = {r: (v.get("budget") or {}).get("ctx") for r, v in (reg.get("roles") or {}).items()}
+    ctx = {r: c for r, c in ctx.items() if isinstance(c, int) and c > 0}
+    for r in sorted(ctx, key=len, reverse=True):
+        if name == r or name.startswith(f"{r}-"):
+            return ctx[r]
+    common = collections.Counter(ctx.values()).most_common(1)
+    return common[0][0] if common else COMPACT_AT
 
 
 def created(m: dict) -> float:
@@ -70,6 +93,7 @@ def main(args: list[str]) -> int:
     since = since or start.isoformat()
     t0 = start.timestamp() * 1000
     print(f"since {since}")
+    reg = registry(REGISTRY)
     rows = []
     for a in args:
         name, sid = a.split("=", 1)
@@ -91,7 +115,7 @@ def main(args: list[str]) -> int:
             last = t.get("input", 0) + c.get("read", 0) + c.get("write", 0) or last
             md = m.get("model") or {}
             model = f"{md.get('id', '')}#{md.get('variant', '')}" if md else model
-        rows.append((name, turns, inp, cr, cw, outp, model, last))
+        rows.append((name, turns, inp, cr, cw, outp, model, last, compact_at(reg, name)))
     print(f"{'session':22} {'turns':>5} {'input':>9} {'cacheRd':>11} {'cacheWr':>10} {'output':>8} {'ctxNow':>8}  model")
     tot = [0, 0, 0, 0, 0]
     for r in sorted(rows, key=lambda r: -(r[3] + r[4]) if len(r) > 2 else 0):
@@ -99,7 +123,7 @@ def main(args: list[str]) -> int:
             print(f"{r[0]:22} {r[1]}")
             continue
         print(f"{r[0]:22} {r[1]:5} {r[2]:9,} {r[3]:11,} {r[4]:10,} {r[5]:8,} {r[7]:8,}  {r[6]}"
-              + ("  COMPACT" if r[7] > COMPACT_AT else ""))
+              + ("  COMPACT" if r[7] > r[8] else ""))
         for k in range(5):
             tot[k] += r[k + 1]
     print(f"{'TOTAL':22} {tot[0]:5} {tot[1]:9,} {tot[2]:11,} {tot[3]:10,} {tot[4]:8,}")

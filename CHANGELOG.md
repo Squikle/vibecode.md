@@ -616,6 +616,14 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   (`heads/`, `tags/`, `remotes/`, `notes/`, `origin/` and the entry's own remote first), a force, a delete, `+`, `:`,
   `--`, a second `-C`, `--git-dir` or `--work-tree` (quoted or escaped too), a `cd` or `GIT_DIR` before the call
   (quoted or escaped too), another `workdir`, and an entry with no remote. `tests/test_git_argv.py`.
+- **Compaction warnings follow a raised `budget.ctx`, and the ctx-cap refusal offers compacting first:** a project
+  whose role ceiling is past 250k compacts there, so `role_ctx.compact_off` (the larger of `COMPACT_OFF` and the
+  role's `budget.ctx`) sets the watchdog's `compaction-off` line, the compaction fix in `roles.py ctx` and
+  `machine_check.py`'s compaction warning. Over the ceiling and under `budget.retire`, the spawn gate's ctx-cap
+  refusal names the call that compacts the session (`opencode api post /api/session/<id>/compact --data '{}'`) before
+  a fresh session. `tokens-since.py` marks `COMPACT` past the `budget.ctx` of the role a row's name starts with, else
+  the registry's most common one; 125k only with no `roles.json`. The shipped budgets are unchanged.
+  `tests/test_role_ctx.py`, `tests/test_machine_check.py`.
 
 ### Changed or broken
 
@@ -1253,6 +1261,10 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
     `docs/workflow/tools.md`. Only if your coordinator pushes there: add `git -C <dir>/* push <remote>` to the
     coordinator's `outward_allow` in `tools/work/roles.json`, then `python3 -I -X utf8 tools/work/roles.py gen`. Check:
     `python3 -I -X utf8 -m unittest discover -s tools/work/tests -p test_git_argv.py` ends `OK`.
+37. **Compaction thresholds from `budget.ctx`:** merge `tools/work/role_ctx.py`, `tokens-since.py`,
+    `machine_check.py`, `tests/test_role_ctx.py`, `tests/test_machine_check.py` and the `tokens-since.py` line of
+    `docs/workflow/tools.md`; team also `tools/work/coord-watch.py`. Check: `python3 -I -X utf8 -m unittest discover -s tools/work/tests -p <file>`
+    ends `OK` for `test_role_ctx.py` and `test_machine_check.py`.
 
 ## v2.3.0
 

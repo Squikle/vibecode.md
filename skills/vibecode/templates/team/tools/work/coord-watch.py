@@ -39,7 +39,7 @@ Problems (each one a lane that sat unseen for hours):
 - backlog-stale: N BACKLOG rows `needs grooming` now and 7 days ago (`backlog_stale.py`)
 - retire-<id>:   the coordinator, or a child busy or active in the last CTX_MIN, past its role's retire
                  (`budget.retire`, `role_ctx.watch`): no follow-up to it passes the spawn gate; compaction-off: one
-                 ran past `role_ctx.COMPACT_OFF` uncompacted (the owner's config sets no compaction point)
+                 ran uncompacted past `role_ctx.compact_off` (the owner's config sets no compaction point)
 - lessons-unfiled: N LESSON lines, report candidates or bad tags no lesson settles (`lessons.py check`)
 - idle-builder, idle-integrator-<batch>, merge-drought: capacity idle while work waits (`idle_watch.py`)
 - habits:        the coordinator's own last turns: mostly one call per step, polling or a big mean context
