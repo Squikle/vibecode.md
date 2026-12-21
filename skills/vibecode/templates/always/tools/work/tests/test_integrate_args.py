@@ -60,6 +60,10 @@ FOLDED = {"tests/test_seed.py": "class Low:\n    def test_table(self): pass\n"}
 TWO = 'describe("y", () => { test("adds", () => {}) })\n'  # a name two tests share
 EACH = 'it.each([[1], [2]])("doubles %i", (n) => {})\n'
 B_TEST = 'describe("x", () => { test("adds", () => { expect(/a/.test("abc")).toBe(true) }) })\n' + TWO + EACH
+SKIPPED = {"tests/test_seed.py": SEED.replace("    def test_strict", "    @unittest.skip('flaky')\n    def test_strict")}
+LISTED = {"tools/ci/known-reds.json": '{"reds": [{"part": "unit", "test": "t::mine"}]}\n'}
+EDITED = {"web/b.test.js": B_TEST.replace("toBe(true)", "toBeTruthy()")}  # an existing test's line edited
+NOTES = {"a skip allowed": "\n\nTEST SKIP ADDED: a platform test", "gate lists allowed": "\n\nGATE LISTS: a flake listed"}
 T = "DNEW-"  # split in two: no line of this file is a token a merge would number (merge_text.DNEW)
 TEMPLATE: list = []  # the repository every case copies, built by the first
 
@@ -161,6 +165,10 @@ def both_decide(r):
 
 def rerun(r):
     r.integrate()
+
+
+def by_hand(r):  # a merge begun outside integrate.py: its run resumes it, and checks what the commit takes
+    r.git("merge", "--no-ff", "--no-commit", "lane/x")
 
 
 NO_X2 = BACKLOG.replace("| 2 | `x2` | b | ready | | | |\n", "")
@@ -280,6 +288,26 @@ class Refusals(unittest.TestCase):
         ("code with its test", None, {"src/app.js": "//\n", "tests/helpers.js": "//\n"}, REPORT, (), 0, "Merge lane/x"),
         ("risky, asked", reviewed("risky"), {"docs/specs/x1.md": "# x1\nReview: yes\n"}, REPORT, (), 1,
          "its spec says `Review: yes`"),
+        # an existing test skipped, the gate's own lists edited, an existing test edited with no reviewer's check
+        ("a skip added", None, SKIPPED, REPORT, (), 1, "TEST SKIP ADDED: tests/test_seed.py"),
+        ("a skip allowed", None, SKIPPED, REPORT, ("x1", "--allow-test-skip", "a platform test"), 0, "Merge lane/x"),
+        ("gate lists edited", None, LISTED, REPORT, (), 1, "GATE LISTS: the branch edits tools/ci/known-reds.json"),
+        ("gate lists allowed", None, LISTED, REPORT, ("x1", "--allow-gate-lists", "a flake listed"), 0, "Merge lane/x"),
+        ("an existing test edited", reviewed("all", "READY TO MERGE x1 head={head}"), EDITED, REPORT, (), 1,
+         "EXISTING TESTS UNCHECKED x1: review.md has no `Existing tests check: OK` line, and the branch edits "
+         "web/b.test.js"),
+        ("an existing test checked", reviewed("all", "Existing tests check: OK\n\nREADY TO MERGE x1 head={head}"),
+         EDITED, REPORT, (), 0, "Merge lane/x"),
+        ("risky, an existing test edited", reviewed("risky"), EDITED, REPORT, (), 1,
+         "it edits existing tests (web/b.test.js)"),
+        ("risky, a test added to an existing file", reviewed("risky"),
+         {"web/b.test.js": B_TEST + 'test("more", () => {})\n'}, REPORT, (), 1, "it edits existing tests (web/b.test.js)"),
+        ("risky, a new test file", reviewed("risky"), {"web/c.test.js": 'test("more", () => {})\n'}, REPORT, (),
+         0, "Merge lane/x"),
+        ("begun by hand", by_hand, None, REPORT, (), 0, "Merge lane/x"),
+        ("begun by hand, a test gone", by_hand, FOLDED, REPORT, (), 1, "TEST GONE: "),
+        ("begun by hand, a skip added", by_hand, SKIPPED, REPORT, (), 1, "TEST SKIP ADDED: tests/test_seed.py"),
+        ("begun by hand, no gate", lambda r: (no_gate(r), by_hand(r)), None, REPORT, (), 1, "NO GATE"),
     ]
 
     def test_each_refusal_and_its_way_through(self):
@@ -297,6 +325,8 @@ class Refusals(unittest.TestCase):
                     self.assertEqual(r.git("rev-parse", "HEAD"), start)
                 if name == "unstaged other":  # the other session's edit stays out of the commit, still in the tree
                     self.assertEqual(r.git("status", "--porcelain").split(), ["M", "README.md"])
+                if name in NOTES:  # the coordinator's why rides in the merge commit
+                    self.assertIn(NOTES[name], r.git("log", "-1", "--format=%B"))
                 if name == "decisions union":
                     self.assertIn("| 2 | m | n | o |\n| 3 | d | e | f |", r.read("docs/DECISIONS.md"))
 
