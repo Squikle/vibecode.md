@@ -1,8 +1,8 @@
 """The heartbeat's lines that read one file, one git status or the session database each (`coord-beat.py` imports
 them and stays under its 400 lines): the integrator's queue, the knowledge map's review nudge, the main tree's stray
-changes, the alerts not done, the spawn gate's skips, the `helper` calls refused today and the live coordinator's id
-(`watch/coordinator-id`: the beat's one write). The standard library only, but for `gate_skips` (`role_gate.py`) and
-`helper_refused` (`cost.py`, `role_data.py`), all of this folder."""
+changes, the alerts not done, the checkpoint over its cap, the spawn gate's skips, the `helper` calls refused today and
+the live coordinator's id (`watch/coordinator-id`: the beat's one write). The standard library only, but for
+`checkpoint` and `gate_skips` (`role_gate.py`) and `helper_refused` (`cost.py`, `role_data.py`), all of this folder."""
 from __future__ import annotations
 
 import sys
@@ -108,6 +108,21 @@ def alerts(work: Path) -> list[str]:
         return []
     n = sum(1 for ln in lines if " ALERT " in ln and not ln.startswith("done "))
     return [f"alerts: {n} not done"] if n else []
+
+
+def checkpoint(work: Path) -> list[str]:
+    """A warning while `.work/coordinator-now.md` (read whole at each start, pushed into each compaction) is over
+    `role_gate.NOW_CAP`; the spawn gate refused every spawn past it, and no spawn waits on a scratch file's size."""
+    here_on_path()
+    import role_gate
+    try:
+        size = (work / "coordinator-now.md").stat().st_size
+    except OSError:
+        return []
+    if size <= role_gate.NOW_CAP:
+        return []
+    return [f"WARN checkpoint: .work/coordinator-now.md is {size} B, over {role_gate.NOW_CAP} B: trim it (done parts to "
+            "an archive with a pointer); no spawn is refused for it"]
 
 
 def gate_skips(work: Path, now_ms: float) -> list[str]:

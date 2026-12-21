@@ -8,7 +8,7 @@ Usage: python3 -I -X utf8 deploy.py upgrade <folder> [<answers.json>] [--take-ki
   the project's and are never opened. One the kit added after the deploy (not in the record) that the project lacks
   is ADDED, then the project's.
 - An owned file untouched since deploy (its sha equals the record's) is replaced (UPDATED); one the kit dropped is removed
-  (REMOVED); a new one is written (ADDED). An edited one stays: the kit's text goes to .work/kit-upgrade/<version>/<path>
+  (REMOVED), as each kit unit test an older deploy wrote (only `SMOKE` is deployed now); a new one is written (ADDED). An edited one stays: the kit's text goes to .work/kit-upgrade/<version>/<path>
   (EDITED). .gitignore and .gitattributes only get the kit's missing lines.
 - Origin unknown (no record: 2.3.0 and older; or a file the record lacks, as after a redeploy over an old project): a
   differing owned file is DIFFERS and the kit's text is parked as above; --take-kit replaces the code ones (.opencode/,
@@ -38,6 +38,7 @@ BASE = SKILL / "templates"
 RECORD = "tools/work/kit.json"
 GROUPS = ("always", "team", "solo", "reviewers", "e2e", "remote", "claude", "pi")  # deploy order: the first group's file wins
 READERS = ("vault_parse.py", "vault_text.py")  # the docs' readers kmap and cause.py share: kept with the vault off
+SMOKE = "tools/work/tests/test_kit_smoke.py"  # the one test a deploy writes; the kit's unit tests run in the kit only
 LINES = (".gitignore", ".gitattributes")  # the kit's lines are appended, the file is never replaced
 CODE = (".opencode/", "tools/")  # what --take-kit replaces on an install with no record; the other owned files are docs
 CARD = ".opencode/skills/this-project/SKILL.md"  # a lite card grown by a full deploy sets the `card` flag
@@ -166,6 +167,8 @@ def render(a: dict, card: bool = False) -> dict:
         for rel in templates(group):
             if not flags["vault"] and rel.parts[:2] == ("tools", "vault") and rel.name not in READERS:
                 continue
+            if "tests" in rel.parts[:-1] and deployed(group, rel) != SMOKE:
+                continue
             path, text = deployed(group, rel), fill((BASE / group / rel).read_text(encoding="utf-8"), a, flags)
             if path.rsplit("/", 1)[-1] in LINES and path in out:
                 out[path] += "\n" + text
@@ -217,10 +220,21 @@ def added_role_files(reg: pathlib.Path, new: dict) -> list:
             and not pathlib.PurePosixPath(p).is_absolute() and (reg.parents[2] / p).is_file()]
 
 
-def generated(new: dict, target: pathlib.Path) -> tuple:
+def kept_edits(new: dict, target: pathlib.Path, files: dict) -> list:
+    """The owned docs an upgrade keeps as the project's (EDITED, or DIFFERS: not the kit's text and not untouched since
+    the record), which roles.py gen may read (the coordinator's core): gen reads the project's copy, as the project
+    holds it after the upgrade. Code (`CODE`) stays the kit's, so this kit's gen runs."""
+    cls = classes()
+    return [p for p, text in new.items() if not p.startswith(CODE) and class_of(p, cls) == "owned"
+            and p.rsplit("/", 1)[-1] not in LINES and (target / p).is_file()
+            and sha((target / p).read_bytes(), p) not in (files.get(p), sha(text.encode("utf-8"), p))]
+
+
+def generated(new: dict, target: pathlib.Path, files: dict | None = None) -> tuple:
     """({path: text}, warning): what this kit's roles.py gen writes from the project's tools/work/roles.json (its agents,
-    its commands' heads, opencode.json's `general`, helper.md), run on the rendered files in a scratch folder. The
-    registry is read, never written."""
+    its commands' heads, opencode.json's `general`, helper.md), run on the rendered files in a scratch folder, each
+    file the upgrade keeps as the project's (`kept_edits`) as the project has it. The registry is read, never
+    written."""
     reg = target / "tools" / "work" / "roles.json"
     if "tools/work/roles.py" not in new or not reg.is_file():
         return {}, ""
@@ -230,7 +244,7 @@ def generated(new: dict, target: pathlib.Path) -> tuple:
             (t / path).parent.mkdir(parents=True, exist_ok=True)
             (t / path).write_text(text, encoding="utf-8", newline="\n")
         shutil.copyfile(reg, t / "tools" / "work" / "roles.json")
-        for path in added_role_files(reg, new):  # gen writes a role whose brief is there (roles.py present)
+        for path in added_role_files(reg, new) + kept_edits(new, target, files or {}):  # what gen reads after it
             (t / path).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(target / path, t / path)
         r = subprocess.run([sys.executable, "-I", "-X", "utf8", str(t / "tools/work/roles.py"), "gen"], cwd=t,
@@ -270,7 +284,7 @@ def plan(target: pathlib.Path, answers: dict | None = None):
     rec = json.loads((target / RECORD).read_text(encoding="utf-8")) if (target / RECORD).is_file() else None
     a = answers_of(answers if answers is not None else rec["answers"])
     new, cls, files, rows = render(a, has_card(target)), classes(), (rec or {}).get("files", {}), []
-    gen, warn = generated(new, target)
+    gen, warn = generated(new, target, files)
     new.update(gen)
     for path, text in sorted(new.items()):
         if class_of(path, cls) != "owned":

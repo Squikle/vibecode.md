@@ -156,8 +156,9 @@ def unrouted(work: Path, now: float, merged, ledger: str = LEDGER_FILE) -> list[
             if not UNROUTED_MIN <= (now - t) / 60 <= READY_H * 60:
                 continue
             said = judged(review.read_text(encoding="utf-8", errors="replace"))  # a draft on top hides no final line
-            if any(p.stat().st_mtime >= t for p in folder.glob("report*.md")):
-                ready = ready_line(newest(folder, "report").read_text(encoding="utf-8", errors="replace"))
+            report = newest(folder, "report")
+            if report and any(p.stat().st_mtime >= t for p in folder.glob("report*.md")):
+                ready = ready_line(report.read_text(encoding="utf-8", errors="replace"))
                 if not said or not covers(work.parent, ready[0] if ready else "", said[0]):
                     continue
         except OSError:
@@ -260,7 +261,7 @@ def covers(repo: Path, said: str, verdict: str) -> bool | None:
 
 
 def judged(text: str):
-    """The verdict line a review is judged by (`unrouted`, `lines`, `idle_watch.idle_integrator`): of its final lines
+    """The verdict line a review is judged by (`unrouted`, `lines`): of its final lines
     (`VERDICT`, not `DRAFT`), a last `CHANGES` one; else the last carrying a sha; else the last; None without one. The
     reviewer brief puts `READY TO MERGE <id> head=<sha>` on line 1 over a sha-less `Verdict: GREEN WITH NOTES`: the
     last line alone loses the sha; a review appends rounds, so a bare `CHANGES <id> <n>` after a READY TO MERGE
@@ -307,6 +308,8 @@ def causeless(work: Path, now: float, merged) -> list[str]:
     c, out = _cause(), []  # outside the try: a missing cause.py fails the run, never reads as no alarm
     for folder in sorted({p.parent for p in work.glob("*/report*.md")}):
         report, batch = newest(folder, "report"), folder.name
+        if not report:  # only another name under the glob (`report-draft.md`): no batch report there
+            continue
         try:
             if not 0 <= now - report.stat().st_mtime <= READY_H * 3600:
                 continue
@@ -346,6 +349,8 @@ def refused(work: Path, now: float, merged) -> list[str]:
                                     encoding="utf-8", errors="replace", timeout=30)
     for folder in sorted({p.parent for p in work.glob("*/report*.md")}):
         report, batch = newest(folder, "report"), folder.name
+        if not report:  # only another name under the glob (`report-draft.md`): no batch report there
+            continue
         try:
             if not 0 <= now - report.stat().st_mtime <= READY_H * 3600:
                 continue

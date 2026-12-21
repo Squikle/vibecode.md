@@ -737,10 +737,10 @@ class Cli(unittest.TestCase):
         rc, out = self.roles("show", "--no-db")
         self.assertTrue(rc == 0 and all(f"| {n} |" in out for n, r in REG["roles"].items() if roles.present(self.tree, r)), out)
 
-    def test_an_owner_word_is_held_shown_and_dropped_and_may_ends_with_the_spawns_lessons(self):
+    def test_an_owner_word_is_held_shown_and_dropped(self):
         """`roles.py word` holds the owner's word the coordinator may not `set` (`protect`), with the line the owner
-        runs; `may` and `show` print it; a drop needs the owner's words. `may` ends with the spawn's lessons and the
-        `Lessons:` line a coordinator's prompt carries (lessons.py); `ctx` without a database is unknown, never a stop."""
+        runs; `may` and `show` print it; a drop needs the owner's words. `may` prints no `Lessons:` line (no lessons
+        register); `ctx` without a database is unknown, never a stop."""
         lane = present("builder", "reviewer")[0]
         rc, out = self.roles("word", "designer", "model=p/mid", "kind=visual", "visuals on the mid model")
         self.assertTrue(rc == 0 and "roles.py set designer alt.visual=p/mid" in out, out)
@@ -757,13 +757,38 @@ class Cli(unittest.TestCase):
                 self.assertTrue(rc == 2 and said in out, out)
         rc, out = self.roles(*self.no_db, "may", lane)
         self.assertIn(f'owner word #2 {lane}: p/mid "all builds on mid": pass `model=p/mid`', out)
-        self.assertRegex(out, r"(?m)^Lessons: \S")
+        self.assertNotRegex(out, r"(?m)^Lessons:")
         rc, out = self.roles("show", "--no-db")
         self.assertIn('Owner words (roles.py word; the spawn gate holds each):\n#1 designer kind visual: p/mid "visuals', out)
         self.assertEqual(self.roles("word", "drop", "1", "forget the split")[0], 0)
         self.assertEqual(self.roles("word"), (0, f'#2 {lane}: p/mid "all builds on mid"\n'))
         self.assertEqual(self.roles(*self.no_db, "ctx", "--session", "ses_x")[0], 0)
         self.assertEqual(self.roles("ctx", "--bogus")[0], 2)
+
+    def test_the_owners_set_settles_the_word_it_supersedes(self):
+        """A word held for a role's model, then the owner's own `roles.py set` of that model (another one, later): the
+        word is dropped, so the spawn gate never refuses the registry's newer model on the older word. A set of
+        another key, another role or another kind keeps each word."""
+        lane = present("builder", "reviewer")[0]
+        for args in ([lane, "model=p/mid", "all builds on mid"], [lane, "model=p/top", "kind=visual", "visuals on top"],
+                     ["designer", "model=p/mid", "designs on mid"]):
+            self.assertEqual(self.roles("word", *args)[0], 0)
+        held = lambda: [l.split(" ")[0] for l in self.roles("word")[1].splitlines()]  # noqa: E731
+        prompt = self.tmp / "p.txt"
+        prompt.write_text("Build it.\nKind: other\n", encoding="utf-8")
+        gate = lambda: self.roles(*self.no_db, "gate", "--agent", lane, "--caller", "ses_c",  # noqa: E731
+                                  "--prompt-file", str(prompt))[1]
+        self.assertIn("but the owner said p/mid", gate())
+        for pairs, said, left in ((["effort=high"], "", ["#1", "#2", "#3"]),
+                                  (["alt.other=p/x"], "", ["#1", "#2", "#3"]),
+                                  (["model=p/small"], f'word #1 {lane}: p/mid "all builds on mid" settled', ["#2", "#3"]),
+                                  (["alt.visual=p/x"], "kind visual: p/top", ["#3"])):
+            with self.subTest(pairs=pairs):
+                rc, out = self.roles("set", lane, *pairs)
+                self.assertEqual(rc, 0, out)
+                self.assertEqual(said in out and "settled" in out, bool(said), out)
+                self.assertEqual(held(), left)
+        self.assertNotIn("the owner said", gate())
 
     def test_the_spawn_gate_refuses_general_off_and_unasked_and_logs_each(self):
         """`roles.py gate` (the spawn-gate plugin's call): only exit 1 with a `gate: ` line refuses; a call it cannot
@@ -840,9 +865,12 @@ class Cli(unittest.TestCase):
             self.assertTrue(rc == 1 and "sec is on-request" in out, out)
             rc, out = self.roles(*self.no_db, "may", "sec", "--asked")
             self.assertTrue(rc == 0 and "agent: sec" in out and "uncalibrated" in out, out)
+        for n in (1, 2, 3):  # the source's own rule (rounds) holds for the copy: a 4th round goes to the owner
+            (self.tree / ".work" / "b1").mkdir(parents=True, exist_ok=True)
+            (self.tree / ".work" / "b1" / f"review-{n}.md").write_text("Verdict: CHANGES NEEDED\n", encoding="utf-8")
         for text, said in (("review x", "gate: sec is on-request"),
-                           ('review x, no commits\nAsked: owner 12-18 "a security pass"\n', "gate: a reviewer told")):
-            with self.subTest(verb="gate", text=text):  # the source's own rule (reviewer-limits) holds for the copy
+                           ('Review .work/b1/ again\nAsked: owner 12-18 "a security pass"\n', "gate: .work/b1 already")):
+            with self.subTest(verb="gate", text=text):
                 prompt.write_text(text, encoding="utf-8")
                 rc, out = self.roles(*self.no_db, "gate", "--agent", "sec", "--caller", "ses_c", "--prompt-file",
                                      str(prompt))[:2]
@@ -994,7 +1022,14 @@ class Cli(unittest.TestCase):
                         f"echo x | tee {path}", f"tee -a {path} < .work/x", f"cp .work/r.json {path}",
                         f"mv .work/r.json {path}", f"python3 -c \"open('{path}', 'w').write('{{}}')\"",
                         f"python3 tools/x.py > {path}", f"glab mr comment 12 > {path}",
-                        f"cat > .work/w.py <<'EOF'\nopen('{path}', 'w')\nEOF"):
+                        f"cat > .work/w.py <<'EOF'\nopen('{path}', 'w')\nEOF",
+                        # the writers besides a redirect, `sed`, `perl`, `tee`, `cp`/`mv` and `-c`: any call
+                        # naming one is refused, so these are too
+                        f"rm {path}", f"ln -sf .work/r.json {path}", f"dd if=.work/r of={path}", f"truncate -s 0 {path}",
+                        f"rsync .work/r.json {path}", f"install .work/r.json {path}", f"node -e \"w('{path}')\"",
+                        f"awk -i inplace 1 {path}", f"patch {path} .work/p.diff", f"Set-Content {path} x",
+                        f"add-content {path} x", f"'x' | Out-File {path}", f"Copy-Item .work/r.json {path}",
+                        f"new-item -Force {path}"):
                 with self.subTest(cmd=cmd):
                     self.assertEqual(shell("coordinator", cmd, RUNS, self.tree), {"deny"}, cmd)
         entry = "tools/work/roles.py"  # r4 #2: the spawn gate's entry point: no write to it, its calls still run

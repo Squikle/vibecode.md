@@ -1,0 +1,225 @@
+"""tools/work/kept_tests.py: what keeps a project's tests through a merge: TEST GONE in each language and table
+(`tests_gone`), TEST SKIP ADDED (`skips_added`), GATE LISTS (`lists_edited`), the existing tests a branch edits
+(`existing`) and integrate.py's one `refusal`. `python3 -I -X utf8 -m unittest discover -s tools/work/tests`."""
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import kept_tests  # noqa: E402
+
+
+PARAM = '''import pytest
+
+@pytest.mark.parametrize("a, b", [
+    (1, "x, (y]"),  # a comma, a bracket in a string
+    pytest.param(2, "z", id="two"),
+    (3, "w"),
+])
+def test_p(a, b): pass
+'''
+SUB = '''CASES = [  # (name, want)
+    ("one", 1),
+    ("two", 2),
+]
+
+class T(unittest.TestCase):
+    def test_s(self):
+        for name, want in CASES:
+            with self.subTest(name):
+                pass
+        for x, y in [(1, 2), (3, 4)]:
+            with self.subTest(x):
+                pass
+        for f in ["a", "b"]:
+            print(f)
+'''
+EACH = '''const ROWS = [[0, 1], [2, 3]]
+it.each(ROWS)("rows %i", (a, b) => {})
+it.each([[1, 2], [3, 4], [5, 6]])("adds %i", (a, b) => {})
+test.each`
+  a    | b
+  ${1} | ${2}
+  ${3} | ${4}
+`("doubles $a", ({ a, b }) => {})
+'''
+NAMED = '''ROWS = [
+    (1, "x"),
+    (2, "y"),
+]
+
+@pytest.mark.parametrize("a, b", ROWS)
+def test_n(a, b): pass
+'''
+CLS = '''class T(unittest.TestCase):
+    CASES = [
+        ("one", 1),
+        ("two", 2),
+    ]
+
+    def test_c(self):
+        for name, want in self.CASES:
+            with self.subTest(name):
+                pass
+'''
+
+
+class TableCases(unittest.TestCase):
+    """A case dropped from a table is a test gone (kit trial 2026-12-17: a dropped `subTest` row merged)."""
+    CASES = [  # (file, before, after, report, what TEST GONE names, or "" for none)
+        ("tests/test_p.py", PARAM, PARAM.replace('    (3, "w"),\n', ""), "", "1 table case(s) of tests/test_p.py"),
+        ("tests/test_p.py", PARAM, PARAM.replace('(3, "w")', '(3, "v")'), "", ""),  # an edited row stays one
+        ("tests/test_p.py", PARAM, PARAM.replace('(3, "w"),', '(3, "w"), (4, "u"),'), "", ""),
+        ("tests/test_s.py", SUB, SUB.replace('    ("two", 2),\n', ""), "", "1 table case(s) of tests/test_s.py"),
+        ("tests/test_s.py", SUB, SUB.replace("(3, 4)", ""), "", "1 table case(s) of tests/test_s.py"),
+        ("tests/test_s.py", SUB, SUB.replace('["a", "b"]', '["a"]'), "", ""),  # a loop with no subTest is no table
+        ("tests/test_s.py", SUB, SUB.replace('    ("two", 2),\n', ""), "## Removed tests\n\n- `test_s.py`: the "
+         "owner's word\n", ""),
+        ("web/e.test.js", EACH, EACH.replace(", [5, 6]", ""), "", "1 table case(s) of web/e.test.js"),
+        ("web/e.test.js", EACH, EACH.replace(", [2, 3]", ""), "", "1 table case(s) of web/e.test.js"),
+        ("web/e.test.js", EACH, EACH.replace("  ${3} | ${4}\n", ""), "", "1 table case(s) of web/e.test.js"),
+        # fixes-5 review: a parametrize NAME (a surviving mutant), a class-attribute table, a longer name in the part
+        ("tests/test_n.py", NAMED, NAMED.replace('    (2, "y"),\n', ""), "", "1 table case(s) of tests/test_n.py"),
+        ("tests/test_c.py", CLS, CLS.replace('        ("two", 2),\n', ""), "", "1 table case(s) of tests/test_c.py"),
+        ("tests/test_s.py", SUB, SUB.replace('    ("two", 2),\n', ""), "## Removed tests\n\n- `test_s.py.bak`: "
+         "old\n", "1 table case(s) of tests/test_s.py"),
+    ]
+
+    def test_a_case_dropped_from_a_table_is_gone(self):
+        for path, before, after, report, want in self.CASES:
+            with self.subTest(path=path, want=want, after=after[-60:]):
+                got = kept_tests.tests_gone({path: before}, {path: after}, report)
+                self.assertEqual(got.startswith("TEST GONE: ") and want in got, bool(want), got)
+
+    def test_a_case_moved_to_another_file_is_no_loss(self):
+        moved = '@pytest.mark.parametrize("a, b", [(3, "w")])\ndef test_q(a, b): pass\n'
+        for before in ({"tests/test_q.py": ""}, {}):  # a file the base lacks: the branch adds it (a surviving mutant)
+            with self.subTest(before=before):
+                self.assertEqual(kept_tests.tests_gone({"tests/test_p.py": PARAM, **before},
+                                                       {"tests/test_p.py": PARAM.replace('    (3, "w"),\n', ""),
+                                                        "tests/test_q.py": moved}, ""), "")
+
+
+GO = "package x\n\nfunc TestAdds(t *testing.T) {}\n\nfunc TestSubs(t *testing.T) {\n\tt.Skip(\"later\")\n}\n"
+RUST = "#[cfg(test)]\nmod tests {\n    #[test]\n    fn adds() {}\n\n    #[tokio::test]\n    #[should_panic]\n    async fn subs() {}\n}\n"
+CS = ("public class MathTests {\n    [Fact]\n    public void Adds() {}\n\n    [Theory]\n    [InlineData(1)]\n"
+      "    public async Task Subs(int a) {}\n\n    [TestMethod]\n    public void Muls() {}\n}\n")
+JAVA = ("class MathTest {\n    @Test\n    void adds() {}\n\n    @ParameterizedTest\n    @ValueSource(ints = {1, 2})\n"
+        "    public void subs(int a) {}\n}\n")
+KOTLIN = "class MathTest {\n    @Test\n    fun adds() {}\n\n    @Test\n    fun `subs two`() {}\n}\n"
+
+
+class Languages(unittest.TestCase):
+    """Go, Rust, C#, Java and Kotlin tests count by their own files and markers, as Python and JS ones do."""
+    CASES = [  # (path, text, the test names it defines, a test file by its name)
+        ("pkg/math_test.go", GO, {"TestAdds", "TestSubs"}, True),
+        ("tests/math.rs", RUST, {"adds", "subs"}, True),
+        ("src/math.rs", RUST, {"adds", "subs"}, False),  # an inline host: a test file by its base text
+        ("Tests/MathTests.cs", CS, {"Adds", "Subs", "Muls"}, True),
+        ("src/test/java/x/MathTest.java", JAVA, {"adds", "subs"}, True),
+        ("app/src/test/kotlin/MathTest.kt", KOTLIN, {"adds", "subs two"}, True),
+        ("src/math.go", "func TestLike() {}\n", {"TestLike"}, False),  # its name says code: no test file
+    ]
+
+    def test_each_language_names_its_tests_and_a_dropped_one_is_gone(self):
+        for path, text, names, by_name in self.CASES:
+            with self.subTest(path):
+                self.assertEqual(set(kept_tests.test_names(text)), names)
+                self.assertEqual(bool(kept_tests.TEST_FILE.search(path)), by_name)
+                self.assertEqual(kept_tests.test_files([path], lambda f: text), [path] if by_name or
+                                 path.endswith(".rs") else [])
+                one = sorted(names)[0]
+                lost = kept_tests.tests_gone({path: text}, {path: text.replace(one, "renamed", 1)}, "")
+                self.assertTrue(lost.startswith(f"TEST GONE: {one} "), lost)
+                self.assertEqual(kept_tests.tests_gone({path: text}, {path: text}, ""), "")
+
+    def test_a_rust_file_with_no_tests_on_the_base_is_no_test_file(self):
+        self.assertEqual(kept_tests.test_files(["src/a.rs"], lambda f: "fn a() {}\n"), [])
+
+
+PY = "import unittest\n\n\nclass T(unittest.TestCase):\n    def test_a(self):\n        self.assertEqual(1, 1)\n"
+
+
+class Skips(unittest.TestCase):
+    """A skip or focus marker added to a test file the merge base had never merges in silence."""
+    CASES = [  # (path, before ("": a new file), after, skipped)
+        ("tests/test_a.py", PY, PY.replace("    def test_a", "    @unittest.skip(\"flaky\")\n    def test_a"), True),
+        ("tests/test_a.py", PY, PY.replace("1, 1)", "1, 1)\n        self.skipTest(\"later\")"), True),
+        ("tests/test_a.py", PY, PY + "    def test_b(self):\n        pass\n", False),
+        ("tests/test_a.py", "", PY.replace("    def test_a", "    @unittest.skip(\"x\")\n    def test_a"), False),
+        ("tests/test_a.py", PY.replace("    def test_a", "    @unittest.skip(\"x\")\n    def test_a"), PY, False),
+        ("web/a.test.js", 'test("a", () => {})\n', 'test.skip("a", () => {})\n', True),
+        ("web/a.test.js", 'it("a", () => {})\n', 'it.only("a", () => {})\n', True),
+        ("web/a.test.js", 'it("a", () => {})\n', 'xit("a", () => {})\n', True),
+        ("pkg/a_test.go", GO, GO.replace("func TestAdds(t *testing.T) {}", "func TestAdds(t *testing.T) { t.Skip() }"),
+         True),
+        ("tests/math.rs", RUST, RUST.replace("    fn adds", "    #[ignore]\n    fn adds"), True),
+        ("Tests/MathTests.cs", CS, CS.replace("[Fact]", "[Fact(Skip = \"later\")]"), True),
+        ("Tests/MathTests.cs", CS, CS.replace("[TestMethod]", "[TestMethod]\n    [Ignore]"), True),
+        ("src/test/java/x/MathTest.java", JAVA, JAVA.replace("@Test", "@Test\n    @Disabled"), True),
+        *[("tests/test_a.py", PY, PY.replace("    def test_a", f"    {mark}\n    def test_a"), True) for mark in (
+            "@pytest.mark.skipif(True, reason=\"x\")", "@pytest.mark.skip(reason=\"x\")", "@unittest.expectedFailure",
+            "@expectedFailure", "@unittest.skipIf(True, \"x\")")],
+        *[("web/a.spec.ts", f'{call}("a", () => {{}})\n', f'{call}.fixme("a", () => {{}})\n', True)
+          for call in ("test", "it", "describe")],
+        ("web/a.spec.ts", 'test("a", () => {})\n', 'test("a", () => {})\ntest("b", () => {})\n', False),
+        ("tests/test_a.py", PY, PY.replace("1, 1)", "1, 1)\n        raise unittest.SkipTest(\"x\")"), True),
+        ("web/a.spec.ts", 'test("a", () => {})\n', 'test.fail("a", () => {})\n', True),
+        ("web/a.spec.ts", 'test("a", () => {})\n', 'test("a", () => { expect(fail()).toBe(1) })\n', False),
+    ]
+
+    def test_an_added_skip_on_an_existing_file_is_named(self):
+        for path, before, after, skipped in self.CASES:
+            with self.subTest(path=path, after=after[-50:]):
+                self.assertEqual(kept_tests.skips_added({path: before}, {path: after}), [path] if skipped else [])
+
+
+class Refusal(unittest.TestCase):
+    """integrate.py's one check of a branch's diff: each refusal and the coordinator's way through."""
+    SKIPPED = {"tests/test_a.py": PY.replace("    def test_a", "    @unittest.skip(\"x\")\n    def test_a")}
+    LISTED = ["tools/ci/known-reds.json"]
+    CASES = [  # (files besides the test files, after, --allow-test-skip, --allow-gate-lists, what the refusal starts with)
+        ([], SKIPPED, None, None, "TEST SKIP ADDED: tests/test_a.py"),
+        ([], SKIPPED, "a platform's own test, the owner's word", None, ""),
+        (LISTED, {"tests/test_a.py": PY}, None, None, "GATE LISTS: the branch edits tools/ci/known-reds.json"),
+        (["tools/ci/blind-ok.json"], {"tests/test_a.py": PY}, None, None, "GATE LISTS: the branch edits tools/ci/blind"),
+        (LISTED, {"tests/test_a.py": PY}, None, "a flake listed with its row", ""),
+        (["tools/ci/ci.json"], {"tests/test_a.py": PY}, None, None, ""),  # shown to the reviewer, never refused
+        ([], {"tests/test_a.py": PY.replace("def test_a", "def test_b")}, "x", "y", "TEST GONE: test_a"),
+    ]
+
+    def test_each_refusal_and_its_way_through(self):
+        for files, after, skip_why, lists_why, want in self.CASES:
+            with self.subTest(files=files, skip=skip_why, lists=lists_why):
+                got = kept_tests.refusal(["tests/test_a.py", *files], {"tests/test_a.py": PY}, after, "", skip_why,
+                                         lists_why)
+                self.assertTrue(got.startswith(want) and bool(got) == bool(want), got)
+
+
+class Existing(unittest.TestCase):
+    """The existing tests and gate files a branch edits: any line added to or taken from a test file the base had
+    (a `return` or a decorator put in, a test of the same name appended); a new test file is none."""
+    T = "tests/test_a.py"
+    CASES = [  # (files, before, after, existing)
+        ([T], {T: PY}, {T: PY + "\n    def test_b(self): pass\n"}, [T]),
+        ([T], {T: PY}, {T: PY.replace("(self):\n", "(self):\n        return\n")}, [T]),
+        ([T], {T: PY}, {T: PY + "\n    def test_a(self): pass\n"}, [T]),
+        ([T], {T: PY}, {T: PY.replace("    def test_a", "    @pytest.mark.skipif(True, reason=\"x\")\n    def test_a")}, [T]),
+        ([T], {T: PY}, {T: PY.replace("    def test_a", "    @unittest.expectedFailure\n    def test_a")}, [T]),
+        ([T, "tests/test_new.py"], {T: PY, "tests/test_new.py": ""}, {T: PY, "tests/test_new.py": PY}, []),
+        (["tests/test_a.py"], {"tests/test_a.py": PY}, {"tests/test_a.py": PY.replace("1, 1", "1, 2")},
+         ["tests/test_a.py"]),
+        (["tests/test_a.py"], {"tests/test_a.py": PY}, {"tests/test_a.py": ""}, ["tests/test_a.py"]),
+        (["tests/test_a.py"], {"tests/test_a.py": ""}, {"tests/test_a.py": PY}, []),
+        (["tests/test_a.py", "tools/ci/ci.json", "tools/ci/known-reds.json"], {"tests/test_a.py": PY},
+         {"tests/test_a.py": PY}, ["tools/ci/known-reds.json", "tools/ci/ci.json"]),
+    ]
+
+    def test_existing_names_each_edited_test_and_gate_file(self):
+        for files, before, after, want in self.CASES:
+            with self.subTest(files=files, after=next(iter(after.values()))[-30:]):
+                self.assertEqual(kept_tests.existing(before, after, files), want)
+
+
+if __name__ == "__main__":
+    unittest.main()

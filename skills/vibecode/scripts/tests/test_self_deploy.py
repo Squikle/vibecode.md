@@ -54,6 +54,14 @@ class SelfDeploy(unittest.TestCase):
                and mine.get(role, {}).get("agent", {}).get(key) != r["agent"][key]]
         self.assertEqual(off, [], "merge each into tools/work/roles.json (`roles.py set` or by hand)")
 
+    def test_the_root_registry_keeps_the_template_s_helper_block(self):
+        """`helper_block` is kit text each agent file and `tools/work/helper.md` carry: the root's is the template's
+        (a line added to the template's alone never reached the root's agents)."""
+        read = lambda p: json.loads(p.read_text(encoding="utf-8"))["helper_block"]
+        self.assertEqual(read(REPO / "tools/work/roles.json"),
+                         read(REPO / "skills/vibecode/templates/always/tools/work/roles.json"),
+                         "copy the template's `helper_block` into tools/work/roles.json, then `tools/work/roles.py gen`")
+
     def test_the_root_role_files_match_the_registry(self):
         done = run("tools/work/roles.py", "check", cwd=REPO)
         self.assertEqual(done.returncode, 0, (done.stdout + done.stderr)[-600:])

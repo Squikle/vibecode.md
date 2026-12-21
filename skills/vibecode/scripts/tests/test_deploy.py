@@ -97,7 +97,7 @@ class HandOffLast(unittest.TestCase):
     @unittest.skipUnless(shutil.which("node"), "no node")
     def test_a_fresh_pi_deploy_calls_no_job_off_before_its_first_interval(self):
         """review3 N8, the owner's try 2026-12-18: a fresh project's first lines got `ALERT critical off: <job>, no beat
-        yet` for each job (role-telemetry, coord-audit, flow-mine, watchdog). A job not yet due is not off: it gets its
+        yet` for each job. A job not yet due is not off: it gets its
         first limit from the alarm's first look; then it is, in alive.mjs (pi, OpenCode) and alive.py alike."""
         def then(target):
             work = target / ".work"

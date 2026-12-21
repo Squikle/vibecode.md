@@ -61,7 +61,7 @@ class Plan(Base):
                      "pick": "pick.json", "light": True, "timeout": 5}
         self.config = {**self.config, "name": "dev", "parts": [self.part], "remote": None, "stop_reds": 0}
         self.hook, self.here = gate_reds.load_known, os.getcwd()
-        gate_reds.load_known = lambda: []
+        gate_reds.load_known = lambda *a: []
         os.chdir(self.main)  # the plan's git runs where `gate.py` runs: the main tree
 
     def tearDown(self):

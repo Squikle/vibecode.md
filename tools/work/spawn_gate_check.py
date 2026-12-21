@@ -4,6 +4,8 @@
   `subagent` call with a model. With no node on PATH the plugin's text is read instead, and the line says so.
 - Each role in CAPPED sets `budget.cap_resume` in `tools/work/roles.json` (`resume-cap` judges nothing without it);
   `false` is a choice and passes, a missing key is refused.
+- Each role in ASKS_YES sets `budget.require_yes` (`plan-yes` reads it; an upgrade keeps a registry from before it),
+  the same way.
 Exit 0 with `gate check ok: ...`, else 1 with one `gate check: <what>; fix: <what>` line per miss.
 """
 import json
@@ -15,6 +17,7 @@ import sys
 import tempfile
 
 CAPPED = ("architect", "product", "designer")  # the roles whose resumes re-send a large context (RESUME_DOC)
+ASKS_YES = ("architect", "product", "pregroomer", "plan-review")  # the kit ships `budget.require_yes: true` on these
 PROBE = "p/probe#check"
 STUB = 'import json, sys\nprint("gate: " + json.dumps(sys.argv[1:]))\nsys.exit(1)\n'
 FIRE = """const plugin = (await import(process.argv[1])).default
@@ -82,14 +85,23 @@ def cap_problems(reg):
             for r in CAPPED if r in reg["roles"] and "cap_resume" not in reg["roles"][r]["budget"]]
 
 
+def yes_problems(reg):
+    return [f"{r} has no budget.require_yes in tools/work/roles.json, so the coordinator starts it fresh with no yes of "
+            f"the owner's; fix: python3 -I -X utf8 tools/work/roles.py set {r} budget.require_yes=true (false: no yes "
+            "needed)" for r in ASKS_YES if r in reg["roles"] and "require_yes" not in reg["roles"][r]["budget"]]
+
+
 def main(reg_path, root, node=None):
     reg = json.loads(pathlib.Path(reg_path).read_text(encoding="utf-8"))
     how, miss = model_problem(root, node)
-    bad = ([miss] if miss else []) + cap_problems(reg)
+    bad = ([miss] if miss else []) + cap_problems(reg) + yes_problems(reg)
     if bad:
         print("\n".join(f"gate check: {b}" for b in bad))
         return 1
     caps = ", ".join(f"{r} {str(reg['roles'][r]['budget']['cap_resume']).lower()}" for r in CAPPED
                      if r in reg["roles"])
-    print(f"gate check ok: spawn-gate.js sends --model ({how}); cap_resume: {caps or 'no capped role here'}")
+    yes = ", ".join(f"{r} {str(reg['roles'][r]['budget']['require_yes']).lower()}" for r in ASKS_YES
+                    if r in reg["roles"])
+    print(f"gate check ok: spawn-gate.js sends --model ({how}); cap_resume: {caps or 'no capped role here'}; "
+          f"require_yes: {yes or 'no planning role here'}")
     return 0

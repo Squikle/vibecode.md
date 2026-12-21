@@ -43,5 +43,5 @@ A rule in your global `AGENTS.md`, or any rule of this project's `AGENTS.md` exc
 - **📌 lines** (top-level only): `📌 [tag] <waits on you|bug|news>: <≤80 chars>`; `📌 [tag] done` closes your bug/news.
 
 ## Learn, don't repeat
-- Mistake, repeated error or rule/skill/brief contradiction: flag `Drift: <what broke> → <fix>` and log rule + **guard** + act in project lessons that turn (kit: `python3 -I -X utf8 tools/work/lessons.py add`).
+- Mistake, repeated error or rule/skill/brief contradiction: flag `Drift: <what broke> → <fix>`; when it repeats, fix its tool or boundary, or edit the one brief line where it belongs, that turn (never an append-only lessons log).
 - **Fix the pattern, not the instance:** name it, grep once for siblings, fix those too.

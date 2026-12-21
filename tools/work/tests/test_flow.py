@@ -19,7 +19,6 @@ WORK = kit_tree.WORK
 sys.path.insert(0, str(WORK))
 import flow  # noqa: E402
 import role_gate  # noqa: E402
-import sid  # noqa: E402
 
 ENV = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
 
@@ -145,21 +144,20 @@ class Flow(Repo):
             os.chdir(old)
 
     def test_a_prompt_ends_with_the_lessons_of_its_spawn(self):
-        """The lessons tagged for the spawned role print on stderr and their ids end the prompt (the gate's `lessons`
-        rule); a role no lesson names gets no line."""
-        (self.main / "docs" / "LESSONS.md").write_text("# Lessons\n\n## L1. [spawn:builder] Name the gate.\n\n"
-                                                      "## L2. [spawn:reviewer merge] Name the base.\n", encoding="utf-8")
+        """No lessons register: a spawn prompt of any kind ends with its template's text, never a `Lessons:` line,
+        even where an old project's `docs/LESSONS.md` is still there."""
+        (self.main / "docs" / "LESSONS.md").write_text("# Lessons\n\n## L1. [spawn:builder] Name the gate.\n",
+                                                      encoding="utf-8")
         old = Path.cwd()
         os.chdir(self.tree)
         try:
-            for kind, line in (("lane", "Lessons: L1"), ("resume", "Lessons: L1"), ("review", "Lessons: L2"),
-                               ("integrate", "")):
+            for kind in ("lane", "resume", "review", "integrate"):
                 with self.subTest(kind=kind):
                     out, err = io.StringIO(), io.StringIO()
                     with contextlib.redirect_stderr(err), contextlib.redirect_stdout(out):
                         flow.main(["prompt", kind, "ui-fix"])
-                    self.assertEqual(out.getvalue().rstrip("\n").rsplit("\n", 1)[-1] == line, bool(line), out.getvalue())
-                    self.assertEqual(f"- {line[9:]}: Name the" in err.getvalue(), bool(line), err.getvalue())
+                    self.assertNotIn("Lessons:", out.getvalue())
+                    self.assertNotIn("Name the gate", err.getvalue())
         finally:
             os.chdir(old)
 
@@ -170,7 +168,7 @@ class Flow(Repo):
         os.chdir(self.tree)
         try:
             for argv, said in ((["note"], "flow.py note <TYPE>"), (["note", "MERGE", "x", "--at", "06:25"],
-                               "one quoted text"), (["note", "lesson", "always x"], "lessons.py add"), (["status"], ""), (["prompt", "nonsense", "ui-fix"],
+                               "one quoted text"), (["note", "lesson", "always x"], "never a lessons log"), (["status"], ""), (["prompt", "nonsense", "ui-fix"],
                                "flow.py prompt lane|"), (["prompt", "ses_x", "--warm"], "flow.py prompt <ses_id>"),
                                (["broadcast"], "flow.py broadcast"), (["sessions", "--bogus"], "flow.py sessions"),
                                (["prune", "--bogus"], "flow.py prune"), (["backlog-stale", "--days", "x"], "--days"),
@@ -261,36 +259,6 @@ class Flow(Repo):
         kids = [("ses_lane0000001", "build ui-fix", now * 1000, True, None)]
         self.assertEqual(flow.broadcast(self.tree, self.work, "m", kids=kids, now=now), ["broadcast: no live lane"])
         self.assertFalse(flow.gate_live(self.work, self.head))                          # no `.work/ci`: no gate
-
-
-class Sid(unittest.TestCase):
-    """`flow.py sid <prefix>` (`sid.py`): the one full id a prefix names, from `expect.json` then the coordinator's
-    log; none and ambiguous say so (follow-ups once went to ids made up from 12-character prefixes)."""
-
-    def test_a_prefix_gives_its_one_full_id(self):
-        a, b = "ses_dcc677014ffeNmIU6XCM1Ixy2K", "ses_dcc677014ffeQ3rTzz0aa1b2c3"  # one 12-character prefix
-        c, d = "ses_d9d5a9cccffe1Bo7mInPcTvXKA", "ses_d8989d270ffeM0vx1wiBGf4qXN"  # only the log's; an expect value
-        work = Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, work)
-        (work / "watch").mkdir()
-        (work / "watch" / "expect.json").write_text(json.dumps({a: "owes READY", "rev": f"after {d} answers"}),
-                                                    encoding="utf-8")
-        (work / "coordinator-log.md").write_text(f"2026-01-02 18:20 SPAWN {b}; {a} again; {c} idle\n"
-                                                 "2026-01-02 18:30 NOTE cut: ses_aaaa1111bbbbCCCC\n", encoding="utf-8")
-        for prefix, code, said in (("ses_dcc677014ffeN", 0, a), ("dcc677014ffeQ", 0, b),  # `ses_` optional
-                                   ("ses_d9d5a9", 0, c), ("d8989d27", 0, d),
-                                   ("ses_dcc677014ffe", 2, f"{a}  (watch/expect.json)\n{b}  (coordinator-log.md)"),
-                                   ("ses_dcc677014ffeX", 1, ""), ("ses_aaaa1111", 1, ""),  # a cut id never matches
-                                   ("ses_dc", 2, ""), ("", 2, "")):                       # usage: too short
-            out = io.StringIO()
-            with self.subTest(prefix=prefix), contextlib.redirect_stdout(out), \
-                    contextlib.redirect_stderr(io.StringIO()):
-                self.assertEqual(sid.main([prefix], work=work), code)
-            self.assertEqual(out.getvalue().strip(), said, prefix)
-        for verb in ("sid", "ready"):  # flow.py routes both to their own module: usage there, nothing read
-            with contextlib.redirect_stderr(io.StringIO()) as err:
-                self.assertEqual(flow.main([verb]), 2)
-            self.assertIn(f"usage: flow.py {verb} ", err.getvalue())
 
 
 if __name__ == "__main__":

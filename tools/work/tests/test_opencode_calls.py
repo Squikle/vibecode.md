@@ -12,8 +12,7 @@ WORK = Path(__file__).resolve().parents[1]
 
 class Export(unittest.TestCase):
     def test_each_tool_gives_opencode_its_arguments(self):
-        for tool, args in (("cache-ttl.py", ["ses_abc"]), ("tokens-since.py", ["--since", "2026-01-01T00:00:00+00:00",
-                                                                                "lane=ses_abc"])):
+        for tool, args in (("tokens-since.py", ["--since", "2026-01-01T00:00:00+00:00", "lane=ses_abc"]),):
             with self.subTest(tool=tool), tempfile.TemporaryDirectory() as tmp:
                 got = Path(tmp) / "argv.txt"
                 if os.name == "nt":
@@ -28,7 +27,7 @@ class Export(unittest.TestCase):
                                  "session export ses_abc")
 
     def test_no_opencode_on_path_is_refused_with_the_fix(self):
-        for tool, args in (("cache-ttl.py", ["ses_abc"]), ("tokens-since.py", ["lane=ses_abc"]),
+        for tool, args in (("tokens-since.py", ["lane=ses_abc"]),
                            ("role_data.py", ["prices"])):
             with self.subTest(tool=tool), tempfile.TemporaryDirectory() as tmp:
                 done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(WORK / tool), *args], capture_output=True,

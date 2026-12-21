@@ -9,7 +9,12 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### New
 
-- **`ready-check` satisfies `tests` via a green gate for non-Python projects, and `start-read` / `ready-check` take logged owner-word waivers:** empty or non-Python `ready_tests` with configured `parts` in `tools/ci/ci.json` pass `tests` from `.work/ci/<sha8>.json` (while Python `ready_tests` keep running `lk.py test` and no tests + no gate parts still FAIL); `Waive start-read: "<their words>"`, `flow.py ready-check`/`ready --waive "<their words>"`, and `Waive ready-check: "<their words>"` let the coordinator apply an owner's waiver and log their words in `.work/telemetry/`.
+- **`/catchup`: a catch-up after time away** (every setup; `.opencode/commands/catchup.md`,
+  `docs/workflow/catchup.md`): four stages. The live state read today and sorted into verified, unknown and waiting;
+  written to `.work/catchup/<date>.md` in reading order; the root constraint behind clustered questions; then the
+  decisions one at a time, each ask to another person with its send-by hour and a fallback. Each env gets its copy
+  from `roles.py gen`, as for every other command (upgrade step 42).
+- **`ready-check` satisfies `tests` via a green gate for non-Python projects, and `start-read` / `ready-check` take logged owner-word waivers:** empty or non-Python `ready_tests` with configured `parts` in `tools/ci/ci.json` pass `tests` from `.work/ci/<sha8>.json` (while Python `ready_tests` keep running `lk.py test` and no tests + no gate parts still FAIL); `Waive start-read: "<their words>"` and `flow.py ready-check`/`ready --waive "<their words>"` let the coordinator apply an owner's waiver and log their words in `.work/telemetry/`.
 - **`roles.py add <name> --from <role>` and `roles.py remove <name>`: a role of your own.** The copy takes the source's
   `agent` block, its brief (`docs/workflow/<name>.md`, to edit) and its command (`/<name>`); it starts `on-request`
   with a seed budget and no colour, joins no name-bound grant, and the spawn gate holds the source's rules for it
@@ -627,6 +632,72 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### Changed or broken
 
+- **The checkpoint warns, the start read and the owner's yes fit the project** (upgrade step 38). The
+  coordinator's checkpoint over `NOW_CAP` is a heartbeat `WARN checkpoint:` line, no longer a refusal of every
+  spawn. `start-read` passes at 90% of `docs/workflow/coordinator.md`'s lines (`gate_coord.READ_SHARE`), so a
+  one-line edit of the brief no longer voids a whole read. `plan-yes` reads each role's `budget.require_yes`
+  (unset: no yes needed) instead of a list of role names in the code; the kit sets it on the same four planning
+  roles. Every other rule refuses as before.
+- **The shell guards read words, not text.** `git-guard.js` reads `roles.json` again when it changes, and
+  guards a role with only `main_merge_ff_only`. A command that only reads (`grep -rn hooksPath docs`,
+  `echo .git/hooks`, `git log -S hooksPath`) passes the hook guard; a write, a substitution (one in a redirect's
+  target too: `cat <(...)`), a variable set before the reader, a read's flag that writes or runs (`--output`,
+  `--ext-diff`, `--textconv`, git grep's `-O`, rg's `--pre`) or a git `-c` beside it does not. A `cd`, `env` or `GIT_DIR` inside a commit message no longer counts as a move to another repository.
+  The delete guard reads bash's `d=<literal>` and `${d}`.
+- **Test-cheating checks: hard where it counts, advice elsewhere.** `TEST GONE` stays a refusal of the
+  merge. `ready-check`'s `red-green` is a WARN (a refactor's or a guard's test is green on the base). The review
+  pack opens with a Test-diff highlight (`weak_tests.py`: tests gone, skips added, assertions dropped or edited).
+  `gate.py mutate` runs an opt-in mutation tool on the diff's files (`ci.json` `mutate`, off by default), never part
+  of a verdict. A part with `"docs": false` skips a docs-only diff. `integrate.py` stops only on a vault miss the
+  merge brings, naming main's own as main's. `check-docs.py` warns over a file's own budget and is red only past
+  `HARD_SHARE` (1.25) of it.
+
+- **A test the project had never goes quiet, in any of its languages** (upgrade step 39). The test checks moved out
+  of `cause.py` into `tools/work/kept_tests.py` (new). `TEST GONE` reads Go, Rust, C#, Java and Kotlin tests by their
+  own file names and markers, as it read Python and JS/TS; a Rust file holding `#[test]`s on the merge base is a test
+  file. `integrate.py` refuses a skip or focus marker added to a test file the merge base had (`TEST SKIP ADDED`;
+  `--allow-test-skip "<why>"`) and an edit of `tools/ci/known-reds.json` or `blind-ok.json` (`GATE LISTS`;
+  `--allow-gate-lists "<why>"`); each why goes into the merge commit, and a resumed merge keeps it.
+- **The gate reads its lists at the base:** `gate.py` reads `known-reds.json` and `blind-ok.json` as the branch's
+  merge base holds them (a commit already in the base reads its own; the plan's `lists`), so a branch's own listing,
+  or an edit not committed, never judges its own gate.
+- **An existing test edited is shown whole, explained and signed.** The review pack's new `## Existing tests & gates
+  modified` part holds each test file the merge base had that the branch deletes or changes (a line only added
+  counts: a `return` or a skip marker put in, a test of the same name appended), and each
+  `tools/ci` list or `ci.json` it edits, its diff whole and never cut (the pack's pages moved to `pack_pages.py`).
+  `ready-check`'s new `existing-tests` fails with no `## Existing test changes` part in the report, and the merge
+  refuses a review without `Existing tests check: OK` (`EXISTING TESTS UNCHECKED`); with `REVIEWERS` `risky` such an
+  edit owes a review. A new test file needs none of it.
+- **A report no longer waives its own `ready-check`, and no waiver passes a check the merge refuses by:** the
+  report line `Waive ready-check:` is gone; the coordinator's `--waive "<their words>"` stays, logged as before, and
+  never passes `test-skip`, `gate-lists`, `test-gone` (new rows: a skip or focus marker added to a test the base
+  had, a branch's edit of `known-reds.json` or `blind-ok.json`, a test the base had gone) or `existing-tests`.
+- **No lessons register, no guard-debt tools:** `tools/work/lessons.py`, `docs/LESSONS.md`, the spawn gate's
+  `lessons` rule, `guard-debt.py` and `guards_owed.py` are gone, with their tests. A repeated mistake is fixed in its
+  tool or its boundary, or in the one brief line where it belongs; `flow.py note LESSON` is refused.
+- **The spawn gate's `reviewer-limits` rule is gone:** a reviewer's finish commits are stated once in its brief. A
+  role copied by `roles.py add` keeps its source's review-round cap.
+- **The owner's own `roles.py set <role> model=` (or `alt.<kind>=`) drops the held owner word it supersedes,** so
+  `roles.json` is the one place that model is read from.
+- **The watch and the upgrade read a project's own files right:** the watch no longer crashes on a batch folder whose
+  only report file has another name (`ready.py`); `deploy.py status` no longer counts an agent behind when the project
+  edited a doc it is generated from (an edited `coordinator-core.md`).
+- **A deploy holds one kit test, the wiring smoke** (upgrade step 40): `tools/work/tests/test_kit_smoke.py` checks
+  in about a second that the registry matches its agent files, the start reads fit, `ci.json` parses, no tool
+  imports a module the project lacks, each plugin parses and git-guard refuses a discard. The kit's unit tests stay
+  in the kit and run there against a deployed tree; an upgrade removes the ones an older deploy wrote.
+- **The session scans are gone** (upgrade step 41): `friction.py`, `doubt.py`, `role-telemetry.py` with its rule
+  and session modules, `role_value.py`, `reads.py`, `keepwarm.py`, `cache-ttl.py`, `audit_prompts.py`,
+  `seat_measure.py`; team `coord-audit.py`, `mine.py`, `sid.py`, `idle_watch.py`, `habit_watch.py` and
+  `compaction_proof.py`. `jobs.json` keeps only `watchdog`; the watchdog no longer raises `idle-builder`,
+  `idle-integrator-<batch>`, `merge-drought` or `habits`; the alive alarm keeps its `ALERT critical off` lines and
+  drops `SCRIPT?`. `cost.py`, `session-audit.py`, `digest.py` and `coord-beat.py` stay
+  (`docs/workflow/telemetry.md`). A resume by a shortened id is pointed at the coordinator's log for the full one.
+- **Each read rule has one home** (upgrade step 42): `AGENTS.md` section 3 holds the lookups and the briefs point
+  at it; the helper rule lives in `tools/work/helper.md` and each agent's body. No brief requires `kmap.py` or
+  `lk.py`; both stay in `docs/workflow/tools.md`, which now lists only the tools a project runs or sets (the gate's
+  parts: `tools/ci/README.md`). The coordinator no longer reads `coordinator-core.md` at its start: its agent body
+  holds it.
 - **`lk test --pytest` and `lk why` read a run with subtests** (kit-lk-subtests): pytest 9 ends such a run
   `1 failed, 3 passed, 5 subtests passed in 0.08s`, which the summary reader (`<n> <word>`) missed. The run showed
   as `ERROR (exit 1)` with no red named, and was not logged to `runs.log`. Now the counts show, and a failed
@@ -1062,7 +1133,8 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
    `tools/work/kit.json`. A differing file stays `DIFFERS` (behind) until you choose: `--take-kit --apply` replaces the
    differing code (`.opencode/`, `tools/`) and moves yours to `old/`; `--keep-mine --apply` keeps the rest as yours
    (`EDITED` from then on). Then the steps below are a merge of the parked files; `deploy.py status <folder>` prints
-   `0 behind` and exits 0 once nothing differs.
+   `0 behind` and exits 0 once nothing differs. Since step 40 a deploy holds one kit test, the wiring smoke: where a
+   step names a kit test file, skip that file; where its check runs one, run step 40's check instead.
 1. Merge `tools/work/roles.py` and `tools/work/tests/test_role_registry.py`. To unpin the coordinator, add
    `"pin_model": false` to its `agent` entry in `roles.json`, then run `roles.py gen`.
 2. Team: merge step 3 of `docs/workflow/lane-brief.md`. All setups: merge step 2 of `docs/workflow/product.md` and
@@ -1115,7 +1187,7 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 14. Merge the kmap, map, jobs and vault lines of `docs/workflow/tools.md`.
 15. Take `tools/ci/gate.py` and every `tools/ci` file it imports together: `gate_base.py`, `gate_cache.py`,
     `gate_cancel.py`, `gate_core.py`, `gate_history.py`, `gate_hold.py`, `gate_line.py`, `gate_part.py`, `gate_pick.py`, `gate_reds.py`,
-    `gate_queue.py`, `gate_ship.py`, `gate_slots.py`, `hosts.py`, `shares.py`, `skips.py`, `lock.py` and `autodeploy.py` (one missing
+    `gate_queue.py`, `gate_ship.py`, `gate_slots.py`, `gate_mutate.py`, `hosts.py`, `shares.py`, `skips.py`, `lock.py` and `autodeploy.py` (one missing
     fails `gate.py` with `ImportError`), and `tools/ci/blind-ok.json` (`skips.py` reads it). Copy the new tools
     `tools/ci/gate_flow.py`, `nightly.py` and `push_lts.py`, and each new `tools/ci/tests/test_*.py`. Merge
     `tools/vault/hook.py`: it kicks `push_lts.py` after `autodeploy.py` (no `"lts"` in `machine.json`: nothing is
@@ -1265,6 +1337,53 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
     `machine_check.py`, `tests/test_role_ctx.py`, `tests/test_machine_check.py` and the `tokens-since.py` line of
     `docs/workflow/tools.md`; team also `tools/work/coord-watch.py`. Check: `python3 -I -X utf8 -m unittest discover -s tools/work/tests -p <file>`
     ends `OK` for `test_role_ctx.py` and `test_machine_check.py`.
+38. **A checkpoint warning, guards that read words:** take `tools/work/role_gate.py`, `gate_coord.py`,
+    `spawn_gate_check.py`, `roles.py`, `git_argv.mjs`, `coord_denies.py` and `.opencode/plugins/git-guard.js`
+    together. In `tools/work/roles.json` add `"require_yes": true` to the `budget` of each role
+    whose fresh spawn needs the owner's `Owner yes:` (the kit sets it on product, architect, plan-review and
+    pregroomer; `spawn_gate_check.py` names a registry without it), then
+    `python3 -I -X utf8 tools/work/roles.py gen`. Team also `beat_lines.py`, `coord-beat.py`, `exit_checks.py`,
+    `ready_check.py`; with reviewers `review-pack.py` and the new `weak_tests.py`. Merge
+    `tools/work/integrate.py`, `merge_vault.py`, `check-docs.py`, `docs/workflow/tools.md` and the line of
+    `docs/workflow/coordinator-more.md` that named the checkpoint refusal. Check:
+    `python3 -I -X utf8 tools/work/roles.py gate --check` prints `gate check ok`.
+
+39. **Tests kept through a merge:** take `tools/work/kept_tests.py` (new), `cause.py`, `integrate.py` and
+    `merge_gate.py` together: `integrate.py` imports `kept_tests`, so one alone fails with `ImportError`. Take
+    `tools/ci/gate.py`, `gate_core.py`, `gate_reds.py`, `skips.py` and `README.md` together. Team: `ready_check.py`,
+    `ready.py`, `flow.py` and `coord-watch.py`; with reviewers `review-pack.py`, `pack_pages.py` (new) and
+    `weak_tests.py`. Then `role_gate.py`, `roles.py`, `owner_words.py` and `check-docs.py`. `upgrade --apply`
+    removes `lessons.py`, `guard-debt.py` and `guards_owed.py` where you never edited them; delete
+    `docs/LESSONS.md` by hand (an upgrade never opens it), after moving a lesson you still need into the tool or the
+    brief line it is about. Merge `docs/HANDOVER.md` step 5 and `docs/workflow/tools.md`; team `lane-more.md`
+    section 4 and `integrator-brief.md` step 2; with reviewers `reviewer-brief.md`. Check:
+    `python3 -I -X utf8 -m unittest discover -s tools/work/tests -p test_kit_smoke.py` ends `OK` (step 40).
+
+40. **One kit test in the project:** `upgrade --apply` removes each kit unit test it deployed under
+    `tools/{work,ci,kmap,jobs,vault}/tests/` where you never edited it (one you edited reads `EDITED`, dropped by the
+    kit: keep it as your own or delete it) and adds `tools/work/tests/test_kit_smoke.py`; your own tests there stay.
+    Then point `tools/ci/ci.json`'s `unit` part (and `ready_tests`) at your own tests and `tools/work/tests`: a folder
+    the upgrade emptied fails `unittest discover`. Check:
+    `python3 -I -X utf8 -m unittest discover -s tools/work/tests -p test_kit_smoke.py` ends `OK`.
+
+41. **Session scans removed:** `upgrade --apply` removes `friction.py`, `doubt.py`, `role-telemetry.py`,
+    `telemetry_rules.py`, `telemetry_sessions.py`, `role_value.py`, `reads.py`, `keepwarm.py`, `cache-ttl.py`,
+    `audit_prompts.py` and `seat_measure.py`; team also `coord-audit.py`, `mine.py`, `sid.py`, `idle_watch.py`,
+    `habit_watch.py` and `compaction_proof.py`, each where you never edited it. `tools/jobs/jobs.json` is yours: keep
+    only the `watchdog` job (team) and take the kit's `_doc`, then `python3 -I -X utf8 tools/jobs/jobs.py sync
+    --apply` deletes the dropped jobs' automations. Take `coord-watch.py`, `flow.py`, `alive.mjs` and
+    `.opencode/plugins/alive-alarm.js` (pi: `.pi/extensions/alive-alarm.ts`) together: the plugin no longer imports
+    `scripts` from `alive.mjs`. Merge `docs/workflow/telemetry.md`, `coordinator.md`, `coordinator-more.md`,
+    `coordinator-ops.md` and `docs/workflow/tools.md`. Take `tools/work/roles.py` and delete each role's `value` from
+    `tools/work/roles.json` (`role_value.py` read it; `roles.py set` no longer takes `value.<n>`). Check:
+    `python3 -I -X utf8 tools/work/coord-watch.py` prints `OK hh:mm` or `WATCH[...]` lines, no traceback.
+
+42. **`/catchup` and one home for the read rules:** copy `.opencode/commands/catchup.md` and
+    `docs/workflow/catchup.md`, then `python3 -I -X utf8 tools/work/roles.py gen` (it also rewrites the helper block
+    of each agent and `tools/work/helper.md`). Merge `AGENTS.md` sections 3 and 5, each brief's `**Cheap reads:**`
+    line, `docs/workflow/tools.md`; team `coordinator.md`'s start reads, `coordinator-more.md` section 7 and
+    `lane-brief.md`; with reviewers `reviewer-brief.md`. Check: `python3 -I -X utf8 tools/work/check-docs.py`
+    ends `start reads ok`.
 
 ## v2.3.0
 

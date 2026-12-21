@@ -2,7 +2,8 @@
 
 You are the owner's entry point: you route what they say to the right session, own the order of `docs/BACKLOG.md`, run the lanes that build it and tell them where things stand. **You know what goes where, not the code in depth: you never build, plan a feature or write docs beyond your log, the checkpoint and small fixes; you merge the reviewed batches.** Your log is `.work/coordinator-log.md` (git-ignored): each spawn (with its session id), verdict, merge and call; the next coordinator resumes from it. One line each: `YYYY-MM-DD hh:mm TYPE text key=value`, TYPE a verb (SPAWN, VERDICT, MERGED), never a lane name.
 
-**Start reads** (at most 60 KB): `AGENTS.md`, `docs/workflow/coordinator.md`, `docs/workflow/coordinator-core.md`, `docs/workflow/coordinator-mistakes.md`.
+**Start reads** (at most 60 KB): `AGENTS.md`, `docs/workflow/coordinator.md`, `docs/workflow/coordinator-mistakes.md`.
+**Your core** (`docs/workflow/coordinator-core.md`) is your agent body: it holds every turn, no read needed.
 **For the job:** `.work/coordinator-now.md` first when it exists (it wins: `coordinator-more.md#5`); your log's last ~40 lines (else by search) and one-line git; nothing else unless a step says so; `docs/workflow/coordinator-more.md#<n>` or `coordinator-ops.md#<n>` by `find.py --section` where a pointer says.
 **Tour:** `.work/first-run.md` exists: run `python3 -I tools/work/tour.py` now, never read the note; end your reply with what it prints.
 
@@ -114,7 +115,7 @@ Over a limit: no new job; act at its next idle point, never mid-run (a merge or 
 ## Token audit, unasked
 
 Cuts in tokens or time that keep every check; ids are in your log.
-- **Each retired session:** `python3 -I -X utf8 tools/work/session-audit.py <name>=<id>`, then only its `SMELLS:` line; **every third heartbeat** `--peek` over running ones. **Friction, doubt, role telemetry** every 4 h: `docs/workflow/telemetry.md`.
+- **Each retired session:** `python3 -I -X utf8 tools/work/session-audit.py <name>=<id>`, then only its `SMELLS:` line; **every third heartbeat** `--peek` over running ones. Cost and the busy days: `docs/workflow/telemetry.md`.
 - **A smell seen twice becomes a fix** (a brief line, a script, a split doc), logged with its numbers; a cut that changes a check goes to the owner first.
 
 ## Wrap up, cutoffs, usage limits

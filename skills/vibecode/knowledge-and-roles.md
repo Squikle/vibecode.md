@@ -207,6 +207,9 @@ GraphRAG, LightRAG, Cognee, Graphiti, mem0: each needs a model over the whole co
 
 ## 5. Role telemetry and the enforcement ladder
 
+**No longer shipped:** `role-telemetry.py` and the scans beside it (friction, doubt, the coordinator's audit) are gone
+from the kit; this section is the study they came from. What ships: `docs/workflow/telemetry.md`.
+
 `role-telemetry.py` reads the opencode database read-only. A session's role: its agent name, else its brief (`lane-brief`, `docs/workflow/product.md`, `You are the coordinator`...), else a title tag; old names map (planner → product, cto → architect). Each finished tool call is a **tools/ run**, **replaceable** (a raw command a project tool covers, with the tool), **ad-hoc** (an inline script), **raw** or **builtin**; a whole read of a doc that is searched by section counts as replaceable. Inline helper definitions are counted by name. **Off-map reads:** in a session that asked `kmap.py`, a read of a doc or code file the map never returned (start reads excepted). This is where the two research designs met: the raw-command counts say a role ignores its tools, the off-map reads say the map lacks a link or the role ignores the map, and both come from one scan.
 
 | Role (7 days, 466 sessions, MEAS) | Sessions | Replaceable share of shell calls | Top replaceable → tool |
@@ -223,7 +226,7 @@ The counts are **upper bounds**: a spot check of 10 hits per rule found the defi
 
 **Flags** (each alerts once with `--state`): a share 5 points over the role's baseline (the first run is the baseline: every role was over 15% on day one, so a fixed bar would alarm forever), a rule new in a role's top three, a role with 3+ sessions and no tools/ run (a tool broke or a brief lost its line), a helper typed 10+ times in 3+ sessions, half of 20+ reads off the map.
 
-**The ladder** (`docs/workflow/telemetry.md`): 1. read three examples (a false alarm tunes the rule, with a test) → 2. a tool gap gets built → 3. a lesson with its guard → 4. one brief line `<raw> -> <tool>` (next week −50%, else back to rung 1) → 5. a per-role permission that refuses the pattern with a message naming the tool, **only on the owner's yes** → 6. a hard `deny`, only for what `AGENTS.md` already forbids in words. **Measured, not blocked:** OpenCode's grep permission matches the regex, not the path, and a shell runs with the user's full authority, so rules stop accidents, not a determined agent; and a configured shell deny makes the scanner refuse any command it cannot parse, which many here-string commands are (UNVERIFIED how often). A spawned session never gets an `ask` rule: nobody answers it and the lane stalls.
+**The ladder** (`docs/workflow/telemetry.md`): 1. read three examples (a false alarm tunes the rule, with a test) → 2. a tool gap gets built → 3. the tool or its boundary refuses the raw use, with its test → 4. one brief line `<raw> -> <tool>` (next week −50%, else back to rung 1) → 5. a per-role permission that refuses the pattern with a message naming the tool, **only on the owner's yes** → 6. a hard `deny`, only for what `AGENTS.md` already forbids in words. **Measured, not blocked:** OpenCode's grep permission matches the regex, not the path, and a shell runs with the user's full authority, so rules stop accidents, not a determined agent; and a configured shell deny makes the scanner refuse any command it cannot parse, which many here-string commands are (UNVERIFIED how often). A spawned session never gets an `ask` rule: nobody answers it and the lane stalls.
 
 ## 6. Role evals
 
@@ -239,7 +242,7 @@ An L2 case: `{"id", "role", "fixture", "prompt", "must_call": [...], "must_not_c
 
 The coordinator used to create its no-model shell automations by hand and recreate them at a handover. On the source project, 2 of 3 live jobs were PowerShell-only and the second machine (macOS, no pwsh) ran none (MEAS). Now:
 
-1. **`tools/jobs/jobs.json`**, checked in: `{name, every, run, os?, alert_exit?}` per job and one `prefix` (the project's name). It ships role telemetry every 4 hours and, on a team deploy, the coordinator's audit digest daily (a job whose script the checkout lacks is left out).
+1. **`tools/jobs/jobs.json`**, checked in: `{name, every, run, os?, alert_exit?}` per job and one `prefix` (the project's name). It ships the watchdog (a job whose script the checkout lacks is left out).
 2. **`jobs.py run <job>`**: one Python entry point (no shell syntax of its own), so Windows and macOS run the same command. An exit in `alert_exit` (role telemetry's 1: a NEW flag) prints ALERT and exits 0, so the automation reads as fired, not failed.
 3. **`jobs.py sync [--apply]`** on each machine, from the checkout the jobs run from: writes each job as `<py> -I -X utf8 <root>/tools/jobs/jobs.py run <job>` through OpenCode's automation API (experimental at the time of writing; without `--apply` it only prints the calls), replaces a changed one and deletes `<prefix>` jobs no longer in the manifest, never another's.
 4. No code-mode automations for watchdogs (one paused when the tool it called disappeared); prompt automations only for self-wakes (each costs a model call).
@@ -292,4 +295,4 @@ The same roles, renamed outputs. A research-then-build project (say, research fo
 - **Common, versioned with this skill:** the `AGENTS.md` rules, role briefs, the tools' core, telemetry, jobs, evals.
 - **Per project:** the map's extractors keyed by the project's doc shapes, its log lines (`SOURCE`, `CLAIM`; the vault already turns any such log into notes), its gates (a research gate: every citation resolves, every claim sourced, nothing UNVERIFIED published).
 - **Without git:** worktrees become per-task folders, a merge becomes an accept step, the order stays in one `BACKLOG.md`, logs stay append-only; `kmap.py` already builds without git (no git links).
-- **Sync:** a project pins this skill's version and upgrades by a 3-way merge of briefs and tools (as the vault merges the owner's edits); lessons tagged general are proposed upstream, with the owner's yes.
+- **Sync:** a project pins this skill's version and upgrades by a 3-way merge of briefs and tools (as the vault merges the owner's edits); a project's general fixes are proposed upstream, with the owner's yes.

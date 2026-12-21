@@ -6,6 +6,8 @@ may not run `roles.py set`: `roles.json` `protect`).
 python3 -I -X utf8 tools/work/roles.py word                     the words held, numbered
 python3 -I -X utf8 tools/work/roles.py word <role> model=<provider/id> [kind=<word>] "<their words, verbatim>"
 python3 -I -X utf8 tools/work/roles.py word drop <n> "<their words that take it back>"
+The owner's `roles.py set <role> model=<id>` (or `alt.<kind>=<id>`) settles the word for that role and kind: it is
+dropped, and roles.json is the one source of that model from then on (`settle`).
 
 Held in the main tree's `.work/owner-words.json`, written only by this tool. A word for a role and kind the owner
 already gave replaces it (their latest word wins). A word with a kind splits the role: each fresh spawn of it names
@@ -99,6 +101,19 @@ def drop(work, n, said):
         raise ValueError(f"no word #{n} (roles.py word)")
     save(work, keep)
     return [f"word #{n} dropped on the owner's words \"{said.strip()}\""]
+
+
+def settle(work, role, pairs):
+    """`roles.py set <role> model=<id>` or `alt.<kind>=<id>` (the owner's own registry write, newer than any word): the
+    word it supersedes is dropped, so roles.json is the one source of that model and no stale word refuses the
+    owner's later choice. Returns the lines to print."""
+    keys = {k: v for k, _eq, v in (p.partition("=") for p in pairs)}
+    kinds = {None if k == "model" else k[4:] for k in keys if k == "model" or k.startswith("alt.")}
+    words = load(work)
+    gone = [w for w in words if w["role"] == role and (w.get("kind") or None) in kinds]
+    if gone:
+        save(work, [w for w in words if w not in gone])
+    return [f"word {text(w)} settled: roles.json holds {role}'s model now" for w in gone]
 
 
 def cli(reg, rest, work, now=None):

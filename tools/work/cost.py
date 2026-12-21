@@ -39,7 +39,7 @@ MAX_LINES = 15
 CHUNK = 500  # ids per `in (...)`: under SQLite's variable limit
 ERROR_CHARS = 80
 JOB_CHARS = 60  # a `--session` job's text: its user message's start
-CALLS = ("subagent", "task")  # the spawn tool's names (`reads.py` TOOLS)
+CALLS = ("subagent", "task")  # the spawn tool's names
 FLAGS = ("--tree", "--verify")  # options with no value
 LIMITS = (0.1, 2.0)  # %: `--verify`'s recount, born-inside gaps (the 2nd: requests only `session_v2` holds)
 

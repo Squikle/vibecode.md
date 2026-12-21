@@ -147,6 +147,26 @@ def merge_base(sha: str, base: str, cwd=None) -> str:
 EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"  # git's empty tree
 
 
+def lists_ref(sha: str, base: str, cwd=None) -> str:
+    """The commit the gate reads its lists at (`known-reds.json`, `blind-ok.json`): `sha`'s merge base with `base`,
+    so a branch's own edit of a list never judges its own gate; a sha already in `base` (main's own commit) its own."""
+    if run(["git", "merge-base", "--is-ancestor", sha, base], cwd=cwd).returncode == 0:
+        return sha
+    got = run(["git", "merge-base", base, sha], cwd=cwd)
+    return got.stdout.strip() if got.returncode == 0 else ""  # no merge base: the lists on disk
+
+
+def committed_list(name: str, ref: str, cwd=None) -> dict:
+    """`tools/ci/<name>` (a gate list) as commit `ref` holds it, else as on disk with no `ref`; {} when it has none."""
+    if not ref:
+        path = HERE / name
+        return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    top = Path(git("rev-parse", "--show-toplevel", cwd=cwd)).resolve()
+    rel = (HERE / name).relative_to(top).as_posix() if HERE.is_relative_to(top) else f"tools/ci/{name}"
+    got = run(["git", "show", f"{ref}:{rel}"], cwd=cwd)
+    return json.loads(got.stdout) if got.returncode == 0 and got.stdout.strip() else {}
+
+
 def paths(out: str) -> list[str]:
     """The paths of a git listing printed with `-z` (`diff --name-only -z`, `ls-tree -z`): one per NUL, as written.
     `.split()` cut a path with a space into words, and without `-z` git quotes a non-ASCII path

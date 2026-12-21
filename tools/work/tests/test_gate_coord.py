@@ -3,6 +3,7 @@ cases with the other rules' are test_role_gate.py's `CASES`. Here `brief_read` o
 `python3 -I -X utf8 -m unittest discover -s tools/work/tests -p test_gate_coord.py`."""
 import contextlib
 import json
+import math
 import sqlite3
 import sys
 import unittest
@@ -24,8 +25,8 @@ def lines(first, last, tail=""):
     return "\n".join(f"{n}: line {n}" for n in range(first, last + 1)) + tail
 
 
-def brief_read(parts, comps):
-    """`gate_coord.brief_read` of the session `top` in `/p/x`, whose brief has LINES lines: `parts` (time, the tool
+def brief_read(parts, comps, total=LINES):
+    """`gate_coord.brief_read` of the session `top` in `/p/x`, whose brief has `total` lines: `parts` (time, the tool
     part, its session when not `top`), `comps` its compactions' times."""
     with contextlib.closing(sqlite3.connect(":memory:")) as db:
         db.executescript("create table session_message (session_id text, type text, time_created integer);"
@@ -35,7 +36,7 @@ def brief_read(parts, comps):
         db.executemany("insert into session_message values ('top', 'compaction', ?)", [(t,) for t in comps])
         db.executemany("insert into session_part values (?, 'tool', ?, ?)",
                        [(p[2] if p[2:] else "top", p[0], p[1]) for p in parts])
-        return gate_coord.brief_read(db, "top", Path("/p/x"), LINES)
+        return gate_coord.brief_read(db, "top", Path("/p/x"), total)
 
 
 MINE = "docs/workflow/coordinator.md"
@@ -71,8 +72,8 @@ class BriefRead(unittest.TestCase):
                 self.assertEqual(brief_read(parts, comps)[:2], want)
 
     def test_only_reads_that_cover_every_line_count(self):
-        """kit-sync r2 #3: a read of line 1 alone passed. The reads since the last compaction must cover all LINES
-        lines: no `offset`/`limit` (the read tool's default READ_LIMIT lines), or ranges that leave no line out."""
+        """kit-sync r2 #3: a read of line 1 alone passed. The reads since the last compaction must cover READ_SHARE of
+        its LINES lines: no `offset`/`limit` (the read tool's default READ_LIMIT lines), or ranges that leave few out."""
         for name, parts, comps, want in (
                 ("line 1 alone", [(100, tool("read", filePath=BRIEF, offset=1, limit=1))], [], [0, None, 1]),
                 ("the first 80 lines", [(100, tool("read", filePath=BRIEF, limit=80))], [], [0, None, 80]),
@@ -81,7 +82,7 @@ class BriefRead(unittest.TestCase):
                                               (300, tool("read", filePath=BRIEF, offset=81, limit=45))],
                  [], [0, 300, LINES]),
                 ("two ranges with a gap", [(100, tool("read", filePath=BRIEF, limit=80)),
-                                           (300, tool("read", filePath=BRIEF, offset=82))], [], [0, None, LINES - 1]),
+                                           (300, tool("read", filePath=BRIEF, offset=82))], [], [0, 300, LINES - 1]),
                 ("offset 0 reads from line 1", [(100, tool("read", filePath=BRIEF, offset=0, limit=LINES))], [],
                  [0, 100, LINES]),
                 ("a whole read before the compaction, line 1 after",
@@ -89,6 +90,19 @@ class BriefRead(unittest.TestCase):
                  [200, None, 1])):
             with self.subTest(name):
                 self.assertEqual(brief_read(parts, comps), want + [LINES])
+
+    def test_a_read_of_most_of_the_brief_counts(self):
+        """A one-line edit to the brief after its whole read refused the next spawn (`123 of 124 lines`): reads that
+        cover READ_SHARE of its lines now pass; one line fewer is refused."""
+        need = math.ceil(LINES * gate_coord.READ_SHARE)
+        for name, parts, total, want in (
+                ("a whole read, then a line added", [(100, tool("read", filePath=BRIEF, limit=LINES))], LINES + 1,
+                 [0, 100, LINES]),
+                ("its share exactly", [(100, tool("read", filePath=BRIEF, limit=need))], LINES, [0, 100, need]),
+                ("a line under its share", [(100, tool("read", filePath=BRIEF, limit=need - 1))], LINES,
+                 [0, None, need - 1])):
+            with self.subTest(name):
+                self.assertEqual(brief_read(parts, [], total), want + [total])
 
     def test_a_read_cut_short_counts_only_the_lines_it_returned(self):
         """kit-sync r3 #2: a read with no `limit` that stopped early (a byte cap) was credited with every line. The

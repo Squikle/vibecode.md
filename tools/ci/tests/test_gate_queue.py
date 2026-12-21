@@ -80,7 +80,7 @@ class Urgent(Base):
             with mock.patch.object(gate_queue, "gate_turn", turn), \
                     mock.patch.object(sys.modules["gate_hold"], "ships", lambda *a: ship), \
                     mock.patch.object(gate, "describe", lambda plan: "plan"), \
-                    mock.patch.object(gate_reds, "load_known", lambda: []), self.assertRaises(gate_queue.Held):
+                    mock.patch.object(gate_reds, "load_known", lambda *a: []), self.assertRaises(gate_queue.Held):
                 gate.do_run(self.config, plan, False, False, "lane")
         self.assertEqual(seen[1:], [True, False])
 

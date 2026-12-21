@@ -1,4 +1,4 @@
-"""The role registry's CLI: every role's mode, model, effort, budget and value metric live in
+"""The role registry's CLI: every role's mode, model, effort and budget live in
 `tools/work/roles.json`, and everything that names them is generated from it, so nothing is edited twice.
 
 python3 -I -X utf8 tools/work/roles.py show [--no-db]          one screen: each role, its mode, model, budget, spend
@@ -9,8 +9,7 @@ python3 -I -X utf8 tools/work/roles.py may <role> [--asked]    exit 0 (may spawn
     `.work/telemetry/budget.log` and exits 0; with `block` it exits 1. Under the answer: `agent: <name>` (what a fresh
     spawn takes; a resume keeps its own), and a warning when the role's provider failed on credits in the last 24 h.
     It also exits 1, naming the fix, when the role's agent cannot start in this tree (spawn_check.py: its agent file
-    missing, or the coordinator kit not `main`'s). Last: the owner's words held for the role (`word`) and the
-    lessons of its spawn with their `Lessons:` line, which a coordinator's prompt carries (tools/work/lessons.py)
+    missing, or the coordinator kit not `main`'s). Last: the owner's words held for the role (`word`)
 python3 -I -X utf8 tools/work/roles.py word [<role> model=<provider/id> [kind=<word>] "<their words>" | drop <n> "<words>"]
     holds an owner's word that has a machine home (tools/work/owner_words.py): the spawn gate refuses a spawn off it,
     and the `set` line that makes it the registry's own is printed for the owner
@@ -23,7 +22,7 @@ python3 -I -X utf8 tools/work/roles.py gate --agent <a> [--session <id>] [--call
 python3 -I -X utf8 tools/work/roles.py budget warn|block [--until YYYY-MM-DD]   switches that mode
 python3 -I -X utf8 tools/work/roles.py set <role> key=value ...  edits the registry, then regenerates; keys: mode
     (on|on-request|off), model (provider/id, no #variant), alt.<name> (a variant's provider/id: `show` prints it),
-    effort, when, color (#rrggbb), budget.run, budget.week, budget.cap_resume (true|false: `gate` refuses a resume over budget.run in 7 days), budget.ctx and budget.retire (tokens: role_ctx.py), value.<n>.threshold
+    effort, when, color (#rrggbb), budget.run, budget.week, budget.cap_resume (true|false: `gate` refuses a resume over budget.run in 7 days), budget.require_yes (true|false: `gate` refuses the coordinator's fresh spawn of it with no `Owner yes:` line), budget.ctx and budget.retire (tokens: role_ctx.py)
 python3 -I -X utf8 tools/work/roles.py add <name> --from <role>   a new role copied from <role>, then gen: its agent
     block (the permissions), its brief `docs/workflow/<name>.md` (the source's first brief here, to edit; its one brief:
     the copy's description and command name it for each of the source's) and its command `/<name>`.
@@ -61,7 +60,6 @@ import time
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))  # `python3 -I` leaves it off
 import role_data  # noqa: E402
-import lessons  # noqa: E402
 import owner_words  # noqa: E402
 import coord_denies  # noqa: E402
 import provider  # noqa: E402
@@ -365,7 +363,7 @@ def gen(reg, root=ROOT):
 
 
 def parse_value(v):
-    if v in ("true", "false"):  # budget.cap_resume
+    if v in ("true", "false"):  # budget.cap_resume, budget.require_yes
         return v == "true"
     try:
         return float(v) if "." in v else int(v)
@@ -402,7 +400,7 @@ def set_keys(reg, role, pairs):
         if key == "color" and not re.fullmatch(r"#[0-9a-fA-F]{6}", val):
             raise SystemExit("roles: color is a six-digit hex, e.g. #f5c518")
         node, parts = r, key.split(".")
-        if parts[0] not in ("mode", "model", "alt", "effort", "when", "color", "budget", "value"):
+        if parts[0] not in ("mode", "model", "alt", "effort", "when", "color", "budget"):
             raise SystemExit(f"roles: {key}: not a key set can change")
         for k in parts[:-1]:
             node = node[int(k)] if isinstance(node, list) else node.setdefault(k, {})
@@ -412,7 +410,7 @@ def set_keys(reg, role, pairs):
         if isinstance(node, list):
             node[int(last)] = parse_value(val)
         else:
-            node[last] = parse_value(val) if parts[0] in ("budget", "value") else val
+            node[last] = parse_value(val) if parts[0] == "budget" else val
     return reg
 
 
@@ -659,6 +657,8 @@ def run(reg, reg_path, root, db, cmd, rest):
         if len(rest) < 2:
             raise SystemExit("roles: set <role> key=value ...")
         save(set_keys(reg, rest[0], rest[1:]), reg_path)
+        for line in owner_words.settle(role_data.main_work(root), rest[0], rest[1:]):
+            print(line)
         return gen(reg, root)
     if cmd == "add":
         if len(rest) != 3 or rest[1] != "--from":
@@ -697,7 +697,6 @@ def run(reg, reg_path, root, db, cmd, rest):
         r = reg["roles"][rest[0]]
         print("\n".join(notes(r, rest[0], credit_now(r["model"].split("/")[0], db))
                         + owner_words.notes(role_data.main_work(root), rest[0])))
-        print(lessons.for_text(root, "spawn", rest[0]))  # read at the spawn they govern; a prompt names their ids
     return code
 
 

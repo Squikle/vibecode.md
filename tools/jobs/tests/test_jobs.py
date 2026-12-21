@@ -20,8 +20,9 @@ UNFILLED = "{{" + "PROJECT}}:"  # built at run time: deploy.py fills a literal m
 TEMPLATE = ROOT.name == "always" and (ROOT.parent / "team").is_dir()  # the kit's own copy: jobs.json unfilled
 MAN = {**jobs.load(), "prefix": "demo:"}  # the template's prefix (`UNFILLED`), filled as deploy.py fills it
 PRE = MAN["prefix"]
-TEL = PRE + "role-telemetry"
-HERE_JOBS = [j for j in MAN["jobs"] if (ROOT / j["run"][0]).is_file()]  # coord-audit, flow-mine: the team group's
+TEL = PRE + "watchdog"
+HERE_JOBS = [j for j in MAN["jobs"] if (ROOT / j["run"][0]).is_file()]  # watchdog: the team group's
+KIT = ROOT / "skills" / "vibecode" / "templates"  # the kit's own tree: every group a deploy copies from
 
 
 def fake_server(live, refuse=(), after=0):
@@ -205,8 +206,8 @@ class Jobs(unittest.TestCase):
         want = jobs.desired(MAN, self.tmp, python="py", session="ses_jobs")
         live = self.live("ses_jobs", want)
         twin = {**live[0], "id": "aut_twin"}
-        fired = {"id": "aut_fired", "name": jobs.alert_prefix(PRE) + "coord-audit", "status": "done"}
-        pending = {"id": "aut_pending", "name": jobs.alert_prefix(PRE) + "coord-audit", "status": "active"}
+        fired = {"id": "aut_fired", "name": jobs.alert_prefix(PRE) + "nightly", "status": "done"}
+        pending = {"id": "aut_pending", "name": jobs.alert_prefix(PRE) + "nightly", "status": "active"}
         self.assertFalse(fired["name"].startswith(PRE))
         self.assertEqual(jobs.plan(want, live + [twin, fired, pending], PRE), ([], ["aut_twin", "aut_fired"]))
 
@@ -231,13 +232,20 @@ class Jobs(unittest.TestCase):
         self.assertIsNone(jobs.find_session([old], body))
 
     def test_alerts_come_from_the_manifest(self):
-        """The digest runs daily from the manifest, not when someone remembers it; role-telemetry's 4-hourly alerts
-        only pin, coord-audit's daily push is the one wake."""
-        for name, flag, push in (("role-telemetry", "--value", False), ("coord-audit", "--alert", True)):
-            job = next(j for j in MAN["jobs"] if j["name"] == name)
-            self.assertTrue(job["alert_exit"] == [1] and flag in job["run"] and not hasattr(jobs, "ALERT_EXIT"), name)
-            self.assertIs(job.get("push", True), push, name)
+        """A job's alert exits are its manifest entry's, never a table in jobs.py."""
+        self.assertFalse(hasattr(jobs, "ALERT_EXIT"))
+        for job in MAN["jobs"]:
+            self.assertTrue(all(isinstance(c, int) for c in job.get("alert_exit", [])), job["name"])
         self.assertEqual(jobs.quoted_arg("C:/My Repo/tools/jobs/jobs.py"), '"C:/My Repo/tools/jobs/jobs.py"')
+
+    @unittest.skipUnless(KIT.is_dir(), "the kit's templates: its own tree only")
+    def test_each_job_runs_a_script_the_kit_ships(self):
+        """A job whose script no group ships is left out of every deploy without a word: each job of the kit's
+        manifest runs a script one template group holds."""
+        man = json.loads((KIT / "always" / "tools" / "jobs" / "jobs.json").read_text(encoding="utf-8"))
+        for job in man["jobs"]:
+            with self.subTest(job=job["name"]):
+                self.assertTrue(any((g / job["run"][0]).is_file() for g in KIT.iterdir()), job["run"][0])
 
     def test_a_crashed_job_s_alert_names_its_error(self):
         """A crash also exits 1 (an alert exit): its pin names the exception, and a pin line is never blank. The line goes
@@ -291,17 +299,17 @@ class Jobs(unittest.TestCase):
         calls = []
         with mock.patch.object(jobs, "api", lambda *a: calls.append(a) or '{"data": {}}'), \
                 mock.patch.object(jobs, "coordinator", lambda: "ses_coord"):
-            self.assertEqual(jobs.push_prompt("coord-audit", "ALERT coord-audit: NEW TRIP: x", PRE), "ses_coord")
+            self.assertEqual(jobs.push_prompt("nightly", "ALERT nightly: NEW TRIP: x", PRE), "ses_coord")
         op, flag, body = calls[0]
         body = json.loads(body)
         self.assertEqual((op, flag), ("experimental.automation.create", "-d"))
         self.assertNotIn("sessionID", body)
         self.assertTrue(not body["name"].startswith(PRE) and body["trigger"]["type"] == "at")
-        self.assertEqual(body["action"], {"type": "prompt", "prompt": "ALERT coord-audit: NEW TRIP: x",
+        self.assertEqual(body["action"], {"type": "prompt", "prompt": "ALERT nightly: NEW TRIP: x",
                                           "to": {"session": "ses_coord"}})
         with mock.patch.object(jobs, "api", lambda *a: calls.append(a) or '{"data": {}}'), \
                 mock.patch.object(jobs, "coordinator", lambda: None):
-            self.assertIsNone(jobs.push_prompt("coord-audit", "x", PRE))
+            self.assertIsNone(jobs.push_prompt("nightly", "x", PRE))
         self.assertEqual(len(calls), 1)
 
     def test_without_the_team_coord_beat_there_is_no_coordinator_to_push_to(self):

@@ -276,6 +276,21 @@ class Ready(unittest.TestCase):
             with self.subTest(name), mock.patch.object(ready, "HERE", empty), self.assertRaises(FileNotFoundError):
                 call()
 
+    def test_a_folder_whose_only_report_file_has_another_name_is_skipped(self):
+        """`report-draft.md` matches the folders' `report*.md` glob, not `newest`'s `report[-<n>].md`: no READY check
+        reads that folder's report, never a crash of the watch run; its review's verdict is still unrouted, and
+        another folder's READY report still alarms."""
+        write(self.work / "feat-b" / "report-draft.md", READY.replace("feat-a", "feat-b"), 20)
+        write(self.work / "feat-a" / "report.md", READY, 60)
+        write(self.work / "feat-b" / "review.md", CN.replace("feat-a", "feat-b"), 30)  # older: the report is read
+        for name, call in (("lines", lambda: ready.lines(self.work, NOW, [], lambda rev: False)),
+                           ("causeless", lambda: ready.causeless(self.work, NOW, lambda rev: False)),
+                           ("problems", lambda: self.problems())):
+            with self.subTest(name):
+                got = keys(call())
+                self.assertEqual([k for k in got if "feat-b" in k], ["unrouted-feat-b"] if name == "problems" else [])
+                self.assertEqual("ready-feat-a" in got, name != "causeless")  # causeless: no repo, no spec read
+
     def test_a_report_named_only_in_a_tool_s_output_is_not_touched(self):
         db = self.work / "opencode.db"
         con = sqlite3.connect(db)

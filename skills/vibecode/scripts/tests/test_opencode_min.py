@@ -26,8 +26,8 @@ PACER_CLI = SKILL / "templates/opencode-global/plugins/pacer/oc_cli.py"  # insta
 RUNS_OPENCODE = re.compile(r"""shutil\.which\(\s*["']opencode["']\s*\)|\[\s*["']opencode["']\s*,""")
 RUNS_OWN = {"oc_cli.py": "the check itself",
             "trial_login.py": "a trial runs its own standalone OpenCode, in a scratch home with its own database"}
-CALLERS = ["scripts/kit_install.py", "scripts/vibecode_cli.py", "templates/always/tools/jobs/jobs.py", "templates/always/tools/work/cache-ttl.py",
-           "templates/always/tools/work/friction.py", "templates/always/tools/work/role_data.py",
+CALLERS = ["scripts/kit_install.py", "scripts/vibecode_cli.py", "templates/always/tools/jobs/jobs.py",
+           "templates/always/tools/work/role_data.py",
            "templates/always/tools/work/session-audit.py", "templates/always/tools/work/tokens-since.py",
            "templates/opencode-global/plugins/pacer/pacer.py", "templates/team/tools/work/coord-beat.py"]
 HELP = "Usage: opencode <command>\n  run    start a session\n"  # what an OpenCode without `api` answers
@@ -108,7 +108,9 @@ class OpenCodeMin(unittest.TestCase):
         out = io.StringIO()
         with mock.patch.dict(os.environ, {"PATH": path, **NO_SERVER}), mock.patch.object(jobs, "CHECKED", []), \
                 contextlib.redirect_stdout(out):
-            self.assertEqual(jobs.sync({**jobs.load(), "prefix": "demo:"}, False, work=self.tmp / "work"), 0)
+            probe = {"name": "probe", "every": "1 hour", "run": ["tools/work/cost.py"]}  # a script `always` holds
+            self.assertEqual(jobs.sync({**jobs.load(), "prefix": "demo:", "jobs": [probe]}, False,
+                                       work=self.tmp / "work"), 0)
         self.assertEqual(out.getvalue().count("found OpenCode 1.18.34, the kit needs"), 1, out.getvalue())
         self.assertIn("jobs: dry run; --apply makes these calls", out.getvalue())
         self.assertIn("is no second coordinator", out.getvalue())

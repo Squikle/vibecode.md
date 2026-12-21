@@ -534,9 +534,9 @@ permissions:
 
 `helper` is a session on the small model (role `helper`) that only reads. Hand it a read when the reading is big and the answer small: it is the cheap way to keep your own context small.
 
-- **The rule (a count, not a mood):** exact tools first (`map.py --find`, `lk.py look`, `lk.py grep`, a line range). When they did not answer, before a **3rd file you will not edit** for one question (start reads do not count), or **one over 300 lines you will not edit**, stop and make one `helper` call instead of the read. Read it yourself only to edit it or to quote it exactly. A refused call: say so in your report, then read by range.
+- **The rule (a count, not a mood):** exact tools first (`find.py`, `map.py --find`, grep, a line range). When they did not answer, before a **3rd file you will not edit** for one question (start reads do not count), or **one over 300 lines you will not edit**, stop and make one `helper` call instead of the read. Read it yourself only to edit it or to quote it exactly. A refused call: say so in your report, then read by range.
 
-- **Use it for:** multi-file reads or summaries; "find where X is used" sweeps; log triage (what failed first); gathering the inventory for `kmap list`.
+- **Use it for:** multi-file reads or summaries; "find where X is used" sweeps; log triage (what failed first).
 - **Not for:** judgment calls, edits, a lookup through another command-line client (its shell runs only reads and the lookup tools; that lookup is a builder's research-only job), or anything whose answer you would re-check line by line anyway.
 - **How:** the subagent tool, agent `helper`, with a brief that stands alone: the question, the paths, the answer's form (at most 20 lines, a `file:line` per claim, "not found" allowed only after a search that ran; a refused call is reported as refused). Read the lines it points at before you build on them.
 
@@ -559,7 +559,7 @@ A start read of `coordinator.md`. `core_keep.py` copies it, the checkpoint and l
 - **A compaction keeps this core and the checkpoint.** No `core-keep: checkpoint end` line in it: re-read the checkpoint. After one or a resume, re-read `coordinator.md` and `coordinator-mistakes.md` first.
 
 ## Spawns
-- **Role agents by the subagent tool, never `general` or `opencode run`;** `roles.py may <role>` before each spawn: apply the owner's words and lessons it prints, ids on a `Lessons:` line (`spawn-gate.js` refuses a spawn without one, a `general`, off or unasked one).
+- **Role agents by the subagent tool, never `general` or `opencode run`;** `roles.py may <role>` before each spawn: apply the owner's words it prints (`spawn-gate.js` refuses a `general`, off or unasked one).
 - **A lane's spawn:** `python3 -I -X utf8 tools/work/lane-start.py <id>` first; `WAIT`: its pass has no `**PLANNED:**` line; hold it.
 - **At most {{EXECUTORS}} executors at once;** reviewers and integrator on top.
 - **Reuse a WARM same-role session** (quiet under 60 min, context under its `budget.ctx`, else `Needs its context: "<why>"`; past `budget.retire`: `Owner yes: "<words>"`) by `sessionID`; reviewers and plan reviewers stay fresh. A follow-up says `reuse: <what it needs>`, a fresh spawn `fresh: <why none>`.
@@ -584,4 +584,4 @@ A start read of `coordinator.md`. `core_keep.py` copies it, the checkpoint and l
 - A change to how lanes gate, wait or lock: `flow.py broadcast "<msg>"`, each block to its session that turn.
 - With each beat, `python3 -I tools/work/coord-watch.py`: act on each `WATCH[key]` line, or `coord-watch.py ack <key> <until> "<why>"`.
 - Owner words: `order.py word ...`; a model: `roles.py word <role> model=<id> [kind=<k>] "<words>"`, give its `set` line (say what is held vs waits on `roles.py set`); that turn.
-- A process mistake: `lessons.py add "<rule>" --act <act> --guard "<g>"` that turn; before a plan, pace call or answer: `lessons.py for <act>`.
+- A process mistake that repeats: fix its tool or boundary, or edit the one brief line where it belongs, that turn; never an append-only lessons log.

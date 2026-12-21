@@ -10,7 +10,7 @@ python3 -I -X utf8 tools/jobs/jobs.py sync [--apply]     what to create, replace
     commands, and it is found or created here. A shell or code automation needs a session and pauses when that session
     is removed, so a job created in a coordinator session dies with it; never create one in-session.
 python3 -I -X utf8 tools/jobs/jobs.py run <job>          runs one job now (what the automation calls); an exit code
-    in the job's `alert_exit` (jobs.json; role-telemetry's 1: a NEW flag) prints an ALERT line and exits 0, so the
+    in the job's `alert_exit` (jobs.json) prints an ALERT line and exits 0, so the
     automation reads as fired, not failed; any other non-zero exit is passed on. An ALERT is also appended to the
     main tree's `.work/jobs/alerts.md` (the coordinator's start read) and, with the team tools, pushed to the
     coordinator session (`tools/work/coord-beat.py`'s rule) as a one-shot prompt automation; a `"push": false` job

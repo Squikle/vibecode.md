@@ -16,7 +16,7 @@ claim what its head does not hold. `run(git, batch, head, base, tree, main, repo
   red-green       the Python tests the diff adds or changes in a scope of the head's `ready_tests`: red on the base,
                   green on the head (`exit_runs.py`)
 `LEVEL` is each check's verdict on a miss: WARN where a miss can be a false alarm (a cite of another repository, a
-quote of a run made where no log reaches).
+quote of a run made where no log reaches, a test that pins what the base already did: a refactor's, a guard's).
 """
 from __future__ import annotations
 
@@ -36,7 +36,7 @@ import exit_runs  # noqa: E402
 from merge_text import DNEW, unrowed  # noqa: E402
 
 LEVEL = {"siblings": "FAIL", "removed-checks": "FAIL", "tokens": "FAIL", "cited": "WARN", "results": "WARN",
-         "red-green": "FAIL"}
+         "red-green": "WARN"}
 SHOWN = 3  # missing items named per line
 SWEEP = re.compile(r"^[\s>*-]*Sweep:\**\s*`?(.+?)`?\s*$", re.M)
 GUARD = re.compile(r"\b(?:raise|except|assert)\b|\bcheck=\w*|\breturncode\b")

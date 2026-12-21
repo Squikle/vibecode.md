@@ -186,7 +186,7 @@ class Run(Base):
                                  {**part, "name": "unit-box", "host": "box",
                                   "cmd": f'"{py}" -I run.py box "{self.main.as_posix()}"'}]}
         self.hooks2, self.here = (gate_reds.load_known, hosts.carrier), os.getcwd()
-        gate_reds.load_known, hosts.carrier = (lambda: []), (lambda host: [SH, "-c"])
+        gate_reds.load_known, hosts.carrier = (lambda *a: []), (lambda host: [SH, "-c"])
         os.chdir(self.main)
 
     def tearDown(self):

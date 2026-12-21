@@ -1,5 +1,5 @@
 {
- "_doc": "The gate's parts (tools/ci/README.md). The set-up's GATE_TYPES and GATE_UNIT fill types and unit; the first batch fills an empty cmd; a part with no cmd is an ERROR. An empty base: local main, else origin/main.",
+ "_doc": "The gate's parts (tools/ci/README.md). The set-up's GATE_TYPES and GATE_UNIT fill types and unit; the first batch fills an empty cmd; a part with no cmd is an ERROR. An empty base: local main, else origin/main. An empty mutate.cmd: `gate.py mutate` is off.",
  "base": "",
  "lock_minutes": 50,
  "wait_minutes": 180,
@@ -13,6 +13,7 @@
  "setup": "",
  "docs_only": ["docs/*", "*.md"],
  "nightly": {"hours": [1, 7], "idle_minutes": 30, "idle_cpu": 40},
+ "mutate": {"cmd": "", "paths": ["*"], "timeout": 20},
  "parts": [
   {"name": "types", "cmd": "{{GATE_TYPES_JSON}}", "paths": ["*"], "light": true, "timeout": 10},
   {"name": "unit", "cmd": "{{GATE_UNIT_JSON}}", "paths": ["*"], "junit": "{{GATE_JUNIT}}", "stop_flag": "", "timeout": 20}<!-- if:e2e -->,

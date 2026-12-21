@@ -1,5 +1,5 @@
 {
-  "_doc": "The role registry: one entry per role, the single source of its mode, model, effort, budget, value metric and agent permissions. Edit with `python3 -I -X utf8 tools/work/roles.py set <role> key=value ...` (it regenerates); `roles.py gen` writes .opencode/agents/<role>.md (its body: `body_common`, then the role's `body` or `helper_block`), tools/work/helper.md (from `helper_block`) and the model line of each listed command; `roles.py check` (tools/work/tests/test_role_registry.py) fails on any drift. A role is in this checkout when one of its `briefs` is (none listed: always); gen and check skip the rest. `model`: the deploy fills it from your answers (`effort`, when set, is added as `#<effort>`). Budgets: $ at list prices (subscription models too); a budget with `\"seed\": true` is the kit's starting guess, not your history: `may` calls it uncalibrated until `roles.py set <role> budget.week=...` (which drops the seed) after ~10 sessions of your own (`roles.py show`). `budget.ctx`: the role's context ceiling in tokens: the spawn gate's ctx-cap (role_gate.py) refuses a follow-up by `sessionID` past it unless the prompt has a line `Needs its context: \"<why>\"`. `budget_mode` `warn` (until `warn_until`, when set): `may` prints and logs an overspend but exits 0 for budget; `block` exits 1. Spend counts this project's sessions only (`projects`, role_data.project_of). `briefs`: also the files whose required commands every agent must allow (test). `git_deny` holds every banned git subcommand. `agent.keep`: actions out of `common_deny` and allowed outright (one `allow` each), so a global agent of the same name cannot deny them; `keep_why` says why. Value: metrics role-telemetry.py computes; `good` is the direction that counts as good; a metric with too little data rates `unknown`. `git_deny` verbs expand to `*git <v> *`, `*git <v>`, `*git -C * <v> *` and `*git -C * <v>`; `shell_allow` makes the shell an allowlist (deny `*` first).",
+  "_doc": "The role registry: one entry per role, the single source of its mode, model, effort, budget and agent permissions. Edit with `python3 -I -X utf8 tools/work/roles.py set <role> key=value ...` (it regenerates); `roles.py gen` writes .opencode/agents/<role>.md (its body: `body_common`, then the role's `body` or `helper_block`), tools/work/helper.md (from `helper_block`) and the model line of each listed command; `roles.py check` (tools/work/tests/test_role_registry.py) fails on any drift. A role is in this checkout when one of its `briefs` is (none listed: always); gen and check skip the rest. `model`: the deploy fills it from your answers (`effort`, when set, is added as `#<effort>`). Budgets: $ at list prices (subscription models too); a budget with `\"seed\": true` is the kit's starting guess, not your history: `may` calls it uncalibrated until `roles.py set <role> budget.week=...` (which drops the seed) after ~10 sessions of your own (`roles.py show`). `budget.ctx`: the role's context ceiling in tokens: the spawn gate's ctx-cap (role_gate.py) refuses a follow-up by `sessionID` past it unless the prompt has a line `Needs its context: \"<why>\"`. `budget_mode` `warn` (until `warn_until`, when set): `may` prints and logs an overspend but exits 0 for budget; `block` exits 1. Spend counts this project's sessions only (`projects`, role_data.project_of). `briefs`: also the files whose required commands every agent must allow (test). `git_deny` holds every banned git subcommand. `agent.keep`: actions out of `common_deny` and allowed outright (one `allow` each), so a global agent of the same name cannot deny them; `keep_why` says why. `git_deny` verbs expand to `*git <v> *`, `*git <v>`, `*git -C * <v> *` and `*git -C * <v>`; `shell_allow` makes the shell an allowlist (deny `*` first).",
   "budget_mode": "warn",
   "provider": "opencode",
   "protect": {
@@ -37,10 +37,10 @@
     "",
     "`helper` is a session on the small model (role `helper`) that only reads. Hand it a read when the reading is big and the answer small: it is the cheap way to keep your own context small.",
     "",
-    "- **The rule (a count, not a mood):** exact tools first (`map.py --find`, `lk.py look`, `lk.py grep`, a line range). When they did not answer, before a **3rd file you will not edit** for one question (start reads do not count), or **one over 300 lines you will not edit**, stop and make one `helper` call instead of the read. Read it yourself only to edit it or to quote it exactly. A refused call: say so in your report, then read by range.",
+    "- **The rule (a count, not a mood):** exact tools first (`find.py`, `map.py --find`, grep, a line range). When they did not answer, before a **3rd file you will not edit** for one question (start reads do not count), or **one over 300 lines you will not edit**, stop and make one `helper` call instead of the read. Read it yourself only to edit it or to quote it exactly. A refused call: say so in your report, then read by range.",
     "",
-    "- **Use it for:** multi-file reads or summaries; \"find where X is used\" sweeps; log triage (what failed first); gathering the inventory for `kmap list`.",
-    "- **Not for:** judgment calls, edits, or anything whose answer you would re-check line by line anyway.",
+    "- **Use it for:** multi-file reads or summaries; \"find where X is used\" sweeps; log triage (what failed first).",
+    "- **Not for:** judgment calls, edits, a lookup through another command-line client (its shell runs only reads and the lookup tools; that lookup is a builder's research-only job), or anything whose answer you would re-check line by line anyway.",
     "- **How:** the subagent tool, agent `helper`, with a brief that stands alone: the question, the paths, the answer's form (at most 20 lines, a `file:line` per claim, \"not found\" allowed only after a search that ran; a refused call is reported as refused). Read the lines it points at before you build on them.",
     "",
     "Why it pays: what you read stays in your context and is sent again, cached, on every later request until a compaction. A cached read costs a fraction of a fresh one, never nothing; the helper pays for the read once, on the small model's lower price, and only its short answer joins your context (prices: `tools/work/model-prices.json`).",
@@ -258,6 +258,7 @@
       "color": "#4f8bff",
       "when": "the owner's feedback or tasks to groom (xhigh for a first plan)",
       "budget": {
+        "require_yes": true,
         "run": 30,
         "week": 150,
         "seed": true,
@@ -265,13 +266,6 @@
         "ctx": 100000,
         "retire": 140000
       },
-      "value": [
-        {
-          "metric": "spec_gap_share",
-          "threshold": 0.22,
-          "good": "down"
-        }
-      ],
       "agent": {
         "file": true,
         "delete_guard": true,
@@ -315,6 +309,7 @@
       "color": "#a07cff",
       "when": "each planning pass's gate (heavy rows: How to build; light: Fit); sweeps at a clean stage (#xhigh); a design call",
       "budget": {
+        "require_yes": true,
         "run": 40,
         "week": 150,
         "seed": true,
@@ -322,18 +317,6 @@
         "ctx": 100000,
         "retire": 140000
       },
-      "value": [
-        {
-          "metric": "spec_gap_share",
-          "threshold": 0.22,
-          "good": "down"
-        },
-        {
-          "metric": "gate_net_usd",
-          "threshold": 0,
-          "good": "up"
-        }
-      ],
       "agent": {
         "file": true,
         "delete_guard": true,
@@ -373,24 +356,13 @@
       "color": "#7fdbff",
       "when": "once per planning pass that makes a spec ready, fresh, after the architect's gate",
       "budget": {
+        "require_yes": true,
         "run": 5,
         "week": 20,
         "seed": true,
         "ctx": 125000,
         "retire": 175000
       },
-      "value": [
-        {
-          "metric": "spec_gap_share",
-          "threshold": 0.22,
-          "good": "down"
-        },
-        {
-          "metric": "gate_net_usd",
-          "threshold": 0,
-          "good": "up"
-        }
-      ],
       "agent": {
         "file": true,
         "delete_guard": true,
@@ -432,19 +404,13 @@
       "color": "#2ec4b6",
       "when": "one per heavy task, the owner's pick in the product lead's one question per pass",
       "budget": {
+        "require_yes": true,
         "run": 6,
         "week": 60,
         "seed": true,
         "ctx": 125000,
         "retire": 175000
       },
-      "value": [
-        {
-          "metric": "spec_gap_share_groomed",
-          "threshold": 0.22,
-          "good": "down"
-        }
-      ],
       "agent": {
         "file": true,
         "mode": "subagent",
@@ -491,13 +457,6 @@
         "ctx": 125000,
         "retire": 175000
       },
-      "value": [
-        {
-          "metric": "doc_kb_cut_per_usd",
-          "threshold": 2,
-          "good": "up"
-        }
-      ],
       "agent": {
         "file": true,
         "mode": "subagent",
@@ -536,13 +495,6 @@
         "ctx": 125000,
         "retire": 175000
       },
-      "value": [
-        {
-          "metric": "usd_per_run",
-          "threshold": 0.25,
-          "good": "down"
-        }
-      ],
       "agent": {
         "file": true,
         "mode": "subagent",
@@ -749,13 +701,6 @@
         "ctx": 125000,
         "retire": 175000
       },
-      "value": [
-        {
-          "metric": "coord_usd_per_merged_batch",
-          "threshold": 10,
-          "good": "down"
-        }
-      ],
       "agent": {
         "file": true,
         "mode": "primary",
@@ -1462,18 +1407,6 @@
         "ctx": 125000,
         "retire": 175000
       },
-      "value": [
-        {
-          "metric": "rounds_to_green",
-          "threshold": 1.5,
-          "good": "down"
-        },
-        {
-          "metric": "usd_per_merged_batch",
-          "threshold": 40,
-          "good": "down"
-        }
-      ],
       "agent": {
         "file": true,
         "git_argv": [
@@ -1563,19 +1496,7 @@
         "seed": true,
         "ctx": 125000,
         "retire": 175000
-      },
-      "value": [
-        {
-          "metric": "rounds_to_green",
-          "threshold": 1.5,
-          "good": "down"
-        },
-        {
-          "metric": "usd_per_merged_batch",
-          "threshold": 40,
-          "good": "down"
-        }
-      ]
+      }
     },
     "reviewer": {
       "mode": "on",
@@ -1588,13 +1509,6 @@
         "ctx": 125000,
         "retire": 175000
       },
-      "value": [
-        {
-          "metric": "majors_per_changes_round",
-          "threshold": 1.0,
-          "good": "up"
-        }
-      ],
       "agent": {
         "file": true,
         "mode": "subagent",
@@ -1678,13 +1592,6 @@
         "ctx": 150000,
         "retire": 150000
       },
-      "value": [
-        {
-          "metric": "usd_per_merge",
-          "threshold": 5,
-          "good": "down"
-        }
-      ],
       "agent": {
         "file": true,
         "mode": "subagent",
@@ -1736,13 +1643,6 @@
         "ctx": 125000,
         "retire": 175000
       },
-      "value": [
-        {
-          "metric": "digests_used",
-          "threshold": 0.5,
-          "good": "up"
-        }
-      ],
       "agent": {
         "file": false,
         "why": "a project file would shadow a global `researcher` agent the owner may keep; the `general` it runs as otherwise has its skills list off (`.opencode/opencode.json`)"
@@ -1763,13 +1663,6 @@
         "ctx": 125000,
         "retire": 175000
       },
-      "value": [
-        {
-          "metric": "look_fix_rounds",
-          "threshold": 1,
-          "good": "down"
-        }
-      ],
       "agent": {
         "file": true,
         "mode": "all",

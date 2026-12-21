@@ -70,19 +70,19 @@ ALLOWED = {
     "T/always/dot-opencode/plugins/git-guard.js": 1,
     "T/always/tools/work/nested_rules.mjs": 1,  # paths compared without case on win32
     "T/always/tools/work/main_hook.mjs": 2,  # paths compare case-blind on Windows; +1: `path.relative` is too
-    "T/always/tools/work/git_argv.mjs": 23,  # +1: round 8's `HOMEDRIVE`/`HOMEPATH` refusal text; +3: the delete guard reads pwsh's parameter values, `Env:`, `$x =`;
+    "T/always/tools/work/git_argv.mjs": 25,  # +2: a pwsh `$env:` assignment is no read; +1: round 8's `HOMEDRIVE`/`HOMEPATH` refusal text; +3: the delete guard reads pwsh's parameter values, `Env:`, `$x =`;
     # +1: the delete guard's temp-folder forms; +5: round 2, git renamed (pwsh `Set-Alias`, cmd `%g%`) and HOME,
     # USERPROFILE moved; +1: main-guard reads pwsh's `$env:GIT_DIR =`
-    "T/always/tools/work/tests/test_git_argv.py": 48,  # +2: product, architect, plan-review deletes; +1: round 9's junction for a linked path; +7: round 8's env-write rows (`Env:`, `cmd /c set`, `USERPROFILE`); +7: round 7's `git.exe`, `$env:` and path rows; +7: trial existing-1-c's pwsh cleanups; +2: the review's wrapped, listed and absolute deletes; +5: the builder's delete and discard forms; +10: round 2's pwsh and cmd forms, its real-git test's env; +1: round 3's `$env:GIT_DIR`
+    "tools/work/tests/test_git_argv.py": 51,  # +2: `$env:HOME` set before a reader, read after one; +2: product, architect, plan-review deletes; +1: round 9's junction for a linked path; +7: round 8's env-write rows (`Env:`, `cmd /c set`, `USERPROFILE`); +7: round 7's `git.exe`, `$env:` and path rows; +7: trial existing-1-c's pwsh cleanups; +2: the review's wrapped, listed and absolute deletes; +5: the builder's delete and discard forms; +10: round 2's pwsh and cmd forms, its real-git test's env; +1: round 3's `$env:GIT_DIR`; +1: pwsh's `$env:GIT_DIR` before an allowed push
     "T/always/gitattributes": 2,
     "T/always/tools/work/claude_lane.py": 12,  # a lane out of the chat's tree per OS: Windows' console and job flags, POSIX's own session; +5: why no brief passes npm's `pi.cmd` and why not DETACHED_PROCESS
-    "T/always/tools/work/tests/test_claude_env.py": 16,  # the chat's tree kill per OS: `taskkill /T` on Windows, killpg elsewhere; +12: a kill-on-close job (Windows), a `pi.cmd` stand-in, the hook command's sh and its Windows pick
-    "T/team/tools/work/tests/test_core_keep.py": 3,  # a failing python per OS: a `.cmd` (node will not start one), a script
+    "tools/work/tests/test_claude_env.py": 16,  # the chat's tree kill per OS: `taskkill /T` on Windows, killpg elsewhere; +12: a kill-on-close job (Windows), a `pi.cmd` stand-in, the hook command's sh and its Windows pick
+    "tools/work/tests/test_core_keep.py": 3,  # a failing python per OS: a `.cmd` (node will not start one), a script
     "T/always/tools/ci/autodeploy.py": 7,
-    "T/always/tools/ci/tests/no_ssh.py": 7,  # the ssh guard reads Windows' ssh.exe, `cmd /c` and Git for Windows too
-    "T/always/tools/ci/tests/test_no_ssh.py": 1,  # its case: Windows' OpenSSH path is refused
-    "T/always/docs/workflow/tools.md": 5,  # the main hook's measured cost (Windows); npx-guard's refused `npx.cmd`; restart-oc's child and gate PIDs per OS; git-guard's unread `Start-Process`; the pacer's quota windows
-    "T/always/tools/ci/gate.py": 7,  # +1: `if a.cmd == "wait":` (the verb `wait`), which `\.cmd\b` reads as a .cmd
+    "tools/ci/tests/no_ssh.py": 7,  # the ssh guard reads Windows' ssh.exe, `cmd /c` and Git for Windows too
+    "tools/ci/tests/test_no_ssh.py": 1,  # its case: Windows' OpenSSH path is refused
+    "T/always/docs/workflow/tools.md": 4,  # the main hook's measured cost (Windows); npx-guard's refused `npx.cmd`; restart-oc's child and gate PIDs per OS; git-guard's unread `Start-Process`; the pacer's quota windows
+    "T/always/tools/ci/gate.py": 8,  # +2: `if a.cmd == "wait":` and `"mutate":` (verbs), which `\.cmd\b` reads as a .cmd
     # script; +1: the same for the verb `hosts`
     "T/always/tools/ci/gate_base.py": 1,  # the base check runs ci.json's `setup` in the base's tree with shell=True,
     # as the gate's own setup does
@@ -93,16 +93,16 @@ ALLOWED = {
     "T/always/tools/ci/gate_slots.py": 1,  # the precheck runs ci.json's `precheck` string with shell=True, as `cmd`
     "T/always/tools/ci/lock.py": 3,
     "T/always/tools/ci/README.md": 2,
-    "T/always/tools/ci/tests/test_gate.py": 2,
-    "T/always/tools/ci/tests/test_lock.py": 1,
+    "tools/ci/tests/test_gate.py": 2,
+    "tools/ci/tests/test_lock.py": 1,
     "T/always/tools/jobs/jobs.json": 1,
     "T/always/tools/jobs/jobs.py": 8,
-    "T/always/tools/jobs/tests/test_jobs.py": 5,
+    "tools/jobs/tests/test_jobs.py": 5,
     "T/always/tools/kmap/kmap_found.py": 1,
     "T/always/tools/kmap/kmap_parse.py": 1,
     "T/always/tools/kmap/kmap_store.py": 1,
-    "T/always/tools/kmap/tests/kit.py": 1,
-    "T/always/tools/kmap/tests/test_kmap.py": 1,
+    "tools/kmap/tests/kit.py": 1,
+    "tools/kmap/tests/test_kmap.py": 1,
     "T/always/tools/vault/hook.py": 3,
     "T/always/tools/vault/README.md": 1,
     "T/always/tools/vault/tests/test_vault_now.py": 1,
@@ -116,32 +116,23 @@ ALLOWED = {
     "T/always/tools/work/digest.py": 14,  # /digest's time windows (`--windows`, the busy days'), the `python -I` path note
     "T/always/tools/work/digest_data.py": 6,  # time windows; the shell words it counts (Select-String), a git format
     "T/always/tools/work/digest_days.py": 4,  # time windows (the busy days, agent-hours split at their edges)
-    "T/always/tools/work/tests/test_digest.py": 6,  # time windows
+    "tools/work/tests/test_digest.py": 6,  # time windows
     "T/always/dot-opencode/commands/digest.md": 1,  # time windows
-    "T/always/tools/work/doubt.py": 4,
-    "T/always/tools/work/friction.py": 15,
     "T/always/tools/work/role_data.py": 2,  # 1 after the lessons port, +1: its git call with no console window (0 off Windows)
     "T/always/tools/work/oc_cli.py": 5,  # opencode's shim names per OS, the process list per OS (ps, Win32_Process)
-    "T/always/tools/work/tests/test_machine_check.py": 5,  # a fake home (USERPROFILE), opencode per OS, a C:/ server
+    "tools/work/tests/test_machine_check.py": 5,  # a fake home (USERPROFILE), opencode per OS, a C:/ server
     "T/always/tools/work/roles.json": 96,  # +18: the coordinator's cmd, pwsh and powershell denies and -File allows
     "T/always/tools/work/row_ledger.py": 4,
     "T/always/tools/work/provider.py": 10,  # quota windows; the agy policy's deletes, npm and pip installs, the
     # package runners without `--no` in both shells (`pip.exe`, `npx.cmd`); a venv's python under Windows `Scripts/`
     # (Remove-Item, npm.cmd); agy's Windows installer place off PATH (LOCALAPPDATA, agy.exe); `exe` the CLI's path
     "T/always/tools/work/roles.py": 2,  # `provider.cmd`, the verb's function; npx-guard's `npx.cmd` deny
-    "T/always/tools/work/tests/test_provider.py": 4,  # `provider.cmd`; `npm.cmd`, `pip.exe`, `npx.cmd`: refused
-    "T/always/tools/work/telemetry_rules.py": 5,  # the shell words its rules sort calls by (pwsh, findstr.exe, Get-Content)
-    "T/always/tools/work/telemetry_sessions.py": 4,  # the shell words it counts (Select-String, Set-Content), a strftime
-    "T/always/tools/work/tests/test_coord_audit.py": 10,
-    "T/always/tools/work/tests/test_doubt.py": 10,
-    "T/always/tools/work/tests/test_friction.py": 25,
-    "T/always/tools/work/tests/test_integrate_vault.py": 1,
-    "T/always/tools/work/tests/test_opencode_calls.py": 3,
-    "T/always/tools/work/tests/test_owner_profile.py": 3,  # a fake home: USERPROFILE (OpenCode's, pi's), a Windows path
-    "T/always/tools/work/tests/test_role_npx.py": 6,  # npx-guard's rows: the `npx.cmd` shim, an `e2e.sh --cmd` string
-    "T/always/tools/work/tests/test_role_registry.py": 53,  # +1: the registry by a Windows path, refused to the coordinator
-    "T/always/tools/work/tests/test_role_telemetry.py": 47,  # sessions' real commands it sorts: pwsh words, C:/ paths
-    "T/always/tools/work/tests/test_role_value.py": 5,
+    "tools/work/tests/test_provider.py": 4,  # `provider.cmd`; `npm.cmd`, `pip.exe`, `npx.cmd`: refused
+    "tools/work/tests/test_integrate_vault.py": 1,
+    "tools/work/tests/test_opencode_calls.py": 3,
+    "tools/work/tests/test_owner_profile.py": 3,  # a fake home: USERPROFILE (OpenCode's, pi's), a Windows path
+    "tools/work/tests/test_role_npx.py": 6,  # npx-guard's rows: the `npx.cmd` shim, an `e2e.sh --cmd` string
+    "tools/work/tests/test_role_registry.py": 55,  # +1: the registry by a Windows path, refused to the coordinator; +2: pwsh writers of its own policy
     "T/always/tools/work/tokens-since.py": 1,
     "T/opencode-global/pacer.md": 3,  # +1: the limits panel's quota windows
     "T/opencode-global/plugins/news/index.js": 1,
@@ -165,7 +156,6 @@ ALLOWED = {
     "T/reviewers/dot-opencode/agents/reviewer.md": 48,  # +8: npx-guard's `npx.cmd` denies
     "T/team/docs/workflow/coordinator-more.md": 1,
     "T/team/docs/workflow/lane-more.md": 1,
-    "T/team/tools/work/coord-audit.py": 3,
     "T/team/dot-opencode/plugins/core-keep.js": 1,
     "T/pi/dot-pi/extensions/core-keep.ts": 1,  # as core-keep.js: `python` on win32, `python3` elsewhere
     "T/pi/dot-pi/extensions/claude-sub.ts": 3,  # an append over Windows' command-line limit goes into the reminder; +2: stop() kills tree with taskkill on win32, detached process group elsewhere
@@ -178,28 +168,27 @@ ALLOWED = {
     "T/team/tools/work/coord-beat.py": 4,
     "T/team/tools/work/beat_lines.py": 1,  # `python -I` leaves the folder off sys.path
     "T/team/tools/work/beat_waits.py": 3,  # that sys.path line; os.kill(pid, 0) only off Windows (it would end one)
-    "T/team/tools/work/tests/test_coord_beat.py": 3,  # npm's `opencode.cmd` shim, which a bare name cannot start
+    "tools/work/tests/test_coord_beat.py": 3,  # npm's `opencode.cmd` shim, which a bare name cannot start
     "T/team/tools/work/lane.py": 4,
     "T/team/tools/work/ext_lane.py": 7,  # a venv's packages: Windows `Lib/`, else `lib/python3.x/`; `NO_WINDOW`
     # (0 off Windows) and its 3 calls: a lane started with no console opens no window
     "T/team/tools/work/restart_oc.py": 16,  # the child's detach per OS, tasklist for the gate PIDs, the schtasks example
-    "T/team/tools/work/tests/test_flow_restart_oc.py": 11,  # both detach paths, pythonw, schtasks, tasklist, faked
+    "tools/work/tests/test_flow_restart_oc.py": 11,  # both detach paths, pythonw, schtasks, tasklist, faked
     "T/team/tools/work/alive.py": 2,               # a system's `os` list, matched against sys.platform
-    "T/team/tools/work/guards_owed.py": 1,         # `*.sh` among the code globs it greps
     "T/team/tools/work/python_stub.py": 3,         # the Windows store stub it watches for, by name
     "T/team/tools/work/watchdog.py": 2,            # CREATE_NO_WINDOW by getattr (0 off Windows): no console flash
-    "T/team/tools/work/tests/test_guards_owed.py": 2,  # a fake `python`: a .cmd file on Windows, a script elsewhere
-    "T/team/tools/work/mine.py": 1,                # a session path on a Windows drive, cut like a POSIX one
-    "T/team/tools/work/tests/test_mine.py": 7,     # those Windows paths and a PowerShell command, as sessions hold them
     "T/team/dot-opencode/plugins/relpath-guard.js": 1,  # relpath-guard: a Windows-only trap (.NET reads a relative
     "T/team/tools/work/relpath.mjs": 6,                 # path against the process folder); its matcher and its
-    "T/team/tools/work/tests/test_relpath_guard.py": 13,  # 25 cases are Windows paths by nature
+    "tools/work/tests/test_relpath_guard.py": 13,  # 25 cases are Windows paths by nature
     "T/pi/docs/workflow/pi.md": 1,  # the owner's pi try's refused Windows delete (`Set-Location C:\; Remove-Item`),
     # quoted as the case Claude Code's own check refuses
     "T/pi/dot-pi/extensions/jobs.ts": 2,  # the job's python: `python` on Windows (no python3 there), `python3` elsewhere
     "T/pi/dot-pi/extensions/pacer.ts": 1,  # pacer.py's python: `python` on win32, `python3` elsewhere
-    "T/always/tools/work/tests/test_pi_extensions.py": 13,  # H1 detached grandchild on win32; H6 Windows Stop-Process and taskkill refusal cases; +4: Finding 10 Windows path backslash escaping test
+    "tools/work/tests/test_pi_extensions.py": 13,  # H1 detached grandchild on win32; H6 Windows Stop-Process and taskkill refusal cases; +4: Finding 10 Windows path backslash escaping test
     "T/pi/dot-pi/extensions/guards.ts": 4,  # H6 killRefusal matches Windows shell wrappers, taskkill, and kill.exe beside POSIX kill
+    "T/always/tools/ci/ci.json": 1,  # `mutate.cmd` (a key), which `\.cmd\b` reads as a .cmd
+    "T/always/tools/ci/gate_mutate.py": 2,  # its `cmd` key; Windows quotes the files by `list2cmdline`
+    "tools/ci/tests/test_gate_mutate.py": 1,  # the verb `mutate` read from `a.cmd`
 }
 
 

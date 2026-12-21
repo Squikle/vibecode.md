@@ -171,8 +171,8 @@ flowchart TB
   <p style="margin-top:12px">Doc budgets (what each session pays at its start): <code>AGENTS.md</code> 11 KB, <code>docs/HANDOVER.md</code>, <code>docs/ARCHITECTURE.md</code> and <code>docs/PLANNING.md</code> 30 KB each (<code>docs/workflow/librarian.md</code>). Each role's start reads total at most 60 KB, held by <code>tools/work/check-docs.py</code>. The product lead and the architect retire at ~140k context, before auto-compaction (~150k) cuts their wide view; the next one starts from the docs.</p>
 </section>
 <section id="knowledge">
-  <h2>8. What relates, and how roles use their tools</h2>
-  <p><code>tools/kmap/kmap.py</code> builds a map of the project from what is already written (specs and their <code>Links:</code> lines, the backlog, decisions, the architecture's tables, <code>docs/kmap/modules.md</code>, imports, tests, git merges) with no model, in about a second, and answers "what relates to X" ranked and cut to a budget. <code>tools/work/role-telemetry.py</code> counts, per role, the raw commands a tool covers and the reads the map never gave; a flag climbs <code>docs/workflow/telemetry.md</code>'s rungs, measured, not blocked.</p>
+  <h2>8. What relates</h2>
+  <p><code>tools/kmap/kmap.py</code> builds a map of the project from what is already written (specs and their <code>Links:</code> lines, the backlog, decisions, the architecture's tables, <code>docs/kmap/modules.md</code>, imports, tests, git merges) with no model, in about a second, and answers "what relates to X" ranked and cut to a budget.</p>
   <pre class="mermaid">
 flowchart LR
   S["specs, backlog, decisions,<br/>architecture, modules, code, git"] --> B["kmap.py build<br/>no model, ~1-2 s"]
@@ -180,8 +180,6 @@ flowchart LR
   DB --> Q["kmap.py topic --level 0-3<br/>ranked, budgeted, says when to stop"]
   Q --> RO["roles"]
   RO -. "miss: a link it lacked" .-> S
-  RO --> T["role-telemetry.py every 4 h<br/>raw commands, off-map reads"]
-  T --> F["a fix: a tool, a brief line,<br/>a link"]
   </pre>
 </section></main>
 <footer>Prompts: <code>docs/PROMPTS.md</code>. Models are written <code>provider/model#variant</code>.</footer>

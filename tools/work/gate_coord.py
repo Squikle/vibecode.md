@@ -5,10 +5,11 @@ it sat there (a project's coordinator, 2026-12):
   says why it needs none on a line `fresh: <why>`. Unrelated jobs had chained on one warm builder.
 - `start-read`: no spawn until `docs/workflow/coordinator.md` was read since the session's last compaction (or its
   start, with none): a coordinator ran on its summary alone and skipped its briefs. Only read-tool reads of its own
-  checkout's copy count, and only once they cover every line of it: another worktree's brief can be older or newer
-  than the one it runs by, and a read of line 1 alone passed.
+  checkout's copy count, and only once they cover READ_SHARE of its lines: another worktree's brief can be older or
+  newer than the one it runs by, a read of line 1 alone passed, and a one-line edit after a whole read must not.
 """
 import json
+import math
 import os
 import pathlib
 import posixpath
@@ -17,6 +18,7 @@ import re
 LINE = re.compile(r"(?mi)^[ \t]*((reuse|fresh):[ \t]*\S.*?)[ \t]*\r?$")
 BRIEF = "docs/workflow/coordinator.md"
 RULE = 'docs/workflow/coordinator-core.md, "Spawns"'
+READ_SHARE = 0.9  # of the brief's lines its reads must cover: a one-line edit after a whole read (123 of 124) passes
 READ_LIMIT = 2000  # lines: the read tool's default `limit` (opencode), a read with no `limit` covers this many
 NUMBERED = re.compile(r"(?m)^[ \t]*(\d+)(?:: |\t|→)")  # a line the read tool returned: `<n>: `, `<n>\t` or `<n>→`
 WAIVE = re.compile(r'(?m)^[ \t]*(Waive start-read:[ \t]*"(?![ \t]*<[^"\r\n]*>[ \t]*")[^"\r\n]*\S[^"\r\n]*")[ \t]*\r?$')
@@ -94,7 +96,7 @@ def lines_of(root):
 
 def brief_read(db, sid, root, total=None):
     """[since, at, read, total]: the session's last compaction (ms; 0: none), the newest read of `root`'s BRIEF at or
-    after it once its reads since then cover all `total` lines (None: not yet), how many lines they cover and `total`
+    after it once its reads since then cover READ_SHARE of its `total` lines (None: not yet), how many lines they cover and `total`
     (None: counted now); a relative path reads from the session's folder (`session_v2.directory`; none: `root`)."""
     row = db.execute("select directory from session_v2 where id = ?", (sid,)).fetchone()
     cwd, own = (row[0] if row and row[0] else root), real(f"{root}/{BRIEF}", "/")
@@ -111,7 +113,7 @@ def brief_read(db, sid, root, total=None):
         if got is not None:
             seen.update(n for n in got if n <= total)
             last = max(last or 0, t)
-    if len(seen) >= total and last is not None:
+    if len(seen) >= math.ceil(READ_SHARE * total) and last is not None:
         at = last
     return [since, at, len(seen), total]
 

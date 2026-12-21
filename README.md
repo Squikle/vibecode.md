@@ -46,7 +46,7 @@ How each env's chat opens: idle, with no prompt in its command line, so nothing 
 
 An opencode skill and command that set up a fresh project folder for a **multi-agent build**: you talk to one coordinator, which owns the build order; a product lead decides what to build, an architect decides how, a fresh plan reviewer checks the plan against your words, executors build it in worktrees, reviewers judge it before the slow tests, the coordinator merges it (an integrator steps in on a conflict or a red), and a librarian keeps the docs short. Each runs in its own session, on the model that fits its job; a no-model knowledge map tells each of them what relates to what.
 
-- [How it works](#how-it-works): the diagrams, from [who starts whom](#1-who-starts-whom) to [the machinery around the agents](#6-the-machinery-around-the-agents) (CI, deploy, pacer, plugins and what each saves) [the vault](#7-the-vault-what-happened-as-a-database-for-no-model-tokens) (the logs as a free database) and [the knowledge map](#8-the-knowledge-map-and-role-telemetry) (what relates to what, and which roles bypass their tools)
+- [How it works](#how-it-works): the diagrams, from [who starts whom](#1-who-starts-whom) to [the machinery around the agents](#6-the-machinery-around-the-agents) (CI, deploy, pacer, plugins and what each saves) [the vault](#7-the-vault-what-happened-as-a-database-for-no-model-tokens) (the logs as a free database) and [the knowledge map](#8-the-knowledge-map) (what relates to what, and which roles bypass their tools)
 - [The roles](#the-roles) · [Commands](#commands) · [Keeping tokens low](#keeping-tokens-low)
 - [What `/vibecode` does](#what-vibecode-does) · [Install](#install) · [Usage](#usage) · [Template flags](#template-flags) · [Layout](#layout)
 
@@ -189,12 +189,9 @@ flowchart TB
 | prompt-polish, pacer, ctxpick, todo (news) | `templates/opencode-global/` (your OpenCode config, not the project) | 34, 33, 35, 47 |
 | coord-beat, review-pack | `tools/work/` | 32, 26 |
 | flow (spawn prompts filled from git and `.work`, clock-stamped log lines, in-flight status), coord-watch (zero-LLM `WATCH[key]` lines, `ack`), core-keep (the coordinator's core through compaction), relpath-guard (refuses a lane's `[IO.File]` call on a relative path, which .NET reads against the main tree) | `tools/work/flow.py`, `coord-watch.py`, `core_state.py`, `relpath.mjs`; `.opencode/plugins/core-keep.js`, `relpath-guard.js` | - |
-| merge cause (`cause.py`, `merge-log.py --from`), cache-ttl, tokens-since, union, cost (per role, in 15 lines) | `tools/work/` | 46, 51 |
-| friction (environment errors lanes worked around, clustered) | `tools/work/friction.py` | 72 |
-| doubt (code files lanes looked up the reason for, or flagged) | `tools/work/doubt.py` | 74 |
+| merge cause (`cause.py`, `merge-log.py --from`), tokens-since, union, cost (per role, in 15 lines) | `tools/work/` | 46, 51 |
 | the knowledge map (what relates to a spec, file, decision or module; no model) | `tools/kmap/`, `docs/kmap/` | 80, 83 |
-| role telemetry (raw commands a tool covers, inline helpers, reads off the map, per role) | `tools/work/role-telemetry.py`, `docs/workflow/telemetry.md` | 79 |
-| the role registry (mode, model, budget, value per role; agent files generated; `may` before a spawn), the read-only `helper`, the value rating | `tools/work/roles.py`, `roles.json`, `role_value.py`, `helper.md`; `.opencode/agents/` | 84 |
+| the role registry (mode, model, budget per role; agent files generated; `may` before a spawn), the read-only `helper` | `tools/work/roles.py`, `roles.json`, `helper.md`; `.opencode/agents/` | 84 |
 | background jobs (one manifest, one Python command on either OS) | `tools/jobs/` | 84 |
 | the build order (an owner word into BACKLOG, stamped and logged; the order check) | `tools/work/order.py` | 76 |
 | gate run + ship, known reds, autodeploy; the gated-head merge (`merge_gate.py`) | `tools/ci/` ([its README](skills/vibecode/templates/always/tools/ci/README.md)), `tools/work/` | 2, 23, 27, 43 |
@@ -223,9 +220,9 @@ flowchart LR
 
 What's logged, who writes it, the cost model, the line format and the ideas not built yet: **[skills/vibecode/vault.md](skills/vibecode/vault.md)**.
 
-### 8. The knowledge map and role telemetry
+### 8. The knowledge map
 
-Roles used to find what relates by grepping and by walking links: one grep for a feature word returned 234k chars of hits in the source project. `tools/kmap/kmap.py` builds a typed map from what is already written (specs and their `Links:` lines, the backlog, decisions, the architecture's tables, `docs/kmap/modules.md`, imports, tests, merges) with **no model, in about a second**, and answers one question ranked and cut to a budget, with a level of detail and a signal to stop. Each merge measures it: the map at the merge's parent against the files the merge changed, the MERGES entry's `Recall:` line (0.33 at 20 files over 80 merges in the source project, honest). Its misses, co-change and off-map reads become `found` links by evidence, or wait for the architect's review. `tools/work/role-telemetry.py` then counts, per role, the raw commands a tool already covers and the reads the map never gave; a flag climbs a ladder from "read three examples" to a fix, measured, not blocked.
+Roles used to find what relates by grepping and by walking links: one grep for a feature word returned 234k chars of hits in the source project. `tools/kmap/kmap.py` builds a typed map from what is already written (specs and their `Links:` lines, the backlog, decisions, the architecture's tables, `docs/kmap/modules.md`, imports, tests, merges) with **no model, in about a second**, and answers one question ranked and cut to a budget, with a level of detail and a signal to stop. Each merge measures it: the map at the merge's parent against the files the merge changed, the MERGES entry's `Recall:` line (0.33 at 20 files over 80 merges in the source project, honest). Its misses, co-change and off-map reads become `found` links by evidence, or wait for the architect's review.
 
 ```mermaid
 flowchart LR
@@ -236,8 +233,6 @@ flowchart LR
   DB --> C["kmap check<br/>dangling links, golden queries, hubs"]
   DB --> X["kmap export<br/>Obsidian notes"]
   R -. "kmap miss: a link it lacked" .-> S
-  R --> T["role-telemetry every 4 h<br/>raw commands, off-map reads"]
-  T --> F["one fix a week: a tool,<br/>a brief line, a link"]
 ```
 
 | | |
@@ -274,7 +269,7 @@ The roles, models, schema, link tiers, decay checks, evals, background jobs and 
 
 Every role gets an opencode command in the new project, each setting its own model, so you can talk to any of them in a new session at any time:
 
-`/coordinator` · `/product <what to groom>` · `/architect <job>` · `/plan-review <pass>` · `/librarian <pass>` · `/pregroom <task>` · `/designer <job>` · `/reviewer <id> base head` · `/builder <batch>` · `/integrator <batch>` (team) · `/ask <question, or 1. .. 5. questions>` · `/digest [span or windows]` (the project's numbers, a window against the one before)
+`/coordinator` · `/product <what to groom>` · `/architect <job>` · `/plan-review <pass>` · `/librarian <pass>` · `/pregroom <task>` · `/designer <job>` · `/reviewer <id> base head` · `/builder <batch>` · `/integrator <batch>` (team) · `/ask <question, or 1. .. 5. questions>` · `/digest [span or windows]` (the project's numbers, a window against the one before) · `/catchup [focus]` (back after time away: the live state read today, written down in reading order, then the decisions one at a time)
 
 **Each role is an agent too** (`.opencode/agents/<role>.md`, generated from `tools/work/roles.json` by `roles.py gen`), in opencode's agent list (Tab) once setup ends, each in its own fixed colour: the **coordinator soft gold** (`#d7a657`), a primary agent you can start a session as; product blue, architect violet, plan reviewer sky, pre-groomer teal, librarian tan, helper grey, builder green, reviewer red, integrator orange, designer pink. A command names its role's agent, so the session wears that colour and those permissions; a subagent role's command runs as a child session and hands its answer back. Another colour: `roles.py set <role> color=#rrggbb`. Solo has a coordinator too: it routes and keeps the backlog's order, and `/builder` builds.
 
@@ -285,7 +280,7 @@ Every role gets an opencode command in the new project, each setting its own mod
 - **Wait less:** long runs in the foreground, never polled (polling was 37% of integrator cache reads); a small live queue file.
 - **Carry less:** the planning roles retire at ~140k (their alias compacts at ~150k: the old 250k line never fired), integrators after ~4 merges, reviewers fresh; lanes auto-compact early.
 - **Wake less** (opt-in): the pacer holds the coordinator's wake-ups for one period and sends them as one model call.
-- **Look for it:** the coordinator audits each retired session (`tools/work/session-audit.py`), and every 4 hours scans for friction, doubt and roles bypassing their tools (`role-telemetry.py`); repeat smells become fixes.
+- **Look for it:** the coordinator audits each retired session (`tools/work/session-audit.py`) and reads cost per role (`tools/work/cost.py`); repeat smells become fixes.
 
 The token-saving features and their measured effect: [OPTIMIZATIONS.md](OPTIMIZATIONS.md); every cut, estimate and status: [docs/archive/optimizations-log.md](docs/archive/optimizations-log.md).
 
@@ -296,7 +291,7 @@ The token-saving features and their measured effect: [OPTIMIZATIONS.md](OPTIMIZA
 3. **Asks two plain questions** (one question-tool call): how model use is paid, how much you want built a week.
 4. **Probes this machine** (OS, cores, RAM, GPU, tool versions) and picks an executor count.
 5. **Picks models and effort** per role from the models actually available to you, then **offers three setups in one table**: a recommended one, a cheaper one and one with more checks or hands, each with what you get, what it risks, a rough $ a week and its speed. They come from `skills/vibecode/setups.json`; the $ comes from `scripts/advise.py`, never from the model. The same call asks for the **optional features** (off unless picked; today **Remote**); only a Remote pick asks for the second machine's ssh host, folder and system, and probes it.
-6. **Deploys the templates** with `scripts/deploy.py`: `AGENTS.md`, `docs/` (vision, planning, backlog, roadmap, decisions, handover, machines, measurements, prompts, spec template), role briefs under `docs/workflow/` (with these diagrams as `workflow.html`), the role commands under `.opencode/commands/` and their agent files under `.opencode/agents/` (generated from the role registry `tools/work/roles.json`), the knowledge map under `tools/kmap/` with its modules and golden queries under `docs/kmap/`, scripts under `tools/work/` (integration, merge log, worktrees, test locks, remote runs, the docs budget check, a doc finder, a code outline, the build order, role telemetry, the session token audit, the coordinator's heartbeat, the review pack, the role registry and its value rating), the background jobs under `tools/jobs/`, the local CI gate (and opt-in autodeploy) under `tools/ci/` and the docs vault under `tools/vault/` (its git hook installed; `--no-vault` leaves it out). A folder in no repository gets `git init -b main` from `deploy.py` itself; then a first commit. It never adds a remote or pushes.
+6. **Deploys the templates** with `scripts/deploy.py`: `AGENTS.md`, `docs/` (vision, planning, backlog, roadmap, decisions, handover, machines, measurements, prompts, spec template), role briefs under `docs/workflow/` (with these diagrams as `workflow.html`), the role commands under `.opencode/commands/` and their agent files under `.opencode/agents/` (generated from the role registry `tools/work/roles.json`), the knowledge map under `tools/kmap/` with its modules and golden queries under `docs/kmap/`, scripts under `tools/work/` (integration, merge log, worktrees, test locks, remote runs, the docs budget check, a doc finder, a code outline, the build order, the session token audit, the coordinator's heartbeat, the review pack, the role registry), the background jobs under `tools/jobs/`, the local CI gate (and opt-in autodeploy) under `tools/ci/` and the docs vault under `tools/vault/` (its git hook installed; `--no-vault` leaves it out). A folder in no repository gets `git init -b main` from `deploy.py` itself; then a first commit. It never adds a remote or pushes.
 7. **Answers in at most 12 lines:** what was set up, what a week should cost, missing tools, and one sentence: "Open a new session in `<folder>` and type `/coordinator`" (solo: `/product`). The session prompts, with model and effort, are in `docs/PROMPTS.md`.
 
 It writes no product code; the product lead's session plans the product.
@@ -393,9 +388,9 @@ python3 -I -X utf8 <kit>/skills/vibecode/scripts/deploy.py status .
   (`EDITED`); the kit's text goes to `.work/kit-upgrade/<version>/<path>` to merge by hand. The agents and the commands'
   model lines come from `tools/work/roles.json` (`roles.py gen`): a model set there is not an edit.
 - **Kept, never opened:** `docs/BACKLOG.md`, `HANDOVER.md`, `DECISIONS.md`, `QUESTIONS.md`, `ROADMAP.md`, `MERGES.md`,
-  `ARCHITECTURE.md`, `docs/specs/`, `docs/kmap/`, `.work/`, the lessons, `ci.json`, `known-reds.json`, `jobs.json`,
+  `ARCHITECTURE.md`, `docs/specs/`, `docs/kmap/`, `.work/`, `ci.json`, `known-reds.json`, `jobs.json`,
   `roles.json`. `.gitignore` and `.gitattributes` only get the kit's missing lines. The classes: `setups.json` `classes`.
-  One the kit added after your deploy that you lack (a new register such as `docs/LESSONS.md`) is `ADDED` once, then
+  One the kit added after your deploy that you lack (a new register such as `docs/PREVIEWS.md`) is `ADDED` once, then
   yours.
 - **Each fix by name:** `status` and the plan print `fix missing (CHANGELOG upgrade step <n>): <issue>: <files>` per
   fix of the newest steps your files lack; an edited file or `roles.json` keeps its line until you merge that step.

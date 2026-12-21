@@ -40,7 +40,6 @@ SPLIT = [{"n": 1, "role": "designer", "model": "p/mid", "kind": "visual", "words
          {"n": 2, "role": "designer", "model": "p/top", "kind": "content", "words": "thinking on the top one"},
          {"n": 3, "role": "builder", "model": "p/mid", "kind": None, "words": "builders on mid from now"},
          {"n": 4, "role": "helper", "model": "p/top", "kind": None, "words": "this lookup on the top model"}]
-TAUGHT = [("L3", "Visual work runs on the mid model."), ("coordinator#3", "Before a spawn: worth it, the right role")]
 FRESH = "fresh: a new batch, no warm session's context"
 REUSE = "reuse: its ledger and the parity map it read"
 
@@ -48,10 +47,10 @@ REUSE = "reuse: its ledger and the parity map it read"
 class Facts:
     """What the database would say: the top-level coordinator `top` and product lead `prod`, the child `kid` of `top`,
     and other sessions by role, 7-day $ and the last turn's context (tokens; none when not given)."""
-    def __init__(self, spend=None, sessions=None, now=1000, broken=False, taught=(), said=(), brief=(0, 5),
+    def __init__(self, spend=None, sessions=None, now=1000, broken=False, said=(), brief=(0, 5),
                  work=None, kids=None):
         self.week, self.size, self.broken, self.brief, self.kids = spend, now, broken, brief, kids or {}
-        self.taught, self.said, self.dir = list(taught), list(said), work or Path("/no/such/.work")
+        self.said, self.dir = list(said), work or Path("/no/such/.work")
         self.sessions = {"top": ("coordinator", 0), "prod": ("product", 0), "kid": ("builder", 0), **(sessions or {})}
 
     def may(self, *a):
@@ -82,8 +81,6 @@ class Facts:
     def now_size(self):
         return "/main/.work/coordinator-now.md", self.size
 
-    def lessons(self, act, role):
-        return self.taught if act == "spawn" else []
 
     def words(self, role):
         return [w for w in self.said if w["role"] == role]
@@ -105,6 +102,16 @@ def reg_with(**top):
     return reg
 
 
+def yes_off(role, on=False):  # the registry with `budget.require_yes` set on `role`
+    reg = copy.deepcopy(REG)
+    reg["roles"][role]["budget"]["require_yes"] = on
+    return reg
+
+
+def yes_on(role):
+    return yes_off(role, True)
+
+
 OVER = {"builder": {"runs": 9, "api": 0.0, "list": 1300.0}}
 OFF = reg_with(roles={**REG["roles"], "builder": {**REG["roles"]["builder"], "mode": "off"}})
 OWN = ("You review one batch. Read docs/workflow/reviewer-brief.md and follow it exactly (read-only until your "
@@ -113,7 +120,7 @@ CASES = [  # (id, reg, call, facts, decision, a word of the line, a part of the 
     ("general fresh", REG, call("general"), Facts(), "refuse (general)", "general is no role", {}),
     ("general resumed", REG, call("general", "ses_old"), Facts(sessions={"ses_old": ("general", 0)}), "pass", "", {}),
     ("a resume of an id no session has", REG, call("builder", "ses_d8645bd"), Facts(), "refuse (resume-id)",
-     "flow.py sid", {"session": "ses_d8645bd", "known": False}),  # a shortened id fails only after the call
+     "coordinator-log.md", {"session": "ses_d8645bd", "known": False}),  # a shortened id fails only after the call
     ("a non-role fresh", REG, call("explore"), Facts(), "pass", "", {}),
     ("a role fresh", REG, call("builder"), Facts(), "pass", "", {"role": "builder", "mode": "on"}),
     ("may: off", OFF, call("builder"), Facts(), "refuse (may)", "builder is off", {"mode": "off", "asked": None}),
@@ -159,10 +166,8 @@ CASES = [  # (id, reg, call, facts, decision, a word of the line, a part of the 
      Facts(sessions={"ses_a": ("architect", 1.0, 130000)}), "refuse (ctx-cap)", "over its 100k ceiling",
      {"needs": None}),
     ("ctx-cap: a fresh call has no context", REG, call("architect", caller="kid"), Facts(), "pass", "", {}),
-    ("checkpoint: top caller, big", REG, call("builder", caller="top", prompt=FRESH), Facts(now=75800), "refuse (checkpoint)",
-     "/main/.work/coordinator-now.md is 75800 B", {"size": [75800, 40960]}),
-    ("checkpoint: top caller, at the cap", REG, call("builder", caller="top", prompt=FRESH), Facts(now=40960), "pass", "",
-     {"size": [40960, 40960]}),
+    ("checkpoint: a big one never blocks the coordinator's spawn (coord-beat warns)", REG,
+     call("builder", caller="top", prompt=FRESH), Facts(now=75800), "pass", "", {}),
     ("checkpoint: child caller, big", REG, call("builder", caller="kid"), Facts(now=75800), "pass", "", {}),
     ("checkpoint: top product lead, big", REG, call("pregroomer", caller="prod", prompt=ASKED), Facts(now=75800),
      "pass", "", {}),
@@ -177,16 +182,15 @@ CASES = [  # (id, reg, call, facts, decision, a word of the line, a part of the 
      Facts(sessions={"ses_h": ("helper", 30.0)}), "refuse (model-tier)", "pointer brief", {"spent": [30.0, 25]}),
     ("model-tier: a resume under it", REG, call("helper", "ses_h", model=TOP), Facts(sessions={"ses_h": ("helper", 9)}),
      "pass", "", {"spent": [9, 25]}),
-    ("reviewer-limits: told no commits", REG, call("reviewer", prompt="Review x.\nHard limits: read only; no commits."),
-     Facts(), "refuse (reviewer-limits)", "'no push' only", {"limits": ["read only", "no commits"]}),
-    ("reviewer-limits: resumed, told so", REG, call("helper", "ses_r", prompt="go on, read-only"),
-     Facts(sessions={"ses_r": ("reviewer", 1.0)}), "refuse (reviewer-limits)", "finish commits",
-     {"limits": ["read-only"]}),
-    ("reviewer-limits: a review outside this repo has no finish to commit", REG,
+    # no rule reads a reviewer's prompt for "read only" or "no commits": its brief states its finish's commits once
+    ("no limits rule: told no commits", REG, call("reviewer", prompt="Review x.\nHard limits: read only; no commits."),
+     Facts(), "pass", "", {}),
+    ("no limits rule: resumed, told so", REG, call("helper", "ses_r", prompt="go on, read-only"),
+     Facts(sessions={"ses_r": ("reviewer", 1.0)}), "pass", "", {}),
+    ("no limits rule: a review outside this repo has no finish to commit", REG,
      call("reviewer", prompt="Outside this repo: the vault at /x\nNo commit, no push."), Facts(), "pass", "", {}),
-    ("reviewer-limits: the kit's own prompt passes", REG, call("reviewer", prompt=OWN), Facts(), "pass", "",
-     {"limits": []}),
-    ("reviewer-limits: a helper may be read only", REG, call("helper", prompt="read only; no commits"), Facts(),
+    ("no limits rule: the kit's own prompt passes", REG, call("reviewer", prompt=OWN), Facts(), "pass", "", {}),
+    ("no limits rule: a helper may be read only", REG, call("helper", prompt="read only; no commits"), Facts(),
      "pass", "", {}),
     ("plan-yes: the coordinator's fresh architect, no yes", REG, call("architect", caller="top", prompt="Map it."),
      Facts(), "refuse (plan-yes)", 'Owner yes: "', {"yes": None}),
@@ -208,6 +212,11 @@ CASES = [  # (id, reg, call, facts, decision, a word of the line, a part of the 
      call("architect", "ses_a", caller="top", prompt=f"{REUSE}\ngo on"),
      Facts(sessions={"ses_a": ("architect", 1.0)}), "pass", "", {}),
     ("plan-yes: a child's planning spawn", REG, call("plan-review", caller="kid"), Facts(), "pass", "", {}),
+    ("plan-yes: an architect the owner set require_yes=false", yes_off("architect"),
+     call("architect", caller="top", prompt=f"Map it.\n{FRESH}"), Facts(), "pass", "", {}),
+    ("plan-yes: any role the owner set require_yes=true", yes_on("librarian"),
+     call("librarian", caller="top", prompt=f"Sweep.\n{FRESH}"), Facts(), "refuse (plan-yes)",
+     "a fresh librarian with no yes of the owner's", {"yes": None}),
     *((f"plan-yes: the coordinator's fresh {r}: no planning role", REG, call(r, caller="top", prompt=FRESH), Facts(),
        "pass", "", {})
       for r in ("reviewer", "integrator", "librarian")),
@@ -234,15 +243,14 @@ CASES = [  # (id, reg, call, facts, decision, a word of the line, a part of the 
      "pass `model=p/mid`", {"word": {"n": 3, "want": "p/mid", "got": "p/builder", "kind": None}}),
     ("model-tier: the owner gave the role that model", REG, call("helper", model=TOP), Facts(said=SPLIT), "pass", "",
      {"word": {"n": 4, "want": "p/top", "got": "p/top", "kind": None}}),
+    # no lessons rule: a `Lessons:` line is neither asked for nor read
     ("lessons: the coordinator's spawn names none", REG, call("designer", caller="top", prompt=f"{ASKED}\n{FRESH}"),
-     Facts(taught=TAUGHT), "refuse (lessons)", 'names 0 of the 2 lessons of a designer spawn; missing: L3 "Visual work',
-     {"lessons": [["L3", "coordinator#3"], []]}),
+     Facts(), "pass", "", {}),
     ("lessons: one named of two", REG, call("designer", caller="top", prompt=f"{ASKED}\n{FRESH}\nLessons: L3"),
-     Facts(taught=TAUGHT), "refuse (lessons)", "`Lessons: L3, coordinator#3`", {"lessons": [["L3", "coordinator#3"], ["L3"]]}),
+     Facts(), "pass", "", {}),
     ("lessons: each named", REG, call("designer", caller="top", prompt=f"{ASKED}\n{FRESH}\n Lessons: coordinator#3, L3."),
-     Facts(taught=TAUGHT), "pass", "", {"lessons": [["L3", "coordinator#3"], ["L3", "coordinator#3"]]}),
-    ("lessons: a child's spawn is not the coordinator's", REG, call("helper", caller="kid"), Facts(taught=TAUGHT), "pass",
-     "", {}),
+     Facts(), "pass", "", {}),
+    ("lessons: a child's spawn is not the coordinator's", REG, call("helper", caller="kid"), Facts(), "pass", "", {}),
     ("lessons: none for this spawn", REG, call("builder", caller="top", prompt=FRESH), Facts(), "pass", "", {}),
     ("spawn-line: the coordinator's follow-up with no reuse: line", REG, call("builder", "ses_b", caller="top",
      prompt="go on"), Facts(sessions={"ses_b": ("builder", 1.0)}), "refuse (spawn-line)",
@@ -307,8 +315,14 @@ class Gate(unittest.TestCase):
     def test_the_rules_are_one_table(self):
         self.assertEqual([r[0] for r in role_gate.RULES], ["resume-id", "general", "plan-yes", "spawn-line",
                                                           "start-read", "may", "owner-word", "resume-cap", "ctx-cap",
-                                                          "checkpoint", "model-tier", "reviewer-limits", "lessons",
+                                                          "model-tier",
                                                           "rounds"])
+
+    def test_the_registry_asks_the_owners_yes_of_the_planning_roles(self):
+        """`budget.require_yes` holds plan-yes (no role name in the code): the kit sets it on the four planning
+        roles; `roles.py set <role> budget.require_yes=false` lifts it."""
+        self.assertEqual(sorted(n for n, r in REG["roles"].items() if r["budget"].get("require_yes")),
+                         ["architect", "plan-review", "pregroomer", "product"])
 
     def test_a_fresh_review_past_its_rounds_goes_to_the_owner(self):
         # kit trials: 11 plan-review rounds on one pass, a 4th code review round (role_rounds.py)
@@ -359,16 +373,6 @@ class Gate(unittest.TestCase):
                     got = role_gate.gate(REG, call(agent, caller="top", prompt=f"{body}\n{YES}\n{ASK}"), Facts())[2]
                     self.assertEqual(got, want, body)
 
-    def test_the_kits_reviewer_prompts_pass_the_limits(self):
-        """The reviewer prompt the coordinator pastes (docs/PROMPTS.md) never trips its own gate."""
-        if not (HERE.parents[1] / "docs/workflow/lane-brief.md").is_file():
-            self.skipTest("solo: no coordinator, no pasted reviewer prompt")
-        text = (HERE.parents[1] / "docs" / "PROMPTS.md").read_text(encoding="utf-8")
-        reviewer = [ln for ln in text.splitlines() if ln.startswith("You review one batch")]
-        self.assertTrue(reviewer)
-        for ln in reviewer:
-            self.assertEqual(role_gate.LIMITS.findall(ln), [], ln)
-
     def test_stats_rejudge_each_refusal_by_its_fact_and_count_a_pass_within_15_min(self):
         """A refusal whose logged fact is on the pass side of its cap, or whose prompt held its pass line, is wrong (keep
         0); a refusal the same caller and
@@ -377,13 +381,14 @@ class Gate(unittest.TestCase):
         (self.tmp / "telemetry" / "spawn-gate.log").write_text(LOG, encoding="utf-8")
         got = role_gate.stats(self.tmp, time.mktime(time.strptime("2026-12-03 12:00", "%Y-%m-%d %H:%M")))
         self.assertEqual(got["counts"], {"pass": 2, "refuse": 13, "skip": 1, "error": 1})
-        self.assertEqual(got["rules"], {"checkpoint": {"refused": 3, "wrong": 2, "unjudged": 0, "friction": 1},
+        # checkpoint and lessons no longer refuse: a week's old lines of them count, unjudged
+        self.assertEqual(got["rules"], {"checkpoint": {"refused": 3, "wrong": 0, "unjudged": 3, "friction": 1},
                                         "resume-cap": {"refused": 1, "wrong": 0, "unjudged": 0, "friction": 0},
                                         "general": {"refused": 1, "wrong": 0, "unjudged": 0, "friction": 0},
                                         "may": {"refused": 2, "wrong": 1, "unjudged": 1, "friction": 0},
                                         "model-tier": {"refused": 1, "wrong": 1, "unjudged": 0, "friction": 0},
                                         "ctx-cap": {"refused": 3, "wrong": 1, "unjudged": 0, "friction": 0},
-                                        "lessons": {"refused": 1, "wrong": 1, "unjudged": 0, "friction": 0},
+                                        "lessons": {"refused": 1, "wrong": 0, "unjudged": 1, "friction": 0},
                                         "owner-word": {"refused": 1, "wrong": 0, "unjudged": 0, "friction": 0}})
         text = role_gate.stats_text(got)
         self.assertIn("2 passed, 13 refused, 1 skipped, 1 ERROR", text)

@@ -7,8 +7,7 @@ scripts/tests/test_upgrade.py holds each text to the kit's own files and each st
 import pathlib
 
 FIXES = (  # (CHANGELOG upgrade step, the issue, ((a deployed file, a text it holds once fixed; "": the file itself), ...))
-    (33, "each lesson and owner word is read at the act it governs",
-     (("tools/work/lessons.py", ""), ("tools/work/owner_words.py", ""), ("docs/LESSONS.md", ""))),
+    (33, "each owner word is read at the act it governs", (("tools/work/owner_words.py", ""),)),
     (33, "a session retires by its measured context, and past its retire takes no new work",
      (("tools/work/role_ctx.py", "def retire_of"), (".opencode/plugins/ctx-guard.js", ""),
       ("tools/work/roles.json", '"retire"'))),
@@ -23,6 +22,12 @@ FIXES = (  # (CHANGELOG upgrade step, the issue, ((a deployed file, a text it ho
      (("tools/work/oc_cli.py", ""), ("tools/work/role_data.py", "import oc_cli"))),
     (35, "a worktree removal through OpenCode's tool asks the owner first, a forced one too",
      (("tools/work/roles.py", 'a.get("ask", [])'), ("tools/work/roles.json", '"ask_why"'))),
+    (39, "a merge refuses a skip added to an existing test and a branch's edit of the gate's lists, and the gate reads"
+         " those lists at the base", (("tools/work/kept_tests.py", ""), ("tools/ci/gate_core.py", "def lists_ref"))),
+    (40, "a deploy writes one kit test, the wiring smoke; the kit's unit tests stay in the kit",
+     (("tools/work/tests/test_kit_smoke.py", ""),)),
+    (41, "the session scans are gone: their background jobs leave the manifest",
+     (("tools/jobs/jobs.json", "(watchdog on a solo deploy)"),)),
 )
 
 

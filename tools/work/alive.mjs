@@ -1,6 +1,6 @@
 // What the plugin `.opencode/plugins/alive-alarm.js` appends to a top-level prompt: `ALERT critical off` lines for a
-// system of your own that stopped beating, and the routine miner's `SCRIPT?` lines (`tools/work/mine.py`). A few small
-// JSON reads and one stat per system, synchronous: well under 1 ms a turn.
+// system of your own that stopped beating. A few small JSON reads and one stat per system, synchronous: well under
+// 1 ms a turn.
 //
 // Watched: every job of `tools/jobs/jobs.json` this checkout runs, its max age every + max(60 min, every / 4), then the
 // systems of the optional `tools/work/critical.json` = {"systems": [{"name", "max_min", "restart", "os"?: [...]}],
@@ -94,38 +94,13 @@ export function alerts(work, nowMs, root, platform = process.platform) {
   return out
 }
 
-// The routine miner's nag: the top `n` of `<work>/flow/candidates.json`'s `nag` whose text in `<work>/flow/known.json`
-// (keyed by routine or short id) is still the run's `known` (a new one settled, or a `growing` one settled anew, drops
-// at once), as `SCRIPT? <id> <routine> <calls>/<sessions> <k chars>`. The twin of `tools/work/mine.py`'s `shown`;
-// nothing when the miner has not run.
-export function scripts(work, n = 3) {
-  let nag, known
-  try {
-    nag = json(join(work, "flow", "candidates.json")).nag ?? []
-  } catch {
-    return []
-  }
-  try {
-    known = json(join(work, "flow", "known.json"))
-  } catch {
-    known = {}
-  }
-  const said = (c) => {
-    const got = known[c.routine] ?? known[c.id]
-    return got == null ? null : String(got)
-  }
-  return nag.filter((c) => said(c) === (c.known ?? null)).slice(0, n).map((c) => c.line)
-}
-
 // The plugin speaks on change: of `lines`, what session `sessionID` has not been shown. An ALERT (keyed by its text
 // without the age, so a growing age is no change) when new, or again after REPEAT_MS unchanged; one gone and back is
-// new. The SCRIPT? lines, keyed by their id set, all of them when the set changed and the last show is SCRIPT_MS old.
+// new.
 // State: `<work>/watch/alive-shown.json`, per session (a line seen in one is new to another), a session quiet KEEP_MS
 // dropped; written only when it changed.
 export const REPEAT_MS = 2 * 3600e3
-export const SCRIPT_MS = 24 * 3600e3
 export const KEEP_MS = 2 * 24 * 3600e3
-const SCRIPT = "SCRIPT? "
 const alertKey = (line) => line.replace(/last beat .+? ago/, "last beat")
 
 export function due(work, sessionID, lines, nowMs) {
@@ -136,21 +111,15 @@ export function due(work, sessionID, lines, nowMs) {
   } catch {
     all = {} // none yet, or torn: each line is said once more
   }
-  const was = all[sessionID] ?? { alerts: {}, scripts: [], scriptsAt: 0 }
-  const now = { alerts: {}, scripts: was.scripts, scriptsAt: was.scriptsAt }
+  const was = all[sessionID] ?? { alerts: {} }
+  const now = { alerts: {} }
   const out = []
-  for (const line of lines.filter((l) => !l.startsWith(SCRIPT))) {
+  for (const line of lines) {
     const key = alertKey(line)
     const at = was.alerts[key]
     const say = at == null || nowMs - at >= REPEAT_MS
     now.alerts[key] = say ? nowMs : at
     if (say) out.push(line)
-  }
-  const scripts = lines.filter((l) => l.startsWith(SCRIPT))
-  const ids = scripts.map((l) => l.split(" ")[1]).sort()
-  if (ids.length && ids.join(" ") !== was.scripts.join(" ") && nowMs - was.scriptsAt >= SCRIPT_MS) {
-    out.push(...scripts)
-    Object.assign(now, { scripts: ids, scriptsAt: nowMs })
   }
   const next = { ...all, [sessionID]: { ...now, at: was.at } }
   if (out.length || JSON.stringify(now.alerts) !== JSON.stringify(was.alerts)) next[sessionID].at = nowMs

@@ -2,8 +2,7 @@
 """The coordinator's watchdog: zero LLM, prints `OK hh:mm` or one `WATCH[key]: ...` line per problem. Exit 0 (2 on a
 usage error). Run it beside each beat, or from any scheduler every 5 min; it reads `.work` (a pi seat's children:
 `.work/pi-children`, `pi_sessions.py`) and the opencode database
-and writes only `.work/watch/ack.json` (`ack`), `watch/ready-quiet.json` (`ready.py`), `watch/idle-merged.json`
-(`idle_watch.py`) and its own beat.
+and writes only `.work/watch/ack.json` (`ack`), `watch/ready-quiet.json` (`ready.py`) and its own beat.
 
 python3 -I -X utf8 tools/work/coord-watch.py [--parent ses_...] [--work <main tree>/.work]
 python3 -I -X utf8 tools/work/coord-watch.py ack <key> <HH:MM|+90m|+2h|+1d|YYYY-MM-DDTHH:MM|off> ["<why>"]
@@ -22,7 +21,6 @@ Problems (each one a lane that sat unseen for hours):
 - off-<name>:    a heartbeat stale or missing (`alive.py`): each job of `tools/jobs/jobs.json` this checkout runs,
                  and each system of the optional `tools/work/critical.json`;
                  this watchdog's own beat, `watch/alive/watchdog`, is written after its lines
-- guards-owed:   N owed guards of the lessons not shown built on main (`guards_owed.py`)
 - python-stub:   the first `python` on PATH is a store stub (`python_stub.py`; `main` only: tests never run it)
 - ready-<batch>: its newest report's last final READY line READY_MIN old, unreviewed, not done (merged or a line
                  `CLOSED <batch>`), no reviewer live (busy, on a gate or idle on its own background shell,
@@ -40,12 +38,8 @@ Problems (each one a lane that sat unseen for hours):
 - retire-<id>:   the coordinator, or a child busy or active in the last CTX_MIN, past its role's retire
                  (`budget.retire`, `role_ctx.watch`): no follow-up to it passes the spawn gate; compaction-off: one
                  ran uncompacted past `role_ctx.compact_off` (the owner's config sets no compaction point)
-- lessons-unfiled: N LESSON lines, report candidates or bad tags no lesson settles (`lessons.py check`)
-- idle-builder, idle-integrator-<batch>, merge-drought: capacity idle while work waits (`idle_watch.py`)
-- habits:        the coordinator's own last turns: mostly one call per step, polling or a big mean context
-                 (`habit_watch.py`, audited hourly)
 `ack` quiets a known key until a time (`off` drops it); a note instead of a time quiets it for good. A COUNTED key
-(`guards-owed`, `pins-stale`, `backlog-stale`, `lessons-unfiled`) is stable and its line leads with its count: its ack holds while the
+(`pins-stale`, `backlog-stale`) is stable and its line leads with its count: its ack holds while the
 count is at most the acked one (`quieted`).
 """
 from __future__ import annotations
@@ -72,7 +66,7 @@ DISK_GB = 20                   # the main tree's drive: a full one fails every g
 CTX_MIN = 360                  # a child's context is watched while it is busy or was active this recently
 ACK = Path("watch") / "ack.json"
 # each producer's line leads with its count (`tests/test_coord_watch.py::test_no_watch_key_holds_a_count`)
-COUNTED = ("backlog-stale", "guards-owed", "pins-stale", "lessons-unfiled")
+COUNTED = ("backlog-stale", "pins-stale")
 LEAD = re.compile(r"WATCH\[[^\]]+\]:? *(\d+)\b")  # a counted line's count
 USAGE = ("usage: coord-watch.py [--parent ses_<id>] [--work <main tree>/.work]\n"
          "       coord-watch.py ack <key> <HH:MM|+90m|+2h|+1d|YYYY-MM-DDTHH:MM|off> [\"<why>\"]")
@@ -297,10 +291,10 @@ def problems(work: Path, parent, now: float, kids=None, ahead=None, merged=None,
                          sure=bool(parent) and kids is not None)  # no children read: a seen quiet holds
     probs += ready.unrouted(work, now, merged) + ready.causeless(work, now, merged)
     probs += ready.refused(work, now, merged)
-    probs += tool("guards_owed").watch(work) + tool("tree_watch").watch(work, now)  # main's, a few git calls each
+    probs += tool("tree_watch").watch(work, now)  # main's, a few git calls each
     probs += tool("lock_watch").watch(work, now, beat().waits(work / "ci", now * 1000), again)
     probs += tool("backlog_stale").watch(work.parent, now)
-    probs += beat().role_ctx.watch(ctxs or {}, parent) + tool("lessons").watch(work.parent, work, now)
+    probs += beat().role_ctx.watch(ctxs or {}, parent)
     if (work / "vault-alert.json").exists():
         probs.append("WATCH[vault]: .work/vault-alert.json exists (a vault conflict or miss): `tools/vault/README.md`")
     return quieted(work, now, probs)
@@ -343,9 +337,6 @@ def main(argv: list[str]) -> int:
                      asks=lambda sids: ready.reports(db, sids), again=lambda: time.sleep(20),
                      shells=lambda sids: ready.shelled(db, sids), ctxs=ctxs,
                      disk_gb=round(shutil.disk_usage(work.parent).free / 1073741824, 1))
-    parked = parked_sessions(work) if parent else set()
-    probs += quieted(work, now, tool("idle_watch").watch(work, now, parent, db, merged, parked=parked))
-    probs += quieted(work, now, tool("habit_watch").watch(work, now, parent))
     probs += quieted(work, now, tool("python_stub").lines())  # this machine's: not in `problems`
     print("\n".join(probs) if probs else f"OK {time.strftime('%H:%M', time.localtime(now))}")
     tool("alive").beat(work, "watchdog")  # after its lines: a run that crashes before them never beats

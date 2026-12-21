@@ -12,8 +12,11 @@ import gate_core as core
 OK = core.HERE / "blind-ok.json"  # `{"blind": [{"id", "reason", "date"}]}`: the BLIND ids a gate names only
 
 
-def listed(path: Path = OK) -> set[str]:
-    """The ids `blind-ok.json` lists (a missing file lists none)."""
+def listed(path: Path = OK, ref: str = "") -> set[str]:
+    """The ids `blind-ok.json` lists (a missing file lists none): at commit `ref` when given (the plan's `lists`: a
+    branch's own edit never judges its own gate)."""
+    if ref:
+        return {item["id"] for item in core.committed_list(OK.name, ref).get("blind", [])}
     if not path.exists():
         return set()
     return {item["id"] for item in json.loads(path.read_text(encoding="utf-8")).get("blind", [])}

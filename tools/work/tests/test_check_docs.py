@@ -66,6 +66,16 @@ class SourceProjectStories(unittest.TestCase):
                 self.assertEqual(got, rc, out)
                 self.assertEqual("naming tour.py" in out, rc == 1, out)
 
+    def test_a_files_own_budget_warns_and_is_red_only_past_a_quarter_over(self):
+        head = "## 2. Sessions\n\n## 3. Work\n"
+        for case, kb, rc in (("under", 10, 0), ("over", 12, 0), ("past a quarter", 14, 1)):
+            with self.subTest(case=case):
+                (self.tree / "AGENTS.md").write_text(head + "x" * (kb * 1024 - len(head)), encoding="utf-8")
+                got, out = self.check()  # AGENTS.md's budget: 11 KB
+                self.assertEqual(got, rc, out)
+                self.assertEqual("AGENTS.md: 12.0 KB > 11 KB (warn" in out, case == "over", out)
+                self.assertEqual("AGENTS.md: 14.0 KB > 13.8 KB" in out, rc == 1, out)
+
     def test_a_missing_role_file_or_start_read_is_a_red_line(self):
         (self.tree / "AGENTS.md").write_text("## 2. Sessions\n\n| **Role** | `docs/workflow/role.md` |\n\n## 3. Work\n",
                                              encoding="utf-8")

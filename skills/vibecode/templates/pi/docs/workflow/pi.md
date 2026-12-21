@@ -47,17 +47,13 @@ Models: `claude-agent/<id>`, `<id>` an OpenCode alias of `provider.claude-agent.
 
 Claude Code's own checks hold too: it reads a delete's path before the command runs and cannot expand a variable, so `Set-Location C:\; Remove-Item -Recurse $d` is refused as a delete of `C:\`, and the whole command, output and all, never runs (the owner's pi try, 2026-12-18). Delete by `-LiteralPath` with a literal or a path under the folder you are in, never after a `Set-Location` to a drive root.
 
-## Same task, two seats
-
-`python3 -I -X utf8 tools/work/seat_measure.py <claude-session-id> <pi-session-id>` prints, per session: prompts, model calls, tool calls, tool errors, cache-read share. A pi seat on `claude-agent` leaves a Claude Code transcript too (`~/.claude/projects/*/<id>.jsonl`): measure both.
-
 ## What pi cannot do: run those parts in OpenCode
 
 | OpenCode piece | In pi | Why |
 |---|---|---|
 | `permission:` lines of an agent file | none | pi asks for no permission per tool |
-| the watchdog's READY, shell, context and idle checks on pi children | none | `ready.py`, `role_ctx.py` and `idle_watch.py` read OpenCode's database |
-| the tools that read sessions from OpenCode's database: `cost.py`, `digest.py`, `doubt.py`, `friction.py`, `keepwarm.py`, `reads.py`, `role-telemetry.py`, `session-audit.py`, `cold.py`, `compaction_proof.py`, `coord-audit.py`, `coord-beat.py`'s session lines, `flow.py sessions`, `mine.py` | none: they see no pi session | pi keeps no database; its sessions are `~/.pi/agent/sessions/` files, read so far only by `pi_sessions.py` (the watchdog's child alarms, the role budgets' spend) |
+| the watchdog's READY, shell and context checks on pi children | none | `ready.py` and `role_ctx.py` read OpenCode's database |
+| the tools that read sessions from OpenCode's database: `cost.py`, `digest.py`, `session-audit.py`, `cold.py`, `coord-beat.py`'s session lines, `flow.py sessions` | none: they see no pi session | pi keeps no database; its sessions are `~/.pi/agent/sessions/` files, read so far only by `pi_sessions.py` (the watchdog's child alarms, the role budgets' spend) |
 | the pacer's batching (`/pacer batch ...`) | none | a held wake-up is a `subagent-result` message or an inbox file sent into the chat, and pi has no hook that holds one and sends it later |
 
 Lanes may run in pi (`subagent`), OpenCode or Claude Code: `tools/work` and `.work/` are the same files for every tool.

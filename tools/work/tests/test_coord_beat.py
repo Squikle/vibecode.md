@@ -71,8 +71,7 @@ class Beat(unittest.TestCase):
     def test_a_relative_xdg_data_home_falls_back_to_the_default(self):
         """relative-xdg-data-home: a relative `XDG_DATA_HOME` is invalid (XDG spec), so the default
         `~/.local/share`; before, `as_uri()` of the relative db raised."""
-        for path, db in ((HERE / "coord-beat.py", lambda m: m.opencode_db()), (HERE / "mine.py", lambda m: m.opencode_db()),
-                         (HERE / "coord-audit.py", lambda m: m.DB)):
+        for path, db in ((HERE / "coord-beat.py", lambda m: m.opencode_db()),):
             for value, share in (("rel/share", Path.home() / ".local" / "share"), (str(path.parent), path.parent)):
                 with self.subTest(path=path.name, value=value), mock.patch.dict(os.environ, {"XDG_DATA_HOME": value}):
                     spec = importlib.util.spec_from_file_location("xdg_" + path.stem.replace("-", "_"), path)
@@ -146,6 +145,20 @@ class Beat(unittest.TestCase):
                 if text is not None:
                     write(work / "jobs" / "alerts.md", text)
                 self.assertEqual(self.lines.alerts(work), want)
+
+    def test_the_beat_warns_while_the_checkpoint_is_over_its_cap(self):
+        """The spawn gate refused every spawn past it (3 of a week's refusals in a project); the beat warns instead."""
+        self.lines.here_on_path()
+        import role_gate  # noqa: PLC0415  the cap's one home
+        cap = role_gate.NOW_CAP
+        for size, want in ((None, []), (cap, []), (cap + 1, [f"WARN checkpoint: .work/coordinator-now.md is {cap + 1} B, "
+                                                          f"over {cap} B: trim it (done parts to an archive with a "
+                                                          "pointer); no spawn is refused for it"])):
+            with self.subTest(size=size):
+                work = Path(tempfile.mkdtemp(dir=self.tmp))
+                if size is not None:
+                    write(work / "coordinator-now.md", "x" * size)
+                self.assertEqual(self.lines.checkpoint(work), want)
 
     def test_the_beat_names_the_spawn_gates_skips_of_seven_days(self):
         stamp = time.strftime("%Y-%m-%d %H:%M", time.localtime(self.now / 1000 - 60))

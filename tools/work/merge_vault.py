@@ -1,7 +1,7 @@
 """The merge's vault check, shared by `ready_check.py` (its `vault` row) and a watch's refusal (`watch_refusal`):
 extracts `docs`, `AGENTS.md` and `tools/vault` of a git tree (`docs_of`), settles the merge's shared doc conflicts as
 `integrate.py` settles them (`merged_tree`), and runs `vaultify.py --src` plus `vault_build.repeated_parts` on the
-changed docs (`misses`).
+changed docs (`misses`), less the misses main's own docs make (`only_new`).
 """
 from __future__ import annotations
 
@@ -115,6 +115,19 @@ def misses(src, here, changed_docs, say=None) -> list[str] | None:
     return found
 
 
+def only_new(root, rev: str, found: list[str] | None, here, changed_docs, say=None) -> list[str] | None:
+    """`found` less the misses `rev`'s own docs already make, each of those said as main's: a merge stops only on a
+    miss it brings (before: one miss on main stopped every merge until main was fixed)."""
+    if not found:
+        return found
+    with tempfile.TemporaryDirectory() as tmp:
+        docs_of(root, rev, tmp)
+        had = set(misses(tmp, here, changed_docs) or [])
+    for m in (m for m in found if m in had):
+        (say or print)(f"vault check: on main already, not this merge's: {m}")
+    return [m for m in found if m not in had]
+
+
 def changed_vault(root, head: str, main_ref: str = "main") -> list[str] | None:
     """Paths under `docs`, `AGENTS.md` or `tools/vault` changed in `<main_ref>...<head>`; `None` if git fails."""
     done = subprocess.run(["git", "-C", str(root), "diff", "--name-only", "-z", f"{main_ref}...{head}", "--", *PATHS],
@@ -135,7 +148,8 @@ def branch_misses(root, head: str, main_ref: str = "main", here=None) -> list[st
         if not merged_tree(root, main_ref, head, src):
             return None
         docs = [f for f in files if f.startswith("docs/") and f.endswith(".md")]
-        return misses(src, here or os.path.join(str(root), "tools", "work"), docs)
+        here = here or os.path.join(str(root), "tools", "work")
+        return only_new(root, main_ref, misses(src, here, docs), here, docs, say=lambda line: None)
 
 
 def alert_misses(work: Path) -> set[str]:

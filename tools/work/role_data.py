@@ -1,11 +1,11 @@
 """The shared reading of the opencode database for the role tools: which role a session plays, what it cost at list
 prices, and the week it falls in. Read-only, stdlib only (Windows and macOS).
 
-Used by `tools/work/role-telemetry.py` (tool use, off-map reads, the rating) and `tools/work/roles.py`
-(`may`: a role's spend this week). A session's role: its `agent` when that is a role (old names map: planner ->
-product, cto -> architect, lane -> builder), else the brief it was started with (the first user message), else a tag
-at the start of its title, else `other`; a spawned session (a parent) is `coordinator` only by its `agent`. Its $:
-the database's `cost` when it has one, else its tokens at the list
+Used by the session tools here (`cost.py`, `digest.py`, `role_ctx.py`, `role_gate.py` and others) and
+`tools/work/roles.py` (`may`: a role's spend this week). A session's role: its `agent` when that is a role (old names
+map: planner -> product, cto -> architect, lane -> builder), else the brief it was started with (the first user
+message), else a tag at the start of its title, else `other`; a spawned session (a parent) is `coordinator` only by
+its `agent`. Its $: the database's `cost` when it has one, else its tokens at the list
 prices of `tools/work/model-prices.json` (a subscription provider's session records no cost but is never $0),
 else $0 for a local model; `kind` says which (`db`, `list`, `local`, `unknown`). Which project a session is:
 `project_of` (`this` or `other`; budgets count `this`).

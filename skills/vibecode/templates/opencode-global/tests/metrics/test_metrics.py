@@ -105,7 +105,7 @@ class Metrics(unittest.TestCase):
         st = {}
         self.assertEqual(m.collect_gates(st, self.data, self.dir / "work"), 1)
         self.assertEqual(m.collect_gates(st, self.data, self.dir / "work"), 0)
-        self.assertEqual([g["mode"] for g in m.read_all(self.data, "gates")], ["auto"])  # coord-audit's rounds check
+        self.assertEqual([g["mode"] for g in m.read_all(self.data, "gates")], ["auto"])
 
     def test_render_flags_a_short_week(self):
         now = datetime(2026, 11, 25, 12).timestamp()

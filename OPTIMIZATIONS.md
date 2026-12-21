@@ -35,7 +35,6 @@ Every tool result a session reads is sent again on every later turn, so one big 
 | **Cheap lookups** | `/ask` sends up to 5 questions in one call to a read-only `helper` on the small model. Each answer is ≤10 lines with a `file:line` per claim | `always/dot-opencode/commands/ask.md`, `always/tools/work/helper.md` | not measured |
 | **Sessions retire instead of growing** | The planning roles stop at ~140k, before auto-compaction. An integrator retires after ~4 merges. Each review round gets a fresh reviewer | `always/docs/workflow/product.md`, `architect.md`, `team/docs/workflow/integrator-brief.md` | one integrator kept all day read **39M** cached tokens, ~73k per call |
 | **Earlier compaction** | Lane model aliases compact at a set limit and keep a 4,000-token tail | `opencode-global/opencode.snippet.jsonc` (opt-in) | **−38% cache reads** (10.19M vs 16.75M) on a replayed coordinator session, compacting at ~70k vs by hand at ~120k [CP]. It costs detail, so the kit uses ~120k for long lanes and ~70k only where a session is cheap or short-lived |
-| **Keep-warm** | Decides per idle session whether a one-word ping is cheaper than a cold resume, and pings only those that have work coming | `always/tools/work/keepwarm.py`, `cache-ttl.py` | a ping reads the context at ~0.1× the input price; caches stayed warm through gaps of 5-60 min (7-10% cold) and were always cold after 60 [OPS] |
 | **Coordinator checkpoint** | A fresh coordinator reads one small state file instead of resuming a long chat | `.work/coordinator-now.md`, `team/docs/workflow/coordinator-more.md` §5 | a 14.3 KB checkpoint + a 1.2 KB prompt (~4k tokens) instead of a chat at ~80k+ per turn |
 | **ctxpick** (opt-in) | After a compaction it lists the summary's sections and big outputs with their token counts; you tick what stays, and it writes a trimmed new session | `opencode-global/tui-plugins/ctxpick/` | not measured |
 
@@ -57,11 +56,7 @@ Every tool result a session reads is sent again on every later turn, so one big 
 | **Pacer** (opt-in) | Holds everything that would wake the coordinator for one period (60 s by default) and sends it as one model call. It also paces sessions against the 5-hour and 7-day usage limits | `opencode-global/plugins/pacer/`, `/pacer` | 7 h of one coordinator session: 53 items in 40 wake-ups, **13 calls saved**, ~1.05M cached tokens [PC] |
 | **Prompt polish** (opt-in) | A cheap model fixes typos, translates to English and flags a self-contradiction before the main model reads the prompt | `opencode-global/plugins/prompt-polish/`, `/polish` | not measured |
 | **Session audit** | Reports one retired session's tool use and one `SMELLS:` line (polling, repeated whole reads, wide greps) | `always/tools/work/session-audit.py` | it found the polling, the 54.5 KB queue file and the split briefs above |
-| **Cost and reads** | `cost.py` prints spend per role in ≤15 lines. `reads.py` shows the KB each session read, by class. `tokens-since.py` shows spend since a given time | `always/tools/work/` | read-only, no model |
-| **Role telemetry** | Counts per role the raw commands a kit tool already covers, whole reads of searched docs and helpers re-typed inline | `always/tools/work/role-telemetry.py` | 19-39% of each role's shell calls were replaceable over 7 days [RT] |
-| **Friction and doubt scans** | `friction.py` clusters the errors lanes worked around. `doubt.py` finds code files lanes keep looking up the reason for. Each flags a pattern once (friction at 5+ sessions, doubt at 3+) | `always/tools/work/friction.py`, `doubt.py` | a 48-hour scan takes ~11 s and ~43 s, **0 model tokens** |
-| **Coordinator self-audit** | A daily check of the coordinator's own sessions: spawns on the wrong agent, long spawn prompts, the helper's share of reads, gate errors, lessons with no guard | `team/tools/work/coord-audit.py` | **0 model tokens** |
-| **Habits watch** | Every hour the watchdog audits the coordinator's own live session and raises `WATCH[habits]` when its last 200 turns are mostly one call per step, poll, or run a big mean context. Project config sets `experimental.subagent_depth` to 2, so a builder or reviewer (itself a child session) can still hand a read to `helper` | `team/tools/work/habit_watch.py`, `always/tools/work/roles.py` (`SUBAGENT_DEPTH`) | **0 model tokens**; in one project, 3 days of a coordinator at 3,567 of 4,167 one-call steps, 65 polling steps and ~174k context per step, with every lane's helper call refused at depth 1, went unseen before it |
+| **Cost** | `cost.py` prints spend per role in ≤15 lines. `tokens-since.py` shows spend since a given time | `always/tools/work/` | read-only, no model |
 | **Heartbeat and read rules** | One script call gives the coordinator its status instead of ~6 reads; no wide greps over `.work`, notes read by grep or offset | `team/tools/work/coord-beat.py` | the three read habits these replace cost **15.2M context tokens a day** [CA] |
 | **Usage metrics** (opt-in) | Every 10 min a shell job appends token sums by hour, model and role, and redraws a chart page | `opencode-global/scripts/metrics/metrics.py` | 1.0 s per run, **0 model tokens** |
 
@@ -79,7 +74,7 @@ All of them come from the source project's own sessions, read from OpenCode's da
 | [KM], [KR] | Knowledge map: a leave-one-out backtest over 181 merged specs; a recall replay over 80 merges |
 | [RL] | A builder's first request with and without its agent file, one run each |
 | [RV] | Two comparable reviews, with and without the pack |
-| [PC], [OPS] | Pacer counters; cache lifetime measured with `cache-ttl.py` |
-| [Q], [CA], [RT] | File sizes before and after; a coordinator audit of one day; role telemetry over 7 days and 466 sessions |
+| [PC] | Pacer counters |
+| [Q], [CA] | File sizes before and after; a coordinator audit of one day |
 
 Every row, estimate, status and study in full: [docs/archive/optimizations-log.md](docs/archive/optimizations-log.md).

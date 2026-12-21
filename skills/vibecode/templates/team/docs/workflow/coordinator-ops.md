@@ -16,7 +16,7 @@ More details behind `coordinator.md`'s pointers, beside `coordinator-more.md`: r
 - **The owner's feedback on a batch still building:** hold its merge; the executor changes it, then a fresh reviewer for the delta.
 - **A burst of notes** (several at once): `.work/owner-notes-<date>.md`, their words verbatim; mark each line that went to a lane, hand the rest to the product lead, delete the file once groomed.
 - **A role's queue is one file:** `.work/inbox/<role>.md` (the integrator's: `.work/integrator-queue.md`); its spawn brief or follow-up points at it, never a list in the message.
-- **The spawn gate** refuses with `gate: <why>; fix: <what>`: do the `fix:`. A role on request (`roles.py show`) spawns only with an `Asked: <the owner's words>` line in its prompt. On the owner's waiver, quote their words verbatim — `Waive start-read: "<their words>"` in the spawn prompt (logged in `.work/telemetry/spawn-gate.log`), or `flow.py ready-check`/`flow.py ready ... --waive "<their words>"` (or a report line `Waive ready-check: "<their words>"`, logged in `.work/telemetry/ready-check.log`) — never ask the owner to edit kit code.
+- **The spawn gate** refuses with `gate: <why>; fix: <what>`: do the `fix:`. A role on request (`roles.py show`) spawns only with an `Asked: <the owner's words>` line in its prompt. On the owner's waiver, quote their words verbatim — `Waive start-read: "<their words>"` in the spawn prompt (logged in `.work/telemetry/spawn-gate.log`), or `flow.py ready-check`/`flow.py ready ... --waive "<their words>"` (logged in `.work/telemetry/ready-check.log`; a report never waives, and no waiver passes `test-skip`, `gate-lists`, `test-gone` or `existing-tests`) — never ask the owner to edit kit code.
 - **A fix with siblings:** a `Sweep: <regex>` line per pattern in the executor's prompt and in `.work/<id>/brief.md` (the file ready-check reads); ready-check wants each hit under the report's `## Siblings`, each dropped guard line under `## Removed checks`.
 
 ## 3. How to decide
@@ -36,10 +36,8 @@ More details behind `coordinator.md`'s pointers, beside `coordinator-more.md`: r
 
 - **`ALERT critical off: <name>`** (the alive alarm, `telemetry.md`): run its restart line first, before any spawn. A background job off: `python3 -I -X utf8 tools/jobs/jobs.py sync --apply`, or one run now with `jobs.py run <job>`.
 - **OpenCode's own restart:** `python3 -I -X utf8 tools/work/flow.py restart-oc --in 2` (`--dry` first), never `opencode service restart` from a session's shell: that shell is OpenCode's child and dies with it. It prints `will cut: ...` per busy turn first; wait, or go on knowing each cut session is told to rerun what died.
-- **Owed guards before new tooling:** `python3 -I -X utf8 tools/work/guard-debt.py --check` exits 1 when the lessons' debt rose; the next tooling slot builds the top owed guard first. A guard counts once merged, never while its lane runs.
 - **Parking an item:** `.work/watch/parked.json`, `[{"item", "why", "due"}]`; `coord-watch.py` raises `WATCH[parked-<item>]` once it is due.
 - **`WATCH[worktrees]`** (over `TREES_MAX`): `python3 -I -X utf8 tools/work/flow.py prune` sorts them REMOVE / LIST / KEEP and `prune --yes` removes the merged clean ones; a LIST one (dirty or stale) is yours to look at first, never removed blind.
-- **`WATCH[habits]`** (your own last turns, `habit_watch.py`): from your next step put independent calls in one step and a planned sequence in one script, run long things in the foreground, hand big reads to `helper`; past the mean context, write the checkpoint and resume fresh. Ack it only with the reason it does not apply.
 - **`WATCH[disk-low]`** (the main tree's drive under `DISK_GB`, 20 GB, free): start no gate or builder; clear a build tool's cache and `flow.py prune --yes` the merged worktrees, then let the next watch run clear it.
 
 ## 5. Machines and pace
@@ -53,7 +51,7 @@ More details behind `coordinator.md`'s pointers, beside `coordinator-more.md`: r
 - **Reuse an executor** when its next task is on the same code; a trial or a measurement gets a fresh one (no bias from the last run). A surface on its third fix round goes to the architect for an audit before a fourth.
 - **A lane's job** is one batch or one fix round; its gate output reaches you filtered to the reds.
 - **Your context stays small:** children answer in their brief's shape, the rest in their report (the owner's word on depth beats that shape); never read a log whole (a grep for its first red); independent calls in one step.
-- **A routine you did 3 times by hand** becomes a `flow.py` verb (a row); settle each `SCRIPT?` line in `.work/flow/known.json` (`telemetry.md`).
+- **A routine you did 3 times by hand** becomes a `flow.py` verb (a row).
 - **Your log over ~30 KB:** move its older part to `.work/coordinator-archive-<date>.md`, a pointer line left.
 
 ## 7. The report, wrap up, usage limits, the end of a run

@@ -78,29 +78,49 @@ def found_of(ci: Path, sha: str, head: bool):
         return f"unreadable: {path.name} ({error.__class__.__name__})"
 
 
-def head(git, name: str, why: str | None) -> tuple[bool, str, str]:
+def head(git, name: str, why: str | None, allowed: dict | None = None) -> tuple[bool, str, str]:
     """(resumed, sha, note) read once: the branch's head, or a resumed merge's MERGE_HEAD; note: "\\n\\nUNGATED: <why>"
-    for the commit message (`merge-log.py` takes it from there), the resumed merge's own when not given again."""
+    for the commit message (`merge-log.py` takes it from there), then a line per `allowed` label given a why
+    (`{"GATE LISTS": why}`), the resumed merge's own when not given again."""
     resumed = bool(git("rev-parse", "-q", "--verify", "MERGE_HEAD", check=False).stdout.strip())
     sha = git("rev-parse", "-q", "--verify", ("MERGE_HEAD" if resumed else name) + "^{commit}", check=False).stdout.strip()
     if not sha:
         raise SystemExit(f"NO BRANCH {name}: no such commit; nothing merged")
-    if resumed and not why:
+    whys = {"UNGATED": why, **(allowed or {})}
+    if resumed:
         msg = Path(git("rev-parse", "--path-format=absolute", "--git-path", "MERGE_MSG").stdout.strip())
-        why = next(iter(UNGATED.findall(msg.read_text(encoding="utf-8"))), None) if msg.is_file() else None
-    return resumed, sha, f"\n\nUNGATED: {' '.join(why.split())}" if why else ""
+        text = msg.read_text(encoding="utf-8") if msg.is_file() else ""
+        whys = {k: w or next(iter(re.findall(rf"(?m)^{k}: (.+)$", text)), None) for k, w in whys.items()}
+    return resumed, sha, "".join(f"\n\n{k}: {' '.join(w.split())}" for k, w in whys.items() if w)
 
 
 READY = re.compile(r"(?m)^\W*READY TO MERGE (\S+) head=([0-9a-f]{7,40})\b")
 ASKED = re.compile(r"(?mi)^\W*Review:\W*yes\b")  # the spec's line; the template's unfilled `yes | no` asks too
 
 
-def owed(mode: str | None, spec: str) -> str:
+def owed(mode: str | None, spec: str, existing=()) -> str:
     """Why a batch needs a review before its merge ("" when it needs none): the set-up's `REVIEWERS` answer
-    (`tools/work/kit.json`; None: no record, no review step), the spec's `Review: yes` for `risky`."""
+    (`tools/work/kit.json`; None: no record, no review step), the spec's `Review: yes` for `risky`, or the existing
+    tests and gate files it edits (`kept_tests.existing`) for `risky`."""
     if mode == "all":
         return "the set-up reviews every batch"
-    return "its spec says `Review: yes`" if mode == "risky" and ASKED.search(spec) else ""
+    if mode == "risky" and ASKED.search(spec):
+        return "its spec says `Review: yes`"
+    return f"it edits existing tests ({', '.join(existing[:3])})" if mode == "risky" and existing else ""
+
+
+EXISTING_OK = re.compile(r"(?m)^\W*Existing tests check:\W*OK\b")  # the reviewer's line (reviewer-brief.md)
+
+
+def unchecked(asks: list, existing) -> str | None:
+    """The refusal when the branch edits existing tests or gate files (`existing`) and an id's newest review has no
+    `Existing tests check: OK` line; None otherwise."""
+    for i, _, rounds in asks if existing else ():
+        if not EXISTING_OK.search(rounds[-1][1]):
+            return (f"EXISTING TESTS UNCHECKED {i}: {rounds[-1][0]} has no `Existing tests check: OK` line, and the "
+                    f"branch edits {', '.join(existing[:5])}: its reviewer checks each one against the spec "
+                    "(docs/workflow/reviewer-brief.md); nothing merged")
+    return None
 
 
 def unreviewed(head: str, asks: list, ancestor) -> str | None:
@@ -135,18 +155,19 @@ def rounds_of(folder: Path) -> list:
     return [(p.name, p.read_text(encoding="utf-8", errors="replace")) for p in found]
 
 
-def review(git, top: Path, common: Path, head: str, ids, shown) -> str | None:
+def review(git, top: Path, common: Path, head: str, ids, shown, existing=()) -> str | None:
     """The review refusal from the repository: the `REVIEWERS` answer in `tools/work/kit.json` (the repository's, else
     the one beside this file when this file is in the repository: a `.vibecode/<part>` set-up; another tree's record,
     such as a deployed tree's own tests merging a temp repository, is not this one's), each id's spec at the head, its
-    rounds in `<main tree>/.work/<id>/`."""
+    rounds in `<main tree>/.work/<id>/`; `existing`: the tests and gate files the branch edits (`unchecked`)."""
     own = Path(__file__).resolve().with_name("kit.json")
     rec = next((p for p in (top / "tools/work/kit.json", own) if p.is_file() and p.resolve().is_relative_to(
         top.resolve())), None)
     mode = json.loads(rec.read_text(encoding="utf-8")).get("answers", {}).get("REVIEWERS", "all") if rec else None
     asks = [(i, why, rounds_of(common / ".work" / i)) for i in ids
-            if (why := owed(mode, shown(f"docs/specs/{i}.md", head) or shown(f"docs/specs/done/{i}.md", head)))]
-    return unreviewed(head, asks, lambda sha: not git("merge-base", "--is-ancestor", sha, head, check=False).returncode)
+            if (why := owed(mode, shown(f"docs/specs/{i}.md", head) or shown(f"docs/specs/done/{i}.md", head), existing))]
+    return (unreviewed(head, asks, lambda sha: not git("merge-base", "--is-ancestor", sha, head, check=False).returncode)
+            or unchecked(asks, existing))
 
 
 def check(git, ci: Path, sha: str, main: str = "HEAD") -> str | None:

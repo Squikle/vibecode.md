@@ -138,7 +138,7 @@ class Lane(Hold):
                  {"name": "unit", "cmd": run + " unit", "paths": ["*"], "light": True, "timeout": 5}]
         self.config = {**self.config, "name": "dev", "parts": parts, "remote": None, "stop_reds": 0, "cache": False}
         self.hook, self.here, self.deferred = gate_reds.load_known, os.getcwd(), gate_hold.deferred
-        gate_reds.load_known = lambda: []
+        gate_reds.load_known = lambda *a: []
         os.chdir(self.main)  # the plan's git runs where `gate.py` runs: the main tree
 
     def tearDown(self):

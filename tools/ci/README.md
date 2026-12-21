@@ -23,6 +23,7 @@ python3 tools/ci/gate.py run <sha> --stack 2     # each locked part on the 2nd l
 python3 tools/ci/gate.py run <sha> --queue       # all gate slots taken: wait in the line, not HELD
 python3 tools/ci/gate.py run <sha> --fresh       # reuse no part; what runs green is stored
 python3 tools/ci/gate.py hosts                   # each other machine reached, or its refusal and its fix
+python3 tools/ci/gate.py mutate <sha>            # the opt-in mutation tool on the diff's files (Mutation, below)
 ```
 
 - **Status line:** `GATE <sha8> <VERDICT> 2m52s | types ok | unit 3593/0 | e2e 151/5 (known 4, alone 1, new 0) | shipped: no`.
@@ -220,14 +221,25 @@ batch (`bootstrap`, or `gate` on an existing project) fills a `cmd` left empty. 
 | `host` | run on that host of `hosts` (Hosts, below): the sha's tree is sent, its `junit` comes back |
 | `split` | host names: the part's test files cut among them, one part per host (Split, below); needs `files_cmd`, `match`, `junit` |
 | `suite` | parts running one test suite on different machines share it: a test each of them skipped is BLIND (below) |
+| `docs` | `false`: skipped (`docs only` in the plan) when each changed file matches `docs_only`, as a type check or a unit suite no doc can break; unset: it runs on docs too |
 
 Top level: `base`, `lock_minutes` (50: a hold older is stale), `wait_minutes` (180: a longer wait is WAITED), `cpu_slots`, `cpu_max`, `software_slots` (above; 0 slots: off), `gate_slots`, `gate_wait_minutes`, `precheck`, `precheck_minutes`, `wide_least`, `wide_share`, `quiet_cpu`, `quiet_minutes`, `stop_reds` (above; 0: no cap), `cache` (reuse, above; `false`: off), `nightly` (below), `setup` (once per export, e.g. installing dependencies), `docs_only` (globs of a
 diff that redeploys nothing), `ship.deploy` (the command that redeploys the owner's app), `ship.health` (a URL that
 must answer 200 after it). This machine's overrides go in `.work/ci/machine.json` (git-ignored, merged over `ci.json`):
 `name`, `busy`, `remote`, `hosts` (below), `ship`, `autodeploy` (below), `timeouts` per part, the slot keys.
+`mutate`: Mutation, below.
 
 Most runners write JUnit with one flag: pytest `--junitxml`, vitest/jest/Playwright a `junit` reporter, `go test` via
 `go-junit-report`, cargo-nextest `--profile ci`. Write it under `.work/junit/` so it never lands in git.
+
+## Mutation: is a test tied to the code (opt-in)
+
+A test that passes whatever the code does stays green in every gate. `gate.py mutate [sha] [--base main]` runs the
+project's mutation tool (mutmut, Stryker, cargo-mutants: whatever the stack has) on the diff's files only, from the
+tree at that commit: `ci.json` `"mutate": {"cmd": "<tool> {files}", "paths": ["src/*.py"], "timeout": 20}` (`{files}`:
+the changed files matching `paths`, quoted; `timeout` in minutes). Its line, `MUTATE <sha8> exit <n> on <k> file(s)
+... (log .work/ci/<sha8>.mutate.log)`, is advice for the reviewer, who reads the surviving mutants in the log: never
+part of a gate's verdict, its result file or a merge's checks. An empty `cmd`, the default, is off (`MUTATE off`).
 
 ## Ship
 
@@ -336,6 +348,11 @@ the file or class plus part of the test's name, so a moved line still matches), 
 another line it is not known), `why`, `source`. A red seen on one machine or
 renderer only is scoped by those and the test's title, never by its line alone. **Each one also has its `docs/QUESTIONS.md` row**; the librarian drops both once
 the test has been green for two full gates.
+
+**Read at the base, never the branch:** a gate reads `known-reds.json` and `blind-ok.json` as the branch's merge base
+with `--base` holds them (a commit already in the base, main's own, reads its own; the plan's `lists`), so a branch
+that lists its own red, or an edit not committed, never judges its own gate. A branch that edits either file merges
+only with `integrate.py --allow-gate-lists "<why>"`, the why written into the merge message.
 
 ## Set up a machine
 

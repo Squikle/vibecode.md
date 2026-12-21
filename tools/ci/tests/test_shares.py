@@ -118,7 +118,7 @@ class Plan(Base):
         if any(" " in box for box in self.boxes):
             self.skipTest(f"a host folder takes no space: {self.boxes[0]}")
         hooks = gate_reds.load_known, hosts.carrier
-        gate_reds.load_known, hosts.carrier = (lambda: []), (lambda host: [SH, "-c"])
+        gate_reds.load_known, hosts.carrier = (lambda *a: []), (lambda host: [SH, "-c"])
         try:
             sha = self.repo.commit("lane", {"tests/t_low.py": "y" * 100})
             result = gate.do_run(self.config, gate.build_plan(self.config, sha, "main", None, None), False, False, "x")

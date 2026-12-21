@@ -19,7 +19,6 @@ WORK = kit_tree.WORK
 PLUGIN = WORK.parents[1] / ".opencode" / "plugins" / "core-keep.js"
 sys.path.insert(0, str(WORK))
 import claude_hook  # noqa: E402
-import compaction_proof  # noqa: E402
 import core_keep  # noqa: E402
 import core_state  # noqa: E402
 
@@ -233,24 +232,6 @@ class Shims(unittest.TestCase):
                                      ["coordinator.md", "coordinator-mistakes.md", "coordinator-now.md"])
                     self.assertTrue(all(Path(p).is_absolute() for p in again), again)
                     self.assertEqual(Path(again[-1]), self.work / "coordinator-now.md")
-
-
-class Proof(unittest.TestCase):
-    """`compaction_proof.py`: run by the coordinator after a compaction, one line on what the summary kept."""
-    NOW = "## Rules\n\n- rule 1\n- LAST LINE\n"  # a blank line is no checkpoint line
-
-    def test_the_line_names_status_tokens_end_line_and_the_share_copied(self):
-        for name, data, line in (
-                ("copied whole", {"status": "completed", "tokens": {"output": 21000},
-                                  "summary": "x\n" + self.NOW + "core-keep: checkpoint end (p)\n"},
-                 "completed | tokens.output 21000 | end line yes | checkpoint lines 3/3 (100%) | error -"),
-                ("cut short", {"status": "completed", "tokens": {"output": 9000}, "summary": "- rule 1\n- LAST LINE"},
-                 "completed | tokens.output 9000 | end line NO | checkpoint lines 2/3 (66%) | error -"),
-                ("failed", {"status": "failed", "error": {"message": "summary reached the output token limit"}},
-                 "failed | tokens.output None | end line NO | checkpoint lines 0/3 (0%) | error summary reached the "
-                 "output token limit")):
-            with self.subTest(name):
-                self.assertEqual(compaction_proof.proof(data, self.NOW), line)
 
 
 if __name__ == "__main__":

@@ -9,8 +9,7 @@ python3 -I -X utf8 tools/work/core_keep.py push --env opencode|claude --session 
     `<main tree>/.work/seat.json` `session` or `.work/watch/coordinator-id`, which the beat writes). Always exit 0.
 
 The text, in order of right: the core (`docs/workflow/coordinator-core.md`), the checkpoint
-(`.work/coordinator-now.md`) whole with a closing `core-keep: checkpoint end` line (it shows a copy cut short;
-`compaction_proof.py` looks for it), the live state (`tools/work/core_state.py`, where the scale ships it) and the files
+(`.work/coordinator-now.md`) whole with a closing `core-keep: checkpoint end` line (it shows a copy cut short), the live state (`tools/work/core_state.py`, where the scale ships it) and the files
 to read again. Each env's `cap` holds the whole text: the state goes first (one `state not pushed:` line naming its
 command), then the checkpoint, whole or not at all (one `checkpoint not pushed:` line; it joins the re-read list).
   opencode: 51200 B. A summary that ends on its output-token limit fails the whole compaction (measured on a

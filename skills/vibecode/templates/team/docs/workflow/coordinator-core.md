@@ -12,7 +12,7 @@ A start read of `coordinator.md`. `core_keep.py` copies it, the checkpoint and l
 - **A compaction keeps this core and the checkpoint.** No `core-keep: checkpoint end` line in it: re-read the checkpoint. After one or a resume, re-read `coordinator.md` and `coordinator-mistakes.md` first.
 
 ## Spawns
-- **Role agents by the subagent tool, never `general` or `opencode run`;** `roles.py may <role>` before each spawn: apply the owner's words and lessons it prints, ids on a `Lessons:` line (`spawn-gate.js` refuses a spawn without one, a `general`, off or unasked one).
+- **Role agents by the subagent tool, never `general` or `opencode run`;** `roles.py may <role>` before each spawn: apply the owner's words it prints (`spawn-gate.js` refuses a `general`, off or unasked one).
 - **A lane's spawn:** `python3 -I -X utf8 tools/work/lane-start.py <id>` first; `WAIT`: its pass has no `**PLANNED:**` line; hold it.
 - **At most {{EXECUTORS}} executors at once;** reviewers and integrator on top.
 - **Reuse a WARM same-role session** (quiet under 60 min, context under its `budget.ctx`, else `Needs its context: "<why>"`; past `budget.retire`: `Owner yes: "<words>"`) by `sessionID`; reviewers and plan reviewers stay fresh. A follow-up says `reuse: <what it needs>`, a fresh spawn `fresh: <why none>`.
@@ -37,4 +37,4 @@ A start read of `coordinator.md`. `core_keep.py` copies it, the checkpoint and l
 - A change to how lanes gate, wait or lock: `flow.py broadcast "<msg>"`, each block to its session that turn.
 - With each beat, `python3 -I tools/work/coord-watch.py`: act on each `WATCH[key]` line, or `coord-watch.py ack <key> <until> "<why>"`.
 - Owner words: `order.py word ...`; a model: `roles.py word <role> model=<id> [kind=<k>] "<words>"`, give its `set` line (say what is held vs waits on `roles.py set`); that turn.
-- A process mistake: `lessons.py add "<rule>" --act <act> --guard "<g>"` that turn; before a plan, pace call or answer: `lessons.py for <act>`.
+- A process mistake that repeats: fix its tool or boundary, or edit the one brief line where it belongs, that turn; never an append-only lessons log.

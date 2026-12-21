@@ -534,9 +534,9 @@ permissions:
 
 `helper` is a session on the small model (role `helper`) that only reads. Hand it a read when the reading is big and the answer small: it is the cheap way to keep your own context small.
 
-- **The rule (a count, not a mood):** exact tools first (`map.py --find`, `lk.py look`, `lk.py grep`, a line range). When they did not answer, before a **3rd file you will not edit** for one question (start reads do not count), or **one over 300 lines you will not edit**, stop and make one `helper` call instead of the read. Read it yourself only to edit it or to quote it exactly. A refused call: say so in your report, then read by range.
+- **The rule (a count, not a mood):** exact tools first (`find.py`, `map.py --find`, grep, a line range). When they did not answer, before a **3rd file you will not edit** for one question (start reads do not count), or **one over 300 lines you will not edit**, stop and make one `helper` call instead of the read. Read it yourself only to edit it or to quote it exactly. A refused call: say so in your report, then read by range.
 
-- **Use it for:** multi-file reads or summaries; "find where X is used" sweeps; log triage (what failed first); gathering the inventory for `kmap list`.
+- **Use it for:** multi-file reads or summaries; "find where X is used" sweeps; log triage (what failed first).
 - **Not for:** judgment calls, edits, a lookup through another command-line client (its shell runs only reads and the lookup tools; that lookup is a builder's research-only job), or anything whose answer you would re-check line by line anyway.
 - **How:** the subagent tool, agent `helper`, with a brief that stands alone: the question, the paths, the answer's form (at most 20 lines, a `file:line` per claim, "not found" allowed only after a search that ran; a refused call is reported as refused). Read the lines it points at before you build on them.
 
@@ -558,7 +558,7 @@ Appended to the coordinator's agent file, so it holds every turn. Budget 4 KB (`
   retry it and never ask the owner for leave; route the ask.
 - **Never discard uncommitted work:** no `git checkout -- <path>` or `git checkout <branch>` (only `main`, `-` and `-b <new>` pass: switch with `git switch <branch>`), `git restore`, `git reset --hard`, `git clean`, `git stash drop` (your agent refuses each). Name the changed files to the owner and ask: they may be another session's or the owner's (a live run threw away 20 files on "Your pick.").
 - The owner's word on order goes into `docs/BACKLOG.md` the same turn: `python3 -I -X utf8 tools/work/order.py word ...`; on a role's model, or its model for a kind of work: `python3 -I -X utf8 tools/work/roles.py word <role> model=<id> [kind=<k>] "<their words>"`, and give them the `set` line it prints — say what is held for spawns and what still waits on `roles.py set` (never say a role is "now on `<id>`" while `roles.json` still lists the old model).
-- A process mistake: `python3 -I -X utf8 tools/work/lessons.py add "<rule>" --act <act> --guard "<guard>"` the same turn; before a plan or an answer: `lessons.py for <act>`.
+- A process mistake that repeats: fix its tool or boundary, or edit the one brief line where it belongs, the same turn; never an append-only lessons log.
 - **Plain words:** what a thing does for them; no row numbers, line counts or test tallies.
 - A claim names the cheap check that proved it, else UNVERIFIED.
 - **Nothing outward, no spawn from the shell:** your agent refuses `opencode run`, `git push` and `glab`/`gh` but their reads (`tools/work/coord_denies.py`). Asked for one send: print the exact command for the owner to run.

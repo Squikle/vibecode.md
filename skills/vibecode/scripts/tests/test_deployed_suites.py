@@ -1,9 +1,9 @@
-"""A deployed tree's own suites: a fleet deploy (the team templates, the vault on) into a folder named `p`, then each
-`tools/<part>/tests` run there, the parts side by side. The `templates/*` runs hold the same tests in place (the team
-ones on `kit_tree.WORK`'s always+team copy), but only here are the files filled by `deploy.py` (`roles.json`,
-`jobs.json`, `ci.json`), the team tools beside always's `jobs`, `kmap` and `vault`, and the project folder a one-letter
-name: it catches a rule built from that name that matches too much (`role_data.project_rules` took
-`<parent>/other-app` as this project when the parent was `p`).
+"""The kit's suites in a deployed tree: a fleet deploy (the team templates, the vault on) into a folder named `p`
+writes one test, `tools/work/tests/test_kit_smoke.py`; the kit's own suites are copied in beside it (the root copy's
+`tools/<part>/tests`, the vault's from its template) and each part runs there, side by side. The root copy runs the same
+tests, but only here are the files filled by `deploy.py` (`roles.json`, `jobs.json`, `ci.json`), the vault's tools
+beside the rest, and the project folder a one-letter name: it catches a rule built from that name that matches too
+much (`role_data.project_rules` took `<parent>/other-app` as this project when the parent was `p`).
 
 Unset `VIBECODE_FULL`, it is a smoke: the deploy and its `ci` suite. The full run (all 5 parts, 1480 s per Python on a
 loaded machine, and the runner's own test `SuiteRun`) is for a change to `deploy.py`, a placeholder, a template's
@@ -23,10 +23,13 @@ from pathlib import Path
 from unittest import mock
 
 SKILL = Path(__file__).resolve().parents[2]
+REPO = SKILL.parents[1]
 sys.path.insert(0, str(SKILL / "scripts"))
 from trial import kill  # noqa: E402  (the process and its children)
 
 PARTS = ("ci", "jobs", "kmap", "vault", "work")
+SUITES = {p: REPO / "tools" / p / "tests" for p in PARTS} | {"vault": SKILL / "templates/always/tools/vault/tests"}
+DEPLOYED = ["tools/work/tests/test_kit_smoke.py"]  # the one test a deploy writes (kit_upgrade.SMOKE)
 FULL = bool(os.environ.get("VIBECODE_FULL"))  # set: every part and the runner's own tests; unset: the `ci` smoke
 SMOKE = ("ci",)
 ANSWERS = {"PROJECT": "demo", "SETUP": "fleet-6", "VAULT": True, "USAGE": "tokens", "M_PRODUCT": "p/top",
@@ -146,9 +149,13 @@ class DeployedSuites(unittest.TestCase):
         for args, want in ((["log", "-1", "--format=%s"], "Set up the vibecode workflow."), (["status", "--porcelain"], "")):
             self.assertEqual(run(["git", *args], app, env).stdout.strip(), want, args)  # deploy.first_commit
         self.assertTrue((app / ".opencode" / "plugins" / "relpath-guard.js").is_file(), "not a team tree")
-        parts = [p for p in PARTS if (app / "tools" / p / "tests").is_dir()]
-        self.assertEqual(parts, list(PARTS))
-        parts = parts if FULL else list(SMOKE)
+        tests = sorted(f.relative_to(app).as_posix() for f in (app / "tools").rglob("*") if f.is_file()
+                       and "tests" in f.relative_to(app).parts[:-1] and "__pycache__" not in f.parts)
+        self.assertEqual(tests, DEPLOYED)
+        parts = list(PARTS) if FULL else list(SMOKE)
+        for part in parts:
+            shutil.copytree(SUITES[part], app / "tools" / part / "tests", dirs_exist_ok=True,
+                            ignore=shutil.ignore_patterns("__pycache__"))
 
         def suite(part):
             return part, suite_run(suite_cmd(app / "tools" / part / "tests"), app, env, tmp / part)

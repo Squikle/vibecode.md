@@ -473,7 +473,7 @@ class StopOlder(Base):
             return {"name": spec["name"], "machine": "here", "passed": 1, "failed": 0}
         hooks = (gate_slots.export, gate_slots.remove, gate_part.run_part, gate.describe, gate_reds.load_known)
         gate_slots.export, gate_slots.remove, gate_part.run_part = (lambda *a: self.main), (lambda *a: None), part
-        gate.describe, gate_reds.load_known = (lambda plan: "plan"), (lambda: [])
+        gate.describe, gate_reds.load_known = (lambda plan: "plan"), (lambda *a: [])
         try:
             result = gate.do_run(self.config, plan, False, False, "lane")
         finally:
@@ -884,6 +884,64 @@ class Order(Base):
                          (2, 2, ["t/bad1.py::t", "t/bad2.py::t"], None))
         self.assertEqual((got["rc"], got["ordered"]), (1, "words"))
         self.assertTrue((self.main / ".work" / "ci" / "x" / "unit.run2.log").exists())
+
+
+class DocsOnly(Base):
+    """a part with `"docs": false` is skipped when every changed file is `docs_only`; any other file runs it,
+    and a part without the key runs on docs as before."""
+
+    def test_a_docs_only_diff_skips_a_part_that_says_so(self):
+        repo = Repo(self.main)
+        base = repo.commit("base", {"src/a.py": "a", "docs/x.md": "x"})
+        docs = repo.commit("docs", {"docs/x.md": "y", "README.md": "r"})
+        code = repo.commit("code", {"src/a.py": "b"})
+        parts = [{"name": "unit", "cmd": "u", "paths": ["*"], "docs": False}, {"name": "doc-check", "cmd": "d", "paths": ["*"]}]
+        config = {**self.config, "parts": parts, "docs_only": ["docs/*", "*.md"], "name": "dev"}
+        here = os.getcwd()
+        os.chdir(self.main)
+        try:
+            for sha, ran, off in ((docs, ["doc-check"], ["unit"]), (code, ["unit", "doc-check"], [])):
+                plan = gate.build_plan(config, sha, base, None, None)
+                with self.subTest(sha=sha[:8]):
+                    self.assertEqual([p["name"] for p in plan["parts"]], ran)
+                    self.assertEqual([s["name"] for s in plan["skipped"]], off)
+                    for s in plan["skipped"]:
+                        self.assertTrue(s["off"] and s["reason"].startswith("docs only"), s)
+            picked = gate.build_plan(config, docs, base, ["unit"], None)  # `--parts` names it: it runs
+            self.assertEqual([p["name"] for p in picked["parts"]], ["unit"])
+        finally:
+            os.chdir(here)
+
+
+class ListsAtBase(Base):
+    """The gate reads `known-reds.json` and `blind-ok.json` at the branch's merge base: a branch that lists its own
+    red, or an uncommitted edit, never judges its own gate; main's own commit reads its own lists."""
+
+    def test_a_branchs_own_list_edit_never_judges_its_gate(self):
+        repo = Repo(self.main)
+        red = lambda i: json.dumps({"reds": [{"part": "unit", "id": i}]})
+        blind = lambda i: json.dumps({"blind": [{"id": i, "reason": "r", "date": "d"}]})
+        base = repo.commit("base", {"tools/ci/known-reds.json": red("t::old"), "tools/ci/blind-ok.json": blind("b::old")})
+        repo.git("checkout", "-q", "-b", "lane")
+        lane = repo.commit("list my red", {"tools/ci/known-reds.json": red("t::mine"),
+                                           "tools/ci/blind-ok.json": blind("b::mine")})
+        repo.git("checkout", "-q", "main")
+        own = repo.commit("main lists a red", {"tools/ci/known-reds.json": red("t::main")})
+        (self.main / "tools/ci/known-reds.json").write_text(red("t::dirty"), encoding="utf-8")  # never committed
+        config = {**self.config, "parts": [{"name": "unit", "cmd": "u", "paths": ["*"]}], "name": "dev"}
+        here = os.getcwd()
+        os.chdir(self.main)
+        try:
+            for sha, lists, red_id, blind_id in ((lane, base, "t::old", "b::old"), (own, own, "t::main", "b::old")):
+                for only in (None, ["unit"]):
+                    with self.subTest(sha=sha[:8], only=only):
+                        plan = gate.build_plan(config, sha, "main", None, only)
+                        self.assertEqual(plan["lists"], lists)
+                        self.assertEqual([r["id"] for r in gate_reds.load_known(plan["lists"])], [red_id])
+                        self.assertEqual(sys.modules["skips"].listed(ref=plan["lists"]), {blind_id})
+            self.assertEqual(gate_reds.load_known(core.EMPTY_TREE), [])  # a commit without the file lists none
+        finally:
+            os.chdir(here)
 
 
 class StopCap(Base):

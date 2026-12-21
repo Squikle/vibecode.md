@@ -27,20 +27,15 @@ import pi_sessions
 import role_ctx
 import role_data
 import role_rounds
-from lessons import j_lessons, of_act, r_lessons
 from owner_words import j_word, of_role, r_owner_word
 from role_ctx import DOC as RESUME_DOC, RESUME_DAYS, j_ctx, r_ctx_cap, r_resume_cap, yes_line
 import spawn_gate_check
 
 NOW_CAP = 40960  # B: the coordinator's checkpoint `.work/coordinator-now.md`, read whole at each start and pushed
-# whole into each compaction (core-keep.js); 20480 until the owner softened it (2026-12-16)
+# whole into each compaction (core-keep.js); past it the heartbeat warns (beat_lines.checkpoint), no spawn is refused
 ASKED = re.compile(r"(?m)^[ \t]*(Asked:[ \t]*\S.*?)[ \t]*\r?$")  # an on-request role's ask, quoted in the prompt
 YES = role_ctx.YES  # the owner's quoted yes to a spawn, `Owner yes: "<their words>"`
 YES_LINE = re.compile(r"(?m)^[ \t]*(Owner yes:[^\r\n]*?)[ \t]*\r?$")  # an `Owner yes:` line of any shape
-PLANNING = ("architect", "product", "pregroomer", "plan-review")  # a fresh one by the coordinator is the owner's call
-LIMITS = re.compile(r"\bno commits?\b|\bread[- ]only\b(?! until)", re.I)  # a reviewer's limits that forbid its
-# finish's commits; the brief's own "read-only until your verdict" passes
-OUTSIDE = re.compile(r"(?m)^[ \t]*Outside this repo:[ \t]*\S")  # a review of another repo: no finish here
 
 
 class NoData(Exception):
@@ -103,12 +98,6 @@ class Facts:
     def work(self):
         return role_data.main_work(self.root)
 
-    def now_size(self):
-        p = role_data.main_work(self.root) / "coordinator-now.md"
-        return str(p).replace("\\", "/"), p.stat().st_size if p.is_file() else 0
-
-    def lessons(self, act, role):  # [(id, text)] tagged for that act and role (lessons.py)
-        return of_act(self.root, act, role)
     def brief_read(self, sid):
         """`gate_coord.brief_read`, or None when this tree has no coordinator brief."""
         return gate_coord.brief_read(self.db(), sid, self.root) if (self.root / gate_coord.BRIEF).is_file() else None
@@ -154,7 +143,7 @@ def r_resume_id(reg, c, facts, seen):
         return None
     seen.update(session=c["session"], known=False)
     return (f"no session {c['session']} in the database (a shortened or stale id)",
-            "resume with the full sessionID (team tier: `flow.py sid <prefix>` names it), else spawn fresh")
+            "resume with the full sessionID (the coordinator's log, `.work/coordinator-log.md`, holds it), else spawn fresh")
 
 
 def r_general(reg, c, facts, seen):
@@ -166,10 +155,13 @@ def r_general(reg, c, facts, seen):
 
 
 def r_plan_yes(reg, c, facts, seen):
-    """The coordinator starts a planning role (PLANNING) fresh only on the owner's yes, quoted from its session on a
-    line `Owner yes: "<their words>"`. A follow-up by `sessionID` to the session WARM and under its context ceiling
-    passes (ctx-cap judges the ceiling): its cache holds the context. A child's spawn is not the coordinator's."""
-    if c["session"] or kind(reg, c["agent"]) not in PLANNING or not by_coordinator(c, facts):
+    """The coordinator starts a role whose `budget.require_yes` is true (roles.json; unset: false; the kit sets it on
+    the planning roles, a `roles.py add` copy keeps its source's) fresh only on the owner's yes, quoted from its
+    session on a line `Owner yes: "<their words>"`. A follow-up by `sessionID` to the session WARM and under its
+    context ceiling passes (ctx-cap judges the ceiling): its cache holds the context. A child's spawn is not the
+    coordinator's."""
+    need = reg["roles"].get(c["agent"], {}).get("budget", {}).get("require_yes") is True
+    if c["session"] or not need or not by_coordinator(c, facts):
         return None
     seen["yes"] = yes_line(c["prompt"])
     if seen["yes"]:
@@ -219,19 +211,6 @@ def r_may(reg, c, facts, seen):
         r["mode"], (why.split(": ask")[0], "ask the owner before another"))
 
 
-def r_checkpoint(reg, c, facts, seen):
-    """The coordinator (a top-level caller of that role) spawns only while its checkpoint stays under NOW_CAP.
-    Another top-level session (the product lead, the owner's own) never reads that file, so it passes."""
-    if not by_coordinator(c, facts):
-        return None
-    path, size = facts.now_size()
-    seen["size"] = [size, NOW_CAP]
-    if size <= NOW_CAP:
-        return None
-    return (f"{path} is {size} B, over {NOW_CAP} B",
-            f"trim {path} under {NOW_CAP} B (done parts to an archive with a pointer), then spawn again")
-
-
 def r_model_tier(reg, c, facts, seen):
     """A `--model` the registry gives only to roles dearer per run (`budget.run`) than the call's own makes it their
     call, whatever agent carries it (a `helper` on the architect's model). Fresh: only on an `Asked:` line; resumed:
@@ -262,18 +241,9 @@ def r_model_tier(reg, c, facts, seen):
             "spawn that role's own agent, drop `model`, or quote the ask on a line `Asked: <who> <when> \"<words>\"`")
 
 
-def r_reviewer_limits(reg, c, facts, seen):
-    """A reviewer's prompt never says "no commits" or "read only": on a green verdict it commits its fixes and the
-    finish (docs/workflow/reviewer-brief.md, "After the verdict"); a reviewer told otherwise leaves its finish undone.
-    A review outside this repo (a line `Outside this repo: ...`) has no finish here, so it passes."""
-    if kind(reg, role_of_call(c, facts)) != "reviewer" or OUTSIDE.search(c["prompt"] or ""):
-        return None
-    seen["limits"] = [m.group(0) for m in LIMITS.finditer(c["prompt"] or "")]
-    if not seen["limits"]:
-        return None
-    return (f"a reviewer told {' and '.join(repr(w) for w in seen['limits'])}, but its finish commits",
-            "a reviewer's hard limit is 'no push' only: read-only until its verdict, then it commits its finish "
-            "(docs/workflow/reviewer-brief.md)")
+def r_rounds(reg, c, facts, seen):
+    """The round cap (role_rounds.py) of a role, or of a `roles.py add` copy of one (`kind`)."""
+    return role_rounds.r_rounds(reg, dict(c, agent=kind(reg, c["agent"])), facts, seen)
 
 
 def over(pair, strict=True):
@@ -302,11 +272,8 @@ RULES = [  # (name, rule, judge: a logged refusal re-read from its facts; True r
     ("owner-word", r_owner_word, j_word),
     ("resume-cap", r_resume_cap, lambda agent, kind, f: over(f.get("spent"))),
     ("ctx-cap", r_ctx_cap, j_ctx),
-    ("checkpoint", r_checkpoint, lambda agent, kind, f: over(f.get("size"))),
     ("model-tier", r_model_tier, j_model),
-    ("reviewer-limits", r_reviewer_limits, lambda agent, kind, f: bool(f["limits"]) if "limits" in f else None),
-    ("lessons", r_lessons, j_lessons),
-    ("rounds", role_rounds.r_rounds,
+    ("rounds", r_rounds,
      lambda agent, kind, f: f["rounds"][0] >= f["rounds"][1] and not f["more"] if "rounds" in f else None),
 ]
 

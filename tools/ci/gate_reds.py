@@ -21,9 +21,9 @@ from lock import Lock, check_stop, say
 
 # ---------------------------------------------------------------- known reds and the verdict
 
-def load_known() -> list[dict]:
-    path = core.HERE / "known-reds.json"
-    return json.loads(path.read_text(encoding="utf-8")).get("reds", []) if path.exists() else []
+def load_known(ref: str = "") -> list[dict]:
+    """The reds `known-reds.json` lists at commit `ref` (the plan's `lists`), else on disk; a missing file, none."""
+    return core.committed_list("known-reds.json", ref).get("reds", [])
 
 
 def needed(entry: dict | None) -> int:

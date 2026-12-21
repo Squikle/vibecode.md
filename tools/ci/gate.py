@@ -14,6 +14,7 @@ names the parts (test kinds), their commands, the paths that trigger each and wh
     python3 tools/ci/gate.py cancel [sha]                            its live gate killed, its holds freed: CANCELLED
     python3 tools/ci/gate.py ship <sha> --batch <id> --what .. [--try ..] [--up ..] [--no-roadmap] [--dry-run]
     python3 tools/ci/gate.py hosts                                   each host reached, or its refusal and its fix
+    python3 tools/ci/gate.py mutate [sha] [--base main]              ci.json's opt-in `mutate` tool on the diff's files
 
 Verdicts: GREEN, KNOWN-RED (every red listed in known-reds.json, or green alone 2 of 2; 3 of 3 for a listed flake),
 NEW-RED, BUSY (a heavy part skipped: the machine is busy), WAITED (a lock or a CPU slot stayed taken `wait_minutes`:
@@ -44,6 +45,7 @@ import gate_pick  # noqa: E402
 import gate_cache  # noqa: E402
 import gate_ship  # noqa: E402
 import gate_cancel  # noqa: E402
+import gate_mutate  # noqa: E402
 import hosts  # noqa: E402
 import shares  # noqa: E402
 import skips  # noqa: E402
@@ -75,8 +77,9 @@ def build_plan(config: dict, sha: str, base: str, picked: list[str] | None, only
             parts.append({**known[name], "files": fs})
             why[name] = "--only"
         mode, changed, since = "only", [], ""
+        lists = core.lists_ref(sha, base)
     else:
-        since = core.merge_base(sha, base)
+        since, lists = core.merge_base(sha, base), core.lists_ref(sha, base)
         changed = core.changed_files(sha, since)
         for p in config["parts"]:
             if picked is not None:
@@ -85,7 +88,9 @@ def build_plan(config: dict, sha: str, base: str, picked: list[str] | None, only
                     why[p["name"]] = "--parts"
                 continue
             hit = [f for f in changed if core.matches(f, p.get("paths", ["*"]))]
-            if hit:
+            if hit and p.get("docs") is False and all(core.matches(f, config["docs_only"]) for f in changed):
+                skipped.append({"name": p["name"], "off": True, "reason": "docs only: each changed file is `docs_only`"})
+            elif hit:
                 parts.append(dict(p))
                 why[p["name"]] = f"{len(hit)} file(s), e.g. {hit[0]}"
             else:
@@ -121,7 +126,7 @@ def build_plan(config: dict, sha: str, base: str, picked: list[str] | None, only
             gate_history.order_part(p, config, sha, changed)
         except (SystemExit, OSError, KeyError, TypeError, ValueError) as e:  # never fails the plan: runs whole
             p["ordered"] = f"not ordered: {str(e)[:120]}"
-    plan = {"sha": sha, "base": base, "since": since, "mode": mode, "files": len(changed), "parts": parts, "why": why,
+    plan = {"sha": sha, "base": base, "since": since, "lists": lists, "mode": mode, "files": len(changed), "parts": parts, "why": why,
             "skipped": skipped,
             "options": {"no_remote": bool(config.get("no_remote")), **({"stack": stack} if stack else {})}}
     gate_cache.carry(plan, config)
@@ -155,7 +160,7 @@ def do_run(config: dict, plan: dict, keep: bool, queue: bool = False, name: str 
     folder = logs.name
     logs.mkdir(parents=True, exist_ok=True)
     gate_ship.clear(logs)
-    known = gate_reds.load_known()
+    known = gate_reds.load_known(plan.get("lists", ""))
     gate_reds.mark_stop(plan, config, name, known)
     (logs / "plan.txt").write_text(describe(plan) + "\n", encoding="utf-8")
     SAY_LOG[:], STOP_AT[:] = [logs / "gate.log"], [logs / "stop"]
@@ -201,7 +206,8 @@ def do_run(config: dict, plan: dict, keep: bool, queue: bool = False, name: str 
               "new_flaky": flaky, "shipped": {}, "logs": str(logs.relative_to(config["main"])).replace("\\", "/") + "/",
               **({"stopped": stopped} if stopped else {}), **({"base_run": base_run} if base_run else {}),
               **({"old_base": base_run["base"]} if base_run.get("old") else {})}
-    if not stopped and (found := skips.blind(parts, config["parts"], skips.listed(), lambda: changed_of(plan))):
+    if not stopped and (found := skips.blind(parts, config["parts"], skips.listed(ref=plan.get("lists", "")),
+                                                     lambda: changed_of(plan))):
         result["blind"], result["verdict"] = found, skips.judged(result["verdict"], found)
     result["line"] = gate_reds.status_line(result)
     data = json.dumps(result, indent=1)
@@ -250,6 +256,9 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("sha", nargs="?", default="HEAD")
     p.add_argument("--only", action="store_true", help="the --only run's result (default: the later of the two)")
     sub.add_parser("hosts")
+    p = sub.add_parser("mutate")
+    p.add_argument("sha", nargs="?", default="HEAD")
+    p.add_argument("--base", help="what the diff is measured against (default: as `run`)")
     p = sub.add_parser("ship")
     p.add_argument("sha")
     p.add_argument("--batch", required=True)
@@ -279,6 +288,10 @@ def main(argv=None) -> int:
     if verb := {"status": gate_ship.status, "cancel": gate_cancel.cancel}.get(a.cmd):
         text, code = verb(config, sha)
         print(printable(text))
+        return code
+    if a.cmd == "mutate":
+        line, code = gate_mutate.mutate(config, sha, a.base or config["base"] or core.default_base())
+        print(printable(line))
         return code
     if a.cmd == "wait":
         line, code = gate_ship.wait(core.out_dir(config), sha, a.only)

@@ -70,6 +70,46 @@ class Vault(unittest.TestCase):
             self.assertIn("decision 2:", done.stdout)
             self.assertIn("Merge lane/x: x1.", git("log", "-1", "--format=%s"))
 
+    def test_a_miss_main_holds_already_never_stops_a_merge(self):
+        """a miss main's own docs make (every merge stopped until main was fixed) is named as main's and the
+        merge goes on; a miss the merge brings still stops it, named alone."""
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            root = Path(tmp)
+
+            def git(*a):
+                return subprocess.run(["git", "-C", tmp, *a], capture_output=True, text=True, env=ENV, check=True).stdout
+
+            git("init", "-q", "-b", "main")
+            (root / "docs" / "specs").mkdir(parents=True)
+            (root / "docs" / "DECISIONS.md").write_text(TABLE.replace("| c |\n", "| c | stray |\n"), encoding="utf-8")
+            (root / ".gitignore").write_text(".work/\n", encoding="utf-8")
+            git("add", "-A")
+            git("commit", "-qm", "start")
+            for lane, batch, extra in (("lane/x", "x1", None), ("lane/y", "y1", "# Notes\n\n## A\n\none\n\n## a\n\ntwo\n")):
+                git("checkout", "-q", "-b", lane, "main")
+                (root / "docs" / "specs" / f"{batch}.md").write_text(f"# {batch}\n", encoding="utf-8")
+                if extra:
+                    (root / "docs" / "notes.md").write_text(extra, encoding="utf-8")
+                git("add", "-A")
+                git("commit", "-qm", batch)
+                git("checkout", "-q", "main")
+                gated(root, git("rev-parse", lane).strip())
+                report = root / ".work" / batch / "report.md"
+                report.parent.mkdir(parents=True)
+                report.write_text(f"## {batch}\n\n| `{batch}` | built | ok |\n", encoding="utf-8")
+                done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOL), lane, batch], cwd=tmp,
+                                      capture_output=True, text=True, encoding="utf-8", env=ENV)
+                with self.subTest(lane=lane):
+                    said = done.stdout + done.stderr
+                    self.assertIn("on main already, not this merge's: docs/DECISIONS.md:5: 5 cells, the header has 4", said)
+                    self.assertNotIn("VAULT MISS: docs/DECISIONS.md", done.stderr)
+                    if extra:
+                        self.assertEqual(done.returncode, 1, said)
+                        self.assertIn("VAULT MISS: REPEATED HEADING in docs/notes.md: '## a' a second time", done.stderr)
+                    else:
+                        self.assertEqual(done.returncode, 0, said)
+                        self.assertIn("Merge lane/x: x1.", git("log", "-1", "--format=%s"))
+
     def test_no_handover_row_merges_only_with_no_row(self):
         """A batch with a BACKLOG row whose report has no HANDOVER row: `--no-row` merges it without one, and nothing
         else does."""

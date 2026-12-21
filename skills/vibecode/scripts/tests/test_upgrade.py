@@ -19,7 +19,7 @@ from test_deploy import DEPLOY, run  # noqa: E402
 ANSWERS = {"PROJECT": "demo", "SCALE": "team", "REVIEWERS": "all", "TESTS": "unit", "VAULT": False,
            "M_REVIEW": "top/model", "M_INTEG": "mid/model", "M_HELPER": "small/model"}
 CODE, DOC, AGENT = "tools/work/roles.py", "AGENTS.md", ".opencode/agents/reviewer.md"
-STATE = "docs/LESSONS.md"  # the project's once written: an upgrade writes it only when it is new to the project
+STATE = "docs/MEASUREMENTS.md"  # the project's once written: an upgrade writes it only when it is new to the project
 PARK = f".work/kit-upgrade/{ku.version()}/"
 PROFILE = ".opencode/owner-profile.md"  # machine-local: owner_profile.py sync writes it where the global lacks the rules
 NEWEST_FIRST = ["-c", "versionsort.suffix=-beta", "tag", "--sort=-v:refname"]  # a release before its betas (README)
@@ -50,13 +50,13 @@ def write(p: Path, path: str, text: str) -> None:
 
 
 def older(p: Path, path: str, text: str) -> None:
-    """`path` as a deploy from before its fix left it, recorded as deployed: without `text` (in a registry: without
+    """`path` as a deploy from before its fix left it, recorded as deployed: without `text` (in the registry: without
     that key); with no `text`, not deployed at all."""
     if not text:
         (p / path).unlink()
         return record(p, lambda f: f.pop(path, None))
     old = (p / path).read_text(encoding="utf-8")
-    if path.endswith(".json"):
+    if path == "tools/work/roles.json":
         doc = json.loads(old)
         for r in doc["roles"].values():
             for part in ("budget", "agent"):
@@ -74,6 +74,15 @@ def old_code(p):  # the kit changed a file the project left as deployed
 def dropped(p):  # the kit no longer ships a file the project left as deployed
     write(p, "tools/work/gone.py", "x\n")
     record(p, lambda f: f.update({"tools/work/gone.py": ku.sha(b"x\n")}))
+
+
+KIT_TEST, OWN_TEST = "tools/ci/tests/test_gate.py", "tools/work/tests/test_own.py"
+
+
+def kit_tests(p):  # an older deploy wrote the kit's unit tests; the project wrote one of its own beside them
+    write(p, KIT_TEST, "x\n")
+    record(p, lambda f: f.update({KIT_TEST: ku.sha(b"x\n")}))
+    write(p, OWN_TEST, "own\n")
 
 
 def new_file(p):  # the kit added a file
@@ -121,6 +130,8 @@ class Upgrade(unittest.TestCase):
              "1 behind", [(AGENT, "kit")]),
             ("UPDATED", old_code, f"UPDATED {DOC}", 1, "1 behind", [(DOC, "kit")]),
             ("REMOVED", dropped, "REMOVED tools/work/gone.py", 1, "1 behind", [("tools/work/gone.py", None)]),
+            ("REMOVED", kit_tests, f"REMOVED {KIT_TEST}", 1, "1 behind",
+             [(KIT_TEST, None), (OWN_TEST, b"own\n"), ("tools/work/tests/test_kit_smoke.py", "kit")]),
             ("EDITED", lambda p: write(p, DOC, "mine\n"), f"EDITED {DOC} (kept; the kit's text: {PARK}{DOC})", 0,
              "0 behind, 1 edited", [(DOC, b"mine\n"), (PARK + DOC, "kit:" + DOC)]),
             ("ADDED", new_file, f"ADDED {CODE}", 1, "1 behind, 0 edited, 0 missing", [(CODE, "kit")]),
@@ -171,6 +182,24 @@ class Upgrade(unittest.TestCase):
         self.assertEqual((rc, agent.read_bytes()), (0, want), out)
         self.assertIn("sec", json.loads((p / "tools/work/roles.json").read_text(encoding="utf-8"))["roles"])
         self.assertEqual(run(p / CODE, "check", cwd=p)[0], 0)
+
+    def test_an_edited_core_keeps_its_agent_same(self):
+        """The coordinator's agent embeds `docs/workflow/coordinator-core.md`: an edited core stays the project's
+        (EDITED), so its agent is generated from the project's core, never counted behind or overwritten."""
+        p = self.tmp / "core"
+        shutil.copytree(self.tmp / "fresh", p)
+        core, agent = "docs/workflow/coordinator-core.md", ".opencode/agents/coordinator.md"
+        write(p, core, (p / core).read_text(encoding="utf-8") + "\n- **Mine:** a rule of this project.\n")
+        rc, out = run(p / CODE, "gen", cwd=p)
+        self.assertEqual(rc, 0, out)
+        want = (p / agent).read_bytes()
+        self.assertIn(b"a rule of this project", want)
+        rc, out = run(DEPLOY, "status", p)
+        self.assertNotIn(agent, out)
+        self.assertIn(core, out)  # edited, not behind
+        self.assertEqual(rc, 0, out)
+        rc, out = run(DEPLOY, "upgrade", p, "--apply")
+        self.assertEqual((rc, (p / agent).read_bytes()), (0, want), out)
 
     def test_usage_and_no_record_refusals(self):
         p = self.tmp / "norec"

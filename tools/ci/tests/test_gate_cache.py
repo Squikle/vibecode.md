@@ -54,7 +54,7 @@ class ReportFolder(Base):
                 "light": True, "timeout": 5}
         config = {**self.config, "name": "dev", "parts": [part], "remote": None, "stop_reds": 0, "cache": False}
         hook, here = gate_reds.load_known, os.getcwd()
-        gate_reds.load_known = lambda: []
+        gate_reds.load_known = lambda *a: []
         os.chdir(self.main)
         try:
             result = gate.do_run(config, gate.build_plan(config, sha, "main", None, None), False, False, "lane")
@@ -78,7 +78,7 @@ class Carry(Base):
                      "light": True, "timeout": 5}
         self.config = {**self.config, "name": "dev", "parts": [self.part], "remote": None, "stop_reds": 0}
         self.hook, self.here = gate_reds.load_known, os.getcwd()
-        gate_reds.load_known = lambda: []
+        gate_reds.load_known = lambda *a: []
         os.chdir(self.main)  # the plan's git runs where `gate.py` runs: the main tree
 
     def tearDown(self):
@@ -182,7 +182,7 @@ class Reuse(Base):
                      "inputs": ["src/*", "*.py"], "junit": ".work/junit/u.xml", "light": True, "timeout": 5}
         self.config = {**self.config, "name": "dev", "parts": [self.part], "remote": None, "stop_reds": 0}
         self.hook = gate_reds.load_known
-        gate_reds.load_known = lambda: []
+        gate_reds.load_known = lambda *a: []
 
     def tearDown(self):
         gate_reds.load_known = self.hook

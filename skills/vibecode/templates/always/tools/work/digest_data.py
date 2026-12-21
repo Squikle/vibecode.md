@@ -1,7 +1,7 @@
 """The numbers of `digest.py`, one function per section over the same windows [(name, from ms, to ms)]: each returns
 {"rows": [(label, [a cell per window])], "caveat": str}. Read-only: the opencode database (`role_data.connect`,
 `mode=ro`), `git log` of `main`, and the main tree's `.work/` (gate results, reviews). Sessions and requests are
-`role_data`'s; the failed-call kinds are `mine.py`'s `err_class` (team), its table is here."""
+`role_data`'s; the failed-call kinds are `FAIL_KINDS` here."""
 import collections
 import json
 import pathlib
@@ -25,7 +25,7 @@ PROJ = re.compile(r"lk\.py|map\.py|find\.py|flow\.py|gate\.py|order\.py|integrat
 NAV_MISS = re.compile(r"unable to resolve revision|unterminated-quote")  # `lk grep`'s guard, with:
 TEST_RUN = re.compile(r"lk\.py test|pytest")  # exit 4: a test path pytest did not find
 SEARCH = re.compile(r"\bgit grep\b|Select-String|\brg\b|\bgrep\b|findstr|lk\.py grep")  # exit 1: no hit, no failure
-FAIL_KINDS = [  # mine.py `err_class`, in its order: the first that matches names a failed call
+FAIL_KINDS = [  # in order: the first that matches names a failed call
     ("scanner refused", r"scanner cannot analyze|unterminated"),
     ("permission denied", r"permission denied|permission\.rejected|denied by"),
     ("path not found", r"cannot find path|does not exist|no such file|not found|pathspec"),
@@ -151,7 +151,7 @@ def out_text(state):
 
 
 def fail_kind(state, out):
-    """mine.py `err_line` + `err_class`: the error, else the output's first error-looking line, classed."""
+    """The error, else the output's first error-looking line, classed by `FAIL_KINDS`."""
     err = state.get("error")
     msg = (err.get("message") if isinstance(err, dict) else err) or next(
         (ln for ln in out.splitlines() if re.search(r"(?i)error|not recognized|cannot find|not found|fatal:|denied|"
@@ -204,7 +204,7 @@ def tools(tally, wins):
                      ("tool error %", [f"{100 * c['errors'] / c['calls']:.1f}%" if c["calls"] else "-" for c in tally]),
                      ("nav misses/day (grep fatal, scanner quote, test exit 4)", per_day([c["nav miss"] for c in tally], wins))]
             + [(f"failed: {k[5:]}/day", per_day([c[k] for c in tally], wins)) for k, _ in kinds.most_common(3)],
-            "caveat": "failed = an error, or a shell exit not 0 (a search's 1 is no hit); kinds by mine.py's err_class; nav "
+            "caveat": "failed = an error, or a shell exit not 0 (a search's 1 is no hit); kinds by FAIL_KINDS; nav "
                        "misses = a failed call saying `unable to resolve revision` or `unterminated-quote`, or a test exit 4"}
 
 

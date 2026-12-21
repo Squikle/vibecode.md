@@ -12,13 +12,10 @@ T = Path(__file__).resolve().parents[2] / "templates"
 DB = Path("opencode") / "opencode.db"
 # (template, the db path once loaded): a function reads the variable at each call, a module line at its import
 COPIES = {
-    "always/tools/work/friction.py": lambda m: m.default_db(),
     "always/tools/work/role_data.py": lambda m: m.default_db(),
     "always/tools/work/session-audit.py": lambda m: m.DB,
     "opencode-global/scripts/metrics/metrics.py": lambda m: m.XDG / DB,
-    "team/tools/work/coord-audit.py": lambda m: m.DB,
     "team/tools/work/coord-beat.py": lambda m: m.opencode_db(),
-    "team/tools/work/mine.py": lambda m: m.opencode_db(),
 }
 
 

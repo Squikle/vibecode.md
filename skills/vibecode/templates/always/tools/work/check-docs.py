@@ -3,7 +3,8 @@
 Each role file names what its session reads at its start, in its first ten lines:
   **Start reads** (at most 60 KB): `AGENTS.md`, `docs/PLANNING.md`, `docs/HANDOVER.md#3`
 `file#3` counts section `## 3.` only. A red is the librarian's job: cut a listed file or drop it from the list.
-A budget is raised only on the owner's word. Also red: "source project" in a brief, an agent file or helper.md; a set-up placeholder (a capital name in two braces) left in
+A budget is raised only on the owner's word. A file's own budget (`FILE_KB`) only warns until `HARD_SHARE` of it
+(before: a line over it stopped every merge); a role's start reads stay red over theirs. Also red: "source project" in a brief, an agent file or helper.md; a set-up placeholder (a capital name in two braces) left in
 a file the kit deployed (the rules, `docs/*.md`, the briefs, `.opencode/`'s agents and commands).
 """
 import sys
@@ -18,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[2]
 START_KB = 60  # what a role's start reads may total
 MAX_LISTED_KB = 50  # no listed file is bigger
 TOUR_B = 160  # the lines of a role's start reads that name tour.py (the first-run tour's pointer), in bytes
+HARD_SHARE = 1.25  # a file over its own budget warns; past this share of it, red
 FILE_KB = {  # each file's own budget; a file that does not exist is skipped
     "AGENTS.md": 11, "docs/HANDOVER.md": 30, "docs/ARCHITECTURE.md": 30, "docs/PLANNING.md": 30,
     "docs/workflow/coordinator.md": 12, "docs/workflow/architect.md": 12, "docs/workflow/librarian.md": 12,
@@ -26,11 +28,10 @@ FILE_KB = {  # each file's own budget; a file that does not exist is skipped
     "docs/workflow/coordinator-more.md": 12, "docs/workflow/coordinator-ops.md": 12, "docs/workflow/coordinator-core.md": 4,
     "docs/workflow/reviewer-brief.md": 12, "docs/workflow/integrator-brief.md": 12,
     "docs/workflow/lane-mistakes.md": 4, "docs/workflow/coordinator-mistakes.md": 4,
-    "docs/workflow/integrator-mistakes.md": 4,
+    "docs/workflow/integrator-mistakes.md": 4, "docs/workflow/catchup.md": 5,
     "docs/AGENTS.md": 2, "docs/workflow/AGENTS.md": 2, "tools/AGENTS.md": 2, ".opencode/AGENTS.md": 2,  # nested rules
 }
 SEARCHED = {"docs/DECISIONS.md", "docs/QUESTIONS.md", "docs/ROADMAP.md", "docs/MEASUREMENTS.md", "docs/MERGES.md",
-            "docs/LESSONS.md",
             "docs/workflow/lane-more.md", "docs/workflow/coordinator-more.md",
             "docs/workflow/coordinator-ops.md"}  # searched or read by section, never whole
 LINE = re.compile(r"\*\*Start reads\*\* \(at most (\d+) KB\):(.*)")
@@ -70,13 +71,15 @@ def roles() -> list[str]:
     return sorted(named | with_line)
 
 
-reds, sizes = [], []
+reds, sizes, warns = [], [], []
 for path, kb in FILE_KB.items():
     if (ROOT / path).is_file():
         size = bytes_of(path)
         sizes.append(f"{PurePosixPath(path).stem} {size / 1024:.1f}/{kb}")
-        if size > kb * 1024:
-            reds.append(f"{path}: {size / 1024:.1f} KB > {kb} KB")
+        if size > kb * HARD_SHARE * 1024:
+            reds.append(f"{path}: {size / 1024:.1f} KB > {kb * HARD_SHARE:.1f} KB ({HARD_SHARE:g} x its {kb} KB)")
+        elif size > kb * 1024:
+            warns.append(f"{path}: {size / 1024:.1f} KB > {kb} KB (warn: red past {kb * HARD_SHARE:.1f} KB)")
 for role in roles():
     if not (ROOT / role).is_file():  # named in AGENTS.md section 2: a red line, not a traceback
         reds.append(f"{role}: missing (AGENTS.md section 2 names it)")
@@ -114,5 +117,6 @@ for p in sorted({f for f in deployed if f.is_file()}):
     for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
         if m := HOLE.search(line):
             reds.append(f"{p.relative_to(ROOT).as_posix()}:{n}: placeholder {m.group()} left: write its answer in")
-print("size:", " ".join(sizes) + ("; " + "; ".join(reds) if reds else "; start reads ok"))
+print("size:", " ".join(sizes) + ("; " + "; ".join(reds) if reds else "; start reads ok")
+      + ("; " + "; ".join(warns) if warns else ""))
 sys.exit(1 if reds else 0)

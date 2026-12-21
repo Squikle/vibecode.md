@@ -66,6 +66,19 @@ class Check(unittest.TestCase):
                 self.assertIn('fix: add `if (e.input?.model) args.push("--model"', out)
                 self.assertIn("roles.py set designer budget.cap_resume=true", out)
 
+    def test_a_registry_from_before_require_yes_is_named_with_its_fix(self):
+        """plan-yes reads `budget.require_yes` (role_gate.py): an upgrade keeps a project's registry, so a planning
+        role with no such key would lose the owner's yes in silence; `false` is a choice and passes."""
+        reg = copy.deepcopy(json.loads((HERE / "roles.json").read_text(encoding="utf-8")))
+        del reg["roles"]["architect"]["budget"]["require_yes"]
+        reg["roles"]["product"]["budget"]["require_yes"] = False
+        self.assertEqual(spawn_gate_check.yes_problems(reg), [
+            "architect has no budget.require_yes in tools/work/roles.json, so the coordinator starts it fresh with no "
+            "yes of the owner's; fix: python3 -I -X utf8 tools/work/roles.py set architect budget.require_yes=true "
+            "(false: no yes needed)"])
+        self.assertEqual(spawn_gate_check.yes_problems(json.loads((HERE / "roles.json").read_text(encoding="utf-8"))),
+                         [])
+
     def test_check_with_more_words_still_checks(self):
         """`gate --check x` fell through to the per-call gate, which crashed on the missing `--prompt-file`, logged
         `ERROR` and exited 0 with no line: a check that silently passed."""

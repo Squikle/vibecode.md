@@ -1,6 +1,6 @@
 """Git path lists read with `-z`, one path per NUL (ship-split-paths): in a project whose own folder has a space and an
 em dash, a path with a space or an em dash is one whole path to the gate's plan (`gate_core.changed_files`), its
-tracked files (`gate_history.tracked`), `spawn_check.problems` and `reads.top_folders`. `.split()` cut it into words,
+tracked files (`gate_history.tracked`) and `spawn_check.problems`. `.split()` cut it into words,
 and without `-z` git quotes a non-ASCII path (`"a \\342\\200\\224 b.md"`)."""
 import shutil
 import subprocess
@@ -13,7 +13,6 @@ WORK = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(WORK.parent / "ci"), str(WORK)]
 import gate_core  # noqa: E402
 import gate_history  # noqa: E402
-import reads  # noqa: E402
 import spawn_check  # noqa: E402
 
 WHOLE = ["My notes — x/c.md", "tools/work/How it works/a note.md", "tools/work/a — b.md"]  # git's order
@@ -47,7 +46,6 @@ class SpacedPaths(unittest.TestCase):
             ("gate plan", lambda: gate_core.changed_files(self.b, self.a, cwd=self.tree), WHOLE),
             ("tracked", lambda: gate_history.tracked(self.b, self.tree), WHOLE),
             ("spawn check", lambda: spawn_check.problems(self.tree, None), kit),
-            ("top folders", lambda: reads.top_folders(self.tree), frozenset({"My notes — x", "tools"})),
         ]:
             with self.subTest(name):
                 self.assertEqual(read(), want)

@@ -42,7 +42,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))  # `python -I` leaves it off
-from beat_lines import (COORDINATOR_ID, DAY_MS, ago, alerts, coordinator_id, gate_skips,  # noqa: E402,F401
+from beat_lines import (COORDINATOR_ID, DAY_MS, ago, alerts, checkpoint, coordinator_id, gate_skips,  # noqa: E402,F401
                         helper_refused, main_status, name_coordinator, queue, review, stray)  # COORDINATOR_ID: tests
 from beat_waits import gone, waiting, waits  # noqa: E402,F401  (`waits`, `gone`: coord-watch.py)
 import oc_cli  # noqa: E402
@@ -248,7 +248,8 @@ def beat(work: Path, parent: str | None, now_ms: float, top=None, db=None, statu
     top = top_sessions() if top is None else top
     db = opencode_db() if db is None else db
     tree = stray(main_status(HERE) if status is False else status)
-    out = pacer() + alerts(work) + gate_skips(work, now_ms) + helper_refused(db, now_ms) + tree + review(work, now_ms)
+    out = pacer() + alerts(work) + checkpoint(work) + gate_skips(work, now_ms) + helper_refused(db, now_ms) + tree
+    out += review(work, now_ms)
     out += gates(work / "ci", now_ms) + locks(work, now_ms)
     out += waiting(work / "ci", now_ms)
     out += sessions(parent, now_ms, top, db, work) + queue(work / "integrator-queue.md")

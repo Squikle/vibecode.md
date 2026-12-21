@@ -95,7 +95,7 @@ def ctx_of(m):
 
 
 def habits(o, window=None):
-    """The counts the SMELLS line and the coordinator's watchdog (`habit_watch.py`) judge a session by, over its last
+    """The counts the SMELLS line judges a session by, over its last
     `window` assistant turns (None: all): turns, tool steps, steps with one call, sleep-between-checks calls, the
     mean context per turn and `run`, the longest row of one-call steps (AGENTS.md "One step, many calls")."""
     msgs = [m for m in o.get("messages", []) if m.get("type") == "assistant"]

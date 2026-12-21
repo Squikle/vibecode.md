@@ -14,8 +14,7 @@
   line ranges in the working tree now, `read src/app/view.ts:120-188 render`). `--role product|architect|
   plan-review|builder|reviewer|librarian|designer` weighs the link types that role needs. With `--session` (default
   $OPENCODE_SESSION_ID) a node shown before at this level or deeper prints as `(seen)`, the third ask of one topic at
-  one level prints a LOOP line, and the paths it returned are kept (`<cache>/seen/<session>.json`) for
-  `tools/work/role-telemetry.py`'s off-map count.
+  one level prints a LOOP line, and the paths it returned are kept (`<cache>/seen/<session>.json`).
   An area, module or folder whose best relation is under 0.05 starts with a `hint:` line naming `list`.
 `kmap.py list <area|module|folder> [--kind file|spec|test|symbol] [--group] [--level 0|1]`: "what is in X": every
   member, unranked and never cut, by sub-folder or module with `--group`, one-liners at level 1, names only past 150.
