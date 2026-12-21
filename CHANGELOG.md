@@ -632,6 +632,12 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### Changed or broken
 
+- **A `git -C <dir> push <remote>` entry of `outward_allow` pushes a feature refspec, and one ending in `main`
+  that repository's `main`** (`tools/work/git_argv.mjs`, `.opencode/plugins/git-guard.js`). `src:dst` passes when
+  both sides are plain branches (never `main`, `master`, `HEAD`, a `refs/` name or one led by a remote's name; `+`
+  and `:dst` stay refused). An entry of six words ending in `main` (`git -C /abs/docs push origin main`: an outside
+  repository the project publishes to) also lets a non-force `main` or `<branch>:main` run under that folder alone,
+  and the main guard lets that one push through; every other push into `main` is refused as before.
 - **A lean core and five opt-in packs** (upgrade step 43; `setups.json` `packs`). A fresh deploy writes the core
   alone: `vault` (`tools/vault/`, its git hook), `kmap` (`tools/kmap/`, `docs/kmap/`), `ci-farm` (other gate hosts,
   `nightly.py`, `autodeploy.py`, `push_lts.py`), `ops-watch` (`tools/jobs/`, the alive alarm, the watchdog and its

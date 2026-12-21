@@ -446,8 +446,9 @@ class OwnSends(unittest.TestCase):
     def test_a_push_entry_with_a_folder_runs_only_a_branch_in_one_worktree_under_it(self):
         """A `git -C <dir> push <remote>` in `outward_allow` (a second repository's worktrees) lets a push of plain
         branches run with that one literal `-C` under `<dir>` (its `*`: one folder name); never `main`, `master` or
-        `HEAD`, a ref git reads as `refs/<x>` (`heads/main`), one led by the remote's name, a force, a delete or a
-        refspec, another folder, a second move or a quoted one, nor a plain `git push`."""
+        `HEAD`, a ref git reads as `refs/<x>` (`heads/main`), one led by the remote's name, a force, a delete, a
+        refspec with such a side (`src:dst` of two plain branches passes), another folder, a second move or a quoted
+        one, nor a plain `git push`."""
         allow = {"coordinator": {"agent": {"outward_allow": ["git -C /p/wt/* push origin"]}}}
         tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, tmp, True)
@@ -462,6 +463,12 @@ class OwnSends(unittest.TestCase):
                 (f"{at} origin x --force-with-lease", R), (f"{at} --delete origin x", R), (f"{at} -d origin x", R),
                 (f"{at} --mirror origin", R), (f"{at} --all origin", R), (f"{at} --repo=other x", R),
                 (f"{at} origin -- x", R), (f"{at} origin a..b", R),
+                # a feature refspec: both sides plain branches; never one side a ref, `HEAD`, `main` or remote-led
+                (f"{at} origin topic-x:topic-y", P), (f"{at} -u origin team/x:team/y", P),
+                (f"{at} origin x:HEAD", R), (f"{at} origin HEAD:x", R), (f"{at} origin main:x", R),
+                (f"{at} origin x:Master", R), (f"{at} origin x:refs/heads/y", R), (f"{at} origin x:origin/y", R),
+                (f"{at} origin +x:y", R), (f"{at} origin x:+y", R), (f"{at} origin x:", R), (f"{at} origin x:y:z", R),
+                (f"{at} origin x:heads/y", R),
                 ("git -C /p/wt/a/b push origin x", R), ("git -C /p/wt/../x push origin x", R),
                 ("git -C /p/wt/.. push origin x", R), ("git -C /p/other/a push origin x", R),
                 ("git -C p/wt/a push origin x", R), ("git -C /p/wt/$D push origin x", R),
@@ -505,6 +512,64 @@ console.log(m.refusal(process.argv[3], ["push"], {pushAt: [{dir: "/p/wt/*", pos:
             with self.subTest(name=name):
                 got = subprocess.run([NODE, str(tmp / args[0]), *args[1:]], capture_output=True, text=True, timeout=60)
                 self.assertEqual(got.stdout.strip(), want, got.stderr)
+
+    def test_an_entry_ending_in_main_pushes_that_repository_s_main_and_nothing_wider(self):
+        """An `outward_allow` entry of six words ending in `main` (`git -C <dir> push <remote> main`: an outside docs
+        repository the project publishes to) lets a non-force push of `main` or `<branch>:main` run under that folder
+        alone; an entry of five words never pushes `main`."""
+        docs = {"coordinator": {"agent": {"outward_allow": ["git -C /p/docs push origin main"]}}}
+        wide = {"coordinator": {"agent": {"outward_allow": ["git -C /p/wt/* push origin"]}}}
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        (tmp / "h.mjs").write_text(OWN_SENDS, encoding="utf-8")
+        at = "git -C /p/docs push"
+        for roles, command, want in (
+                (docs, f"{at} origin main", P), (docs, f"{at} -u origin main", P), (docs, f"{at} origin topic:main", P),
+                (docs, "git -C /p/docs/ push origin main", P), (docs, f"{at} origin topic", P),
+                (docs, f"{at} origin +main", R), (docs, f"{at} -f origin main", R), (docs, f"{at} origin main --force", R),
+                (docs, f"{at} origin main --force-with-lease", R), (docs, f"{at} origin HEAD:main", R),
+                (docs, f"{at} origin main:master", R), (docs, f"{at} origin topic:refs/heads/main", R),
+                (docs, f"{at} origin :main", R), (docs, f"{at} origin Main", R), (docs, f"{at} upstream main", R),
+                (docs, f"{at} --delete origin main", R), (docs, "git -C /p/docs/sub push origin main", R),
+                (docs, "git -C /p/other push origin main", R), (docs, "git push origin main", R),
+                (docs, "cd /p/docs && git push origin main", R),
+                (wide, "git -C /p/wt/a push origin main", R), (wide, "git -C /p/wt/a push origin x:main", R)):
+            with self.subTest(roles=roles, command=command):
+                got = subprocess.run([NODE, str(tmp / "h.mjs"), (WORK / "git_argv.mjs").as_uri(),
+                                      json.dumps([roles, [command], False])], capture_output=True, text=True, timeout=60)
+                self.assertEqual(got.stdout.strip(), want, got.stderr)
+
+
+@unittest.skipIf(NODE is None, "no node")
+class MainEntryGuard(unittest.TestCase):
+    def test_the_main_guard_lets_the_push_its_main_entry_names_and_refuses_the_rest(self):
+        """`mainRefusal` refuses a push into `main` from any tree; the one an `outward_allow` entry `git -C <dir> push
+        <remote> main` names (a fast-forward-only coordinator's) passes it, and every other push into `main` is
+        still refused, by the main guard or by the `push` set."""
+        tree = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tree, True)
+        (tree / ".opencode" / "plugins").mkdir(parents=True)
+        (tree / "tools" / "work").mkdir(parents=True)
+        shutil.copyfile(PLUGIN, tree / ".opencode" / "plugins" / "git-guard.js")
+        for f in ("git_argv.mjs", "main_hook.mjs"):
+            shutil.copyfile(WORK / f, tree / "tools" / "work" / f)
+        (tree / "tools" / "work" / "roles.json").write_text(json.dumps({"roles": {"coordinator": {"agent": {
+            "main_merge_ff_only": True, "outward_allow": ["git -C /p/docs push origin main"]}}}}), encoding="utf-8")
+        cases = [("git -C /p/docs push origin main", "pass"), ("git -C /p/docs push origin topic:main", "pass"),
+                 ("git -C /p/docs push origin +main", "refuse main-guard"),
+                 ("git -C /p/docs push origin main --force", "refuse main-guard"),
+                 ("git -C /p/docs push origin topic:refs/heads/main", "refuse main-guard"),
+                 ("git -C /p/other push origin main", "refuse main-guard"),
+                 ("git push origin main", "refuse main-guard"), ("cd /p/docs && git push origin main", "refuse main-guard")]
+        (tree / "h.mjs").write_text(HARNESS, encoding="utf-8")
+        done = subprocess.run([NODE, str(tree / "h.mjs"), (tree / ".opencode" / "plugins" / "git-guard.js").as_uri(),
+                               json.dumps([("shell", "coordinator", c) for c, _ in cases]), str(tree)],
+                              capture_output=True, text=True, encoding="utf-8", timeout=300)
+        said = done.stdout.splitlines()
+        self.assertEqual(len(said), len(cases), done.stdout + done.stderr)
+        for (command, want), got in zip(cases, said):
+            with self.subTest(command=command):
+                self.assertTrue(got.startswith(want), got)
 
 
 GIT = shutil.which("git")

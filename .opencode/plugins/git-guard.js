@@ -15,7 +15,7 @@ import { execFileSync } from "node:child_process"
 import { readFileSync, realpathSync, statSync } from "node:fs"
 import { basename, dirname, isAbsolute, join, posix, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import { commits, deleteRefusal, hooksOff, kitSets, refusal } from "../../tools/work/git_argv.mjs"
+import { commits, deleteRefusal, hooksOff, kitSets, mainPushAllowed, refusal } from "../../tools/work/git_argv.mjs"
 import { install, PERMIT } from "../../tools/work/main_hook.mjs"
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url))
@@ -64,8 +64,9 @@ const UNREAD = "main-guard: a `git commit` or `git merge` after a `cd` this chec
   "`popd`, or inside `( )`, `{ }` or a quoted script), or told its tree by `--git-dir`, `--work-tree` or " +
   "`GIT_DIR`: give the shell call `workdir` set to that tree instead"
 
-function mainRefusal(command, main, workdir, ffOnly) {
-  // "" or `main-guard: <why>` for the first `git commit` or `git merge` on `main`, read in the tree it runs in
+function mainRefusal(command, main, workdir, ffOnly, pushAt) {
+  // "" or `main-guard: <why>` for the first `git commit` or `git merge` on `main`, read in the tree it runs in;
+  // `pushAt`: the role's `git -C <dir> push` entries (kitSets) when its `push` set reads each push after this
   const git = (dir, ...a) => execFileSync("git", ["-C", dir, ...a],
     { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 10000 })
   const ok = (p) => main.some((m) => (m.endsWith("/") ? (p + "/").startsWith(m) : p === m))  // `docs` is `docs/`
@@ -95,9 +96,10 @@ function mainRefusal(command, main, workdir, ffOnly) {
   const MAIN = new Set(["main", "refs/heads/main"])
   const into = (spec) => MAIN.has(spec.replace(/^\+/, "").split(":").at(-1))  // a refspec whose end is `main`
   const tracking = (spec) => spec.includes(":") && spec.replace(/^\+/, "").split(":").at(-1).startsWith("refs/remotes/")
-  const NOT = (dir, what) => `main-guard: ${dir ? `\`${dir}\` is on \`main\`, where ` : ""}a branch merges by ` +
-    `\`integrate.py\` only; ${what}. By hand only \`git merge --ff-only origin/main\` (or \`'@{u}'\`), ` +
-    "`git pull --ff-only` from a remote, `--abort` and `--continue` pass"
+  const NOT = (dir, what) => `main-guard: ${dir ? `\`${dir}\` is on \`main\`, where ` : ""}a lane's branch lands by ` +
+    `\`integrate.py\`; ${what}. By hand only \`git merge --ff-only origin/main\` (or \`'@{u}'\`), ` +
+    "`git pull --ff-only` from a remote, `--abort` and `--continue` pass; an outside repository's `main` is pushed " +
+    "only by its own `outward_allow` entry `git -C <dir> push <remote> main`"
   for (const m of ffOnly ? cs.merges : []) {
     if (!m.dirs) return UNREAD
     const dir = resolve(workdir, ...m.dirs)
@@ -112,7 +114,9 @@ function mainRefusal(command, main, workdir, ffOnly) {
   for (const m of ffOnly ? cs.moves : []) {
     if (!m.dirs) return UNREAD
     const dir = resolve(workdir, ...m.dirs)
-    // round 7: a push into a named remote's `main`, then a pull, landed a lane; `gate.py ship` pushes it, no shell call
+    // round 7: a push into a named remote's `main`, then a pull, landed a lane; `gate.py ship` pushes it, no shell call.
+    // An `outward_allow` entry ending in `main` names one outside repository whose `main` this role may push
+    if (mainPushAllowed(m, pushAt)) continue
     const ref = m.sub === "push" ? m.pos.slice(1).some((p) => tracking(p) || into(p))
       : m.sub === "fetch" && m.pos.slice(1).some((p) => p.includes(":") && (into(p) || tracking(p)))
     if (ref) return NOT("", `a \`git ${m.sub}\` into \`main\` or a remote-tracking ref moves it from any tree`)
@@ -218,7 +222,7 @@ export default {
           const cs = commits(command)
           if (cs.length || cs.merges.length || cs.moves.length) {
             const dir = resolve(await sessionDir(ctx, e.sessionID), String(e.input?.workdir ?? "."))
-            why = mainRefusal(command, g.main, dir, g.ffOnly)
+            why = mainRefusal(command, g.main, dir, g.ffOnly, g.sets?.includes("push") ? g.pushAt : [])
           }
         } catch (x) {
           why = `main-guard: this commit could not be read (${x?.message ?? x}): split it into plain commands`
