@@ -9,6 +9,11 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### New
 
+- **A merge keeps a project's tests (`tools/work/kept_tests.py`, always):** TEST GONE, TEST SKIP ADDED (by token
+  and test name: a skip in a fixture string is none, one moved to another test is one added), GATE LISTS and
+  EXISTING TESTS WEAKENED (a body emptied, an assert dropped or made constant, a `return` above the asserts; the way
+  past is the report's `## Existing test changes`). ready-check's `KEPT` rows take no waiver. Reviewers: new
+  `tools/work/weak_tests.py` and `pack_pages.py`; merge `review-pack.py` and `docs/workflow/reviewer-brief.md`.
 - **`ready-check` satisfies `tests` via a green gate for non-Python projects, and `start-read` / `ready-check` take logged owner-word waivers:** empty or non-Python `ready_tests` with configured `parts` in `tools/ci/ci.json` pass `tests` from `.work/ci/<sha8>.json` (while Python `ready_tests` keep running `lk.py test` and no tests + no gate parts still FAIL); `Waive start-read: "<their words>"`, `flow.py ready-check`/`ready --waive "<their words>"`, and `Waive ready-check: "<their words>"` let the coordinator apply an owner's waiver and log their words in `.work/telemetry/`.
 - **`roles.py add <name> --from <role>` and `roles.py remove <name>`: a role of your own.** The copy takes the source's
   `agent` block, its brief (`docs/workflow/<name>.md`, to edit) and its command (`/<name>`); it starts `on-request`
