@@ -612,6 +612,10 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### Changed or broken
 
+- **`test_opencode_load.py` reads OpenCode 2.6.6's log** (kit-oc266-load-test): `opencode debug agents --print-logs` no
+  longer prints `watcher subscribe`; it prints `watcher started ... path=<tree>\AGENTS.md type=file`. The `WATCHED`
+  pattern takes both, so the "AGENTS.md of the started tree is watched" check (and its negative at a repository's top)
+  holds on old and new OpenCode.
 - **`lk test --pytest` and `lk why` read a run with subtests** (kit-lk-subtests): pytest 9 ends such a run
   `1 failed, 3 passed, 5 subtests passed in 0.08s`, which the summary reader (`<n> <word>`) missed. The run showed
   as `ERROR (exit 1)` with no red named, and was not logged to `runs.log`. Now the counts show, and a failed

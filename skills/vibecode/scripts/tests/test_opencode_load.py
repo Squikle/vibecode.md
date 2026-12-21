@@ -28,7 +28,8 @@ ANSWERS = {"PROJECT": "demo", "SETUP": "team-2", "VAULT": False, "USAGE": "token
            "M_PLANREV": "q/top", "M_INTEG": "p/mid", "M_HELPER": "p/small", "M_BUILDER": "p/mid"}
 # logfmt quotes a value only when it must (a backslash or a space): a macOS temp path comes bare
 LOADED = re.compile(r'msg="loading plugin" id=(?:"([^"]+)"|(\S+))')
-WATCHED = re.compile(r'message="watcher subscribe" path=(?:"([^"]+)"|(\S+))')
+# older OpenCode logs `watcher subscribe`; 2.6.6 (seen 2026-12-21) logs `watcher started ... type=file` for each instruction file
+WATCHED = re.compile(r'message="watcher (?:subscribe|started)" path=(?:"([^"]+)"|(\S+))')
 
 
 def norm(path) -> str:
