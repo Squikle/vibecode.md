@@ -632,6 +632,9 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### Changed or broken
 
+- **ctx-guard checks a retired session again on each call** (`.opencode/plugins/ctx-guard.js`): a `RETIRE` refusal
+  is no longer cached for `RECHECK_MS` (2 minutes), so a `/compact` that brings the session under its retire frees
+  its next spawn, search or web read at once. A session under its retire is still checked once per `RECHECK_MS`.
 - **A `git -C <dir> push <remote>` entry of `outward_allow` pushes a feature refspec, and one ending in `main`
   that repository's `main`** (`tools/work/git_argv.mjs`, `.opencode/plugins/git-guard.js`). `src:dst` passes when
   both sides are plain branches (never `main`, `master`, `HEAD`, a `refs/` name or one led by a remote's name; `+`
