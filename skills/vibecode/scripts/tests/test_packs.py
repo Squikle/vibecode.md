@@ -140,6 +140,26 @@ class Trees(unittest.TestCase):
         rc, plan = run(PY + ["tools/ci/gate.py", "plan"], p, self.env)
         self.assertEqual(rc, 0, plan)
 
+    def test_with_no_ci_farm_a_part_of_another_host_refuses_and_no_remote_runs_it_here_or_not_at_all(self):
+        """gate.py's farm_off: a `host` part never runs here in its host's stead, a `split` one runs whole here."""
+        p = self.tmp / "farm"
+        shutil.copytree(self.core[2], p, symlinks=True)
+        ci = json.loads((p / "tools/ci/ci.json").read_text(encoding="utf-8"))
+        parts = {x["name"]: x for x in ci["parts"]}
+        parts["types"]["host"], parts["unit"]["split"] = "box", ["box", "box2"]
+        (p / "tools/ci/ci.json").write_text(json.dumps(ci, indent=1) + "\n", encoding="utf-8")
+        for args, rc_want, want, absent in (
+                ([], 1, "part types: `host` needs the ci-farm pack (tools/ci/hosts.py)", "PLAN "),
+                (["--no-remote"], 0, "  run  unit [host]: ", "run  types")):
+            with self.subTest(args=args):
+                rc, out = run(PY + ["tools/ci/gate.py", "plan", *args], p, self.env)
+                self.assertEqual(rc, rc_want, out)
+                self.assertIn(want, out)
+                self.assertNotIn(absent, out)
+                self.assertNotIn("unit-box", out)
+        rc, hosts = run(PY + ["tools/ci/gate.py", "hosts"], p, self.env)
+        self.assertEqual((rc, hosts.split(":")[0]), (1, "HOSTS none"), hosts)
+
     def test_every_pack_on_checks_and_runs_each_pack_s_tools(self):
         rc, out, p = self.full
         self.assertEqual(rc, 0, out[-2000:])
