@@ -20,6 +20,9 @@ Usage: python3 -I -X utf8 deploy.py upgrade <folder> [<answers.json>] [--take-ki
 - status: `KIT <project's version> (kit <this kit's>): N behind, N edited, N missing` and the names; exit 1 when
   behind or missing is over 0, or with no record. Behind: UPDATED, REMOVED, ADDED and DIFFERS; edited: EDITED, the
   kit's text parked to merge by hand.
+- The plan prints `packs: <pack> on|off, ..` (setups.json `packs`; `(kept)`: the record names none, so it stays as
+  deployed), status only for a record that names none; a pack's answer set false in the record removes its untouched
+  files on --apply.
 - status and the plan add a `fix missing (CHANGELOG upgrade step N): <issue>: <files>` line per fix of the newest
   steps the project's files lack (kit_fixes.py); status and --apply then print this machine's check (this kit's
   tools/work/machine_check.py check --root <folder>): what on the machine steers the project's role sessions.
@@ -29,7 +32,7 @@ Usage: python3 -I -X utf8 deploy.py upgrade <folder> [<answers.json>] [--take-ki
   must follow an upgrade (the owner profile's sync) runs in `main()`, after `apply()` and the re-plan: a code caller
   of `apply()` alone calls `sync_profile(target)`.
 """
-import hashlib, json, pathlib, re, shutil, subprocess, sys, tempfile
+import hashlib, json, os, pathlib, re, shutil, subprocess, sys, tempfile
 
 import kit_fixes
 
@@ -37,7 +40,6 @@ SKILL = pathlib.Path(__file__).resolve().parent.parent
 BASE = SKILL / "templates"
 RECORD = "tools/work/kit.json"
 GROUPS = ("always", "team", "solo", "reviewers", "e2e", "remote", "claude", "pi")  # deploy order: the first group's file wins
-READERS = ("vault_parse.py", "vault_text.py")  # the docs' readers kmap and cause.py share: kept with the vault off
 SMOKE = "tools/work/tests/test_kit_smoke.py"  # the one test a deploy writes; the kit's unit tests run in the kit only
 LINES = (".gitignore", ".gitattributes")  # the kit's lines are appended, the file is never replaced
 CODE = (".opencode/", "tools/")  # what --take-kit replaces on an install with no record; the other owned files are docs
@@ -55,6 +57,41 @@ def version() -> str:
 
 def classes() -> dict:
     return json.loads((SKILL / "setups.json").read_text(encoding="utf-8"))["classes"]
+
+
+def packs() -> dict:
+    """setups.json `packs`: {name: {"answer", "what", "paths"}}, its `_doc` left out."""
+    got = json.loads((SKILL / "setups.json").read_text(encoding="utf-8"))["packs"]
+    return {k: v for k, v in got.items() if not k.startswith("_")}
+
+
+def flag_of(pack: str) -> str:
+    """A pack's `<!-- if:<flag> -->` name: `ci-farm` is `ci_farm`."""
+    return pack.replace("-", "_")
+
+
+def pack_on(a: dict, pack: dict) -> bool:
+    """A pack is on by its answer; a record with none (deployed before the packs) keeps it, as it was deployed."""
+    return a.get(pack["answer"], True) is not False
+
+
+def pack_answers(a: dict, picked: set, windows: bool = os.name == "nt") -> dict:
+    """A fresh deploy's answer per pack, each written: on when `--with` picked it or its answer is true; win-compat on
+    Windows too, unless its answer is false; else off."""
+    return {p["answer"]: (n in picked or a.get(p["answer"]) is True
+                          or n == "win-compat" and windows and a.get(p["answer"]) is not False)
+            for n, p in packs().items()}
+
+
+def packs_of(path: str, table: dict) -> list:
+    """The packs whose `paths` name a deployed path (an entry ending in / is a folder): none for a core file."""
+    return [n for n, p in table.items() if any(path == e or e.endswith("/") and path.startswith(e) for e in p["paths"])]
+
+
+def packs_line(a: dict) -> str:
+    """`packs: vault off, kmap on, ...`: each pack's switch as these answers set it; `(kept)` when no answer names it."""
+    return "packs: " + ", ".join(f"{n} {'on' if pack_on(a, p) else 'off'}" + ("" if p["answer"] in a else " (kept)")
+                                 for n, p in packs().items())
 
 
 def class_of(path: str, cls: dict) -> str | None:
@@ -121,7 +158,7 @@ def flags_of(a: dict, card: bool) -> dict:
         "pi": a.get("ENV") == "pi",  # deploy.py --env pi: .pi/ beside .opencode/ (scripts/env_pi.py)
         "cap": a.get("USAGE") == "cap",
         "local": a.get("USAGE") == "local",
-        "vault": a.get("VAULT", True) is not False,
+        **{flag_of(n): pack_on(a, p) for n, p in packs().items()},  # vault, kmap, ci_farm, ops_watch, win_compat
         "card": card,
         "existing": bool(a.get("EXISTING")),
         "gate": bool(str(a.get("GATE_TYPES", "")).strip() and str(a.get("GATE_UNIT", "")).strip()),
@@ -160,16 +197,17 @@ def templates(group: str):
 def render(a: dict, card: bool = False) -> dict:
     """Each file the kit deploys for these answers: {deployed path: text}; .gitignore and .gitattributes hold every
     group's lines."""
-    flags, out = flags_of(a, card), {}
+    flags, out, table = flags_of(a, card), {}, packs()
     for group in GROUPS:
         if not flags[group]:  # e2e has no file now: its flag keeps the if:e2e doc lines
             continue
         for rel in templates(group):
-            if not flags["vault"] and rel.parts[:2] == ("tools", "vault") and rel.name not in READERS:
-                continue
             if "tests" in rel.parts[:-1] and deployed(group, rel) != SMOKE:
                 continue
-            path, text = deployed(group, rel), fill((BASE / group / rel).read_text(encoding="utf-8"), a, flags)
+            path = deployed(group, rel)
+            if (held := packs_of(path, table)) and not any(flags[flag_of(n)] for n in held):  # a pack's, all off
+                continue
+            text = fill((BASE / group / rel).read_text(encoding="utf-8"), a, flags)
             if path.rsplit("/", 1)[-1] in LINES and path in out:
                 out[path] += "\n" + text
             else:
@@ -262,7 +300,7 @@ def record_of(a: dict, written: dict, files: dict | None = None) -> dict:
     files.update({p: sha(t.encode("utf-8"), p) for p, t in written.items() if p.rsplit("/", 1)[-1] not in LINES})
     return {"_doc": "Written by the vibecode kit's deploy.py: `deploy.py status <this folder>` compares the project with"
                     " the kit, `deploy.py upgrade <this folder>` plans the upgrade. Edit `answers` (for example"
-                    " \"VAULT\") and run the upgrade with --apply to switch an optional tool.",
+                    " a pack's, as \"KMAP\": false) and run the upgrade with --apply to switch a pack (setups.json `packs`).",
             "version": version(), "answers": a, "files": dict(sorted(files.items()))}
 
 
@@ -306,11 +344,14 @@ def plan(target: pathlib.Path, answers: dict | None = None):
             rows.append(("DIFFERS", path, "origin unknown"))
         else:
             rows.append(("UPDATED" if files.get(path) == got else "EDITED", path, ""))
+    table = packs()
     for path in sorted(set(files) - set(new)):
         dst = target / path
         if class_of(path, cls) != "owned" or not dst.is_file():
             continue
-        rows.append(("REMOVED", path, "") if sha(dst.read_bytes(), path) == files[path] else ("EDITED", path, "dropped by the kit"))
+        off = packs_of(path, table)  # a switched-off pack's edited file: the project's now, its imports may be gone
+        why = f"pack {', '.join(off)} off: yours now; delete it, or turn the pack on" if off else "dropped by the kit"
+        rows.append(("REMOVED", path, "") if sha(dst.read_bytes(), path) == files[path] else ("EDITED", path, why))
     return rows, rec, a, new, warn
 
 
@@ -407,6 +448,8 @@ def main(argv: list) -> int:
         print(warn)
     if verb == "status":
         print(status_line(rows, rec))
+        if any(p["answer"] not in a for p in packs().values()):  # a record from before the packs: each one kept on
+            print(packs_line(a))
         for name, paths in zip(("behind", "edited", "missing"), counts(rows)):
             if paths:
                 print(f"{name}: " + ", ".join(paths))
@@ -431,6 +474,7 @@ def main(argv: list) -> int:
         rows, rec, a, new, warn = plan(target)
         print(sync_profile(target) or "owner profile: no tools/work/owner_profile.py")
     print(status_line(rows, rec))
+    print(packs_line(a))
     for line in kit_fixes.missing(target, new) + ([machine(target)] if apply_it else []):
         print(line)
     return 0

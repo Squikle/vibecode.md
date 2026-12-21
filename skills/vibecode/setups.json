@@ -86,7 +86,7 @@
   },
   "typical": {},
   "classes": {
-    "_doc": "Each template's class by its deployed path (an entry ending in / is a folder; the longest entry that names a path wins). `owned`: the kit's, `deploy.py upgrade` replaces them where the project left them as deployed. `state`: the project's, never opened by the upgrade. `optional`: a tool the project switches by its answer in tools/work/kit.json, then `deploy.py upgrade <folder> --apply`. Only the vault is optional: tools/work imports tools/kmap/ and tools/jobs/, so neither can be switched off. scripts/tests/test_upgrade.py fails on a template with no class.",
+    "_doc": "Each template's class by its deployed path (an entry ending in / is a folder; the longest entry that names a path wins). `owned`: the kit's, `deploy.py upgrade` replaces them where the project left them as deployed. `state`: the project's, never opened by the upgrade. Whether a path is deployed at all is `packs`' call. scripts/tests/test_upgrade.py fails on a template with no class.",
     "owned": [".opencode/agents/", ".opencode/commands/", ".opencode/plugins/", ".opencode/opencode.json", "tools/",
               ".pi/AGENTS.md", ".pi/extensions/", ".pi/prompts/", ".pi/settings.json",
               "docs/workflow/", "docs/PLANNING.md", "docs/PROMPTS.md", "AGENTS.md", ".opencode/AGENTS.md", "docs/AGENTS.md",
@@ -94,8 +94,22 @@
     "state": ["docs/BACKLOG.md", "docs/HANDOVER.md", "docs/DECISIONS.md", "docs/QUESTIONS.md", "docs/ROADMAP.md",
               "docs/PREVIEWS.md", "docs/MERGES.md", "docs/specs/", "docs/kmap/", ".work/", "docs/ARCHITECTURE.md", "docs/VISION.md",
               "docs/MACHINES.md", "docs/MEASUREMENTS.md", "tools/ci/ci.json", "tools/ci/known-reds.json",
-              "tools/jobs/jobs.json", "tools/work/roles.json"],
-    "optional": {"tools/vault/": {"answer": "VAULT", "what": "the docs vault: each doc's links and owners checked at commit, the gate's doc check; off keeps its two doc readers"}}
+              "tools/jobs/jobs.json", "tools/work/roles.json"]
+  },
+  "packs": {
+    "_doc": "The opt-in packs: a pack's `paths` (deployed paths; an entry ending in / is a folder) are written only when its `answer` in the answers is true; a path in two packs, when either is. The core (every other template) never imports a pack's file outside a `try` that catches ImportError, nor loads one it does not first find. A fresh deploy writes each answer: `deploy.py <target> <answers> --with vault,kmap` (or the answer true) turns a pack on, `win-compat` is on by itself on Windows. A record with no answer for a pack (deployed before the packs) keeps it on, as it was deployed. Switch one later: edit the answer in tools/work/kit.json, then `deploy.py upgrade <folder> --apply` (its untouched files go, edited ones stay as EDITED, state files stay). scripts/tests/test_packs.py holds the core-only and all-packs deploys.",
+    "vault": {"answer": "VAULT", "what": "the docs vault: an Obsidian view of the docs and logs, each doc's links and owners checked at commit, integrate's and the gate's doc check",
+              "paths": ["tools/vault/"]},
+    "kmap": {"answer": "KMAP", "what": "the knowledge map: what relates to a spec, a file or a decision, ranked, no model; the merge log's Recall line",
+             "paths": ["tools/kmap/", "docs/kmap/", "tools/vault/vault_parse.py", "tools/vault/vault_text.py"]},
+    "ci-farm": {"answer": "CI_FARM", "what": "the gate beyond this machine: parts on other hosts over ssh and split among them, the nightly run, the app redeployed after a ship, main pushed to an lts mirror",
+                "paths": ["tools/ci/hosts.py", "tools/ci/shares.py", "tools/ci/nightly.py", "tools/ci/autodeploy.py", "tools/ci/push_lts.py"]},
+    "ops-watch": {"answer": "OPS_WATCH", "what": "the background watch: scheduled jobs (opencode automations or pi's), the watchdog, the coordinator's watch and the alive alarm in each session's prompt",
+                  "paths": ["tools/jobs/", "tools/work/alive.py", "tools/work/alive.mjs", ".opencode/plugins/alive-alarm.js",
+                            "tools/work/watchdog.py", "tools/work/coord-watch.py", "tools/work/lock_watch.py", "tools/work/tree_watch.py",
+                            ".pi/extensions/alive-alarm.ts", ".pi/extensions/jobs.ts"]},
+    "win-compat": {"answer": "WIN_COMPAT", "what": "Windows helpers: the relative-path guard on shell calls, the store-stub Python check, the line-ending merge helper",
+                   "paths": [".opencode/plugins/relpath-guard.js", "tools/work/relpath.mjs", "tools/work/python_stub.py", "tools/work/eolmerge.py"]}
   },
   "keys": [
     {"key": "M_PRODUCT", "role": "Product lead", "tier": "top", "effort": "high (xhigh for the first plan)", "why": "what to build and why are the expensive mistakes; retires at ~140k context"},

@@ -17,6 +17,7 @@ import kit_upgrade as ku  # noqa: E402
 from test_deploy import DEPLOY, run  # noqa: E402
 
 ANSWERS = {"PROJECT": "demo", "SCALE": "team", "REVIEWERS": "all", "TESTS": "unit", "VAULT": False,
+           "KMAP": False, "CI_FARM": False, "OPS_WATCH": True, "WIN_COMPAT": False,  # ops-watch: its jobs.json fix
            "M_REVIEW": "top/model", "M_INTEG": "mid/model", "M_HELPER": "small/model"}
 CODE, DOC, AGENT = "tools/work/roles.py", "AGENTS.md", ".opencode/agents/reviewer.md"
 STATE = "docs/MEASUREMENTS.md"  # the project's once written: an upgrade writes it only when it is new to the project
@@ -51,9 +52,9 @@ def write(p: Path, path: str, text: str) -> None:
 
 def older(p: Path, path: str, text: str) -> None:
     """`path` as a deploy from before its fix left it, recorded as deployed: without `text` (in the registry: without
-    that key); with no `text`, not deployed at all."""
-    if not text:
-        (p / path).unlink()
+    that key); with no `text`, not deployed at all (as it stays when an older fix took it out)."""
+    if not text or not (p / path).is_file():
+        (p / path).unlink(missing_ok=True)
         return record(p, lambda f: f.pop(path, None))
     old = (p / path).read_text(encoding="utf-8")
     if path == "tools/work/roles.json":
@@ -359,10 +360,15 @@ class Classes(unittest.TestCase):
                     self.assertIn(text, kit[path], (scale, path))
 
     def test_optional_tools_are_owned_folders(self):
-        cls = ku.classes()
-        for path, switch in cls["optional"].items():
-            with self.subTest(path=path):
-                self.assertEqual((ku.class_of(path + "x", cls), set(switch)), ("owned", {"answer", "what"}))
+        """Each pack's path is classed (owned; a seed the project fills, state) and names a template: no dead entry."""
+        cls, every = ku.classes(), {ku.deployed(g, r) for g in ku.GROUPS for r in ku.templates(g)}
+        for name, pack in ku.packs().items():
+            self.assertEqual(set(pack), {"answer", "what", "paths"}, name)
+            for path in pack["paths"]:
+                with self.subTest(pack=name, path=path):
+                    held = [p for p in every if p == path or path.endswith("/") and p.startswith(path)]
+                    self.assertTrue(held, "no template")
+                    self.assertEqual({ku.class_of(p, cls) for p in held} - {"owned", "state"}, set())
 
 
 class InstallLines(unittest.TestCase):

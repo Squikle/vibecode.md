@@ -119,7 +119,7 @@ console.log(JSON.stringify([m.alerts(work, now, root), m.alerts(work, far, root)
             self.assertEqual(len(later), count, later)
             self.assertTrue(all("no beat yet" in x for x in later + py_later), later + py_later)
             return "done"
-        self.assertEqual(deploy(then, env="pi", SCALE="team", LOCAL_MACHINE="local", NOTES="-"), "done")
+        self.assertEqual(deploy(then, env="pi", SCALE="team", LOCAL_MACHINE="local", NOTES="-", OPS_WATCH=True), "done")
 
 class PiFilled(unittest.TestCase):
     """The owner's pi try 2026-12-18: a hand-made answers file left `{{M_EXEC}}` in the registry and no builder ran."""
@@ -490,8 +490,8 @@ class JobsSync(unittest.TestCase):
             with self.subTest(scale=scale):
                 tmp = Path(tempfile.mkdtemp())
                 try:
-                    (tmp / "a.json").write_text(json.dumps({"PROJECT": "demo", "SCALE": scale, "VAULT": False}),
-                                                encoding="utf-8")
+                    (tmp / "a.json").write_text(json.dumps({"PROJECT": "demo", "SCALE": scale, "VAULT": False,
+                                                            "OPS_WATCH": True}), encoding="utf-8")
                     rc, out = run(DEPLOY, tmp / "p", tmp / "a.json")
                     self.assertEqual(rc, 0, out)
                     step = [l for l in out.splitlines() if l.startswith("background jobs: ")]
@@ -530,22 +530,25 @@ class JobsSync(unittest.TestCase):
             for line in alarm.splitlines():
                 self.assertRegex(line, r"^ALERT critical off: [\w-]+, no beat yet; restart: open the coordinator's pi chat")
             return 0, out
-        rc, out = deploy(then, env="pi", SCALE="team")
+        rc, out = deploy(then, env="pi", SCALE="team", OPS_WATCH=True)
         self.assertEqual(rc, 0, out)
 
 
 class VaultOff(unittest.TestCase):
-    """`VAULT: false` leaves the vault out but keeps its two doc readers: kmap and cause.py read specs through them."""
+    """`VAULT: false` leaves the vault out; its two doc readers go with the vault and kmap packs, and cause.py reads a
+    spec's Try itself (the vault's parser imports it from there)."""
 
     def test_the_readers_stay_and_kmap_and_cause_import(self):
         def look(p):
-            have = sorted(x.name for x in (p / "tools/vault").iterdir())
-            code = ("import sys; sys.path[:0] = ['tools/work', 'tools/kmap']; import cause, kmap_build; "
-                    "print(cause.spec_reader()('**Try:** click it'))")
+            have = sorted(x.name for x in (p / "tools/vault").iterdir()) if (p / "tools/vault").is_dir() else []
+            code = ("import sys; sys.path[:0] = ['tools/work', 'tools/kmap', 'tools/vault']; import cause; "
+                    "print(cause.spec_try('**Try:** click it'))" + ("; import kmap_build, vault_parse; "
+                    "print(vault_parse.spec_try('**Try:** click it'))" if have else ""))
             return have, run("-c", code, cwd=p)
-        have, (rc, out) = deploy(look)
-        self.assertEqual(have, ["vault_parse.py", "vault_text.py"])
-        self.assertEqual((rc, out), (0, "click it\n"))
+        for kmap, want in ((False, ([], "click it\n")), (True, (["vault_parse.py", "vault_text.py"], "click it\n" * 2))):
+            with self.subTest(kmap=kmap):
+                have, (rc, out) = deploy(look, KMAP=kmap)
+                self.assertEqual((have, rc, out), (want[0], 0, want[1]))
 
 
 class MainBranch(unittest.TestCase):

@@ -1,4 +1,4 @@
-"""The kit's suites in a deployed tree: a fleet deploy (the team templates, the vault on) into a folder named `p`
+"""The kit's suites in a deployed tree: a fleet deploy (the team templates, every pack on) into a folder named `p`
 writes one test, `tools/work/tests/test_kit_smoke.py`; the kit's own suites are copied in beside it (the root copy's
 `tools/<part>/tests`, the vault's from its template) and each part runs there, side by side. The root copy runs the same
 tests, but only here are the files filled by `deploy.py` (`roles.json`, `jobs.json`, `ci.json`), the vault's tools
@@ -32,7 +32,8 @@ SUITES = {p: REPO / "tools" / p / "tests" for p in PARTS} | {"vault": SKILL / "t
 DEPLOYED = ["tools/work/tests/test_kit_smoke.py"]  # the one test a deploy writes (kit_upgrade.SMOKE)
 FULL = bool(os.environ.get("VIBECODE_FULL"))  # set: every part and the runner's own tests; unset: the `ci` smoke
 SMOKE = ("ci",)
-ANSWERS = {"PROJECT": "demo", "SETUP": "fleet-6", "VAULT": True, "USAGE": "tokens", "M_PRODUCT": "p/top",
+ANSWERS = {"PROJECT": "demo", "SETUP": "fleet-6", "VAULT": True, "KMAP": True, "CI_FARM": True, "OPS_WATCH": True,
+           "WIN_COMPAT": True, "USAGE": "tokens", "M_PRODUCT": "p/top",
            "M_REVIEW": "p/top", "M_PLANREV": "q/top", "M_INTEG": "p/mid", "M_HELPER": "p/small"}
 TIMEOUT = 1500  # s per part: the deploy, and a suite until its skip; `tools/work` took 4-6 min, and 1679.5 s
 # (`Ran 386`) on a loaded machine on 2026-12-10, so a suite past it is skipped with its time unless it already showed a red

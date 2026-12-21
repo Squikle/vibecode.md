@@ -10,7 +10,8 @@ import unittest
 from pathlib import Path
 
 SKILL = Path(__file__).resolve().parents[1].parent
-ANSWERS = {"PROJECT": "demo", "VAULT": False, "USAGE": "tokens", "M_PRODUCT": "p/top", "M_COORD": "p/top",
+ANSWERS = {"PROJECT": "demo", "VAULT": False, "KMAP": True, "CI_FARM": True, "OPS_WATCH": True, "WIN_COMPAT": True,
+           "USAGE": "tokens", "M_PRODUCT": "p/top", "M_COORD": "p/top",
            "M_EXEC": "p/mid", "M_EXEC_HARD": "p/top", "M_REVIEW": "p/top", "M_REVIEW_DELTA": "p/mid",
            "M_PLANREV": "q/top", "M_INTEG": "p/mid", "M_HELPER": "p/small", "M_BUILDER": "p/mid"}
 # deployed path: the setups that get it (the source project's file in the comment)
@@ -39,7 +40,7 @@ PORTED = {
     "tools/work/lk_test.py": ("solo", "team-2"),  # tools/lane/lk.py's test
     "docs/workflow/tools.md": ("solo", "team-2"),
     "tools/work/merge_text.py": ("solo", "team-2"),  # tools/coordinate/merge_text.py (kit-port-merge)
-    # kit-port-kmap-vault; ANSWERS has the vault off, so only its two doc readers land (kmap and cause.py read them)
+    # kit-port-kmap-vault; ANSWERS has the vault off and the other packs on, so only its two doc readers land (kmap's)
     "tools/vault/vault_parse.py": ("solo", "team-2"),  # tools/vault/vault_parse.py
     "tools/vault/vault_text.py": ("solo", "team-2"),  # tools/vault/vault_text.py
     "tools/vault/hook.py": (),  # tools/vault/hook.py

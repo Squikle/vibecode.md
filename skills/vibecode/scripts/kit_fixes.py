@@ -28,6 +28,9 @@ FIXES = (  # (CHANGELOG upgrade step, the issue, ((a deployed file, a text it ho
      (("tools/work/tests/test_kit_smoke.py", ""),)),
     (41, "the session scans are gone: their background jobs leave the manifest",
      (("tools/jobs/jobs.json", "(watchdog on a solo deploy)"),)),
+    (43, "the opt-in packs: the core reads a spec's Try and calls opencode itself, and finds the main tree with no pack",
+     (("tools/work/cause.py", "def spec_tries("), ("tools/work/oc_cli.py", "def opencode("),
+      ("tools/work/main_work.mjs", ""))),
 )
 
 

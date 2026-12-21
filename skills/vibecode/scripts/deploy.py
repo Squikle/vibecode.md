@@ -1,6 +1,6 @@
 """Deploy the vibecode templates into a project folder.
 
-Usage: python3 -I -X utf8 deploy.py <target> <answers.json> [--no-vault] [--env opencode|claude|pi]
+Usage: python3 -I -X utf8 deploy.py <target> <answers.json> [--with <pack>[,<pack>]] [--no-vault] [--env opencode|claude|pi]
 
 - --env (else the answers' "ENV", else opencode): the work tool it is set up for. opencode: as always. claude: the same
   files, plus templates/claude (CLAUDE.md pointing at AGENTS.md, .claude/settings.json's hooks) and `roles.py gen`'s
@@ -11,10 +11,11 @@ Usage: python3 -I -X utf8 deploy.py <target> <answers.json> [--no-vault] [--env 
 - A <target> in no repository gets `git init -b main` and its first commit (first_commit); one inside a repository is
   kept and gets one commit of the kit files only (never staging dirty owner files, nor a kit file that held the owner's
   uncommitted edits); a subfolder of a repository gets none (that history is the owner's).
-- The docs vault (tools/vault/) is on: in a repository whose top is <target> it installs its git hooks
-  (tools/vault/hook.py install); else it prints the command for after `git init -b main`. `--no-vault` or `"VAULT": false`
-  in the answers leaves tools/vault/ out (the gate and integrate skip it) but its two doc readers, `vault_parse.py` and
-  `vault_text.py`, which kmap and cause.py use.
+- The core is always written; each opt-in pack of setups.json `packs` (vault, kmap, ci-farm, ops-watch, win-compat)
+  only when `--with` names it or its answer (`"KMAP": true`) is true; win-compat is on by itself on Windows. The record
+  keeps each pack's answer. `--no-vault` (or `"VAULT": false`) keeps the vault off whatever else says.
+- The vault on: in a repository whose top is <target> it installs its git hooks (tools/vault/hook.py install); else it
+  prints the command for after `git init -b main`.
 - Fills {{KEY}} from the answers (missing keys stay visible as {{KEY}}).
 - Keeps <!-- if:flag --> ... <!-- endif --> blocks only when the flag is on; `if:!flag` negates; blocks may nest.
 - Never overwrites a file; templates named `gitignore` / `gitattributes` are appended to the dotfiles line by line.
@@ -283,10 +284,28 @@ if sys.argv[1:2] and sys.argv[1] in LITE:
         print(f"usage: deploy.py {sys.argv[1]} <folder>" + (" <answers.json>" if n == 2 else ""), file=sys.stderr)
         sys.exit(2)
     sys.exit(fn(*(pathlib.Path(x).resolve() for x in sys.argv[2:])))
+def with_of(argv: list) -> tuple:
+    """(the packs `--with` names, argv without each `--with <pack>[,<pack>]`); exits 2 on a pack setups.json lacks."""
+    names, rest, known = [], [], kit_upgrade.packs()
+    it = iter(argv)
+    for x in it:
+        if x == "--with":
+            names += [n for n in next(it, "").split(",") if n]
+        else:
+            rest.append(x)
+    unknown = sorted(set(names) - set(known))
+    if unknown or "--with" in argv and not names:
+        print(f"deploy.py --with takes {','.join(known)}" + (f", not {', '.join(unknown)}" if unknown else ": name one"),
+              file=sys.stderr)
+        sys.exit(2)
+    return set(names), rest
+
+
 env, argv = env_of(sys.argv[1:])
+picked, argv = with_of(argv)
 args = [x for x in argv if x != "--no-vault"]
 if len(args) != 2 or args[0].startswith("-"):
-    print("usage: deploy.py <target> <answers.json> [--no-vault] [--env opencode|claude|pi]"
+    print("usage: deploy.py <target> <answers.json> [--with <pack>[,<pack>]] [--no-vault] [--env opencode|claude|pi]"
           " | deploy.py --install [--upgrade] [<folder>]"
           " | deploy.py --global [--force] [--real-home]"
           " | deploy.py upgrade <folder> [<answers.json>] [--take-kit] [--keep-mine] [--apply]"
@@ -299,7 +318,10 @@ a = json.loads(pathlib.Path(args[1]).read_text(encoding="utf-8"))
 env = env if "--env" in sys.argv else env_of(["--env", str(a.get("ENV") or "opencode")])[0]  # or the answers' ENV
 if env != "opencode":  # the record keeps it, so an upgrade renders the env's files too; opencode's record is as before
     a["ENV"] = env
-vault = "--no-vault" not in sys.argv and a.get("VAULT", True) is not False  # the docs vault: on unless opted out
+a.update(kit_upgrade.pack_answers(a, picked))
+if "--no-vault" in sys.argv:
+    a["VAULT"] = False
+vault = a["VAULT"]
 setup = None
 if a.get("SETUP"):  # the row picked from setups.json: its shape fills what the answers leave out
     setup = json.loads((base.parent / "setups.json").read_text(encoding="utf-8"))["setups"].get(a["SETUP"])
@@ -324,7 +346,6 @@ a.setdefault("DATE", datetime.date.today().isoformat())
 a.setdefault("OWNER", "The owner")
 a.setdefault("IDEA", "(none given at the set-up)")
 scale = a.get("SCALE", "team")
-a["VAULT"] = vault  # the record keeps it: the project's switch for the optional vault (setups.json `classes`)
 a = kit_upgrade.answers_of(a)
 created, skipped, written = [], [], {}
 NOTE = pathlib.Path(".work", "first-run.md")  # the first-run tour's note (tools/work/tour.py): a fresh deploy only
@@ -341,7 +362,7 @@ if unfilled := {p: k for p, k in unfilled.items() if k}:
           + ". Write each key into the answers (SKILL.md sections 4 to 6: `SETUP`, the `M_*` models), then run it again.",
           file=sys.stderr)
     sys.exit(2)
-for path, text in rendered.items():  # the vault off: only its two doc readers, the gate skips it
+for path, text in rendered.items():  # a pack off: none of its files (kit_upgrade.render)
     rel = pathlib.Path(path)
     if rel.name in kit_upgrade.LINES:
         dst = target / rel
@@ -387,6 +408,7 @@ if skipped:
 for g in grown:
     print("lite card: " + g)
 print(f"record: {kit_upgrade.RECORD} (`deploy.py status <folder>` compares it with the kit)")
+print(kit_upgrade.packs_line(a) + " (`--with <pack>` adds one; setups.json `packs` says what each holds)")
 print("first-run note: " + ("none: the folder had docs/BACKLOG.md or .work/coordinator-log.md" if worked else
                             f"{NOTE.as_posix()}, the tour's steps (tools/work/tour.py)" if str(NOTE) in created else "none"))
 if "AGENTS.md" in skipped and not (target / "AGENTS.md").read_text(
@@ -500,7 +522,7 @@ def vault_hook() -> str:
     import subprocess
     hook = target / "tools" / "vault" / "hook.py"
     if not vault:
-        return "off (--no-vault or \"VAULT\": false): tools/vault/ holds only its two doc readers, no hooks"
+        return "none: the vault pack is off (`--with vault`, or `\"VAULT\": true` and `deploy.py upgrade`, adds it)"
     if not hook.is_file():
         return "no tools/vault/hook.py: skipped"
     top = subprocess.run(["git", "-C", str(target), "rev-parse", "--show-toplevel"], capture_output=True, text=True)
