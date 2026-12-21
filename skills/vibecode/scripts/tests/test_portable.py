@@ -192,6 +192,7 @@ ALLOWED = {
     "S/scripts/deploy.py": 1,  # its usage line: the win-compat pack, on by itself on Windows
     "S/setups.json": 2,  # the packs' `_doc` and the win-compat pack's `what`: both name Windows
     "S/scripts/kit_upgrade.py": 3,  # pack_answers: the win-compat pack, on by itself on Windows (`os.name`)
+    "S/scripts/tests/test_packs.py": 5,  # its own home (USERPROFILE); win-compat's cases on and off Windows
 }
 
 
