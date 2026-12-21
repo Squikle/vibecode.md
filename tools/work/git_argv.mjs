@@ -326,9 +326,10 @@ export function kitSets(reg) {
     const agent = roles[name]?.agent ?? {}
     const allow = (agent.outward_allow ?? []).map((a) => String(a).trim().split(/\s+/))
     const pushAllow = allow.filter((w) => w[0] === "git" && w[1] === "push").map((w) => w.slice(2))
-    const pushAt = allow  // its remote named: else the remote would be read as a branch
+    const pushAt = allow  // its remote named: else the remote would be read as a branch; six words ending in `main`: it
+      // may push that repository's `main` (an outside docs repository the project publishes to)
       .filter((w) => w.length >= 5 && w[0] === "git" && w[1] === "-C" && w[2]?.startsWith("/") && w[3] === "push")
-      .map((w) => ({ dir: w[2], pos: w.slice(4) }))
+      .map((w) => (w.length === 6 && w[5] === "main" ? { dir: w[2], pos: [w[4]], main: true } : { dir: w[2], pos: w.slice(4) }))
     out[name] = { sets: [...new Set([...(agent.git_argv ?? []), ...(KIT_SETS[name] ?? [])])], pushAllow, pushAt }
   }
   return out
@@ -337,8 +338,9 @@ export function kitSets(reg) {
 // `pushAt` (kitSets): a `git -C <dir> push <remote>` entry of `outward_allow`, a second repository's worktrees. Its
 // push runs with one `-C`, a literal absolute path that `<dir>` matches (its `*`: one folder name), no other move
 // (`opts.at` is null after a `workdir`, `cd` or `GIT_DIR`), only `-u`/`--set-upstream`, and plain branches after the
-// remote: never `main`, `master`, `HEAD`, a `refs/` name or one git reads as a ref's own path (`heads/main` is
-// `refs/heads/main`), one led by a remote's name, a force, a delete, `+`, `:` or `--`.
+// remote, alone or as `src:dst` of two: never `main`, `master`, `HEAD`, a `refs/` name or one git reads as a ref's own
+// path (`heads/main` is `refs/heads/main`), one led by a remote's name, a force, a delete, `+`, `:dst` or `--`. An
+// entry ending in `main` (`main: true`) adds `main` and `<branch>:main`, still with no force.
 const SEGMENT = "[A-Za-z0-9][\\w.-]*"
 const BRANCH = /^[A-Za-z0-9][\w-]*(\.[\w-]+)*(\/[A-Za-z0-9][\w-]*(\.[\w-]+)*)*$/
 const NOT_PUSHED = new Set(["head", "main", "master", "refs", "heads", "tags", "remotes", "notes", "origin"])
@@ -347,13 +349,25 @@ function pushedAt(s, opts) {
   const at = opts?.at ?? []
   if (at.length !== 1 || s.dd || [...s.short].some((c) => c !== "u") || s.long.some((l) => l !== "--set-upstream"))
     return false
-  return (opts?.pushAt ?? []).some(({ dir, pos }) => {
+  return (opts?.pushAt ?? []).some(({ dir, pos, main }) => {
     const glob = new RegExp(`^${dir.split("*").map((x) => x.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(SEGMENT)}/?$`)
     const specs = s.pos.slice(pos.length)
     const first = (b) => b.split("/")[0].toLowerCase()
+    const plain = (b) => BRANCH.test(b) && !NOT_PUSHED.has(first(b)) && first(b) !== pos[0].toLowerCase()
+    const spec = (b) => {
+      const [src, dst, ...more] = b.split(":")
+      if (dst === undefined) return plain(src) || (!!main && src === "main")
+      return !more.length && plain(src) && (plain(dst) || (!!main && dst === "main"))
+    }
     return pos.length > 0 && glob.test(at[0]) && pos.every((w, k) => s.pos[k] === w) && specs.length > 0
-      && specs.every((b) => BRANCH.test(b) && !NOT_PUSHED.has(first(b)) && first(b) !== pos[0].toLowerCase())
+      && specs.every(spec)
   })
+}
+
+export function mainPushAllowed(m, pushAt) {
+  // a push `commits()` lists in `moves` that an `outward_allow` entry ending in `main` names: `mainRefusal`
+  // (git-guard.js) lets it into that repository's `main`; `refusal` still reads the whole call
+  return m?.sub === "push" && !!m.at && pushedAt(m, { at: m.at, pushAt: (pushAt ?? []).filter((p) => p.main) })
 }
 
 function check(argv, sets, opts) {  // why this one call is refused, or ""
@@ -498,7 +512,8 @@ export function commits(command) {
   // `git add <pathspec>`'s {dirs, paths}, null when another call may stage anything; `merges`: each `git merge`'s
   // or `pull`'s {dirs, pull, ff: `--ff-only` last of the fast-forward options, stop: `--abort`, `--quit`,
   // `--continue` or `--skip`, revs: its positionals}; `moves`: each other call that can move a branch (MOVES) as
-  // {dirs, sub, stop, pos, dd, up: a `branch` that sets an upstream}. A path keeps its `\` (`a\B.md`). `--git-dir`, `--work-tree` or a `GIT_DIR`-like
+  // {dirs, sub, stop, pos, dd, up: a `branch` that sets an upstream, short, long, at: its `-C` values, null after a
+  // `cd` or another move (mainPushAllowed)}. A path keeps its `\` (`a\B.md`). `--git-dir`, `--work-tree` or a `GIT_DIR`-like
   // variable: dirs null.
   const out = []
   const merges = []
@@ -539,7 +554,8 @@ export function commits(command) {
     if (MOVES.has(sub)) {
       const s = shape(sub, raw.slice(i + 1))
       const up = sub === "branch" && (s.short.has("u") || has(s, "--set-upstream-to", 5) || has(s, "--track", 4))
-      moves.push({ dirs, sub, stop: stop(s), pos: s.pos, dd: s.dd, up })
+      moves.push({ dirs, sub, stop: stop(s), pos: s.pos, dd: s.dd, up, short: s.short, long: s.long,
+        at: !elsewhere && cwd?.length === 0 ? at : null })
     }
     if (sub !== "commit") { adds = null; return }
     const args = []
