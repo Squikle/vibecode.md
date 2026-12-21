@@ -2,7 +2,7 @@
 
 **TL;DR: agents append one line per event to plain files they write anyway; a script (no model) turns those lines and
 the docs into an Obsidian vault with one note per event and table views over the notes' properties. Building it costs
-0 model tokens; writing it costs only each line's output tokens; no agent ever reads it. On by default.**
+0 model tokens; writing it costs only each line's output tokens; no agent ever reads it. Opt-in: the `vault` pack.**
 
 - Code and how-to for a deployed project: `templates/always/tools/vault/README.md` (log format, views, refresh).
 - Rows in [the optimizations log](../../docs/archive/optimizations-log.md): #28 (the vault), #54 (edits merged, Now), #59 (checked before a
@@ -52,7 +52,8 @@ id links its batch note. The full grammar and what counts as a miss: the vault R
 
 ## Open it
 
-1. Deploy as usual: `deploy.py` copies `tools/vault/` and, in a git repository, installs its hook (`hook.py install`).
+1. Deploy with the vault pack (`deploy.py ... --with vault` or `"VAULT": true`): `deploy.py` copies `tools/vault/` and,
+   in a git repository, installs its hook (`hook.py install`).
 2. Commit on `main` once: the hook builds `<main checkout>/.work/vault`.
 3. Obsidian 1.9 or newer: **Open folder as vault** → that folder. Start at `index.md`; the views are the `*.base` files.
 4. Optional: two no-model shell automations, `vaultify.py --if-changed` every ~10 min (new log lines) and

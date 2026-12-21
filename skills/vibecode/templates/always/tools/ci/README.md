@@ -367,15 +367,19 @@ only with `integrate.py --allow-gate-lists "<why>"`, the why written into the me
    ```
    Build once: `docker compose -f docker-compose.ci.yml --profile ci build ci`. Mark the parts `"docker": true`.
 3. A part that needs the host (a GPU, a real browser window, a perf suite on the reference machine) stays a host part.
-4. The vault's hook (`deploy.py` installs it in a git repository; else once per clone): `python3 -I tools/vault/hook.py install`
-   (the vault rebuilds when `main` moves; `tools/vault/README.md`). Each gate run also appends `.work/log/gate.md` (a
-   `GATE` line per run, a `RED` / `FLAKY` line per new red or flaky test with its part and machine), which the vault
-   turns into notes and the `Logs.base` views "Reds by test" and "Flaky by test". A failed write never fails the gate.
+4. Each gate run appends `.work/log/gate.md` (a `GATE` line per run, a `RED` / `FLAKY` line per new red or flaky test
+   with its part and machine). A failed write never fails the gate.
+<!-- if:vault -->   The vault turns it into notes and the `Logs.base` views "Reds by test" and "Flaky by test". The vault's
+   hook (`deploy.py` installs it in a git repository; else once per clone): `python3 -I tools/vault/hook.py install` (the
+   vault rebuilds when `main` moves; `tools/vault/README.md`).
+<!-- endif -->
 
 **macOS:** run it as `python3 tools/ci/gate.py ...`. Over ssh, Docker Desktop's keychain can block `docker`: set
 `DOCKER_CONFIG` to a config without `credsStore` for those runs.
 
-**A second machine:** add it to `hosts` (Hosts, above), name it on its parts (`"host": "<name>"`), then check it with
-`python3 -I tools/ci/gate.py hosts`. The older way still works: `remote` in `.work/ci/machine.json` (`{"name": "box",
+**A second machine:** <!-- if:ci_farm -->add it to `hosts` (Hosts, above), name it on its parts (`"host": "<name>"`), then
+check it with `python3 -I tools/ci/gate.py hosts`. The older way still works:
+<!-- endif --><!-- if:!ci_farm -->a part on another host or split among hosts needs the ci-farm pack; one remote works without:
+<!-- endif -->`remote` in `.work/ci/machine.json` (`{"name": "box",
 "ssh": "<host alias>", "repo": "<path>", "git": "<host alias>:<path>"}`) and `"remote": true` on its parts; the ship
 fast-forwards its checkout.
