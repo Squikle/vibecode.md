@@ -38,4 +38,4 @@ A start read of `coordinator.md`. `core_keep.py` copies it, the checkpoint and l
 <!-- if:ops_watch -->- With each beat, `python3 -I tools/work/coord-watch.py`: act on each `WATCH[key]` line, or `coord-watch.py ack <key> <until> "<why>"`.
 <!-- endif -->
 - Owner words: `order.py word ...`; a model: `roles.py word <role> model=<id> [kind=<k>] "<words>"`, give its `set` line (say what is held vs waits on `roles.py set`); that turn.
-- A process mistake that repeats: fix its tool or boundary, or edit the one brief line where it belongs, that turn; never an append-only lessons log.
+- A process mistake that repeats: fix its tool or boundary, or edit the one brief line where it belongs, that turn; never an append-only lessons log; a project trap: the checkpoint's `## Project traps`.

@@ -632,6 +632,10 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### Changed or broken
 
+- **The coordinator's checkpoint has a `## Project traps` section** (`docs/workflow/coordinator-more.md#5`,
+  `coordinator-core.md`): at most 10 lines `<trap> → <what to do>`, each a trap of the project's repositories,
+  hosts or tools that no tool or brief line catches yet, edited in place and deleted once one does. The checkpoint
+  rides every compaction whole, so the traps do too; no lessons register comes back.
 - **ctx-guard checks a retired session again on each call** (`.opencode/plugins/ctx-guard.js`): a `RETIRE` refusal
   is no longer cached for `RECHECK_MS` (2 minutes), so a `/compact` that brings the session under its retire frees
   its next spawn, search or web read at once. A session under its retire is still checked once per `RECHECK_MS`.
