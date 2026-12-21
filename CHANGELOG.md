@@ -609,6 +609,13 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   upgrade step <n>): <issue>: <files>` per fix of steps 33 and 34 (`scripts/kit_fixes.py`), so a coordinator on an
   older version learns the issue, not only the files behind. `scripts/tests/test_upgrade.py` holds each fix's text to
   the kit's files and its step to this file.
+- **The coordinator can push a branch of a second repository's worktrees** (`outward_allow` entry
+  `git -C <dir> push <remote>`, `<dir>` absolute, its `*` one folder name): `git_argv.mjs` `pushedAt` passes such a
+  push only with that one literal `-C` to a folder directly under `<dir>`, at most `-u`/`--set-upstream`, and plain
+  branch names after the remote. It refuses `main`, `master`, `HEAD`, `refs/` and the names git reads as a ref path
+  (`heads/`, `tags/`, `remotes/`, `notes/`, `origin/` and the entry's own remote first), a force, a delete, `+`, `:`,
+  `--`, a second `-C`, `--git-dir` or `--work-tree` (quoted or escaped too), a `cd` or `GIT_DIR` before the call
+  (quoted or escaped too), another `workdir`, and an entry with no remote. `tests/test_git_argv.py`.
 
 ### Changed or broken
 
@@ -1241,6 +1248,11 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
     `"ask": ["opencode_worktree_remove"]` and an `"ask_why"`, then `python3 -I -X utf8 tools/work/roles.py gen`.
     Check: `.opencode/agents/coordinator.md` holds `{action: "opencode_worktree_remove", resource: "*", effect: ask}`
     after its `opencode_*` allow, and `deploy.py status <folder>` names no `fix missing`.
+36. **A push from a second repository's worktrees:** merge `tools/work/git_argv.mjs`,
+    `.opencode/plugins/git-guard.js`, `tools/work/tests/test_git_argv.py` and the coordinator and git-guard lines of
+    `docs/workflow/tools.md`. Only if your coordinator pushes there: add `git -C <dir>/* push <remote>` to the
+    coordinator's `outward_allow` in `tools/work/roles.json`, then `python3 -I -X utf8 tools/work/roles.py gen`. Check:
+    `python3 -I -X utf8 -m unittest discover -s tools/work/tests -p test_git_argv.py` ends `OK`.
 
 ## v2.3.0
 

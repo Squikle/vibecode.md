@@ -357,6 +357,69 @@ class OwnSends(unittest.TestCase):
                                      timeout=60)
                 self.assertEqual(got.stdout.strip(), want, got.stderr)
 
+    def test_a_push_entry_with_a_folder_runs_only_a_branch_in_one_worktree_under_it(self):
+        """A `git -C <dir> push <remote>` in `outward_allow` (a second repository's worktrees) lets a push of plain
+        branches run with that one literal `-C` under `<dir>` (its `*`: one folder name); never `main`, `master` or
+        `HEAD`, a ref git reads as `refs/<x>` (`heads/main`), one led by the remote's name, a force, a delete or a
+        refspec, another folder, a second move or a quoted one, nor a plain `git push`."""
+        allow = {"coordinator": {"agent": {"outward_allow": ["git -C /p/wt/* push origin"]}}}
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        (tmp / "h.mjs").write_text(OWN_SENDS, encoding="utf-8")
+        at = "git -C /p/wt/a push"
+        for command, want, *moved in (
+                (f"{at} origin topic-x", P), (f"{at} origin topic-x --set-upstream", P),
+                (f"{at} -u origin topic-x", P), ("git -C /p/wt/a/ push origin team/x", P),
+                (f"{at} origin main", R), (f"{at} origin master", R), (f"{at} origin HEAD", R), (f"{at} origin Main", R),
+                (f"{at} origin x:main", R), (f"{at} origin +x", R), (f"{at} origin :x", R), (f"{at} origin refs/heads/x", R),
+                (f"{at} origin", R), (f"{at} upstream x", R), (f"{at} origin x --force", R), (f"{at} -f origin x", R),
+                (f"{at} origin x --force-with-lease", R), (f"{at} --delete origin x", R), (f"{at} -d origin x", R),
+                (f"{at} --mirror origin", R), (f"{at} --all origin", R), (f"{at} --repo=other x", R),
+                (f"{at} origin -- x", R), (f"{at} origin a..b", R),
+                ("git -C /p/wt/a/b push origin x", R), ("git -C /p/wt/../x push origin x", R),
+                ("git -C /p/wt/.. push origin x", R), ("git -C /p/other/a push origin x", R),
+                ("git -C p/wt/a push origin x", R), ("git -C /p/wt/$D push origin x", R),
+                ("git -C /p/wt/a -C ../b push origin x", R), ("git push origin x", R),
+                ("cd /p && git -C /p/wt/a push origin x", R), ("GIT_DIR=/o/.git git -C /p/wt/a push origin x", R),
+                ("git -C /p/wt/a --git-dir=/o/.git push origin x", R), (f"{at} origin x", R, True),
+                # git's own ref spellings (`heads/main` is `refs/heads/main`), a remote's name first
+                (f"{at} origin heads/main", R), (f"{at} origin Heads/master", R), (f"{at} origin tags/v1", R),
+                (f"{at} origin remotes/origin/main", R), (f"{at} origin notes/x", R), (f"{at} origin origin/main", R),
+                # a repository override the shell unquotes (`--'git-dir'` is `--git-dir`), in the call or before it
+                ("git -C /p/wt/a --'git-dir'=/o/.git push origin x", R), ("git -C /p/wt/a --g\\it-dir=/o/.git push origin x", R),
+                ("git -C /p/wt/a --'work-tree'=/o push origin x", R), ('git -C /p/wt/a --"git-dir" /o/.git push origin x', R),
+                ("export GIT_\\DIR=/o/.git; git -C /p/wt/a push origin x", R),
+                ("'cd' /o && git -C /p/wt/a push origin x", R)):
+            with self.subTest(command=command):
+                got = subprocess.run([NODE, str(tmp / "h.mjs"), (WORK / "git_argv.mjs").as_uri(),
+                                      json.dumps([allow, [command], bool(moved)])], capture_output=True, text=True,
+                                     timeout=60)
+                self.assertEqual(got.stdout.strip(), want, got.stderr)
+
+    def test_a_push_entry_with_a_folder_names_its_remote_and_one_named_after_it_is_refused(self):
+        """A `git -C <dir> push` entry names its remote: without one the remote would be read as a branch, so
+        `kitSets` drops such an entry and a `pushAt` handed one with no remote passes nothing. A branch led by the
+        entry's own remote name (`upstream/x` for `upstream`) is refused as `origin/x` is."""
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        (tmp / "h.mjs").write_text(OWN_SENDS, encoding="utf-8")
+        (tmp / "d.mjs").write_text("""const m = await import(process.argv[2])
+console.log(m.refusal(process.argv[3], ["push"], {pushAt: [{dir: "/p/wt/*", pos: []}]}) ? "refuse" : "pass")""",
+                                   encoding="utf-8")
+        bare = {"coordinator": {"agent": {"outward_allow": ["git -C /p/wt/* push"]}}}
+        other = {"coordinator": {"agent": {"outward_allow": ["git -C /p/wt/* push upstream"]}}}
+        uri = (WORK / "git_argv.mjs").as_uri()
+        for name, args, want in (
+                ("kitSets: no remote", ["h.mjs", uri, json.dumps([bare, ["git -C /p/wt/a push origin x"], False])], R),
+                ("pushAt: no remote", ["d.mjs", uri, "git -C /p/wt/a push origin x"], R),
+                ("its own remote first", ["h.mjs", uri, json.dumps([other, ["git -C /p/wt/a push upstream upstream/x"],
+                                                                     False])], R),
+                ("its own remote, a plain branch", ["h.mjs", uri, json.dumps([other, ["git -C /p/wt/a push upstream x"],
+                                                                               False])], P)):
+            with self.subTest(name=name):
+                got = subprocess.run([NODE, str(tmp / args[0]), *args[1:]], capture_output=True, text=True, timeout=60)
+                self.assertEqual(got.stdout.strip(), want, got.stderr)
+
 
 GIT = shutil.which("git")
 
