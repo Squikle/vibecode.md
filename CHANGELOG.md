@@ -631,6 +631,15 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   longer prints `watcher subscribe`; it prints `watcher started ... path=<tree>\AGENTS.md type=file`. The `WATCHED`
   pattern takes both, so the "AGENTS.md of the started tree is watched" check (and its negative at a repository's top)
   holds on old and new OpenCode.
+- **`reply.py check --repo` takes a lane in an outside code repository** (`tools/work/reply.py`): when that
+  repository's main tree has no `tools/ci/gate.py` (its checks run on its PR or MR), the shas are checked there and
+  the report is looked up in this project's `.work/<id>/` first (before: only the outside repository's main tree, so
+  it was never found). A quoted GATE line is still checked; no report or no test count only warns, naming the PR or
+  MR checks to read.
+- **The coordinator's checkpoint has a `## Project traps` section** (`docs/workflow/coordinator-more.md#5`,
+  `coordinator-core.md`): at most 10 lines `<trap> → <what to do>`, each a trap of the project's repositories,
+  hosts or tools that no tool or brief line catches yet, edited in place and deleted once one does. The checkpoint
+  rides every compaction whole, so the traps do too; no lessons register comes back.
 - **ctx-guard checks a retired session again on each call** (`.opencode/plugins/ctx-guard.js`): a `RETIRE` refusal
   is no longer cached for `RECHECK_MS` (2 minutes), so a `/compact` that brings the session under its retire frees
   its next spawn, search or web read at once. A session under its retire is still checked once per `RECHECK_MS`.
