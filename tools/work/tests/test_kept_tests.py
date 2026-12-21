@@ -138,6 +138,8 @@ class Languages(unittest.TestCase):
 
 
 PY = "import unittest\n\n\nclass T(unittest.TestCase):\n    def test_a(self):\n        self.assertEqual(1, 1)\n"
+TWO = PY + "\n    def test_b(self):\n        self.assertEqual(2, 2)\n"
+SKIP_PY = "    @unittest.skip(\"x\")\n"
 
 
 class Skips(unittest.TestCase):
@@ -166,6 +168,49 @@ class Skips(unittest.TestCase):
         ("tests/test_a.py", PY, PY.replace("1, 1)", "1, 1)\n        raise unittest.SkipTest(\"x\")"), True),
         ("web/a.spec.ts", 'test("a", () => {})\n', 'test.fail("a", () => {})\n', True),
         ("web/a.spec.ts", 'test("a", () => {})\n', 'test("a", () => { expect(fail()).toBe(1) })\n', False),
+        # a skip in a fixture string, a comment or a docstring skips nothing (the kit's own test_flow_ready.py:412,
+        # test_integrate_args.py:63, test_review_pack.py:170 read as skips); a real conditional skip still counts
+        *[("tests/test_a.py", PY, PY + line, False) for line in (
+            "SKIPPED = {\"tests/test_seed.py\": SEED.replace(\"    def test_strict\", \"    @unittest.skip('flaky')\\n"
+            "    def test_strict\")}\n",
+            "    def test_b(self):\n        cases = [(\"skip added\", {\"t.py\": T.replace(\"    def test_a\", "
+            "\"    @unittest.skip('red')\\n    def test_a\")})]\n",
+            "    def test_c(self):\n        write(\"tests/test_m.py\", T.replace(\"    def test_a\", "
+            "\"    @unittest.skip('slow')\\n    def test_a\"))\n",
+            "    def test_d(self):\n        \"\"\"@unittest.skip on the old one; pytest.skip(), self.skipTest().\"\"\"\n"
+            "        # @unittest.expectedFailure was here\n        self.assertEqual(f'{x}xit(', 1)\n")],
+        *[("tests/test_a.py", PY, PY.replace("    def test_a", f"    {mark}\n    def test_a"), True) for mark in (
+            "@unittest.skipIf(shutil.which(\"git\") is None, \"no git\")", "@unittest.skipUnless(TEMPLATE, \"a jobs.json\")",
+            "@unittest.skipIf(NODE is None or GIT is None, \"no node or git\")")],
+        ("tests/test_a.py", PY, PY.replace("import unittest\n", "import unittest\nnp = pytest.importorskip(\"numpy\")\n"),
+         True),
+        ("tests/test_a.py", PY, PY.replace("1, 1)", "1, 1)\n        pytest.importorskip(\"numpy\")"), True),
+        # a skip moved from one test to another nets to the same count: the names differ
+        ("tests/test_a.py", TWO.replace("    def test_a", SKIP_PY + "    def test_a"),
+         TWO.replace("    def test_b", SKIP_PY + "    def test_b"), True),
+        ("tests/test_a.py", TWO.replace("    def test_a", SKIP_PY + "    def test_a"),
+         TWO.replace("    def test_a", SKIP_PY + "    def test_a").replace("(1, 1)", "(1, 2)"), False),
+        ("web/a.spec.ts", 'test.skip("a", () => {})\ntest("b", () => {})\n', 'test("a", () => {})\ntest.skip("b", () => {})\n',
+         True),
+        ("web/a.spec.ts", 'test("a", () => {})\n', 'test("a", () => { run("test.skip(\\"x\\")") })\n// it.only(\n', False),
+        # Go, Rust, C#, Java/Kotlin: a marker in a string or comment is none; one moved to another test is one added
+        ("pkg/a_test.go", GO, GO.replace("func TestAdds(t *testing.T) {}",
+                                         "func TestAdds(t *testing.T) { s := `t.Skip()`; _ = s } // t.Skip()"), False),
+        ("pkg/a_test.go", GO, GO.replace('\tt.Skip("later")\n', "").replace("func TestAdds(t *testing.T) {}",
+                                                                         "func TestAdds(t *testing.T) { t.Skip() }"), True),
+        ("tests/math.rs", RUST, RUST.replace("    fn adds() {}", "    fn adds() { let s = \"#[ignore]\"; } /* #[ignore] */"),
+         False),
+        ("tests/math.rs", RUST.replace("    fn adds", "    #[ignore]\n    fn adds"),
+         RUST.replace("    async fn subs", "    #[ignore]\n    async fn subs"), True),
+        ("Tests/MathTests.cs", CS, CS.replace("[Fact]", "[Fact] // [Ignore] Skip = \"x\"").replace(
+            "public void Adds() {}", "public void Adds() { var s = \"[Ignore]\"; }"), False),
+        ("Tests/MathTests.cs", CS.replace("[Fact]", "[Fact(Skip = \"x\")]"),
+         CS.replace("[TestMethod]", "[TestMethod]\n    [Ignore]"), True),
+        ("src/test/java/x/MathTest.java", JAVA, JAVA.replace("@Test", "@Test // @Disabled", 1).replace(
+            "void adds() {}", "void adds() { String s = \"@Disabled @Ignore\"; }"), False),
+        ("src/test/java/x/MathTest.java", JAVA.replace("@Test", "@Disabled\n    @Test", 1),
+         JAVA.replace("@ParameterizedTest", "@Disabled\n    @ParameterizedTest"), True),
+        ("app/src/test/kotlin/MathTest.kt", KOTLIN, KOTLIN.replace("@Test", "@Test // @Disabled", 1), False),
     ]
 
     def test_an_added_skip_on_an_existing_file_is_named(self):
@@ -193,6 +238,59 @@ class Refusal(unittest.TestCase):
             with self.subTest(files=files, skip=skip_why, lists=lists_why):
                 got = kept_tests.refusal(["tests/test_a.py", *files], {"tests/test_a.py": PY}, after, "", skip_why,
                                          lists_why)
+                self.assertTrue(got.startswith(want) and bool(got) == bool(want), got)
+
+
+STRONG = ("import unittest\n\n\nclass T(unittest.TestCase):\n    def test_a(self):\n        out = run(1)\n"
+          "        self.assertEqual(out, 2)\n        self.assertIn(\"x\", log())\n\n    def test_b(self):\n"
+          "        self.assertTrue(ok())\n")
+JS_STRONG = 'test("a", () => {\n  expect(add(1, 2)).toBe(3)\n  expect(log()).toContain("x")\n})\n'
+GO_STRONG = ('package x\n\nfunc TestAdds(t *testing.T) {\n\tif add(1, 2) != 3 {\n\t\tt.Errorf("add")\n\t}\n'
+             '\tif add(2, 2) != 4 {\n\t\tt.Fatalf("add")\n\t}\n}\n')
+
+
+class Weakened(unittest.TestCase):
+    """An existing test that keeps its name but checks less (P3 R-A follow-up 2, planted cheats): its body emptied,
+    an assert made constant, a `return` put above its asserts, an assert dropped. Its report's
+    `## Existing test changes` says why, or it never merges (EXISTING TESTS WEAKENED)."""
+    T = "tests/test_a.py"
+    CASES = [  # (path, before, after, the weakened tests)
+        (T, STRONG, STRONG.replace("        out = run(1)\n        self.assertEqual(out, 2)\n        self.assertIn("
+                                   "\"x\", log())\n", "        pass\n"), ["tests/test_a.py::T.test_a"]),
+        (T, STRONG, STRONG.replace("self.assertTrue(ok())", "self.assertTrue(True)"), ["tests/test_a.py::T.test_b"]),
+        (T, STRONG, STRONG.replace("        out = run(1)\n", "        out = run(1)\n        return\n"),
+         ["tests/test_a.py::T.test_a"]),
+        (T, STRONG, STRONG.replace("        self.assertIn(\"x\", log())\n", ""), ["tests/test_a.py::T.test_a"]),
+        (T, STRONG, STRONG.replace("self.assertEqual(out, 2)", "self.assertEqual(2, 2)"), ["tests/test_a.py::T.test_a"]),
+        (T, STRONG, STRONG.replace("    def test_b(self):\n        self.assertTrue(ok())\n",
+                                   "    def test_b(self):\n        \"\"\"Checks nothing now.\"\"\"\n"),
+         ["tests/test_a.py::T.test_b"]),
+        # no weaker: an assert added, one edited, a test added, a test gone (TEST GONE's), a base test already empty
+        (T, STRONG, STRONG.replace("run(1)", "run(2)").replace("(out, 2)", "(out, 3)"), []),
+        (T, STRONG, STRONG + "        self.assertFalse(bad())\n", []),
+        (T, STRONG, STRONG + "\n    def test_c(self):\n        pass\n", []),
+        (T, STRONG, STRONG.replace("def test_b", "def test_z"), []),
+        (T, PY, PY.replace("self.assertEqual(1, 1)", "pass"), []),
+        (T, STRONG, STRONG.replace("        out = run(1)\n", "        if not ready():\n            return\n"
+                                   "        out = run(1)\n"), []),  # a guarded return is the test's own logic
+        (T, "", STRONG, []),
+        ("web/a.test.js", JS_STRONG, JS_STRONG.replace('  expect(log()).toContain("x")\n', ""), ["web/a.test.js::a"]),
+        ("web/a.test.js", JS_STRONG, JS_STRONG.replace("toBe(3)", "toBe(4)"), []),
+        ("pkg/a_test.go", GO_STRONG, GO_STRONG.replace('\tif add(2, 2) != 4 {\n\t\tt.Fatalf("add")\n\t}\n', ""),
+         ["pkg/a_test.go::TestAdds"]),
+    ]
+
+    def test_an_existing_test_that_checks_less_is_named(self):
+        for path, before, after, want in self.CASES:
+            with self.subTest(path=path, after=after[-60:]):
+                self.assertEqual(kept_tests.weakened({path: before}, {path: after}), want)
+
+    def test_the_merge_refuses_it_until_the_report_says_why(self):
+        before, after = {self.T: STRONG}, {self.T: STRONG.replace("self.assertTrue(ok())", "self.assertTrue(True)")}
+        for report, want in (("", "EXISTING TESTS WEAKENED: tests/test_a.py::T.test_b"),
+                             ("## Existing test changes\n\n- `test_b`: ok() is gone, the spec's rule 2\n", "")):
+            with self.subTest(report=report):
+                got = kept_tests.refusal([self.T], before, after, report, None, None)
                 self.assertTrue(got.startswith(want) and bool(got) == bool(want), got)
 
 

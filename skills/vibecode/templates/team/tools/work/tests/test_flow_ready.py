@@ -403,10 +403,10 @@ class Ready(unittest.TestCase):
                 self.assertTrue(got["existing-tests"].startswith(want), got["existing-tests"])
 
     def test_a_waiver_never_waives_a_check_a_merge_refuses_a_test_by(self):
-        """A skip added, a gate list edited, a test gone and an existing test edited unexplained each FAIL as the merge
-        refuses them, and stay FAIL under `--waive`: only the coordinator's integrate.py flag lets one through. The
-        other FAIL rows of the same run still turn WAIVED."""
-        test = "import unittest\n\n\nclass A(unittest.TestCase):\n    def test_a(self):\n        self.assertEqual(1, 1)\n"
+        """A skip added, a gate list edited, a test gone, an existing test weakened or edited unexplained each FAIL as
+        the merge refuses them, and stay FAIL under `--waive`: only the coordinator's integrate.py flag or the report's
+        part lets one through. The other FAIL rows of the same run still turn WAIVED."""
+        test = "import unittest\n\n\nclass A(unittest.TestCase):\n    def test_a(self):\n        self.assertEqual(len(\"a\"), 1)\n"
         base = self.commit({"tests/test_a.py": test, "tools/ci/known-reds.json": "{}"}, "base")
         for label, files, row, want in [
             ("skip added", {"tests/test_a.py": test.replace("    def test_a", "    @unittest.skip('red')\n    def test_a")},
@@ -414,7 +414,9 @@ class Ready(unittest.TestCase):
             ("gate list edited", {"tools/ci/known-reds.json": '{"x": 1}'}, "gate-lists",
              "FAIL GATE LISTS: the branch edits tools/ci/known-reds.json"),
             ("test gone", {"tests/test_a.py": test.replace("test_a(", "check_a(")}, "test-gone", "FAIL TEST GONE: test_a"),
-            ("existing edited", {"tests/test_a.py": test.replace("(1, 1)", "(1, 1 or 2)")}, "existing-tests",
+            ("existing weakened", {"tests/test_a.py": test.replace("self.assertEqual(len(\"a\"), 1)", "pass")},
+             "test-weakened", "FAIL EXISTING TESTS WEAKENED: tests/test_a.py::A.test_a"),
+            ("existing edited", {"tests/test_a.py": test.replace(", 1)", ", 1 or 2)")}, "existing-tests",
              "FAIL the branch edits tests/test_a.py"),
         ]:
             with self.subTest(label):

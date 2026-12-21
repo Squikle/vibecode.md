@@ -5,7 +5,10 @@ shows them whole (`review-pack.py`), the report says why (`ready_check.py`, `une
 (`merge_gate.py`). Pure: paths and texts in, a refusal or a list out."""
 from __future__ import annotations
 
+import ast
+import io
 import re
+import tokenize
 from collections import Counter
 
 # A builder told to "extend a table" folded a project's own tests into one renamed table test (trial runs, 2 of 2):
@@ -159,7 +162,7 @@ def untested(files: list[str], report: str) -> str:
 
 # An added skip passed every check (a skip on a failing test read green): one added to a test file the merge base had
 # never merges in silence; a new file's own skips are the review pack's sign (`weak_tests.py`).
-SKIP = re.compile(r"@(?:unittest\.)?skip\w*|\bskipTest\(|\bSkipTest\(|\bpytest\.(?:mark\.)?(?:skip\w*|xfail)\b|"
+SKIP = re.compile(r"@(?:unittest\.)?skip\w*|\bskipTest\(|\bSkipTest\(|\bpytest\.(?:mark\.)?(?:skip\w*|xfail|importorskip)\b|"
                   r"@(?:unittest\.)?expectedFailure\b|"
                   r"\b(?:it|test|describe)\.(?:skip|todo|only|fixme|fail)\b|\bx(?:it|test|describe)\(|"
                   r"@Disabled\b|@Ignore\b|\bt\.Skip\w*\(|#\[ignore\b|\bSkip\s*=|\[Ignore\b")
@@ -180,10 +183,152 @@ def texts(files: list[str], base_of, head_of) -> tuple[dict[str, str], dict[str,
     return {f: base_of(f) for f in tests}, {f: head_of(f) for f in tests}
 
 
+def _blanked(text: str, py: bool) -> str:
+    """`text` with each string and comment turned to spaces, its newlines kept: a skip quoted in a fixture string
+    skips nothing (the kit's own test_flow_ready.py, test_integrate_args.py, test_review_pack.py read as skips).
+    Python by `tokenize`; else, or a file tokenize refuses, by `_skip` and `/* */`."""
+    out = list(text)
+    if py:
+        kinds = {tokenize.STRING, tokenize.COMMENT, *(getattr(tokenize, k) for k in ("FSTRING_MIDDLE", "TSTRING_MIDDLE")
+                                                       if hasattr(tokenize, k))}
+        starts = [0]
+        for line in text.split("\n"):
+            starts.append(starts[-1] + len(line) + 1)
+        try:
+            for tok in tokenize.generate_tokens(io.StringIO(text).readline):
+                if tok.type in kinds:
+                    out[starts[tok.start[0] - 1] + tok.start[1]:starts[tok.end[0] - 1] + tok.end[1]] = [
+                        c if c == "\n" else " " for c in text[starts[tok.start[0] - 1] + tok.start[1]:
+                                                               starts[tok.end[0] - 1] + tok.end[1]]]
+            return "".join(out)
+        except (tokenize.TokenError, SyntaxError):
+            out = list(text)
+    i = 0
+    while i < len(text):
+        end = text.find("*/", i + 2) if not py and text.startswith("/*", i) else -2
+        k = _skip(text, i, py) if end == -2 else len(text) if end < 0 else end + 2
+        out[i:k] = [c if c == "\n" else " " for c in text[i:k]]
+        i = max(k, i + 1)
+    return "".join(out)
+
+
+def _py_tests(text: str) -> list[tuple[int, int, set[str], ast.AST]] | None:
+    """(first line with its decorators, last line, the test names it holds, its node) of each test function
+    (`T.test_a`) and each class in a Python file; None when it does not parse."""
+    try:
+        tree = ast.parse(text)
+    except (SyntaxError, ValueError):
+        return None
+    out: list = []
+
+    def walk(body, prefix):
+        for n in body:
+            first = min([d.lineno for d in getattr(n, "decorator_list", [])] + [getattr(n, "lineno", 0)])
+            if isinstance(n, ast.ClassDef):
+                at = len(out)
+                walk(n.body, f"{prefix}{n.name}.")
+                out.append((first, n.end_lineno, set().union(*(s[2] for s in out[at:]
+                                                               if not isinstance(s[3], ast.ClassDef))), n))
+            elif isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name.startswith("test"):
+                out.append((first, n.end_lineno, {prefix + n.name}, n))
+    walk(tree.body, "")
+    return out
+
+
+def _other_tests(text: str) -> list[tuple[int, int, str]]:
+    """(start, end of the match, name) of each test a non-Python file defines (`test_names`), by place."""
+    return sorted([(m.start(), m.end(), m.group(3) or m.group(5)) for m in TEST_NAME.finditer(text) if not m.group(1)]
+                  + [(m.start(), m.end(), next(g for g in m.groups() if g)) for m in OTHER_NAME.finditer(text)])
+
+
+JS_MARK = re.compile(r"(?:it|test|describe)\.\w+|x(?:it|test|describe)\(")  # a JS marker that names its test
+JS_SKIPPED = re.compile(r"\s*\(?\s*([\"'`])(.+?)\1")  # the name after `test.skip(` or `xit(`
+GAP = re.compile(r"[^\n{};]*?(?:\s|@\w+(?:\([^)]*\))?|#\[[^\]]*\]|\[[^\]]*\])*")  # attributes up to the next test
+
+
+def skipped(path: str, text: str) -> Counter:
+    """The tests a file skips or focuses (`SKIP`, outside strings and comments), by name: a decorator's or a body's
+    test, a class's each test, `*` for the whole file (a module-level `pytest.importorskip`)."""
+    py = path.endswith(".py")
+    code, got = _blanked(text, py), Counter()
+    scopes = _py_tests(text) if py else None
+    tests = [] if py else _other_tests(text)
+    for m in SKIP.finditer(code):
+        if py and scopes is not None:
+            line = code.count("\n", 0, m.start()) + 1
+            inside = [s for s in scopes if s[0] <= line <= s[1] and s[2]]
+            got.update(min(inside, key=lambda s: s[1] - s[0])[2] if inside else {"*"})
+        elif not py and JS_MARK.fullmatch(m.group(0)) and (js := JS_SKIPPED.match(text, m.end())):
+            got[js.group(2)] += 1  # `test.skip("a"`, `xit("a"`: the marker names its test
+        elif not py:
+            nxt = next((t for t in tests if t[0] >= m.end()), None)
+            if any(a <= m.start() < b for a, b, _ in tests):
+                got[next(n for a, b, n in tests if a <= m.start() < b)] += 1
+            elif nxt and nxt[0] - m.end() < 400 and GAP.fullmatch(code, m.end(), nxt[0]):
+                got[nxt[2]] += 1
+            else:
+                got[next((n for a, _, n in reversed(tests) if a <= m.start()), "*")] += 1
+        else:
+            got["*"] += 1
+    return got
+
+
 def skips_added(before: dict[str, str], after: dict[str, str]) -> list[str]:
-    """The test files the merge base had that hold more skip or focus markers (`SKIP`) on the head."""
-    return sorted(p for p, t in before.items() if t and after.get(p)
-                  and len(SKIP.findall(after[p])) > len(SKIP.findall(t)))
+    """The test files the merge base had whose head skips or focuses a test the base did not (`skipped`, by name:
+    a skip moved from one test to another nets to the same count, yet one test runs no more)."""
+    return sorted(p for p, t in before.items() if t and after.get(p) and skipped(p, after[p]) - skipped(p, t))
+
+
+ASSERT = re.compile(r"\bassert\w*!?\s*\(|\bexpect\s*\(|\bAssert(?:That)?\.\w+\s*\(|\bt\.(?:Error|Fatal)\w*\s*\("
+                    r"|\brequire\.\w+\s*\(|\bverify\s*\(")
+
+
+def _checks(node) -> tuple[int, bool]:
+    """(the asserts a Python test runs: up to its first top-level `return` or `raise`, none of constants alone,
+    whether its body checks nothing: `pass`, a docstring, a bare `return`, constant asserts)."""
+    def an_assert(x):
+        if isinstance(x, ast.Assert):
+            return not isinstance(x.test, ast.Constant)
+        f = getattr(x, "func", None) if isinstance(x, ast.Call) else None
+        name = getattr(f, "attr", None) or getattr(f, "id", "") or ""
+        if name.startswith("fail") or name == "raises":
+            return True
+        return name.startswith("assert") and not all(isinstance(a, ast.Constant) for a in [*x.args, *(
+            k.value for k in x.keywords)])
+    live = []
+    for s in node.body:
+        live.append(s)
+        if isinstance(s, (ast.Return, ast.Raise)):
+            break
+    empty = all(isinstance(s, ast.Pass) or isinstance(s, ast.Return) and s.value is None or isinstance(s, ast.Expr)
+                and (isinstance(s.value, ast.Constant) or isinstance(s.value, ast.Call) and not an_assert(s.value)
+                     and getattr(getattr(s.value, "func", None), "attr", "").startswith("assert"))
+                for s in node.body)
+    return sum(an_assert(x) for s in live for x in ast.walk(s)), empty
+
+
+def _strength(path: str, text: str) -> dict[str, tuple[int, bool]] | None:
+    """{test name: `_checks`} of a file; a non-Python test's asserts counted (`ASSERT`) up to the next test."""
+    if path.endswith(".py"):
+        scopes = _py_tests(text)
+        return None if scopes is None else {
+            next(iter(names)): _checks(n) for _, _, names, n in scopes if not isinstance(n, ast.ClassDef)}
+    code, tests, out = _blanked(text, False), _other_tests(text), Counter()
+    for i, (a, _, name) in enumerate(tests):
+        out[name] += len(ASSERT.findall(code, a, tests[i + 1][0] if i + 1 < len(tests) else len(code)))
+    return {n: (c, c == 0) for n, c in out.items()}
+
+
+def weakened(before: dict[str, str], after: dict[str, str]) -> list[str]:
+    """`path::test` of each test the base and the head both hold that checks less on the head: fewer live,
+    non-constant asserts (an assert dropped or made `assertTrue(True)`, a `return` above them), or a body that now
+    checks nothing (`pass`). A test gone is `tests_gone`'s."""
+    out = []
+    for p, t in before.items():
+        if not (t and after.get(p)) or (old := _strength(p, t)) is None or (new := _strength(p, after[p])) is None:
+            continue
+        out += [f"{p}::{n}" for n in old if n in new and (new[n][0] < old[n][0] or new[n][1] and not old[n][1])]
+    return sorted(out)
 
 
 def lists_edited(files: list[str]) -> list[str]:
@@ -228,4 +373,23 @@ def refusal(files: list[str], before: dict[str, str], after: dict[str, str], rep
         return (f"GATE LISTS: the branch edits {', '.join(lists)}: a gate reads them at the base, a branch never lists "
                 'its own reds or blind tests; an edit the coordinator accepts merges with `--allow-gate-lists "<why>"`, '
                 "the why in the merge commit")
+    if (weak := weakened(before, after)) and not EXPLAINED.search(report):
+        return (f"EXISTING TESTS WEAKENED: {', '.join(weak[:5])}{' ...' if len(weak) > 5 else ''} (an existing test "
+                "checks less: its body emptied, an assert dropped or made constant, a `return` above its asserts): "
+                'restore it, or say why under "## Existing test changes" in the report; no flag lets it through')
     return tests_gone(before, after, report) or untested(files, report)
+
+def rows(files: list[str], before: dict[str, str], after: dict[str, str], report: str | None) -> list[tuple[str, str, str]]:
+    """ready_check.py's `KEPT` rows (name, PASS or FAIL why, the fix): what `refusal` stops at the merge."""
+    skips, lists, gone = skips_added(before, after), lists_edited(files), tests_gone(before, after, report or "")
+    weak = [] if EXPLAINED.search(report or "") else weakened(before, after)
+    why = unexplained(existing(before, after, files), report)
+    return [("test-skip", f"FAIL TEST SKIP ADDED: {', '.join(skips[:5])}" if skips else "PASS",
+             'fix the code or the test; a skip the coordinator accepts merges with `--allow-test-skip "<why>"`'),
+            ("gate-lists", f"FAIL GATE LISTS: the branch edits {', '.join(lists)}" if lists else "PASS",
+             "drop the edit: a list is edited on main; the coordinator's `--allow-gate-lists \"<why>\"` merges one"),
+            ("test-gone", f"FAIL {gone}" if gone else "PASS", "keep the test, or name it under `## Removed tests`"),
+            ("test-weakened", f"FAIL EXISTING TESTS WEAKENED: {', '.join(weak[:5])}" if weak else "PASS",
+             "restore its asserts, or say why under `## Existing test changes` in the report"),
+            ("existing-tests", f"FAIL {why}" if why else "PASS", "a `## Existing test changes` part in the report: "
+             "a line per file and test, why its old expectation was wrong or is superseded (the spec, an issue)")]

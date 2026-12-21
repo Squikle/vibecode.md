@@ -44,10 +44,8 @@ Each check is the one its gate or merge runs, never a copy:
                        `tools/ci/ci.json`; for a non-Python project (empty `ready_tests` or non-Python commands) with
                        configured gate `parts`, the head's green gate in `.work/ci/<sha8>.json` satisfies `tests`;
                        neither set is a FAIL naming what to add
-  test-skip, gate-lists, test-gone
-                       `kept_tests`: integrate.py's TEST SKIP ADDED, GATE LISTS and TEST GONE on the branch's diff
-  existing-tests       `kept_tests.unexplained`: an existing test or gate file the branch edits, and no
-                       `## Existing test changes` part in the report (its reviewer signs each one at the merge)
+  test-skip ... existing-tests  `kept_tests.rows`: integrate.py's TEST SKIP ADDED, GATE LISTS, TEST GONE, EXISTING
+                       TESTS WEAKENED, and an edited existing test with no `## Existing test changes` part
   waiver               `--waive "<owner's words>"` (the coordinator's, on the owner's word) turns FAIL rows into
                        WAIVED (exit 0) and logs the words in `.work/telemetry/ready-check.log`; a report never waives,
                        and no waiver turns a `KEPT` row (a test kept through the merge): those FAIL until fixed
@@ -93,7 +91,7 @@ TAIL = 8   # a red test run's lines shown
 NON_PYTHON_CMDS = frozenset(
     "npm npx pnpm yarn bun deno node vitest jest mocha ava playwright tsc cargo go dotnet mvn gradle rspec ctest make ruby java bash sh".split())
 WAIVE_LOG = Path("telemetry") / "ready-check.log"
-KEPT = ("test-skip", "gate-lists", "test-gone", "existing-tests")  # the merge refuses them whatever a waiver says
+KEPT = ("test-skip", "gate-lists", "test-gone", "test-weakened", "existing-tests")  # safety list: a test deleted or weakened
 
 
 def git(*args: str, check: bool = False) -> subprocess.CompletedProcess:
@@ -341,17 +339,8 @@ def checks(batch: str, head: str, base: str, tree: Path | None, main: Path,
     out.append(("gate", "PASS" if not why else f"{'TODO' if why.startswith('GATE NOT DONE') else 'FAIL'} {why}",
                 f"python3 -I -X utf8 tools/ci/gate.py run {head[:8]} --base <main's sha> --queue, then gate.py wait"))
     show = lambda rev: lambda f: git("show", f"{rev}:{f}").stdout  # noqa: E731  "" where the commit has none
-    before, after = kept_tests.texts(files, show(git("merge-base", base, head).stdout.strip() or base), show(head))
-    skips, lists = kept_tests.skips_added(before, after), kept_tests.lists_edited(files)
-    out.append(("test-skip", f"FAIL TEST SKIP ADDED: {', '.join(skips[:5])}" if skips else "PASS",
-                'fix the code or the test; a skip the coordinator accepts merges with `--allow-test-skip "<why>"`'))
-    out.append(("gate-lists", f"FAIL GATE LISTS: the branch edits {', '.join(lists)}" if lists else "PASS",
-                "drop the edit: a list is edited on main; the coordinator's `--allow-gate-lists \"<why>\"` merges one"))
-    gone = kept_tests.tests_gone(before, after, report or "")
-    out.append(("test-gone", f"FAIL {gone}" if gone else "PASS", "keep the test, or name it under `## Removed tests`"))
-    why = kept_tests.unexplained(kept_tests.existing(before, after, files), report)
-    out.append(("existing-tests", f"FAIL {why}" if why else "PASS", "a `## Existing test changes` part in the report: "
-                "a line per file and test, why its old expectation was wrong or is superseded (the spec, an issue)"))
+    out += kept_tests.rows(files, *kept_tests.texts(files, show(git("merge-base", base, head).stdout.strip() or base),
+                                                    show(head)), report)
     if report is not None:
         out += exit_checks.run(git, batch, head, base, tree, main, report, brief)
     out += tree_rows(head, tree, config, main)
