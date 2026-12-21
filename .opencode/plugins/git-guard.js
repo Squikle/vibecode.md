@@ -215,7 +215,7 @@ export default {
       try {
         const here = e.input?.workdir  // a shell run in another folder is outside this project's repository
         const moved = Boolean(here) && resolve(ROOT, here) !== resolve(ROOT)
-        why = refusal(command, g.sets, { pushAllow: g.pushAllow, moved })
+        why = refusal(command, g.sets, { pushAllow: g.pushAllow, pushAt: g.pushAt, moved })
       } catch (x) {
         why = `git-guard: this call names git and could not be read (${x?.message ?? x}): split it into plain commands`
       }

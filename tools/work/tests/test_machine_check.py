@@ -150,6 +150,15 @@ class Machine(unittest.TestCase):
                 self.assertEqual(len(got), lines, got)
                 for w in want:
                     self.assertIn(w, " ".join(got))
+        # a ceiling raised past COMPACT_OFF: a model compacting at it is named only once it compacts past it
+        put(self.proj / "tools/work/roles.json", json.dumps({"roles": {
+            "builder": {"model": "p/m", "budget": {"ctx": 280000, "retire": 400000}}}}))
+        for name, at, lines in (("at its raised ceiling", 400000, 0), ("past it", 500000, 1)):
+            with self.subTest(name):
+                put(self.cfg / "opencode.json", json.dumps({"compaction": {"buffer": "30%"},
+                                                            "provider": limit({"input": at})}))
+                got = machine_check.compaction_lines(self.proj)
+                self.assertEqual(len(got), lines, got)
 
     def test_the_block_and_every_agent_head_carry_the_same_rule(self):
         block = " ".join(machine_check.BLOCK)
