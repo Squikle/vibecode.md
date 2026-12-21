@@ -1,12 +1,12 @@
 {
-  "_doc": "List prices in $ per million tokens, from `opencode api model.list` (provider anthropic) on 2026-11-27, checked again on 2026-12-09 (all unchanged; the three `-fast` rows added). tools/work/role_data.py prices a session with them when the database has no cost (subscription `claude-agent/*`), so such a session is never $0. Reasoning tokens bill as output (checked on the source project's paid anthropic sessions: exact). `aliases`: a claude-agent model id -> the anthropic id it runs (the newest of each on that date, UNVERIFIED; `fable` and the `-lane` names are the source project's pins: set yours). `local`: providers that cost nothing. Refresh: `python3 -I -X utf8 tools/work/role_data.py prices` prints today's list next to this file's.",
+  "_doc": "List prices in $ per million tokens, from `opencode api model.list` (provider anthropic) on 2026-11-27, checked again on 2026-12-09 (all unchanged; the three `-fast` rows added); the two 5-6 rows on 2026-12-21, priced as 5-5. tools/work/role_data.py prices a session with them when the database has no cost (subscription `claude-agent/*`), so such a session is never $0. Reasoning tokens bill as output (checked on the source project's paid anthropic sessions: exact). `aliases`: a claude-agent model id -> the anthropic id it runs (the newest of each on that date, UNVERIFIED; `fable` and the `-lane` names are the source project's pins: set yours). `local`: providers that cost nothing. Refresh: `python3 -I -X utf8 tools/work/role_data.py prices` prints today's list next to this file's.",
   "as_of": "2026-12-09",
   "local": ["local", "ollama", "llama.cpp", "lmstudio"],
   "aliases": {
-    "opus": "claude-opus-5-5",
-    "opus-lane": "claude-opus-5-5",
-    "sonnet": "claude-sonnet-5-5",
-    "sonnet-lane": "claude-sonnet-5-5",
+    "opus": "claude-opus-5-6",
+    "opus-lane": "claude-opus-5-6",
+    "sonnet": "claude-sonnet-5-6",
+    "sonnet-lane": "claude-sonnet-5-6",
     "haiku": "claude-haiku-5-5",
     "fable": "claude-fable-5-2"
   },
@@ -15,6 +15,7 @@
     "claude-fable-5-2-fast": [{"input": 16, "output": 80, "read": 0.4, "write": 20}],
     "claude-fable-5-1": [{"input": 10, "output": 50, "read": 0.25, "write": 12.5}],
     "claude-fable-5": [{"input": 10, "output": 50, "read": 1, "write": 12.5}],
+    "claude-opus-5-6": [{"input": 4, "output": 20, "read": 0.2, "write": 5}],
     "claude-opus-5-5": [{"input": 4, "output": 20, "read": 0.2, "write": 5}],
     "claude-opus-5-5-fast": [{"input": 8, "output": 40, "read": 0.4, "write": 10}],
     "claude-opus-5": [{"input": 5, "output": 25, "read": 0.5, "write": 6.25}],
@@ -22,6 +23,7 @@
     "claude-opus-4-8": [{"input": 5, "output": 25, "read": 0.5, "write": 6.25}],
     "claude-opus-4-7": [{"input": 5, "output": 25, "read": 0.5, "write": 6.25}],
     "claude-opus-4-6": [{"input": 5, "output": 25, "read": 0.5, "write": 6.25}],
+    "claude-sonnet-5-6": [{"input": 2, "output": 10, "read": 0.1, "write": 2.5}],
     "claude-sonnet-5-5": [{"input": 2, "output": 10, "read": 0.1, "write": 2.5}],
     "claude-sonnet-5": [{"input": 2, "output": 10, "read": 0.2, "write": 2.5}],
     "claude-sonnet-4-6": [{"input": 3, "output": 15, "read": 0.3, "write": 3.75}],

@@ -254,7 +254,7 @@
   "roles": {
     "product": {
       "mode": "on",
-      "model": "anthropic/claude-opus-5-5",
+      "model": "anthropic/claude-opus-5-6",
       "color": "#4f8bff",
       "when": "the owner's feedback or tasks to groom (xhigh for a first plan)",
       "budget": {
@@ -311,7 +311,7 @@
     },
     "architect": {
       "mode": "on",
-      "model": "anthropic/claude-opus-5-5",
+      "model": "anthropic/claude-opus-5-6",
       "color": "#a07cff",
       "when": "each planning pass's gate (heavy rows: How to build; light: Fit); sweeps at a clean stage (#xhigh); a design call",
       "budget": {
@@ -364,12 +364,12 @@
         "docs/workflow/architect.md"
       ],
       "alt": {
-        "quick": "anthropic/claude-sonnet-5-5"
+        "quick": "anthropic/claude-sonnet-5-6"
       }
     },
     "plan-review": {
       "mode": "on",
-      "model": "anthropic/claude-sonnet-5-5",
+      "model": "anthropic/claude-sonnet-5-6",
       "color": "#7fdbff",
       "when": "once per planning pass that makes a spec ready, fresh, after the architect's gate",
       "budget": {
@@ -428,7 +428,7 @@
     },
     "pregroomer": {
       "mode": "on-request",
-      "model": "anthropic/claude-sonnet-5-5",
+      "model": "anthropic/claude-sonnet-5-6",
       "color": "#2ec4b6",
       "when": "one per heavy task, the owner's pick in the product lead's one question per pass",
       "budget": {
@@ -481,7 +481,7 @@
     },
     "librarian": {
       "mode": "on",
-      "model": "anthropic/claude-sonnet-5-5",
+      "model": "anthropic/claude-sonnet-5-6",
       "color": "#c49a6c",
       "when": "a clean stage after the architect, or a doc over its budget",
       "budget": {
@@ -739,7 +739,7 @@
     },
     "coordinator": {
       "mode": "on",
-      "model": "anthropic/claude-sonnet-5-5",
+      "model": "anthropic/claude-sonnet-5-6",
       "color": "#d7a657",
       "when": "the owner's entry point; runs `roles.py may <role>` before every spawn",
       "budget": {
@@ -1450,7 +1450,7 @@
     },
     "builder": {
       "mode": "on",
-      "model": "anthropic/claude-sonnet-5-5",
+      "model": "anthropic/claude-sonnet-5-6",
       "models": {
         "agy": "gemini-4-carbon-high"
       },
@@ -1528,12 +1528,12 @@
         "docs/workflow/lane-brief.md"
       ],
       "alt": {
-        "hard": "anthropic/claude-opus-5-5"
+        "hard": "anthropic/claude-opus-5-6"
       }
     },
     "build": {
       "mode": "on",
-      "model": "anthropic/claude-sonnet-5-5",
+      "model": "anthropic/claude-sonnet-5-6",
       "when": "solo: the owner's one builder session (`/builder`), on OpenCode's built-in `build` agent",
       "agent": {
         "file": false,
@@ -1579,7 +1579,7 @@
     },
     "reviewer": {
       "mode": "on",
-      "model": "anthropic/claude-opus-5-5",
+      "model": "anthropic/claude-opus-5-6",
       "color": "#ff6b6b",
       "when": "a lane's light-GREEN line or READY: one fresh reviewer per round",
       "budget": {
@@ -1663,12 +1663,12 @@
         "docs/workflow/reviewer-brief.md"
       ],
       "alt": {
-        "delta": "anthropic/claude-sonnet-5-5"
+        "delta": "anthropic/claude-sonnet-5-6"
       }
     },
     "integrator": {
       "mode": "on",
-      "model": "anthropic/claude-sonnet-5-5",
+      "model": "anthropic/claude-sonnet-5-6",
       "color": "#ff9f43",
       "when": "READY branches to merge; a model only on a conflict, NEW-RED, FAIL or ERROR twice",
       "budget": {
@@ -1727,7 +1727,7 @@
     },
     "researcher": {
       "mode": "on-request",
-      "model": "anthropic/claude-sonnet-5-5",
+      "model": "anthropic/claude-sonnet-5-6",
       "when": "a `research ask:` the coordinator routes: one question to `.work/<task>/research-digest.md`, with citations",
       "budget": {
         "run": 5,
@@ -1752,7 +1752,7 @@
     },
     "designer": {
       "mode": "on-request",
-      "model": "anthropic/claude-opus-5-5",
+      "model": "anthropic/claude-opus-5-6",
       "color": "#ff6fd8",
       "when": "a look spec or a look review the product lead or the coordinator asks for",
       "budget": {
