@@ -677,7 +677,7 @@ class Greens(unittest.TestCase):
         plugins.mkdir(parents=True)
         work.mkdir(parents=True)
         shutil.copyfile(GUARD, plugins / "relpath-guard.js")
-        for f in ("alive.mjs", "relpath.mjs"):
+        for f in ("main_work.mjs", "relpath.mjs"):  # the guard's imports
             shutil.copyfile(GUARD_TOOLS / f, work / f)
         (t / "ext").mkdir()
         for f in ("claude-sub.ts", "guards.ts"):
@@ -750,7 +750,8 @@ console.log(JSON.stringify(out))"""
         """pi.md's "What pi cannot do" listed alive-alarm.js as not ported: alive-alarm.ts is its pi twin."""
         t = self.t
         (t / "tools/work").mkdir(parents=True)
-        shutil.copyfile(GUARD_TOOLS / "alive.mjs", t / "tools/work/alive.mjs")
+        for f in ("alive.mjs", "main_work.mjs"):  # alive.mjs re-exports mainWork
+            shutil.copyfile(GUARD_TOOLS / f, t / "tools/work" / f)
         (t / "tools/jobs").mkdir(parents=True)
         (t / "tools/a.py").write_text("", encoding="utf-8")
         (t / "tools/jobs/jobs.json").write_text(json.dumps({"jobs": [{"name": "a", "every": "5 minutes",

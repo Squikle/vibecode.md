@@ -62,14 +62,17 @@ class Hook(unittest.TestCase):
                               text=True, encoding="utf-8", env=self.env)
 
     def repo(self, name="repo"):
-        """A repo whose `main` holds the docs fixture and this checkout's tools/vault (the hook runs the tree's own copy)."""
+        """A repo whose `main` holds the docs fixture, this checkout's tools/vault (the hook runs the tree's own copy) and
+        the core's spec reader beside it (`tools/work/cause.py`, which vault_parse.py imports)."""
         repo = self.tmp / name
         for rel, text in FILES.items():
             (repo / rel).parent.mkdir(parents=True, exist_ok=True)
             (repo / rel).write_bytes(text.encode("utf-8"))
         (repo / "tools/vault").mkdir(parents=True)
+        (repo / "tools/work").mkdir(parents=True)
         for p in TOOLS.glob("*.py"):
             shutil.copyfile(p, repo / "tools/vault" / p.name)
+        shutil.copyfile(TOOLS.parent / "work" / "cause.py", repo / "tools/work/cause.py")
         self.git(repo, "init", "-q", "-b", "main")
         self.git(repo, "add", "-A")
         self.git(repo, "commit", "-q", "-m", "one")

@@ -13,8 +13,11 @@ from pathlib import Path
 import gate_core as core
 import gate_slots
 import gate_hold
-import hosts
 from lock import Lock, say
+try:  # the ci-farm pack: a part of another host (gate.py's plan refuses one without it)
+    import hosts
+except ImportError:
+    hosts = None
 
 
 def fold(reds: list[dict], item: dict) -> None:

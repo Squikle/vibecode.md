@@ -535,17 +535,18 @@ class JobsSync(unittest.TestCase):
 
 
 class VaultOff(unittest.TestCase):
-    """`VAULT: false` leaves the vault out but keeps its two doc readers: kmap and cause.py read specs through them."""
+    """`VAULT: false` leaves the vault out but keeps its two doc readers for kmap; cause.py reads a spec's Try itself
+    (the vault's parser imports it from there)."""
 
     def test_the_readers_stay_and_kmap_and_cause_import(self):
         def look(p):
             have = sorted(x.name for x in (p / "tools/vault").iterdir())
-            code = ("import sys; sys.path[:0] = ['tools/work', 'tools/kmap']; import cause, kmap_build; "
-                    "print(cause.spec_reader()('**Try:** click it'))")
+            code = ("import sys; sys.path[:0] = ['tools/work', 'tools/kmap', 'tools/vault']; import cause, kmap_build, "
+                    "vault_parse; print(cause.spec_try('**Try:** click it')); print(vault_parse.spec_try('**Try:** click it'))")
             return have, run("-c", code, cwd=p)
         have, (rc, out) = deploy(look)
         self.assertEqual(have, ["vault_parse.py", "vault_text.py"])
-        self.assertEqual((rc, out), (0, "click it\n"))
+        self.assertEqual((rc, out), (0, "click it\n" * 2))
 
 
 class MainBranch(unittest.TestCase):

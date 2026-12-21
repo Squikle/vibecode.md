@@ -164,12 +164,7 @@ def stale(live):
     return out
 
 
-def opencode():
-    exe = oc_cli.which()  # refused when of another major line than the server
-    if exe and exe.lower().endswith(".cmd"):  # npm's shim: call the binary, so a JSON body keeps its quotes
-        real = pathlib.Path(exe).parent / "node_modules" / "@opencode" / "cli" / "bin" / "opencode.exe"
-        exe = str(real) if real.is_file() else exe
-    return exe
+opencode = oc_cli.opencode  # the binary, not npm's shim (watchdog.py calls it here)
 
 
 class OldOpenCode(SystemExit):

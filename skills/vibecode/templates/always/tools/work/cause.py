@@ -20,8 +20,10 @@ import re
 from collections import Counter
 from pathlib import Path
 
-VAULT = Path(__file__).resolve().parents[1] / "vault"  # vault_parse.py: the one reading of a spec's Try line
-_spec_try = []                                          # [the reader, or None once it was found missing]
+# A spec's Try: ONE line `**Try:** <one clause>` (`docs/PLANNING.md` section 4); `-` or a dash is none. The one reader of
+# it (the vault and kmap packs take it from here).
+SPEC_TRY = re.compile(r"^\*\*Try:\*\*[ \t]*(.*?)[ \t\r]*$", re.M)      # a CRLF file leaves a `\r` before the `$`
+NO_TRY = ("", "-", "–", "—")
 
 WORD = r'[A-Z][\w-]*,? \d{4}-\d\d-\d\d(?: \d\d:\d[\dx])?: ["“][^"”]*["”]'
 TEST = (r"(?:[\w.-]+/)*[\w.-]+\.(?:spec|test)\.[jt]sx?:\d+|(?:[\w.-]+/)*[\w.-]+\.test\.[jt]sx?"
@@ -190,30 +192,23 @@ def list_of(lines: list[str]) -> str:
     return " ".join(items)
 
 
-def spec_reader():
-    """`vault_parse.spec_try`, imported on first use; None when the project has no `tools/vault/vault_parse.py`
-    (one stderr line names the fix; the callers fall back to the report's Try)."""
-    if not _spec_try:
-        if str(VAULT) not in sys.path:
-            sys.path.insert(0, str(VAULT))                  # `python3 -I` leaves it off
-        try:
-            from vault_parse import spec_try
-        except ImportError:
-            spec_try = None
-            print("cause: no tools/vault/vault_parse.py, so the spec's Try is not read (the report's is); fix: run "
-                  "the kit's deploy.py on this project again, it adds the missing files and overwrites none",
-                  file=sys.stderr)
-        _spec_try.append(spec_try)
-    return _spec_try[0]
+def spec_tries(text: str) -> list[str]:
+    """The text after each `**Try:**` line start of a spec."""
+    return SPEC_TRY.findall(text)
+
+
+def spec_try(text: str) -> str:
+    """A spec's Try as one line, or "" when it has none, a dash or two lines (one batch, one Try)."""
+    got = spec_tries(text)
+    return " ".join(got[0].split()) if len(got) == 1 and got[0] not in NO_TRY else ""
 
 
 def spec_try_in(batch: str, tree: Path) -> str:
     """The one-line `**Try:** ..` of the batch's spec in `tree`, open (`docs/specs/<id>.md`) or built (`done/`); ""
-    when it has none or the project has no spec reader."""
+    when it has none."""
     for p in (Path(tree) / "docs" / "specs" / f"{batch}.md", Path(tree) / "docs" / "specs" / "done" / f"{batch}.md"):
         if p.is_file():
-            reader = spec_reader()
-            return reader(read(p)) if reader else ""
+            return spec_try(read(p))
     return ""
 
 

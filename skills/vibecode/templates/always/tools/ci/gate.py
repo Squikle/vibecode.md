@@ -44,10 +44,25 @@ import gate_pick  # noqa: E402
 import gate_cache  # noqa: E402
 import gate_ship  # noqa: E402
 import gate_cancel  # noqa: E402
-import hosts  # noqa: E402
-import shares  # noqa: E402
 import skips  # noqa: E402
 from lock import SAY_LOG, STOP_AT, Stopped, printable, say, since  # noqa: E402
+try:  # the ci-farm pack (setups.json `packs`): parts on other hosts, split among them
+    import hosts  # noqa: E402
+    import shares  # noqa: E402
+except ImportError:
+    hosts = shares = None
+FARM_OFF = "needs the ci-farm pack (tools/ci/hosts.py): set \"CI_FARM\": true in tools/work/kit.json, then deploy.py upgrade"
+
+
+def farm_off(parts: list[dict], config: dict, skipped: list[dict]) -> None:
+    """With no ci-farm pack: a part of another host or split among hosts refuses the plan, unless --no-remote runs it
+    as the pack would then (a split one whole here, a host's left out); a host's part never runs here in its stead."""
+    for p in [p for p in parts if p.get("host") or p.get("split")]:
+        if not config.get("no_remote"):
+            raise SystemExit(f"part {p['name']}: `{'host' if p.get('host') else 'split'}` {FARM_OFF}; or run with --no-remote")
+        if p.pop("split", None) is None:
+            parts.remove(p)
+            skipped.append({"name": p["name"], "off": True, "reason": "--no-remote"})
 
 
 def build_plan(config: dict, sha: str, base: str, picked: list[str] | None, only: list[str] | None,
@@ -99,8 +114,11 @@ def build_plan(config: dict, sha: str, base: str, picked: list[str] | None, only
         if p.get("remote") and (config.get("no_remote") or not config.get("remote")):
             parts.remove(p)
             skipped.append({"name": p["name"], "off": True, "reason": "--no-remote" if config.get("no_remote") else "no remote in the config"})
-    shares.split(parts, config, sha, why)  # a part's files cut among hosts: one part per host
-    hosts.resolve(parts, config, skipped)
+    if hosts is None:
+        farm_off(parts, config, skipped)
+    else:
+        shares.split(parts, config, sha, why)  # a part's files cut among hosts: one part per host
+        hosts.resolve(parts, config, skipped)
     for p in parts:
         if p.get("lock"):
             p["locks"] = [p["lock"]] if isinstance(p["lock"], str) else list(p["lock"])
@@ -268,6 +286,11 @@ def main(argv=None) -> int:
         parser().error('--urgent needs --why "<reason>" (logged in .work/ci/urgent.log)')
     config = core.load(a.config)
     if a.cmd == "hosts":
+        if hosts is None:  # a part ci.json gives a host or a split cannot run: a refusal, as hosts.check's
+            off = [p["name"] for p in config["parts"] if p.get("host") or p.get("split")]
+            print(f"HOSTS none: this machine only; another host {FARM_OFF}"
+                  + (f"; refused: part(s) {', '.join(off)} of another host" if off else ""))
+            return 1 if off else 0
         lines, code = hosts.check(config)
         print(printable("\n".join(lines)))
         return code
