@@ -53,24 +53,25 @@ def _find(words, kinds, days, count):
     def ask(db):
         size = dict(db.execute("select kind, count(*) from source group by kind"))
         return (*rank.find(db, words, kinds, since, now, count), size)
-    (hits, held, size), notes, blind = _search(kinds, ask)
+    (hits, held, again, size), notes, blind = _search(kinds, ask)
     if not hits and blind:
         common.refuse(f"not read: {', '.join(blind)}: {' '.join(notes)}", "read the source named here yourself", 2)
-    tail = "".join(f"{note[:400]}\n" for note in notes)
+    tail = "".join(f"{mask(note)[:400]}\n" for note in notes)
     where = ", ".join(f"{size.get(kind, 0)} {kind}" for kind in kinds if kind not in blind)
     none = "NO HIT, but not all was read (see above)," if any(n.startswith("NOT ") for n in notes) else "NOTHING FOUND"
     span = f" of the last {days:g} days" if days else ""
     left, lines = MOST - len(tail.encode()) - 200, []
     for n, hit in enumerate(hits, 1):
-        text = mask(f"{n}. {_age(hit['at'], now)} | {_who(hit['who'], hit['role'])} | {_where(hit)} | {hit['id']}\n"
-                    f"   {hit['text']}\n")
+        text = (f"{n}. {_age(hit['at'], now)} | {_who(hit['who'], hit['role'])} | {_where(hit)} | {hit['id']}\n"
+                f"   {mask(hit['text'])}\n")
         left -= len(text.encode())
         if left < 0:
             tail = f"{len(hits) - n + 1} more hits cut: name more words, or a smaller -n\n" + tail
             break
         lines.append(text)
-    print("".join(lines) + tail + (f"searched {where}{span}: {held} places hold a word; more of a hit: kit find --show <id>"
-                                   if hits else f"{none} in {where}{span}"))
+    same = f", {again} repeat{'s' * (again != 1)} of the same text left out" if again else ""
+    print("".join(lines) + tail + (f"searched {where}{span}: {held} places hold a word{same}; more of a hit: "
+                                   "kit find --show <id>" if hits else f"{none} in {where}{span}"))
     return 0
 
 
@@ -88,7 +89,7 @@ def _where(hit):
     if hit["kind"] != "chats":
         return hit["kind"][:-1]
     title = " ".join((hit["name"] or "no title").split())
-    return f'"{title[:60]}{"..." * (len(title) > 60)}" {hit["key"]}'
+    return f'"{mask(title)[:60]}{"..." * (len(title) > 60)}" {hit["key"]}'
 
 
 def _show(name):
@@ -98,10 +99,15 @@ def _show(name):
     if not found:
         common.refuse(f"no hit {name!r} {' '.join(notes)}", "take the id at the end of a hit's first line", 2)
     now, out = datetime.now(), [_where(found) if found["kind"] == "chats" else found["key"]]
+    room = {}  # of one message, with all its questions and answers
     for it, who, role, at, other, text in found["texts"]:
-        most = TARGET if it else BESIDE
+        most = room.get(other, TARGET if it else BESIDE)
         text = re.sub(r"\n{2,}", "\n", text.strip())
+        room[other] = max(0, most - len(text))
+        if not most:
+            continue
         cut = f" ... [{len(text) - most} characters more]" * (len(text) > most)
-        out.append(f"{'>>' if it else '--'} {_age(at, now)} | {_who(who, role)} | {other}\n{text[:most]}{cut}")
-    print(mask("\n".join([*out, *notes])))
+        text = mask(text[:most])
+        out.append(f"{'>>' if it else '--'} {_age(at, now)} | {_who(who, role)} | {other}\n{text}{cut}")
+    print("\n".join([*out, *map(mask, notes)]))
     return 0

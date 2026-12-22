@@ -1,7 +1,9 @@
 """Docs (what git tracks in the main checkout) and reports (the notes in `.work/`) as two sources."""
 import datetime
+import functools
 import os
 import re
+import stat
 from pathlib import Path
 
 import common
@@ -14,7 +16,9 @@ DEEP = 4  # folders below `.work/`
 COPIES = {".git", ".obsidian"}  # a folder with one of these inside is a clone or a generated vault
 SKIP = {"node_modules", "kit", "ci"}
 PACK = re.compile(r"^pack\b.*\.md$", re.I)  # a review pack: a copy of code and diffs
-PRIVATE = re.compile(r"secret|passw|credential|\.env\b|id_rsa", re.I)
+PRIVATE = re.compile(r"secret|passw|credential|api[-_ ]?keys?\b|\.env\b|\bid_(?:rsa|dsa|ecdsa|ed25519)"
+                     r"|logins?(?:\.[^/]*)?$|\.(?:pem|key|pfx|p12|ppk|netrc|npmrc)$", re.I)
+PRIVATE_NAME, OUTSIDE, GONE = "a private name", "a link out of this project", "gone, or a link to nothing"
 HEADING = re.compile(r"^(#{1,6})\s+(.*)")
 RULE = re.compile(r"^\|[\s|:-]+\|?$")
 DATE = re.compile(r"\b20\d\d-[01]\d-[0-3]\d\b")
@@ -26,20 +30,52 @@ def _iso(seconds):
     return datetime.datetime.fromtimestamp(seconds).isoformat(timespec="seconds")
 
 
-def _item(path, st):
-    return {"mark": f"{st.st_size}:{st.st_mtime_ns}", "name": "", "role": None, "path": str(path), "size": st.st_size,
-            "at": _iso(st.st_mtime)}
+def _linked(st):
+    """A symbolic link, or a junction of Windows."""
+    return stat.S_ISLNK(st.st_mode) or getattr(st, "st_file_attributes", 0) & 0x400
 
 
-def _kept(found):
-    big = sorted(rel for rel, item in found.items() if item["size"] > BIG)
-    private = sorted(rel for rel in found if PRIVATE.search(rel))
-    notes = []
-    for why, names in ((f"over {BIG // 1_000_000} MB", big), ("a private name", private)):
-        if names:
-            more = f" and {len(names) - 3} more" if len(names) > 3 else ""
-            notes.append(f"left out, {why}: {', '.join(names[:3])}{more}")
-    return {rel: item for rel, item in found.items() if rel not in {*big, *private}}, notes
+class Found:
+    """The files of one source, and those that stay out, by reason."""
+
+    def __init__(self):
+        self.main, self.items, self.out, self.unread = common.main_tree(), {}, {}, []
+
+    def real(self, path):
+        """Where a path really ends: its place in this project's checkout or worktree; None when that is elsewhere."""
+        try:
+            at = Path(os.path.realpath(path))
+            return at.relative_to(common.root(at)).as_posix() if common.main_tree(at) == self.main else None
+        except (common.Refused, OSError, ValueError, IndexError):
+            return None
+
+    def add(self, path, rel, real, look):
+        """`real`: as above, for the path without its last part's link; `look()`: its `stat`, the link's own."""
+        try:
+            st = look()
+            if _linked(st):
+                real, st = self.real(path), os.stat(path)
+            if real is None:
+                self.leave(OUTSIDE, rel)
+            elif PRIVATE.search(rel) or PRIVATE.search(real) or mask(rel) != rel:  # a key in the name of a file
+                self.leave(PRIVATE_NAME, rel)
+            elif st.st_size > BIG:
+                self.leave(f"over {BIG // 1_000_000} MB", rel)
+            else:
+                self.items[rel] = {"mark": f"{st.st_size}:{st.st_mtime_ns}", "name": "", "role": None, "path": str(path),
+                                   "at": _iso(st.st_mtime)}
+        except FileNotFoundError:
+            self.leave(GONE, rel)
+        except OSError as e:
+            self.unread.append(f"NOT READ {rel}: {e.strerror}")
+
+    def leave(self, why, rel):
+        self.out.setdefault(why, []).append(rel)
+
+    def all(self):
+        notes = [f"left out, {why}: {', '.join(sorted(names)[:3])}{f' and {len(names) - 3} more' * (len(names) > 3)}"
+                 for why, names in self.out.items()]
+        return self.items, self.unread + notes
 
 
 def docs():
@@ -48,42 +84,47 @@ def docs():
         names = common.git("ls-files", "-z", "--", *common.settings()["docs"], cwd=top).split("\0")
     except common.Refused as e:
         raise Unread(e.why)
-    out = {}
+    found, folders = Found(), {}
     for rel in names:
         if rel.lower().endswith(TEXT):
-            try:
-                out[rel] = _item(top / rel, os.stat(top / rel))
-            except FileNotFoundError:  # deleted, and not committed yet
-                continue
-            except OSError as e:
-                raise Unread(f"{rel}: {e.strerror}")
-    return _kept(out)
+            folder, _, name = rel.rpartition("/")
+            if folder not in folders:  # a tracked folder may be a link by now
+                folders[folder] = found.real(top / folder)
+            real = folders[folder]
+            found.add(top / rel, rel, real and f"{real}/{name}", functools.partial(os.lstat, top / rel))
+    return found.all()
 
 
 def reports():
-    work, out, notes = common.work(), {}, []
+    work, found = common.work(), Found()
     vault = common.main_tree() / str(common.settings()["vault"])
 
-    def walk(folder, rel, depth):
+    def walk(folder, rel, real, depth):
         try:
             entries = list(os.scandir(folder))
-            if depth and COPIES & {e.name for e in entries}:
-                return
-            for e in entries:
-                name = f"{rel}/{e.name}"
-                if e.is_dir(follow_symlinks=False):
-                    if depth < DEEP and e.name not in SKIP and e.name[0] != "." and Path(e.path) != vault:
-                        walk(e.path, name, depth + 1)
-                elif name.lower().endswith(".md") and not PACK.search(e.name):
-                    out[name] = _item(e.path, e.stat())
         except FileNotFoundError:  # gone while we looked
-            pass
+            return found.leave(GONE, rel)
         except OSError as e:
-            notes.append(f"NOT READ {rel}: {e.strerror}")
+            return found.unread.append(f"NOT READ {rel}: {e.strerror}")
+        if depth and COPIES & {e.name for e in entries}:
+            return
+        for e in entries:
+            name = f"{rel}/{e.name}"
+            try:
+                inside = e.is_dir()
+                below = found.real(e.path) if inside and _linked(e.stat(follow_symlinks=False)) else f"{real}/{e.name}"
+            except OSError as why:
+                found.unread.append(f"NOT READ {name}: {why.strerror}")
+                continue
+            if inside:
+                if depth < DEEP and e.name not in SKIP and e.name[0] != "." and Path(e.path) != vault:
+                    walk(e.path, name, below, depth + 1) if below else found.leave(OUTSIDE, name)
+            elif name.lower().endswith(".md") and not PACK.search(e.name):
+                found.add(e.path, name, below, functools.partial(e.stat, follow_symlinks=False))
     if work.is_dir():
-        walk(work, ".work", 0)
-    kept, more = _kept(out)
-    return kept, notes + more
+        real = found.real(work)
+        walk(work, ".work", real, 0) if real else found.leave(OUTSIDE, ".work")
+    return found.all()
 
 
 def date(items):
@@ -136,12 +177,14 @@ def read(rel, item, last):
     """As `chats.read`; a changed file is read whole."""
     try:
         text = common.read(item["path"])
+        if text is None:
+            raise FileNotFoundError("gone")
     except (common.Refused, OSError, UnicodeDecodeError) as e:
         raise Unread(f"{type(e).__name__}: {e}")
     out = []
-    for line, head, body in pieces(mask(text or "")):
+    for line, head, body in pieces(mask(text)):
         # A long-lived page holds old decisions: the newest day that a piece names is its age.
         named = max((d for d in DATE.findall(f"{head} {body}") if d <= item["at"][:10]), default=None)
         at = item["at"] if named in (None, item["at"][:10]) else f"{named}T12:00:00"
-        out += [(str(line), n, "file", at, head[:200], part) for n, part in enumerate(cut(body))]
+        out += [(str(line), n, "file", at, head[:200], part, "") for n, part in enumerate(cut(body))]
     return None, out, None

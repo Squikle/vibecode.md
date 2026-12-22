@@ -1,5 +1,6 @@
 """Which pieces fit the words best, and how a hit looks."""
 import heapq
+import itertools
 import math
 import re
 
@@ -50,11 +51,9 @@ def snippet(text, words, width=SHOWN):
     return "..." * (at > 0) + text[at:at + room] + "..." * (at + room < len(text)), best / len(keys)
 
 
-def _again(shown, text):
-    """The same words were shown already: a report comes back to its parent, and is quoted."""
-    middle = " ".join(text.split()).strip(".")
-    middle = middle[len(middle) // 4:][:80]
-    return any(middle in other for other in shown)
+def _same(*texts):
+    """Only this is a repeat: the same speaker, and texts equal but for case and blanks. "Don't use it" is none."""
+    return tuple(" ".join(text.split()).casefold() for text in texts)
 
 
 def _held(db, words, kinds, since):
@@ -84,7 +83,7 @@ def _held(db, words, kinds, since):
 
 
 def find(db, text, kinds, since, now, count):
-    """The best `count` hits, as dicts, and how many pieces hold a word at all.
+    """The best `count` hits, as dicts, how many pieces hold a word at all, and how many repeats were left out.
 
     Three looks, each at fewer pieces: the words a piece holds; who said it and when; how close the words stand.
     FTS5's own `bm25` took 15 s for four common words in 200,000 pieces."""
@@ -92,31 +91,36 @@ def find(db, text, kinds, since, now, count):
     held = _held(db, words, kinds, since)
     for start in range(0, len(pool := heapq.nlargest(POOL, held, key=lambda i: (held[i], i))), 500):
         some = pool[start:start + 500]
-        for i, ref, n, who, at, source, kind, key, name, role in db.execute(
-                "select p.id, p.ref, p.n, p.who, p.at, s.id, s.kind, s.key, s.name, s.role from piece p join source s on "
-                f"s.id = p.source where p.id in ({','.join(map(str, some))})"):
+        for i, ref, n, who, at, beside, source, kind, key, name, role in db.execute(
+                "select p.id, p.ref, p.n, p.who, p.at, p.beside, s.id, s.kind, s.key, s.name, s.role from piece p join "
+                f"source s on s.id = p.source where p.id in ({','.join(map(str, some))})"):
             days = max(0, (now - now.fromisoformat(at)).total_seconds() / 86400)
             weight = WHO.get(who, 1) * (1 - FADE + FADE * 0.5 ** (days / HALF_DAYS))
             first.append((held[i] * weight, at, i, weight, {
                 "id": _name(kind, key, ref, n), "kind": kind, "key": key, "name": name, "at": at, "who": who, "role": role,
-                "source": source, "ref": ref}))
-    close = []
+                "source": source, "ref": ref, "beside": beside}))
+    close, newest = [], {}
     for _, at, i, weight, hit in heapq.nlargest(CLOSE, first, key=lambda f: f[:3]):
         body = db.execute("select body from words where rowid = ?", (i,)).fetchone()[0]
-        hit["text"], near = snippet(body, words)
-        hit["body"] = " ".join(body.split())
-        close.append(((held[i] + NEAR * near + SHORT / (1 + len(body) / 1200)) * weight, at, i, hit))
-    out, more, shown, per, refs = [], [], [], {}, set()
-    for *_, hit in sorted(close, key=lambda s: s[:3], reverse=True):
-        if (hit["source"], hit["ref"]) in refs or _again(shown, hit["text"]):
+        beside = f" ({hit['beside']})" if hit["beside"] else ""
+        text, near = snippet(body, words, SHOWN - len(beside))
+        hit["text"], same = text + beside, _same(hit["who"], body, beside)
+        close.append(((held[i] + NEAR * near + SHORT / (1 + len(body) / 1200)) * weight, at, i, same))
+        newest[same] = max(newest.get(same, (at, i, hit)), (at, i, hit), key=lambda one: one[:2])
+    out, more, per, refs, again = [], [], {}, set(), 0
+    for *_, same in sorted(close, key=lambda s: s[:3], reverse=True):
+        if not newest[same]:
+            again += 1
             continue
-        shown.append(hit.pop("body"))
-        refs.add((hit["source"], hit["ref"]))
+        hit, newest[same] = newest[same][2], None
+        if (one := (hit["source"], hit["ref"], hit["beside"])) in refs:
+            continue
+        refs.add(one)
         per[hit["source"]] = per.get(hit["source"], 0) + 1
         (out if per[hit["source"]] <= PER_SOURCE else more).append(hit)
         if len(out) == count:
             break
-    return (out + more)[:count], len(held)
+    return (out + more)[:count], len(held), again
 
 
 def _name(kind, key, ref, n):
@@ -139,9 +143,10 @@ def show(db, name):
     at = refs.index(ref)
     out = []
     for other in refs[max(0, at - AROUND):at + AROUND + 1]:
-        parts = db.execute("select p.who, p.at, w.body from piece p join words w on w.rowid = p.id where p.source = ? and "
-                           "p.ref = ? and p.n >= ? order by p.n", (source, other, n if other == ref else 0)).fetchall()
-        if parts:
-            out.append((other == ref, parts[0][0], role, parts[0][1], _name(kind, key, other, 0),
-                        "\n".join(p[2] for p in parts)))
+        parts = db.execute("select p.who, p.beside, p.at, w.body from piece p join words w on w.rowid = p.id where "
+                           "p.source = ? and p.ref = ? and p.n >= ? order by p.n", (source, other, n if other == ref else 0))
+        for (who, beside), some in itertools.groupby(parts, key=lambda p: p[:2]):  # an agent's question, its answer
+            some = list(some)
+            out.append((other == ref, who, role, some[0][2], _name(kind, key, other, 0),
+                        f"({beside})\n" * bool(beside) + "\n".join(p[3] for p in some)))
     return {"kind": kind, "key": key, "name": title, "texts": out}

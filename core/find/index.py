@@ -18,8 +18,8 @@ BUILD_S = 90  # so long a call waits while another one builds the first index
 TABLES = (
     "create table meta (k text primary key, v text)",
     "create table source (id integer primary key, kind text, key text, mark text, name text, role text, last text, "
-    "unique (kind, key))",
-    "create table piece (id integer primary key, source int, ref text, n int, who text, at text)",
+    "newest int, unique (kind, key))",
+    "create table piece (id integer primary key, source int, ref text, n int, who text, at text, beside text)",
     "create index piece_source on piece (source, at)",
     "create index piece_ref on piece (ref)",
     "create virtual table words using fts5 (head, body, columnsize = 0, tokenize = 'porter unicode61')")
@@ -105,12 +105,12 @@ def _put(db, kind, key, item, since, pieces, last):
     db.execute("insert into source (kind, key) values (?, ?) on conflict do nothing", (kind, key))
     source = db.execute("select id from source where kind = ? and key = ?", (kind, key)).fetchone()[0]
     _drop(db, source, since)
-    for ref, n, who, at, head, body in pieces:
-        row = db.execute("insert into piece (source, ref, n, who, at) values (?, ?, ?, ?, ?)",
-                         (source, ref, n, who, at)).lastrowid
+    for ref, n, who, at, head, body, beside in pieces:
+        row = db.execute("insert into piece (source, ref, n, who, at, beside) values (?, ?, ?, ?, ?, ?)",
+                         (source, ref, n, who, at, beside)).lastrowid
         db.execute("insert into words (rowid, head, body) values (?, ?, ?)", (row, head, body))
-    db.execute("update source set mark = ?, name = ?, role = ?, last = ? where id = ?",
-               (item["mark"], item["name"], item["role"], last, source))
+    db.execute("update source set mark = ?, name = ?, role = ?, last = ?, newest = ? where id = ?",
+               (item["mark"], item["name"], item["role"], last, item.get("newest", 0), source))
 
 
 def _update(db, kind, listed):
@@ -119,9 +119,10 @@ def _update(db, kind, listed):
     now = datetime.now().isoformat(timespec="seconds")
     try:
         items, notes = listed.result()
-        old = {key: (row, mark, last, name) for row, key, mark, last, name in db.execute(
-            "select id, key, mark, last, name from source where kind = ?", (kind,))}
-        new = {key: item for key, item in items.items() if key not in old or old[key][1] != item["mark"]}
+        old = {key: (row, mark, last, name, newest) for row, key, mark, last, name, newest in db.execute(
+            "select id, key, mark, last, name, newest from source where kind = ?", (kind,))}
+        new = {key: item for key, item in items.items()
+               if key not in old or old[key][1] != item["mark"] or item.get("newest", 0) > old[key][4]}
         if prepare and new:
             prepare(new)
     except (chats.Unread, common.Refused) as e:

@@ -12,22 +12,27 @@
 | `mask.py` | keys and tokens become `<masked>`, before anything is stored |
 
 **Read**
-- **Chats:** the texts of messages, and the owner's answers in the question tool. Not read: what tools printed, and what a model thought.
-- **Whose chat:** the folder is in this repository, one of its worktrees, or a removed one under `<repository>-wt/`. A child chat in a folder of no repository belongs to its parent. One in another repository never comes in.
+- **Chats:** the texts of messages, and what was asked and answered in the question tool. Not read: what tools printed, and what a model thought.
+- **Whose chat:** the folder is in this repository, one of its worktrees, or a removed one under `<repository>-wt/`, also when a rest of it still stands there. A child chat in a folder of no repository belongs to its parent. One in another repository never comes in.
 - **Docs:** `.md`, `.txt`, `.rst` that git tracks in the main checkout, under the setting `docs`. **Reports:** `.md` in `.work/`, four folders deep, without the vault, clones and review packs (`pack*.md`).
-- Left out and named in the answer: files over 1 MB, and files whose name says secret, password, credential or `.env`.
+- Left out and named in the answer: files over 1 MB, a link that ends outside this project, a link to nothing, and names that say secret, password, credential, login, API key or `.env`; for a link its real name counts too.
 
 **Order:** the words a piece holds (rare ones weigh more), how close they stand, then who and when. The owner counts 1.4, code 0.6; age takes at most a quarter. So at equal match the owner's oldest word stands above an agent's newest.
 
 **Who said it**
-- `engine.messages` decides. A typed message that is only `<system-reminder>`, a background result or a `[watch]` line counts as `code`.
+- A question in the question tool is the agent's, the answer the owner's; a hit on one shows the other in brackets.
+- `engine.messages` decides the rest. A typed message that is only `<system-reminder>`, a background result or a `[watch]` line counts as `code`.
 - `code` is also a brief from one agent to another: the engine cannot tell them apart.
 - Text that the owner pasted counts as the owner's, and so does a prompt that a script posted to the coding tool.
+
+**A repeat** is left out only when the same speaker's text is equal but for case and blanks; the newest is shown, and the last line counts the others.
+
+**Masked:** the known forms of keys, passwords behind their name, and any long random-looking word next to key, token, secret, password or in `NAME=value`. No pattern sees a short key with no name beside it, a long one of small letters and digits alone, or a password of plain words in a sentence.
 
 **Age** of a doc is its last commit, or the newest day that the paragraph names.
 
 **Traps**
-- A session row's own `time_updated` lags behind its messages. The mark of a chat is its last message and that one's last part.
+- A session row's own `time_updated` lags behind its messages. A chat is read again when its messages or parts grow in number, its last message changes, or one of the 30,000 newest rows does. Looking at all rows took 2 s a call. So only an old message that is edited while nothing else in its chat changes can be missed.
 - `bm25` with a list of rows took 15 s for four common words; so `rank.py` counts by itself.
 - `NOT READ` in an answer means that something may be missing. Only `NOTHING FOUND` means that all was searched.
 - An engine without a database of its own is read through `sessions()` and `messages()`.

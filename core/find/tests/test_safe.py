@@ -1,0 +1,247 @@
+"""kit find: what must stay out of the answer, and what must never be lost from it. Invented data only."""
+import json
+import os
+import re
+import unittest
+from unittest import mock
+
+import common
+from find import chats, files, index, mask
+from find.tests.test_find import HOUR, KEY, NOW, World, git
+
+HEX, MIX = "5f4dcc3b5aa765d61d8327deb882cf99", "4eC39HqLyjWDarjtT1zdp7dc"
+SLASH = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYzzzzzzKEY1"
+QUESTION = "Some context first. " * 80 + "I would delete the emu database right now. " + "More text here. " * 80
+
+
+def link(at, to):
+    """False: this Windows user may make no links to files."""
+    at.parent.mkdir(parents=True, exist_ok=True)
+    if common.WIN and to.is_dir():
+        import _winapi
+        _winapi.CreateJunction(str(to), str(at))
+        return True
+    try:
+        os.symlink(to, at, target_is_directory=to.is_dir())
+    except OSError:
+        return False
+    return True
+
+
+class Files(World):
+    def test_a_link_counts_only_when_it_ends_in_this_project(self):
+        self.put(self.other / "docs/plan.md", "a wombat of the other project\n")
+        self.put(self.top / "outside/.env", "a wombat of a login file\n")
+        lane = self.main.with_name("pro ject-wt") / "one"
+        git(self.main, "worktree", "add", "-q", str(lane))
+        self.put(lane / "notes/own.md", "a wombat of a lane\n")
+        self.put(self.main / "docs/sub/plan.md", "own\n")
+        self.put(self.main / "docs/inner.env", "a wombat of a login file inside\n")
+        git(self.main, "add", "-A")
+        git(self.main, "commit", "-q", "-m", "x")
+        (self.main / "docs/sub/plan.md").unlink()
+        (self.main / "docs/sub").rmdir()
+        for at, to in (("docs/sub", self.other / "docs"), (".work/j", self.other / "docs"), (".work/lane", lane / "notes")):
+            self.assertTrue(link(self.main / at, to))
+        for at, to in ((".work/a/linked.md", self.other / "docs/plan.md"), (".work/a/env.md", self.top / "outside/.env"),
+                       (".work/a/inner.md", self.main / "docs/inner.env")):
+            link(self.main / at, to)
+        self.assertEqual(self.ids("wombat", "-n", "20"), [".work/lane/own.md:1"])
+        self.assertIn("a link out of this project: docs/sub/plan.md", self.find("wombat"))
+
+    def test_private_names_stay_out(self):
+        names = ("logins.md", "my-logins.old.md", "secrets.txt.md", "credentials.md", "passwords.md", "api-keys.md",
+                 "id_ed25519.md", f"{KEY}.md")
+        for n, name in enumerate((*names, "login-screen.md", "tokens.md")):
+            self.put(self.main / ".work/a" / name, f"router admin wombat {n}\n")
+        self.assertEqual(sorted(self.ids("wombat", "-n", "20")), [".work/a/login-screen.md:1", ".work/a/tokens.md:1"])
+        self.assertNotIn(KEY, self.find("wombat"))
+        self.assertNotIn(KEY.encode(), index.place().read_bytes())
+
+    def test_a_dead_link_or_a_vanished_file_ends_nothing(self):
+        for n in "abcxyz":
+            self.put(self.main / f".work/{n}/r.md", f"numbat {n}\n")
+            self.put(self.main / f".work/{n}.md", f"a numbat {n}\n")
+        dead = link(self.main / ".work/m.md", self.main / ".work/nowhere.md")
+        real = os.scandir
+
+        class Gone:
+            """An entry whose file goes away between the listing and the look at it."""
+            def __init__(self, entry):
+                self.entry, self.name, self.path = entry, entry.name, entry.path
+
+            def __getattr__(self, name):
+                return getattr(self.entry, name)
+
+            def stat(self, **how):
+                if self.name == "b.md":
+                    raise FileNotFoundError(2, "gone")
+                return self.entry.stat(**how)
+        with mock.patch.object(files.os, "scandir", lambda at: [Gone(e) for e in real(at)]):
+            got = self.find("numbat", "-n", "20")
+        self.assertEqual(len(re.findall(r"\.md:1$", got, re.M)), 11)
+        self.assertIn("gone, or a link to nothing: .work/b.md" + ", .work/m.md" * dead, got)
+        self.assertEqual(len(self.ids("numbat", "-n", "20")), 12)
+
+    def test_a_file_that_goes_before_it_is_read_is_named(self):
+        for n in "ab":
+            self.put(self.main / f".work/{n}.md", f"numbat {n}\n")
+        real = common.read
+        with mock.patch.object(common, "read", lambda at: None if str(at).endswith("a.md") else real(at)):
+            got = self.find("numbat")
+        self.assertIn(".work/b.md:1", got)
+        self.assertRegex(got, r"NOT READ 1 of the reports: \.work/a\.md")
+
+
+class Chats(World):
+    def ask(self, sid, *pairs, hours=1):
+        said = self.say(sid, "assistant", "", hours)
+        self.part(said, sid, "tool", NOW, name="question", state={
+            "input": {"questions": [{"question": q} for q, _ in pairs]}, "metadata": {"answers": [[a] for _, a in pairs]}})
+        return said
+
+    def test_a_question_is_the_agents_and_the_answer_the_owners(self):
+        self.session("ses_a")
+        self.ask("ses_a", (QUESTION, "No"), ("Which quoll colour?", "Teal please"))
+        self.ask("ses_a", ("What is the key of the quokka?", HEX))
+        for words, who, text in (("delete emu database", "agent builder", "delete the emu database"), ("no", "owner", "No"),
+                                 ("quoll", "agent builder", "Which quoll"), ("teal", "owner", "Teal please")):
+            with self.subTest(words):
+                head, body = self.find(words).splitlines()[:2]
+                self.assertIn(f"| {who} |", head)
+                self.assertIn(text, body)
+                self.assertLessEqual(len(body), 304)
+        self.assertIn("the owner answered: No)", self.find("delete emu database"))
+        self.assertIn("answers the agent's question: Which quoll colour?)", self.find("teal"))
+        shown = self.find("--show", self.ids("teal")[0])
+        self.assertRegex(shown, r"(?s)\| owner \| .*Which quoll colour.*Teal please")
+        self.assertNotIn(HEX, self.find("quokka"))
+
+    def test_a_reversal_is_no_repeat(self):
+        self.session("ses_a")
+        old, new, same = (self.say("ses_a", "user", text, hours) for text, hours in (
+            ("For the hall we use the green lamp, as decided with Kim", 900), ("Don't use the green lamp", 3),
+            ("DON'T use  the green\nlamp", 1)))
+        got = self.ids("hall green lamp")
+        self.assertEqual(sorted(got), sorted([old, same]))
+        self.assertIn("1 repeat ", self.find("hall green lamp"))
+        self.ask("ses_a", ("Merge the ibis branch?", "No"), hours=9)
+        self.ask("ses_a", ("Merge the ibis branch?", "Yes"), hours=2)
+        got = self.find("ibis branch", "--in", "chats")
+        self.assertTrue("answered: No" in got and "answered: Yes" in got, got)
+
+    def test_what_comes_late_into_an_older_message(self):
+        self.session("ses_a")
+        first = self.say("ses_a", "user", "the lamp is teal", 9)
+        asked = self.say("ses_a", "assistant", "let me ask", 8)
+        self.part(asked, "ses_a", "tool", NOW - 8 * HOUR, name="question", state={"input": {"questions": [{"question": "Hue?"}]}})
+        taken = self.say("ses_a", "user", "a cuscus", 7)
+        self.say("ses_a", "synthetic", "the last one", 6)
+        self.assertEqual(self.ids("cuscus"), [taken])
+        answer = json.dumps({"name": "question", "state": {"input": {"questions": [{"question": "Hue?"}]},
+                                                          "metadata": {"answers": [["Chartreuse"]]}}})
+        for name, word, sql, more in (
+                ("answer", "chartreuse", "update session_part set data = ?, time_updated = ? where type = 'tool'",
+                 (answer, NOW)),
+                ("edit", "maroon", "update session_message set data = ?, time_updated = ? where id = ?",
+                 (json.dumps({"text": "the lamp is maroon"}), NOW + 1, first))):
+            with self.subTest(name):
+                self.db.execute(sql, more)
+                self.db.commit()
+                self.assertEqual(len(self.ids(word)), 1)
+        self.part(asked, "ses_a", "text", NOW - 7 * HOUR, text="the verdict: cassowary")
+        self.assertEqual(self.ids("cassowary"), [asked])
+        self.say("ses_a", "synthetic", "the newest", -1)
+        self.assertEqual(self.ids("potoo"), [])
+        self.part(asked, "ses_a", "text", NOW - 7 * HOUR, text="after the clock was set back: potoo")
+        self.assertEqual(self.ids("potoo"), [asked])
+        self.assertIn("NOTHING FOUND", self.find("teal"))
+        self.db.execute("delete from session_message where id = ?", (taken,))
+        self.db.commit()
+        self.assertIn("NOTHING FOUND", self.find("cuscus"))
+
+    def test_chats_of_a_removed_worktree(self):
+        lanes = self.main.with_name("pro ject-wt")
+        (lanes / "left/node_modules").mkdir(parents=True)
+        self.put(lanes / "dead/.git", f"gitdir: {self.main / '.git/worktrees/dead'}\n")
+        self.put(lanes / "empty/.git", "")
+        self.repo("pro ject-wt/foreign")
+        git(self.other, "worktree", "add", "-q", str(lanes / "theirs"))
+        for name in ("left", "dead", "empty", "gone", "foreign", "theirs"):
+            self.session(f"ses_{name}", lanes / name)
+            self.say(f"ses_{name}", "user", f"quokka {name}")
+            with self.subTest(name):
+                self.assertEqual(f" ses_{name} |" in self.find("quokka", "-n", "20"), name not in ("foreign", "theirs"))
+
+    def test_a_broken_record_is_named_and_ends_nothing(self):
+        self.session("ses_a")
+        self.say("ses_a", "user", "a bilby")
+        self.put(self.top / "odd/.git", "")
+        self.session("ses_odd", self.top / "odd")
+        here = str(self.main)
+        for sid, folder, metadata in (("ses_null", None, None), ("ses_half", here, "{"), ("ses_list", here, "[1]")):
+            self.db.execute("insert into session_v2 values (?,null,?,'t',?,'b',1,1)", (sid, folder, metadata))
+        self.db.commit()
+        got = self.find("bilby", "--in", "chats")
+        self.assertIn("1. ", got)
+        self.assertRegex(got, r"NOT READ 4 of the chats")
+        self.assertNotIn("NOTHING FOUND", self.find("unheard"))
+
+    def test_a_mention_of_a_marker_swallows_nothing(self):
+        self.session("ses_a")
+        for text in ("the scanner looks for -----BEGIN PRIVATE KEY----- in a file.\n\nThe kakapo lamp shall be green",
+                     "from `-----BEGIN PRIVATE KEY-----` the kea rule to `-----END PRIVATE KEY-----`",
+                     "why do I see <system-reminder> in my chat? And the kiwi lamp shall be blue",
+                     "why <system-reminder>? The weka is red.\n<system-reminder>the plugin says takahe</system-reminder>"):
+            self.say("ses_a", "user", text)
+        self.put(self.main / ".work/r.md", "It looks for `-----BEGIN PRIVATE KEY-----`.\n\nThe moa rule: not on Friday.\n")
+        for word, who in (("kakapo", "owner"), ("kea", "owner"), ("kiwi", "owner"), ("weka", "owner"), ("moa", "written")):
+            with self.subTest(word):
+                self.assertIn(f"| {who} |", self.find(word))
+        self.assertIn("NOTHING FOUND", self.find("takahe"))
+        self.assertEqual(chats._who({"who": "owner", "text": "<system-reminder>cut off here"})[0], "code")
+
+
+class Mask(unittest.TestCase):
+    def test_ways_to_write_a_key(self):
+        for text in (
+                "api key: {}", "**API key:** {}", "Secret access key: {}", "EXAMPLE_API_KEY is {}", "use the key {} for it",
+                "my token is {}", "setx EXAMPLE_API_KEY {}", 'setx EXAMPLE_API_KEY "{}"', "--api-key {}", "--token {}",
+                "API_KEY=`{}`", "`API_KEY` = `{}`", "| api_key | {} |", '{{\\"api_key\\": \\"{}\\"}}', '"apiKey":"{}"',
+                "x-api-key: {}", "TINY_KEY={}", "private_key={}", "https://x.example/a?key={}", "https://{}@x.example/r.git",
+                "$env:MY_TOKEN = '{}'", "token=\n{}", "The key:\n\n{}\n", "{} is my key", "EXAMPLE_ID={}",
+                "API_KEY=x API_SECRET={}", "password {}", "https://x.example/token/{}/a.json"):
+            for key in (HEX, MIX, SLASH, "0a1b2c3d-1111-2222-3333-444455556666"):
+                with self.subTest(text=text, key=key):
+                    got = mask.mask(text.format(key))
+                    self.assertFalse([part for part in re.split("[/-]", key) if len(part) > 4 and part in got], got)
+
+    def test_known_forms_and_passwords(self):
+        for text, gone in (
+                (f"sk_live_{MIX}", MIX), ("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", "Ab1cd2"),
+                ("ya29.a0AfH6SMBx1y2z3-abc_def", "a0AfH6"),
+                ("bot 123456789:AAHdqTcvCH1vGWJxfSe-ofSAs0K5PALDsaw", "AAHdqTcv"), (SLASH, "K7MDENG"),
+                ("a" * 200 + KEY, KEY[3:]),
+                ("sk-ant-api03-Ab1_cd-Ef2gh3ij4kl5", "Ab1_cd"),
+                ("DB_PASS=hunter2222", "hunter"), ("pwd: hunter2222", "hunter"),
+                ("password is hunter2222", "hunter"), ("password=correcthorse", "correct"),
+                ("password = correcthorse", "correct"), ("password: correcthorse\nnext", "correct"),
+                ('{\\"password\\": \\"correcthorse\\"}', "correct"),
+                ("Authorization: Basic dXNlcjpwYXNzd29yZDEyMw==", "dXNlcjpw"),
+                ("curl -u me:pa55word https://x.example", "pa55"), ("postgres://me:p4ss@w0rd99@host/db", "w0rd99"),
+                ("-----BEGIN PGP PRIVATE KEY BLOCK-----\nlQOYBGxyz/12\n-----END PGP PRIVATE KEY BLOCK-----", "lQOYBG"),
+                (f"-----BEGIN RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\n\n{MIX * 3}\nabcd==\n and so on", "abcd"),
+                (f"-----BEGIN PRIVATE KEY-----\\n{MIX * 2}\\n{MIX}\\n-----END", MIX)):
+            with self.subTest(text):
+                self.assertNotIn(gone, mask.mask(text))
+
+    def test_what_is_no_key_stays(self):
+        sha = "0123456789abcdef0123456789abcdef01234567"
+        for text in (f"head={sha}", f"the key file, commit {sha}", "the token of ses_f29c7237c7001tAZfmFbcl847Xu ran out",
+                     "the key file .work/reads/12-lamp-ses_f29c7237c7001tAZfmFbcl847Xu.1.md",
+                     "key docs/research/2026-11-21-context-flat.md", "http://localhost:5173/@fs/C:/x",
+                     "ssh://git@example.com/a",
+                     "the password is shown on the page", "Components/Orders/OrderListView2Handler/ButtonBarView3",
+                     "a basic understanding of tokens", "git push -u origin main", "the key claude-opus-4-5-20251101"):
+            with self.subTest(text):
+                self.assertEqual(mask.mask(text), text)

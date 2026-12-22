@@ -5,11 +5,15 @@ import sqlite3
 from pathlib import Path
 
 import common
-from find.mask import mask
+from find.mask import GONE, mask
 
 PIECE = 1200  # characters; a hit is one piece of a message
-# The harness wrote these into a message that the engine takes for typed.
-WRAPPED = re.compile(r"<(system-reminder|background-result|task-notification)\b.*?(?:</\1>|\Z)", re.S)
+BESIDE = 120  # characters of a question beside its answer, and of the answer beside the question
+LATE = 30000  # rows: so many of the newest are looked through for a change in an older message; here about 3 days
+# The harness wrote these into a message that the engine takes for typed. One that never closes counts only at the
+# start: the owner may just speak of it.
+_TAG = r"<(system-reminder|background-result|task-notification)\b"
+WRAPPED = re.compile(rf"{_TAG}(?:(?!<\1\b).)*?</\1>|\A\s*{_TAG}(?!.*</\2>).*", re.S)
 POSTED = re.compile(r"\s*(?:\[watch\]|WATCH\[)")
 
 
@@ -27,22 +31,37 @@ def pieces(text):
     return [p for p in (*out, text) if p.strip()]
 
 
-def _own(rows, engine, main):
-    """The ids of this project's sessions, and how many children were left out as nobody can tell whose they are.
+def _alive(top):
+    """The repository of this checkout exists. A removed worktree may leave its `.git` file behind."""
+    git = top / ".git"
+    return git.is_dir() or (top / git.read_text(encoding="utf-8").split("gitdir:", 1)[1].strip()).exists()
 
-    Its folders are the repository, its worktrees, and a removed worktree under `<repository>-wt/`. A child that worked
-    in a folder of no repository belongs to its parent; one in another repository never comes in."""
-    lanes, place = Path(f"{main}-wt"), {}
-    for folder in {r["directory"] for r in rows}:
-        if engine._in_project(folder, main):
-            place[folder] = "own"
-        elif not Path(folder).is_dir():
-            place[folder] = "own" if lanes in Path(folder).resolve().parents else "gone"
-        else:
-            try:
-                place[folder] = common.root(folder) and "other"
-            except (common.Refused, OSError):
-                place[folder] = "none"
+
+def _place(folder, main):
+    """Whose a folder is: "own", "other", of "none", "gone", or "broken" when its record or its `.git` is.
+
+    What stands under `<repository>-wt/` is a worktree, also when it was removed, unless another repository has it."""
+    if not folder or not isinstance(folder, str):
+        return "broken"
+    lanes, lane = Path(f"{main}-wt"), False
+    try:
+        at = Path(folder).resolve()
+        lane = lanes in at.parents
+        if common.main_tree(at) == main:
+            return "own"
+        top = common.root(at)
+        return "own" if lane and not (lanes in top.parents and _alive(top)) else "other"
+    except common.Refused:
+        return "own" if lane else "none" if at.is_dir() else "gone"
+    except (OSError, ValueError, IndexError):
+        return "own" if lane else "broken"
+
+
+def _own(rows, main):
+    """The rows of this project's sessions, how many children were left out as nobody can tell whose they are, and the
+    ids whose folder cannot be judged. A child that worked in a folder of no repository belongs to its parent; one in
+    another repository never comes in."""
+    place = {folder: _place(folder, main) for folder in {r["directory"] for r in rows}}
     by, verdict = {r["id"]: r for r in rows}, {}
 
     def of(sid, depth=0):
@@ -56,11 +75,22 @@ def _own(rows, engine, main):
                 verdict[sid] = {"none": above, "gone": "lost" if above in ("own", "lost") else "gone"}[here]
         return verdict[sid]
     own = [r for r in rows if of(r["id"]) == "own"]
-    return own, sum(v == "lost" for v in verdict.values())
+    return own, sum(v == "lost" for v in verdict.values()), [sid for sid, v in verdict.items() if v == "broken"]
+
+
+# How many messages, the last one with its own and its last part's time, how many parts.
+MARK = """select s.value id, (select count(*) from session_message m where m.session_id = s.value) || ':' ||
+    (select m.seq || ':' || m.time_updated || ':' || coalesce((select max(p.time_updated) from session_part p
+     where p.session_id = m.session_id and p.message_id = m.id), 0) from session_message m where m.session_id = s.value
+     order by m.seq desc limit 1) || ':' || (select count(*) from session_part p where p.session_id = s.value) mark
+    from json_each(?) s"""
+NEWEST = "select session_id, max(time_updated) at from {0} not indexed where rowid > (select max(rowid) from {0}) - ? " \
+         "group by session_id"
 
 
 def listing():
-    """{sid: {"mark","name","role"}} and notes. The mark changes with each new or changed message.
+    """{sid: {"mark","newest","name","role"}} and notes. The mark changes with each new message or part and with the last
+    message; `newest` grows when any of the newest rows changes, so also a part of an older message.
 
     `engine.sessions()` would ask the running server and drops the chats of removed worktrees; the times in the session
     row lag behind its messages. So an engine with a database is read here, any other through `sessions()`."""
@@ -71,21 +101,29 @@ def listing():
     try:
         with engine._db() as db:
             rows = db.execute("select id, parent_id, directory, title, agent, metadata from session_v2").fetchall()
-            own, lost = _own(rows, engine, common.main_tree())
-            marks = {r["id"]: r["mark"] for r in db.execute(
-                "select s.value id, (select m.seq || ':' || m.time_updated || ':' || coalesce((select max(p.time_updated) "
-                "from session_part p where p.session_id = m.session_id and p.message_id = m.id), 0) from session_message m "
-                "where m.session_id = s.value order by m.seq desc limit 1) mark from json_each(?) s",
-                (json.dumps([r["id"] for r in own]),))}
+            own, lost, broken = _own(rows, common.main_tree())
+            marks = {r["id"]: r["mark"] for r in db.execute(MARK, (json.dumps([r["id"] for r in own]),))}
+            newest = {}
+            for table in ("session_message", "session_part"):
+                for r in db.execute(NEWEST.format(table), (LATE,)):
+                    newest[r["session_id"]] = max(r["at"], newest.get(r["session_id"], 0))
     except (common.Refused, sqlite3.Error, OSError) as e:
         raise Unread(getattr(e, "why", None) or str(e))
     out = {}
     for r in own:
-        kit = json.loads(r["metadata"] or "{}").get("kit") or {}
-        out[r["id"]] = {"mark": marks[r["id"]] or "", "name": mask(r["title"] or ""), "role": kit.get("role") or r["agent"],
-                        "engine": engine}
-    left = f"left out: {lost} child chat{'s' * (lost != 1)} whose folder is gone, so nobody can tell the project"
-    return out, [left] if lost else []
+        try:
+            kit = json.loads(r["metadata"] or "{}").get("kit") or {}
+            out[r["id"]] = {"mark": marks[r["id"]] or "", "newest": newest.get(r["id"], 0),
+                            "name": mask(r["title"] or ""), "role": kit.get("role") or r["agent"], "engine": engine}
+        except (ValueError, AttributeError, TypeError):
+            broken.append(r["id"])
+    notes = []
+    if lost:
+        notes.append(f"left out: {lost} child chat{'s' * (lost != 1)} whose folder is gone, so nobody can tell the project")
+    if broken:
+        notes.append(f"NOT READ {len(broken)} of the chats: a broken record, or a folder with a broken `.git`: "
+                     f"{', '.join(map(str, sorted(broken)[:3]))}{', ...' * (len(broken) > 3)}")
+    return out, notes
 
 
 def _who(m):
@@ -97,7 +135,7 @@ def _who(m):
 
 
 def _answers(engine, sid, since):
-    """{message id: [text]}: what the owner picked or wrote in the question tool, with the question."""
+    """{message id: [(question, answer)]}: what the owner picked or wrote in the question tool."""
     out = {}
     if not hasattr(engine, "_db") or sid.startswith(engine.OURS):
         return out
@@ -111,25 +149,61 @@ def _answers(engine, sid, since):
             for n, some in enumerate((state.get("metadata") or {}).get("answers") or []):
                 if some:
                     question = asked[n].get("question", "") if n < len(asked) else ""
-                    out.setdefault(r["message_id"], []).append(f"{' / '.join(some)}\n(the answer to: {question})")
+                    out.setdefault(r["message_id"], []).append((question, " / ".join(some)))
     return out
+
+
+def _start(text):
+    text = " ".join(text.split())
+    return text[:BESIDE] + "..." * (len(text) > BESIDE)
+
+
+def _asked(question, answer):
+    """The question is the agent's and the answer the owner's; each stands beside the other."""
+    both = mask(f"{question}\x1f{answer}")  # as one text: the answer to "what is the key?" is a key
+    question, _, answer = both.partition("\x1f") if "\x1f" in both else (GONE, "", GONE)
+    return [("agent", question, f"the owner answered: {_start(answer)}"),
+            ("owner", answer, f"answers the agent's question: {_start(question)}")]
+
+
+def _since(engine, sid, last):
+    """(the time of the oldest message that is new or changed since `last`, None for the whole chat; the next `last`)."""
+    ours = "session_message where session_id = ?"
+    older = "select count(*) from session_part where session_id = ? and time_updated < ?"
+
+    def one(ask, *more):
+        return db.execute(ask, (sid, *more)).fetchone()
+    with engine._db() as db:
+        count, end, newest = one(f"select count(*), max(time_created), max(time_updated) from {ours}")
+        part, = one("select max(time_updated) from session_part where session_id = ?")
+        newest = max(newest or 0, part or 0)
+        after = json.dumps([count, end, newest, *one(older, newest)])
+        if not last:
+            return None, after
+        count, end, newest, parts = json.loads(last)
+        still, = one(f"select count(*) from {ours} and time_created <= ?", end)
+        if not count or still != count or one(older, newest)[0] > parts:  # one was taken back, or the clock was
+            return None, after
+        first, = one(f"select min(time_created) from {ours} and time_updated >= ?", newest)
+        part, = one("select min(m.time_created) from session_part p join session_message m on m.id = p.message_id where "
+                    "p.session_id = ? and p.time_updated >= ?", newest)
+        return engine._iso(min(end, first or end, part or end)), after
 
 
 def read(sid, item, last):
     """(from when on the index is replaced, or None for all; its new pieces; where to go on next time).
-    `last` is the third value of the call before. A piece: (ref, n, who, at, head, text)."""
+    `last` is the third value of the call before. A piece: (ref, n, who, at, head, text, what stands beside it)."""
     engine = item["engine"]
-    end, since = json.loads(last) if last else (None, None)
     try:
+        since, last = _since(engine, sid, last) if hasattr(engine, "_db") else (None, None)
         said = engine.messages(sid, since)
-        if since and end not in {m["id"] for m in said}:  # taken back meanwhile, and maybe more before it
-            since, said = None, engine.messages(sid)
         answers = _answers(engine, sid, since)
     except (common.Refused, sqlite3.Error, OSError, ValueError, KeyError, TypeError, AttributeError) as e:
         raise Unread(f"{type(e).__name__}: {e}")
     out = []
     for m in said:
-        texts = [_who(m), *(("owner", text) for text in answers.get(m["id"], []))]
-        parts = [(who, piece) for who, text in texts for piece in pieces(mask(text))]
-        out += [(m["id"], n, who, m["at"], "", piece) for n, (who, piece) in enumerate(parts)]
-    return since, out, json.dumps([said[-1]["id"], said[-1]["at"]]) if said else None
+        who, text = _who(m)
+        texts = [(who, mask(text), ""), *(half for pair in answers.get(m["id"], []) for half in _asked(*pair))]
+        parts = [(who, piece, beside) for who, text, beside in texts for piece in pieces(text)]
+        out += [(m["id"], n, who, m["at"], "", piece, beside) for n, (who, piece, beside) in enumerate(parts)]
+    return since, out, last

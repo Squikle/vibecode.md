@@ -102,9 +102,7 @@ class Order(World):
         want = [self.say("ses_a", kind, text + end, hours) for kind, end, hours in (
             ("user", ".", 2), ("user", "!", 2000), ("assistant", "?", 2), ("assistant", ";", 2000), ("synthetic", ",", 2))]
         self.say("ses_a", "user", "the lamp is broken", 1)
-        with mock.patch("find.rank._again", lambda *_: False):  # the same words again are shown once: not asked here
-            got = self.ids("green lamp", "--in", "chats")
-        self.assertEqual(got[:5], want)
+        self.assertEqual(self.ids("green lamp", "--in", "chats")[:5], want)
 
     def test_a_word_of_two_parts(self):
         self.session("ses_a")
@@ -132,15 +130,6 @@ class Order(World):
             with self.subTest(text):
                 self.assertIn(f"| {who}", next(line for line in got if line.endswith(f"| {hit}")))
         self.assertNotIn("owner", self.find("quagga"))
-
-    def test_an_answer_in_the_question_tool_is_the_owners(self):
-        self.session("ses_a")
-        asked = self.say("ses_a", "assistant", "")
-        self.part(asked, "ses_a", "tool", NOW, name="question", state={
-            "input": {"questions": [{"question": "Which walrus colour?"}]}, "metadata": {"answers": [["Teal please"]]}})
-        got = self.find("walrus colour")
-        self.assertIn("| owner |", got)
-        self.assertIn("Teal please", got)
 
 
 class Sources(World):
