@@ -127,9 +127,11 @@ function mainRefusal(command, main, workdir, ffOnly, pushAt, own) {
       : m.revs.find((r) => !upstream(dir, r))
     if (bad) return NOT(dir, `\`${m.pull ? m.revs.join(" ") : bad}\` is not main's upstream`)
   }
-  // whether a `push` is typed outside quotes, or in a shell's own script: `rg 'git push' docs` only names one
-  const typed = /\b(bash|sh|pwsh|powershell|cmd|eval|iex|invoke-expression)\b/i.test(command)
-    || /\bpush\b/.test(command.replace(/'[^']*'|"[^"]*"/g, " "))
+  // whether a `push` is typed outside quotes, or in a shell's own script: `rg 'git push' docs` only names one, and
+  // so does `rg "bash|git push" a.sh` (a shell read as a command word outside quotes, never a `.sh` file)
+  const bare = command.replace(/'[^']*'|"[^"]*"/g, " ")
+  const typed = /(^|[\s;&|(/\\])(bash|sh|pwsh|powershell|cmd|eval|iex|invoke-expression)(\.exe)?(?=[\s;&|()]|$)/i.test(bare)
+    || /\bpush\b/.test(bare)
   for (const m of ffOnly ? cs.moves : []) {
     if (!m.dirs) return UNREAD
     const dir = resolve(workdir, ...m.dirs)

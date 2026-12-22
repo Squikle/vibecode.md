@@ -253,6 +253,7 @@ class GitGuard(unittest.TestCase):
             *[(f"git push{a}", R, R, G) for a in ("", " origin", " -u origin HEAD", " origin @", " --follow-tags", " --all origin")],
             (f'git -C "{lane}" push --mirror origin', R, R, G), ("git push --tags", P, P, G),
             ("rg 'git push' docs", P, P, G), ("bash -c 'git push'", R, R, G),  # text that names one, a script that runs it
+            ("rg 'git push' tools/run.sh", P, P, G), ('rg "bash|git push" docs', P, P, G),  # second read of review 4
             (f'git -C "{lane}" push', P, P, G), (f'git -C "{lane}" push -u origin HEAD', P, P, G),
             ("git remote add z C:/c", G, G, G), ("git remote set-url origin C:/c", G, G, G),
             ("git.exe remote add z .", G, G, G), ("git remote rename origin o", G, G, G),
