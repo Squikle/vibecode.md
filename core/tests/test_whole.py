@@ -20,11 +20,13 @@ class Whole(Project):
         self.ready("a", ends="red")  # a new project has no part yet: that red shows the builder how one is written
         shape = json.loads(re.search(r"\{.*\}", self.told("builder", "a")[-1])[0])
         shape["parts"][0]["cmd"] = PARTS["parts"][0]["cmd"]
+        self.kit("spawn", "reviewer", "a")  # as the tick does while a gate runs: a slow one had the reviewer begin on this head
         self.commit("Say how the tests run", {".kit/ci.json": json.dumps(shape)}, cwd=self.lane("a"))
+        self.turn_ends("reviewer", "a")
         head = self.ready("a")
         self.assertIn("GREEN", self.record("a", "gate")["line"])
         self.assertEqual(self.record("a", "level")["level"], "full")
-        self.assertIn(f"kit review a --head {head}", self.told("reviewer", "a")[0])
+        self.assertIn(f"kit review a --head {head}", self.told("reviewer", "a")[-1])  # the same session, told of the new head
         self.review("a")
         self.merged("a")
         self.assertTrue(self.session("builder", "a")["closed"] and self.session("reviewer", "a")["closed"])
