@@ -273,7 +273,8 @@ def _rules(role, spawns):
 
 
 def write_agents(roles):
-    """`roles`: {name: its entry in roles.json, plus "text", its brief}. A file of the project itself is never replaced."""
+    """`roles`: {name: its entry in roles.json, plus "text", its brief, and "starts_on", [model, effort], if its file names
+    them}. A file of the project itself is never replaced."""
     if theirs := foreign_agents(roles):
         common.refuse(f"not the kit's, and in its way: {', '.join(theirs)}", "move or rename them, then run this again")
     children = {name for role in roles.values() for name in role.get("may_spawn") or []}
@@ -285,6 +286,7 @@ def write_agents(roles):
                  for rule in _rules(role, role.get("may_spawn") or [])]
         files[f".opencode/agents/{name}.md"] = "\n".join([
             "---", f"description: The {name} of the kit", f"mode: {'subagent' if name in children else 'primary'}",
+            *([f"model: {json.dumps('#'.join(role['starts_on']))}"] if "starts_on" in role else []),
             "permissions:", *lines, "---", "## This role, every turn", "", role.get("text", "").strip(), ""])
     for path, text in files.items():
         common.write(common.root() / path, text)

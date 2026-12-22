@@ -202,8 +202,12 @@ def _role(role, roles, known):
 # The agent files
 
 def entries(top):
-    """{name: entry, with its `text`} of each role that gets an agent file."""
-    return {name: {**role, "text": _text(top, name, role)} for name, role in table(top).items() if "model" in role}
+    """{name: entry, with its `text`} of each role that gets an agent file. `starts_on` stands only where no `kit spawn`
+    gives the model; `top_model` stays out of it, so that changing it touches no file of the project."""
+    known = models(top)
+    return {name: {**role, "text": _text(top, name, role),
+                   **({"starts_on": [known[role["model"]]["id"], role["effort"]]} if role.get("default") else {})}
+            for name, role in table(top).items() if "model" in role}
 
 
 def _text(top, name, role):

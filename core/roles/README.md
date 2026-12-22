@@ -20,7 +20,7 @@
 
 | Key | Does |
 |---|---|
-| `roles.<role of the kit>` | `deny` and `may_spawn` on top of the kit's; another `effort`, or a `model` no stronger than the kit's |
+| `roles.<role of the kit>` | `deny` and `may_spawn` on top of the kit's; another `effort`, or a `model` no stronger than the kit's. Only the agent file of `coordinator` names them, for nobody spawns it: `kit roles gen` after a change. `top_model` never reaches a file |
 | `roles.<new role>` | `model`, `effort`, `deny`, `may_spawn`, and `edit`: `.work/**`, `docs/**`, both or `[]`. Its brief is `.kit/briefs/<role>.md`. The strictest rules of the guards hold for it |
 | `models.<name>` | laid over `models.json`: the `id` on this machine's provider, or a new model with its `rank` |
 

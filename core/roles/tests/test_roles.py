@@ -276,6 +276,7 @@ class Files(Project):
             with self.subTest(want=want):
                 self.world(models=models)
                 self.kit_json(models=own)
+                self.kit("roles", "gen")  # the coordinator's file holds the id
                 got = self.kit("roles", "check")
                 self.assertEqual(got[0], code, got)
                 self.assertIn(want, got[2])
@@ -288,6 +289,26 @@ class Files(Project):
                 got = self.kit("roles", "check")
                 self.assertEqual(got[0], code, got)
                 self.assertIn(want, got[2])
+
+    def test_only_the_role_nobody_spawns_names_its_model(self):
+        ids = {name: one["id"] for name, one in common.read(CORE / "roles/models.json")["models"].items()}
+        own = {"coordinator": {"model": "sonnet-5.6", "effort": "low"}, "builder": {"model": "haiku-5.5"}, "judge": NEW}
+        self.put(".kit/briefs/judge.md", "You judge.")
+        for engine, line in (("opencode", 'model: "%s#%s"'), ("fake", '"model": "%s#%s"')):
+            for more, want in (({}, (ids["opus-5.6"], "high")), ({"roles": own}, (ids["sonnet-5.6"], "low")),
+                               ({"models": {"opus-5.6": {"id": "other/opus"}}}, ("other/opus", "high"))):
+                with self.subTest(engine=engine, own=list(more)):
+                    self.kit_json(engine=engine, **more)
+                    self.put(".work/kit/owner.json", {})
+                    self.assertEqual(self.kit("roles", "gen")[0], 0)
+                    files = lambda: {x.stem: x.read_bytes() for x in (self.main / f".{engine}/agents").iterdir()}
+                    made = files()
+                    said = {name: [x.strip(" ,") for x in text.decode("utf-8").splitlines() if x.lstrip(' "').startswith(("model", "effort"))]
+                            for name, text in made.items()}
+                    self.assertEqual(said, {**dict.fromkeys(made, []), "coordinator": [line % want]})
+                    self.put(".work/kit/owner.json", {"set": {"top_model": {"value": "haiku-5.5", "words": "x", "at": "x"}}})
+                    self.kit("roles", "gen")
+                    self.assertEqual(files(), made)
 
     def test_with_opencode_itself(self):
         """The real `write_agents`, which needs no server."""
