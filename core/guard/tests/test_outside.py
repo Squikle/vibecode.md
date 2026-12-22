@@ -234,7 +234,8 @@ MORE = [
                 "for f in a b; do cp x/$f <at>/$f; done", "for f in a b; do echo x > \"<at>/$f.json\"; done", "'a','b' | % { Set-Content \"<at>/$_.json\" x }")],
     *[(PASS, {"command": c}) for c in ("foreach ($n in 'owner','state') { Get-Content <root>/.work/kit/$n.json }", "foreach ($f in 'a','b') { Copy-Item <root>/tools/kit/guard/$f .work/o/$f }",
       "for f in a b; do cp x/$f .work/o/$f; done", "foreach ($f in 'a','b') { Set-Content src/$f.txt x }", "for f in a b; do echo x > \"tools/$f.json\"; done",
-      "foreach ($f in 'a','b') { Set-Content <root>/.work/kitchen/$f x }")],
+      "foreach ($f in 'a','b') { Set-Content <root>/.work/kitchen/$f x }",
+      "foreach ($f in 'package.json','.gitignore') { Set-Content <root>/.opencode/$f x }")],
     # the same files, by a call that runs beside them
     *[("says what an agent may do", {"workdir": d, "command": c}) for d, c in (("<root>/.opencode/agents", "Set-Content coordinator.md x"),
       ("<lane>/.opencode", "echo x > agents/builder.md"), ("<root>/.opencode", "echo x > opencode.json"), ("<lane>", "sed -i s/a/b/ .opencode/agents/x.md"),
