@@ -16,7 +16,7 @@ def main(role, batch, key=None, note=None):
     text = message(role, entry, found, note)
     engine = common.engine()
     if not key and _has(engine, engine.session_id(role, batch), text):  # one text is one message, however often it is sent
-        print(f"kit: the session of {role} {batch} has this very message already: does it not wake, "
+        print(f"kit: the session of {role} {batch} has this very message already; if it does not wake, "
               "say what is new with --note", file=sys.stderr)
     sid = engine.start(role, batch, text, key or hashlib.sha256(text.encode("utf-8")).hexdigest()[:16], model,
                        entry.get("effort"))

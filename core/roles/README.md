@@ -1,11 +1,14 @@
 # roles: who may do what
 
-`roles.json` holds one entry per role. A project's `.kit/kit.json` adds to it, and `kit roles gen` makes the coding tool's agent files from both.
+`roles.json` holds one entry per role; an agent file, a started session and the guards all follow it. A project's `.kit/kit.json` adds to it, and `kit roles gen` makes the coding tool's agent files from both.
 
 | Command | Does |
 |---|---|
 | `kit roles gen` | writes the agent files; `ROLES 3 written`. The same input makes the same bytes |
 | `kit roles check` | `ROLES ok`, or a refusal: a wrong entry, a brief over its limit, an agent file edited by hand or left over, a model the coding tool does not have or with another input limit |
+| `kit spawn <role> <batch> [--note "<text>"] [--key <key>]` | `SPAWNED <role> <batch> <session>`. A role has one session for each batch: the first call makes it, a later one speaks to it. One key is one message; without `--key` the text is the key, so say what is new with `--note` |
+| `kit owner set <key> <value> --words "<quote>"` | `builders`, `top_model`, `vault` or `ship`, over `.kit/kit.json`. `kit menu` is the same for the owner, without words |
+| `kit owner yes <key> --words "<quote>"` | the owner's yes on record. `tests-<batch>`: to the removed tests which that batch names now |
 
 | File | Holds |
 |---|---|
@@ -22,6 +25,10 @@
 | `models.<name>` | laid over `models.json`: the `id` on this machine's provider, or a new model |
 
 `.kit/briefs/<role of the kit>.md` stands under the kit's own brief.
+
+**What `kit spawn` refuses:** a role that is not in the table, the owner's own session, a role that only runs as a child; a batch that is closed or cannot be read; a model the coding tool does not have, or one stronger than `top_model`. It never takes another one instead. A role the state table names no command for needs `--note`.
+
+**The owner's words** are looked up by the engine in the owner's own chats of this project, 7 days back. That finds invented consent; it does not prove that they meant this setting. Without words only a real console counts, and none with an agent's session id in its environment.
 
 **A new role** is an entry and a brief, nothing else. `on` names the batch state that starts it, `null` means by hand. The guards read the same two files (`guard/git_guard.mjs`); a test holds both readings equal.
 
