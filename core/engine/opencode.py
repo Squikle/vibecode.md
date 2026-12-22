@@ -1,0 +1,305 @@
+"""OpenCode as the engine. What happened is read from its database, read-only: a session's 2,000 messages take 10 ms.
+Who works right now, and every change, goes through `opencode api`: 0.25 s a call. `README.md` lists the traps."""
+import contextlib
+import datetime
+import hashlib
+import json
+import os
+import shlex
+import shutil
+import sqlite3
+import time
+from pathlib import Path
+from urllib.parse import quote
+
+import common
+from engine import said
+
+OWN = {"guarded": [".opencode/plugins/", "opencode.json", "opencode.jsonc"], "generated": [".opencode/agents/"]}
+OURS = "ses_kit"
+GUARDS = ("git-guard", "outside")  # nothing else stands between a shell command and the project
+SETTLE_S = 5  # just after a server start the first answers list no plugin of the project
+EVERY = "5 minutes"
+# The last line that fits wins. An action no line names falls to the owner's own `ask`, and nobody is there to answer.
+OPEN = [("*", "*", "allow")]
+# `*_*`: the tools of every MCP server, `<server>_<tool>`, whichever servers this machine has.
+SHUT = [("*_*", "*", "deny"), ("external_directory", "*", "allow"),
+        *((tool, "*", "deny") for tool in ("skill", "execute", "classify")),
+        *(("read", secret, "deny") for secret in ("*.env", "*.env.*", "*.credentials.json", "*auth.json"))]
+
+
+class _Gone(Exception):
+    """The session does not exist."""
+
+
+def _exe():
+    found = shutil.which("opencode") or common.refuse("no `opencode` on the path", "install OpenCode", 2)
+    if common.WIN and found.lower().endswith((".cmd", ".bat")):
+        # `cmd.exe` would run what stands behind a `&` in a message, so call the program behind npm's launcher.
+        launcher, found = found, Path(found).parent / "node_modules" / "@opencode" / "cli" / "bin" / "opencode.exe"
+        if not found.is_file():
+            common.refuse(f"{launcher} is a batch file with no {found} behind it: a message could run as a command",
+                          "npm install -g @opencode/cli, or put the folder of opencode.exe first on the path", 2)
+    return [str(found)]
+
+
+def _api(method, path, body=None):
+    done = common.run([*_exe(), "api", method, path, *([] if body is None else ["-d", json.dumps(body)])], 60)
+    try:
+        out = json.loads(done.stdout.strip() or "{}")
+    except ValueError:
+        out = None
+    if done.returncode or not isinstance(out, dict) or "_tag" in out or "error" in out:  # an error may exit 0
+        text = (done.stdout + done.stderr).strip()
+        if "SessionNotFound" in text:
+            raise _Gone(path)
+        common.refuse(f"opencode api {method} {path.partition('?')[0]}: {text[:300]}", "is OpenCode running?", 2)
+    return out.get("data")
+
+
+def _here():
+    return f"?location%5Bdirectory%5D={quote(str(common.main_checkout()), safe='')}"
+
+
+@contextlib.contextmanager
+def _db():
+    data = Path(os.environ.get("XDG_DATA_HOME") or "")  # a relative one is invalid by its own standard
+    path = (data if data.is_absolute() else Path.home() / ".local" / "share") / "opencode" / "opencode.db"
+    if not path.is_file():
+        common.refuse(f"no OpenCode database at {path}", "start OpenCode once", 2)
+    with contextlib.closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=5)) as db:
+        db.row_factory = sqlite3.Row
+        yield db
+
+
+def _iso(ms):
+    return datetime.datetime.fromtimestamp(ms / 1000).isoformat(timespec="seconds")
+
+
+def _ms(iso):
+    return datetime.datetime.fromisoformat(iso).timestamp() * 1000
+
+
+def _in_project(folder, main):
+    try:
+        return common.main_tree(folder) == main
+    except (common.Refused, OSError):  # a folder that is gone, or of no repository
+        return False
+
+
+def sessions(since_h=24):
+    busy = _api("GET", "/api/session/active") or {}  # before the database: a turn that starts in between is just young
+    shells = {(s.get("metadata") or {}).get("sessionID") for s in _api("GET", "/api/shell" + _here()) or []}
+    main, out = common.main_tree(), []
+    with _db() as db:
+        rows = db.execute("select * from session_v2 where time_updated >= ? or id in (select value from json_each(?))",
+                          ((time.time() - since_h * 3600) * 1000, json.dumps(list(busy)))).fetchall()
+        here = {folder: _in_project(folder, main) for folder in {r["directory"] for r in rows}}
+        for r in (r for r in rows if here[r["directory"]]):
+            ours, at_work = r["id"].startswith(OURS), r["id"] in busy
+            kit = (json.loads(r["metadata"] or "{}").get("kit") or {}) if ours else {}
+            last = _last(db, r["id"]) or r["time_created"]
+            # Cut off by a restart: the database shows a turn that began and never ended.
+            ended = r["time_idle"] and r["time_idle"] >= (r["time_busy"] or 0)
+            out.append({"id": r["id"], "role": kit.get("role") or r["agent"], "batch": kit.get("batch"),
+                        "title": r["title"], "parent": r["parent_id"], "ours": ours, "busy": at_work,
+                        "waits": r["id"] in shells, "idle_since": None if at_work else _iso(
+                            r["time_idle"] if ended else last), "last": _iso(last),
+                        "failed": _why(db, r["id"]) if ended and not at_work and r["idle_outcome"] == "failed" else None,
+                        "updated": _iso(r["time_updated"]), "closed": r["time_archived"] is not None})
+    return out
+
+
+def _last(db, sid):
+    row = db.execute(
+        "select max(m.time_updated, coalesce((select max(p.time_updated) from session_part p where p.session_id = "
+        "m.session_id and p.message_id = m.id), 0)) from session_message m where m.session_id = ? "
+        "order by m.seq desc limit 1", (sid,)).fetchone()
+    return row and row[0]
+
+
+def _why(db, sid):
+    row = db.execute("select data from session_message where session_id = ? and type = 'idle' order by seq desc limit 1",
+                     (sid,)).fetchone()
+    return ((json.loads(row[0]).get("error") or {}).get("message") if row else None) or "failed"
+
+
+def _timed(data):
+    """An automation sent this `user` message, not the owner."""
+    return "automation" in (data.get("metadata") or {})
+
+
+def _typed(data):
+    """The owner's own words in a `user` message: a plugin may have rewritten his prompt, and that text is not his."""
+    return ((data.get("metadata") or {}).get("promptPolish") or {}).get("original") or data.get("text") or ""
+
+
+def messages(sid, since=None):
+    since, out = _ms(since) if since else 0, []
+    with _db() as db:
+        child = db.execute("select parent_id from session_v2 where id = ?", (sid,)).fetchone()
+        parts = {}
+        for r in db.execute("select message_id, type, json_extract(data, case type when 'text' then '$.text' else "
+                            "'$.name' end) what from session_part where session_id = ? and type in ('text', 'tool') "
+                            "and time_created >= ? order by message_id, ordinal", (sid, since)):
+            parts.setdefault(r["message_id"], {"text": [], "tool": []})[r["type"]].append(r["what"] or "")
+        for r in db.execute("select id, type, time_created, data from session_message where session_id = ? and "
+                            "time_created >= ? and type in ('user', 'synthetic', 'assistant') order by seq",
+                            (sid, since)):
+            data, mine = json.loads(r["data"]), parts.get(r["id"]) or {"text": [], "tool": []}
+            error = data.get("error") or {}
+            by_hand = r["type"] == "user" and not child["parent_id"] and not _timed(data)
+            agent = r["type"] == "assistant"
+            out.append({"id": r["id"], "at": _iso(r["time_created"]),
+                        "who": "agent" if agent else "owner" if by_hand else "code",
+                        "text": "\n".join(mine["text"]) if agent else _typed(data), "tools": mine["tool"],
+                        "aborted": error.get("type") == "aborted",
+                        "failed": error.get("message") or "failed" if error and error.get("type") != "aborted" else None})
+    return out
+
+
+def session_id(role, batch):
+    return OURS + hashlib.sha256(f"{common.main_checkout().as_posix()}|{role}|{batch}".encode()).hexdigest()[:24]
+
+
+def _awake():
+    if gone := guards():
+        common.refuse(f"guard not loaded: {', '.join(gone)}", "kit status; then restart OpenCode", 2)
+
+
+def _say(sid, text, key):
+    # The id makes a second send of one key the same message, and OpenCode answers with the first.
+    name = "msg_kit" + hashlib.sha256(f"{sid}|{key}".encode()).hexdigest()[:24]
+    kept = _api("POST", f"/api/session/{sid}/synthetic", {"id": name, "text": text, "metadata": {"source": "kit"}}) or {}
+    if (kept.get("payload") or {}).get("text", text) != text:
+        common.refuse(f"key {key!r} was sent with another text", "a new key", 2)
+
+
+def _archive(sid, yes):
+    try:
+        _api("PATCH", f"/api/session/{sid}", {"archived": yes})
+        return True
+    except _Gone:
+        return False
+
+
+def _create(sid, title, **more):
+    """The session, new or as it is: creating it again changes nothing."""
+    return _api("POST", "/api/session", {"id": sid, "title": title, "location": {
+        "directory": str(common.main_checkout())}, **more})
+
+
+def start(role, batch, text, key, model, effort):
+    """`model` is a key of `models()`."""
+    _awake()
+    sid = session_id(role, batch)
+    provider, _, name = model.partition("/")
+    want = {"providerID": provider, "id": name, **({"variant": effort} if effort else {})}
+    now = _create(sid, f"{role} {batch}", agent=role, model=want, metadata={"kit": {"role": role, "batch": batch}})
+    if (now.get("time") or {}).get("archived"):
+        _archive(sid, False)
+    if now.get("model") != want:
+        _api("POST", f"/api/session/{sid}/model", {"model": want})
+    _say(sid, text, key)
+    return sid
+
+
+def send(sid, text, key):
+    _awake()
+    if not _archive(sid, False):  # an archived session would wake and stay out of his list
+        return False
+    _say(sid, text, key)
+    return True
+
+
+def close(sid):
+    return _archive(sid, True)
+
+
+def _rules(role, spawns):
+    """The permission lines of one role, the later ones stronger."""
+    out = [*OPEN, *SHUT, ("subagent", "*", "deny"), *(("subagent", name, "allow") for name in spawns)]
+    if (edit := role.get("edit")) is None:
+        # OpenCode's tool `opencode_worktree_remove` asks for `edit` of the folder it removes: a lane goes by `kit drop`.
+        out += [("edit", "*-wt/*", "deny"), ("edit", "*-wt/*/*", "allow")]
+    else:
+        out.append(("edit", "*", "deny"))
+        for path in edit:
+            # `.work/` may lie outside the main checkout: it stands in the first worktree.
+            out += [("edit", p, "allow") for p in ([path, "*/" + path] if path.startswith(".work/") else [path])]
+    return out + [(tool, "*", "deny") for tool in role.get("deny") or [] if isinstance(tool, str)]
+
+
+def write_agents(roles):
+    """`roles`: {name: its entry in roles.json, plus "text", its brief}."""
+    children = {name for role in roles.values() for name in role.get("may_spawn") or []}
+    if missing := children - set(roles):
+        common.refuse(f"may_spawn names no role: {', '.join(sorted(missing))}", "add it to roles.json")
+    files = {}
+    for name, role in roles.items():
+        lines = [f"  - {json.dumps(dict(zip(('action', 'resource', 'effect'), rule)))}"
+                 for rule in _rules(role, role.get("may_spawn") or [])]
+        files[f".opencode/agents/{name}.md"] = "\n".join([
+            "---", f"description: The {name} of the kit", f"mode: {'subagent' if name in children else 'primary'}",
+            "permissions:", *lines, "---", "## This role, every turn", "", role.get("text", "").strip(), ""])
+    for path, text in files.items():
+        common.write(common.root() / path, text)
+    return list(files)
+
+
+def owner_said(words, days=7):
+    """Only in this project: a yes to another one allows nothing here."""
+    since, texts, main = (time.time() - days * 86400) * 1000, [], common.main_tree()
+    theirs = "from session_v2 s join {} x on x.session_id = s.id where s.time_updated >= :since and s.parent_id is " \
+             "null and s.id not like 'ses\\_kit%' escape '\\' and x.time_created >= :since and "
+    with _db() as db:
+        for r in db.execute(f"select s.id, x.time_created at, x.data {theirs.format('session_message')} "
+                            "x.type = 'user'", {"since": since}):
+            data = json.loads(r["data"])
+            if not _timed(data):
+                texts.append({"sid": r["id"], "at": _iso(r["at"]), "text": _typed(data)})
+        for r in db.execute(f"select s.id, x.time_updated at, x.data {theirs.format('session_part')} "
+                            "x.type = 'tool' and json_extract(x.data, '$.name') = 'question'", {"since": since}):
+            answers = ((json.loads(r["data"]).get("state") or {}).get("metadata") or {}).get("answers") or []
+            texts += [{"sid": r["id"], "at": _iso(r["at"]), "text": text} for some in answers for text in some or []]
+        here = {r["id"] for r in db.execute("select id, directory from session_v2 where time_updated >= ?", (since,))
+                if _in_project(r["directory"], main)}
+    return said.find(words, [t for t in texts if t["sid"] in here])
+
+
+def models():
+    try:
+        return {f"{m['providerID']}/{m['id']}": {"input": (m.get("limit") or {}).get("input")}
+                for m in _api("GET", "/api/model" + _here())} or None
+    except (common.Refused, TypeError, KeyError):
+        return None
+
+
+def guards():
+    end = time.monotonic() + SETTLE_S
+    while True:
+        there = {p.get("id") for p in _api("GET", "/api/plugin" + _here()) or [] if p["state"]["status"] == "active"}
+        gone = [name for name in GUARDS if name not in there]
+        if not gone or time.monotonic() > end:
+            return gone
+        time.sleep(0.5)
+
+
+def timer():
+    main = common.main_checkout()
+    name = f"kit-tick {hashlib.sha256(str(main).encode()).hexdigest()[:8]}"
+    call = [*common.kit_cmd(), "tick", "once"]
+    line = "& " + " ".join("'" + x.replace("'", "''") + "'" for x in call) if common.WIN else shlex.join(call)
+    with common.lock("timer"):  # OpenCode makes a second one of the same name, and both would run
+        found = [a for a in _api("GET", "/api/experimental/automation") or [] if a["name"] == name]
+        if not found:
+            sid = session_id("timer", "")  # an automation lives in a session; archived, it stays out of his list
+            _create(sid, name, metadata={"kit": {"role": "timer"}}, permissions=[  # his own `ask` would refuse it
+                {"action": "shell", "resource": "*", "effect": "allow"}])
+            _archive(sid, True)
+            found = [_api("POST", "/api/experimental/automation", {
+                "name": name, "sessionID": sid, "trigger": {"type": "every", "every": EVERY},
+                "action": {"type": "shell", "command": line}})]
+        elif found[0]["action"].get("command") != line:  # another Python, or the kit moved
+            _api("PATCH", f"/api/experimental/automation/{found[0]['id']}", {"action": {"type": "shell", "command": line}})
+    return found[0]["id"]
