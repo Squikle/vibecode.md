@@ -8,7 +8,7 @@ from pathlib import Path
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[2]), str(Path(__file__).resolve().parent)]
 import busy_day as day  # noqa: E402
-from view import facts, now, session_note  # noqa: E402
+from view import facts, files, now, session_note  # noqa: E402
 
 NONE = {"ready": None, "result": None, "conflict": None, "reviews": []}
 FREE = {"in": 0, "cached": 0, "out": 0, "steps": 0}
@@ -99,11 +99,8 @@ class Files(unittest.TestCase):
             if isinstance(text, Exception):
                 raise text
             return text + "\n"
-
-        def write(path, text):
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(text.encode("utf-8"))
-        return session_note.update(self.live, [(key, title, old, lambda t=text: make(t)) for key, title, text, old in notes], write)
+        self.live.parent.mkdir(parents=True, exist_ok=True)
+        return session_note.update(self.live, [(key, title, old, lambda t=text: make(t)) for key, title, text, old in notes], files.Shelf(self.live.parent))
 
     def files(self):
         """{name: first line}, `old/` too."""
@@ -157,6 +154,9 @@ class Files(unittest.TestCase):
         self.assertEqual(self.run_with(("a", "Undo", "2", False)), (1, []))
         self.assertEqual(self.files(), {"Undo": "2", "Undo (your copy)": "1 and my remark"})
         self.assertEqual(self.run_with(("a", "Undo", "2", False)), (0, []))
+        path.write_bytes(b"3\n" + path.read_bytes())             # typed into, and its job is named anew before the next run
+        self.assertEqual(self.run_with(("a", "Redo", "2", False)), (1, []))
+        self.assertEqual(self.files(), {"Redo": "2", "Redo (your copy)": "3", "Undo (your copy)": "1 and my remark"})
 
     def test_one_bad_note_costs_no_other(self):
         changed, trouble = self.run_with(("a", "A", ValueError("no key 'at'"), False), ("b", "B", "2", False))

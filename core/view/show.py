@@ -1,7 +1,7 @@
 """`kit view`: reads the records, git and the engine once, then writes the notes and, last, the page.
 
-Whatever cannot be read is named on the page; the page itself is written all the same. Only a vault that cannot be written
-ends the command.
+Whatever cannot be read is named on the page; the page itself is written all the same. Only a vault that cannot be written,
+or where git would store the page, ends the command.
 """
 import contextlib
 import functools
@@ -11,8 +11,9 @@ from pathlib import Path
 
 import common
 from branch import state
-from view import facts, now as page, session_note
+from view import facts, files, now as page, session_note
 
+TEMP = ".Now.md.00000000.tmp"           # stands for every file that is there for a moment
 DAY_H, LONGEST_H = 24, 14 * 24        # how far back sessions are read: to the oldest open batch, at most two weeks
 KINDS = {"ready": ("at", "round"), "conflict": ("at",), "result": ("at", "verdict", "sha"), "review": ("at", "verdict", "n")}
 
@@ -21,14 +22,17 @@ def main(argv):
     if argv[1:]:
         common.refuse(f"unknown argument {argv[1]!r}", "kit view", 2)
     with common.lock("view"):                               # two at once would write one note twice
-        live = _live()
-        print(f"VIEW written {write(live, datetime.now().replace(microsecond=0))} notes")
-    print(f"PAGE {(live / 'Now.md').as_posix()}")
+        shelf = files.Shelf(_live())
+        print(f"VIEW written {write(shelf, datetime.now().replace(microsecond=0))} notes")
+    print(f"PAGE {(shelf.live / 'Now.md').as_posix()}")
+    for path in shelf.kept:
+        print(f"KEPT the owner's own text: {path.as_posix()}")
     return 0
 
 
-def write(live, now):
+def write(shelf, now):
     """Notes first: what went wrong with one of them stands on the page. Returns how many notes changed."""
+    live = shelf.live
     batches, tick, asks = _got(state.batches), _got(_record, "state.json"), _got(_record, "asks.json")
     known = [] if isinstance(batches, Exception) else batches
     engine = _got(common.engine)
@@ -38,15 +42,22 @@ def write(live, now):
         lambda bid: common.read(common.work() / bid / "report.md"), lambda sid, since=None: common.engine().messages(sid, since),
         _got(lambda: {key: common.owner(key) for key in ("builders", "ship")}), _got(_free_gb, instead=None), now)
     f.update(_got(_place, instead={}))
-    changed = 0
+    changed, titles = 0, [f"{session_note.file_name(b['title'])}.md" for b in known if not session_note.moved_out(b, now)]
+    shelf.ask([live / "Now.md", live / TEMP, live / "sessions" / TEMP, *(live / "sessions" / t for t in titles)])       # one question to git in place of many
+    shelf.rescue(live / "Now.md")                           # before a line for the kit's page hides a file of the owner's
+    for path in (live / TEMP, live / "sessions" / TEMP):
+        shelf.hide(path, files.TEMP)
+    shelf.hide(live / "Now.md")
     if not isinstance(sessions, Exception):                 # else each note would lose its last words until the engine is back
         try:
             notes = [*_batches(known, f, asks if isinstance(asks, list) else [], sessions, engine, now), *_chats(sessions, engine, live, now)]
-            changed, trouble = session_note.update(live / "sessions", notes, common.write)
+            changed, trouble = session_note.update(live / "sessions", notes, shelf)
         except Exception as e:
             trouble = [f"the notes cannot be written: {facts.reason(e)}"]
         f["trouble"] += trouble
-    page.save(live / "Now.md", page.page(f), common.write, now)
+    f["copies"] = sorted(p.name for p in live.glob("Now (your copy*).md"))
+    page.save(live / "Now.md", page.page(f), shelf, now)
+    shelf.tidy()
     return changed
 
 
@@ -79,26 +90,14 @@ def _hours(batches, now):
 # ---- where things are in this project ----
 
 def _live():
-    """The vault's `live/`, made when it is missing, and never seen by git: it holds the owner's words."""
+    """The vault's `live/`, made when it is missing."""
     vault = common.main_tree() / Path(str(common.owner("vault"))).expanduser()
     live, fix = vault / "live", 'give another folder: kit owner set vault "<folder>"'
     try:
         live.mkdir(parents=True, exist_ok=True)
     except OSError as e:
         common.refuse(f"the folder {vault} for the page cannot be made: {e.strerror}", fix)
-    try:
-        common.root(vault)
-    except common.Refused:                                  # in no repository: nothing could store it
-        return live
-    if not _ignored(live) and not (live / ".gitignore").exists():
-        common.write(live / ".gitignore", "*\n")
-    if not _ignored(live):
-        common.refuse(f"git would keep the owner's words that go to {live}", f"add live/ to the .gitignore there and git rm --cached what git holds of it, or {fix}")
     return live
-
-
-def _ignored(live):
-    return common.run(["git", "check-ignore", "-q", "Now.md"], 60, cwd=live).returncode == 0
 
 
 def _place():
@@ -161,4 +160,8 @@ def _chats(sessions, engine, live, now):
     for key, path in session_note.ours(live / "sessions").items():
         if key.startswith("ses_") and key != chat["id"]:
             last = page.stamp(by_id[key]["last"]) if key in by_id else None
-            yield key, path.stem, last is None or now - last >= session_note.KEPT, functools.partial(session_note.body, path)
+            yield key, path.stem, last is None or now - last >= session_note.KEPT, functools.partial(_as_it_is, path)
+
+
+def _as_it_is(path):
+    return files.body_of(files.raw(path))

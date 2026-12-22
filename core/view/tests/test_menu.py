@@ -5,6 +5,7 @@ import sys
 import tempfile
 import subprocess
 import unittest
+from unittest import mock
 from pathlib import Path
 
 CORE = Path(__file__).resolve().parents[2]
@@ -24,7 +25,7 @@ def play(s, keys, why=None):
 
     def put(key, value):
         stored.append((key, value))
-        return why
+        return why, VALUES[key] if why else value
     for key in keys:
         does = menu.press(s, key)
         if does == "quit":
@@ -58,6 +59,15 @@ class Menu(unittest.TestCase):
                 play(s, ["right", "enter"], why)
                 self.assertEqual((s["rows"][0]["value"], s["rows"][0]["draft"], s["note"][0]), (value, None, why is None))
                 self.assertIn(why or "5", s["note"][1])
+
+    def test_saved_is_said_only_of_what_can_be_read_back(self):
+        for prints, code, holds, note in (("", 0, [4, 5], None), ("", 0, [4, 4], "kit owner set"), ("gate: no; fix: ask", 1, [4, 4], "gate: no; fix: ask")):
+            with self.subTest(prints, holds=holds):
+                run = [sys.executable, "-I", "-c", f"import sys; print({prints!r}, file=sys.stderr); sys.exit({code})"]
+                with mock.patch.multiple(menu.common, kit_cmd=lambda: run, main_checkout=os.getcwd, owner=mock.Mock(side_effect=holds)):
+                    why, now = menu.store("builders", 5)
+                self.assertEqual(now, holds[1])
+                self.assertIn(note, why) if note else self.assertIsNone(why)
 
     def test_the_screen(self):
         for keys, says in (([], "‹ 4 ›"), (["right"], "‹ 5 ›"), (["down"], "‹ no limit ›"), (["up"], "‹ ships when I say so ›"), (["down", "down", "enter", "x"], ".work/vaultx█")):

@@ -63,12 +63,12 @@ class View(unittest.TestCase):
     def batch(self, bid, title, **more):
         self.put(f".work/{bid}/batch.json", {"id": bid, "kind": "build", "plan": None, "title": title, "branch": bid, "base": None, "tree": "C:/none", "touch": [f"{bid}/"], "at": ago(hours=1), **more})
 
-    def view(self):
-        """How many notes were written."""
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out):
+    def view(self, out=False):
+        """How many notes were written; `out`: what was printed."""
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
             self.assertEqual(cli.main(["view"]), 0)
-        return int(re.match(r"VIEW written (\d+) notes\n", out.getvalue())[1])
+        return said.getvalue() if out else int(re.match(r"VIEW written (\d+) notes\n", said.getvalue())[1])
 
     def page(self):
         return (self.live / "Now.md").read_text(encoding="utf-8")
@@ -126,6 +126,7 @@ class View(unittest.TestCase):
                 self.put(path, bad)
                 self.view()
                 self.assertIn(Path(path).name, self.page().split("## Stuck")[1])
+                self.assertNotIn("Nothing waits", self.page())
                 self.assertIn("**Paint the shed**", self.page())
                 self.assertIn("Paint the shed", self.notes())
                 (self.top / path).unlink()
@@ -179,6 +180,86 @@ class View(unittest.TestCase):
                 with self.assertRaises(common.Refused) as e:
                     self.view()
                 self.assertIn(says, e.exception.fix)
+
+    def test_what_the_owner_wrote_is_never_lost(self):
+        vault = self.top.with_name("notes")
+        self.put(".work/kit/owner.json", {"set": {"vault": {"value": str(vault)}}})
+        self.live = vault / "live"
+        now = self.live / "Now.md"
+        self.live.mkdir(parents=True)
+        self.batch("herbs", "A herb page")
+        texts = [b"# My own plan\r\ncall mum", b"", b"\xff\xfe no text"]
+        for text in texts:
+            now.write_bytes(text)
+            self.assertIn("(your copy", self.view(out=True))
+        for change in (lambda b: b + b"MY NOTE", lambda b: b"MY NOTE\n" + b, lambda b: b.replace(b"herb", b"MY NOTE"), lambda b: b.replace(b"\n", b"\r\n") + b"MY NOTE\r\n"):
+            now.write_bytes(change(now.read_bytes()))
+            self.assertIn("(your copy", self.view(out=True))
+            self.assertNotIn("MY NOTE", self.page())
+            self.assertIn("**A herb page**", self.page())
+        kept = [p.read_bytes() for p in self.live.glob("Now (your copy*).md")]
+        self.assertEqual((len(kept), [t in kept for t in texts], sum(b"MY NOTE" in b for b in kept)), (7, [True] * 3, 4))
+        self.assertNotIn("(your copy", self.view(out=True))        # nothing new of the owner's: no more copies
+        self.assertEqual(len(list(self.live.iterdir())), 9)       # the page, `sessions` and the seven
+
+    def test_what_the_owner_saves_while_the_page_is_written_is_kept(self):
+        self.view()
+        real, now = common.write, self.live / "Now.md"
+
+        def write(path, what):
+            if Path(path) == now:
+                now.write_bytes(b"typed just now")
+            real(path, what)
+        self.batch("herbs", "A herb page")
+        with mock.patch.object(common, "write", write):
+            self.view()
+        self.assertIn("**A herb page**", self.page())
+        self.assertEqual([p.read_bytes() for p in self.live.glob("Now (*")], [b"typed just now"])
+
+    def test_git_never_sees_the_kits_files_and_always_the_owners(self):
+        mine = ("live/later.md", "live/sessions/Mine.md")
+        for n, rule in enumerate(("", "live/*.md\n", "Now.md\n", "live/sessions/Paint*\n")):
+            with self.subTest(rule):
+                vault = self.top.with_name(f"repo {n}")
+                (vault / "live/sessions").mkdir(parents=True)
+                self.git("init", "-q", at=vault)
+                self.put(vault / ".gitignore", rule)
+                for name in mine:
+                    self.put(vault / name, "mine")
+                self.put(".work/kit/owner.json", {"set": {"vault": {"value": str(vault)}}})
+                before = self.seen(vault)
+                self.assertIn(mine[1], before)
+                for title in ("Paint [the] shed", "Травы! #1"):          # the note is named anew each time
+                    self.batch("herbs", title)
+                    self.view()
+                    self.assertTrue((vault / "live/sessions").joinpath(re.sub(r"[\[\]#]", " ", title).replace("  ", " ") + ".md").exists())
+                    self.assertEqual(self.seen(vault), before)
+                now = vault / "live/Now.md"
+                now.write_bytes(now.read_bytes() + b"private")
+                self.view()
+                self.assertEqual(self.seen(vault), before)                                 # the copy of a private text is private
+                self.put(vault / "live/sessions/Paint the shed.md", "mine too")            # a name the kit gave up is free again
+                self.assertEqual("live/sessions/Paint the shed.md" in self.seen(vault), "Paint" not in rule)
+
+    def seen(self, vault):
+        """The files the next `git add -A` would take."""
+        return {line[3:].strip('"') for line in self.git("-c", "core.quotepath=off", "status", "--porcelain", "-uall", at=vault).splitlines()} | {
+            line for line in self.git("ls-files", at=vault).splitlines()}
+
+    def test_a_list_of_the_owners_own_is_not_touched(self):
+        vault = self.top.with_name("repo")
+        self.put(vault / "live/.gitignore", "tmp/\n")
+        self.git("init", "-q", at=vault)
+        self.put(".work/kit/owner.json", {"set": {"vault": {"value": str(vault)}}})
+        with self.assertRaises(common.Refused) as e:
+            self.view()
+        self.assertEqual((vault / "live/.gitignore").read_text(), "tmp/\n")
+        self.assertEqual([p.name for p in (vault / "live").iterdir()], [".gitignore"])
+        lines = re.search(r"lines (\S+), (\S+) and (\S+) to", e.exception.fix).groups()       # what it says to do is enough
+        self.put(vault / "live/.gitignore", "\n".join(lines))
+        self.batch("herbs", "A herb page")
+        self.view()
+        self.assertEqual(self.seen(vault), {".gitignore", "live/.gitignore"} & self.seen(vault))
 
     def test_how_the_command_and_the_chat_are_named(self):
         table = {"roles": {"lead": {"default": True}, "builder": {}}}

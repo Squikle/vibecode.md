@@ -94,16 +94,23 @@ def press(s, key):
 
 
 def save(s, put):
-    """`put(key, value)` gives None, or why it was refused; then the old value stands."""
+    """`put(key, value)` gives (None, or why it was refused; the value that holds now)."""
     row = s["rows"][s["at"]]
-    why = put(row["key"], row["draft"])
-    if why is None:
-        row["value"] = row["draft"]
+    why, row["value"] = put(row["key"], row["draft"])
     s["note"] = (why is None, why or f"Saved: {row['label']}, {shown(row, row['value'])}")
     row["draft"] = None
 
 
 def store(key, value):
+    """Asks `kit owner set`, then reads what holds: only that says whether it was saved."""
+    before = common.owner(key)
+    why, now = _set(key, value), common.owner(key)
+    if why is None and now == before:
+        why = f"not saved: kit owner set {key} {value} gave no error, but {shown({'words': {}}, now)} still holds"
+    return why, now
+
+
+def _set(key, value):
     # The terminal stays its input: that is how `kit owner set` sees that the owner typed it and asks for no words.
     try:
         done = subprocess.run([*common.kit_cmd(), "owner", "set", key, str(value)], cwd=common.main_checkout(), capture_output=True,

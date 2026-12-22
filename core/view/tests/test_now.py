@@ -9,9 +9,10 @@ from pathlib import Path
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[2]), str(Path(__file__).resolve().parent)]
 import busy_day as day  # noqa: E402
-from view import facts, now  # noqa: E402
+from view import facts, files, now  # noqa: E402
 
 GREEN = {"verdict": "GREEN"}
+MAYBE = "At least"                      # the bold line, when a record that cannot be read may hide what waits on the owner
 ALONE = {"tick": {"mode": {"all": "live"}}, "asks": [], "queue": {}, "main": {**day.MAIN, "shipped": None}}   # only the batches given
 RED = {"main": {**ALONE["main"], "red": "x"}}
 UNREAD = {"main": {**ALONE["main"], "stop": {"why": "C:/p/.work/kit/main-gate.json: no key done", "at": day.at("13:00")}, "lost": True}}
@@ -156,10 +157,36 @@ class Page(unittest.TestCase):
                 self.assertEqual(re.findall(r"^- \*\*Ship (\d+)", page, re.M), [str(ready)] if ready else [])
                 self.assertEqual(re.findall(r"^(\d+) finished jobs? (?:is|are) not", page, re.M), [str(waiting)] if waiting else [])
 
-    def test_a_session_at_work_without_a_sign_of_life(self):
-        busy = [{"batch": "dark-cards", "busy": True, "last": day.at("12:30")}, {"batch": "fast-start", "busy": True, "last": day.at("14:00")},
-                {"batch": "pinch-zoom", "busy": False, "last": day.at("09:00")}]
-        self.assertEqual(["12:30" in r for r in section(text(sessions=busy), "Moving")], [False, False, True])
+    def test_only_a_sign_of_life_makes_a_job_move(self):
+        def s(**more):
+            return [day.session("the-job", **more)]
+        ended = {"busy": False, "last": "13:58", "idle": "14:00"}
+        helper = day.session("x", batch=None, role=None, parent="ses_the-job_builder")
+        both = {"batches": [job("checking", review_owed=True)]}
+        cases = [  # (the sessions, more, where the job stands, what its row says, does it move)
+            (s(), {}, "Moving", now.MOVING["building"], True), (s(last="13:11"), {}, "Moving", "65 min ago", True),
+            (s(last="13:10"), {}, "Moving", "13:10", False), (s(last="09:00"), {}, "Moving", "5 h ago", False),
+            (s(busy=False, waits=True, last="13:00"), {}, "Moving", "13:00", False),
+            (s(**ended), {}, "Stuck", "14:00", False), (s(**ended, failed="credit balance too low"), {}, "Stuck", "credit balance too low", False),
+            ([*s(**ended), helper], {}, "Moving", now.MOVING["building"], True),
+            ([*s(**ended), day.session("the-job", id="ses_newer")], {}, "Moving", now.MOVING["building"], True),
+            (s(busy=False, last="13:20", idle="13:20"), {}, "Stuck", "13:30", False), (s(busy=False, last="13:20", idle="13:20"), {"now": day.NOW.replace(hour=13, minute=33)}, "Moving", "13:30", True),
+            ([], {}, "Stuck", "13:30", False), ([], {"batches": [job("building", batch={"spawn": False})]}, "Moving", "13:30", False),
+            (OSError("away"), {}, "Moving", "13:30", False),
+            ([day.session("the-job", "reviewer")], both, "Moving", now.CHECKING[True, True], True), (s(), both, "Stuck", "13:30", False),
+        ]
+        for mode in ("live", "off"):
+            for sessions, more, name, says, moves in cases:
+                with self.subTest(says, name=name, sessions=sessions, mode=mode):
+                    page = text(**{**ALONE, "tick": {"mode": {"all": mode}}, "batches": [job("building")], "sessions": sessions, **more})
+                    self.assertEqual(where(page)["The job"], name)
+                    self.assertTrue(any(says in r for r in section(page, name)), section(page, name))
+                    self.assertEqual("1 job moves" in page, moves)
+                    self.assertEqual(now.MOVING["building"] in page, moves and says == now.MOVING["building"] or says == "65 min ago")
+
+    def test_tests_that_broke_off_move_only_when_somebody_starts_them(self):
+        for mode, name in (("live", "Moving"), ("off", "Stuck")):
+            self.assertEqual(where(alone(job("gate-lost"), tick={"mode": {"all": mode}}))["The job"], name)
 
     def test_a_message_with_no_reply_stays_until_a_reply_or_a_day(self):
         def reply(clock, who="agent", text="Here.", tools=()):
@@ -204,27 +231,30 @@ class Page(unittest.TestCase):
         def locked(*_):
             raise OSError("report.md is locked")
         ask, broken = day.ASKS[0], ValueError("C:/p/.work/kit/state.json is not valid JSON")
-        whole, dark = where(text()), {"batch": "dark-cards", "busy": True}
-        cases = [  # (what is given, what Stuck names, titles that go, does the page say that it is not whole)
-            ({"batches": [*day.BATCHES, job("merged", merged=without(merged(), "after_error"))]}, r"after\_error", [], True),
-            ({"batches": [*day.BATCHES, job("stopped", stop=None)]}, "The job", [], True),
-            ({"batches": [*day.BATCHES, ValueError("C:/p/.work/x/batch.json is not valid JSON")]}, "batch.json", [], True),
-            ({"asks": [without(ask, "pick"), *day.ASKS[1:]]}, "pick", ["Question 1"], True),
-            ({"asks": ValueError("asks.json is not valid JSON")}, "asks.json", ["Question 1", "Question 3"], True),
-            ({"asks": {}}, "asks.json", ["Question 1", "Question 3"], True),
-            ({"sessions": [dark]}, "last", [], False), ({"sessions": OSError("server away")}, "server away", [], False),
-            ({"tick": broken}, "state.json", [], False), ({"tick": {**day.TICK, "acts": []}}, "acts", [], False),
-            ({"queue": broken}, "state.json", [], False), ({"settings": broken}, "settings", ["Ship 4"], True),
-            ({"main": broken}, "main version", ["Ship 4"], True), ({"commits": locked}, "shipped", ["Ship 4"], True),
-            ({"reports": locked}, "report.md", ["The board opens where you left it", "Bigger text", "Undo"], False),
+        whole, good = where(text()), day.at_work(day.BATCHES)
+        self.assertNotIn(MAYBE, text())
+        cases = [  # (what is given, what Stuck names, titles that go); each page says that something may wait on the owner
+            ({"batches": [*day.BATCHES, job("merged", merged=without(merged(), "after_error"))]}, r"after\_error", []),
+            ({"batches": [*day.BATCHES, job("stopped", stop=None)]}, "The job", []),
+            ({"batches": [*day.BATCHES, job("stopped", stop={"why": "ready.json: no key at", "state": "stopped"})]}, "ready.json", []),
+            ({"batches": [*day.BATCHES, ValueError("C:/p/.work/x/batch.json is not valid JSON")]}, "batch.json", []),
+            ({"asks": [without(ask, "pick"), *day.ASKS[1:]]}, "pick", ["Question 1"]),
+            ({"asks": ValueError("asks.json is not valid JSON")}, "asks.json", ["Question 1", "Question 3"]),
+            ({"asks": {}}, "asks.json", ["Question 1", "Question 3"]),
+            ({"sessions": [*good, without(good[0], "last")]}, "last", []), ({"sessions": OSError("server away")}, "server away", []),
+            ({"tick": broken}, "state.json", []), ({"tick": {**day.TICK, "acts": []}}, "acts", []),
+            ({"queue": broken}, "state.json", []), ({"settings": broken}, "settings", ["Ship 4"]),
+            ({"main": broken}, "main version", ["Ship 4"]), ({"commits": locked}, "shipped", ["Ship 4"]),
+            ({"main": {**day.MAIN, "shipped": None, "stop": UNREAD["main"]["stop"]}}, "main-gate.json", ["Ship 4"]),
+            ({"reports": locked}, "report.md", ["The board opens where you left it", "Bigger text", "Undo"]),
         ]
-        for given, named, gone, partial in cases:
+        for given, named, gone in cases:
             with self.subTest(named, given=list(given)):
                 page = text(**given)
                 self.assertTrue(any(named in r for r in section(page, "Stuck")), section(page, "Stuck"))
                 left = [re.match(r"Question \d|Ship \d|.*", title)[0] for title in where(page)]
                 self.assertEqual([t for t in (re.match(r"Question \d|Ship \d|.*", title)[0] for title in whole) if t not in left], gone)
-                self.assertEqual(re.sub(r"\d", "", page.split("\n")[2])[:12] != re.sub(r"\d", "", text().split("\n")[2])[:12], partial)
+                self.assertIn(MAYBE, page.split("\n")[2])
         self.assertEqual(where(text(batches=ValueError("x"))).keys() & {"Undo", "Copy a card"}, set())
 
     def test_a_title_reads_as_it_was_written(self):
@@ -285,14 +315,14 @@ class Save(unittest.TestCase):
         self.assertNotEqual(page, newer)
         steps = [(0, page, True), (60, page, False), (4, newer, False), (5, newer, True), (1, newer + "- more\n", True), (-30, page + "- more\n", True)]
         with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder) / "Now.md"
+            path, shelf = Path(folder) / "Now.md", files.Shelf(folder)
             for minutes, body, says in steps:                       # -30: the file is dated ahead of the clock
                 with self.subTest(minutes=minutes, says=says):
                     if path.exists():
                         os.utime(path, (day.NOW.timestamp(),) * 2)
-                    wrote = now.save(path, body, lambda p, t: p.write_bytes(t.encode("utf-8")), day.NOW + timedelta(minutes=minutes))
-                    self.assertEqual(wrote, says)
-                    self.assertEqual(path.read_bytes() == body.encode("utf-8"), says or minutes == 60)
+                    self.assertEqual(now.save(path, body, shelf, day.NOW + timedelta(minutes=minutes)), says)
+                    self.assertEqual(files.body_of(path.read_bytes()) == body, says or minutes == 60)
+        self.assertEqual(shelf.kept, [])
 
 
 if __name__ == "__main__":

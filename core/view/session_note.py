@@ -1,20 +1,17 @@
 """The notes in `live/sessions/`: one per batch (builder, reviewer and tests in one story), one for the coordinator's chat.
 
-`batch_text` and `chat_text` make the text. `update` puts it into the folder. Its last line, a comment no viewer shows, says whose
-note it is and what was written: a file without it is the owner's and stays as it is, and so does what the owner typed into a note.
+`batch_text` and `chat_text` make the text. `update` puts it into the folder through `files.Shelf`: the last line of a note says whose
+note it is, a file without it is the owner's and stays as it is, and what the owner typed into a note is kept.
 """
-import hashlib
-import os
 import re
 import unicodedata
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from view import now as page
+from view import files, now as page
 
 KEPT = timedelta(hours=24)            # a closed batch's note stays this long, then it moves to `old/`
 LAST = 5                              # messages a note shows
-MARK = re.compile(r"\n<!-- kit (\S+) ([0-9a-f]{8}) -->\s*\Z")
 DEVICES = re.compile(r"(con|prn|aux|nul|conin\$|conout\$|com[\d¹²³]|lpt[\d¹²³])(\..*)?", re.I)      # Windows takes no file of these names
 WHO = {"owner": "You", "agent": None}                                     # None: the session's role
 
@@ -75,7 +72,7 @@ def _status(b, f):
     elif b["state"] == "asking":
         text = f"waits for you: may it delete {page.some(len(b['asks']), 'old test', 'old tests')}"
     else:
-        text = page.in_line(row, f) if b["state"] in ("queued", "mergeable") else page.moving(row, f["now"])
+        text = page.in_line(row, f) if b["state"] in ("queued", "mergeable") else page.work(row, f)[1]
     return text[0].upper() + text[1:] + "."
 
 
@@ -148,11 +145,11 @@ def file_name(title):
 
 def ours(live):
     """{key: file} of the notes in `live`."""
-    found = ((MARK.search(_read(p)), p) for p in sorted(Path(live).glob("*.md")))
-    return {m[1]: p for m, p in found if m}
+    found = ((files.key_of(files.raw(p) or b""), p) for p in sorted(Path(live).glob("*.md")))
+    return {key: p for key, p in found if key}
 
 
-def update(live, notes, write):
+def update(live, notes, shelf):
     """Brings the folder up to date. `notes`: [(key, title, old, make)]; `make()` gives the text, and is not called for a
     note that already went to `old/`. Returns how many files changed and what went wrong, by note."""
     live, changed, trouble = Path(live), 0, []
@@ -163,30 +160,21 @@ def update(live, notes, write):
         if old and not here:
             continue
         try:
-            body = make()
-            text = f"{body}\n<!-- kit {key} {_digest(body)} -->\n"
+            text = files.seal(key, make())
             tail = file_name(key) or "note"                 # an id is no safer than a title
-            name, before = file_name(title) or tail, _read(here) if here else None
-            if before == text and not old and _named(here, name):
+            name, before = file_name(title) or tail, files.raw(here) if here else None
+            if before == text.encode("utf-8") and not old and _named(here, name):
                 continue
-            if before and _digest(before[:MARK.search(before).start()]) != MARK.search(before)[2]:
-                write(_free(live, f"{name} (your copy)", tail), MARK.sub("\n", before))
             if here and (old or not _named(here, name)):
                 to = _free(live / "old" if old else live, name, tail, here)
-                to.parent.mkdir(parents=True, exist_ok=True)
-                os.replace(here, to)
+                shelf.move(here, to)                # what the owner typed goes along, put keeps it
                 here = to
-            if before != text:
-                write(here or _free(live, name, tail), text)
+            if before != text.encode("utf-8"):
+                shelf.put(here or _free(live, name, tail), text)
             changed += 1
         except Exception as e:                      # one note never costs the others, nor the page
             trouble.append(f"the note on \"{title}\": {e}")
     return changed, trouble
-
-
-def body(path):
-    """The text of a note as it stands, without its last line."""
-    return MARK.sub("", _read(path))
 
 
 def _named(path, name):
@@ -201,11 +189,3 @@ def _free(folder, name, key, me=None):
         if not path.exists() or me and path.samefile(me):   # itself: only the case of its name changes
             return path
     raise FileExistsError(f"{folder / name}.md and 98 more")
-
-
-def _read(path):
-    return path.read_bytes().decode("utf-8", "replace").replace("\r\n", "\n")
-
-
-def _digest(text):
-    return hashlib.sha256(text.rstrip("\n").encode("utf-8")).hexdigest()[:8]
