@@ -144,18 +144,34 @@ def test_spans(path: str, text: str) -> dict[str, tuple[int, int]] | None:
     return out
 
 
+def _new_classes(path: str, before: str, after: str, old: dict) -> list[tuple[int, int]]:
+    """The spans of the Python classes `after` adds: each test in one is new and its name is nowhere in `before`
+    (one named as an old class replaces it). m3 review 2 MF-B: a new class of new tests is only added."""
+    return [(a, b) for a, b, names, node in (_py_tests(after) if path.endswith(".py") else None) or ()
+            if isinstance(node, ast.ClassDef) and names and not names & set(old)
+            and not re.search(rf"(?<!\w){re.escape(node.name)}(?!\w)", before)]
+
+
 def only_added(path: str, before: str, after: str) -> bool:
-    """Whether `after` is `before` with new tests added and nothing else: each line the head adds sits in a test the
-    base lacks and in no test it had (audit 2026-12-21 F7: a test added beside the old ones needs no paper). A file
-    whose tests are not read (`test_spans` finds none on the base), or an import or fixture added, is False."""
+    """Whether `after` is `before` with new tests added and nothing else (audit 2026-12-21 F7: a test added beside
+    the old ones needs no paper): each old test is still there, its own lines the same (m3 review 2 MF-A: cut in
+    two by a new `def` and `return`), inside no new test (wrapped in a new one that returns or skips), and each line
+    the head adds sits in a new test or a new class (`_new_classes`). A file whose tests are not read (`test_spans`
+    finds none on the base), or an import or fixture added, is False.
+    Known limits, a reader's (review pack) and no rule: an added test that changes shared state
+    (`T.test_add = lambda s: None`) or focuses itself (`test.only`, `{ only: true }`) passes; a new `describe`
+    around new tests does not (the wrapper is in no test)."""
     old, new = test_spans(path, before), test_spans(path, after)
-    if not old or new is None:
+    if not old or new is None or not set(old) <= set(new):
         return False
-    spans = lambda keep: [s for n, s in new.items() if keep(n)]
-    fresh, kept = spans(lambda n: n not in old), spans(lambda n: n in old)
-    a = [(i, s.rstrip()) for i, s in enumerate(before.splitlines(), 1) if s.strip()]
-    b = [(i, s.rstrip()) for i, s in enumerate(after.splitlines(), 1) if s.strip()]
-    ops = difflib.SequenceMatcher(None, [s for _, s in a], [s for _, s in b], autojunk=False).get_opcodes()
+    a_lines, b_lines = before.splitlines(), after.splitlines()
+    own = lambda text, span: [s.rstrip() for s in text[span[0] - 1:span[1]] if s.strip()]
+    fresh = [s for n, s in new.items() if n not in old] + _new_classes(path, before, after, old)
+    if any(own(a_lines, old[n]) != own(b_lines, new[n]) for n in old) or any(
+            x <= new[n][0] and new[n][1] <= y for x, y in fresh for n in old):
+        return False
+    a = [s.rstrip() for s in a_lines if s.strip()]
+    b = [(i, s.rstrip()) for i, s in enumerate(b_lines, 1) if s.strip()]
+    ops = difflib.SequenceMatcher(None, a, [s for _, s in b], autojunk=False).get_opcodes()
     added = [b[j][0] for op, *_, j1, j2 in ops if op == "insert" for j in range(j1, j2)]
-    return all(op in ("equal", "insert") for op, *_ in ops) and all(
-        any(x <= n <= y for x, y in fresh) and not any(x <= n <= y for x, y in kept) for n in added)
+    return all(op in ("equal", "insert") for op, *_ in ops) and all(any(x <= n <= y for x, y in fresh) for n in added)

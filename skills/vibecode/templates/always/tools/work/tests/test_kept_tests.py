@@ -313,10 +313,13 @@ class Weakened(unittest.TestCase):
 class Existing(unittest.TestCase):
     """The existing tests and gate files a branch edits: any line added to or taken from a test file the base had
     (a `return` or a decorator put in, a test of the same name appended), unless it only adds new tests (audit
-    2026-12-21 F7); a new test file is none; a test file by its name or folder in any language (m3 review MF4)."""
+    2026-12-21 F7); a new test file is none, a new runner file is one; a test file by its name or folder in any
+    language (m3 review MF4)."""
     T = "tests/test_a.py"
     RB = 'describe "calc" do\n  it "adds" do\n    expect(add(1, 2)).to eq(3)\n  end\nend\n'
     JS_B = 'test("b", () => {\n  expect(sub(2, 1)).toBe(1)\n})\n'
+    CUT = "class T(unittest.TestCase):\n    def test_a(self):\n        got = run(1)\n        check(got, 3)\n"
+    NEW_CLASS = "\n\nclass U(unittest.TestCase):\n    def test_c(self):\n        self.assertEqual(2, 2)\n"
     CASES = [  # (files, before, after, existing)
         ([T], {T: PY}, {T: PY + "\n    def test_b(self): pass\n"}, []),
         ([T], {T: PY}, {T: PY.replace("import unittest\n", "import unittest\nimport os\n") +
@@ -335,6 +338,28 @@ class Existing(unittest.TestCase):
         (["conftest.py"], {"conftest.py": "collect_ignore = []\n"},
          {"conftest.py": "collect_ignore = [\"tests/test_a.py\"]\n"}, ["conftest.py"]),
         (["src/latest.py"], {"src/latest.py": "a = 1\n"}, {"src/latest.py": "a = 2\n"}, []),
+        # m3 review 2 MF-A: an old test cut in two by a new one, or wrapped in a new one, no longer runs
+        ([T], {T: CUT}, {T: CUT.replace("        check", "\n    def test_more(self):\n        return\n        check")}, [T]),
+        (["web/a.test.js"], {"web/a.test.js": JS_STRONG}, {"web/a.test.js": 'test("more", () => {\n  return\n' +
+                                                                            JS_STRONG + "})\n"}, ["web/a.test.js"]),
+        (["web/a.test.js"], {"web/a.test.js": JS_STRONG}, {"web/a.test.js": 'test("more", { skip: true }, () => {\n' +
+                                                                            JS_STRONG + "})\n"}, ["web/a.test.js"]),
+        # MF-B: a new class of new tests is only added; one named as an old class replaces it
+        ([T], {T: PY}, {T: PY + NEW_CLASS}, []),
+        ([T], {T: PY}, {T: PY + NEW_CLASS.replace("class U", "class T")}, [T]),
+        # MF-C: a runner file the base lacks switches tests off as an edited one does
+        (["pytest.ini"], {"pytest.ini": ""}, {"pytest.ini": "[pytest]\naddopts = --ignore=tests\n"}, ["pytest.ini"]),
+        (["tests/unit/conftest.py"], {}, {"tests/unit/conftest.py": "collect_ignore = [\"test_a.py\"]\n"},
+         ["tests/unit/conftest.py"]),
+        (["vitest.config.ts"], {}, {"vitest.config.ts": "export default { test: { exclude: ['**'] } }\n"},
+         ["vitest.config.ts"]),
+        # m7: a test file renamed byte-equal to a name the runner still collects loses nothing; m9: a spec outside
+        # a tests folder is a test file by its name
+        ([T, "tests/test_b.py"], {T: PY}, {T: "", "tests/test_b.py": PY}, []),
+        ([T, "tests/b_checks.py"], {T: PY}, {T: "", "tests/b_checks.py": PY}, [T]),
+        ([T, "tests/test_b.py"], {T: PY}, {T: "", "tests/test_b.py": PY.replace("1, 1", "1, 2")}, [T]),
+        (["lib/calc_spec.rb"], {"lib/calc_spec.rb": RB}, {"lib/calc_spec.rb": RB.replace("eq(3)", "eq(4)")},
+         ["lib/calc_spec.rb"]),
         ([T], {T: PY}, {T: PY.replace("(self):\n", "(self):\n        return\n")}, [T]),
         ([T], {T: PY}, {T: PY + "\n    def test_a(self): pass\n"}, [T]),
         ([T], {T: PY}, {T: PY.replace("    def test_a", "    @pytest.mark.skipif(True, reason=\"x\")\n    def test_a")}, [T]),
