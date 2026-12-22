@@ -365,32 +365,67 @@ LEAF = ((70, 36, 138), (112, 62, 200), (154, 100, 236), (192, 146, 255))  # thre
 SUNLIT = ((214, 128, 216), (255, 170, 118), (255, 226, 96))  # violet to yellow by way of rose, never a brown
 
 
-# The stars, notes and the d's sparks of the approved picture, kept as data so a change elsewhere moves none of them:
+# The stars and notes of the approved picture, kept as data so a change elsewhere moves none of them:
 # per size `column,row,glyph,rrggbb`.
 SPECKS = {
     'full': (
-        "4,0,✦,e766c3 95,0,·,b61b8a 101,0,▘,7241ae 104,0,▘,5154c8 108,0,▝,7d3ebc 109,0,▘,6140b9 112,0,·,584c81 "
-        "113,0,✦,6d5fa0 4,1,˙,b61b8a 7,1,✦,6d5fa0 8,1,▘,b61b8a 18,1,·,584c81 106,1,▀,644ed5 107,1,▗,4f5cd1 "
-        "110,1,·,b61b8a 112,1,♪,9e58f0 6,2,·,a6a5b8 20,2,·,b6519c 23,2,·,b61b8a 99,2,▗,584c81 105,2,▞,4d62da "
-        "107,2,▌,496de8 111,2,·,7241ae 2,3,⋆,17d9e8 5,3,˙,584c81 25,3,·,15abb8 44,3,▘,584c81 46,3,·,b6519c "
-        "105,3,▞,9b55ea 106,3,▌,645cf1 107,3,▞,9d56ee 36,5,▘,7241ae 112,6,▪,6d5fa0 5,7,✦,17d9e8 34,7,·,7241ae "
+        "4,0,✦,e766c3 95,0,·,b61b8a 112,0,·,584c81 "
+        "113,0,✦,6d5fa0 4,1,˙,b61b8a 7,1,✦,6d5fa0 8,1,▘,b61b8a 18,1,·,584c81 "
+        "110,1,·,b61b8a 112,1,♪,9e58f0 6,2,·,a6a5b8 20,2,·,b6519c 23,2,·,b61b8a 99,2,▗,584c81 "
+        "111,2,·,7241ae 2,3,⋆,17d9e8 5,3,˙,584c81 25,3,·,15abb8 44,3,▘,584c81 46,3,·,b6519c "
+        "36,5,▘,7241ae 112,6,▪,6d5fa0 5,7,✦,17d9e8 34,7,·,7241ae "
         "46,7,·,584c81 55,7,·,7241ae 59,7,✦,e720ab 3,8,·,7241ae 52,8,·,a6a5b8 113,8,·,584c81 1,9,·,7241ae "
         "83,9,✦,6d5fa0 3,10,·,b61b8a 4,10,·,b6519c 7,13,·,584c81 1,14,·,15abb8 34,15,·,b61b8a 73,16,·,15abb8 "
         "77,16,·,7241ae 95,16,⋆,9050da 99,16,·,a6a5b8 43,17,·,15abb8 58,17,·,15abb8 68,17,·,a6a5b8 73,17,▗,7241ae "
         "101,17,·,a6a5b8 23,18,·,584c81 32,18,·,b6519c 44,18,▪,e720ab "),
     'side': (
-        "5,0,·,584c81 7,0,·,15abb8 82,0,▘,7337ab 83,0,▝,534ab9 84,0,▝,6242be 1,1,·,b6519c 3,1,·,a6a5b8 "
-        "6,1,·,584c81 83,1,▗,4f5cd1 86,1,♪,9e58f0 13,2,✦,e766c3 82,2,▐,6452de 83,2,▌,6454e3 3,3,♪,18f0ff "
-        "14,3,˙,7241ae 32,3,▗,7241ae 38,3,·,a6a5b8 74,3,▘,15abb8 82,3,▚,9853e7 83,3,▀,6462fc 24,4,·,7241ae "
+        "5,0,·,584c81 7,0,·,15abb8 1,1,·,b6519c 3,1,·,a6a5b8 "
+        "6,1,·,584c81 86,1,♪,9e58f0 13,2,✦,e766c3 3,3,♪,18f0ff "
+        "14,3,˙,7241ae 32,3,▗,7241ae 38,3,·,a6a5b8 74,3,▘,15abb8 24,4,·,7241ae "
         "87,4,·,b61b8a 3,5,·,15abb8 32,5,·,15abb8 35,5,·,a6a5b8 38,5,·,15abb8 85,5,✦,6d5fa0 36,6,˙,b6519c "
         "5,7,·,7241ae 3,8,·,b6519c 41,8,·,7241ae 42,8,·,b6519c 47,8,·,584c81 4,9,·,7241ae 51,14,·,a6a5b8 "
         "51,16,·,584c81 54,16,·,584c81 60,16,·,b6519c 71,16,·,584c81 76,16,▗,15abb8 44,17,·,b61b8a 51,17,˙,b61b8a "
         "59,17,·,7241ae 14,18,·,b6519c 29,18,▗,b61b8a 31,18,▘,584c81 "),
     'compact': (
-        "71,0,▖,5251c2 72,0,▝,6347c8 73,0,▗,7337ab 75,0,♪,9e58f0 71,1,▚,6452de 72,1,▌,6454e3 2,2,♪,18f0ff "
-        "13,2,·,7241ae 71,2,▞,437af8 72,2,▀,6464ff 4,3,·,584c81 28,3,▘,b6519c 30,3,·,584c81 34,3,▗,b61b8a "
+        "75,0,♪,9e58f0 2,2,♪,18f0ff "
+        "13,2,·,7241ae 4,3,·,584c81 28,3,▘,b6519c 30,3,·,584c81 34,3,▗,b61b8a "
         "43,4,·,15abb8 2,7,·,b61b8a 76,8,⋆,6d5fa0 48,11,⋆,9050da 52,11,⋆,9050da 23,12,·,15abb8 25,12,▪,d2d2e8 "
         "42,12,·,7241ae 46,12,·,584c81 73,12,▗,584c81 "),
+}
+
+# The two letter tops blowing away, drawn by hand: per size the V's cloud and the d's, as (left column, rows from the top).
+V_FADE = ((110, 210, 255), BLUE, (110, 96, 250), VIOLET, (132, 62, 210))
+DRIFT = {
+    "full": ((0, (" \u00b7       \u00b7",
+                  "      \u00b7",
+                  "    \u25aa",
+                  " \u2598      \u2597",
+                  "    \u259a",
+                  "      \u259e\u2599")),
+             (104, ("    \u00b7     \u00b7",
+                    "  \u2598    \u25aa",
+                    "     \u259d   \u2596",
+                    "  \u2597\u2599"))),
+    "side": ((0, ("",
+                  "\u00b7     \u00b7",
+                  "    \u00b7",
+                  "  \u25aa",
+                  "\u2598     \u2597",
+                  "    \u259e",
+                  "  \u2596  \u2580")),
+             (83, ("  \u00b7   \u00b7",
+                   "",
+                   "   \u259d  \u2596",
+                   "",
+                   " \u2599"))),
+    "compact": ((0, ("\u00b7    \u00b7",
+                     "   \u00b7",
+                     "  \u2598",
+                     "     \u259e",
+                     "      \u2599")),
+                (71, (" \u00b7    \u00b7",
+                      "    \u2598",
+                      "\u2597\u2599"))),
 }
 
 
@@ -447,10 +482,10 @@ def scene(cols, rows):
             dot_x = place(x0, t, 13, 12)[0]
 
     # two letter tops burn away: a ragged piece is cut off, and the letter glows blue to purple under the cut
-    heat, sources, v_heat = {}, [], set()
+    heat, v_heat = {}, set()
     for shape, t, top, v in burning:
         jitter, gone = {}, set()
-        edge = random.Random(5 if v else 1221)
+        edge = random.Random(8 if v else 1221)
         glow = 44 if v else 34
         points = {}
         for n in shape:
@@ -461,8 +496,8 @@ def scene(cols, rows):
         cx = sum(high) / len(high)
         for n, (i, j, x, up) in points.items():
             slant = CHIP * (cx - x) / kx if v else 0  # the V breaks off diagonally, lower on its outer side
-            cell_ = (i // 3, j // 6) if v else (i // 4, j // 8)
-            over = up - top + slant + jitter.setdefault(cell_, edge.uniform(-16, 16) if v else edge.uniform(-13, 13))
+            cell_ = (i // 4, j // 8)  # a quarter cell a chip
+            over = up - top + slant + jitter.setdefault(cell_, edge.uniform(-26, 18) if v else edge.uniform(-20, 12))
             if over > 0:
                 gone.add(n)
             elif over > -glow:
@@ -470,9 +505,6 @@ def scene(cols, rows):
                 if v:
                     v_heat.add(n)
         word -= gone
-        ends = [((n % canvas.w + .5) * PX, (n // canvas.w + .5) * PY) for n in shape - gone
-                if heat.get(n, 0) > .6]
-        sources.append((min(x for x, _ in ends), max(x for x, _ in ends), min(y for _, y in ends)))
 
     # the triangle: inverted, in three layers; the dim ones stand behind the sun
     n = round(16 * ky)
@@ -640,25 +672,6 @@ def scene(cols, rows):
 
     cells = [[cell(canvas, c, r) for c in range(cols)] for r in range(rows)]
 
-    # the V's break dissolves straight up: big and dense at the break, smaller, thinner and dimmer higher up
-    sparks = random.Random(7)
-    x0, x1, y0 = sources[0]
-    rise = y0 / ky - 6
-    for i in range(90):
-        high = (i / 90) ** 1.4
-        x = sparks.uniform(x0, x1) - (14 + 8 * high - sparks.uniform(-34, 34) * high) * kx  # a plume, drifting left
-        y = y0 - (6 + high * rise + sparks.uniform(-5, 5)) * ky
-        c, r = int(x // CW), int(y // CH)
-        if not (0 <= c < cols and 0 <= r < rows) or any(samples_of(canvas, c, r)) or cells[r][c][0] != " ":
-            continue
-        if high > .3 and any(cells[r + dr][c + dc][0] != " " for dr, dc in ((-1, 0), (1, 0), (0, -1), (0, 1))
-                             if 0 <= r + dr < rows and 0 <= c + dc < cols):
-            continue  # thin out above the break: no two chips side by side
-        glyphs = ("\u259b\u259c\u2599\u259f\u2580\u2584" if high < .12 else "\u2580\u2584\u258c\u2590\u259a\u259e"
-                  if high < .3 else "\u2598\u259d\u2596\u2597" if high < .6 else "\u25aa" if high < .8 else "\u00b7")
-        colour = ramp(((110, 210, 255), BLUE, (110, 96, 250), VIOLET, (132, 62, 210)), high)
-        cells[r][c] = (sparks.choice(glyphs), mix(colour, BG, high * .55), None)
-
     for (c, r), dot in hills(cols, rows).items():
         if cells[r][c] == BLANK:
             cells[r][c] = (*dot, None)
@@ -668,10 +681,17 @@ def scene(cols, rows):
 
     # stars, coloured specks and notes, never beside a shape
     free = {(c, r) for r in range(rows) for c in range(1, cols - 1) if empty(c, r)}
-    for item in SPECKS[next(name for name, size in SIZES.items() if size == (cols, rows))].split():
+    size = next(name for name, fits in SIZES.items() if fits == (cols, rows))
+    for item in SPECKS[size].split():
         c, r, glyph, colour = item.split(",")
         if (int(c), int(r)) in free:
             cells[int(r)][int(c)] = (glyph, tuple(bytes.fromhex(colour)), None)
+    for left, picture in DRIFT[size]:
+        for r, line in enumerate(picture):
+            high = 1 - r / (len(picture) - 1)
+            for c, glyph in enumerate(line, left):
+                if glyph != " " and c < cols and cells[r][c] == BLANK:
+                    cells[r][c] = (glyph, mix(ramp(V_FADE, high), BG, high * .4), None)
     aura(canvas, cells, (sx, sy, sr))
     return cells
 
