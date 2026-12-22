@@ -1,13 +1,13 @@
 """The start screen of `vibecode`: the picture (start_art_cells.py), a few true facts and the pick of a CLI.
 
-Usage: python start_art.py [--style a|b] [--size full|compact|line] [--palms 1|2|3]
+Usage: python start_art.py [--style a|b] [--size full|compact|line]
   a  wide: the small logo and the facts on top, the picture, the menu.   b  left text: the facts beside the picture.
 The menu asks the project, then the CLI. Both steps take their rows as data.
 `show()` draws the screen at the interactive start only; VIBECODE_ART=0 turns it off. Run directly it is a preview:
 the other projects are made-up rows, the menu takes keys at a
 terminal and starts nothing.
 """
-import concurrent.futures, datetime, importlib.util, json, os, pathlib, shutil, subprocess, sys, time
+import concurrent.futures, datetime, importlib.util, json, os, pathlib, random, shutil, subprocess, sys, time
 
 HERE = pathlib.Path(__file__).resolve().parent
 CYAN, MAGENTA, PINK, PURPLE = (24, 240, 255), (255, 34, 188), (255, 112, 214), (150, 72, 204)
@@ -16,24 +16,32 @@ ORANGE = (255, 150, 72)
 COLOUR = {"opencode": CYAN, "claude": ORANGE, "pi": VIOLET}
 BLANK = (" ", None, None)
 STYLE = "a"
-PALMS = 0  # the palms' colouring, 1-3; 0 is start_art_cells.py's FAVOURITE
 BLOCK = 28  # columns of the text beside the picture in style b
 SHOWN = 6  # the most project rows on screen; the list scrolls
+# The stream from the V's break into the logo: the letter's cyan and blue, violet, the logo's purple, warming.
+STREAM = ((64, 128, 255), (100, 108, 252), (132, 84, 246), (150, 96, 238), (172, 104, 220))
 
-# The small logo: two palms whose straight trunks make a V, then `.md`; two pixels a cell each way.
-# b back leaves, f front leaves, e leaf tips, d m l trunk dark to lit, C `.md`.
-LOGO = ("..bb....bb........bb....bb.........",
-        ".b..b..b..b......b..b..b..b........",
-        "e...ffff...e....e...ffff...e.......",
-        "...f.ml.f..........f.ml.f..........",
-        "..e...ml.e........e.ml...e.........",
-        ".......ml..........ml..............",
-        "........ml........ml.............CC",
-        ".........ml......ml..............CC",
-        "..........ml....ml...CCCCCCCC.CCCCC",
-        "..........dml..dml...CC.CC.CC.CC.CC",
-        "...........dmldml....CC.CC.CC.CC.CC",
-        "............ddml..CC.CC.CC.CC.CCCCC")
+# The small logo: two palms on two feet, both bending the same way `))`, then `.md`; two pixels a cell each way.
+# L leaves, t trunk, s the trunk's sunny side, C `.md`. LOGO_TONES lights each shape along one smooth ramp.
+LOGO = ("LL.....LL...LL.....LL...............",
+        "..LL.LL..L.L..LL.LL..L..............",
+        "...LLL.........LLL..................",
+        "..L.LtL.......LtL.L.................",
+        ".L....tL.....L..t..L................",
+        "......ts........ts..................",
+        ".......ts.......ts................CC",
+        "........ts......ts................CC",
+        "........ts.....ts.....CCCCCCCC.CCCCC",
+        ".......tts...tts......CC.CC.CC.CC.CC",
+        "......tts..tts........CC.CC.CC.CC.CC",
+        ".....tts..tts......CC.CC.CC.CC.CCCCC")
+LOGO_TONES = {
+    "violet": {"leaf": ((112, 64, 200), (150, 96, 238), (182, 134, 250)),
+                "trunk": ((58, 28, 118), (104, 58, 196), (150, 96, 238)), "sun": (255, 170, 104), "warm": (.2, .75)},
+    "sunset": {"leaf": ((236, 92, 132), (255, 128, 112), (255, 166, 98)),
+                "trunk": ((72, 22, 96), (186, 56, 132), (255, 128, 104)), "sun": (255, 196, 128), "warm": (.1, .45)},
+}
+LOGO_TONE = "violet"
 QUAD = " ▘▝▀▖▌▞▛▗▚▐▜▄▙▟█"
 
 
@@ -74,14 +82,9 @@ def facts(folder=None, engine: str = None) -> list:
     return out + ([("engine", engine)] if engine else [])
 
 
-def palms() -> int:
-    return PALMS or load("start_art_cells").FAVOURITE
-
-
 def cells_of(size: str) -> list:
     """The picture as rows of (char, fg, bg)."""
-    rows = load("start_art_cells").CELLS[f"{size}/{palms()}"]
-    return [[(ch, fg, bg) for text, fg, bg in row for ch in text] for row in rows]
+    return [[(ch, fg, bg) for text, fg, bg in row for ch in text] for row in load("start_art_cells").CELLS[size]]
 
 
 def text(string: str, fg=None, bg=None) -> list:
@@ -92,25 +95,46 @@ def pad(row: list, width: int) -> list:
     return row[:width] + [BLANK] * (width - len(row))
 
 
-def small_logo() -> list:
-    """LOGO in cells, in the picture's palm colouring, made bright enough for the bare background."""
-    tone = load("start_art_cells").PALMS[palms()]
-    ink = {"b": tuple(round(a + (b - a) * .7) for a, b in zip(tone["back"], tone["lit"])), "f": tone["lit"],
-           "e": tone["edge"], "d": tone["mid"], "m": tone["lit"], "l": tone["rim"], "C": CYAN}
+def small_logo(tone: str = "") -> list:
+    """LOGO in cells: leaves darker at the back (top), trunks lighter upward, warming on the sunny side."""
+    tone = LOGO_TONES[tone or LOGO_TONE]
+    tall = len(LOGO) - 1
+
+    def colour(ink, y):
+        up = (tall - y) / tall
+        if ink == "L":
+            return ramp(tone["leaf"], y / 4)
+        trunk = ramp(tone["trunk"], up)
+        low, high = tone["warm"]
+        return trunk if ink == "t" else ramp((trunk, tone["sun"]), low + (high - low) * up)
+
     rows = []
     for r in range(0, len(LOGO), 2):
         row = []
         for c in range(0, len(LOGO[0]), 2):
             quad = [(LOGO[r + j] + ".")[c + i] for j in (0, 1) for i in (0, 1)]
-            inks = sorted({q for q in quad if q != "."}, key=lambda q: -quad.count(q))
-            if not inks:
+            tones = [CYAN if q == "C" else colour(q, r + n // 2) if q != "." else None for n, q in enumerate(quad)]
+            kinds = sorted({q for q in quad if q != "."}, key=lambda q: -quad.count(q))
+            if not kinds:
                 row.append(BLANK)
-            elif len(inks) > 1 and "." not in quad:  # full: the main ink on the second
-                row.append((QUAD[sum(1 << n for n, q in enumerate(quad) if q == inks[0])], ink[inks[0]], ink[inks[1]]))
+            elif len(kinds) > 1 and "." not in quad:  # full: the main shape on the other
+                main = [t for t, q in zip(tones, quad) if q == kinds[0]]
+                rest = [t for t, q in zip(tones, quad) if q != kinds[0]]
+                row.append((QUAD[sum(1 << n for n, q in enumerate(quad) if q == kinds[0])], average(main), average(rest)))
             else:
-                row.append((QUAD[sum(1 << n for n, q in enumerate(quad) if q != ".")], ink[inks[0]], None))
+                row.append((QUAD[sum(1 << n for n, q in enumerate(quad) if q != ".")], average([t for t in tones if t]), None))
         rows.append(row)
     return rows
+
+
+def ramp(stops, t):
+    t = max(0.0, min(1.0, t)) * (len(stops) - 1)
+    i = min(int(t), len(stops) - 2)
+    return tuple(round(a + (b - a) * (t - i)) for a, b in zip(stops[i], stops[i + 1]))
+
+
+def average(colours):
+    return tuple(round(sum(c[k] for c in colours) / len(colours)) for k in range(3))
 
 
 def labelled(info: list, width: int) -> list:
@@ -225,12 +249,56 @@ def layout(style: str, cols: int, lines: int, size: str = "") -> tuple:
     return "a", "compact" if cols >= 78 and lines >= 24 else ""
 
 
+def logo_ends() -> tuple:
+    """(foot, crown edge) of the small logo, as (column, row) cells: where the stream may end."""
+    trunk = [x for x in range(len(LOGO[-1])) if LOGO[-1][x] in "ts"]
+    crowns = [x for line in LOGO[:5] for x, ink in enumerate(line) if ink == "L"]
+    return (sum(trunk) / len(trunk) / 2, len(LOGO) / 2 + .3), ((max(crowns) + 1) / 2 + .8, 1.2)
+
+
+def stream(rows: list, start: tuple, end: tuple, bow: float, count: int = 420) -> list:
+    """The V's break turning into the logo: chips from `start` to `end` (column, row), rising first, then bowed
+    `bow` columns toward the logo. Big and dense at the break, few and small on the way, gathering at the logo.
+    Each chip has a cell of its own, on the way no two share an edge, and only blank cells take one."""
+    rng = random.Random(23)
+    (x0, y0), (x1, y1) = start, end
+    y0 -= .7  # a dark gap between the break and its first chips
+    cx, cy = x0 + bow, y1
+    rows = [list(row) for row in rows]
+    taken = set()
+    for _ in range(count):
+        t = rng.random()
+        if rng.random() > .1 + 1.2 * (1 - t) ** 3 + 1.1 * t ** 5:
+            continue
+        x = (1 - t) ** 2 * x0 + 2 * (1 - t) * t * cx + t * t * x1
+        y = (1 - t) ** 2 * y0 + 2 * (1 - t) * t * cy + t * t * y1
+        spread = .6 + 2.2 * (1 - abs(2 * t - 1))  # wide on the way, narrow where it leaves and where it gathers
+        c, r = round(x + rng.uniform(-spread, spread)), round(y + rng.uniform(-.45, .45) * (.4 + spread / 2))
+        apart = {(r - 1, c), (r + 1, c), (r, c - 1), (r, c + 1)} if .3 < t < .85 else set()  # loose on the way
+        if not (0 <= r < len(rows) and 0 <= c < 400) or ({(r, c)} | apart) & taken:
+            continue
+        rows[r] += [BLANK] * (c + 1 - len(rows[r]))
+        if rows[r][c][0:2] != (" ", None):
+            continue
+        taken.add((r, c))
+        glyphs = "▛▜▙▟▀▄" if t < .12 else "▀▄▌▐▚▞" if t < .3 else "▘▝▖▗" if t < .5 else "·▪" if t < .8 else "▘▝▖▗▪"
+        tone = ramp((ramp(STREAM, t), DARK), .15 * (1 - abs(2 * t - 1)))
+        rows[r][c] = (rng.choice(glyphs), tone, rows[r][c][2])
+    return rows
+
+
 def body(style: str, size: str, info: list, have: dict, cols: int) -> list:
-    """Every row above the menu."""
+    """Every row above the menu; with a picture, the stream from the V's break into the logo."""
     if style == "b":
         left = boot_text(info, have)
-        return [pad(left[r] if r < len(left) else [], BLOCK) + row for r, row in enumerate(cells_of(size))]
-    return header(info, cols) + (cells_of(size) if size else [])
+        rows = [pad(left[r] if r < len(left) else [], BLOCK) + row for r, row in enumerate(cells_of(size))]
+        col, row = load("start_art_cells").BREAK[size]
+        return stream(rows, (BLOCK + col, row), logo_ends()[1], 0)
+    rows = header(info, cols) + (cells_of(size) if size else [])
+    if not size:
+        return rows
+    col, row = load("start_art_cells").BREAK[size]
+    return stream(rows, (col, 6 + row), logo_ends()[0], 1)
 
 
 def sgr(colour: tuple, layer: int, truecolor: bool) -> str:
@@ -433,11 +501,10 @@ def preview(style: str, size: str, folder: pathlib.Path, stream, env) -> None:
 if __name__ == "__main__":
     args = sys.argv[1:]
     asked = dict(zip(args[::2], args[1::2]))
-    bad = len(args) % 2 or set(asked) - {"--size", "--style", "--palms"} or asked.get("--palms", "1") not in "123"
+    bad = len(args) % 2 or set(asked) - {"--size", "--style"}
     if bad or asked.get("--size", "full") not in ("full", "compact", "line") or asked.get("--style", "a") not in ("a", "b"):
         print(__doc__.strip(), file=sys.stderr)
         sys.exit(2)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="strict", encoding="utf-8")
-    PALMS = int(asked.get("--palms", PALMS))
     preview(asked.get("--style", STYLE), asked.get("--size", ""), pathlib.Path.cwd(), sys.stdout, os.environ)
