@@ -24,6 +24,13 @@ load()
 if (path) { writeFileSync(path, text); load() }
 stop()
 console.log(JSON.stringify([looks, ...said]))"""
+# The first look finds an empty list, the second one what argv names: a look that fails there has no caller that would hear it.
+FAILS = """const { plugin } = await import(process.argv[2])
+let looks = 0
+plugin({ root: process.argv[3] }).setup({ location: { directory: process.argv[3] }, agent: {
+  list: async () => (looks++ ? (process.argv[4] === "no list" ? undefined : [{ id: "coordinator" }]) : []),
+  transform: async () => { throw new Error("closed") } } })
+process.on("exit", () => console.log(looks))"""
 FIRST, MINE = "coordinator", "mine"
 CASES = [  # name, {file: text}, the agent a new chat opens on
     ("no settings", {}, FIRST), ("others", {".kit/kit.json": '{"builders": 2}', "opencode.json": '{"share": "manual"}'}, FIRST),
@@ -63,6 +70,15 @@ class FirstAgent(unittest.TestCase):
 
     def test_a_setting_that_comes_later_holds_at_the_next_load(self):
         self.assertEqual(self.ask({}, then=("opencode.json", '{"default_agent": "x"}')), [1, FIRST, MINE])
+
+    def test_a_later_look_that_fails_ends_with_one_line(self):
+        for what, why in (("no transform", "closed"), ("no list", "undefined")):
+            with self.subTest(what), tempfile.TemporaryDirectory() as tmp:
+                (Path(tmp) / "run.mjs").write_text(FAILS, encoding="utf-8")
+                done = subprocess.run([NODE, str(Path(tmp) / "run.mjs"), (GUARD / "first-agent.js").as_uri(), tmp, what],
+                                      capture_output=True, text=True, encoding="utf-8", timeout=60)
+                self.assertEqual((done.returncode, done.stdout.strip()), (0, "2"), done.stderr)
+                self.assertRegex(done.stderr, rf"\A\[first-agent\] .*{why}.*\n\Z")
 
     def test_it_is_the_role_the_table_calls_the_default(self):
         roles = json.loads(TABLE.read_text(encoding="utf-8"))["roles"]

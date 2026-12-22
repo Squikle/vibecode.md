@@ -33,11 +33,15 @@ export const plugin = ({ root = rootOf() } = {}) => ({
     // OpenCode lays its settings over the agents after the plugins are set up, and the last word holds. So this one is
     // said once the agent files are in the list. Nothing here waits for it: the list may wait for this setup.
     const look = async (left) => {
-      const said = await ctx.agent.list().catch(() => [])
-      if ((said?.data ?? said).some((a) => a.id === FIRST)) await ctx.agent.transform(lay)
-      else if (left) timer = setTimeout(look, EVERY, left - 1)
+      try { // in here: nobody holds the promise of a look the timer starts
+        const said = await ctx.agent.list().catch(() => [])
+        if ((said?.data ?? said).some((a) => a.id === FIRST)) await ctx.agent.transform(lay)
+        else if (left) timer = setTimeout(look, EVERY, left - 1)
+      } catch (x) {
+        console.error(`[first-agent] ${x?.message ?? x}`)
+      }
     }
-    look(LOOKS).catch((x) => console.error(`[first-agent] ${x?.message ?? x}`))
+    look(LOOKS)
     return () => clearTimeout(timer)
   },
 })
