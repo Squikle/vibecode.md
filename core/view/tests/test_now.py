@@ -162,10 +162,13 @@ class Page(unittest.TestCase):
             return [day.session("the-job", **more)]
         ended = {"busy": False, "last": "13:58", "idle": "14:00"}
         helper = day.session("x", batch=None, role=None, parent="ses_the-job_builder")
+
+        def woken(rule, clock, done=True):
+            return {"tick": {"acts": {f"{rule}:the-job:{day.HEAD}": {"at": day.at(clock), "done": done}}}}
         both = {"batches": [job("checking", review_owed=True)]}
         cases = [  # (the sessions, more, where the job stands, what its row says, does it move)
-            (s(), {}, "Moving", now.MOVING["building"], True), (s(last="13:11"), {}, "Moving", "65 min ago", True),
-            (s(last="13:10"), {}, "Moving", "13:10", False), (s(last="09:00"), {}, "Moving", "5 h ago", False),
+            (s(), {}, "Moving", now.MOVING["building"], True), (s(last="13:11"), {}, "Moving", "13:11", True),
+            (s(last="13:10"), {}, "Moving", "13:10", False), (s(last="09:00"), {}, "Moving", "09:00", False),
             (s(busy=False, waits=True, last="13:00"), {}, "Moving", "13:00", False),
             (s(**ended), {}, "Stuck", "14:00", False), (s(**ended, failed="credit balance too low"), {}, "Stuck", "credit balance too low", False),
             ([*s(**ended), helper], {}, "Moving", now.MOVING["building"], True),
@@ -173,16 +176,19 @@ class Page(unittest.TestCase):
             (s(busy=False, last="13:20", idle="13:20"), {}, "Stuck", "13:30", False), (s(busy=False, last="13:20", idle="13:20"), {"now": day.NOW.replace(hour=13, minute=33)}, "Moving", "13:30", True),
             ([], {}, "Stuck", "13:30", False), ([], {"batches": [job("building", batch={"spawn": False})]}, "Moving", "13:30", False),
             (OSError("away"), {}, "Moving", "13:30", False),
+            ([], woken("start", "14:18"), "Moving", "14:18", True), ([], woken("start", "14:10"), "Stuck", "14:10", False), ([], woken("start", "14:18", done=False), "Stuck", "13:30", False),
+            (s(**ended, failed="credit balance too low"), woken("idle", "14:18"), "Moving", "14:18", True), (s(**ended), woken("route", "14:01"), "Stuck", "14:01", False),
+            (s(**ended, failed="credit balance too low"), woken("idle", "14:10"), "Stuck", "credit balance too low", False),
             ([day.session("the-job", "reviewer")], both, "Moving", now.CHECKING[True, True], True), (s(), both, "Stuck", "13:30", False),
         ]
         for mode in ("live", "off"):
             for sessions, more, name, says, moves in cases:
                 with self.subTest(says, name=name, sessions=sessions, mode=mode):
-                    page = text(**{**ALONE, "tick": {"mode": {"all": mode}}, "batches": [job("building")], "sessions": sessions, **more})
+                    page = text(**{**ALONE, "batches": [job("building")], "sessions": sessions, **more, "tick": {"mode": {"all": mode}, **more.get("tick", {})}})
                     self.assertEqual(where(page)["The job"], name)
                     self.assertTrue(any(says in r for r in section(page, name)), section(page, name))
                     self.assertEqual("1 job moves" in page, moves)
-                    self.assertEqual(now.MOVING["building"] in page, moves and says == now.MOVING["building"] or says == "65 min ago")
+                    self.assertEqual(now.MOVING["building"] in page, moves and says == now.MOVING["building"] or says == "13:11")
 
     def test_tests_that_broke_off_move_only_when_somebody_starts_them(self):
         for mode, name in (("live", "Moving"), ("off", "Stuck")):
@@ -222,10 +228,10 @@ class Page(unittest.TestCase):
                     self.assertEqual([f"{key}.json" in r and "The job" in r for r in section(page, "Stuck")], [False] if shown else [False, True])
 
     def test_the_date_line_never_makes_an_old_page_look_fresh(self):
-        cases = [(day.at("14:19"), "14:34"), (zoned("14:19", 1), "14:34"), (zoned("14:19", -1), "14:34"), (day.at("16:00"), None), ("soon", None), (None, None)]
+        cases = [(day.at("14:19"), "14:34"), (zoned("14:19", 1), "14:34"), (zoned("14:19", -1), "14:34"), (day.at("16:00"), "14:20"), ("soon", "14:20"), (None, "14:20")]    # with no good tick: when it was made
         for last_ok, until in cases:
             with self.subTest(last_ok):
-                self.assertEqual(re.findall(r"\d\d:\d\d", text(tick={**day.TICK, "last_ok": last_ok}).split("\n")[0]), [until] if until else [])
+                self.assertEqual(re.findall(r"\d\d:\d\d", text(tick={**day.TICK, "last_ok": last_ok}).split("\n")[0]), [until])
 
     def test_a_bad_record_costs_only_its_own_rows(self):
         def locked(*_):
@@ -314,6 +320,9 @@ class Save(unittest.TestCase):
         newer = page.replace("14:34", "14:36")
         self.assertNotEqual(page, newer)
         steps = [(0, page, True), (60, page, False), (4, newer, False), (5, newer, True), (1, newer + "- more\n", True), (-30, page + "- more\n", True)]
+        alive = page.replace("Last sign of life 14:18", "Last sign of life 14:20")
+        self.assertNotEqual(alive, page)
+        steps += [(0, page, True), (4, alive, False), (5, alive, True)]
         with tempfile.TemporaryDirectory() as folder:
             path, shelf = Path(folder) / "Now.md", files.Shelf(folder)
             for minutes, body, says in steps:                       # -30: the file is dated ahead of the clock

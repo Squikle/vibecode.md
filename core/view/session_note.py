@@ -3,11 +3,13 @@
 `batch_text` and `chat_text` make the text. `update` puts it into the folder through `files.Shelf`: the last line of a note says whose
 note it is, a file without it is the owner's and stays as it is, and what the owner typed into a note is kept.
 """
+import contextlib
 import re
 import unicodedata
 from datetime import datetime, timedelta
 from pathlib import Path
 
+import common
 from view import files, now as page
 
 KEPT = timedelta(hours=24)            # a closed batch's note stays this long, then it moves to `old/`
@@ -40,8 +42,7 @@ def chat_text(said, spent):
 
 
 def day(at):
-    """With its date: a note is read weeks later."""
-    return f"{at.day} {at:%b %H:%M}" if at else "at an unknown time"
+    return page.when(at) if at else "at an unknown time"
 
 
 def short(text, limit=300):
@@ -55,7 +56,13 @@ def short(text, limit=300):
     return page.clean(text, limit + 2, code=True)
 
 
+def status_only(b, f, body):
+    """A note whose session cannot be read now: where the job stands is told anew, the rest stays."""
+    return f"**{_status(b, f)}**\n" + body.partition("\n")[2]
+
+
 def _status(b, f):
+    f = {**f, "dated": True}                                # a note is read weeks later
     if b["state"] == "closed" and not b["closed"] and not b["merged"]:
         return f"Closed {day(page.stamp(b['since']))}; how it ended cannot be read."
     if b["closed"] and b["closed"]["as"] != "merged":
@@ -154,6 +161,9 @@ def update(live, notes, shelf):
     note that already went to `old/`. Returns how many files changed and what went wrong, by note."""
     live, changed, trouble = Path(live), 0, []
     mine = ours(live)
+    new = {live / f"{file_name(title)}.md" for key, title, old, _ in notes if not old and key not in mine and file_name(title)}
+    with contextlib.suppress(common.Refused):               # all at once; what stays visible is told by its own note
+        shelf.hide([p for p in sorted(new) if not p.exists()])
     for key, title, old, make in notes:
         key = re.sub(r"[\s>]+", "-", key)                   # the mark line is read back word by word, and --> ends it
         here = mine.get(key)

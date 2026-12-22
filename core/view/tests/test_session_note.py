@@ -31,7 +31,7 @@ def part(text, name):
 class Text(unittest.TestCase):
     def test_the_first_line_says_where_it_stands(self):
         after = {"merge": "m1", "at": day.at("13:30"), "after_error": None, "unreviewed": None}
-        cases = [("building", {}, [now.MOVING["building"][1:], "13:30"]), ("queued", {}, []),
+        cases = [("building", {}, [now.MOVING["building"][1:], "since 21 Dec 13:30", "life 21 Dec 14:18"]), ("queued", {}, []),
                  ("stopped", {"stop": {"why": "2 red gates", "at": day.at("13:30")}}, [now.STOPS["2 red gates"]]), ("asking", {"asks": ["test_a"]}, ["1 "]),
                  ("merged", {"merged": after}, ["21 Dec 13:30"]), ("merged", {"merged": {**after, "after_error": "the vault is locked"}}, ["21 Dec 13:30", "the vault is locked"]),
                  ("closed", {"closed": {"as": "dropped", "why": "not needed", "at": day.at("13:30", 19)}}, ["19 Dec 13:30", "not needed"]),
@@ -42,6 +42,14 @@ class Text(unittest.TestCase):
             for fact in says:
                 with self.subTest(state, fact=fact):
                     self.assertIn(fact, line)
+
+    def test_what_a_note_says_stays_true_when_nobody_writes_it_anew(self):
+        ended = {"busy": False, "last": "09:00", "idle": "09:00"}
+        for state, sessions in (("building", [day.session("job")]), ("building", [day.session("job", last="09:00")]), ("building", [day.session("job", **ended)]),
+                                ("building", OSError("away")), ("building", []), ("red", [day.session("job", failed="x", **ended)]), ("queued", []), ("mergeable", [])):
+            with self.subTest(state, sessions=sessions):
+                line = note(day.batch("job", "The job", state, "08:30"), given={"sessions": sessions, "queue": {}}).splitlines()[0]
+                self.assertNotRegex(line, r"\b(ago|minutes)\b|\bmin\b|(?<!Dec )\d\d:\d\d")
 
     def test_the_story_comes_from_the_records_in_order(self):
         merged = {"merge": "m1", "at": day.at("15:00"), "after_error": None, "unreviewed": "no reviewer today"}

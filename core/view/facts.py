@@ -6,7 +6,7 @@ would run out and blame a dead tick.
 import re
 from datetime import timedelta
 
-from view.now import RENEW, SILENT, at_work, clean, day_start, stamp, try_line
+from view.now import RENEW, SILENT, WANTED, at_work, clean, day_start, stamp, try_line
 
 REPLY = timedelta(hours=24)           # a message without a reply is shown this long
 QUIET = {"red": None, "running": False, "ship_error": None, "ready": 0, "unshipped": 0, "remote": True, "unread": None, "lost": False}
@@ -111,7 +111,7 @@ def _jobs(bad, batches, names, queue, acts, reports, today):
                 dropped.append(clean(b["title"]) + (f" ({clean(closed['why'])})" if closed["why"] else ""))
                 return
         row = {"id": bid, "title": b["title"], "state": b["state"], "needs_yes": b["asks"], "since": bad.time(b["since"], f"since {of}"),
-               "who": b["owes"][0] if b["owes"] else None, "by_hand": (b.get("batch") or {}).get("spawn") is False}
+               "owed": _owed(b, acts), "who": b["owes"][0] if b["owes"] else None, "by_hand": (b.get("batch") or {}).get("spawn") is False}
         if merged:
             row.update(merged_at=bad.time(merged["at"], f"at in merged.json {of}"), after_error=merged["after_error"],
                        unreviewed=merged["unreviewed"])
@@ -137,6 +137,13 @@ def _jobs(bad, batches, names, queue, acts, reports, today):
     return rows, dropped
 
 
+def _owed(b, acts):
+    """Since when the next step is owed: a job from the line was asked for long before the tick started or woke its session."""
+    woken = [stamp(act.get("at")) for key, act in acts.items() if isinstance(act, dict) and act.get("done")
+             and key.split(":")[0] in ("start", "route", "idle") and key.split(":")[1:3] == [b["id"], b["mark"]]]
+    return max((at for at in [stamp(b["since"]), *woken] if at), default=None)
+
+
 def _life(bad, rows, sessions, seen, now):
     """`life` of each job that a role owes its next step: (kind, since when, why). `works`, or `silent` for long; `failed` or
     `stopped`: the turn ended and the step is not done; `wanted`: nobody took the step up yet; `unseen`: nobody can tell."""
@@ -157,14 +164,14 @@ def _life(bad, rows, sessions, seen, now):
         if busy or sid in helped:
             at = max(at, helped.get(sid, at))
             row["life"] = ("silent" if now - at >= SILENT else "works", at, None)
-        elif not seen or row["since"] is None or not sid and row["by_hand"]:
+        elif not seen or row["owed"] is None or not sid and row["by_hand"]:
             row["life"] = ("unseen", None, None)
-        elif failed:
+        elif failed and ((idle or at) >= row["owed"] or now - row["owed"] >= WANTED):
             row["life"] = ("failed", idle or at, failed)
-        elif sid and (idle or at) >= row["since"]:
+        elif sid and (idle or at) >= row["owed"]:
             row["life"] = ("stopped", idle or at, None)
         else:                                               # its last turn was before this step
-            row["life"] = ("wanted", row["since"], None)
+            row["life"] = ("wanted", row["owed"], None)
 
 
 def _ask(a, names):

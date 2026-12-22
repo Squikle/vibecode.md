@@ -62,10 +62,12 @@ def stamp(value):
         return None
 
 
-def when(at, now):
-    """12:40 today, Sat 12:40 this week, 3 Dec 12:40 before that."""
+def when(at, now=None):
+    """12:40 today, Sat 12:40 this week, 3 Dec 12:40 before that, or when nobody knows which day it is read."""
     if at is None:
         return "unknown"
+    if now is None:
+        return f"{at.day} {at:%b %H:%M}"
     if at.date() == now.date():
         return f"{at:%H:%M}"
     return f"{at:%a %H:%M}" if timedelta(0) <= now - at < timedelta(days=6) else f"{at.day} {at:%b %H:%M}"
@@ -113,12 +115,9 @@ def job(b, text):
     return f"- **{clean(b['title'])}**: {text}"
 
 
-def ago(at, now):
-    """In steps, so that an open page does not change with every look."""
-    minutes = int((now - at).total_seconds() // 60)
-    if minutes < 10:
-        return "under 10 min ago"
-    return f"{minutes // 5 * 5} min ago" if minutes < 120 else f"{minutes // 60} h ago" if minutes < 2880 else f"{minutes // 1440} days ago"
+def clock(at, f):
+    """A time and never an age: a file may be read long after it was written. `dated`: it does not say when that was."""
+    return when(at, None if f.get("dated") else f["now"])
 
 
 def at_work(b):
@@ -128,7 +127,7 @@ def at_work(b):
 def work(b, f):
     """(`moves`, `silent`, `unseen` or `stuck`; the words) of a job in somebody's hands. Only a session with a sign of life makes it
     "being built"; `life` is what `facts` found out about that session."""
-    now, since = f["now"], f"since {when(b['since'], f['now'])}"
+    since = f"since {clock(b['since'], f)}"
     if b["state"] == "checking":
         says, fact = CHECKING[b["testing"], b["reviewing"]], "built, the tests run" if b["testing"] else "the tests passed"
     else:
@@ -139,16 +138,15 @@ def work(b, f):
         return "moves", f"{says}, {since}"
     (kind, at, why), who, lead = b["life"], b["who"], f"{fact}; " if fact else ""
     if kind == "works":
-        return "moves", f"{says}, {since}. Last sign of life {ago(at, now)}"
+        return "moves", f"{says}, {since}. Last sign of life {clock(at, f)}"
     if kind == "unseen":
         return "unseen", f"{lead}with its {who} {since}; whether it is at work cannot be seen"
     if kind == "wanted":
-        late = now - at >= WANTED
+        late, since = f["now"] - at >= WANTED, f"since {clock(at, f)}"
         return "stuck" if late else "moves", f"{lead}no {who} works on it, {since}" if late else f"{lead}goes to its {who}, {since}"
-    seen = f"{ago(at, now)} ({when(at, now)})"
     if kind == "silent":
-        return "silent", f"{lead}its {who} is silent, last sign of life {seen}"
-    return "stuck", f"{lead}its {who} {'failed' if why else 'stopped'} {seen}" + (f": {plain(why, f['names'])}" if why else "")
+        return "silent", f"{lead}its {who} is silent, last sign of life {clock(at, f)}"
+    return "stuck", f"{lead}its {who} {'failed' if why else 'stopped'} {clock(at, f)}" + (f": {plain(why, f['names'])}" if why else "")
 
 
 def stop_text(b, names):
@@ -156,7 +154,7 @@ def stop_text(b, names):
 
 
 def in_line(b, f):
-    now = f["now"]
+    soon = "by itself" if f.get("dated") else "in a few minutes"
     if b["state"] == "queued":
         if f["disk_gb"] is not None and f["disk_gb"] < DISK_GB:
             return f"not started: only {f['disk_gb']:.0f} GB of disk left, jobs start again at {DISK_GB} GB"
@@ -164,14 +162,14 @@ def in_line(b, f):
             return f"starts after \"{clean(b['behind'])}\", it changes the same files"
         if b["wait"]:
             return f"starts when a builder is free, all {f['builders']} are busy" if f["builders"] else "starts when a builder is free"
-        return "starts in a few minutes" if f["opens"] else "waits until the coordinator starts it"
+        return f"starts {soon}" if f["opens"] else "waits until the coordinator starts it"
     if f["main"]["red"]:
         return "done and checked; goes in once the tests of the main version pass again"
     if f["main"]["unread"]:
         return "done and checked; goes in once the record of the main version can be read again"
     if b.get("held_why"):
-        return f"done and checked; held up since {when(b['held'], now)}: {plain(b['held_why'], f['names'])}"
-    return "done and checked; " + ("goes in by itself in a few minutes" if f["merges"] else "waits until the coordinator merges it")
+        return f"done and checked; held up since {clock(b['held'], f)}: {plain(b['held_why'], f['names'])}"
+    return "done and checked; " + ("goes in " + soon if f["merges"] else "waits until the coordinator merges it")
 
 
 def waits(f):
@@ -308,7 +306,7 @@ def page(f):
         out = [f"Good until {until:%a} {until.day} {until:%b}, {until:%H:%M}. After that it is out of date: "
                f"tell the coordinator, or run `{kit} tick once`."]
     else:
-        out = [f"Not kept up to date yet. Tell the coordinator, or run `{kit} tick once`."]
+        out = [f"Made {now:%a} {now.day} {now:%b}, {now:%H:%M}, and not kept up to date. Tell the coordinator, or run `{kit} tick once`."]
     out += ["", f"**{'. '.join(head)}.**"]
     out += start_here(f) if f["first"] else []
     more = []
@@ -351,13 +349,17 @@ def page(f):
 # ---- the file ----
 
 def save(path, text, shelf, now):
-    """Written only when it says something new; the date line alone at most every 5 minutes, so an open page stays still. What
+    """Written only when it says something new; the date line and signs of life alone at most every 5 minutes, so an open page stays still. What
     the owner typed into it, or a file of theirs of that name, is kept beside it."""
     path = Path(path)
     old = files.raw(path)
     if old is not None and files.intact(old):
         before, age = files.body_of(old), now.timestamp() - path.stat().st_mtime
-        if before == text or before.split("\n", 1)[1:] == text.split("\n", 1)[1:] and 0 <= age < RENEW.total_seconds():
+        if before == text or _news(before) == _news(text) and 0 <= age < RENEW.total_seconds():
             return False
     shelf.put(path, files.seal("Now", text))
     return True
+
+
+def _news(text):
+    return re.sub(r"Last sign of life .*", "", text.partition("\n")[2])

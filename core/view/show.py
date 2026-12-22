@@ -22,7 +22,7 @@ def main(argv):
     if argv[1:]:
         common.refuse(f"unknown argument {argv[1]!r}", "kit view", 2)
     with common.lock("view"):                               # two at once would write one note twice
-        shelf = files.Shelf(_live())
+        shelf = files.Shelf(_live(), common.work() / "kit" / "private.json")
         print(f"VIEW written {write(shelf, datetime.now().replace(microsecond=0))} notes")
     print(f"PAGE {(shelf.live / 'Now.md').as_posix()}")
     for path in shelf.kept:
@@ -42,19 +42,21 @@ def write(shelf, now):
         lambda bid: common.read(common.work() / bid / "report.md"), lambda sid, since=None: common.engine().messages(sid, since),
         _got(lambda: {key: common.owner(key) for key in ("builders", "ship")}), _got(_free_gb, instead=None), now)
     f.update(_got(_place, instead={}))
-    changed, titles = 0, [f"{session_note.file_name(b['title'])}.md" for b in known if not session_note.moved_out(b, now)]
-    shelf.ask([live / "Now.md", live / TEMP, live / "sessions" / TEMP, *(live / "sessions" / t for t in titles)])       # one question to git in place of many
+    changed, temps = 0, [live / TEMP, live / "sessions" / TEMP]
+    shelf.ask([live / "Now.md", *temps])                    # one question to git in place of two
+    shelf.hide(temps, files.TEMP)
+    f["trouble"] += shelf.guard()
     shelf.rescue(live / "Now.md")                           # before a line for the kit's page hides a file of the owner's
-    for path in (live / TEMP, live / "sessions" / TEMP):
-        shelf.hide(path, files.TEMP)
-    shelf.hide(live / "Now.md")
-    if not isinstance(sessions, Exception):                 # else each note would lose its last words until the engine is back
-        try:
+    shelf.own(live / "Now.md")
+    try:
+        if isinstance(sessions, Exception):                 # else each note would lose its last words until the engine is back
+            notes = [*_unread(known, f, live, now)]
+        else:
             notes = [*_batches(known, f, asks if isinstance(asks, list) else [], sessions, engine, now), *_chats(sessions, engine, live, now)]
-            changed, trouble = session_note.update(live / "sessions", notes, shelf)
-        except Exception as e:
-            trouble = [f"the notes cannot be written: {facts.reason(e)}"]
-        f["trouble"] += trouble
+        changed, trouble = session_note.update(live / "sessions", notes, shelf)
+    except Exception as e:
+        trouble = [f"the notes cannot be written: {facts.reason(e)}"]
+    f["trouble"] += trouble
     f["copies"] = sorted(p.name for p in live.glob("Now (your copy*).md"))
     page.save(live / "Now.md", page.page(f), shelf, now)
     shelf.tidy()
@@ -121,6 +123,14 @@ def _talks():
 def _batches(batches, f, asks, sessions, engine, now):
     for b in batches:
         yield b["id"], b["title"], session_note.moved_out(b, now), functools.partial(_batch, b, f, asks, sessions, engine)
+
+
+def _unread(batches, f, live, now):
+    """With no sessions to read, the notes that are there still say where their job stands."""
+    there = session_note.ours(live / "sessions")
+    for b in batches:
+        if b["id"] in there:
+            yield b["id"], b["title"], session_note.moved_out(b, now), lambda b=b: session_note.status_only(b, f, _as_it_is(there[b["id"]]))
 
 
 def _batch(b, f, asks, sessions, engine):

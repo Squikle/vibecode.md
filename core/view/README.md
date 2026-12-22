@@ -15,10 +15,11 @@
 | `tests/busy_day.py` | a busy day as an example; run it to print its page |
 
 - **Never an error for a record or a closed coding tool:** the page names it under Stuck. Only a vault that cannot be written, or that git would store, is refused.
-- **The vault may be any folder,** no app needed. In a repository, each file of the kit's that git would store gets its own line in `live/.gitignore`; a file of the owner's never does.
+- **The vault may be any folder,** no app needed. In a repository, each file of the kit's that git would store gets its own line in `live/.gitignore`; a file of the owner's never does. `Shelf.guard` looks at all of them on every run, with one call of git: what was hidden once may be seen after a `git init`.
 - **The kit writes only over its own words.** The last line of each file holds a digest. A file that differs by one byte is first kept beside, as `Now (your copy).md`, and `kit view` prints `KEPT` with its path.
 - **`Nothing waits on you` stands only when every record was read.** A new source goes through `Trouble` in `facts.py`, which sees to that.
 - **A job moves only with a sign of life** of the session that owes the next step (`now.work`): under Stuck when it failed, stopped or never began, `silent` after 70 minutes, with the time each.
+- **A clock time, never an age** (`now.clock`), and in a note with its date: nobody may write the file anew before it is read. Without sessions to read, a note still gets its first line.
 - **See the page:** `python -I -X utf8 core/view/tests/busy_day.py`
 - **A new state of a batch** gets its sentence in `MOVING`; one that depends on more gets it in `work` or `in_line`.
 - **A row says what happens next and who does it.** No id, sha, branch or test name, only titles. An id that is a plain word (`undo`) turns into its title wherever code wrote it.

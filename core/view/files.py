@@ -13,7 +13,9 @@ from pathlib import Path
 import common
 
 MARK = re.compile(rb"\n(<!--|#) kit (\S+) ([0-9a-f]{16})(?: -->)?\s*\Z")
+LINE = re.compile(rb"^<!-- kit \S+ [0-9a-f]{16} -->", re.M)           # anywhere: the text came from the kit, whatever was typed around it
 TEMP = ".*.????????.tmp"              # what `common.write` and `put` name a file for a moment
+LINES = ("/Now.md", "/Now (your copy*).md", "/sessions/", TEMP)          # all the kit may write, for a list of the owner's own
 
 
 def seal(key, body, sign="<!--"):
@@ -46,22 +48,27 @@ def intact(data):
 
 
 class Shelf:
-    """`live/` of the vault. `kept`: where the owner's texts went in this run."""
+    """`live/` of the vault. `kept`: where the owner's texts went in this run; `record`: the file that remembers which files
+    without a line of the kit's are private all the same: the page, and copies of what git was not to see."""
 
-    def __init__(self, live):
-        self.live, self.kept, self.hidden, self.repo = Path(live), [], set(), True
+    def __init__(self, live, record=None):
+        self.live, self.kept, self.hidden, self.repo, self.record = Path(live), [], set(), True, record
         self.list = self.live / ".gitignore"
         try:
             common.root(live)
         except common.Refused:                              # in no repository: nothing can store it
             self.repo = False
+        try:
+            self.private = {Path(name) for name in (common.read(record) if record else None) or []}
+        except (common.Refused, TypeError):                 # damaged: their names say enough
+            self.private = {self.live / "Now.md", *self.live.rglob("*(your copy*).md")}
 
     # ---- writing ----
 
     def put(self, path, text):
         """Writes a file of the kit's."""
         seen = self.rescue(path)
-        self.hide(path)
+        self.hide([path])
         # A second name for the old file: what the owner saves while the new one is being written is found there.
         last = path.with_name(f".{path.name}.{uuid.uuid4().hex[:8]}.tmp")
         with contextlib.suppress(OSError):                  # no file yet, or a disk without second names
@@ -86,30 +93,56 @@ class Shelf:
         return data
 
     def _keep(self, path, data):
+        # The kit's text is private whatever git sees now, and what git was not to see before, it does not see after.
+        private = bool(LINE.search(data)) or self.repo and not self.ask([path])
         data = MARK.sub(b"\n", data)                        # with the kit's line the copy would pass for the file itself
-        private = self.repo and self.ask([path])            # what git was not to see before, it does not see now
         for n in range(1, 1000):
             to = path.with_name(f"{path.stem} (your copy{f' {n}' * (n > 1)}){path.suffix}")
             there = raw(to)
-            if there is None:
-                if private:
-                    self.hide(to)
-                with open(to, "xb") as file:
-                    file.write(data)
             if there is None or there == data:
+                if private and to not in self.kept:         # else it was judged before the kit hid the name of the page
+                    self.own(to)
+                if there is None:
+                    with open(to, "xb") as file:
+                        file.write(data)
                 self.kept += [to] * (to not in self.kept)
                 return
         raise FileExistsError(f"{path.name} and 999 copies of it")
 
     def move(self, path, to):
-        self.hide(to)
+        self.hide([to])
         to.parent.mkdir(parents=True, exist_ok=True)
         os.replace(path, to)
 
     # ---- git ----
 
+    def guard(self):
+        """Once a run, before anything is written: git may see by now what it did not see when it was written, as after a
+        `git init` or without a line somebody took out. Returns what only the owner can put right."""
+        if not self.repo:
+            return []
+        done = self._git("ls-files", "-z", "-t", "--cached", "--others", "--exclude-standard")     # one question for all files
+        if done.returncode:
+            common.refuse(f"git cannot say what it sees in {self.live}: {done.stderr.strip()}", "see git's message")
+        seen = [(self.live / line[2:], line[0] != "?") for line in done.stdout.split("\0") if line.endswith(".md")]
+        ours = [(path, stored) for path, stored in seen if path in self.private or LINE.search(raw(path) or b"")]
+        self.hide([path for path, stored in ours if not stored])
+        return [f"git stores {self._name(path)}, which holds your words: git rm --cached \"{self._name(path)}\", in {self.live}"
+                for path, stored in ours if stored]
+
+    def own(self, path):
+        """From now on private, also when nothing in it tells."""
+        self.hide([path])
+        if path not in self.private:
+            self._remember(self.private | {path})
+
+    def _remember(self, paths):
+        self.private = paths
+        if self.record:
+            common.write(self.record, sorted(p.as_posix() for p in paths))
+
     def ask(self, paths):
-        """Notes which of these git does not see. True: it sees none of them."""
+        """Which of these git would store, or stores."""
         ask = [p for p in dict.fromkeys(paths) if p not in self.hidden] if self.repo else []
         for i in range(0, len(ask), 100):
             names = {self._name(p): p for p in ask[i:i + 100]}
@@ -117,24 +150,28 @@ class Shelf:
             if done.returncode not in (0, 1):
                 common.refuse(f"git cannot say what it ignores in {self.live}: {done.stderr.strip()}", "see git's message")
             self.hidden |= {names[line] for line in done.stdout.splitlines() if line in names}
-        return all(p in self.hidden for p in ask)
+        return [p for p in ask if p not in self.hidden]
 
-    def hide(self, path, line=None):
-        """Before a file with the owner's words is written: git ignores it, by a line for this one file when nothing else does."""
-        if self.ask([path]):
+    def hide(self, paths, line=None):
+        """Git ignores these files, by a line for each that nothing else hides. Before one is written, as it holds the owner's words."""
+        seen = self.ask(paths)
+        if not seen:
             return
-        line, now = line or self._line(path), raw(self.list)
+        now = raw(self.list)
         if now is not None and not intact(now):             # the owner's own list: the kit writes nothing into it
-            common.refuse(f"git would store the kit's page and notes in {self.live}, which hold the owner's words",
-                          f"add the lines /Now.md, /sessions/ and {TEMP} to {self.list}")
-        self._list([*self._lines(now), line])
-        if not self.ask([path]):
+            common.refuse(f"git would store the kit's files in {self.live}, such as {'Now.md' if line else self._name(seen[0])}, with the owner's words",
+                          f"add these {len(LINES)} lines to {self.list}: {' '.join(f'`{x}`' for x in LINES)}")
+        self._list([*self._lines(now), *([line] if line else map(self._line, seen))])
+        for path in self.ask(seen)[:1]:
             stored = self._git("ls-files", "--error-unmatch", "--", self._name(path)).returncode == 0
             common.refuse(f"git would store {path}, which holds the owner's words",
-                          f"git rm --cached {self._name(path)}, there" if stored else f"add the line {line} to {self.list}")
+                          f"git rm --cached \"{self._name(path)}\", there" if stored else f"add the line {line or self._line(path)} to {self.list}")
 
     def tidy(self):
         """Takes out the lines of files that are gone, so that they never hide one of the owner's."""
+        gone = {p for p in self.private if p.is_relative_to(self.live) and not p.exists()}
+        if gone:
+            self._remember(self.private - gone)
         now = raw(self.list) if self.repo else None
         if now is not None and intact(now):
             have = self._lines(now)
