@@ -22,7 +22,7 @@ class Cancel(Base):
         super().setUp()
         self.dead, self.killed, self.ran = set(), [], []
         self.hooks2 = (gate_cancel.KILL, gate_cancel.RUN)
-        core.ALIVE = lambda pid: pid not in self.dead
+        core.ALIVE, core.STARTED = (lambda pid: pid not in self.dead), (lambda pid: time.time() - 3600)
         gate_cancel.KILL = lambda pid: (self.killed.append(pid), self.dead.add(pid))
         gate_cancel.RUN = lambda args, timeout=120: self.ran.append(args)
         self.out = core.out_dir(self.config)
@@ -86,6 +86,16 @@ class Cancel(Base):
         (self.out / sha8 / "gate.pid").unlink()
         self.assertTrue(gate_ship.take(self.out / sha8))  # the next run of the sha
         self.assertFalse((self.out / sha8 / gate_ship.CANCELLED).exists())
+
+    def test_a_process_not_known_to_be_the_gate_is_left_alone(self):
+        """The gate died and its number is in use again: by a process begun after the mark, or at a time not known."""
+        self.live_gate(SHA[:8])
+        for name, born, says in (("younger than the mark", time.time() + 60, " DEAD: "), ("not known", None, " NOT CANCELLED: ")):
+            with self.subTest(name):
+                core.STARTED = lambda pid: born
+                text, code = gate_cancel.cancel(self.config, SHA)
+                self.assertEqual((code, self.killed, says in text), (1, [], True), text)
+                self.assertFalse((self.out / SHA[:8] / gate_ship.CANCELLED).exists())
 
     def test_another_gates_ship_marker_and_a_hold_retaken_since_stay(self):
         """The ship marker of another gate: no `(the ship gate)`, `ship-gate no`. A hold read as the gate's, then taken

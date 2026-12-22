@@ -48,7 +48,9 @@ kit gate hosts                   # each other machine reached, or its refusal an
     dead at 6 h); the parts run so far are kept.
 - **Its end ends what it started** (`gate_end.py`): the time limit of a part, Ctrl+C (`GATE <sha8> STOPPED - by Ctrl+C`,
   exit 3, no result), `kit gate cancel`, a kill by the pid in `gate.pid`, and its normal end: a server a test left
-  running goes too. One gap: `kill -9` on macOS or Linux; there use `kit gate cancel`.
+  running goes too, at the gate's end and not before. On macOS and Linux two things stay: a process that left the process
+  group of its command (a daemon with a session of its own), and everything after `kill -9`. So end a gate with
+  `kit gate cancel`: it asks the gate to end first, and kills it after 10 s.
 - **Every wait ends:** a git call after 10 min, and then the gate or the ship says so and ends: no answer is not a "no".
   A lock whose process is gone is taken at once, one without a pid after `lock_minutes`.
 - **Refused before any part** (nothing run, nothing judged):
@@ -97,7 +99,11 @@ kit gate hosts                   # each other machine reached, or its refusal an
   `core/gate` code, the sha's compose file, config, plan options and planned part (never `.kit/`'s known reds), does not run again, a push in between or not: the line shows `unit 3593/0 (reused 3c5a6ad0 41m)`. A
   docs-only commit after a green gate reruns nothing whose `inputs` it misses. A file counts with its mode. A file that
   is no part's (in no part's `inputs`, nor in `docs_only`) counts for every part, here and in the carry: a change of it
-  reruns them all. A part that ends red drops what was stored for the same inputs. Stored: only a part that ran whole
+  reruns them all. A part that ends red drops what was stored for the same inputs. **A newer red ends an older green:**
+  each run, an `--only` run of one file too, writes its reds and errors into `.work/ci/<sha8>.red`, which only grows. The
+  next plain gate of that commit runs the part again; `status` and `ship` say `NOT-GREEN` until then, and `core.ended` (what
+  `kit merge` asks) says no, also when a second `--only` run was green. Cost: an `--only` run that only broke (a wrong
+  filter) makes that part run once more. Stored: only a part that ran whole
   and green; never one with a red, an error, a wait, BUSY, a stop cap, old reds, a remote run or a reuse, so the
   cache never holds a judgement. An `--only` run may reuse a whole run's part, never the other way. One file a key
   in `.work/ci/cache/`, written whole (temp file, rename), swept after 24 h; a cache fault is a miss.
@@ -106,7 +112,7 @@ kit gate hosts                   # each other machine reached, or its refusal an
   runs only the test files its fix touched and carries the rest from the newest earlier gate of the lane that ran
   them. A file is carried when that gate's sha is an ancestor of this one, under 12 h old, with the same `core/gate`
   code, compose file, config and planned part; its part ran whole (no error, wait, BUSY, stop, cap, wide break,
-  unjudged red or reuse); the file held no red there; and the diff since touches neither the file nor a non-test file
+  unjudged red or reuse); the file held no red there, nor in a later run of this commit or one below it (`<sha8>.red`); and the diff since touches neither the file nor a non-test file
   of the part's `inputs` (one does: every file runs). `plan` names it: `carry=(1 run: tests/t_b.py; 2 carried from
   3c5a6ad0)`; the line: `unit 41/0 (carried 3c5a6ad0, 2 files)`. All carried: no run, the counts of the gate it came
   from. Only green files carry, so no judgement is carried; the reds of the files that run are judged as any first
@@ -171,8 +177,8 @@ kit gate hosts                   # each other machine reached, or its refusal an
 - **CPU admission:** each local part not marked `light` runs in one of `cpu_slots` (3) slots, and beside another
   such run only with the CPU under `cpu_max` (90%); a `renderer: "software"` part (a browser drawing on the CPU, as in
   a container) first takes one of `software_slots` (1). Slots are `.work/ci/cpu|software/slot<k>`; a dead gate's slot
-  (pid gone or reused) is taken over; a reused pid is seen on Windows only (`gate.py` `started()` reads no start
-  time on macOS or Linux), so there such a slot stays taken until `SLOT_STALE_S` (6 h). The wait counts as the
+  (pid gone or reused) is taken over. A reused pid is seen by its process's start, later than the slot (`lock.started`: on
+  macOS and Linux by `ps`); where that cannot be read the slot stays taken until `SLOT_STALE_S` (6 h). The wait counts as the
   wait (`wait_minutes`, WAITED), not the part's `timeout`.
   Remote parts take none. Why: too many gates at once turn into timeout reds (`gate.py`).
 - **Waits on record:** each wait and each command's start (`$ <part>`) also go to `.work/ci/<sha8>/gate.log`, the
@@ -192,7 +198,9 @@ kit gate hosts                   # each other machine reached, or its refusal an
   `--only`) with its process tree, frees only the holds stamped with its pid (`gate`/`cpu` slots, `ship-gate`, the
   `hold/` and `line/` tickets, a `.work/*.lock`), writes `<run>/cancelled` (`by`, `at`, `ship`, `pid`) and a line in
   `.work/ci/cancel.log`, and says one `CANCELLED` line each. `status` and `wait` then say `CANCELLED`, exit 1.
-  No gate lives: `status`'s lines, nothing changed. The next `run` of the sha clears the mark.
+  No gate lives: `status`'s lines, nothing changed. The next `run` of the sha clears the mark. It ends no process that
+  may be another program with a dead gate's number: begun after the mark, the gate is dead; start not known,
+  `NOT CANCELLED`, exit 1.
 - **Flow** (`gate_flow.py`, reads only): `kit gate flow [--days 7] [--until "2026-12-07 20:40"]`
   prints one row per day, then `all`: gates finished and per hour, the median wait from `run` to its first part (the
   result's `queued_s`), merges on `main`, a narrow (`auto`) gate's median minutes without and with a `heavy` part,
@@ -211,6 +219,9 @@ kit gate hosts                   # each other machine reached, or its refusal an
 
 - A commit without `.kit/ci.json`: main's is used, one line on stderr says so.
 - One that does not parse, or has no `parts` list: `GATE <sha8> PRECHECK - .kit/ci.json: <error>`, exit 6, nothing ran.
+- **A new project:** no file in main or the commit, or an empty `parts` list, and the diff is not `docs_only`: the same exit
+  6. The line says that this batch adds the project's own test commands, and shows the shortest valid file.
+- main's file is read also when a sparse checkout hides it. Gone from the checkout though committed: exit 2, its fix named.
 - `ship` reads its settings from the main checkout.
 
 **A gate of the project's own:** with `"gate": "<command>"` in the main checkout's `.kit/kit.json` every word goes to that
@@ -223,7 +234,7 @@ A new project starts from `kit deploy`'s; its first batch fills a `cmd` left emp
 
 | Key | Meaning |
 |---|---|
-| `name`, `cmd` | the part and its shell command, run in the sha's export (a detached worktree under `.work/ci/src/`) |
+| `name`, `cmd` | the part and its shell command, run in the sha's export: the commit's whole tree, whatever a sparse checkout or `git replace` shows, in a detached worktree under `.work/ci/src/`. At the end only that worktree is cleared up, by its name |
 | `paths` | globs (fnmatch, `*` crosses folders) of changed files that make it run; `["*"]` = always |
 | `inputs` | globs of the tracked files its result depends on, for reuse (above); unset: its `paths` |
 | `junit` | glob of the JUnit XML it writes (relative to the export). Without it the part is one test: exit 0 or red; never list such a part in `known-reds.json`: its one red would hide every later one (fix it, or give it a `junit`) |
@@ -259,7 +270,7 @@ what stands above the sha is not pushed, and `HEAD` is not looked at (but for a 
 - It needs a git remote `origin`: with none it refuses first, `NO REMOTE`, nothing done.
 - `main` here is the project's main branch: `master` where there is that one and no `main`.
 - **The newest run of the sha counts,** never an older green one: it runs: `NOT-NOW`, exit 3; it was killed, cancelled or
-  its json cannot be read: `NOT-GATED`; a newer `--only` run was red: `NOT-GREEN`. A run is known by the name in its
+  its json cannot be read: `NOT-GATED`; a run since was red, an `--only` run too: `NOT-GREEN` (Reuse, above). A run is known by the name in its
   `gate.pid` and its json (`run`), not by the files' times. A gate that begins during the ship stops it before the push.
 - After a fetch it refuses, exit 1, nothing pushed: `NOT-IN-MAIN`; `NOT-GATED` (no gate of this sha, or not
   every part of its `ci.json` ran, below); `NOT-GREEN`; `NO MAIN` (origin has none); `PUSH-URL` (a push to `origin` goes to
@@ -280,8 +291,12 @@ what stands above the sha is not pushed, and `HEAD` is not looked at (but for a 
 - Then: the push of that one commit to that one branch, never forced, no tag, whatever git's settings add, and a look that
   origin holds it now; the deploy (`ship.deploy`, not for a docs-only diff) and its health check; the remote's
   fast-forward.
-- **Again is safe.** A sha in `origin/main` already, as origin says now: `OK in origin/main already`, exit 0, nothing pushed. A deploy that
-  failed, or never ran because the ship died, runs then.
+- **Again is safe.** A sha in `origin/main` already, as origin says now: `OK in origin/main already`, exit 0, nothing pushed.
+- **Published and deployed are two facts.** From before the push until they worked, the deploy and the other machine's
+  fast-forward are owed, in `.work/ci/ship-owed`, whatever later gates say. The next ship of that sha, or of one above
+  it, does what is owed, also for a docs-only diff: `OK in origin/main already: deploy=yes`. It does not deploy, and says that
+  it is in origin/main with its deploy still owed, when the newest gate was red (`NOT-GREEN`) or runs (`NOT-NOW`). A gate
+  that was killed says nothing against it.
 - **A deploy needs the checkout at the sha.** `main` moved on: `NOT-NOW`, exit 3, nothing pushed; gate and ship the newer one.
 - One line: `SHIP <sha8> OK pushed=.. deploy=yes|no remote=ok|skip [new-flaky=..]` or `SHIP <sha8> FAIL <step>: <reason>`.
 - Documents a merge must change are the project's: `before_merge` and `after_merge` in `.kit/kit.json`.

@@ -54,6 +54,21 @@ class Urgent(Base):
         logged = (self.out / "urgent.log").read_text(encoding="utf-8").splitlines()
         self.assertEqual([x.split(" why ")[1] for x in logged], ["fix the build", "next"])
 
+    def test_a_dead_urgent_hold_that_cannot_be_deleted_ends_the_wait(self):
+        """A program has the file open on Windows: the gate says so after `REFUSED_S`, it does not try for good."""
+        self.out.mkdir(parents=True)
+        (self.out / "urgent").write_text("gate-dddddddd 2026-01-01T00:00:00\npid 99\nwhy old", encoding="utf-8")
+        core.ALIVE, tries = (lambda pid: pid != 99), []
+
+        def refused(*a):
+            tries.append(a)
+            if len(tries) > 5:
+                raise AssertionError("no end")
+            return False
+        with mock.patch.object(gate_queue, "REFUSED_S", 0.5), mock.patch.object(gate_queue, "drop_if", refused), \
+                self.assertRaises(gate_queue.Taken), gate_queue.urgent(self.config, "a" * 40, "x"):
+            pass
+
     def test_run_urgent_queues_and_do_run_hands_its_turn_the_ship_rank(self):
         """`run --urgent` implies `--queue` and holds `URGENT` while `do_run` runs; `do_run` hands `gate_turn`
         `gate_hold.ships`, so a ship gate's ticket ranks `0`."""

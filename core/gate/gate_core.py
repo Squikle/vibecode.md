@@ -80,6 +80,8 @@ def run(args, cwd=None, env=None, timeout=None, log=None, shell=False, stdin=Non
             if timeout is None:
                 raise SystemExit(f"{args if isinstance(args, str) else ' '.join(map(str, args))}: no end in {GIT_S / 60:g} min")
             return subprocess.CompletedProcess(args, -9, "", "timed out")
+        if not WINDOWS and not git and in_group(p.pid):
+            LEFT.append(p.pid)
         dec = lambda b: b.decode("utf-8", "replace") if isinstance(b, bytes) else (b or "")
         return subprocess.CompletedProcess(args, p.returncode, dec(so), dec(se))
     finally:
@@ -98,6 +100,27 @@ def end_started() -> None:
     ENDED.append(True)
     for p in list(LIVE):
         kill_tree(p)
+
+
+LEFT = []  # macOS, Linux: the process groups of ended commands in which something still ran
+
+
+def in_group(group: int, signal: int = 0) -> bool:
+    """Whether the process group has a process this gate may end; with `signal` 9 they are ended."""
+    try:
+        os.killpg(group, signal)
+        return True
+    except OSError:
+        return False
+
+
+def end_left() -> None:
+    """What ended commands left running is ended at the gate's end, not before: a part may use a server that `setup`
+    started. On Windows `gate_end.tie` does it. A process with the group's number is another's: the command that had it
+    has ended, and the system gives a number again only once its group is empty."""
+    while LEFT:
+        if not alive(group := LEFT.pop()):
+            in_group(group, 9)
 
 
 GIT_S = 10 * 60  # the bound of `git()` and of a `run` that names none: plain git has none (a test's local `git clone` hung 28 min, 2026-12-18)
@@ -165,22 +188,27 @@ def main_checkout(cwd) -> Path | None:
 
 def data(name: str) -> str:
     """The text of `.kit/<name>` in the main checkout, so no branch judges itself by its own copy; `main`'s committed
-    one when no worktree has `main` checked out; "" when there is none."""
+    one when no worktree has `main` checked out; "" when there is none. A sparse checkout only hides a file: git's index
+    has it then, marked `S`."""
     if tree := main_checkout(HERE):
         path = tree / ".kit" / name
-        return path.read_text(encoding="utf-8") if path.exists() else ""
+        if path.exists():
+            return path.read_text(encoding="utf-8")
+        hidden = git("ls-files", "-t", "--", f".kit/{name}", cwd=tree).startswith("S ")
+        return git("show", f":.kit/{name}", cwd=tree) if hidden else ""
     shown = run(["git", "show", f"{default_base()}:.kit/{name}"], cwd=HERE)
     return shown.stdout if shown.returncode == 0 else ""
 
 
 def load(path: str | None) -> dict:
     """The main checkout's `.kit/ci.json` with this machine's `.work/ci/machine.json` (git-ignored, or `--config`)
-    merged over it."""
-    if not (text := data("ci.json").strip()):
-        print("gate: main's checkout has no .kit/ci.json, so no part is named; fix: add it (REFERENCE.md, `ci.json`)",
-              file=sys.stderr)
-        raise SystemExit(2)
-    config = over({**DEFAULTS, **json.loads(text)}, machine(path))
+    merged over it. A new project has none yet: the batch that adds it brings its own (`of_commit`)."""
+    text = data("ci.json").strip()
+    if not text and run(["git", "cat-file", "-e", f"{default_base()}:.kit/ci.json"], cwd=HERE).returncode == 0:
+        print("gate: .kit/ci.json is gone from main's checkout, or empty, though main has it committed; fix: "
+              "`git restore .kit/ci.json` there", file=sys.stderr)
+        raise SystemExit(2)  # without it a ship would not know of its deploy
+    config = over({**DEFAULTS, **json.loads(text or "{}")}, machine(path))
     config.setdefault("name", platform.node().split(".")[0].lower() or "this")
     config["main"] = str(main_tree())
     return config
@@ -202,6 +230,10 @@ def over(config: dict, top: dict) -> dict:
 COMMITS_OWN = ("parts", "docs_only", "precheck", "precheck_minutes", "setup", "setup_timeout", "stop_reds", "docker")
 
 
+NO_PARTS = ('it names no test command, so nothing would be tested. This batch adds the project\'s own test commands as parts; '
+            'the shortest .kit/ci.json: {"parts": [{"name": "tests", "cmd": "<the command that runs the tests>"}]}')
+
+
 def of_commit(config: dict, sha: str, path: str | None) -> dict:
     """`load(path)`'s config with `COMMITS_OWN` from the sha's own `.kit/ci.json` (a key it lacks: the default), the
     machine's file over both. A commit without the file gets main's, said on stderr. ValueError: it does not parse."""
@@ -209,11 +241,12 @@ def of_commit(config: dict, sha: str, path: str | None) -> dict:
     if shown.returncode == -9:
         raise SystemExit(f"git show {sha[:8]}:.kit/ci.json: {shown.stderr}")
     if shown.returncode != 0:
-        print(f"gate: {sha[:8]} has no .kit/ci.json: main's is used", file=sys.stderr)
+        if config.get("parts"):  # else nothing to say it of: `NO_PARTS`
+            print(f"gate: {sha[:8]} has no .kit/ci.json: main's is used", file=sys.stderr)
         return config
     own = json.loads(shown.stdout)
     if not isinstance(own, dict) or not isinstance(own.get("parts"), list):
-        raise ValueError("not an object with a `parts` list")
+        raise ValueError(f"not an object with a `parts` list: {NO_PARTS}")
     kept = {k: v for k, v in config.items() if k not in COMMITS_OWN}
     said = {k: own.get(k, DEFAULTS.get(k)) for k in COMMITS_OWN if k in own or k in DEFAULTS}
     return over({**kept, **said}, {k: v for k, v in machine(path).items() if k in COMMITS_OWN})
@@ -336,6 +369,43 @@ RUN = re.compile(r"^run (\S+)\s*$", re.M)  # `gate.pid`'s name of its run; the r
 
 
 def ended(folder: Path, path: Path) -> bool:
+    """Whether the result `path` is the last word on its commit: of the newest run in `folder` (`named`), and no other
+    run of the commit, an `--only` one too, was red since (`outdone`)."""
+    return named(folder, path) and not outdone(path)
+
+
+def reds(path: Path) -> list[dict]:
+    """The reds that the runs of one commit found, a line per part, in `<sha8>.red` beside the results
+    (`gate_cache.note`). A result is written over by the next run; this file only grows. What cannot be read counts as
+    a red of every part."""
+    unknown = {"at": time.time(), "part": None, "files": None}
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except FileNotFoundError:
+        return []
+    except (OSError, ValueError):
+        return [unknown]
+    out = []
+    for line in lines:
+        try:
+            out.append({**unknown, **json.loads(line)})
+        except (ValueError, TypeError):
+            out.append(unknown)
+    return out
+
+
+def outdone(path: Path) -> bool:
+    """Whether a run of the commit found a red after the run of the passed result `path` had begun. By the count of
+    reds it began with, not by the time: a clock may be set back."""
+    try:
+        result = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):  # its reader says so
+        return False
+    return (isinstance(result, dict) and result.get("verdict") in SHIPPABLE
+            and len(reds(path.with_name(f"{path.name[:8]}.red"))) > result.get("reds_before", 0))
+
+
+def named(folder: Path, path: Path) -> bool:
     """Whether the result `path` is that of the newest run in `folder`: it names the run that `gate.pid` names. False:
     that run goes on, was killed, or could not write its result, and what `path` says is an older run's. By name, not
     by time: `ship` writes into a result later, and a clock may be set back. A mark without a name: by the times."""

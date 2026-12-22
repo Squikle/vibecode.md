@@ -114,9 +114,16 @@ def alive(pid: int) -> bool:
 
 
 def started(pid: int) -> float | None:
-    """When process `pid` started (epoch seconds), or None when unknown (not Windows, no access, gone)."""
+    """When process `pid` started (epoch seconds), or None when unknown (no access, gone, no `ps`)."""
     if not WINDOWS:
-        return None
+        now = time.time()  # before `ps`: a slow one makes the process older, never younger than its hold
+        try:
+            said = subprocess.run(["ps", "-o", "etime=", "-p", str(pid)], capture_output=True, text=True, timeout=10).stdout
+            days, _, clock = said.strip().rpartition("-")  # [[days-]hours:]minutes:seconds, in any language and time zone
+            hours, minutes, seconds = [0, 0, *map(int, clock.split(":"))][-3:]
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return None
+        return now - ((int(days or 0) * 24 + hours) * 60 + minutes) * 60 - seconds
     from ctypes import wintypes
     k32 = ctypes.WinDLL("kernel32", use_last_error=True)
     k32.OpenProcess.restype = ctypes.c_void_p

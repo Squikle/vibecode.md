@@ -81,6 +81,23 @@ class Hold(Base):
                 self.assertEqual(said is None, not refused, said)
                 self.assertLessEqual(len(tries), 5)
 
+    def test_when_a_process_started(self):
+        before = time.time()
+        child = subprocess.Popen(PY + ["input()"], stdin=subprocess.PIPE)
+        born = lock.started(child.pid)
+        child.communicate(b"\n")
+        self.assertIsNotNone(born)
+        self.assertLess(abs(born - before), 5)
+        if os.name != "nt":  # there it can be asked as long as `child` holds it
+            self.assertIsNone(lock.started(child.pid))
+        self.assertLess(lock.started(os.getppid()), before)
+
+    def test_a_wait_ends_with_the_gates_time(self):
+        self.hold("e2e", f"old 1\npid {os.getpid()}", 0)
+        waits = lock.Lock({**self.config, "wait_minutes": 1}, ["e2e"], "one", tag="e2e")
+        with mock.patch.object(lock, "END_AT", [time.time() - 1]), self.assertRaises(lock.Stopped):
+            waits.take(time.monotonic() + 5)
+
     def test_the_second_of_two_runs_waits_for_the_first(self):
         first, second = (lock.Lock(self.config, ["e2e"], who, tag="e2e") for who in ("one", "two"))
         self.assertIsNone(first.take())

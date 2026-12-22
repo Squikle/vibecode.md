@@ -8,8 +8,9 @@ then the hash of the part's inputs at the sha (each tracked file matching its `i
 one that is no part's: `core.strays`; by its mode and blob id): `.work/ci/cache/<context>-<inputs>.json`, one file per key, written to a temp file and renamed. Stored: a
 part that ran whole and GREEN on this machine; never one with a red, an error, a wait, BUSY, a stop, a cap (`capped`),
 old reds, a carry or a reuse. An `--only` run may reuse a full run's part, never the other way. Config `"cache":
-false`: off; `kit gate run --fresh`: reads nothing, drops what is stored for its parts, stores what runs; a part that
-ends not green drops its entry too, so no later gate takes an older green for a newer red. A cache fault is a miss, never the gate's
+false`: off; `kit gate run --fresh`: reads nothing, drops what is stored for its parts, stores what runs. A
+part that ends not green, in an `--only` run of one file too, drops every entry with its inputs, and `note` writes it down
+for its commit: no later gate takes an older green for a newer red, here or in the carry. A cache fault is a miss, never the gate's
 error. The carry (below) lives here too. Imports `gate_core` and `gate_history`."""
 import hashlib
 import json
@@ -127,7 +128,7 @@ class Cache:
     the parts are judged. Off (no hits, nothing kept) when the config says so or git cannot list the sha."""
 
     def __init__(self, config: dict, plan: dict):
-        self.config, self.plan, self.hits, self.keys, self.carry_keys, self.looks = config, plan, {}, {}, {}, {}
+        self.config, self.plan, self.hits, self.keys, self.carry_keys, self.inputs = config, plan, {}, {}, {}, {}
         self.mode = "only" if plan.get("mode") == "only" else "full"
         self.folder = core.out_dir(config) / "cache"
         if config.get("cache") is False or not plan.get("parts"):
@@ -137,21 +138,22 @@ class Cache:
                         "now": time.time(),
                         "files": blobs(plan["sha"], config["main"])}
             also = loose(self.ctx["files"], config, plan["parts"])
+            reds = core.reds(core.out_dir(config) / f"{plan['sha'][:8]}.red")
         except (Exception, SystemExit):  # noqa: BLE001 - no listing: nothing reused, nothing stored
             return
         for part in plan["parts"]:
             if part.get("remote"):
                 continue
-            inputs = inputs_hash(self.ctx["files"], inputs_of(part), also)
+            inputs = self.inputs[part["name"]] = inputs_hash(self.ctx["files"], inputs_of(part), also)
             self.carry_keys[part["name"]] = key_of(self.ctx, config, plan, part, self.mode)
             self.keys[part["name"]] = f"{self.carry_keys[part['name']]}-{inputs}"
-            looks = self.looks[part["name"]] = [self.keys[part["name"]]]
+            looks = [self.keys[part["name"]]]
             if self.mode == "only":
                 looks.append(f"{key_of(self.ctx, config, plan, part, 'full')}-{inputs}")
             if config.get("cache") == "fresh":
                 self.drop(part["name"])  # now, not at its end: this run may be killed
                 continue
-            if hit := self.find(looks):
+            if hit := self.find(looks, max([e["at"] for e in reds if e["part"] in (None, part["name"])], default=0)):
                 self.hits[part["name"]] = hit
             elif "carry_whole" in part:
                 c = part["carried"]
@@ -172,17 +174,19 @@ class Cache:
                 part["picked"] = spec["picked"]  # it ran these files only: never stored, carried only from
 
     def drop(self, name: str) -> None:
-        for look in self.looks.get(name, []):
+        """Every entry with the part's inputs, whatever run stored it: a run of one file has a key of its own."""
+        for path in self.folder.glob(f"*-{self.inputs[name]}.json") if name in self.inputs else []:
             try:
-                (self.folder / f"{look}.json").unlink(missing_ok=True)
+                path.unlink(missing_ok=True)
             except OSError:
                 pass
 
-    def find(self, looks: list[str]) -> dict | None:
+    def find(self, looks: list[str], red: float) -> dict | None:
+        """The stored part under one of the keys `looks`, begun after the commit's last `red` of that part."""
         for name in looks:
             entry = read(self.folder / f"{name}.json")
             if (isinstance(entry, dict) and entry.get("v") == VERSION and isinstance(entry.get("part"), dict)
-                    and green(entry["part"])
+                    and green(entry["part"]) and float(entry.get("at", 0)) > red
                     and 0 <= self.ctx["now"] - float(entry.get("at", 0)) < MAX_AGE_S):
                 age = age_text(self.ctx["now"] - entry["at"])
                 return {**entry["part"], "reused": f"reused {entry['sha'][:8]} {age}"}
@@ -208,11 +212,30 @@ class Cache:
         return kept
 
 
+def note(config: dict, result: dict, planned: list[dict]) -> None:
+    """The run's reds into `<sha8>.red` (`core.reds`), a line per part with the test files that were red, or null for
+    all. A part's error counts, and a red no run alone judged. Not a `setup` or a checkout that broke: nothing ran."""
+    names, rows = {p["name"] for p in planned}, []
+    for part in result["parts"]:
+        if part["name"] in names and any(part.get(k) for k in ("new", "error", "unjudged")):
+            try:
+                files = None if part.get("error") else red_files(part, gate_history.tracked(result["sha"], config["main"]))
+            except (SystemExit, OSError):
+                files = None
+            rows.append((part["name"], sorted(files) if files else None))
+    if not rows and result["verdict"] == "NEW-RED":  # a blind test: no part's own
+        rows = [(None, None)]
+    if rows:
+        with open(core.out_dir(config) / f"{result['sha'][:8]}.red", "a", encoding="utf-8", newline="\n") as out:
+            out.write("".join(json.dumps({"sha": result["sha"], "at": result["at"], "run": result.get("run"), "part": name,
+                                          "files": files}) + "\n" for name, files in rows))
+
+
 # ---------------------------------------------------------------- carry: a re-gate runs only what its fix touched
 # A lane's later head carries a test file of a part from the newest earlier gate that ran it, instead of running it,
 # when all hold: that gate's sha is an ancestor of this one and under `MAX_AGE_S` old; its part had the same context
 # (`carry`: the key above without the inputs) and ran whole (no error, wait, BUSY, stop, cap, wide break, unjudged red
-# or reuse); the file held no red there; the diff from there to here touches it neither as a test file (`match`) nor
+# or reuse); the file held no red there, nor in any run since, `--only` too, of this sha or one below it; the diff from there to here touches it neither as a test file (`match`) nor
 # through a non-test input or a file that is no part's (one changes every file's result: all run). Never on an `--only` run, a sha already in the
 # base, `--fresh` or `"cache": false`. A carried file holds no red, so no judgement is carried: the reds of the files
 # that run are judged as a first pass's (the stop cap, the order, the base check). Why (the source project): a lane's
@@ -258,13 +281,23 @@ def touched(part: dict, diff: list[str], config: dict) -> set[str] | None:
     return None if any(f not in tests and (f in also or core.matches(f, inputs_of(part))) for f in diff) else tests
 
 
-def split(part: dict, want: list[str], found: list[tuple[dict, dict]], config: dict, sha: str) -> tuple[list[str], dict]:
-    """The files of `want` to run, and those carried with the sha8 they ran at (the newest source that ran each)."""
+def later_reds(name: str, sha: str, config: dict, now: float) -> list[dict]:
+    """The reds of the part `name` in runs of `sha` or a commit below it, as young as what may be carried."""
+    found = [e for path in core.out_dir(config).glob("*.red") for e in core.reds(path)
+             if e["part"] in (None, name) and now - e["at"] < MAX_AGE_S]
+    return [e for e in found if "sha" not in e or core.run(["git", "merge-base", "--is-ancestor", e["sha"], sha],
+                                                           cwd=config["main"]).returncode == 0]
+
+
+def split(part: dict, want: list[str], found: list[tuple[dict, dict]], config: dict, sha: str,
+          reds: list[dict]) -> tuple[list[str], dict]:
+    """The files of `want` to run, and those carried with the sha8 they ran at (the newest source that ran each); one
+    that was red after its source (`reds`) runs."""
     run, carried, seen, cwd = [], {}, {}, config["main"]
     for f in want:
         at = next(((r, p) for r, p in found if f not in (p.get("carried_files") or {})
                    and f in (p.get("picked") or [f])), None)  # the newest that ran it
-        if at is None:
+        if at is None or any(e["at"] > at[0]["at"] and f in (e["files"] or [f]) for e in reds):
             run.append(f)
             continue
         r, p = at
@@ -283,7 +316,8 @@ def carry_part(part: dict, plan: dict, config: dict, ctx: dict, results: list[di
     found = sources(results, part["name"], key_of(ctx, config, plan, part, "full"), plan["sha"], config["main"],
                     ctx["now"])
     want = [f for f in part.get("picked") or files if core.matches(f, part["match"])] if found else []
-    run, carried = split(part, want, found, config, plan["sha"]) if want else ([], {})
+    run, carried = (split(part, want, found, config, plan["sha"], later_reds(part["name"], plan["sha"], config, ctx["now"]))
+                    if want else ([], {}))
     if not carried:
         return
     newest = next((r, p) for r, p in found if r["sha"][:8] in carried.values())

@@ -45,7 +45,18 @@ class WhoseData(unittest.TestCase):
                 change()
                 self.assertEqual(core.data(NAME), want)
 
-    def test_no_ci_json_is_refused_with_its_fix(self):
+    def test_a_ci_json_that_mains_checkout_lacks(self):
+        """Never there: a new project. Hidden by a sparse checkout: read all the same. Gone: refused."""
+        self.assertEqual(core.load(None)["parts"], [])
+        path = self.main / ".kit" / "ci.json"
+        path.write_text('{"parts": [], "ship": {"deploy": "x"}}', encoding="utf-8")
+        self.git(self.main, "add", "-A")
+        self.git(self.main, "commit", "-q", "-m", "ci.json")
+        self.git(self.main, "sparse-checkout", "set", "docs")
+        self.assertFalse(path.exists())
+        self.assertEqual(core.load(None)["ship"], {"deploy": "x"})
+        self.git(self.main, "sparse-checkout", "disable")
+        path.unlink()
         with self.assertRaises(SystemExit) as refused:
             core.load(None)
         self.assertEqual(refused.exception.code, 2)

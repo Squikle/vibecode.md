@@ -14,6 +14,8 @@ from unittest import mock
 
 from test_gate import Repo, core, gate, gate_ship
 
+import gate_cache  # noqa: E402 - test_gate put core/gate on the path
+
 
 class Ship(unittest.TestCase):
     @classmethod
@@ -201,16 +203,15 @@ class Ship(unittest.TestCase):
                 if more == "cancelled":
                     (folder / "cancelled").write_text("by hand", encoding="utf-8")
                 if more == "only":
-                    self.mark(self.m1, "x", dead, ".only")
-                    folder.with_suffix(".only.json").write_text(json.dumps(
-                        {**green, "verdict": "NEW-RED", "mode": "only", "run": "x", "at": 6}), encoding="utf-8")
+                    gate_cache.note({"main": str(self.repo.root)}, {**green, "at": 6, "parts": [{"name": "unit", "error": "x"}]},
+                                    [{"name": "unit"}])
                 path = self.json(self.m1)
                 path.write_text(text if isinstance(text, str) else json.dumps(text), encoding="utf-8")
                 os.utime(folder / "gate.pid", (path.stat().st_mtime - 9,) * 2)
                 before = path.read_bytes()
                 config = {**core.DEFAULTS, "main": str(self.repo.root)}
-                said, shown = gate_ship.status(config, self.m1) if code and more != "only" else ("", 1)
-                self.assertNotIn(" GREEN", said)
+                said, shown = gate_ship.status(config, self.m1) if code else ("", 1)
+                self.assertNotIn(" GREEN", said.splitlines()[0] if code else "")
                 self.assertEqual(shown, 0 if name == "it is red" else 1, said)
                 line, got = self.ship(self.m1)
                 self.assertEqual((got, self.there()), (code, self.m0 if code else self.m1), line)
@@ -298,26 +299,85 @@ class Ship(unittest.TestCase):
         line, code = self.ship(self.m1)
         self.assertEqual((self.word(line), code, self.there()), ("MOVED", 1, theirs[0]), line)
 
-    def test_a_deploy_needs_the_checkout_and_is_owed_until_it_worked(self):
-        ran, works = self.root / "ran", self.root / "works"
-        script = self.root / "deploy.py"
+    def deploys(self) -> tuple[Path, Path, str]:
+        """The deploys that ran (a byte each), the file that makes one work, and the command."""
+        ran, works, script = self.root / "ran", self.root / "works", self.root / "deploy.py"
+        ran.touch()
         script.write_text(f"import pathlib, sys\nopen({str(ran)!r}, 'a').write('x')\n"
                           f"sys.exit(not pathlib.Path({str(works)!r}).exists())\n", encoding="utf-8")
-        deploy = f'"{sys.executable}" "{script}"'
-        self.gated(self.m1, since=self.m0)
-        line, code = self.ship(self.m1, deploy=deploy)
-        self.assertEqual((self.word(line), code, self.there(), ran.exists()), ("NOT-NOW", 3, self.m0, False), line)
-        self.repo.git("checkout", "-q", "--detach", self.m1)
-        line, code = self.ship(self.m1, deploy=deploy)
-        self.assertEqual((self.word(line), code, self.there()), ("FAIL deploy", 1, self.m1), line)
-        works.touch()
-        for name, runs in (("the owed deploy runs", 2), ("it is not owed twice", 2)):
+        return ran, works, f'"{sys.executable}" "{script}"'
+
+    def test_a_deploy_needs_the_checkout_and_is_owed_until_it_worked(self):
+        """Published and deployed are two facts: whatever happened to the gate's result since, the deploy that is
+        missing runs, or the line says that it is missing."""
+        ended = subprocess.Popen([sys.executable, "-c", ""])
+        ended.wait()
+        for name, words, code, runs in (
+                ("nothing", "OK in origin/main already: deploy=yes", 0, 2),
+                ("gated again, green", "OK in origin/main already: deploy=yes", 0, 2),
+                ("gated again, killed", "OK in origin/main already: deploy=yes", 0, 2),
+                ("gated again, red", "NOT-GREEN: in origin/main already, its deploy still owed", 1, 1),
+                ("its gate runs", "NOT-NOW: in origin/main already, its deploy still owed", 3, 1),
+                ("an --only run is red", "NOT-GREEN: in origin/main already, its deploy still owed", 1, 1),
+                ("the checkout moved on", "NOT-NOW: in origin/main already, its deploy still owed", 3, 1),
+                ("a dry run", "OK in origin/main already: deploy=yes", 0, 1)):
             with self.subTest(name):
-                line, code = self.ship(self.m1, deploy=deploy)
-                self.assertEqual((code, len(ran.read_text())), (0, runs), line)
-        self.gated(self.m2, since=self.m1)  # documents only: no deploy, so the checkout may stand elsewhere
-        line, code = self.ship(self.m2, deploy=deploy)
-        self.assertEqual((code, self.there(), len(ran.read_text())), (0, self.m2, 2), line)
+                self.fresh(self.root.with_name(name.replace(" ", "-")))
+                ran, works, deploy = self.deploys()
+                self.gated(self.m1, since=self.m0)
+                line, got = self.ship(self.m1, deploy=deploy)
+                self.assertEqual((self.word(line), got, self.there(), ran.read_text()), ("NOT-NOW", 3, self.m0, ""), line)
+                self.repo.git("checkout", "-q", "--detach", self.m1)
+                line, got = self.ship(self.m1, deploy=deploy)
+                self.assertEqual((self.word(line), got, self.there()), ("FAIL deploy", 1, self.m1), line)
+                failed = line
+                works.touch()
+                if "gated again" in name:
+                    self.gated(self.m1, since=self.m0, **({"verdict": "NEW-RED"} if "red" in name else {}))
+                if name in ("gated again, killed", "its gate runs"):
+                    self.mark(self.m1, "new", ended.pid if "killed" in name else os.getpid())
+                if name == "an --only run is red":
+                    gate_cache.note({"main": str(self.repo.root)}, self.result(self.m1, at=6, parts=[
+                        {"name": "unit", "error": "x"}]), [{"name": "unit"}])
+                if name == "the checkout moved on":
+                    self.repo.git("checkout", "-q", "main")
+                line, got = self.ship(self.m1, dry=name == "a dry run", deploy=deploy)
+                self.assertEqual((got, len(ran.read_text())), (code, runs), line)
+                self.assertTrue(line.split(" ", 2)[2].startswith(words), line)
+                line, got = self.ship(self.m1, deploy=deploy)
+                self.assertEqual(len(ran.read_text()), 2 if name == "a dry run" else runs, line)
+                self.assertIn("in origin/main", failed)
+
+    def test_an_owed_deploy_goes_with_the_next_commit(self):
+        """m2 changes documents only; without the deploy of m1 the site would stay without it."""
+        ran, works, deploy = self.deploys()
+        self.repo.git("checkout", "-q", "--detach", self.m1)
+        self.gated(self.m1, since=self.m0)
+        self.gated(self.m2, since=self.m1)
+        self.assertEqual(self.ship(self.m1, deploy=deploy)[1], 1)
+        works.touch()
+        self.assertEqual(self.ship(self.m2, deploy=deploy)[1], 3)  # the deploy needs the checkout at m2
+        self.repo.git("checkout", "-q", "main")
+        for name, sha, words in (("the next one", self.m2, "OK pushed="), ("again", self.m2, "OK in origin/main already: nothing"),
+                                 ("the first", self.m1, "OK in origin/main already: nothing")):
+            with self.subTest(name):
+                line, code = self.ship(sha, deploy=deploy)
+                self.assertEqual((code, self.there(), len(ran.read_text())), (0, self.m2, 2), line)
+                self.assertTrue(line.split(" ", 2)[2].startswith(words), line)
+        docs = self.repo.commit("documents, nothing owed", {"docs/b.md": "3"})
+        self.repo.git("checkout", "-q", "--detach", self.m1)  # no deploy, so the checkout may stand elsewhere
+        self.gated(docs, since=self.m2)
+        line, code = self.ship(docs, deploy=deploy)
+        self.assertEqual((code, self.there(), len(ran.read_text())), (0, docs, 2), line)
+
+    def test_the_other_machines_checkout_is_tried_again(self):
+        self.gated(self.m1, since=self.m0)
+        said = ["fail(away)", "ok", "ok"]
+        with mock.patch.object(gate_ship, "remote_ff", lambda *a: said.pop(0)):
+            for left in (2, 1, 1):
+                line = gate_ship.ship(self.m1, types.SimpleNamespace(dry_run=False, config=str(self.root / "none")),
+                                      {"main": str(self.repo.root), "docs_only": ["docs/*"], "remote": {"git": "x"}})
+                self.assertEqual((gate_ship.exit_of_ship(line), len(said)), (0, left), line)
 
 
 if __name__ == "__main__":

@@ -267,28 +267,44 @@ def busy(config: dict) -> str | None:
 
 def export(sha: str, config: dict, name: str) -> Path:
     """The sha checked out alone (a detached worktree under `.work/ci/src/<name>`): no lane's tree is touched, nor another
-    run's (`name` is the run's folder: an `--only` run beside the whole gate of one sha has its own)."""
+    run's (`name` is the run's folder: an `--only` run beside the whole gate of one sha has its own). Whole, also when
+    the main tree shows only some folders (a sparse checkout, which git gives to a new worktree too), or it refuses.
+    `-f`: over git's entry of this very folder, left by a gate that was killed."""
     tree = core.out_dir(config) / "src" / name
     if os.path.lexists(tree):
         remove(tree)
-    core.git("worktree", "add", "-q", "--detach", str(tree), sha, cwd=config["main"])
+    core.git("-c", "core.sparseCheckout=false", "worktree", "add", "-q", "-f", "--detach", str(tree), sha, cwd=config["main"])
+    if lost := missing(tree, sha):
+        remove(tree)
+        raise SystemExit(f"GATE {sha[:8]}: its checkout lacks files of the commit ({lost}); nothing ran")
     return tree
 
 
 def remove(tree: Path) -> None:
-    """Never by `git worktree remove`: on Windows it empties the folder behind a junction."""
+    """The folder first, by `wipe`: git's own `worktree remove` empties the folder behind a junction on Windows. Then
+    git's entry of this folder, by its name: `git worktree prune` takes the entry, and the staged work in it, of every
+    worktree whose folder is away at that moment. A folder that could not go keeps its entry until its next `export`."""
     wipe(tree)
-    core.run(["git", "worktree", "prune"], cwd=str(tree.parent))
+    if not os.path.lexists(tree):
+        core.run(["git", "worktree", "remove", "--force", "--force", str(tree)], cwd=str(tree.parent))
 
 
-def missing(tree: Path) -> str:
-    """What an export has lost since `export`: its parts may not have seen those files. "" when it is whole."""
+def missing(tree: Path, sha: str) -> str:
+    """What the export lacks of its commit: its parts may not have seen those files. "" when it is whole. By the commit's
+    own list: git's index calls a file left out by a sparse checkout not deleted."""
     if not (tree / ".git").exists():
         return "all of it"
-    done = core.run(["git", "ls-files", "--deleted", "-z"], cwd=str(tree), timeout=core.GIT_S)
-    lost = core.paths(done.stdout)
+    done = core.run(["git", "ls-tree", "-r", "-z", "--full-tree", sha], cwd=str(tree.parent), timeout=core.GIT_S)
+    at = long_path(tree)
+    lost = [path for meta, _, path in (line.partition("\t") for line in core.paths(done.stdout))
+            if " commit " not in meta and not os.path.lexists(os.path.join(at, *path.split("/")))]
     return (f"git cannot list it ({done.stderr.strip()[:100]})" if done.returncode else
             f"{lost[0]}{f' and {len(lost) - 1} more' if lost[1:] else ''}" if lost else "")
+
+
+def long_path(path: Path) -> str:
+    """`path` as Windows takes it also over 260 characters."""
+    return ("\\\\?\\" if core.WINDOWS else "") + os.path.abspath(path)
 
 
 def is_link(path) -> bool:
@@ -300,7 +316,7 @@ def is_link(path) -> bool:
 def wipe(path: Path) -> None:
     """A folder of the gate's deleted. A link or a junction in it goes, what it points at stays. What cannot be deleted
     is left, and the next export of that name fails."""
-    at = ("\\\\?\\" if core.WINDOWS else "") + os.path.abspath(path)  # the prefix: paths over 260 characters
+    at = long_path(path)
 
     def loosen(folder: str) -> None:  # a read-only file (Windows) or folder stops the first try
         os.chmod(folder, stat.S_IRWXU)

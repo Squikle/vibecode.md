@@ -62,10 +62,10 @@ GATE_JSON = re.compile(r"^[0-9a-f]{8}\.json$")  # `<sha8>.json`: never `.only`, 
 def gates(folder: Path) -> list[dict]:
     """The gates' results in `folder`, oldest first by `at_ns` (an older result's `at` in seconds, the file's time for
     one with neither), a tie by the order the files were written; a file not read or not a gate's (no `sha` or
-    `parts`) is left out, and so is one that is not its sha's newest run (`core.ended`): no later gate builds on it."""
+    `parts`) is left out, and so is one that is not its sha's newest run (`core.named`): no later gate builds on it."""
     out = []
     for path in Path(folder).glob("*.json"):
-        if not GATE_JSON.match(path.name) or not core.ended(path.with_suffix(""), path):
+        if not GATE_JSON.match(path.name) or not core.named(path.with_suffix(""), path):
             continue
         try:
             data, written = json.loads(path.read_text(encoding="utf-8")), path.stat().st_mtime_ns

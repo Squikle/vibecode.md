@@ -28,6 +28,7 @@ if sys.version_info < (3, 10):
 
 import argparse
 import json
+import os
 import re
 import time
 from pathlib import Path
@@ -154,6 +155,7 @@ def do_run(config: dict, plan: dict, keep: bool, queue: bool = False, name: str 
     sha, started = plan["sha"], time.monotonic()
     logs = gate_reds.logs_of(config, plan)
     folder, named = logs.name, core.RUN.search(hold_text(logs / "gate.pid"))
+    reds_before = len(core.reds(core.out_dir(config) / f"{sha[:8]}.red"))
     if plan["mode"] == "only":
         for p in plan["parts"]:
             p["run"] = ".only"  # its folder on another machine, as `folder` is its own here
@@ -189,7 +191,7 @@ def do_run(config: dict, plan: dict, keep: bool, queue: bool = False, name: str 
                 gate_line.run(plan, config, tree, logs, known, cache.hits, parts)
                 base_run = gate_reds.judged(parts, plan["parts"], config, tree, logs, sha, known,
                                             lambda: (time.monotonic() - started) / 60, setup_s)
-                if tree and (lost := gate_slots.missing(tree)):  # a lint over no files says ok
+                if tree and (lost := gate_slots.missing(tree, sha)):  # a lint over no files says ok
                     parts.append({"name": "checkout", "machine": config["name"], "where": "host", "error":
                                   f"at the end files of the commit are gone ({lost}), so a part may have passed without "
                                   "them; run it again, and if a command of a part deletes them, correct that command",
@@ -200,6 +202,7 @@ def do_run(config: dict, plan: dict, keep: bool, queue: bool = False, name: str 
         except Stopped as e:
             stopped = str(e)
         finally:
+            core.end_left()
             if not keep and tree:
                 gate_slots.remove(tree)
     flaky = [{"part": p["name"], "id": i} for p in parts for i in p.get("new_flaky", [])]
@@ -208,12 +211,13 @@ def do_run(config: dict, plan: dict, keep: bool, queue: bool = False, name: str 
               "seconds": round(time.monotonic() - started), "queued_s": queued, "mode": plan["mode"],
               "base": plan["base"], "since": plan.get("since"), "options": plan["options"], "parts": parts,
               "skipped": plan["skipped"], **({"run": named[1]} if named else {}),
-              "new_flaky": flaky, "shipped": {}, "logs": str(logs.relative_to(config["main"])).replace("\\", "/") + "/",
+              "new_flaky": flaky, "reds_before": reds_before, "shipped": {}, "logs": str(logs.relative_to(config["main"])).replace("\\", "/") + "/",
               **({"stopped": stopped} if stopped else {}), **({"base_run": base_run} if base_run else {}),
               **({"old_base": base_run["base"]} if base_run.get("old") else {})}
     if not stopped and (found := skips.blind(parts, config["parts"], skips.listed(), lambda: changed_of(plan))):
         result["blind"], result["verdict"] = found, skips.judged(result["verdict"], found)
     result["line"] = gate_reds.status_line(result)
+    gate_cache.note(config, result, plan["parts"])  # before the result, which the next run writes over
     core.write(logs / "result.json", result)
     core.write(core.out_dir(config) / f"{folder}.json", result)
     gate_history.history(config, result)
@@ -273,6 +277,7 @@ def main(argv=None) -> int:
     a = parser().parse_args(argv)
     if getattr(a, "urgent", False) and not (a.why or "").strip():
         parser().error('--urgent needs --why "<reason>" (logged in .work/ci/urgent.log)')
+    os.environ["GIT_NO_REPLACE_OBJECTS"] = "1"  # the commits themselves, as a push sends them, not `git replace`'s
     config = core.load(a.config)
     if a.cmd == "hosts":
         lines, code = hosts.check(config)
@@ -307,6 +312,9 @@ def main(argv=None) -> int:
                       a.stack)
     if a.all:  # every part: merge_gate.py counts it beside auto
         plan["mode"] = "all"
+    if not config["parts"] and (new := core.strays(changed_of(plan), config, [])):
+        print(printable(f"GATE {sha[:8]} PRECHECK - .kit/ci.json: {new[0]} changed, but {core.NO_PARTS}"))
+        return gate_slots.EXIT_PRECHECK
     if a.cmd == "plan":
         print(json.dumps(plan, indent=1) if a.json else printable(describe(plan)))
         return 0

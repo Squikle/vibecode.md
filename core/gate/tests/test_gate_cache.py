@@ -2,9 +2,11 @@
 a lane's re-gate carries the green test files its fix did not touch."""
 import json
 import os
+import shutil
 import sys
 import time
 import unittest
+from unittest import mock
 
 from test_gate import Base, Repo, core, gate, gate_reds
 import gate_history  # noqa: E402
@@ -125,6 +127,26 @@ class Carry(Base):
                 self.assertEqual(("carried" in plan["parts"][0], self.ran()[runs:]),
                                  (False, ["tests/t_a.py tests/t_b.py tests/t_c.py"]))
 
+    def test_a_file_red_in_a_later_run_is_never_carried(self):
+        """`flaky.txt` makes t_b.py red. The whole gate of `one` was green, or red elsewhere; then an `--only` run."""
+        text = RUN.replace('if "bad" in Path(f).read_text()', 'if "bad" in Path(f).read_text() '
+                                                             'or "t_b" in f and (Path(sys.argv[1]) / "flaky.txt").exists()')
+        one = self.repo.commit("one", {"run.py": text, "tests/t_c.py": "ok"})
+        flaky = self.main / "flaky.txt"
+        self.assertEqual(self.gate(one)[1]["verdict"], "GREEN")
+        docs = self.repo.commit("docs", {"tests/t_c.py": "ok 2"})
+        flaky.touch()
+        only = gate.do_run(self.config, gate.build_plan(self.config, docs, "main", None, ["tests/t_b.py"]), False)
+        self.assertEqual(only["verdict"], "NEW-RED")
+        for name, sha in (("the same commit", docs), ("one above it", self.repo.commit("next", {"docs/x.md": "1"}))):
+            with self.subTest(name):
+                plan, result = self.gate(sha)
+                self.assertEqual((result["verdict"], "tests/t_b.py" in plan["parts"][0].get("carried_files", {})),
+                                 ("NEW-RED", False), result["line"])
+                self.assertIn("tests/t_a.py", plan["parts"][0]["carried_files"])
+        flaky.unlink()
+        self.assertEqual(self.gate(docs)[1]["verdict"], "GREEN")
+
     def test_gates_of_one_second_are_newest_by_their_time(self):
         # Two sibling lanes merged into the head, both gated in one second (`at` ties): `at_ns` says which is newer,
         # whichever sha sorts first; an old record (no `at_ns`) is read by its `at`.
@@ -231,6 +253,34 @@ class Reuse(Base):
         for name, config in (("--fresh", {**self.config, "cache": "fresh"}), ("the next one", None)):
             with self.subTest(name):
                 self.assertEqual(self.gate(sha, config)["verdict"], "NEW-RED")
+
+    def test_a_red_only_run_of_a_file_ends_it_too(self):
+        """Green whole; `--only src/a.py` red, and green again: the older green is not the last word (`core.ended`, which
+        `kit merge` asks too), is not reused, nor on another commit with the same inputs."""
+        self.part.update(files_cmd=self.part["cmd"] + " {files}", match=["src/*"])
+        sha, red, out = self.repo.git("rev-parse", "HEAD"), self.main / "red.txt", core.out_dir(self.config)
+        docs, path = self.repo.commit("docs only", {"docs/x.md": "2"}), out / f"{sha[:8]}.json"
+        only = {**self.config, "parts": [{**self.part, "files": ["src/a.py"]}]}
+        last = lambda: core.ended(out / sha[:8], path)
+        self.assertEqual((self.gate(sha)["verdict"], last()), ("GREEN", True))
+        red.touch()
+        self.assertEqual((self.gate(sha, only, "only")["verdict"], last()), ("NEW-RED", False))
+        red.unlink()
+        self.assertEqual((self.gate(sha, {**only, "cache": "fresh"}, "only")["verdict"], last()), ("GREEN", False))
+        for name, at in (("another commit", docs), ("the same", sha)):
+            with self.subTest(name):
+                shutil.rmtree(out / "cache") if name == "the same" else None
+                runs = self.runs()
+                self.assertEqual((self.gate(at)["verdict"], self.runs() - runs), ("GREEN", 1))
+        self.assertTrue(last())
+
+    def test_a_stored_green_that_could_not_be_deleted_is_not_reused(self):
+        sha, red = self.repo.git("rev-parse", "HEAD"), self.main / "red.txt"
+        self.gate(sha)
+        red.touch()
+        with mock.patch.object(gate_cache.Cache, "drop", lambda *a: None):
+            self.gate(sha, {**self.config, "cache": "fresh"})
+        self.assertEqual(self.gate(sha)["verdict"], "NEW-RED")
 
     def test_what_is_never_stored_or_reused(self):
         sha = self.repo.git("rev-parse", "HEAD")

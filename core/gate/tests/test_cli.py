@@ -156,6 +156,38 @@ sys.exit(cli.main(sys.argv[1:]))"""
                     self.assertIn(f"GATE {sha[:8]} STOPPED", gate.stdout.read().decode())
                     self.assertEqual((self.main.root / f".work/ci/{sha[:8]}.json").exists(), name == "time-up")
 
+    def test_what_an_ended_part_left_running_goes_with_the_gate(self):
+        """The first part leaves a process and is done; the second waits. At the gate's end, by its time, by a cancel or
+        by itself, both are gone, and not before the second part ran."""
+        left = ("import os, subprocess, sys\nfolder = os.environ['PIDS']\n"
+                "with open(os.path.join(folder, 'left.txt'), 'w') as out:\n"
+                "    p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], stdin=subprocess.DEVNULL,\n"
+                "                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n    out.write(str(p.pid))\n")
+        waits = ("import os, time\nfolder = os.environ['PIDS']\nopen(os.path.join(folder, 'in.txt'), 'w').close()\n"
+                 "while not os.path.exists(os.path.join(folder, 'go.txt')):\n    time.sleep(0.1)\n")
+        parts = [{"name": n, "cmd": f"{PY} {n}.py", "paths": ["*"]} for n in ("left", "waits")]
+        lane = self.lane("left", {"left.py": left, "waits.py": waits,
+                                  ".kit/ci.json": json.dumps({"parts": parts, "cpu_slots": 0, "cache": False})})
+        sha = lane.git("rev-parse", "HEAD")
+        for name, code in (("done", 0), ("cancel", None)):
+            with self.subTest(name):
+                folder = self.root / f"{name}-pids"
+                folder.mkdir()
+                gate = subprocess.Popen([*self.kit(), "run", sha], cwd=lane.root, env={**os.environ, "PIDS": str(folder)},
+                                        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                self.addCleanup(gate.stdout.close)
+                self.assertTrue(self.until((folder / "in.txt").exists, 30), "the second part did not start")
+                pid = int((folder / "left.txt").read_text())
+                self.assertTrue(core.alive(pid), "it ended before the gate")
+                if name == "cancel":
+                    got = self.gate(lane.root, "cancel", sha)
+                    self.assertEqual((got[0], " CANCELLED: " in got[1]), (0, True), got)
+                else:
+                    (folder / "go.txt").touch()
+                said = gate.communicate(timeout=30)[0].decode()
+                self.assertEqual(gate.returncode if code is not None else None, code, said)
+                self.assertTrue(self.until(lambda: not core.alive(pid), 5), "still running")
+
     @staticmethod
     def until(true, seconds: float) -> bool:
         end = time.monotonic() + seconds
@@ -206,6 +238,48 @@ class Checkout(Project):
                 got = self.gate(lane.root, "run", "HEAD")
                 self.assertEqual((got[0], said in got[1]), (code, True), got)
 
+    def test_the_checkout_is_the_commits_whole_tree(self):
+        """The main tree shows some folders only (a sparse checkout), or git shows another commit in this one's place."""
+        lint = json.loads(ci("lint.py"))
+        lint["parts"][0].pop("junit")
+        lane = self.lane("whole", {".kit/ci.json": json.dumps(lint), "web/x.js": "BAD",
+                                   "lint.py": "import pathlib, sys\nsys.exit('BAD' in pathlib.Path('web/x.js').read_text()\n"
+                                              "         if pathlib.Path('web').exists() else 0)\n"})
+        bad = lane.git("rev-parse", "HEAD")
+        lane.git("reset", "-q", "--soft", "HEAD^")
+        good = lane.commit("good", {"web/x.js": "fine"})
+        self.addCleanup(self.main.git, "sparse-checkout", "disable")
+        for name, before in (("sparse", lambda: self.main.git("sparse-checkout", "set", ".kit")),
+                             ("replaced", lambda: (self.main.git("sparse-checkout", "disable"), self.main.git("replace", bad, good)))):
+            with self.subTest(name):
+                before()
+                code, out, err = self.gate(self.main.root, "run", bad, "--base", "main")
+                self.assertEqual((code, " NEW-RED " in out), (1, True), out + err)
+
+    def test_a_checkout_that_lacks_a_file_is_refused(self):
+        config, sha = {**core.DEFAULTS, "main": str(self.main.root)}, self.main.git("rev-parse", "HEAD")
+        with mock.patch.object(gate_slots, "missing", lambda *a: "t.py"), self.assertRaises(SystemExit) as said:
+            gate_slots.export(sha, config, "lacks")
+        self.assertIn("t.py", str(said.exception))
+        self.assertFalse((self.main.root / ".work/ci/src/lacks").exists())
+
+    def test_a_lane_whose_folder_is_away_keeps_its_work(self):
+        """A drive not plugged in, here a folder renamed: git's data of that lane, its staged work, stays; the gate's own
+        entry goes, also when only the entry is left of a gate that was killed."""
+        lane, config = self.lane("away", {"t.py": suite(False)}), {**core.DEFAULTS, "main": str(self.main.root)}
+        (lane.root / "staged.txt").write_text("a day of work", encoding="utf-8")
+        lane.git("add", "staged.txt")
+        lane.root.rename(self.root / "elsewhere")
+        sha = self.main.git("rev-parse", "HEAD")
+        try:
+            self.assertEqual(self.gate(self.main.root, "run", sha, "--only", "unit")[0], 0)
+            shutil.rmtree(gate_slots.export(sha, config, "killed"))
+            gate_slots.remove(gate_slots.export(sha, config, "killed"))
+        finally:
+            (self.root / "elsewhere").rename(lane.root)
+        self.assertEqual(lane.git("diff", "--cached", "--name-only"), "staged.txt")
+        self.assertNotIn(".work/ci/src", self.main.git("worktree", "list", "--porcelain"))
+
     def test_what_a_link_points_at_is_never_deleted(self):
         """Links in a run's folder and in a left checkout, the checkout itself a link, a file that is read-only."""
         config, sha = {**core.DEFAULTS, "main": str(self.main.root)}, self.main.git("rev-parse", "HEAD")
@@ -250,6 +324,29 @@ class Checkout(Project):
             with self.subTest(case.__name__):
                 self.assertEqual(case(), [])
                 self.assertEqual([p.name for p in ours.iterdir()], ["work.txt"])
+
+
+class FirstBatch(Project):
+    def test_a_project_without_test_parts(self):
+        """Its red says what to do, and the example in it, with a real command, is one that works. Documents alone pass.
+        `main` has no ci.json yet, or one that names nothing."""
+        for name, mains, lanes in (("an empty list", '{"parts": []}', '{"parts": []}'), ("no file", None, None),
+                                   ("no list", None, "{}")):
+            with self.subTest(name):
+                if mains is None and (self.main.root / ".kit/ci.json").exists():
+                    self.main.git("rm", "-q", ".kit/ci.json")
+                self.main.commit(name, {".kit/ci.json": mains} if mains else {})
+                docs = self.lane(f"{name} docs".replace(" ", "-"), {"docs/plan.md": "x"})
+                self.assertEqual(self.gate(docs.root, "run", "HEAD")[0], 0)
+                lane = self.lane(f"{name} code".replace(" ", "-"), {"a.py": "x", **({".kit/ci.json": lanes} if lanes else {})})
+                code, out, err = self.gate(lane.root, "run", "HEAD")
+                self.assertEqual((code, " PRECHECK - .kit/ci.json: " in out), (6, True), out + err)
+                example = json.loads(out[out.index('{"parts": [{'):])
+                self.assertEqual([len(example["parts"]), sorted(example["parts"][0])], [1, ["cmd", "name"]])
+                example["parts"][0]["cmd"] = f"{PY} t.py"
+                lane.commit("the parts", {".kit/ci.json": json.dumps(example)})
+                code, out, err = self.gate(lane.root, "run", "HEAD")
+                self.assertEqual((code, " GREEN " in out), (0, True), out + err)
 
 
 class Master(Project):
