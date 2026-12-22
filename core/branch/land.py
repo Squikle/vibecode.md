@@ -65,7 +65,7 @@ def land(new: str) -> bool:
     shared.told("update-ref", REF, new)
     done = shared.git("merge", "--ff-only", "--no-overwrite-ignore", "--no-squash", "--no-autostash", "--no-stat", "-q",
                       new, cwd=main, env={**os.environ, "VIBECODE_MAIN": "1"}, wait=LAND_S)
-    if shared.sha(MAIN) == new:
+    if shared.in_main(new):  # not is: a commit of his may stand on it already
         return True
     half = _take_back(new)
     forget()

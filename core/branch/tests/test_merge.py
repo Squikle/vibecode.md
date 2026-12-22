@@ -503,6 +503,20 @@ class Halves(Merging):
         self.merged()
         self.clean()
 
+    def test_a_commit_of_his_right_after_it(self):
+        head, real = self.judged(files=self.FILES), shared.git
+
+        def git(*args, **more):
+            done = real(*args, **more)
+            if args[0] == "merge":
+                self.commit("his", {"his.txt": "his\n"}, cwd=self.main)
+            return done
+        with mock.patch.object(shared, "git", git):
+            rec = self.merged()
+        self.assertEqual(common.git("rev-parse", "main^1", "main^1^2").split(), [rec["merge"], head])
+        self.holds("web/page.txt", "new\n")
+        self.clean()
+
     @unittest.skipUnless(os.name == "nt", "elsewhere an open file can be replaced")
     def test_a_file_another_program_holds_open(self):
         self.judged(files={"a.txt": "x\n", "web/page.txt": "new\n", "z.txt": "x\n"})
