@@ -158,9 +158,12 @@ class PackRefs(unittest.TestCase):
                 self.assertEqual((done.returncode, done.stderr), (0, ""))
         self.ok("-c", "core.hooksPath=none", "update-ref", "-d", "refs/heads/main")
         self.ok("-c", "core.hooksPath=none", "update-ref", "refs/heads/main", main)
-        self.assertEqual(self.stored(), (True, False))
-        with self.subTest("held, and nowhere else"), held(git / "refs/heads/main"):
-            self.assertEqual(self.asked("0" * 40, first).returncode, 1)
+        for at, stored in (("refs/heads/main", (True, False)), ("packed-refs", (False, True))):
+            if at == "packed-refs":
+                self.ok("pack-refs", "--all")
+            self.assertEqual(self.stored(), stored)
+            with self.subTest("held, and `main` nowhere else", held=at), held(git / at):
+                self.assertEqual(self.asked("0" * 40, first).returncode, 1)
         with self.subTest("no `main` yet"):
             self.ok("-c", "core.hooksPath=none", "update-ref", "-d", "refs/heads/main")
             self.assertEqual(self.asked("0" * 40, own).returncode, 0)

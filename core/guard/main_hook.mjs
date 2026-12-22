@@ -22,6 +22,7 @@
 // - `pre-push`: a remote's `refs/heads/main` takes only the local `main` (a mirror's push of it passes).
 // `main` in any letter case is `main`: on Windows and macOS `Main` is the same file. A read that fails is no answer
 // (another git replaces `packed-refs`): it is tried again for about 2 s, then the move is refused.
+// git runs no hook when `branch -m` or `-c` writes the new name: there git-guard (`git_argv.mjs`) is the only wall.
 // A hook already there that is not ours moves to `<name>.main-chained` and runs first with git's arguments and
 // input; its refusal stands. Install changes nothing when that slot is taken, or when the hooks folder is in the
 // work tree (a `core.hooksPath` such as `.husky`: the hooks would be committed). Not covered: `--no-verify` on a push
@@ -58,7 +59,7 @@ set -f; IFS=$nl
 // `ask <git words>`: `out` is what git says. git can miss a ref with exit 0 and a warning (`for-each-ref`), or call a
 // file it cannot open a missing ref (`rev-parse -q`), so `main` is missing only when no file holds it, three times over
 const reads = `no() {
-  echo "main-guard (git hook): \\\`main\\\` stays: the refs could not be read just now ($1): run it again" >&2
+  echo "main-guard (git hook): \\\`main\\\` stays: the refs could not be read just now ($1): run it again; the same line each time: that ref's file is broken, the owner removes it" >&2
   exit 1
 }
 ask() {

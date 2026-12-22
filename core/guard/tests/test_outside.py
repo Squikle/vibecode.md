@@ -145,6 +145,13 @@ MORE = [
     *[(PASS, {"agent": "build", "chat": True, **c}) for c in ({"command": "echo x > .opencode/agents/builder.md"},
       {"tool": "edit", "input": {"path": "opencode.json"}}, {"tool": "write", "input": {"path": ".opencode/plugins/mine.ts"}})],
     *[("a guard's own file", {"agent": "build", "chat": True, "tool": "edit", "input": {"path": f}}) for f in (".opencode/plugins/outside.js", ".kit/kit.json")],
+    # the same files, by a call that runs beside them
+    *[("says what an agent may do", {"workdir": d, "command": c}) for d, c in (("<root>/.opencode/agents", "Set-Content coordinator.md x"),
+      ("<lane>/.opencode", "echo x > agents/builder.md"), ("<root>/.opencode", "echo x > opencode.json"), ("<lane>", "sed -i s/a/b/ .opencode/agents/x.md"),
+      ("<root>/.opencode/plugins", "[IO.File]::WriteAllText('mine.js', $t)"), ("<root>/.opencode/agents", "cp <tmp>/builder.md ."))],
+    ("a guard's own file", {"workdir": "<root>/.kit", "command": "echo x > kit.json"}),
+    ("a guard's own file", {"tool": "edit", "input": {"path": ".git/hooks/pre-push"}}), ("a guard's own file", {"tool": "write", "input": {"path": "<root>/.git/config"}}),
+    (PASS, {"tool": "write", "input": {"path": "<other>/.git/config"}}),
     *[(PASS, {"dir": "<lane>", "command": c}) for c in ("echo x > .opencode/plugins/mine.ts", "echo x > .opencode/commands/a.md", "mkdir .opencode/plugins",
       "python tools/kit/kit.py roles gen", "kit roles gen", "kit roles check")],
     *[(PASS, {"agent": "coordinator", "command": c}) for c in ("kit deploy", "python -I -X utf8 tools/kit/kit.py deploy .", "kit roles gen",

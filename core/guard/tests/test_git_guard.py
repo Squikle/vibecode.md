@@ -100,7 +100,7 @@ SHOWN += [  # git's hooks: reading them passes, a value or a writing program bes
       "gzip .git/hooks/pre-push", "cd .git/hooks; gzip pre-push", "zip -m x.zip .git/hooks/pre-push", "7z a -sdel x.7z .git/hooks/pre-push", "cd .git; gzip hooks/pre-push",
       "gzip '.git/hooks/pre-push'", "gzip .git/ho''oks/pre-push", "gzip .git/h*/pre-push", "gzip .git/*/pre-push",
       "gzip $(git rev-parse --git-path hooks)/pre-push", "$h = git rev-parse --git-path hooks; gzip $h/pre-push",
-      "$d = git rev-parse --git-common-dir; gzip $d/hooks/pre-push", "$p = '.git/hooks/pre-push'; gzip $p", "ls .git/hooks | xargs gzip",
+      "$d = git rev-parse --git-common-dir; gzip $d/hooks/pre-push", "$d = git rev-parse --absolute-git-dir; mv $d/hooks x", "$p = '.git/hooks/pre-push'; gzip $p", "ls .git/hooks | xargs gzip",
       "ls .git/hooks | % Delete", "ls .git/hooks | % MoveTo x", "ls .git/hooks | % { $_.MoveTo('x') }", "$null = [IO.File]::Move('.git/hooks/pre-push', 'x')",
       "cat <(gzip .git/hooks/pre-push)", "cat() { gzip $1; }; cat .git/hooks/pre-push", "Set-Alias cat gzip; cat .git/hooks/pre-push",
       "if ($x) { ls } gzip .git/hooks/pre-push", "Get-ChildItem .git/hooks | % { gzip $_ }", "foreach ($f in ls .git/hooks) { gzip $f }",
@@ -136,7 +136,7 @@ CHAT = [  # the owner's yes of 2026-12-22, `build` in his own chat, on `main`: (
       "git config --global core.pager x", "git config --edit", "git config remote.o.push +main")],
     *[(c, GONE) for c in ("rm -rf src", "rm -f src/a.js", "rm -r src", "Remove-Item -Recurse src", "Remove-Item src/a.js -Force",
       "rd /s /q src", "del /f src/a.js", "find src -delete", "shred src/a.js", "git rm -f src/a.js", "ls src | rm", "rm $x",
-      "alias z='rm -rf'; z src", "cd $y; rm src/a.js", "timeout 5 rm -rf src", "nice -n 10 rm -rf src", "echo src | parallel rm -rf", "rm {lane}/a.js", "rm nested/src/a.js", "rm olink/src/a.js", "git worktree remove {lane}", "git worktree remove --force x", "rm .", "rm *",
+      "alias z='rm -rf'; z src", "cd $y; rm src/a.js", "timeout 5 rm -rf src", "timeout -s KILL 5 rm -rf src", "timeout --signal=KILL 5 rm -rf src", "nice --adjustment=5 rm -rf src", "nice -n 10 rm -rf src", "echo src | parallel rm -rf", "rm {lane}/a.js", "rm nested/src/a.js", "rm olink/src/a.js", "git worktree remove {lane}", "git worktree remove --force x", "rm .", "rm *",
       "rm .work/kit/owner.json", "rm .git/index", "rm .opencode/plugins/git-guard.js", "cd .opencode/plugins; rm git-guard.js",
       "$o=@{Recurse=$true;Force=$true}; Remove-Item src @o", "$o=@('-r'); rm @o src", "Remove-Item @args src", "rm {-rf,src}",
       "rm -{r,f} src", "rm $'-rf' src", 'rm $"-rf" src', 'rm "$@" src', 'rm "-rf" src', "rm --% -r src", "o=-rf; rm $o src",
@@ -179,6 +179,28 @@ class Guard(unittest.TestCase):
         said = guard_run.judge(self.root, guard_run.table(self.tmp), [{"agent": "builder", "command": c} for c, _ in CASES])
         for (command, want), got in zip(CASES, said, strict=True):
             with self.subTest(command=command):
+                self.assertTrue(got.startswith(want) if want else got == "", got)
+
+    def test_every_role_is_held_from_main_by_a_rename_and_from_the_hook_files_by_workdir(self):
+        (self.root / "docs").mkdir()
+        git, hooks = ".git", ".git/hooks"
+        rows = [  # (a command, its `workdir`, how the answer starts)
+            # git runs no hook when a rename or a copy writes the new name, so this guard is the only wall
+            *[(f"git branch {c}{n}", None, "git-guard: a branch renamed or copied") for n in ("main", "Main", "MAIN", "refs/head\u017f/main")
+              for c in ("-m ", "-M ", "-c a ", "-C a ", "-m a ", "--move a ", "--copy a ", "--mov a ", "-fm a ", "-m -- a ")],
+            *[(f"git branch {c}", None, PASS) for c in ("-m new", "-c mine backup", "-c main backup", "--contains main", "--merged main", "x main", "--copy main x")],
+            *[(c, at, "git-guard: git's hooks stay on") for at, cs in ((hooks, (
+                "Rename-Item reference-transaction x", "mv pre-push x", "gzip pre-push", "chmod -x pre-push", "Set-Content pre-push ''", "echo x > pre-push",
+                "python x.py")), (git, ("mv hooks h", "Rename-Item hooks x", "gzip hooks/pre-push"))) for c in cs],
+            *[(c, hooks, PASS) for c in ("ls", "Get-Content pre-push", "cat pre-push | head -5")],
+            *[(c, git, PASS) for c in ("ls", "cat info/exclude", "git status", "ls hooks")], ("mv pre-push x", "docs", PASS),
+        ]
+        who = [{"agent": a} for a in ("builder", "reviewer", "coordinator", "general", "build")] + [{"agent": "build", "chat": True}]
+        calls = [{"command": c, "workdir": at and str(self.root / at), **w} for c, at, _ in rows for w in who]
+        calls += [{"command": "mv pre-push x", "dir": str(self.root / hooks), **w} for w in who]  # the session's own folder
+        wants = [want for *_, want in rows for _ in who] + ["git-guard: git's hooks stay on"] * len(who)
+        for call, want, got in zip(calls, wants, guard_run.judge(self.root, guard_run.table(self.tmp), calls), strict=True):
+            with self.subTest(**call):
                 self.assertTrue(got.startswith(want) if want else got == "", got)
 
     def test_quoted_words_pass_when_they_only_show(self):

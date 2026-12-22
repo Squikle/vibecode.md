@@ -191,7 +191,7 @@ const WRITES = /^(set-content|sc|add-content|ac|clear-content|clc|out-file|tee|t
 const COPIES = /^(copy-item|cp|copy|cpi|xcopy|robocopy|install|ln)$/
 const MOVES = /^(move-item|mv|move|mi)$/
 const NO_PATH = /^-(value|encoding|itemtype|type|filter|include|exclude|inputobject|newname)$/i
-const OWN = /^(tools\/kit|\.kit)(\/|$)|^\.opencode\/plugins\/(git-guard|outside|relpath-guard|nested-rules|alarm)\.js$/i
+const OWN = /^(tools\/kit|\.kit|\.git\/hooks)(\/|$)|^\.git\/config$|^\.opencode\/plugins\/(git-guard|outside|relpath-guard|nested-rules|alarm)\.js$/i
 // What says what an agent may do: OpenCode reads a change of it within seconds, so an agent could free itself. The agents and
 // the settings in every tree; a plugin, or a command (its shell blocks pass no guard) only in the main checkout, a lane is reviewed.
 const RIGHTS = /^\.opencode(\/agents?(\/|$)|\/opencode\.jsonc?$|$)|^opencode\.jsonc?$/i, RUNS = /^\.opencode\/(plugins?|commands?)(\/|$)/i
@@ -204,7 +204,8 @@ function guardFile(path, root) {  // why no agent writes `path`, or null; `soft`
     if (!top || relative(mainTree(top), mainTree(root)) !== "") return null
     const rel = relative(top, p).replace(/\\/g, "/"), lane = relative(top, real(root)) !== "" && branchOf(top) !== "main"
     if (!lane && (OWN.test(rel) || (KITS_OWN.test(rel) && existsSync(join(top, "core", "VERSION")))))
-      return { why: gate(`\`${rel}\` is a guard's own file, and this is the main checkout`, "change it in a lane: `kit start <id>`; its review is `fixed`") }
+      return { why: gate(`\`${rel}\` is a guard's own file, and this is the main checkout`, /^\.git\//i.test(rel)
+        ? "the owner changes it in a terminal" : "change it in a lane: `kit start <id>`; its review is `fixed`") }
     return RIGHTS.test(rel) || (!lane && RUNS.test(rel)) ? { why: rights(rel), soft: true } : null
   } catch { return null }
 }
