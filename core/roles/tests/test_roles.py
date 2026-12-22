@@ -152,9 +152,8 @@ class Table(Project):
                     seen, agent = json.loads(done.stdout)[name], role["agent"]
                     same = lambda bans: {json.dumps(x, sort_keys=True) for x in bans if isinstance(x, dict)}
                     self.assertEqual(same(seen["deny"]), same(role.get("deny", [])))
-                    if name in common.read(CORE / "roles/roles.json")["roles"]:
-                        self.assertEqual((sorted(seen["sets"]), seen["main"], seen["deletes"], seen["reviews"]), (
-                            sorted(agent["git_argv"]), agent.get("main_commit"), agent["delete_guard"], role.get("reviews", False)))
+                    self.assertEqual((sorted(seen["sets"]), seen["main"], seen["deletes"], seen["reviews"]), (
+                        sorted(agent["git_argv"]), agent.get("main_commit"), agent["delete_guard"], role.get("reviews", False)))
 
 
 class Files(Project):
