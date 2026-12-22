@@ -111,25 +111,30 @@ def project_rows(folder: pathlib.Path) -> list:
 
 
 def ask_project(rows: list, ask=input) -> pathlib.Path | None:
-    """A numbered pick; Enter takes the first row. A name two rows share, or no row, is refused: a typo must not set
-    the kit up in this folder."""
-    ago = projects().ago
-    cells = [(r["name"], r["branch"] or "-", r["env"] or "-", ago(r["used"])) if r["base"]
-             else ("set up vibecode here", "", "", "") for r in rows]
-    wide = [max((len(c[i]) for c, r in zip(cells, rows) if r["base"]), default=0) for i in range(4)]
+    """A numbered pick; Enter takes the first row, but never one that is not reachable or sets the kit up. A number is
+    always a row's. A name two rows share, or no row, is refused: a typo must not set the kit up in this folder."""
+    ago, up = projects().ago, [r for r in rows if r["base"] and r["reachable"]]
+    cells = {id(r): (r["name"], r["branch"] or "-", r["env"] or "-", ago(r["used"])) for r in up}
+    wide = [max((len(c[i]) for c in cells.values()), default=0) for i in range(4)]
     print("Which project?")
-    for i, (r, c) in enumerate(zip(rows, cells), 1):
-        text = "  ".join(x.ljust(w) for x, w in zip(c, wide)) if r["base"] else c[0]
+    for i, r in enumerate(rows, 1):
+        text = ("  ".join(x.ljust(w) for x, w in zip(cells[id(r)], wide)) if id(r) in cells else
+                f"{r['name']:<{wide[0]}}  not reachable" if r["base"] else "set up vibecode here (installs the kit)")
         print(f"  {i}. {text}  {r['path']}" + ("  (this folder)" if r["here"] else ""))
-    answer = ask(f"Pick 1-{len(rows)} or a name [{rows[0]['name']}]: ").strip()
-    if answer.isdecimal() and 1 <= int(answer) <= len(rows):
-        return pathlib.Path(rows[int(answer) - 1]["path"])
-    hits = [r for r in rows if r["name"].casefold() == answer.casefold()] if answer else rows[:1]
-    if len(hits) != 1:
-        print(f"{len(hits)} projects named {answer!r}: pick its number" if hits else f"no project {answer!r}",
-              file=sys.stderr)
-        return None
-    return pathlib.Path(hits[0]["path"])
+    default = rows[0] if rows[0] in up else None
+    answer = ask(f"Pick 1-{len(rows)} or a name" + (f" [{default['name']}]: " if default else ": ")).strip()
+    if answer.isdecimal():
+        hits = [r for i, r in enumerate(rows, 1) if str(i) == answer]
+    elif answer:
+        hits = [r for r in rows if r["name"].casefold() == answer.casefold()]
+    else:
+        hits = [default] if default else []
+    if len(hits) == 1 and hits[0]["reachable"]:
+        return pathlib.Path(hits[0]["path"])
+    print(f"{len(hits)} projects named {answer!r}: pick its number" if len(hits) > 1 else
+          f"{hits[0]['path']} is not reachable: run `vibecode` again when it answers" if hits else
+          f"no project {answer!r}" if answer else "nothing picked: type a number", file=sys.stderr)
+    return None
 
 
 def interactive() -> bool:
@@ -556,6 +561,8 @@ def start(folder: pathlib.Path, env_flag: str | None, ask=input, new: bool = Fal
         if not env:
             print(f"{env_flag} is missing; get it: {INSTALL[env_flag]}", file=sys.stderr)
     else:
+        if not deployed(folder):
+            print(f"vibecode is not set up in {folder}: any pick, Enter too, installs the kit there")
         print(f"Which environment for {folder}?")
         env = ask_env(have, default_env(folder, have), ask)
     if not env:

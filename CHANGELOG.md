@@ -13,7 +13,8 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   the rest by last use, each with its branch, last CLI and last use. A folder without the kit is the last row, `set up
   vibecode here`, never the default while there is another project. The CLI, the upgrade and the git calls run in the
   picked folder. Found beside this folder and beside each project started before (`~/.vibecode-projects.json`), one
-  level deep, worktrees left out. With `--env`, a subcommand, no terminal or one row only, nothing is asked. Module:
+  level deep, worktrees left out but the one you are in; one that gives no answer within a second is shown as `not
+  reachable`. With `--env`, a subcommand, no terminal or one row only, nothing is asked. Module:
   `scripts/projects.py`. Tests: `scripts/tests/test_projects.py`, `test_vibecode_cli.py`.
 - **`ready-check` satisfies `tests` via a green gate for non-Python projects, and `start-read` / `ready-check` take logged owner-word waivers:** empty or non-Python `ready_tests` with configured `parts` in `tools/ci/ci.json` pass `tests` from `.work/ci/<sha8>.json` (while Python `ready_tests` keep running `lk.py test` and no tests + no gate parts still FAIL); `Waive start-read: "<their words>"`, `flow.py ready-check`/`ready --waive "<their words>"`, and `Waive ready-check: "<their words>"` let the coordinator apply an owner's waiver and log their words in `.work/telemetry/`.
 - **`roles.py add <name> --from <role>` and `roles.py remove <name>`: a role of your own.** The copy takes the source's

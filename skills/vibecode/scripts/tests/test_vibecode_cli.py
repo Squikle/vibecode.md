@@ -9,6 +9,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -171,18 +172,28 @@ class Project(Base):
         return rc, out, fake
 
     def test_ask_project(self):
-        row = lambda name, path, base=True, here=False: {
-            "name": name, "path": path, "branch": "main", "env": "pi", "used": None, "here": here, "base": base}
-        rows = [row("app", "/a/app"), row("web", "/a/web"), row("web", "/b/web"), row("new", "/b/new", False, True)]
+        row = lambda name, path, base=True, here=False, reachable=True: {
+            "name": name, "path": path, "branch": "main", "env": "pi", "used": None, "here": here, "base": base,
+            "reachable": reachable}
+        nas, new = row("nas", "/n/nas", reachable=False), row("new", "/b/new", False, True)
+        rows = [row("app", "/a/app"), row("web", "/a/web"), row("web", "/b/web"), new, row("2", "/a/2"),
+                row("9", "/a/9"), nas]
         for answer, want in (("", "/a/app"), ("2", "/a/web"), ("APP", "/a/app"), ("4", "/b/new"), ("new", "/b/new"),
-                             ("web", None), ("5", None), ("0", None), ("ap", None)):
+                             ("web", None), ("8", None), ("0", None), ("ap", None),
+                             ("9", None), ("5", "/a/2"),  # a number is a row's, never a name
+                             ("7", None), ("nas", None)):  # not reachable
             with self.subTest(answer=answer):
                 out = io.StringIO()
                 with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
                     got = cli.ask_project(rows, ask=lambda _: answer)
                 self.assertEqual(got, want and Path(want))
                 self.assertIn("  1. app  main  pi  -  /a/app\n", out.getvalue())
-                self.assertIn("  4. set up vibecode here  /b/new  (this folder)\n", out.getvalue())
+                self.assertIn("  4. set up vibecode here (installs the kit)  /b/new  (this folder)\n", out.getvalue())
+                self.assertIn("  7. nas  not reachable  /n/nas\n", out.getvalue())
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            asked = []
+            self.assertIsNone(cli.ask_project([nas, new], ask=lambda q: asked.append(q) or ""))  # Enter: no install
+        self.assertEqual(asked, ["Pick 1-2 or a name: "])
 
     def test_the_picked_project_is_where_everything_runs(self):
         for env in cli.ENVS:
@@ -211,6 +222,17 @@ class Project(Base):
                 rc, out, fake = self.main(folder, typed=typed)
                 self.assertEqual((rc, fake.deploys[0][:2], fake.cwds), (0, [deploy, str(want)], [str(want)]), out)
 
+    def test_a_dead_host_in_the_list_makes_enter_no_install(self):
+        dead = [self.folder / f"nas{i}" / "far" for i in range(2)]
+        for i, folder in enumerate(dead):
+            cli.projects().remember(folder, now=5e9 + i)
+        answer, real = threading.Event(), cli.deployed
+        self.addCleanup(answer.set)
+        with mock.patch.object(cli, "deployed", lambda f: answer.wait(3) if f in dead else real(f)):
+            rc, out, fake = self.main(self.new, typed="web-shop\n\n")
+            self.assertIn("not reachable", out)
+            self.assertEqual((rc, [d[0] for d in fake.deploys], fake.cwds), (0, ["upgrade"], [str(self.web)]), out)
+
     def test_a_wrong_pick_starts_nothing(self):
         rc, out, fake = self.main(self.new, typed="web-shp\n")
         self.assertEqual((rc, fake.deploys, fake.launches), (1, [], []))
@@ -226,6 +248,8 @@ class Project(Base):
                 rc, out, fake = self.main(folder, argv, typed, terminal)
                 self.assertEqual((rc, set(fake.cwds)), (0, set() if argv == ["status"] else {str(folder)}), out)
                 self.assertNotIn("Which project?", out)
+                self.assertEqual(f"not set up in {folder}: any pick, Enter too, installs the kit there" in out,
+                                 folder == alone)
 
 
 class Lines(Base):

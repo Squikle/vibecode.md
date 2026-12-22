@@ -1,13 +1,16 @@
 """The projects `vibecode` offers at its start, as plain data: the folders that have the kit, found without a disk scan.
 
-rows(cwd, deployed, last_env) -> a list of dicts, in the order a menu shows them; the first one is the default:
+rows(cwd, deployed, last_env) -> a list of dicts, in the order a menu shows them; the first one is the default, unless
+it is not `reachable` or has no `base`: then nothing is:
   name, path (absolute); branch ("" when git names none); env (the CLI its seat names, "" when it has none);
-  used (epoch seconds, None when nothing says); here (it is `cwd`); base (it has the kit).
+  used (epoch seconds, None when nothing says); here (it is `cwd`); base (False only in the row that sets the kit up);
+  reachable (False: no answer within LOOK_S, or its drive is away; shown, never to be picked).
 - `cwd` with the kit is first, else the project `cwd` lies in; the rest by last use, newest first.
+- Then the ones not reachable; `others in <folder>`: a look into that folder was cut, what it found is listed.
 - `cwd` without the kit is the last row, its `base` False: picking it sets the kit up there.
 Where it looks: the list file, the folders beside `cwd` and beside each listed project, and in `cwd` itself when that
-has no kit: one level each, LOOK_S at most. Left out: git worktrees (`.git` is a file; `cwd` itself stays), folders
-that are gone, hidden folders, and the home's own PERSONAL ones.
+has no kit: one level each, all at once, LOOK_S in total. Left out: git worktrees (`.git` is a file; `cwd` itself and
+the one it lies in stay), folders that are gone, hidden folders, and the home's own PERSONAL ones.
 Last use: the newest of its last start here (the list file), its seat's last write, its last commit or checkout.
 The list file: `~/.vibecode-projects.json`, `[{"path", "used"}]`, KEEP at most. remember() writes it at each start in a
 project. It is a memory, never a need: unreadable, broken or read-only, a start goes on without it.
@@ -17,11 +20,12 @@ if sys.version_info < (3, 10):
     print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
     sys.exit(2)
 
-import datetime, json, os, pathlib, time
+import datetime, importlib.util, json, os, pathlib, threading, time
 
 LIST = ".vibecode-projects.json"  # in the home folder
 KEEP = 50  # listed projects, the last used
-LOOK_S = 1.0  # stops the look beside when a drive is slow; 50 folders take a few ms
+LOOK_S = 1.0  # for the whole look; 50 folders take a few ms
+LOCK_S = 3  # for another start to finish its write
 PERSONAL = {"desktop", "documents", "downloads", "library", "movies", "music", "pictures", "public"}
 # in the home folder only: macOS asks the owner before a terminal may look into some of these
 
@@ -42,22 +46,46 @@ def listed(home=None) -> dict:
 
 
 def remember(folder, home=None, now=None) -> None:
-    """`folder` was started now. Swapped in whole, so two starts at once leave a readable file."""
-    folder, tmp = os.path.realpath(folder), None
+    """`folder` was started now. Under the kit's file lock (`<list>.lock`), so starts at once lose no entry; swapped in
+    whole, so a reader never sees half a file."""
+    folder, tmp, ledger = os.path.realpath(folder), None, locks()
     if is_worktree(folder):
         return
     try:
-        have = {**listed(home), folder: int(time.time() if now is None else now)}
-        last = sorted(have.items(), key=lambda kv: -kv[1])[:KEEP]
         path = list_file(home)
-        tmp = path.with_name(f"{path.name}.{os.getpid()}")
-        tmp.write_text(json.dumps([{"path": p, "used": t} for p, t in last], indent=1) + "\n", encoding="utf-8")
-        os.replace(tmp, path)
-    except (OSError, RuntimeError, ValueError):  # RuntimeError: no home folder; ValueError: a name UTF-8 cannot hold
+        with ledger.lock(path):
+            have = {**listed(home), folder: int(time.time() if now is None else now)}
+            last = sorted(have.items(), key=lambda kv: -kv[1])[:KEEP]
+            tmp = path.with_name(f"{path.name}.{os.getpid()}")
+            tmp.write_text(json.dumps([{"path": p, "used": t} for p, t in last], indent=1) + "\n", encoding="utf-8")
+            swap(tmp, path)
+    except (OSError, RuntimeError, ValueError, ledger.LedgerError):
+        # RuntimeError: no home folder; ValueError: a name UTF-8 cannot hold; LedgerError: LOCK_S are over
         try:
             tmp and tmp.unlink(missing_ok=True)
         except OSError:
             pass
+
+
+def locks():
+    """The kit's file lock: `lock(path)` of the row ledger, freed by the system when its holder dies."""
+    path = pathlib.Path(__file__).resolve().parent.parent / "templates/always/tools/work/row_ledger.py"
+    spec = importlib.util.spec_from_file_location(path.stem, path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    mod.WAIT_S = LOCK_S
+    return mod
+
+
+def swap(tmp, path) -> None:
+    """os.replace, tried again: a start that reads the list this moment makes it fail on some systems."""
+    for left in range(4, -1, -1):
+        try:
+            return os.replace(tmp, path)
+        except PermissionError:
+            if not left:
+                raise
+            time.sleep(0.02)
 
 
 def is_worktree(folder) -> bool:
@@ -102,53 +130,100 @@ def last_use(folder, started=None):
     return max(times, default=None)
 
 
+def away(folder) -> bool:
+    """A folder with no kit in it that is not simply gone: its drive or host does not answer."""
+    drive = os.path.splitdrive(folder)[0]
+    try:
+        os.stat(drive + os.sep if drive else folder)
+    except FileNotFoundError:
+        return bool(drive)
+    except OSError:
+        return True
+    return False
+
+
 def rows(cwd, deployed, last_env, home=None) -> list:
-    """The docstring above. `deployed(Path)`: it has the kit; `last_env(Path)`: its last CLI, or ""."""
-    cwd, end = os.path.realpath(cwd), time.monotonic() + LOOK_S
+    """The docstring above. `deployed(Path)`: it has the kit; `last_env(Path)`: its last CLI, or "".
+    Each place is looked at on a daemon thread of its own: nothing can stop a file call to a dead host (21 s each)."""
+    cwd, end, over = os.path.realpath(cwd), time.monotonic() + LOOK_S, threading.Event()
     try:
         home = os.path.realpath(home or pathlib.Path.home())
         known = listed(home)
     except (OSError, RuntimeError):
         known = {}
+    beside = os.path.dirname(cwd)
+
+    def safe(ask, folder, refused):
+        try:
+            return ask(pathlib.Path(folder))
+        except OSError:
+            return refused
 
     def has_kit(folder) -> bool:
-        try:
-            return deployed(pathlib.Path(folder))
-        except OSError:
-            return False
+        return safe(deployed, folder, False)
 
     def row(folder, base=True) -> dict:
         return {"name": os.path.basename(folder) or folder, "path": folder, "branch": branch_of(folder),
-                "env": last_env(pathlib.Path(folder)) if base else "",
-                "used": last_use(folder, known.get(folder)) if base else None, "here": folder == cwd, "base": base}
+                "env": safe(last_env, folder, "") if base else "",
+                "used": last_use(folder, known.get(folder)) if base else None, "here": folder == cwd, "base": base,
+                "reachable": True}
 
-    here = has_kit(cwd)
-    around = next((str(p) for p in pathlib.Path(cwd).parents if has_kit(p) and not is_worktree(p)), None)
-    first = cwd if here else around
-    looks = dict.fromkeys([os.path.dirname(cwd), *([] if here else [cwd]), *map(os.path.dirname, known)])
+    def unreached(folder, others=False) -> dict:
+        name = os.path.basename(folder) or folder
+        return {"name": f"others in {name}" if others else name, "path": folder, "branch": "", "env": "",
+                "used": None if others else known.get(folder), "here": folder == cwd and not others, "base": True,
+                "reachable": False}
 
-    def candidates():
-        yield from filter(None, (first, around))
-        yield from known
-        for parent in looks:
-            for folder in inside(parent, home):
-                if time.monotonic() > end:
-                    return
-                yield folder
+    def one(folder, got) -> None:
+        if has_kit(folder) and (folder == cwd or not is_worktree(folder)):
+            got.append(row(os.path.realpath(folder)))
+        elif folder == cwd:
+            got.append(row(cwd, base=False))
+        elif not is_worktree(folder) and away(folder):
+            got.append(unreached(folder))
 
-    found, seen = [], set()
-    for folder in candidates():
-        if not has_kit(folder) or (is_worktree(folder) and folder != cwd):
-            continue
-        try:
-            key = same_key(folder)
-        except OSError:  # gone since
-            continue
-        if key not in seen:
-            seen.add(key)
-            found.append(row(os.path.realpath(folder)))
-    found.sort(key=lambda r: (r["path"] != first, -(r["used"] or 0), r["name"].lower()))
-    return found + ([] if here else [row(cwd, base=False)])
+    def around(_, got) -> None:
+        """The project `cwd` lies in; a worktree only when `cwd` has no kit of its own."""
+        p = next((str(p) for p in pathlib.Path(cwd).parents if has_kit(p)), None)
+        if p and not (is_worktree(p) and has_kit(cwd)):
+            got.append(row(p))
+
+    def look_in(parent, got) -> None:
+        if parent == cwd and has_kit(cwd):
+            return
+        for folder in inside(parent, home):
+            if over.is_set():
+                return
+            if folder != cwd and folder not in known and has_kit(folder) and not is_worktree(folder):
+                got.append(row(os.path.realpath(folder)))
+
+    jobs = [(one, cwd), (around, beside), *((one, p) for p in known if p != cwd)]
+    jobs += [(look_in, p) for p in dict.fromkeys([beside, cwd, *map(os.path.dirname, known)])]
+    looks = []
+    for fn, place in jobs:
+        got = []
+        looks.append((fn, place, got, threading.Thread(target=fn, args=(place, got), daemon=True)))
+        looks[-1][-1].start()
+    for *_, thread in looks:
+        thread.join(max(0, end - time.monotonic()))
+    late = [(fn, place) for fn, place, _, thread in looks if thread.is_alive()]
+    over.set()
+    all_rows = [r for _, _, got, _ in looks for r in list(got)] + [unreached(p) for fn, p in late if fn is one]
+
+    dead, found, last = {r["path"]: r for r in all_rows if not r["reachable"]}, {}, []
+    for r in all_rows:
+        if not r["base"]:
+            last = [r]
+        elif r["reachable"]:
+            try:
+                found.setdefault(same_key(r["path"]), r)
+            except OSError:  # gone since
+                pass
+    silent = {*dead, *map(os.path.dirname, dead)}  # a place whose own row says it already
+    cut = [unreached(p, others=True) for p in dict.fromkeys(p for fn, p in late if fn is not one) if p not in silent]
+    first = cwd if not last else next((r["path"] for fn, _, got, _ in looks if fn is around for r in list(got)), None)
+    order = lambda r: (r["path"] != first, -(r["used"] or 0), r["name"].lower())
+    return sorted(found.values(), key=order) + sorted(dead.values(), key=order) + cut + last
 
 
 def ago(used, now=None) -> str:
