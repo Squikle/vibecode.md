@@ -15,7 +15,8 @@ FADE = 0.25  # so much of a hit's weight goes with its age
 HALF_DAYS = 21
 STOP = set("""a an and any are as asked at be been but by can could did do does for from had has have how i if in into is
 it its me my of on or our said say says so than that the their them then there these they this those to was we were what
-when where which who why will with would you your about""".split())
+when where which who why will with would you your about should must shall may might can't cannot won't don't doesn't isn't
+all also too please""".split())
 
 
 def terms(text):

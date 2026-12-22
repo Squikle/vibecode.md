@@ -67,10 +67,10 @@ def _find(words, kinds, days, count):
         size = dict(db.execute("select kind, count(*) from source group by kind"))
         return (*rank.find(db, words, kinds, since, now, count), size)
     (hits, held, again, size), notes, blind = _search(kinds, ask)
-    if not hits and blind:
-        common.refuse(f"not read: {', '.join(blind)}: {' '.join(notes)}", "read the source named here yourself", 2)
     tail = "".join(f"{mask(note)[:400]}\n" for note in notes)
     where = ", ".join(f"{size.get(kind, 0)} {kind}" for kind in kinds if kind not in blind)
+    if not hits and blind:
+        common.refuse(f"nothing in {where}; " * bool(where) + " ".join(notes), "try again, or read that source yourself", 2)
     none = "NO HIT, but not all was read (see above)," if any(n.startswith("NOT ") for n in notes) else "NOTHING FOUND"
     span = f" of the last {days:g} days" if days else ""
     left, lines = MOST - len(tail.encode()) - 200, []
