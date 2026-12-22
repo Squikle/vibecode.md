@@ -123,6 +123,8 @@ kit gate hosts                   # each other machine reached, or its refusal an
     `remote` or the part again; or, always, make a new commit.
   - **What ships is a range:** a gate also runs each part that its `paths` leave off and that has an open red, an old one
     too, in a commit of `since..sha`: whole, never reused. Its result there decides; the line below stays and never blocks.
+    One that its `paths` run anyway is never picked or reused then, and carries a red file only from a gate of a commit
+    above the red one: a gate of an older commit, run later, did not look at it.
   - **A line that cannot be read** (a gate killed while it wrote) is an open red of every part: a plain gate that runs
     them all green ends it. In a commit below: of every part whose machines this machine's config names.
   - Cost: an `--only` run that only broke (a wrong filter) makes that part run whole once more.
@@ -130,7 +132,7 @@ kit gate hosts                   # each other machine reached, or its refusal an
   runs only the test files its fix touched and carries the rest from the newest earlier gate of the lane that ran
   them. A file is carried when that gate's sha is an ancestor of this one, under 12 h old, with the same `core/gate`
   code, compose file, config and planned part; its part ran whole (no error, wait, BUSY, stop, cap, wide break,
-  unjudged red or reuse); the file held no red there, nor in a later run of this commit or one below it (`<sha8>.red`); and the diff since touches neither the file nor a non-test file
+  unjudged red or reuse); the file held no red there, nor in a later run of this commit or one below it (`<sha8>.red`, and "What ships is a range" above); and the diff since touches neither the file nor a non-test file
   of the part's `inputs` (one does: every file runs). `plan` names it: `carry=(1 run: tests/t_b.py; 2 carried from
   3c5a6ad0)`; the line: `unit 41/0 (carried 3c5a6ad0, 2 files)`. All carried: no run, the counts of the gate it came
   from. Only green files carry, so no judgement is carried; the reds of the files that run are judged as any first

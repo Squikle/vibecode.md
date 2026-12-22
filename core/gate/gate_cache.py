@@ -28,7 +28,7 @@ TMP_S = 3600  # a temp file this old is a dead writer's
 NOT_GREEN = ("reds", "failed", "error", "waited", "busy", "stopped", "capped", "old", "new", "known", "unjudged",
              "reused", "carried", "picked")
 VOLATILE = ("run", "stop", "runs", "ordered", "try_locks", "carried", "carried_files", "carry_run", "carry_whole", "picked",
-            "pick_text", "open_red")  # a part's keys set per gate: the cap, the order, `--stack`, the carry, the pick
+            "pick_text", "open_red", "red_below")  # a part's keys set per gate: the cap, the order, `--stack`, the carry, the pick
 
 
 def code_hash(root: Path = core.HERE) -> str:
@@ -156,7 +156,7 @@ class Cache:
             of = [e for e in reds if e["part"] in (None, part["name"])]  # no split part here: its shares are remote
             if part.get("open_red") or any(e["open"] for e in of):
                 continue
-            if hit := self.find(looks, max([e["at"] for e in of], default=0)):
+            if not part.get("red_below") and (hit := self.find(looks, max([e["at"] for e in of], default=0))):
                 self.hits[part["name"]] = hit
             elif "carry_whole" in part:
                 c = part["carried"]
@@ -338,16 +338,24 @@ def later_reds(name: str, sha: str, config: dict, now: float) -> list[dict]:
                                          cwd=config["main"]).returncode == 0]
 
 
-def split(part: dict, want: list[str], found: list[tuple[dict, dict]], config: dict, sha: str,
+def split(part: dict, want: list[str], found: list[tuple[dict, dict]], config: dict, plan: dict,
           reds: list[dict]) -> tuple[list[str], dict]:
     """The files of `want` to run, and those carried with the sha8 they ran at (the newest source that ran each); one
-    that was red after its source (`reds`), or at the source's commit and is open, runs."""
-    run, carried, seen, cwd = [], {}, {}, config["main"]
+    that was red after its source (`reds`), or at the source's commit and is open, runs. So does one with an open red in
+    the plan's `below`, unless the source is above that commit: a gate of an older one, run later, did not look at it."""
+    run, carried, seen, above, sha, cwd = [], {}, {}, {}, plan["sha"], config["main"]
+    below = [e for e in plan.get("below") or [] if e["part"] in (None, part["name"])]
+
+    def missed(e: dict, source: str) -> bool:
+        if source not in above:
+            above[source] = {s[:8] for s in core.git("rev-list", f"{plan['since']}..{source}", cwd=cwd).split()} - {source[:8]}
+        return e["sha"][:8] not in above[source]
     for f in want:
         at = next(((r, p) for r, p in found if f not in (p.get("carried_files") or {})
                    and f in (p.get("picked") or [f])), None)  # the newest that ran it
         if at is None or any(f in (e["files"] or [f]) and (e["at"] > at[0]["at"] or e["open"] and
-                                                           at[0]["sha"].startswith(e["sha"])) for e in reds):
+                                                           at[0]["sha"].startswith(e["sha"])) for e in reds) or any(
+                f in (e["files"] or [f]) and (e["at"] > at[0]["at"] or missed(e, at[0]["sha"])) for e in below):
             run.append(f)
             continue
         r, p = at
@@ -366,7 +374,7 @@ def carry_part(part: dict, plan: dict, config: dict, ctx: dict, results: list[di
     found = sources(results, part["name"], key_of(ctx, config, plan, part, "full"), plan["sha"], config["main"],
                     ctx["now"])
     want = [f for f in part.get("picked") or files if core.matches(f, part["match"])] if found else []
-    run, carried = (split(part, want, found, config, plan["sha"], later_reds(part["name"], plan["sha"], config, ctx["now"]))
+    run, carried = (split(part, want, found, config, plan, later_reds(part["name"], plan["sha"], config, ctx["now"]))
                     if want else ([], {}))
     if not carried:
         return

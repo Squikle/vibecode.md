@@ -78,17 +78,19 @@ def build_plan(config: dict, sha: str, base: str, picked: list[str] | None, only
         for name, fs in files.items():
             parts.append({**known[name], "files": fs})
             why[name] = "--only"
-        mode, changed, since = "only", [], ""
+        mode, changed, since, below = "only", [], "", []
     else:
         since = core.merge_base(sha, base)
         changed = core.changed_files(sha, since)
-        below = {e["part"] for e in core.opened_below(config, sha, since)}
+        below = core.opened_below(config, sha, since)
+        under = {e["part"] for e in below}
         for p in config["parts"]:
             hit = [f for f in changed if core.matches(f, p.get("paths", ["*"]))]
-            # its `paths` say off, but a commit below broke it by another path; one that runs anyway keeps its carry
-            again = not hit and (p["name"] in below or None in below and hosts.has(p, config))
+            # its `paths` say off, but a commit below broke it by another path; one that runs anyway may still carry
+            again = not hit and (p["name"] in under or None in under and hosts.has(p, config))
+            red_below = {"open_red": True} if again else {"red_below": True} if {p["name"], None} & under else {}
             if p["name"] in picked if picked is not None else hit or again or p["name"] in red:
-                parts.append({**p, **({"open_red": True} if again else {})})
+                parts.append({**p, **red_below})
                 why[p["name"]] = ("--parts" if picked is not None else f"{len(hit)} file(s), e.g. {hit[0]}" if hit
                                   else core.UNTOUCHED)
             elif picked is None:
@@ -103,6 +105,8 @@ def build_plan(config: dict, sha: str, base: str, picked: list[str] | None, only
             why[p["name"]] += (f"; its red of {'an earlier run of this commit' if p['name'] in red else 'a commit below'} is "
                                "open: never picked, carried or reused")
             p["open_red"] = True
+        elif p.get("red_below"):
+            why[p["name"]] += "; its red of a commit below is open: never picked or reused, and carried from above it only"
     for p in list(parts):
         if p.get("remote") and (config.get("no_remote") or not config.get("remote")):
             parts.remove(p)
@@ -118,7 +122,7 @@ def build_plan(config: dict, sha: str, base: str, picked: list[str] | None, only
         raise SystemExit(f"--stack {stack}: no part of this run has a lock {stack} (a `lock` list in .kit/ci.json); "
                          "run without --stack")
     for p in parts:
-        if mode == "auto" and p.get("pick") and not p.get("open_red"):
+        if mode == "auto" and p.get("pick") and not p.get("open_red") and not p.get("red_below"):
             gate_pick.pick_part(p, config, sha, changed)  # before the order: it sorts the picked files
         if mode == "only" or p.get("order") is not True:
             continue
@@ -129,7 +133,7 @@ def build_plan(config: dict, sha: str, base: str, picked: list[str] | None, only
             gate_history.order_part(p, config, sha, changed)
         except (SystemExit, OSError, KeyError, TypeError, ValueError) as e:  # never fails the plan: runs whole
             p["ordered"] = f"not ordered: {str(e)[:120]}"
-    plan = {"sha": sha, "base": base, "since": since, "mode": mode, "files": len(changed), "parts": parts, "why": why,
+    plan = {"sha": sha, "base": base, "since": since, "below": below, "mode": mode, "files": len(changed), "parts": parts, "why": why,
             "skipped": skipped, "blocked": blocked(opened, red, parts, known, skipped, only, picked),
             "options": {"no_remote": bool(config.get("no_remote")), **({"stack": stack} if stack else {})}}
     gate_cache.carry(plan, config)

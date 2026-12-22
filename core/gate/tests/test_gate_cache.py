@@ -354,6 +354,35 @@ class OpenRed(Base):
                 plan = gate.build_plan({**self.config, **change}, mended, there, None, None)
                 self.assertEqual(([p["name"] for p in plan["parts"]], plan["skipped"], plan["blocked"]), (runs, skips, ""))
 
+    def test_a_part_that_runs_anyway_looks_at_the_red_below(self):
+        """Its `paths` run `unit` at the merge, but a pick, a stored green or a carry would leave out `t_b.py`, noted as red
+        in the lane."""
+        root, there, everything = self.repo.git("rev-parse", "main"), "refs/remotes/origin/main", ["unit", "lint"]
+        self.repo.git("update-ref", there, root)
+        whole = {**self.unit, "pick": None, "paths": ["src/*", "tests/*"]}
+        for n, (name, unit, change, green) in enumerate((
+                ("a pick", self.unit, "src/a.py", ""), ("a green of the same inputs", self.unit, "src/a.py", "beside"),
+                ("a carry from below it, gated after it", whole, "tests/t_a.py", "root"))):
+            with self.subTest(name):
+                self.config["parts"][0] = unit
+                self.repo.git("checkout", "-q", "-B", "main", root)
+                beside = self.repo.commit(name, {change: f"# {n}"})
+                self.repo.git("checkout", "-q", "-B", "lane", root)
+                self.assertEqual(self.gate(self.repo.commit(name, {"lib/b.py": f"BAD {n}"}), only=["unit"]), "NEW-RED")
+                if green:
+                    self.assertEqual(self.gate(beside if green == "beside" else root, there, parts=everything), "GREEN")
+                self.repo.git("checkout", "-q", "main")
+                self.repo.git("merge", "-q", "--no-ff", "-m", "merge", "lane")
+                merge = self.repo.git("rev-parse", "HEAD")
+                self.assertEqual((self.gate(merge, there), self.passes(merge)), ("NEW-RED", False))
+                result = json.loads((self.out / f"{merge[:8]}.json").read_text(encoding="utf-8"))
+                self.assertIn("NEW-RED", gate_ship.not_ready(merge, self.main, result, self.config, None))
+                mended, ran = self.repo.commit("mended", {"lib/b.py": f"good {n}"}), len(self.ran())
+                self.assertEqual((self.gate(mended, there), self.passes(mended)), ("GREEN", True))
+                self.assertEqual([("tests/t_b.py" in line) for line in self.ran()[ran:]], [True])
+                after = self.repo.commit("after", {"docs/x.md": name})  # `unit` was looked at above the red: carried from there
+                self.assertEqual((self.gate(after, there), self.passes(after), len(self.ran()) - ran), ("GREEN", True, 1))
+
     def test_a_line_that_cannot_be_read_is_open_and_hides_no_later_one(self):
         """A gate killed while it wrote, or a full disk, left half a line."""
         sha = self.repo.commit("lib", {"lib/b.py": "2"})
