@@ -255,5 +255,5 @@ def _after(batch: str) -> None:
             rec["after_error"] = error
             common.write(path, rec)
             closed = path.with_name("closed.json")
-            if (end := common.read(closed)) and end.get("merged"):  # dropped meanwhile: that copy is the one that is read
+            if (end := common.read(closed)) and end.get("merged"):  # that copy is the one that is read
                 common.write(closed, {**end, "merged": rec})
