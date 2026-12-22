@@ -58,6 +58,9 @@ class Ready(unittest.TestCase):
 
     def commit(self, files: dict, msg: str) -> str:
         for rel, text in files.items():
+            if text is None:  # the file deleted
+                (self.repo / rel).unlink()
+                continue
             (self.repo / rel).parent.mkdir(parents=True, exist_ok=True)
             (self.repo / rel).write_text(text, encoding="utf-8")
         self.git("add", "-A")
@@ -382,16 +385,16 @@ class Ready(unittest.TestCase):
 
     def test_an_existing_test_edited_needs_its_part_in_the_report(self):
         """A branch that changes a test file the base had (a line added counts), or a gate file, says why under
-        `## Existing test changes`; a new test file needs none."""
+        `## Existing test changes`; a new test file, or new tests only added to one, needs none (audit 2026-12-21 F7)."""
         base = self.commit({"tests/test_a.py": "def test_a():\n    assert 1 == 1\n"}, "base")
         said = GOOD + "\n## Existing test changes\n\n- `tests/test_a.py::test_a`: the spec's new bound\n"
         for label, files, report, want in [
             ("a new test file", {"tests/test_b.py": "def test_b():\n    assert 2\n"}, GOOD, "PASS"),
             ("a test added to an existing file",
              {"tests/test_a.py": "def test_a():\n    assert 1 == 1\n\n\ndef test_b():\n    assert 2\n"}, GOOD,
-             "FAIL the branch edits tests/test_a.py and its report has no `## Existing test changes` part"),
+             "PASS"),
             ("edited", {"tests/test_a.py": "def test_a():\n    assert 1\n"}, GOOD,
-             "FAIL the branch edits tests/test_a.py and its report has no `## Existing test changes` part"),
+             "FAIL the branch edits tests/test_a.py and its report's `## Existing test changes` part does not name"),
             ("edited, said why", {}, said, "PASS"),
             ("a heading, no line", {}, GOOD + "\n## Existing test changes\n\n## Next\n", "FAIL the branch edits"),
             ("ci.json edited", {"tools/ci/ci.json": "{}"}, GOOD, "FAIL the branch edits tests/test_a.py, tools/ci/ci.json"),
@@ -416,6 +419,11 @@ class Ready(unittest.TestCase):
             ("test gone", {"tests/test_a.py": test.replace("test_a(", "check_a(")}, "test-gone", "FAIL TEST GONE: test_a"),
             ("existing weakened", {"tests/test_a.py": test.replace("self.assertEqual(len(\"a\"), 1)", "pass")},
              "test-weakened", "FAIL EXISTING TESTS WEAKENED: tests/test_a.py::A.test_a"),
+            # m3 review MF2: a renamed test file reached no row (`git diff` without `--no-renames`)
+            ("renamed, emptied", {"tests/test_a.py": None, "tests/test_a2.py": test.replace(
+                "self.assertEqual(len(\"a\"), 1)", "pass")}, "test-weakened", "FAIL EXISTING TESTS WEAKENED"),
+            ("renamed out of the pattern", {"tests/test_a.py": None, "a_checks.py": test}, "test-gone",
+             "FAIL TEST GONE"),
             ("existing edited", {"tests/test_a.py": test.replace(", 1)", ", 1 or 2)")}, "existing-tests",
              "FAIL the branch edits tests/test_a.py"),
         ]:

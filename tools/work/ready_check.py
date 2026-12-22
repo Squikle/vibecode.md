@@ -31,7 +31,7 @@ Each check is the one its gate or merge runs, never a copy:
                        settle itself (`MERGED`: main's side, or `merge_text.SETTLED`), its CONFLICTS LEFT
   vault                `merge_vault.branch_misses` on that merged tree when `main...<head>` touches `docs/`,
                        `AGENTS.md` or `tools/vault/`: integrate.py's VAULT MISS (TODO on a conflict;
-                       a miss main's own docs make already is dropped, as integrate.py drops it)
+                       `.work/vault-alert.json` marks main's own miss, still a FAIL)
   gate                 `merge_gate.check` against main: integrate.py's NO GATE ON HEAD (TODO while it runs)
   siblings, removed-checks, tokens, cited, results, red-green
                        `exit_checks.run`, when a report is there: the brief's `Sweep:` hits under `## Siblings`,
@@ -318,7 +318,7 @@ def tree_rows(head: str, tree: Path | None, config: dict, main: Path | None = No
 def checks(batch: str, head: str, base: str, tree: Path | None, main: Path,
            brief: Path | None = None, waive: str | None = None) -> list[tuple[str, str, str]]:
     """Every check of `head`: (check, "PASS <what>" / "FAIL <why>" / "TODO <why>", the fix)."""
-    files = [f for f in git("diff", "--name-only", "-z", f"{base}...{head}").stdout.split("\0") if f]
+    files = [f for f in git("diff", "--name-only", "--no-renames", "-z", f"{base}...{head}").stdout.split("\0") if f]
     out = [("diff", f"PASS {len(files)} files" if files else f"FAIL 0 files: {head[:8]} is in {base[:8]}",
             "--base <the commit the batch starts from>")]
     fork = git("merge-base", "main", head).stdout.strip() or base  # main merged in moves it: its rows are no lane's
@@ -334,7 +334,7 @@ def checks(batch: str, head: str, base: str, tree: Path | None, main: Path,
     out += rows + [("regate", said, "none for the lane: READY on this gate" if said.startswith("OWED") else
                     f"python3 -I -X utf8 tools/ci/gate.py run {head[:8]} --base <its base> --queue"),
                    ("conflicts", conflicts(head), "git merge main, settle each file, regate"),
-                   ("vault", vault(head, main), "fix each VAULT MISS on the branch")]
+                   ("vault", vault(head, main), "fix each VAULT MISS on the branch (one main holds already in .work/vault-alert.json is fixed on main first)")]
     why = merge_gate.check(git, str(main / ".work" / "ci"), head, main="main")
     out.append(("gate", "PASS" if not why else f"{'TODO' if why.startswith('GATE NOT DONE') else 'FAIL'} {why}",
                 f"python3 -I -X utf8 tools/ci/gate.py run {head[:8]} --base <main's sha> --queue, then gate.py wait"))

@@ -2,90 +2,39 @@
 merges: TEST GONE (`tests_gone`), TEST SKIP ADDED (`skips_added`), GATE LISTS (`lists_edited`) and NO TEST
 (`untested`). `existing` names the tests and gate files the merge base had that the branch edits: the review pack
 shows them whole (`review-pack.py`), the report says why (`ready_check.py`, `unexplained`), the review signs them
-(`merge_gate.py`). Pure: paths and texts in, a refusal or a list out."""
+(`merge_gate.py`). Pure: paths and texts in, a refusal or a list out; a file's reading: test_parse.py."""
 from __future__ import annotations
 
 import ast
-import io
 import re
-import tokenize
 from collections import Counter
+
+from test_parse import (CLOSE, OPEN, OTHER_NAME, TEST_NAME, _blanked, _group, _other_tests, _py_tests,  # noqa: F401
+                        _skip, only_added, test_names)  # the file readers: test_parse.py
 
 # A builder told to "extend a table" folded a project's own tests into one renamed table test (trial runs, 2 of 2):
 # each test name a branch's test files lose is named in its report's `## Removed tests`, with why, or never merges.
 # A case dropped from a table counts too (kit trial 2026-12-17: a dropped `subTest` row passed): the rows of each
 # `parametrize` list, list a `subTest` loop walks (inline or a NAME the file assigns) and `it.each` list or template,
 # summed over the changed test files, so a row moved to another file is no loss and an edited row stays one row.
-# Not read: a file named otherwise (`helpers_spec.py`), a table built by code: those removals are the report's to name.
+# Not read: a table built by code: its removals are the report's to name. A code file with a `test`/`spec` word in
+# its name or under a tests folder is a test file too (`is_test`; audit 2026-12-21 F13: no name list per language);
+# one whose tests `test_names` cannot read is shown whole and named in the report (`existing`).
 # Go, Rust, C#, Java and Kotlin by their own conventions; a Rust source file holding `#[test]`s on the merge base too.
 TEST_FILE = re.compile(r"(^|/)(test_[^/]*|[^/]*_test)\.py$|\.(test|spec)\.[cm]?[jt]sx?$"
                        r"|(^|/)__tests__/[^/]+\.[cm]?[jt]sx?$|_test\.go$|(^|/)tests/[^/]+\.rs$"
                        r"|Tests?\.(cs|java|kt)$|(^|/)src/test/.+\.(java|kt)$")
+TEST_WORD = re.compile(r"(^|/)([^/]*[_.-])?(tests?|specs?)([_.-][^/]*)?\.\w+$|[a-z0-9](Tests?|Spec)\.\w+$")
+# what switches tests off from outside a test file (m3 review MF4: `collect_ignore` in conftest.py merged unseen);
+# `pyproject.toml` and `setup.cfg` not: a dependency bump would need a report line (audit answer, 2026-12-21)
+RUNNER = re.compile(r"(^|/)(conftest\.py|pytest\.ini|tox\.ini|(vitest|jest|playwright)\.config\.[cm]?[jt]s)$")
 RUST_HOST = re.compile(r"#\[(?:cfg\(test\)|(?:tokio::)?test)\]")
-TEST_NAME = re.compile(r"^\s*(?:async\s+)?def\s+(test\w*)\s*\(|(?<![.\w])(?:test|it)\s*\(\s*([\"'`])(.+?)\2"
-                       r"|(?<![.\w])(?:test|it)\.each\b[\s\S]*?[)`]\s*\(\s*([\"'`])(.+?)\4", re.M)
-OTHER_NAME = re.compile(  # each alternative's one group: the name
-    r"^func\s+(Test\w*)\s*\("  # Go
-    r"|#\[(?:tokio::)?test\](?:\s*#\[[^\]]*\])*\s*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn\s+(\w+)"  # Rust
-    r"|\[(?:Fact|Theory|Test|TestMethod|DataTestMethod|TestCase)\b[^\]]*\](?:\s*\[[^\]]*\])*\s*"  # C#
-    r"(?:(?:public|private|protected|internal|static|async|virtual|override)\s+)*[\w<>\[\],.?]+\s+(\w+)\s*\("
-    r"|@(?:Test|ParameterizedTest|RepeatedTest)\b(?:\([^)]*\))?(?:\s*@\w+(?:\([^)]*\))?)*\s*"  # Java, Kotlin
-    r"(?:(?:public|private|protected|internal|static|final|open|suspend|override)\s+)*"
-    r"(?:fun\s+(?:`([^`]+)`|(\w+))|[\w<>\[\],.?]+\s+(\w+))\s*\(", re.M)
 REMOVED = re.compile(r"^#{2,4}\s+Removed tests\s*$(.*?)(?=^#{1,4}\s|\Z)", re.M | re.S)
-
-
-def test_names(text: str) -> Counter:
-    """Each test a file defines, by name: a Python `def test_*`, a JS `test("...")`, `it("...")` or
-    `it.each(..)("...")`, a Go `func Test*`, a Rust `#[test] fn`, a C# `[Fact]`/`[Theory]`/`[Test]`/`[TestMethod]`
-    method, a Java or Kotlin `@Test` one."""
-    return (Counter(m.group(1) or m.group(3) or m.group(5) for m in TEST_NAME.finditer(text))
-            + Counter(next(g for g in m.groups() if g) for m in OTHER_NAME.finditer(text)))
 
 
 TABLE = re.compile(r"\bparametrize\s*\(|^[ \t]*(?:async\s+)?for\b[^\n]*?\bin\s+"
                    r"(?=[\[(]|(?:self\.|cls\.)?[A-Za-z_]\w*\s*:)"
                    r"|(?<![.\w])(?:test|it|describe)\.each\s*(?=[\[(`])", re.M)
-OPEN, CLOSE = "([{", ")]}"
-
-
-def _skip(text: str, i: int, py: bool) -> int:
-    """The index after a string or comment starting at `i`, or `i` when none starts there."""
-    if text.startswith(("'''", '"""'), i) and py:
-        end = text.find(text[i:i + 3], i + 3)
-        return len(text) if end < 0 else end + 3
-    if text[i] in "'\"`":
-        j = i + 1
-        while j < len(text) and text[j] != text[i] and (text[i] == "`" or text[j] != "\n"):
-            j += 2 if text[j] == "\\" else 1
-        return j + 1
-    if text.startswith("#" if py else "//", i):
-        end = text.find("\n", i)
-        return len(text) if end < 0 else end
-    return i
-
-
-def _group(text: str, i: int, py: bool) -> tuple[int, list[str]]:
-    """(the index after the bracket group opening at `i`, the texts of its top-level items)."""
-    depth, j, items, start = 0, i, [], i + 1
-    while j < len(text):
-        if (k := _skip(text, j, py)) != j:
-            j = k
-            continue
-        c = text[j]
-        if c in OPEN:
-            depth += 1
-        elif c in CLOSE:
-            depth -= 1
-            if depth == 0:
-                return j + 1, [s for s in items + [text[start:j]] if s.strip()]
-        elif c == "," and depth == 1:
-            items.append(text[start:j])
-            start = j + 1
-        j += 1
-    return j, []
-
-
 def _named(text: str, name: str, py: bool) -> list[str]:
     decl = r"^[ \t]*(?:(?:export\s+)?(?:const|let|var)\s+)?"  # a JS table; indented: a class attribute (`self.CASES`)
     m = re.search(rf"{decl}{re.escape(name)}\s*(?::[^=\n]*)?=\s*(?=[\[(])", text, re.M)
@@ -137,7 +86,7 @@ def tests_gone(before: dict[str, str], after: dict[str, str], report: str) -> st
     if gone := sorted(n for n in lost if not re.search(rf"(?<!\w){re.escape(n)}(?!\w)", said)):
         return (f"TEST GONE: {', '.join(gone[:5])}{' ...' if len(gone) > 5 else ''} (on the merge base, not on the "
                 'branch): a test the project had keeps its name and asserts; a real removal names it under '
-                '"## Removed tests" in the report, with why')
+                '"## Removed tests" in the report, with why (a rename also under "## Existing test changes")')
     return ""
 
 
@@ -149,11 +98,15 @@ KIT = re.compile(r"^(tools|\.vibecode|\.opencode|\.githooks)/")  # the kit's own
 NO_TEST = re.compile(r"^#{2,4}\s+No test\s*$\s*[^\s#]", re.M)  # a reason line, not the next heading
 
 
+def is_test(path: str) -> bool:
+    return bool(TEST_FILE.search(path) or CODE.search(path) and (TEST_WORD.search(path) or TESTISH.search(path)))
+
+
 def untested(files: list[str], report: str) -> str:
     """integrate.py's NO TEST, or "": `files` are the paths a branch changes; a code file changed with no test file
     changed, and no `## No test` part with a line in `report`."""
-    code = [f for f in files if CODE.search(f) and not (TEST_FILE.search(f) or TESTISH.search(f) or KIT.match(f))]
-    if code and not any(TEST_FILE.search(f) or TESTISH.search(f) for f in files) and not NO_TEST.search(report):
+    code = [f for f in files if CODE.search(f) and not (is_test(f) or KIT.match(f))]
+    if code and not any(is_test(f) for f in files) and not NO_TEST.search(report):
         return (f"NO TEST: {', '.join(code[:3])}{' ...' if len(code) > 3 else ''} changed and no test did: logic gets a "
                 "test seen red first; a change no test can see (a rename, a constant) says why under \"## No test\" "
                 "in the report")
@@ -172,73 +125,15 @@ GATE_FILES = (*LISTS, "tools/ci/ci.json")  # shown to the reviewer whole when a 
 
 
 def test_files(files: list[str], base_of) -> list[str]:
-    """The test files among a branch's `files`: by name (`TEST_FILE`), or a Rust file whose merge-base text
-    (`base_of(path)`) holds its own tests."""
-    return [f for f in files if TEST_FILE.search(f) or f.endswith(".rs") and RUST_HOST.search(base_of(f))]
+    """The test files among a branch's `files`: by name or folder (`is_test`), a runner's setup (`RUNNER`), or a
+    Rust file whose merge-base text (`base_of(path)`) holds its own tests."""
+    return [f for f in files if is_test(f) or RUNNER.search(f) or f.endswith(".rs") and RUST_HOST.search(base_of(f))]
 
 
 def texts(files: list[str], base_of, head_of) -> tuple[dict[str, str], dict[str, str]]:
     """({path: text} on the merge base, on the head) of the test files among `files` ("" where a side has none)."""
-    tests = test_files(files, base_of)
-    return {f: base_of(f) for f in tests}, {f: head_of(f) for f in tests}
-
-
-def _blanked(text: str, py: bool) -> str:
-    """`text` with each string and comment turned to spaces, its newlines kept: a skip quoted in a fixture string
-    skips nothing (the kit's own test_flow_ready.py, test_integrate_args.py, test_review_pack.py read as skips).
-    Python by `tokenize`; else, or a file tokenize refuses, by `_skip` and `/* */`."""
-    out = list(text)
-    if py:
-        kinds = {tokenize.STRING, tokenize.COMMENT, *(getattr(tokenize, k) for k in ("FSTRING_MIDDLE", "TSTRING_MIDDLE")
-                                                       if hasattr(tokenize, k))}
-        starts = [0]
-        for line in text.split("\n"):
-            starts.append(starts[-1] + len(line) + 1)
-        try:
-            for tok in tokenize.generate_tokens(io.StringIO(text).readline):
-                if tok.type in kinds:
-                    out[starts[tok.start[0] - 1] + tok.start[1]:starts[tok.end[0] - 1] + tok.end[1]] = [
-                        c if c == "\n" else " " for c in text[starts[tok.start[0] - 1] + tok.start[1]:
-                                                               starts[tok.end[0] - 1] + tok.end[1]]]
-            return "".join(out)
-        except (tokenize.TokenError, SyntaxError):
-            out = list(text)
-    i = 0
-    while i < len(text):
-        end = text.find("*/", i + 2) if not py and text.startswith("/*", i) else -2
-        k = _skip(text, i, py) if end == -2 else len(text) if end < 0 else end + 2
-        out[i:k] = [c if c == "\n" else " " for c in text[i:k]]
-        i = max(k, i + 1)
-    return "".join(out)
-
-
-def _py_tests(text: str) -> list[tuple[int, int, set[str], ast.AST]] | None:
-    """(first line with its decorators, last line, the test names it holds, its node) of each test function
-    (`T.test_a`) and each class in a Python file; None when it does not parse."""
-    try:
-        tree = ast.parse(text)
-    except (SyntaxError, ValueError):
-        return None
-    out: list = []
-
-    def walk(body, prefix):
-        for n in body:
-            first = min([d.lineno for d in getattr(n, "decorator_list", [])] + [getattr(n, "lineno", 0)])
-            if isinstance(n, ast.ClassDef):
-                at = len(out)
-                walk(n.body, f"{prefix}{n.name}.")
-                out.append((first, n.end_lineno, set().union(*(s[2] for s in out[at:]
-                                                               if not isinstance(s[3], ast.ClassDef))), n))
-            elif isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name.startswith("test"):
-                out.append((first, n.end_lineno, {prefix + n.name}, n))
-    walk(tree.body, "")
-    return out
-
-
-def _other_tests(text: str) -> list[tuple[int, int, str]]:
-    """(start, end of the match, name) of each test a non-Python file defines (`test_names`), by place."""
-    return sorted([(m.start(), m.end(), m.group(3) or m.group(5)) for m in TEST_NAME.finditer(text) if not m.group(1)]
-                  + [(m.start(), m.end(), next(g for g in m.groups() if g)) for m in OTHER_NAME.finditer(text)])
+    tests, bom = test_files(files, base_of), lambda t: t.removeprefix("\ufeff")  # ast refuses one (m3 review MF3)
+    return {f: bom(base_of(f)) for f in tests}, {f: bom(head_of(f)) for f in tests}
 
 
 JS_MARK = re.compile(r"(?:it|test|describe)\.\w+|x(?:it|test|describe)\(")  # a JS marker that names its test
@@ -322,12 +217,24 @@ def _strength(path: str, text: str) -> dict[str, tuple[int, bool]] | None:
 def weakened(before: dict[str, str], after: dict[str, str]) -> list[str]:
     """`path::test` of each test the base and the head both hold that checks less on the head: fewer live,
     non-constant asserts (an assert dropped or made `assertTrue(True)`, a `return` above them), or a body that now
-    checks nothing (`pass`). A test gone is `tests_gone`'s."""
-    out = []
-    for p, t in before.items():
-        if not (t and after.get(p)) or (old := _strength(p, t)) is None or (new := _strength(p, after[p])) is None:
-            continue
-        out += [f"{p}::{n}" for n in old if n in new and (new[n][0] < old[n][0] or new[n][1] and not old[n][1])]
+    checks nothing (`pass`). A test no longer in its file is compared where the head holds its name once (m3 review
+    MF2: a file renamed and emptied). A file a side cannot parse is `path::* (not readable)` (MF3: one skipped
+    passed). A test gone is `tests_gone`'s."""
+    def read(texts):
+        tests, bad = {}, set()
+        for p, t in texts.items():
+            if t and (s := _strength(p, t)) is None:
+                bad.add(p)
+            elif t:
+                tests.update({(p, n): v for n, v in s.items()})
+        return tests, bad
+    (old, bad_old), (new, bad_new) = read(before), read(after)
+    once = Counter(n for _, n in new)
+    moved = {n: v for (_, n), v in new.items() if once[n] == 1}
+    out = [f"{p}::* (not readable)" for p in sorted(bad_old | bad_new) if before.get(p) and after.get(p)]
+    for (p, n), v in old.items():
+        if (w := new.get((p, n)) or moved.get(n)) and (w[0] < v[0] or w[1] and not v[1]):
+            out.append(f"{p}::{n}")
     return sorted(out)
 
 
@@ -336,11 +243,12 @@ def lists_edited(files: list[str]) -> list[str]:
 
 
 def existing(before: dict[str, str], after: dict[str, str], files: list[str]) -> list[str]:
-    """The test files the merge base had that the branch deletes or changes at all, then each gate file
-    (`GATE_FILES`) among `files`. A line only added counts: a `return` or a decorator put above an assert, or a
-    test of the same name appended, deletes no line of the base; a new test file is none."""
+    """The test files the merge base had that the branch deletes or changes, then each gate file (`GATE_FILES`)
+    among `files`. A line added counts (a `return` or a decorator put above an assert deletes no line), unless it
+    only adds new tests (`only_added`); a new test file is none."""
     lines = lambda t: [line.rstrip() for line in t.splitlines() if line.strip()]
-    return sorted(p for p, t in before.items() if t and lines(t) != lines(after.get(p, ""))) + [
+    return sorted(p for p, t in before.items() if t and lines(t) != lines(after.get(p, ""))
+                  and not only_added(p, t, after.get(p, ""))) + [
         f for f in GATE_FILES if f in files]
 
 
@@ -349,15 +257,30 @@ def edited(files: list[str], base_of, head_of) -> list[str]:
     return existing(*texts(files, base_of, head_of), files)
 
 
-EXPLAINED = re.compile(r"^#{2,4}\s+Existing test changes\s*$\s*[^\s#]", re.M)  # a line under it, not a heading
+CHANGES = re.compile(r"^#{2,4}\s+(?:Existing test changes|Removed tests)\s*$(.*?)(?=^#{1,4}\s|\Z)",
+                     re.M | re.S)  # a removal said is an edit said
 
 
-def unexplained(olds: list[str], report: str | None) -> str:
-    """ready_check.py's `existing-tests` FAIL, or "": the existing tests and gate files a branch edits (`existing`)
-    and no `## Existing test changes` part with a line in its report."""
-    if olds and not EXPLAINED.search(report or ""):
-        return (f"the branch edits {', '.join(olds[:5])}{' ...' if len(olds) > 5 else ''} and its report has no "
-                "`## Existing test changes` part")
+def not_named(items: list[str], report: str | None, before: dict[str, str] | None = None) -> list[str]:
+    """The `items` (`path::test` of `weakened`, paths of `existing`) the report's `## Existing test changes` part
+    does not name (m3 review MF5: `None.` or a line on another test let an emptied test through): a test by its
+    name; a file by its path, its name, or a test it holds on the base (`before`)."""
+    said = "".join(CHANGES.findall(report or ""))
+    def names(item):
+        path, _, test = item.partition("::")
+        if test and test != "* (not readable)":
+            return [test, test.rsplit(".", 1)[-1]]
+        return [path, path.rsplit("/", 1)[-1], *(() if test else test_names((before or {}).get(path, "")))]
+    return [i for i in items if not any(re.search(rf"(?<![\w.-]){re.escape(n)}(?![\w-]|\.\w)", said)
+                                        for n in names(i))]
+
+
+def unexplained(olds: list[str], report: str | None, before: dict[str, str] | None = None) -> str:
+    """ready_check.py's `existing-tests` FAIL and integrate.py's EXISTING TESTS EDITED, or "": the existing tests and
+    gate files a branch edits (`existing`) that its report's `## Existing test changes` part does not name."""
+    if olds := not_named(olds, report, before):
+        return (f"the branch edits {', '.join(olds[:5])}{' ...' if len(olds) > 5 else ''} and its report's "
+                "`## Existing test changes` part does not name it (the file or a test of it, with why)")
     return ""
 
 
@@ -373,17 +296,20 @@ def refusal(files: list[str], before: dict[str, str], after: dict[str, str], rep
         return (f"GATE LISTS: the branch edits {', '.join(lists)}: a gate reads them at the base, a branch never lists "
                 'its own reds or blind tests; an edit the coordinator accepts merges with `--allow-gate-lists "<why>"`, '
                 "the why in the merge commit")
-    if (weak := weakened(before, after)) and not EXPLAINED.search(report):
+    if weak := not_named(weakened(before, after), report):
         return (f"EXISTING TESTS WEAKENED: {', '.join(weak[:5])}{' ...' if len(weak) > 5 else ''} (an existing test "
                 "checks less: its body emptied, an assert dropped or made constant, a `return` above its asserts): "
                 'restore it, or say why under "## Existing test changes" in the report; no flag lets it through')
-    return tests_gone(before, after, report) or untested(files, report)
+    if why := tests_gone(before, after, report) or untested(files, report):
+        return why
+    return f"EXISTING TESTS EDITED: {why}" if (why := unexplained(existing(before, after, []), report, before)) else ""  # gate files: GATE LISTS, the review
+
 
 def rows(files: list[str], before: dict[str, str], after: dict[str, str], report: str | None) -> list[tuple[str, str, str]]:
     """ready_check.py's `KEPT` rows (name, PASS or FAIL why, the fix): what `refusal` stops at the merge."""
     skips, lists, gone = skips_added(before, after), lists_edited(files), tests_gone(before, after, report or "")
-    weak = [] if EXPLAINED.search(report or "") else weakened(before, after)
-    why = unexplained(existing(before, after, files), report)
+    weak = not_named(weakened(before, after), report)
+    why = unexplained(existing(before, after, files), report, before)
     return [("test-skip", f"FAIL TEST SKIP ADDED: {', '.join(skips[:5])}" if skips else "PASS",
              'fix the code or the test; a skip the coordinator accepts merges with `--allow-test-skip "<why>"`'),
             ("gate-lists", f"FAIL GATE LISTS: the branch edits {', '.join(lists)}" if lists else "PASS",

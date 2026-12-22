@@ -225,7 +225,7 @@ class Refusal(unittest.TestCase):
     LISTED = ["tools/ci/known-reds.json"]
     CASES = [  # (files besides the test files, after, --allow-test-skip, --allow-gate-lists, what the refusal starts with)
         ([], SKIPPED, None, None, "TEST SKIP ADDED: tests/test_a.py"),
-        ([], SKIPPED, "a platform's own test, the owner's word", None, ""),
+        ([], SKIPPED, "a platform's own test, the owner's word", None, "EXISTING TESTS EDITED: the branch edits tests/test_a.py"),
         (LISTED, {"tests/test_a.py": PY}, None, None, "GATE LISTS: the branch edits tools/ci/known-reds.json"),
         (["tools/ci/blind-ok.json"], {"tests/test_a.py": PY}, None, None, "GATE LISTS: the branch edits tools/ci/blind"),
         (LISTED, {"tests/test_a.py": PY}, None, "a flake listed with its row", ""),
@@ -278,17 +278,33 @@ class Weakened(unittest.TestCase):
         ("web/a.test.js", JS_STRONG, JS_STRONG.replace("toBe(3)", "toBe(4)"), []),
         ("pkg/a_test.go", GO_STRONG, GO_STRONG.replace('\tif add(2, 2) != 4 {\n\t\tt.Fatalf("add")\n\t}\n', ""),
          ["pkg/a_test.go::TestAdds"]),
+        # m3 review MF3: a file a side cannot read is named, never skipped (a BOM is read past)
+        (T, "\ufeff" + STRONG, "\ufeff" + STRONG.replace("self.assertTrue(ok())", "pass"), ["tests/test_a.py::T.test_b"]),
+        (T, STRONG, STRONG.replace("def test_b(self):", "def test_b(self)"), ["tests/test_a.py::* (not readable)"]),
+        (T, *(s.encode("utf-16").decode("utf-8", "replace") for s in (STRONG, STRONG.replace("ok()", "True"))),
+         ["tests/test_a.py::* (not readable)"]),
+        # MF2: a test file renamed (or split) and emptied is compared where its tests went
+        (T, {T: STRONG, "tests/test_a2.py": ""}, {T: "", "tests/test_a2.py": STRONG.replace("self.assertTrue(ok())",
+                                                                                          "pass")}, ["tests/test_a.py::T.test_b"]),
     ]
 
     def test_an_existing_test_that_checks_less_is_named(self):
         for path, before, after, want in self.CASES:
-            with self.subTest(path=path, after=after[-60:]):
-                self.assertEqual(kept_tests.weakened({path: before}, {path: after}), want)
+            with self.subTest(path=path, after=str(after)[-60:]):
+                b, a = (before, after) if isinstance(before, dict) else ({path: before}, {path: after})
+                self.assertEqual(kept_tests.weakened(*kept_tests.texts(list(b), b.get, a.get)), want)
 
     def test_the_merge_refuses_it_until_the_report_says_why(self):
         before, after = {self.T: STRONG}, {self.T: STRONG.replace("self.assertTrue(ok())", "self.assertTrue(True)")}
-        for report, want in (("", "EXISTING TESTS WEAKENED: tests/test_a.py::T.test_b"),
-                             ("## Existing test changes\n\n- `test_b`: ok() is gone, the spec's rule 2\n", "")):
+        edited = {self.T: STRONG.replace("run(1)", "run(2)")}
+        for after, report, want in (
+                (after, "", "EXISTING TESTS WEAKENED: tests/test_a.py::T.test_b"),
+                (after, "## Existing test changes\n\n- `test_b`: ok() is gone, the spec's rule 2\n", ""),
+                # m3 review MF5: `None.` or a line on another test explains no weakened or edited test
+                (after, "## Existing test changes\n\nNone.\n", "EXISTING TESTS WEAKENED: tests/test_a.py::T.test_b"),
+                (after, "## Existing test changes\n\n- `test_a`: renamed\n", "EXISTING TESTS WEAKENED"),
+                (edited, "", "EXISTING TESTS EDITED: the branch edits tests/test_a.py"),
+                (edited, "## Existing test changes\n\n- `test_a`: run(2) is the spec's new input\n", "")):
             with self.subTest(report=report):
                 got = kept_tests.refusal([self.T], before, after, report, None, None)
                 self.assertTrue(got.startswith(want) and bool(got) == bool(want), got)
@@ -296,10 +312,29 @@ class Weakened(unittest.TestCase):
 
 class Existing(unittest.TestCase):
     """The existing tests and gate files a branch edits: any line added to or taken from a test file the base had
-    (a `return` or a decorator put in, a test of the same name appended); a new test file is none."""
+    (a `return` or a decorator put in, a test of the same name appended), unless it only adds new tests (audit
+    2026-12-21 F7); a new test file is none; a test file by its name or folder in any language (m3 review MF4)."""
     T = "tests/test_a.py"
+    RB = 'describe "calc" do\n  it "adds" do\n    expect(add(1, 2)).to eq(3)\n  end\nend\n'
+    JS_B = 'test("b", () => {\n  expect(sub(2, 1)).toBe(1)\n})\n'
     CASES = [  # (files, before, after, existing)
-        ([T], {T: PY}, {T: PY + "\n    def test_b(self): pass\n"}, [T]),
+        ([T], {T: PY}, {T: PY + "\n    def test_b(self): pass\n"}, []),
+        ([T], {T: PY}, {T: PY.replace("import unittest\n", "import unittest\nimport os\n") +
+                        "\n    def test_b(self):\n        self.assertTrue(os.sep)\n"}, [T]),  # a module line: named
+        ([T], {T: PY}, {T: PY + "\n    def setUp(self):\n        return\n"}, [T]),
+        (["web/a.test.js"], {"web/a.test.js": JS_STRONG}, {"web/a.test.js": JS_STRONG + JS_B}, []),
+        (["web/a.test.js"], {"web/a.test.js": JS_STRONG}, {"web/a.test.js": JS_B + JS_STRONG.replace(
+            "  expect(add", "  return\n  expect(add")}, ["web/a.test.js"]),
+        (["pkg/a_test.go"], {"pkg/a_test.go": GO_STRONG}, {"pkg/a_test.go": GO_STRONG + GO_STRONG[10:].replace(
+            "TestAdds", "TestMore")}, []),
+        (["spec/calc_spec.rb"], {"spec/calc_spec.rb": RB}, {"spec/calc_spec.rb": RB.replace(
+            "    expect(add(1, 2)).to eq(3)\n", "")}, ["spec/calc_spec.rb"]),
+        (["spec/calc_spec.rb"], {"spec/calc_spec.rb": RB}, {"spec/calc_spec.rb": RB + RB}, ["spec/calc_spec.rb"]),
+        (["tests/helpers.py"], {"tests/helpers.py": "def check(x):\n    assert x\n"},
+         {"tests/helpers.py": "def check(x):\n    pass\n"}, ["tests/helpers.py"]),
+        (["conftest.py"], {"conftest.py": "collect_ignore = []\n"},
+         {"conftest.py": "collect_ignore = [\"tests/test_a.py\"]\n"}, ["conftest.py"]),
+        (["src/latest.py"], {"src/latest.py": "a = 1\n"}, {"src/latest.py": "a = 2\n"}, []),
         ([T], {T: PY}, {T: PY.replace("(self):\n", "(self):\n        return\n")}, [T]),
         ([T], {T: PY}, {T: PY + "\n    def test_a(self): pass\n"}, [T]),
         ([T], {T: PY}, {T: PY.replace("    def test_a", "    @pytest.mark.skipif(True, reason=\"x\")\n    def test_a")}, [T]),
@@ -316,7 +351,8 @@ class Existing(unittest.TestCase):
     def test_existing_names_each_edited_test_and_gate_file(self):
         for files, before, after, want in self.CASES:
             with self.subTest(files=files, after=next(iter(after.values()))[-30:]):
-                self.assertEqual(kept_tests.existing(before, after, files), want)
+                self.assertEqual(kept_tests.edited(files, lambda f: before.get(f, ""), lambda f: after.get(f, "")),
+                                 want)
 
 
 if __name__ == "__main__":

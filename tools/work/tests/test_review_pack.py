@@ -28,6 +28,7 @@ def setUpModule():
     shutil.copy2(WORK_DIR / "weak_tests.py", COPY)  # the pack's test-diff part
     shutil.copy2(WORK_DIR / "pack_pages.py", COPY)
     shutil.copy2(KEPT, COPY)  # the existing tests a branch edits
+    shutil.copy2(KEPT.with_name("test_parse.py"), COPY)  # what kept_tests.py reads a test file with
     SCRIPT = COPY / "review-pack.py"
     spec = importlib.util.spec_from_file_location("review_pack", SCRIPT)
     pack = importlib.util.module_from_spec(spec)
@@ -185,7 +186,7 @@ class Contents(Scratch):
 
     def test_each_existing_test_and_gate_file_edited_is_shown_whole_before_the_report(self):
         """An existing test file the branch edits and a gate list go in whole above the report, over pages when long;
-        a test file grown counts as edited; a new one stays in the diff's order."""
+        a test file only grown by new tests (audit 2026-12-21 F7) and a new one stay in the diff's order."""
         git(self.repo, "checkout", "-q", "main")
         write(self.repo, "tests/test_m.py", "def test_m():\n    assert 1 == 1\n")
         write(self.repo, "tests/test_g.py", "def test_g():\n    assert 1\n")
@@ -209,7 +210,7 @@ class Contents(Scratch):
                      "### tools/ci/known-reds.json: 0 assertion line(s) out, 0 in", '+{"reds": [{"part": "unit"'):
             with self.subTest(part=part):
                 self.assertIn(part, top)
-        self.assertIn("### tests/test_g.py: 0 assertion line(s) out, 1 in", top)
+        self.assertNotIn("### tests/test_g.py", top)
         self.assertNotIn("### tests/test_new.py", top)
         self.assertEqual(text.count("### tests/test_m.py"), 1 + text.count("### tests/test_m.py: 1 assertion line(s) "
                                                                             "out, 1 in (continued)"))
