@@ -215,6 +215,7 @@ class Move(unittest.TestCase):
                     git(self.main, "branch", "-D", "totals")
             (self.main / ".work/seat.json").unlink(missing_ok=True)
             self.world(sessions=[])
+            git(self.main, "clean", "-fdq", "--", ".fake", "tools/kit")
             git(self.main, "reset", "-q", "--hard", head)
             git(self.main, "tag", "-d", "before-core") if git(self.main, "tag") else None
         head = git(self.main, "rev-parse", "HEAD")
@@ -226,6 +227,11 @@ class Move(unittest.TestCase):
                 ("worked on in pi", lambda: put(self.main / ".work/seat.json", '{"env": "pi"}'), "worked on in pi, .* --leave-chats", False),
                 ("an open edit in a file that goes", lambda: self.edit("AGENTS.md", lambda text: text + "more\n"), "open edits in files that the move changes: AGENTS.md; ", True),
                 ("a tag of an earlier try", lambda: git(self.main, "tag", "before-core", "HEAD^"), "the tag before-core .* git tag -f before-core", True),
+                ("his own guard of a name that the new kit needs", lambda: put(self.main / ".fake/plugins/alarm.js", "// his\n"),
+                 "not the kit's, and in the way of the new one: .fake/plugins/alarm.js; ", True),
+                ("his own tools/kit", lambda: put(self.main / "tools/kit/his.py", "print(5)\n"), "in the way of the new one: tools/kit/his.py; ", True),
+                ("an open .gitignore that needs a line", lambda: put(self.main / ".gitignore", ".work/\n"), "open edits in .gitignore, ", True),
+                ("an open merge", lambda: put(self.main / ".git/MERGE_HEAD", head + "\n"), "a merge is open in ", True),
                 ("no list of files", lambda: (put(self.main / "tools/work/kit.json", "{}"), commit(self.main)), "does not say which files .* upgrade", True)):
             with self.subTest(what=what):
                 act()

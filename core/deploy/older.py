@@ -15,7 +15,7 @@ from pathlib import Path
 import common
 from deploy import back as way
 from deploy import look, remove
-from deploy.look import KIT, MANIFEST, ask, names
+from deploy.look import MANIFEST, ask, names
 
 RECORD, REGISTRY = "tools/work/kit.json", "tools/work/roles.json"
 TESTS, REDS, JOBS = "tools/ci/ci.json", "tools/ci/known-reds.json", "tools/jobs/jobs.json"
@@ -600,5 +600,4 @@ def take_out(out):
 
 def stands(top):
     """Is the older kit committed here?"""
-    return ask(top, "cat-file", "-e", f"HEAD:{RECORD}") is not None and ask(top, "cat-file", "-e", f"HEAD:{MANIFEST}") is None and (
-        not (top / KIT).exists())
+    return ask(top, "cat-file", "-e", f"HEAD:{RECORD}") is not None and ask(top, "cat-file", "-e", f"HEAD:{MANIFEST}") is None

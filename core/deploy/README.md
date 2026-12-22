@@ -27,7 +27,7 @@
 - **Whose a file is:** the older kit's when it reads as `tools/work/kit.json` says, or as that kit's own `roles.py gen` writes it. An edited one goes too, and the look names it with the git command that shows the edit: an old guard beside the new ones would stop the deploy.
 - **Carried over:** the owner's lines of `AGENTS.md` and of the briefs of coordinator, builder and reviewer; roles of the project's own, models, efforts, forbidden commands and the number of builders; the test parts and known red tests; the owner's keys in `.opencode/opencode.json`. A line that names a tool of the older kit is lost, and named by its number.
 - **The new coordinator** is told in `.kit/briefs/coordinator.md` where the older kit wrote down how far the work was.
-- **Refused, and nothing changes:** work in a lane that is not in `main`, a chat at work, an open edit in a file that goes. A project worked on in pi or Claude Code needs `--leave-chats`: the new kit works in OpenCode only.
+- **Refused, and nothing changes:** work in a lane that is not in `main`, a chat at work, an open edit in a file that goes, a merge or revert half done, and all that `kit deploy` would refuse, such as a file of the owner's under a name that the new kit needs. A project worked on in pi or Claude Code needs `--leave-chats`: the new kit works in OpenCode only.
 - **The older kit's timers in OpenCode go,** and only those: that kit's whole command, this very folder and its own name must all fit. Any other that calls it is named and left alone. A way back does not make them again: it prints the command that does.
 - At the end the project is in the list that `vibecode` shows, unless it lies among the temporary files.
 

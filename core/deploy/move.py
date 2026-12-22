@@ -24,8 +24,10 @@ def move(project, dry=False, leave=False):
         common.refuse(f"{top} is the kit itself", "name another project", 2)
     if older.stands(top):
         chats, seat = _chats(top)
+        remove._idle(top)
         plan = older.plan(top)
-        deploy._tools(top, look.source(None)[3])
+        kit, _, _, files = look.source(None)
+        deploy.before_first(top, kit, files, plan.drop)
         _show(plan, chats, seat)
         if dry:
             print(f"\nNothing was changed. To do it: {_call('move', top)}" + " --leave-chats" * (seat != "opencode"))
