@@ -24,9 +24,8 @@ def move(project, dry=False, leave=False):
     if older.stands(top):
         chats, seat = _chats(top)
         plan = older.plan(top)
-        _, _, version, files = look.source(None)
-        deploy._tools(top, files)
-        _show(plan, chats, seat, version)
+        deploy._tools(top, look.source(None)[3])
+        _show(plan, chats, seat)
         if dry:
             print(f"\nNothing was changed. To do it: {_call('move', top)}" + " --leave-chats" * (seat != "opencode"))
             return 0
@@ -127,10 +126,10 @@ def _typed(at):
         return re.search(rb'"entrypoint":\s*"cli"', file.read(20000)) is not None
 
 
-def _show(plan, chats, seat, version):
+def _show(plan, chats, seat):
     if seat != "opencode":
         print(f"This project was worked on in {NAMES[seat]}. The new kit works in OpenCode only: from now on you open it there.\n")
-    print(f"{plan.top.name}: from the older kit to {version}\n\nWHAT YOU LOSE")
+    print(f"{plan.top.name}: from the older kit to the new one\n\nWHAT YOU LOSE")
     for tool, (many, last) in chats.items():
         when = datetime.date.fromtimestamp(last).isoformat()
         print(f"- {many} chat{'s' * (many > 1)} in {NAMES[tool]}, the newest of {when}: they stay "
