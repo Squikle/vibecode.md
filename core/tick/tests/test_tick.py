@@ -154,6 +154,16 @@ class Ticks(World):
         self.tick()
         self.assertIsNone(self.read("kit/state.json")["last_error"])
 
+    def test_a_line_of_the_page_changes_with_its_words(self):
+        """At midnight "23:10" becomes a time of yesterday."""
+        words = ["message of 23:10", "message of 2026-12-21 23:10"]
+        rule = types.SimpleNamespace(look=lambda *_: [{"key": "silent:s:m:page", "what": words[0], "act": None}])
+        with mock.patch.dict(sys.modules, {"tick.rules.silent": rule}):
+            for word in list(words):
+                self.tick()
+                self.assertEqual(self.read("kit/state.json")["acts"]["silent:s:m:page"]["what"], word)
+                words.pop(0) if words[1:] else None
+
     def test_a_look_that_fails_is_told_and_the_tick_does_not_call_itself_well(self):
         self.sessions({"coordinator": {}})
         before = self.read("kit/state.json")["last_ok"]
@@ -211,6 +221,35 @@ class Ticks(World):
             with self.subTest(argv), self.assertRaises(common.Refused) as refused:
                 cli.main(argv)
             self.assertEqual(refused.exception.code, code)
+
+
+class Days(unittest.TestCase):
+    """A time alone reads as one of today."""
+    SENT = "2026-12-21T23:10:00"
+
+    def seen(self, now, acts):
+        b = facts.Batches({"acts": acts, "stopped": {}}, facts.seconds(now))
+        b.sessions = {"s": {"id": "s", "title": "x", "ours": False, "parent": None, "closed": False, "busy": False,
+                            "idle_since": self.SENT, "failed": None}}
+        b.engine = types.SimpleNamespace(messages=lambda sid, since: [
+            {"id": "m", "at": self.SENT, "who": "owner", "text": "?", "tools": [], "aborted": False, "failed": None}])
+        return importlib.import_module("tick.rules.silent").look(b, b.engine, b.now)
+
+    def test_a_message_of_another_day_is_named_with_its_date(self):
+        told = {"silent:s:m": {"at": self.SENT, "done": True, "tries": 1, "not_now": None, "what": ""}}
+        for now, acts, said in (("2026-12-21T23:20:00", {}, "message at 23:10 got"),
+                                ("2026-12-22T00:05:00", {}, "message at 2026-12-21 23:10 got"),
+                                ("2026-12-21T23:59:00", told, "message of 23:10 in"),
+                                ("2026-12-22T09:00:00", told, "message of 2026-12-21 23:10 in")):
+            with self.subTest(now):
+                item, = self.seen(now, acts)
+                self.assertIn(said, item["act"][2] if item["act"] else item["what"])
+
+    def test_so_is_a_wait_since_another_day(self):
+        wait = {"at": self.SENT, "done": False, "tries": 0, "not_now": self.SENT, "what": "a file is open", "state": "merged"}
+        b = facts.Batches({"acts": {"close:a:x": wait}, "stopped": {}}, facts.seconds("2026-12-22T00:05:00"))
+        b.append({"id": "a", "mark": "x", "state": "merged"})
+        self.assertIn("since 2026-12-21 23:10:", next(iter(facts.held(b).values()))[1])
 
 
 class Reds(unittest.TestCase):

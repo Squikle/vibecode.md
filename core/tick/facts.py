@@ -66,6 +66,11 @@ def iso(at=None):
     return datetime.fromtimestamp(time.time() if at is None else at).isoformat(timespec="seconds")
 
 
+def clock(at, now):
+    """The time of day, with its date when that is another day than `now`'s."""
+    return at[11:16] if at[:10] == iso(now)[:10] else f"{at[:10]} {at[11:16]}"
+
+
 def roles():
     """{name: entry}: the kit's, and those a project adds. What a project says of a kit's role is its model and its bans:
     nothing that is asked for here."""
@@ -191,12 +196,12 @@ def held(b):
             merges.append((act["not_now"], act["what"]))
         else:
             out[f"breaker:{name}:{mark}:not-now-{rule}"] = act["not_now"], (
-                f"The rule {rule} waits for {name} since {act['not_now'][11:16]}: {act['what']}. It goes through by "
+                f"The rule {rule} waits for {name} since {clock(act['not_now'], b.now)}: {act['what']}. It goes through by "
                 "itself once that is free")
     if merges:
         since, why = min(merges)
         out["breaker:main:-:not-now"] = since, (
-            f"main cannot take {len(merges)} batch{'es' * (len(merges) > 1)} since {since[11:16]}: {why}. Have its session "
+            f"main cannot take {len(merges)} batch{'es' * (len(merges) > 1)} since {clock(since, b.now)}: {why}. Have its session "
             "commit it; discard nothing. The merge then goes through by itself")
     return out
 

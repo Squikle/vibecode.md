@@ -122,6 +122,8 @@ class Tick:
         """True when it was done. Saved before and after, so a killed tick does it later; failed twice: the breaker."""
         key, act = item["key"], item["act"]
         old, kind = b.acts.get(key), act[0] if act else "page"
+        if kind == "page" and old and old["what"] != item["what"]:
+            change(lambda r: r["acts"][key].update(what=item["what"]))
         if key in self.tried or old and old["done"]:
             return False
         if old and old["tries"] >= TRIES:
