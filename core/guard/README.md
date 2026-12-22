@@ -1,0 +1,22 @@
+# guard: what no role may do, read from each call before it runs
+
+| File | Job |
+|---|---|
+| `git-guard.js`, `relpath-guard.js`, `nested-rules.js` | the OpenCode plugins: read a call, ask a module, refuse |
+| `git_guard.mjs` | the order of the rules for one shell call; the role table, closed when it cannot be read |
+| `git_argv.mjs` | finds each git call and each delete in a shell text; the git sets |
+| `main_rule.mjs` | what a role may do by hand to `main` |
+| `main_hook.mjs` | the same at the ref: two git hooks, for any command or script |
+| `lane.mjs` | whose tree a path lies in: a builder's own lane opens, the main checkout and other lanes stay closed |
+| `relpath.mjs`, `nested_rules.mjs` | a relative .NET path; another worktree's `AGENTS.md` |
+| `root.mjs` | the checkout, the first tree, its branch, read without git |
+
+- **Who gets which rule** stands in `../roles/roles.json`, field `agent`: `git_argv` (sets `discard`, `delete`, `hooks`,
+  `history`, `push`), `delete_guard`, `own_lane`, `main_commit`, `main_merge_ff_only`. A project's `.kit/kit.json` adds to
+  a role; it takes nothing out.
+- **`roles.json` cannot be read:** every role gets every rule, and each refusal says so.
+- **Not covered, accepted:** a script's own deletes, `robocopy /MIR`, `Move-Item`, an alias in a git config file.
+- **Trying it by hand:** never load `git-guard.js` in a real checkout on `main` you do not want hooked: it installs
+  `main_hook.mjs` there. The tests use scratch repositories in the temp folder.
+- **Tests:** `kit selftest guard`. `tests/moved.json` says where the moved suites came from. `test_git_argv.py` is most of
+  the time: it starts a few real git calls for each command on `main`.

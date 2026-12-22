@@ -1,0 +1,110 @@
+"""`git_guard.mjs` beside its moved suite: calls it once refused for no reason pass, a delete inside a block is read, a
+role table that cannot be read closes everything, a project adds rules and takes none out, and only the checkout on
+`main` installs main's own hooks."""
+import json
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+import guard_run
+
+PASS = ""
+CASES = [  # (the builder's command in the main checkout, "" or how its refusal starts)
+    # a variable where it hides nothing; prose; the permit read, not set
+    ("$x = 1; $x $y", PASS), ("git worktree add ../w $b", PASS), ("git worktree list $x", PASS),
+    ("Write-Output 'the git hooks of this repo'", PASS), ('rg "git config" docs', PASS), ("Write-Output 'git 2.38 or newer'", PASS),
+    ("Write-Output $env:VIBECODE_MAIN", PASS), ("rg VIBECODE_MAIN core", PASS), ("$g = 'git'; $g status", "git-guard: git given a new name"),
+    ("$env:VIBECODE_MAIN='1'; python x.py", "main-guard: VIBECODE_MAIN"), ("VIBECODE_MAIN=1 sh x.sh", "main-guard: VIBECODE_MAIN"),
+    ("setx VIBECODE_MAIN 1", "main-guard: VIBECODE_MAIN"), ("export VIBECODE_'MAIN'=1; sh x.sh", "main-guard: VIBECODE_MAIN"),
+    ("git co -- src/a.js", "git-guard: `git co` is not a git command"),
+    # `-c`: keys that run no program
+    *[(f"git -c {c} log", PASS) for c in ("user.name=t", "color.ui=never", "advice.detachedHead=false", "core.autocrlf=false",
+      "core.safecrlf=false", "core.quotepath=off", "init.defaultBranch=main", "merge.conflictStyle=diff3", "log.date=iso",
+      "versionsort.suffix=-rc", "commit.gpgsign=false", "core.pager=cat", "core.pager=", "core.editor=true", "core.editor=:")],
+    *[(f"git {c} log", "git-guard: `git -c ") for c in ("-c core.pager=less", "-c core.pager", "-c core.editor=vim",
+      "-c diff.external=x", "-c core.sshCommand=x", "-c credential.helper=x", "-c alias.co=checkout",
+      "--config-env=core.pager=cat")],
+    # a delete inside a block
+    *[(c, "delete-guard: ") for c in ("if ($x) { rm src/a.js }", "if (Test-Path a) { ls } else { Remove-Item src/a.js }",
+      "foreach ($f in $all) { Remove-Item $f }", "try { rm src/a.js } catch { }", "try { ls } finally { del src/a.js }",
+      "do { rm src/a.js } while ($x)", "for f in src/*; do rm $f; done", "if test -f a; then rm src/a.js; else ls; fi",
+      "if ($x) { ls } rm src/a.js", "& { rm src/a.js }", "ls src | ForEach-Object -Process { rm $_ }",
+      "function f { rm src/a.js }; f", "{ rm src/a.js; }", "switch ($x) { 1 { rm src/a.js } }")],
+    *[(c, PASS) for c in ("if ($x) { rm .work/b1/a.js }", "foreach ($f in 'a') { Write-Output $f }",
+      "git log 'stash@{0}'", "Write-Output \"${x}/rm src\"")],
+    # a value is read only when this call sets it once, plainly, before its use
+    *[(f"{c}; git -C $d commit -m x", "main-guard: ") for c in ('$d = "../x" + $y', '$d = "a","b"', "$d = 'a'; $d = 'b'",
+      "Set-Variable d x", "$d += 'a'", "foreach ($d in 'a') { }", "$d, $e = 'a', 'b'", "ls -OutVariable d")],
+    ("git -C ~ commit -m x", "main-guard: "), ("cd $d; git fetch", PASS), ("cd $d; git push origin lane:main", "main-guard: "),
+]
+UNREADABLE = [  # (what stands in roles.json; None: no file)
+    None, "", "{", "[]", "{}", '{"roles": {}}', '{"roles": {"builder": {"agent": {"git_argv": ["discard"]}}}}',
+]
+
+
+@unittest.skipIf(guard_run.NODE is None or shutil.which("git") is None, "no node or git")
+class Guard(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.root = self.tmp / "r"
+        self.root.mkdir()
+        self.git("init", "-q", "-b", "main")
+        self.git("commit", "-q", "--allow-empty", "-m", "a")
+
+    def git(self, *a, at=None):
+        subprocess.run(["git", "-C", str(at or self.root), "-c", "user.name=t", "-c", "user.email=t@t", *a], check=True,
+                       capture_output=True)
+
+    def test_a_call_is_refused_for_what_it_does(self):
+        said = guard_run.judge(self.root, guard_run.table(self.tmp), [{"agent": "builder", "command": c} for c, _ in CASES])
+        for (command, want), got in zip(CASES, said, strict=True):
+            with self.subTest(command=command):
+                self.assertTrue(got.startswith(want) if want else got == "", got)
+
+    def test_a_table_that_cannot_be_read_closes_every_role(self):
+        calls = [("builder", "git restore a"), ("any", "git rm a"), ("any", "git commit --no-verify -m x"), ("any", "git rebase x"),
+                 ("reviewer", "git push"), ("any", "rm src/a.js"), ("coordinator", "git commit -am x"), ("any", "git merge lane")]
+        file = self.tmp / "roles.json"
+        (self.root / "a.js").write_text("a\n", encoding="utf-8")
+        for text in UNREADABLE:
+            file.unlink(missing_ok=True)
+            if text is not None:
+                file.write_text(text, encoding="utf-8")
+            said = guard_run.judge(self.root, file, [{"agent": a, "command": c} for a, c in [*calls, ("any", "git status")]])
+            for (agent, command), got in zip(calls, said):
+                with self.subTest(text=text, agent=agent, command=command):
+                    self.assertIn("roles.json could not be read", got)
+            self.assertEqual(said[-1], "")
+
+    def test_a_project_adds_roles_and_rules_and_takes_none_out(self):
+        roles, kit = guard_run.table(self.tmp), self.tmp / "kit.json"
+        calls = [{"agent": a, "command": c} for a, c in (
+            ("coordinator", "git commit -m x -- list.json"), ("coordinator", "git commit -m x -- src/a.js"),
+            ("builder", "git push"), ("builder", "rm src/a.js"), ("builder", "git rebase x"), ("expert", "git push"))]
+        kit.write_text(json.dumps({"roles": {
+            "coordinator": {"agent": {"main_commit": ["list.json"]}},
+            "builder": {"agent": {"git_argv": ["history"], "delete_guard": False, "main_commit": ["src/"]}},
+            "expert": {"agent": {"git_argv": ["push"]}}}}), encoding="utf-8")
+        self.git("switch", "-q", "main")
+        said = guard_run.judge(self.root, roles, calls, kit)
+        self.assertEqual([bool(s) for s in said], [False, True, True, True, True, True], said)
+        kit.write_text("{", encoding="utf-8")
+        self.assertIn("could not be read", guard_run.judge(self.root, roles, calls[:1], kit)[0])
+
+    def test_only_the_checkout_on_main_installs_its_hooks(self):
+        lane = self.tmp / "lane"
+        self.git("worktree", "add", "-q", "-b", "lane", str(lane))
+        hooks = [self.root / ".git" / "hooks" / n for n in ("reference-transaction", "pre-push")]
+        run = "const g = await import(process.argv[1]); console.log(g.start(process.argv[2]))"
+        for at, there in ((lane, False), (self.root, True)):
+            subprocess.run([guard_run.NODE, "--input-type=module", "-e", run, (guard_run.GUARD / "git_guard.mjs").as_uri(),
+                            str(at)], check=True, capture_output=True, timeout=60)
+            with self.subTest(at=at.name):
+                self.assertEqual([h.exists() for h in hooks], [there, there])
+
+
+if __name__ == "__main__":
+    unittest.main()

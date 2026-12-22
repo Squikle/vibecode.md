@@ -1,0 +1,108 @@
+// lane: whose tree a path lies in. The owner's yes of 2026-12-21: a builder undoes and deletes files inside its own
+// lane; the main checkout and every other lane stay closed, also when they lie in the temp folder, and so does what a
+// link inside the lane points at. Paths are compared by their real path. Read at each call: a lane comes and goes.
+import { createHash } from "node:crypto"
+import { lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
+import { branchOf, mainTree, root as rootOf } from "./root.mjs"
+
+const real = (p) => {  // links resolved; a missing tail kept as is
+  try { return realpathSync.native(p) } catch { return dirname(p) === p ? p : join(real(dirname(p)), basename(p)) }
+}
+const self = (p) => (dirname(p) === p ? p : join(real(dirname(p)), basename(p)))  // a link's own place, not its target
+const inside = (p, dir) => {  // `p` is `dir` or under it (path.relative is case-blind on Windows)
+  const r = relative(dir, p)
+  return r !== ".." && !r.startsWith(".." + sep) && !isAbsolute(r)
+}
+const isLink = (p) => { try { return lstatSync(p).isSymbolicLink() } catch { return false } }  // a junction too
+
+function batches(work) {  // [{id, tree}] of every batch whose lane stands
+  let names = []
+  try { names = readdirSync(work) } catch { return [] }
+  return names.flatMap((n) => {
+    try {
+      const b = JSON.parse(readFileSync(join(work, n, "batch.json"), "utf8"))
+      return b.tree ? [{ id: b.id, tree: resolve(b.tree) }] : []
+    } catch { return [] }
+  })
+}
+
+export function sessionIds(root, role, batch) {  // the engine's `session_id`, with the checkout as git and as Windows spell it
+  return [...new Set([root.replace(/\\/g, "/"), root])]
+    .map((r) => "ses_kit" + createHash("sha256").update(`${r}|${role}|${batch}`).digest("hex").slice(0, 24))
+}
+
+function linkedOut(dir, top) {  // a link in `dir` or under it that leaves `top`
+  let list
+  try { list = readdirSync(dir, { withFileTypes: true }) } catch { return false }
+  return list.some((e) => {
+    const p = join(dir, e.name)
+    return e.isSymbolicLink() ? !inside(real(p), top) : e.isDirectory() && linkedOut(p, top)
+  })
+}
+
+function matches(path) {  // the paths a wildcard names; after its first folder level only that folder is known
+  const at = path.search(/[*?[]/)
+  if (at < 0) return [path]
+  const dir = resolve(path.slice(0, at).replace(/[^\\/]*$/, "") || "."), tail = path.slice(path.slice(0, at).search(/[^\\/]*$/))
+  if (/[\\/]./.test(tail)) return [dir]
+  const like = new RegExp("^" + tail.replace(/[\\/]$/, "")
+    .split(/\[[^\]]*\]|[*?[]/).map((x) => x.replace(/[.+^${}()|\]\\]/g, "\\$&")).join(".*") + "$", "i")
+  let named = []
+  try { named = readdirSync(dir).filter((n) => like.test(n)) } catch { return [dir] }
+  return named.length ? named.map((n) => join(dir, n)) : [join(dir, "none")]  // nothing there: judged by its folder
+}
+
+const firstTree = (root) => { try { return mainTree(root) } catch { return root } }  // no repository: nothing is a lane
+
+export function lanes({ root, role, ownLane, session }) {
+  // {own(dirs): may this role undo in that tree; place(dirs, path, absolute, deep): "own" (its lane, the
+  // temp folder), "closed" or "" for a delete}
+  const top = real(root), first = real(firstTree(root)), work = join(first, ".work")
+  const all = batches(work)
+  const mine = ownLane && session ? all.find((b) => sessionIds(root, role, b.id).includes(session)) : undefined
+  const lane = mine ? real(mine.tree) : ""
+  const others = all.filter((b) => b !== mine).map((b) => real(b.tree))
+  const closed = [top, first, ...others]
+  const temp = real(tmpdir())
+
+  const standing = (dirs) => {  // the folder after each `cd`, "" when one is not there: that `cd` fails, the next call still runs
+    let at = ""
+    for (const d of dirs ?? []) {
+      at = resolve(at || ".", d)
+      try { if (!statSync(at).isDirectory()) return "" } catch { return "" }
+    }
+    return at
+  }
+  const own = (dirs) => {
+    const at = standing(dirs), tree = at && rootOf(real(at))
+    if (!tree) return false
+    if (lane && inside(tree, lane)) return true
+    return inside(tree, temp) && tree !== temp && !closed.some((c) => inside(tree, c)) && branchOf(tree) !== "main"
+  }
+  const one = (p, deep) => {
+    const spots = [p, self(p)]  // as named, and where it really lies
+    const kit = join(work, "kit")
+    if (spots.some((s) => inside(s, kit) || inside(kit, s))) return "closed"
+    if (lane && spots.some((s) => inside(s, lane) || inside(lane, s))) {
+      const r = spots[1], rest = relative(lane, r)
+      if (!rest || !inside(r, lane) || /^\.git([\\/]|$)/i.test(rest)) return "closed"
+      if (isLink(r)) return inside(real(r), lane) ? "own" : "closed"
+      return linkedOut(r, lane) ? "closed" : "own"
+    }
+    const records = spots.every((s) => inside(s, work) && s !== work)
+    if (!records && spots.some((s) => closed.some((c) => inside(s, c) || inside(c, s)))) return "closed"
+    return inside(spots[1], temp) && spots[1] !== temp ? "own" : ""
+  }
+  const place = (dirs, path, absolute, deep) => {
+    const at = absolute ? "" : standing(dirs)
+    if (!absolute && !at) return ""
+    const p = resolve(at || ".", path), wild = /[*?[]/.test(path)
+    const named = wild ? matches(p) : [p]
+    const all = wild && deep ? [...named, resolve(p.slice(0, p.search(/[*?[]/)).replace(/[^\\/]*$/, "") || ".")] : named
+    const got = all.map((x) => one(x))
+    return got.includes("closed") ? "closed" : got.length && got.every((g) => g === "own") ? "own" : ""
+  }
+  return { own, place }
+}
