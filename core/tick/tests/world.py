@@ -29,6 +29,18 @@ def ago(minutes):
     return facts.iso(time.time() - 60 * minutes)
 
 
+def age(work, minutes):
+    """Every time in every record moves back; the tick ran a minute ago all the same."""
+    def older(m):
+        return (datetime.fromisoformat(m[0]) - timedelta(minutes=minutes)).isoformat()
+    for path in work.rglob("*.json"):
+        path.write_text(ISO.sub(older, path.read_text(encoding="utf-8")), encoding="utf-8")
+    for path in (work / "ci").glob("*.json"):
+        result = common.read(path)
+        common.write(path, {**result, "at": result["at"] - 60 * minutes})
+    common.write(work / "kit" / "state.json", {**common.read(work / "kit" / "state.json"), "last_ok": ago(1)})
+
+
 class World(unittest.TestCase):
     """main: m0, m1, m2 (a merge). Branch a: a0, a1, a2 from m2. Branch b: b0 from m0, so it lacks m2."""
 
@@ -205,16 +217,7 @@ class World(unittest.TestCase):
     # ---- time and the tick ----
 
     def age(self, minutes):
-        """Every time in every record moves back; the tick ran a minute ago all the same."""
-        def older(m):
-            return (datetime.fromisoformat(m[0]) - timedelta(minutes=minutes)).isoformat()
-        for path in self.work.rglob("*.json"):
-            text = ISO.sub(older, path.read_text(encoding="utf-8"))
-            path.write_text(text, encoding="utf-8")
-        for path in (self.work / "ci").glob("*.json"):
-            result = json.loads(path.read_text(encoding="utf-8"))
-            common.write(path, {**result, "at": result["at"] - 60 * minutes})
-        self.put("kit/state.json", {**self.read("kit/state.json"), "last_ok": ago(1)})
+        age(self.work, minutes)
 
     def tick(self):
         """(what was done, what the tick printed)."""
