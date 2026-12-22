@@ -181,6 +181,8 @@ class Batch(Looked):
                 ("no list of paths", "a/batch.json", json.dumps({**whole, "touch": None}), "stopped", "touch"),
                 ("a path that is none", "a/batch.json", json.dumps({**whole, "touch": [1]}), "stopped", "touch"),
                 ("no time", "a/ready.json", json.dumps(self.ready(at="soon")), "stopped", "soon"),
+                ("asked at no time", "a/ready.json", json.dumps(self.ready(asked_at="then")), "stopped", "then"),
+                ("nothing asked", "a/ready.json", json.dumps(self.ready(asked_at=None)), "mergeable", None),
                 ("a result cut off, its gate dead", f"ci/{self.head[:8]}.json", '{"sha": "', "stopped", "not valid JSON"),
                 ("a record nobody reads now", "a/review-1.md.json", "{", "mergeable", None)]:
             with self.subTest(name):

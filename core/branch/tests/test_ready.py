@@ -112,6 +112,43 @@ class Ready(Working):
             self.assertEqual((rec["needs_yes"], rec["round"], rec["at"], self.state()), (needs, 1, at, state))
         self.assertEqual(len(self.calls("gate run")), 1)
 
+    def test_from_when_a_yes_counts(self):
+        """`asked_at` moves when a name comes that the last record did not ask for, and only then."""
+        self.built()
+        old, new = f"{DAY}20:00:00", object()
+        for name, gone, commit, want in [
+                ("nothing to ask", [], False, None),
+                ("the first name", ["one"], False, new),
+                ("the same name", ["one"], False, old),
+                ("the same name at another commit", ["one"], True, old),
+                ("a name more at the same commit", ["one", "two"], False, new),
+                ("a name more at another commit", ["one", "two", "three"], True, new),
+                ("a name less", ["three"], False, old),
+                ("one goes, another comes", ["two"], False, new),
+                ("none is left", [], True, None),
+                ("a name that was asked for once", ["two"], True, new),
+                ("a record from before the key", ["two"], False, new)]:
+            with self.subTest(name):
+                if rec := self.record("a/ready.json"):
+                    rec = {**rec, "at": old, "asked_at": rec["asked_at"] and old}
+                    if name == "a record from before the key":
+                        del rec["asked_at"]
+                    self.put("a/ready.json", rec)
+                if commit:
+                    self.commit(name, cwd=self.wt / "a")
+                self.put("stub.json", {"gone": gone})
+                self.put("a/report.md", REPORT + "".join(f"- {x} -> none: gone\n" for x in gone))
+                before = shared.now()
+                self.assertEqual(self.kit("ready", "a")[0], 0)
+                now = self.record("a/ready.json")
+                self.assertEqual(now["needs_yes"], gone)
+                if want is new:
+                    self.assertGreaterEqual(now["asked_at"], before)
+                else:
+                    self.assertEqual(now["asked_at"], want)
+                if rec and not commit:
+                    self.assertEqual(now["at"], old)
+
     def test_a_deploy_may_change_the_kits_files(self):
         self.built(files={"tools/kit/kit.py": "kit\r\n", "tools/kit/manifest.json": json.dumps(
             {"files": {"kit.py": hashlib.sha256(b"kit\n").hexdigest()}})})

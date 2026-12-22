@@ -19,6 +19,7 @@ NEEDS = {  # the keys a record cannot be used without, and what each holds
     "main-gate": {"head": str, "at": TIME, "exit": (int, type(None)), "ship_error": MAYBE,
                   "done": [{"head": str, "base": MAYBE, "verdict": str}]},
 }
+MAY = {"ready": {"asked_at": TIME}}  # what a record may lack, or hold null for
 
 
 class Broken(Exception):
@@ -45,7 +46,8 @@ def read(path, kind: str | None = None) -> dict | None:
     needs = NEEDS.get(kind, {})
     if missing := [k for k in needs if k not in rec]:
         raise Broken(path, f"no key {', '.join(missing)}")
-    if odd := [k for k, want in needs.items() if not fits(rec[k], want)]:
+    held = needs | {k: want for k, want in MAY.get(kind, {}).items() if rec.get(k) is not None}
+    if odd := [k for k, want in held.items() if not fits(rec[k], want)]:
         raise Broken(path, f"{odd[0]} cannot be {str(rec[odd[0]])[:60]!r}")
     return rec
 
