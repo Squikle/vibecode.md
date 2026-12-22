@@ -139,14 +139,18 @@ class Reads(World):
             ("tool", {"name": "question", "state": {"input": {"questions": [{"question": "may I really delete"}]},
                                                     "metadata": {"answers": [["Yes, remove all three"], ["my own answer / text"]]}}}),
             ("tool", {"name": "question", "state": {"status": "error"}})])
+        for sid, folder in (("ses_lane", self.lane), ("ses_other", self.home)):
+            self.session(sid, folder)
+            self.message(sid, "user", -60, text=f"said in {sid[4:]} itself")
         self.message("ses_kitx", "user", -60, text="typed into a lane")
         self.message("ses_child", "user", -60, text="the parent wrote this")
         for quote, when in (("raw words here", -60), ("polished text of mine", -60), ("remove all three", -49),
                             ("my own answer / text", -49), ("a timer said", None), ("code said all", None),
                             ("much too long ago", None), ("the agent said", None), ("may I really delete", None),
-                            ("typed into a lane", None), ("the parent wrote", None)):
+                            ("typed into a lane", None), ("said in other itself", None), ("the parent wrote", None)):
             with self.subTest(quote=quote):
                 self.assertEqual(engine.owner_said(quote), when and {"sid": "ses_a", "at": at(when)})
+        self.assertEqual(engine.owner_said("said in lane itself")["sid"], "ses_lane")
 
     def test_no_database_is_a_refusal_and_a_relative_data_home_is_dropped(self):
         for home in (str(self.home / "none"), "data"):
