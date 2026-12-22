@@ -233,7 +233,9 @@ def _rules(role, spawns):
 
 
 def write_agents(roles):
-    """`roles`: {name: its entry in roles.json, plus "text", its brief}."""
+    """`roles`: {name: its entry in roles.json, plus "text", its brief}. A file of the project itself is never replaced."""
+    if theirs := foreign_agents(roles):
+        common.refuse(f"not the kit's, and in its way: {', '.join(theirs)}", "move or rename them, then run this again")
     children = {name for role in roles.values() for name in role.get("may_spawn") or []}
     if missing := children - set(roles):
         common.refuse(f"may_spawn names no role: {', '.join(sorted(missing))}", "add it to roles.json")
@@ -252,7 +254,8 @@ def write_agents(roles):
 def foreign_agents(names):
     """The agent files of these names that `write_agents` did not write: `kit deploy` leaves them alone."""
     files = {f".opencode/agents/{name}.md": f"\ndescription: The {name} of the kit\n" for name in names}
-    return [path for path, mark in files.items() if mark not in (common.read(common.root() / path) or mark)]
+    return [path for path, mark in files.items() if (at := common.root() / path).exists() and not (
+        at.is_file() and mark.encode() in at.read_bytes().replace(b"\r\n", b"\n"))]
 
 
 def check():
@@ -291,11 +294,15 @@ def models():
 
 
 def guards():
+    """One whose `setup` threw stands there as active, for a failed plugin loses its hooks: `stub.js` shows it by a command."""
     end = time.monotonic() + SETTLE_S
     while True:
         there = {p.get("id") for p in _api("GET", "/api/plugin" + _here()) or [] if (p.get("state") or {}).get("status") == "active"}
         gone = [name for name in GUARDS if name not in there]
-        if not gone or time.monotonic() > end:
+        if not gone:
+            shown = {c.get("name") for c in _api("GET", "/api/command" + _here()) or []}
+            return [name for name in GUARDS if f"{name}-refusing" in shown]
+        if time.monotonic() > end:
             return gone
         time.sleep(0.5)
 

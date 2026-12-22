@@ -1,7 +1,7 @@
 """`kit deploy`, `kit status`: the kit's copy in a project."""
 import argparse
 
-from deploy import deploy
+from deploy import deploy, look
 
 
 def main(argv):
@@ -14,4 +14,4 @@ def main(argv):
     p = sub.add_parser("status", allow_abbrev=False)
     p.add_argument("project", nargs="?", help="default: the main checkout of the project you stand in")
     a = ap.parse_args(argv)
-    return deploy.status(a.project) if a.command == "status" else deploy.deploy(a.project, a.where, a.dry_run)
+    return look.status(a.project) if a.command == "status" else deploy.deploy(a.project, a.where, a.dry_run)

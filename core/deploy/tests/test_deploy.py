@@ -1,5 +1,6 @@
 """`kit deploy` and `kit status`, from a made-up kit into a scratch project with the fake engine. `kit start` and `kit ready`
 are stubs that do the least the real ones do."""
+import hashlib
 import json
 import os
 import shutil
@@ -11,6 +12,7 @@ from pathlib import Path
 
 CORE = Path(__file__).resolve().parents[2]
 GUARD = 'import {{ word }} from "./word.mjs"\nexport default {{ id: "{0}", async setup() {{ word() }} }}\n'
+THROWS = "export const word = () => { throw new Error('no table') }\n"
 ROLES = """import json, common
 def main(argv):
     roles = json.loads((common.HERE / "roles/roles.json").read_text())["roles"]
@@ -20,6 +22,9 @@ def main(argv):
 BRANCH = """import json, sys, common
 def main(argv):
     top, folder = common.main_tree(), common.work() / argv[1]
+    if top.with_name("red").exists():
+        print("gate: stand-in refuses", file=sys.stderr)
+        return 1
     with open(top.with_name("calls.txt"), "a") as calls:
         calls.write(" ".join(argv[:2] + argv[-1:]) + "\\n")
     if argv[0] == "start":
@@ -53,8 +58,8 @@ class Deploy(unittest.TestCase):
         self.kit, self.main = top / "the kit", top / "pro ject"
         self.kit.mkdir(), self.main.mkdir()
         git(self.kit, "init", "-q", "-b", "main")
-        for name in ("kit.py", "common.py", "selftest.py", "VERSION", "engine/fake.py", "engine/said.py", "deploy/cli.py",
-                     "deploy/deploy.py", "deploy/stub.js"):
+        for name in ("kit.py", "common.py", "selftest.py", "VERSION", "engine/fake.py", "engine/said.py", "deploy/stub.js",
+                     *(f"deploy/{at.name}" for at in (CORE / "deploy").glob("*.py"))):
             put(self.kit / "core" / name, (CORE / name).read_bytes().decode("utf-8"))
         put(self.kit / ".gitignore", "__pycache__/\n")
         put(self.kit / "core/VERSION", "0.1.0\n")
@@ -130,7 +135,11 @@ class Deploy(unittest.TestCase):
                 ("his file in the kit's folder", None, "tools/kit/kit.py", "his\n", "in its way: tools/kit/kit.py"),
                 ("his plugin", None, ".fake/plugins/outside.js", "his\n", "in its way: .fake/plugins/outside.js"),
                 ("his agent", None, ".fake/agents/builder.json", "{}\n", "in its way: .fake/agents/builder.json"),
-                ("open edits in .gitignore", None, ".gitignore", "his\n", "in its way: .gitignore")):
+                ("open edits in .gitignore", None, ".gitignore", "his\n", "open edits in .gitignore"),
+                ("his file the core has no use for", None, "tools/kit/notes.md", "his\n", "in its way: tools/kit/notes.md"),
+                ("his manifest", None, "tools/kit/manifest.json", "{}\n", "in its way: tools/kit/manifest.json"),
+                ("a file for a folder", None, "tools/kit/guard", "his\n", "in its way: tools/kit/guard"),
+                ("a file for the first folder", None, "tools", "his\n", "in its way: tools")):
             with self.subTest(what=what):
                 if path:
                     put(self.main / path, text)
@@ -140,9 +149,31 @@ class Deploy(unittest.TestCase):
                 if path:
                     self.assertEqual((self.main / path).read_text(), text)
                     (self.main / path).unlink()
+                    shutil.rmtree(self.main / "tools", ignore_errors=True)
+        away = self.main.with_name("away")
+        for path in ("tools/kit", ".fake/plugins"):
+            with self.subTest(link=path):
+                shutil.rmtree(self.main / path, ignore_errors=True)
+                away.mkdir(exist_ok=True), (self.main / path).parent.mkdir(exist_ok=True)
+                if sys.platform == "win32":
+                    import _winapi
+                    _winapi.CreateJunction(str(away), str(self.main / path))
+                else:
+                    (self.main / path).symlink_to(away)
+                self.assertIn(f"in its way: {path}", self.deploy(code=1))
+                self.assertEqual(os.listdir(away), [])
+                os.rmdir(self.main / path) if sys.platform == "win32" else (self.main / path).unlink()
+        git(self.main, "switch", "-q", "-c", "side")
+        put(self.main / "b.txt", "x\n"), commit(self.main)
+        git(self.main, "switch", "-q", "main")
+        git(self.main, "merge", "-q", "--no-ff", "--no-commit", "side")
+        self.assertIn("a merge is open", self.deploy(code=1))
+        self.assertFalse((self.main / "tools/kit").exists())
+        git(self.main, "merge", "--abort")
         for what, path, text, words in (
                 ("a guard with a broken import", "guard/word.mjs", "export const other = 1\n", "guard alarm"),
                 ("a guard of another name", "guard/outside.js", GUARD.format("inside"), "guard outside"),
+                ("a guard that throws in setup", "guard/word.mjs", THROWS, "guard alarm: no table"),
                 ("no guard", "guard/outside.js", None, "no guard outside")):
             with self.subTest(what=what):
                 self.change_kit(path, text)
@@ -150,7 +181,7 @@ class Deploy(unittest.TestCase):
                 self.assertEqual((self.dirt(), (self.main / ".work").exists()), ("", False))
         git(self.main, "switch", "-q", "-c", "other")
         for project, code, words in ((self.main, 1, "no worktree"), (self.main / ".kit", 2, "not the top"),
-                                     (self.main.parent, 1, "in no git repository"), (self.kit, 2, "the kit itself")):
+                                     (self.main.parent, 1, "in no git repository")):
             with self.subTest(project=project):
                 self.assertIn(words, self.run_kit("deploy", project, code=code))
 
@@ -176,6 +207,9 @@ class Deploy(unittest.TestCase):
         sha = self.change_kit("guard/fresh.js", GUARD.format("fresh"))
         self.assertEqual(self.run_kit("status", self.main), f"KIT 0.1.0 behind 0.1.0-{sha[:7]}")
         name = f"kit-0.1.0-{sha[:7]}"
+        put(self.main.with_name("red"), "")
+        self.assertIn("stand-in refuses", self.deploy(code=1))
+        self.main.with_name("red").unlink()
         for _ in range(2):  # the second run finds the open batch
             self.assertRegex(self.deploy(), rf"^DEPLOYED 0\.1\.0 to .*: \d+ files, batch {name}$")
         self.assertEqual(self.main.with_name("calls.txt").read_text().splitlines(),
@@ -193,12 +227,23 @@ class Deploy(unittest.TestCase):
         for heading in ("## What changed", "## Try", "## Removed tests"):
             self.assertIn(f"\n{heading}\n", report)
         self.assertEqual(self.run_kit("status", lane), "KIT 0.1.0 in sync")  # proven before it is merged
+        put(lane / "tools/kit/guard/alarm.js", GUARD.format("alarm") + "// weaker\n")
+        forged = json.loads((lane / "tools/kit/manifest.json").read_text())
+        forged["files"]["guard/alarm.js"] = hashlib.sha256((lane / "tools/kit/guard/alarm.js").read_bytes()).hexdigest()
+        put(lane / "tools/kit/manifest.json", json.dumps(forged))
+        commit(lane)
+        self.assertEqual(self.run_kit("status", lane), f"KIT 0.1.0 not proven: its files are not those of {sha[:7]}")
+        git(lane, "reset", "-q", "--hard", "HEAD~1")
         # Merged and dropped; then back to the first one, and forth again under a new name.
-        for back, batch in ((["--from", first], f"kit-0.1.0-{first[:7]}"), ([], f"{name}-2")):
+        for back, batch, stands in ((["--from", first], f"kit-0.1.0-{first[:7]}", False), ([], f"{name}-2", True),
+                                    (["--from", first], f"kit-0.1.0-{first[:7]}-2", True)):
             git(self.main, "merge", "-q", "--ff-only", git(lane, "rev-parse", "HEAD"))
-            git(self.main, "worktree", "remove", "--force", str(lane))
+            if not stands:  # merged, and its lane may still be there
+                git(self.main, "worktree", "remove", "--force", str(lane))
             self.assertRegex(self.deploy(*back), f", batch {batch}$")
             lane = self.main.with_name("pro ject-wt") / batch
+            self.assertEqual(git(lane, "rev-list", "--count", "main..HEAD"), "1")
+            self.assertEqual((lane / ".fake/plugins/fresh.js").exists(), not back)
         report = (self.main / ".work" / f"kit-0.1.0-{first[:7]}" / "report.md").read_text(encoding="utf-8")
         self.assertRegex(report, r"- nothing new\n\nTaken back:\n- \w+ Change guard/fresh.js\n")
         self.assertIn("batch.json", os.listdir(self.main / ".work" / f"{name}-2"))
@@ -209,8 +254,6 @@ class Deploy(unittest.TestCase):
         source = self.main / ".work/kit/source.json"
         kit_py = self.main / "tools/kit/kit.py"
         text, manifest = kit_py.read_text(encoding="utf-8"), (self.main / "tools/kit/manifest.json").read_text()
-        forged = json.loads(manifest)
-        forged["files"]["VERSION"] = "0" * 64
         copy = self.main / "tools/kit/kit.py"
 
         def world(**more):
@@ -221,6 +264,10 @@ class Deploy(unittest.TestCase):
                 ("a new file", lambda: put(kit_py.with_name("x.py"), ""), kit_py.with_name("x.py").unlink, 1, "KIT edited: tools/kit/x.py"),
                 ("no stub", (self.main / ".fake/plugins/alarm.js").unlink, lambda: git(self.main, "checkout", ".fake"), 1,
                  "KIT edited: .fake/plugins/alarm.js"),
+                ("no agent file", (self.main / ".fake/agents/builder.json").unlink, lambda: git(self.main, "checkout", ".fake"), 1,
+                 "KIT edited: .fake/agents/builder.json"),
+                ("an agent file without its limits", lambda: put(self.main / ".fake/agents/builder.json", "{}"),
+                 lambda: git(self.main, "checkout", ".fake"), 1, "KIT edited: .fake/agents/builder.json"),
                 ("a guard not loaded", lambda: world(guards=["outside"]), world, 1, "KIT 0.1.0 in sync\nKIT guard not loaded: outside"),
                 ("no kit folder here", lambda: put(source, '{"path": "/none"}'), lambda: put(source, json.dumps({"path": str(self.kit)})),
                  0, "KIT 0.1.0 not proven: the kit's folder is not known here, `kit deploy` notes it")):
@@ -245,28 +292,180 @@ class Deploy(unittest.TestCase):
 
     def test_the_stub(self):
         self.deploy()
+        stub = (self.main / ".fake/plugins/outside.js").read_text(encoding="utf-8")
+        self.assertIn('import("../../tools/kit/guard/outside.js")', stub)  # a computed path is not reloaded when it changes
         probe = self.main / "probe.mjs"
         put(self.main / "package.json", '{"type": "module"}')
         put(probe, """const { default: g } = await import(process.argv[2])
-let hook = () => {}
-await g.setup({ tool: { hook: async (_, f) => { hook = f } } })
-let said = "runs"
-try { await hook({ tool: "shell" }) } catch (e) { said = e.message }
-await hook({ tool: "read" })
-console.log(JSON.stringify([g.id, said]))
+const hooks = [], shown = []
+let failed = false
+try {
+  await g.setup({ tool: { hook: async (_, f) => { hooks.push(f) } },
+    command: { transform: async (f) => f({ add: (c) => shown.push(c.name) }) } })
+} catch { failed = true }
+const said = {}
+for (const tool of ["shell", "bash", "write", "edit", "patch", "read"]) try {
+  if (!failed) for (const hook of hooks) await hook({ tool })
+} catch (e) { said[tool] = e.message }
+console.log(JSON.stringify([g.id, shown, failed, Object.keys(said), said.write ?? ""]))
 """)
+        word, shut = self.main / "tools/kit/guard/word.mjs", ["shell", "bash", "write", "edit", "patch"]
+        good = word.read_text()
+        late = GUARD.format("outside").replace("setup() {", "setup(ctx) { await ctx.tool.hook('execute.before', () => {});")
+        for what, name, path, text, want in (
+                ("a good guard", "outside", word, good, ["outside", [], False, []]),
+                ("a good one that is not hard", "alarm", word, good, ["alarm", [], False, []]),
+                ("a broken module", "outside", word, "broken(\n", ["outside-refusing", [], False, shut]),
+                ("the same", "git-guard", word, "broken(\n", ["git-guard-refusing", [], False, shut]),
+                ("the same, not hard", "alarm", word, "broken(\n", ["alarm-refusing", [], False, []]),
+                ("no file", "outside", word, None, ["outside-refusing", [], False, shut]),
+                ("another id", "outside", word.with_name("outside.js"), GUARD.format("inside"), ["outside-refusing", [], False, shut]),
+                ("setup throws", "outside", word, THROWS, ["outside", ["outside-refusing"], False, shut]),
+                ("setup throws after its hook", "outside", word.with_name("outside.js"), late.replace("word()", "throw 1"),
+                 ["outside", ["outside-refusing"], False, shut]),
+                ("setup throws, not hard", "alarm", word, THROWS, ["alarm", [], True, []])):
+            with self.subTest(what=what, name=name):
+                was = path.read_text()
+                put(path, text) if text is not None else path.unlink()
+                done = subprocess.run(["node", str(probe), (self.main / f".fake/plugins/{name}.js").as_uri()],
+                                      capture_output=True, text=True, check=True)
+                *got, said = json.loads(done.stdout)
+                self.assertEqual(got, want)
+                if want[3]:
+                    self.assertRegex(said, f"^gate: {name} did not load: .*; fix: .*git checkout HEAD -- tools/kit/guard$")
+                put(path, was)
 
-        def load(name):
-            stub = (self.main / f".fake/plugins/{name}.js").as_uri() + "?again=1"
-            return json.loads(subprocess.run(["node", str(probe), stub], capture_output=True, text=True, check=True).stdout)
-        self.assertEqual((load("outside"), load("alarm")), (["outside", "runs"], ["alarm", "runs"]))
-        put(self.main / "tools/kit/guard/word.mjs", "broken(\n")
-        for name, words in (("outside", "^gate: outside did not load: .*; fix: .*git checkout HEAD -- tools/kit/guard$"),
-                            ("git-guard", "^gate: git-guard did not load"), ("alarm", "^runs$")):
-            with self.subTest(name=name):
-                got = load(name)
-                self.assertEqual(got[0], f"{name}-refusing")
-                self.assertRegex(got[1], words)
+    def committed(self):
+        return git(self.main, "ls-tree", "-r", "--name-only", "HEAD").splitlines()
+
+    def test_a_cut_off_first_run_is_finished(self):
+        hook = self.main / ".git/hooks/pre-commit"  # refuses the commit: all is written, nothing is committed
+        ours = (".gitignore", ".kit/ci.json", ".fake/agents/builder.json", ".fake/plugins/outside.js", "tools/kit/manifest.json")
+
+        def cut():
+            put(hook, "#!/bin/sh\nexit 1\n")
+            hook.chmod(0o755)
+            self.deploy(code=1)
+            hook.unlink()
+
+        def older():  # a file of a version that the kit has left behind, and one that was half written
+            put(self.main / "tools/kit/.VERSION.0123abcd.tmp", "0.")
+            put(self.main / ".fake/plugins/.alarm.js.0123abcd.tmp", "//")
+            self.change_kit("guard/alarm.js", None)
+            self.change_kit("kit.py", (self.kit / "core/kit.py").read_bytes().decode() + "# newer\n")
+        for what, more, said in (("not committed", lambda: None, "^KIT not committed: .*, .gitignore, .kit/ci.json, "),
+                                 ("no agent file yet", (self.main / ".fake/agents/builder.json").unlink,
+                                  "^KIT edited: .fake/agents/builder.json$"),
+                                 ("no manifest yet", (self.main / "tools/kit/manifest.json").unlink, "no kit in"),
+                                 ("a newer kit since", older, "^KIT edited: tools/kit/.VERSION.0123abcd.tmp$")):
+            with self.subTest(what=what):
+                cut()
+                more()
+                self.assertRegex(self.run_kit("status", self.main, code=1), said)
+                self.assertRegex(self.deploy(), "^DEPLOYED ")
+                self.assertFalse(set(ours) - set(self.committed()))
+                self.assertEqual((self.dirt(), self.run_kit("status", self.main), self.deploy()), ("", *["KIT 0.1.0 in sync"] * 2))
+                self.assertFalse([p for p in self.main.rglob("*") if p.name.endswith(".tmp")])
+                last = self.committed()
+                git(self.main, "reset", "-q", "--hard", "HEAD~1")
+        self.assertFalse({"tools/kit/guard/alarm.js", ".fake/plugins/alarm.js"} & set(last))
+
+    def test_what_is_gone_or_not_committed_is_put_right(self):
+        self.deploy()
+        manifest, stub, agent = (self.main / p for p in ("tools/kit/manifest.json", ".fake/plugins/outside.js",
+                                                         ".fake/agents/builder.json"))
+        for what, gone, said in (("the manifest", [manifest], "KIT edited: tools/kit/manifest.json"),
+                                 ("an agent file", [agent], "KIT edited: .fake/agents/builder.json"),
+                                 ("all three", [manifest, stub, agent],
+                                  "KIT edited: .fake/plugins/outside.js, tools/kit/manifest.json")):
+            with self.subTest(what=what):
+                for path in gone:
+                    path.unlink()
+                self.assertEqual(self.run_kit("status", self.main, code=1), said)
+                self.assertRegex(self.deploy(), "^DEPLOYED ")
+                self.assertEqual((self.dirt(), self.run_kit("status", self.main)), ("", "KIT 0.1.0 in sync"))
+        for path in (".kit/ci.json", ".fake/agents/builder.json", "tools/kit/kit.py"):  # a commit that holds only a part
+            with self.subTest(path=path):
+                git(self.main, "rm", "-q", "--cached", path)
+                git(self.main, "commit", "-q", "-m", "x")
+                self.assertEqual(self.run_kit("status", self.main, code=1), f"KIT not committed: {path}")
+                self.assertRegex(self.deploy(), "^DEPLOYED ")
+                self.assertEqual((self.dirt(), self.run_kit("status", self.main)), ("", "KIT 0.1.0 in sync"))
+        put(agent, "{}\n")  # its limits are taken away, and that is committed
+        commit(self.main)
+        self.assertEqual(self.run_kit("status", self.main, code=1), "KIT edited: .fake/agents/builder.json")
+        self.assertIn("changed by hand: .fake/agents/builder.json", self.deploy(code=1))
+
+    def test_his_files_in_the_way_of_a_later_one(self):
+        put(self.main / ".fake/agents/architect.json", '{"his": 1}\n')
+        put(self.main / ".fake/plugins/fresh.js", "// his\n")
+        commit(self.main)
+        self.deploy()
+        head = git(self.main, "rev-parse", "HEAD")
+        first = git(self.kit, "rev-parse", "HEAD")
+        for path, text, his in (
+                ("roles/roles.json", '{"roles": {"builder": {"text": "�"}, "architect": {"text": "x"}}}\n', ".fake/agents/architect.json"),
+                ("guard/fresh.js", GUARD.format("fresh"), ".fake/plugins/fresh.js")):
+            for on_disk in (True, False):  # deleted and not committed: a lane would still hold it
+                with self.subTest(his=his, on_disk=on_disk):
+                    self.change_kit(path, text)
+                    if not on_disk:
+                        (self.main / his).unlink()
+                    self.assertIn(f"in its way: {his}", self.deploy(code=1))
+                    self.assertEqual((git(self.main, "rev-parse", "HEAD"), self.main.with_name("pro ject-wt").exists()), (head, False))
+                    git(self.main, "checkout", "-q", "--", ".fake")
+                    git(self.kit, "reset", "-q", "--hard", first)
+
+    def test_his_gitignore_keeps_its_bytes(self):
+        for old, new in ((b"\xff.log\r\n*.txt", b"\xff.log\r\n*.txt\r\n.work/\r\n__pycache__/\r\n"), (b"*.txt\n", b"*.txt\n.work/\n__pycache__/\n"),
+                         (b"__pycache__/\n", b"__pycache__/\n.work/\n")):
+            with self.subTest(old=old):
+                (self.main / ".gitignore").write_bytes(old)
+                commit(self.main)
+                self.deploy()
+                self.assertEqual((self.main / ".gitignore").read_bytes(), new)
+                self.assertEqual(self.dirt(), "")
+                git(self.main, "reset", "-q", "--hard", "HEAD~1")
+                git(self.main, "clean", "-q", "-fdx")
+
+    def test_one_at_a_time(self):
+        self.deploy()
+        lock = self.main / ".work/kit/locks/deploy.lock"
+        code = f"import sys\nsys.path.insert(0, {str(CORE)!r})\nimport common\nwith common.lock('deploy'):\n    print(1, flush=True)\n    input()"
+        with subprocess.Popen([sys.executable, "-I", "-c", code], cwd=self.main, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as other:
+            other.stdout.readline()
+            self.assertIn("another process holds deploy", self.deploy(code=3))
+            other.communicate(b"\n")
+        self.assertTrue(lock.is_file())
+        self.assertEqual(self.deploy(), "KIT 0.1.0 in sync")
+
+    def test_the_kits_own_repository(self):
+        self.main = self.kit
+        put(self.kit / ".kit/kit.json", '{"engine": "fake"}\n')
+        put(self.kit / ".gitignore", "__pycache__/\n.work/\n")
+        put(self.kit / ".fake/plugins/alarm.js", "// his\n")
+        commit(self.kit)
+        self.assertIn("in its way: .fake/plugins/alarm.js", self.deploy(code=1))
+        (self.kit / ".fake/plugins/alarm.js").unlink()
+        commit(self.kit)
+        self.assertIn("runs core/ as it stands", self.deploy("--from", "HEAD", code=2))
+        before = self.committed()
+        self.assertRegex(self.deploy("--dry-run"), "^WOULD DEPLOY 0.1.0 to .*the kit: 4 files$")
+        self.assertRegex(self.deploy(), "^DEPLOYED 0.1.0 to .*the kit: 4 files$")
+        made = [".fake/agents/builder.json", *(f".fake/plugins/{x}.js" for x in ("alarm", "git-guard", "outside"))]
+        self.assertEqual((sorted(set(self.committed()) - set(before)), self.dirt()), (made, ""))
+        stub = (self.kit / ".fake/plugins/outside.js").read_text(encoding="utf-8")
+        self.assertEqual(('import("../../core/guard/outside.js")' in stub, "tools/kit" in stub), (True, False))
+        self.assertEqual((self.deploy(), self.run_kit("status", self.kit)), ("KIT 0.1.0 in sync",) * 2)
+        (self.kit / ".fake/plugins/outside.js").unlink()
+        self.assertEqual(self.run_kit("status", self.kit, code=1), "KIT edited: .fake/plugins/outside.js")
+        self.deploy()
+        self.change_kit("guard/alarm.js", None)
+        self.assertEqual(self.run_kit("status", self.kit, code=1), "KIT edited: .fake/plugins/alarm.js")
+        self.deploy()
+        self.assertEqual((sorted(set(self.committed()) & set(made)), self.dirt()), ([made[0], *made[2:]], ""))
+        put(self.kit / "core/guard/word.mjs", "// open\n")
+        self.assertIn("not committed in", self.deploy(code=1))
 
 
 if __name__ == "__main__":

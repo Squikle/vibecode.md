@@ -109,6 +109,8 @@ def close(sid):
 
 
 def write_agents(roles):
+    if theirs := foreign_agents(roles):
+        common.refuse(f"not the kit's, and in its way: {', '.join(theirs)}", "move or rename them, then run this again")
     files = {f".fake/agents/{name}.json": json.dumps(role, indent=1, sort_keys=True) + "\n"
              for name, role in roles.items()}
     for path, text in files.items():

@@ -199,7 +199,7 @@ class Calls(World):
             with self.subTest(now=now):
                 self.answers(**{"POST /api/session": [0, {"data": now}]})
                 self.assertEqual(engine.start("builder", "b1", 'say "é" & %PATH%\nnow', "k", self.M, "high"), sid)
-                _, create, *rest, say = self.calls()
+                create, *rest, say = [c for c in self.calls() if c[0] != "GET"]
                 self.assertEqual((create[2]["id"], create[2]["agent"], create[2]["model"], create[2]["location"]),
                                  (sid, "builder", self.WANT, {"directory": str(self.main)}))
                 self.assertEqual((rest, say[1], say[2]["text"]), (between, path + "/synthetic", 'say "é" & %PATH%\nnow'))
@@ -266,6 +266,10 @@ class Calls(World):
             with self.subTest(gone=gone, answer=answer):
                 self.answers(**{"GET /api/plugin": answer})
                 self.assertEqual(engine.guards(), gone)
+        for shown, gone in (([], []), ([{"name": "init"}, {"name": "outside-refusing"}], ["outside"])):  # its `setup` threw
+            with self.subTest(shown=shown):
+                self.answers(**{"GET /api/command": [0, {"data": shown}]})
+                self.assertEqual(engine.guards(), gone)
         for act in (lambda: engine.send("ses_a", "x", "k"), lambda: engine.start("a", "b", "x", "k", self.M, "high")):
             self.answers(**{"GET /api/plugin": there(git)})
             with self.assertRaisesRegex(common.Refused, "guard not loaded: outside"):
@@ -324,8 +328,12 @@ class Agents(World):
                 fits = [r["effect"] for r in rules[role] if fnmatch.fnmatchcase(action, r["action"])
                         and fnmatch.fnmatchcase(resource, r["resource"])]
                 self.assertEqual(fits[-1], want)
-        self.put(self.lane / ".opencode/agents/mine.md", "---\ndescription: x\n---\n")
+        his = self.lane / ".opencode/agents/mine.md"
+        his.write_bytes(b"---\ndescription: \xff\n---\n")  # in an encoding of his own
         self.assertEqual(engine.foreign_agents([*roles, "mine", "none"]), [".opencode/agents/mine.md"])
+        with self.assertRaisesRegex(common.Refused, "in its way: .opencode/agents/mine.md"):
+            engine.write_agents({"mine": {"text": "x"}})
+        self.assertIn(b"\xff", his.read_bytes())
         with self.assertRaises(common.Refused):
             engine.write_agents({"builder": {"may_spawn": ["nobody"]}})
 

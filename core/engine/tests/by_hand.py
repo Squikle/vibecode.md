@@ -1,4 +1,4 @@
-"""By hand, after each OpenCode update: `python -I -X utf8 core/engine/tests/by_hand.py`. About 2 minutes, no cost.
+"""By hand, after each OpenCode update: `python -I -X utf8 core/engine/tests/by_hand.py`. About 3 minutes, no cost.
 A second OpenCode with its own home, a model and an MCP server made here; the owner's OpenCode is not touched. Each line
 is one thing `opencode.py` stands on; a red one names what changed. Exit 1 when one is red."""
 import contextlib
@@ -161,9 +161,32 @@ def main(home):
         engine._awake, awake = lambda: None, engine._awake
         state, why = call("builder", "shell", {"command": "echo hi"})
         check(f"its stub refuses the shell: {why[:110]}", (state, "gate: git-guard did not load" in why), ("error", True))
-        common.write(project / "tools/kit/guard/git-guard.js", GUARD % "git-guard")
+        guard = project / "tools/kit/guard/git-guard.js"
+        throws = "export default { id: 'git-guard', setup() { throw new Error('no table') } }\n"
+        edits = (("shell", {"command": "echo hi"}), ("write", {"path": "b.txt", "content": "x"}),
+                 ("edit", {"path": "a.txt", "oldString": "x", "newString": "y"}))
+
+        def refused(what):
+            check(f"{what}: named", until(lambda: engine.guards() == ["git-guard"], 30))
+            for tool, args in edits:
+                state, why = call("builder", tool, args)
+                check(f"{what}: {tool} refused", (state, "gate: git-guard did not load" in why), ("error", True))
+        refused("a broken guard")
+        common.write(guard, throws)
+        time.sleep(3)
+        refused("then one that throws in setup")
+        common.write(guard, GUARD % "git-guard")
         check("repaired, it stands without a restart", until(lambda: engine.guards() == [], 30))
-        check("and the shell runs", call("builder", "shell", {"command": "echo hi"})[0], "completed")
+        for tool, args in edits:
+            check(f"and {tool} runs", call("builder", tool, args)[0], "completed")
+        common.write(guard, throws)
+        refused("a good guard that throws in setup after a change")
+        common._kill_tree(proc)
+        proc = server(home)
+        refused("a guard that throws in setup at a start")
+        common.write(guard, GUARD % "git-guard")
+        check("repaired again", until(lambda: engine.guards() == [], 30))
+        check("and the shell runs again", call("builder", *edits[0])[0], "completed")
         engine._awake = awake
     finally:
         common._kill_tree(proc)

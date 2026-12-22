@@ -8,7 +8,7 @@
 | `opencode.py` | OpenCode: its database is only read; every change goes through `opencode api` |
 | `fake.py` | every engine function over `.work/kit/fake.json`: set `"engine": "fake"` in `.kit/kit.json` |
 | `said.py` | does a quote stand in the owner's texts |
-| `tests/by_hand.py` | run it after each OpenCode update: a second OpenCode with a made-up model, 2 minutes, no cost |
+| `tests/by_hand.py` | run it after each OpenCode update: a second OpenCode with a made-up model, 3 minutes, no cost |
 
 **Using `common`**
 - `engine = common.engine()`, then `engine.sessions()`. A part never imports `engine.<name>` itself.
@@ -28,6 +28,8 @@
 - Its tool `opencode_worktree_remove` asks for `edit`; denying the tool's name does nothing. The agent files deny `edit` on `<repo>-wt/<id>` itself.
 - A denied `execute` turns every MCP tool into a direct one. `*_*` denies them, whichever servers a machine has.
 - A turn cut off by a restart looks at work in the database for ever. Only `/api/session/active` knows better.
+- A plugin that throws in `setup` is listed as failed and its hooks are gone; its `id` was read before.
+- GPT models get the tool `patch` in place of `write` and `edit`.
 - `opencode.cmd` breaks the quotes of a JSON body, and an error may come with exit code 0.
 
 **Writing a test:** `<part>/tests/test_*.py`, `unittest`, each file in its own process. `core/` and the test's folder are on the path. A test makes its repository in a temp folder and changes into it. The home is a scratch one, with a git identity and `main` as first branch.
