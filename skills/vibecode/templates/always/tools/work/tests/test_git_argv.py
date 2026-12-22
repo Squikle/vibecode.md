@@ -119,16 +119,17 @@ CASES = [  # (command, coordinator, reviewer)
     *[(c, P, P) for c in ("sed\t-n 1p docs/x.md", "cat <<'EOF' > .work/n.md\nroles.py\nEOF")],
 ]
 
-HARNESS = """const m = await import(process.argv[2]); let hook
-await m.default.setup({tool: {hook: async (_n, f) => { hook = f }}, location: {directory: process.argv[4]}})
-for (const [tool, agent, command] of JSON.parse(process.argv[3])) {
+HARNESS = """import { readFileSync } from "node:fs"
+const m = await import(process.argv[2]); let hook
+await m.default.setup({tool: {hook: async (_n, f) => { hook = f }}, location: {directory: process.argv[3]}})
+for (const [tool, agent, command] of JSON.parse(readFileSync(0, "utf8"))) {
   try { await hook({tool, agent, sessionID: "ses_test", input: {command}}); console.log("pass") }
   catch (e) { console.log("refuse " + e.message.replace(/\\n/g, " ")) } }"""
 
-STEPS = """import { utimesSync, writeFileSync } from "node:fs"
+STEPS = """import { readFileSync, utimesSync, writeFileSync } from "node:fs"
 const m = await import(process.argv[2]); let hook, n = 0
-await m.default.setup({tool: {hook: async (_n, f) => { hook = f }}, location: {directory: process.argv[4]}})
-for (const [tool, agent, command] of JSON.parse(process.argv[3])) {
+await m.default.setup({tool: {hook: async (_n, f) => { hook = f }}, location: {directory: process.argv[3]}})
+for (const [tool, agent, command] of JSON.parse(readFileSync(0, "utf8"))) {
   if (tool === "write") { writeFileSync(agent, command); const t = new Date(Date.now() + 10000 * ++n); utimesSync(agent, t, t); continue }
   try { await hook({tool, agent, sessionID: "ses_test", input: {command}}); console.log("pass") }
   catch (e) { console.log("refuse " + e.message.replace(/\\n/g, " ")) } }"""
@@ -140,7 +141,7 @@ class GitGuard(unittest.TestCase):
         tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, tmp, True)
         (tmp / "h.mjs").write_text(HARNESS, encoding="utf-8")
-        done = subprocess.run([NODE, str(tmp / "h.mjs"), PLUGIN.as_uri(), json.dumps(calls), str(where or tmp)],
+        done = subprocess.run([NODE, str(tmp / "h.mjs"), PLUGIN.as_uri(), str(where or tmp)], input=json.dumps(calls),
                               capture_output=True, text=True, encoding="utf-8", timeout=300)  # ~35 s alone, more in suites
         said = done.stdout.splitlines()
         self.assertEqual(len(said), len(calls), done.stderr)
@@ -246,7 +247,7 @@ class GitGuard(unittest.TestCase):
                  ("write", str(registry), "{", ""), *loose]
         (tree / "s.mjs").write_text(STEPS, encoding="utf-8")
         done = subprocess.run([NODE, str(tree / "s.mjs"), (tree / ".opencode" / "plugins" / "git-guard.js").as_uri(),
-                               json.dumps([s[:3] for s in steps]), str(repo)], capture_output=True, text=True,
+                               str(repo)], input=json.dumps([s[:3] for s in steps]), capture_output=True, text=True,
                               encoding="utf-8", timeout=300)
         said, want = done.stdout.splitlines(), [(s[2], s[3]) for s in steps if s[0] != "write"]
         self.assertEqual(len(said), len(want), done.stdout + done.stderr)
@@ -605,7 +606,7 @@ class MainEntryGuard(unittest.TestCase):
 
         def run(cases, kept):
             done = subprocess.run([NODE, str(tree / "h.mjs"), (tree / ".opencode" / "plugins" / "git-guard.js").as_uri(),
-                                   json.dumps([("shell", "coordinator", c) for c, _ in cases]), str(tree)],
+                                   str(tree)], input=json.dumps([("shell", "coordinator", c) for c, _ in cases]),
                                   capture_output=True, text=True, encoding="utf-8", timeout=300)
             said = done.stdout.splitlines()
             self.assertEqual(len(said), len(cases), done.stdout + done.stderr)
@@ -806,7 +807,7 @@ class ConfigElsewhere(unittest.TestCase):
             commands += [f"$env:{var}='{at}'; git commit --allow-empty -m x", f"{var}={at.as_posix()} git commit -m x"]
         (tmp / "h.mjs").write_text(HARNESS, encoding="utf-8")
         calls = [("shell", a, c) for c in commands for a in ("reviewer", "build", "builder")]  # round 8: main_hook.mjs
-        said = subprocess.run([NODE, str(tmp / "h.mjs"), PLUGIN.as_uri(), json.dumps(calls)], capture_output=True,
+        said = subprocess.run([NODE, str(tmp / "h.mjs"), PLUGIN.as_uri()], input=json.dumps(calls), capture_output=True,
                               text=True, encoding="utf-8", timeout=60).stdout.splitlines()
         for (_, a, command), got in zip(calls, said, strict=True):
             with self.subTest(agent=a, command=command):

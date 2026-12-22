@@ -29,14 +29,14 @@ if sid.startswith("ses_old") and not pathlib.Path(__file__).with_name(f"compacte
     sys.exit(1)
 print(f"ctx: architect session {sid} at 90k")
 """
-HARNESS = """import { writeFileSync } from "node:fs"
+HARNESS = """import { readFileSync, writeFileSync } from "node:fs"
 const m = await import(process.argv[2]); let tool, prompt
 await m.default.setup({tool: {hook: async (_n, f) => { tool = f }}, session: {hook: async (_n, f) => { prompt = f }}})
-for (const [kind, sid, what] of JSON.parse(process.argv[3])) {
+for (const [kind, sid, what] of JSON.parse(readFileSync(0, "utf8"))) {
   if (kind === "tool") {
     try { await tool({tool: what, sessionID: sid, input: {}}); console.log("pass") }
     catch (e) { console.log("refuse " + e.message) }
-  } else if (kind === "compact") { writeFileSync(new URL(`tools/work/compacted-${sid}`, process.argv[4]), ""); console.log("compacted")
+  } else if (kind === "compact") { writeFileSync(new URL(`tools/work/compacted-${sid}`, process.argv[3]), ""); console.log("compacted")
   } else { const ev = {sessionID: sid, prompt: {text: what}}; await prompt(ev); console.log(JSON.stringify(ev.prompt.text)) } }"""
 YES = 'next job\nOwner yes: "keep it, it holds the parity map"'
 RETIRED = "ctx: RETIRE: architect session ses_old1 is at 150k context, past its 140k retire"
@@ -66,7 +66,7 @@ class CtxGuard(unittest.TestCase):
         (tmp / "h.mjs").write_text(HARNESS, encoding="utf-8")
         calls = [c[:3] for c in CASES]
         done = subprocess.run([NODE, str(tmp / "h.mjs"), (tmp / ".opencode" / "plugins" / "ctx-guard.js").as_uri(),
-                               json.dumps(calls), tmp.as_uri() + "/"], capture_output=True, text=True, encoding="utf-8", timeout=60,
+                               tmp.as_uri() + "/"], input=json.dumps(calls), capture_output=True, text=True, encoding="utf-8", timeout=60,
                               env={**os.environ, "CTX_GUARD_PYTHON": sys.executable})
         said = done.stdout.splitlines()
         self.assertEqual(len(said), len(CASES), done.stderr)
