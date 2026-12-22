@@ -1,0 +1,278 @@
+"""Records in, `Now.md` out: which section a job lands in, which facts its row carries, what is counted. No wording."""
+import os
+import re
+import sys
+import tempfile
+import unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+sys.path[:0] = [str(Path(__file__).resolve().parents[2]), str(Path(__file__).resolve().parent)]
+import busy_day as day  # noqa: E402
+from view import facts, now  # noqa: E402
+
+GREEN = {"verdict": "GREEN"}
+ALONE = {"tick": {"mode": {"all": "live"}}, "asks": [], "queue": {}, "main": {**day.MAIN, "shipped": None}}   # only the batches given
+RED = {"main": {**ALONE["main"], "red": "x"}}
+
+
+def text(**more):
+    return now.page(facts.collect(**day.facts(**more)))
+
+
+def alone(*batches, **more):
+    return text(**{**ALONE, "batches": list(batches), **more})
+
+
+def section(page, name):
+    """The rows of the section whose heading starts with `name`."""
+    part = re.search(rf"^## {name}[^\n]*\n(.*?)(?=^## |\Z)", page, re.M | re.S)
+    return [line for line in part[1].splitlines() if line.startswith("- ")] if part else []
+
+
+def where(page):
+    """{title: section} of every job row but those under The rest."""
+    return {title: name for name in ("Waits", "Moving", "Stuck", "In line", "Merged") for row in section(page, name)
+            for title in re.findall(r"^- \*\*(.*?)\*\*", row)}
+
+
+def head(page):
+    """The numbers of the bold line, in order."""
+    return [int(n) for n in re.findall(r"\d+", page.split("\n")[2])]
+
+
+def job(state, **more):
+    return day.batch("the-job", "The job", state, "13:30", **more)
+
+
+def merged(**more):
+    return {"merge": "m1", "at": day.at("13:29"), "after_error": None, "unreviewed": None, **more}
+
+
+def acts(key, at, what):
+    return {"tick": {"mode": {"all": "live"}, "acts": {key: {"at": at, "not_now": at, "what": what}}}}
+
+
+def held(clock):
+    return acts(f"merge:the-job:{day.HEAD}", day.at(clock), "NOT NOW the-job: docs/plan.md has an open edit")
+
+
+def zoned(clock, hours):
+    """That local clock, written in a zone `hours` ahead of the local one."""
+    at = now.stamp(day.at(clock)).astimezone()
+    return at.astimezone(timezone(at.utcoffset() + timedelta(hours=hours))).isoformat()
+
+
+def without(record, key):
+    return {k: v for k, v in record.items() if k != key}
+
+
+class Page(unittest.TestCase):
+    def test_the_busy_day(self):
+        page = text()
+        self.assertEqual(head(page), [4, 3, 1, 3, 5, 3])            # wait, move, stuck, in line, merged, to try
+        rows = {"Waits": ["Remove the old board", "Question 1", "Question 3", "Ship 4"], "Moving": ["Zoom", "Faster", "Dark"],
+                "Stuck": ["Drag"], "In line": ["Copy", "Card colours", "Export"], "Merged today": ["The board opens", "Bigger", "Undo"]}
+        for name, starts in rows.items():
+            with self.subTest(name):
+                self.assertEqual([r[4:4 + len(s)] for r, s in zip(section(page, name), starts, strict=True)], starts)
+        self.assertEqual(re.findall(r"^## (\w+)", page, re.M), ["Waits", "Moving", "Stuck", "In", "Merged", "The"])
+        self.assertNotIn("Search by date", page)                     # merged yesterday
+
+    def test_no_id_no_sha_and_no_folder_reaches_the_page(self):
+        batches = [*day.BATCHES, day.batch("ticket", "Ticket 1234567 fix", "building", "13:00")]
+        cases = [(f"route: old-board at {day.HEAD[:12]} failed in ses_kit0a1b", '"Remove the old board view"', ["old-board", day.HEAD[:7], "ses_"]),
+                 ("route: undo failed", '"Undo"', ["undo"]), ("merge of ticket failed", '"Ticket 1234567 fix"', ["of ticket"]),
+                 ("C:/pro ject/.work/undo/merged.json: no key 'at'", 'merged.json of "Undo"', ["pro ject", ".work"])]
+        for error, says, never in cases:
+            with self.subTest(error):
+                page = text(batches=batches, tick={**day.TICK, "last_error": error})
+                self.assertIn(says, page)
+                for word in never + [b["id"] for b in day.BATCHES if "-" in b["id"]] + ["test_old_grid"]:
+                    self.assertNotIn(word, page)
+
+    def test_each_state_lands_in_its_section_with_its_facts(self):
+        full, by_hand = {"queue": {"the-job": "no free slot of 4"}}, {"tick": {"mode": {"all": "live", "merge": "off", "open": "off"}}}
+        behind = {"queue": {"the-job": "behind undo: both touch web/"}, "batches": [day.done("undo", "Undo", "09:00", "m1", day=20), job("queued")]}
+        cases = [
+            *((state, {}, {}, "Moving", [says, "13:30"]) for state, says in now.MOVING.items()),
+            ("checking", {"review_owed": True}, {}, "Moving", [now.CHECKING[True, True], "13:30"]),
+            ("checking", {}, {}, "Moving", [now.CHECKING[True, False]]),
+            ("checking", {"review_owed": True, "result": GREEN}, {}, "Moving", [now.CHECKING[False, True]]),
+            ("queued", {}, {}, "In line", []), ("queued", {}, by_hand, "In line", ["coordinator"]), ("queued", {}, {"disk_gb": 12.4}, "In line", ["12 GB"]),
+            ("queued", {}, full, "In line", ["4"]), ("queued", {}, behind, "In line", ['"Undo"']),
+            ("mergeable", {}, {}, "In line", []), ("mergeable", {}, by_hand, "In line", ["coordinator"]), ("mergeable", {}, RED, "In line", ["main version"]),
+            ("mergeable", {}, held("13:50"), "In line", ["13:50", "docs/plan.md"]), ("mergeable", {}, held("13:10"), "Waits", ["13:10", "docs/plan.md"]),
+            ("asking", {"asks": ["test_a"]}, {}, "Waits", ["1 "]), ("red", {"asks": ["test_a", "test_b"]}, {}, "Waits", ["2 "]),
+            ("stopped", {"stop": {"why": "2 red gates"}}, {}, "Stuck", [now.STOPS["2 red gates"], "13:30"]),
+            ("stopped", {"stop": {"why": f"kit merge the-job failed at {day.HEAD}"}}, {}, "Stuck", ['"The job"']),
+            ("merged", {"merged": merged(after_error="the vault is locked")}, {}, "Stuck", ["the vault is locked"]),
+        ]
+        seen = set()
+        for state, batch, more, name, says in cases:
+            with self.subTest(state, says=says):
+                rows = [r for r in section(alone(job(state, **batch), **more), name) if "**The job**" in r]
+                self.assertEqual(len(rows), 1)
+                for fact in says:
+                    self.assertIn(fact, rows[0])
+                self.assertNotIn(rows[0], seen)                      # each case reads differently
+                seen.add(rows[0])
+
+    def test_a_quiet_day_says_why_nothing_moves(self):
+        cases = [([], {}, ""), ([job("queued")], {"disk_gb": 5}, "5 GB"), ([job("stopped", stop={"why": "x"})], {}, ""), ([job("mergeable")], RED, ""),
+                 ([job("mergeable")], {}, ""), ([job("asking", asks=["test_a"])], {}, "")]
+        heads = [alone(*batches, **more).split("\n")[2] for batches, more, _ in cases]
+        self.assertEqual(len(set(heads)), len(cases))
+        for line, (_, _, fact) in zip(heads, cases):
+            self.assertIn(fact, line)
+
+    def test_what_ships(self):
+        cases = [({}, "hand", 4, 1), ({"running": True}, "hand", 4, 1), ({"red": "x"}, "hand", None, 5), ({}, "auto", None, 5), ({}, None, None, 5),
+                 ({"covered": "main"}, "hand", 5, None), ({"shipped": None}, "hand", None, None)]
+        for main, ship, ready, waiting in cases:
+            with self.subTest(main=main, ship=ship):
+                page = text(main={**day.MAIN, **main}, settings={**day.SETTINGS, "ship": ship})
+                self.assertEqual(re.findall(r"^- \*\*Ship (\d+)", page, re.M), [str(ready)] if ready else [])
+                self.assertEqual(re.findall(r"^(\d+) finished jobs? (?:is|are) not", page, re.M), [str(waiting)] if waiting else [])
+
+    def test_a_session_at_work_without_a_sign_of_life(self):
+        busy = [{"batch": "dark-cards", "busy": True, "last": day.at("12:30")}, {"batch": "fast-start", "busy": True, "last": day.at("14:00")},
+                {"batch": "pinch-zoom", "busy": False, "last": day.at("09:00")}]
+        self.assertEqual(["12:30" in r for r in section(text(sessions=busy), "Moving")], [False, False, True])
+
+    def test_a_message_with_no_reply_stays_until_a_reply_or_a_day(self):
+        def reply(clock, who="agent", text="Here.", tools=()):
+            return [{"at": day.at(clock), "who": who, "text": text, "tools": list(tools)}]
+        cases = [("13:58", [], True), ("13:58", reply("14:10"), False), ("13:58", reply("14:10", "owner"), True), ("13:58", reply("14:10", text=" ", tools=["shell"]), True), ("13:58", reply("14:10", text="", tools=["question"]), False),
+                 ("13:58", reply("13:50"), True), ("13:58", OSError("away"), True)]
+        for at, said, stays in [*((day.at(c), s, x) for c, s, x in cases), (day.at("14:19", 20), [], False), (day.at("14:21", 20), [], True)]:
+            def messages(sid, since=None):
+                self.assertEqual((sid, since), ("ses_1", at))
+                if isinstance(said, Exception):
+                    raise said
+                return said
+            with self.subTest(at, said=said):
+                page = alone(messages=messages, **acts("silent:ses_1:msg_1:page", at, "No reply to your message of 13:56 in Coordinator: it failed"))
+                self.assertEqual([("13:56" in r) for r in section(page, "Waits")], [True] if stays else [])
+        self.assertEqual(section(alone(**acts("silent:ses_1:msg_1", day.at("14:00"), "reminded of 13:56")), "Waits"), [])
+
+    def test_a_bad_time_costs_no_row_and_no_page(self):
+        cases = [(since, "13:12") for since in ("2026-12-21T13:12:00", zoned("13:12", 0), zoned("13:12", 3), zoned("13:12", -5).replace(":00-", "-"),
+                                                zoned("13:12", 1).replace("+0", "+0"))] + [(None, "None"), ("yesterday", "yesterday"), ("2026-13-41T99:00:00", "2026-13")]
+        for since, fact in cases:
+            with self.subTest(since):
+                page = text(batches=[*day.BATCHES, {**job("building"), "since": since}])
+                self.assertEqual(where(page)["The job"], "Moving")
+                self.assertIn(fact, page)
+                self.assertEqual(len(section(page, "Stuck")), 2 if fact != "13:12" else 1)
+        for key, record in (("closed", {"as": "merged", "why": None}), ("merged", merged())):
+            for at, shown in ((zoned("12:00", 2), True), ("noon", False)):
+                with self.subTest(key, at=at):
+                    batch = {**day.done("the-job", "The job", "12:00", "m9"), key: {**record, "at": at}}
+                    page = text(batches=[*day.BATCHES, batch])
+                    self.assertEqual("The job" in page.split("## Merged")[1], shown)
+                    self.assertEqual([f"{key}.json" in r and "The job" in r for r in section(page, "Stuck")], [False] if shown else [False, True])
+
+    def test_the_date_line_never_makes_an_old_page_look_fresh(self):
+        cases = [(day.at("14:19"), "14:34"), (zoned("14:19", 1), "14:34"), (zoned("14:19", -1), "14:34"), (day.at("16:00"), None), ("soon", None), (None, None)]
+        for last_ok, until in cases:
+            with self.subTest(last_ok):
+                self.assertEqual(re.findall(r"\d\d:\d\d", text(tick={**day.TICK, "last_ok": last_ok}).split("\n")[0]), [until] if until else [])
+
+    def test_a_bad_record_costs_only_its_own_rows(self):
+        def locked(*_):
+            raise OSError("report.md is locked")
+        ask, broken = day.ASKS[0], ValueError("C:/p/.work/kit/state.json is not valid JSON")
+        whole, dark = where(text()), {"batch": "dark-cards", "busy": True}
+        cases = [  # (what is given, what Stuck names, titles that go, does the page say that it is not whole)
+            ({"batches": [*day.BATCHES, job("merged", merged=without(merged(), "after_error"))]}, r"after\_error", [], True),
+            ({"batches": [*day.BATCHES, job("stopped", stop=None)]}, "The job", [], True),
+            ({"batches": [*day.BATCHES, ValueError("C:/p/.work/x/batch.json is not valid JSON")]}, "batch.json", [], True),
+            ({"asks": [without(ask, "pick"), *day.ASKS[1:]]}, "pick", ["Question 1"], True),
+            ({"asks": ValueError("asks.json is not valid JSON")}, "asks.json", ["Question 1", "Question 3"], True),
+            ({"asks": {}}, "asks.json", ["Question 1", "Question 3"], True),
+            ({"sessions": [dark]}, "last", [], False), ({"sessions": OSError("server away")}, "server away", [], False),
+            ({"tick": broken}, "state.json", [], False), ({"tick": {**day.TICK, "acts": []}}, "acts", [], False),
+            ({"queue": broken}, "state.json", [], False), ({"settings": broken}, "settings", ["Ship 4"], True),
+            ({"main": broken}, "main version", ["Ship 4"], True), ({"commits": locked}, "shipped", ["Ship 4"], True),
+            ({"reports": locked}, "report.md", ["The board opens where you left it", "Bigger text", "Undo"], False),
+        ]
+        for given, named, gone, partial in cases:
+            with self.subTest(named, given=list(given)):
+                page = text(**given)
+                self.assertTrue(any(named in r for r in section(page, "Stuck")), section(page, "Stuck"))
+                left = [re.match(r"Question \d|Ship \d|.*", title)[0] for title in where(page)]
+                self.assertEqual([t for t in (re.match(r"Question \d|Ship \d|.*", title)[0] for title in whole) if t not in left], gone)
+                self.assertEqual(re.sub(r"\d", "", page.split("\n")[2])[:12] != re.sub(r"\d", "", text().split("\n")[2])[:12], partial)
+        self.assertEqual(where(text(batches=ValueError("x"))).keys() & {"Undo", "Copy a card"}, set())
+
+    def test_a_title_reads_as_it_was_written(self):
+        cases = [("_init_ `x` ~~z~~ &lt; sep \\", r"\_init\_ \`x\` \~\~z\~\~ \&lt; sep \\"), ("a*b [[c]] #d <e> $f$ ==g== 50%% h", r"a\*b \[\[c\]\] \#d \<e\> \$f\$ \=\=g\=\= 50% h"),
+                 ("a %%% b %%%%%", "a % b %")]
+        for title, shown in cases:
+            with self.subTest(title):
+                page = alone(day.batch("a-job", title, "building", "13:00"), asks=[{**day.ASKS[0], "ask": title, "pick": title}])
+                self.assertEqual(page.count(f"**{shown}**"), 2)          # the job and the pick
+                self.assertIn(f": {shown}**", page)                      # the question
+
+    def test_the_example_answer_never_says_ok_to_what_is_not_done(self):
+        for asks, shown in ((day.ASKS, ["1 ok", "1"]), (day.ASKS[2:], ["3"]), ([], [])):
+            with self.subTest(shown):
+                self.assertEqual(re.findall(r"`(\d+(?: ok)?)`", alone(asks=asks)), shown)
+
+    def test_long_lists_fold_and_nothing_is_lost(self):
+        page = alone(*(day.batch(f"job-{i}", f"Job {i}", "building", "13:00") for i in range(8)))
+        self.assertEqual(len(section(page, "Moving")), now.ROWS + 1)
+        self.assertEqual([f"**Job {i}**" in page for i in range(8)], [True] * 8)
+        self.assertEqual(head(page), [8])
+
+    def test_today_lasts_until_six(self):
+        for hours, seen in ((2, [1]), (6.9, [1]), (7.1, [])):
+            with self.subTest(hours):
+                at = day.NOW.replace(hour=23, minute=0) + timedelta(hours=hours)
+                self.assertEqual(head(alone(day.done("a", "A", "23:00", "m1"), now=at)), seen)
+
+    def test_a_dropped_job_is_named_with_its_reason(self):
+        page = alone(job("closed", closed={"as": "dropped", "why": "another idea", "at": day.at("13:30")}))
+        self.assertTrue(any("The job" in r and "another idea" in r for r in section(page, "The rest")))
+        self.assertEqual(where(page), {})
+
+    def test_the_try_line(self):
+        cases = [("## Try\n\nPress `Ctrl+Z`\n\n## Next\nx", "Press `Ctrl+Z`"), ("## Try on the app\n1. Open it.\n2. Drag a card\n", "Open it. Drag a card"),
+                 ("## Try\nTry spec: none (no visible change)", None), ("## Try\nNothing to see", None), ("## Try\n\n## Removed tests\n- a", None),
+                 ("no heading", None), ("## Try\nSee `a_b` and a_b, `c", r"See `a_b` and a\_b, c")]
+        for report, says in cases:
+            with self.subTest(report):
+                self.assertEqual(now.try_line(report), says)
+
+    def test_dates_of_other_days_carry_the_day(self):
+        for back, says in ((0, "14:20"), (1, "Sun 14:20"), (20, "1 Dec 14:20")):
+            with self.subTest(back):
+                self.assertEqual(now.when(day.NOW - timedelta(days=back), day.NOW), says)
+
+    def test_seconds_since_1970_are_a_time_too(self):
+        self.assertEqual(now.stamp(day.NOW.timestamp()), day.NOW)
+        for odd in (True, float("inf"), 12345, -1, [], {}, ""):
+            self.assertIsNone(now.stamp(odd))
+        self.assertIsNone(datetime.now().tzinfo or now.stamp(zoned("13:12", 2)).tzinfo)
+
+
+class Save(unittest.TestCase):
+    def test_only_news_is_written_and_a_lone_date_waits_five_minutes(self):
+        page = text()
+        newer = page.replace("14:34", "14:36")
+        self.assertNotEqual(page, newer)
+        steps = [(0, page, True), (60, page, False), (4, newer, False), (5, newer, True), (1, newer + "- more\n", True), (-30, page + "- more\n", True)]
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "Now.md"
+            for minutes, body, says in steps:                       # -30: the file is dated ahead of the clock
+                with self.subTest(minutes=minutes, says=says):
+                    if path.exists():
+                        os.utime(path, (day.NOW.timestamp(),) * 2)
+                    wrote = now.save(path, body, lambda p, t: p.write_bytes(t.encode("utf-8")), day.NOW + timedelta(minutes=minutes))
+                    self.assertEqual(wrote, says)
+                    self.assertEqual(path.read_bytes() == body.encode("utf-8"), says or minutes == 60)
+
+
+if __name__ == "__main__":
+    unittest.main()
