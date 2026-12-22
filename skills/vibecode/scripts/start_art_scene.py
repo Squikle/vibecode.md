@@ -332,7 +332,7 @@ PALM = {"dark": (46, 22, 98), "mid": (92, 48, 170), "lit": (150, 94, 236), "rim"
         "front": ((190, 144, 252), (124, 74, 214))}
 FAR = .34  # how far the farther palm fades to the night
 # The V: two broad straight strokes on one flat foot, as (top x, up, width), (foot x, up, width).
-V_STEMS = (((-54, 232, 40), (58, -5, 36)), ((132, 218, 28), (86, -5, 34)))
+V_STEMS = (((-56, 232, 49), (52, -5, 44)), ((128, 218, 35), (82, -5, 42)))
 V_CUT, CHIP = 164, 1.7  # where the V's left branch breaks off, and how steeply the break slants
 
 
