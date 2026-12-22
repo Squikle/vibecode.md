@@ -27,7 +27,8 @@ TEST_FILE = re.compile(r"(^|/)(test_[^/]*|[^/]*_test)\.py$|\.(test|spec)\.[cm]?[
 TEST_WORD = re.compile(r"(^|/)([^/]*[_.-])?(tests?|specs?)([_.-][^/]*)?\.\w+$|[a-z0-9](Tests?|Spec)\.\w+$")
 # what switches tests off from outside a test file (m3 review MF4: `collect_ignore` in conftest.py merged unseen);
 # a new one too (m3 review 2 MF-C). Known limits, not read: `pyproject.toml` and `setup.cfg` (a dependency bump
-# would need a report line, audit answer 2026-12-21), `package.json`'s test script, other runners' configs
+# would need a report line, audit answer 2026-12-21), `package.json`'s test script, `vite.config.*` (it holds
+# vitest's settings beside the build's), `jest.config.json`, `pytest.toml`, other runners' configs
 RUNNER = re.compile(r"(^|/)(conftest\.py|pytest\.ini|tox\.ini|(vitest|jest|playwright)\.config\.[cm]?[jt]s)$")
 RUST_HOST = re.compile(r"#\[(?:cfg\(test\)|(?:tokio::)?test)\]")
 REMOVED = re.compile(r"^#{2,4}\s+Removed tests\s*$(.*?)(?=^#{1,4}\s|\Z)", re.M | re.S)
@@ -247,7 +248,8 @@ def existing(before: dict[str, str], after: dict[str, str], files: list[str]) ->
     """The test files the merge base had that the branch deletes or changes, each runner file it adds (`RUNNER`,
     m3 review 2 MF-C), then each gate file (`GATE_FILES`) among `files`. A line added counts (a `return` or a
     decorator put above an assert deletes no line), unless it only adds new tests (`only_added`); a new test file
-    is none, nor one renamed byte-equal to a name the runner collects (`TEST_FILE`; review 2 m7)."""
+    is none, nor one moved or renamed byte-equal to a name the runner collects (`TEST_FILE`; review 2 m7). Known
+    limit: only the name is read, so a move to a folder the runner does not walk (`attic/test_a.py`) passes."""
     lines = lambda t: [line.rstrip() for line in t.splitlines() if line.strip()]
     moved = {t for q, t in after.items() if t and not before.get(q) and TEST_FILE.search(q)}
     return sorted(p for p, t in before.items() if (t or RUNNER.search(p) and after.get(p))

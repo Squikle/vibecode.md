@@ -3,7 +3,6 @@ without strings and comments (`_blanked`), and whether a branch only added tests
 from __future__ import annotations
 
 import ast
-import difflib
 import io
 import re
 import tokenize
@@ -129,7 +128,8 @@ def _other_tests(text: str) -> list[tuple[int, int, str]]:
 
 def test_spans(path: str, text: str) -> dict[str, tuple[int, int]] | None:
     """{test name: (first line, last line)}; None when a Python file does not parse. Python by `ast` (decorators
-    in); else the test call's own parens (`it("a", () => {..})`), and a `{..}` body right after them (Go, Java)."""
+    in); else the test call's own parens (`it("a", () => {..})`), and a `{..}` body right after them (Go, Java), up
+    to the first closing line at the test's own indent. A name held twice keeps its last place."""
     if path.endswith(".py"):
         scopes = _py_tests(text)
         return None if scopes is None else {
@@ -140,6 +140,9 @@ def test_spans(path: str, text: str) -> dict[str, tuple[int, int]] | None:
         stop = _group(code, paren, False)[0] if paren >= 0 else end
         if body := re.compile(r"\s*\{").match(code, stop):
             stop = _group(code, body.end() - 1, False)[0]
+        indent = re.compile(r"[ \t]*").match(text, text.rfind("\n", 0, start + 1) + 1).group(0)
+        if close := re.compile(rf"^{indent}(?:\}}?\)|\}}[ \t]*$)", re.M).search(code, end, stop):
+            stop = close.end()  # an apostrophe or a bracket in a regex hid the end: the closing line at its indent
         out[name] = (code.count("\n", 0, start) + 1, code.count("\n", 0, stop) + 1)
     return out
 
@@ -155,23 +158,21 @@ def _new_classes(path: str, before: str, after: str, old: dict) -> list[tuple[in
 def only_added(path: str, before: str, after: str) -> bool:
     """Whether `after` is `before` with new tests added and nothing else (audit 2026-12-21 F7: a test added beside
     the old ones needs no paper): each old test is still there, its own lines the same (m3 review 2 MF-A: cut in
-    two by a new `def` and `return`), inside no new test (wrapped in a new one that returns or skips), and each line
-    the head adds sits in a new test or a new class (`_new_classes`). A file whose tests are not read (`test_spans`
+    two by a new `def` and `return`), and the head's lines outside its new tests and new classes (`_new_classes`) are
+    the base's, in order: a new test takes in no old line, a helper's or `setUp`'s neither (review 3 MF-D: a line
+    diff missed that, and refused a JS test put between two old ones). A file whose tests are not read (`test_spans`
     finds none on the base), or an import or fixture added, is False.
     Known limits, a reader's (review pack) and no rule: an added test that changes shared state
-    (`T.test_add = lambda s: None`) or focuses itself (`test.only`, `{ only: true }`) passes; a new `describe`
-    around new tests does not (the wrapper is in no test)."""
+    (`T.test_add = lambda s: None`) or focuses itself (`test.only`, `{ only: true }`) passes, and so does code on a
+    new test's own first or last line (`test("n", () => {}); return`); a new `describe` around new tests does not
+    (the wrapper is in no test), nor a renamed file that also gains a test (its old name reads as emptied)."""
     old, new = test_spans(path, before), test_spans(path, after)
     if not old or new is None or not set(old) <= set(new):
         return False
     a_lines, b_lines = before.splitlines(), after.splitlines()
     own = lambda text, span: [s.rstrip() for s in text[span[0] - 1:span[1]] if s.strip()]
     fresh = [s for n, s in new.items() if n not in old] + _new_classes(path, before, after, old)
-    if any(own(a_lines, old[n]) != own(b_lines, new[n]) for n in old) or any(
-            x <= new[n][0] and new[n][1] <= y for x, y in fresh for n in old):
+    if any(own(a_lines, old[n]) != own(b_lines, new[n]) for n in old):
         return False
-    a = [s.rstrip() for s in a_lines if s.strip()]
-    b = [(i, s.rstrip()) for i, s in enumerate(b_lines, 1) if s.strip()]
-    ops = difflib.SequenceMatcher(None, a, [s for _, s in b], autojunk=False).get_opcodes()
-    added = [b[j][0] for op, *_, j1, j2 in ops if op == "insert" for j in range(j1, j2)]
-    return all(op in ("equal", "insert") for op, *_ in ops) and all(any(x <= n <= y for x, y in fresh) for n in added)
+    rest = [s.rstrip() for i, s in enumerate(b_lines, 1) if s.strip() and not any(x <= i <= y for x, y in fresh)]
+    return rest == [s.rstrip() for s in a_lines if s.strip()]

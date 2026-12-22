@@ -320,6 +320,15 @@ class Existing(unittest.TestCase):
     JS_B = 'test("b", () => {\n  expect(sub(2, 1)).toBe(1)\n})\n'
     CUT = "class T(unittest.TestCase):\n    def test_a(self):\n        got = run(1)\n        check(got, 3)\n"
     NEW_CLASS = "\n\nclass U(unittest.TestCase):\n    def test_c(self):\n        self.assertEqual(2, 2)\n"
+    W = "web/a.test.js"
+    JS_T = 'test("%s", () => {\n  const got = run(%d)\n  %s\n})\n'
+    JS_A, JS_N = JS_T % ("a", 1, "expect(got).toBe(1)"), JS_T % ("n", 9, "expect(got).toBe(9)")
+    JS_ABC = JS_A + JS_T % ("b", 2, "expect(got).toBe(2)") + JS_T % ("c", 3, "expect(got).toBe(3)")
+    JS_DUP = JS_A + JS_T % ("a", 2, "expect(got).toBe(2)")
+    JS_HELPER = "function check(got) {\n  const v = got\n  expect(v).toBe(1)\n}\n" + JS_T % ("a", 1, "check(got)")
+    PY_HELPER = "def check(got, want):\n    got = norm(got)\n    assert got == want\n\n\n" + CUT
+    PY_SETUP = CUT.replace("    def test_a", "    def setUp(self):\n        self.x = 1\n        self.y = 2\n\n    def test_a")
+    PY_MARK = "@pytest.mark.slow\ndef test_%s():\n    got = run(%d)\n    check(got, %d)\n"
     CASES = [  # (files, before, after, existing)
         ([T], {T: PY}, {T: PY + "\n    def test_b(self): pass\n"}, []),
         ([T], {T: PY}, {T: PY.replace("import unittest\n", "import unittest\nimport os\n") +
@@ -344,6 +353,21 @@ class Existing(unittest.TestCase):
                                                                             JS_STRONG + "})\n"}, ["web/a.test.js"]),
         (["web/a.test.js"], {"web/a.test.js": JS_STRONG}, {"web/a.test.js": 'test("more", { skip: true }, () => {\n' +
                                                                             JS_STRONG + "})\n"}, ["web/a.test.js"]),
+        # review 3 MF-D: a new test between old ones is only added, whatever its text holds and its neighbours share (a
+        # closing line, a decorator); one that takes in a helper's, a setUp's or a same-named test's lines is not
+        ([W], {W: JS_ABC}, {W: JS_ABC.replace(JS_A, JS_A + JS_N)}, []),
+        ([W], {W: JS_ABC}, {W: JS_T % ("n", 9, "expect(render(<p>don't</p>)).toBe(got)") + JS_ABC}, []),
+        ([W], {W: JS_ABC}, {W: JS_T % ("n", 9, "expect(got).toMatch(/\\(/)") + JS_ABC}, []),
+        ([T], {T: PY_MARK % ("a", 1, 1) + PY_MARK % ("b", 2, 2)},
+         {T: PY_MARK % ("a", 1, 1) + PY_MARK % ("n", 9, 9) + PY_MARK % ("b", 2, 2)}, []),
+        ([T], {T: PY_HELPER}, {T: PY_HELPER.replace("    assert", "\n\ndef test_n():\n    return\n    assert")}, [T]),
+        ([T], {T: PY_SETUP}, {T: PY_SETUP.replace("        self.y", "\n    def test_n(self):\n        return\n"
+                                                  "        self.y")}, [T]),
+        ([W], {W: JS_HELPER}, {W: JS_HELPER.replace("  expect(v).toBe(1)\n", '  test("n", () => {\n  return\n'
+                                                    "  expect(v).toBe(1)\n  })\n")}, [W]),
+        ([W], {W: JS_DUP}, {W: JS_DUP.replace(JS_A, 'test("n", () => {\n  return\n' + JS_A + "})\n")}, [W]),
+        ([W], {W: JS_ABC}, {W: JS_ABC.replace("  expect(got).toBe(1)", '  test("n", () => {}); return\n'
+                                              "  expect(got).toBe(1)")}, [W]),  # its own lines, though n is new
         # MF-B: a new class of new tests is only added; one named as an old class replaces it
         ([T], {T: PY}, {T: PY + NEW_CLASS}, []),
         ([T], {T: PY}, {T: PY + NEW_CLASS.replace("class U", "class T")}, [T]),
