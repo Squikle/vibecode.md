@@ -3,11 +3,16 @@
 Usage: python start_art.py [--style a|b] [--size full|compact|line]
   a  wide: the small logo and the facts on top, the picture, the menu.   b  left text: the facts beside the picture.
 The menu asks the project, then the CLI. Both steps take their rows as data.
-`show()` draws the screen at the interactive start only; VIBECODE_ART=0 turns it off. Run directly it is a preview:
-the other projects are made-up rows, the menu takes keys at a
-terminal and starts nothing.
+`show()` draws the screen for the interactive start; VIBECODE_ART=0 turns it off. Nothing calls it yet: the start is
+wired when this merges with the project menu. Run directly this file is a preview: the other projects are made-up
+rows, the menu takes keys at a terminal and starts nothing.
 """
-import concurrent.futures, datetime, importlib.util, json, os, pathlib, re, shutil, subprocess, sys, time
+import sys
+if sys.version_info < (3, 10):
+    print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
+    sys.exit(2)
+
+import concurrent.futures, datetime, importlib.util, json, os, pathlib, re, shutil, subprocess, time
 
 HERE = pathlib.Path(__file__).resolve().parent
 CYAN, MAGENTA, PINK, PURPLE = (24, 240, 255), (255, 34, 188), (255, 112, 214), (150, 72, 204)
@@ -32,7 +37,7 @@ def load(name: str):
 def branch_of(folder) -> str:
     try:
         r = subprocess.run(["git", "-C", str(folder), "rev-parse", "--abbrev-ref", "HEAD"],
-                           capture_output=True, text=True, timeout=5)
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5)
     except (OSError, subprocess.SubprocessError):
         return ""
     return r.stdout.strip() if r.returncode == 0 else ""
@@ -80,8 +85,11 @@ def labelled(info: list, width: int) -> list:
 
 
 def header(info: list, cols: int) -> list:
-    """Six rows: the small logo at the left, the facts beside it."""
-    lines = [text("Vibecode", CYAN) + text(".md", MAGENTA)] + labelled(info, max(20, cols - 32))
+    """Six rows: the small logo at the left, the facts beside it. Under 52 columns plain rows cut to the window."""
+    title = text("Vibecode", CYAN) + text(".md", MAGENTA)
+    if cols < 52:
+        return [row[:cols] for row in [title] + (labelled(info, cols) if cols >= 20 else [])]
+    lines = [title] + labelled(info, cols - 32)
     lines = (lines + [[]] * 6)[:6]
     return [pad(logo, 32) + line for logo, line in zip(small_logo(), lines)]
 
@@ -118,7 +126,7 @@ def ago(used) -> str:
 def frame(title: str, lines: list, keys: str, inner: int, height: int) -> list:
     """The retro box, `height` rows inside, so one step can replace the other in place."""
     def edge(left, label, right):
-        label = label[:inner - 1]
+        label = clean(label)[:inner - 1]
         return text(left + "═", PURPLE) + text(label, PINK) + text("═" * (inner - 1 - len(label)) + right, PURPLE)
 
     body = [text("║", PURPLE) + pad(lines[i] if i < len(lines) else [], inner) + text("║", PURPLE)
@@ -147,7 +155,7 @@ def project_menu(projects: list, chosen: int, inner: int, shown: int, height: in
         row = projects[index]
         if row["base"]:
             parts = [(column(clean(row["name"]), 14), WHITE), (column(clean(row["branch"] or "-"), 16), GREY),
-                     (column(row["env"] or "-", 10), COLOUR.get(row["env"], GREY)), (ago(row["used"]), GREY)]
+                     (column(clean(row["env"] or "-"), 10), COLOUR.get(row["env"], GREY)), (ago(row["used"]), GREY)]
         else:
             parts = [(column(clean(row["name"]), 14), WHITE), ("not set up yet", MAGENTA)]
         bar = COLOUR.get(row["env"], CYAN) if row["base"] else MAGENTA
@@ -171,10 +179,11 @@ def sample_rows(folder: pathlib.Path, has_base: bool) -> list:
     now = time.time()
     try:
         seat = folder / ".work/seat.json"
-        env, used = json.loads(seat.read_text(encoding="utf-8"))["env"], seat.stat().st_mtime
+        env, used = clean(json.loads(seat.read_text(encoding="utf-8"))["env"]), seat.stat().st_mtime
     except (OSError, ValueError, KeyError, TypeError):
         env, used = "", None
-    here = {"name": folder.name or "/", "branch": branch_of(folder), "env": env, "used": used, "base": has_base}
+    here = {"name": clean(folder.name) or "/", "branch": clean(branch_of(folder)), "env": env, "used": used,
+            "base": has_base}
     made = [{"name": "my-app", "branch": "main", "env": "claude", "used": now - 7200, "base": True},
             {"name": "web-shop", "branch": "feat/cart", "env": "pi", "used": now - 3 * 86400, "base": True}]
     return [here] + made if has_base else made + [here]
@@ -292,7 +301,7 @@ def choose(count: int, at: int, read, redraw) -> int | None:
             return None
         if key == "enter":
             return at
-        if key.isdigit() and 1 <= int(key) <= count:
+        if key.isdecimal() and 1 <= int(key) <= count:
             redraw(int(key) - 1)
             return int(key) - 1
         if key in ("up", "down"):
@@ -330,7 +339,8 @@ def wanted(stream, env) -> bool:
 
 
 def show(folder=None, engine: str = None, stream=None, env=None) -> None:
-    """The start's call: draws the logo and picture when `wanted`; no failure here may stop the start."""
+    """For the interactive start, not wired yet (comes with the project menu's merge): draws the logo and picture
+    when `wanted`; no failure here may stop the start."""
     try:
         stream, env = stream or sys.stdout, os.environ if env is None else env
         if wanted(stream, env):

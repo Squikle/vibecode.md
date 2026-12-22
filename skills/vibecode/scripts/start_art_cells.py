@@ -1,4 +1,8 @@
 """The start picture's cells, written by start_art_scene.py: per size, rows of (text, fg, bg) runs."""
+import sys
+if sys.version_info < (3, 10):
+    print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
+    sys.exit(2)
 PALM = {'dark': (46, 22, 98), 'mid': (92, 48, 170), 'lit': (150, 94, 236), 'rim': (255, 144, 78), 'sun': (255, 196, 110), 'rose': (232, 88, 172)}
 CELLS = {
     'full': [

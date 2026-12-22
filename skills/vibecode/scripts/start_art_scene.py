@@ -6,7 +6,12 @@ and two averaged colours closest to its samples, so an edge takes a mix of both.
 Back to front: the triangle's echoes, the sun, the triangle, the palms, the underline, the word, the sparks of the
 the two letter tops blowing away, the outlined hills, the specks, the glow.
 """
-import math, pathlib, random, sys
+import sys
+if sys.version_info < (3, 10):
+    print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
+    sys.exit(2)
+
+import math, pathlib, random
 
 BG = (13, 10, 20)
 CYAN, MAGENTA = (24, 240, 255), (255, 34, 188)
@@ -823,6 +828,9 @@ SIZES = {"full": (116, 19), "side": (90, 21), "compact": (78, 13)}
 def main(compat=False):
     """Writes the cells per size; `compat` adds the s13 names (`full/3`, PALMS, FAVOURITE) for the old printer."""
     lines = ['"""The start picture\'s cells, written by start_art_scene.py: per size, rows of (text, fg, bg) runs."""',
+             "import sys", "if sys.version_info < (3, 10):",
+             '    print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)',
+             "    sys.exit(2)",
              f"PALM = {PALM!r}", "CELLS = {"]
     for name, (cols, rows) in SIZES.items():
         lines.append(f"    {name!r}: [")
