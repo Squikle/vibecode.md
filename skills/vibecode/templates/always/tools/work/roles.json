@@ -256,7 +256,7 @@
       "mode": "on",
       "model": "{{M_PRODUCT}}",
       "color": "#4f8bff",
-      "when": "the owner's feedback or tasks to groom (xhigh for a first plan)",
+      "when": "the owner's feedback or tasks to groom",
       "budget": {
         "run": 30,
         "week": 150,
@@ -313,7 +313,7 @@
       "mode": "on",
       "model": "{{M_ARCH}}",
       "color": "#a07cff",
-      "when": "each planning pass's gate (heavy rows: How to build; light: Fit); sweeps at a clean stage (#xhigh); a design call",
+      "when": "each planning pass's gate (heavy rows: How to build; light: Fit); sweeps at a clean stage; a design call",
       "budget": {
         "run": 40,
         "week": 150,

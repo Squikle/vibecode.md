@@ -315,5 +315,23 @@ class DeployedGate(unittest.TestCase):
         self.assertIn("precheck ran", run.stdout + run.stderr)
 
 
+class DefaultModels(unittest.TestCase):
+    def test_no_default_starts_a_model_above_opus_or_xhigh(self):
+        """The kit's defaults pick the top tier at `high`: a model above Opus (Fable) or `xhigh` runs only when the
+        owner picks it. The tier's rule, its keys' efforts and the registry's hints name neither; the rule names
+        Opus at `high` for a Claude provider and stays a rule (no model id) for any other."""
+        rule = next(line for line in (SKILL / "SKILL.md").read_text(encoding="utf-8").splitlines()
+                    if "Pick three tiers" in line)
+        texts = {"SKILL.md tiers": rule, "setups.json": (SKILL / "setups.json").read_text(encoding="utf-8")}
+        for path in (SKILL / "templates/always/tools/work/roles.json", SKILL.parents[1] / "tools/work/roles.json"):
+            if path.is_file():
+                texts[str(path.relative_to(SKILL.parents[1]))] = path.read_text(encoding="utf-8")
+        for name, text in texts.items():
+            with self.subTest(name):
+                self.assertIsNone(re.search(r"(?i)\bfable\b|xhigh", text), name)
+        self.assertRegex(rule, r"\*\*top\*\*[^*]*\bOpus\b[^*]*`high`")
+        self.assertNotRegex(rule, r"(?i)claude-|\d+\.\d+|largest")  # a rule, not an id that goes stale
+
+
 if __name__ == "__main__":
     unittest.main()
