@@ -295,9 +295,9 @@ PALM = {"dark": (46, 22, 98), "mid": (92, 48, 170), "lit": (150, 94, 236), "rim"
         "back": (62, 32, 128), "front": (122, 72, 212), "top": (170, 118, 244)}
 FAR = .34  # how far the farther palm fades to the night
 V_SIZE, V_SHIFT = 1.08, 22  # the V against the other letters
+V_WIDE = {116: (1.07, 1.1, -4)}  # per picture width: the V's extra size, width and shift
 V_BOLD = 1.18  # the V's strokes against the other letters'
 V_CUT, CHIP = 180, 2.2  # where the V's left branch breaks off, and how steeply the break slants
-BREAKS = {}  # per size: the middle of the V's break, in cells
 
 
 def crown_pixels(stencil):
@@ -333,7 +333,9 @@ def scene(cols, rows):
             if ch == "d" and t > .8 and number == 1:
                 stroke = [(86, 204, 6), (78, 100, 13), (70, 4, 12)]  # the last d stands taller, to burn
             if ch == "V":  # bigger round its foot, and nearer the i
-                stroke = [(60 + (px - 60) * V_SIZE + V_SHIFT, 6 + (up - 6) * V_SIZE, r * V_BOLD) for px, up, r in stroke]
+                grow, wide, shift = V_WIDE.get(cols, (1, 1, 0))
+                stroke = [(60 + (px - 60) * V_SIZE * grow * wide + V_SHIFT + shift, 6 + (up - 6) * V_SIZE * grow,
+                           r * V_BOLD) for px, up, r in stroke]
             for n, (px, up, r) in enumerate(stroke):
                 end = n in (0, len(stroke) - 1)
                 r = r * (1 - .3 * smooth(t) if end else 1.0)  # the right half is the sharper brush
@@ -341,7 +343,7 @@ def scene(cols, rows):
             shape = canvas.stroke(pts)
             word |= shape
             if (ch, number) == ("V", 0) or (ch == "d" and t > .8 and number == 1):
-                burning.append((shape, t, V_CUT if ch == "V" else 178, ch == "V"))
+                burning.append((shape, t, V_CUT * V_WIDE.get(cols, (1,))[0] if ch == "V" else 178, ch == "V"))
         if ch == ".":
             dot_x = place(x0, t, 13, 12)[0]
 
@@ -475,9 +477,24 @@ def scene(cols, rows):
 
     cells = [[cell(canvas, c, r) for c in range(cols)] for r in range(rows)]
 
-    # the V's break, where the printer's stream into the small logo starts
+    # the V's break dissolves straight up: big and dense at the break, smaller, thinner and dimmer higher up
+    sparks = random.Random(7)
     x0, x1, y0 = sources[0]
-    BREAKS[cols, rows] = (round((x0 + x1) / 2 / CW, 1), round(y0 / CH, 1))
+    rise = y0 / ky - 6
+    for i in range(110):
+        high = (i / 110) ** 1.4
+        x = sparks.uniform(x0, x1) + (8 * high + sparks.uniform(-34, 34) * high) * kx  # a plume, drifting a little right
+        y = y0 - (6 + high * rise + sparks.uniform(-5, 5)) * ky
+        c, r = int(x // CW), int(y // CH)
+        if not (0 <= c < cols and 0 <= r < rows) or any(samples_of(canvas, c, r)) or cells[r][c][0] != " ":
+            continue
+        if high > .3 and any(cells[r + dr][c + dc][0] != " " for dr, dc in ((-1, 0), (1, 0), (0, -1), (0, 1))
+                             if 0 <= r + dr < rows and 0 <= c + dc < cols):
+            continue  # thin out above the break: no two chips side by side
+        glyphs = ("\u259b\u259c\u2599\u259f\u2580\u2584" if high < .12 else "\u2580\u2584\u258c\u2590\u259a\u259e"
+                  if high < .3 else "\u2598\u259d\u2596\u2597" if high < .6 else "\u25aa" if high < .8 else "\u00b7")
+        colour = ramp(((110, 210, 255), BLUE, (110, 96, 250), VIOLET, (132, 62, 210)), high)
+        cells[r][c] = (sparks.choice(glyphs), mix(colour, BG, high * .55), None)
 
     # ground and mountains: only in the free margins
     right_range = RIGHT_RANGE if cols >= 90 else [text[10:] for text in RIGHT_RANGE]
@@ -531,7 +548,6 @@ def main(compat=False):
         lines += [f"        {runs(row)!r}," for row in scene(cols, rows)]
         lines.append("    ],")
     lines.append("}")
-    lines.append("BREAK = " + repr({name: BREAKS[size] for name, size in SIZES.items()}) + "  # the V's break, (column, row)")
     if compat:
         lines += ["PALMS, FAVOURITE = {3: PALM}, 3", "CELLS.update({k + '/3': v for k, v in list(CELLS.items())})"]
     pathlib.Path(__file__).with_name("start_art_cells.py").write_text("\n".join(lines + [""]), encoding="utf-8")
