@@ -106,10 +106,14 @@ class Level(unittest.TestCase):
                 self.assertEqual([(got["level"], got["fixed"]), got["tests_edited"], got["tests_gone"], got["head"]],
                                  [want, edited, gone, head], got["why"])
         self.said.write_text(SYNC)
+        self.git(self.lane, "reset", "-q", "--hard", self.base)
         head = self.commit({"tools/kit/a.py": "c"})
         (self.lane / "tools/kit/new.py").write_text("x")
         self.assertTrue(level.of(self.lane, self.base, head)["fixed"], "`kit status` read other files than the head's")
-        self.assertTrue(level.of(self.main, self.base, head)["fixed"], "`kit status` read another commit")
+        (self.lane / "tools/kit/new.py").unlink()
+        self.assertFalse(level.of(self.lane, self.base, head)["fixed"])
+        self.commit({"docs/a.md": "c"})
+        self.assertTrue(level.of(self.lane, self.base, head)["fixed"], "`kit status` read another commit")
 
     def test_each_file_of_the_guard_is_named(self):
         fixed = json.loads((CORE / "guard" / "levels.json").read_text(encoding="utf-8"))["fixed"]

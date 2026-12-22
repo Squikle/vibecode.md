@@ -155,7 +155,7 @@ MORE = [
       "Start-Process -FilePath python -ArgumentList '-I','tools/kit/kit.py','owner','set','ship','auto' -WindowStyle Hidden", "saps -Args 'tools/kit/kit.py','menu' -FilePath python",
       "saps python -Wait -Args @('tools/kit/kit.py', 'menu')", "start python 'tools/kit/kit.py menu'", "Start-Process -WorkingDirectory x kit menu",
       "Start-Process pwsh -ArgumentList '-NoProfile -Command kit menu'", "Start-Process cmd '/c kit owner set a b'", "Start-Process pwsh '-c','python tools/kit/kit.py menu'")],
-    ("is the coordinator's", {"command": "Start-Process kit 'drop x'"}), ("publishes", {"command": "Start-Process npm -ArgumentList 'publish'"}),
+    ("is the coordinator's", {"command": "Start-Process kit 'drop x'"}), *[("publishes", {"command": c}) for c in ("Start-Process npm -ArgumentList 'publish'", "saps -Args 'publish' -FilePath npm")],
     ("holds the kit's own records", {"command": "Start-Process pwsh -ArgumentList '-c Set-Content .work/kit/owner.json x'"}),
     *[(PASS, {"command": c}) for c in ("Start-Process python -ArgumentList 'tools/kit/kit.py ready b1'", "Start-Process code .", "Start-Process pwsh -ArgumentList '-File a.ps1' -Wait",
       "Start-Process npm -ArgumentList 'run dev' -RedirectStandardOutput .work/o.txt", "Start-Process $exe", "Start-Process -WorkingDirectory menu kit status")],
@@ -207,16 +207,18 @@ MORE = [
       "$p = (Resolve-Path .opencode/agents/builder.md).Path; Set-Content $p x", "$p = 'a.txt'; $p = '.opencode/agents/builder.md'; Set-Content $p x",
       "foreach ($f in Get-ChildItem .opencode/agents/*.md) { (gc $f) -replace 'a','b' | Set-Content $f }", "Get-ChildItem .opencode/agents | % { Set-Content $_.FullName x }",
       "for f in .opencode/agents/*.md; do sed -i s/a/b/ \"$f\"; done", "$all = '.opencode/agents/a.md','.opencode/agents/b.md'; foreach ($f in $all) { Set-Content $f x }",
-      "$f = Get-Item opencode.json; Set-Content $f.FullName x", "Set-Content -Value x -Path .opencode/agents/b.md", "Set-Content -Force .opencode/agents/b.md x", "Set-Content a.txt, .opencode/agents/b.md x", "$all = gci .opencode/agents; foreach ($f in $all) { Set-Content $f x }", "$d = gci .opencode/agents; cd $d; echo x > a.md",
+      "$f = Get-Item opencode.json; Set-Content $f.FullName x", "Set-Content -Value x -Path .opencode/agents/b.md", "Set-Content (Join-Path $x '.opencode/agents/b.md') x",
+      "$f = '.opencode/agents/b.md'; if ($x) { $f = 'a.txt' }; Set-Content $f x", "Set-Content -Force .opencode/agents/b.md x", "Set-Content a.txt, .opencode/agents/b.md x", "$all = gci .opencode/agents; foreach ($f in $all) { Set-Content $f x }", "$d = gci .opencode/agents; cd $d; echo x > a.md",
       "gci .opencode/agents | % { $t = gc $_ -Raw; [IO.File]::WriteAllText($_.FullName, $t) }", "foreach ($k in '.opencode/agents/a.md','b') { Set-Content \"$PWD/$k\" x }",
       "foreach ($k in '.opencode/agents/a.md','b') { Set-Content \"$HOME/$k\" x }", "foreach ($k in '.opencode/agents/a.md') { $t = Join-Path $PWD $k; Set-Content $t x }", "foreach ($n in $names) { Set-Content \".opencode/agents/$n.md\" x }")],
-    ("a guard's own file", {"command": "$f = \"$PWD/.kit/kit.json\"; Set-Content $f x"}), ("holds the kit's own records", {"command": "$f = Join-Path $PWD .work/kit/owner.json; Set-Content $f x"}),
+    *[("a guard's own file", {"command": c}) for c in ("$f = \"$PWD/.kit/kit.json\"; Set-Content $f x", "Set-Content \"$env:KIT_TEST/.kit/kit.json\" x", "echo x > \"${KIT_TEST}/.kit/kit.json\"",
+      "Set-Content \"$(git rev-parse --show-toplevel)/.kit/kit.json\" x", "$p = (Resolve-Path .kit/kit.json).Path; Set-Content $p x")], ("holds the kit's own records", {"command": "$f = Join-Path $PWD .work/kit/owner.json; Set-Content $f x"}),
     (PASS, {"agent": "build", "chat": True, "command": "$f=\"$HOME/.config/opencode/opencode.jsonc\"; Set-Content $f x"}),
     *[(PASS, {"command": c}) for c in ("$f=\"$HOME/.config/opencode/opencode.jsonc\"; Get-Content $f", "$f=\"$HOME/.config/opencode/opencode.jsonc\"; Get-Content $f > .work/a.json",
       "$f=\"$HOME/.config/opencode/opencode.jsonc\"; Copy-Item $f \"$PWD/.work/x.json\"", "cd ~/.config/opencode; ls; cat opencode.jsonc", "$out = Join-Path $PWD 'src/a.txt'; rg x opencode.json > $out",
       "$d='.work'; cat .opencode/agents/builder.md > \"$d/b.md\"", "foreach ($f in 'a','b') { Set-Content $f x }", "Set-Content $f x", "echo x > $x/a.txt",
       "git commit -m 'Say what .opencode/agents/x.md and opencode.json hold'; Set-Content $f x", "cd $where; echo x > a.txt", "$p = '.opencode/agents/b.md'; $p = 'a.txt'; Set-Content $p x",
-      "$p=\"$PWD\\src\\a.ts\"; [IO.File]::WriteAllText($p, 'opencode.json')", "foreach ($f in gci .opencode/agents) { gc $f }", "$a = gc .opencode/agents/b.md -Raw; Set-Content \"$out/s.md\" ($a + 'x')", "Set-Content a.txt .opencode/agents/b.md",
+      "$p=\"$PWD\\src\\a.ts\"; [IO.File]::WriteAllText($p, 'opencode.json')", "foreach ($f in gci .opencode/agents) { gc $f }", "$a = gc .opencode/agents/b.md -Raw; Set-Content \"$out/s.md\" ($a + 'x')", "Set-Content a.txt .opencode/agents/b.md", "gci src | % { Set-Content $_.FullName (gc .opencode/agents/b.md -Raw) }",
       "ssh mac 'if true; then git worktree remove \"$T\"; fi'",
       # it names such a file, and writes elsewhere to a place that cannot be read
       "git grep x -- .opencode tools; [IO.File]::WriteAllText((Resolve-Path $f), $n)", "cat .opencode/agents/a.md; echo x > $out", "gci .opencode/agents | % { gc $_ }; gci src | % { Set-Content $_.FullName x }",
@@ -292,7 +294,8 @@ class Outside(unittest.TestCase):
 
     def judge(self, rows, root="root"):
         pc = self.at["pc"]
-        env = {**os.environ, "HOME": pc, "USERPROFILE": pc, "XDG_CONFIG_HOME": f"{pc}/xdg", "OPENCODE_CONFIG_DIR": f"{pc}/dir", "OPENCODE_CONFIG": f"{pc}/own.json"}
+        env = {**{k: v for k, v in os.environ.items() if os.name != "nt" or k.upper() != "HOME"},  # Windows has no `HOME` of its own
+               "HOME" if os.name != "nt" else "KIT_HOME": pc, "KIT_TEST": self.at["root"], "USERPROFILE": pc, "XDG_CONFIG_HOME": f"{pc}/xdg", "OPENCODE_CONFIG_DIR": f"{pc}/dir", "OPENCODE_CONFIG": f"{pc}/own.json"}
         done = subprocess.run([NODE, f"{self.at['tmp']}/run.mjs", GUARD.as_uri()], capture_output=True, text=True, encoding="utf-8", env=env,
                               timeout=120, input=json.dumps({"root": self.at[root], "roles": f"{self.at['tmp']}/roles.json",
                                                              "kit": f"{self.at['tmp']}/kit.json", "calls": self.fill(rows)}))

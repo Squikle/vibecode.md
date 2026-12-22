@@ -31,12 +31,11 @@ function runner(s) {  // how many words stand before the program that `python -m
 
 const STARTS = /^(start-process|saps|start)$/
 
-function started(args) {  // the program line of a `Start-Process`; behind a shell's `-c`, what that shell runs
+function started(args) {  // the program line of a `Start-Process`
   const at = (w, k) => (k && !args[k - 1].q ? String(args[k - 1].v) : "")  // the parameter it belongs to
   const mine = args.filter((w, k) => (w.q || !/^([-/]|$)/.test(w.v)) && !/^-(wo|wi|v|r|c|e)/i.test(at(w, k)))
   const file = mine.find((w) => /^-(f|pa)/i.test(at(w, args.indexOf(w)))) ?? mine[0]
-  const line = [file, ...mine.filter((w) => w !== file)].flatMap((w) => (w?.inner?.length ? w.inner.flat() : [w])).map((w) => String(w?.v ?? "").replace(/,/g, " ")).join(" ")
-  return SHELLS.test(base(line.split(" ")[0])) ? line.replace(/^\S+(\s+[-/]\S+)*\s+/, "") : line
+  return [file, ...mine.filter((w) => w !== file)].flatMap((w) => (w?.inner?.length ? w.inner.flat() : [w])).map((w) => String(w?.v ?? "").replace(/,/g, " ")).join(" ")
 }
 
 function segments(text) {
