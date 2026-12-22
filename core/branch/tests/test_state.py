@@ -9,6 +9,7 @@ import tempfile
 import unittest
 from datetime import datetime
 from pathlib import Path
+from unittest import mock
 
 import common
 from branch import state
@@ -137,6 +138,7 @@ class Batch(Project):
                                            "owner": {"tests-a": {"covers": ["t1"]}}}, "asking"),
             ("his yes covers all", {"ready": self.ready(needs_yes=["t1"]),
                                     "owner": {"tests-a": {"covers": ["t1", "t2"]}}}, "mergeable"),
+            ("red by hand, no gate on record", {"result": red, "gate": None}, "red"),
             ("stopped here", {"result": red, "state": stop}, "stopped"),
             ("a stop of another commit", {"result": red, "state": {"a": {**stop["a"], "mark": OTHER}}}, "red"),
             ("a stop of another state", {"state": stop}, "mergeable"),
@@ -183,11 +185,65 @@ class Batch(Project):
                 if since:
                     self.assertEqual(got["since"], DAY + since)
 
-    def test_no_batch_and_a_broken_record(self):
-        self.assertIsNone(state.of("a"))
-        self.assertEqual(state.batches(), [])
-        with self.assertRaisesRegex(KeyError, r"ready\.json.*needs_yes"):
-            self.look(ready={"id": "a", "head": self.head, "base": self.old, "round": 1, "at": f"{DAY}21:00:00"})
+    def raw(self, path: str, text: str) -> None:
+        (self.work / path).parent.mkdir(parents=True, exist_ok=True)
+        (self.work / path).write_bytes(text.encode("utf-8"))
+
+    def test_a_broken_record_stops_its_batch_alone(self):
+        """Each row: the file, its text, what the batch reads as. The batch beside it reads as ever."""
+        self.assertEqual((state.of("a"), state.batches()), (None, []))
+        ready = json.dumps({k: v for k, v in self.ready().items() if k != "needs_yes"})
+        for name, path, text, want, why in [
+                ("cut off", "a/batch.json", '{"id": "a", "ti', "stopped", "not valid JSON"),
+                ("cut inside a letter", "a/ready.json", '{"id": "\udcc3', "stopped", "ready.json"),
+                ("no time to sort by", "a/batch.json", '{"id": "a"}', "stopped", "at"),
+                ("empty", "a/review-1.json", "", "stopped", "not valid JSON"),
+                ("a list", "a/review-2.json", "[]", "stopped", "no object"),
+                ("a key is missing", "a/ready.json", ready, "stopped", "needs_yes"),
+                ("a value of another kind", "a/ready.json", json.dumps(self.ready(needs_yes=5)), "stopped", "TypeError"),
+                ("a result cut off, its gate dead", f"ci/{self.head[:8]}.json", '{"sha": "', "stopped", "not valid JSON"),
+                ("a record nobody reads now", "a/review-1.md.json", "{", "mergeable", None)]:
+            with self.subTest(name):
+                self.look()
+                self.batch("b", tree=None, at=f"{DAY}21:00:00")
+                (self.work / path).parent.mkdir(parents=True, exist_ok=True)
+                (self.work / path).write_bytes(text.encode("utf-8", "surrogateescape"))
+                rows = {b["id"]: b for b in state.batches(NOW)}
+                self.assertEqual({k: v["state"] for k, v in rows.items()}, {"a": want, "b": "queued"})
+                self.assertEqual(rows["a"]["owes"], None)
+                if want == "stopped":
+                    self.assertIn("batch.json" if why == "TypeError" else Path(path).name, rows["a"]["stop"]["why"])
+                    self.assertIn(why, rows["a"]["stop"]["why"])
+                    datetime.fromisoformat(rows["a"]["since"])
+                self.assertIsNone(state.queue()["b"])
+
+    def test_unreadable_stops_stop_each_open_batch(self):
+        """Nobody knows which one was stopped, so none goes on."""
+        self.look()
+        self.batch("b", closed=None)
+        self.put("b/closed.json", {"id": "b", "as": "merged", "why": None, "left": None, "at": f"{DAY}21:09:00"})
+        self.raw("kit/state.json", "{")
+        self.assertEqual({b["id"]: b["state"] for b in state.batches(NOW)}, {"a": "stopped", "b": "closed"})
+
+    def test_a_broken_record_of_a_closed_batch_changes_nothing(self):
+        closed = {"id": "a", "as": "merged", "why": None, "left": None, "at": f"{DAY}21:09:00"}
+        for path in ("batch.json", "merged.json", "ready.json", "closed.json"):
+            with self.subTest(path):
+                self.look(closed=closed)
+                self.raw(f"a/{path}", "{")
+                self.assertEqual([b["state"] for b in state.batches(NOW)], ["closed"])
+
+    def test_a_write_in_progress_stops_nothing(self):
+        """The gate writes its result in place. While its lock is held half a file is no result yet; else a second look
+        finds it whole."""
+        path = f"ci/{self.head[:8]}.json"
+        self.look(gate=self.gate())
+        self.raw(path, '{"sha": "')
+        with common.lock(f"check-a-{self.head[:8]}"):
+            self.assertEqual(state.of("a", NOW)["state"], "checking")
+        with mock.patch.object(state.time, "sleep", side_effect=lambda _: self.put(path, self.result())) as wait:
+            self.assertEqual(state.of("a", NOW)["state"], "mergeable")
+        wait.assert_called_once()
 
 
 class Queue(Project):
@@ -200,6 +256,7 @@ class Queue(Project):
                 ("a builder at work fills it", 1, [("b", run, "b"), ("c", wait, "c")], {"c": "slot"}),
                 ("one that waits for its gate does not", 1, [("b", run, "b", "checking"), ("c", wait, "c")], {"c": None}),
                 ("a batch without a builder does not", 1, [("b", run, "b", "no-spawn"), ("c", wait, "c")], {"c": None}),
+                ("a stopped one does not", 1, [("b", run, "b", "stopped"), ("c", wait, "c")], {"c": None}),
                 ("an overlap with one that runs", 4, [("b", run, "src/x"), ("c", wait, "src/x/y.py")], {"c": "b"}),
                 ("still while its gate runs", 4, [("b", run, "src", "checking"), ("c", wait, "src")], {"c": "b"}),
                 ("no more once it is merged", 4, [("b", run, "src", "merged"), ("c", wait, "src")], {"c": None}),
@@ -219,8 +276,12 @@ class Queue(Project):
                     if "checking" in more:
                         self.put(f"{batch}/ready.json", {"base": self.old, "head": self.head, "round": 1,
                                                          "needs_yes": [], "at": datetime.now().isoformat()})
+                    if "stopped" in more:
+                        self.put("kit/state.json", {"stopped": {batch: {
+                            "mark": "-", "state": "building", "why": "x", "at": "x"}}})
                     if "merged" in more:
-                        self.put(f"{batch}/merged.json", {"head": self.head, "at": f"{DAY}21:00:00"})
+                        self.put(f"{batch}/merged.json", {"head": self.head, "merge": self.shas[4],
+                                                          "at": f"{DAY}21:00:00"})
                 got = state.queue()
                 self.assertEqual({k: v and ("slot" if "slot" in v else v.split()[1].rstrip(":")) for k, v in got.items()},
                                  want)
@@ -239,6 +300,7 @@ class Main(Project):
                 ("a gap is not covered", 0, [ok(1, 0), ok(3, 2)], {}, {"covered": s[1]}),
                 ("a red is a gap until a gate from below it", 0, [ok(1, 0), bad(2, 0), ok(3, 0)], {},
                  {"covered": s[3], "red": None}),
+                ("a later one written first", 0, [ok(3, 1), ok(1, 0)], {}, {"covered": s[3]}),
                 ("the newest is red", 0, [ok(1, 0), bad(3, 0)], {}, {"covered": s[1], "red": s[3]}),
                 ("pushed past the gates", 3, [ok(1, 0), ok(2, 0)], {}, {"covered": s[3], "shipped": s[3]}),
                 ("no remote: from the oldest passed one", None, [bad(0, None), ok(1, 0), ok(2, 1)], {},
@@ -260,6 +322,16 @@ class Main(Project):
                 with common.lock(f"check-main-{s[3][:8]}") if held else contextlib.nullcontext():
                     got = state.main()
                 self.assertEqual({k: got[k] for k in want}, want)
+                self.assertIsNone(got["stop"])
+
+    def test_a_broken_record(self):
+        for text in ('{"head": "', "[]", '{"head": "x"}'):
+            with self.subTest(text):
+                (self.work / "kit").mkdir(parents=True, exist_ok=True)
+                (self.work / "kit/main-gate.json").write_text(text, encoding="utf-8")
+                got = state.main()
+                self.assertIn("main-gate.json", got["stop"]["why"])
+                self.assertEqual((got["red"], got["lost"], got["head"]), (None, True, self.shas[4]))
 
 
 if __name__ == "__main__":
