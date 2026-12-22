@@ -3,13 +3,12 @@
 `batch_text` and `chat_text` make the text. `update` puts it into the folder through `files.Shelf`: the last line of a note says whose
 note it is, a file without it is the owner's and stays as it is, and what the owner typed into a note is kept.
 """
-import contextlib
+import os
 import re
 import unicodedata
 from datetime import datetime, timedelta
 from pathlib import Path
 
-import common
 from view import files, now as page
 
 KEPT = timedelta(hours=24)            # a closed batch's note stays this long, then it moves to `old/`
@@ -150,20 +149,21 @@ def file_name(title):
     return "" if DEVICES.fullmatch(name) else name
 
 
-def ours(live):
-    """{key: file} of the notes in `live`."""
-    found = ((files.key_of(files.raw(p) or b""), p) for p in sorted(Path(live).glob("*.md")))
-    return {key: p for key, p in found if key}
+def ours(live, names=None):
+    """{key: file} of the notes in `live`. Of a note and the owner's copy of it, the one with its name in `names`, {key: name}."""
+    out = {}
+    for path in sorted(Path(live).glob("*.md")):
+        key = files.key_of(files.raw(path) or b"")
+        if key and (key not in out or _named(path, (names or {}).get(key))):
+            out[key] = path
+    return out
 
 
 def update(live, notes, shelf):
     """Brings the folder up to date. `notes`: [(key, title, old, make)]; `make()` gives the text, and is not called for a
     note that already went to `old/`. Returns how many files changed and what went wrong, by note."""
     live, changed, trouble = Path(live), 0, []
-    mine = ours(live)
-    new = {live / f"{file_name(title)}.md" for key, title, old, _ in notes if not old and key not in mine and file_name(title)}
-    with contextlib.suppress(common.Refused):               # all at once; what stays visible is told by its own note
-        shelf.hide([p for p in sorted(new) if not p.exists()])
+    mine = ours(live, {key: file_name(title) for key, title, *_ in notes})
     for key, title, old, make in notes:
         key = re.sub(r"[\s>]+", "-", key)                   # the mark line is read back word by word, and --> ends it
         here = mine.get(key)
@@ -177,7 +177,8 @@ def update(live, notes, shelf):
                 continue
             if here and (old or not _named(here, name)):
                 to = _free(live / "old" if old else live, name, tail, here)
-                shelf.move(here, to)                # what the owner typed goes along, put keeps it
+                to.parent.mkdir(parents=True, exist_ok=True)
+                os.replace(here, to)                # what the owner typed goes along, `put` keeps it
                 here = to
             if before != text.encode("utf-8"):
                 shelf.put(here or _free(live, name, tail), text)

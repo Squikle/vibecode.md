@@ -175,74 +175,11 @@ class View(unittest.TestCase):
                 self.assertTrue((vault / "live/Now.md").is_file())
         self.assertEqual(self.git("status", "--porcelain", "-uall", at=repo), "")
         self.assertFalse((away / "live/.gitignore").exists())
-        self.git("add", "-f", "live/Now.md", at=repo)
         (self.top / "file").write_text("x")
-        for vault, says in ((repo, "git rm --cached"), (self.top / "file", "kit owner set vault")):
-            with self.subTest(says):
-                self.put(".work/kit/owner.json", {"set": {"vault": {"value": str(vault)}}})
-                with self.assertRaises(common.Refused) as e:
-                    self.view()
-                self.assertIn(says, e.exception.fix)
-
-    def test_what_the_owner_wrote_is_never_lost(self):
-        vault = self.top.with_name("notes")
-        self.put(".work/kit/owner.json", {"set": {"vault": {"value": str(vault)}}})
-        self.live = vault / "live"
-        now = self.live / "Now.md"
-        self.live.mkdir(parents=True)
-        self.batch("herbs", "A herb page")
-        texts = [b"# My own plan\r\ncall mum", b"", b"\xff\xfe no text"]
-        for text in texts:
-            now.write_bytes(text)
-            self.assertIn("(your copy", self.view(out=True))
-        for change in (lambda b: b + b"MY NOTE", lambda b: b"MY NOTE\n" + b, lambda b: b.replace(b"herb", b"MY NOTE"), lambda b: b.replace(b"\n", b"\r\n") + b"MY NOTE\r\n"):
-            now.write_bytes(change(now.read_bytes()))
-            self.assertIn("(your copy", self.view(out=True))
-            self.assertNotIn("MY NOTE", self.page())
-            self.assertIn("**A herb page**", self.page())
-        kept = [p.read_bytes() for p in self.live.glob("Now (your copy*).md")]
-        self.assertEqual((len(kept), [t in kept for t in texts], sum(b"MY NOTE" in b for b in kept)), (7, [True] * 3, 4))
-        self.assertNotIn("(your copy", self.view(out=True))        # nothing new of the owner's: no more copies
-        self.assertEqual(len(list(self.live.iterdir())), 9)       # the page, `sessions` and the seven
-
-    def test_what_the_owner_saves_while_the_page_is_written_is_kept(self):
-        self.view()
-        real, now = common.write, self.live / "Now.md"
-
-        def write(path, what):
-            if Path(path) == now:
-                now.write_bytes(b"typed just now")
-            real(path, what)
-        self.batch("herbs", "A herb page")
-        with mock.patch.object(common, "write", write):
+        self.put(".work/kit/owner.json", {"set": {"vault": {"value": str(self.top / "file")}}})
+        with self.assertRaises(common.Refused) as e:
             self.view()
-        self.assertIn("**A herb page**", self.page())
-        self.assertEqual([p.read_bytes() for p in self.live.glob("Now (*")], [b"typed just now"])
-
-    def test_git_never_sees_the_kits_files_and_always_the_owners(self):
-        mine = ("live/later.md", "live/sessions/Mine.md")
-        for n, rule in enumerate(("", "live/*.md\n", "Now.md\n", "live/sessions/Paint*\n")):
-            with self.subTest(rule):
-                vault = self.top.with_name(f"repo {n}")
-                (vault / "live/sessions").mkdir(parents=True)
-                self.git("init", "-q", at=vault)
-                self.put(vault / ".gitignore", rule)
-                for name in mine:
-                    self.put(vault / name, "mine")
-                self.put(".work/kit/owner.json", {"set": {"vault": {"value": str(vault)}}})
-                before = self.seen(vault)
-                self.assertIn(mine[1], before)
-                for title in ("Paint [the] shed", "Травы! #1"):          # the note is named anew each time
-                    self.batch("herbs", title)
-                    self.view()
-                    self.assertTrue((vault / "live/sessions").joinpath(re.sub(r"[\[\]#]", " ", title).replace("  ", " ") + ".md").exists())
-                    self.assertEqual(self.seen(vault), before)
-                now = vault / "live/Now.md"
-                now.write_bytes(now.read_bytes() + b"private")
-                self.view()
-                self.assertEqual(self.seen(vault), before)                                 # the copy of a private text is private
-                self.put(vault / "live/sessions/Paint the shed.md", "mine too")            # a name the kit gave up is free again
-                self.assertEqual("live/sessions/Paint the shed.md" in self.seen(vault), "Paint" not in rule)
+        self.assertIn("kit owner set vault", e.exception.fix)
 
     def repo(self, name, rules=None, git=True):
         """A vault of the owner's, `rules` in its first `.gitignore`."""
@@ -256,80 +193,139 @@ class View(unittest.TestCase):
         self.put(".work/kit/owner.json", {"set": {"vault": {"value": str(vault)}}})
         return vault
 
-    def test_what_git_sees_only_later_is_hidden_again(self):
-        self.batch("herbs", "A herb page"), self.batch("old", "Long done", at=ago(hours=60))
-        self.world(session("ses_1", "coordinator", title="Plan"), messages={"ses_1": [said("My private words", "owner")]})
-        after = {"git init": lambda v: self.git("init", "-q", at=v), "the root rule": lambda v: self.put(v / ".gitignore", "x\n"),
-                 "the kit's list": lambda v: (v / "live/.gitignore").unlink()}
-        for n, (what, change) in enumerate(after.items()):
-            for typed in {n > 0, n > 1}:                        # into the page, after the change
-                with self.subTest(what, typed=typed):
-                    vault = self.repo(f"later {n}{typed}", "live/\n" if "root" in what else None, git="init" not in what)
-                    now = self.live / "Now.md"
-                    (self.top / ".work/old/closed.json").unlink(missing_ok=True)
-                    now.write_bytes(b"mine")                    # the copy of it is an ordinary file of the owner's
-                    self.view()
-                    self.put(".work/old/closed.json", {"id": "old", "as": "dropped", "why": None, "left": None, "at": ago(hours=50)})
-                    now.write_bytes(now.read_bytes().replace(b"herb", b"private"))
-                    self.view()
-                    self.assertEqual(len([*self.live.glob("Now (*")]), 2)
-                    self.assertIn("old/Long done", self.notes())
-                    self.put(self.live / "sessions/Mine.md", "mine")
-                    change(vault)
-                    leaks = {"live/Now.md", "live/sessions/Plan.md", "live/sessions/old/Long done.md", "live/Now (your copy 2).md"}
-                    self.assertLessEqual(leaks, self.seen(vault))
-                    if typed:
-                        now.write_bytes(b"private\n" + now.read_bytes())
-                    self.assertEqual(self.view(), 0)            # no note has anything new
-                    self.assertEqual(self.seen(vault), {"live/sessions/Mine.md", ".gitignore" if "root" in what else "live/Now (your copy).md"})
+    def seen(self, vault):
+        """The files the next `git add -A` would take, and those it has."""
+        return {line[3:].strip('"') for line in self.git("-c", "core.quotepath=off", "status", "--porcelain", "-uall", at=vault).splitlines()} | {
+            line for line in self.git("ls-files", at=vault).splitlines()}
 
-    def test_a_note_that_git_stores_is_named_and_the_page_stands(self):
+    def kept(self):
+        return [p.read_bytes() for p in sorted((self.top / ".work/kit/kept").glob("*"))]
+
+    def test_what_the_owner_wrote_is_never_lost(self):
+        self.repo("notes", git=False)
+        now, note = self.live / "Now.md", self.live / "sessions/A herb page.md"
+        self.batch("herbs", "A herb page")
+        for n, text in enumerate((b"# My own plan\r\ncall mum", b"", b"\xff\xfe no text", lambda b: b + b"MY NOTE", lambda b: b"MY NOTE\n" + b,
+                                  lambda b: b.replace(b"builder", b"MY NOTE"), lambda b: b.replace(b"\n", b"\r\n") + b"MY NOTE\r\n")):
+            for path in (now, note) if n > 2 else (now,):
+                text_there = text(path.read_bytes()) if n > 2 else text
+                path.write_bytes(text_there)
+                told = re.findall(r"KEPT .*: (.*\.md)", self.view(out=True))
+                self.assertEqual([Path(p).read_bytes() for p in told], [text_there])
+                self.assertIn(f"`{told[0]}`", self.page().split("## ")[0])
+                self.assertNotIn(b"MY NOTE", now.read_bytes() + note.read_bytes())
+                self.assertIn("**A herb page**", self.page())
+        self.assertEqual(len(self.kept()), 11)
+        self.assertNotIn("KEPT", self.view(out=True))              # nothing new of the owner's
+        self.assertEqual({p.name for p in self.live.rglob("*")}, {"Now.md", "sessions", note.name})
+        self.assertIn(told[0], self.page())                         # said until they took the texts away
+        for path in (self.top / ".work/kit/kept").iterdir():
+            path.unlink()
+        self.view()
+        self.assertNotIn("is kept in", self.page())
+
+    def test_a_kept_text_that_git_would_store_is_told(self):
+        for rule, told in (("x\n", True), (".work/\n", False)):
+            self.put(".gitignore", rule)
+            self.live.mkdir(parents=True, exist_ok=True)
+            (self.live / "Now.md").write_bytes(rule.encode())
+            self.assertEqual("add .work/ to .gitignore" in self.view(out=True), told)
+            self.assertEqual("add `.work/` to `.gitignore`" in self.page(), told)
+
+    def test_what_the_owner_saves_while_the_page_is_written_is_kept(self):
+        self.view()
+        real, now = common.write, self.live / "Now.md"
+
+        def write(path, what):
+            if Path(path) == now:
+                now.write_bytes(b"typed just now")
+            real(path, what)
+        self.batch("herbs", "A herb page")
+        with mock.patch.object(common, "write", write):
+            self.assertIn("KEPT", self.view(out=True))
+        self.assertIn("**A herb page**", self.page())
+        self.assertEqual(self.kept(), [b"typed just now"])
+
+    def test_git_never_sees_the_kits_files_whatever_happens_to_the_rules(self):
+        """The page and `sessions/` are the kit's; all else is the owner's, a copy of the page too."""
+        self.batch("old", "Long done", at=ago(hours=60)), self.batch("herbs", "Paint [the] shed")
+        self.world(session("ses_1", "coordinator", title="Plan"), messages={"ses_1": [said("My private words", "owner")]})
+        cases = [(None, None), ("Now.md\n", None), ("live/*.md\n!later.md\n", None), ("live/sessions/Paint*\n", None),
+                 ("live/\n", lambda v: self.put(v / ".gitignore", "x\n")), (None, lambda v: (v / "live/.gitignore").unlink()), ("git init", lambda v: self.git("init", "-q", at=v))]
+        for n, (rules, change) in enumerate(cases):
+            with self.subTest(rules, n=n):
+                (self.top / ".work/old/closed.json").unlink(missing_ok=True)
+                vault = self.repo(f"vault {n}", None if rules == "git init" else rules, git=rules != "git init")
+                self.view()
+                self.put(".work/old/closed.json", {"id": "old", "as": "dropped", "why": None, "left": None, "at": ago(hours=50)})
+                self.view()
+                self.assertEqual(set(self.notes()), {"old/Long done", "Paint the shed", "Plan"})
+                for copy in ("Now 1.md", "archive/Monday.md"):
+                    self.put(self.live / copy, self.page())
+                if change:
+                    change(vault)
+                    self.assertLessEqual({"live/Now.md", "live/sessions/old/Long done.md", "live/sessions/Plan.md"}, self.seen(vault))
+                    (self.live / "Now.md").write_bytes(b"MY NOTE\n" + (self.live / "Now.md").read_bytes())
+                self.assertEqual((self.view(), self.view()), (0, 0))        # no note has anything new
+                self.assertEqual(self.seen(vault) - {".gitignore"}, {"live/archive/Monday.md"} | ({"live/Now 1.md"} if "*.md" not in (rules or "") else set()))
+                self.assertNotIn("MY NOTE", self.page())
+
+    def test_a_folder_of_notes_the_owner_renamed_is_theirs(self):
+        self.batch("herbs", "A herb page")
+        self.view()
+        (self.live / "sessions").rename(self.live / "my notes")
+        before = (self.live / "my notes/A herb page.md").read_bytes()
+        self.batch("herbs", "Another title")
+        self.view()
+        self.assertEqual(set(self.notes()), {"Another title"})
+        self.assertEqual([(p.name, p.read_bytes()) for p in (self.live / "my notes").iterdir()], [("A herb page.md", before)])
+
+    def test_what_git_stores_already(self):
         self.batch("herbs", "A herb page")
         vault = self.repo("stored")
         self.view()
         self.git("add", "-f", "live/sessions/A herb page.md", at=vault)
         self.view()
-        self.assertIn("git rm", self.page().split("## Stuck")[1])
+        self.assertIn("git rm", self.page().split("## Stuck")[1])     # named, and the page stands
+        self.git("add", "-f", "live/Now.md", at=vault)
+        with self.assertRaises(common.Refused) as e:
+            self.view()
+        self.assertIn("git rm --cached Now.md", e.exception.fix)
+        self.git("rm", "-q", "--cached", "live/Now.md", "live/sessions/A herb page.md", at=vault)
+        self.view()
+        self.assertNotIn("git rm", self.page())
 
-    def test_git_is_asked_as_often_for_one_note_as_for_many(self):
+    def test_git_is_asked_once(self):
         real, asked = files.Shelf._git, []
         for n in (1, 9):
             for i in range(n):
                 self.batch(f"job-{i}", f"Job {i}")
             self.repo(f"many {n}")
-            with mock.patch.object(files.Shelf, "_git", lambda *a: asked.append(a[1:]) or real(*a)):
-                self.assertEqual(self.view(), n)
-            asked.append(None)
-        cut = asked.index(None)
-        self.assertEqual(len(asked) - cut - 2, cut)
-        self.assertLessEqual(cut, 9)
-
-    def seen(self, vault):
-        """The files the next `git add -A` would take."""
-        return {line[3:].strip('"') for line in self.git("-c", "core.quotepath=off", "status", "--porcelain", "-uall", at=vault).splitlines()} | {
-            line for line in self.git("ls-files", at=vault).splitlines()}
+            for calls in (2, 1):                                    # the first run writes the list and looks again
+                asked.clear()
+                with mock.patch.object(files.Shelf, "_git", lambda *a: asked.append(a[1]) or real(*a)):
+                    self.view()
+                self.assertEqual(asked, ["check-ignore"] * calls)
 
     def test_a_list_of_the_owners_own_is_not_touched(self):
-        vault = self.top.with_name("repo")
-        self.put(vault / "live/.gitignore", "tmp/\n")
-        self.git("init", "-q", at=vault)
-        self.put(".work/kit/owner.json", {"set": {"vault": {"value": str(vault)}}})
+        vault = self.repo("repo")
+        self.put(self.live / ".gitignore", "tmp/\n")
+        (self.live / "Now.md").write_bytes(b"mine")
         with self.assertRaises(common.Refused) as e:
             self.view()
-        self.assertEqual((vault / "live/.gitignore").read_text(), "tmp/\n")
-        self.assertEqual([p.name for p in (vault / "live").iterdir()], [".gitignore"])
-        self.put(vault / "live/.gitignore", "\n".join(re.findall("`(.+?)`", e.exception.fix)))       # what it says to do is enough
+        self.assertEqual(((self.live / ".gitignore").read_text(), (self.live / "Now.md").read_bytes(), self.kept()), ("tmp/\n", b"mine", []))
+        self.put(self.live / ".gitignore", "\n".join(re.findall("`(.+?)`", e.exception.fix)))       # what it says to do is enough, for good
         self.batch("herbs", "A herb page")
         self.view()
-        self.live = vault / "live"
         for n in range(1, 4):
+            self.put(self.live / f"Now {n}.md", self.page())
             for path in (self.live / "Now.md", self.live / "sessions/A herb page.md"):
                 path.write_bytes(b"MY NOTE %d\n" % n + path.read_bytes())
             self.put(".work/kit/asks.json", [{"n": n, "batch": None, "by": None, "ask": "Still?", "pick": "yes", "at": ago(hours=1), "answer": None, "done": False}])
             self.view(), self.view()
             self.assertIn(f"Question {n}", self.page())
-            self.assertEqual(len([*self.live.rglob("*(your copy*).md")]), 2 * n)
-            self.assertEqual(self.seen(vault), {"live/.gitignore"})
+            self.assertEqual(len(self.kept()), 1 + 2 * n)
+            self.assertEqual(self.seen(vault), {"live/.gitignore", *(f"live/Now {i}.md" for i in range(1, n + 1))})
 
     def test_how_the_command_and_the_chat_are_named(self):
         table = {"roles": {"lead": {"default": True}, "builder": {}}}

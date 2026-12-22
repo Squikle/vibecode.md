@@ -99,7 +99,7 @@ class Files(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.live = Path(temp.name) / "live" / "sessions"
+        self.live, self.away = Path(temp.name) / "live" / "sessions", Path(temp.name) / "kept"
 
     def run_with(self, *notes):
         """(changed, trouble) for [(key, title, text, old)]; a text that is an error is raised."""
@@ -108,11 +108,14 @@ class Files(unittest.TestCase):
                 raise text
             return text + "\n"
         self.live.parent.mkdir(parents=True, exist_ok=True)
-        return session_note.update(self.live, [(key, title, old, lambda t=text: make(t)) for key, title, text, old in notes], files.Shelf(self.live.parent))
+        return session_note.update(self.live, [(key, title, old, lambda t=text: make(t)) for key, title, text, old in notes], files.Shelf(self.live.parent, self.away))
 
     def files(self):
         """{name: first line}, `old/` too."""
         return {p.relative_to(self.live).with_suffix("").as_posix(): p.read_text(encoding="utf-8").split("\n")[0] for p in self.live.rglob("*.md")}
+
+    def kept(self):
+        return [p.read_text(encoding="utf-8").splitlines()[0] for p in self.away.glob("*.md")]
 
     def test_a_note_lives_changes_its_name_and_moves_to_old_once(self):
         steps = [(("undo", "Undo", "a", False), 1, {"Undo": "a"}), (("undo", "Undo", "a", False), 0, {"Undo": "a"}), (("undo", "Undo", "b", False), 1, {"Undo": "b"}),
@@ -160,11 +163,14 @@ class Files(unittest.TestCase):
         path = self.live / "Undo.md"
         path.write_bytes(path.read_bytes().replace(b"1\n", b"1 and my remark\r\n", 1))
         self.assertEqual(self.run_with(("a", "Undo", "2", False)), (1, []))
-        self.assertEqual(self.files(), {"Undo": "2", "Undo (your copy)": "1 and my remark"})
+        self.assertEqual((self.files(), self.kept()), ({"Undo": "2"}, ["1 and my remark"]))
         self.assertEqual(self.run_with(("a", "Undo", "2", False)), (0, []))
         path.write_bytes(b"3\n" + path.read_bytes())             # typed into, and its job is named anew before the next run
         self.assertEqual(self.run_with(("a", "Redo", "2", False)), (1, []))
-        self.assertEqual(self.files(), {"Redo": "2", "Redo (your copy)": "3", "Undo (your copy)": "1 and my remark"})
+        self.assertEqual((self.files(), sorted(self.kept())), ({"Redo": "2"}, ["1 and my remark", "3"]))
+        (self.live / "Zoo.md").write_bytes((self.live / "Redo.md").read_bytes())        # a copy of theirs stays as it is
+        self.assertEqual(self.run_with(("a", "Redo", "4", False)), (1, []))
+        self.assertEqual(self.files(), {"Redo": "4", "Zoo": "2"})
 
     def test_one_bad_note_costs_no_other(self):
         changed, trouble = self.run_with(("a", "A", ValueError("no key 'at'"), False), ("b", "B", "2", False))

@@ -13,7 +13,6 @@ import common
 from branch import state
 from view import facts, files, now as page, session_note
 
-TEMP = ".Now.md.00000000.tmp"           # stands for every file that is there for a moment
 DAY_H, LONGEST_H = 24, 14 * 24        # how far back sessions are read: to the oldest open batch, at most two weeks
 KINDS = {"ready": ("at", "round"), "conflict": ("at",), "result": ("at", "verdict", "sha"), "review": ("at", "verdict", "n")}
 
@@ -22,11 +21,12 @@ def main(argv):
     if argv[1:]:
         common.refuse(f"unknown argument {argv[1]!r}", "kit view", 2)
     with common.lock("view"):                               # two at once would write one note twice
-        shelf = files.Shelf(_live(), common.work() / "kit" / "private.json")
+        shelf = files.Shelf(_live(), common.work() / "kit" / "kept")
         print(f"VIEW written {write(shelf, datetime.now().replace(microsecond=0))} notes")
+        seen = " (git would store it: add .work/ to .gitignore)" * bool(shelf.kept and _seen(shelf.away))
     print(f"PAGE {(shelf.live / 'Now.md').as_posix()}")
     for path in shelf.kept:
-        print(f"KEPT the owner's own text: {path.as_posix()}")
+        print(f"KEPT the owner's own text: {path.as_posix()}{seen}")
     return 0
 
 
@@ -42,12 +42,9 @@ def write(shelf, now):
         lambda bid: common.read(common.work() / bid / "report.md"), lambda sid, since=None: common.engine().messages(sid, since),
         _got(lambda: {key: common.owner(key) for key in ("builders", "ship")}), _got(_free_gb, instead=None), now)
     f.update(_got(_place, instead={}))
-    changed, temps = 0, [live / TEMP, live / "sessions" / TEMP]
-    shelf.ask([live / "Now.md", *temps])                    # one question to git in place of two
-    shelf.hide(temps, files.TEMP)
-    f["trouble"] += shelf.guard()
-    shelf.rescue(live / "Now.md")                           # before a line for the kit's page hides a file of the owner's
-    shelf.own(live / "Now.md")
+    changed = 0
+    f["trouble"] += [f'git stores the note "{p.stem}", which holds your words: git rm --cached "sessions/{p.name}", in the folder of this page'
+                     for p in shelf.check(list(session_note.ours(live / "sessions").values()))]
     try:
         if isinstance(sessions, Exception):                 # else each note would lose its last words until the engine is back
             notes = [*_unread(known, f, live, now)]
@@ -57,9 +54,10 @@ def write(shelf, now):
     except Exception as e:
         trouble = [f"the notes cannot be written: {facts.reason(e)}"]
     f["trouble"] += trouble
-    f["copies"] = sorted(p.name for p in live.glob("Now (your copy*).md"))
+    shelf.rescue(live / "Now.md")                           # before the page is made, as it says where the text went
+    kept = sorted(shelf.away.glob("*.md"), key=lambda p: p.stat().st_mtime_ns, reverse=True)
+    f["kept"] = [p.as_posix() for p in kept], bool(kept) and _seen(shelf.away)
     page.save(live / "Now.md", page.page(f), shelf, now)
-    shelf.tidy()
     return changed
 
 
@@ -100,6 +98,11 @@ def _live():
     except OSError as e:
         common.refuse(f"the folder {vault} for the page cannot be made: {e.strerror}", fix)
     return live
+
+
+def _seen(folder):
+    """Would git store what is in this folder of the project's? `kit deploy` ignores `.work/`; somebody may have undone it."""
+    return common.run(["git", "check-ignore", "-q", "--", folder / "Now.md"], 60, cwd=common.main_tree()).returncode == 1
 
 
 def _place():

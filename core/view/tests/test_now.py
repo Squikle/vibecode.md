@@ -324,7 +324,7 @@ class Save(unittest.TestCase):
         self.assertNotEqual(alive, page)
         steps += [(0, page, True), (4, alive, False), (5, alive, True)]
         with tempfile.TemporaryDirectory() as folder:
-            path, shelf = Path(folder) / "Now.md", files.Shelf(folder)
+            path, shelf = Path(folder) / "Now.md", files.Shelf(folder, Path(folder) / "kept")
             for minutes, body, says in steps:                       # -30: the file is dated ahead of the clock
                 with self.subTest(minutes=minutes, says=says):
                     if path.exists():

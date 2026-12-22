@@ -273,6 +273,15 @@ def start_here(f):
             "3. It becomes a job. Come back to this page: it says what moves, what waits on you and what you can try."]
 
 
+def kept_text(paths, seen):
+    """Where words of the owner's went that stood in a file of the kit's. Said until they took them away from there."""
+    if not paths:
+        return []
+    others = f" (and {len(paths) - 1} more beside it)" if len(paths) > 1 else ""
+    return ["", f"Your own text from a file of the kit's is kept in `{paths[0]}`{others}. Take it away from there, and this line goes."
+            + " **Git would store it: add `.work/` to `.gitignore`.**" * seen]
+
+
 def page(f):
     now, kit = f["now"], f.get("kit", "kit")                # `kit`: how the command is typed in this project
     asked = waits(f)
@@ -308,6 +317,7 @@ def page(f):
     else:
         out = [f"Made {now:%a} {now.day} {now:%b}, {now:%H:%M}, and not kept up to date. Tell the coordinator, or run `{kit} tick once`."]
     out += ["", f"**{'. '.join(head)}.**"]
+    out += kept_text(*f["kept"]) if f.get("kept") else []
     out += start_here(f) if f["first"] else []
     more = []
 
@@ -341,7 +351,6 @@ def page(f):
         more.append(f"- Settings: at most {some(f['builders'], 'job is', 'jobs are')} built at once; "
                     + ("finished work stays on this machine, as the project has no remote" if not f["main"]["remote"] else
                        "finished work ships when you say so" if f["ship"] == "hand" else "finished work ships by itself"))
-    more += [f"- Your own text that stood on this page is kept beside it: {clean(', '.join(f['copies']), 300)}"] if f.get("copies") else []
     out += ["", "## The rest", *more] if more else []
     return "\n".join(out) + "\n"
 
@@ -350,7 +359,7 @@ def page(f):
 
 def save(path, text, shelf, now):
     """Written only when it says something new; the date line and signs of life alone at most every 5 minutes, so an open page stays still. What
-    the owner typed into it, or a file of theirs of that name, is kept beside it."""
+    the owner typed into it, or a file of theirs of that name, is kept."""
     path = Path(path)
     old = files.raw(path)
     if old is not None and files.intact(old):
