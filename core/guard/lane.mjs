@@ -112,7 +112,7 @@ export function lanes({ root, role, ownLane, session }) {
       if (isLink(r)) return inside(real(r), lane) ? "own" : "closed"
       return linkedOut(r, lane) ? "closed" : "own"
     }
-    const records = spots.every((s) => inside(s, work) && s !== work)
+    const records = inside(spots[1], work) && spots[1] !== work  // `work` is a real path: the typed one may come by a link
     if (!records && spots.some((s) => closed.some((c) => inside(s, c) || inside(c, s)))) return "closed"
     return inside(spots[1], temp) && spots[1] !== temp ? "own" : ""
   }
