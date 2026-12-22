@@ -43,7 +43,7 @@ class Ask(unittest.TestCase):
     def kit(self, *args, by="ses_kit1"):
         """What the command prints, or its refusal."""
         out = io.StringIO()
-        with mock.patch.dict(os.environ, {"OPENCODE_SESSION_ID": by}), contextlib.redirect_stdout(out):
+        with mock.patch.dict(os.environ, {"OPENCODE_SESSION_ID": by}), mock.patch.object(common, "detach") as self.started, contextlib.redirect_stdout(out):
             try:
                 ask.main(["ask", *args])
             except common.Refused as e:
@@ -62,8 +62,14 @@ class Ask(unittest.TestCase):
         one = self.asks()[0]
         self.assertEqual({k: one[k] for k in ("n", "batch", "by", "ask", "pick", "answer", "done")},
                          {"n": 1, "batch": "sign-in", "by": "ses_kit1", "ask": "7 or 30 days?", "pick": "30", "answer": None, "done": False})
+        self.assertEqual(self.started.call_args[0][0][-2:], ["tick", "once"])       # the page shows it at once
         self.assertEqual(self.kit("done", "1"), "ANSWERED 1: choice stands")
-        self.assertEqual((self.asks()[0]["done"], self.sent()), (True, []))
+        self.assertEqual((self.started.call_count, self.asks()[0]["done"], self.sent()), (1, True, []))
+        with mock.patch.dict(os.environ, {"KIT_TICK": "1"}):
+            self.kit("-", "Which?", "--pick", "this")
+        self.assertFalse(self.started.called)
+        self.assertIn("closed already", self.kit("done", "1"))
+        self.assertFalse(self.started.called)
 
     def test_other_words_reach_who_asked_once(self):
         self.kit("sign-in", "7 or 30 days?", "--pick", "30")
@@ -82,6 +88,9 @@ class Ask(unittest.TestCase):
             self.assertEqual(self.kit("done", "1", "--words", "seven days", by="ses_9"), "ANSWERED 1: sent to Keep me signed in")
         self.assertEqual(self.asks()[0]["answer"], "seven days")
         self.assertEqual(len(self.sent()), 1)
+        with mock.patch("engine.fake.sessions", side_effect=common.Refused("no line", "start it")):
+            self.kit("-", "Which?", "--pick", "this")
+            self.assertIn("ANSWERED 2: sent to", self.kit("done", "2", "--words", "that", by="ses_9"))      # sent is sent, with or without a name
         for part in ("7 or 30 days?", "seven days", '"30"'):
             self.assertIn(part, self.sent()[0])
 
@@ -130,7 +139,7 @@ class Ask(unittest.TestCase):
 
     def test_two_answers_at_once_send_one(self):
         self.kit("sign-in", "7 or 30 days?", "--pick", "30")
-        env = {**os.environ, "OPENCODE_SESSION_ID": "ses_9"}
+        env = {**os.environ, "OPENCODE_SESSION_ID": "ses_9", "KIT_TICK": "1"}
         code = RUN.replace("sys.exit(ask.main(sys.argv[2:]))", "ask.main(sys.argv[2:])")
         runs = [subprocess.Popen([sys.executable, "-I", "-c", code, str(CORE), "ask", "done", "1", "--words", f"{i} days"],
                                  stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, env=env) for i in range(4)]
@@ -145,7 +154,7 @@ class Ask(unittest.TestCase):
         self.assertIn("one\ntwo\n- three", self.sent()[0])
 
     def test_ten_at_once_get_ten_numbers(self):
-        env = {**os.environ, "OPENCODE_SESSION_ID": "ses_kit1"}
+        env = {**os.environ, "OPENCODE_SESSION_ID": "ses_kit1", "KIT_TICK": "1"}
         runs = [subprocess.Popen([sys.executable, "-I", "-c", RUN, str(CORE), "ask", "-", f"question {i}?", "--pick", "x"],
                                  stdout=subprocess.PIPE, text=True, env=env) for i in range(10)]
         self.assertEqual(sorted(r.communicate()[0].strip() for r in runs), sorted(f"ASKED {n}" for n in range(1, 11)))

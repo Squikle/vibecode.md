@@ -1,11 +1,11 @@
 """state.py on a scratch project: records and git in, states out. The main tree and the main checkout are two folders,
-and every look comes from a lane. gate-green.json and gate-red.json are real files of the gate."""
+and every look comes from a lane."""
 import contextlib
 import itertools
 import json
 import os
 import shutil
-import tempfile
+import time
 import unittest
 from datetime import datetime
 from pathlib import Path
@@ -13,9 +13,8 @@ from unittest import mock
 
 import common
 from branch import state
+from scratch import DAY, HERE, Project
 
-HERE = Path(__file__).resolve().parent
-DAY = "2026-12-21T"
 NOW = datetime.fromisoformat(f"{DAY}21:10:00").timestamp()
 OTHER = "0" * 40
 
@@ -24,40 +23,15 @@ def at(clock: str) -> float:
     return datetime.fromisoformat(DAY + clock).timestamp()
 
 
-class Project(unittest.TestCase):
+class Looked(Project):
     def setUp(self):
-        here = os.getcwd()
-        temp = Path(tempfile.mkdtemp()).resolve()
-        self.addCleanup(shutil.rmtree, temp, True)
-        self.addCleanup(os.chdir, here)
-        self.tree, self.wt = temp / "example", temp / "example-wt"
-        common.run(["git", "init", "-q", "-b", "main", self.tree], 60)
-        os.chdir(self.tree)
-        self.shas = [self.commit(f"main {n}") for n in range(5)]
-        common.git("switch", "-q", "-c", "trunk")
-        common.git("worktree", "add", "-q", self.wt / "main", "main")
+        super().setUp()
         common.git("worktree", "add", "-q", "-b", "a", self.wt / "a", "main")
         os.chdir(self.wt / "a")
         self.old, self.head = self.commit("one"), self.commit("two")
-        self.work = self.tree / ".work"
-
-    def commit(self, text: str) -> str:
-        common.git("commit", "-q", "--allow-empty", "-m", text)
-        return common.git("rev-parse", "HEAD")
-
-    def put(self, path: str, what) -> None:
-        if what is None:
-            (self.work / path).unlink(missing_ok=True)
-        else:
-            common.write(self.work / path, what)
-
-    def batch(self, name: str, **more) -> None:
-        self.put(f"{name}/batch.json", {
-            "id": name, "kind": "build", "plan": None, "title": name, "branch": name, "base": self.shas[4],
-            "tree": str(self.wt / name), "touch": [f"{name}/"], "at": f"{DAY}20:00:00", **more})
 
 
-class Batch(Project):
+class Batch(Looked):
     """One batch `a` whose records all say yes; a case changes some of them."""
 
     def result(self, kind="green", clock="21:05:00", **more) -> dict:
@@ -193,6 +167,8 @@ class Batch(Project):
         """Each row: the file, its text, what the batch reads as. The batch beside it reads as ever."""
         self.assertEqual((state.of("a"), state.batches()), (None, []))
         ready = json.dumps({k: v for k, v in self.ready().items() if k != "needs_yes"})
+        self.batch("a")
+        whole = common.read(self.work / "a/batch.json")
         for name, path, text, want, why in [
                 ("cut off", "a/batch.json", '{"id": "a", "ti', "stopped", "not valid JSON"),
                 ("cut inside a letter", "a/ready.json", '{"id": "\udcc3', "stopped", "ready.json"),
@@ -200,7 +176,11 @@ class Batch(Project):
                 ("empty", "a/review-1.json", "", "stopped", "not valid JSON"),
                 ("a list", "a/review-2.json", "[]", "stopped", "no object"),
                 ("a key is missing", "a/ready.json", ready, "stopped", "needs_yes"),
-                ("a value of another kind", "a/ready.json", json.dumps(self.ready(needs_yes=5)), "stopped", "TypeError"),
+                ("a value of another kind", "a/ready.json", json.dumps(self.ready(needs_yes=5)), "stopped", "needs_yes"),
+                ("no branch's name", "a/batch.json", json.dumps({**whole, "branch": ["a"]}), "stopped", "branch"),
+                ("no list of paths", "a/batch.json", json.dumps({**whole, "touch": None}), "stopped", "touch"),
+                ("a path that is none", "a/batch.json", json.dumps({**whole, "touch": [1]}), "stopped", "touch"),
+                ("no time", "a/ready.json", json.dumps(self.ready(at="soon")), "stopped", "soon"),
                 ("a result cut off, its gate dead", f"ci/{self.head[:8]}.json", '{"sha": "', "stopped", "not valid JSON"),
                 ("a record nobody reads now", "a/review-1.md.json", "{", "mergeable", None)]:
             with self.subTest(name):
@@ -212,7 +192,7 @@ class Batch(Project):
                 self.assertEqual({k: v["state"] for k, v in rows.items()}, {"a": want, "b": "queued"})
                 self.assertEqual(rows["a"]["owes"], None)
                 if want == "stopped":
-                    self.assertIn("batch.json" if why == "TypeError" else Path(path).name, rows["a"]["stop"]["why"])
+                    self.assertIn(Path(path).name, rows["a"]["stop"]["why"])
                     self.assertIn(why, rows["a"]["stop"]["why"])
                     datetime.fromisoformat(rows["a"]["since"])
                 self.assertIsNone(state.queue()["b"])
@@ -222,8 +202,12 @@ class Batch(Project):
         self.look()
         self.batch("b", closed=None)
         self.put("b/closed.json", {"id": "b", "as": "merged", "why": None, "left": None, "at": f"{DAY}21:09:00"})
-        self.raw("kit/state.json", "{")
-        self.assertEqual({b["id"]: b["state"] for b in state.batches(NOW)}, {"a": "stopped", "b": "closed"})
+        for text in ("{", '{"stopped": []}', '{"stopped": {"a": {"mark": 1}}}'):
+            with self.subTest(text):
+                self.raw("kit/state.json", text)
+                got = {b["id"]: b for b in state.batches(NOW)}
+                self.assertEqual({k: b["state"] for k, b in got.items()}, {"a": "stopped", "b": "closed"})
+                self.assertIn("state.json", got["a"]["stop"]["why"])
 
     def test_a_broken_record_of_a_closed_batch_changes_nothing(self):
         closed = {"id": "a", "as": "merged", "why": None, "left": None, "at": f"{DAY}21:09:00"}
@@ -241,12 +225,13 @@ class Batch(Project):
         self.raw(path, '{"sha": "')
         with common.lock(f"check-a-{self.head[:8]}"):
             self.assertEqual(state.of("a", NOW)["state"], "checking")
-        with mock.patch.object(state.time, "sleep", side_effect=lambda _: self.put(path, self.result())) as wait:
+        wait = mock.Mock(side_effect=lambda _: self.put(path, self.result()))
+        with mock.patch.object(state, "time", mock.Mock(wraps=time, sleep=wait)):  # only state's: `Popen.wait` sleeps too
             self.assertEqual(state.of("a", NOW)["state"], "mergeable")
         wait.assert_called_once()
 
 
-class Queue(Project):
+class Queue(Looked):
     def test_who_may_start(self):
         """Each row: the slots, the batches from old to new as (id, runs?, touch, more), what waits behind what."""
         run, wait = True, False
@@ -288,7 +273,7 @@ class Queue(Project):
                 self.assertEqual([k for k in "abcd" if state.startable(k)], [k for k, v in want.items() if not v])
 
 
-class Main(Project):
+class Main(Looked):
     def test_red_covered_lost_running(self):
         s = self.shas
         ok = lambda n, base: {"head": s[n], "base": base if base is None else s[base], "verdict": "GREEN", "at": "x"}
@@ -325,7 +310,8 @@ class Main(Project):
                 self.assertIsNone(got["stop"])
 
     def test_a_broken_record(self):
-        for text in ('{"head": "', "[]", '{"head": "x"}'):
+        done = json.dumps({"head": "x", "at": f"{DAY}21:00:00", "exit": 0, "ship_error": None, "done": [1]})
+        for text in ('{"head": "', "[]", '{"head": "x"}', done):
             with self.subTest(text):
                 (self.work / "kit").mkdir(parents=True, exist_ok=True)
                 (self.work / "kit/main-gate.json").write_text(text, encoding="utf-8")

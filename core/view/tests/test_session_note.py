@@ -8,7 +8,7 @@ from pathlib import Path
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[2]), str(Path(__file__).resolve().parent)]
 import busy_day as day  # noqa: E402
-from view import facts, now, session_note  # noqa: E402
+from view import facts, files, now, session_note  # noqa: E402
 
 NONE = {"ready": None, "result": None, "conflict": None, "reviews": []}
 FREE = {"in": 0, "cached": 0, "out": 0, "steps": 0}
@@ -31,16 +31,25 @@ def part(text, name):
 class Text(unittest.TestCase):
     def test_the_first_line_says_where_it_stands(self):
         after = {"merge": "m1", "at": day.at("13:30"), "after_error": None, "unreviewed": None}
-        cases = [("building", {}, [now.MOVING["building"][1:], "13:30"]), ("queued", {}, []),
+        cases = [("building", {}, [now.MOVING["building"][1:], "since 21 Dec 13:30", "life 21 Dec 14:18"]), ("queued", {}, []),
                  ("stopped", {"stop": {"why": "2 red gates", "at": day.at("13:30")}}, [now.STOPS["2 red gates"]]), ("asking", {"asks": ["test_a"]}, ["1 "]),
                  ("merged", {"merged": after}, ["21 Dec 13:30"]), ("merged", {"merged": {**after, "after_error": "the vault is locked"}}, ["21 Dec 13:30", "the vault is locked"]),
-                 ("closed", {"closed": {"as": "dropped", "why": "not needed", "at": day.at("13:30", 19)}}, ["19 Dec 13:30", "not needed"])]
+                 ("closed", {"closed": {"as": "dropped", "why": "not needed", "at": day.at("13:30", 19)}}, ["19 Dec 13:30", "not needed"]),
+                 ("closed", {"closed": {}, "batch": None}, ["21 Dec 13:30"]), ("stopped", {"batch": None}, ["Stuck"])]   # damaged records
         lines = [note(day.batch("job", "The job", state, "13:30", **more)).splitlines()[0] for state, more, _ in cases]
         self.assertEqual(len(set(lines)), len(cases))
         for line, (state, _, says) in zip(lines, cases):
             for fact in says:
                 with self.subTest(state, fact=fact):
                     self.assertIn(fact, line)
+
+    def test_what_a_note_says_stays_true_when_nobody_writes_it_anew(self):
+        ended = {"busy": False, "last": "09:00", "idle": "09:00"}
+        for state, sessions in (("building", [day.session("job")]), ("building", [day.session("job", last="09:00")]), ("building", [day.session("job", **ended)]),
+                                ("building", OSError("away")), ("building", []), ("red", [day.session("job", failed="x", **ended)]), ("queued", []), ("mergeable", [])):
+            with self.subTest(state, sessions=sessions):
+                line = note(day.batch("job", "The job", state, "08:30"), given={"sessions": sessions, "queue": {}}).splitlines()[0]
+                self.assertNotRegex(line, r"\b(ago|minutes)\b|\bmin\b|(?<!Dec )\d\d:\d\d")
 
     def test_the_story_comes_from_the_records_in_order(self):
         merged = {"merge": "m1", "at": day.at("15:00"), "after_error": None, "unreviewed": "no reviewer today"}
@@ -90,7 +99,7 @@ class Files(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.live = Path(temp.name) / "live" / "sessions"
+        self.live, self.away = Path(temp.name) / "live" / "sessions", Path(temp.name) / "kept"
 
     def run_with(self, *notes):
         """(changed, trouble) for [(key, title, text, old)]; a text that is an error is raised."""
@@ -98,15 +107,15 @@ class Files(unittest.TestCase):
             if isinstance(text, Exception):
                 raise text
             return text + "\n"
-
-        def write(path, text):
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(text.encode("utf-8"))
-        return session_note.update(self.live, [(key, title, old, lambda t=text: make(t)) for key, title, text, old in notes], write)
+        self.live.parent.mkdir(parents=True, exist_ok=True)
+        return session_note.update(self.live, [(key, title, old, lambda t=text: make(t)) for key, title, text, old in notes], files.Shelf(self.live.parent, self.away))
 
     def files(self):
         """{name: first line}, `old/` too."""
         return {p.relative_to(self.live).with_suffix("").as_posix(): p.read_text(encoding="utf-8").split("\n")[0] for p in self.live.rglob("*.md")}
+
+    def kept(self):
+        return [p.read_text(encoding="utf-8").splitlines()[0] for p in self.away.glob("*.md")]
 
     def test_a_note_lives_changes_its_name_and_moves_to_old_once(self):
         steps = [(("undo", "Undo", "a", False), 1, {"Undo": "a"}), (("undo", "Undo", "a", False), 0, {"Undo": "a"}), (("undo", "Undo", "b", False), 1, {"Undo": "b"}),
@@ -132,7 +141,7 @@ class Files(unittest.TestCase):
     def test_no_key_leads_out_of_the_folder(self):
         self.live.mkdir(parents=True)
         (self.live / "His.md").write_text("mine", encoding="utf-8")
-        for key in ("bad/../../../escape", "..\\..\\escape", str(self.live.parents[1] / "x"), "..", "a b", "%%"):
+        for key in ("bad/../../../escape", "..\\..\\escape", str(self.live.parents[1] / "x"), "..", "a b", "%%", "a --> b"):
             for title in ("", "His"):
                 for old in (False, True):
                     with self.subTest(key, title=title, old=old):
@@ -141,7 +150,7 @@ class Files(unittest.TestCase):
         top = self.live.parents[1]
         self.assertEqual({p.parent.relative_to(top).as_posix() for p in top.rglob("*") if p.is_file()}, {"live/sessions", "live/sessions/old"})
         for path in self.live.rglob("*.md"):
-            self.assertIn(path.read_text(encoding="utf-8").count("%%"), (0, 2))     # a third would end the hidden line early
+            self.assertIn(path.read_text(encoding="utf-8").count("-->"), (0, 1))    # a second would end the hidden line early
         self.assertEqual((self.live / "His.md").read_text(encoding="utf-8"), "mine")
 
     def test_a_title_that_changes_only_its_case(self):
@@ -154,8 +163,14 @@ class Files(unittest.TestCase):
         path = self.live / "Undo.md"
         path.write_bytes(path.read_bytes().replace(b"1\n", b"1 and my remark\r\n", 1))
         self.assertEqual(self.run_with(("a", "Undo", "2", False)), (1, []))
-        self.assertEqual(self.files(), {"Undo": "2", "Undo (your copy)": "1 and my remark"})
+        self.assertEqual((self.files(), self.kept()), ({"Undo": "2"}, ["1 and my remark"]))
         self.assertEqual(self.run_with(("a", "Undo", "2", False)), (0, []))
+        path.write_bytes(b"3\n" + path.read_bytes())             # typed into, and its job is named anew before the next run
+        self.assertEqual(self.run_with(("a", "Redo", "2", False)), (1, []))
+        self.assertEqual((self.files(), sorted(self.kept())), ({"Redo": "2"}, ["1 and my remark", "3"]))
+        (self.live / "Zoo.md").write_bytes((self.live / "Redo.md").read_bytes())        # a copy of theirs stays as it is
+        self.assertEqual(self.run_with(("a", "Redo", "4", False)), (1, []))
+        self.assertEqual(self.files(), {"Redo": "4", "Zoo": "2"})
 
     def test_one_bad_note_costs_no_other(self):
         changed, trouble = self.run_with(("a", "A", ValueError("no key 'at'"), False), ("b", "B", "2", False))
@@ -163,10 +178,11 @@ class Files(unittest.TestCase):
         self.assertEqual(trouble, ['the note on "A": no key \'at\''])
 
     def test_a_day_after_it_closed_a_note_goes(self):
-        closed = {"closed": {"at": day.at("14:20", 20)}}
-        for minutes, gone in ((-1, False), (0, True)):
-            self.assertEqual(session_note.moved_out(closed, day.NOW + timedelta(minutes=minutes)), gone)
-        self.assertFalse(session_note.moved_out({"closed": None}, day.NOW))
+        for closed in ({"at": day.at("14:20", 20)}, {}):        # {}: closed.json is damaged, `since` is when it was written
+            for minutes, gone in ((-1, False), (0, True)):
+                b = {"state": "closed", "closed": closed, "since": day.at("14:20", 20)}
+                self.assertEqual(session_note.moved_out(b, day.NOW + timedelta(minutes=minutes)), gone)
+        self.assertFalse(session_note.moved_out({"state": "building", "closed": None}, day.NOW))
 
 
 if __name__ == "__main__":

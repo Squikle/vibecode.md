@@ -1,20 +1,18 @@
 """The notes in `live/sessions/`: one per batch (builder, reviewer and tests in one story), one for the coordinator's chat.
 
-`batch_text` and `chat_text` make the text. `update` puts it into the folder. Its last line, hidden in Obsidian, says whose
-note it is and what was written: a file without it is the owner's and stays as it is, and so does what the owner typed into a note.
+`batch_text` and `chat_text` make the text. `update` puts it into the folder through `files.Shelf`: the last line of a note says whose
+note it is, a file without it is the owner's and stays as it is, and what the owner typed into a note is kept.
 """
-import hashlib
 import os
 import re
 import unicodedata
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from view import now as page
+from view import files, now as page
 
 KEPT = timedelta(hours=24)            # a closed batch's note stays this long, then it moves to `old/`
 LAST = 5                              # messages a note shows
-MARK = re.compile(r"\n%% kit (\S+) ([0-9a-f]{8}) %%\s*\Z")
 DEVICES = re.compile(r"(con|prn|aux|nul|conin\$|conout\$|com[\d¹²³]|lpt[\d¹²³])(\..*)?", re.I)      # Windows takes no file of these names
 WHO = {"owner": "You", "agent": None}                                     # None: the session's role
 
@@ -38,13 +36,12 @@ def batch_text(b, f, brief, report, records, asks, said, spent):
 
 
 def chat_text(said, spent):
-    out = ["The chat where you say what you want. Where everything stands: [[Now]]."]
+    out = ["The chat where you say what you want. Where everything stands: [Now](../Now.md)."]
     return "\n".join(out + _said(said) + _cost(spent)) + "\n"
 
 
 def day(at):
-    """With its date: a note is read weeks later."""
-    return f"{at.day} {at:%b %H:%M}" if at else "at an unknown time"
+    return page.when(at) if at else "at an unknown time"
 
 
 def short(text, limit=300):
@@ -58,20 +55,30 @@ def short(text, limit=300):
     return page.clean(text, limit + 2, code=True)
 
 
+def status_only(b, f, body):
+    """A note whose session cannot be read now: where the job stands is told anew, the rest stays."""
+    return f"**{_status(b, f)}**\n" + body.partition("\n")[2]
+
+
 def _status(b, f):
+    f = {**f, "dated": True}                                # a note is read weeks later
+    if b["state"] == "closed" and not b["closed"] and not b["merged"]:
+        return f"Closed {day(page.stamp(b['since']))}; how it ended cannot be read."
     if b["closed"] and b["closed"]["as"] != "merged":
         why = f": {page.clean(b['closed']['why'])}" if b["closed"]["why"] else ""
         return f"Dropped {day(page.stamp(b['closed']['at']))}{why}."
     if b["merged"]:
         failed = f", but a step after it failed: {page.plain(b['merged']['after_error'], f['names'])}" if b["merged"]["after_error"] else ""
         return f"Merged {day(page.stamp(b['merged']['at']))}{failed}."
-    row = next(x for x in f["batches"] if x["id"] == b["id"])
+    row = next((x for x in f["batches"] if x["id"] == b["id"]), None)
+    if row is None:                                         # its records cost it the row on the page
+        return "Where it stands cannot be read. The page names the file, under Stuck."
     if b["state"] == "stopped":
         text = f"stuck: {page.stop_text(row, f['names'])}. The coordinator decides"
     elif b["state"] == "asking":
         text = f"waits for you: may it delete {page.some(len(b['asks']), 'old test', 'old tests')}"
     else:
-        text = page.in_line(row, f) if b["state"] in ("queued", "mergeable") else page.moving(row, f["now"])
+        text = page.in_line(row, f) if b["state"] in ("queued", "mergeable") else page.work(row, f)[1]
     return text[0].upper() + text[1:] + "."
 
 
@@ -91,7 +98,7 @@ def _ask(a):
 
 def _story(b, records):
     """[(when, what)], the oldest first."""
-    out = [(b["batch"]["at"], "asked for")]
+    out = [(b["batch"]["at"], "asked for")] if b["batch"] else []
     if ready := records["ready"]:
         out.append((ready["at"], "built" if ready["round"] == 1 else f"built, round {ready['round']}"))
     if result := records["result"]:
@@ -132,7 +139,7 @@ def _count(n):
 # ---- the files ----
 
 def moved_out(b, at):
-    return bool(b["closed"]) and at - (page.stamp(b["closed"]["at"]) or at) >= KEPT
+    return b["state"] == "closed" and at - (page.stamp((b["closed"] or {}).get("at") or b["since"]) or at) >= KEPT
 
 
 def file_name(title):
@@ -142,38 +149,39 @@ def file_name(title):
     return "" if DEVICES.fullmatch(name) else name
 
 
-def ours(live):
-    """{key: file} of the notes in `live`."""
-    found = ((MARK.search(_read(p)), p) for p in sorted(Path(live).glob("*.md")))
-    return {m[1]: p for m, p in found if m}
+def ours(live, names=None):
+    """{key: file} of the notes in `live`. Of a note and the owner's copy of it, the one with its name in `names`, {key: name}."""
+    out = {}
+    for path in sorted(Path(live).glob("*.md")):
+        key = files.key_of(files.raw(path) or b"")
+        if key and (key not in out or _named(path, (names or {}).get(key))):
+            out[key] = path
+    return out
 
 
-def update(live, notes, write):
+def update(live, notes, shelf):
     """Brings the folder up to date. `notes`: [(key, title, old, make)]; `make()` gives the text, and is not called for a
     note that already went to `old/`. Returns how many files changed and what went wrong, by note."""
     live, changed, trouble = Path(live), 0, []
-    mine = ours(live)
+    mine = ours(live, {key: file_name(title) for key, title, *_ in notes})
     for key, title, old, make in notes:
-        key = re.sub(r"[\s%]+", "-", key)                   # the mark line is read back word by word, and %% ends it
+        key = re.sub(r"[\s>]+", "-", key)                   # the mark line is read back word by word, and --> ends it
         here = mine.get(key)
         if old and not here:
             continue
         try:
-            body = make()
-            text = f"{body}\n%% kit {key} {_digest(body)} %%\n"
+            text = files.seal(key, make())
             tail = file_name(key) or "note"                 # an id is no safer than a title
-            name, before = file_name(title) or tail, _read(here) if here else None
-            if before == text and not old and _named(here, name):
+            name, before = file_name(title) or tail, files.raw(here) if here else None
+            if before == text.encode("utf-8") and not old and _named(here, name):
                 continue
-            if before and _digest(before[:MARK.search(before).start()]) != MARK.search(before)[2]:
-                write(_free(live, f"{name} (your copy)", tail), MARK.sub("\n", before))
             if here and (old or not _named(here, name)):
                 to = _free(live / "old" if old else live, name, tail, here)
                 to.parent.mkdir(parents=True, exist_ok=True)
-                os.replace(here, to)
+                os.replace(here, to)                # what the owner typed goes along, `put` keeps it
                 here = to
-            if before != text:
-                write(here or _free(live, name, tail), text)
+            if before != text.encode("utf-8"):
+                shelf.put(here or _free(live, name, tail), text)
             changed += 1
         except Exception as e:                      # one note never costs the others, nor the page
             trouble.append(f"the note on \"{title}\": {e}")
@@ -192,11 +200,3 @@ def _free(folder, name, key, me=None):
         if not path.exists() or me and path.samefile(me):   # itself: only the case of its name changes
             return path
     raise FileExistsError(f"{folder / name}.md and 98 more")
-
-
-def _read(path):
-    return path.read_bytes().decode("utf-8", "replace").replace("\r\n", "\n")
-
-
-def _digest(text):
-    return hashlib.sha256(text.rstrip("\n").encode("utf-8")).hexdigest()[:8]

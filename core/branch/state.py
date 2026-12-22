@@ -17,17 +17,19 @@ OWES = {  # state: (role, the command that ends its job)
     **{state: ("builder", "kit ready {id}") for state in FILLS},
     "checking": ("reviewer", "kit review {id} --head {head} --verdict ready|changes --file <review.md>"),
 }
-NEEDS = {  # the keys a record cannot be used without
-    "batch": ("id", "title", "branch", "base", "tree", "touch", "at"),
-    "ready": ("base", "head", "round", "needs_yes", "at"),
-    "gate": ("head", "at", "exit", "line"),
-    "result": ("sha", "at", "verdict", "mode"),
-    "review": ("n", "head", "verdict", "at"),
-    "level": ("head", "level"),
-    "conflict": ("head", "files", "at"),
-    "merged": ("head", "merge", "at"),
-    "closed": ("as", "at"),
-    "main-gate": ("head", "at", "exit", "ship_error", "done"),
+TIME, MAYBE = "a time", (str, type(None))
+NEEDS = {  # the keys a record cannot be used without, and what each holds
+    "batch": {"id": str, "title": str, "branch": str, "base": MAYBE, "tree": MAYBE, "touch": [str], "at": TIME},
+    "ready": {"base": str, "head": str, "round": int, "needs_yes": [str], "at": TIME},
+    "gate": {"head": str, "at": TIME, "exit": (int, type(None)), "line": str},
+    "result": {"sha": str, "at": (int, float), "verdict": str, "mode": str},
+    "review": {"n": int, "head": str, "verdict": str, "at": TIME},
+    "level": {"head": str, "level": str},
+    "conflict": {"head": str, "files": [str], "at": TIME},
+    "merged": {"head": str, "merge": str, "at": TIME},
+    "closed": {"as": str, "at": TIME},
+    "main-gate": {"head": str, "at": TIME, "exit": (int, type(None)), "ship_error": MAYBE,
+                  "done": [{"head": str, "base": MAYBE, "verdict": str}]},
 }
 
 
@@ -57,11 +59,12 @@ def queue(every: list[dict] | None = None) -> dict[str, str | None]:
     for b in every:
         if b["state"] != "queued":
             continue
+        slot = b["batch"].get("spawn", True)
         why = overlap(b["touch"], ahead)
-        if not why and free < 1:
+        if not why and slot and free < 1:
             why = f"no free slot of {limit}"
         out[b["id"]] = why
-        free -= not why
+        free -= slot and not why
         ahead.append(b)
     return out
 
@@ -75,6 +78,15 @@ def overlap(touch: list[str], others: list[dict]) -> str | None:
                 if a[:len(b)] == b[:len(a)]:
                     return f"behind {other['id']}: both touch {mine if len(a) >= len(b) else theirs}"
     return None
+
+
+def unmerged(every: list[dict] | None = None) -> dict[str, str]:
+    """{id: head} of each closed batch whose branch still holds commits that `main` lacks: nobody forgets them."""
+    refs = common.git("for-each-ref", "--no-merged", "refs/heads/main", "--format=%(objectname) %(refname)",
+                      "refs/heads", cwd=common.main_checkout()).splitlines()
+    left = {ref.removeprefix("refs/heads/"): sha for sha, ref in (x.split(" ", 1) for x in refs)}
+    every = batches() if every is None else every
+    return {b["id"]: left[b["branch"]] for b in every if b["state"] == "closed" and b["branch"] in left}
 
 
 def main() -> dict:
@@ -146,10 +158,10 @@ def _gate(r: dict, now: float) -> tuple[str, str]:
     ended = _iso(result["at"]) if result else ""
     if result and result["verdict"] in PASS:
         return "passed", ended
-    if result and result["verdict"] == "NEW-RED" and (not gate or result["at"] >= _seconds(gate["at"])):
+    if result and result["verdict"] == "NEW-RED" and (not gate or result["at"] >= seconds(gate["at"])):
         return "red", ended
     if not gate:
-        return ("running" if now - _seconds(ready["at"]) < GRACE_S else "lost"), ready["at"]
+        return ("running" if now - seconds(ready["at"]) < GRACE_S else "lost"), ready["at"]
     if gate["exit"] == 6:  # the gate's precheck
         return "red", gate["at"]
     return ("running" if r["held"] else "lost"), gate["at"]
@@ -180,8 +192,8 @@ def _load(folders: list, now: float | None) -> list[dict]:
 
 def _one(folder, tips: dict, now: float) -> dict:
     if (folder / "closed.json").is_file():  # the end, whatever else the folder holds
-        r = _records(**{k: _whole(folder / f"{k}.json", k) for k in ("batch", "merged", "closed")})
-        r["closed"] = r["closed"] or {}
+        closed = whole(folder / "closed.json", "closed") or {}
+        r = _records(**{k: _kept(folder, closed, k) for k in ("batch", "merged")}, closed=closed)
         return _row(folder, r, "closed", r["closed"].get("at") or _written(folder / "closed.json"))
     r = _records(batch=_read(folder / "batch.json", "batch"), merged=_read(folder / "merged.json", "merged"))
     batch, kit = r["batch"], common.work() / "kit"
@@ -192,10 +204,16 @@ def _one(folder, tips: dict, now: float) -> dict:
             _at_head(r, folder)
     below, since = judge(r, now)
     row = _row(folder, r, below, since)
-    stop = (_read(kit / "state.json") or {}).get("stopped", {}).get(batch["id"])
+    stop = _entry(kit / "state.json", "stopped", batch["id"], {"mark": str, "state": str, "why": str, "at": str})
     if stop and (stop["mark"], stop["state"]) == (row["mark"], below):
         row |= {"state": "stopped", "since": stop["at"], "owes": None, "stop": stop}
     return row
+
+
+def _kept(folder, closed: dict, kind: str) -> dict | None:
+    """The record as `kit drop` put it into `closed.json`: closed batches pile up, one read each. Else its own file."""
+    rec = closed.pop(kind, "not there")
+    return rec if rec is None or _fits(rec, NEEDS[kind]) else whole(folder / f"{kind}.json", kind)
 
 
 def _records(**some) -> dict:
@@ -219,9 +237,9 @@ def _row(folder, r: dict, state: str, since: str) -> dict:
 
 def _stopped(folder, e: Exception, tips: dict) -> dict:
     """A batch with a record that cannot be read. Computed, never stored: it ends once the file is good."""
-    r = _records(batch=_whole(folder / "batch.json", "batch"))
+    r = _records(batch=whole(folder / "batch.json", "batch"))
     r["tip"] = tips.get((r["batch"] or {}).get("branch", folder.name), (None, None))[0]
-    stop = _reason(e, folder / "batch.json")
+    stop = _reason(e, folder)
     row = _row(folder, r, "stopped", stop["at"])
     return {**row, "stop": {"mark": row["mark"], "state": "stopped", **stop}}
 
@@ -243,17 +261,17 @@ def _at_head(r: dict, folder) -> None:
         r[kind] = rec if rec and rec["head"] == head else None
     if r["gate"] and r["gate"]["exit"] is None and not r["held"]:
         r["held"] = common.locked(lock)  # it may have begun after the look
-    r["result"] = _result(head, r["held"])
+    r["result"] = result(head, r["held"])
     found = [_read(p, "review") for p in folder.glob("review-*.json") if re.fullmatch(r"review-\d+\.json", p.name)]
     r["review"] = max((x for x in found if x["head"] == head), key=lambda x: x["n"], default=None)
     r["review_owed"] = not r["review"] and (r["level"] or {}).get("level") != "quick"
     if r["ready"]["needs_yes"]:
-        yes = (_read(common.work() / "kit" / "owner.json") or {}).get("yes", {})
-        covers = yes.get(f"tests-{r['batch']['id']}", {}).get("covers", [])
+        yes = _entry(common.work() / "kit" / "owner.json", "yes", f"tests-{r['batch']['id']}", {"covers": [str]})
+        covers = yes["covers"] if yes else []
         r["asks"] = [name for name in r["ready"]["needs_yes"] if name not in covers]
 
 
-def _result(head: str, held: bool = False) -> dict | None:
+def result(head: str, held: bool = False) -> dict | None:
     """The gate's own JSON of `head`, when it is of that very commit and of a whole gate. Half a file while its gate
     lives (`held`) is no result yet."""
     try:
@@ -290,12 +308,37 @@ def _read(path, kind: str | None = None) -> dict | None:
         return None
     if not isinstance(rec, dict):
         raise Broken(path, "it holds no object")
-    if missing := [k for k in NEEDS.get(kind, ()) if k not in rec]:
+    needs = NEEDS.get(kind, {})
+    if missing := [k for k in needs if k not in rec]:
         raise Broken(path, f"no key {', '.join(missing)}")
+    if odd := [k for k, want in needs.items() if not _fits(rec[k], want)]:
+        raise Broken(path, f"{odd[0]} cannot be {str(rec[odd[0]])[:60]!r}")
     return rec
 
 
-def _whole(path, kind: str) -> dict | None:
+def _entry(path, part: str, key: str, want: dict) -> dict | None:
+    """`rec[part][key]` of a record that holds something of every batch."""
+    found = (_read(path) or {}).get(part)
+    found = found.get(key) if isinstance(found, dict) else found
+    if found is not None and not _fits(found, want):
+        raise Broken(path, f"{part} {key} cannot be {str(found)[:60]!r}")
+    return found
+
+
+def _fits(what, want) -> bool:
+    if want == TIME:
+        try:
+            return bool(seconds(what))
+        except (TypeError, ValueError, OSError, OverflowError):
+            return False
+    if isinstance(want, list):
+        return isinstance(what, list) and all(_fits(x, want[0]) for x in what)
+    if isinstance(want, dict):
+        return isinstance(what, dict) and all(k in what and _fits(what[k], w) for k, w in want.items())
+    return isinstance(what, want)
+
+
+def whole(path, kind: str) -> dict | None:
     """The record, or None when it cannot be used."""
     try:
         return _read(path, kind)
@@ -349,9 +392,9 @@ def _parts(path: str) -> list[str]:
     return [p for p in path.replace("\\", "/").casefold().split("/") if p not in ("", ".")]
 
 
-def _iso(seconds: float) -> str:
-    return datetime.fromtimestamp(seconds).isoformat(timespec="seconds")
+def _iso(at: float) -> str:
+    return datetime.fromtimestamp(at).isoformat(timespec="seconds")
 
 
-def _seconds(iso: str) -> float:
+def seconds(iso: str) -> float:
     return datetime.fromisoformat(iso).timestamp()
