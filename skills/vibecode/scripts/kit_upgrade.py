@@ -252,6 +252,15 @@ def record_of(a: dict, written: dict, files: dict | None = None) -> dict:
             "version": version(), "answers": a, "files": dict(sorted(files.items()))}
 
 
+def read_record(target: pathlib.Path) -> dict | None:
+    """The record, or None when it is missing or unreadable (not JSON, or no `answers` object): no record."""
+    try:
+        rec = json.loads((target / RECORD).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return rec if isinstance(rec, dict) and isinstance(rec.get("answers"), dict) else None
+
+
 def write_record(target: pathlib.Path, rec: dict) -> None:
     path = target / RECORD
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -267,7 +276,7 @@ def plan(target: pathlib.Path, answers: dict | None = None):
     """(rows, record, answers, the kit's files, a warning): a row is (word, path, note) per owned file, and per state
     file new to the project (none on disk, none in the record); no state file is read but the registry, by roles.py
     gen."""
-    rec = json.loads((target / RECORD).read_text(encoding="utf-8")) if (target / RECORD).is_file() else None
+    rec = read_record(target)
     a = answers_of(answers if answers is not None else rec["answers"])
     new, cls, files, rows = render(a, has_card(target)), classes(), (rec or {}).get("files", {}), []
     gen, warn = generated(new, target)
@@ -381,11 +390,11 @@ def main(argv: list) -> int:
         return 2
     target = pathlib.Path(pos[0]).resolve()
     answers = json.loads(pathlib.Path(pos[1]).read_text(encoding="utf-8")) if len(pos) == 2 else None
-    if not (target / RECORD).is_file() and answers is None:
+    if read_record(target) is None and answers is None:
         if not (target / "tools" / "work").is_dir():
             print(f"no kit deploy at {target}: no tools/work/", file=sys.stderr)
             return 2
-        print(f"KIT none (kit {version()}): no record tools/work/kit.json (deployed by 2.3.0 or older);"
+        print(f"KIT none (kit {version()}): no readable record tools/work/kit.json (none: deployed by 2.3.0 or older);"
               f" run: deploy.py upgrade {pos[0]} <answers.json>")
         return 2 if verb == "upgrade" else 1
     rows, rec, a, new, warn = plan(target, answers)

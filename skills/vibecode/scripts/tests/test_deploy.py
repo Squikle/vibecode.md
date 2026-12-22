@@ -535,17 +535,18 @@ class JobsSync(unittest.TestCase):
 
 
 class VaultOff(unittest.TestCase):
-    """`VAULT: false` leaves the vault out but keeps its two doc readers: kmap and cause.py read specs through them."""
+    """`VAULT: false` leaves the vault out but keeps its two doc readers for kmap; cause.py reads a spec's Try itself
+    (the vault's parser imports it from there)."""
 
     def test_the_readers_stay_and_kmap_and_cause_import(self):
         def look(p):
             have = sorted(x.name for x in (p / "tools/vault").iterdir())
-            code = ("import sys; sys.path[:0] = ['tools/work', 'tools/kmap']; import cause, kmap_build; "
-                    "print(cause.spec_reader()('**Try:** click it'))")
+            code = ("import sys; sys.path[:0] = ['tools/work', 'tools/kmap', 'tools/vault']; import cause, kmap_build, "
+                    "vault_parse; print(cause.spec_try('**Try:** click it')); print(vault_parse.spec_try('**Try:** click it'))")
             return have, run("-c", code, cwd=p)
         have, (rc, out) = deploy(look)
         self.assertEqual(have, ["vault_parse.py", "vault_text.py"])
-        self.assertEqual((rc, out), (0, "click it\n"))
+        self.assertEqual((rc, out), (0, "click it\n" * 2))
 
 
 class MainBranch(unittest.TestCase):
@@ -973,6 +974,10 @@ class FirstScreen(unittest.TestCase):
         readme = re.match(r"\*\*v(\S+)\*\*", (KIT / "README.md").read_text(encoding="utf-8").splitlines()[2])
         log = re.search(r"^## v(\S+)", (KIT / "CHANGELOG.md").read_text(encoding="utf-8"), re.M)
         self.assertEqual((readme.group(1), log.group(1)), (VERSION, VERSION))
+        tags = subprocess.run(["git", "-c", "versionsort.suffix=-beta", "tag", "--list", "v*", "--sort=-v:refname"],
+                              cwd=KIT, capture_output=True, text=True).stdout.split()
+        if tags:  # VERSION's major is the newest tag's: a project's record then names the major it was deployed by
+            self.assertEqual(VERSION.split(".")[0], tags[0][1:].split(".")[0], tags[0])
 
 
 if __name__ == "__main__":

@@ -37,13 +37,52 @@ const SHORT = { commit: ["mFCct", "Su"], am: ["", "SCp"], checkout: ["bB", ""], 
 // a hook path set on the call, or a config file git reads instead (GIT_CONFIG_GLOBAL, _SYSTEM, a moved HOME: its
 // `.gitconfig`, XDG_CONFIG_HOME: its `git/config`; Git for Windows falls back to HOMEDRIVE+HOMEPATH, then USERPROFILE)
 const HOME_ENV = "(XDG_CONFIG_HOME|HOME|USERPROFILE|HOMEDRIVE|HOMEPATH)"
-// (`HOME=`, `$env:HOME =`, `Env:HOME`, `{'HOME': }`, `environ['HOME'] =`, `("HOME", `; a read such as `$env:HOME` passes)
+// (`HOME=`, `HOME+=`, `$env:HOME =`, `Env:HOME`, `{'HOME': }`, `environ['HOME'] =`, `("HOME", `; a read such as `$env:HOME` passes)
 const HOOK_TEXT = new RegExp("hookspath|core\\.hooks|GIT_CONFIG|\\.git[\\\\/]+hooks|" +
   "(precommit\\.py|main_hook\\.mjs)[\"']?\\s+remove|" +
-  `\\b${HOME_ENV}(['"]\\]?\\s*[=,:]|}?\\s*[=,])|(^|[^\${\\w])env:${HOME_ENV}\\b`, "i")
+  `\\b${HOME_ENV}(['"]\\]?\\s*[=,:]|}?\\s*\\+?[=,])|(^|[^\${\\w])env:${HOME_ENV}\\b`, "i")
+
+// a program that only prints (before: `grep -rn hooksPath docs` and `echo .git/hooks` were refused); git's reads
+const READERS = /^(grep|egrep|fgrep|rg|echo|printf|cat|head|tail|ls|dir|wc|type|select-string|sls|get-content|gc|write-output|write-host)$/
+const GIT_READS = new Set(["log", "show", "diff", "status", "grep", "ls-files", "ls-tree", "blame", "rev-parse", "cat-file"])
+const SINK = /^(\/dev\/null|\$null|nul|&\d)$/i  // a redirect that writes no file
+// a flag that makes a read write a file or run a program: git's `--output`, `--ext-diff`, `--textconv`, grep's
+// `--open-files-in-pager`, each by any prefix git takes (`--out`, `--open`), a short cluster holding `o` or `O`
+// (`-nO<cmd>`); rg's `--pre`
+const GIT_WRITES = ["output", "open-files-in-pager", "ext-diff", "textconv"]
+const gitWrites = (w) => /^-[^-]*[oO]/.test(w) || (w.startsWith("--") && w.length > 3
+  && GIT_WRITES.some((f) => f.startsWith(w.slice(2).split("=")[0])))
+const READ_RUNS = /^--pre(=|$)/
+// `HOME=/tmp/cat git ...`, `HOME+=...`, `$env:HOME=...`: a variable set, not the program the name ends in
+const ASSIGN = /=|^\$env:/i
+
+function readsOnly(text) {  // each call a reader of literal words: no `( )`, `$( )` or backtick, no redirect but to a sink
+  if (text.includes("`")) return false
+  for (const m of text.matchAll(/>+\s*(&\d|[^\s;&|]*)/g)) if (!SINK.test(m[1].replace(/^["']|["']$/g, ""))) return false
+  let seg = []
+  const reader = () => {
+    if (!seg.length) return true
+    if (ASSIGN.test(flat(seg[0].v))) return false
+    if (READERS.test(base(flat(seg[0].v)))) return !seg.some((w) => READ_RUNS.test(flat(w.v)))
+    if (gitName(seg[0].v) !== "") return false
+    let k = 1
+    for (; seg[k] && flat(seg[k].v).startsWith("-"); k++) {  // git's global options: no `-c`, no `--exec-path`
+      const name = flat(seg[k].v).split("=")[0]
+      if (!GLOBAL_FLAG.has(name) && !GLOBAL_VALUE.has(name)) return false
+      if (GLOBAL_VALUE.has(name) && !seg[k].v.includes("=")) k++
+    }
+    return GIT_READS.has(flat(seg[k]?.v ?? "").toLowerCase()) && !seg.slice(k + 1).some((w) => gitWrites(flat(w.v)))
+  }
+  for (const w of words(text)[0]) {
+    if (w === SEP) { if (!reader()) return false; seg = []; continue }
+    if (w.inner || w.sub || w.here) return false
+    seg.push(w)
+  }
+  return reader()
+}
 
 export function hooksOff(text) {  // "" unless `text` can turn git's hooks off (the pre-commit hook, main_hook.mjs's)
-  return HOOK_TEXT.test(String(text ?? "")) ? "git-guard: git's hooks stay on: no hooksPath, no GIT_CONFIG* " +
+  return HOOK_TEXT.test(String(text ?? "")) && !readsOnly(String(text)) ? "git-guard: git's hooks stay on: no hooksPath, no GIT_CONFIG* " +
     "variable, no HOME, USERPROFILE, HOMEDRIVE, HOMEPATH or XDG_CONFIG_HOME set, no edit under .git/hooks, no " +
     "`precommit.py remove` or `main_hook.mjs remove`" : ""
 }
@@ -54,9 +93,9 @@ export function words(text, at = 0, close = "") {
   const out = []
   let cur = null, skip = false, i = at
   const word = () => (cur ??= { v: "", q: false, vars: false })
-  const push = () => {
-    if (cur && !skip) out.push(cur)
-    else if (cur) skip = false
+  const push = () => {  // a redirect's target is no word of git's, but a `( )` or `$( )` in it runs: it stays
+    if (cur && (!skip || cur.inner || cur.sub)) out.push(cur)
+    if (cur) skip = false
     cur = null
   }
   while (i < text.length) {
@@ -135,6 +174,13 @@ export function words(text, at = 0, close = "") {
     if (SPACE.includes(c) || c === "{" || c === "}" || c === ")") { push(); i++; continue }
     if (BREAK.includes(c)) { push(); out.push(SEP); i++; continue }
     if (c === "`" || c === "^") { i++; continue }  // pwsh's and cmd's escape: `check`out` runs checkout
+    if (c === "$" && n === "{") {  // `${d}`, `${env:X}`: one variable, its braces no word break
+      const j = text.indexOf("}", i)
+      word().vars = true
+      cur.v += text.slice(i, j < 0 ? text.length : j + 1)
+      i = j < 0 ? text.length : j + 1
+      continue
+    }
     if ((c === "$" && /[\w{]/.test(n)) || (c === "@" && !cur && /[A-Za-z_]/.test(n))) word().vars = true
     word().v += c
     i++
@@ -326,9 +372,10 @@ export function kitSets(reg) {
     const agent = roles[name]?.agent ?? {}
     const allow = (agent.outward_allow ?? []).map((a) => String(a).trim().split(/\s+/))
     const pushAllow = allow.filter((w) => w[0] === "git" && w[1] === "push").map((w) => w.slice(2))
-    const pushAt = allow  // its remote named: else the remote would be read as a branch
+    const pushAt = allow  // its remote named: else the remote would be read as a branch; six words ending in `main`: it
+      // may push that repository's `main` (an outside docs repository the project publishes to)
       .filter((w) => w.length >= 5 && w[0] === "git" && w[1] === "-C" && w[2]?.startsWith("/") && w[3] === "push")
-      .map((w) => ({ dir: w[2], pos: w.slice(4) }))
+      .map((w) => (w.length === 6 && w[5] === "main" ? { dir: w[2], pos: [w[4]], main: true } : { dir: w[2], pos: w.slice(4) }))
     out[name] = { sets: [...new Set([...(agent.git_argv ?? []), ...(KIT_SETS[name] ?? [])])], pushAllow, pushAt }
   }
   return out
@@ -336,9 +383,12 @@ export function kitSets(reg) {
 
 // `pushAt` (kitSets): a `git -C <dir> push <remote>` entry of `outward_allow`, a second repository's worktrees. Its
 // push runs with one `-C`, a literal absolute path that `<dir>` matches (its `*`: one folder name), no other move
-// (`opts.at` is null after a `workdir`, `cd` or `GIT_DIR`), only `-u`/`--set-upstream`, and plain branches after the
-// remote: never `main`, `master`, `HEAD`, a `refs/` name or one git reads as a ref's own path (`heads/main` is
-// `refs/heads/main`), one led by a remote's name, a force, a delete, `+`, `:` or `--`.
+// (`opts.at` is null after a `workdir`, `cd`, `pushd`, `popd` or `GIT_DIR`, or with a `\` in the call, which bash
+// drops and pwsh keeps as a folder: M2 review 3, finding 1), only `-u`/`--set-upstream`, and plain branches after the
+// remote, the entry's own words read as refspecs too (review 3, finding 2), alone or as `src:dst` of two: never
+// `main`, `master`, `HEAD`, a `refs/` name or one git reads as a ref's own path (`heads/main` is `refs/heads/main`),
+// one led by a remote's name, a force, a delete, `+`, `:dst` or `--`. An entry ending in `main` (`main: true`) adds
+// `main` and `<branch>:main`, still with no force, and never in a tree of this repository (`opts.own`, git-guard.js).
 const SEGMENT = "[A-Za-z0-9][\\w.-]*"
 const BRANCH = /^[A-Za-z0-9][\w-]*(\.[\w-]+)*(\/[A-Za-z0-9][\w-]*(\.[\w-]+)*)*$/
 const NOT_PUSHED = new Set(["head", "main", "master", "refs", "heads", "tags", "remotes", "notes", "origin"])
@@ -347,13 +397,25 @@ function pushedAt(s, opts) {
   const at = opts?.at ?? []
   if (at.length !== 1 || s.dd || [...s.short].some((c) => c !== "u") || s.long.some((l) => l !== "--set-upstream"))
     return false
-  return (opts?.pushAt ?? []).some(({ dir, pos }) => {
+  return (opts?.pushAt ?? []).some(({ dir, pos, main }) => {
     const glob = new RegExp(`^${dir.split("*").map((x) => x.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(SEGMENT)}/?$`)
-    const specs = s.pos.slice(pos.length)
+    const specs = s.pos.slice(1)
     const first = (b) => b.split("/")[0].toLowerCase()
-    return pos.length > 0 && glob.test(at[0]) && pos.every((w, k) => s.pos[k] === w) && specs.length > 0
-      && specs.every((b) => BRANCH.test(b) && !NOT_PUSHED.has(first(b)) && first(b) !== pos[0].toLowerCase())
+    const plain = (b) => BRANCH.test(b) && !NOT_PUSHED.has(first(b)) && first(b) !== pos[0].toLowerCase()
+    const spec = (b) => {
+      const [src, dst, ...more] = b.split(":")
+      if (dst === undefined) return plain(src) || (!!main && src === "main")
+      return !more.length && plain(src) && (plain(dst) || (!!main && dst === "main"))
+    }
+    return pos.length > 0 && glob.test(at[0]) && pos.every((w, k) => s.pos[k] === w) && s.pos.length > pos.length
+      && specs.every(spec) && !(main && opts?.own?.(at[0]))
   })
+}
+
+export function mainPushAllowed(m, pushAt, own) {
+  // a push `commits()` lists in `moves` that an `outward_allow` entry ending in `main` names: `mainRefusal`
+  // (git-guard.js) lets it into that repository's `main`; `refusal` still reads the whole call
+  return m?.sub === "push" && !!m.at && pushedAt(m, { at: m.at, pushAt: (pushAt ?? []).filter((p) => p.main), own })
 }
 
 function check(argv, sets, opts) {  // why this one call is refused, or ""
@@ -361,7 +423,8 @@ function check(argv, sets, opts) {  // why this one call is refused, or ""
   const raw = argv.map((w) => flat(w.v))
   let i = 0
   let moved = Boolean(opts?.moved)
-  let at = opts?.moved ? null : []  // each `-C` value, for a `pushAt` entry; null: the call runs elsewhere anyway
+  // each `-C` value, for a `pushAt` entry; null: the call runs elsewhere anyway, or a `\` the two shells read apart
+  let at = opts?.moved || argv.some((w) => String(w.v).includes("\\")) ? null : []
   for (; i < raw.length && raw[i].startsWith("-"); i++) {
     const [name, ...rest] = raw[i].split("=")
     const value = rest.length ? rest.join("=") : null
@@ -421,6 +484,16 @@ function assigned(text) {  // {name: value} for `$x = "lit"`, `$env:X = ...`, `$
     const at = (s) => got[s.slice(1).toLowerCase()] ?? s
     got[name.toLowerCase()] = j ? (HERE.test(at(j[1])) ? unq(j[2]) : `${unq(at(j[1]))}/${unq(j[2])}`) : unq(raw)
   }
+  // bash's `d=<literal>` alone in its call, read only when set once and before its first use
+  const set = {}
+  for (const m of String(text).matchAll(/(?:^|[;&|\n])\s*([A-Za-z_]\w*)=("[^"$`]*"|'[^']*'|[^\s;&|$`()'"]*)\s*(?=[;&|\n]|$)/g)) {
+    const name = m[1].toLowerCase()
+    set[name] = !(name in set) ? { v: unq(m[2]), at: m.index } : set[name].v === unq(m[2]) ? set[name] : { v: null }
+  }
+  for (const [name, { v, at }] of Object.entries(set)) {
+    const use = String(text).search(new RegExp(`\\$\\{?${name}\\b`, "i"))
+    if (v !== null && !(name in got) && (use < 0 || use > at)) got[name] = v
+  }
   return got
 }
 
@@ -454,7 +527,7 @@ function deletes(text, depth = 0, ws = words(text)[0]) {  // [path words] of eac
 export function deleteRefusal(command) {
   // "" when every delete in `command` names only paths under `.work/` or the temp folder; else `delete-guard: <why>`
   const vars = assigned(command ?? "")
-  const value = (p) => p.replace(/^\$((?:env:)?\w+)/i, (m, n) => vars[n.toLowerCase()] ?? m)
+  const value = (p) => p.replace(/^\$(?:\{((?:env:)?\w+)\}|((?:env:)?\w+))/i, (m, a, b) => vars[(a ?? b).toLowerCase()] ?? m)
   for (const paths of deletes(String(command ?? ""))) {
     const bad = paths.map(value).filter((p) => !NOT_FILES.test(p))
       .filter((p) => !SCRATCH.test(p) || /(^|[\\/])\.\.([\\/]|$)/.test(p))
@@ -498,7 +571,8 @@ export function commits(command) {
   // `git add <pathspec>`'s {dirs, paths}, null when another call may stage anything; `merges`: each `git merge`'s
   // or `pull`'s {dirs, pull, ff: `--ff-only` last of the fast-forward options, stop: `--abort`, `--quit`,
   // `--continue` or `--skip`, revs: its positionals}; `moves`: each other call that can move a branch (MOVES) as
-  // {dirs, sub, stop, pos, dd, up: a `branch` that sets an upstream}. A path keeps its `\` (`a\B.md`). `--git-dir`, `--work-tree` or a `GIT_DIR`-like
+  // {dirs, sub, stop, pos, dd, up: a `branch` that sets an upstream, short, long, at: its `-C` values, null after a
+  // `cd` or another move (mainPushAllowed)}. A path keeps its `\` (`a\B.md`). `--git-dir`, `--work-tree` or a `GIT_DIR`-like
   // variable: dirs null.
   const out = []
   const merges = []
@@ -539,7 +613,8 @@ export function commits(command) {
     if (MOVES.has(sub)) {
       const s = shape(sub, raw.slice(i + 1))
       const up = sub === "branch" && (s.short.has("u") || has(s, "--set-upstream-to", 5) || has(s, "--track", 4))
-      moves.push({ dirs, sub, stop: stop(s), pos: s.pos, dd: s.dd, up })
+      moves.push({ dirs, sub, stop: stop(s), pos: s.pos, dd: s.dd, up, short: s.short, long: s.long,
+        at: !elsewhere && cwd?.length === 0 ? at : null })
     }
     if (sub !== "commit") { adds = null; return }
     const args = []
@@ -559,9 +634,25 @@ export function commits(command) {
 // remote-tracking ref, a `branch -u` on it (fixes-5 review: both moved its upstream) (`update-ref`: the `discard` set)
 const MOVES = new Set(["cherry-pick", "rebase", "revert", "am", "reset", "push", "fetch", "branch"])
 
-// a call that changes folder or names another repository anywhere (an `env`, a `GIT_DIR`-like variable); read on the
-// text as typed and with the shells' quotes and escapes dropped (`'cd'`, `export GIT_\DIR=`, `--g\it-dir`)
-const ELSEWHERE = /(^|[;&|(\s])(cd|pushd|chdir|set-location|sl|env)(\s|$)|\bGIT_(DIR|WORK_TREE|COMMON_DIR)\b|--(git-dir|work-tree)\b/i
+// a call that changes folder or names another repository anywhere (an `env`, a `GIT_DIR`-like variable): any word
+// but a message's (before: `git commit -m "cd into x"` moved nothing), quotes and escapes dropped (`'cd'`,
+// `export GIT_\DIR=`, `--g\it-dir`), in `( )`, a block and a quoted script too
+const AWAY = /^(cd|pushd|popd|chdir|set-location|sl|push-location|pop-location|env)$/i
+const AWAY_TREE = /\bGIT_(DIR|WORK_TREE|COMMON_DIR)\b|^--(git-dir|work-tree)\b/i
+
+function elsewhere(text, depth = 0, ws = words(text)[0]) {
+  let first = null
+  for (let i = 0; i < ws.length; i++) {
+    const w = ws[i]
+    if (w === SEP) { first = null; continue }
+    first ??= w
+    if ((w.inner ?? []).some((inner) => elsewhere("", depth + 1, inner))) return true
+    if (w.here ? !SHELLS.test(base(flat(first.v))) : isMsg(ws[i - 1])) continue  // a message, a heredoc to git or cat
+    if (depth < 4 && w.q && (w.sub || /\s/.test(w.v)) && elsewhere(w.v, depth + 1)) return true
+    if (AWAY.test(flat(w.v)) || AWAY_TREE.test(flat(w.v))) return true
+  }
+  return false
+}
 
 export function refusal(command, sets, opts = {}) {
   // "" when every git call in `command` passes `sets`; else `git-guard: <why>`; `opts.pushAllow`: see kitSets;
@@ -570,8 +661,9 @@ export function refusal(command, sets, opts = {}) {
   const bare = text.replace(/[`^\\'"]/g, "")
   if (!/git/i.test(bare)) return ""
   if (sets.includes("hooks") && hooksOff(text)) return hooksOff(text)
+  const moved = opts.moved || elsewhere(text)
   for (const argv of calls(text)) {
-    const why = check(argv, sets, { ...opts, moved: opts.moved || ELSEWHERE.test(text) || ELSEWHERE.test(bare) })
+    const why = check(argv, sets, { ...opts, moved })
     if (why) return `git-guard: ${why}.`
   }
   return ""

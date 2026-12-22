@@ -379,6 +379,33 @@ def timer_off(dry=False):
     return there
 
 
+def older_jobs(prefix, off=False):
+    """(the automations that the kit before this one made for this checkout, the others that call its `jobs.py` here), by name;
+    `off` deletes the first ones. Each is known by three things at once: that kit's whole command, this very folder in it, and
+    the name it gives, `prefix` and the job. Its alarms that still wait have only the name and the folder."""
+    here, found, others = os.path.normcase(common.main_checkout()), [], []
+    for a in _api("GET", AUTO) or []:
+        name, action = str(a.get("name") or ""), a.get("action") or {}
+        command = str(action.get("command") or "").replace("\\", "/")
+        m = re.fullmatch(r'(?:& )?(?:"[^"]+"|\'[^\']+\'|[^\s"\';&|]+) -I -X utf8 (["\']?)([^"\']+)/tools/jobs/jobs\.py\1 run ([\w.-]+)', command)
+        job = m and action.get("type") == "shell" and os.path.normcase(m[2]) == here and name == prefix + m[3]
+        alarm = name.startswith(prefix.rstrip(":") + "-alert:") and os.path.normcase(str(a.get("directory") or "")) == here
+        if prefix and (job or alarm):
+            found.append((name, a["id"]))
+        elif os.path.normcase(f"{here}/tools/jobs/jobs.py") in os.path.normcase(command):
+            others.append(name)
+    for _, one in found if off else []:
+        _api("DELETE", f"{AUTO}/{one}")
+    return [name for name, _ in found], others
+
+
+def chat_times():
+    """When each chat the owner had in this project was last used, in seconds."""
+    with database() as db:
+        mine = {chat["id"] for chat in chats(db)[0] if not chat["parent"] and not chat["ours"]}
+        return [t / 1000 for sid, t in db.execute("select id, time_updated from session_v2") if sid in mine]
+
+
 def timer():
     call = [*common.kit_cmd(), "tick", "once"]
     line = "& " + " ".join("'" + x.replace("'", "''") + "'" for x in call) if common.WIN else shlex.join(call)

@@ -7,7 +7,8 @@
 // "jobs"?: overrides of JOBS}; each touches `<main tree>/.work/watch/alive/<name>` when it runs (a beat). The twin of
 // `tools/work/alive.py`.
 import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs"
-import { dirname, join, resolve } from "node:path"
+import { dirname, join } from "node:path"
+export { mainWork } from "./main_work.mjs"  // core's: the alarm and its tests take it from here
 
 const json = (path) => JSON.parse(readFileSync(path, "utf8"))
 
@@ -161,21 +162,4 @@ export function due(work, sessionID, lines, nowMs) {
     renameSync(`${path}.${process.pid}`, path) // whole or not at all: a reader never sees half a file
   }
   return out
-}
-
-// `<main tree>/.work` for a checkout: a worktree's `.git` file names its gitdir, whose `commondir` leads to the main
-// tree's `.git`.
-export function mainWork(root) {
-  const dotgit = join(root, ".git")
-  let common = dotgit
-  try {
-    const m = /^gitdir:\s*(.+?)\s*$/m.exec(readFileSync(dotgit, "utf8"))
-    if (m) {
-      const gitdir = resolve(root, m[1])
-      common = resolve(gitdir, readFileSync(join(gitdir, "commondir"), "utf8").trim())
-    }
-  } catch {
-    // a folder `.git` (the main tree itself) or no git: this checkout's own `.work`
-  }
-  return join(dirname(common), ".work")
 }

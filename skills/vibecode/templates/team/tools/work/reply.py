@@ -18,6 +18,9 @@ Only warned (`warn`): more lines than the brief allows, a builder's reply with n
 "..."` line after its shape (found, it goes to `brief`; `Next:` and other lines may follow it, text after the quote
 too), `--repo` no repository or git unusable, a `READY FOR REVIEW` with no `.work/<id>/report*.md` in the main tree,
 a READY's plain count (`N passed`) no run log holds (`counts_check`).
+`--repo` an outside code repository (its main tree has no `tools/ci/gate.py`: its checks run on its PR or MR): the shas
+are checked there, the report is this project's (`.work/<id>/` of this tree's main tree, then the repository's), a
+quoted GATE line is still checked, and no report or no count only warns.
 """
 import sys
 if sys.version_info < (3, 10):
@@ -74,7 +77,8 @@ def commits(repo, found, errors):
                 continue
             done = git(repo, "rev-parse", "--verify", "--quiet", f"{found[key]}^{{commit}}")
             if done.returncode:
-                errors.append(f"{key}={found[key]} is not a commit in {repo}")
+                errors.append(f"{key}={found[key]} is not a commit in {repo} (a lane in an outside repository: "
+                              "`--repo <its tree>`)")
             else:
                 found[key] = done.stdout.strip()
         if "base" in found and "head" in found and not errors:
@@ -85,16 +89,30 @@ def commits(repo, found, errors):
     return []
 
 
+def main_tree(repo):
+    """`repo`'s main tree: its `--git-common-dir`'s parent (a worktree's main checkout); `repo` itself when git fails."""
+    done = git(repo, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    return pathlib.Path(done.stdout.strip()).parent if not done.returncode and done.stdout.strip() else pathlib.Path(repo)
+
+
+def outside(main):
+    """An outside code repository: its main tree has no kit gate (`tools/ci/gate.py`); its checks run on its PR or MR."""
+    return not (pathlib.Path(main) / "tools" / "ci" / "gate.py").is_file()
+
+
 def report_of(repo, rid):
-    """(the main tree: `--git-common-dir`'s parent, its newest `.work/<id>/report*.md` or None) by the reply's id or
-    the name BACKLOG pairs with it."""
+    """(the main tree the report is in, its newest `.work/<id>/report*.md` or None) by the reply's id or the name
+    BACKLOG pairs with it: `repo`'s main tree, and first this project's for an outside repository."""
     if str(HERE) not in sys.path:
         sys.path.insert(0, str(HERE))  # an isolated run drops this script's folder from the path
     import cause
-    main = pathlib.Path(git(repo, "rev-parse", "--path-format=absolute", "--git-common-dir").stdout.strip()).parent
+    main = main_tree(repo)
     name = next((n for num, n in ROW.findall(read_backlog()) if num == rid), rid)
-    found = cause.reports(rid, main) or cause.reports(name, main)
-    return main, found[0] if found else None
+    for tree in dict.fromkeys([main_tree(ROOT), main] if outside(main) else [main]):
+        found = cause.reports(rid, tree) or cause.reports(name, tree)
+        if found:
+            return tree, found[0]
+    return main, None
 
 
 def held(quote, truths):
@@ -153,18 +171,22 @@ def counts_check(repo, found, errors):
         return [f"{e}: the counts not checked"]
     except (OSError, subprocess.TimeoutExpired) as e:
         return [f"git unusable in {repo}: {e}"]
+    away = outside(main_tree(repo))
     if report is None:
-        return [f"no .work/{found['id']}/report.md in {main}: the counts not checked"]
+        return [f"no .work/{found['id']}/report.md in {main}" + (f" nor {main_tree(ROOT)} (an outside repository: read "
+                "its PR or MR checks)" if away else "") + ": the counts not checked"]
     counts, gates, none = count_faults(cause.read(report), exit_checks.logs(report.parent, main, found["head"]), main)
+    warn = [f"{report.name} quotes no test count: the outside repository's are its PR or MR checks, read them"] \
+        if none and away else []
     if gates:
         quoted = " and ".join(f"`{b}`" for b in gates)
         errors.append(f"{report.name} quotes {quoted}, which no run log of {report.parent} and no gate record "
                       "(.work/ci/<sha8>*.json) holds: paste the GATE line `gate.py wait` printed")
-    elif none:
+    elif none and not away:
         errors.append(f"{report.name} quotes no test count: paste a run's summary (`N passed`, `Ran N tests`) or its "
                       "GATE line, or write `no suite run` for a docs-only batch")
     quoted = ", ".join(f"`{b}`" for b in counts)
-    return [f"{report.name} quotes {quoted}, which no run log of the batch holds"] if counts else []
+    return warn + ([f"{report.name} quotes {quoted}, which no run log of the batch holds"] if counts else [])
 
 
 def read_backlog(root=ROOT):

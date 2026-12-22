@@ -346,7 +346,8 @@ def main(argv: list[str]) -> int:
     parked = parked_sessions(work) if parent else set()
     probs += quieted(work, now, tool("idle_watch").watch(work, now, parent, db, merged, parked=parked))
     probs += quieted(work, now, tool("habit_watch").watch(work, now, parent))
-    probs += quieted(work, now, tool("python_stub").lines())  # this machine's: not in `problems`
+    stub = tool("python_stub").lines() if (HERE / "python_stub.py").is_file() else []  # the win-compat pack's
+    probs += quieted(work, now, stub)  # this machine's: not in `problems`
     print("\n".join(probs) if probs else f"OK {time.strftime('%H:%M', time.localtime(now))}")
     tool("alive").beat(work, "watchdog")  # after its lines: a run that crashes before them never beats
     return 0

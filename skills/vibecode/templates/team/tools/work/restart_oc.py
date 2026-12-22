@@ -36,7 +36,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-sys.path[:0] = [str(HERE), str(HERE.parent / "jobs")]  # `-I` leaves them off
+sys.path.insert(0, str(HERE))  # `-I` leaves it off
 import flow  # noqa: E402
 import pi_sessions  # noqa: E402
 import role_data  # noqa: E402
@@ -70,7 +70,7 @@ class Real:
         return self._run(argv, 60)
 
     def oc(self, *args: str) -> tuple[int, str]:
-        from jobs import opencode  # the binary, not npm's shim
+        from oc_cli import opencode  # the binary, not npm's shim
         exe = opencode()
         return self._run([exe, *args], 120) if exe else (1, "no `opencode` on PATH")
 

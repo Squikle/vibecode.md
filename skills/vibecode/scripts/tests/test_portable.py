@@ -34,7 +34,7 @@ GROUPS = {
 HIT = re.compile("|".join(f"(?:{g})" for g in GROUPS.values()))
 
 ALLOWED = {
-    "CHANGELOG.md": 38,  # +2: pi Windows shim and taskkill tree-kill entries; +3: pi lanes' brief past `pi.cmd`, not detached; +1: round 8's moved `USERPROFILE`; +1: round 7's main hook names `git.exe`; +2: the gate tests' ssh guard names `cmd /c` and Git for Windows; +1: the delete guard skips pwsh's `-ErrorAction` value and `Env:` drive; +2: relpath-guard, a Windows-only trap; +1: /digest's time `--windows`; +3: kit-coord-fix's delete rule names the commands; +2: r3's wrapped deletes (cmd, pwsh); +2: git-guard reads `git.exe`, pwsh's escapes and `-EncodedCommand`; +2: round 2's renamed git (`Set-Alias`, `%g%`) and moved HOME, USERPROFILE; +1: Claude Code lanes per OS
+    "CHANGELOG.md": 39,  # +2: pi Windows shim and taskkill tree-kill entries; +3: pi lanes' brief past `pi.cmd`, not detached; +1: round 8's moved `USERPROFILE`; +1: round 7's main hook names `git.exe`; +2: the gate tests' ssh guard names `cmd /c` and Git for Windows; +1: the delete guard skips pwsh's `-ErrorAction` value and `Env:` drive; +2: relpath-guard, a Windows-only trap; +1: /digest's time `--windows`; +3: kit-coord-fix's delete rule names the commands; +2: r3's wrapped deletes (cmd, pwsh); +2: git-guard reads `git.exe`, pwsh's escapes and `-EncodedCommand`; +2: round 2's renamed git (`Set-Alias`, `%g%`) and moved HOME, USERPROFILE; +1: Claude Code lanes per OS; +1: the start's printed line is PowerShell's on Windows, sh's elsewhere
     # +1: restart-oc's child per OS; +1: the pacer's quota windows (kit-providers)
     "docs/archive/optimizations-log.md": 9,
     ".gitattributes": 2,  # the kit's own deploy added `*.cmd` and `*.bat` eol=crlf (its `.gitignore` lines: no hit)
@@ -48,7 +48,11 @@ ALLOWED = {
     "bin/vibecode.cmd": 1,  # the vibecode shim for cmd and pwsh: python, as a Windows install names it
     "S/knowledge-and-roles.md": 3,
     "S/scripts/vibecode_cli.py": 8,  # install(): a Windows shim is `vibecode.cmd`, a POSIX one is chmod +x; +3: processes() lists them with Get-CimInstance on Windows, else ps
-    "S/scripts/tests/test_vibecode_cli.py": 4,  # the shim name install() writes on this OS; +1: the fake answers either process lister
+    "S/scripts/tests/test_vibecode_cli.py": 11,  # the shim name install() writes on this OS; +1: the fake answers either process lister; +2: RealDeploy runs the printed line in PowerShell on Windows, sh elsewhere; +5: two more scratch homes' USERPROFILE, a printed line run in this OS's shell, and what Windows does not remove (git's read-only objects, the folder a process stands in)
+    "S/scripts/start_art.py": 19,  # the start screen per OS: escapes turned on in a Windows console and its mode put back,
+    # keys read by msvcrt there and by termios elsewhere, 24-bit colour taken for granted on Windows; +5: NUL says it is a
+    # terminal and is none, so the menu asks Windows for a console (windll, msvcrt); +4: keys typed before a menu are
+    # dropped by msvcrt there and by termios elsewhere
     "S/scripts/kit_install.py": 5,  # +4: real_home() reads the profile from the OS (Windows' shell32, else pwd), lesson 677
     "S/scripts/tests/test_upgrade.py": 1,  # a fake home for owner_profile.py sync: USERPROFILE beside HOME
     "S/scripts/tests/test_deploy.py": 4,  # real_home() ignores HOME and USERPROFILE: a test sets both; +2: pi upgrade & setup temp home USERPROFILE
@@ -67,13 +71,13 @@ ALLOWED = {
     "T/always/dot-opencode/plugins/spawn-gate.js": 1,  # python on win32, python3 elsewhere
     "T/always/dot-opencode/plugins/ctx-guard.js": 1,  # the same launcher choice
     # git-guard: git as each shell spells it (`git.exe`, pwsh's `` ` `` and here-strings, cmd's `^`, a Windows path)
-    "T/always/dot-opencode/plugins/git-guard.js": 1,
+    "T/always/dot-opencode/plugins/git-guard.js": 4,  # +1: the main guard's `typed` reads a pwsh, cmd or bash shell that runs a push; +2: review 5, a shell's name as one word (`SHELL`) and its `.exe` stripped
     "T/always/tools/work/nested_rules.mjs": 1,  # paths compared without case on win32
     "T/always/tools/work/main_hook.mjs": 2,  # paths compare case-blind on Windows; +1: `path.relative` is too
-    "T/always/tools/work/git_argv.mjs": 23,  # +1: round 8's `HOMEDRIVE`/`HOMEPATH` refusal text; +3: the delete guard reads pwsh's parameter values, `Env:`, `$x =`;
+    "T/always/tools/work/git_argv.mjs": 26,  # +1: round 8's `HOMEDRIVE`/`HOMEPATH` refusal text; +3: the delete guard reads pwsh's parameter values, `Env:`, `$x =`; +3: `$env:HOME =` read as a variable set (2), a `\` pwsh keeps as a folder;
     # +1: the delete guard's temp-folder forms; +5: round 2, git renamed (pwsh `Set-Alias`, cmd `%g%`) and HOME,
     # USERPROFILE moved; +1: main-guard reads pwsh's `$env:GIT_DIR =`
-    "T/always/tools/work/tests/test_git_argv.py": 48,  # +2: product, architect, plan-review deletes; +1: round 9's junction for a linked path; +7: round 8's env-write rows (`Env:`, `cmd /c set`, `USERPROFILE`); +7: round 7's `git.exe`, `$env:` and path rows; +7: trial existing-1-c's pwsh cleanups; +2: the review's wrapped, listed and absolute deletes; +5: the builder's delete and discard forms; +10: round 2's pwsh and cmd forms, its real-git test's env; +1: round 3's `$env:GIT_DIR`
+    "T/always/tools/work/tests/test_git_argv.py": 57,  # +2: product, architect, plan-review deletes; +1: round 9's junction for a linked path; +7: round 8's env-write rows (`Env:`, `cmd /c set`, `USERPROFILE`); +7: round 7's `git.exe`, `$env:` and path rows; +7: trial existing-1-c's pwsh cleanups; +2: the review's wrapped, listed and absolute deletes; +5: the builder's delete and discard forms; +10: round 2's pwsh and cmd forms, its real-git test's env; +1: round 3's `$env:GIT_DIR` +7: `$env:HOME`, `$env:VIBECODE_MAIN`, `$env:GIT_DIR` and split `Remove-Item` rows, pwsh folder moves before a push entry, a `.sh` search on main; +2: review 5, a quoted Git `bash.exe` path and a `Get-Content` search;
     "T/always/gitattributes": 2,
     "T/always/tools/work/claude_lane.py": 12,  # a lane out of the chat's tree per OS: Windows' console and job flags, POSIX's own session; +5: why no brief passes npm's `pi.cmd` and why not DETACHED_PROCESS
     "T/always/tools/work/tests/test_claude_env.py": 16,  # the chat's tree kill per OS: `taskkill /T` on Windows, killpg elsewhere; +12: a kill-on-close job (Windows), a `pi.cmd` stand-in, the hook command's sh and its Windows pick
@@ -81,7 +85,7 @@ ALLOWED = {
     "T/always/tools/ci/autodeploy.py": 7,
     "T/always/tools/ci/tests/no_ssh.py": 7,  # the ssh guard reads Windows' ssh.exe, `cmd /c` and Git for Windows too
     "T/always/tools/ci/tests/test_no_ssh.py": 1,  # its case: Windows' OpenSSH path is refused
-    "T/always/docs/workflow/tools.md": 5,  # the main hook's measured cost (Windows); npx-guard's refused `npx.cmd`; restart-oc's child and gate PIDs per OS; git-guard's unread `Start-Process`; the pacer's quota windows
+    "T/always/docs/workflow/tools.md": 6,  # the main hook's measured cost (Windows); npx-guard's refused `npx.cmd`; restart-oc's child and gate PIDs per OS; git-guard's unread `Start-Process`; the pacer's quota windows; a push entry's `<dir>` with a drive never matches
     "T/always/tools/ci/gate.py": 7,  # +1: `if a.cmd == "wait":` (the verb `wait`), which `\.cmd\b` reads as a .cmd
     # script; +1: the same for the verb `hosts`
     "T/always/tools/ci/gate_base.py": 1,  # the base check runs ci.json's `setup` in the base's tree with shell=True,
@@ -96,7 +100,7 @@ ALLOWED = {
     "T/always/tools/ci/tests/test_gate.py": 2,
     "T/always/tools/ci/tests/test_lock.py": 1,
     "T/always/tools/jobs/jobs.json": 1,
-    "T/always/tools/jobs/jobs.py": 8,
+    "T/always/tools/jobs/jobs.py": 6,
     "T/always/tools/jobs/tests/test_jobs.py": 5,
     "T/always/tools/kmap/kmap_found.py": 1,
     "T/always/tools/kmap/kmap_parse.py": 1,
@@ -121,7 +125,7 @@ ALLOWED = {
     "T/always/tools/work/doubt.py": 4,
     "T/always/tools/work/friction.py": 15,
     "T/always/tools/work/role_data.py": 2,  # 1 after the lessons port, +1: its git call with no console window (0 off Windows)
-    "T/always/tools/work/oc_cli.py": 5,  # opencode's shim names per OS, the process list per OS (ps, Win32_Process)
+    "T/always/tools/work/oc_cli.py": 8,  # opencode's shim names per OS, the process list per OS (ps, Win32_Process); +3: npm's `.cmd` shim to its binary, moved from tools/jobs/jobs.py
     "T/always/tools/work/tests/test_machine_check.py": 5,  # a fake home (USERPROFILE), opencode per OS, a C:/ server
     "T/always/tools/work/roles.json": 96,  # +18: the coordinator's cmd, pwsh and powershell denies and -File allows
     "T/always/tools/work/row_ledger.py": 4,
@@ -147,7 +151,7 @@ ALLOWED = {
     "T/opencode-global/plugins/news/index.js": 1,
     "T/opencode-global/plugins/news/tui.js": 1,
     "T/opencode-global/plugins/pacer/index.js": 1,
-    "T/opencode-global/plugins/pacer/oc_cli.py": 5,  # a copy of tools/work/oc_cli.py (test_opencode_min)
+    "T/opencode-global/plugins/pacer/oc_cli.py": 8,  # a copy of tools/work/oc_cli.py (test_opencode_min)
     "T/opencode-global/plugins/pacer/pacer.py": 15,  # +7: agy's Windows installer place (LOCALAPPDATA), the quota
     # `windows` of `limits`, its `a.cmd` verb table
     "T/opencode-global/plugins/pacer/tui-core.js": 1,  # a group's quota `windows`
@@ -200,6 +204,87 @@ ALLOWED = {
     "T/pi/dot-pi/extensions/pacer.ts": 1,  # pacer.py's python: `python` on win32, `python3` elsewhere
     "T/always/tools/work/tests/test_pi_extensions.py": 13,  # H1 detached grandchild on win32; H6 Windows Stop-Process and taskkill refusal cases; +4: Finding 10 Windows path backslash escaping test
     "T/pi/dot-pi/extensions/guards.ts": 4,  # H6 killRefusal matches Windows shell wrappers, taskkill, and kill.exe beside POSIX kill
+    "S/scripts/tests/test_start_art.py": 2,  # stands in for both modules that drop typed keys, so either OS's branch is run
+    "S/scripts/projects.py": 2,  # shown() quotes a line to paste: for PowerShell on Windows, for sh elsewhere
+    "core/README.md": 2,  # `python` for Windows beside `python3`; one step as a line for PowerShell and one for sh
+    "core/branch/README.md": 1,  # how long the tests take on each system
+    "core/branch/drop.py": 2,  # Windows moves no folder in use: asked first there, elsewhere it just goes
+    "core/branch/merge.py": 2,  # Windows' lock on an open file; the other is git's `%P%n%B`, no variable
+    "core/branch/shared.py": 3,  # a junction on Windows, a link elsewhere; names in any letter case
+    "core/branch/start.py": 2,  # a batch's name must be one that Windows can make a folder of
+    "core/branch/tests/test_check.py": 2,  # set-up and cases for one system, beside the others'
+    "core/branch/tests/test_drop.py": 3,  # set-up and cases for one system, beside the others'
+    "core/branch/tests/test_merge.py": 1,  # set-up and cases for one system, beside the others'
+    "core/branch/tests/test_start.py": 2,  # set-up and cases for one system, beside the others'
+    "core/common.py": 11,  # the one place for the hidden console, the file lock and the retry of Windows, each beside the other systems' way
+    "core/deploy/README.md": 1,  # the Windows store's `python` that only opens the store
+    "core/deploy/back.py": 2,  # Windows' limit for a command line, kept to everywhere; a format of git log that reads like `%NAME%`
+    "core/deploy/deploy.py": 1,  # the Windows store's `python` that only opens the store
+    "core/deploy/remove.py": 1,  # the way out of a stopped merge, as a line for PowerShell and one for sh
+    "core/deploy/tests/test_deploy.py": 11,  # set-up and cases for one system, beside the others'
+    "core/deploy/tests/test_move.py": 8,  # the printed commands, typed into the shell of each system; `USERPROFILE` beside `HOME`
+    "core/engine/README.md": 1,  # why the `.cmd` of OpenCode is passed by on Windows
+    "core/engine/opencode.py": 4,  # Windows: the program itself instead of its `.cmd`, which breaks a message
+    "core/engine/tests/by_hand.py": 1,  # set-up and cases for one system, beside the others'
+    "core/engine/tests/test_common.py": 1,  # set-up and cases for one system, beside the others'
+    "core/engine/tests/test_opencode.py": 10,  # set-up and cases for one system, beside the others'
+    "core/find/files.py": 1,  # a link, or a junction on Windows
+    "core/find/index.py": 1,  # Windows holds an open database: the next search tries again
+    "core/find/tests/test_safe.py": 3,  # set-up and cases for one system, beside the others'
+    "core/gate/REFERENCE.md": 1,  # names the three systems it runs on
+    "core/gate/cli.py": 3,  # no window on Windows; how each system splits a command
+    "core/gate/gate.py": 7,  # names the three systems; the project's own set-up line runs in a shell; `a.cmd` is an argument, no file
+    "core/gate/gate_base.py": 1,  # the project's own set-up line runs in a shell
+    "core/gate/gate_cancel.py": 3,  # ends a tree of processes: taskkill on Windows, a signal elsewhere
+    "core/gate/gate_core.py": 9,  # Windows' way to start, wait for and end processes, beside the other systems'
+    "core/gate/gate_end.py": 1,  # Windows' way to start, wait for and end processes, beside the other systems'
+    "core/gate/gate_line.py": 1,  # Windows' way to start, wait for and end processes, beside the other systems'
+    "core/gate/gate_queue.py": 1,  # Windows does not let go of a file in use
+    "core/gate/gate_ship.py": 1,  # the project's own deploy line runs in a shell
+    "core/gate/gate_slots.py": 5,  # junctions, long paths and read-only files of Windows; the project's own check runs in a shell
+    "core/gate/lock.py": 6,  # Windows renames, and asks after a process, in another way than the others
+    "core/gate/tests/no_ssh.py": 7,  # the shells and paths through which a test could reach another machine
+    "core/gate/tests/test_cli.py": 4,  # set-up and cases for one system, beside the others'
+    "core/gate/tests/test_gate.py": 2,  # set-up and cases for one system, beside the others'
+    "core/gate/tests/test_gate_queue.py": 1,  # set-up and cases for one system, beside the others'
+    "core/gate/tests/test_lock.py": 3,  # set-up and cases for one system, beside the others'
+    "core/gate/tests/test_no_ssh.py": 1,  # the shells and paths through which a test could reach another machine
+    "core/guard/README.md": 1,  # names what a guard cannot read, PowerShell's too
+    "core/guard/git_argv.mjs": 37,  # the guards read commands of every shell: sh, PowerShell and cmd
+    "core/guard/git_guard.mjs": 1,  # the guards read commands of every shell: sh, PowerShell and cmd
+    "core/guard/lane.mjs": 2,  # paths and branch names in any letter case, as Windows has them
+    "core/guard/level.py": 1,  # paths and branch names in any letter case, as Windows has them
+    "core/guard/main_hook.mjs": 3,  # paths and branch names in any letter case, as Windows has them
+    "core/guard/nested_rules.mjs": 1,  # paths and branch names in any letter case, as Windows has them
+    "core/guard/outside.mjs": 11,  # the guards read commands of every shell: sh, PowerShell and cmd
+    "core/guard/relpath-guard.js": 1,  # the guard is for a trap of .NET on Windows only
+    "core/guard/relpath.mjs": 6,  # the guard is for a trap of .NET on Windows only
+    "core/guard/root.mjs": 1,  # paths and branch names in any letter case, as Windows has them
+    "core/guard/tests/test_git_argv.py": 48,  # the commands a guard refuses or lets through, in every shell's words
+    "core/guard/tests/test_git_guard.py": 47,  # the commands a guard refuses or lets through, in every shell's words
+    "core/guard/tests/test_level.py": 2,  # the commands a guard refuses or lets through, in every shell's words
+    "core/guard/tests/test_outside.py": 98,  # the commands a guard refuses or lets through, in every shell's words
+    "core/guard/tests/test_own_lane.py": 9,  # the commands a guard refuses or lets through, in every shell's words
+    "core/guard/tests/test_pack_refs.py": 2,  # the commands a guard refuses or lets through, in every shell's words
+    "core/guard/tests/test_relpath_guard.py": 13,  # the commands a guard refuses or lets through, in every shell's words
+    "core/kit.py": 1,  # one comment on what `python -I` leaves out
+    "core/roles/briefs/reviewer.md": 2,  # how to take a linked folder away, for sh and for PowerShell
+    "core/roles/briefs/shared.md": 1,  # says `python3` for macOS and Linux beside it
+    "core/roles/owner.py": 3,  # is there a person at the console: Windows calls `nul` a terminal
+    "core/roles/spawn.py": 1,  # Windows finds `a` for `A`
+    "core/roles/tests/test_owner.py": 2,  # set-up and cases for one system, beside the others'
+    "core/roles/tests/test_roles.py": 1,  # set-up and cases for one system, beside the others'
+    "core/selftest.py": 1,  # the scratch home under both its names
+    "core/tests/project.py": 1,  # set-up and cases for one system, beside the others'
+    "core/tick/tests/test_real.py": 2,  # set-up and cases for one system, beside the others'
+    "core/view/README.md": 1,  # one command as it is typed on Windows
+    "core/view/menu.py": 2,  # the keys of a Windows console; other systems' come another way
+    "core/view/session_note.py": 2,  # a note's file name must be one that Windows takes
+    "core/view/tests/busy_day.py": 1,  # set-up and cases for one system, beside the others'
+    "core/view/tests/shop.py": 1,  # set-up and cases for one system, beside the others'
+    "core/view/tests/test_menu.py": 2,  # set-up and cases for one system, beside the others'
+    "core/view/tests/test_now.py": 4,  # set-up and cases for one system, beside the others'
+    "core/view/tests/test_view.py": 1,  # set-up and cases for one system, beside the others'
 }
 
 

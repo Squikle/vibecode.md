@@ -16,7 +16,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))  # `python -I` leaves it off
 import common  # noqa: E402
 
-PARTS = {"deploy": ("deploy", "status"), "roles": ("roles", "spawn", "owner"), "guard": ("level",),
+PARTS = {"deploy": ("deploy", "move", "status"), "roles": ("roles", "spawn", "owner"), "guard": ("level",),
          "branch": ("start", "ready", "check", "review", "merge", "drop", "batch"), "gate": ("gate",),
          "tick": ("tick",), "view": ("view", "menu", "ask"), "plan": ("plan",), "find": ("find",)}
 PART = {command: part for part, commands in PARTS.items() for command in commands}

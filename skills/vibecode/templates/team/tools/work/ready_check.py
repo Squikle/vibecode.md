@@ -44,8 +44,11 @@ Each check is the one its gate or merge runs, never a copy:
                        `tools/ci/ci.json`; for a non-Python project (empty `ready_tests` or non-Python commands) with
                        configured gate `parts`, the head's green gate in `.work/ci/<sha8>.json` satisfies `tests`;
                        neither set is a FAIL naming what to add
-  waiver               `--waive "<owner's words>"` or a report line `Waive ready-check: "<owner's words>"` turns FAIL
-                       rows into WAIVED (exit 0) and logs the owner's words in `.work/telemetry/ready-check.log`
+  test-skip ... existing-tests  `kept_tests.rows`: integrate.py's TEST SKIP ADDED, GATE LISTS, TEST GONE, EXISTING
+                       TESTS WEAKENED, and an edited existing test with no `## Existing test changes` part
+  waiver               `--waive "<owner's words>"` (the coordinator's, on the owner's word) turns FAIL rows into
+                       WAIVED (exit 0) and logs the words in `.work/telemetry/ready-check.log`; a report never waives,
+                       and no waiver turns a `KEPT` row (a test kept through the merge): those FAIL until fixed
 Not checked, so a PASS is no merge: VAULT MISS on the report parts and decision numbers the merge adds, integrate.py's
 other refusals that read the merged tree, a `--covers` id's row, and git's own merge refusal.
 Not ported from the source project, each a copy of a refusal this kit's integrate.py and gate don't make: `rule-9-text`
@@ -73,6 +76,7 @@ ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))  # `python3 -I` leaves it off
 import cause  # noqa: E402
 import exit_checks  # noqa: E402
+import kept_tests  # noqa: E402
 import merge_gate  # noqa: E402
 import merge_text  # noqa: E402
 import merge_vault  # noqa: E402
@@ -86,8 +90,8 @@ DOCS_ONLY = ["docs/*", "*.md"]  # gate.py's default `docs_only`
 TAIL = 8   # a red test run's lines shown
 NON_PYTHON_CMDS = frozenset(
     "npm npx pnpm yarn bun deno node vitest jest mocha ava playwright tsc cargo go dotnet mvn gradle rspec ctest make ruby java bash sh".split())
-WAIVE = re.compile(r'(?m)^[ \t]*(Waive ready-check:[ \t]*"(?![ \t]*<[^"\r\n]*>[ \t]*")[^"\r\n]*\S[^"\r\n]*")[ \t]*\r?$')
 WAIVE_LOG = Path("telemetry") / "ready-check.log"
+KEPT = ("test-skip", "gate-lists", "test-gone", "test-weakened", "existing-tests")  # safety list: a test deleted or weakened
 
 
 def git(*args: str, check: bool = False) -> subprocess.CompletedProcess:
@@ -266,17 +270,14 @@ def gate_tests_row(head: str, main: Path | None) -> tuple[str, str, str]:
     return ("tests", f"FAIL no green gate on {head[:8]}: {found or f'no gate result in {ci}'}", fix)
 
 
-def waive_text(words: str | None, report: str | None = None) -> str | None:
-    if words is not None:
-        clean = " ".join(words.replace('"', "'").split())
-        return f'Waive ready-check: "{clean}"' if clean and not re.fullmatch(r"<[^<>]*>", clean) else None
-    m = WAIVE.search(report or "")
-    return m.group(1) if m else None
+def waive_text(words: str | None) -> str | None:  # the `--waive` words as logged; a report never waives
+    clean = " ".join((words or "").replace('"', "'").split())
+    return f'Waive ready-check: "{clean}"' if clean and not re.fullmatch(r"<[^<>]*>", clean) else None
 
 
 def apply_waiver(rows: list[tuple[str, str, str]], batch: str, head: str, main: Path,
                  waived: str | None) -> list[tuple[str, str, str]]:
-    failed = [name for name, said, _ in rows if said.startswith("FAIL")]
+    failed = [name for name, said, _ in rows if said.startswith("FAIL") and name not in KEPT]
     if not (failed and waived):
         return rows
     p = main / ".work" / WAIVE_LOG
@@ -284,7 +285,7 @@ def apply_waiver(rows: list[tuple[str, str, str]], batch: str, head: str, main: 
     with p.open("a", encoding="utf-8", newline="\n") as f:
         f.write(f"{time.strftime('%Y-%m-%d %H:%M')} {batch} {head[:8]} waive "
                 f"{json.dumps({'checks': failed, 'waive': waived}, ensure_ascii=False)}\n")
-    return [(n, "WAIVED" + s[4:] if s.startswith("FAIL") else s, fx) for n, s, fx in rows] + [
+    return [(n, "WAIVED" + s[4:] if n in failed and s.startswith("FAIL") else s, fx) for n, s, fx in rows] + [
         ("waiver", f"PASS {waived}", "")]
 
 
@@ -317,7 +318,7 @@ def tree_rows(head: str, tree: Path | None, config: dict, main: Path | None = No
 def checks(batch: str, head: str, base: str, tree: Path | None, main: Path,
            brief: Path | None = None, waive: str | None = None) -> list[tuple[str, str, str]]:
     """Every check of `head`: (check, "PASS <what>" / "FAIL <why>" / "TODO <why>", the fix)."""
-    files = [f for f in git("diff", "--name-only", "-z", f"{base}...{head}").stdout.split("\0") if f]
+    files = [f for f in git("diff", "--name-only", "--no-renames", "-z", f"{base}...{head}").stdout.split("\0") if f]
     out = [("diff", f"PASS {len(files)} files" if files else f"FAIL 0 files: {head[:8]} is in {base[:8]}",
             "--base <the commit the batch starts from>")]
     fork = git("merge-base", "main", head).stdout.strip() or base  # main merged in moves it: its rows are no lane's
@@ -333,15 +334,17 @@ def checks(batch: str, head: str, base: str, tree: Path | None, main: Path,
     out += rows + [("regate", said, "none for the lane: READY on this gate" if said.startswith("OWED") else
                     f"python3 -I -X utf8 tools/ci/gate.py run {head[:8]} --base <its base> --queue"),
                    ("conflicts", conflicts(head), "git merge main, settle each file, regate"),
-                   ("vault", vault(head, main), "fix each VAULT MISS on the branch (one main holds already in "
-                    ".work/vault-alert.json is fixed on main first)")]
+                   ("vault", vault(head, main), "fix each VAULT MISS on the branch (one main holds already in .work/vault-alert.json is fixed on main first)")]
     why = merge_gate.check(git, str(main / ".work" / "ci"), head, main="main")
     out.append(("gate", "PASS" if not why else f"{'TODO' if why.startswith('GATE NOT DONE') else 'FAIL'} {why}",
                 f"python3 -I -X utf8 tools/ci/gate.py run {head[:8]} --base <main's sha> --queue, then gate.py wait"))
+    show = lambda rev: lambda f: git("show", f"{rev}:{f}").stdout  # noqa: E731  "" where the commit has none
+    out += kept_tests.rows(files, *kept_tests.texts(files, show(git("merge-base", base, head).stdout.strip() or base),
+                                                    show(head)), report)
     if report is not None:
         out += exit_checks.run(git, batch, head, base, tree, main, report, brief)
     out += tree_rows(head, tree, config, main)
-    return apply_waiver(out, batch, head, main, waive_text(waive, report))
+    return apply_waiver(out, batch, head, main, waive_text(waive))
 
 
 def main(argv: list[str]) -> int:
@@ -379,8 +382,7 @@ def main(argv: list[str]) -> int:
     fails, waived_n, todo, warn, owed = (sum(said.startswith(k) for _, said, _ in rows)
                                          for k in ("FAIL", "WAIVED", "TODO", "WARN", "OWED"))
     if fails:
-        print('waiver: on the owner\'s waiver, rerun with --waive "<their words>" or add '
-              '`Waive ready-check: "<their words>"` to the report')
+        print('waiver: on the owner\'s waiver, the coordinator reruns it with --waive "<their words>"')
     print(f"READY-CHECK {a.id} {'FAIL ' + str(fails) if fails else 'PASS'}"
           f"{f', WAIVED {waived_n}' if waived_n else ''}{f', TODO {todo}' if todo else ''}"
           f"{f', WARN {warn}' if warn else ''}{f', OWED AT MERGE {owed}' if owed else ''} ({time.monotonic() - start:.0f}s)")

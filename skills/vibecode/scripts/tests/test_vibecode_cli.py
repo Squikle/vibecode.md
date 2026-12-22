@@ -8,7 +8,10 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -51,6 +54,8 @@ class Fake:
             return done(0, "\n".join(rows))
         if str(cli.DEPLOY) in cmd:
             self.deploys.append(cmd[cmd.index(str(cli.DEPLOY)) + 1:])
+            if getattr(self, "real", False):  # RealDeploy: deploy.py itself runs
+                return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
             return done(self.deploy_rc, "deployed\n")
         self.launches.append(cmd)
         self.cwds.append(cwd)
@@ -67,7 +72,7 @@ def write(folder, rel, text=""):
 
 def deploy_kit(folder, envs=("opencode",)):
     """A deployed team project: the record, the lane brief, the agents and commands of each env in `envs`."""
-    write(folder, "tools/work/kit.json", "{}")
+    write(folder, "tools/work/kit.json", json.dumps({"version": cli.kit_version(), "answers": {}}))
     write(folder, "docs/workflow/lane-brief.md")
     for env in envs:
         agents, commands, context = cli.LAYOUT[env]
@@ -94,6 +99,12 @@ class Base(unittest.TestCase):
         quiet = mock.patch.object(cli, "update_notice", lambda: None)  # kit_update has its own tests
         quiet.start()
         self.addCleanup(quiet.stop)
+        own = tempfile.TemporaryDirectory()  # the home that holds the project list: never the machine's
+        self.addCleanup(own.cleanup)
+        self.home = Path(own.name).resolve()
+        home = mock.patch.object(Path, "home", return_value=self.home)
+        home.start()
+        self.addCleanup(home.stop)
 
     def go(self, fake, fn, *args):
         out = io.StringIO()
@@ -120,7 +131,7 @@ class Pick(Base):
     def test_ask_env(self):
         have = {"opencode": "opencode 2.4.1", "claude": "2.1.317", "pi": None}
         for answer, want in (("", "claude"), ("1", "opencode"), ("CLAUDE", "claude"), ("pi", None), ("x", None),
-                             ("7", None)):
+                             ("7", None), ("²", None)):
             with self.subTest(answer=answer):
                 out = io.StringIO()
                 with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
@@ -142,13 +153,262 @@ class Pick(Base):
                 self.assertEqual(cli.read_seat(self.folder)["env"], "opencode")
 
 
+class Project(Base):
+    """Step 1, the project; `projects.py`'s own tests are in test_projects.py."""
+
+    def setUp(self):
+        super().setUp()
+        self.addCleanup(os.chdir, os.getcwd())  # before the temp folder goes
+        self.app, self.web, self.new = (self.folder / n for n in ("my-app", "web-shop", "new-thing"))
+        for folder, env in ((self.app, "opencode"), (self.web, "claude")):
+            deploy_kit(folder, cli.ENVS)
+            write(folder, cli.SEAT, json.dumps({"env": env}))
+        self.new.mkdir()
+
+    def main(self, folder, argv=(), typed="", terminal=True):
+        """`vibecode <argv>` typed in `folder`; an unexpected question finds no answer and raises."""
+        os.chdir(folder)
+        fake = Fake(folder, versions=cli.ENVS)
+        with mock.patch.object(cli, "interactive", lambda: terminal), mock.patch("sys.stdin", io.StringIO(typed)), \
+                mock.patch.dict(os.environ, {"PWD": str(folder)}):
+            rc, out = self.go(fake, cli.main, list(argv))
+            self.pwd = os.environ["PWD"]
+        return rc, out, fake
+
+    def test_ask_project(self):
+        row = lambda name, path, base=True, here=False, reachable=True: {
+            "name": name, "path": path, "branch": "main", "env": "pi", "used": None, "here": here, "base": base,
+            "reachable": reachable}
+        nas, new = row("nas", "/n/nas", reachable=False), row("new", "/b/new", False, True)
+        rows = [row("app", "/a/app"), row("web", "/a/web"), row("web", "/b/web"), new, row("2", "/a/2"),
+                row("9", "/a/9"), nas]
+        for answer, want in (("", "/a/app"), ("2", "/a/web"), ("APP", "/a/app"), ("4", "/b/new"), ("new", None),
+                             ("web", None), ("8", None), ("0", None), ("ap", None),
+                             ("9", None), ("5", "/a/2"),  # a number is a row's, never a name
+                             ("7", None), ("nas", None)):  # not reachable
+            with self.subTest(answer=answer):
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                    got = cli.ask_project(rows, ask=lambda _: answer)
+                self.assertEqual(got, want and Path(want))
+                self.assertIn("  1. app  main  pi  -  /a/app\n", out.getvalue())
+                self.assertIn("  4. set up vibecode here (installs the kit)  /b/new  (this folder)\n", out.getvalue())
+                self.assertIn("  7. nas  not reachable  /n/nas\n", out.getvalue())
+        cut, late = row("others in dev", "/dev", reachable=False), row("app", "/a/app", None, True)
+        for rows, answer, want, said in (
+                ([nas, new], "", None, "nothing picked: type a number"),  # Enter: no install
+                ([nas, new], "new", None, "no project 'new': to set vibecode up in /b/new, type 2"),
+                ([cut, new], "1", None, "the look into /dev was cut: "),
+                ([late, nas], "", None, "nothing picked: type a number"),
+                ([late, nas], "1", Path("/a/app"), "  1. app  slow, not read yet  /a/app  (this folder)\n")):
+            with self.subTest(answer=answer, first=rows[0]["name"]):
+                out, asked = io.StringIO(), []
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                    got = cli.ask_project(rows, ask=lambda q: asked.append(q) or answer)
+                self.assertEqual((got, asked), (want, ["Pick 1-2 or a name: "]))
+                self.assertIn(said, out.getvalue())
+                self.assertNotIn("/dev is not reachable", out.getvalue())
+
+    def test_the_picked_project_is_where_everything_runs(self):
+        for env in cli.ENVS:
+            with self.subTest(env=env):
+                write(self.web, cli.SEAT, json.dumps({"env": env}))
+                rc, out, fake = self.main(self.app, typed="web-shop\n\n")
+                self.assertEqual(rc, 0, out)
+                self.assertIn(f"Which environment for {self.web}?", out)
+                self.assertIn(f"a name [{env}]: ", out)  # that project's last CLI
+                self.assertEqual([d[:2] for d in fake.deploys], [["upgrade", str(self.web)]])
+                self.assertEqual((fake.launches[0][0], fake.cwds), (env, [str(self.web)]))
+                self.assertEqual((os.getcwd(), self.pwd), (str(self.web), str(self.web)))
+                self.assertNotIn(str(self.app), " ".join(fake.launches[0]))
+        self.assertEqual(list(cli.projects().listed(self.home)), [str(self.web)])
+
+    def test_enter_is_this_folder_or_never_an_install(self):
+        for folder, typed, want, deploy in ((self.app, "\n\n", self.app, "upgrade"),
+                                            (self.new, "1\n\n", self.app, "upgrade"),
+                                            (self.new, "\n\n", self.web, "upgrade"),  # the last used one
+                                            (self.new, "3\n\n", self.new, "--install")):
+            with self.subTest(folder=folder.name, typed=typed):
+                (self.home / cli.projects().LIST).unlink(missing_ok=True)
+                cli.projects().remember(self.web, now=4e9)
+                if typed == "1\n\n":
+                    cli.projects().remember(self.app, now=5e9)
+                rc, out, fake = self.main(folder, typed=typed)
+                self.assertEqual((rc, fake.deploys[0][:2], fake.cwds), (0, [deploy, str(want)], [str(want)]), out)
+
+    def test_a_dead_host_in_the_list_makes_enter_no_install(self):
+        dead = [self.folder / f"nas{i}" / "far" for i in range(2)]
+        for i, folder in enumerate(dead):
+            cli.projects().remember(folder, now=5e9 + i)
+        answer, real = threading.Event(), cli.deployed
+        self.addCleanup(answer.set)
+        with mock.patch.object(cli, "deployed", lambda f: answer.wait(3) if f in dead else real(f)):
+            rc, out, fake = self.main(self.new, typed="web-shop\n\n")
+            self.assertIn("not reachable", out)
+            self.assertEqual((rc, [d[0] for d in fake.deploys], fake.cwds), (0, ["upgrade"], [str(self.web)]), out)
+
+    def test_a_slow_folder_never_makes_enter_another_project(self):
+        real = cli.deployed
+        for typed, rc_want, cwds in (("\n", 1, []), ("1\n\n", 0, [str(self.app)])):
+            with self.subTest(typed=typed), mock.patch.object(
+                    cli, "deployed", lambda f: time.sleep(1.5 * (f == self.app)) or real(f)):
+                rc, out, fake = self.main(self.app, typed=typed)
+                self.assertEqual((rc, fake.cwds, [d[:2] for d in fake.deploys]),
+                                 (rc_want, cwds, [["upgrade", c] for c in cwds]), out)
+
+    def test_a_wrong_pick_starts_nothing(self):
+        rc, out, fake = self.main(self.new, typed="web-shp\n")
+        self.assertEqual((rc, fake.deploys, fake.launches), (1, [], []))
+        self.assertIn("no project 'web-shp'", out)
+
+    def test_no_question(self):
+        alone = self.folder / "far" / "alone"
+        alone.mkdir(parents=True)
+        for folder, argv, typed, terminal in ((alone, [], "\n", True),  # before a start lists another project
+                                              (self.app, ["--env", "opencode"], "", True), (self.app, [], "\n", False),
+                                              (self.app, ["status"], "", True)):
+            with self.subTest(argv=argv, terminal=terminal, folder=folder.name):
+                rc, out, fake = self.main(folder, argv, typed, terminal)
+                self.assertEqual((rc, set(fake.cwds)), (0, set() if argv == ["status"] else {str(folder)}), out)
+                self.assertNotIn("Which project?", out)
+                self.assertEqual(f"not set up in {folder}: any pick, Enter too, installs the kit there" in out,
+                                 folder == alone)
+
+
+class Stack(list):
+    """Patches started one by one and stopped together, last first."""
+
+    def __enter__(self):
+        return self
+
+    def on(self, patch):
+        patch.start()
+        self.append(patch)
+
+    def __exit__(self, *exc):
+        for patch in reversed(self):
+            patch.stop()
+
+
+class Terminal(io.StringIO):
+    encoding = "utf-8"
+
+    def isatty(self):
+        return True
+
+
+class Picture(Base):
+    """The start screen (start_art.py) in place of the two plain questions, and when it keeps out of the way."""
+
+    WHICH = [  # argv, a terminal, more env, window, what breaks, (picture, menu on it, plain questions)
+        ([], True, {}, (120, 30), "", (1, 1, 0)),
+        (["--new"], True, {}, (80, 24), "", (1, 1, 0)),
+        (["--env", "opencode"], True, {}, (120, 30), "", (0, 0, 0)),
+        (["--help"], True, {}, (120, 30), "", (0, 0, 0)),
+        (["status"], True, {}, (120, 30), "", (0, 0, 0)),
+        ([], False, {}, (120, 30), "", (0, 0, 1)),  # the CLI question, as before
+        ([], True, {"VIBECODE_ART": "0"}, (120, 30), "", (0, 0, 1)),
+        ([], True, {"NO_COLOR": "1"}, (120, 30), "", (0, 0, 1)),
+        ([], True, {"CI": "true"}, (120, 30), "", (0, 0, 1)),
+        ([], True, {"TERM": "dumb"}, (120, 30), "", (0, 0, 1)),
+        ([], True, {}, (59, 30), "", (0, 0, 1)),
+        ([], True, {}, (120, 10), "", (0, 0, 1)),
+        ([], True, {}, (120, 30), "start_art", (0, 0, 1)),  # the module does not load
+        ([], True, {}, (120, 30), "body", (0, 0, 1)),
+        ([], True, {}, (120, 30), "enable_ansi", (0, 0, 1)),  # a console that takes no escapes
+        ([], True, {}, (120, 30), "project_menu", (1, 0, 1)),
+        ([], True, {}, (120, 30), "cli_menu", (1, 1, 1)),
+    ]
+    KEYS = [  # keys, exit code (None: Ctrl+C raises), (project, CLI) started
+        (["enter", "enter"], 0, ("app", "opencode")),
+        (["down", "enter", "enter"], 0, ("web", "claude")),  # the picked project's own CLI is the default
+        (["2", "enter", "enter"], 0, ("web", "claude")),  # a number only moves the bar
+        (["2", "enter", "esc"], 1, None),
+        (["esc"], 1, None), (["q"], 1, None), (["enter", "esc"], 1, None), (["enter", "q"], 1, None),
+        ([EOFError], 1, None), ([KeyboardInterrupt], None, None), (["enter", KeyboardInterrupt], None, None),
+    ]
+
+    def setUp(self):
+        super().setUp()
+        self.addCleanup(os.chdir, os.getcwd())
+        self.app, self.web = self.folder / "my-app", self.folder / "web-shop"
+        for folder, env in ((self.app, "opencode"), (self.web, "claude")):
+            deploy_kit(folder, cli.ENVS)
+            write(folder, cli.SEAT, json.dumps({"env": env}))
+
+    def start(self, keys, argv=(), terminal=True, env=(), window=(120, 30), broken=""):
+        """`vibecode <argv>` in my-app: (exit code, output, the fake, console modes taken less those given back)."""
+        os.chdir(self.app)
+        art = cli.start_art()
+        fake, out, modes = Fake(self.app, versions=cli.ENVS), Terminal(), []
+
+        def press():
+            key = keys.pop(0)
+            if isinstance(key, type):
+                raise key
+            return key
+
+        def take(stream):
+            modes.append(1)
+            return lambda: modes.append(-1)
+
+        def fail(*args, **kwargs):
+            raise RuntimeError(broken)
+
+        patches = [mock.patch.object(cli, "run", fake), mock.patch.object(cli, "interactive", lambda: terminal),
+                   mock.patch.object(cli, "start_art", fail if broken == "start_art" else lambda: art),
+                   mock.patch.object(art, "pressed", press), mock.patch.object(art, "real_console", lambda: True),
+                   mock.patch.object(art, "drop_typed", lambda: None),
+                   mock.patch.object(art, "enable_ansi", take), mock.patch("sys.stdin", Terminal("\n\n")),
+                   mock.patch.object(shutil, "get_terminal_size", lambda *a: os.terminal_size(window)),
+                   mock.patch.dict(os.environ)]
+        if broken and broken != "start_art":
+            patches.append(mock.patch.object(art, broken, (lambda s: None) if broken == "enable_ansi" else fail))
+        with Stack() as stack, contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            for patch in patches:
+                stack.on(patch)
+            for name in ("VIBECODE_ART", "NO_COLOR", "CI", "TERM"):
+                os.environ.pop(name, None)
+            os.environ.update(env)
+            try:
+                rc = cli.main(list(argv))
+            except KeyboardInterrupt:
+                rc = None
+            except SystemExit as e:
+                rc = e.code
+        return rc, out.getvalue(), fake, sum(modes)
+
+    def test_a_new_core_project_picked_on_the_menu(self):
+        write(self.web, "tools/kit/manifest.json", "{}")
+        rc, out, fake, left = self.start(["down", "enter", "enter"])
+        self.assertEqual((rc, fake.launches, fake.cwds, fake.deploys, left),
+                         (0, [["opencode", str(self.web)]], [str(self.web)], [], 0), out[-2000:])
+
+    def test_which_start_draws_the_screen(self):
+        for argv, terminal, env, window, broken, want in self.WHICH:
+            with self.subTest(argv=argv, terminal=terminal, env=env, window=window, broken=broken):
+                rc, out, fake, left = self.start(["enter", "enter"], argv, terminal, env, window, broken)
+                got = ("\u2580" in out, "SELECT YOUR " in out, "Which " in out)
+                self.assertEqual((rc, got, left), (0, tuple(map(bool, want)), 0), out[-2000:])
+                self.assertEqual(len(fake.launches), 0 if argv[:1] in (["--help"], ["status"]) else 1)
+
+    def test_the_keys_of_the_two_menus(self):
+        folders = {"app": str(self.app), "web": str(self.web)}
+        for keys, want, started in self.KEYS:
+            with self.subTest(keys=keys):
+                (self.home / cli.projects().LIST).unlink(missing_ok=True)
+                rc, out, fake, left = self.start(list(keys))
+                self.assertEqual((rc, [(c, x[0]) for c, x in zip(fake.cwds, fake.launches)], left),
+                                 (want, [(folders[started[0]], started[1])] if started else [], 0), out[-2000:])
+
+
 class Lines(Base):
     def test_deploy_cmd(self):
         f = self.folder
         for env, upgrade, tail in (("opencode", False, ["--install", str(f)]),
                                    ("opencode", True, ["upgrade", str(f), "--apply"]),
                                    ("claude", False, ["--install", str(f), "--env", "claude"]),
-                                   ("pi", True, ["upgrade", str(f), "--apply", "--env", "pi"])):
+                                   ("pi", True, ["upgrade", str(f), "--apply"])):  # the record keeps the env
             with self.subTest(env=env, upgrade=upgrade):
                 cmd = cli.deploy_cmd(f, env, upgrade)
                 self.assertEqual(cmd[cmd.index(str(cli.DEPLOY)) + 1:], tail)
@@ -266,7 +526,8 @@ const ctx = { cwd: process.cwd(), hasUI: true, ui: { notify: () => {}, setEditor
   sessionManager: { getEntries: () => [], getSessionFile: () => "S.jsonl" } }
 await h.agent_settled({}, ctx)
 console.log(JSON.stringify({ down, sent, setup: process.env.VIBECODE_SETUP }))"""
-        done = subprocess.run(["node", "--input-type=module", "-e", script, str(ext / "index.ts")], cwd=start,
+        strip = "--experimental-strip-types"  # a node older than 22.18 runs no .ts file without it
+        done = subprocess.run(["node", strip, "--input-type=module", "-e", script, str(ext / "index.ts")], cwd=start,
                               env={**os.environ, "VIBECODE_HANDOFF": str(handoff)}, capture_output=True, text=True,
                               encoding="utf-8", timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr)
@@ -300,6 +561,34 @@ console.log(JSON.stringify({ down, sent, setup: process.env.VIBECODE_SETUP }))""
         self.assertEqual(self.seat()["env"], "opencode")
         self.assertFalse((self.folder / cli.HANDOVER).exists())
 
+    def test_the_start_applies_within_the_kits_major_and_only_plans_across_one(self):
+        """The record's version against the kit's (3.1.0 here): another major or no version runs deploy.py's plan
+        (no `--apply`) and prints the line that applies it; no readable record runs nothing and prints that line with
+        `<answers.json>`. The chat opens either way and the project's files stay as they were."""
+        for i, (record, deploys) in enumerate((('{"version": "3.0.0", "answers": {}}', ["--apply"]),
+                                               ('{"version": "2.3.0", "answers": {}}', []),
+                                               ('{"version": "4.0.0", "answers": {}}', []), ('{"answers": {}}', []),
+                                               ('{"version": "3.0.0"}', None), ("{", None), ("{}", None),
+                                               (None, None))):
+            with self.subTest(record=record):
+                f = self.folder / str(i)
+                deploy_kit(f)
+                write(f, "tools/work/roles.json", "{}")  # still deployed with no record
+                (f / cli.RECORD).unlink()
+                if record is not None:
+                    write(f, cli.RECORD, record)
+                files = lambda: {p: p.read_bytes() for p in f.rglob("*") if p.is_file() and ".work" not in p.parts}
+                before, fake = files(), Fake(f)
+                with mock.patch.object(cli, "kit_version", lambda: "3.1.0"):
+                    rc, out = self.go(fake, cli.start, f, "opencode")
+                apply = cli.deploy_cmd(f, "opencode", upgrade=True)
+                if deploys is None:
+                    apply.insert(-1, "<answers.json>")
+                self.assertEqual(fake.deploys, [] if deploys is None else [["upgrade", str(f)] + deploys], out)
+                self.assertEqual((rc, fake.launches, files() == before), (0, [["opencode", str(f)]], True), out)
+                stops = deploys != ["--apply"]
+                self.assertEqual(("STOP " in out, "3.1.0" in out, cli.shown(apply) in out), (stops,) * 3, out)
+
     def test_deployed_folder_resumes_the_seats_chat(self):
         f = self.folder
         deploy_kit(f, ("opencode", "claude"))
@@ -325,7 +614,7 @@ console.log(JSON.stringify({ down, sent, setup: process.env.VIBECODE_SETUP }))""
         deploy_kit(self.folder, ("opencode", "claude"))
         fake = Fake(self.folder)
         rc, out = self.go(fake, cli.start, self.folder, "claude")
-        self.assertEqual(fake.deploys, [["upgrade", str(self.folder), "--apply", "--env", "claude"]])
+        self.assertEqual(fake.deploys, [["upgrade", str(self.folder), "--apply"]])
         self.assertTrue((self.folder / cli.HANDOVER).is_file(), out)
         self.assertEqual(self.seat()["env"], "claude")
 
@@ -401,12 +690,278 @@ class Switch(Base):
         fake = Fake(self.folder)
         with mock.patch.object(cli.pathlib.Path, "cwd", return_value=self.folder):
             rc, out = self.go(fake, cli.main, ["switch", "claude"])
-        self.assertEqual(fake.deploys, [["upgrade", str(self.folder), "--apply", "--env", "claude"]])
+        self.assertEqual(fake.deploys, [["upgrade", str(self.folder), "--apply"]])
         self.assertIn("WARN claude lacks 5: .claude/agents/builder.md", out)
         self.assertEqual(rc, 0)
         with mock.patch.object(cli.pathlib.Path, "cwd", return_value=self.folder):
             rc, out = self.go(fake, cli.main, ["switch", "claude"])
         self.assertEqual((rc, out.strip()), (0, "the seat is claude already"))
+
+
+class RealDeploy(unittest.TestCase):
+    """The stop through the real deploy.py and this kit's VERSION, in a scratch HOME: a project recorded 2.3.0, one
+    with no readable record, a start and a switch; the printed line is run as printed, in this OS's shell."""
+    ANSWERS = {"PROJECT": "demo", "SCALE": "team", "REVIEWERS": "all", "TESTS": "unit", "VAULT": False,
+               "M_REVIEW": "top/model", "M_INTEG": "mid/model", "M_HELPER": "small/model"}
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = Path(tempfile.mkdtemp())
+        home = cls.tmp / "home"
+        env = {k: v for k, v in os.environ.items() if not k.startswith("OPENCODE")}
+        cls.env = mock.patch.dict(os.environ, dict(env, HOME=str(home), USERPROFILE=str(home),
+                                                   XDG_CONFIG_HOME=str(home / ".config")), clear=True)
+        cls.env.start()
+        (cls.tmp / "a.json").write_text(json.dumps(cls.ANSWERS), encoding="utf-8")
+        done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(cli.DEPLOY), str(cls.tmp / "fresh"),
+                               str(cls.tmp / "a.json")], capture_output=True, text=True, encoding="utf-8")
+        assert done.returncode == 0, done.stdout + done.stderr
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.env.stop()
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def test_across_the_major_nothing_changes_until_the_printed_line_runs(self):
+        shell = ([shutil.which("pwsh") or "powershell", "-NoProfile", "-Command"] if os.name == "nt" else ["sh", "-c"])
+        for i, (verb, env, record) in enumerate((("start", "opencode", "2.3.0"), ("switch", "opencode", "2.3.0"),
+                                                 ("start", "claude", "2.3.0"), ("start", "opencode", None),
+                                                 ("start", "opencode", "{"), ("start", "opencode", "{}"))):
+            with self.subTest(verb=verb, env=env, record=record):
+                p = self.tmp / f"it's a \u2019case\u2019 {i}"  # the printed line quotes the space and each quote
+                shutil.copytree(self.tmp / "fresh", p)
+                rec = json.loads((p / cli.RECORD).read_text(encoding="utf-8"))
+                if record is None:
+                    (p / cli.RECORD).unlink()
+                else:
+                    (p / cli.RECORD).write_text(json.dumps(dict(rec, version=record)) if record[0] != "{" else record,
+                                                encoding="utf-8")
+                (p / "AGENTS.md").unlink()  # one kit file behind, so the apply shows
+                files = lambda: {f: f.read_bytes() for f in p.rglob("*") if f.is_file() and ".work" not in f.parts}
+                before, fake = files(), Fake(p, versions=("opencode", "claude"))
+                fake.real = True
+                write(p, cli.SEAT, json.dumps({"env": "claude" if verb == "switch" else env}))
+                out = io.StringIO()
+                with mock.patch.object(cli, "run", fake), mock.patch.object(cli, "update_notice", lambda: None), \
+                        mock.patch.object(cli.pathlib.Path, "cwd", return_value=p), contextlib.redirect_stdout(out), \
+                        contextlib.redirect_stderr(out):
+                    rc = cli.main(["switch", env] if verb == "switch" else ["--env", env])
+                lines = out.getvalue().splitlines()
+                self.assertEqual((rc, files() == before, len(fake.launches)), (0, True, 1), out.getvalue())
+                stop = next(n for n, line in enumerate(lines) if line.startswith("STOP "))
+                line = lines[stop + 1].strip().replace("'<answers.json>'", "'" + str(self.tmp / "a.json") + "'")
+                done = subprocess.run(shell + [line], capture_output=True, text=True, encoding="utf-8",
+                                      errors="replace")
+                self.assertEqual(done.returncode, 0, line + "\n" + done.stdout + done.stderr)
+                got = json.loads((p / cli.RECORD).read_text(encoding="utf-8"))
+                self.assertEqual((got["version"], (p / "AGENTS.md").is_file()), (cli.kit_version(), True), done.stdout)
+                warn = [n for n, line in enumerate(lines) if line.startswith("WARN claude lacks ")]
+                self.assertEqual(len(warn), int(env == "claude"), out.getvalue())
+                if warn:  # deployed for OpenCode: the second line writes the env's files
+                    (self.tmp / "e.json").write_text(json.dumps(dict(got["answers"], ENV=env)), encoding="utf-8")
+                    line = lines[warn[0] + 2].strip().replace("'<answers.json>'", "'" + str(self.tmp / "e.json") + "'")
+                    done = subprocess.run(shell + [line], capture_output=True, text=True, encoding="utf-8",
+                                          errors="replace")
+                    self.assertEqual((done.returncode, cli.lacks(p)[env]), (0, []), line + done.stdout + done.stderr)
+
+
+def git(at, *args):
+    """git with no settings of the machine's and no repository of the caller's."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+    done = subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "core.autocrlf=false",
+                           "-c", "protocol.file.allow=always", *map(str, args)], cwd=at, env=env, capture_output=True)
+    assert done.returncode == 0, done.stderr
+
+
+KIT_PY = "import json, sys\nprint(json.dumps(sys.argv[1:]))\n"
+
+
+def unlock(remove, path, error):
+    """git's objects are read-only, which stops a removal on Windows."""
+    os.chmod(path, 0o600)
+    remove(path)
+
+
+class NewCore(Base):
+    """A project on the new core (tools/kit/manifest.json): the CLI opens there, and this kit writes nothing in it."""
+
+    KINDS = [("whole", '{"version": "0.1.0", "files": {}}', False), ("half-written", '{"version": "0.', False),
+             ("empty", "", False), ("both kits", "{}", True)]  # what the manifest holds, the old kit's files too
+    RUNS = [  # argv, exit code, what starts ("": the project's folder), None: nothing
+        ([], 0, ["opencode", ""]), (["--new"], 0, ["opencode", ""]), (["--env", "opencode"], 0, ["opencode", ""]),
+        (["--env", "claude"], 0, ["claude"]), (["--env", "pi"], 0, ["pi"]),
+        (["switch", "claude"], 1, None), (["switch", "opencode"], 1, None), (["status"], 1, None),
+    ]
+
+    def setUp(self):
+        super().setUp()
+        self.addCleanup(os.chdir, os.getcwd())
+
+    def core(self, rel, manifest="{}", old=False):
+        folder = self.folder / rel
+        if old:
+            deploy_kit(folder, cli.ENVS)
+            write(folder, cli.SEAT, json.dumps({"env": "claude", "session": "s1"}))
+        write(folder, "tools/kit/manifest.json", manifest)
+        write(folder, "tools/kit/kit.py", KIT_PY)
+        write(folder, ".git/HEAD", "ref: refs/heads/main\n")
+        return folder.resolve()
+
+    def lane(self, old_kit=False):
+        """A core project and a worktree of it whose branch is from before the core."""
+        project, lane = self.folder / "it's a core" / "app", self.folder / "lanes" / "old"
+        project.mkdir(parents=True)
+        git(project, "init", "-q", "-b", "main")
+        if old_kit:
+            deploy_kit(project, cli.ENVS)
+            write(project, cli.SEAT, json.dumps({"env": "claude", "session": "s1"}))
+        write(project, "src/x", "")
+        git(project, "add", "-A")
+        git(project, "commit", "-q", "-m", "x")
+        git(project, "worktree", "add", "-q", "-b", "old", lane)
+        write(project, "tools/kit/manifest.json", "{}")
+        write(project, "tools/kit/kit.py", KIT_PY)
+        git(project, "add", "-A")
+        git(project, "commit", "-q", "-m", "core")
+        return project.resolve(), lane.resolve()
+
+    @staticmethod
+    def tree(folder):
+        return {p.relative_to(folder).as_posix(): p.read_bytes() for p in folder.rglob("*") if p.is_file()}
+
+    def vibecode(self, at, argv, terminal=False, typed="\n\n"):
+        os.chdir(at)
+        fake = Fake(at, versions=cli.ENVS)
+        with mock.patch.object(cli, "interactive", lambda: terminal), mock.patch("sys.stdin", io.StringIO(typed)):
+            rc, out = self.go(fake, cli.main, list(argv))
+        return rc, out, fake
+
+    def check(self, project, at, argv, want, starts, terminal):
+        before = self.tree(project)
+        rc, out, fake = self.vibecode(at, argv, terminal)
+        launched = [[x or str(project) for x in starts]] if starts else []
+        self.assertEqual((rc, fake.launches, fake.cwds, fake.deploys),
+                         (want, launched, [str(project)] * len(launched), []), out)
+        self.assertEqual(self.tree(project), before, out)
+        for never in ("/coordinator", "installs the kit"):
+            self.assertNotIn(never, out)
+        if not starts:
+            self.assertEqual(len(out.strip().splitlines()), 1, out)
+            self.assertIn("runs the new core", out)
+            self.assertIn(cli.shown(self.status_of(project)), out)
+
+    @staticmethod
+    def status_of(project):
+        return [sys.executable, "-I", "-X", "utf8", project / "tools/kit/kit.py", "status", project]
+
+    def real_deploy(self, *mode):
+        env = dict(os.environ, HOME=str(self.home), USERPROFILE=str(self.home),
+                   XDG_CONFIG_HOME=str(self.home / ".config"))
+        return subprocess.run([sys.executable, "-I", "-X", "utf8", str(cli.DEPLOY), *mode], env=env, timeout=300,
+                              capture_output=True, text=True, encoding="utf-8", errors="replace")
+
+    def test_a_lane_from_before_the_core(self):
+        for old_kit in (False, True):
+            with self.subTest(old_kit=old_kit):
+                project, lane = self.lane(old_kit)
+                before = self.tree(lane)
+                for argv, want, starts in self.RUNS:
+                    for terminal in (False, True):
+                        with self.subTest(argv=argv, terminal=terminal):
+                            self.check(project, lane, argv, want, starts, terminal)
+                write(self.folder, "a.json", "{}")
+                a, whole = str(self.folder / "a.json"), self.tree(project)
+                for mode in ([str(lane), a], ["--install", str(lane)], ["upgrade", str(lane), "--apply"]):
+                    with self.subTest(mode=mode[0]):
+                        r = self.real_deploy(*mode)
+                        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+                        self.assertIn(cli.shown(self.status_of(project)), r.stderr)
+                self.assertEqual((self.tree(lane), self.tree(project)), (before, whole))
+                os.chdir(self.folder)  # Windows removes no folder a process stands in
+                for folder in ("it's a core", "lanes"):
+                    shutil.rmtree(self.folder / folder, onerror=unlock)
+
+    def test_the_list_from_such_a_lane_holds_its_project(self):
+        project, lane = self.lane()
+        deploy_kit(project.parent / "other")
+        write(project.parent / "other", ".git/HEAD", "ref: refs/heads/main\n")
+        os.chdir(lane)
+        self.assertEqual([(r["name"], r["base"], r["here"]) for r in cli.project_rows(lane)],
+                         [("app", True, True), ("other", True, False)])
+        rc, out, fake = self.vibecode(lane, [], terminal=True, typed="\n\n")
+        self.assertEqual((rc, fake.launches, fake.cwds, fake.deploys),
+                         (0, [["opencode", str(project)]], [str(project)], []), out)
+
+    def test_the_printed_line_runs_from_elsewhere(self):
+        project, lane = self.lane()
+        (self.folder / "elsewhere").mkdir()
+        write(self.folder, "a.json", "{}")
+        shell = ([shutil.which("pwsh") or "powershell", "-NoProfile", "-Command"] if os.name == "nt" else ["sh", "-c"])
+        said = {"status in a folder of it": self.vibecode(project / "src", ["status"])[1],
+                "switch in a lane": self.vibecode(lane, ["switch", "claude"])[1],
+                "deploy.py": self.real_deploy(str(project), str(self.folder / "a.json")).stderr}
+        for name, out in said.items():
+            with self.subTest(name):
+                done = subprocess.run([*shell, out.split("run: ", 1)[-1].strip()], cwd=self.folder / "elsewhere",
+                                      capture_output=True, text=True, encoding="utf-8", errors="replace")
+                self.assertEqual((done.returncode, done.stdout.strip()), (0, json.dumps(["status", str(project)])),
+                                 out + done.stderr)
+
+    def test_every_option_writes_nothing(self):
+        for name, manifest, old in self.KINDS:
+            for i, (argv, want, starts) in enumerate(self.RUNS):
+                for terminal in (False, True):
+                    with self.subTest(kind=name, argv=argv, terminal=terminal):
+                        project = self.core(f"{name} {i} {terminal}/app", manifest, old)
+                        self.check(project, project, argv, want, starts, terminal)
+
+    def test_a_folder_inside_the_project(self):
+        project = self.core("p/app", old=True)
+        (project / "src/deep").mkdir(parents=True)
+        for argv, want, starts in self.RUNS:
+            for terminal in (False, True):
+                with self.subTest(argv=argv, terminal=terminal):
+                    self.check(project, project / "src/deep", argv, want, starts, terminal)
+
+    def test_it_is_in_the_project_list_and_a_pick_opens_it(self):
+        app, new = self.folder / "app", self.core("new", old=True)
+        deploy_kit(app)
+        os.chdir(app)
+        self.assertEqual([(r["name"], r["env"], r["base"]) for r in cli.project_rows(app)],
+                         [("app", "", True), ("new", "", True)])  # no seat of the old kit's is shown
+        before = self.tree(app), self.tree(new)
+        rc, out, fake = self.vibecode(app, [], terminal=True, typed="2\n\n")
+        self.assertEqual((rc, fake.launches, fake.cwds, fake.deploys), (0, [["opencode", str(new)]], [str(new)], []), out)
+        self.assertEqual((self.tree(app), self.tree(new)), before)
+
+    def test_update_does_not_promise_to_bring_it_up(self):
+        kit_update = cli.module(cli.HERE / "kit_update.py")
+        for folder in (self.core("app", old=True), self.lane(old_kit=True)[1]):
+            out = io.StringIO()
+            with self.subTest(folder=folder.name), \
+                    mock.patch.object(kit_update, "is_clone", lambda clone: True), \
+                    mock.patch.object(kit_update, "git", lambda *a: subprocess.CompletedProcess(a, 0, "abc", "")), \
+                    mock.patch.object(kit_update, "fetch", lambda *a: "no network"), \
+                    mock.patch.object(kit_update, "show_copies", lambda *a: None), contextlib.redirect_stdout(out):
+                kit_update.update(folder=folder, home=self.home)
+                self.assertNotIn("`vibecode` here", out.getvalue())
+
+    def test_the_real_deploy_writes_nothing_into_it(self):
+        project = self.core("p/app", old=True)
+        write(self.folder, "a.json", "{}")
+        f, answers = str(project), str(self.folder / "a.json")
+        env = dict(os.environ, HOME=str(self.home), USERPROFILE=str(self.home),
+                   XDG_CONFIG_HOME=str(self.home / ".config"))
+        for mode in ([f, answers], [f, answers, "--env", "pi"], ["--env", "claude", f, answers], ["--install", f],
+                     ["--install", "--env", "pi", f], ["upgrade", f, "--apply"], ["--lite", f, answers],
+                     [str(project / "src"), answers]):
+            with self.subTest(mode=[x for x in mode if x not in (f, answers)]):
+                before = self.tree(project)
+                r = subprocess.run([sys.executable, "-I", "-X", "utf8", str(cli.DEPLOY), *mode], env=env, timeout=300,
+                                   capture_output=True, text=True, encoding="utf-8", errors="replace")
+                self.assertEqual((r.returncode, self.tree(project) == before), (2, True), r.stdout + r.stderr)
+                self.assertIn("runs the new core", r.stderr)
 
 
 class Install(Base):
