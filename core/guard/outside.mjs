@@ -1,0 +1,311 @@
+// outside_rules: what no git rule sees. For one tool call: what would leave this machine, a secret shown, a guard's own
+// file changed in the main checkout, a lane removed over a link, a `kit` command that is another role's, and what a
+// role's `deny` names. It reads parsed command words (`words` of `git_argv.mjs`); a quoted text counts only where a
+// shell runs it. It stops slips, not intent: a script, a variable that holds the program, or a new spelling gets through.
+import { existsSync, lstatSync, readFileSync } from "node:fs"
+import { join, relative, resolve } from "node:path"
+import { base, flat, full, literals, MAYBE_CD, moved, program, SEP, SHELLS, words } from "./git_argv.mjs"
+import { real } from "./lane.mjs"
+import { branchOf, mainTree, root as rootOf } from "./root.mjs"
+
+const gate = (why, fix) => `gate: ${why}; fix: ${fix}`
+const HIS = "the owner does it himself, or asks for it in his own chat"
+
+// --- the calls of a command -----------------------------------------------------------------------------------------
+
+const RUNS_TEXT = /^(iex|invoke-expression|eval|wsl|ssh|xargs)$/  // besides the shells: a quoted word of theirs runs
+const BEFORE = /^(npx|pnpx|bunx|uvx|xargs|&|--no|--yes|-y)$/i  // stands before the program it runs
+
+function segments(text) {
+  // every simple call, in order: its words, with `text` (what they stand in), `depth` (of `( )`, blocks and quoted
+  // scripts), `paren` (inside a `( )`: its value is used, not shown), `prog` and `args` (runners and assignments off)
+  const out = []
+  const walk = (ws, from, depth, paren) => {
+    let seg = [], block = 0
+    const flush = () => {
+      if (!seg.length) return
+      let s = program(seg)[0]
+      while (s[1] && BEFORE.test(s[0].v)) s = program(s.slice(1))[0]
+      const prog = s[0] ? base(flat(s[0].v)) || base(s[0].v) : "", runs = SHELLS.test(prog) || RUNS_TEXT.test(prog)
+      for (const w of seg) {
+        for (const inner of w.inner ?? []) walk(inner, from, depth + 1, true)
+        if (depth > 4 || !w.q) continue
+        if (runs && /\s/.test(w.v)) walk(words(w.v)[0], w.v, depth + 1, false)
+        else if (w.sub) for (const x of words(w.v)[0]) for (const inner of x.inner ?? []) walk(inner, w.v, depth + 1, true)
+      }
+      out.push(Object.assign(seg, { text: from, depth: depth + block, paren, prog, args: s.slice(1) }))
+      seg = []
+    }
+    for (const w of ws) {
+      if (w === SEP || w.brace) { flush(); block += w.brace ?? 0 } else seg.push(w)
+    }
+    flush()
+    if (ws.to) out.push(Object.assign([], { text: from, depth, paren, prog: "", args: [], to: ws.to }))
+  }
+  walk(words(text)[0], text, 0, false)
+  return out
+}
+
+const typed = (args) => args.map((w) => String(w.v))
+const plain = (args) => typed(args).filter((v) => !v.startsWith("-"))
+const isParam = (v, name, least = 3) => {  // pwsh takes any unique start of a parameter's name, `-Method:Post` too
+  const p = v.split(":")[0].toLowerCase()
+  return p.length >= least && `-${name}`.startsWith(p)
+}
+
+// --- what leaves this machine ---------------------------------------------------------------------------------------
+
+const PUBLISH = { npm: ["publish"], pnpm: ["publish"], yarn: ["publish"], bun: ["publish"], uv: ["publish"], cargo: ["publish"],
+  twine: ["upload"], hf: ["upload", "upload-large-folder"], "huggingface-cli": ["upload", "upload-large-folder"] }
+const GH = { pr: /^(create|comment|review|merge|edit|ready|reopen|close)$/, issue: /^(create|comment|edit|close|reopen|delete)$/,
+  release: /^(create|upload|edit|delete)$/, gist: /^(create|edit|delete)$/, repo: /^(create|delete|edit|rename|fork|sync)$/,
+  workflow: /^run$/, run: /^(rerun|cancel|delete)$/ }
+const LOCAL = /^(https?:\/\/)?([^/@\\\s]*@)?(localhost|127\.0\.0\.1|\[::1\]|::1)(:[^/@\\]*)?([/?#]|$)/i
+const SENDS = /^(post|put|patch|delete)$/i
+const CURL_VALUE = "AbcCdDeEFHKmoPQrtTuUwxXyYz"  // curl's short options that take a value
+
+function curl(args) {  // [does it send, its addresses]
+  const at = []
+  let sends = false, get = false
+  for (let k = 0; k < args.length; k++) {
+    const v = String(args[k].v), next = () => args[++k]
+    if (/^--/.test(v)) {
+      const [name, value] = v.split(/=(.*)/s)
+      if (/^--(data|form|json|upload-file|post-|body-)/.test(name)) { sends = true; if (value === undefined) k++ }
+      else if (/^--(request|method)$/.test(name)) sends ||= SENDS.test(value ?? next()?.v ?? "")
+      else if (name === "--url") at.push(value === undefined ? next() : { v: value })
+      else if (name === "--get") get = true
+      else if (/^--(header|user|user-agent|output|cookie|cookie-jar|max-time|connect-timeout|write-out|retry|proxy|referer|config|cacert|cert|key)$/.test(name)
+        && value === undefined) k++
+      continue
+    }
+    if (!/^-./.test(v)) { at.push(args[k]); continue }
+    for (let i = 1; i < v.length; i++) {
+      if (v[i] === "G") get = true
+      if (!CURL_VALUE.includes(v[i])) continue
+      const value = v.slice(i + 1) || String(next()?.v ?? "")
+      if ("dFT".includes(v[i])) sends = true
+      if (v[i] === "X") sends ||= SENDS.test(value)
+      break
+    }
+  }
+  return [sends && !(get && !args.some((w) => /^(-X|--request|-F|-T)/.test(w.v))), at]
+}
+
+function invoke(args) {  // the same for Invoke-RestMethod and Invoke-WebRequest
+  const at = [], loose = []
+  let sends = false
+  for (let k = 0; k < args.length; k++) {
+    const v = String(args[k].v), own = v.includes(":") ? { ...args[k], v: v.slice(v.indexOf(":") + 1) } : null
+    if (!/^-[a-z]/i.test(v)) { loose.push(args[k]); continue }
+    const value = () => (own && own.v ? own : args[++k])
+    if (isParam(v, "method") || isParam(v, "custommethod", 4)) sends ||= !/^(get|head|options)$/i.test(value()?.v ?? "")
+    else if (isParam(v, "body", 2) || isParam(v, "infile", 4) || isParam(v, "form", 4)) { sends = true; value() }
+    else if (isParam(v, "uri", 2)) at.push(value())
+    else if (!/^-(use|skip|disable|allow|pass|resume|no|follow|preserve)/i.test(v)) value()
+  }
+  return [sends, at.length ? at : loose.slice(0, 1)]
+}
+
+function leaves(s, val, coordinator) {
+  const args = typed(s.args), [a, b] = plain(s.args.filter((w, k, all) => s.prog !== "gh" || !/^(-R|--repo)$/.test(all[k - 1]?.v)))
+  if (args.includes("--help")) return ""
+  if (PUBLISH[s.prog]?.includes(a)) return gate(`\`${s.prog} ${a}\` publishes`, HIS)
+  if (s.prog === "gh") {
+    if (coordinator && a === "pr" && b === "close") return ""
+    if (GH[a]?.test(b ?? "")) return gate(`\`gh ${a} ${b}\` writes on GitHub`, HIS)
+    if (a === "api" && args.some((v) => /^-[a-zA-Z]*[fFX]|^--(field|raw-field|method|input)\b/.test(v)))
+      return gate("`gh api` with a field or a method writes on GitHub", `read without them (a plain GET), or ${HIS}`)
+  }
+  const web = /^(curl|wget)$/.test(s.prog) && !args.some((v) => /^-(me|bo|inf|uri)/i.test(v)) ? curl(s.args)
+    : /^(invoke-restmethod|invoke-webrequest|irm|iwr|curl|wget)$/.test(s.prog) ? invoke(s.args) : [false, []]
+  if (web[0] && !(web[1].length && web[1].every((w) => LOCAL.test(val(w) ?? String(w?.v ?? "")))))
+    return gate(`\`${s.prog}\` sends to ${web[1].map((w) => w?.v).join(" ").slice(0, 80) || "an address it does not show"}, not to this ` +
+      "machine", `write \`localhost\` or \`127.0.0.1\` out where it is meant, or ${HIS}`)
+  if (s.prog === "opencode" && a === "run") return gate("`opencode run` writes a prompt in the owner's name", "`kit spawn <role> <batch>`")
+  if (s.prog === "opencode" && a === "api") {
+    const what = plain(s.args).slice(1).join(" ")
+    const reads = /^get\s/i.test(what) || /^[\w.]*\.(get|list|messages?|children|status|active|context|history|diff|todo)(\s|$)/i.test(what)
+    if (/session|prompt/i.test(what) && (!reads || args.some((v) => /^(-d|--data)/.test(v))))
+      return gate("`opencode api` on a session writes in the owner's name", "`kit spawn <role> <batch> --note \"<text>\"`; a GET passes")
+  }
+  return ""
+}
+
+// --- secrets --------------------------------------------------------------------------------------------------------
+
+const TOKEN_FILE = /(^|[\\/=@:,])(\.credentials|auth)\.json$/i
+const SECRET = /(key|token|secret|password|passwd|credential)s?$|(^|_)(pat|secret|token|password)(_|$)/i
+const COUNT = /(max|num|count|limit|budget)\w*tokens$/i  // `MAX_OUTPUT_TOKENS` is a number
+const PRINTS = /^(echo|printf|write|write-(output|host|error|warning|verbose|information)|out-host|out-file|set-content|sc|add-content|ac|tee|tee-object|set-clipboard|clip)$/
+const LISTS = /^(get-childitem|gci|ls|dir|get-item|gi|get-content|gc|cat|type)$/
+const COMPARED = /^\s*(-[ci]?(ne|eq|like|match|notlike|notmatch|gt|lt)\b|\?(?!\?)|\.length\b)/i
+const ASKED = /(\[bool\]\s*\(?|!\s*|-not\s*\(?|\b(if|elseif)\s*\(\s*|isnullor\w+\(\s*|-n\s+"?|-z\s+"?)$/i
+
+function shownName(text) {  // the first secret variable whose value stands in `text`, or ""
+  const src = text.replace(/"(?:[^"`\\]|[`\\][\s\S])*"|'[^']*'/g, (q) => (q[0] === '"' ? q : " ".repeat(q.length)))
+  for (const m of src.matchAll(/\$\{?env:(\w+)\}?|\$\{([A-Z][A-Z0-9_]*)(?=[:}]|$)|\$([A-Z][A-Z0-9_]*)\b(?!:)|%([A-Za-z_]\w*)%/gi)) {
+    const bash = m[2] ?? m[3], name = m[1] ?? bash ?? m[4]
+    if (!SECRET.test(name) || COUNT.test(name) || (bash && bash !== bash.toUpperCase())) continue  // `$key`: a loop's own name
+    const after = src.slice(m.index + m[0].length)
+    if (!COMPARED.test(after) && !/^:\+/.test(after) && !ASKED.test(src.slice(0, m.index))) return name
+  }
+  return ""
+}
+
+function secrets(s) {
+  for (const w of [...s, ...s.flatMap((w) => w.to ?? []), ...(s.to ?? [])])
+    if (TOKEN_FILE.test(String(w.v).trim())) return gate(`\`${String(w.v).trim()}\` holds a login`,
+      "leave the file alone; the program it belongs to reads it by itself")
+  if (!s.length) return ""
+  const from = s[0].s, end = Math.max(...s.map((w) => w.e ?? 0)), src = from === undefined ? "" : s.text.slice(from, end)
+  const rest = s.text.slice(end).split(/;|\n|&&|\|\|/)[0], first = String(s[0].v), args = typed(s.args)
+  const HOW = "give the program the variable by its name, or ask only whether it is set: `[bool]$env:NAME`"
+  let name = PRINTS.test(s.prog) || (!s.paren && !/^\$\S+?\s*[-+?]*=/.test(src) && (/^\$\{?env:/i.test(first) || (s[0].q && s[0].vars))) ? shownName(src) : ""
+  if (s.prog === "printenv") name ||= args.find((v) => SECRET.test(v)) ?? ""
+  if (LISTS.test(s.prog)) name ||= args.map((v) => /^env:[\\/]?(.+)$/i.exec(v)?.[1]?.replace(/\*/g, "") ?? "").find((v) => SECRET.test(v)) ?? ""
+  const net = /^\[(system\.)?environment\]::getenvironmentvariable(s?)\( \)(?!\.length)/i.exec(first)
+  if (net && !net[2] && !s.paren) name ||= SECRET.test(s[0].inner?.[0]?.[0]?.v.split(",")[0] ?? "") ? s[0].inner[0][0].v : ""
+  if (name) return gate(`this shows the value of \`${name}\``, HOW)
+  const bare = s[0].q ? "" : base(flat(first))  // the call as typed: `env` alone, not `env X=1 cmd`; `$e = gci env:` keeps it
+  const whole = (/^(env|printenv|set|export)$/.test(bare) && s.length === 1) || (/^(export|declare)$/.test(bare) && /^-[xp]+$/.test(s[1]?.v ?? "") && s.length === 2)
+    || (LISTS.test(bare) && s.slice(1).some((w) => /^env:[\\/]?\*?$/i.test(w.v))) || net?.[2]
+  if (!whole) return ""
+  const names = /\|\s*(select|select-object|%|foreach|foreach-object)\s+(-\w+\s+)*["']?(name|key)["']?\s*\)?\s*($|\|)|\{\s*\$_\.(name|key)\s*\}|\|\s*(measure|measure-object|wc)\b|\|\s*cut\s.*-f\s*1\b|^\s*\)\s*\.(name|key|keys|count|length)\b|^\.(keys|count)\b/i
+  const picks = /\|\s*(?:\?|(?:where|where-object|grep|egrep|rg|sls|select-string|findstr)\b)((?:'[^']*'|"[^"]*"|[^|'"])*)/i.exec(rest)?.[0]
+  if (names.test(rest) || (picks && (!/key|token|secret|passw|credential/i.test(picks) || /-notmatch|-notlike|grep\s+-\w*v/i.test(picks)))) return ""
+  return gate("this prints the whole environment, keys and tokens with it", "list the names: `Get-ChildItem env: | Select-Object Name`")
+}
+
+// --- the guards' own files in the main checkout, and a lane over a link ---------------------------------------------
+
+const WRITES = /^(set-content|sc|add-content|ac|clear-content|clc|out-file|tee|tee-object|new-item|ni|touch|truncate|remove-item|rm|ri|del|erase|rd|rmdir|unlink|mkdir|md|rename-item|ren|rni|move-item|mv|move|mi)$/
+const COPIES = /^(copy-item|cp|copy|cpi|xcopy|robocopy|install|ln)$/
+const NO_PATH = /^-(value|encoding|itemtype|type|filter|include|exclude|inputobject|newname)$/i
+const OWN = /^(tools\/kit|\.kit)(\/|$)|^\.opencode\/plugins\/(git-guard|outside|relpath-guard|nested-rules|alarm)\.js$/i
+const KITS_OWN = /^core\/(guard|roles)(\/|$)/i  // in the kit's own repository
+
+function guardFile(path, root) {  // `path` as a guard's file of the main checkout, or ""; a lane or another repository: ""
+  try {
+    const p = real(path), top = rootOf(p)
+    if (!top || relative(mainTree(top), mainTree(root)) !== "") return ""
+    if (relative(top, real(root)) !== "" && branchOf(top) !== "main") return ""
+    const rel = relative(top, p).replace(/\\/g, "/")
+    return OWN.test(rel) || (KITS_OWN.test(rel) && existsSync(join(top, "core", "VERSION"))) ? rel : ""
+  } catch { return "" }
+}
+const GUARD_WRITE = (rel) => gate(`\`${rel}\` is a guard's own file, and this is the main checkout`,
+  "change it in a lane: `kit start <id>`; its review is `fixed`")
+
+function targets(s) {  // the words a call writes to
+  const to = [...(s.to ?? []), ...s.flatMap((w) => w.to ?? [])]
+  const paths = s.args.filter((w, k, a) => (w.q || !/^-/.test(w.v)) && !NO_PATH.test(a[k - 1]?.v ?? ""))
+  if (WRITES.test(s.prog) || (/^(sed|perl)$/.test(s.prog) && s.args.some((w) => /^(-\w*i|--in-place)/.test(w.v)))) return [...to, ...paths]
+  if (!COPIES.test(s.prog)) return to
+  const named = s.args.findIndex((w) => isParam(String(w.v), "destination", 2) || w.v === "-t")
+  return [...to, ...(named >= 0 ? s.args.slice(named + 1, named + 2) : s.prog === "robocopy" ? paths.slice(1, 2) : paths.slice(-1))]
+}
+
+function linked(s, dirs, val, kitFile) {  // `git worktree remove <tree>` while one of the project's links stands in it
+  let i = 0
+  for (; s.args[i] && flat(s.args[i].v).startsWith("-"); i++) {
+    if (!/^(-C|-c|--git-dir|--work-tree|--namespace)$/.test(flat(s.args[i].v))) continue
+    if (s.args[i].v === "-C" && dirs) { const f = val(s.args[i + 1]); dirs = f ? [...dirs, f] : null }
+    i++
+  }
+  const [sub, verb, ...rest] = s.args.slice(i)
+  if (sub?.v !== "worktree" || verb?.v !== "remove") return ""
+  const to = rest.find((w) => w.q || !w.v.startsWith("-")), f = to && val(to) !== null ? full(String(val(to)), val) : null
+  const tree = f && (f[1] ? f[0] : dirs && resolve(...dirs, f[0]))
+  const how = "`kit drop <id>`: it takes the links out first"
+  if (tree && f[1] && !existsSync(tree)) return ""  // nothing stands there; a bare name can be a tree's last folder
+  if (!tree || !existsSync(tree)) return gate(`the tree of this \`git worktree remove\` cannot be read`, `${how}; or write its full path out`)
+  let links
+  try { links = JSON.parse(readFileSync(kitFile, "utf8")).links ?? [] } catch (x) {
+    if (x.code !== "ENOENT") return gate(`${kitFile} could not be read, so its links are not known`, "the owner puts it right")
+    links = []
+  }
+  const stands = links.find((l) => { try { return lstatSync(join(tree, l)).isSymbolicLink() } catch { return false } })
+  return stands ? gate(`\`${stands}\` in that tree is a link: git would empty the folder it points at`, how) : ""
+}
+
+// --- the kit's commands, and a role's own `deny` --------------------------------------------------------------------
+
+function kitCall(s) {  // the words after `kit` or `<path>/kit.py`, or null
+  if (s.prog === "kit") return typed(s.args)
+  const k = s.findIndex((w) => base(w.v) === "kit.py")
+  return k < 0 ? null : typed(s.slice(k + 1))
+}
+
+function kitCommand(s, agent, role) {
+  const args = kitCall(s)
+  if (!args) return ""
+  const [a, b] = args, flag = (name) => args.some((v) => v.length > 3 && name.startsWith(v.split("=")[0]))
+  if (a === "review" && !role.reviews) return gate(`\`kit review\` is the reviewer's`, "`kit ready <id>`: the review starts by itself")
+  const his = ["drop", "owner", "deploy"].includes(a) ? a : a === "gate" && b === "ship" ? "gate ship" : a === "ask" && b === "done" ? "ask done"
+    : a === "tick" && ["mode", "resume"].includes(b) ? `tick ${b}` : a === "merge" && flag("--unreviewed") ? "merge --unreviewed"
+      : a === "level" && flag("--lower") ? "level --lower" : ""
+  return his && (agent !== "coordinator" || role.broken) ? gate(`\`kit ${his}\` is the coordinator's`,
+    "say in your report what it should do, or `kit ask`") : ""
+}
+
+function denied(s, deny) {  // a role's `{"shell": "npm ci", "why": ...}`: its words, from the program or a script's name on
+  const path = (v) => flat(v) === v ? v : v.replace(/\\/g, "/")
+  const words = s.map((w) => path(String(w.v))), same = (v, want) => v.toLowerCase() === want.toLowerCase()
+  for (const { shell, why } of deny) {
+    const [head, ...more] = shell.trim().split(/\s+/)
+    for (let k = 0; k < words.length; k++) {
+      if (!same(base(words[k]), head) && !same(words[k], head) && !(head.includes("/") && words[k].toLowerCase().endsWith("/" + head.toLowerCase()))) continue
+      if (k && s.prog !== base(words[k]) && !/^(python[\d.]*|py|node|uv|npx|pnpx|bunx|uvx|pwsh|powershell|bash|sh)$/.test(base(words[0]))) break
+      const after = words.slice(k + 1), pos = after.filter((v) => !v.startsWith("-"))
+      const want = more.filter((m) => !m.startsWith("-"))
+      if (want.every((m, i) => same(pos[i] ?? "", m)) && more.every((m) => !m.startsWith("-") || after.includes(m)))
+        return `gate: \`${shell}\`: ${why ?? "this role's table refuses it"}`
+      break
+    }
+  }
+  return ""
+}
+
+// --- one tool call --------------------------------------------------------------------------------------------------
+
+async function shell(command, role, agent, { root, kit }, cwd, chat) {
+  const text = String(command ?? ""), val = literals(text), stack = []
+  let dirs = MAYBE_CD.test(text) ? null : [cwd]
+  for (const s of segments(text)) {
+    for (const w of targets(s)) {  // a target nobody can read passes: `kit status` in the next tick names a changed guard
+      const f = full(String(w.v), val), rel = f && (f[1] || dirs) ? guardFile(f[1] ? f[0] : resolve(...dirs, f[0]), root) : ""
+      if (rel) return GUARD_WRITE(rel)
+    }
+    const always = secrets(s) || (s.prog === "git" ? linked(s, dirs, val, kit) : "") || denied(s, role.deny ?? [])
+    if (always) return always
+    const others = leaves(s, val, agent === "coordinator" && !role.broken) || kitCommand(s, agent, role)
+    if (others && !(await chat())) return others  // the owner's own chat (his yes, 2026-12-22): none of these there
+    if (s.length) dirs = moved(s, dirs, stack, val)
+  }
+  return ""
+}
+
+const patched = (text) => [...String(text ?? "").matchAll(/^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+?)\s*$/gm)].map((m) => m[1])
+
+export async function judge(table, at, { tool, agent, input, dir, chat }) {
+  // "" or why this call is refused. `at`: {root: the checkout this guard runs from, kit: its `.kit/kit.json`}; `dir`: the
+  // session's folder and `chat`: is this a chat of the owner's own, both async
+  if (tool === "opencode_worktree_remove") return gate("this tool removes a worktree past every check", "`kit drop <id>`")
+  const named = !table.broken && Object.hasOwn(table.roles, agent), role = named ? table.roles[agent] : { broken: !!table.broken }
+  const own = async () => !!role.chat && !!(await chat())
+  try {
+    if (tool === "shell" || tool === "bash")
+      return await shell(input.command, role, agent, at, resolve(await dir(), input.workdir ?? "."), own)
+    if (tool === "subagent" || tool === "task")
+      return input.model && !(await own()) ? gate("a `subagent` call names no model", "leave `model` out: the agent's own entry holds") : ""
+    if (["edit", "write", "multiedit", "patch", "apply_patch"].includes(tool)) {
+      const files = [input.path, input.filePath, ...patched(input.patchText ?? input.patch)].filter(Boolean)
+      const rel = files.length ? files.map((f) => [f]) : []
+      for (const [f] of rel) { const hit = guardFile(resolve(await dir(), String(f)), at.root); if (hit) return GUARD_WRITE(hit) }
+    }
+    return ""
+  } catch (x) {
+    return gate(`outside.js could not read this call (${x?.message ?? x})`, "split it into plain commands")
+  }
+}

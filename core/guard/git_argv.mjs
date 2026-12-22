@@ -76,14 +76,19 @@ export function hooksOff(typed) {  // "" unless `typed` can turn git's hooks off
 
 export function words(text, at = 0, close = "") {
   // [words, end]: each word {v, q (quoted), vars (a `$x` or `( )` it holds), sub (a `$(` inside double quotes),
-  // inner (the words of each `( )`), here (a heredoc's body)}; SEP between commands
+  // inner (the words of each `( )`), here (a heredoc's body), to (the targets of the redirections behind it)}; SEP
+  // between commands. A redirection before any word: its target in the list's own `to`
   const out = []
   const open = []  // for each `{` not closed yet: is it a block's
   let cur = null, skip = false, i = at
   const word = () => (cur ??= { v: "", q: false, vars: false, s: i })  // `s`, `e`: where it stands in `text`
   const push = () => {
     if (cur && !skip) out.push(Object.assign(cur, { e: i }))
-    else if (cur) skip = false
+    else if (cur) {
+      const w = out.at(-1), by = !w || w === SEP || w.brace ? out : w
+      ;(by.to ??= []).push(cur)
+      skip = false
+    }
     cur = null
   }
   while (i < text.length) {
@@ -877,4 +882,4 @@ export function refusal(command, sets, opts = {}) {
   return ""
 }
 
-export { base, flat, SEP }
+export { base, flat, full, MAYBE_CD, moved, program, SEP, SHELLS }

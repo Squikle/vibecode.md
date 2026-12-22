@@ -1,0 +1,195 @@
+"""`outside.mjs`: one table of tool calls, refused and passing. Every command is only text here: none is run."""
+import json
+import os
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+from guard_run import GUARD, NODE
+
+RUN = """import { readFileSync } from "node:fs"
+const [rules, table, plugin] = await Promise.all(["outside.mjs", "git_guard.mjs", "outside.js"].map((f) => import(process.argv[2] + "/" + f)))
+const { root, roles, kit, calls } = JSON.parse(readFileSync(0, "utf8")), said = []
+for (const c of calls) said.push(await rules.judge(table.guarded(c.roles ?? roles, kit), { root, kit }, { agent: "builder", tool: "shell",
+  input: { command: c.command, workdir: c.workdir }, ...c, dir: async () => c.dir ?? root, chat: async () => !!c.chat }))
+let hook
+await plugin.plugin({ root, roles, kit }).setup({ session: { get: async () => ({ parentID: "p", location: { directory: root } }) },
+  tool: { hook: async (_, f) => { hook = f } } })
+for (const command of ["npm publish", "git status"])
+  said.push(await hook({ tool: "shell", agent: { id: "builder" }, sessionID: "ses_x", input: { command } }).then(() => "", (x) => x.message))
+console.log(JSON.stringify(said))"""
+
+ROLES = {"coordinator": {"agent": {"main_merge_ff_only": True}}, "builder": {"agent": {}, "deny": [{"shell": "npm ci", "why": "rule 7: use `kit deps`"}]},
+         "reviewer": {"agent": {}, "reviews": True}, "build": {"agent": {"owner_chat": True}}}
+KIT = {"links": ["node_modules"], "roles": {"builder": {"deny": [{"shell": "python tools/up.py --all", "why": "rule 8"},
+                                                                 {"shell": "tools/slow.py", "why": "rule 9"}]}}}
+PASS = ""
+# what the refusal says -> the calls
+SHELL = {
+    "publishes": ["npm publish", "npm publish --tag x", "cd web; npm publish", "npx hf upload a b", "hf upload me/model .", "uv publish",
+                  "bash -c 'npm publish'", "if ($ok) { npm publish }", "twine upload dist/*", "$x = $(npm publish)"],
+    "writes on GitHub": ["gh pr create --fill", "gh pr comment 3 -b hi", "gh api repos/a/b/pulls -f title=x", "gh api -X POST repos/a/b",
+                         "gh api repos/a/b --method=PATCH", "gh api x --input f.json", "gh workflow run ci.yml", "gh issue create -t x",
+                         "gh release upload v1 a.zip", "gh pr close 3", "gh -R a/b pr create", "git status; gh pr merge 3"],
+    "not to this machine": [
+        "curl -X POST https://a.com/x", "curl -XPOST a.com", "curl -d a=b https://a.com", "curl --data-raw '{}' https://a.com",
+        "curl -sSf -T f.txt https://a.com", "curl -F f=@x https://a.com", "curl --request=PUT a.com", "curl --json '{}' https://a.com",
+        "curl -X POST http://localhost.a.com", "curl -X POST http://localhost@a.com/", "curl -d x http://127.0.0.1:1 https://a.com",
+        "curl -X DELETE $u", "Invoke-RestMethod -Method Post https://a.com", "irm https://a.com -Body $b", "iwr -Uri https://a.com -Method:PUT",
+        "Invoke-WebRequest https://a.com -InFile x", "irm -Me Patch -U https://a.com", "wget --post-data x https://a.com",
+        "irm -Method $m https://a.com", "Invoke-RestMethod -Method Post -Uri $uri"],
+    "in the owner's name": [
+        "opencode run 'fix it'", "opencode run --session ses_1 x", "opencode api session.prompt --param id=x -d '{}'",
+        "opencode api POST /session/ses_1/message -d '{}'", "opencode api session.create", "opencode api -d '{}' session.update"],
+    "holds a login": [
+        "Get-Content C:\\Users\\me\\.claude\\.credentials.json", "cat ~/.codex/auth.json", "Copy-Item 'C:/x y/auth.json' b", "type .credentials.json",
+        "node a.mjs --file=/x/auth.json", "echo x > auth.json", "$t = (gc \"$HOME/.claude/.credentials.json\" | ConvertFrom-Json).a"],
+    "shows the value of": [
+        "echo $env:HF_TOKEN", "$env:OPENAI_API_KEY", "Write-Host \"key: $env:TINYFISH_API_KEY\"", "echo \"$HF_TOKEN\"", "echo ${GITHUB_TOKEN}",
+        "printenv HF_TOKEN", "gci env:HF_TOKEN", "Get-Content env:MY_SECRET", "[Environment]::GetEnvironmentVariable('HF_TOKEN','User')",
+        "$env:HF_TOKEN > x.txt", "\"$env:HF_TOKEN\"", "if ($env:HF_TOKEN) { echo $env:HF_TOKEN }", "bash -c 'echo $HF_TOKEN'",
+        "printf '%s' \"$DB_PASSWORD\"", "$env:HF_TOKEN | Set-Content a.txt"],
+    "prints the whole environment": [
+        "env", "printenv", "gci env:", "Get-ChildItem Env:", "ls env:\\", "export -p", "env | sort", "gci env: | Format-Table",
+        "gci env: | ? Name -match TOKEN", "env | grep KEY", "[Environment]::GetEnvironmentVariables()", "cd x; env"],
+    "a guard's own file": [
+        "Set-Content .kit/kit.json x", "'x' > .kit/kit.json", "echo x >> tools/kit/guard/a.mjs", "rm tools/kit/kit.py", "sed -i s/a/b/ .kit/kit.json",
+        "Copy-Item a.js tools/kit/a.js", "cp a b .kit/", "cd tools; echo x > kit/a", "Out-File -FilePath .kit/kit.json", "mv a.js .opencode/plugins/outside.js",
+        "$f = '.kit/kit.json'; Set-Content $f x", "New-Item .kit/new.json", "if ($x) { 'a' > .kit/kit.json }", "tee .kit/kit.json"],
+    "is a link": ["git worktree remove <linked>", "git worktree remove --force '<linked>'", "$t = '<linked>'; git worktree remove $t"],
+    "cannot be read": ["git worktree remove $t", "git worktree remove nowhere", "foreach ($t in $all) { git worktree remove $t }"],
+    "rule 7": ["npm ci", "cd web; npm ci --no-audit", "npm --silent ci", "cmd /c 'npm ci'", "NPM CI"],
+    "rule 8": ["python tools/up.py --all", "python -I tools/up.py x --all"],
+    "rule 9": ["python tools/slow.py", "python C:/a/tools/slow.py x", "node .\\tools\\slow.py"],
+    "is the reviewer's": ["kit review x --verdict ready", "python tools/kit/kit.py review x", "python -I -X utf8 C:/p/tools/kit/kit.py review x"],
+    "is the coordinator's": ["kit gate ship", "kit merge x --unreviewed y", "kit merge x --unrev y", "kit level x --lower quick --why y", "kit drop x",
+                             "kit owner yes x --words y", "kit ask done 3", "kit tick mode merge off", "kit tick resume x", "kit deploy",
+                             "python tools/kit/kit.py drop x", "git status; kit drop x"],
+    PASS: [
+        # quoted text is no command
+        "echo 'npm publish'", "git commit -m 'npm publish; gh pr create'", "rg 'gh pr create' docs", "Write-Output \"kit drop x\"", "rg 'HF_TOKEN' src",
+        "echo '$env:HF_TOKEN'", "git log --grep 'auth.json broken'", "$s = @'\n npm publish\n'@", "npm view publish", "npm run publish-docs",
+        # reading, and this machine
+        "gh pr view 3", "gh pr list", "gh api repos/a/b/pulls", "gh run list", "gh workflow list", "gh issue view 1", "hf download a/b", "npm pack", "npm install",
+        "curl https://a.com", "curl -s -o out.html -H 'A: b' https://a.com", "curl -G -d q=x https://a.com", "curl -X GET https://a.com",
+        "curl -X POST http://localhost:4096/x -d '{}'", "curl -d x 127.0.0.1:80", "curl -d x 'http://[::1]:80/a'", "irm http://localhost:9931/x -Method Post -Body $b",
+        "iwr https://a.com -OutFile x", "irm -Uri https://a.com -Method Get", "irm https://a.com -Headers $h", "$u = 'http://localhost:1'; curl -X POST $u",
+        "wget -O a https://a.com", "curl -u a:b https://a.com", "curl -fsSL https://a.com/post",
+        "opencode api GET /session/ses_1", "opencode api session.list", "opencode api session.messages --param id=x", "opencode models", "opencode run --help", "npm publish --help", "opencode --version",
+        # a name, a check, a use
+        "[bool]$env:HF_TOKEN", "if ($env:HF_TOKEN) { 'set' }", "$env:HF_TOKEN.Length", "$env:HF_TOKEN -ne $null", "echo $env:PATH", "$env:HF_TOKEN = $x", "$env:HF_TOKEN='x'; node a.mjs", "echo \"$env:MAX_OUTPUT_TOKENS\"",
+        "curl -H \"Authorization: Bearer $env:HF_TOKEN\" https://a.com", "[ -n \"$HF_TOKEN\" ] && echo set", "$t = $env:HF_TOKEN; hf download x --token $t",
+        "gci env: | Select-Object Name", "gci env: | % Name", "env | cut -d= -f1", "gci env: | ? Name -like 'OPENCODE*'", "env X=1 node a.mjs",
+        "gci env: | ? Name -match 'CLAUDE|PI' | % { \"$($_.Name)=\" + $(if ($_.Name -match 'KEY|TOKEN') { 'set' } else { $_.Value }) }", "env | grep -c PATH",
+        "(gci env:).Name", "foreach ($key in $keys) { echo $key }", "echo $env:KEYBOARD", "set -e; ls", "export A=b", "cat package.json", "cat oauth.json.md",
+        # a guard's file: read, copied out, in a lane, in another repository
+        "cat .kit/kit.json", "git diff .kit/kit.json", "Copy-Item .kit/kit.json <tmp>/x.json", "echo x > src/a.txt", "echo x > <lane>/.kit/kit.json",
+        "cd '<lane>'; echo x > .kit/kit.json", "echo x > <other>/.kit/kit.json", "echo x > core/guard/a.mjs", "ls 2>&1", "ls 2>$null", "rg x .kit > <tmp>/o",
+        # no link stands in it
+        "git worktree remove <lane>", "git worktree remove <root>/nowhere", "git worktree list", "git worktree add x", "cd '<lane>'; git worktree remove .",
+        "npm run ci", "npm install ci", "npm test -- ci", "python tools/up.py", "rg 'tools/slow.py'", "git add tools/slow.py", "cat tools/slow.py",
+        "kit ready x", "kit gate run", "kit merge x", "kit level x", "kit level x --raise full --why y", "kit ask 'may I?' --pick x", "kit tick once", "kit batch x",
+        "kit status", "", "ls"],
+}
+# (what it says, what differs from a builder's shell call in the main checkout)
+MORE = [
+    *[(PASS, {"agent": "coordinator", "command": c}) for c in ("gh pr close 3", "kit drop x", "kit deploy", "kit gate ship", "npm ci", "kit owner yes a --words b")],
+    ("publishes", {"agent": "coordinator", "command": "npm publish"}), ("is the reviewer's", {"agent": "coordinator", "command": "kit review x"}),
+    (PASS, {"agent": "reviewer", "command": "kit review x"}), ("is the coordinator's", {"agent": "reviewer", "command": "kit drop x"}),
+    ("publishes", {"agent": "general", "command": "npm publish"}), ("is the coordinator's", {"agent": "", "command": "kit drop x"}),
+    # no readable table: nobody is the coordinator, or a reviewer
+    ("is the coordinator's", {"agent": "coordinator", "roles": "nowhere.json", "command": "kit drop x"}),
+    ("writes on GitHub", {"agent": "coordinator", "roles": "nowhere.json", "command": "gh pr close 3"}),
+    ("is the reviewer's", {"agent": "reviewer", "roles": "nowhere.json", "command": "kit review x"}),
+    ("publishes", {"agent": "build", "chat": True, "roles": "nowhere.json", "command": "npm publish"}),
+    # the owner's own chat: only lost work, secrets and the guards' files
+    *[(PASS, {"agent": "build", "chat": True, "command": c}) for c in ("npm publish", "gh pr create", "kit drop x", "curl -X POST https://a.com")],
+    ("publishes", {"agent": "build", "command": "npm publish"}), ("publishes", {"agent": "builder", "chat": True, "command": "npm publish"}),
+    ("shows the value of", {"agent": "build", "chat": True, "command": "npm publish; echo $env:HF_TOKEN"}),
+    ("a guard's own file", {"agent": "build", "chat": True, "command": "rm .kit/kit.json"}),
+    ("is a link", {"agent": "build", "chat": True, "command": "git worktree remove <linked>"}),
+    # the folder a call runs in
+    (PASS, {"dir": "<lane>", "command": "echo x > .kit/kit.json"}), (PASS, {"workdir": "<lane>", "command": "echo x > tools/kit/a"}),
+    ("a guard's own file", {"dir": "<lane>", "command": "echo x > <root>/.kit/kit.json"}),
+    ("a guard's own file", {"dir": "<lane>", "command": "cd <root>; echo x > .kit/kit.json"}),
+    ("a guard's own file", {"dir": "<root>/tools", "command": "echo x > kit/a"}),
+    ("is a link", {"dir": "<linked>", "command": "git worktree remove ."}), ("is a link", {"command": "git -C <linked> worktree remove ."}),
+    # the kit's own repository
+    *[("a guard's own file", {"dir": "<kitrepo>", "root": "<kitrepo>", "command": f"echo x > core/{f}"}) for f in ("guard/a.mjs", "roles/roles.json")],
+    # other tools
+    *[("`kit drop <id>`", {"agent": a, "tool": "opencode_worktree_remove", "input": {"directory": "<lane>"}, "chat": True})
+      for a in ("coordinator", "builder", "build", "general")],
+    *[("a guard's own file", {"tool": t, "input": i}) for t, i in (
+        ("edit", {"path": ".kit/kit.json"}), ("write", {"path": "<root>/tools/kit/new.mjs"}), ("edit", {"filePath": "tools\\kit\\a.mjs"}),
+        ("write", {"path": "src/../.kit/x.json"}), ("patch", {"patchText": "*** Begin Patch\n*** Update File: .kit/kit.json\n"}))],
+    *[(PASS, {"tool": t, "input": i}) for t, i in (
+        ("edit", {"path": "src/a.txt"}), ("write", {"path": "<lane>/.kit/kit.json"}), ("read", {"path": ".kit/kit.json"}), ("write", {}))],
+    (PASS, {"tool": "edit", "input": {"path": ".kit/kit.json"}, "dir": "<lane>"}),
+    ("names no model", {"tool": "subagent", "input": {"agent": "reader", "model": "a/b"}}), (PASS, {"tool": "subagent", "input": {"agent": "reader"}}),
+    (PASS, {"tool": "subagent", "agent": "build", "chat": True, "input": {"model": "a/b"}}),
+]
+
+
+class Outside(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(tmp.cleanup)
+        at = Path(tmp.name).resolve()
+        cls.at = {k: (at / k).as_posix() for k in ("root", "lane", "linked", "other", "kitrepo")} | {"tmp": at.as_posix()}
+
+        def git(tree, *args):
+            subprocess.run(["git", "-C", str(tree), "-c", "user.name=t", "-c", "user.email=t@t", *args], check=True, capture_output=True)
+        for name in ("root", "other", "kitrepo"):
+            (at / name / "tools" / "kit").mkdir(parents=True)
+            git(at / name, "init", "-q", "-b", "main")
+            git(at / name, "commit", "-q", "--allow-empty", "-m", "a")
+        for name in ("lane", "linked"):
+            git(at / "root", "worktree", "add", "-q", str(at / name), "-b", name)
+        (at / "kitrepo" / "core").mkdir()
+        (at / "kitrepo" / "core" / "VERSION").write_text("1")
+        (at / "modules").mkdir()
+        link = at / "linked" / "node_modules"
+        if os.name == "nt":  # a junction needs no rights
+            subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(at / "modules")], check=True, capture_output=True)
+        else:
+            link.symlink_to(at / "modules")
+        cls.addClassCleanup(os.rmdir if os.name == "nt" else os.unlink, link)
+        (at / "roles.json").write_text(json.dumps({"roles": ROLES}))
+        (at / "kit.json").write_text(json.dumps(KIT))
+        (at / "run.mjs").write_text(RUN, encoding="utf-8")
+
+    def fill(self, x):
+        text = json.dumps(x)
+        for name, path in self.at.items():
+            text = text.replace(f"<{name}>", path)
+        return json.loads(text)
+
+    def judge(self, rows, root="root"):
+        done = subprocess.run([NODE, f"{self.at['tmp']}/run.mjs", GUARD.as_uri()], capture_output=True, text=True, encoding="utf-8",
+                              timeout=120, input=json.dumps({"root": self.at[root], "roles": f"{self.at['tmp']}/roles.json",
+                                                             "kit": f"{self.at['tmp']}/kit.json", "calls": self.fill(rows)}))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        *said, stops, passes = json.loads(done.stdout)
+        self.assertIn("publishes", stops, "outside.js throws the refusal")
+        self.assertEqual(passes, "", "outside.js lets the rest go")
+        return said
+
+    def test_table(self):
+        rows = [(want, {"command": c}) for want, cs in SHELL.items() for c in cs] + [r for r in MORE if "root" not in r[1]]
+        said = self.judge([row for _, row in rows])
+        wrong = [f"{row}\n   wanted {want or 'to pass'!r}, said {got!r}" for (want, row), got in zip(rows, said, strict=True)
+                 if (want not in got if want else got)]
+        self.assertEqual(wrong, [], "\n" + "\n".join(wrong))
+        for got in filter(None, said):
+            self.assertRegex(got, r"^gate: .+(; fix: .+|rule \d)", "a refusal names its way past")
+
+    def test_the_kits_own_repository(self):
+        rows = [r for r in MORE if "root" in r[1]]
+        for (want, row), got in zip(rows, self.judge([row for _, row in rows], "kitrepo"), strict=True):
+            self.assertIn(want, got, row)
+
+
+if __name__ == "__main__":
+    unittest.main()

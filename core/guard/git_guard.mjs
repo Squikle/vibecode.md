@@ -13,18 +13,18 @@ const ALL = { sets: ["discard", "delete", "hooks", "history", "push"], pushAllow
 const POLICY = /roles\.json|roles\.py|gate_coord\.py/i  // the coordinator's own policy files
 
 function laid(reg, kit) {  // a project's `.kit/kit.json` over the kit's table: it adds a role or a rule, it takes none out
-  const roles = { ...reg.roles }
+  const roles = { ...reg.roles }, list = (r) => (Array.isArray(r?.deny) ? r.deny : [])
   for (const [name, r] of Object.entries(kit.roles ?? {})) {
     const a = roles[name]?.agent, b = r.agent ?? {}
     const both = (k) => [...new Set([...(a?.[k] ?? []), ...(b[k] ?? [])])]
-    roles[name] = !roles[name] ? r : { ...roles[name], agent: { ...a, git_argv: both("git_argv"),
+    roles[name] = !roles[name] ? r : { ...roles[name], deny: [...list(roles[name]), ...list(r)], agent: { ...a, git_argv: both("git_argv"),
       outward_allow: both("outward_allow"), main_commit: a?.main_commit && both("main_commit") } }
   }
   return { ...reg, roles }
 }
 
 export function guarded(file, kitFile = "") {
-  // {roles: {agent: {sets, pushAllow, pushAt, deletes, main, ffOnly, ownLane, chat}}, broken, own}. A table that cannot be
+  // {roles: {agent: {sets, pushAllow, pushAt, deletes, main, ffOnly, ownLane, chat, reviews, deny}}, broken, own}. A table that cannot be
   // read closes: `broken` says why, and every agent gets every rule. `own`: the file its owner edits: a project's
   // `.kit/kit.json` (the kit's copy is not its own to change), `roles.json` in the kit itself
   const own = /[\\/]core[\\/]roles[\\/]roles\.json$/.test(file) ? "core/roles/roles.json" : ".kit/kit.json"
@@ -36,10 +36,10 @@ export function guarded(file, kitFile = "") {
     reading = "roles.json"
     const reg = laid(JSON.parse(readFileSync(file, "utf8")), kit)
     const roles = kitSets(reg)
-    for (const [name, { agent = {} } = {}] of Object.entries(reg.roles)) {
+    for (const [name, { agent = {}, reviews, deny } = {}] of Object.entries(reg.roles)) {
       roles[name] = { sets: [], pushAllow: [], pushAt: [], ...roles[name], deletes: !!agent.delete_guard,
         main: agent.main_commit ?? null, ffOnly: !!agent.main_merge_ff_only, ownLane: !!agent.own_lane,
-        chat: !!agent.owner_chat }
+        chat: !!agent.owner_chat, reviews: !!reviews, deny: (deny ?? []).filter((d) => d?.shell) }
     }
     if (!Object.values(roles).some((r) => r.ffOnly)) throw new Error("no role in it has main_merge_ff_only")
     return { roles, broken: "", own }
