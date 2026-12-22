@@ -85,11 +85,12 @@ _send = send
 
 
 def send(sid, text, key):
-    ok = _send(sid, text, key)
     from roles import stand_in
+    stand_in.rest("before sending")
+    ok = _send(sid, text, key)
     stand_in.rest("sent")
     return ok
-'''  # a message is there, and its sender can be told to linger
+'''  # a sender that can be told to linger, before or after its message is there
 REAL = {"roles": "spawn.py", "guard": "level.py", "view": "show.py"}  # this file is there: so is the command
 REPORT = "# x\n\n## What changed\nit\n\n## Try\nit\n\n## Removed tests\nnone\n"
 MERGES = (common.HERE / "branch" / "merge.py").is_file()

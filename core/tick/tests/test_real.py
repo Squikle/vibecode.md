@@ -210,23 +210,27 @@ class Killed(Project):
         self.assertFalse(next(v for k, v in self.acts().items() if k.startswith("start:z:"))["done"])
         self.done()
 
-    def test_a_tick_killed_right_after_it_told_of_a_merge(self):
+    def test_a_tick_killed_while_it_tells_of_a_merge(self):
         """The same words once, though one more batch has merged by the next tick: that one has a message of its own."""
         def merge(*names):
             for name in names:
                 self.start(name)
                 self.merged(name)
                 self.session("builder", name, busy=False)
-        merge("x", "y")
-        self.put("slow", "sent")
-        one = self.go()
-        self.until(self.news)
-        one.kill()
-        one.communicate()
-        self.put("slow", None)
-        merge("z")
-        last = [self.tick() for _ in range(3)][-1]
-        self.assertEqual([last, self.news(), self.said()], [[], ["Merged: x (x), y (y)", "Merged: z (z)"], []])
+        for at in ("before sending", "sent"):
+            with self.subTest(at):
+                self.doCleanups()
+                self.setUp()
+                merge("x", "y")
+                self.put("slow", at)
+                one = self.go()
+                self.until(self.news if at == "sent" else lambda: any(k.startswith("close:-:") for k in self.acts()))
+                one.kill()
+                one.communicate()
+                self.put("slow", None)
+                merge("z")
+                last = [self.tick() for _ in range(3)][-1]
+                self.assertEqual([last, self.news(), self.said()], [[], ["Merged: x (x), y (y)", "Merged: z (z)"], []])
 
     def test_a_tick_killed_while_it_starts_a_builder(self):
         """The lane stands and nobody works in it: the next tick goes on, not the reminder 15 minutes later."""
