@@ -379,6 +379,22 @@ def timer_off(dry=False):
     return there
 
 
+def older_jobs(off=False):
+    """The automations of the kit before this one in this checkout: they call `tools/jobs/jobs.py` there."""
+    here = f"{common.main_checkout().as_posix()}/tools/jobs/jobs.py".casefold()
+    found = [a for a in _api("GET", AUTO) or [] if here in str((a.get("action") or {}).get("command")).replace("\\", "/").casefold()]
+    for one in found if off else []:
+        _api("DELETE", f"{AUTO}/{one['id']}")
+    return [str(a.get("name")) for a in found]
+
+
+def chat_times():
+    """When each chat the owner had in this project was last used, in seconds."""
+    with database() as db:
+        mine = {chat["id"] for chat in chats(db)[0] if not chat["parent"] and not chat["ours"]}
+        return [t / 1000 for sid, t in db.execute("select id, time_updated from session_v2") if sid in mine]
+
+
 def timer():
     call = [*common.kit_cmd(), "tick", "once"]
     line = "& " + " ".join("'" + x.replace("'", "''") + "'" for x in call) if common.WIN else shlex.join(call)
