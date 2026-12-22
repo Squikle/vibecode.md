@@ -4,7 +4,7 @@ Usage: python start_art_scene.py   writes start_art_cells.py.
 Coordinates are pixels of a 10x20 cell. Solid shapes are sampled 8x16 times a cell; each cell gets the block glyph
 and two averaged colours closest to its samples, so an edge takes a mix of both. Thin lines are one glyph a cell.
 Back to front: the triangle's echoes, the sun, the triangle, the palms, the underline, the word, the sparks of the
-two burning letter tops, the dotted hills, the specks, the glow.
+two burning letter tops, the outlined hills, the specks, the glow.
 """
 import math, pathlib, random, sys
 
@@ -314,41 +314,29 @@ def word_layout(left, right, space):
     return s, out
 
 
-# The hills: outlines of fine dots (braille), a far and a near ridge a side, as (column, rows above the bottom) of 116x19.
-RIDGES = (
-    (((0, 3.4), (4, 6.6), (7, 4.8), (10, 5.6), (16, 2.4), (21, 3.9), (26, 2.0), (32, 3.1), (39, .6), (44, 1.4), (49, 0)),
-     ((0, 1.4), (3, 3.0), (8, 1.0), (13, 3.2), (18, .9), (23, 2.2), (29, .4), (35, 1.3), (41, 0))),
-    (((78, 0), (85, 2.2), (90, 1.2), (97, 4.6), (101, 3.0), (108, 6.8), (112, 4.6), (116, 5.6)),
-     ((76, 0), (83, 1.6), (88, .5), (94, 2.6), (100, .8), (105, 3.4), (109, 1.8), (116, 3.0))),
-)
+# The hills: thin outlines drawn with line glyphs, a range a side; they take only empty cells.
 LEFT_BLOCK = (28, 5)
-LEFT_RIDGES = ((((0, 1.4), (4, 3.6), (7, 2.3), (9, 3.0), (13, 1.0), (19, 4.4), (22, 2.4), (24, 3.0), (28, 3.8)),
-                ((0, .4), (6, 1.9), (11, .3), (16, 2.2), (21, .7), (25, 2.0), (28, 1.5))),)
-DOTS = ((1, 2, 4, 64), (8, 16, 32, 128))
+LEFT_RANGE = [r"   /\      ",
+              r"  /  \/\   ",
+              r" /\  /  \  ",
+              r"/  \/  \ \ "]
+RIGHT_RANGE = [r"                 /\   ",
+               r"                /  \  ",
+               r"          /\   / /\ \/",
+               r"    /\   /  \_/ /  \ \ ",
+               r" /\/  \_/ /\ \ /    \ "]
+LINES = {"/": "\u2571", "\\": "\u2572", "_": "\u2581"}
 
 
-def hills(cols, rows, ridges=RIDGES, kx=0, ky=0):
-    """{(column, row): (braille, colour)}: each ridge one dot thick, unbroken, with dotted falls under its peaks."""
-    out, kx, ky = {}, kx or cols / 116, ky or rows / 19
-    for pair in ridges:
-        for near, ridge in enumerate(pair):
-            pts = [(x * kx * 2, rows * 4 - 1 - up * ky * 4) for x, up in ridge]
-            peaks = {round(x) for (_, a), (x, y), (_, b) in zip(pts, pts[1:], pts[2:]) if y < a and y < b}
-            last = None
-            for x in range(max(0, round(pts[0][0])), min(cols * 2, round(pts[-1][0]) + 1)):
-                (x0, y0), (x1, y1) = next((a, b) for a, b in zip(pts, pts[1:]) if x <= b[0] + .5)
-                y = round(y0 + (y1 - y0) * (x - x0) / max(1, x1 - x0))
-                run = range(y, y + 1) if last is None or abs(y - last) < 2 else range(min(y, last + 1), max(y, last - 1) + 1)
-                fall = range(y + 3, rows * 4, 2 if x in peaks else 3) if x in peaks or (not near and x % 7 == 3) else ()
-                last = y
-                for d in (*run, *fall):
-                    if 0 <= d < rows * 4:
-                        high = 1 - d / (rows * 4)
-                        colour = ramp(((168, 92, 236), (132, 116, 255), (84, 160, 255), (130, 214, 255)), high * 2.6 + (.1 if near else -.1))
-                        if d in fall:
-                            colour = mix(colour, BG, .3)
-                        at = (x // 2, d // 4)
-                        out[at] = (chr((ord(out[at][0]) if at in out else 0x2800) | DOTS[x % 2][d % 4]), colour)
+def hills(cols, rows):
+    """{(column, row): (glyph, colour)} of both ranges, purple at the foot to blue at the peaks."""
+    out = {}
+    for lines, left in ((LEFT_RANGE, 0), (RIGHT_RANGE, cols - len(RIGHT_RANGE[0]))):
+        for j, line in enumerate(lines):
+            high = (len(lines) - 1 - j) / 4
+            for i, ch in enumerate(line):
+                if ch in LINES:
+                    out[left + i, rows - len(lines) + j] = (LINES[ch], ramp((PURPLE, (110, 76, 220), BLUE, (90, 170, 255)), high))
     return out
 
 
@@ -642,12 +630,9 @@ def scene(cols, rows):
         colour = ramp(((110, 210, 255), BLUE, (110, 96, 250), VIOLET, (132, 62, 210)), high)
         cells[r][c] = (sparks.choice(glyphs), mix(colour, BG, high * .55), None)
 
-    # the hills: dots, only in cells that are clear on both sides
-    dots = hills(cols, rows)
-    clear = {(c, r) for c, r in dots
-             if all(cells[r][i][0] == " " and not cells[r][i][2] for i in (c - 1, c, c + 1) if 0 <= i < cols)}
-    for c, r in clear:
-        cells[r][c] = (*dots[(c, r)], None)
+    for (c, r), dot in hills(cols, rows).items():
+        if cells[r][c] == BLANK:
+            cells[r][c] = (*dot, None)
 
     def empty(c, r):
         return all(cells[r][i][0] == " " for i in (c - 1, c, c + 1))
@@ -762,8 +747,7 @@ def main(compat=False):
         lines.append(f"    {name!r}: [")
         lines += [f"        {runs(row)!r}," for row in scene(cols, rows)]
         lines.append("    ],")
-    dots = hills(*LEFT_BLOCK, LEFT_RIDGES, 1, 1)
-    under = [[(*dots[c, r], None) if (c, r) in dots else BLANK for c in range(LEFT_BLOCK[0])] for r in range(LEFT_BLOCK[1])]
+    under = [[BLANK] * LEFT_BLOCK[0]] * LEFT_BLOCK[1]  # no hills under the left text
     lines += ["    'left': ["] + [f"        {runs(row)!r}," for row in under] + ["    ],"]
     lines += ["    'logo': ["] + [f"        {runs(row)!r}," for row in logo()] + ["    ],", "}"]
     if compat:
