@@ -196,6 +196,56 @@ def fit(rgb):
     return glyph, fg, None if near_night(bg) else bg
 
 
+def mask_of(kind, arg):
+    def inside(i, j):
+        if kind == "q":
+            return arg >> (j * 2 // SY * 2 + i * 2 // SX) & 1
+        return j >= SY - 2 * arg if kind == "low" else i < arg
+    return sum(1 << n for n in range(ALL) if inside(n % SX, n // SX))
+
+
+HARD = [(" ", "q", 0, 0), ("\u2588", "q", 15, (1 << ALL) - 1)] + [(g, k, a, mask_of(k, a)) for g, k, a in BLOCKS if a != 15 or k != "q"]
+WEIGHT = (13, 10, 11)  # letter, shadow, what lies behind: the letter wins a cell three want, then the gap
+
+
+def lettered(got):
+    """A cell of the word or its shadow: two of letter, shadow and backdrop, none averaged into another."""
+    masks, own = [0, 0, 0], ([], [], [])
+    for n, v in enumerate(got):
+        which = 0 if v and v[0] == "word" else 1 if v and v[0] == "edge" else 2
+        masks[which] |= 1 << n
+        if v:
+            own[which].append(v[1])
+    colours = [mean(own[0]) if own[0] else None, MAGENTA,
+               mean(own[2]) if len(own[2]) * 2 > masks[2].bit_count() else None]  # None is the night
+    if not own[0] and len(own[1]) < .3 * ALL:
+        masks[1], masks[2] = 0, masks[1] | masks[2]  # a chip of shadow alone in a cell reads as a loose pink square
+    present = [i for i in range(3) if masks[i]]
+    best = (-1, " ", None, None)
+    for glyph, kind, arg, shape in HARD:
+        for a in present:
+            for b in present:
+                gain = WEIGHT[a] * (masks[a] & shape).bit_count() + WEIGHT[b] * (masks[b] & ~shape).bit_count()
+                if gain <= best[0]:
+                    continue
+                fg, bg, used = colours[a], colours[b], glyph
+                if shape == 0:
+                    fg = None
+                elif shape == (1 << ALL) - 1:
+                    bg = None
+                elif fg is None:  # the night stays the terminal's own: only a quadrant has a counterpart to swap with
+                    if kind != "q" or bg is None:
+                        continue
+                    used, fg, bg = BLOCKS[(15 - arg) - 1][0], bg, None
+                if shape and fg is None:
+                    used = " "
+                best = (gain, used, fg, bg)
+    _, glyph, fg, bg = best
+    if glyph == " " and bg:
+        return "\u2588", bg, None
+    return glyph, fg, bg
+
+
 def cell(canvas, c, r):
     """(glyph, fg, bg) of one cell; None is the terminal's own background."""
     got = samples_of(canvas, c, r)
@@ -207,13 +257,15 @@ def cell(canvas, c, r):
         if len(sun) == covered:
             glyph, fg = canvas.chars[(c, r)]
             return glyph, fg, mean(sun) if len(sun) > .5 * ALL else None
+    if any(s and s[0] in ("word", "edge") for s in got):
+        return lettered(got)
     return fit([s[1] if s else BG for s in got])
 
 
 # --- the word ---
 # Strokes per letter: (x, up, radius) with the baseline at 0, x-height 100.
 LETTERS = {
-    "V": (152, []),  # two straight strokes of its own: V_STEMS
+    "V": (157, []),  # two straight strokes of its own: V_STEMS
     "i": (34, [[(17, 104, 11), (12.5, 54, 12.5), (8, 4, 11)],
                [(18, 140, 9), (24, 152, 12)]]),
     "b": (76, [[(23, 174, 9), (15.5, 90, 12), (8, 6, 11)],
@@ -331,7 +383,8 @@ PALM = {"dark": (46, 22, 98), "mid": (92, 48, 170), "lit": (150, 94, 236), "rim"
         "front": ((190, 144, 252), (124, 74, 214))}
 FAR = .34  # how far the farther palm fades to the night
 # The V: two broad straight strokes on one flat foot, as (top x, up, width), (foot x, up, width).
-V_STEMS = (((-56, 232, 49), (52, -5, 44)), ((128, 218, 35), (82, -5, 42)))
+V_STEMS = (((-64, 232, 49), (52, -5, 44)), ((138, 218, 35), (82, -5, 42)))
+SHADOW = (5, 5)  # the drop shadow: one step down and to the right, the same under every letter and the line
 V_CUT, CHIP = 164, 1.7  # where the V's left branch breaks off, and how steeply the break slants
 
 
@@ -512,20 +565,33 @@ def scene(cols, rows):
     trunk(near, PALM, True, H, near_crown[1])
     crown(NEAR_CROWN, near_crown, PALM, size, SUNLIT)
 
-    # the underline: one brush stroke, thin at both ends
+    # the underline: one brush stroke, thin at its left end, over its shadow. Its foot sits only where a cell can hold
+    # line over shadow (or the cell border), so no cell holds line, shadow and night and the pink edge stays unbroken.
     curve = bezier(at((12, 379), (270, 332), (730, 296), (1112, 302)), 48)
-    under = canvas.stroke([(x, y, max(.9, 9.5 * k * math.sin(math.pi * min(.97, n / 48 * .9 + .05)) ** .7))
-                           for n, (x, y) in enumerate(curve)])
-    canvas.clear(canvas.grown(under, 6 * k) - under)
+    under, shade = set(), set()
+    for c in range(cols):
+        x = (c + .5) * CW
+        seg = next(((a, b) for a, b in zip(curve, curve[1:]) if a[0] <= x <= b[0]), None)
+        if not seg:
+            continue
+        (x0, y0), (x1, y1) = seg
+        row, part = divmod(y0 + (y1 - y0) * (x - x0) / (x1 - x0) + 5, CH)
+        part = 0 if part < 5 else 10 if part < 10 else min(15, round(part / 2.5) * 2.5) if part < 17.5 else CH
+        bottom = row * CH + part
+        thick = max(part if part < CH else 0, 7.5 if x < curve[0][0] + 80 * kx else 15)
+        for mask, top, low in ((under, bottom - thick, bottom),
+                               (shade, bottom, (row + 1) * CH if 0 < part < CH else bottom + CH / 2)):
+            mask |= canvas.polygon([(c * CW, top), ((c + 1) * CW, top), ((c + 1) * CW, low), (c * CW, low)])
+    canvas.clear(canvas.grown(under | shade, 6 * k) - under - shade)
     canvas.paint(under, "word", lambda x, y: mix((160, 236, 255), CYAN, x / (500 * kx)))
-    canvas.paint(canvas.shifted(under, 5 * k, 5 * k) - under, "edge", MAGENTA)
+    canvas.paint(shade, "edge", MAGENTA)
 
     # in front of the underline; the word, drawn next, still covers them
     for whole, tone, top in ((far, faded, far_crown[1]), (near, PALM, near_crown[1])):
         low = {m for m in whole if (m // canvas.w + .5) * PY > base((m % canvas.w + .5) * PX) - 10 * ky}
         trunk(low, tone, tone is PALM, H, top, whole)
 
-    edge = canvas.shifted(word, 7 * k, 3 * k) - word if cols >= 90 else canvas.shifted(word, 5, 0) - word
+    edge = canvas.shifted(word, *SHADOW) - word
     both = word | edge
     canvas.clear(canvas.grown(both, 6.5 * k) - both)
 
