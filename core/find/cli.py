@@ -8,6 +8,15 @@ import common
 from find import index, rank
 from find.mask import mask
 
+HELP = """kit find: what was already said, decided or reported in this project's chats, docs and reports.
+
+  {}
+
+Hidden as <masked> before anything is stored: the known forms of keys; what stands on the line behind password,
+passwd, pwd, pw, pass, secret, token or key and a `:`, `=`, `->` or `is`; a long random-looking word near such a name;
+the whole answer to a question that names one. Hiding by pattern misses some, and a password written without its name
+stays. It also hides harmless lines. A part removed from an older message stays findable; after deleting
+.work/kit/find.sqlite the next call reads everything anew."""
 HOW = 'kit find "<words>" [--in chats,docs,reports] [--since <days>] [-n <count>], or kit find --show <hit id>'
 MOST = 5000  # bytes of an answer, about 1,500 tokens
 TARGET, BESIDE = 2400, 450  # characters of a shown message, and of each one around it
@@ -25,7 +34,11 @@ def main(argv):
     args.add_argument("--since", type=float)
     args.add_argument("-n", type=int, default=8)
     args.add_argument("--show")
+    args.add_argument("-h", "--help", action="store_true")
     got = args.parse_args(argv[1:])
+    if got.help:
+        print(HELP.format(HOW))
+        return 0
     words, kinds = " ".join(got.words), list(dict.fromkeys((got.kinds or ",".join(index.SOURCES)).split(",")))
     if bad := [k for k in kinds if k not in index.SOURCES]:
         common.refuse(f"no source {bad[0]!r}", HOW, 2)
@@ -63,7 +76,7 @@ def _find(words, kinds, days, count):
     left, lines = MOST - len(tail.encode()) - 200, []
     for n, hit in enumerate(hits, 1):
         text = (f"{n}. {_age(hit['at'], now)} | {_who(hit['who'], hit['role'])} | {_where(hit)} | {hit['id']}\n"
-                f"   {mask(hit['text'])}\n")
+                f"   {hit['text']}\n")
         left -= len(text.encode())
         if left < 0:
             tail = f"{len(hits) - n + 1} more hits cut: name more words, or a smaller -n\n" + tail
@@ -89,7 +102,7 @@ def _where(hit):
     if hit["kind"] != "chats":
         return hit["kind"][:-1]
     title = " ".join((hit["name"] or "no title").split())
-    return f'"{mask(title)[:60]}{"..." * (len(title) > 60)}" {hit["key"]}'
+    return f'"{title[:60]}{"..." * (len(title) > 60)}" {hit["key"]}'
 
 
 def _show(name):
@@ -107,7 +120,6 @@ def _show(name):
         if not most:
             continue
         cut = f" ... [{len(text) - most} characters more]" * (len(text) > most)
-        text = mask(text[:most])
-        out.append(f"{'>>' if it else '--'} {_age(at, now)} | {_who(who, role)} | {other}\n{text}{cut}")
+        out.append(f"{'>>' if it else '--'} {_age(at, now)} | {_who(who, role)} | {other}\n{text[:most]}{cut}")
     print("\n".join([*out, *map(mask, notes)]))
     return 0

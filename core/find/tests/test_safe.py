@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import time
 import unittest
 from unittest import mock
 
@@ -116,6 +117,21 @@ class Chats(World):
         shown = self.find("--show", self.ids("teal")[0])
         self.assertRegex(shown, r"(?s)\| owner \| .*Which quoll colour.*Teal please")
         self.assertNotIn(HEX, self.find("quokka"))
+
+    def test_the_answer_to_a_question_for_a_password_is_hidden(self):
+        self.session("ses_a")
+        asks = ("What is the router password?", "Password?", "Which PIN has the door?", "Give me the API_KEY of the shop",
+                "The secret of the vault?", "Which token shall I use?", "What is the wifi pass?", "Both keys, please")
+        for n, question in enumerate(asks):
+            self.ask("ses_a", (f"emu{n} {question}", f"zebra gnu{n}x"), hours=n + 1)
+        self.ask("ses_a", ("How shall the keyboard look?", "zebra stripes"))
+        for n, question in enumerate(asks):
+            with self.subTest(question):
+                got = self.find(f"emu{n}")
+                self.assertIn(question, got)
+                self.assertIn("(the owner answered: <masked>)", got)
+        self.assertEqual(len(self.ids("zebra", "-n", "20")), 1)
+        self.assertNotIn(b"gnu", b"".join(p.read_bytes() for p in index.place().parent.glob("find.sqlite*")))
 
     def test_a_reversal_is_no_repeat(self):
         self.session("ses_a")
@@ -235,13 +251,55 @@ class Mask(unittest.TestCase):
             with self.subTest(text):
                 self.assertNotIn(gone, mask.mask(text))
 
+    def test_a_name_hides_the_rest_of_its_line(self):
+        for name in ("pass", "pw", "pwd", "password", "passwd", "secret", "token", "key", "Password", "API_KEY", "apiKey",
+                     "db_pass", "client-secret", "**token**", '"password"', '\\"key\\"', "`pw`", "password1",
+                     "key for the router", "Password (router, upstairs)", "password for the router"):
+            for link, value in ((":", "x7"), (": ", "zebra"), ("=", "qwertzuiopasdfghjklm"),
+                                (" = ", '"correct horse staple"'), (" -> ", "zebra 99"), ("->", "Tr0ub4dor"),
+                                (" is ", "zebra"), (": ", "`zebra` and gnu")):
+                text = f"user: admin {name}{link}{value}\nthe okapi stays"
+                with self.subTest(text):
+                    got = mask.mask(text)
+                    self.assertFalse([w for w in re.findall(r"\w+", value) if w in got.split(link.strip(), 1)[-1]], got)
+                    self.assertIn("\nthe okapi stays", got)
+        for text in ("Password:\n\nzebra\n", "the password is\n```\nzebra\n```", "password: " + " " * 5000 + "zebra"):
+            self.assertNotIn("zebra", mask.mask(text), text[:40])
+        got = mask.mask("key: " + "zebra " * 30 + "x" * 100 + "gnu " + "okapi " * 50)  # a long line comes back
+        self.assertNotRegex(got, "zebra|gnu")
+        self.assertIn("okapi", got)
+
+    def test_prose_with_such_a_name_stays(self):
+        for text in ("the key point is that reviews are slow", "token count: 1200", "120k tokens: 30",
+                     "pass the file: it is big", "write key: value in the config", "key: value", "the key is to ask first",
+                     "the secret is that nobody reads", "this pass is only for the docs", "monkey: brown", "hotkey: F4",
+                     "a compass = a tool", "keys: up, down",
+                     "the token goes to the other side", "pwned: no"):
+            with self.subTest(text):
+                self.assertEqual(mask.mask(text), text)
+
+    def test_no_text_takes_long(self):
+        """Each took 14 s to over 25 s, or grew with the square of its length. Now under a second."""
+        for text in ("password" + " " * 40000, "password" * 5000, "password: " * 4000, "password is " * 4000,
+                     "http://a:b/" * 4000, "http://a:b@" * 4000, "://" + "a:" * 20000, "eyJaaaaaaaa-" * 4000, "--user" * 6000,
+                     "token" * 8000, "token" + " " * 40000 + "x", "key for " * 5000, "password" + "\"" * 40000, "bearer " * 6000,
+                     "basic " * 6000, "-----BEGIN PRIVATE KEY-----" + " " * 40000 + ".",
+                     "-----BEGIN PRIVATE KEY-----\n" + "A1b2" * 10000 + ".",
+                     "-----BEGIN PRIVATE KEY-----\n" + "abcd1234abcd1234abcd\n" * 2000 + ".", "aB3xK9" * 7000, "a." * 20000,
+                     "a" * 20000 + "." * 20000, "<system-reminder>" * 3000, "<system-reminder><background-result>" * 1500):
+            with self.subTest(text[:40]):
+                start = time.monotonic()
+                mask.mask(text)
+                chats._who({"who": "owner", "text": text})
+                self.assertLess(time.monotonic() - start, 5)
+
     def test_what_is_no_key_stays(self):
         sha = "0123456789abcdef0123456789abcdef01234567"
         for text in (f"head={sha}", f"the key file, commit {sha}", "the token of ses_f29c7237c7001tAZfmFbcl847Xu ran out",
                      "the key file .work/reads/12-lamp-ses_f29c7237c7001tAZfmFbcl847Xu.1.md",
                      "key docs/research/2026-11-21-context-flat.md", "http://localhost:5173/@fs/C:/x",
                      "ssh://git@example.com/a",
-                     "the password is shown on the page", "Components/Orders/OrderListView2Handler/ButtonBarView3",
+                     "Components/Orders/OrderListView2Handler/ButtonBarView3",
                      "a basic understanding of tokens", "git push -u origin main", "the key claude-opus-4-5-20251101"):
             with self.subTest(text):
                 self.assertEqual(mask.mask(text), text)

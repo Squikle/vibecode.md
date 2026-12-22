@@ -274,7 +274,7 @@ class Output(World):
             with self.subTest(text):
                 self.assertNotIn(gone, mask.mask(text))
         for text in ("head 0123456789abcdef0123456789abcdef01234567", "msg_f29c7237c7001tAZfmFbcl847Xu", "120k tokens: 30",
-                     "docs/2026-12-21-Some-long-name-of-a-page.md", "the token is spent", "test_a_very_long_name_of_a_test_2"):
+                     "docs/2026-12-21-Some-long-name-of-a-page.md", "test_a_very_long_name_of_a_test_2"):
             with self.subTest(text):
                 self.assertEqual(mask.mask(text), text)
 

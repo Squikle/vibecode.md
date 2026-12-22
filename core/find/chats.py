@@ -5,7 +5,7 @@ import sqlite3
 from pathlib import Path
 
 import common
-from find.mask import GONE, mask
+from find.mask import ASKS, GONE, mask
 
 PIECE = 1200  # characters; a hit is one piece of a message
 BESIDE = 120  # characters of a question beside its answer, and of the answer beside the question
@@ -23,12 +23,13 @@ class Unread(Exception):
 
 def pieces(text):
     """The text in parts of at most PIECE characters, cut between paragraphs, else lines, else words."""
-    out = []
-    while len(text) > PIECE:
-        cut = next((at for mark in ("\n\n", "\n", " ") if (at := text.rfind(mark, PIECE // 3, PIECE)) > 0), PIECE)
-        out.append(text[:cut])
-        text = text[cut:].lstrip()
-    return [p for p in (*out, text) if p.strip()]
+    out, at = [], 0
+    while len(text) - at > PIECE:
+        cut = next((to for mark in ("\n\n", "\n", " ") if (to := text.rfind(mark, at + PIECE // 3, at + PIECE)) > 0),
+                   at + PIECE)
+        out.append(text[at:cut])
+        at = re.compile(r"\s*").match(text, cut).end()
+    return [p for p in (*out, text[at:]) if p.strip()]
 
 
 def _alive(top):
@@ -119,7 +120,8 @@ def listing():
             broken.append(r["id"])
     notes = []
     if lost:
-        notes.append(f"left out: {lost} child chat{'s' * (lost != 1)} whose folder is gone, so nobody can tell the project")
+        notes.append(f"left out: {lost} child chat{'s' * (lost != 1)} whose folder is gone, so nobody can tell the "
+                     "project")
     if broken:
         notes.append(f"NOT READ {len(broken)} of the chats: a broken record, or a folder with a broken `.git`: "
                      f"{', '.join(map(str, sorted(broken)[:3]))}{', ...' * (len(broken) > 3)}")
@@ -159,9 +161,9 @@ def _start(text):
 
 
 def _asked(question, answer):
-    """The question is the agent's and the answer the owner's; each stands beside the other."""
-    both = mask(f"{question}\x1f{answer}")  # as one text: the answer to "what is the key?" is a key
-    question, _, answer = both.partition("\x1f") if "\x1f" in both else (GONE, "", GONE)
+    """The question is the agent's and the answer the owner's; each stands beside the other. Whatever answers a question
+    for a password, key, token, secret or PIN is taken for one."""
+    question, answer = mask(question), GONE if ASKS.search(question) else mask(answer)
     return [("agent", question, f"the owner answered: {_start(answer)}"),
             ("owner", answer, f"answers the agent's question: {_start(question)}")]
 
