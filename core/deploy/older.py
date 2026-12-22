@@ -216,21 +216,21 @@ class _Gone:
         return False
 
 
-def _own_lines(base, now, gone):
-    """(the lines someone added or changed, under their headings; the numbers of those that name what goes)."""
+def _own_lines(base, now, gone, heads=False):
+    """(the lines someone added or changed, with `heads` under that kit's headings; the numbers of those that name what goes)."""
     a, b = base.splitlines(), now.splitlines()
     mine = {n for tag, _, _, j, k in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes()
             if tag in ("replace", "insert") for n in range(j, k)}
     out, dead, head = [], [], None
     for n, line in enumerate(b):
         if re.match(r"#{1,6} ", line):
-            head = None if n in mine else line
+            head = line if heads and n not in mine else None
         if n not in mine or not line.strip() and (not out or not out[-1]):
             continue
         if gone.names(line):
             dead.append(n + 1)
             continue
-        if n - 1 not in mine and out and out[-1]:
+        if n - 1 not in mine and out and out[-1] and line.strip():
             out.append("")
         if head and line.strip():
             out, head = [*out, re.sub(r"^(#+ )\d+\. ", r"\1", head), ""], None
@@ -240,7 +240,7 @@ def _own_lines(base, now, gone):
                 top -= 1
             out += b[top:min(top + 2, n)]
         out.append(line)
-    return "\n".join(out).strip(), dead
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip(), dead
 
 
 def _count(text):
@@ -263,7 +263,7 @@ def _rules(old, out, gone, edited):
     parts = [f"# {old.answers.get('PROJECT') or old.top.name}", " ".join(str(old.answers.get("IDEA") or "").split())]
     for path in (path for path in RULES if path in edited):
         edited.remove(path)
-        text, dead = _own_lines(old.base(path), old.text(path), gone)
+        text, dead = _own_lines(old.base(path), old.text(path), gone, heads=True)
         _dead(out, path, dead)
         if text:
             parts += [f"## From {path}"] * (path != "AGENTS.md") + [text]
