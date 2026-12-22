@@ -51,12 +51,27 @@ const HOOK_TEXT = new RegExp("hookspath|core\\.hooks|GIT_CONFIG|" +
   "(precommit\\.py|main_hook\\.mjs)[\"']?\\s+remove|" +
   `\\b${HOME_ENV}(['"]\\]?\\s*[=,:]|}?\\s*[=,])|(^|[^\${\\w])env:${HOME_ENV}\\b`, "i")
 
-// `git config [--get] core.hooksPath` with nothing after it only reads (`xargs` would add a value)
-const HOOK_READ = new RegExp("\\bconfig\\s+((--(get|get-all|show-origin|show-scope|local|global|system|worktree)|get)\\s+)*" +
+// `git config [--get] core.hooksPath` with nothing after it only reads, when git is the program (`xargs` would add a value)
+const HOOK_READ = new RegExp("(?<=(^|[;|&({=\\n])\\s*git(\\.exe)?\\s+(-C\\s+(\"[^\"]*\"|'[^']*'|\\S+)\\s+)*)config\\s+((--(get|get-all|show-origin|show-scope|local|global|system|worktree)|get)\\s+)*" +
   "core\\.hookspath(?=[\"']?[ \\t]*(\\d?>[ \\t]*(\\$null|/dev/null|&\\d)[ \\t]*)*($|[;|)}\\r\\n]|&&))", "gi")
-// `.git/hooks` is only named, unless the call also holds a program that can write there: a shell's own, a copier, an
-// interpreter with its text on the call or the folder as a word (a script from a file is not read), a .NET or `fs` call, a program held in a variable, a `>` to a file
-const HOOK_DIR = /\.git[\\/]+hooks/i
+// a call that names git's hooks folder: `.git/hooks`, `.git/*`, or git's folder and a hook's name apart (`cd .git; x hooks/y`)
+const HOOK_DIR = /\.git[\\/]+(\.[\\/]+)*(hooks|[^\s\\/]*[*?[])/i
+const GIT_DIR = /(^|[\s\\/=(,;])\.git(?![\w.-])|--git-(path|dir|common-dir)/i, HOOK = /\b(hooks|pre-push|reference-transaction)\b/i
+// Such a call passes only when each program in it is known to read: no list of writers is ever whole (`gzip` was missing).
+// The way past is a call of its own, so this list stays short.
+const READERS = new RegExp("^(ls|dir|gci|gi|cat|type|gc|get-[a-z]+|convert(from|to)-[a-z]+|head|tail|more|test-path|test|stat|" +
+  "resolve-path|join-path|split-path|readlink|realpath|dirname|basename|cd|sl|set-location|push-location|pushd|pop-location|popd|" +
+  "pwd|echo|printf|write-output|write-host|rg|e?grep|fgrep|sls|select-string|findstr|find|sort|sort-object|wc|diff|cmp|" +
+  "compare-object|sha\\d+sum|shasum|md5sum|cksum|select-object|select|where-object|where|\\?|foreach-object|foreach|%|" +
+  "measure-object|out-string|out-host|out-null|format-table|ft|format-list|fl|done|fi|true)$")
+const GIT_READS = new Set(("status log show diff rev-parse rev-list ls-files ls-tree cat-file grep blame branch remote describe " +
+  "for-each-ref show-ref worktree config add commit tag version").split(" "))
+const WRITES_TOO = /^(--pre\b|--output|--file\b|-(exec|execdir|ok|okdir|delete|fprint\w*|fls)$)/i  // a reader's option that writes or runs
+const ONLY = /^(\$[\w:]+|(\( \))+)(\.\w+(\( \))?)*$/  // `$x.Name`, `(ls).Count`: a value, when nothing stands behind it
+const METHOD = /(?:::|\.)(\w+)\( \)/g, READ_METHOD = /^(readall\w+|exists|trim\w*|substring|split|tostring|startswith|endswith|contains|min|max)$/i
+const COMPARES = /^-[ci]?(not)?(match|like|in|contains|eq|ne|gt|lt|ge|le|replace|split|join|and|or)$/i
+const FIELD = /^(name|fullname|basename|extension|length|lastwritetime|path|line|linenumber|hash|count)$/i  // `% Name`; `% Delete` deletes
+const TO_FILE = /(^|[^-=])>(?!\s*(\$null|\/dev\/null|nul\b|&\d))/i
 const WRITER = new RegExp("(?<![\\w.-])(remove-item|rm|ri|del|erase|rd|rmdir|unlink|shred|set-content|sc|add-content|ac|" +
   "clear-content|clc|out-file|new-item|ni|mkdir|md|touch|copy-item|copy|cp|cpi|xcopy|robocopy|move-item|move|mv|mi|" +
   "rename-item|ren|rni|tee|tee-object|install|ln|mklink|dd|truncate|sed|awk|perl|tar|unzip|7z|expand-archive|curl|wget|iwr|irm|" +
@@ -68,10 +83,45 @@ const WRITER = new RegExp("(?<![\\w.-])(remove-item|rm|ri|del|erase|rd|rmdir|unl
 const writer = (text) => WRITER.test(text) || WRITER.test(text.replace(/[`^\\'"]/g, ""))
 
 export function hooksOff(typed) {  // "" unless `typed` can turn git's hooks off (the pre-commit hook, main_hook.mjs's)
-  const raw = String(typed ?? ""), text = /\bxargs\b/i.test(raw) ? raw : raw.replace(HOOK_READ, "config x")
-  return HOOK_TEXT.test(text) || (HOOK_DIR.test(text) && writer(text)) ? "git-guard: git's hooks stay on: no hooksPath, no GIT_CONFIG* " +
+  const text = String(typed ?? "").replace(HOOK_READ, "config x"), bare = text.replace(/[`^'"]/g, "")
+  if (!HOOK_TEXT.test(text) && [text, bare].some((t) => HOOK_DIR.test(t) || (GIT_DIR.test(t) && HOOK.test(t))) && !onlyReads(text))
+    return "git-guard: git's hooks stay on: a call that names their folder may only read, and this one holds a program not known to; " +
+      "fix: read them in a call of its own (`ls .git/hooks`, `Get-Content .git/hooks/pre-push`), the rest in another; a change is the owner's"
+  return HOOK_TEXT.test(text) ? "git-guard: git's hooks stay on: no hooksPath, no GIT_CONFIG* " +
     "variable, no HOME, USERPROFILE, HOMEDRIVE, HOMEPATH or XDG_CONFIG_HOME set, no edit under .git/hooks, no " +
     "`precommit.py remove` or `main_hook.mjs remove`; fix: let the hooks run, or the owner changes them in a terminal" : ""
+}
+
+function onlyReads(text, ws) {  // is each program of `text` known to read, those in a `( )` or a `"$( )"` too
+  if (!ws) {  // bash's own ways to run: a backtick pair, `<( )`
+    if (TO_FILE.test(text) || /`\s*[a-z]{2,}[^`]*`|[<>]\(/i.test(text)) return false
+    ws = words(text)[0]
+  }
+  const inner = (w) => (w.q ? (w.sub ? words(w.v)[0].flatMap(inner) : []) : w.inner ?? [])
+  const reads = (seg) => {
+    if (seg[1]?.v === "in" && isVar(seg[0])) seg = seg.slice(2)  // `foreach ($f in ls x)`
+    if (seg[0]?.v === "for" && seg[2]?.v === "in") return true  // bash's `for f in <words>`: `do` starts the next call
+    if (seg.length > 1 && /^(\?|where-object)$/i.test(seg[0].v)) return true  // `? Name -like x`
+    if (seg.length === 2 && /^(%|foreach-object)$/i.test(seg[0].v)) return FIELD.test(seg[1].v)
+    const [s] = program(unblock(seg)), v = String(s[0]?.v ?? ""), name = base(flat(v))
+    if (!s.length) return true  // a value
+    if ((s.length === 1 && (s[0].q || BLOCK.test(v))) || (!s[0].q && /^(\d+(,|$)|\[)/.test(v))) return true  // `0,[Math]::Min(..)`
+    if (ONLY.test(v) && (s.length === 1 || COMPARES.test(s[1].v)))  // bash's `c='gzip x'; $c` runs its value
+      return !new RegExp(`(^|[^$\\w:])${/\w*/.exec(v.slice(1))[0] || "=x"}=`).test(text)
+    if (s.some((w) => WRITES_TOO.test(w.v)) || (name === "sort" && s.some((w) => /^-\w*o/.test(w.v)))) return false
+    if (name !== "git") return !s[0].vars && READERS.test(name)
+    let i = 1
+    while (/^-/.test(s[i]?.v ?? "")) i += s[i].v === "-C" ? 2 : 1
+    return GIT_READS.has(s[i]?.v) && !(s[i].v === "config" && s.some((w) => w.v === "-f"))
+  }
+  let seg = []
+  for (const w of [...ws, SEP]) {
+    if (w !== SEP && !w.brace) { seg.push(w); continue }
+    if (seg.length && !reads(seg)) return false
+    seg = []
+  }
+  return ws.every((w) => w.brace || w === SEP || ((w.q || [...w.v.matchAll(METHOD)].every((m) => READ_METHOD.test(m[1])))
+    && inner(w).every((x) => onlyReads(text, x))))
 }
 
 export function words(text, at = 0, close = "") {
@@ -564,12 +614,14 @@ const SCRATCH = new RegExp("^((\\.[\\\\/])?\\.work[\\\\/]+[^\\\\/]|/tmp[\\\\/]" 
 // `.work/kit` itself, or a wildcard that takes it along
 const KIT = /(^|\/)\.work\/(kit(\/|$)|(k(it?)?)?[*?[])/i
 // a word that runs the next one on its own words or on piped paths: `bash -c rm x`, `xargs rm`, `% { ri $_ }`
-const WRAPS = /^(xargs|%|foreach|foreach-object)$/
+const WRAPS = /^(xargs|parallel|timeout|nice|ionice|stdbuf|setsid|doas|%|foreach|foreach-object)$/
 
 // a pwsh parameter whose value is no path (`-ErrorAction SilentlyContinue`); a pwsh drive that is no file (`Env:X`)
 const VALUE_PARAM = new RegExp(`^-(${["erroraction", "ea", "warningaction", "wa", "informationaction", "ia",
   "errorvariable", "ev", "outvariable", "ov", "filter", "include", "exclude", "stream"].join("|")})$`, "i")
-const CALM = /^-(-?|[iv]|-verbose|verbose|path|literalpath|whatif)$/i  // the flags of a delete that force nothing
+const CALM = /^-(-|[iv]|-verbose|verbose|path|literalpath|whatif)$/i  // the flags of a delete that force nothing
+// options in another shape than a plain word: a splat (`@o`), bash's `{-r,-f}`, `$'-rf'` and `"$@"`; pwsh's own defaults
+const HANDED = /^@|[{}]|\$(?![\w:])/, DEFAULTS = /PSDefaultParameterValues/i
 const NOT_FILES = /^(env|variable|function|alias):/i
 const HERE = /^(\(get-location\)\.path|\(pwd\)\.path|\$pwd(\.path)?|\.)$/i
 
@@ -632,7 +684,7 @@ function deletes(text, val, at, depth = 0, ws = words(text)[0]) {
     let [s] = program(unblock(seg))
     for (let k = 0; k < 4 && s[0] && !s[0].q && (SHELLS.test(base(flat(s[0].v))) || WRAPS.test(base(flat(s[0].v)))); k++) {
       let i = 1
-      while (s[i] && !s[i].q && /^([-/]\w|\d+$)/.test(String(s[i].v))) i++  // its flags (`/c`, `-NoProfile`, `-n 1`)
+      while (s[i] && !s[i].q && /^([-/]\w|\d+[smhd]?$)/.test(String(s[i].v))) i++  // its flags (`/c`, `-NoProfile`, `-n 1`)
       ;[s] = program(s.slice(i))
     }
     const name = s[0] ? base(flat(s[0].v)) : ""
@@ -641,7 +693,7 @@ function deletes(text, val, at, depth = 0, ws = words(text)[0]) {
       out.push(Object.assign(args.filter((v, i) => v && !/^-/.test(v) && !/^\/[A-Za-z]$/.test(v)
         && !VALUE_PARAM.test(args[i - 1] ?? "")),
       { dirs: at.dirs, depth, calm: name !== "shred" && DELETERS.test(name) && !at.alias?.has(name)
-        && args.every((v) => !/^-|^\/[A-Za-z]$/.test(v) || CALM.test(v) || VALUE_PARAM.test(v)), deep: args.some((v) => /^(-rec|-[dfiv]*r[dfiv]*$|\/s$|--rec)/i.test(v)) }))
+        && args.every((v) => !HANDED.test(v) && (!/^-|^\/[A-Za-z]$/.test(v) || CALM.test(v) || VALUE_PARAM.test(v))), deep: args.some((v) => /^(-rec|-[dfiv]*r[dfiv]*$|\/s$|--rec)/i.test(v)) }))
     }
     // `find <paths> -delete` or `-exec rm`: a delete of each place it starts from (none: `.`)
     if (name === "find" && s.some((w, k) => /^-delete$/.test(w.v) || (/^-(exec|execdir|ok|okdir)$/.test(w.v)
@@ -726,7 +778,7 @@ export function deleteRefusal(command, opts = {}) {
         : f && opts.place ? opts.place(paths.dirs, f[0], f[1], paths.deep) : ""
       if (KIT.test(p.replace(/[\\/]+(\.[\\/]+)*/g, "/"))) why.kit.push(p)
       else if (sure && !(paths.depth && AWAY.test(text))
-        && (place === "own" || (paths.calm && opts.plain?.(paths.dirs, f[0], f[1])))) continue
+        && (place === "own" || (paths.calm && !DEFAULTS.test(text) && opts.plain?.(paths.dirs, f[0], f[1])))) continue
       else if (place === "closed" || !SCRATCH.test(words) || UP(words)) why.bad.push(p)
     }
     if (why.kit.length) return `delete-guard: \`.work/kit/\` holds the kit's own records (${why.kit.join(" ")}): no role ` +

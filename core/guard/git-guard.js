@@ -21,7 +21,7 @@ export async function ownerChat(ctx, sessionID) {  // no parent, not started by 
   try {
     const s = await ctx.session.get({ sessionID })
     const info = s?.data ?? s
-    return Boolean(info?.id) && !info.parentID && !String(sessionID).startsWith("ses_kit")
+    return Boolean(sessionID) && info?.id === sessionID && !info.parentID && !info.parent_id && !String(sessionID).startsWith("ses_kit")
   } catch {
     return false
   }
