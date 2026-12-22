@@ -1,4 +1,4 @@
-// outside_rules: what no git rule sees. For one tool call: what would leave this machine, a secret shown, a guard's own
+// outside: what no git rule sees. For one tool call: what would leave this machine, a secret shown, a guard's own
 // file changed in the main checkout, a lane removed over a link, a `kit` command that is another role's, and what a
 // role's `deny` names. It reads parsed command words (`words` of `git_argv.mjs`); a quoted text counts only where a
 // shell runs it. It stops slips, not intent: a script, a variable that holds the program, or a new spelling gets through.
@@ -168,12 +168,15 @@ function secrets(s) {
   if (net && !net[2] && !s.paren) name ||= SECRET.test(s[0].inner?.[0]?.[0]?.v.split(",")[0] ?? "") ? s[0].inner[0][0].v : ""
   if (name) return gate(`this shows the value of \`${name}\``, HOW)
   const bare = s[0].q ? "" : base(flat(first))  // the call as typed: `env` alone, not `env X=1 cmd`; `$e = gci env:` keeps it
-  const whole = (/^(env|printenv|set|export)$/.test(bare) && s.length === 1) || (/^(export|declare)$/.test(bare) && /^-[xp]+$/.test(s[1]?.v ?? "") && s.length === 2)
+  const whole = (/^(env|printenv|set|export)$/.test(bare) && s.length === 1)
+    || (/^(export|declare)$/.test(bare) && /^-[xp]+$/.test(s[1]?.v ?? "") && s.length === 2)
     || (LISTS.test(bare) && s.slice(1).some((w) => /^env:[\\/]?\*?$/i.test(w.v))) || net?.[2]
   if (!whole) return ""
-  const names = /\|\s*(select|select-object|%|foreach|foreach-object)\s+(-\w+\s+)*["']?(name|key)["']?\s*\)?\s*($|\|)|\{\s*\$_\.(name|key)\s*\}|\|\s*(measure|measure-object|wc)\b|\|\s*cut\s.*-f\s*1\b|^\s*\)\s*\.(name|key|keys|count|length)\b|^\.(keys|count)\b/i
+  const names = [/\|\s*(select|select-object|%|foreach|foreach-object)\s+(-\w+\s+)*["']?(name|key)["']?\s*\)?\s*($|\|)/i,
+    /\{\s*\$_\.(name|key)\s*\}/i, /\|\s*(measure|measure-object|wc)\b/i, /\|\s*cut\s.*-f\s*1\b/i,
+    /^\s*\)\s*\.(name|key|keys|count|length)\b/i, /^\.(keys|count)\b/i].some((x) => x.test(rest))
   const picks = /\|\s*(?:\?|(?:where|where-object|grep|egrep|rg|sls|select-string|findstr)\b)((?:'[^']*'|"[^"]*"|[^|'"])*)/i.exec(rest)?.[0]
-  if (names.test(rest) || (picks && (!/key|token|secret|passw|credential/i.test(picks) || /-notmatch|-notlike|grep\s+-\w*v/i.test(picks)))) return ""
+  if (names || (picks && (!/key|token|secret|passw|credential/i.test(picks) || /-notmatch|-notlike|grep\s+-\w*v/i.test(picks)))) return ""
   return gate("this prints the whole environment, keys and tokens with it", "list the names: `Get-ChildItem env: | Select-Object Name`")
 }
 
