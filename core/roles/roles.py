@@ -3,6 +3,7 @@ A project adds bans and roles of its own; it opens nothing. An entry with no `mo
 the coding tool: the guards read it, and it gets no file."""
 import re
 import sys
+import time
 from pathlib import Path
 
 import common
@@ -22,6 +23,8 @@ STRICT = {"git_argv": ["discard", "delete", "hooks", "history", "push"], "delete
 TOOLS = {"edit", "glob", "grep", "question", "read", "shell", "webfetch", "websearch"}  # a ban on these was seen to work
 MEANT = {"write": "edit", "patch": "edit", "bash": "shell"}  # these hang on another one
 TAKEN = {"constructor", "general", "explore", "plan", "title", "summary", "compaction"}  # JavaScript's; the coding tool's agents
+STILL_S = 10  # the coding tool's list of models fills up after it opened a folder (seen: half full and still for 3.6 s)
+MOST_S = 30  # for a list that never stands still
 TOKENS = 2000  # of a brief whose role names no limit
 
 
@@ -41,6 +44,10 @@ def gen(top):
     for path in gone:
         (top / path).unlink()
         print(f"GONE {path}")
+    if common.write.__module__ == common.__name__:
+        bad, unseen = faults(roles, models(top))
+        for line in [f"{why}; fix: {fix}" for why, fix, _ in bad] + unseen:
+            print(f"kit: {line}", file=sys.stderr)
     return 0
 
 
@@ -51,14 +58,14 @@ def check(top):
         if size > limit:
             common.refuse(f"the brief of {name} has {size} tokens, more than {limit}", "say it shorter")
     _files(top, roles)
-    _models(top, roles)
+    unseen = _models(top, roles)
     hooks = Path(common.git("rev-parse", "--git-path", "hooks", cwd=top))
     hooks = (top / hooks).resolve()
     if common.git("config", "--get", "--default", "", "core.hooksPath", cwd=top) and top in hooks.parents \
             and ".git" not in hooks.relative_to(top).parts:
         print(f"kit: git's hooks lie in the project, in {hooks}: the kit puts none there, so only its plugins guard main",
               file=sys.stderr)
-    print("ROLES ok")
+    print(f"ROLES ok{', but ' if unseen else ''}{'; '.join(unseen)}")
     return 0
 
 
@@ -284,32 +291,47 @@ def _gone(top, roles, made):
 # The models
 
 def _models(top, roles):
-    known, notes = models(top), []
-    names = {role["model"] for role in roles.values()}
-    if limit := common.owner("top_model"):
-        names.add(limit)
-        if limit not in known:
-            common.refuse(f"top_model is {limit}, which is no model here", "kit owner set top_model <model>")
-    live = listed()
-    for name in sorted(names) if live else []:
-        notes += [note] if (note := against(name, known[name], live)) else []
-    if notes:
-        common.refuse("; ".join(notes), "correct the number in one of the two places")
+    """Refuses what is wrong; gives what could not be looked at."""
+    known, limit = models(top), common.owner("top_model")
+    if limit and limit not in known:
+        common.refuse(f"top_model is {limit}, which is no model here", "kit owner set top_model <model>")
+    bad, unseen = faults(roles, known, [limit] if limit else [])
+    if bad:
+        common.refuse("; ".join(why for why, *_ in bad), "; ".join(dict.fromkeys(fix for _, fix, _ in bad)))
+    return unseen
 
 
-def listed():
-    """The coding tool's own list, or None with a word about it on stderr."""
-    live = common.engine().models()
+def faults(roles, known, more=()):
+    """What the coding tool's own list says against the models and efforts of these roles, and against the models `more`:
+    ([(what, the fix, does a session with it fail)], [what could not be looked at])."""
+    ask, names = common.engine().models, sorted({role["model"] for role in roles.values()} | {*more})
+    first = time.monotonic()
+    live, since = ask(), time.monotonic()
+    while live is not None and (bad := _against(roles, known, names, live)) and time.monotonic() < min(
+            since + STILL_S, first + MOST_S):
+        time.sleep(1)
+        if (now := ask()) != live:
+            live, since = now, time.monotonic()
     if live is None:
-        print("kit: models not checked: the coding tool gives no list of them", file=sys.stderr)
-    return live
+        return [], ["models not checked: the coding tool gives no list of them"]
+    mute = [name for name in names if (one := live.get(known[name]["id"])) and one.get("efforts") is None]
+    return bad, [f"efforts of {', '.join(mute)} not checked: the coding tool does not list them"] * bool(mute)
 
 
-def against(name, entry, live):
-    """Refuses a model that the coding tool does not have; gives a line when its context limit is another one."""
-    if entry["id"] not in live:
-        same = sorted(x for x in live if x.split("/", 1)[-1] == entry["id"].split("/", 1)[-1])
-        common.refuse(f"model {name}: the coding tool has no {entry['id']}{', but ' + ' and '.join(same) if same else ''}",
-                      f'in .kit/kit.json: "models": {{"{name}": {{"id": "<provider>/<id>"}}}}. Another provider may cost money')
-    has = live[entry["id"]]["input"]
-    return "" if has == entry.get("input") else f"model {name}: input limit {has}, models.json says {entry.get('input')}"
+def _against(roles, known, names, live):
+    out = []
+    for name in names:
+        want = known[name]
+        if want["id"] not in live:
+            same = sorted(x for x in live if x.split("/", 1)[-1] == want["id"].split("/", 1)[-1])
+            out.append((f"model {name}: the coding tool has no {want['id']}{', but ' + ' and '.join(same) if same else ''}",
+                        f'in .kit/kit.json: "models": {{"{name}": {{"id": "<provider>/<id>"}}}}. Another provider may cost money', True))
+        elif (has := live[want["id"]]["input"]) != want.get("input"):
+            out.append((f"model {name}: input limit {has}, models.json says {want.get('input')}",
+                        "correct the number in one of the two places", False))
+    for name, role in roles.items():
+        efforts = live.get(known[role["model"]]["id"], {}).get("efforts")
+        if efforts is not None and role["effort"] not in efforts:
+            out.append((f"{name}: {role['model']} has no effort {role['effort']!r}, only {', '.join(efforts)}",
+                        f'in .kit/kit.json: "roles": {{"{name}": {{"effort": "<one of them>"}}}}, then kit roles gen', True))
+    return out

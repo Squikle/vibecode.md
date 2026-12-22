@@ -12,7 +12,7 @@ NEW = {"model": "sonnet-5.6", "effort": "high", "edit": []}
 class Spawn(Project):
     def setUp(self):
         super().setUp()
-        self.world(models={m["id"]: {"input": m["input"]} for m in MODELS.values()})
+        self.world(models={m["id"]: {"input": m["input"], "efforts": ["high"]} for m in MODELS.values()})
 
     def said(self, role, batch="b1"):
         return [m["text"] for m in fake.messages(fake.session_id(role, batch))]
@@ -86,6 +86,7 @@ class Spawn(Project):
                 (("builder", "b1"), {}, "sonnet-5.6", "opus-5.6 is stronger than sonnet-5.6"),
                 (("builder", "b1"), {}, "gone", "top_model is gone"),
                 (("builder", "b1"), {"models": {"opus-5.6": {"id": "claude-agent/typo"}}}, None, "has no claude-agent/typo"),
+                (("builder", "b1"), {"roles": {"builder": {"effort": "hihg"}}}, None, "builder: opus-5.6 has no effort 'hihg', only high"),
                 (("builder", "b1"), {"roles": {"builder": {"reviews": True}}}, None, "cannot set reviews")):
             with self.subTest(args=args, want=want):
                 self.kit_json(**kit)

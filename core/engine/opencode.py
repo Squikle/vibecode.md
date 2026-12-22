@@ -328,9 +328,15 @@ def owner_said(words, days=7):
 
 
 def models():
+    end = time.monotonic() + SETTLE_S
     try:
-        return {f"{m['providerID']}/{m['id']}": {"input": (m.get("limit") or {}).get("input")}
-                for m in _api("GET", "/api/model" + _here())} or None
+        while not (rows := _api("GET", "/api/model" + _here())) and time.monotonic() < end:  # it only now opens the folder
+            time.sleep(0.5)
+        # `default` is no variant: OpenCode takes it for every model, and asks without one.
+        return {f"{m['providerID']}/{m['id']}": {
+            "input": (m.get("limit") or {}).get("input"),
+            "efforts": [*(v["id"] for v in m["variants"]), "default"] if isinstance(m.get("variants"), list) else None}
+                for m in rows} or None
     except (common.Refused, TypeError, KeyError):
         return None
 

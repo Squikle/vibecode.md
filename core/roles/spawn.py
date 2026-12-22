@@ -14,7 +14,7 @@ def main(role, batch, key=None, note=None):
     entry, found = _role(table, role), _batch(batch)
     if entry.get("reviews") and (not found["ready"] or found["ready"]["head"] != found["head"]):
         common.refuse(f"{batch} is not ready: nobody handed over the commit it stands at", f"kit ready {batch} comes first, from its builder")
-    model, note = _model(entry["model"]), (note or "").strip()
+    model, note = _model(role, entry), (note or "").strip()
     text = message(role, entry, found, note)
     engine = common.engine()
     if not key and _has(engine, engine.session_id(role, batch), text):  # one text is one message, however often it is sent
@@ -48,16 +48,20 @@ def _batch(batch):
     return found
 
 
-def _model(name):
+def _model(role, entry):
     """The id for the engine. Nothing falls back: a model that may not run is a refusal."""
-    known, top = roles.models(common.main_checkout()), common.owner("top_model")
+    known, top, name = roles.models(common.main_checkout()), common.owner("top_model"), entry["model"]
     if top and top not in known:
         common.refuse(f"top_model is {top}, which models.json does not have", "kit owner set top_model <model>")
     if top and known[name]["rank"] > known[top]["rank"]:
         common.refuse(f"{name} is stronger than {top}, the strongest the owner allows",
                       'a "model" for that role in .kit/kit.json, or the owner\'s word: kit owner set top_model')
-    if (live := roles.listed()) and (other := roles.against(name, known[name], live)):
-        print(f"kit: {other}", file=sys.stderr)
+    bad, unseen = roles.faults({role: entry}, known)
+    for why, fix, dead in bad:
+        if dead:
+            common.refuse(why, fix)
+    for line in [why for why, *_ in bad] + unseen:
+        print(f"kit: {line}", file=sys.stderr)
     return known[name]["id"]
 
 

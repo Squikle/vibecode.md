@@ -15,6 +15,7 @@ from world import CORE, Project
 NEW = {"model": "sonnet-5.6", "effort": "high", "edit": [".work/**"]}
 READ = {**NEW, "edit": []}
 BAN = {"shell": "npm ci", "why": "all lanes share node_modules; name the package in report.md"}
+UNSEEN = "models not checked: the coding tool gives no list of them"
 FINE = [  # (what a project adds, the role, the key, what holds then)
     ({"builder": {"deny": [BAN, "webfetch", "question"]}}, "builder", "deny", ["question", BAN, "webfetch"]),
     ({"builder": {"model": "sonnet-5.6", "effort": "low"}}, "builder", "model", "sonnet-5.6"),
@@ -151,15 +152,14 @@ class Table(Project):
                     seen, agent = json.loads(done.stdout)[name], role["agent"]
                     same = lambda bans: {json.dumps(x, sort_keys=True) for x in bans if isinstance(x, dict)}
                     self.assertEqual(same(seen["deny"]), same(role.get("deny", [])))
-                    if name in common.read(CORE / "roles/roles.json")["roles"]:
-                        self.assertEqual((sorted(seen["sets"]), seen["main"], seen["deletes"], seen["reviews"]), (
-                            sorted(agent["git_argv"]), agent.get("main_commit"), agent["delete_guard"], role.get("reviews", False)))
+                    self.assertEqual((sorted(seen["sets"]), seen["main"], seen["deletes"], seen["reviews"]), (
+                        sorted(agent["git_argv"]), agent.get("main_commit"), agent["delete_guard"], role.get("reviews", False)))
 
 
 class Files(Project):
     def setUp(self):
         super().setUp()
-        live = {m["id"]: {"input": m["input"]} for m in common.read(CORE / "roles/models.json")["models"].values()}
+        live = {m["id"]: {"input": m["input"], "efforts": ["high", "low"]} for m in common.read(CORE / "roles/models.json")["models"].values()}
         self.world(models=live)
 
     def files(self, at=None):
@@ -269,7 +269,6 @@ class Files(Project):
         opus = common.read(CORE / "roles/models.json")["models"]["opus-5.6"]["id"]
         name = opus.split("/")[1]
         for models, own, code, want in (
-                (None, {}, 0, "models not checked"),
                 ({**live, opus: {"input": 5}}, {}, 1, "input limit 5, models.json says"),
                 ({f"other/{name}": {"input": None}}, {}, 1, f"no {opus}, but other/{name}"),
                 ({f"other/{name}": {"input": None}}, {"opus-5.6": {"id": f"other/{name}", "input": None}}, 0, "")):
@@ -291,6 +290,45 @@ class Files(Project):
                 self.assertEqual(got[0], code, got)
                 self.assertIn(want, got[2])
 
+    def test_an_effort_the_model_has_not(self):
+        live = self.world()["models"]
+        opus, haiku = (common.read(CORE / "roles/models.json")["models"][x]["id"] for x in ("opus-5.6", "haiku-5.5"))
+        plain = {**live, haiku: {**live[haiku], "efforts": ["default"]}}
+        typo = ("coordinator: opus-5.6 has no effort 'hihg', only high, low",
+                'in .kit/kit.json: "roles": {"coordinator": {"effort": "<one of them>"}}, then kit roles gen')
+        for own, models, wrong, unseen in (
+                ({"coordinator": {"effort": "hihg"}}, live, typo, None),
+                ({"builder": {"model": "haiku-5.5"}}, plain, (
+                    "builder: haiku-5.5 has no effort 'high', only default", typo[1].replace("coordinator", "builder")), None),
+                ({"builder": {"model": "haiku-5.5", "effort": "default"}}, plain, None, None),
+                ({"coordinator": {"effort": "hihg"}}, None, None, UNSEEN),
+                ({"coordinator": {"effort": "hihg"}}, {**live, opus: {"input": live[opus]["input"]}}, None,
+                 "efforts of opus-5.6 not checked: the coding tool does not list them")):
+            with self.subTest(own=own, models=models and len(models)):
+                self.world(models=models)
+                self.kit_json(roles=own)
+                said = f"{wrong[0]}; fix: {wrong[1]}" if wrong else unseen
+                code, out, err = self.kit("roles", "gen")
+                self.assertEqual((code, out.splitlines()[-1], err), (0, "ROLES 3 written", f"kit: {said}" if said else ""))
+                self.assertEqual(self.kit("roles", "check"), (1, "", f"gate: {said}") if wrong else (
+                    0, f"ROLES ok, but {unseen}" if unseen else "ROLES ok", ""))
+
+    def test_a_list_that_still_fills_up_is_no_fault(self):
+        self.kit("roles", "gen")
+        full = self.world()["models"]
+        half = {name: {"input": None, "efforts": []} for name in list(full)[:1]}
+        for name, lists, want, ends in (  # {from this second on: the list}, and when the check has its answer
+                ("full at once", {0: full}, (0, "ROLES ok"), 0),
+                ("full after a while", {0: half, 9: full}, (0, "ROLES ok"), 9),
+                ("a change starts the wait anew", {0: half, 8: {**half, "x": {}}, 16: full}, (0, "ROLES ok"), 16),
+                ("it stands still", {0: half}, (1, ""), 10),
+                ("new at each look", {n: {**half, "x": n} for n in range(100)}, (1, ""), 30),
+                ("the server goes", {0: half, 3: None}, (0, f"ROLES ok, but {UNSEEN}"), 3)):
+            self.clock.now = 0
+            with self.subTest(name=name), mock.patch.object(
+                    fake, "models", lambda: lists[max(n for n in lists if n <= self.clock.now)]):
+                self.assertEqual((self.kit("roles", "check")[:2], self.clock.now), (want, ends))
+
     def test_only_the_role_nobody_spawns_names_its_model(self):
         ids = {name: one["id"] for name, one in common.read(CORE / "roles/models.json")["models"].items()}
         own = {"coordinator": {"model": "sonnet-5.6", "effort": "low"}, "builder": {"model": "haiku-5.5"}, "judge": NEW}
@@ -298,7 +336,7 @@ class Files(Project):
         for engine, line in (("opencode", 'model: "%s#%s"'), ("fake", '"model": "%s#%s"')):
             for more, want in (({}, (ids["opus-5.6"], "high")), ({"roles": own}, (ids["sonnet-5.6"], "low")),
                                ({"models": {"opus-5.6": {"id": "other/opus"}}}, ("other/opus", "high"))):
-                with self.subTest(engine=engine, own=list(more)):
+                with self.subTest(engine=engine, own=list(more)), mock.patch.object(opencode, "models", lambda: None):
                     self.kit_json(engine=engine, **more)
                     self.put(".work/kit/owner.json", {})
                     self.assertEqual(self.kit("roles", "gen")[0], 0)
@@ -314,18 +352,20 @@ class Files(Project):
     def test_with_opencode_itself(self):
         """The real `write_agents`, which needs no server."""
         self.kit_json(engine="opencode", roles={"builder": {"deny": [BAN, "websearch"]}})
-        self.assertEqual(self.kit("roles", "gen"), (0, "ROLES 3 written", ""))
+        asks = mock.patch.object(opencode, "models", lambda: None)
+        asks.start()
+        self.addCleanup(asks.stop)
+        self.assertEqual(self.kit("roles", "gen"), (0, "ROLES 3 written", f"kit: {UNSEEN}"))
         text = (self.main / ".opencode/agents/builder.md").read_text(encoding="utf-8")
         rules = [json.loads(line[4:]) for line in text.splitlines() if line.startswith('  - {')]
         denied = {rule["action"] for rule in rules if (rule["resource"], rule["effect"]) == ("*", "deny")}
         self.assertLessEqual({"question", "websearch", "subagent", "skill"}, denied)
         self.assertNotIn("npm ci", text)  # the guard reads a shell ban from the table, with its reason
         self.assertIn("\n## This role, every turn\n", text)
-        with mock.patch.object(opencode, "models", lambda: None):
-            self.assertEqual(self.kit("roles", "check")[:2], (0, "ROLES ok"))
-            path = self.main / ".opencode/agents/reviewer.md"
-            path.write_bytes(path.read_bytes().replace(b"deny", b"allow", 1))
-            self.assertIn("agents/reviewer.md", self.kit("roles", "check")[2])
+        self.assertEqual(self.kit("roles", "check")[:2], (0, f"ROLES ok, but {UNSEEN}"))
+        path = self.main / ".opencode/agents/reviewer.md"
+        path.write_bytes(path.read_bytes().replace(b"deny", b"allow", 1))
+        self.assertIn("agents/reviewer.md", self.kit("roles", "check")[2])
         torn = path.read_bytes() + b"\xff"
         path.write_bytes(torn)
         self.assertIn("is no UTF-8 text", self.kit("roles", "gen")[2])
