@@ -60,6 +60,11 @@ FOLDED = {"tests/test_seed.py": "class Low:\n    def test_table(self): pass\n"}
 TWO = 'describe("y", () => { test("adds", () => {}) })\n'  # a name two tests share
 EACH = 'it.each([[1], [2]])("doubles %i", (n) => {})\n'
 B_TEST = 'describe("x", () => { test("adds", () => { expect(/a/.test("abc")).toBe(true) }) })\n' + TWO + EACH
+SKIPPED = {"tests/test_seed.py": SEED.replace("    def test_strict", "    @unittest.skip('flaky')\n    def test_strict")}
+LISTED = {"tools/ci/known-reds.json": '{"reds": [{"part": "unit", "test": "t::mine"}]}\n'}
+EDITED = {"web/b.test.js": B_TEST.replace("toBe(true)", "toBeTruthy()")}  # an existing test's line edited
+SAID = REPORT + "\n## Existing test changes\n\n- `tests/test_seed.py`, `web/b.test.js`: the spec's rule 2\n"
+NOTES = {"a skip allowed": "\n\nTEST SKIP ADDED: a platform test", "gate lists allowed": "\n\nGATE LISTS: a flake listed"}
 T = "DNEW-"  # split in two: no line of this file is a token a merge would number (merge_text.DNEW)
 TEMPLATE: list = []  # the repository every case copies, built by the first
 
@@ -163,6 +168,10 @@ def rerun(r):
     r.integrate()
 
 
+def by_hand(r):  # a merge begun outside integrate.py: its run resumes it, and checks what the commit takes
+    r.git("merge", "--no-ff", "--no-commit", "lane/x")
+
+
 NO_X2 = BACKLOG.replace("| 2 | `x2` | b | ready | | | |\n", "")
 NO_X1 = BACKLOG.replace("| 1 | `x1` | a | ready | | | `docs/specs/x1.md` |\n", "")
 
@@ -248,7 +257,7 @@ class Refusals(unittest.TestCase):
          "TEST GONE: test_lists ("),
         ("removal said", None, FOLDED, REPORT + "\n## Removed tests\n\n- `test_strict`, `test_lists`: the owner's "
          "word, 2026-12-17\n", (), 0, "Merge lane/x"),
-        ("tests moved", None, {"tests/test_seed.py": "", "tests/low/test_low.py": SEED}, REPORT, (), 0, "Merge lane/x"),
+        ("tests moved", None, {"tests/test_seed.py": "", "tests/low/test_low.py": SEED}, SAID, (), 0, "Merge lane/x"),
         ("a table extended", None, {"tests/test_seed.py": SEED + "\n    def test_more(self): pass\n"}, REPORT, (), 0,
          "Merge lane/x"),
         # review round 2: one of two same-named tests, a file moved (git's rename) with a test dropped, an `it.each`
@@ -259,7 +268,7 @@ class Refusals(unittest.TestCase):
         ("an it.each gone", None, {"web/b.test.js": B_TEST.replace(EACH, "")}, REPORT, (), 1,
          "TEST GONE: 2 table case(s) of web/b.test.js, doubles %i"),
         ("a __tests__ file", None, {"web/__tests__/c.js": ""}, REPORT, (), 1, "TEST GONE: checks c"),
-        ("a regex's .test( edited", None, {"web/b.test.js": B_TEST.replace('"abc"', '"abd"')}, REPORT, (), 0,
+        ("a regex's .test( edited", None, {"web/b.test.js": B_TEST.replace('"abc"', '"abd"')}, SAID, (), 0,
          "Merge lane/x"),
         # a review the set-up owes (A2: a builder merged heads no reviewer saw, once on an open major)
         ("review owed", reviewed("all"), None, REPORT, (), 1, "NOT REVIEWED x1: no .work/x1/review.md"),
@@ -280,6 +289,31 @@ class Refusals(unittest.TestCase):
         ("code with its test", None, {"src/app.js": "//\n", "tests/helpers.js": "//\n"}, REPORT, (), 0, "Merge lane/x"),
         ("risky, asked", reviewed("risky"), {"docs/specs/x1.md": "# x1\nReview: yes\n"}, REPORT, (), 1,
          "its spec says `Review: yes`"),
+        # an existing test skipped, the gate's own lists edited, an existing test edited with no reviewer's check
+        ("a skip added", None, SKIPPED, REPORT, (), 1, "TEST SKIP ADDED: tests/test_seed.py"),
+        ("a skip allowed", None, SKIPPED, SAID, ("x1", "--allow-test-skip", "a platform test"), 0, "Merge lane/x"),
+        ("gate lists edited", None, LISTED, REPORT, (), 1, "GATE LISTS: the branch edits tools/ci/known-reds.json"),
+        ("gate lists allowed", None, LISTED, REPORT, ("x1", "--allow-gate-lists", "a flake listed"), 0, "Merge lane/x"),
+        ("an existing test edited", reviewed("all", "READY TO MERGE x1 head={head}"), EDITED, SAID, (), 1,
+         "EXISTING TESTS UNCHECKED x1: review.md has no `Existing tests check: OK` line, and the branch edits "
+         "web/b.test.js"),
+        ("an existing test checked", reviewed("all", "Existing tests check: OK\n\nREADY TO MERGE x1 head={head}"),
+         EDITED, SAID, (), 0, "Merge lane/x"),
+        ("an existing test check, then the template's", reviewed("all", "Existing tests check: OK\n\nExisting tests "
+                                                                 "check: OK or BLOCK\n\nREADY TO MERGE x1 head={head}"),
+         EDITED, SAID, (), 1, "EXISTING TESTS UNCHECKED x1"),
+        ("an existing test edited, not said", None, EDITED, REPORT, (), 1, "EXISTING TESTS EDITED: the branch "
+         "edits web/b.test.js"),  # m3 review MF5: a merge with no reviewer stops too
+        ("risky, an existing test edited", reviewed("risky"), EDITED, SAID, (), 1,
+         "it edits existing tests (web/b.test.js)"),
+        ("risky, a test added to an existing file", reviewed("risky"),
+         {"web/b.test.js": B_TEST + 'test("more", () => {})\n'}, REPORT, (), 0, "Merge lane/x"),  # audit F7
+        ("risky, a new test file", reviewed("risky"), {"web/c.test.js": 'test("more", () => {})\n'}, REPORT, (),
+         0, "Merge lane/x"),
+        ("begun by hand", by_hand, None, REPORT, (), 0, "Merge lane/x"),
+        ("begun by hand, a test gone", by_hand, FOLDED, REPORT, (), 1, "TEST GONE: "),
+        ("begun by hand, a skip added", by_hand, SKIPPED, REPORT, (), 1, "TEST SKIP ADDED: tests/test_seed.py"),
+        ("begun by hand, no gate", lambda r: (no_gate(r), by_hand(r)), None, REPORT, (), 1, "NO GATE"),
     ]
 
     def test_each_refusal_and_its_way_through(self):
@@ -297,6 +331,8 @@ class Refusals(unittest.TestCase):
                     self.assertEqual(r.git("rev-parse", "HEAD"), start)
                 if name == "unstaged other":  # the other session's edit stays out of the commit, still in the tree
                     self.assertEqual(r.git("status", "--porcelain").split(), ["M", "README.md"])
+                if name in NOTES:  # the coordinator's why rides in the merge commit
+                    self.assertIn(NOTES[name], r.git("log", "-1", "--format=%B"))
                 if name == "decisions union":
                     self.assertIn("| 2 | m | n | o |\n| 3 | d | e | f |", r.read("docs/DECISIONS.md"))
 

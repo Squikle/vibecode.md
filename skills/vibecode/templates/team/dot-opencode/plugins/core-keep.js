@@ -7,7 +7,7 @@ import { execFile } from "node:child_process"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { mainWork } from "../../tools/work/alive.mjs"
+import { mainWork } from "../../tools/work/main_work.mjs"
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url))
 const PYTHON = process.env.CORE_KEEP_PYTHON || (process.platform === "win32" ? "python" : "python3")

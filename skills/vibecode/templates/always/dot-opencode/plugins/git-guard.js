@@ -12,38 +12,118 @@
 // `integrate.py` commits in its own process, unseen; a typed commit while `MERGE_HEAD` stands ends a merge and passes
 // (kit trial existing-1-c: a builder committed its ask on main, the coordinator `docs/ARCHITECTURE.md`).
 import { execFileSync } from "node:child_process"
-import { readFileSync, realpathSync } from "node:fs"
+import { readFileSync, realpathSync, statSync } from "node:fs"
 import { basename, dirname, isAbsolute, join, posix, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import { commits, deleteRefusal, hooksOff, kitSets, refusal } from "../../tools/work/git_argv.mjs"
+import { commits, deleteRefusal, hooksOff, kitSets, mainPushAllowed, refusal, words } from "../../tools/work/git_argv.mjs"
 import { install, PERMIT } from "../../tools/work/main_hook.mjs"
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url))
+const REGISTRY = join(ROOT, "tools", "work", "roles.json")
 
 const agentName = (a) => (typeof a === "string" ? a : String(a?.id ?? a?.name ?? ""))
 
 function guarded() {  // {agent: {sets, pushAllow, deletes, main, ffOnly}} from roles.json and the kit; unreadable: the kit's alone, a stderr line
+  // (`main`: null with no `main_commit`; before: a role with only `main_merge_ff_only` was skipped whole)
   try {
-    const reg = JSON.parse(readFileSync(join(ROOT, "tools", "work", "roles.json"), "utf8"))
+    const reg = JSON.parse(readFileSync(REGISTRY, "utf8"))
     const out = kitSets(reg)
     for (const [name, r] of Object.entries(reg.roles ?? {})) {
-      if (!r.agent?.delete_guard && !r.agent?.main_commit) continue
+      if (!r.agent?.delete_guard && !r.agent?.main_commit && !r.agent?.main_merge_ff_only) continue
       out[name] = { sets: [], pushAllow: [], ...out[name], deletes: !!r.agent.delete_guard,
         main: r.agent.main_commit ?? null, ffOnly: !!r.agent.main_merge_ff_only }
     }
     return out
   } catch (x) {
-    console.error(`[git-guard] roles.json not read, only the kit's sets guard: ${x?.message ?? x}`)
-    return kitSets({})
+    console.error(`[git-guard] roles.json not read, ${read.roles ? "the last read's guards stay" : "only the kit's sets guard"}: ${x?.message ?? x}`)
+    return read.roles ?? kitSets({})
   }
+}
+
+function committedPushAt(role) {  // the role's `pushAt` as `main`'s committed roles.json holds it, read at the push:
+  // an entry only in the tree opens no push without a review (M2 review, finding 1); unreadable: none
+  try {
+    const reg = JSON.parse(execFileSync("git", ["-C", ROOT, "show", "refs/heads/main:./tools/work/roles.json"],
+      { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 10000 }))
+    return kitSets(reg)[role]?.pushAt ?? []
+  } catch {
+    return []
+  }
+}
+
+const commonDir = (d, from = ROOT) => {  // a repository's real common `.git` read from `from`, "" when none is read
+  try {
+    return realpathSync.native(resolve(from, d, execFileSync("git", ["-C", d, "rev-parse", "--git-common-dir"],
+      { cwd: from, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 10000 }).trim()))
+  } catch {
+    return ""
+  }
+}
+
+// whether `-C <d>` names a tree of this repository, read from ROOT and from the shell's folder (`/x` is on its
+// drive) and as Git Bash's `/c/x` too (M2 review 3, finding 1); this repository unreadable: every one is ours. A
+// second clone of it is not seen
+const ownTree = (here) => (d) => {
+  const me = commonDir(ROOT)
+  return [d, d.replace(/^\/([a-z])(?=\/)/i, "$1:")].some((p) => [ROOT, here].some((f) => !me || commonDir(p, f) === me))
+}
+
+function heldPushAt(pushAt, role) {
+  // `pushAt` with each entry ending in `main` kept only as `main`'s committed roles.json holds it (M2 review,
+  // finding 1); for every role (review 2, finding 1: the shipped coordinator). This repository's own `main`:
+  // `pushedAt` asks `ownTree` at the push, for both readers (review 3, finding 1)
+  if (!(pushAt ?? []).some((p) => p.main)) return pushAt ?? []
+  const held = committedPushAt(role).filter((p) => p.main).map((p) => JSON.stringify(p))
+  return pushAt.filter((p) => !p.main || held.includes(JSON.stringify(p)))
+}
+
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+function tighter(old, now) {  // a reload mid-session only adds guards: the session may write roles.json itself
+  // (m3 review MF1: a builder dropped its own guards; with M2 a new `outward_allow` entry would open a `main`)
+  const out = { ...now }
+  for (const [name, o] of Object.entries(old)) {
+    const n = now[name]
+    if (!n) { out[name] = o; continue }
+    out[name] = { ...n, sets: [...new Set([...o.sets, ...n.sets])], deletes: !!(o.deletes || n.deletes),
+      ffOnly: !!(o.ffOnly || n.ffOnly), pushAllow: (n.pushAllow ?? []).filter((p) => (o.pushAllow ?? []).some((q) => same(p, q))),
+      pushAt: (n.pushAt ?? []).filter((p) => (o.pushAt ?? []).some((q) => same(p, q))),
+      main: o.main == null ? n.main ?? null : n.main == null ? o.main : n.main.filter((p) => o.main.includes(p)) }
+  }
+  for (const [name, n] of Object.entries(now)) if (!old[name]) out[name] = { ...n, pushAllow: [], pushAt: [] }
+  return out
+}
+
+function installHook() {  // the ref-level guard (main_hook.mjs), put back at each start and each registry change
+  try {
+    const said = install(ROOT)
+    if (!/^(current|not a repository:)/.test(said)) console.error(`[git-guard] main hook: ${said}`)  // a subfolder says so
+  } catch (x) {
+    console.error(`[git-guard] main hook not installed: ${x?.message ?? x}`)
+  }
+}
+
+let read = { mtime: undefined, roles: null }
+function current() {  // guarded(), read again when roles.json changes (before: a guard switched on mid-session never
+  // ran); after the start a change only tightens (`tighter`), an unreadable file keeps the last read's
+  let mtime = -1
+  try { mtime = statSync(REGISTRY).mtimeMs } catch { /* none: the kit's sets alone */ }
+  if (mtime !== read.mtime) {
+    read = { mtime, roles: read.roles ? tighter(read.roles, guarded()) : guarded() }
+    if (Object.values(read.roles).some((r) => r.ffOnly)) installHook()
+  }
+  return read.roles
 }
 
 const UNREAD = "main-guard: a `git commit` or `git merge` after a `cd` this check cannot read (a variable, `~`, " +
   "`popd`, or inside `( )`, `{ }` or a quoted script), or told its tree by `--git-dir`, `--work-tree` or " +
   "`GIT_DIR`: give the shell call `workdir` set to that tree instead"
 
-function mainRefusal(command, main, workdir, ffOnly) {
-  // "" or `main-guard: <why>` for the first `git commit` or `git merge` on `main`, read in the tree it runs in
+const SHELL = /^(bash|sh|pwsh|powershell|cmd|eval|iex|invoke-expression)$/i  // mainRefusal's `typed`: one word
+
+function mainRefusal(command, main, workdir, ffOnly, pushAt, own) {
+  // "" or `main-guard: <why>` for the first `git commit` or `git merge` on `main`, read in the tree it runs in;
+  // `pushAt`: the role's `git -C <dir> push` entries (heldPushAt) when its `push` set reads each push after this;
+  // `own`: ownTree
   const git = (dir, ...a) => execFileSync("git", ["-C", dir, ...a],
     { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 10000 })
   const ok = (p) => main.some((m) => (m.endsWith("/") ? (p + "/").startsWith(m) : p === m))  // `docs` is `docs/`
@@ -73,9 +153,10 @@ function mainRefusal(command, main, workdir, ffOnly) {
   const MAIN = new Set(["main", "refs/heads/main"])
   const into = (spec) => MAIN.has(spec.replace(/^\+/, "").split(":").at(-1))  // a refspec whose end is `main`
   const tracking = (spec) => spec.includes(":") && spec.replace(/^\+/, "").split(":").at(-1).startsWith("refs/remotes/")
-  const NOT = (dir, what) => `main-guard: ${dir ? `\`${dir}\` is on \`main\`, where ` : ""}a branch merges by ` +
-    `\`integrate.py\` only; ${what}. By hand only \`git merge --ff-only origin/main\` (or \`'@{u}'\`), ` +
-    "`git pull --ff-only` from a remote, `--abort` and `--continue` pass"
+  const NOT = (dir, what) => `main-guard: ${dir ? `\`${dir}\` is on \`main\`, where ` : ""}a lane's branch lands by ` +
+    `\`integrate.py\`; ${what}. By hand only \`git merge --ff-only origin/main\` (or \`'@{u}'\`), ` +
+    "`git pull --ff-only` from a remote, `--abort` and `--continue` pass; an outside repository's `main` is pushed " +
+    "only by its own `outward_allow` entry `git -C <dir> push <remote> main`"
   for (const m of ffOnly ? cs.merges : []) {
     if (!m.dirs) return UNREAD
     const dir = resolve(workdir, ...m.dirs)
@@ -87,13 +168,32 @@ function mainRefusal(command, main, workdir, ffOnly) {
       : m.revs.find((r) => !upstream(dir, r))
     if (bad) return NOT(dir, `\`${m.pull ? m.revs.join(" ") : bad}\` is not main's upstream`)
   }
+  // whether a `push` is typed outside quotes, or in a shell's own script: `rg 'git push' docs` only names one, and
+  // so does `rg "bash|git push" docs` (a shell read as a command word outside quotes, never inside a file's name);
+  // a word that is all a shell's name or a path to one, quoted or joined, runs one (`'bash' -c`, `b''ash -c`, a quoted
+  // path with a space: review 5; `$'bash'`, `b\ash`: review 6), and so does a word that is all `push` right after a
+  // `git` word (`git "push"`); `rg -e "push" -e 'git push' docs` names one
+  const bare = command.replace(/'[^']*'|"[^"]*"/g, " ")
+  const last = (x) => (!x || x.sep ? "" : String(x.v).replace(/^\$/, "").split(/[\\/]/).pop().replace(/\.exe$/i, ""))
+  const said = (ws) => ws.some((x, i) => !x.sep && ((x.inner ?? []).some(said)
+    || (String(x.v).replace(/\\/g, "") === "push" && /^git$/i.test(last(ws[i - 1])))
+    || [last(x), String(x.v).replace(/^\$/, "").replace(/\\/g, "")].some((v) => SHELL.test(v))))
+  const typed = /(^|[\s;&|(/\\])(bash|sh|pwsh|powershell|cmd|eval|iex|invoke-expression)(\.exe)?(?=[\s;&|()]|$)/i.test(bare)
+    || /\bpush\b/.test(bare) || said(words(command)[0])
   for (const m of ffOnly ? cs.moves : []) {
     if (!m.dirs) return UNREAD
     const dir = resolve(workdir, ...m.dirs)
-    // round 7: a push into a named remote's `main`, then a pull, landed a lane; `gate.py ship` pushes it, no shell call
+    // round 7: a push into a named remote's `main`, then a pull, landed a lane; `gate.py ship` pushes it, no shell call.
+    // An `outward_allow` entry ending in `main` names one outside repository whose `main` this role may push
+    // (heldPushAt: only one `main` holds committed; ownTree: never this repository)
+    if (mainPushAllowed(m, pushAt, own)) continue
     const ref = m.sub === "push" ? m.pos.slice(1).some((p) => tracking(p) || into(p))
       : m.sub === "fetch" && m.pos.slice(1).some((p) => p.includes(":") && (into(p) || tracking(p)))
     if (ref) return NOT("", `a \`git ${m.sub}\` into \`main\` or a remote-tracking ref moves it from any tree`)
+    // a push that names no branch, or `HEAD`, sends the checked-out one; `--all` and its like send every branch
+    if (m.sub === "push" && typed && (m.long.some((l) => l.length > 3 && ["--all", "--branches", "--mirror"].some((n) => n.startsWith(l)))
+      || ((m.pos.length < 2 ? !m.long.includes("--tags") : m.pos.slice(1).some((p) => /^\+?(HEAD|@)$/i.test(p))) && onMain(dir))))
+      return NOT("", "this `git push` names no branch of yours and sends `main` into `main`: name the branch")
     if (m.sub === "branch") {  // its upstream picks what `merge --ff-only` takes
       if (m.up && (m.pos.some((p) => MAIN.has(p)) || onMain(dir)))
         return NOT(onMain(dir) ? dir : "", "`git branch -u`, `--set-upstream-to` or `--track` on it picks what fast-forwards into `main`")
@@ -103,7 +203,7 @@ function mainRefusal(command, main, workdir, ffOnly) {
     if (m.sub !== "reset" || (!m.dd && m.pos.length === 1 && ![commit(dir, "HEAD"), ""].includes(commit(dir, m.pos[0]))))
       return NOT(dir, `\`git ${m.sub}\` moves it`)
   }
-  for (const c of cs) {
+  for (const c of main ? cs : []) {  // no `main_commit`: a fast-forward-only role's commits are not read
     if (!c.dirs) return UNREAD
     const dir = resolve(workdir, ...c.dirs)
     if (!onMain(dir)) continue
@@ -162,17 +262,10 @@ const SPLIT_SELF = /roles\.json|roles\.py|gate_coord\.py/i  // the allow-list, t
 export default {
   id: "git-guard",
   async setup(ctx) {
-    const roles = guarded()
-    if (Object.values(roles).some((r) => r.ffOnly)) {  // the ref-level guard (main_hook.mjs), put back at each start
-      try {
-        const said = install(ROOT)
-        if (!/^(current|not a repository:)/.test(said)) console.error(`[git-guard] main hook: ${said}`)  // a subfolder says so
-      } catch (x) {
-        console.error(`[git-guard] main hook not installed: ${x?.message ?? x}`)
-      }
-    }
+    current()
     await ctx.tool.hook("execute.before", async (e) => {
       if (e?.tool !== "shell" && e?.tool !== "bash") return
+      const roles = current()
       const command = String(e.input?.command ?? "")
       let g = roles[agentName(e.agent)]
       if (g?.deletes) {
@@ -197,13 +290,16 @@ export default {
       if (bound && hooksOff(command)) throw new Error(hooksOff(command))
       if (!/git/i.test(command.replace(/[`^\\'"]/g, ""))) return
       if (!g && roles.coordinator && e.sessionID && e.sessionID === coordinatorId()) g = roles.coordinator
-      if (g?.main) {
+      const role = g === roles[agentName(e.agent)] ? agentName(e.agent) : "coordinator"
+      const own = ownTree(await sessionDir(ctx, e.sessionID))
+      if (g?.main || g?.ffOnly) {
         let why
         try {
           const cs = commits(command)
           if (cs.length || cs.merges.length || cs.moves.length) {
             const dir = resolve(await sessionDir(ctx, e.sessionID), String(e.input?.workdir ?? "."))
-            why = mainRefusal(command, g.main, dir, g.ffOnly)
+            why = mainRefusal(command, g.main, dir, g.ffOnly,
+              g.sets?.includes("push") ? heldPushAt(g.pushAt, role) : [], own)
           }
         } catch (x) {
           why = `main-guard: this commit could not be read (${x?.message ?? x}): split it into plain commands`
@@ -215,7 +311,7 @@ export default {
       try {
         const here = e.input?.workdir  // a shell run in another folder is outside this project's repository
         const moved = Boolean(here) && resolve(ROOT, here) !== resolve(ROOT)
-        why = refusal(command, g.sets, { pushAllow: g.pushAllow, pushAt: g.pushAt, moved })
+        why = refusal(command, g.sets, { pushAllow: g.pushAllow, pushAt: heldPushAt(g.pushAt, role), own, moved })
       } catch (x) {
         why = `git-guard: this call names git and could not be read (${x?.message ?? x}): split it into plain commands`
       }

@@ -1,7 +1,7 @@
 """Merge a finished, gated batch branch into the checked-out main and do the bookkeeping.
 
 Usage (from main's worktree): python3 -I -X utf8 tools/work/integrate.py <branch> <id> [<id> ...] [--covers <id> ...]
-    [--no-row] [--ungated "<why>"]
+    [--no-row] [--ungated "<why>"] [--allow-test-skip "<why>"] [--allow-gate-lists "<why>"]
 
 With no `git remote` (no `gate.py ship` will run) it logs the merge in docs/MERGES.md (merge-log.py) and commits it.
 
@@ -11,7 +11,11 @@ With no `git remote` (no `gate.py ship` will run) it logs the merge in docs/MERG
   No row is fine for a report or brief that says `Row: none` on top, a batch with no BACKLOG row, or `--no-row`.
   A report's Try command with a relative path and no absolute folder to run it from stops it (RELATIVE TRY,
   cause.py `try_refusal`). A test name the branch's test files lose that no report names under `## Removed tests`
-  stops it (TEST GONE, cause.py `tests_gone`). `--covers <id>`: a row the branch completes besides its ids, with no
+  stops it (TEST GONE, kept_tests.py). So do a skip or focus marker added to a test file the merge base had
+  (TEST SKIP ADDED; `--allow-test-skip "<why>"` lets it through), an existing test loosened (EXISTING TESTS WEAKENED,
+  no flag: the report's `## Existing test changes` says why) and an edit of the gate's lists (GATE LISTS,
+  `--allow-gate-lists "<why>"`); each why goes into the merge commit (tools/work/kept_tests.py `refusal`).
+  `--covers <id>`: a row the branch completes besides its ids, with no
   report of its own: its HANDOVER row comes from an id's report; its BACKLOG row and spec go like an id's.
 - A branch already in main: ALREADY MERGED, nothing done. Run with the branch checked out: ON THE BRANCH, exit 1.
   Else the lessons of a merge print first (`lessons.py for merge`: the act reads them, not a session's start).
@@ -55,14 +59,16 @@ _ap.add_argument("--covers", nargs="+", default=[], metavar="id", help="a row th
                  "no report of its own, its HANDOVER row in an id's report; its rows dropped, its spec moved to done/")
 _ap.add_argument("--no-row", action="store_true", help="a tooling batch with no HANDOVER row: merge with none")
 _ap.add_argument("--ungated", metavar="why", help="merge a head with no gate of its own: the gate is down, never a slow one")
+_ap.add_argument("--allow-test-skip", metavar="why", help="merge a skip or focus added to an existing test file")
+_ap.add_argument("--allow-gate-lists", metavar="why", help="merge an edit of tools/ci/known-reds.json or blind-ok.json")
 _args = _ap.parse_args()
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # `python3 -I` leaves it off
 import lessons  # noqa: E402
 import merge_gate  # noqa: E402
 import merge_vault  # noqa: E402
-from cause import (TEST_FILE, handover_rows, report_cause, reports, row_cause, row_none, spec_at, tests_gone,  # noqa: E402
-                   try_refusal, untested)
+import kept_tests  # noqa: E402
+from cause import handover_rows, report_cause, reports, row_cause, row_none, spec_at, try_refusal  # noqa: E402
 from merge_text import (BACKLOG_ROW, DNEW, SETTLED, archived, backlog_after, number_folder, numbered,  # noqa: E402
                         renumber, report_part, shelved, still_built, take_row, token_numbers, unrowed, with_built)
 
@@ -90,7 +96,8 @@ def git(*a, check=True):
 top = pathlib.Path(git("rev-parse", "--show-toplevel").stdout.strip())
 common = pathlib.Path(git("rev-parse", "--path-format=absolute", "--git-common-dir").stdout.strip()).parent
 os.chdir(top)  # every path below is the repository's
-RESUMED, head, UNGATED = merge_gate.head(git, branch, _args.ungated)  # read once: every step takes this sha
+RESUMED, head, UNGATED = merge_gate.head(git, branch, _args.ungated, {"TEST SKIP ADDED": _args.allow_test_skip,
+                                                                       "GATE LISTS": _args.allow_gate_lists})  # read once: every step takes this sha
 if not RESUMED and git("rev-parse", "--abbrev-ref", "HEAD").stdout.strip() == branch:  # it is its own ancestor
     sys.exit(f"ON THE BRANCH: {branch} is checked out, so the merge would go into it: `git switch main` first")
 if not RESUMED and git("merge-base", "--is-ancestor", head, "HEAD", check=False).returncode == 0:
@@ -162,15 +169,16 @@ for c in covers:
     else:
         print(f"NO ROW: {c} (covered) merges with no HANDOVER row (--no-row)")
 
-if not RESUMED:  # a test the project had never leaves in silence (TEST GONE); code never changes untested (NO TEST)
+existing = []  # a test the project had never leaves, skips or loosens in silence; code never changes untested
+if not RESUMED:
     files = changed("--no-renames", base := git("merge-base", "HEAD", head).stdout.strip(), head)
-    tests = [f for f in files if TEST_FILE.search(f)]
-    if why := (tests_gone({f: shown(f, base) for f in tests}, {f: shown(f, head) for f in tests}, "\n".join(said))
-               or untested(files, "\n".join(said))):
+    before, after = kept_tests.texts(files, lambda f: shown(f, base), lambda f: shown(f, head))
+    existing = kept_tests.existing(before, after, files)
+    if why := kept_tests.refusal(files, before, after, "\n".join(said), _args.allow_test_skip, _args.allow_gate_lists):
         sys.exit(f"{why}; nothing merged")
 
-# A head with no review it owes or no gate of its own never merges; a resumed merge was checked at its start.
-if not RESUMED and (why := merge_gate.review(git, top, common, head, ids, shown)
+# A head with no review it owes or no gate of its own never merges; a resumed merge is checked once settled.
+if not RESUMED and (why := merge_gate.review(git, top, common, head, ids, shown, existing)
                     or not _args.ungated and merge_gate.check(git, common / ".work" / "ci", head)):
     sys.exit(why)
 
@@ -217,6 +225,15 @@ left = changed("--diff-filter=U")
 if left:
     print("CONFLICTS LEFT:\n  " + "\n  ".join(left))
     sys.exit(1)
+if RESUMED:  # begun by hand, or settled by hand: the same checks, on what the commit takes from the index
+    files = changed("--cached", "--no-renames", "HEAD")
+    before, after = kept_tests.texts(files, lambda f: shown(f, "HEAD"), lambda f: shown(f, ""))
+    whys = dict(re.findall(r"(?m)^(UNGATED|TEST SKIP ADDED|GATE LISTS): (.+)$", UNGATED))  # the first run's too
+    if why := (kept_tests.refusal(files, before, after, "\n".join(said), whys.get("TEST SKIP ADDED"),
+                                  whys.get("GATE LISTS"))
+               or merge_gate.review(git, top, common, head, ids, shown, kept_tests.existing(before, after, files))
+               or not whys.get("UNGATED") and merge_gate.check(git, common / ".work" / "ci", head)):
+        sys.exit(f"{why}; the merge stays open: fix it and run again, or `git merge --abort`")
 
 
 def appended(s):
