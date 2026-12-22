@@ -132,7 +132,8 @@ class Page(unittest.TestCase):
                 self.assertEqual([says in r and "main version" in r for r in rows], [True] if says else [])
 
     def test_a_job_whose_end_cannot_be_read(self):
-        for more, told, shown in (({}, 1, False), ({"merged": merged()}, 1, True), ({"since": day.at("13:30", 19)}, 0, False)):
+        for more, told, shown in (({}, 1, False), ({"merged": merged()}, 1, True), ({"since": day.at("13:30", 19)}, 0, False),
+                                  ({"closed": {"as": "merged", "why": None, "at": day.at("13:30")}}, 1, True)):
             with self.subTest(more):
                 page = alone({**job("closed", closed={}), **more})
                 self.assertEqual((len(section(page, "Stuck")), "The job" in page.partition("## Merged")[2]), (told, shown))
@@ -247,6 +248,8 @@ class Page(unittest.TestCase):
             ({"batches": [*day.BATCHES, ValueError("C:/p/.work/x/batch.json is not valid JSON")]}, "batch.json", []),
             ({"asks": [without(ask, "pick"), *day.ASKS[1:]]}, "pick", ["Question 1"]),
             ({"asks": ValueError("asks.json is not valid JSON")}, "asks.json", ["Question 1", "Question 3"]),
+            ({"asks": [{**ask, "pick": 25}, *day.ASKS[1:]]}, "question 1", ["Question 1"]),                 # read, but no row can be made of it
+            ({"batches": [*day.BATCHES, job("asking", asks=5)]}, "The job", []),
             ({"asks": {}}, "asks.json", ["Question 1", "Question 3"]),
             ({"sessions": [*good, without(good[0], "last")]}, "last", []), ({"sessions": OSError("server away")}, "server away", []),
             ({"tick": broken}, "state.json", []), ({"tick": {**day.TICK, "acts": []}}, "acts", []),

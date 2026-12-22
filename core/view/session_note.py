@@ -69,6 +69,11 @@ def _status(b, f):
     if b["closed"] and b["closed"]["as"] != "merged":
         why = f": {page.clean(b['closed']['why'])}" if b["closed"]["why"] else ""
         return f"Dropped {day(page.stamp(b['closed']['at']))}{why}."
+    if b["merged"] and b["stop"]:
+        return f"Merged {day(page.stamp(b['merged']['at']))}. The work is in the main version, only " \
+               f"{page.left_undone(b['stop']['why'], f['names'])}. The coordinator decides."
+    if b["closed"] and not b["merged"]:                     # its record is damaged
+        return f"Merged {day(page.stamp(b['closed']['at']))}."
     if b["merged"]:
         failed = f", but a step after it failed: {page.plain(b['merged']['after_error'], f['names'])}" if b["merged"]["after_error"] else ""
         return f"Merged {day(page.stamp(b['merged']['at']))}{failed}."
@@ -112,7 +117,7 @@ def _story(b, records):
     if records["conflict"]:
         out.append((records["conflict"]["at"], "clashed with a job that merged first"))
     if b["stop"]:
-        out.append((b["stop"]["at"], "stopped, the coordinator decides"))
+        out.append((b["stop"]["at"], ("the clean-up stands still" if b["merged"] else "stopped") + ", the coordinator decides"))
     if b["merged"]:
         out.append((b["merged"]["at"], "merged" + (" without a review" if b["merged"]["unreviewed"] else "")))
     if b["closed"] and b["closed"]["as"] != "merged":

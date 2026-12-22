@@ -13,6 +13,7 @@
 | `session_note.py` | one note per batch and one for the coordinator's chat |
 | `menu.py` | the settings on one screen. `press` and `lines` need no terminal; each change runs `kit owner set` |
 | `ask.py` | `asks.json`, and the way an answer goes back |
+| `tests/shop.py` | a scratch project with the fake engine, for the tests |
 | `tests/busy_day.py` | a busy day as an example; run it to print its page |
 
 - **Never an error for a record or a closed coding tool:** the page names it under Stuck. Only a vault that cannot be written, or that git would store, is refused.
@@ -23,6 +24,8 @@
 - **A job moves only with a sign of life** of the session that owes the next step (`now.work`): under Stuck when it failed, stopped or never began, `silent` after 70 minutes, with the time each.
 - **A clock time, never an age** (`now.clock`), and in a note with its date: nobody may write the file anew before it is read. Without sessions to read, a note still gets its first line.
 - **See the page:** `python -I -X utf8 core/view/tests/busy_day.py`
+- **A row that cannot be made costs only itself:** `facts.collect` makes a page of each job, question and message alone, and names under Stuck what fails.
+- **A stop after the merge** is no lost work: the row says that the work is in the main version and what stands still (`now.left_undone`). `tests/test_pairs.py` holds every pair of a state with a stop, an end or a bad record.
 - **A new state of a batch** gets its sentence in `MOVING`; one that depends on more gets it in `work` or `in_line`.
 - **A row says what happens next and who does it.** No id, sha, branch or test name, only titles. An id that is a plain word (`undo`) turns into its title wherever code wrote it.
 - **At most 5 rows a section.** The others go under "The rest", so nothing is lost and the top stays on one screen.
