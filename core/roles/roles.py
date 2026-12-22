@@ -21,6 +21,7 @@ STRICT = {"git_argv": ["discard", "delete", "hooks", "history", "push"], "delete
           "main_merge_ff_only": True}  # what the guards hold for it
 TOOLS = {"edit", "glob", "grep", "question", "read", "shell", "webfetch", "websearch"}  # a ban on these was seen to work
 MEANT = {"write": "edit", "patch": "edit", "bash": "shell"}  # these hang on another one
+TAKEN = {"constructor", "general", "explore", "plan", "title", "summary", "compaction"}  # JavaScript's; the coding tool's agents
 TOKENS = 2000  # of a brief whose role names no limit
 
 
@@ -163,8 +164,8 @@ def _opens(name, over, kit, known):
         bad = {**kit, **over}["model"]
         return [f"{bad} is stronger than the kit's {kit['model']}"] * (
             bad in known and known[bad]["rank"] > known[kit["model"]]["rank"])
-    bad = [] if re.fullmatch(r"[a-z][a-z0-9-]{0,39}", name) and name != "constructor" else [  # JavaScript has one in each object
-        "a role's name is small letters, digits and `-`"]
+    bad = [] if re.fullmatch(r"[a-z][a-z0-9-]{0,39}", name) and name not in TAKEN else [
+        "a role's name is small letters, digits and `-`, and none of the coding tool's own"]
     return bad + ['"edit" of a project\'s own role is a list: ".work/**", "docs/**", both or none'] * (
         not isinstance(over.get("edit"), list) or not set(over["edit"]) <= PLACES)
 

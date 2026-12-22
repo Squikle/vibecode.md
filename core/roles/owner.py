@@ -1,6 +1,7 @@
 """`kit owner`: the owner's settings and their yes, in `.work/kit/owner.json`; this file alone writes it. An agent quotes the
-owner, and the quote is looked up in their own chats: that finds invented consent. It does not prove that they meant this.
-Without a quote only the owner may set something, at a keyboard of their own."""
+owner, and the quote is looked up in their own chats: that finds invented consent. It does not prove that they meant this,
+so the whole message is printed and kept beside the quote. Without a quote only the owner may set something, at a keyboard
+of their own."""
 import os
 import re
 import sys
@@ -16,8 +17,8 @@ AGENT = "OPENCODE_SESSION_ID"  # stands in an agent's shell
 
 def set_(key, value, words=None):
     value, found = _value(key, value), _said(words) if words is not None else _typed()
-    _keep("set", key, {"value": value, "words": words, "at": found["at"] if found else _now()})
-    print(f"OWNER {key} {value}")
+    _keep("set", key, {"value": value, "words": words, **found})
+    print(f"OWNER {key} {value}{_whole(found)}")
     return _tick()
 
 
@@ -26,10 +27,8 @@ def yes(key, words):
         common.refuse(f"no key {key!r}", "small letters, digits, `.`, `_` and `-`", 2)
     covers, asked = _tests(key[len("tests-"):]) if key.startswith("tests-") else ([], None)
     found = _said(words)
-    _keep("yes", key, {"words": words, "covers": covers, **found})
-    print(f"OWNER yes {key}{': ' + ', '.join(covers) if covers else ''}")
-    if asked and found["at"] < asked:
-        print("kit: these words are older than that list of tests: name the tests to the owner", file=sys.stderr)
+    _keep("yes", key, {"words": words, "covers": covers, **found}, asked)
+    print(f"OWNER yes {key}{': ' + ', '.join(covers) if covers else ''}{_whole(found)}")
     return _tick()
 
 
@@ -53,6 +52,7 @@ def _typed():
     """An agent's shell may look like a terminal, so its mark counts too; the guard refuses such a call before it runs."""
     if os.environ.get(AGENT) or not _keyboard():
         common.refuse("no words of the owner", 'add --words "<their words>"; the owner sets it in kit menu')
+    return {"at": datetime.now().isoformat(timespec="seconds")}
 
 
 def _keyboard():
@@ -69,7 +69,13 @@ def _keyboard():
 def _said(words):
     return common.engine().owner_said(words) or common.refuse(
         f"the owner did not write {words!r} in a chat of this project in the last 7 days",
-        "quote them letter by letter, or ask them. One or two words count only as their whole message, for a day")
+        'quote one message letter by letter, in its order: all of it, or pieces of three words or more with "..." between them '
+        "(a message of one or two words counts for a day). Else ask them")
+
+
+def _whole(found):
+    """The message the quote is from: a "no" before it, or a text they only pasted, shows there."""
+    return "".join([f"\nThe owner, {found['at']}:", *(f"\n> {x}" for x in found["text"].splitlines())]) if "text" in found else ""
 
 
 def _tests(batch):
@@ -81,15 +87,18 @@ def _tests(batch):
     return list(ready["needs_yes"]), ready["at"]
 
 
-def _keep(part, key, entry):
+def _keep(part, key, entry, since=None):
+    """`since`: when what a yes covers was there. A setting covers nothing older than the entry it replaces."""
     path = common.work() / "kit" / "owner.json"
     with common.lock("owner"):
         have = common.read(path) or {}
-        common.write(path, {**have, part: {**(have.get(part) or {}), key: entry}})
-
-
-def _now():
-    return datetime.now().isoformat(timespec="seconds")
+        rows = have.get(part) or {}
+        if part == "set":
+            since = (rows.get(key) or {}).get("at")
+        if entry["words"] is not None and since and entry["at"] < since:
+            common.refuse(f"the owner wrote that at {entry['at']}, before {'the setting' if part == 'set' else 'the list of tests'} "
+                          f"of {since}", "ask the owner again")
+        common.write(path, {**have, part: {**rows, key: entry}})
 
 
 def _tick():

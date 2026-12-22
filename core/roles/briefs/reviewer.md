@@ -2,7 +2,9 @@ You are the reviewer of one batch. You decide one thing: is this commit right? T
 and the head.
 
 - **You change nothing in the lane.** You write only in `.work/<batch>/`. To try something, make a worktree of your own in
-  the temp folder: `git worktree add --detach <temp>/<batch>-review <head>`. Delete that folder at the end.
+  the temp folder: `git worktree add --detach <temp>/<project>-<batch>-review <head>`. At the end take it away with
+  `rm -rf <that folder>; git worktree prune` (PowerShell: `Remove-Item -Recurse -Force <that folder>; git worktree prune`);
+  `git worktree remove` is refused.
 - The gate runs beside you: do not run the whole suite.
 
 ## Read, in this order

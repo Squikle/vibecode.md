@@ -36,6 +36,8 @@ class Spawn(Project):
         self.assertIn(f"Read first: {work / 'brief.md'}, {work / 'report.md'}\n", self.said("reviewer")[1])
         self.kit("spawn", "builder", "b1", "--key", "after the report")
         self.assertIn(f"Read first: {work / 'brief.md'}\n", self.said("builder")[1])
+        self.commit(self.lane)  # on from the commit that was handed over
+        self.assertIn("b1 is not ready", self.kit("spawn", "reviewer", "b1", "--note", "Look")[2])
         held = {s["role"]: (s["model"], s["effort"]) for s in fake.sessions()}
         self.assertEqual(held, dict.fromkeys(("builder", "reviewer"), (MODELS["opus-5.6"]["id"], "high")))
 
@@ -56,6 +58,10 @@ class Spawn(Project):
         self.batch("open", tree=None, base=None)
         self.batch("shut")
         self.put(".work/shut/closed.json", {"as": "dropped", "at": "2026-01-10T11:00:00"})
+        self.batch("done", ready=[])
+        self.put(".work/done/merged.json", {"head": "1" * 40, "merge": "2" * 40, "at": "2026-01-10T11:00:00"})
+        self.batch("bare")
+        (self.main / ".work/bare/brief.md").unlink()
         self.batch("torn")
         self.put(".work/torn/ready.json", "{")
         both = {"helper": NEW, "judge": NEW, "builder": {"may_spawn": ["helper"]}}
@@ -68,6 +74,12 @@ class Spawn(Project):
                 (("helper", "b1"), {"roles": both}, None, "only as the child"),
                 (("judge", "b1"), {"roles": both}, None, "nothing says what judge is to do"),
                 (("builder", "nope"), {}, None, "no batch nope"),
+                (("builder", "B1"), {}, None, "no batch B1"),
+                (("builder", "done"), {}, None, "done is merged"),
+                (("reviewer", "done", "--note", "Again"), {}, None, "done is merged"),
+                (("reviewer", "b1"), {}, None, "b1 is not ready"),
+                (("reviewer", "open", "--note", "Look"), {}, None, "open is not ready"),
+                (("builder", "bare"), {}, None, "no brief.md"),
                 (("builder", "open"), {}, None, "has no lane yet"),
                 (("builder", "shut"), {}, None, "shut is closed"),
                 (("builder", "torn"), {}, None, "ready.json"),
@@ -84,8 +96,11 @@ class Spawn(Project):
         self.assertEqual(fake.sessions(), [])
         self.put(".work/kit/owner.json", {"set": {"top_model": {"value": "sonnet-5.6", "words": "x", "at": "x"}}})
         self.kit_json(roles={**both, "builder": {"model": "sonnet-5.6"}})
-        for args in (("builder", "b1"), ("judge", "b1", "--note", "Judge it"), ("judge", "open", "--note", "Judge it")):
+        for args in (("builder", "b1"), ("judge", "b1", "--note", "Judge it"), ("judge", "open", "--note", "Judge it"),
+                     ("builder", "open", "--note", "Think of a name")):
             self.assertEqual(self.kit("spawn", *args)[0], 0)
+        self.assertEqual(self.said("builder", "open"), [
+            f"You are the builder of batch open.\nRead first: {self.main / '.work/open/brief.md'}\nThink of a name"])
         self.assertNotIn("Lane", self.said("judge", "open")[0])
         self.assertTrue(self.said("judge")[0].endswith("\nJudge it"))
         self.assertEqual({s["model"] for s in fake.sessions()}, {MODELS["sonnet-5.6"]["id"]})

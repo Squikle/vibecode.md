@@ -7,20 +7,33 @@ import sys
 from unittest import mock
 
 import common
+from engine import fake
 from roles import owner
 from world import CORE, Project
 
-NOW = datetime.datetime.now().isoformat(timespec="seconds")
+START = datetime.datetime.now()
+ago = lambda hours: (START - datetime.timedelta(hours=hours)).isoformat(timespec="seconds")
+NOW = ago(0)
+TEXT = "Up to 6 at once, please;\nand yes, those tests can go."
+TOLD = f"The owner, {NOW}:\n> Up to 6 at once, please;\n> and yes, those tests can go."
+AUTO, HAND = "Ship by itself from now on", "No, ship by hand again please"
 
 
 class Owner(Project):
     def setUp(self):
         super().setUp()
         chat = {"role": "coordinator", "batch": None, "title": "", "parent": None, "busy": False, "updated": NOW}
-        said = lambda who, text: [{"id": "m", "at": NOW, "who": who, "text": text, "tools": []}]
+        said = lambda who, text, at=NOW: [{"id": "m", "at": at, "who": who, "text": text, "tools": []}]
         self.world(sessions=[{**chat, "id": "chat", "ours": False}, {**chat, "id": "ses_kit1", "ours": True}],
-                   messages={"chat": said("owner", "Up to 6 at once, please; and yes, those tests can go.") + said("agent", "up to 9 at once"),
+                   messages={"chat": said("owner", AUTO, ago(100)) + said("owner", HAND, ago(50)) + said("owner", TEXT)
+                             + said("agent", "up to 9 at once"),
                              "ses_kit1": said("owner", "up to 8 at once")})
+
+        # Until `engine/said.py` gives the message itself (contract, S8): then this goes.
+        real, texts = fake.owner_said, {ago(100): AUTO, ago(50): HAND, NOW: TEXT}
+        patch = mock.patch.object(fake, "owner_said", lambda words: (found := real(words)) and {"text": texts[found["at"]], **found})
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def file(self):
         path = self.main / ".work/kit/owner.json"
@@ -31,8 +44,8 @@ class Owner(Project):
         for key, value, holds in (("builders", "6", 6), ("top_model", "sonnet-5.6", "sonnet-5.6"), ("ship", "auto", "auto"),
                                   ("vault", "../Мои записи", "../Мои записи"), ("builders", "20", 20)):
             with self.subTest(key=key):
-                self.assertEqual(self.kit("owner", "set", key, value, "--words", "up to 6 at once"), (0, f"OWNER {key} {value}", ""))
-                self.assertEqual(self.file()["set"][key], {"value": holds, "words": "up to 6 at once", "at": NOW})
+                self.assertEqual(self.kit("owner", "set", key, value, "--words", "up to 6 at once"), (0, f"OWNER {key} {value}\n{TOLD}", ""))
+                self.assertEqual(self.file()["set"][key], {"value": holds, "words": "up to 6 at once", "sid": "chat", "at": NOW, "text": TEXT})
                 self.assertEqual(common.owner(key), holds)
         before = self.file()
         for words in ("up to 9 at once", "up to 8 at once", "up to 7", "please", "", "..."):
@@ -45,6 +58,19 @@ class Owner(Project):
             with self.subTest(key=key, value=value):
                 self.assertEqual(self.kit("owner", "set", key, value, "--words", "up to 6 at once")[0], 2)
         self.assertEqual(self.file(), before)
+
+    def test_words_older_than_what_they_replace_count_no_more(self):
+        said = lambda value, words: self.kit("owner", "set", "ship", value, "--words", words)
+        self.assertEqual([said("auto", AUTO)[0], said("hand", HAND)[0], said("hand", HAND)[0]], [0, 0, 0])
+        for typed in (False, True):
+            with self.subTest(typed=typed):
+                if typed:
+                    with mock.patch.object(owner, "_keyboard", lambda: True):
+                        self.assertEqual(self.kit("owner", "set", "ship", "hand"), (0, "OWNER ship hand", ""))
+                code, out, err = said("auto", AUTO)
+                self.assertEqual((code, out, common.owner("ship")), (1, "", "hand"))
+                self.assertTrue(err.endswith("; fix: ask the owner again"), err)
+        self.assertEqual(self.kit("owner", "set", "builders", "6", "--words", AUTO)[0], 0)  # another key
 
     def test_without_words_only_a_keyboard_that_is_no_agents(self):
         for tty, session, code in ((True, "", 0), (False, "", 1), (True, "ses_1", 1)):
@@ -76,15 +102,17 @@ class Owner(Project):
         self.batch(ready=["a::one", "a::two"])
         self.assertEqual(self.kit("owner", "yes", "tests-b1", "--words", "yes, all of them")[0], 1)
         self.assertEqual(self.file(), {})
-        self.assertEqual(self.kit("owner", "yes", "tests-b1", *words), (0, "OWNER yes tests-b1: a::one, a::two", ""))
+        self.assertEqual(self.kit("owner", "yes", "tests-b1", *words), (0, f"OWNER yes tests-b1: a::one, a::two\n{TOLD}", ""))
         self.assertEqual(self.kit("owner", "set", "builders", "6", "--words", "up to 6 at once")[0], 0)
-        self.assertEqual(self.kit("owner", "yes", "roles", *words), (0, "OWNER yes roles", ""))
-        told = {"words": words[1], "sid": "chat", "at": NOW}
+        self.assertEqual(self.kit("owner", "yes", "roles", *words), (0, f"OWNER yes roles\n{TOLD}", ""))
+        told = {"words": words[1], "sid": "chat", "at": NOW, "text": TEXT}
         self.assertEqual(self.file()["yes"], {"tests-b1": {**told, "covers": ["a::one", "a::two"]}, "roles": {**told, "covers": []}})
         self.assertEqual(self.kit("owner", "yes", "No Key", *words)[0], 2)
-        path = self.main / ".work/b1/ready.json"
-        self.put(".work/b1/ready.json", {**json.loads(path.read_text(encoding="utf-8")), "at": "2999-01-01T00:00:00"})
-        self.assertIn("older than that list", self.kit("owner", "yes", "tests-b1", *words)[2])
+        before = self.file()
+        self.put(".work/b1/ready.json", {**common.read(self.main / ".work/b1/ready.json"), "needs_yes": ["a::three"], "at": "2999-01-01T00:00:00"})
+        code, out, err = self.kit("owner", "yes", "tests-b1", *words)
+        self.assertEqual((code, out, self.file()), (1, "", before))
+        self.assertTrue(err.endswith("; fix: ask the owner again"), err)
 
     def test_a_tool_that_cannot_be_asked_proves_nothing(self):
         with mock.patch("engine.fake.owner_said", side_effect=common.Refused("no database", "start it", 2)):

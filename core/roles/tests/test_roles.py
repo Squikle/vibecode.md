@@ -57,6 +57,7 @@ WRONG = [  # (what a project adds, what the refusal says)
     (5, '"roles" in .kit/kit.json is no object'),
     ({"../x": NEW}, "a role's name"),
     ({"constructor": NEW}, "a role's name"),
+    ({"explore": NEW}, "a role's name"),
 ]
 MODELS = [  # (what a project says of the models, what the refusal says)
     ({"x": 5}, "is no object"), ({"x": {"id": "a/b"}}, 'needs a "rank"'), ({"x": {"id": "b", "rank": 1}}, 'needs an "id"'),

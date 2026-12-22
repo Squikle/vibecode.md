@@ -28,9 +28,9 @@ Any other key is refused by name: a project adds, it opens nothing. `deny` takes
 
 `.kit/briefs/<role of the kit>.md` stands under the kit's own brief.
 
-**What `kit spawn` refuses:** a role that is not in the table, the owner's own session, a role that only runs as a child; a batch that is closed or cannot be read; a model the coding tool does not have, or one stronger than `top_model`. It never takes another one instead. A role the state table names no command for needs `--note`.
+**What `kit spawn` refuses:** a role that is not in the table, the owner's own session, a role that only runs as a child; a batch that is merged, closed or cannot be read; a reviewer for a commit nobody handed over with `kit ready`; a model the coding tool does not have, or one stronger than `top_model`. It never takes another one instead. A role the state table names no command for needs `--note`.
 
-**The owner's words** are looked up by the engine in the owner's own chats of this project, 7 days back. That finds invented consent; it does not prove that they meant this setting. Without words only a real console counts, and none with an agent's session id in its environment.
+**The owner's words** are looked up by the engine in the owner's own chats of this project, 7 days back. Words older than the removed tests they allow, or than the setting they replace, are refused. That finds invented consent; it does not prove that they meant this, so the whole message is printed and kept. Without words only a real console counts, and none with an agent's session id in its environment.
 
 **A new role of the kit** is an entry and a brief, nothing else. `on` names the batch state that starts it, `null` means by hand. The guards read the same two files (`guard/git_guard.mjs`); a test holds both readings equal.
 

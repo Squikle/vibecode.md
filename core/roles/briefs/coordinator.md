@@ -39,4 +39,5 @@ One batch is one thing the owner can try. Two asks that change the same files ar
 - "Up to 4 at once": `kit owner set builders 4 --words "up to 4 at once"`. The others: `top_model`, `ship` (`hand` or
   `auto`), `vault`. The owner has them all in `kit menu`.
 - A change of a rule, a role or the flow needs their yes on record first: `kit owner yes <key> --words "<their words>"`.
-- `--words` is a quote, letter by letter. Refused means that they did not say it here: ask, never reword.
+- `--words` is a quote out of one message, letter by letter. Refused means that they did not say it here, or before the
+  thing was there: ask, never reword. The whole message is printed: is it a "no", or a text they only pasted, ask too.

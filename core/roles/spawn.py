@@ -12,6 +12,8 @@ from roles import roles
 def main(role, batch, key=None, note=None):
     table = roles.table(common.main_checkout())
     entry, found = _role(table, role), _batch(batch)
+    if entry.get("reviews") and (not found["ready"] or found["ready"]["head"] != found["head"]):
+        common.refuse(f"{batch} is not ready: nobody handed over the commit it stands at", f"kit ready {batch} comes first, from its builder")
     model, note = _model(entry["model"]), (note or "").strip()
     text = message(role, entry, found, note)
     engine = common.engine()
@@ -41,8 +43,8 @@ def _batch(batch):
         common.refuse(f"no batch {batch}", "kit batch lists them")
     if found["below"] == "stopped":  # a record of it cannot be read
         common.refuse(found["stop"]["why"], "correct that file, then run this again")
-    if found["below"] == "closed":
-        common.refuse(f"{batch} is closed", "kit start a new batch")
+    if found["below"] in ("merged", "closed"):
+        common.refuse(f"{batch} is {found['below']}", "kit start a new batch")
     return found
 
 
@@ -63,12 +65,14 @@ def message(role, entry, found, note):
     folder = common.work() / found["id"]
     names = ["brief.md", *(["report.md", "level.json"] if entry.get("reviews") else [])]
     files = [str(folder / name) for name in names if (folder / name).is_file()]
-    ends = _ends(role, found)
-    if not note and not ends:
-        common.refuse(f"nothing says what {role} is to do in {found['id']}", 'say it: --note "<the job>"')
+    ends = _ends(role, found) if found["tree"] else None  # without a lane no command would take it
     if not note and not found["tree"]:
         common.refuse(f"{found['id']} has no lane yet: {found['state']}",
                       'wait for its start (kit batch), or say what to do without one: --note "<the job>"')
+    if not note and not files:
+        common.refuse(f"{found['id']} has no brief.md", f"write {folder / 'brief.md'}")
+    if not note and not ends:
+        common.refuse(f"nothing says what {role} is to do in {found['id']}", 'say it: --note "<the job>"')
     lines = [f"You are the {role} of batch {found['id']}."]
     lines += [f"Lane: {found['tree']}"] if found["tree"] else []
     lines += [f"{word}: {found[key]}" for word, key in (("Base", "base"), ("Head", "head")) if found[key]]

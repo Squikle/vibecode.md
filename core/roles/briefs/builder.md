@@ -25,8 +25,9 @@ own, and your brief.
 ## When it does not go straight
 - **Changes needed, a red gate, a conflict:** the message names a file. Read it, fix each item, then `kit ready <batch>`
   again.
-- **A finding of the review is wrong:** `kit ready` at the same commit starts nothing. Write why into the report, with the
-  evidence, then `kit spawn reviewer <batch> --note "<why>"` and end your turn. Fix the other findings first.
+- **The project has no test parts yet:** add `.kit/ci.json` with its own test commands; the red of the gate shows the shape.
+- **You hold a finding of the review for wrong:** fix the others first. Write why into the report, with the evidence, say
+  it in your last line and end your turn: the coordinator decides. `kit ready` at the same commit starts no new review.
 - **The owner has to choose:** take the safest choice, `kit ask <batch> "<question>" --pick "<your choice>"`, and go on.
   Nobody sits at the keyboard.
 - **You are stuck:** write what you tried and what blocks you into the report, say it in your last line and end the turn.
