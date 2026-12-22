@@ -218,11 +218,11 @@ ALLOWED = {
     "core/branch/tests/test_start.py": 2,  # set-up and cases for one system, beside the others'
     "core/common.py": 11,  # the one place for the hidden console, the file lock and the retry of Windows, each beside the other systems' way
     "core/deploy/README.md": 1,  # the Windows store's `python` that only opens the store
-    "core/deploy/back.py": 1,  # Windows' limit for a command line, kept to everywhere
+    "core/deploy/back.py": 2,  # Windows' limit for a command line, kept to everywhere; a format of git log that reads like `%NAME%`
     "core/deploy/deploy.py": 1,  # the Windows store's `python` that only opens the store
     "core/deploy/remove.py": 1,  # the way out of a stopped merge, as a line for PowerShell and one for sh
     "core/deploy/tests/test_deploy.py": 11,  # set-up and cases for one system, beside the others'
-    "core/deploy/tests/test_move.py": 7,  # the printed commands, typed into the shell of each system; `USERPROFILE` beside `HOME`
+    "core/deploy/tests/test_move.py": 8,  # the printed commands, typed into the shell of each system; `USERPROFILE` beside `HOME`
     "core/engine/README.md": 1,  # why the `.cmd` of OpenCode is passed by on Windows
     "core/engine/opencode.py": 4,  # Windows: the program itself instead of its `.cmd`, which breaks a message
     "core/engine/tests/by_hand.py": 1,  # set-up and cases for one system, beside the others'
