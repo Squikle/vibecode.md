@@ -31,7 +31,7 @@ def _reason(b, x, now):
     """(kind, why), or None."""
     for key, act in b.acts.items():
         rule, name, mark = key.split(":")[:3]
-        if (name, mark) == (x["id"], x["mark"]) and rule not in ("breaker", "ask") and not act["done"] \
+        if name == x["id"] and facts.at_mark(x, rule, mark) and rule not in ("breaker", "ask") and not act["done"] \
                 and act["tries"] >= 2 and act["state"] == x["state"]:  # else the batch moved on
             return rule, f"{rule} failed twice: {act['what']}"
     if x["state"] == "gate-lost" and facts.settled(b, f"regate:{x['id']}:{x['mark']}"):

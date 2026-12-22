@@ -235,12 +235,15 @@ def tidy(record, b):
 
 
 def forget(record, name, mark, keep=()):
-    """The keys of a batch at a mark, so that the same state coming back is told again."""
+    """The keys of a batch at a mark, so that the same state coming back is told again. A start that failed is tried
+    afresh."""
     for key in [k for k in record["acts"] if k.split(":")[1:3] == [name, mark]]:
         if key.startswith("breaker:") and key.split(":")[3] in keep:
             record["acts"][key].update(done=True, resumed=True)
         else:
             del record["acts"][key]
+    if (start := record["acts"].get(f"open:{name}:-")) and not start["done"]:
+        start["tries"] = 0
 
 
 def resume(name):

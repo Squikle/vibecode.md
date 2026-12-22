@@ -26,13 +26,14 @@ def answer(word, *names):
     """What `stub.json` says of this call: true when it is to go on. It ends the command with a refusal else."""
     said = (common.read(common.work() / "stub.json") or {}).get(" ".join((word, *names))) or {}
     common.write(common.work() / "calls" / f"{time.time_ns()}-{os.getpid()}", " ".join((word, *names)))
+    rest(f"before {names[0]}")
     if said.get("exit"):
         print(said["say"], file=sys.stderr)
         sys.exit(said["exit"])
 
 
 def rest(role):
-    """The act is done; its command lives on for as long as the file `slow` names it."""
+    """The command stands still, before or after its act, for as long as the file `slow` names it."""
     while common.read(common.work() / "slow") == role:
         time.sleep(0.05)
 '''
@@ -56,7 +57,7 @@ STAND_INS = {
     from gate import stand_in
     stand_in.answer("gate", argv[1])
     said = (common.read(common.work() / "stub.json") or {}).get("gate") or "green"
-    rec = common.read(common.HERE / "gate" / f"{said}.json")
+    rec = common.read(common.HERE / f"{said}.json")
     common.write(common.work() / "ci" / f"{argv[2][:8]}.json", {**rec, "sha": argv[2], "at": time.time()})
     print(f"GATE {argv[2][:8]} {rec['verdict']}")
     return int(said != "green")
@@ -70,28 +71,53 @@ STAND_INS = {
         return ask.main(argv)
     print("VIEW ok")
 '''}
+SPAWN = "from roles import real_cli, stand_in\n\n\n" '''def main(argv):
+    if argv[0] == "spawn":
+        stand_in.answer(*argv[:3])
+    code = real_cli.main(argv)
+    if argv[0] == "spawn":
+        stand_in.rest(argv[1])
+    return code
+'''  # the real one, which can be told to refuse or to linger
 REAL = {"roles": "spawn.py", "guard": "level.py", "view": "show.py"}  # this file is there: so is the command
 REPORT = "# x\n\n## What changed\nit\n\n## Try\nit\n\n## Removed tests\nnone\n"
 MERGES = (common.HERE / "branch" / "merge.py").is_file()
+GATES = (common.HERE / "gate" / "gate.py").is_file()
+TESTS = f'''"{sys.executable}" check.py'''  # a gate of one test, red while a file `red.txt` is there
+CHECK = '''import os
+red = os.path.exists("red.txt")
+with open("out.xml", "w") as out:
+    out.write('<testsuite><testcase classname="t" name="no_red">%s</testcase></testsuite>' % ('<failure message="red"/>' * red))
+raise SystemExit(int(red))
+'''
 
 
 @functools.cache
-def template():
+def template(gate):
+    """`gate`: the real one, not its stand-in."""
     top = Path(tempfile.mkdtemp()).resolve() / "template"
     atexit.register(shutil.rmtree, top.parent, True)
     kit = top / KIT
     shutil.copytree(common.HERE, kit, ignore=shutil.ignore_patterns("tests", "__pycache__"))
     for part, body in STAND_INS.items():
-        if part in REAL and (kit / part / REAL[part]).is_file():
+        if gate and part == "gate":
             continue
         common.write(kit / part / "stand_in.py", HEAD)
-        common.write(kit / part / "cli.py", f"import time\nimport common\n\n\n{body}")
+        cli = kit / part / "cli.py"
+        if part not in REAL or not (kit / part / REAL[part]).is_file():
+            common.write(cli, f"import time\nimport common\n\n\n{body}")
+        elif part == "roles":
+            cli.replace(cli.with_name("real_cli.py"))
+            common.write(cli, SPAWN)
     for name in ("green", "red"):
-        shutil.copy(HERE / f"gate-{name}.json", kit / "gate" / f"{name}.json")
+        shutil.copy(HERE / f"gate-{name}.json", kit / f"{name}.json")
     if not (kit / "roles" / "roles.json").is_file():
         common.write(kit / "roles" / "roles.json", ROLES)
     common.write(top / ".gitignore", ".work/\n__pycache__/\n")
     common.write(top / ".kit" / "kit.json", {"engine": "fake"})
+    common.write(top / ".kit" / "ci.json", {"cpu_slots": 0, "cache": False, "parts": [
+        {"name": "unit", "cmd": TESTS, "paths": ["*"], "junit": "out.xml"}]})
+    common.write(top / "check.py", CHECK)
     common.run(["git", "init", "-q", "-b", "main", top], 60)
     commit(top, "the project")
     return top
@@ -106,13 +132,15 @@ def commit(tree, text, files=None):
 
 
 class Project(unittest.TestCase):
+    gate = False
+
     def setUp(self):
         here, temp = os.getcwd(), Path(tempfile.mkdtemp()).resolve()
         self.addCleanup(shutil.rmtree, temp, True)
         self.addCleanup(os.chdir, here)
         self.top, self.wt = temp / "Мой проект", temp / "Мой проект-wt"
         self.work = self.top / ".work"
-        shutil.copytree(template(), self.top)
+        shutil.copytree(template(self.gate), self.top)
         os.chdir(self.top)
         at = ago(0)
         self.put("kit/fake.json", {"sessions": [{
@@ -132,9 +160,9 @@ class Project(unittest.TestCase):
     def argv(self, *argv):
         return [sys.executable, "-I", "-X", "utf8", self.top / KIT / "kit.py", *argv]
 
-    def kit(self, *argv, code=0):
-        """What it said. It starts no tick: the test does."""
-        done = common.run(self.argv(*argv), 120, cwd=self.top, env={**os.environ, "KIT_TICK": "1"})
+    def kit(self, *argv, code=0, wakes=False):
+        """What it said. It starts no tick, the test does; unless it `wakes` one, as a session's command does."""
+        done = common.run(self.argv(*argv), 120, cwd=self.top, env={**os.environ, **({} if wakes else {"KIT_TICK": "1"})})
         self.assertEqual(done.returncode, code, (argv, done.stdout, done.stderr))
         return (done.stdout + done.stderr).strip()
 
@@ -161,6 +189,12 @@ class Project(unittest.TestCase):
         self.put("kit/state.json", before)
         return head
 
+    def review(self, name, head, **how):
+        """The builder's turn has ended, and the reviewer says ready."""
+        self.session("builder", name, busy=False)
+        self.put(f"{name}/found.md", "good")
+        self.kit("review", name, "--head", head, "--verdict", "ready", "--file", self.work / name / "found.md", **how)
+
     def merged(self, name):
         """As `kit merge` leaves it."""
         head = common.git("rev-parse", name)
@@ -172,7 +206,9 @@ class Project(unittest.TestCase):
     def until(self, check, seconds=60):
         end = time.monotonic() + seconds
         while not (got := check()):
-            self.assertLess(time.monotonic(), end, "it did not come")
+            if time.monotonic() > end:
+                self.fail("\n".join(["it did not come", str(self.read("kit/tick.log")), str(self.read("kit/state.json")),
+                                     self.kit("batch")]))
             time.sleep(0.05)
         return got
 
@@ -210,12 +246,12 @@ class Project(unittest.TestCase):
         return one
 
     def said(self, sid="ses_his"):
-        """The texts code sent there."""
+        """The texts that code sent there."""
         return [m["text"] for m in self.read("kit/fake.json")["messages"].get(sid, []) if m["who"] == "code"]
 
     def everything(self):
         """All that a command may change, but for the tick's own notes and what only says that a command ran."""
         out = {p.relative_to(self.work).as_posix(): p.read_bytes() for p in self.work.rglob("*") if p.is_file()
-               and not {"locks", "calls"} & set(p.parts) and p.name not in ("state.json", "tick.log", "again", "slow")}
+               and not {"locks", "calls", "vault"} & set(p.parts) and p.name not in ("state.json", "tick.log", "again", "slow")}
         return {**out, "refs": common.git("for-each-ref"), "lanes": common.git("worktree", "list", "--porcelain"),
                 "main": common.git("status", "--porcelain")}

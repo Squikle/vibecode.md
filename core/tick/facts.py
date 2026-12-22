@@ -184,14 +184,19 @@ def may_merge(b, x):
     return x["state"] == "mergeable" and not b.main["stop"] and (not red or contains(x["head"], red))
 
 
+def at_mark(x, rule, mark):
+    """The key speaks of the batch as it stands. That of its start has no commit yet, also once the lane stands."""
+    return mark == x["mark"] or rule == "open"
+
+
 def held(b):
     """What "not now" holds up: {the breaker's key: (since when, the message)}. All merges are one."""
     by_id, merges, out = {x["id"]: x for x in b}, [], {}
     for key, act in b.acts.items():
         rule, name, mark = key.split(":")[:3]
         x = by_id.get(name)
-        if act["done"] or not act["not_now"] or (b.main["running"] if name == "main" else not x or (
-                x["mark"], x["state"]) != (mark, act["state"]) or rule == "merge" and not may_merge(b, x)):
+        if act["done"] or not act["not_now"] or (b.main["running"] if name == "main" else not x or
+                x["state"] != act["state"] or not at_mark(x, rule, mark) or rule == "merge" and not may_merge(b, x)):
             continue
         if rule == "merge":
             merges.append((act["not_now"], act["what"]))

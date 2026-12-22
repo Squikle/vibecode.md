@@ -1,11 +1,13 @@
 """The tick with the real commands: each act once, whatever fails, waits or gets killed. The rules: test_tick.py."""
 import subprocess
+import time
 import unittest
 
 import common
-from project import MERGES, Project
+from project import GATES, MERGES, REPORT, Project, commit
 
 KILLS = ((0, False), (1, False), (1, True), (2, True), (3, False))  # how many acts had begun; the tick alone
+WAITS = (0, 0.3, 0.6, 0.9, 1.3)  # seconds after a merge had begun
 
 
 class Real(Project):
@@ -18,10 +20,8 @@ class Real(Project):
         self.assertEqual(self.tick(), ["open:y:-", "start:x:reviewer"])  # `x` waits for its review: its slot is free
         self.assertTrue(self.session("builder", "y")["busy"])
         self.assertEqual(self.tick(), [])
-        self.put("x/found.md", "good")
-        self.kit("review", "x", "--head", head, "--verdict", "ready", "--file", self.work / "x" / "found.md")
+        self.review("x", head)
         self.session("reviewer", "x", busy=False)
-        self.session("builder", "x", busy=False)
         if MERGES:
             self.mode()
             self.assertEqual(self.tick(), ["merge:x", "ship:main", "close:x"])
@@ -124,10 +124,42 @@ class Real(Project):
         self.merged("x")
         self.kit("drop", "x")
         self.assertEqual([self.tick(), self.state("y")], [["open:y:- failed"], "building"])
-        self.assertEqual(self.tick(), [])
+        self.assertEqual(self.tick(), ["open:y:- failed"])
+        self.assertEqual([len(self.tick()), self.tick(), self.stopped()], [1, [], {"y": "building"}])
+        self.assertIn("builder did not start: gate: no guard", self.said()[0])
         self.put("stub.json", None)
-        self.age(16)
-        self.assertEqual([self.tick(), bool(self.session("builder", "y"))], [["idle:y:building"], True])
+        self.kit("tick", "resume", "y")
+        self.assertEqual([self.tick(), bool(self.session("builder", "y")), self.tick()], [["open:y:-"], True, []])
+
+
+@unittest.skipUnless(MERGES and GATES, "kit merge or the gate is not there")
+class Whole(Project):
+    gate = True
+
+    def test_from_ask_to_merged_with_no_tick_by_hand(self):
+        """The real gate, `kit merge` and all. The sessions do their part; every step between is the tick's."""
+        self.mode()
+        self.kit("start", "x", "--title", "x", "--brief", self.work / "brief.md", "--touch", "x/,red.txt", wakes=True)
+        self.put("x/report.md", REPORT)
+        commit(self.wt / "x", "red", {"x/x.txt": "x\n", "red.txt": ""})
+        self.kit("ready", "x", wakes=True)
+        builder = self.session("builder", "x")["id"]
+        self.until(lambda: self.said(builder)[1:], 120)
+        self.assertIn("GATE RED. Read ", self.said(builder)[1])
+        self.session("reviewer", "x", busy=False)  # it gave up on the head that is red
+        (self.wt / "x" / "red.txt").unlink()
+        head = commit(self.wt / "x", "green")
+        self.kit("ready", "x", wakes=True)
+        self.until(lambda: self.said(self.session("reviewer", "x")["id"])[1:], 120)  # one a head
+        self.session("reviewer", "x", busy=False)
+        self.review("x", head, wakes=True)
+        self.until(lambda: self.state("x") == "closed", 180)
+        self.until(lambda: (self.read("kit/main-gate.json") or {}).get("exit") == 0, 180)
+        self.until(lambda: self.tick() == [])  # a tick of the last command may still run
+        self.assertEqual([self.tick(), self.stopped(), self.said(), self.read("kit/state.json")["last_error"]],
+                         [[], {}, [], None])
+        self.assertIn("BATCH main green", self.kit("batch", "main"))
+        self.assertEqual(len(common.git("rev-list", "--merges", "main").splitlines()), 1)
 
 
 class Killed(Project):
@@ -175,6 +207,17 @@ class Killed(Project):
         self.assertFalse(next(v for k, v in self.acts().items() if k.startswith("start:z:"))["done"])
         self.done()
 
+    def test_a_tick_killed_while_it_starts_a_builder(self):
+        """The lane stands and nobody works in it: the next tick goes on, not the reminder 15 minutes later."""
+        self.due()
+        self.put("slow", "before builder")
+        one = self.go()
+        self.until(lambda: self.state("y") == "building")
+        common._kill_tree(one)
+        one.communicate()
+        self.put("slow", None)
+        self.done()
+
     def test_a_tick_killed_at_any_time(self):
         """With the command it runs, or alone: that command then ends its work beside the next tick."""
         for begun, alone in KILLS:
@@ -190,6 +233,44 @@ class Killed(Project):
                     common._kill_tree(one)
                 one.communicate()
                 self.done()
+
+    @unittest.skipUnless(MERGES, "kit merge is not there")
+    def test_a_tick_killed_in_the_project_s_own_after_merge(self):
+        """`main` has the merge and the record is written: what the project does after it is still owed."""
+        hook = "import pathlib, time\ndef after_merge(batch):\n    while pathlib.Path('.work/slow').is_file():\n" \
+               "        time.sleep(0.05)\n    pathlib.Path('.work/hook.txt').write_text(batch['id'])\n"
+        commit(self.top, "a hook", {".kit/profile.py": hook})
+        self.start("x")
+        self.review("x", self.built("x"))
+        self.put("slow", "")
+        one = self.go()
+        self.until(lambda: self.read("x/merged.json"))
+        common._kill_tree(one)
+        one.communicate()
+        self.put("slow", None)
+        self.assertEqual(self.tick(), ["merge:x", "close:x"])
+        self.assertEqual([self.read("hook.txt"), self.read("x/merged.json")["after_error"]], ["x", None])
+
+    @unittest.skipUnless(MERGES, "kit merge is not there")
+    def test_a_tick_killed_while_it_merges(self):
+        """One merge, whether it died before it, in it, or before the record of it."""
+        for after in WAITS:
+            with self.subTest(after=after):
+                self.doCleanups()
+                self.setUp()
+                self.start("x")
+                head = self.built("x")
+                self.review("x", head)
+                one = self.go()
+                self.until(lambda: self.acts() or one.poll() is not None)
+                time.sleep(after)
+                common._kill_tree(one)
+                one.communicate()
+                last = [self.tick() for _ in range(3)][-1]
+                self.assertEqual([last, self.stopped(), self.said(), self.state("x")], [[], {}, [], "closed"])
+                self.assertEqual(len(common.git("rev-list", "--merges", "main").splitlines()), 1)
+                self.assertEqual([self.read("x/merged.json")[k] for k in ("head", "by")], [head, "kit"])
+                self.assertEqual(common.git("status", "--porcelain"), "")
 
 
 del Project
