@@ -3,7 +3,7 @@
 
 {"sessions": [as `sessions()` gives them], "messages": {sid: [as `messages()` gives them, plus "key"]},
  "models": {id: {"input": n}} | null, "guards": [names that did not load], "away": true: the server is off,
- "spend": {sid: as `spend()`}}"""
+ "spend": {sid: as `spend()`}, "timer": true: there is one}"""
 import copy
 import datetime
 import hashlib
@@ -13,7 +13,7 @@ import common
 from engine import said
 
 OWN = {"guarded": [".fake/plugins/"], "generated": [".fake/agents/"]}
-EMPTY = {"sessions": [], "messages": {}, "models": None, "guards": [], "away": False, "spend": {}}
+EMPTY = {"sessions": [], "messages": {}, "models": None, "guards": [], "away": False, "spend": {}, "timer": False}
 
 
 def _path():
@@ -109,11 +109,22 @@ def close(sid):
 
 
 def write_agents(roles):
+    if theirs := foreign_agents(roles):
+        common.refuse(f"not the kit's, and in its way: {', '.join(theirs)}", "move or rename them, then run this again")
     files = {f".fake/agents/{name}.json": json.dumps(role, indent=1, sort_keys=True) + "\n"
              for name, role in roles.items()}
     for path, text in files.items():
         common.write(common.root() / path, text)
     return list(files)
+
+
+def foreign_agents(names):
+    files = [f".fake/agents/{name}.json" for name in names]
+    return [path for path in files if (common.root() / path).is_file() and "text" not in common.read(common.root() / path)]
+
+
+def check():
+    pass
 
 
 def owner_said(words, days=7):
@@ -134,8 +145,18 @@ def guards():
 
 
 def timer():
-    _asked(_load())
+    with common.lock("fake"):
+        world = _asked(_load())
+        common.write(_path(), {**world, "timer": True})
     return "fake-timer"
+
+
+def timer_off(dry=False):
+    world = _asked(_load())
+    if world["timer"] and not dry:
+        with common.lock("fake"):
+            common.write(_path(), {**_load(), "timer": False})
+    return world["timer"]
 
 
 def spend(sid, until=None):

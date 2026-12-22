@@ -35,6 +35,7 @@ class Kit(Project):
                 (("tick", "refuse"), 1, "", "gate: no; fix: yes\n"), (("tick", "held"), 3, "", "gate: x; fix: wait\n"),
                 (("tick", "crash"), 2, "", "ZeroDivisionError"), (("tick", "6"), 6, "main", ""),
                 (("start", "x"), 2, "", "not built"), (("nope",), 2, "", "no command 'nope'"), ((), 2, "", ""),
+                (("find", "x"), 2, "", "gate: kit find: not built; fix: add find/cli.py\n"),
                 (("--help",), 0, "selftest", "")):
             with self.subTest(argv=argv):
                 done = self.kit(self.main, *argv)

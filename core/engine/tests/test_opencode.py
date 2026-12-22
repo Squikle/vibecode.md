@@ -10,7 +10,7 @@ from unittest import mock
 
 import common
 from engine import fake, opencode as engine
-from scratch import Project
+from scratch import Project, git
 
 EXE = engine._exe
 # Answers what answers.json says for "<method> <path without the query>": [exit code, text], or a list of those by turn.
@@ -108,6 +108,26 @@ class Reads(World):
         self.assertEqual([(s["id"], s["role"], s["batch"], s["parent"], s["ours"], s["closed"]) for s in engine.sessions()],
                          [("ses_a", "coordinator", None, None, False, True), ("ses_b", "builder", None, "ses_a", False, False)])
 
+    def test_every_chat_of_this_project_and_no_other(self):
+        gone, top = self.main.with_name(self.main.name + "-wt") / "b1", self.main.parent
+        rows = ((engine.OURS + "a", self.lane, None, True), ("ses_old", self.main / "sub", None, True),
+                ("ses_gone", gone, None, True), ("ses_home", self.home, "ses_old", True), ("ses_deep", top, "ses_home", True),
+                ("ses_other", top / "other", None, False), ("ses_otherkid", top / "other", "ses_old", False),
+                ("ses_nowhere", self.home, None, False), ("ses_lost", top / "old-wt/x", "ses_old", False),
+                ("ses_lostkid", self.home, "ses_lost", False), ("ses_far", top / "old-wt/x", None, False))
+        (top / "other").mkdir()
+        git(top / "other", "init", "-q")
+        for sid, folder, parent, _ in rows:
+            self.session(sid, folder, parent_id=parent, time_updated=NOW - 99999 * MIN)
+        with engine.database() as db:
+            got, lost = engine.chats(db)
+            self.assertRaisesRegex(sqlite3.OperationalError, "readonly", db.execute, "delete from session_v2")
+        self.assertEqual(({c["id"] for c in got}, lost), ({sid for sid, *_, ours in rows if ours}, 2))
+        self.assertEqual(got[0], {"id": engine.OURS + "a", "parent": None, "folder": str(self.lane), "title": "t",
+                                  "ours": True, "role": "builder"})
+        self.assertEqual(engine._iso(engine.ms(at(-5))), at(-5))
+        self.assertEqual((engine._db, engine._ms), (engine.database, engine.ms))  # `core/find/` still uses these
+
     def test_who_said_what(self):
         self.session("ses_a")
         self.session("ses_child", parent_id="ses_a")
@@ -153,6 +173,27 @@ class Reads(World):
                 self.assertEqual(engine.owner_said(quote), when and {"sid": "ses_a", "at": at(when)})
         self.assertEqual(engine.owner_said("said in lane itself")["sid"], "ses_lane")
 
+    def test_what_a_session_cost(self):
+        def tokens(*n):
+            return {"input": n[0], "output": n[1], "reasoning": n[2], "cache": {"read": n[3], "write": n[4]}}
+        a, b = ({"providerID": "p", "id": name, "variant": "high"} for name in "ab")
+        self.message("ses_a", "assistant", -9, model=a, tokens=tokens(1, 20, 300, 4000, 50000))
+        self.message("ses_a", "compaction", -8, model=b, tokens=tokens(2, 30, 400, 5000, 60000))
+        self.message("ses_a", "assistant", -7, model=b, tokens=tokens(3, 0, 0, 0, 0))
+        self.message("ses_a", "assistant", -6, model=b, error={"type": "aborted"})  # cut off: it has no tokens
+        self.message("ses_a", "user", -5, text="x")
+        self.message("ses_b", "assistant", -9, model=a, tokens=tokens(7, 7, 7, 7, 7))
+        for sid, until, want in (("ses_a", None, ("p/b", 110006, 9000, 750, 3)), ("ses_a", at(-8), ("p/a", 110003, 9000, 750, 1)),
+                                 ("ses_a", at(-9), ("p/a", 50001, 4000, 320, 1)), ("none", None, (None, 0, 0, 0, 0))):
+            with self.subTest(sid=sid, until=until):
+                self.assertEqual(tuple(engine.spend(sid, until).values()), want)
+
+    def test_an_old_opencode_is_refused(self):
+        for said, old in (("2.6.6", False), ("2.4.1", False), ("2.4.0", True), ("1.17.9", True), ("", True)):
+            done = mock.Mock(stdout=said + "\n")
+            with self.subTest(said=said), mock.patch.object(common, "run", return_value=done):
+                self.assertRaises(common.Refused, engine.check) if old else engine.check()
+
     def test_the_database_is_only_read(self):
         with engine._db() as db, self.assertRaisesRegex(sqlite3.OperationalError, "readonly"):
             db.execute("delete from session_v2")
@@ -178,7 +219,7 @@ class Calls(World):
             with self.subTest(now=now):
                 self.answers(**{"POST /api/session": [0, {"data": now}]})
                 self.assertEqual(engine.start("builder", "b1", 'say "é" & %PATH%\nnow', "k", self.M, "high"), sid)
-                _, create, *rest, say = self.calls()
+                create, *rest, say = [c for c in self.calls() if c[0] != "GET"]
                 self.assertEqual((create[2]["id"], create[2]["agent"], create[2]["model"], create[2]["location"]),
                                  (sid, "builder", self.WANT, {"directory": str(self.main)}))
                 self.assertEqual((rest, say[1], say[2]["text"]), (between, path + "/synthetic", 'say "é" & %PATH%\nnow'))
@@ -229,6 +270,8 @@ class Calls(World):
                         self.assertRaises(common.Refused, act)
                     else:
                         self.assertEqual(act(), want)
+        self.answers(**{"POST /api/session/ses_a/synthetic": [1, gone]})  # gone after it was brought back
+        self.assertRaises(common.Refused, engine.send, "ses_a", "x", "k")
         self.answers(**{"GET /api/session/active": [1, "Unable to connect"]})
         self.assertRaises(common.Refused, engine.sessions)
 
@@ -237,11 +280,15 @@ class Calls(World):
             return [0, {"data": [{"id": name, "state": {"status": status}} for name, status in rows]}]
         git, out = ("git-guard", "active"), ("outside", "active")
         for answer, gone in ((there(git, out), []), ([there(), there(git), there(git, out)], []),
-                             (there(git), ["outside"]), (there(git, ("outside", "failed")), ["outside"]),
+                             (there(git), ["outside"]), ([0, {"data": [{"id": "outside"}, {}]}], ["git-guard", "outside"]), (there(git, ("outside", "failed")), ["outside"]),
                              (there(("git-guard-refusing", "active"), out), ["git-guard"]),
                              ([0, {"data": [{"state": {"status": "failed"}}]}], ["git-guard", "outside"])):
             with self.subTest(gone=gone, answer=answer):
                 self.answers(**{"GET /api/plugin": answer})
+                self.assertEqual(engine.guards(), gone)
+        for shown, gone in (([], []), ([{"name": "init"}, {"name": "outside-refusing"}], ["outside"])):  # its `setup` threw
+            with self.subTest(shown=shown):
+                self.answers(**{"GET /api/command": [0, {"data": shown}]})
                 self.assertEqual(engine.guards(), gone)
         for act in (lambda: engine.send("ses_a", "x", "k"), lambda: engine.start("a", "b", "x", "k", self.M, "high")):
             self.answers(**{"GET /api/plugin": there(git)})
@@ -259,7 +306,7 @@ class Calls(World):
 
     def test_one_timer(self):
         path = "/api/experimental/automation"
-        self.answers(**{f"GET {path}": [0, {"data": [{"id": "aut_0", "name": "another"}]}],
+        self.answers(**{f"GET {path}": [0, {"data": [{"id": "aut_0", "name": "another"}, {"id": "aut_9"}]}],
                         f"POST {path}": [0, {"data": {"id": "aut_1"}}]})
         self.assertEqual(engine.timer(), "aut_1")
         made = self.calls()[-1][2]
@@ -269,6 +316,17 @@ class Calls(World):
                 old = {**made, "id": "aut_1", "action": {"type": "shell", "command": command}}
                 self.answers(**{f"GET {path}": [0, {"data": [old]}]})
                 self.assertEqual((engine.timer(), [c[:2] for c in self.calls()[1:]]), ("aut_1", writes))
+        chat = f"/api/session/{engine.session_id('timer', '')}"
+        gone, there = [1, '{"_tag": "SessionNotFoundError"}'], [0, {"data": {"id": "x"}}]
+        old, other = [{**made, "id": "aut_1"}, {**made, "id": "aut_2"}], {"id": "aut_0", "name": "kit-tick 00000000"}
+        for timers, session, dry, off, writes in (
+                (old, there, False, True, [f"{path}/aut_1", f"{path}/aut_2", chat]), (old, there, True, True, []),
+                ([], gone, False, False, []), ([], there, False, True, [chat]), (old[:1], gone, False, True, [f"{path}/aut_1"])):
+            with self.subTest(timers=len(timers), session=session[0], dry=dry):
+                self.answers(**{f"GET {path}": [0, {"data": [other, *timers]}], f"GET {chat}": session,
+                                **{f"DELETE {x}": [0, ""] for x in (f"{path}/aut_1", f"{path}/aut_2", chat)}})
+                self.assertEqual(engine.timer_off(dry), off)
+                self.assertEqual([c[:2] for c in self.calls() if c[0] != "GET"], [["DELETE", x] for x in writes])
 
 
 class Agents(World):
@@ -289,7 +347,7 @@ class Agents(World):
                 ("builder", "shell", "npm ci", "allow"), ("builder", "anything", "x", "allow"), ("builder", "edit", "a/b", "allow"),
                 ("builder", "external_directory", "/x/*", "allow"), ("builder", "read", "a/.env", "deny"),
                 ("builder", "read", "auth.json", "deny"), ("builder", "read", "/h/.credentials.json", "deny"),
-                ("builder", "read", "a.py", "allow"), ("builder", "skill", "x", "deny"), ("builder", "execute", "x", "deny"),
+                ("builder", "read", "a.py", "allow"), ("builder", "read", "src/oauth.json", "allow"), ("builder", "skill", "x", "deny"), ("builder", "execute", "x", "deny"),
                 ("builder", "classify", "x", "deny"), ("builder", "server_tool", "x", "deny"),
                 ("builder", "question", "x", "deny"), ("reviewer", "question", "x", "allow"),
                 ("builder", "subagent", "reader", "allow"), ("builder", "subagent", "general", "deny"),
@@ -301,12 +359,18 @@ class Agents(World):
                 fits = [r["effect"] for r in rules[role] if fnmatch.fnmatchcase(action, r["action"])
                         and fnmatch.fnmatchcase(resource, r["resource"])]
                 self.assertEqual(fits[-1], want)
+        his = self.lane / ".opencode/agents/mine.md"
+        his.write_bytes(b"---\ndescription: \xff\n---\n")  # in an encoding of his own
+        self.assertEqual(engine.foreign_agents([*roles, "mine", "none"]), [".opencode/agents/mine.md"])
+        with self.assertRaisesRegex(common.Refused, "in its way: .opencode/agents/mine.md"):
+            engine.write_agents({"mine": {"text": "x"}})
+        self.assertIn(b"\xff", his.read_bytes())
         with self.assertRaises(common.Refused):
             engine.write_agents({"builder": {"may_spawn": ["nobody"]}})
 
     def test_the_fake_offers_the_same_functions(self):
         for name in ("sessions", "messages", "session_id", "start", "send", "close", "write_agents", "owner_said",
-                     "models", "guards", "timer"):
+                     "models", "guards", "timer", "timer_off", "spend", "foreign_agents", "check"):
             with self.subTest(name=name):
                 self.assertEqual(inspect.signature(getattr(engine, name)), inspect.signature(getattr(fake, name)))
         self.assertEqual(engine.session_id("builder", "b1"), fake.session_id("builder", "b1"))

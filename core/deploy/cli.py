@@ -1,6 +1,23 @@
 """`kit deploy`, `kit status`: the kit's copy in a project."""
+import argparse
+
 import common
+from deploy import deploy, look, remove
 
 
 def main(argv):
-    common.refuse(f"kit {argv[0]}: not built", "wait for the engine lane", 2)
+    ap = argparse.ArgumentParser(prog="kit")
+    sub = ap.add_subparsers(dest="command", required=True)
+    p = sub.add_parser("deploy", allow_abbrev=False)
+    p.add_argument("project")
+    p.add_argument("--from", dest="where", metavar="SHA|FOLDER", help="default: the kit's main; an older commit is the way back")
+    p.add_argument("--dry-run", action="store_true", help="every check, and nothing written")
+    p.add_argument("--remove", action="store_true", help="take the kit out of the project: its files, git hooks and timer")
+    p = sub.add_parser("status", allow_abbrev=False)
+    p.add_argument("project", nargs="?", help="default: the main checkout of the project you stand in")
+    a = ap.parse_args(argv)
+    if a.command == "status":
+        return look.status(a.project)
+    if a.remove and a.where:
+        common.refuse("--remove takes no --from", "leave one of them away", 2)
+    return remove.remove(a.project, a.dry_run) if a.remove else deploy.deploy(a.project, a.where, a.dry_run)

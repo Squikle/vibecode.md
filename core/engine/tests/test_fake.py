@@ -48,7 +48,7 @@ class Fake(Project):
                          ({"m": {"input": 5}}, [], {"sid": "c", "at": at}))
         send, start = lambda: fake.send("c", "x", "k"), lambda: fake.start("a", "b", "x", "k", "m", "e")
         for more, refused in (({"guards": ["git-guard"]}, (send, start)),
-                              ({"away": True}, (send, start, fake.sessions, lambda: fake.close("c"), fake.guards, fake.timer))):
+                              ({"away": True}, (send, start, fake.sessions, lambda: fake.close("c"), fake.guards, fake.timer, fake.timer_off))):
             common.write(self.main / ".work/kit/fake.json", {**world, **more})
             for act in refused:
                 with self.subTest(more=more), self.assertRaises(common.Refused):

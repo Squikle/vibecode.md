@@ -40,6 +40,26 @@ class Folders(Project):
         git(self.lane, "switch", "-q", "main")
         self.assertEqual((common.main_tree(), common.main_checkout()), (self.main, self.lane))
 
+    def test_a_project_without_main_is_told_what_to_paste(self):
+        for branch, commit, on, steps in (("master", True, None, 1), ("master", False, None, 1), ("trunk", True, None, 1),
+                                          ("master", True, "his", 2), ("main", True, "his", 1)):
+            with self.subTest(branch=branch, commit=commit, on=on):
+                top = self.main.with_name(f"{branch} {commit} {on}")
+                top.mkdir()
+                git(top, "init", "-q", "-b", branch)
+                if commit:
+                    git(top, "commit", "-q", "--allow-empty", "-m", "his work")
+                if on:
+                    git(top, "switch", "-q", "-c", on)
+                for _ in range(steps):
+                    with self.assertRaises(common.Refused) as no:
+                        common.main_checkout(top)
+                    self.assertEqual("needs its own rename first" in str(no.exception), "branch -m" in no.exception.fix)
+                    subprocess.run(no.exception.fix, shell=True, check=True, capture_output=True, cwd=self.main.parent)
+                self.assertEqual(common.main_checkout(top), top)
+                if commit:
+                    self.assertEqual(git(top, "log", "--format=%s", "main"), "his work")
+
     def test_a_folder_in_no_repository_is_refused(self):
         with self.assertRaises(common.Refused):
             common.root(self.main.parent)
@@ -160,6 +180,7 @@ class Processes(Project):
         done = common.run([*PY, f"import subprocess,sys; subprocess.Popen({PY + [child]!r}).wait()"], 3)
         self.assertEqual(done.returncode, 124)
         self.assertIn("stopped after 3 s", done.stderr)
+        time.sleep(0.5)  # the last beat may still be on its way when the kill returns
         size = beat.stat().st_size
         time.sleep(0.5)
         self.assertEqual(beat.stat().st_size, size)
