@@ -3,28 +3,34 @@
 | File | What |
 |---|---|
 | `deploy.py` | `kit deploy <project> [--from <sha or folder>] [--dry-run]` |
-| `remove.py` | `kit deploy <project> --remove [--dry-run]` |
+| `remove.py` | `kit deploy <project> --remove [--back <commit>] [--dry-run]` |
+| `back.py` | its commit: the kit and the change before it undone as one merge |
 | `look.py` | `kit status [<project>]`; what stands on disk and in `HEAD`, against the kit's commits |
 | `stub.js` | what OpenCode loads as a plugin: one per guard, with the guard's name in it |
 
 **`kit deploy`**
-- It copies a commit of the kit, never open edits: by default the last one that changed `core/` on `main` (on `core` while `main` has none). `tests/` stay out.
+- It copies a commit of the kit, never open edits: by default the last one that changed `core/` on `main` (on `core` while `main` has none, else on `origin/main`: a clone that stands on a tag). `tests/` stay out.
 - Before it writes anything it tries git, Python, the coding tool and every guard, its `setup` too, and names each file in its way. A file the kit did not write is never replaced; a folder that is a link is refused.
 - First time: one commit on the project's `main`, with only the kit's files in it.
 - Later: the batch `kit-<version>-<sha7>`; the gate tries it, the tick merges it. A version that comes back gets `-2`.
 - **Cut off or refused half way: run it again.** It compares the disk and `HEAD`, commits what a run left, puts back from `HEAD` what is gone, and goes on with an open batch. One run at a time; a second one exits 3.
-- The way back: `--from <older sha>`.
+- Back to an older version of the kit: `--from <older sha>`.
 - **`--dry-run`** makes the same checks, `kit roles gen` with the project's settings too, and writes nothing. It cannot know what only the real run meets: a commit that the project's own git hook refuses, or, at a later deploy, a refusal of `kit start` or `kit ready`.
 - It ends with the rules of the tick that are off, and the command that turns them on. After a first deploy all are off.
 - The kit's own repository is refused: it runs `core/` as it stands.
 
-**`kit deploy <project> --remove [--dry-run]`: the last step of the way back**
-- Call the `kit.py` of the kit's folder: it also works when `git revert` has taken the copy out before.
-- It removes the timer and its session, the stubs, the agent files, `tools/kit/`, empty `.kit/` files and the kit's git hooks, and commits that. A git hook that was there before comes back.
+**`kit deploy <project> --remove [--back <commit>] [--dry-run]`: the whole way back, in one command**
+- Call the `kit.py` of the kit's folder. OpenCode runs, and no batch is open.
+- **Where to:** the tag `before-core`, set before the change to this kit. What was committed between it and the first deploy is undone together with the kit, and named. `--back` names another commit; `--back HEAD` takes out the kit alone. Without a tag the kit alone goes too.
+- **An older kit was here** (`tools/work/main_hook.mjs`) and would not come back, as the tag is missing or stands too late: refused, with the commit to go back to. git cannot tell a late tag from a right one where that kit went long before the change: `--back before-core` says that the tag is right.
+- **The change before the kit is in, the kit is not** (`kit deploy` was refused): it names the commits since the tag, and the `git revert` that undoes them. The owner gives that command: some of them may be the owner's own. `--back HEAD` is the end of it.
+- **One commit, or nothing changes.** git works the result out first, as a merge (`back.py`). Later work stays. No history is rewritten, nothing is pushed.
+- Refused, each with its files and the next command: an open or staged edit in a file it changes, later work on the same lines, a revert, merge or rebase half done. An edit in a file that git was told not to show (`skip-worktree`, `assume-unchanged`) counts too, and a `skip-worktree` file that would be taken out is refused, as git would stop at it. Other open edits stay as they are.
+- It removes the timer and its session, the stubs, the agent files, `tools/kit/`, empty `.kit/` files and the kit's git hooks.
 - **Only what is byte for byte the kit's goes** (line ends aside). What someone changed stays and is named. A changed stub stops the run at once: left alone, it would refuse every command.
-- A changed git hook is kept beside as `<name>.kit-removed`; git does not run it.
-- `.work/` stays, with the lines in `.gitignore` that hide it: it holds the records and reports. Where `main` is in a second worktree, a `.gitignore` in `.work/` itself hides it in the first one.
-- It refuses while a batch is open or OpenCode is off. Cut off half way: run it again.
+- **A git hook** is the kit's only when it reads as some version of the kit wrote it. The one before it, or the older kit's, takes its place in one step. With lines added below, it is kept as `<name>.kit-removed`. Any other is left alone, and so is a hooks folder outside `.git`, such as `.husky/`.
+- `.work/` stays: it holds the records and reports. Where no `.gitignore` of the project hides it, it gets one of its own; `kit deploy` does the same for a first worktree that is not `main`.
+- Cut off half way: run it again. If git then names an `index.lock`, git itself was killed: delete that file first.
 
 **`kit status`** (the tick runs it every 5 minutes)
 

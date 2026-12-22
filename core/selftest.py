@@ -4,6 +4,7 @@ import concurrent.futures
 import importlib.util
 import json
 import os
+import re
 import sys
 import tempfile
 import time
@@ -14,8 +15,14 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))  # the child runs with `-I` too
 import common  # noqa: E402
 
-FILE_S = 900  # one test file
-MARK = "KIT-RESULT "
+FILE_S = 3000  # one test file: it ends one that hangs; on a full machine a good one took over 900 s
+MARK, RUNS = "KIT-RESULT ", "KIT-RUNS "
+
+
+class Result(unittest.TextTestResult):
+    def startTest(self, test):
+        super().startTest(test)
+        print(f"\n{RUNS}{self.testsRun} {test.id()}", flush=True)  # all that is known of a file that is stopped
 
 
 def one(path):
@@ -25,7 +32,7 @@ def one(path):
     spec = importlib.util.spec_from_file_location(path.stem, path)
     module = sys.modules[path.stem] = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    done = unittest.TextTestRunner(stream=sys.stderr).run(unittest.defaultTestLoader.loadTestsFromModule(module))
+    done = unittest.TextTestRunner(stream=sys.stderr, resultclass=Result).run(unittest.defaultTestLoader.loadTestsFromModule(module))
     red = len(done.failures) + len(done.errors) + len(done.unexpectedSuccesses)
     if not done.testsRun and not done.skipped:
         print("no test in this file", file=sys.stderr)
@@ -49,7 +56,12 @@ def part(files, env):
         done = common.run([sys.executable, "-I", "-X", "utf8", __file__, file], FILE_S, cwd=HERE, env=env)
         last = [x for x in done.stdout.splitlines() if x.startswith(MARK)]
         n, red, skipped = json.loads(last[-1][len(MARK):]) if last else (0, 1, 0)
-        out.append((n, red or int(done.returncode != 0), skipped, f"== {file}\n{done.stdout}{done.stderr}"))
+        where = f": stopped after {FILE_S} s" if done.returncode == 124 else ""
+        if not last and (runs := re.findall(rf"(?m)^{RUNS}(\d+) (.+)$", done.stdout)):
+            n = int(runs[-1][0])
+            where = f"{where or ': ended early'}, {n - 1} tests had finished, {runs[-1][1]} was running"
+        said = re.sub(rf"\n(?:{RUNS}|{MARK}).*\n", "", done.stdout)
+        out.append((n, red or int(done.returncode != 0), skipped, f"== {file}{where}\n{said}{done.stderr}"))
     return out
 
 
