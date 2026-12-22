@@ -643,10 +643,6 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   the report is looked up in this project's `.work/<id>/` first (before: only the outside repository's main tree, so
   it was never found). A quoted GATE line is still checked; no report or no test count only warns, naming the PR or
   MR checks to read.
-- **The coordinator's checkpoint has a `## Project traps` section** (`docs/workflow/coordinator-more.md#5`,
-  `coordinator-core.md`): at most 10 lines `<trap> → <what to do>`, each a trap of the project's repositories,
-  hosts or tools that no tool or brief line catches yet, edited in place and deleted once one does. The checkpoint
-  rides every compaction whole, so the traps do too; no lessons register comes back.
 - **ctx-guard checks a retired session again on each call** (`.opencode/plugins/ctx-guard.js`): a `RETIRE` refusal
   is no longer cached for `RECHECK_MS` (2 minutes), so a `/compact` that brings the session under its retire frees
   its next spawn, search or web read at once. A session under its retire is still checked once per `RECHECK_MS`.
@@ -656,83 +652,6 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   and `:dst` stay refused). An entry of six words ending in `main` (`git -C /abs/docs push origin main`: an outside
   repository the project publishes to) also lets a non-force `main` or `<branch>:main` run under that folder alone,
   and the main guard lets that one push through; every other push into `main` is refused as before.
-- **A lean core and five opt-in packs** (upgrade step 43; `setups.json` `packs`). A fresh deploy writes the core
-  alone: `vault` (`tools/vault/`, its git hook), `kmap` (`tools/kmap/`, `docs/kmap/`), `ci-farm` (other gate hosts,
-  `nightly.py`, `autodeploy.py`, `push_lts.py`), `ops-watch` (`tools/jobs/`, the alive alarm, the watchdog and its
-  watches) and `win-compat` (the relative-path guard, the store-stub check, `eolmerge.py`) are off unless
-  `deploy.py ... --with <pack>[,<pack>]` names one or its answer is true; `win-compat` is on by itself on Windows.
-  **The vault is off by default now** (it was on): `--with vault` or `"VAULT": true`. The core never needs a pack:
-  `cause.py` reads a spec's Try itself (no stderr line when `tools/vault/` is absent), `oc_cli.py` holds `opencode()`,
-  `main_work.mjs` finds the main tree, and `gate.py` refuses a part that needs another host with the pack's name
-  (`gate.py hosts`: `HOSTS none: ...`). The docs show a pack's lines only while it is on. A record from before the
-  packs names no pack answer, so each stays on (`(kept)`); switching one off in `kit.json` and `upgrade --apply`
-  removes its untouched files and keeps an edited one (`EDITED`) and its state files.
-- **The checkpoint warns, the start read and the owner's yes fit the project** (upgrade step 38). The
-  coordinator's checkpoint over `NOW_CAP` is a heartbeat `WARN checkpoint:` line, no longer a refusal of every
-  spawn. `start-read` passes at 90% of `docs/workflow/coordinator.md`'s lines (`gate_coord.READ_SHARE`), so a
-  one-line edit of the brief no longer voids a whole read. `plan-yes` reads each role's `budget.require_yes`
-  (unset: no yes needed) instead of a list of role names in the code; the kit sets it on the same four planning
-  roles. Every other rule refuses as before.
-- **The shell guards read words, not text.** `git-guard.js` reads `roles.json` again when it changes, and
-  guards a role with only `main_merge_ff_only`. A command that only reads (`grep -rn hooksPath docs`,
-  `echo .git/hooks`, `git log -S hooksPath`) passes the hook guard; a write, a substitution (one in a redirect's
-  target too: `cat <(...)`), a variable set before the reader, a read's flag that writes or runs (`--output`,
-  `--ext-diff`, `--textconv`, git grep's `-O`, rg's `--pre`) or a git `-c` beside it does not. A `cd`, `env` or `GIT_DIR` inside a commit message no longer counts as a move to another repository.
-  The delete guard reads bash's `d=<literal>` and `${d}`.
-- **Test-cheating checks: hard where it counts, advice elsewhere.** `TEST GONE` stays a refusal of the
-  merge. `ready-check`'s `red-green` is a WARN (a refactor's or a guard's test is green on the base). The review
-  pack opens with a Test-diff highlight (`weak_tests.py`: tests gone, skips added, assertions dropped or edited).
-  `gate.py mutate` runs an opt-in mutation tool on the diff's files (`ci.json` `mutate`, off by default), never part
-  of a verdict. A part with `"docs": false` skips a docs-only diff. `integrate.py` stops only on a vault miss the
-  merge brings, naming main's own as main's. `check-docs.py` warns over a file's own budget and is red only past
-  `HARD_SHARE` (1.25) of it.
-
-- **A test the project had never goes quiet, in any of its languages** (upgrade step 39). The test checks moved out
-  of `cause.py` into `tools/work/kept_tests.py` (new). `TEST GONE` reads Go, Rust, C#, Java and Kotlin tests by their
-  own file names and markers, as it read Python and JS/TS; a Rust file holding `#[test]`s on the merge base is a test
-  file. `integrate.py` refuses a skip or focus marker added to a test file the merge base had (`TEST SKIP ADDED`;
-  `--allow-test-skip "<why>"`) and an edit of `tools/ci/known-reds.json` or `blind-ok.json` (`GATE LISTS`;
-  `--allow-gate-lists "<why>"`); each why goes into the merge commit, and a resumed merge keeps it.
-- **The gate reads its lists at the base:** `gate.py` reads `known-reds.json` and `blind-ok.json` as the branch's
-  merge base holds them (a commit already in the base reads its own; the plan's `lists`), so a branch's own listing,
-  or an edit not committed, never judges its own gate.
-- **An existing test edited is shown whole, explained and signed.** The review pack's new `## Existing tests & gates
-  modified` part holds each test file the merge base had that the branch deletes or changes (a line only added
-  counts: a `return` or a skip marker put in, a test of the same name appended), and each
-  `tools/ci` list or `ci.json` it edits, its diff whole and never cut (the pack's pages moved to `pack_pages.py`).
-  `ready-check`'s new `existing-tests` fails with no `## Existing test changes` part in the report, and the merge
-  refuses a review without `Existing tests check: OK` (`EXISTING TESTS UNCHECKED`); with `REVIEWERS` `risky` such an
-  edit owes a review. A new test file needs none of it.
-- **A report no longer waives its own `ready-check`, and no waiver passes a check the merge refuses by:** the
-  report line `Waive ready-check:` is gone; the coordinator's `--waive "<their words>"` stays, logged as before, and
-  never passes `test-skip`, `gate-lists`, `test-gone` (new rows: a skip or focus marker added to a test the base
-  had, a branch's edit of `known-reds.json` or `blind-ok.json`, a test the base had gone) or `existing-tests`.
-- **No lessons register, no guard-debt tools:** `tools/work/lessons.py`, `docs/LESSONS.md`, the spawn gate's
-  `lessons` rule, `guard-debt.py` and `guards_owed.py` are gone, with their tests. A repeated mistake is fixed in its
-  tool or its boundary, or in the one brief line where it belongs; `flow.py note LESSON` is refused.
-- **The spawn gate's `reviewer-limits` rule is gone:** a reviewer's finish commits are stated once in its brief. A
-  role copied by `roles.py add` keeps its source's review-round cap.
-- **The owner's own `roles.py set <role> model=` (or `alt.<kind>=`) drops the held owner word it supersedes,** so
-  `roles.json` is the one place that model is read from.
-- **The watch and the upgrade read a project's own files right:** the watch no longer crashes on a batch folder whose
-  only report file has another name (`ready.py`); `deploy.py status` no longer counts an agent behind when the project
-  edited a doc it is generated from (an edited `coordinator-core.md`).
-- **A deploy holds one kit test, the wiring smoke** (upgrade step 40): `tools/work/tests/test_kit_smoke.py` checks
-  in about a second that the registry matches its agent files, the start reads fit, `ci.json` parses, no tool
-  imports a module the project lacks, each plugin parses and git-guard refuses a discard. The kit's unit tests stay
-  in the kit and run there against a deployed tree; an upgrade removes the ones an older deploy wrote.
-- **The session scans are gone** (upgrade step 41): `friction.py`, `doubt.py`, `role-telemetry.py` with its rule
-  and session modules, `role_value.py`, `reads.py`, `keepwarm.py`, `cache-ttl.py`, `audit_prompts.py`,
-  `seat_measure.py`; team `coord-audit.py`, `mine.py`, `sid.py`, `idle_watch.py`, `habit_watch.py` and
-  `compaction_proof.py`. `jobs.json` keeps only `watchdog`; the watchdog no longer raises `idle-builder`,
-  `idle-integrator-<batch>`, `merge-drought` or `habits`; the alive alarm keeps its `ALERT critical off` lines and
-  drops `SCRIPT?`. `cost.py`, `session-audit.py`, `digest.py` and `coord-beat.py` stay
-  (`docs/workflow/telemetry.md`). A resume by a shortened id is pointed at the coordinator's log for the full one.
-- **Each read rule has one home** (upgrade step 42): `AGENTS.md` section 3 holds the lookups and the briefs point
-  at it; the helper rule lives in `tools/work/helper.md` and each agent's body. No brief requires `kmap.py` or
-  `lk.py`; both stay in `docs/workflow/tools.md`, which now lists only the tools a project runs or sets (the gate's
-  parts: `tools/ci/README.md`). The coordinator no longer reads `coordinator-core.md` at its start: its agent body
-  holds it.
 - **`lk test --pytest` and `lk why` read a run with subtests** (kit-lk-subtests): pytest 9 ends such a run
   `1 failed, 3 passed, 5 subtests passed in 0.08s`, which the summary reader (`<n> <word>`) missed. The run showed
   as `ERROR (exit 1)` with no red named, and was not logged to `runs.log`. Now the counts show, and a failed

@@ -38,11 +38,22 @@ function guarded() {  // {agent: {sets, pushAllow, deletes, main, ffOnly}} from 
   }
 }
 
+function committedPushAt(role) {  // the role's `pushAt` as `main`'s committed roles.json holds it, read at the push:
+  // an entry only in the tree opens no push without a review (M2 review, finding 1); unreadable: none
+  try {
+    const reg = JSON.parse(execFileSync("git", ["-C", ROOT, "show", "refs/heads/main:tools/work/roles.json"],
+      { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 10000 }))
+    return kitSets(reg)[role]?.pushAt ?? []
+  } catch {
+    return []
+  }
+}
+
 const UNREAD = "main-guard: a `git commit` or `git merge` after a `cd` this check cannot read (a variable, `~`, " +
   "`popd`, or inside `( )`, `{ }` or a quoted script), or told its tree by `--git-dir`, `--work-tree` or " +
   "`GIT_DIR`: give the shell call `workdir` set to that tree instead"
 
-function mainRefusal(command, main, workdir, ffOnly, pushAt) {
+function mainRefusal(command, main, workdir, ffOnly, pushAt, role) {
   // "" or `main-guard: <why>` for the first `git commit` or `git merge` on `main`, read in the tree it runs in;
   // `pushAt`: the role's `git -C <dir> push` entries (kitSets) when its `push` set reads each push after this
   const git = (dir, ...a) => execFileSync("git", ["-C", dir, ...a],
@@ -93,8 +104,10 @@ function mainRefusal(command, main, workdir, ffOnly, pushAt) {
     if (!m.dirs) return UNREAD
     const dir = resolve(workdir, ...m.dirs)
     // round 7: a push into a named remote's `main`, then a pull, landed a lane; `gate.py ship` pushes it, no shell call.
-    // An `outward_allow` entry ending in `main` names one outside repository whose `main` this role may push
-    if (mainPushAllowed(m, pushAt)) continue
+    // An `outward_allow` entry ending in `main` names one outside repository whose `main` this role may push: only
+    // one `main` holds committed, and never this repository (M2 review, finding 5)
+    const common = (d) => { try { return realpathSync.native(resolve(d, git(d, "rev-parse", "--git-common-dir").trim())) } catch { return "" } }
+    if (mainPushAllowed(m, pushAt) && mainPushAllowed(m, committedPushAt(role)) && common(m.at[0]) !== common(ROOT)) continue
     const ref = m.sub === "push" ? m.pos.slice(1).some((p) => tracking(p) || into(p))
       : m.sub === "fetch" && m.pos.slice(1).some((p) => p.includes(":") && (into(p) || tracking(p)))
     if (ref) return NOT("", `a \`git ${m.sub}\` into \`main\` or a remote-tracking ref moves it from any tree`)
@@ -207,7 +220,8 @@ export default {
           const cs = commits(command)
           if (cs.length || cs.merges.length || cs.moves.length) {
             const dir = resolve(await sessionDir(ctx, e.sessionID), String(e.input?.workdir ?? "."))
-            why = mainRefusal(command, g.main, dir, g.ffOnly, g.sets?.includes("push") ? g.pushAt : [])
+            why = mainRefusal(command, g.main, dir, g.ffOnly, g.sets?.includes("push") ? g.pushAt : [],
+              g === roles[agentName(e.agent)] ? agentName(e.agent) : "coordinator")
           }
         } catch (x) {
           why = `main-guard: this commit could not be read (${x?.message ?? x}): split it into plain commands`
