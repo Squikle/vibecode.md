@@ -337,10 +337,12 @@ export function kitSets(reg) {
 
 // `pushAt` (kitSets): a `git -C <dir> push <remote>` entry of `outward_allow`, a second repository's worktrees. Its
 // push runs with one `-C`, a literal absolute path that `<dir>` matches (its `*`: one folder name), no other move
-// (`opts.at` is null after a `workdir`, `cd` or `GIT_DIR`), only `-u`/`--set-upstream`, and plain branches after the
-// remote, alone or as `src:dst` of two: never `main`, `master`, `HEAD`, a `refs/` name or one git reads as a ref's own
-// path (`heads/main` is `refs/heads/main`), one led by a remote's name, a force, a delete, `+`, `:dst` or `--`. An
-// entry ending in `main` (`main: true`) adds `main` and `<branch>:main`, still with no force.
+// (`opts.at` is null after a `workdir`, `cd`, `pushd`, `popd` or `GIT_DIR`, or with a `\` in the call, which bash
+// drops and pwsh keeps as a folder: M2 review 3, finding 1), only `-u`/`--set-upstream`, and plain branches after the
+// remote, the entry's own words read as refspecs too (review 3, finding 2), alone or as `src:dst` of two: never
+// `main`, `master`, `HEAD`, a `refs/` name or one git reads as a ref's own path (`heads/main` is `refs/heads/main`),
+// one led by a remote's name, a force, a delete, `+`, `:dst` or `--`. An entry ending in `main` (`main: true`) adds
+// `main` and `<branch>:main`, still with no force, and never in a tree of this repository (`opts.own`, git-guard.js).
 const SEGMENT = "[A-Za-z0-9][\\w.-]*"
 const BRANCH = /^[A-Za-z0-9][\w-]*(\.[\w-]+)*(\/[A-Za-z0-9][\w-]*(\.[\w-]+)*)*$/
 const NOT_PUSHED = new Set(["head", "main", "master", "refs", "heads", "tags", "remotes", "notes", "origin"])
@@ -351,7 +353,7 @@ function pushedAt(s, opts) {
     return false
   return (opts?.pushAt ?? []).some(({ dir, pos, main }) => {
     const glob = new RegExp(`^${dir.split("*").map((x) => x.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(SEGMENT)}/?$`)
-    const specs = s.pos.slice(pos.length)
+    const specs = s.pos.slice(1)
     const first = (b) => b.split("/")[0].toLowerCase()
     const plain = (b) => BRANCH.test(b) && !NOT_PUSHED.has(first(b)) && first(b) !== pos[0].toLowerCase()
     const spec = (b) => {
@@ -359,15 +361,15 @@ function pushedAt(s, opts) {
       if (dst === undefined) return plain(src) || (!!main && src === "main")
       return !more.length && plain(src) && (plain(dst) || (!!main && dst === "main"))
     }
-    return pos.length > 0 && glob.test(at[0]) && pos.every((w, k) => s.pos[k] === w) && specs.length > 0
-      && specs.every(spec)
+    return pos.length > 0 && glob.test(at[0]) && pos.every((w, k) => s.pos[k] === w) && s.pos.length > pos.length
+      && specs.every(spec) && !(main && opts?.own?.(at[0]))
   })
 }
 
-export function mainPushAllowed(m, pushAt) {
+export function mainPushAllowed(m, pushAt, own) {
   // a push `commits()` lists in `moves` that an `outward_allow` entry ending in `main` names: `mainRefusal`
   // (git-guard.js) lets it into that repository's `main`; `refusal` still reads the whole call
-  return m?.sub === "push" && !!m.at && pushedAt(m, { at: m.at, pushAt: (pushAt ?? []).filter((p) => p.main) })
+  return m?.sub === "push" && !!m.at && pushedAt(m, { at: m.at, pushAt: (pushAt ?? []).filter((p) => p.main), own })
 }
 
 function check(argv, sets, opts) {  // why this one call is refused, or ""
@@ -375,7 +377,8 @@ function check(argv, sets, opts) {  // why this one call is refused, or ""
   const raw = argv.map((w) => flat(w.v))
   let i = 0
   let moved = Boolean(opts?.moved)
-  let at = opts?.moved ? null : []  // each `-C` value, for a `pushAt` entry; null: the call runs elsewhere anyway
+  // each `-C` value, for a `pushAt` entry; null: the call runs elsewhere anyway, or a `\` the two shells read apart
+  let at = opts?.moved || argv.some((w) => String(w.v).includes("\\")) ? null : []
   for (; i < raw.length && raw[i].startsWith("-"); i++) {
     const [name, ...rest] = raw[i].split("=")
     const value = rest.length ? rest.join("=") : null
@@ -577,7 +580,7 @@ const MOVES = new Set(["cherry-pick", "rebase", "revert", "am", "reset", "push",
 
 // a call that changes folder or names another repository anywhere (an `env`, a `GIT_DIR`-like variable); read on the
 // text as typed and with the shells' quotes and escapes dropped (`'cd'`, `export GIT_\DIR=`, `--g\it-dir`)
-const ELSEWHERE = /(^|[;&|(\s])(cd|pushd|chdir|set-location|sl|env)(\s|$)|\bGIT_(DIR|WORK_TREE|COMMON_DIR)\b|--(git-dir|work-tree)\b/i
+const ELSEWHERE = /(^|[;&|({\s])(cd|pushd|popd|chdir|set-location|sl|push-location|pop-location|env)(\s|;|$)|\bGIT_(DIR|WORK_TREE|COMMON_DIR)\b|--(git-dir|work-tree)\b/i
 
 export function refusal(command, sets, opts = {}) {
   // "" when every git call in `command` passes `sets`; else `git-guard: <why>`; `opts.pushAllow`: see kitSets;

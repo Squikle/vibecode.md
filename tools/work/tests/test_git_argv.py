@@ -503,12 +503,17 @@ class MainEntryGuard(unittest.TestCase):
                     self.assertTrue(got.startswith(no if want == R else want), got)
 
         (tree / "h.mjs").write_text(HARNESS, encoding="utf-8")
-        entries = ("git -C /p/docs push origin main", f"git -C {me} push origin main")
+        # review 3, finding 2: an entry's own words are refspecs too (`topic:main`, `+main`, a second branch)
+        wider = [f"git -C /p/docs push origin {x}" for x in ("topic:main", "+main", "main topic", "topic main",
+                                                               "HEAD:main", "refs/heads/main")] + [
+            f"git -C {me} push origin main zz"]
+        bash = [f"git -C /{tree.drive[0].lower()}{me} push origin main"] if tree.drive else []  # Git Bash's `/c/x`
+        entries = ("git -C /p/docs push origin main", f"git -C {me} push origin main", *wider, *bash)
         git("init", "-q", "-b", "main")
         roles(commit=True)  # `main` holds no entry: the tree's own is not reviewed
         roles(*entries)
         unheld = [("git -C /p/docs push origin main", R), ("git -C /p/docs push origin topic:main", R),
-                  (f"git -C {me} push origin main", R)]
+                  (f"git -C {me} push origin main", R)] + [(f"{e} extra", R) for e in wider]
         run(unheld, "uncommitted")
         git("add", "tools/work/roles.json")
         run(unheld, "staged")
@@ -521,7 +526,14 @@ class MainEntryGuard(unittest.TestCase):
              ("git -C /p/docs push origin +main", R), ("git -C /p/docs push origin main --force", R),
              ("git -C /p/docs push origin topic:refs/heads/main", R), ("git -C /p/other push origin main", R),
              (f"git -C {me} push origin main", R),  # finding 5: never this repository's `main`
-             ("git push origin main", R), ("cd /p/docs && git push origin main", R)], "committed on main")
+             ("git push origin main", R), ("cd /p/docs && git push origin main", R),
+             # review 3, finding 1: a folder move before the entry, Git Bash's `/c/x`, a `\` pwsh keeps
+             *[(f"{c}; git -C {me} push origin main", R) for c in ("popd", "Pop-Location", "push-location /p",
+                                                                    "if (1) { Push-Location . }")],
+             *[(f"{c}; git -C /p/docs push origin main", R) for c in ("popd", "Push-Location D:/")],
+             ("git -C /p/do\\cs push origin main", R), (f"git -C '{me}/' push origin main", R),
+             *[(f"{e} extra", R if any(x in e for x in ("+", "HEAD", "refs", me)) else P) for e in wider + bash],
+             *[(e, R) for e in bash]], "committed on main")
 
 
 GIT = shutil.which("git")

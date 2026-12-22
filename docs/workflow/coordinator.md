@@ -21,9 +21,9 @@ You are the owner's entry point: you route what they say to the right session, o
   | Product lead (the owner's session, or yours on their word) | `product` |
   | Read helper, real-agent checks | `helper` |
 
-- **Roles:** models, modes and budgets live in `tools/work/roles.json` (`roles.py show|set|gen`; `gen` writes the agent files and the commands' model lines). Before every spawn `python3 -I -X utf8 tools/work/roles.py may <role>`; exit 1: ask the owner, or do its `fix:` line (never `general`). Each child's reply first: `python3 -I -X utf8 tools/work/reply.py check builder|reviewer --id <id> -`; exit 1: paste its line back once, a second refusal is read by hand. Its `agent:` goes on the ledger's session line (a resume keeps that agent); a credit `warning:`: move the role to another provider.
+- **Roles:** models, modes and budgets live in `tools/work/roles.json` (`roles.py show|set|gen`; `gen` writes the agent files and commands' model lines). Before every spawn `python3 -I -X utf8 tools/work/roles.py may <role>`; exit 1: ask the owner, or do its `fix:` line (never `general`). Each child's reply first: `python3 -I -X utf8 tools/work/reply.py check builder|reviewer --id <id> -`; exit 1: paste its line back once, a second refusal is read by hand. Its `agent:` goes on the ledger's session line (a resume keeps that agent); a credit `warning:`: move the role to another provider.
 - The architect and the librarian take no executor slot; one of each at a time. A warm heavy session's row ends `WARM till HH:MM`: reuse it before a fresh spawn.
-- **Research:** a lane stuck 2 rounds web-searches first; a bigger question (`research ask: <q> | why | max words`) goes to a researcher (role `researcher`), who writes `.work/<task>/research-digest.md`. **The owner's factual question** (licence, law, tool behaviour, how others do X) gets a search before your answer; from memory only marked UNVERIFIED, the check already out.
+- **Research:** a lane stuck 2 rounds web-searches first; a bigger question (`research ask: <q> | why | max words`) goes to a `researcher`, who writes `.work/<task>/research-digest.md`. **The owner's factual question** (licence, law, tool behaviour, how others do X) gets a search before your answer; from memory only marked UNVERIFIED, the check already out.
 - **The priciest model** (the `product` and `architect` roles) **needs the owner's OK per spawn;** unattended, a `waits on you` 📌 unless the wait blocks a lane. A short follow-up to a running session is no spawn.
 - **Asking the owner:** `AGENTS.md` section 1; 📌 lines: `coordinator-more.md#6`.
 - **Delete only under `.work/` or temp;** after a live agent run, `git status` in every worktree. Run as agent `coordinator` (`coordinator-ops.md#1`).
@@ -39,12 +39,12 @@ Chained commands, short output:
 4. The shared dependency folder is intact (`node_modules/.bin/<runner>`); else you alone reinstall it in the main tree.
 Kit update check: `coordinator-ops.md#7`.
 
-A tool that refuses for a missing setting: its line in `docs/workflow/tools.md` names the setting and the check.
+A tool refusing for a missing setting: its `docs/workflow/tools.md` line names the setting and the check.
 
 Then merge what waits (the loop's merge step) and spawn executors from the backlog's top; no row there: none, and end with "Open a new session in this folder and type `/product`: it plans the first batches."
 ## Picking work
 
-- **Built work goes first** (`PLANNING.md` "The order"); **every report flags a built branch more than 1 day or 200 commits behind `main`**, with its reason.
+- **Built work goes first** (`PLANNING.md` "The order"); **every report flags a built branch over 1 day or 200 commits behind `main`**, with its reason.
 - Top-down. A row runs in parallel with the running ones only if its "Same files as" and "Depends on" name none of them. Batches that build on each other go to one executor as a chain, each branch cut from the one before.
 - One worktree per lane: `python3 -I tools/work/lane.py new <lane> <id> --from <base> --link <dependency folder>` (one `--link` each).
 - Effort per batch: medium when the spec is precise; high for a spike, a measurement, a timing/perf bug's reproduction, or "design". A fix that changes what the owner sees or the timing/UX feel gets a per-step test seen red first, and a second look.
@@ -57,7 +57,7 @@ Then merge what waits (the loop's merge step) and spawn executors from the backl
 4. **The gate and the report:** a reviewed batch's gate is the reviewer's; otherwise the executor's (`docs/workflow/lane-brief.md`), which answers `DONE <id> head=<sha>` with numbers.
 5. **You merge** `READY TO MERGE` / `DONE` batches in backlog order, in the main worktree (`coordinator-more.md#2`); a chain merges as one with all its ids. An integrator only on `CONFLICTS LEFT`, `NEW-RED`, `SHIP .. FAIL` or `ERROR` twice.
 6. **Tell the owner** after each merge: what to try, in a few lines.
-7. **Keep `docs/ROADMAP.md`'s marks true:** 🔨 with who builds it when you start a batch, 🔀 when it is reviewed and gated, ⏸ when it waits for them. Commit them from the main worktree, or hand them to the integrator.
+7. **Keep `docs/ROADMAP.md`'s marks true:** 🔨 with who builds it when you start a batch, 🔀 when it is reviewed and gated, ⏸ when it waits for them. Commit them in the main worktree or by the integrator.
 
 ## What goes where
 
@@ -76,7 +76,7 @@ Forward their words verbatim, with the pointers it needs.
 
 ## The order (yours)
 
-BACKLOG's row order is the build order and you own it (`PLANNING.md` "The order", by section): the owner's word on what comes first goes in **that same turn**: `python3 -I -X utf8 tools/work/order.py word "<their words>" --rows <ids> --top|--after <id>|--hold|--drop` (scope: `--needs "product: <what>"`), committed by path. `order.py check` after another session's backlog commit and on each `PLANNED`. No priority list anywhere else, your checkpoint included.
+BACKLOG's row order is the build order, yours (`PLANNING.md` "The order", by section): the owner's word on what comes first goes in **that same turn**: `python3 -I -X utf8 tools/work/order.py word "<their words>" --rows <ids> --top|--after <id>|--hold|--drop` (scope: `--needs "product: <what>"`), committed by path. `order.py check` after another session's backlog commit and on each `PLANNED`. No priority list anywhere else, your checkpoint included.
 
 ## A big task
 
@@ -92,7 +92,7 @@ Propose one (one question) when ~10 feature batches merged since the last, the a
 Each spawn's prompt: `python3 -I tools/work/flow.py prompt lane|review|integrate|resume <id>` (fill each `<fill: ...>`); the rest: `docs/PROMPTS.md`.
 ## Sessions and context
 
-Warm = last turn under ~50 min ago (the cache lives ~1 h). A cached read costs ~0.1x: resume warm over fresh, several jobs per turn. Reviewers, integrators and the librarian: warm, else fresh.
+Warm = last turn under ~50 min ago (cache: ~1 h). A cached read costs ~0.1x: resume warm over fresh, several jobs per turn. Reviewers, integrators and the librarian: warm, else fresh.
 
 | The session | Resume it when | Otherwise |
 |---|---|---|
@@ -115,9 +115,9 @@ Over a limit: no new job; act at its next idle point, never mid-run (a merge or 
 
 Cuts in tokens or time that keep every check; ids are in your log.
 - **Each retired session:** `python3 -I -X utf8 tools/work/session-audit.py <name>=<id>`, then only its `SMELLS:` line; **every third heartbeat** `--peek` over running ones. **Friction, doubt, role telemetry** every 4 h: `docs/workflow/telemetry.md`.
-- **A smell seen twice becomes a fix** (a brief line, a script, a split doc), logged with its numbers; a cut that changes a check goes to the owner first.
+- **A smell seen twice becomes a fix**, logged with its numbers; a cut that changes a check goes to the owner first.
 
 ## Wrap up, cutoffs, usage limits
 
 - **"Wrap up", a usage limit, the end of a run:** `coordinator-ops.md#7`.
-- A finished lane goes with `python3 -I tools/work/lane.py remove <lane> --link <dependency folder>`: it unlinks first, then `git worktree remove`; never a recursive delete through a link.
+- A finished lane goes with `python3 -I tools/work/lane.py remove <lane> --link <dependency folder>` (unlinks, then `git worktree remove`); never a recursive delete through a link.
