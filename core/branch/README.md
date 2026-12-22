@@ -37,4 +37,4 @@
 - **`closed.json`** also holds the batch's `batch` and `merged` records: a closed batch costs one read.
 - **`kit start` and `kit drop`** compare a lane that is there already, or the rest of one, with its commit before they touch it, whatever git's settings hide. A file that only a personal ignore list hides stops `kit drop` until `--with-hidden`.
 - **Killed at any moment, `kit merge` leaves nothing half:** the next `kit merge`, of any batch, finishes or undoes it. For 2 minutes it says `NOT NOW`: the killed one's git may still be writing. The merge commit stands under `refs/kit/merging` until then.
-- **The tests take 8 to 10 minutes on Windows, about 4 on a Mac** (over 150 s): real repositories, links and processes, one file after the other.
+- **The tests take 8 to 10 minutes on Windows, about 4 on macOS** (over 150 s): real repositories, links and processes, one file after the other.
