@@ -68,7 +68,7 @@ def messages(sid, since=None):
 
 
 def session_id(role, batch):
-    return "ses_kit" + hashlib.sha256(f"{common.main_checkout()}|{role}|{batch}".encode()).hexdigest()[:24]
+    return "ses_kit" + hashlib.sha256(f"{common.main_checkout().as_posix()}|{role}|{batch}".encode()).hexdigest()[:24]
 
 
 def start(role, batch, text, key, model, effort):
