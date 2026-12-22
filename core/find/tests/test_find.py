@@ -106,6 +106,13 @@ class Order(World):
             got = self.ids("green lamp", "--in", "chats")
         self.assertEqual(got[:5], want)
 
+    def test_a_word_of_two_parts(self):
+        self.session("ses_a")
+        apart = self.say("ses_a", "user", "short and long term storage", 1)
+        whole = self.say("ses_a", "user", "the short-term storage", 2)
+        self.say("ses_a", "user", "short", 1)
+        self.assertEqual(self.ids("short-term"), [whole, apart])
+
     def test_the_harness_is_not_the_owner(self):
         self.session("ses_a", agent="coordinator")
         self.session("ses_child", parent="ses_a")

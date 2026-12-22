@@ -5,6 +5,7 @@ import re
 
 POOL, CLOSE = 3000, 400  # pieces of the second and of the third look
 NEAR, SHORT = 0.3, 0.1  # what the words standing close together adds, and a short text
+APART = 0.8  # what a word of two parts, `core-find`, still weighs where the parts stand apart
 PER_SOURCE = 3  # hits of one chat or file, before the others had their turn
 SHOWN = 300  # characters of a hit
 AROUND = 2  # messages before and after, in `show`
@@ -65,13 +66,20 @@ def _held(db, words, kinds, since):
             f"select p.id from piece p join source s on s.id = p.source where s.kind in ({','.join('?' * len(kinds))}) "
             "and p.at >= ?", (*kinds, since or ""))}
     held, whole = {}, 0
+
+    def holding(query):
+        ids = {i for i, in db.execute("select rowid from words where words match ?", (query,))}
+        return ids if allowed is None else ids & allowed
     for word in words:
-        ids = {i for i, in db.execute("select rowid from words where words match ?", (_phrase(word),))}
-        ids = ids if allowed is None else ids & allowed
+        parts = [_phrase(part) for part in re.findall(r"[^\W_]+", word)]
+        ids = holding(_phrase(word))
+        apart = holding(" AND ".join(parts)) - ids if len(parts) > 1 else ()  # "short and long term" for `short-term`
         weight = math.log((total - len(ids) + 0.5) / (len(ids) + 0.5) + 1)
         whole += weight
         for i in ids:
             held[i] = held.get(i, 0) + weight
+        for i in apart:
+            held[i] = held.get(i, 0) + APART * weight
     return {i: weight / whole for i, weight in held.items()}
 
 
