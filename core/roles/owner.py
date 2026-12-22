@@ -84,7 +84,9 @@ def _tests(batch):
     ready = found and found["id"] == batch and found["ready"]
     if not ready or not ready["needs_yes"]:
         common.refuse(f"no removed test of {batch or 'a batch'} waits for a yes", "kit batch <id> shows what waits")
-    return list(ready["needs_yes"]), ready["at"]
+    if not ready.get("asked_at"):  # not `at`: that one stays when the list grows at the same commit
+        common.refuse(f"ready.json of {batch} does not say since when the owner is asked", f"kit ready {batch}")
+    return list(ready["needs_yes"]), ready["asked_at"]
 
 
 def _keep(part, key, entry, since=None):

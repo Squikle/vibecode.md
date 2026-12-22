@@ -77,7 +77,8 @@ class Project(unittest.TestCase):
         if ready is not None:
             self.put(f"{folder}/report.md", "## What changed\n")
             self.put(f"{folder}/level.json", {"head": tip, "level": "full", "files": [], "tests_edited": [], "tests_gone": [], **at})
-            self.put(f"{folder}/ready.json", {"id": name, "base": base, "head": tip, "round": 1, "needs_yes": ready, **at})
+            self.put(f"{folder}/ready.json", {"id": name, "base": base, "head": tip, "round": 1, "needs_yes": ready,
+                                              "asked_at": at["at"] if ready else None, **at})
         return base, tip
 
     def world(self, **more):

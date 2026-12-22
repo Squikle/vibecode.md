@@ -114,11 +114,22 @@ class Owner(Project):
         told = {"words": words[1], "sid": "chat", "at": NOW, "text": TEXT}
         self.assertEqual(self.file()["yes"], {"tests-b1": {**told, "covers": ["a::one", "a::two"]}, "roles": {**told, "covers": []}})
         self.assertEqual(self.kit("owner", "yes", "No Key", *words)[0], 2)
+
+    def test_a_yes_counts_from_when_the_list_was_asked(self):
+        self.batch(ready=["a::one"])
+        yes = lambda: self.kit("owner", "yes", "tests-b1", "--words", "yes, those tests can go")
+        first, later = common.read(self.main / ".work/b1/ready.json"), "2999-01-01T00:00:00"
+        self.assertEqual(yes()[0], 0)
         before = self.file()
-        self.put(".work/b1/ready.json", {**common.read(self.main / ".work/b1/ready.json"), "needs_yes": ["a::three"], "at": "2999-01-01T00:00:00"})
-        code, out, err = self.kit("owner", "yes", "tests-b1", *words)
-        self.assertEqual((code, out, self.file()), (1, "", before))
-        self.assertTrue(err.endswith("; fix: ask the owner again"), err)
+        for name, change, fix in (
+                ("a test more at the same commit", {"needs_yes": ["a::one", "a::three"], "asked_at": later}, "ask the owner again"),
+                ("a record of an older kit", {"asked_at": None}, "kit ready b1"),
+                ("the same names at a new commit", {"at": later}, None)):
+            with self.subTest(name=name):
+                self.put(".work/b1/ready.json", {k: v for k, v in {**first, **change}.items() if v is not None})
+                code, out, err = yes()
+                self.assertEqual((code, self.file()), (1 if fix else 0, before), err)
+                self.assertTrue(err.endswith(f"; fix: {fix}") if fix else out.startswith("OWNER yes tests-b1: a::one\n"), err)
 
     def test_a_tool_that_cannot_be_asked_proves_nothing(self):
         with mock.patch("engine.fake.owner_said", side_effect=common.Refused("no database", "start it", 2)):
