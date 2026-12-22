@@ -109,14 +109,15 @@ def owed(mode: str | None, spec: str, existing=()) -> str:
     return f"it edits existing tests ({', '.join(existing[:3])})" if mode == "risky" and existing else ""
 
 
-EXISTING_OK = re.compile(r"(?m)^\W*Existing tests check:\W*OK\b")  # the reviewer's line (reviewer-brief.md)
+EXISTING = re.compile(r"(?m)^\W*Existing tests check:(.*)$")  # the reviewer's line (reviewer-brief.md)
 
 
 def unchecked(asks: list, existing) -> str | None:
     """The refusal when the branch edits existing tests or gate files (`existing`) and an id's newest review has no
-    `Existing tests check: OK` line; None otherwise."""
+    `Existing tests check: OK` line, its last such line `OK` alone (m3 review m3: a template's `OK or BLOCK`
+    or a later `BLOCK` passed); None otherwise."""
     for i, _, rounds in asks if existing else ():
-        if not EXISTING_OK.search(rounds[-1][1]):
+        if not ((said := EXISTING.findall(rounds[-1][1])) and re.fullmatch(r"[\W_]*OK[\W_]*", said[-1])):
             return (f"EXISTING TESTS UNCHECKED {i}: {rounds[-1][0]} has no `Existing tests check: OK` line, and the "
                     f"branch edits {', '.join(existing[:5])}: its reviewer checks each one against the spec "
                     "(docs/workflow/reviewer-brief.md); nothing merged")
