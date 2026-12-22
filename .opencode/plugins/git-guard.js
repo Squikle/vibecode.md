@@ -171,10 +171,13 @@ function mainRefusal(command, main, workdir, ffOnly, pushAt, own) {
   // whether a `push` is typed outside quotes, or in a shell's own script: `rg 'git push' docs` only names one, and
   // so does `rg "bash|git push" docs` (a shell read as a command word outside quotes, never inside a file's name);
   // a word that is all a shell's name or a path to one, quoted or joined, runs one (`'bash' -c`, `b''ash -c`, a quoted
-  // path with a space: review 5), and a word that is all `push` is one (`git "push"`)
+  // path with a space: review 5; `$'bash'`, `b\ash`: review 6), and so does a word that is all `push` right after a
+  // `git` word (`git "push"`); `rg -e "push" -e 'git push' docs` names one
   const bare = command.replace(/'[^']*'|"[^"]*"/g, " ")
-  const said = (ws) => ws.some((x) => !x.sep && ((x.inner ?? []).some(said) || String(x.v).replace(/\\/g, "") === "push"
-    || SHELL.test(String(x.v).split(/[\\/]/).pop().replace(/\.exe$/i, ""))))
+  const last = (x) => (!x || x.sep ? "" : String(x.v).replace(/^\$/, "").split(/[\\/]/).pop().replace(/\.exe$/i, ""))
+  const said = (ws) => ws.some((x, i) => !x.sep && ((x.inner ?? []).some(said)
+    || (String(x.v).replace(/\\/g, "") === "push" && /^git$/i.test(last(ws[i - 1])))
+    || [last(x), String(x.v).replace(/^\$/, "").replace(/\\/g, "")].some((v) => SHELL.test(v))))
   const typed = /(^|[\s;&|(/\\])(bash|sh|pwsh|powershell|cmd|eval|iex|invoke-expression)(\.exe)?(?=[\s;&|()]|$)/i.test(bare)
     || /\bpush\b/.test(bare) || said(words(command)[0])
   for (const m of ffOnly ? cs.moves : []) {
