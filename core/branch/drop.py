@@ -36,7 +36,8 @@ def _drop(a) -> int:
                 tree = shared.lane(a.id)
         left = why = None
         if tree and (not old or old["left"]):
-            if why := _remove(tree, b["branch"], (b["merged"] or {}).get("head"), bool(b["merged"] or old)):
+            if why := _remove(tree, b["branch"], (b["merged"] or {}).get("head"), bool(b["merged"] or old),
+                              a.with_hidden):
                 left = tree.as_posix()
         merged = bool(b["merged"]) if not old else old["as"] == "merged"
         tip = shared.sha(f"refs/heads/{b['branch']}")
@@ -71,7 +72,7 @@ def _allowed(a, b: dict) -> None:
         common.refuse(f"the gate of {a.id} runs", f"kit gate cancel {b['head'][:12]}, or wait for its end", 3)
 
 
-def _remove(tree: Path, branch: str, merged: str | None, may_stay: bool) -> str:
+def _remove(tree: Path, branch: str, merged: str | None, may_stay: bool, yes: bool) -> str:
     """"": gone. Else why it stays, when it `may_stay`. Anything unsaved is a refusal."""
     probe = tree.with_name(tree.name + PROBE)
     if probe.exists() and not tree.exists():  # a run killed between the two renames
@@ -83,15 +84,15 @@ def _remove(tree: Path, branch: str, merged: str | None, may_stay: bool) -> str:
         return ""
     whole = known and (tree / ".git").exists()
     if whole:
-        _saved(tree, branch)
+        _saved(tree, branch, yes)
     else:
-        _rest(tree, branch, merged)
+        _rest(tree, branch, merged, yes)
     why = _busy(tree, probe) or _unlink(tree, whole)
     if not why and whole:
         done = shared.git("worktree", "remove", tree)
         why = shared.said(done) if done.returncode else ""
     if not why and tree.exists():  # no link is in it
-        _rest(tree, branch, merged)  # as close to its end as can be
+        _rest(tree, branch, merged, yes)  # as close to its end as can be
         shutil.rmtree(tree, ignore_errors=True)
         why = "a file in it is open" if tree.exists() else ""
         if known and not why:
@@ -101,7 +102,7 @@ def _remove(tree: Path, branch: str, merged: str | None, may_stay: bool) -> str:
     return why
 
 
-def _saved(tree: Path, branch: str) -> None:
+def _saved(tree: Path, branch: str, yes: bool) -> None:
     head = shared.sha("HEAD", tree)
     if not head:
         common.refuse(f"{tree} stands at no commit", f"git branch {branch} <the commit it stood at>")
@@ -112,9 +113,17 @@ def _saved(tree: Path, branch: str) -> None:
             and shared.git("merge-base", "--is-ancestor", head, f"refs/heads/{branch}").returncode:
         common.refuse(f"{tree} stands at {head[:12]}, which neither main nor {branch} holds",
                       f"there, git switch {branch} and git merge {head[:12]}")
+    _seen(tree, head, yes)
 
 
-def _rest(tree: Path, branch: str, merged: str | None) -> None:
+def _seen(tree: Path, commit: str, yes: bool) -> None:
+    """`kit ready` does not name these files, so here is the first he hears of them."""
+    if files := not yes and shared.hidden(tree, commit):
+        common.refuse(f"{tree} holds files that only a personal ignore list hides: {shared.names(files)}",
+                      "save what you need; --with-hidden lets the rest go")
+
+
+def _rest(tree: Path, branch: str, merged: str | None, yes: bool) -> None:
     """A folder without its lane, as a removal leaves it that was killed or met an open file. Each file in it must stand
     just so in the batch's commit."""
     commit = shared.sha(f"refs/heads/{branch}") or merged
@@ -124,6 +133,8 @@ def _rest(tree: Path, branch: str, merged: str | None) -> None:
     if files:
         common.refuse(f"git does not know {tree} any more, and {(commit or 'no commit')[:12]} does not hold what is in "
                       f"it: {shared.names(files)}", "save what you need, remove those by hand, then run this again")
+    if commit:
+        _seen(tree, commit, yes)
 
 
 def _registered(tree: Path) -> bool:

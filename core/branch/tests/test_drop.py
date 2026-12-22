@@ -58,6 +58,30 @@ class Drop(Working):
         (lane / "a/x.txt").unlink()  # a sparse checkout: marked and not there
         self.assertEqual(shared.dirty(lane), [])
 
+    def test_files_that_only_a_personal_ignore_list_hides(self):
+        """They never stop `kit ready`. `kit drop` names them, also in what is left of a lane."""
+        for name, merged, cut in ("merged", True, False), ("kept", False, False), ("the rest of a lane", True, True):
+            with self.subTest(name):
+                self.setUp()
+                head, lane = self.built(), self.wt / "a"
+                common.write(self.wt / "personal", "*.sql\n.DS_Store\nThumbs.db\n")
+                common.git("config", "core.excludesFile", str(self.wt / "personal"))
+                for file in "deep/dump.sql", "deep/.DS_Store", "more/Thumbs.db", "cache/his.sql":
+                    common.write(lane / file, "x")
+                self.assertEqual(self.kit("ready", "a")[0], 0)
+                argv = ["drop", "a", *([] if merged else ["--keep-branch", "x"])]
+                if merged:
+                    self.merge("a")
+                if cut:
+                    with self.cut(("a", "cache", "web", "deep", "more")):
+                        self.assertEqual(self.kit(*argv, "--with-hidden")[0], 0)
+                code, said = self.kit(*argv)
+                self.assertEqual((code, self.whole(), (lane / "deep/dump.sql").is_file()), (1, True, True), said)
+                self.assertIn("hides: deep/dump.sql; fix", said)
+                self.assertEqual(self.kit(*argv, "--with-hidden")[0], 0)
+                self.assertFalse(lane.exists())
+                self.assertTrue(shared.sha(head))
+
     def test_a_caller_inside_another_repository(self):
         """A git hook hands its own `GIT_DIR` and `GIT_INDEX_FILE` on to what it calls."""
         self.built()

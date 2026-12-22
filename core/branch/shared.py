@@ -13,6 +13,7 @@ from branch import state
 GIT = (2, 38)  # the first with `merge-tree --write-tree`
 GIT_S = 120  # seconds for one git command
 SHOWN = 5  # names of files in one refusal
+LITTER = (".ds_store", "thumbs.db", "desktop.ini")  # the system writes them by itself
 
 
 def now() -> str:
@@ -147,9 +148,15 @@ def dirty(tree: Path) -> list[str]:
     return found
 
 
-def unsaved(tree: Path, commit: str) -> list[str]:
+def hidden(tree: Path, commit: str) -> list[str]:
+    """What `commit` lacks and only a personal ignore list (`core.excludesFile`) keeps out of `dirty` and `unsaved`."""
+    return [x for x in unsaved(tree, commit, everyone=True) if x.rsplit("/", 1)[-1].casefold() not in LITTER]
+
+
+def unsaved(tree: Path, commit: str, everyone=False) -> list[str]:
     """The files in `tree` that `commit` does not hold just so. Not a missing one, nor an ignored one. It asks neither
-    the lane's index nor its `.git`: a killed git leaves half of them, or none."""
+    the lane's index nor its `.git`: a killed git leaves half of them, or none. `everyone`: by the project's rules
+    alone."""
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as own:
         env = {**os.environ, "GIT_DIR": told("rev-parse", "--path-format=absolute", "--git-common-dir").strip(),
                "GIT_WORK_TREE": str(tree), "GIT_INDEX_FILE": str(Path(own) / "index")}
@@ -157,15 +164,17 @@ def unsaved(tree: Path, commit: str) -> list[str]:
         rules = told("ls-files", "-z", "--", ":(glob)**/.gitignore", cwd=tree, env=env).split("\0")
         if gone := [x for x in rules if x and (tree / x).parent.is_dir() and not (tree / x).exists()]:
             told("update-index", "--skip-worktree", "--", *gone, cwd=tree, env=env)  # read from the index then
-        return [name for code, name in _status(tree, "--no-renames", env=env) if code[1] not in " D"]
+        rows = _status(tree, "--no-renames", *["--untracked-files=all"] * everyone, env=env, everyone=everyone)
+        return [name for code, name in rows if code[1] not in " D"]
 
 
-def _status(tree: Path, *more, env=None) -> list[tuple[str, str]]:
+def _status(tree: Path, *more, env=None, everyone=False) -> list[tuple[str, str]]:
     """(git's two letters, the name) of each file, whatever the user's settings hide. A link the kit made is none:
     `folder/` in .gitignore misses a symlink."""
     links = [f":(exclude){x}" for x in common.settings()["links"] if is_link(tree / x)]
-    out, rows = [], iter(told("status", "--porcelain", "-z", "--untracked-files=normal", "--ignore-submodules=none",
-                              *more, "--", ".", *links, cwd=tree, env=env).split("\0"))
+    out, rows = [], iter(told(*["-c", "core.excludesFile="] * everyone, "status", "--porcelain", "-z",
+                              "--untracked-files=normal", "--ignore-submodules=none", *more, "--", ".", *links,
+                              cwd=tree, env=env).split("\0"))
     for row in rows:
         if not row:
             continue

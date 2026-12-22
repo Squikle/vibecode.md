@@ -45,7 +45,9 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--head", required=True, metavar="SHA")
     p.add_argument("--verdict", required=True, choices=("ready", "changes"))
     p.add_argument("--file", required=True)
-    command("drop").add_argument("--keep-branch", metavar="WHY", help="ends a batch that is not merged")
+    p = command("drop")
+    p.add_argument("--keep-branch", metavar="WHY", help="ends a batch that is not merged")
+    p.add_argument("--with-hidden", action="store_true", help="also files that only a personal ignore list hides")
     command("batch", nargs="?")
     return ap
 
