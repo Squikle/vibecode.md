@@ -23,6 +23,7 @@
 - `write_agents` takes the entries of `roles.json`, each with `"text"`, its brief. A name in `may_spawn` needs an entry too.
 - `timer_off(dry=False)` takes away what `timer()` made, its session too, and says whether there was one; `dry` only looks.
 - Only `opencode.py` has these, for `kit find`: `with engine.database() as db:` (read-only), `engine.chats(db)` (every chat of this project, children and removed lanes too), `engine.ms(iso)` (a time as the database holds it), `engine.OURS`.
+- `owner_said(words, days=7)` gives `{"sid","at","text"}` of the newest message of the owner that holds the whole quote, or `None`. `...` and ` / ` stand for words left out: the pieces stand in one message, in their order, each longer than two words, or the quote is the whole message.
 - `owner_said`, `messages` and `spend` work while OpenCode is closed. All else refuses, and `models()` gives `None`.
 
 **Traps in OpenCode (2.6.6)**
