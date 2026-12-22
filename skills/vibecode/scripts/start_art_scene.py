@@ -341,17 +341,26 @@ def hills(cols, rows):
 
 
 # The two crowns in quarter cells (5x10 px) from the hub, leaf by leaf, back to front: (layer, thickness, bend, tip).
-# Blocky leaves in tiers, uneven on purpose. The far crown keeps its long leaves toward the sun, off the last `d`.
+# Blocky leaves in tiers, uneven on purpose.
 NEAR_CROWN = (
     (0, 2, (1, -9), (-9, -7)), (0, 3, (7, -13), (15, -6)), (0, 3, (-11, -12), (-30, -4)),
     (1, 3, (11, -8), (15, 3)), (1, 3, (-19, -6), (-35, 6)),
     (2, 3, (11, -4), (13, 10)), (2, 3, (-12, 0), (-19, 12)),
 )
+# The far crown is too small for curves, so it is drawn by hand: a quarter cell a character, the digit is the leaf tone.
 FAR_CROWN = (
-    (0, 3, (-5, -12), (-13, -6)), (0, 3, (3, -12), (8, -6)),
-    (1, 3, (-11, -7), (-15, 3)), (1, 3, (7, -8), (8, 3)),
-    (2, 3, (-7, -3), (-7, 9)),
+    "......2222......2222......",
+    "....222222222.222222222...",
+    "...22.....22222222....22..",
+    "..22....11112222111....22.",
+    "..2...1111..2222.1111...2.",
+    "....111....022220..111....",
+    "...11....000.22.000..11...",
+    "..11....00...22...00..11..",
+    "..1....00..........00..1..",
+    ".......0............0.....",
 )
+FAR_HUB = (13, 3)
 LEAF = ((70, 36, 138), (112, 62, 200), (154, 100, 236), (192, 146, 255))  # three purples and a lit edge
 SUNLIT = ((214, 128, 216), (255, 170, 118), (255, 226, 96))  # violet to yellow by way of rose, never a brown
 
@@ -518,6 +527,31 @@ def scene(cols, rows):
         path = bezier([foot, ctrl, top], 24)
         return canvas.stroke([(x, y, (width - width * .38 * n / 24) * k) for n, (x, y) in enumerate(path)])
 
+    def stamp(pixels, tones):
+        """Writes quarter cells into the picture; over the sun a leaf is one dark silhouette."""
+        for (cu, cv), tone in pixels.items():
+            if not (0 <= cu < cols * 2 and 0 <= cv < rows * 2):
+                continue
+            for j in range(cv * SY // 2, (cv + 1) * SY // 2):
+                for i in range(cu * SX // 2, (cu + 1) * SX // 2):
+                    at = j * canvas.w + i
+                    over_sun = canvas.samples[at] and canvas.samples[at][0] == "sun"
+                    canvas.samples[at] = ("crown", tones[0] if over_sun else tone)
+            canvas.chars.pop((cu // 2, cv // 2), None)
+
+    def drawn(stencil, hub, tones):
+        hu, hv = round(hub[0] / (CW / 2)), round(hub[1] / (CH / 2))
+        narrow = min(1, 1.2 * kx)  # the narrow layouts have room for more
+        wide, high = round(len(stencil[0]) * narrow), round(len(stencil) * min(1, ky))
+        left, top = hu - round(FAR_HUB[0] * narrow), hv - round(FAR_HUB[1] * min(1, ky))
+        pixels = {}
+        for v in range(high):
+            for u in range(wide):
+                tone = stencil[int((v + .5) * len(stencil) / high)][int((u + .5) * len(stencil[0]) / wide)]
+                if tone != ".":
+                    pixels[left + u, top + v] = tones[int(tone)]
+        stamp(pixels, tones)
+
     def crown(leaves, hub, tones, light):
         """Stamps the leaves as quarter cells: a lit upper edge, a notched lower one, its shadow on what lies under."""
         hu, hv = round(hub[0] / (CW / 2)), round(hub[1] / (CH / 2))
@@ -544,22 +578,14 @@ def scene(cols, rows):
         for du in (-1, 0):
             for dv in (0, 1):
                 pixels[hu + du, hv + dv] = tones[0]
-        for (cu, cv), tone in pixels.items():
-            if not (0 <= cu < cols * 2 and 0 <= cv < rows * 2):
-                continue
-            for j in range(cv * SY // 2, (cv + 1) * SY // 2):
-                for i in range(cu * SX // 2, (cu + 1) * SX // 2):
-                    at = j * canvas.w + i
-                    over_sun = canvas.samples[at] and canvas.samples[at][0] == "sun"
-                    canvas.samples[at] = ("crown", tones[0] if over_sun else tone)
-            canvas.chars.pop((cu // 2, cv // 2), None)
+        stamp(pixels, tones)
 
     near_crown = (dot_x - 92 * kx, 72 * ky)
-    far_crown = (dot_x + 213 * kx, 82 * ky)
+    far_crown = (dot_x + 188 * kx, 98 * ky)
     near = curved((dot_x + 24 * kx, H + 6), (dot_x + 84 * kx, 172 * ky), near_crown, 15.5)
     far = curved((dot_x + 48 * kx, H + 6), (dot_x + 154 * kx, 240 * ky), far_crown, 12.5)
     trunk(far, faded, False, H, far_crown[1])
-    crown(FAR_CROWN, far_crown, [mix(c, BG, .08) for c in LEAF], tuple(mix(c, BG, .1) for c in SUNLIT[:2]))
+    drawn(FAR_CROWN, far_crown, [mix(c, BG, .08) for c in LEAF])
     trunk(near, PALM, True, H, near_crown[1])
     crown(NEAR_CROWN, near_crown, LEAF, SUNLIT)
 
