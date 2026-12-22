@@ -470,7 +470,7 @@ class RealDeploy(unittest.TestCase):
                                                  ("start", "claude", "2.3.0"), ("start", "opencode", None),
                                                  ("start", "opencode", "{"), ("start", "opencode", "{}"))):
             with self.subTest(verb=verb, env=env, record=record):
-                p = self.tmp / f"case {i}"  # a space: the printed line quotes it
+                p = self.tmp / f"it's a \u2019case\u2019 {i}"  # the printed line quotes the space and each quote
                 shutil.copytree(self.tmp / "fresh", p)
                 rec = json.loads((p / cli.RECORD).read_text(encoding="utf-8"))
                 if record is None:
@@ -497,6 +497,14 @@ class RealDeploy(unittest.TestCase):
                 self.assertEqual(done.returncode, 0, line + "\n" + done.stdout + done.stderr)
                 got = json.loads((p / cli.RECORD).read_text(encoding="utf-8"))
                 self.assertEqual((got["version"], (p / "AGENTS.md").is_file()), (cli.kit_version(), True), done.stdout)
+                warn = [n for n, line in enumerate(lines) if line.startswith("WARN claude lacks ")]
+                self.assertEqual(len(warn), int(env == "claude"), out.getvalue())
+                if warn:  # deployed for OpenCode: the second line writes the env's files
+                    (self.tmp / "e.json").write_text(json.dumps(dict(got["answers"], ENV=env)), encoding="utf-8")
+                    line = lines[warn[0] + 2].strip().replace("'<answers.json>'", "'" + str(self.tmp / "e.json") + "'")
+                    done = subprocess.run(shell + [line], capture_output=True, text=True, encoding="utf-8",
+                                          errors="replace")
+                    self.assertEqual((done.returncode, cli.lacks(p)[env]), (0, []), line + done.stdout + done.stderr)
 
 
 class Install(Base):

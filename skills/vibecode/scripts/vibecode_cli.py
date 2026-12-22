@@ -165,6 +165,21 @@ def hop(folder: pathlib.Path, env: str = "") -> str:
     return "/coordinator" if (folder / "docs/workflow/lane-brief.md").is_file() else "/product"
 
 
+def warn_gaps(folder: pathlib.Path, env: str, moving: bool) -> None:
+    """What `env` lacks: each gap on a switch, on a start only when the command the chat opens on is not there; with
+    that command missing, also the line that writes the env's files (an upgrade writes the record's env only)."""
+    miss, command = lacks(folder)[env], hop(folder, env)
+    dead = not (folder / LAYOUT[env][1] / f"{command[1:]}.md").is_file()
+    if not miss or not (moving or dead):
+        return
+    print("WARN " + gap_line(env, miss) + f" (the deploy for {env} did not write them)")
+    if dead:
+        cmd = deploy_cmd(folder, env, upgrade=True)
+        cmd.insert(-1, "<answers.json>")
+        print(f"  {command} does not work in {env} until they are there: save `answers` of {RECORD.as_posix()} as a"
+              f" file with \"ENV\": \"{env}\" in it, put it for <answers.json> and run:\n  {shown(cmd)}")
+
+
 def claude_chat(folder: pathlib.Path, session: str) -> bool:
     """Claude Code keeps the chat `session` of `folder` (measured: `~/.claude/projects/<the path, each character but
     a letter or a digit as ->/<session>.jsonl`; CLAUDE_CONFIG_DIR moves `~/.claude`)."""
@@ -462,8 +477,7 @@ def switch(folder: pathlib.Path, env: str) -> int:
     (folder / HANDOVER).write_text(handover_text(folder, old, env, when), encoding="utf-8")
     move_seat(folder, env, when)
     seat = read_seat(folder)
-    if miss := lacks(folder)[env]:
-        print("WARN " + gap_line(env, miss) + f" (the deploy for {env} did not write them)")
+    warn_gaps(folder, env, moving=True)
     print(f"seat: {old['env']} to {env}" + (f"; {seat['lane_host']} stays lane_host of the worktrees started in it"
                                            " (a lane that runs again runs there)" if seat["lane_host"] else "")
           + f"; handover: {HANDOVER.as_posix()}")
@@ -525,6 +539,8 @@ def start(folder: pathlib.Path, env_flag: str | None, ask=input, new: bool = Fal
     seat = read_seat(folder)
     if not fresh and env != seat["env"]:  # a running project: its coordinator moves, with the handover
         return switch(folder, env)
+    if not fresh:
+        warn_gaps(folder, env, moving=False)
     had = (folder / SEAT).is_file() and not new
     back = had and (claude_chat(folder, seat["session"]) if env == "claude" else not fresh)
     if not back and (env != seat["env"] or not had or env == "claude"):  # a fresh claude chat takes a new id
@@ -603,11 +619,12 @@ def record(folder: pathlib.Path) -> dict | None:
 
 def shown(cmd: list) -> str:
     """`cmd` as a line to paste in this OS's usual shell: sh's quoting off Windows; on Windows PowerShell's (`& ` first,
-    so a quoted program runs; a part with anything but letters, digits and `-_.:\\/=` in single quotes)."""
+    so a quoted program runs; a part with anything but letters, digits and `-_.:\\/=` in single quotes, each quote
+    in it doubled: PowerShell reads the curly ones as quotes too)."""
     if os.name != "nt":
         return shlex.join(map(str, cmd))
-    return "& " + " ".join(x if re.fullmatch(r"[\w\-.:\\/=]+", x) else "'" + x.replace("'", "''") + "'"
-                           for x in map(str, cmd))
+    quoted = lambda x: "'" + re.sub("(['\u2018-\u201b])", r"\1\1", x) + "'"
+    return "& " + " ".join(x if re.fullmatch(r"[\w\-.:\\/=]+", x) else quoted(x) for x in map(str, cmd))
 
 
 def start_upgrade(folder: pathlib.Path, env: str) -> None:
