@@ -165,12 +165,13 @@ class Reads(World):
             self.message(sid, "user", -60, text=f"said in {sid[4:]} itself")
         self.message("ses_kitx", "user", -60, text="typed into a lane")
         self.message("ses_child", "user", -60, text="the parent wrote this")
-        for quote, when in (("raw words here", -60), ("polished text of mine", None), ("remove all three", -49),
-                            ("my own answer / text", -49), ("a timer said", None), ("code said all", None),
+        for quote, when, *text in (("raw words here", -60, "raw words here"), ("polished text of mine", None),
+                            ("remove all three", -49, "Yes, remove all three"),
+                            ("my own answer / text", -49, "my own answer / text"), ("a timer said", None), ("code said all", None),
                             ("much too long ago", None), ("the agent said", None), ("may I really delete", None),
                             ("typed into a lane", None), ("said in other itself", None), ("the parent wrote", None)):
             with self.subTest(quote=quote):
-                self.assertEqual(engine.owner_said(quote), when and {"sid": "ses_a", "at": at(when)})
+                self.assertEqual(engine.owner_said(quote), when and {"sid": "ses_a", "at": at(when), "text": text[0]})
         self.assertEqual(engine.owner_said("said in lane itself")["sid"], "ses_lane")
 
     def test_what_a_session_cost(self):
@@ -316,6 +317,17 @@ class Calls(World):
                 old = {**made, "id": "aut_1", "action": {"type": "shell", "command": command}}
                 self.answers(**{f"GET {path}": [0, {"data": [old]}]})
                 self.assertEqual((engine.timer(), [c[:2] for c in self.calls()[1:]]), ("aut_1", writes))
+        chat = f"/api/session/{engine.session_id('timer', '')}"
+        gone, there = [1, '{"_tag": "SessionNotFoundError"}'], [0, {"data": {"id": "x"}}]
+        old, other = [{**made, "id": "aut_1"}, {**made, "id": "aut_2"}], {"id": "aut_0", "name": "kit-tick 00000000"}
+        for timers, session, dry, off, writes in (
+                (old, there, False, True, [f"{path}/aut_1", f"{path}/aut_2", chat]), (old, there, True, True, []),
+                ([], gone, False, False, []), ([], there, False, True, [chat]), (old[:1], gone, False, True, [f"{path}/aut_1"])):
+            with self.subTest(timers=len(timers), session=session[0], dry=dry):
+                self.answers(**{f"GET {path}": [0, {"data": [other, *timers]}], f"GET {chat}": session,
+                                **{f"DELETE {x}": [0, ""] for x in (f"{path}/aut_1", f"{path}/aut_2", chat)}})
+                self.assertEqual(engine.timer_off(dry), off)
+                self.assertEqual([c[:2] for c in self.calls() if c[0] != "GET"], [["DELETE", x] for x in writes])
 
 
 class Agents(World):
@@ -359,7 +371,7 @@ class Agents(World):
 
     def test_the_fake_offers_the_same_functions(self):
         for name in ("sessions", "messages", "session_id", "start", "send", "close", "write_agents", "owner_said",
-                     "models", "guards", "timer", "spend", "foreign_agents", "check"):
+                     "models", "guards", "timer", "timer_off", "spend", "foreign_agents", "check"):
             with self.subTest(name=name):
                 self.assertEqual(inspect.signature(getattr(engine, name)), inspect.signature(getattr(fake, name)))
         self.assertEqual(engine.session_id("builder", "b1"), fake.session_id("builder", "b1"))
