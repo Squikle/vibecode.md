@@ -52,10 +52,8 @@ def refuse(why, fix, code=1):
 def root(at=None):
     """The checkout that holds `at` (default: the current folder)."""
     at = Path(at or os.getcwd()).resolve()
-    for folder in (at, *at.parents):
-        if (folder / ".git").exists():
-            return folder
-    refuse(f"{at} is in no git repository", "run it inside the project")
+    top = next((folder for folder in (at, *at.parents) if (folder / ".git").exists()), None)
+    return top or refuse(f"{at} is in no git repository", "run it inside the project")
 
 
 def main_tree(at=None):
@@ -88,11 +86,15 @@ def work():
     return main_tree() / ".work"
 
 
+def _fits(key, value):
+    return key != "builders" or type(value) is int and 1 <= value <= 20
+
+
 def settings():
     """`.kit/kit.json` of the main checkout, over the defaults."""
     top = main_checkout()
     out = {"name": top.name, **DEFAULTS, **(read(top / ".kit" / "kit.json") or {})}
-    if type(out["builders"]) is not int or not 1 <= out["builders"] <= 20:
+    if not _fits("builders", out["builders"]):
         out["builders"] = DEFAULTS["builders"]
     return out
 
@@ -100,7 +102,7 @@ def settings():
 def owner(key):
     """What holds for `key`: the owner's word in `owner.json`, else the setting, else None."""
     said = ((read(work() / "kit" / "owner.json") or {}).get("set") or {}).get(key)
-    return said["value"] if said else settings().get(key)
+    return said["value"] if said and _fits(key, said["value"]) else settings().get(key)
 
 
 def _again(act, path):
@@ -231,7 +233,7 @@ def detach(args, cwd=None, log=None):
         for flag in (BREAKAWAY, 0):
             with contextlib.suppress(PermissionError):  # the job forbids the breakaway
                 return subprocess.Popen([str(a) for a in args], cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=out,
-                                        stderr=out, **({"creationflags": FLAGS | flag} if WIN else {"start_new_session": True})).pid
+                    stderr=out, **({"creationflags": FLAGS | flag} if WIN else {"start_new_session": True})).pid
     raise PermissionError(f"cannot start {args[0]}")
 
 
