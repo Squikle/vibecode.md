@@ -23,6 +23,7 @@ for (const name of process.argv.slice(2)) try {
   const guard = (await import(pathToFileURL(`${process.argv[1]}/${name}.js`))).default
   if (guard?.id !== name || typeof guard.setup !== "function") throw new Error("it exports no guard of that name")
   await guard.setup(any)
+  say(`tried ${name}`)
 } catch (e) { say(`guard ${name}: ${e?.message ?? e}`) }
 process.exit()"""
 
@@ -62,7 +63,7 @@ def deploy(project, where=None, dry=False):
         batch = _batch(kit, manifest, old, files, was) if old and new else "" if old else _first(top, manifest, files)
     print(f"DEPLOYED {version} to {top}: {len(files)} files{batch}" if new or back or late else f"KIT {version} in sync")
     _rules_off(top)
-    return 0
+    return 1 if look.unguarded() else 0
 
 
 def enter(project):
@@ -134,8 +135,10 @@ def _tools(top, files):
         look.agents(tree)
         common.write(tree / "package.json", {"type": "module"})  # an older Node guesses wrong without it
         done = common.run([node, "--input-type=module", "-e", LOAD, tree / KIT / "guard", *guards], 60, cwd=tree)
-    if done.returncode or done.stdout.strip():
-        common.refuse(f"a guard does not load: {done.stdout or done.stderr}", "repair it in the kit")
+    said = done.stdout.splitlines()
+    if odd := [line for line in said if not line.startswith("tried ")] or done.returncode and [done.stderr or "no answer"] or [
+            f"guard {name}: it ends the whole program" for name in guards if f"tried {name}" not in said][:1]:
+        common.refuse(f"a guard does not load: {' '.join(odd)}", "repair it in the kit")
 
 
 def _clash(top, kit, files, was, head):
@@ -226,10 +229,8 @@ def _first(top, manifest, files):
     try:
         look.inside(top, "try:\n    common.engine().timer()\nexcept common.Refused as e:\n    sys.exit(e.why)",
                     "the 5-minute timer")
-        if gone := common.engine().guards():
-            print(f"KIT guard not loaded: {', '.join(gone)}; restart OpenCode, then kit status", file=sys.stderr)
     except common.Refused as e:  # the copy stands; `kit start` makes the timer too
-        print(f"kit: {e.why}; it is made at the first kit start", file=sys.stderr)
+        print(f"kit: {e.why}; the timer is made at the first kit start", file=sys.stderr)
     return ""
 
 

@@ -33,9 +33,9 @@
 | `KIT <v> in sync` | 0 | the copy is the newest commit of the kit's branch |
 | `KIT <v> behind <w>` | 0 | it is an older commit of that branch; `<w>` carries a sha when the version is the same |
 | `KIT <v> not proven: <why>` | 0 | it fits its own manifest, and no more is known: a second machine, or a kit commit that is not merged |
-| `KIT edited: <files>` | 1 | changed, gone or added by hand. An agent file after a change of `roles` in `.kit/kit.json`: `kit roles gen`, and commit it |
-| `KIT not committed: <files>` | 1 | a deploy was cut off or failed half way: run `kit deploy` again |
-| `KIT guard not loaded: <names>` | 1 | as a second line; only for the main checkout, and only while the coding tool runs |
+| `KIT edited: <files>` | 1 | changed, gone or added by hand, on disk or staged. An agent file after a change of `roles` in `.kit/kit.json`: `kit roles gen`, and commit it |
+| `KIT not committed: <files>` | 1 | taken out of the index, or a deploy was cut off or failed half way: run `kit deploy` again |
+| `KIT guard not loaded: <names>` | 1 | as a second line; only for the main checkout, and only while the coding tool runs. Every `kit deploy` ends with the same look and the same exit |
 
 **Traps**
 - The import in the stub must be plain text. With a path put together at run time, OpenCode loads a changed guard only at its next start.

@@ -36,15 +36,23 @@ def status(project=None):
         common.refuse(f"no kit in {top}", f"kit deploy {top}")
     late = [] if odd else unsaved(top, head, paths) + (extras(top, head) if man else [])
     print(f"KIT edited: {names(odd)}" if odd else f"KIT not committed: {names(late)}" if late else line)
-    gone = []
-    if top == common.main_checkout():  # a lane's sessions are guarded by main's copy
-        try:
-            gone = common.engine().guards()
-        except common.Refused as e:
-            print(f"kit: the guards were not looked at: {e}", file=sys.stderr)
+    dead = top == common.main_checkout() and unguarded()  # a lane's sessions are guarded by main's copy
+    return 1 if odd or late or dead else 0
+
+
+def unguarded():
+    """The guards the running coding tool does not have, said aloud. The trial before a deploy cannot see them all: a
+    guard may call what this version of the tool does not know."""
+    try:
+        gone = common.engine().guards()
+    except common.Refused as e:
+        print(f"kit: the guards were not looked at: {e}", file=sys.stderr)
+        return []
     if gone:
-        print(f"KIT guard not loaded: {', '.join(gone)}")
-    return 1 if odd or late or gone else 0
+        print(f"KIT guard not loaded: {', '.join(gone)}", flush=True)
+        print("kit: restart the coding tool, then kit status. Named again: the guard does not fit this version of the tool; repair "
+              "it in the kit, then kit deploy. While git-guard or outside is named, shell and edits are refused", file=sys.stderr)
+    return gone
 
 
 def _against(kit, man):
@@ -104,6 +112,13 @@ def in_head(top):
     own = common.engine().OWN
     rows = ask(top, "ls-tree", "-r", "-z", "HEAD", "--", "tools", own["guarded"][0], own["generated"][0], ".gitignore", ".kit")
     return {row.split("\t", 1)[1]: row.split()[2] for row in (rows or "").split("\0") if row}
+
+
+def staged(top):
+    """The same of the index: what his next commit would hold."""
+    own = common.engine().OWN
+    rows = ask(top, "ls-files", "-s", "-z", "--", "tools", own["guarded"][0], own["generated"][0], ".gitignore", ".kit")
+    return {row.split("\t", 1)[1]: row.split()[1] for row in (rows or "").split("\0") if row}
 
 
 def _manifest(text):
@@ -218,16 +233,25 @@ def compare(top, man):
     odd = [*_differ(top, want), *listed(top, KIT) - {*copy, MANIFEST}, *marked(top) - set(plugins)]
     if not on_disk(top):
         odd.append(MANIFEST)
-    paths = [MANIFEST, *want]
-    if not odd:  # else the copy may not even run
-        made = {path: hashed(text) for path, text in agents(top).items()}
-        odd, paths = _differ(top, made), [*paths, *made]
+    made = {}
+    if not odd:
+        made = agents(top)
+    elif committed(top) == man:  # this copy may not even run: the committed one says what the agent files are
+        with contextlib.suppress(common.Refused), trial(top, texts(top, common.git("rev-parse", "HEAD", cwd=top), KIT)) as tree:
+            made = agents(tree)
+    paths = [MANIFEST, *want, *made]
+    odd += _differ(top, {path: hashed(text) for path, text in made.items()})
+    head, index = in_head(top), staged(top)  # an edit that is staged only goes into his next commit
+    odd += [path for path in paths if path not in odd and index.get(path, head.get(path)) != head.get(path)
+            and index[path] not in blobs((top / path).read_bytes())]
     return odd, paths
 
 
 def unsaved(top, head, paths):
     """What the kit wrote and nobody committed: a deploy was cut off."""
-    return [path for path in paths if (top / path).is_file() and head.get(path) not in blobs((top / path).read_bytes())]
+    index = staged(top)  # taken out of it, his next commit would delete the file
+    return [path for path in paths if (top / path).is_file() and (
+        path not in index or head.get(path) not in blobs((top / path).read_bytes()))]
 
 
 def extras(top, head):
