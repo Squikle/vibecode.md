@@ -1,0 +1,472 @@
+"""The source of the start picture: the scene as curves and shapes, turned into terminal cells.
+
+Usage: python start_art_scene.py   writes start_art_cells.py.
+Coordinates are pixels of a 10x20 cell. Solid shapes are sampled 8x16 times a cell and get the block glyph that
+fits the samples best; thin lines are one line glyph a cell. Back to front: ground and mountains, the
+triangle's echoes, the sun, the triangle, the palm trunks, the underline, the word, the crowns, the sparks of the
+two burning letter tops, the specks.
+"""
+import math, pathlib, random
+
+BG = (13, 10, 20)
+CYAN, MAGENTA, PINK, HOT = (24, 240, 255), (255, 34, 188), (255, 112, 214), (255, 60, 150)
+VIOLET, PURPLE, BLUE = (158, 88, 240), (112, 56, 184), (64, 128, 255)
+CW, CH, SX, SY = 10, 20, 8, 16  # a cell in pixels and in samples
+PX, PY = CW / SX, CH / SY
+
+
+def mix(a, b, t):
+    t = max(0.0, min(1.0, t))
+    return tuple(round(x + (y - x) * t) for x, y in zip(a, b))
+
+
+def ramp(stops, t):
+    t = max(0.0, min(1.0, t)) * (len(stops) - 1)
+    i = min(int(t), len(stops) - 2)
+    return mix(stops[i], stops[i + 1], t - i)
+
+
+def smooth(t):
+    t = max(0.0, min(1.0, t))
+    return t * t * (3 - 2 * t)
+
+
+def bezier(pts, n):
+    """n+1 points of a quadratic or cubic curve."""
+    out = []
+    for k in range(n + 1):
+        level = list(pts)
+        while len(level) > 1:
+            level = [tuple(a + (b - a) * k / n for a, b in zip(p, q)) for p, q in zip(level, level[1:])]
+        out.append(level[0])
+    return out
+
+
+class Canvas:
+    def __init__(self, cols, rows):
+        self.cols, self.rows, self.w, self.h = cols, rows, cols * SX, rows * SY
+        self.samples = [None] * (self.w * self.h)  # (group, rgb)
+        self.chars = {}  # (col, row) -> (line glyph, rgb)
+
+    # --- shapes: each returns the set of sample indexes it covers ---
+    def disc(self, out, x, y, r):
+        for j in range(max(0, int((y - r) / PY)), min(self.h, int((y + r) / PY) + 2)):
+            dy = (j + .5) * PY - y
+            if abs(dy) > r:
+                continue
+            half = math.sqrt(r * r - dy * dy)
+            a, b = max(0, int(math.ceil((x - half) / PX - .5))), min(self.w - 1, int((x + half) / PX - .5))
+            out.update(range(j * self.w + a, j * self.w + b + 1))
+
+    def stroke(self, pts):
+        """A brush stroke through (x, y, radius) points, smoothed."""
+        out = set()
+        ext = [pts[0]] + pts + [pts[-1]]
+        for p0, p1, p2, p3 in zip(ext, ext[1:], ext[2:], ext[3:]):
+            n = max(2, int(math.dist(p1[:2], p2[:2]) / 1.5))
+            for k in range(n + 1):
+                t = k / n
+                x, y = (.5 * (2 * p1[i] + (p2[i] - p0[i]) * t + (2 * p0[i] - 5 * p1[i] + 4 * p2[i] - p3[i]) * t * t
+                              + (3 * p1[i] - p0[i] - 3 * p2[i] + p3[i]) * t ** 3) for i in (0, 1))
+                self.disc(out, x, y, p1[2] + (p2[2] - p1[2]) * t)
+        return out
+
+    def polygon(self, pts):
+        out = set()
+        for j in range(self.h):
+            y = (j + .5) * PY
+            xs = sorted(x0 + (y - y0) / (y1 - y0) * (x1 - x0)
+                        for (x0, y0), (x1, y1) in zip(pts, pts[1:] + pts[:1]) if (y0 <= y) != (y1 <= y))
+            for a, b in zip(xs[::2], xs[1::2]):
+                i0, i1 = max(0, int(math.ceil(a / PX - .5))), min(self.w - 1, int(b / PX - .5))
+                out.update(range(j * self.w + i0, j * self.w + i1 + 1))
+        return out
+
+    def shifted(self, mask, dx, dy):
+        di, dj, out = round(dx / PX), round(dy / PY), set()
+        for n in mask:
+            j, i = divmod(n, self.w)
+            if 0 <= i + di < self.w and 0 <= j + dj < self.h:
+                out.add((j + dj) * self.w + i + di)
+        return out
+
+    def grown(self, mask, r):
+        edge = [n for n in mask if any(m not in mask for m in (n - 1, n + 1, n - self.w, n + self.w))]
+        out = set(mask)
+        for n in edge:
+            j, i = divmod(n, self.w)
+            self.disc(out, (i + .5) * PX, (j + .5) * PY, r)
+        return out
+
+    def paint(self, mask, group, colour):
+        """`colour` is an rgb or a function of (x, y)."""
+        for n in mask:
+            j, i = divmod(n, self.w)
+            self.samples[n] = (group, colour((i + .5) * PX, (j + .5) * PY) if callable(colour) else colour)
+        self.wipe(mask, .08)
+
+    def clear(self, mask):
+        """The dark edge around a shape that is in front."""
+        for n in mask:
+            self.samples[n] = None
+        self.wipe(mask, .4)
+
+    def wipe(self, mask, least):
+        for c, r in {((n % self.w) // SX, (n // self.w) // SY) for n in mask}:
+            if (c, r) in self.chars:
+                cover = sum((r * SY + j) * self.w + c * SX + i in mask for j in range(SY) for i in range(SX))
+                if cover > least * SX * SY:
+                    self.chars.pop((c, r), None)
+
+    # --- thin lines: one line glyph a cell ---
+    def put(self, c, r, glyph, colour):
+        if 0 <= c < self.cols and 0 <= r < self.rows:
+            self.chars[(c, r)] = (glyph, colour)
+
+    def triangle(self, left, top, n, colours):
+        """An inverted triangle n rows high and 2n wide: the one slope a line glyph draws unbroken."""
+        tone = lambda c: ramp(colours, (c - left) / (2 * n - 1))
+        for c in range(left, left + 2 * n):
+            self.put(c, top, "\u2581", tone(c))
+        for i in range(n):
+            self.put(left + i, top + 1 + i, "\u2572", tone(left + i))
+            self.put(left + 2 * n - 1 - i, top + 1 + i, "\u2571", tone(left + 2 * n - 1 - i))
+
+
+def masks():
+    """The block glyphs and the samples each fills."""
+    out = {" ": frozenset(), "█": frozenset(range(SX * SY))}
+    quads = {"▘": (0,), "▝": (1,), "▀": (0, 1), "▖": (2,), "▌": (0, 2), "▞": (1, 2), "▛": (0, 1, 2), "▗": (3,),
+             "▚": (0, 3), "▐": (1, 3), "▜": (0, 1, 3), "▄": (2, 3), "▙": (0, 2, 3), "▟": (1, 2, 3)}
+    for glyph, parts in quads.items():
+        out[glyph] = frozenset(j * SX + i for j in range(SY) for i in range(SX)
+                               if (j * 2 // SY) * 2 + i * 2 // SX in parts)
+    for k, glyph in zip((1, 2, 3, 5, 6, 7), "▁▂▃▅▆▇"):
+        out[glyph] = frozenset(j * SX + i for j in range(SY - 2 * k, SY) for i in range(SX))
+    for k, glyph in zip((1, 2, 3, 5, 6, 7), "▏▎▍▋▊▉"):
+        out[glyph] = frozenset(j * SX + i for j in range(SY) for i in range(k))
+    return out
+
+
+MASKS = masks()
+
+
+def mean(colours):
+    return tuple(round(sum(c[k] for c in colours) / len(colours)) for k in range(3))
+
+
+def samples_of(canvas, c, r):
+    return [canvas.samples[(r * SY + j) * canvas.w + c * SX + i] for j in range(SY) for i in range(SX)]
+
+
+def cell(canvas, c, r):
+    """(glyph, fg, bg) of one cell; None is the terminal's own background."""
+    got = samples_of(canvas, c, r)
+    groups = {}
+    for k, s in enumerate(got):
+        groups.setdefault(s[0] if s else None, []).append(k)
+    order = sorted(groups, key=lambda g: -len(groups[g]))
+    colour = {g: mean([got[k][1] for k in groups[g]]) if g else None for g in order}
+    if len(groups.get(None, ())) > .85 * SX * SY:
+        if (c, r) in canvas.chars:
+            return (*canvas.chars[(c, r)], None)
+    if (c, r) in canvas.chars and "sun" in groups and set(groups) <= {"sun", None}:
+        glyph, fg = canvas.chars[(c, r)]
+        return glyph, fg, colour["sun"] if len(groups["sun"]) > .5 * SX * SY else None
+    a = order[0]
+    if len(order) == 1:
+        return (" ", None, None) if a is None else ("█", colour[a], None)
+    b = order[1]
+    want_a, want_b = set(groups[a]), set(groups[b])
+    best = None
+    for glyph, mask in MASKS.items():
+        for fg, bg, f_set, b_set in ((a, b, want_a, want_b), (b, a, want_b, want_a)):
+            if fg is None:
+                continue  # the terminal's background can only be what a glyph leaves empty
+            score = len(mask & f_set) + len(b_set - mask)
+            if best is None or score > best[0]:
+                best = (score, glyph, colour[fg], colour[bg] if bg else None)
+    return best[1:] if best[1] != " " else (" ", None, best[3])
+
+
+# --- the word ---
+# Strokes per letter: (x, up, radius) with the baseline at 0, x-height 100.
+LETTERS = {
+    "V": (132, [[(-10, 176, 5), (10, 192, 9), (32, 182, 15), (44, 120, 18), (56, 40, 17), (62, 4, 12)],
+                [(62, 4, 10), (84, 60, 9), (110, 140, 9), (138, 196, 9), (162, 208, 3)]]),
+    "i": (34, [[(14, 100, 12), (13, 55, 13), (10, 18, 12), (18, 4, 9), (32, 14, 3)],
+               [(18, 140, 9), (24, 152, 12)]]),
+    "b": (76, [[(22, 172, 6), (16, 130, 13), (10, 60, 13), (8, 6, 11)],
+               [(10, 66, 7), (38, 96, 10), (66, 82, 12), (68, 40, 13), (46, 6, 11), (10, 6, 9)]]),
+    "e": (76, [[(14, 50, 7), (42, 54, 8), (68, 62, 9), (62, 92, 11), (38, 100, 10), (14, 80, 12),
+                (8, 42, 14), (22, 10, 12), (48, 2, 10), (78, 22, 3)]]),
+    "c": (70, [[(70, 78, 4), (58, 96, 10), (36, 100, 10), (14, 80, 12), (8, 42, 14), (22, 10, 12),
+                (48, 2, 10), (74, 22, 3)]]),
+    "o": (76, [[(44, 100, 9), (16, 86, 12), (8, 46, 14), (18, 10, 11), (42, 1, 10), (64, 16, 12), (72, 56, 13),
+                (60, 92, 10), (40, 101, 8)]]),
+    "d": (82, [[(66, 80, 8), (44, 100, 9), (16, 82, 12), (8, 44, 14), (20, 10, 11), (44, 4, 9), (68, 28, 7)],
+               [(84, 172, 5), (74, 130, 13), (70, 60, 13), (70, 14, 12), (82, 4, 8), (94, 16, 3)]]),
+    ".": (30, [[(11, 13, 18), (17, 18, 18)]]),
+    "m": (116, [[(6, 102, 6), (14, 92, 12), (12, 40, 13), (8, 2, 9)],
+                [(14, 68, 6), (36, 98, 9), (56, 92, 12), (58, 50, 13), (54, 2, 9)],
+                [(58, 68, 6), (82, 98, 9), (102, 90, 12), (102, 45, 13), (104, 10, 11), (118, 8, 4)]]),
+}
+
+
+def word_layout(left, right, space):
+    """Per letter: (letter, origin x, t along the word), and the scale of x."""
+    total = sum(LETTERS[ch][0] for ch in "Vibecode.md") + space * 10 + 38
+    s, x, out = (right - left) / total, left, []
+    for ch in "Vibecode.md":
+        x += 8 * s if ch == "." else 0
+        out.append((ch, x, (x - left) / (right - left)))
+        x += (LETTERS[ch][0] + space + (30 if ch == "." else 0)) * s
+    return s, out
+
+
+# Low-poly ranges drawn by hand: / \ _ become line glyphs. Only empty cells take them.
+LEFT_RANGE = [r"   /\      ",
+              r"  /  \/\   ",
+              r" /\  /  \  ",
+              r"/  \/  \ \ "]
+RIGHT_RANGE = [r"                 /\   ",
+               r"                /  \  ",
+               r"          /\   / /\ \/",
+               r"    /\   /  \_/ /  \ \ ",
+               r" /\/  \_/ /\ \ /    \ "]
+
+
+# Palm crowns, (compact, full), each with the row its trunk ends in.
+NEAR_CROWN = (
+    (["  ▗▄▄▖    ▗▄▄▖  ",
+      "▗▞▘ ▗▄▜▙▟▛▄▖ ▝▚▖",
+      "  ▗▞▘▗▟██▙▖▝▚▖  ",
+      "  ▝  ▐ ▐▌ ▌  ▘  "], 1),
+    (["     ▄▄▄▄▖      ▗▄▄▄▄     ",
+      "  ▗▟▀▀▘▝▀▜▙▖  ▗▟▛▀▘▝▀▀▙▖  ",
+      " ▗▛▘ ▗▄▄▄▄▄▜██▛▄▄▄▄▄▖ ▝▜▖ ",
+      " ▘ ▗▟▀▘▘▘ ▄████▄ ▝▝▝▀▙▖ ▝ ",
+      "  ▗▛▘    ▄▛▘▐▌▝▜▄    ▝▜▖  ",
+      "  ▐▘     ▛      ▜     ▝▌  "], 2))
+FAR_CROWN = (
+    ([" ▗▄▄▖  ▗▄▄▖ ",
+      "▞▘ ▗▄▜▛▄▖ ▝▚",
+      "  ▞▘▗▜▛▖▝▚  "], 1),
+    (["    ▗▄▄▄▖    ▗▄▄▄▖    ",
+      " ▗▟▀▀▘▝▀▜▙▖▗▟▛▀▘▝▀▀▙▖ ",
+      " ▀  ▗▄▄▄▄▄██▄▄▄▄▄▖  ▀ ",
+      "  ▗▞▀▘▘ ▗▟██▙▖ ▝▝▀▚▖  ",
+      "  ▝     ▛ ▐▌ ▜     ▘  "], 2))
+
+
+def scene(cols, rows):
+    canvas, kx, ky = Canvas(cols, rows), cols / 116, rows / 19  # laid out for 116x19 and scaled
+    k = min(kx, ky)
+    W, H = cols * CW, rows * CH
+    rng = random.Random(1221)
+
+    def at(*pts):
+        return [(x * kx, y * ky) for x, y in pts]
+
+    left, right = 66 * kx, 1034 * kx
+    base = lambda x: (324 - 58 * math.sin(math.pi / 2 * max(0, min(1, (x - left) / (right - left))))) * ky
+    scale, placed = word_layout(left, right, 17 if cols >= 116 else 22)
+    weight = 1.02 if cols >= 116 else .97
+
+    def place(ch_x, t, px, up):
+        """A letter's local point on the bent, slanted baseline; the near (left) letters are the taller."""
+        x = ch_x + (px + .24 * up) * scale
+        slope = (base(ch_x + 40 * kx + 5) - base(ch_x + 40 * kx - 5)) / 10
+        return x, base(ch_x) + slope * px * scale - up * ky * (1.08 - .14 * smooth(t * 1.4))
+
+    word, dot_x, burning = set(), 0, []
+    for ch, x0, t in placed:
+        for number, stroke in enumerate(LETTERS[ch][1]):
+            pts = []
+            if ch == "d" and t > .8 and number == 1:
+                stroke = [(px, up if up <= 100 else 100 + (up - 100) * 1.4, r) for px, up, r in stroke]
+            for n, (px, up, r) in enumerate(stroke):
+                end = n in (0, len(stroke) - 1)
+                r = r * (1 - .3 * smooth(t) if end else 1.0)  # the right half is the sharper brush
+                pts.append((*place(x0, t, px, up), max(2.6, r * k * weight)))
+            shape = canvas.stroke(pts)
+            word |= shape
+            if (ch, number) == ("V", 0) or (ch == "d" and t > .8 and number == 1):
+                burning.append((shape, t, 160 if ch == "V" else 178))
+        if ch == ".":
+            dot_x = place(x0, t, 13, 12)[0]
+
+    # two letter tops burn away: a ragged piece is cut off, and the letter glows blue to purple under the cut
+    heat, sources = {}, []
+    for shape, t, top in burning:
+        jitter, gone = {}, set()
+        for n in shape:
+            j, i = divmod(n, canvas.w)
+            x, y = (i + .5) * PX, (j + .5) * PY
+            up = (base(x) - y) / (ky * (1.08 - .14 * smooth(t * 1.4)))
+            over = up - top + jitter.setdefault((i // 4, j // 8), rng.uniform(-13, 13))
+            if over > 0:
+                gone.add(n)
+            elif over > -34:
+                heat[n] = 1 + over / 34
+        word -= gone
+        ends = [((n % canvas.w + .5) * PX, (n // canvas.w + .5) * PY) for n in shape - gone
+                if heat.get(n, 0) > .6]
+        sources.append((min(x for x, _ in ends), max(x for x, _ in ends), min(y for _, y in ends)))
+
+    # the triangle: inverted, in three layers; the dim ones stand behind the sun
+    n = round(16 * ky)
+    lx = round(47 * kx) - n
+    canvas.triangle(lx - round(6 * kx), 0, n, ((40, 104, 190), (70, 60, 160), (116, 36, 130)))
+    canvas.triangle(lx + round(6 * kx), 2, n, ((40, 130, 196), (104, 60, 166), (170, 30, 130)))
+
+    # the sun: hard stripes, the gaps thicker toward the bottom
+    sx, sy, sr = dot_x + 70 * kx, 90 * ky, 86 * k
+    ball = set()
+    canvas.disc(ball, sx, sy, sr)
+    for top, gap in ((80, 5), (100, 5), (120, 7.5), (140, 10)):
+        ball -= canvas.polygon([(0, top * ky), (W, top * ky), (W, (top + gap) * ky), (0, (top + gap) * ky)])
+    canvas.clear(canvas.grown(ball, 5 * k))
+    canvas.paint(ball, "sun", lambda x, y: ramp(((255, 238, 100), (255, 184, 48), (255, 112, 70), (255, 40, 140)),
+                                                 (y - sy + sr) / (2 * sr)))
+
+    canvas.triangle(lx, 1, n, (CYAN, (100, 150, 255), VIOLET, MAGENTA))
+
+    # the palms: trunks from the dot, one leaning left, one right
+    def trunk(shape, rim, body):
+        canvas.clear(canvas.grown(shape, 4 * k) - shape)
+        canvas.paint(shape, "body", lambda x, y: body if int(y / (13 * k)) % 2 else mix(body, BG, .22))
+        canvas.paint(shape - canvas.shifted(shape, 5 * kx, 0), "rim", rim)
+
+    def curved(foot, ctrl, crown, width):
+        path = bezier([foot, ctrl, crown], 24)
+        return canvas.stroke([(x, y, (width - width * .4 * n / 24) * k) for n, (x, y) in enumerate(path)])
+
+    near_crown, far_crown = (dot_x - 82 * kx, 50 * ky), (dot_x + 188 * kx, 116 * ky)
+    near = curved((dot_x + 24 * kx, H + 6), (dot_x + 84 * kx, 168 * ky), near_crown, 11)
+    far = curved((dot_x + 48 * kx, H + 6), (dot_x + 150 * kx, 240 * ky), far_crown, 9)
+    trunk(far, (196, 130, 255), (128, 62, 196))
+    trunk(near, (255, 110, 214), (206, 36, 164))
+
+    # the underline: one brush stroke, thin at both ends
+    curve = bezier(at((12, 379), (270, 332), (730, 296), (1112, 302)), 48)
+    under = canvas.stroke([(x, y, max(.9, 9.5 * k * math.sin(math.pi * min(.97, n / 48 * .9 + .05)) ** .7))
+                           for n, (x, y) in enumerate(curve)])
+    canvas.clear(canvas.grown(under, 6 * k) - under)
+    canvas.paint(under, "word", lambda x, y: mix((160, 236, 255), CYAN, x / (500 * kx)))
+    canvas.paint(canvas.shifted(under, 5 * k, 5 * k) - under, "edge", MAGENTA)
+
+    low = {m for m in near if (m // canvas.w + .5) * PY > base(dot_x) + 24 * ky}
+    trunk(low, (255, 110, 214), (206, 36, 164))
+
+    edge = canvas.shifted(word, 7 * k, 3 * k) - word
+    both = word | edge
+    canvas.clear(canvas.grown(both, 6.5 * k) - both)
+
+    def chrome(x, y):
+        """Left: pale to violet chrome. Right: flat cyan. It changes along the bend."""
+        up = (base(x) - y) / (160 * ky)
+        glow = ramp(((140, 92, 255), (64, 128, 255), CYAN, (140, 248, 255), (236, 254, 255)), up)
+        return mix(glow, CYAN, smooth((x - left - 430 * kx) / (430 * kx)))
+
+    canvas.paint(edge, "edge", MAGENTA)
+    canvas.paint(word, "word", chrome)
+
+    for m, f in heat.items():
+        if m in word:
+            j, i = divmod(m, canvas.w)
+            tone = ramp((chrome((i + .5) * PX, (j + .5) * PY), BLUE, VIOLET, (132, 62, 210)), f)
+            canvas.samples[m] = ("word", tone)
+
+    cells = [[cell(canvas, c, r) for c in range(cols)] for r in range(rows)]
+
+    for stencil, hub, high, low in ((FAR_CROWN, far_crown, (214, 160, 255), (112, 52, 190)),
+                                    (NEAR_CROWN, near_crown, (255, 140, 224), (196, 24, 152))):
+        stencil, hub_row = stencil[cols >= 90]
+        col, row = int(hub[0] // CW) - len(stencil[0]) // 2, int(hub[1] // CH) - hub_row
+        for dr, text in enumerate(stencil):
+            for dc, ch in enumerate(text):
+                c, r = col + dc, row + dr
+                if ch == " " or not (0 <= c < cols and 0 <= r < rows):
+                    continue
+                got = samples_of(canvas, c, r)
+                if any(v and v[0] not in ("sun", "body", "rim") for v in got):
+                    continue
+                sun = [v[1] for v in got if v and v[0] == "sun"]
+                cells[r][c] = (ch, mix(high, low, dr / (len(stencil) - 1)),
+                               mean(sun) if len(sun) > .5 * SX * SY and ch != "\u2588" else None)
+
+    # the cut pieces rise: the higher, the smaller and dimmer
+    for x0, x1, y0 in sources:
+        for i in range(30):
+            high = (i / 30) ** 1.15
+            x = rng.uniform(x0, x1) + (high * 16 + rng.uniform(-22, 22) * high) * kx
+            y = y0 - (6 + high * 150 + rng.uniform(-8, 8)) * ky
+            c, r = int(x // CW), int(y // CH)
+            if not (0 <= c < cols and 0 <= r < rows) or any(samples_of(canvas, c, r)) or cells[r][c][0] not in " \u2581\u2571\u2572":
+                continue
+            glyphs = ("\u2580\u2584\u258c\u2590\u259a\u259e" if high < .3 else "\u2598\u259d\u2596\u2597"
+                      if high < .62 else "\u25aa" if high < .8 else "\u00b7")
+            colour = mix(rng.choice((BLUE, (100, 100, 255), VIOLET)), (150, 60, 220), high)
+            cells[r][c] = (rng.choice(glyphs), mix(colour, BG, high * .5), None)
+
+    # ground and mountains: only in the free margins
+    right_range = RIGHT_RANGE if cols >= 90 else [text[10:] for text in RIGHT_RANGE]
+    for stencil, col, row in ((LEFT_RANGE, 0, rows - 5), (right_range, cols - len(right_range[0]), rows - 5)):
+        for dr, text in enumerate(stencil):
+            for dc, ch in enumerate(text):
+                c, r = col + dc, row + dr
+                if ch != " " and 0 <= c < cols and cells[r][c][0] == " ":
+                    tone = ramp(((90, 170, 255), BLUE, (110, 76, 220), PURPLE), dr / (len(stencil) - 1))
+                    cells[r][c] = ({"/": "\u2571", "\\": "\u2572", "_": "\u2581"}[ch], tone, None)
+
+    for text, col, row in ((r" /\  _/\ ", 2, rows - 7), (r"/  \/   \/\ ", 1, rows - 6),
+                           (r"   /\_     /\    ", cols - 19, rows - 7), (r" _/    \/\_/  \/\ ", cols - 19, rows - 6))[:4 if cols >= 90 else 0]:
+        for dc, ch in enumerate(text):
+            c = col + dc
+            if ch != " " and 0 <= c < cols and cells[row][c][0] == " ":
+                cells[row][c] = ({"/": "\u2571", "\\": "\u2572", "_": "\u2581"}[ch], (62, 58, 132), None)
+
+    def empty(c, r):
+        return all(cells[r][i][0] == " " for i in (c - 1, c, c + 1))
+
+    # stars, coloured specks and a few notes, never beside a shape
+    free = [(c, r) for r in range(rows) for c in range(1, cols - 1) if empty(c, r)]
+    for c, r in rng.sample(free, int(len(free) * .085)):
+        glyph = rng.choice("\u00b7" * 10 + "\u02d9\u02d9\u2726\u22c6\u25aa\u2598\u2597")
+        colour = rng.choice((CYAN, MAGENTA, PINK, VIOLET, (120, 104, 176), (120, 104, 176), (232, 232, 255)))
+        cells[r][c] = (glyph, mix(BG, colour, .9 if glyph in "\u2726\u22c6\u25aa" else .7), None)
+    for c, r, glyph, colour in ((4, 3, "\u266a", CYAN), (45, 1, "\u266b", PINK), (112, 1, "\u266a", VIOLET)):
+        c, r = int(c * kx), int(r * ky)
+        if empty(c, r):
+            cells[r][c] = (glyph, colour, None)
+    return cells
+
+def runs(row):
+    """(text, fg, bg) runs of one row."""
+    out = []
+    for glyph, fg, bg in row:
+        key = [fg if glyph != " " else None, bg]
+        if out and out[-1][1:] == key:
+            out[-1][0] += glyph
+        else:
+            out.append([glyph, *key])
+    return [tuple(x) for x in out]
+
+
+SIZES = {"full": (116, 19), "side": (90, 19), "compact": (78, 13)}
+
+
+def main():
+    lines = ['"""The start picture\'s cells, written by start_art_scene.py: per size, rows of (text, fg, bg) runs."""',
+             "CELLS = {"]
+    for name, (cols, rows) in SIZES.items():
+        lines.append(f"    {name!r}: [")
+        lines += [f"        {runs(row)!r}," for row in scene(cols, rows)]
+        lines.append("    ],")
+    text = "\n".join(lines + ["}", ""])
+    pathlib.Path(__file__).with_name("start_art_cells.py").write_text(text, encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()
