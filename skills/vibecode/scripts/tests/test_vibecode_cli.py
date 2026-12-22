@@ -526,7 +526,8 @@ const ctx = { cwd: process.cwd(), hasUI: true, ui: { notify: () => {}, setEditor
   sessionManager: { getEntries: () => [], getSessionFile: () => "S.jsonl" } }
 await h.agent_settled({}, ctx)
 console.log(JSON.stringify({ down, sent, setup: process.env.VIBECODE_SETUP }))"""
-        done = subprocess.run(["node", "--input-type=module", "-e", script, str(ext / "index.ts")], cwd=start,
+        strip = "--experimental-strip-types"  # a node older than 22.18 runs no .ts file without it
+        done = subprocess.run(["node", strip, "--input-type=module", "-e", script, str(ext / "index.ts")], cwd=start,
                               env={**os.environ, "VIBECODE_HANDOFF": str(handoff)}, capture_output=True, text=True,
                               encoding="utf-8", timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr)
