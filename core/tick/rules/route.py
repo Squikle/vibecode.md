@@ -13,8 +13,9 @@ def look(batches, engine, now):
         end = f", fix each item, then run: kit ready {x['id']}"
         due = {}
         if x["state"] == "red":
-            logs = facts.reds(x["result"])[1] if x["gate"]["exit"] != 6 else []
-            due["red"] = f"GATE RED. Read {' and '.join(logs)}" if logs else f"GATE RED: {x['gate']['line']}. Read it"
+            gate = x["gate"] or x["result"]  # a gate run by hand leaves its result alone
+            logs = facts.reds(x["result"])[1] if gate.get("exit") != 6 else []
+            due["red"] = f"GATE RED. Read {' and '.join(logs)}" if logs else f"GATE RED: {gate.get('line')}. Read it"
         if x["review"] and x["review"]["verdict"] == "changes":
             due["changes"] = f"CHANGES NEEDED. Read {common.work() / x['id'] / x['review']['file']}"
         if x["state"] == "conflict":

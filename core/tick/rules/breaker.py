@@ -17,11 +17,16 @@ def look(batches, engine, now):
             kind, why = found
             text = f"Batch {x['id']} stopped: {why}. Decide: kit batch {x['id']}"
             out.append({"key": f"breaker:{x['id']}:{x['mark']}:{kind}", "what": why, "act": ("stop", x["below"], why, text)})
+        key = f"breaker:{x['id']}:-:record"
+        if x["below"] == "stopped" and key not in b.acts:  # `state` stops it itself, for as long as the file is bad
+            text = f"Batch {x['id']} stopped: {x['stop']['why']}. It goes on by itself once that file is good"
+            out.append({"key": key, "what": text, "act": ("tell", text)})
     for kind, mark, why, text in facts.main_trouble(b):
         if f"breaker:main:{mark}:{kind}" not in b.acts:
             out.append({"key": f"breaker:main:{mark}:{kind}", "what": why, "act": ("stop", kind, why, text)})
     held = facts.held(b)
-    if held and now - facts.seconds(held[0][0]) >= HELD_S and "breaker:main:-:not-now" not in b.acts:
+    waits = b.main["red"] or b.main["stop"]  # told on its own, and no merge is tried
+    if held and not waits and now - facts.seconds(held[0][0]) >= HELD_S and "breaker:main:-:not-now" not in b.acts:
         since, why = held[0]
         text = (f"main cannot take {len(held)} batch{'es' * (len(held) > 1)} since {since[11:16]}: {why}. Have its session "
                 "commit it; discard nothing. The merge then goes through by itself")
@@ -52,4 +57,4 @@ def _reason(b, x, now):
 
 def _changes(x):
     files = (common.work() / x["id"]).glob("review-*.json")
-    return sum(common.read(p)["verdict"] == "changes" for p in files)
+    return sum(facts.record(p).get("verdict") == "changes" for p in files)

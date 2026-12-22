@@ -127,11 +127,22 @@ def settled(b, key):
     return bool(act) and act["done"] and b.now - seconds(act["at"]) >= SETTLE_S
 
 
+def record(path):
+    """A record under `.work`, {} when there is none or it cannot be read: one bad file must not end the tick."""
+    try:
+        return common.read(common.work() / path) or {}
+    except common.Refused:
+        return {}
+
+
 def main_trouble(b):
     """What stops `main` now: [(kind, mark, why, message)], the newest gate's trouble first."""
     m, out, ask = b.main, [], "Decide: kit batch main"
+    if m["stop"]:  # nothing else is known then
+        why = m["stop"]["why"]
+        return [("record", "unread", why, f"main stopped: {why}. Merges wait until kit check main has written it anew")]
     if m["lost"] and settled(b, f"regate:main:{m['head']}"):
-        line = (common.read(common.work() / "kit" / "main-gate.json") or {}).get("line") or "no result"
+        line = record("kit/main-gate.json").get("line") or "no result"
         why = f"its gate was lost twice at {m['head'][:8]}: {line}"
         out.append(("lost", m["head"], why, f"main stopped: {why}. {ask}"))
     for key, act in b.acts.items():
@@ -141,7 +152,7 @@ def main_trouble(b):
             why = f"kit check main failed twice: {act['what']}"
             out.append(("check", mark, why, f"main stopped: {why}. {ask}"))
     if m["red"]:
-        tests = reds(common.read(common.work() / "ci" / f"{m['red'][:8]}.json"))[0]
+        tests = reds(record(f"ci/{m['red'][:8]}.json"))[0]
         why = f"main is red at {m['red'][:8]}: {some(tests) or 'see its gate line'}"
         out.append(("red", m["red"], why,
                     f"{why}. Merges wait. Start a fix batch from main; it merges by itself once green"))

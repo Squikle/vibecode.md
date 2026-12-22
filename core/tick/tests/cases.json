@@ -11,6 +11,8 @@
   {"batches": {"a": {"state": "red", "review": {"verdict": "changes"}}}, "sessions": {"builder a": {}},
    "acts": ["to builder a: GATE RED", "to builder a: review-1.md"]},
   {"acts": []}]},
+{"name": "a gate run by hand is red with no gate record", "steps": [
+  {"batches": {"a": {"state": "red"}}, "drop": "a/gate.json", "sessions": {"builder a": {}}, "acts": ["to builder a: unit.log"]}]},
 {"name": "a conflict goes to the builder", "steps": [
   {"batches": {"a": {"state": "conflict"}}, "sessions": {"builder a": {}}, "acts": ["to builder a: CONFLICT with main in src/x"]}]},
 {"name": "records of an old head send nothing", "steps": [
@@ -55,6 +57,22 @@
    "acts": ["to coordinator: main is red at <m2:8>: unit", "kit merge a"], "stopped": {"main": "red"}},
   {"acts": [], "stopped": {"main": "red"}},
   {"main": {}, "acts": ["kit merge b"], "stopped": {}}]},
+{"name": "main's record cannot be read: nothing merges, told once, its gate writes the file anew", "steps": [
+  {"batches": {"a": {"state": "mergeable"}}, "put": {"kit/main-gate.json": "{"},
+   "acts": ["to coordinator: main-gate.json", "kit check main"], "stopped": {"main": "record"}},
+  {"age": 2, "acts": [], "stopped": {"main": "record"}},
+  {"main": {}, "acts": ["kit merge a"], "stopped": {}},
+  {"batches": {"a": {"state": "closed"}}, "put": {"kit/main-gate.json": "{"}, "acts": ["to coordinator: main-gate.json", "kit check main"]}]},
+{"name": "main's record cannot be read for a while: its red is told once all the same", "steps": [
+  {"red": "<m2>", "acts": ["to coordinator: main is red"]},
+  {"put": {"kit/main-gate.json": "{"}, "acts": ["to coordinator: main-gate.json", "kit check main"], "stopped": {"main": "record"}},
+  {"red": "<m2>", "acts": [], "stopped": {"main": "red"}}]},
+{"name": "a batch's record cannot be read: it alone stops, told once, and goes on by itself", "steps": [
+  {"batches": {"a": {"state": "mergeable"}, "b": {"state": "mergeable"}}, "put": {"a/review-1.json": "{"},
+   "acts": ["to coordinator: review-1.json", "kit merge b"]},
+  {"acts": []},
+  {"batches": {"a": {"state": "mergeable"}}, "acts": ["kit merge a"]},
+  {"put": {"a/review-1.json": "{"}, "acts": ["to coordinator: review-1.json"]}]},
 {"name": "not now: asked again each tick, told once after 15 minutes, never stopped; the next wait is told again", "steps": [
   {"batches": {"a": {"state": "mergeable"}}, "answers": {"merge": [3, "NOT NOW a: open edit in src/x"]}, "acts": ["kit merge a"]},
   {"age": 5, "acts": ["kit merge a"]},
@@ -151,6 +169,7 @@
   {"sessions": {"coordinator": {"idle": 1, "messages": [["owner", 5, "and the menu?"], ["code", 1, "answer"]]}}, "acts": [], "page": 0},
   {"age": 3, "acts": [], "page": 1},
   {"age": 70, "acts": [], "page": 1},
+  {"age": 1440, "acts": [], "page": 0},
   {"sessions": {"coordinator": {"idle": 3, "messages": [["owner", 80, "and the menu?"], ["agent", 4, "It is built last."]]}}, "acts": [], "page": 0}]},
 {"name": "silent: a message by code in between does not end the turn", "steps": [
   {"sessions": {"coordinator": {"idle": 3, "messages": [["owner", 9, "stop that"], ["code", 7, "[watch]"], ["agent", 6, " "]]}},

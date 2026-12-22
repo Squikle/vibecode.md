@@ -195,17 +195,21 @@ def tidy(record, b):
         if x and (x["state"] == "closed"
                   or rule == "route" and rest[-1] == "red" and (x["result"] or {}).get("verdict") in facts.PASS):
             del acts[key]
+        elif x and rule == "breaker" and rest[-1] == "record" and x["below"] != "stopped":  # the file is good again
+            del acts[key]
         elif rule in ("silent", "error") and b.now - facts.seconds(acts[key]["at"]) > 7 * 86400:
             del acts[key]
-        elif name == "main" and rule in ("ship", "regate") \
-                and rest[0] not in (b.main_head, b.main["head"], b.main["covered"], b.main["red"]):
+        elif name == "main" and not b.main["stop"] and rule in ("ship", "regate") \
+                and (rest[0] not in (b.main_head, b.main["head"], b.main["covered"], b.main["red"])
+                     or rule == "regate" and not b.main["lost"] and not b.main["running"]):  # it has its result
             del acts[key]
     trouble = {f"breaker:main:{mark}:{kind}": (kind, mark, why) for kind, mark, why, _ in facts.main_trouble(b)}
     for key in [k for k in acts if k.startswith("breaker:main:") and k not in trouble]:
-        if not key.endswith(":not-now"):
+        if key.endswith(":not-now"):
+            if not facts.held(b):
+                del acts[key]
+        elif not b.main["stop"]:  # else nobody knows whether it still holds
             forget(record, "main", key.split(":")[2])
-        elif not facts.held(b):
-            del acts[key]
     told = [k for k in trouble if k in acts and not acts[k].get("resumed")]
     if told:
         kind, mark, why = trouble[told[0]]

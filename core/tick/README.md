@@ -10,7 +10,7 @@
 
 | Rule | Does |
 |---|---|
-| `breaker` | failed twice, 2 red gates, 2 reviews with changes, no work after a reminder: stops the batch, tells the coordinator once |
+| `breaker` | failed twice, 2 red gates, 2 reviews with changes, no work after a reminder: stops the batch, tells the coordinator once. So does a record that cannot be read, until the file is good |
 | `route` | a red gate, a review with changes, a conflict: to the builder |
 | `ask` | removed tests without the owner's word: the coordinator asks |
 | `merge`, `ship`, `regate`, `close` | merges a finished batch; gates and ships `main`; repeats a lost gate once; clears a merged batch away |

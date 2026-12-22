@@ -1,10 +1,12 @@
 """The rules, as cases (cases.json: records and sessions in, acts out), and what holds for every rule: an act is done
 once, a killed tick does it later, one broken rule stops only itself."""
 import contextlib
+import importlib
 import io
 import json
 import os
 import sys
+import time
 import types
 import unittest
 from unittest import mock
@@ -137,14 +139,23 @@ class Ticks(World):
         self.assertIn("rule route: ZeroDivisionError", state["last_error"])
         self.assertGreaterEqual(state["last_ok"], ago(0.5))
 
-    def test_a_record_that_cannot_be_read_is_told_and_the_tick_does_not_call_itself_well(self):
-        self.put("a/batch.json", {"id": "a"})
+    def test_a_look_that_fails_is_told_and_the_tick_does_not_call_itself_well(self):
         self.sessions({"coordinator": {}})
         before = self.read("kit/state.json")["last_ok"]
-        calls, _ = self.tick()
+        with mock.patch.object(facts.state, "batches", side_effect=OSError("disk")):
+            calls, _ = self.tick()
         self.assertEqual((len(calls), self.code), (1, 2))
-        self.assertIn("batch.json", calls[0])
+        self.assertIn("OSError: disk", calls[0])
         self.assertEqual(self.read("kit/state.json")["last_ok"], before)
+
+    def test_queued_batches_are_judged_by_the_records_already_read(self):
+        """Ten queued ones cost ten more readings of everything once: 14 s."""
+        for n in range(3):
+            self.batch(f"q{n}", "queued", since=9 - n)
+        b = facts.fill(facts.look(run._record(), time.time()))
+        with mock.patch.object(facts.state, "batches", side_effect=AssertionError("read again")):
+            items = importlib.import_module("tick.rules.open").look(b, b.engine, b.now)
+        self.assertEqual([item["act"][2] for item in items], ["q0", "q1", "q2"])
 
     def test_no_rule_is_live_before_someone_says_so(self):
         self.batch("a", "mergeable")

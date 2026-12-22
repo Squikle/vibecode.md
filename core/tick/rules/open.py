@@ -10,5 +10,6 @@ def look(batches, engine, now):
     queued = [x for x in batches if x["state"] == "queued"]
     if not queued or facts.free_gb() < DISK_GB:
         return []
+    waits = state.queue(batches)
     return [{"key": f"open:{x['id']}:{x['mark']}", "what": "started", "act": ("kit", "start", x["id"])}
-            for x in queued if state.startable(x["id"])]
+            for x in queued if waits[x["id"]] is None]
