@@ -35,9 +35,13 @@ class _Gone(Exception):
 
 def _exe():
     found = shutil.which("opencode") or common.refuse("no `opencode` on the path", "install OpenCode", 2)
-    # npm's `opencode.cmd` breaks the quotes of a JSON body, so call the program behind it.
-    behind = Path(found).parent / "node_modules" / "@opencode" / "cli" / "bin" / "opencode.exe"
-    return [str(behind if common.WIN and behind.is_file() else found)]
+    if common.WIN and found.lower().endswith((".cmd", ".bat")):
+        # `cmd.exe` would run what stands behind a `&` in a message, so call the program behind npm's launcher.
+        launcher, found = found, Path(found).parent / "node_modules" / "@opencode" / "cli" / "bin" / "opencode.exe"
+        if not found.is_file():
+            common.refuse(f"{launcher} is a batch file with no {found} behind it: a message could run as a command",
+                          "npm install -g @opencode/cli, or put the folder of opencode.exe first on the path", 2)
+    return [str(found)]
 
 
 def _api(method, path, body=None):
@@ -127,9 +131,8 @@ def _timed(data):
 
 
 def _typed(data):
-    """The texts of a `user` message, the owner's own words first: a plugin may have rewritten his prompt."""
-    own = ((data.get("metadata") or {}).get("promptPolish") or {}).get("original")
-    return [text for text in (own, data.get("text")) if text]
+    """The owner's own words in a `user` message: a plugin may have rewritten his prompt, and that text is not his."""
+    return ((data.get("metadata") or {}).get("promptPolish") or {}).get("original") or data.get("text") or ""
 
 
 def messages(sid, since=None):
@@ -150,7 +153,7 @@ def messages(sid, since=None):
             agent = r["type"] == "assistant"
             out.append({"id": r["id"], "at": _iso(r["time_created"]),
                         "who": "agent" if agent else "owner" if by_hand else "code",
-                        "text": "\n".join(mine["text"]) if agent else (_typed(data) or [""])[0], "tools": mine["tool"],
+                        "text": "\n".join(mine["text"]) if agent else _typed(data), "tools": mine["tool"],
                         "aborted": error.get("type") == "aborted",
                         "failed": error.get("message") or "failed" if error and error.get("type") != "aborted" else None})
     return out
@@ -268,7 +271,7 @@ def owner_said(words, days=7):
                             "x.type = 'user'", {"since": since}):
             data = json.loads(r["data"])
             if not _timed(data):
-                texts += [{"sid": r["id"], "at": _iso(r["at"]), "text": text} for text in _typed(data)]
+                texts.append({"sid": r["id"], "at": _iso(r["at"]), "text": _typed(data)})
         for r in db.execute(f"select s.id, x.time_updated at, x.data {theirs.format('session_part')} "
                             "x.type = 'tool' and json_extract(x.data, '$.name') = 'question'", {"since": since}):
             answers = ((json.loads(r["data"]).get("state") or {}).get("metadata") or {}).get("answers") or []
