@@ -159,7 +159,7 @@ def _tree(top, base, put, drop):
         return call("write-tree")
 
 
-def _no_open_edits(top, paths, now, new, tree):
+def _no_open_edits(top, paths, now, new, tree, what="the way back"):
     """Refuses when one of these files is neither as in `HEAD` nor as it will be, on disk or staged: it would be lost."""
     def differs(*call):
         return set((ask(top, "diff", "--no-ext-diff", "--no-renames", "--name-only", "-z", *call) or "").split("\0"))
@@ -176,7 +176,7 @@ def _no_open_edits(top, paths, now, new, tree):
         calls = [f"git update-index {flag} -- <file>" for flag, on in (
             ("--no-skip-worktree", any(tags[path] in "Ss" for path in his & marked)),
             ("--no-assume-unchanged", any(tags[path].islower() for path in his & marked))) if on]
-        common.refuse(f"open edits in files that the way back changes: {names(his)}", (
+        common.refuse(f"open edits in files that {what} changes: {names(his)}", (
             f"git was told not to show {names(his & marked)}: first {'; '.join(calls)}; then " if calls else "") + "commit them, or put them aside "
             "with git stash push -- <file>, and after this git stash pop (does it say CONFLICT, the edit stays in the stash until it "
             "fits); then run this again")

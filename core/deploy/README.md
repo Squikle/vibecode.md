@@ -5,6 +5,8 @@
 | `deploy.py` | `kit deploy <project> [--from <sha or folder>] [--dry-run]` |
 | `remove.py` | `kit deploy <project> --remove [--back <commit>] [--dry-run]` |
 | `back.py` | its commit: the kit and the change before it undone as one merge |
+| `move.py` | `kit move <project> [--dry-run] [--leave-chats]`: from the older kit to this one |
+| `older.py` | what that kit left there: its own files, and what the owner made of them |
 | `look.py` | `kit status [<project>]`; what stands on disk and in `HEAD`, against the kit's commits |
 | `stub.js` | what OpenCode loads as a plugin: one per guard, with the guard's name in it |
 
@@ -18,6 +20,16 @@
 - **`--dry-run`** makes the same checks, `kit roles gen` with the project's settings too, and writes nothing. It cannot know what only the real run meets: a commit that the project's own git hook refuses, or, at a later deploy, a refusal of `kit start` or `kit ready`.
 - It ends with the rules of the tick that are off, and the command that turns them on. After a first deploy all are off.
 - The kit's own repository is refused: it runs `core/` as it stands.
+
+**`kit move <project> [--dry-run]`: a project of the older kit (3.0.0-beta.31 and later) moves here, in one command**
+- **`--dry-run` is the look:** what the owner loses, what is carried over and where it now lives, what stays. It names files and roles, never what stands in them, and refuses what the move would refuse.
+- **The move:** the older kit out in one commit, `kit deploy`, `kit status`, the project's tests, `kit tick mode all live`. It stops at the first wrong thing and says where the project stands, how to go on (the same command) and how to go back.
+- **Whose a file is:** the older kit's when it reads as `tools/work/kit.json` says, or as that kit's own `roles.py gen` writes it. An edited one goes too, and the look names it with the git command that shows the edit: an old guard beside the new ones would stop the deploy.
+- **Carried over:** the owner's lines of `AGENTS.md` and of the briefs of coordinator, builder and reviewer; roles of the project's own, models, efforts, forbidden commands and the number of builders; the test parts and known red tests; the owner's keys in `.opencode/opencode.json`. A line that names a tool of the older kit is lost, and named by its number.
+- **The new coordinator** is told in `.kit/briefs/coordinator.md` where the older kit wrote down how far the work was.
+- **Refused, and nothing changes:** work in a lane that is not in `main`, a chat at work, an open edit in a file that goes. A project worked on in pi or Claude Code needs `--leave-chats`: the new kit works in OpenCode only.
+- **The older kit's timers in OpenCode go,** and only those: that kit's whole command, this very folder and its own name must all fit. Any other that calls it is named and left alone. A way back does not make them again: it prints the command that does.
+- At the end the project is in the list that `vibecode` shows, unless it lies among the temporary files.
 
 **`kit deploy <project> --remove [--back <commit>] [--dry-run]`: the whole way back, in one command**
 - Call the `kit.py` of the kit's folder. OpenCode runs, and no batch is open.

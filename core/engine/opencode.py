@@ -379,13 +379,24 @@ def timer_off(dry=False):
     return there
 
 
-def older_jobs(off=False):
-    """The automations of the kit before this one in this checkout: they call `tools/jobs/jobs.py` there."""
-    here = f"{common.main_checkout().as_posix()}/tools/jobs/jobs.py".casefold()
-    found = [a for a in _api("GET", AUTO) or [] if here in str((a.get("action") or {}).get("command")).replace("\\", "/").casefold()]
-    for one in found if off else []:
-        _api("DELETE", f"{AUTO}/{one['id']}")
-    return [str(a.get("name")) for a in found]
+def older_jobs(prefix, off=False):
+    """(the automations that the kit before this one made for this checkout, the others that call its `jobs.py` here), by name;
+    `off` deletes the first ones. Each is known by three things at once: that kit's whole command, this very folder in it, and
+    the name it gives, `prefix` and the job. Its alarms that still wait have only the name and the folder."""
+    here, found, others = os.path.normcase(common.main_checkout()), [], []
+    for a in _api("GET", AUTO) or []:
+        name, action = str(a.get("name") or ""), a.get("action") or {}
+        command = str(action.get("command") or "").replace("\\", "/")
+        m = re.fullmatch(r'(?:& )?(?:"[^"]+"|\'[^\']+\'|[^\s"\';&|]+) -I -X utf8 (["\']?)([^"\']+)/tools/jobs/jobs\.py\1 run ([\w.-]+)', command)
+        job = m and action.get("type") == "shell" and os.path.normcase(m[2]) == here and name == prefix + m[3]
+        alarm = name.startswith(prefix.rstrip(":") + "-alert:") and os.path.normcase(str(a.get("directory") or "")) == here
+        if prefix and (job or alarm):
+            found.append((name, a["id"]))
+        elif os.path.normcase(f"{here}/tools/jobs/jobs.py") in os.path.normcase(command):
+            others.append(name)
+    for _, one in found if off else []:
+        _api("DELETE", f"{AUTO}/{one}")
+    return [name for name, _ in found], others
 
 
 def chat_times():

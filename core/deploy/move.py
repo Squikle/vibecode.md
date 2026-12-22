@@ -8,6 +8,7 @@ import json
 import os
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 import common
@@ -32,7 +33,7 @@ def move(project, dry=False, leave=False):
         if seat != "opencode" and not leave:
             common.refuse(f"this project was worked on in {NAMES[seat]}, and the new kit works in OpenCode only",
                           f"if that is right for you: {_call('move', top)} --leave-chats")
-        print(f"\n1/5 Taking the older kit out. The way back is marked: {remove.START}.", flush=True)
+        print()
         older.take_out(plan)
     elif dry:
         print(f"No older kit in {top.name}. The move would " + (
@@ -46,7 +47,10 @@ def _in(top):
         print("2/5 Putting the new kit in, up to 2 minutes.", flush=True)
         code, said = _quietly(deploy.deploy, top)
         if code:
-            back = f'git -C "{top.as_posix()}" revert --no-edit {remove.START}..HEAD' if not look.committed(top) else None
+            back = None
+            if not look.committed(top):  # what it had written goes again, else git would not revert over it
+                _quietly(remove.remove, top, "HEAD")
+                back = f'git -C "{top.as_posix()}" revert --no-edit {remove.START}..HEAD'
             guards = "guard not loaded" in said
             return _stop(top, "OpenCode runs, and has not taken up the new guards" if guards else said,
                          "the new kit is in, and does nothing by itself yet" if look.committed(top) else
@@ -70,10 +74,21 @@ def _in(top):
     done = common.run(_kit(top, "tick", "mode", "all", "live"), 300, cwd=top)
     if done.returncode:
         return _stop(top, (done.stderr or done.stdout).strip(), "the new kit is in and tested, and does nothing by itself yet")
+    _list(top)
     print(f"\nDone: {top.name} works with the new kit{'' if parts else ', without tests so far'}.\n"
           "It is the same project, with its files and its history. Only the chat is new: ask it \"where were we?\".\n"
           "To open it, type vibecode in this folder.")
     return 0
+
+
+def _list(top):
+    """Into the list of projects that `vibecode` offers from any folder. A copy among the temporary files is no project."""
+    if Path(tempfile.gettempdir()).resolve() in top.parents:
+        return
+    there = common.HERE.parent / "skills/vibecode/scripts"
+    if (there / "projects.py").is_file():
+        common.run([sys.executable, "-I", "-X", "utf8", "-c", "import sys; sys.path.insert(0, sys.argv[1]); import projects; "
+                    "projects.remember(sys.argv[2])", there, top], 60)
 
 
 def _stop(top, why, state, first="", back=None):

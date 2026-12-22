@@ -41,6 +41,7 @@ class Plan:
         self.top, self.version, self.files = top, version, files
         self.drop, self.put = set(), {}  # paths that go; {path: text} that come
         self.lost, self.carried, self.stays = [], [], []
+        self.jobs = ""  # how the names of that kit's timers begin
 
 
 class Older:
@@ -66,12 +67,21 @@ class Older:
     def same(self, path):
         return _sha(self.now[path], path) == self.wrote.get(path)
 
-    def base(self, path):
-        """The file as that kit wrote it: the committed text its record names, else the first one."""
+    def _first(self, path):
+        """(the blob of the file as that kit wrote it, its bytes): the committed one its record names, else the oldest."""
         rows = ask(self.top, "log", "--format=", "--raw", "--no-abbrev", "--no-renames", "HEAD", "--", path) or ""
         blobs = [blob for row in rows.splitlines() if row.startswith(":") and (blob := row.split()[3]).strip("0")]
-        texts = _blobs(self.top, blobs)
-        return next((_text(data) for data in texts if _sha(data, path) == self.wrote.get(path)), _text(texts[-1]) if texts else "")
+        both = list(zip(blobs, _blobs(self.top, blobs)))
+        return next((one for one in both if _sha(one[1], path) == self.wrote.get(path)), both[-1] if both else ("", b""))
+
+    def base(self, path):
+        return _text(self._first(path)[1])
+
+    def edit(self, path):
+        """The command that shows what the owner changed in this file, before the move and after it."""
+        blob, head = self._first(path)[0], common.git("rev-parse", "--short", "HEAD", cwd=self.top)
+        file = f'"{head}:{path}"' if " " in path else f"{head}:{path}"
+        return f"git show {file}" if blob in ("", self.files[path][1]) else f"git diff {blob[:12]} {file}"
 
     def generated(self):
         """{path: bytes} of what that kit's own generator writes from the roles as they are now."""
@@ -148,9 +158,33 @@ def plan(top):
     for role, parts in briefs.items():
         out.put[f".kit/briefs/{role}.md"] = "\n\n".join(parts).strip() + "\n"
     out.put[".kit/kit.json"] = json.dumps(settings, indent=1, ensure_ascii=False) + "\n"
+    if ".kit/kit.json" in old.files:  # set before the kit came in
+        settings = {**(common.read(top / ".kit/kit.json") or {}), **settings}
+        out.drop.add(".kit/kit.json")
+        out.put[".kit/kit.json"] = json.dumps(settings, indent=1, ensure_ascii=False) + "\n"
     if odd := sorted(path for path in out.put if path in old.files and path not in out.drop):
         common.refuse(f"in the way: {names(odd)}", "move or rename them, commit that, then run this again")
+    _work_out(out)
     return out
+
+
+def _work_out(out):
+    """The commit of `take_out` as a tree, and what would stop it: the look refuses what the move would."""
+    top, put = out.top, {}
+    with tempfile.TemporaryDirectory() as folder:
+        for n, (path, text) in enumerate(sorted(out.put.items())):
+            (Path(folder) / str(n)).write_bytes(text.encode("utf-8"))
+            put[path] = ("100644", common.git("hash-object", "-w", "--no-filters", Path(folder) / str(n), cwd=top))
+    head = common.git("rev-parse", "HEAD", cwd=top)
+    tree = way._tree(top, head, put, sorted(out.drop - set(put)))
+    new = way._files(top, tree)
+    paths = [path for path in {*out.files, *new} if out.files.get(path) != new.get(path)]
+    way._no_open_edits(top, paths, out.files, new, tree, "the move")
+    out.marked = ask(top, "rev-parse", "-q", "--verify", f"refs/tags/{remove.START}^{{commit}}")
+    if out.marked and out.marked != head:
+        common.refuse(f"the tag {remove.START} stands on another commit, from an earlier try",
+                      f"git tag -f {remove.START}, then run this again")
+    out.work = {"tree": tree, "paths": paths, "new": new, "head": head}
 
 
 def _quiet(top):
@@ -159,7 +193,7 @@ def _quiet(top):
     for row in common.git("worktree", "list", "--porcelain", cwd=top).split("\n\n"):
         at = dict(line.partition(" ")[::2] for line in row.splitlines())
         tree = Path(at.get("worktree", ""))
-        if not tree.is_dir() or tree.resolve() == Path(main) or "bare" in at or common.work() in tree.resolve().parents:
+        if not tree.is_dir() or tree.resolve() == Path(main) or "bare" in at or common.work() / "ci" in tree.resolve().parents:  # its gate's
             continue
         if ask(top, "merge-base", "--is-ancestor", at["HEAD"], "refs/heads/main") is None or ask(tree, "status", "--porcelain"):
             open_.append((at.get("branch", at["HEAD"][:7]).removeprefix("refs/heads/"), tree.as_posix()))
@@ -248,10 +282,10 @@ def _count(text):
     return f"{n} line{'s' * (n != 1)}"
 
 
-def _dead(out, path, dead):
+def _dead(old, out, path, dead):
     if dead:
         out.lost.append(f"{path}: your line{'s' * (len(dead) > 1)} {', '.join(map(str, dead))}, which name{'s' * (len(dead) == 1)} "
-                        "a tool of the older kit")
+                        f"a tool of the older kit. To see it: {old.edit(path)}")
 
 
 def _rules(old, out, gone, edited):
@@ -264,12 +298,12 @@ def _rules(old, out, gone, edited):
     for path in (path for path in RULES if path in edited):
         edited.remove(path)
         text, dead = _own_lines(old.base(path), old.text(path), gone, heads=True)
-        _dead(out, path, dead)
+        _dead(old, out, path, dead)
         if text:
             parts += [f"## From {path}"] * (path != "AGENTS.md") + [text]
             out.carried.append(f"{path}: {_count(text)} of yours, now in AGENTS.md")
         elif not dead:
-            out.lost.append(f"{path}: your change, which only took lines away or came before the first commit")
+            out.lost.append(f"{path}: your change, which only took lines away or came before the first commit. To see it: {old.edit(path)}")
     out.put["AGENTS.md"] = "\n\n".join(part for part in parts if part) + "\n"
 
 
@@ -278,13 +312,14 @@ def _briefs(old, out, gone, edited, briefs):
         edited.remove(path)
         role = next((role for start, role in BRIEFS.items() if path.startswith(start)), None)
         text, dead = _own_lines(old.base(path), old.text(path), gone) if role else ("", [])
-        _dead(out, path, dead)
+        _dead(old, out, path, dead)
         if text:
             briefs.setdefault(role, []).append(text)
             out.carried.append(f"{path}: {_count(text)} of yours, now in .kit/briefs/{role}.md")
         elif not dead:
             out.lost.append(f"{path}, which you changed: " + (
-                "your change only took lines away" if role else "the new kit has no such role or step"))
+                "your change only took lines away" if role else "the new kit has no such role or step")
+                + f". To see it: {old.edit(path)}")
 
 
 # Roles, models, forbidden commands
@@ -329,6 +364,8 @@ def _roles(old, out, gone, briefs):
             _changed_role(out, name, role, before.get(name) or {}, kits, known, add)
     if others := [name for name, role in rows.items() if name not in kits and "from" not in role and role.get("mode") != "off"]:
         out.lost.append(f"the roles {', '.join(others)} and their commands: the new kit has a coordinator, builders and reviewers")
+    if rows != before:
+        out.lost.append(f"all you changed in the roles, to see it: {old.edit(REGISTRY)}")
     for name in before.keys() - rows.keys():
         out.lost.append(f"role {name}: you had taken it out")
     if first := [name for name in ("coordinator", "builder", "reviewer") if rows.get(name, {}).get("model") == before.get(
@@ -405,7 +442,7 @@ def _new_role(old, out, gone, briefs, name, role, rows, known, add):
     for path in files:  # it began as a copy of the brief of the role it was made from
         text, dead = _own_lines(old.base(first) if first else "", old.text(path), gone)
         parts += [text] * bool(text)
-        _dead(out, path, dead)
+        _dead(old, out, path, dead)
     only = agent.get("edit")
     edit = [] if only in ("none", None) else sorted({".work/**" if ".work" in x else "docs/**" for x in only.get("only", ())
                                                      if ".work" in x or "docs" in x}) if isinstance(only, dict) else [".work/**"]
@@ -458,7 +495,7 @@ def _tests(old, out, gone):
     out.put[".kit/ci.json"] = json.dumps({**keep, "parts": parts}, indent=1, ensure_ascii=False) + "\n" if parts or keep else "{}\n"
     if (reds := old.json(REDS)) and reds.get("reds"):
         out.put[".kit/known-reds.json"] = json.dumps({"reds": reds["reds"]}, indent=1, ensure_ascii=False) + "\n"
-        out.carried.append(f"{len(reds['reds'])} known red tests, now in .kit/known-reds.json")
+        out.carried.append(f"{len(reds['reds'])} known red test{'s' * (len(reds['reds']) > 1)}, now in .kit/known-reds.json")
 
 
 def _tool(old, out, gone, edited):
@@ -480,18 +517,36 @@ def _tool(old, out, gone, edited):
 
 def _jobs(old, out):
     now, was = ({job.get("name"): job for job in (said or {}).get("jobs", [])} for said in (old.json(JOBS), _json(old.base(JOBS))))
+    out.jobs = _prefix(old)
+    try:
+        there, others = common.engine().older_jobs(out.jobs)
+        if others:
+            out.stays.append(f"your own timers in OpenCode that call the older kit: {', '.join(others)}. Take them out yourself, they only fail now")
+        if there:
+            out.lost.append(f"the older kit's timers in OpenCode: {', '.join(there)}")
+    except common.Refused as e:
+        out.lost.append(f"the older kit's timers in OpenCode, if there are any: they could not be listed ({e.why})")
     if odd := [str(name) for name, job in now.items() if job != was.get(name)]:
         out.lost.append(f"your job{'s' * (len(odd) > 1)} {', '.join(odd)}: nothing starts "
                         f"{'them' if len(odd) > 1 else 'it'} any more; a script of yours stays")
 
 
+def _prefix(old):
+    """As that kit names its timers: `auto` is the folder's name and six letters of its path."""
+    said = str((old.json(JOBS) or {}).get("prefix") or "")
+    if said != "auto":
+        return "" if "{{" in said else said
+    name = re.sub(r"[^a-z0-9.-]+", "-", old.top.name.lower()).strip("-") or "project"
+    return f"{name}-{hashlib.sha256(old.top.as_posix().lower().encode()).hexdigest()[:6]}:"
+
+
 def _rest(old, out, gone, edited, own):
     kinds = (("guard or plugin", ".opencode/plugins/"), ("command", ".opencode/commands/"), ("agent file", ".opencode/agents/"),
-             ("tool of the older kit", "tools/"), ("file", ""))
+             ("older kit's tool", "tools/"), ("file", ""))
     for kind, start in kinds:
         if some := [path for path in edited if path.startswith(start)]:
             edited[:] = [path for path in edited if path not in some]
-            out.lost.append(f"your change in {len(some)} {kind}{'s' * (len(some) > 1)}: {', '.join(sorted(some))}")
+            out.lost += [f"your change in the {kind} {path}. To see it: {old.edit(path)}" for path in sorted(some)]
     if any(path.startswith(".pi/") for path in out.drop):
         out.lost.append("pi: its setup in this project (.pi/) goes; the new kit works in OpenCode only")
     if any(path.startswith(".claude/") for path in out.drop):
@@ -531,28 +586,16 @@ def _starts_gone(old, out, path):
 
 def take_out(out):
     """One commit, or nothing changes. A run that was cut off between the files and the commit finds the same again."""
-    top, put = out.top, {}
-    with tempfile.TemporaryDirectory() as folder:
-        for n, (path, text) in enumerate(sorted(out.put.items())):
-            (Path(folder) / str(n)).write_bytes(text.encode("utf-8"))
-            put[path] = ("100644", common.git("hash-object", "-w", "--no-filters", Path(folder) / str(n), cwd=top))
-    head = common.git("rev-parse", "HEAD", cwd=top)
-    tree = way._tree(top, head, put, sorted(out.drop - set(put)))
-    new = way._files(top, tree)
-    paths = [path for path in {*out.files, *new} if out.files.get(path) != new.get(path)]
-    way._no_open_edits(top, paths, out.files, new, tree)
-    mark = ask(top, "rev-parse", "-q", "--verify", f"refs/tags/{remove.START}^{{commit}}")
-    if mark and mark != head:
-        common.refuse(f"the tag {remove.START} stands on another commit, from an earlier try",
-                      f"git tag -f {remove.START}, then run this again")
-    if not mark:
-        common.git("tag", remove.START, head, cwd=top)
-    common.engine().older_jobs(off=True)
-    way.lay(top, {"tree": tree, "paths": paths, "new": new, "head": head},
+    top = out.top
+    common.engine().older_jobs(out.jobs, off=True)
+    if not out.marked:
+        common.git("tag", remove.START, out.work["head"], cwd=top)
+    print(f"1/5 Taking the older kit out. The way back is marked: {remove.START}.", flush=True)
+    way.lay(top, out.work,
             f"Take the older kit out, and carry over what this project made of it.\n\nThe files before: {remove.START}.", "kit move")
     for folder in {(top / path).parent for path in out.drop}:
         shutil.rmtree(folder / "__pycache__", ignore_errors=True)
-    remove._tidy(top, paths)
+    remove._tidy(top, out.work["paths"])
 
 
 def stands(top):

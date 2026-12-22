@@ -17,6 +17,7 @@ from deploy.look import KIT, MANIFEST, ask, hashed, names
 EMPTY = (".kit/kit.json", ".kit/ci.json")  # a first deploy writes `{}`: anything else is the project's own setting
 HOOK = "tools/kit/guard/main_hook.mjs"  # it says how the kit's git hooks read, in `TEXT`
 START = "before-core"  # the tag on the last commit before the change to this kit
+JOBS = "tools/jobs/jobs.py"  # the older kit's command for its timers
 CHAIN = ".main-chained"  # where both keep a hook that was there before
 TEXTS = """const out = []
 for (const file of process.argv.slice(1)) {
@@ -73,6 +74,8 @@ def remove(project, back=None, dry=False):
     print(f"{'WOULD REMOVE' if dry else 'REMOVED'} the kit from {top}: {', '.join(did)}" if did else f"no kit in {top}")
     if plan and plan["paths"] and plan["undone"]:
         print(f"back to {back}, undone with it: {'; '.join(plan['undone'][:8])}" + f" and {len(plan['undone']) - 8} more" * (len(plan["undone"]) > 8))
+    if plan and JOBS in plan["paths"] and JOBS in plan["new"]:
+        print(f'the older kit\'s timers do not come back by themselves; this sets them again: {look.CALL}"{top / JOBS}" sync --apply')
     _left(top, plan["kept"] if plan else theirs, hidden, others, did and not fresh)
     return 0
 
