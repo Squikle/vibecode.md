@@ -609,7 +609,24 @@ def scene(cols, rows):
         for du in (-1, 0):
             for dv in (0, 1):
                 pixels[hu + du, hv + dv] = tones[0]
-        stamp(pixels, tones)
+        stamp(arched({at_: tone for at_, tone in pixels.items() if at_[1] >= 0}), tones)
+
+    def arched(pixels):
+        """Where the frame cuts a leaf flat, its ends step down half a cell, so the top reads as an arch."""
+        tops = {}
+        for cu, cv in pixels:
+            tops[cu] = min(cv, tops.get(cu, cv))
+        runs = [[]]
+        for cu in sorted(tops):
+            if runs[-1] and (cu != runs[-1][-1] + 1 or tops[cu] != tops[runs[-1][-1]]):
+                runs.append([])
+            runs[-1].append(cu)
+        for run in runs:
+            end = (len(run) - 6) // 2
+            if len(run) > 8 and tops[run[0]] <= 1:
+                for cu in run[:end] + run[-end:]:
+                    pixels[cu, tops[cu] + 1] = pixels.pop((cu, tops[cu]))
+        return pixels
 
     near_crown = (dot_x - 92 * kx, 72 * ky)
     far_crown = (dot_x + 188 * kx, 98 * ky)
