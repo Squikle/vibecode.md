@@ -5,6 +5,8 @@ and the head.
   the temp folder: `git worktree add -f --detach <folder> <head>`, the folder being
   `<temp>/<project>-<batch>-<first 8 of the head>`. At the end delete that one folder: `rm -rf <folder>`, in PowerShell
   `Remove-Item -Recurse -Force <folder>`. `git worktree remove` is refused.
+- **A link in that folder** (`node_modules`) goes first and alone, `rm <folder>/node_modules`, in PowerShell `Remove-Item
+  <folder>/node_modules`; then the folder. Type both paths out: the guard reads none out of a variable.
 - The gate runs beside you: do not run the whole suite.
 
 ## Read, in this order
