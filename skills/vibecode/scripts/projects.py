@@ -12,6 +12,11 @@ Last use: the newest of its last start here (the list file), its seat's last wri
 The list file: `~/.vibecode-projects.json`, `[{"path", "used"}]`, KEEP at most. remember() writes it at each start in a
 project. It is a memory, never a need: unreadable, broken or read-only, a start goes on without it.
 """
+import sys
+if sys.version_info < (3, 10):
+    print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
+    sys.exit(2)
+
 import datetime, json, os, pathlib, time
 
 LIST = ".vibecode-projects.json"  # in the home folder

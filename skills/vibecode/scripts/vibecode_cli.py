@@ -25,7 +25,7 @@ if sys.version_info < (3, 10):
     print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
     sys.exit(2)
 
-import argparse, datetime, functools, importlib.util, json, os, pathlib, re, shutil, subprocess, tempfile, time, uuid
+import argparse, datetime, importlib.util, json, os, pathlib, re, shutil, subprocess, tempfile, time, uuid
 
 ENVS = ("opencode", "claude", "pi")
 INSTALL = {"opencode": "https://opencode.ai/docs/",  # kit README's Install block
@@ -101,7 +101,6 @@ def default_env(folder: pathlib.Path, have: dict) -> str:
     return next((e for e in ENVS if have.get(e)), ENVS[0])
 
 
-@functools.lru_cache(maxsize=None)
 def projects():
     return module(HERE / "projects.py")
 
@@ -114,7 +113,8 @@ def project_rows(folder: pathlib.Path) -> list:
 def ask_project(rows: list, ask=input) -> pathlib.Path | None:
     """A numbered pick; Enter takes the first row. A name two rows share, or no row, is refused: a typo must not set
     the kit up in this folder."""
-    cells = [(r["name"], r["branch"] or "-", r["env"] or "-", projects().ago(r["used"])) if r["base"]
+    ago = projects().ago
+    cells = [(r["name"], r["branch"] or "-", r["env"] or "-", ago(r["used"])) if r["base"]
              else ("set up vibecode here", "", "", "") for r in rows]
     wide = [max((len(c[i]) for c, r in zip(cells, rows) if r["base"]), default=0) for i in range(4)]
     print("Which project?")
@@ -122,7 +122,7 @@ def ask_project(rows: list, ask=input) -> pathlib.Path | None:
         text = "  ".join(x.ljust(w) for x, w in zip(c, wide)) if r["base"] else c[0]
         print(f"  {i}. {text}  {r['path']}" + ("  (this folder)" if r["here"] else ""))
     answer = ask(f"Pick 1-{len(rows)} or a name [{rows[0]['name']}]: ").strip()
-    if answer.isdigit() and 1 <= int(answer) <= len(rows):
+    if answer.isdecimal() and 1 <= int(answer) <= len(rows):
         return pathlib.Path(rows[int(answer) - 1]["path"])
     hits = [r for r in rows if r["name"].casefold() == answer.casefold()] if answer else rows[:1]
     if len(hits) != 1:
