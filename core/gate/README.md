@@ -16,4 +16,4 @@
 - **A project with a gate of its own** names it in `.kit/kit.json` `"gate"`; every word goes there.
 - **It imports nothing of the core.** `lock.py` works copied alone.
 - **Not in the core:** the nightly run, the deploy that follows `main` and the push of `lts`; `tools/ci/` has them.
-- **Tests:** `kit selftest gate`, about 2 min: they run real gates in scratch repositories.
+- **Tests:** `kit selftest gate`, 2 to 3 min: they run real gates in scratch repositories.
