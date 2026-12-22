@@ -138,6 +138,7 @@ BLOCKS = [(glyph, "q", bits) for bits, glyph in enumerate(" ▘▝▀▖▌▞�
 BLOCKS += [(glyph, "low", k) for k, glyph in zip((1, 2, 3, 5, 6, 7), "▁▂▃▅▆▇")]
 BLOCKS += [(glyph, "left", k) for k, glyph in zip((1, 2, 3, 5, 6, 7), "▏▎▍▋▊▉")]
 ALL = SX * SY
+BLANK = (" ", None, None)
 FLAT = 40  # a cell stays one colour unless a shape takes this much squared error a sample away
 
 
@@ -541,6 +542,63 @@ def scene(cols, rows):
             cells[int(r)][int(c)] = (glyph, tuple(bytes.fromhex(colour)), None)
     return cells
 
+# The small logo: two palms on one shared foot, both trunks bent `))`, one filled outline; then `.md`.
+# Pixels of a 10x20 cell. A leaf is (bend x, bend y, tip x, tip y, half width) from the left crown's hub.
+LOGO_SIZE = (18, 6)
+LOGO_FOOT, LOGO_HUBS = (56, 118), ((31, 36), (102, 36))
+LOGO_ARMS = ((61, 66), (96, 86))  # each trunk's bend point: both right of the straight line
+LOGO_LEAVES = ((-24, -17, -30, 21, 5.5), (-16, -40, -32, -10, 5), (13, -42, 30, -13, 5), (26, -17, 30, 19, 5.5))
+MD = ["...............CC", "...............CC", "...CCCCCCCC.CCCCC", "...CC.CC.CC.CC.CC", "...CC.CC.CC.CC.CC",
+      "CC.CC.CC.CC.CCCCC"]  # half columns by half rows
+MD_AT = (17, 6)
+
+
+def logo(leaves=LOGO_LEAVES, arms=LOGO_ARMS, hubs=LOGO_HUBS, flat=None):
+    """The logo's cells; `flat` draws the outline in that one colour."""
+    canvas = Canvas(*LOGO_SIZE)
+    foot = LOGO_FOOT
+    trunks, rim, crowns = set(), set(), set()
+    for side, (hub, bend) in enumerate(zip(hubs, arms)):
+        path = bezier([foot, bend, hub], 24)
+        arm = canvas.stroke([(x, y, 10 - 5 * n / 24) for n, (x, y) in enumerate(path)])
+        trunks |= arm
+        rim |= arm - canvas.shifted(arm, -5, 0)
+        for bx, by, tx, ty, r in leaves:
+            turn = -1 if side else 1
+            path = bezier([hub, (hub[0] + bx * turn, hub[1] + by), (hub[0] + tx * turn, hub[1] + ty)], 16)
+            crowns |= canvas.stroke([(x, y, max(1, r * math.sin(math.pi * (.22 + .78 * n / 16)) ** .7))
+                                     for n, (x, y) in enumerate(path)])
+    trunks |= canvas.polygon([(foot[0] - 14, 120), (foot[0] - 7, 100), (foot[0] + 7, 100), (foot[0] + 13, 120)])
+    top = min(hub[1] for hub in hubs)
+
+    def bark(x, y):
+        return ramp(((48, 22, 102), (84, 42, 160), (122, 72, 212)), (120 - y) / (120 - top))
+
+    def lit(x, y):
+        up = (112 - y) / (112 - top)
+        return mix(bark(x, y), ramp(((150, 80, 210), (232, 90, 168), (255, 168, 90)), up * 1.25 - .15), up * 1.7)
+
+    def leaf(x, y):
+        return ramp(((184, 138, 252), (140, 86, 232), (100, 56, 180)), y / 50)
+
+    canvas.paint(crowns, "logo", flat or leaf)
+    canvas.paint(trunks - crowns, "logo", flat or bark)
+    canvas.paint(rim - crowns, "logo", flat or lit)
+    for j, line in enumerate(MD):
+        for i, ink in enumerate(line):
+            if ink == "C":
+                x, y = (MD_AT[0] + i) * CW / 2, (MD_AT[1] + j) * CH / 2
+                canvas.paint(canvas.polygon([(x, y), (x + CW / 2, y), (x + CW / 2, y + CH / 2), (x, y + CH / 2)]),
+                             "logo", CYAN)
+    def crisp(c, r):
+        """A cell without the faint squares around a small shape: a tone close to the night is the night."""
+        glyph, fg, bg = cell(canvas, c, r)
+        bg = None if bg and max(abs(a - b) for a, b in zip(bg, BG)) < 44 else bg
+        return BLANK if fg and not bg and max(abs(a - b) for a, b in zip(fg, BG)) < 44 else (glyph, fg, bg)
+
+    return [[crisp(c, r) for c in range(canvas.cols)] for r in range(canvas.rows)]
+
+
 def runs(row):
     """(text, fg, bg) runs of one row."""
     out = []
@@ -564,7 +622,7 @@ def main(compat=False):
         lines.append(f"    {name!r}: [")
         lines += [f"        {runs(row)!r}," for row in scene(cols, rows)]
         lines.append("    ],")
-    lines.append("}")
+    lines += ["    'logo': ["] + [f"        {runs(row)!r}," for row in logo()] + ["    ],", "}"]
     if compat:
         lines += ["PALMS, FAVOURITE = {3: PALM}, 3", "CELLS.update({k + '/3': v for k, v in list(CELLS.items())})"]
     pathlib.Path(__file__).with_name("start_art_cells.py").write_text("\n".join(lines + [""]), encoding="utf-8")

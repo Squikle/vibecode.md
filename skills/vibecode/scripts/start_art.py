@@ -20,30 +20,6 @@ BLOCK = 28  # columns of the text beside the picture in style b
 SHOWN = 6  # the most project rows on screen; the list scrolls
 
 
-# The small logo: two palms on two feet, both bending the same way `))`, then `.md`; two pixels a cell each way.
-# L leaves, t trunk, s the trunk's sunny side, C `.md`. LOGO_TONES lights each shape along one smooth ramp.
-LOGO = ("LL.....LL...LL.....LL...............",
-        "..LL.LL..L.L..LL.LL..L..............",
-        "...LLL.........LLL..................",
-        "..L.LtL.......LtL.L.................",
-        ".L....tL.....L..t..L................",
-        "......ts........ts..................",
-        ".......ts.......ts................CC",
-        "........ts......ts................CC",
-        "........ts.....ts.....CCCCCCCC.CCCCC",
-        ".......tts...tts......CC.CC.CC.CC.CC",
-        "......tts..tts........CC.CC.CC.CC.CC",
-        ".....tts..tts......CC.CC.CC.CC.CCCCC")
-LOGO_TONES = {
-    "violet": {"leaf": ((112, 64, 200), (150, 96, 238), (182, 134, 250)),
-                "trunk": ((58, 28, 118), (104, 58, 196), (150, 96, 238)), "sun": (255, 170, 104), "warm": (.2, .75)},
-    "sunset": {"leaf": ((236, 92, 132), (255, 128, 112), (255, 166, 98)),
-                "trunk": ((72, 22, 96), (186, 56, 132), (255, 128, 104)), "sun": (255, 196, 128), "warm": (.1, .45)},
-}
-LOGO_TONE = "violet"
-QUAD = " ▘▝▀▖▌▞▛▗▚▐▜▄▙▟█"
-
-
 def load(name: str):
     """A module beside this file, by its path (isolated mode, `-I`, puts no folder on sys.path)."""
     spec = importlib.util.spec_from_file_location(name, HERE / f"{name}.py")
@@ -94,46 +70,9 @@ def pad(row: list, width: int) -> list:
     return row[:width] + [BLANK] * (width - len(row))
 
 
-def small_logo(tone: str = "") -> list:
-    """LOGO in cells: leaves darker at the back (top), trunks lighter upward, warming on the sunny side."""
-    tone = LOGO_TONES[tone or LOGO_TONE]
-    tall = len(LOGO) - 1
-
-    def colour(ink, y):
-        up = (tall - y) / tall
-        if ink == "L":
-            return ramp(tone["leaf"], y / 4)
-        trunk = ramp(tone["trunk"], up)
-        low, high = tone["warm"]
-        return trunk if ink == "t" else ramp((trunk, tone["sun"]), low + (high - low) * up)
-
-    rows = []
-    for r in range(0, len(LOGO), 2):
-        row = []
-        for c in range(0, len(LOGO[0]), 2):
-            quad = [(LOGO[r + j] + ".")[c + i] for j in (0, 1) for i in (0, 1)]
-            tones = [CYAN if q == "C" else colour(q, r + n // 2) if q != "." else None for n, q in enumerate(quad)]
-            kinds = sorted({q for q in quad if q != "."}, key=lambda q: -quad.count(q))
-            if not kinds:
-                row.append(BLANK)
-            elif len(kinds) > 1 and "." not in quad:  # full: the main shape on the other
-                main = [t for t, q in zip(tones, quad) if q == kinds[0]]
-                rest = [t for t, q in zip(tones, quad) if q != kinds[0]]
-                row.append((QUAD[sum(1 << n for n, q in enumerate(quad) if q == kinds[0])], average(main), average(rest)))
-            else:
-                row.append((QUAD[sum(1 << n for n, q in enumerate(quad) if q != ".")], average([t for t in tones if t]), None))
-        rows.append(row)
-    return rows
-
-
-def ramp(stops, t):
-    t = max(0.0, min(1.0, t)) * (len(stops) - 1)
-    i = min(int(t), len(stops) - 2)
-    return tuple(round(a + (b - a) * (t - i)) for a, b in zip(stops[i], stops[i + 1]))
-
-
-def average(colours):
-    return tuple(round(sum(c[k] for c in colours) / len(colours)) for k in range(3))
+def small_logo() -> list:
+    """The two palms that make the `V`, and `.md`."""
+    return cells_of("logo")
 
 
 def labelled(info: list, width: int) -> list:
