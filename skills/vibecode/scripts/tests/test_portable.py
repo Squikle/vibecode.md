@@ -285,6 +285,8 @@ ALLOWED = {
     "core/view/tests/test_menu.py": 2,  # set-up and cases for one system, beside the others'
     "core/view/tests/test_now.py": 4,  # set-up and cases for one system, beside the others'
     "core/view/tests/test_view.py": 1,  # set-up and cases for one system, beside the others'
+    "docs/guide/daily-use.md": 3,  # the new kit's commands with `python`; each page says `python3` for macOS
+    "docs/guide/start-here.md": 2,  # the new kit's commands with `python`; each page says `python3` for macOS
 }
 
 
