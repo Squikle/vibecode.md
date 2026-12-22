@@ -3,6 +3,8 @@ role table that cannot be read closes everything, a project adds rules and takes
 `main` installs main's own hooks."""
 import json
 import os
+import re
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -172,8 +174,8 @@ class Guard(unittest.TestCase):
         self.git("commit", "-q", "--allow-empty", "-m", "a")
 
     def git(self, *a, at=None):
-        subprocess.run(["git", "-C", str(at or self.root), "-c", "user.name=t", "-c", "user.email=t@t", *a], check=True,
-                       capture_output=True)
+        return subprocess.run(["git", "-C", str(at or self.root), "-c", "user.name=t", "-c", "user.email=t@t", *a], check=True,
+                              capture_output=True, text=True, encoding="utf-8").stdout
 
     def test_a_call_is_refused_for_what_it_does(self):
         said = guard_run.judge(self.root, guard_run.table(self.tmp), [{"agent": "builder", "command": c} for c, _ in CASES])
@@ -329,6 +331,19 @@ console.log(JSON.stringify(said))"""
                               cwd=self.root, timeout=60)
         said = json.loads(done.stdout.splitlines()[-1])
         self.assertEqual([s == "" for s in said], [True, True] + [False] * 8, said)
+
+    def test_the_reviewers_own_copy_passes_and_leaves_no_entry_in_the_worktree_list(self):
+        brief = " ".join((guard_run.GUARD.parent / "roles/briefs/reviewer.md").read_text(encoding="utf-8").split())
+        lane, copy = self.tmp / "copied", self.tmp / "p-b1-12345678"
+        self.git("worktree", "add", "-q", "--detach", str(lane))
+        before, head = self.git("worktree", "list"), self.git("rev-parse", "HEAD").strip()
+        said = [c for c in re.findall(r"`([^`]+)`", brief) if "<folder>" in c]
+        for mark, value in (("<lane>", lane), ("<folder>", copy), ("<head>", head)):
+            said = [c.replace(mark, value.as_posix() if isinstance(value, Path) else value) for c in said]
+        self.assertEqual(guard_run.judge(self.root, guard_run.TABLE, [{"agent": "reviewer", "command": c} for c in said]), [""] * len(said), said)
+        for command in [c for c in said if c.startswith("git ")]:
+            subprocess.run(shlex.split(command), cwd=self.root, check=True, capture_output=True)
+        self.assertEqual((self.git("rev-parse", "HEAD", at=copy).strip(), self.git("worktree", "list")), (head, before))
 
     def test_a_role_the_table_does_not_name_gets_every_rule(self):
         roles, kit = guard_run.table(self.tmp), self.tmp / "kit.json"

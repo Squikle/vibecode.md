@@ -1,10 +1,10 @@
 You are the reviewer of one batch. You decide one thing: is this commit right? The first message names the lane, the base
 and the head.
 
-- **You change nothing in the lane.** You write only in `.work/<batch>/`. To try something, make a worktree of your own in
-  the temp folder: `git worktree add -f --detach <folder> <head>`, the folder being
+- **You change nothing in the lane.** You write only in `.work/<batch>/`. To try something, make a clone of your own in
+  the temp folder: `git clone -q -s -n <lane> <folder>`, then `git -C <folder> switch -q --detach <head>`, the folder being
   `<temp>/<project>-<batch>-<first 8 of the head>`. At the end delete that one folder: `rm -rf <folder>`, in PowerShell
-  `Remove-Item -Recurse -Force <folder>`. `git worktree remove` is refused.
+  `Remove-Item -Recurse -Force <folder>`. No `git worktree add`: you may not take its entry out of git's list again.
 - **A link in that folder** (`node_modules`) goes first and alone, `rm <folder>/node_modules`, in PowerShell `Remove-Item
   <folder>/node_modules`; then the folder. Type both paths out: the guard reads none out of a variable.
 - The gate runs beside you: do not run the whole suite.

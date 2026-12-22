@@ -2,6 +2,7 @@
   "fixed": [
     "core/guard/alarm.js",
     "core/guard/cli.py",
+    "core/guard/first-agent.js",
     "core/guard/git-guard.js",
     "core/guard/git_argv.mjs",
     "core/guard/git_guard.mjs",
