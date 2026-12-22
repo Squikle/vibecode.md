@@ -1,4 +1,5 @@
 """kit.py: a command reaches its part, a lane is judged by main's copy, every end has its exit code."""
+import os
 import shutil
 import sys
 
@@ -52,7 +53,7 @@ class Kit(Project):
 
     def test_selftest_runs_the_code_beside_it_and_counts(self):
         test = "import unittest, os, common\nclass T(unittest.TestCase):\n def test_a(self): self.assertTrue(%s)\n"
-        home = "'\"HOME\" in os.environ and not os.listdir(os.environ[\"HOME\"]) == []'"
+        home = f"os.path.expanduser('~') != {os.path.expanduser('~')!r} and os.path.isfile(os.path.expanduser('~/.gitconfig'))"
         self.put(self.lane / "tools/kit/tick/tests/test_a.py", test % home)
         self.assertRegex(self.kit(self.lane, "selftest", "tick").stdout, r"^TESTS ok 1 \d+s\n$")
         self.put(self.lane / "tools/kit/view/tests/test_a.py", test % "False")
@@ -62,3 +63,7 @@ class Kit(Project):
         self.assertRegex(done.stdout, r"^TESTS RED 2/2 \d+s\n$")
         self.assertIn("nothing_here", done.stderr)
         self.assertEqual(self.kit(self.lane, "selftest", "gate").returncode, 2)
+        self.put(self.lane / "tools/kit/tick/tests/test_b.py", "import os\n")
+        done = self.kit(self.lane, "selftest", "tick")
+        self.assertRegex(done.stdout, r"^TESTS RED 1/1 \d+s\n$")
+        self.assertRegex(done.stderr, r"test_b\.py(.|\n)*no test")

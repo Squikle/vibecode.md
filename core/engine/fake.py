@@ -4,6 +4,7 @@
 {"sessions": [as `sessions()` gives them], "messages": {sid: [as `messages()` gives them, plus "key"]},
  "models": {id: {"input": n}} | null, "guards": [names that did not load], "away": true: the server is off,
  "spend": {sid: as `spend()`}}"""
+import copy
 import datetime
 import hashlib
 import json
@@ -20,7 +21,7 @@ def _path():
 
 
 def _load():
-    return {**EMPTY, **(common.read(_path()) or {})}
+    return {**copy.deepcopy(EMPTY), **(common.read(_path()) or {})}
 
 
 def _now():
@@ -31,17 +32,25 @@ def _find(world, sid):
     return next((s for s in world["sessions"] if s["id"] == sid), None)
 
 
-def _awake(world):
-    if world["guards"]:
-        raise RuntimeError(f"guard not loaded: {', '.join(world['guards'])}")
+def _awake():
+    if gone := guards():
+        common.refuse(f"guard not loaded: {', '.join(gone)}", "kit status", 2)
+
+
+def _asked(world):
+    """What the real engine asks its server for fails while that is off; what it reads from the database does not."""
+    if world["away"]:
+        common.refuse("the server is away", "start it", 2)
+    return world
 
 
 def _say(world, session, text, key):
     """Brings the session back and gives it the text, once per key."""
     session["closed"] = False
     texts = world["messages"].setdefault(session["id"], [])
-    if any(m.get("key") == key for m in texts):
-        return
+    for m in texts:
+        if m.get("key") == key:
+            return None if m["text"] == text else common.refuse(f"key {key!r} was sent with another text", "a new key", 2)
     at = _now()
     texts.append({"id": f"msg{len(texts) + 1}", "at": at, "who": "code", "text": text, "tools": [], "aborted": False,
                   "failed": None, "key": key})
@@ -49,9 +58,7 @@ def _say(world, session, text, key):
 
 
 def sessions(since_h=24):
-    world = _load()
-    if world["away"]:
-        raise RuntimeError("the server is away")
+    world = _asked(_load())
     since = (datetime.datetime.now() - datetime.timedelta(hours=since_h)).isoformat(timespec="seconds")
     return [s for s in world["sessions"] if s["updated"] >= since]
 
@@ -66,8 +73,8 @@ def session_id(role, batch):
 
 def start(role, batch, text, key, model, effort):
     with common.lock("fake"):
+        _awake()
         world, sid, at = _load(), session_id(role, batch), _now()
-        _awake(world)
         session = _find(world, sid)
         if not session:
             session = {"id": sid, "role": role, "batch": batch, "title": f"{role} {batch}", "parent": None,
@@ -82,8 +89,8 @@ def start(role, batch, text, key, model, effort):
 
 def send(sid, text, key):
     with common.lock("fake"):
+        _awake()
         world = _load()
-        _awake(world)
         session = _find(world, sid)
         if session:
             _say(world, session, text, key)
@@ -93,7 +100,7 @@ def send(sid, text, key):
 
 def close(sid):
     with common.lock("fake"):
-        world = _load()
+        world = _asked(_load())
         session = _find(world, sid)
         if session:
             session["closed"] = True
@@ -118,14 +125,16 @@ def owner_said(words, days=7):
 
 
 def models():
-    return _load()["models"]
+    world = _load()
+    return None if world["away"] else world["models"]
 
 
 def guards():
-    return _load()["guards"]
+    return _asked(_load())["guards"]
 
 
 def timer():
+    _asked(_load())
     return "fake-timer"
 
 

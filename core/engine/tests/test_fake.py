@@ -31,6 +31,8 @@ class Fake(Project):
         self.assertEqual([fake.send(a, "more", "k2"), fake.send(a, "more", "k2"), fake.send("none", "x", "k")],
                          [True, True, False])
         self.assertEqual([m["text"] for m in fake.messages(a)], ["go", "more"])
+        with self.assertRaises(common.Refused):
+            fake.send(a, "other words", "k2")
         s = fake.sessions()[0]
         self.assertEqual((s["role"], s["batch"], s["ours"], s["busy"], s["closed"]), ("builder", "b1", True, True, False))
 
@@ -44,7 +46,16 @@ class Fake(Project):
         common.write(self.main / ".work/kit/fake.json", world)
         self.assertEqual((fake.models(), fake.guards(), fake.owner_said("please delete them")),
                          ({"m": {"input": 5}}, [], {"sid": "c", "at": at}))
-        common.write(self.main / ".work/kit/fake.json", {**world, "guards": ["git-guard"], "away": True})
-        for act in (fake.sessions, lambda: fake.send("c", "x", "k"), lambda: fake.start("a", "b", "x", "k", "m", "e")):
-            with self.assertRaises(RuntimeError):
-                act()
+        send, start = lambda: fake.send("c", "x", "k"), lambda: fake.start("a", "b", "x", "k", "m", "e")
+        for more, refused in (({"guards": ["git-guard"]}, (send, start)),
+                              ({"away": True}, (send, start, fake.sessions, lambda: fake.close("c"), fake.guards, fake.timer))):
+            common.write(self.main / ".work/kit/fake.json", {**world, **more})
+            for act in refused:
+                with self.subTest(more=more), self.assertRaises(common.Refused):
+                    act()
+        self.assertEqual((fake.models(), len(fake.messages("c"))), (None, 1))  # the database is there without the server
+
+    def test_a_new_world_is_empty(self):
+        fake.start("builder", "b1", "go", "k1", "m", "high")
+        (self.main / ".work/kit/fake.json").unlink()
+        self.assertEqual((fake.sessions(), fake.messages(fake.session_id("builder", "b1"))), ([], []))

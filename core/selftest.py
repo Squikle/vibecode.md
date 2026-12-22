@@ -27,6 +27,9 @@ def one(path):
     spec.loader.exec_module(module)
     done = unittest.TextTestRunner(stream=sys.stderr).run(unittest.defaultTestLoader.loadTestsFromModule(module))
     red = len(done.failures) + len(done.errors) + len(done.unexpectedSuccesses)
+    if not done.testsRun and not done.skipped:
+        print("no test in this file", file=sys.stderr)
+        red = 1
     print("\n" + MARK + json.dumps([done.testsRun, red, len(done.skipped)]), flush=True)
     return 1 if red else 0
 
@@ -71,8 +74,6 @@ def main(argv):
             print(x[3], file=sys.stderr)
     if skipped:
         print(f"kit: {skipped} skipped", file=sys.stderr)
-    if not n and not red:
-        common.refuse("the test files hold no test", "add one", 2)
     print(f"TESTS {f'RED {red}/{n}' if red else f'ok {n}'} {time.monotonic() - start:.0f}s")
     return 1 if red else 0
 

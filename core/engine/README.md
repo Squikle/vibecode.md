@@ -11,7 +11,7 @@
 **Using `common`**
 - `engine = common.engine()`, then `engine.sessions()`. A part never imports `engine.<name>` itself.
 - `common.refuse(why, fix)` raises; `kit.py` prints `gate: <why>; fix: <fix>` and exits 1 (`code=2`: cannot run).
-- `with common.lock("merge"):` raises `Held` after 5 s when another process has it; uncaught, `kit.py` exits 3. `wait=0`: no wait.
+- `with common.lock("merge"):` raises `Held` after 5 s when another process has it; uncaught, `kit.py` exits 3. `wait=0`: 0.3 s, so a look by `locked()` never costs a taker the lock.
 - `read` of a `.json` gives objects whose missing key names file and key; no file gives `None`. Any other file: its text.
 - `run` never raises on a red command: read `returncode` (124: stopped at the limit). `git` raises a refusal.
 - `detach(kit_cmd() + ["tick", "once"])` starts a `kit` command that outlives its caller.
