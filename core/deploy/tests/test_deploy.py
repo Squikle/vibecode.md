@@ -558,8 +558,8 @@ console.log(JSON.stringify([g.id, shown, failed, Object.keys(said), said.write ?
         self.assertEqual((self.dirt(), (self.kit / ".work").exists()), ("M core/guard/word.mjs", False))
 
     def test_the_rules_that_are_off_are_named(self):
-        for path in [*(CORE / "tick").rglob("*.py"), *(CORE / "branch").glob("*.py")]:
-            if "tests" not in path.parts and path != CORE / "branch/cli.py":  # the stand-in of that one stays
+        for path in CORE.rglob("*.py"):  # all of it: the tick may import any part. The stand-ins stay
+            if "tests" not in path.parts and not (self.kit / path.relative_to(CORE.parent)).exists():
                 put(self.kit / path.relative_to(CORE.parent), path.read_bytes().decode("utf-8"))
         commit(self.kit)
         call = "  " + ("python" if sys.platform == "win32" else "python3") + " -I -X utf8 tools/kit/kit.py tick mode "
