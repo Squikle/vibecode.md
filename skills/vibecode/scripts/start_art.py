@@ -2,10 +2,12 @@
 
 Usage: python start_art.py [--style a|b] [--size full|compact|line]
   a  wide: the small logo and the facts on top, the picture, the menu.   b  left text: the facts beside the picture.
+The menu asks the project, then the CLI. Both steps take their rows as data.
 `show()` draws the screen at the interactive start only; VIBECODE_ART=0 turns it off. Run directly it is a preview:
-the menu takes keys at a terminal and starts nothing.
+the other projects are made-up rows, the menu takes keys at a
+terminal and starts nothing.
 """
-import concurrent.futures, importlib.util, json, os, pathlib, shutil, subprocess, sys
+import concurrent.futures, datetime, importlib.util, json, os, pathlib, shutil, subprocess, sys, time
 
 HERE = pathlib.Path(__file__).resolve().parent
 CYAN, MAGENTA, PINK, PURPLE = (24, 240, 255), (255, 34, 188), (255, 112, 214), (150, 72, 204)
@@ -15,13 +17,22 @@ COLOUR = {"opencode": CYAN, "claude": ORANGE, "pi": VIOLET}
 BLANK = (" ", None, None)
 STYLE = "a"
 BLOCK = 28  # columns of the text beside the picture in style b
+SHOWN = 6  # the most project rows on screen; the list scrolls
 
-# The small logo: a V of two palms whose trunks meet at the foot, then `.md`.
-LOGO = (" ▄▀▀▄▄▀▀▄  ▄▀▀▄▄▀▀▄",
-        "▐▘▗▞▜▛▚▖▝▌▐▘▗▞▜▛▚▖▝▌",
-        "    ▜▙          ▟▛  ▗▖",
-        "     ▝▙▖      ▗▟▘▛▜▜▖▄▟▌",
-        "       ▜█▄▄▄▄█▛ ▪▌▐▐▌▙▟▌")
+# The small logo: two palms whose straight trunks make a V, then `.md`. LOGO_INK colours it cell by cell.
+LOGO = ("▟▀▙▟▀▙  ▟▀▙▟▀▙    ",
+        "▘▞▜▛▚▝  ▘▞▜▛▚▝    ",
+        " ▘ ▜▞    ▚▛ ▝     ",
+        "    █▖  ▗█      ▐▌",
+        "     █▌▐█ ▐▛█▜▌▟▜▌",
+        "     ▝██▘▄▐▌█▐▌▜▟▌")
+LOGO_INK = ("PPPPPP  VVVVVV    ",
+            "PPPPPP  VVVVVV    ",
+            " P MM    UU V     ",
+            "    MM  UU      CC",
+            "     MMUU CCCCCCCC",
+            "     MMUUCCCCCCCCC")
+INK = {"P": PINK, "M": MAGENTA, "V": VIOLET, "U": PURPLE, "C": CYAN, " ": None}
 
 
 def load(name: str):
@@ -75,18 +86,7 @@ def pad(row: list, width: int) -> list:
 
 
 def small_logo() -> list:
-    """The palm V in magenta and violet, `.md` in cyan."""
-    rows = []
-    for r, line in enumerate(LOGO):
-        row = []
-        for c, ch in enumerate(line):
-            if (r >= 3 and c >= 16) or (r == 2 and c >= 20):
-                colour = CYAN
-            else:
-                colour = (PINK if r < 2 else MAGENTA) if c < 11 else (VIOLET if r < 2 else PURPLE)
-            row.append((ch, colour if ch != " " else None, None))
-        rows.append(row)
-    return rows
+    return [[(ch, INK[ink], None) for ch, ink in zip(line, inks)] for line, inks in zip(LOGO, LOGO_INK)]
 
 
 def labelled(info: list, width: int) -> list:
@@ -94,10 +94,10 @@ def labelled(info: list, width: int) -> list:
 
 
 def header(info: list, cols: int) -> list:
-    """Five rows: the small logo at the left, the facts beside it."""
+    """Six rows: the small logo at the left, the facts beside it."""
     lines = [text("Vibecode", CYAN) + text(".md", MAGENTA)] + labelled(info, max(20, cols - 32))
-    lines = (lines + [[]] * 6)[:max(5, len(lines))]
-    return [pad(logo, 32) + line for logo, line in zip(small_logo(), lines[:5])]
+    lines = (lines + [[]] * 6)[:6]
+    return [pad(logo, 32) + line for logo, line in zip(small_logo(), lines)]
 
 
 def boot_text(info: list, have: dict) -> list:
@@ -111,22 +111,83 @@ def boot_text(info: list, have: dict) -> list:
     return rows
 
 
-def menu(have: dict, install: dict, chosen: str, cols: int, live: bool) -> list:
-    """The boxed pick: the launcher's CLIs in its order, the chosen row a bright bar."""
-    values = {env: have[env] or "missing: " + install[env] for env in have}
-    inner = min(cols - 2, max(48, max(len(v) for v in values.values()) + 20))
-    edge = lambda left, label, right: text(left + "═", PURPLE) + text(label, PINK) + text(
-        "═" * max(0, inner - 1 - len(label)) + right, PURPLE)
-    rows = [edge("╔", " SELECT YOUR CLI ", "╗")]
-    for number, env in enumerate(have, 1):
-        on = env == chosen
-        bar = COLOUR[env] if on else None
-        line = text(f" {'►' if on else ' '} {number}  ", DARK if on else GREY, bar)
-        line += text(f"{env:<11}", DARK if on else COLOUR[env], bar)
-        line += text(values[env][:inner - 18].ljust(inner - 17), DARK if on else GREY, bar)
-        rows.append(text("║", PURPLE) + line[:inner] + text("║", PURPLE))
-    keys = " ↑↓ or 1-3 · Enter start · Esc quit " if live else f" default: {chosen} "
-    return rows + [edge("╚", keys, "╝")]
+def ago(used) -> str:
+    if used is None:
+        return "-"
+    s = time.time() - used
+    if s < 3600:
+        return f"{max(1, int(s // 60))} min ago"
+    if s < 86400:
+        return f"{int(s // 3600)} h ago"
+    days = int(s // 86400)
+    if days < 31:
+        return f"{days} day{'s' if days > 1 else ''} ago"
+    return datetime.date.fromtimestamp(used).isoformat()
+
+
+def frame(title: str, lines: list, keys: str, inner: int, height: int) -> list:
+    """The retro box, `height` rows inside, so one step can replace the other in place."""
+    def edge(left, label, right):
+        label = label[:inner - 1]
+        return text(left + "═", PURPLE) + text(label, PINK) + text("═" * (inner - 1 - len(label)) + right, PURPLE)
+
+    body = [text("║", PURPLE) + pad(lines[i] if i < len(lines) else [], inner) + text("║", PURPLE)
+            for i in range(height)]
+    return [edge("╔", title, "╗")] + body + [edge("╚", keys, "╝")]
+
+
+def entry(on: bool, number: int, parts: list, bar: tuple, inner: int) -> list:
+    """One choice; `parts` are (text, colour), the chosen one a bright bar."""
+    back = bar if on else None
+    line = text(f" {'►' if on else ' '} {number}  ", DARK if on else GREY, back)
+    for string, colour in parts:
+        line += text(string, DARK if on else colour, back)
+    return (line + text(" " * inner, None, back))[:inner]
+
+
+def column(value: str, width: int) -> str:
+    return value[:width - 1].ljust(width)
+
+
+def project_menu(projects: list, chosen: int, inner: int, shown: int, height: int, keys: str = "") -> list:
+    """Step 1. `projects`: dicts of name, branch, env, used (a timestamp or None) and base."""
+    first = max(0, min(chosen - shown + 1, len(projects) - shown))
+    lines = []
+    for index in range(first, min(first + shown, len(projects))):
+        row = projects[index]
+        if row["base"]:
+            parts = [(column(clean(row["name"]), 14), WHITE), (column(clean(row["branch"] or "-"), 16), GREY),
+                     (column(row["env"] or "-", 10), COLOUR.get(row["env"], GREY)), (ago(row["used"]), GREY)]
+        else:
+            parts = [(column(clean(row["name"]), 14), WHITE), ("not set up yet", MAGENTA)]
+        bar = COLOUR.get(row["env"], CYAN) if row["base"] else MAGENTA
+        lines.append(entry(index == chosen, index + 1, parts, bar, inner))
+    more = ("  ▲" if first else "") + ("  ▼" if first + shown < len(projects) else "")
+    keys = keys or f" ↑↓ or number · Enter next · Esc quit{more} "
+    return frame(" SELECT YOUR PROJECT ", lines, keys, inner, height)
+
+
+def cli_menu(have: dict, install: dict, chosen: str, project: str, inner: int, height: int, keys: str = "") -> list:
+    """Step 2: the launcher's CLIs in its order. `have`: name to version, None when missing."""
+    lines = [entry(env == chosen, number, [(f"{env:<11}", COLOUR[env]),
+                                           (have[env] or "missing: " + install[env], GREY)], COLOUR[env], inner)
+             for number, env in enumerate(have, 1)]
+    keys = keys or " ↑↓ or 1-3 · Enter start · Esc back "
+    return frame(f" SELECT YOUR CLI · {clean(project)} ", lines, keys, inner, height)
+
+
+def sample_rows(folder: pathlib.Path, has_base: bool) -> list:
+    """The preview's projects: this folder as it is, then two made-up ones."""
+    now = time.time()
+    try:
+        seat = folder / ".work/seat.json"
+        env, used = json.loads(seat.read_text(encoding="utf-8"))["env"], seat.stat().st_mtime
+    except (OSError, ValueError, KeyError, TypeError):
+        env, used = "", None
+    here = {"name": folder.name or "/", "branch": branch_of(folder), "env": env, "used": used, "base": has_base}
+    made = [{"name": "my-app", "branch": "main", "env": "claude", "used": now - 7200, "base": True},
+            {"name": "web-shop", "branch": "feat/cart", "env": "pi", "used": now - 3 * 86400, "base": True}]
+    return [here] + made if has_base else made + [here]
 
 
 def layout(style: str, cols: int, lines: int, size: str = "") -> tuple:
@@ -135,9 +196,9 @@ def layout(style: str, cols: int, lines: int, size: str = "") -> tuple:
         return "a", size if size != "line" else ""
     if style == "b" and cols >= BLOCK + 90 and lines >= 25:
         return "b", "side"
-    if cols >= 116 and lines >= 29:
+    if cols >= 116 and lines >= 30:
         return "a", "full"
-    return "a", "compact" if cols >= 78 and lines >= 23 else ""
+    return "a", "compact" if cols >= 78 and lines >= 24 else ""
 
 
 def body(style: str, size: str, info: list, have: dict, cols: int) -> list:
@@ -192,9 +253,9 @@ def enable_ansi(stream) -> bool:
     return bool(kernel.GetConsoleMode(handle, ctypes.byref(mode)) and kernel.SetConsoleMode(handle, mode.value | 4))
 
 
-def write(stream, rows: list, env) -> None:
+def write(stream, rows: list, env, end: str = "\n") -> None:
     plain = bool(env.get("NO_COLOR"))
-    out = "".join(paint(row, has_truecolor(env), plain) + "\n" for row in rows)
+    out = "\n".join(paint(row, has_truecolor(env), plain) for row in rows) + end
     try:
         out.encode(stream.encoding or "ascii")
         fits = plain or enable_ansi(stream)
@@ -227,7 +288,7 @@ def pressed() -> str:
     return {"\r": "enter", "\n": "enter", "\x1b": "esc", "\x03": "esc"}.get(key, key)
 
 
-def choose(envs: list, chosen: str, read, redraw) -> str | None:
+def choose(count: int, at: int, read, redraw) -> int | None:
     """Arrows move, a number picks at once, Enter takes the chosen, Esc is None."""
     while True:
         try:
@@ -237,13 +298,35 @@ def choose(envs: list, chosen: str, read, redraw) -> str | None:
         if key == "esc":
             return None
         if key == "enter":
-            return chosen
-        if key.isdigit() and 1 <= int(key) <= len(envs):
-            redraw(envs[int(key) - 1])
-            return envs[int(key) - 1]
+            return at
+        if key.isdigit() and 1 <= int(key) <= count:
+            redraw(int(key) - 1)
+            return int(key) - 1
         if key in ("up", "down"):
-            chosen = envs[(envs.index(chosen) + (1 if key == "down" else -1)) % len(envs)]
-            redraw(chosen)
+            at = (at + (1 if key == "down" else -1)) % count
+            redraw(at)
+
+
+def two_steps(projects: list, envs: list, preset, read, draw) -> tuple | None:
+    """The project, then the CLI; Esc in step 2 goes back. `preset(row)`: its CLI; `draw(step, at, row)`."""
+    at = 0
+    while True:
+        draw(1, at, None)
+        seen = [at]
+
+        def moved(index):
+            seen[0] = index
+            draw(1, index, None)
+
+        at = choose(len(projects), at, read, moved)
+        if at is None:
+            return None
+        row = projects[at]
+        start = envs.index(preset(row))
+        draw(2, start, row)
+        picked = choose(len(envs), start, read, lambda index: draw(2, index, row))
+        if picked is not None:
+            return row, envs[picked]
 
 
 def wanted(stream, env) -> bool:
@@ -271,32 +354,56 @@ def preview(style: str, size: str, folder: pathlib.Path, stream, env) -> None:
     with concurrent.futures.ThreadPoolExecutor() as pool:
         have = dict(zip(cli.ENVS, pool.map(cli.version_of, cli.ENVS)))
     default = cli.default_env(folder, have)
+    projects = sample_rows(folder, cli.deployed(folder))
     cols, lines = shutil.get_terminal_size()
     style, size = layout(style, cols, lines, size)
     plain = bool(env.get("NO_COLOR"))
     live = not plain and env.get("TERM") != "dumb" and stream.isatty() and sys.stdin.isatty()
-    width = BLOCK + 90 if style == "b" else 116 if size == "full" else 78 if size == "compact" else cols
-    indent = [BLANK] * max(0, (min(width, cols) - min(cols - 2, 50) - 2) // 2)
-
-    def boxed(chosen):
-        return [indent + row for row in menu(have, cli.INSTALL, chosen, cols - len(indent), live)]
-
     top = header(facts(folder), cols) if plain else body(style, size, facts(folder), have, cols)
-    write(stream, top + boxed(default), env)
+
+    values = [have[e] or "missing: " + cli.INSTALL[e] for e in have]
+    inner = min(cols - 2, max(58, max(map(len, values)) + 20))
+    shown = max(1, min(SHOWN, len(projects), lines - len(top) - 2))
+    height = max(shown, len(have))
+    width = BLOCK + 90 if style == "b" else 116 if size == "full" else 78 if size == "compact" else cols
+    indent = [BLANK] * max(0, (min(width, cols) - inner - 2) // 2)
+
+    def preset(row):
+        return row["env"] if have.get(row["env"]) else default
+
+    def box(step, at, row):
+        if step == 1:
+            keys = "" if live else f" default: {projects[at]['name']} "
+            rows = project_menu(projects, at, inner, shown, height, keys)
+        else:
+            keys = "" if live else f" default: {list(have)[at]} "
+            rows = cli_menu(have, cli.INSTALL, list(have)[at], row["name"], inner, height, keys)
+        return [indent + line for line in rows]
+
     if not live:
+        write(stream, top + box(1, 0, None), env)
         return
+    drawn = []
 
-    def redraw(chosen):
-        stream.write(f"\x1b[{len(boxed(chosen))}A")
-        write(stream, boxed(chosen), env)
+    def draw(step, at, row):
+        # no newline after the last row: a window of exactly this height keeps its top row
+        if drawn:
+            stream.write(f"\x1b[{height + 1}A\r")
+            write(stream, box(step, at, row), env, end="")
+        else:
+            write(stream, top + box(step, at, row), env, end="")
+            drawn.append(True)
 
-    picked = choose(list(cli.ENVS), default, pressed, redraw)
+    picked = two_steps(projects, list(have), preset, pressed, draw)
+    stream.write("\n")
     if picked is None:
         stream.write("nothing started\n")
-    elif not have[picked]:
-        stream.write(f"{picked} is missing (`{picked} --version` does not run); get it: {cli.INSTALL[picked]}\n")
+        return
+    row, chosen = picked
+    if not have[chosen]:
+        stream.write(f"{chosen} is missing (`{chosen} --version` does not run); get it: {cli.INSTALL[chosen]}\n")
     else:
-        stream.write(f"preview only: vibecode would now start {picked}\n")
+        stream.write(f"preview only: vibecode would now start {chosen} in {clean(row['name'])}\n")
 
 
 if __name__ == "__main__":
