@@ -5,6 +5,7 @@ import datetime
 import hashlib
 import json
 import os
+import re
 import shlex
 import shutil
 import sqlite3
@@ -244,6 +245,19 @@ def write_agents(roles):
     return list(files)
 
 
+def foreign_agents(names):
+    """The agent files of these names that `write_agents` did not write: `kit deploy` leaves them alone."""
+    files = {f".opencode/agents/{name}.md": f"\ndescription: The {name} of the kit\n" for name in names}
+    return [path for path, mark in files.items() if mark not in (common.read(common.root() / path) or mark)]
+
+
+def check():
+    """Refuses an OpenCode the kit cannot work with, before `kit deploy` writes anything."""
+    said = common.run([*_exe(), "--version"], 60).stdout.strip()
+    if tuple(map(int, re.findall(r"\d+", said)[:3])) < (2, 4, 1):
+        common.refuse(f"OpenCode {said or 'without a version'} is too old", "install 2.4.1 or newer", 2)
+
+
 def owner_said(words, days=7):
     """Only in this project: a yes to another one allows nothing here."""
     since, texts, main = (time.time() - days * 86400) * 1000, [], common.main_tree()
@@ -300,3 +314,23 @@ def timer():
         elif found[0]["action"].get("command") != line:  # another Python, or the kit moved
             _api("PATCH", f"/api/experimental/automation/{found[0]['id']}", {"action": {"type": "shell", "command": line}})
     return found[0]["id"]
+
+
+def spend(sid, until=None):
+    """`in`: tokens read at full price or written into the cache; `cached`: read from it. A compaction costs tokens and is
+    no step of the session's own."""
+    out = {"model": None, "in": 0, "cached": 0, "out": 0, "steps": 0}
+    with _db() as db:
+        for r in db.execute("select type, json_extract(data, '$.model') model, json_extract(data, '$.tokens') tokens from "
+                            "session_message where session_id = ? and type in ('assistant', 'compaction') and "
+                            "time_created <= ? order by seq", (sid, _ms(until) if until else 2 ** 62)):
+            tokens = json.loads(r["tokens"] or "{}")
+            cache = tokens.get("cache") or {}
+            out["in"] += (tokens.get("input") or 0) + (cache.get("write") or 0)
+            out["cached"] += cache.get("read") or 0
+            out["out"] += (tokens.get("output") or 0) + (tokens.get("reasoning") or 0)
+            if r["type"] == "assistant":
+                model = json.loads(r["model"] or "{}")
+                out["steps"] += 1
+                out["model"] = f"{model['providerID']}/{model['id']}" if model else out["model"]
+    return out

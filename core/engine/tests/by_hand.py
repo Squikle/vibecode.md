@@ -137,7 +137,8 @@ def main(home):
     os.chdir(project)
     common.write(home / "config/opencode/opencode.json", CONFIG)
     for name in engine.GUARDS:
-        common.write(project / f".opencode/plugins/{name}.js", GUARD % name)
+        common.write(project / f"tools/kit/guard/{name}.js", GUARD % name)
+        common.write(project / f".opencode/plugins/{name}.js", common.read(common.HERE / "deploy/stub.js"))
     for name in (".env", "a.txt", ".work/a.txt", "sub/auth.json"):
         common.write(project / name, "x\n")
     engine.write_agents(ROLES)
@@ -152,9 +153,18 @@ def main(home):
         common._kill_tree(proc)
         with contextlib.suppress(common.Refused):
             check("a server that is away raises", engine.sessions(), "a refusal")
+        common.write(project / "tools/kit/guard/git-guard.js", "broken(")
         proc = server(home)
         s = one(sid)
         check("cut off by a restart: not busy, idle since its last part", (s["busy"], bool(s["idle_since"])), (False, True))
+        check("a guard broken at a start is named", engine.guards(), ["git-guard"])
+        engine._awake, awake = lambda: None, engine._awake
+        state, why = call("builder", "shell", {"command": "echo hi"})
+        check(f"its stub refuses the shell: {why[:110]}", (state, "gate: git-guard did not load" in why), ("error", True))
+        common.write(project / "tools/kit/guard/git-guard.js", GUARD % "git-guard")
+        check("repaired, it stands without a restart", until(lambda: engine.guards() == [], 30))
+        check("and the shell runs", call("builder", "shell", {"command": "echo hi"})[0], "completed")
+        engine._awake = awake
     finally:
         common._kill_tree(proc)
 
@@ -190,6 +200,8 @@ def checks(project):
     check("an unknown session is gone", [engine.send("ses_kitnone", "x", "k"), engine.close("ses_kitnone")], [False, False])
     outside, lane = str(project.parent / "o.txt"), project.with_name("project-wt") / "b1"
     git(project, "worktree", "add", "-q", "-b", "b1", str(lane))
+    cost = engine.spend(sid)
+    check("what it cost", (cost["model"], cost["steps"], cost["in"] + cost["cached"], cost["out"]), ("fake/b", 3, 27, 3))
     for role, tool, args, want in (
             ("builder", "shell", {"command": "echo hi"}, "completed"), ("builder", "read", {"path": "a.txt"}, "completed"),
             ("builder", "read", {"path": ".env"}, "error"), ("builder", "read", {"path": "sub/auth.json"}, "error"),

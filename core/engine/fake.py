@@ -116,6 +116,15 @@ def write_agents(roles):
     return list(files)
 
 
+def foreign_agents(names):
+    files = [f".fake/agents/{name}.json" for name in names]
+    return [path for path in files if (common.root() / path).is_file() and "text" not in common.read(common.root() / path)]
+
+
+def check():
+    pass
+
+
 def owner_said(words, days=7):
     world = _load()
     since = (datetime.datetime.now() - datetime.timedelta(days=days)).isoformat(timespec="seconds")

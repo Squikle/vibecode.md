@@ -152,6 +152,27 @@ class Reads(World):
                 self.assertEqual(engine.owner_said(quote), when and {"sid": "ses_a", "at": at(when)})
         self.assertEqual(engine.owner_said("said in lane itself")["sid"], "ses_lane")
 
+    def test_what_a_session_cost(self):
+        def tokens(*n):
+            return {"input": n[0], "output": n[1], "reasoning": n[2], "cache": {"read": n[3], "write": n[4]}}
+        a, b = ({"providerID": "p", "id": name, "variant": "high"} for name in "ab")
+        self.message("ses_a", "assistant", -9, model=a, tokens=tokens(1, 20, 300, 4000, 50000))
+        self.message("ses_a", "compaction", -8, model=b, tokens=tokens(2, 30, 400, 5000, 60000))
+        self.message("ses_a", "assistant", -7, model=b, tokens=tokens(3, 0, 0, 0, 0))
+        self.message("ses_a", "assistant", -6, model=b, error={"type": "aborted"})  # cut off: it has no tokens
+        self.message("ses_a", "user", -5, text="x")
+        self.message("ses_b", "assistant", -9, model=a, tokens=tokens(7, 7, 7, 7, 7))
+        for sid, until, want in (("ses_a", None, ("p/b", 110006, 9000, 750, 3)), ("ses_a", at(-8), ("p/a", 110003, 9000, 750, 1)),
+                                 ("ses_a", at(-9), ("p/a", 50001, 4000, 320, 1)), ("none", None, (None, 0, 0, 0, 0))):
+            with self.subTest(sid=sid, until=until):
+                self.assertEqual(tuple(engine.spend(sid, until).values()), want)
+
+    def test_an_old_opencode_is_refused(self):
+        for said, old in (("2.6.6", False), ("2.4.1", False), ("2.4.0", True), ("1.17.9", True), ("", True)):
+            done = mock.Mock(stdout=said + "\n")
+            with self.subTest(said=said), mock.patch.object(common, "run", return_value=done):
+                self.assertRaises(common.Refused, engine.check) if old else engine.check()
+
     def test_no_database_is_a_refusal_and_a_relative_data_home_is_dropped(self):
         for home in (str(self.home / "none"), "data"):
             os.chdir(self.home)
@@ -273,12 +294,14 @@ class Agents(World):
                 fits = [r["effect"] for r in rules[role] if fnmatch.fnmatchcase(action, r["action"])
                         and fnmatch.fnmatchcase(resource, r["resource"])]
                 self.assertEqual(fits[-1], want)
+        self.put(self.lane / ".opencode/agents/mine.md", "---\ndescription: x\n---\n")
+        self.assertEqual(engine.foreign_agents([*roles, "mine", "none"]), [".opencode/agents/mine.md"])
         with self.assertRaises(common.Refused):
             engine.write_agents({"builder": {"may_spawn": ["nobody"]}})
 
     def test_the_fake_offers_the_same_functions(self):
         for name in ("sessions", "messages", "session_id", "start", "send", "close", "write_agents", "owner_said",
-                     "models", "guards", "timer"):
+                     "models", "guards", "timer", "spend", "foreign_agents", "check"):
             with self.subTest(name=name):
                 self.assertEqual(inspect.signature(getattr(engine, name)), inspect.signature(getattr(fake, name)))
         self.assertEqual(engine.session_id("builder", "b1"), fake.session_id("builder", "b1"))
