@@ -39,7 +39,7 @@ CASES = [  # name, {file: text}, the agent a new chat opens on
     *[(f"the project names one in {at}", {at: '{"default_agent": "x"}', ".kit/kit.json": '{"default_agent": "plan"}'}, MINE)
       for at in ("opencode.json", "opencode.jsonc", ".opencode/opencode.json", ".opencode/opencode.jsonc", "sub/opencode.json")],
     ("only in a comment", {"opencode.jsonc": '{ // "default_agent": "x"\n/* "default_agent": "x"\n */ "a": "b" }'}, FIRST),
-    ("after an address", {"opencode.jsonc": '{"$schema": "https://x.y/z", "default_agent": "x"}'}, MINE),
+    ("after an address", {"opencode.jsonc": '{"$schema": "https://x.example/z", "default_agent": "x"}'}, MINE),
     ("above the project", {"../opencode.json": '{"default_agent": "x"}'}, FIRST),
 ]
 
