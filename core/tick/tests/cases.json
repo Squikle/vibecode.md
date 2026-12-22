@@ -1,0 +1,246 @@
+[
+{"name": "nothing open, nothing done", "steps": [{"acts": []}]},
+
+{"name": "a red gate goes to the builder once", "steps": [
+  {"batches": {"a": {"state": "red"}}, "sessions": {"coordinator": {}, "builder a": {}}, "acts": ["to builder a: unit.log"]},
+  {"acts": []}]},
+{"name": "a refused precheck has no log: its line is sent", "steps": [
+  {"batches": {"a": {"state": "gate-lost", "gate": {"exit": 6, "line": "GATE x PRECHECK merge main"}}}, "sessions": {"builder a": {}},
+   "acts": ["to builder a: PRECHECK merge main"]}]},
+{"name": "a red gate and a review with changes at one head: both, once", "steps": [
+  {"batches": {"a": {"state": "red", "review": {"verdict": "changes"}}}, "sessions": {"builder a": {}},
+   "acts": ["to builder a: GATE RED", "to builder a: review-1.md"]},
+  {"acts": []}]},
+{"name": "a gate run by hand is red with no gate record", "steps": [
+  {"batches": {"a": {"state": "red"}}, "drop": "a/gate.json", "sessions": {"builder a": {}}, "acts": ["to builder a: unit.log"]}]},
+{"name": "a conflict goes to the builder", "steps": [
+  {"batches": {"a": {"state": "conflict"}}, "sessions": {"builder a": {}}, "acts": ["to builder a: CONFLICT with main in src/x"]}]},
+{"name": "records of an old head send nothing", "steps": [
+  {"batches": {"a": {"state": "red", "head": "<a1>"}}, "tip": "<a2>", "sessions": {"builder a": {"busy": true}}, "acts": []}]},
+{"name": "the builder's session is gone: tried twice, then stopped", "steps": [
+  {"batches": {"a": {"state": "changes"}}, "sessions": {"coordinator": {}}, "acts": ["to nobody: CHANGES"]},
+  {"acts": ["to nobody: CHANGES"]},
+  {"acts": ["to coordinator: Batch a stopped: route failed twice"], "stopped": {"a": "changes"}},
+  {"acts": []}]},
+
+{"name": "two red gates in a row stop the batch; a resume sends the red and does not stop again", "steps": [
+  {"batches": {"a": {"state": "red", "head": "<a0>"}}, "sessions": {"coordinator": {}, "builder a": {}}, "acts": ["to builder a: GATE RED"]},
+  {"batches": {"a": {"state": "red", "head": "<a1>"}}, "acts": ["to coordinator: 2 red gates in a row"], "stopped": {"a": "red"}},
+  {"acts": [], "stopped": {"a": "red"}},
+  {"resume": "a", "acts": ["to builder a: GATE RED"], "stopped": {}},
+  {"acts": [], "stopped": {}},
+  {"batches": {"a": {"state": "red", "head": "<a2>"}}, "acts": ["to coordinator: 2 red gates in a row"], "stopped": {"a": "red"}}]},
+{"name": "red, passed, red is no row", "steps": [
+  {"batches": {"a": {"state": "red", "head": "<a0>"}}, "sessions": {"coordinator": {}, "builder a": {}}, "acts": ["to builder a: GATE RED"]},
+  {"batches": {"a": {"state": "changes", "head": "<a1>"}}, "acts": ["to builder a: CHANGES"]},
+  {"batches": {"a": {"state": "red", "head": "<a2>"}}, "acts": ["to builder a: GATE RED"], "stopped": {}}]},
+{"name": "a second review with changes stops the batch; a new head ends the stop", "steps": [
+  {"batches": {"a": {"state": "changes", "head": "<a1>", "review": {"n": 2}}},
+   "put": {"a/review-1.json": {"id": "a", "n": 1, "head": "<a0>", "verdict": "changes", "file": "review-1.md", "at": "-60m"}},
+   "sessions": {"coordinator": {}, "builder a": {}}, "acts": ["to coordinator: second review"], "stopped": {"a": "changes"}},
+  {"batches": {"a": {"state": "mergeable", "head": "<a2>"}}, "acts": ["kit merge a --head <a2>"], "stopped": {}}]},
+{"name": "no coordinator session is open: the stop stands on the page alone", "steps": [
+  {"batches": {"a": {"state": "changes", "review": {"n": 2}}},
+   "put": {"a/review-1.json": {"id": "a", "n": 1, "head": "<a0>", "verdict": "changes", "file": "review-1.md", "at": "-60m"}},
+   "sessions": {"builder a": {}}, "acts": [], "stopped": {"a": "changes"}}]},
+
+{"name": "removed tests are asked for once, by their names", "steps": [
+  {"batches": {"a": {"state": "asking", "head": "<a1>"}}, "acts": ["to coordinator: test_old"]},
+  {"batches": {"a": {"state": "asking", "head": "<a2>"}}, "acts": []},
+  {"put": {"kit/owner.json": {"yes": {"tests-a": {"words": "yes", "covers": ["test_old"]}}}}, "acts": ["kit merge a"]}]},
+
+{"name": "merge: every finished batch, the oldest first", "steps": [
+  {"batches": {"a": {"state": "mergeable", "since": 1}, "b": {"state": "mergeable", "since": 9}},
+   "acts": ["kit merge b --head <b0>", "kit merge a --head <a2>"]}]},
+{"name": "merge: a red main takes only the batch that holds the red commit, and says so once", "steps": [
+  {"batches": {"a": {"state": "mergeable"}, "b": {"state": "mergeable"}}, "red": "<m2>",
+   "acts": ["to coordinator: main is red at <m2:8>: unit", "kit merge a"], "stopped": {"main": "red"}},
+  {"acts": [], "stopped": {"main": "red"}},
+  {"main": {}, "acts": ["kit merge b"], "stopped": {}}]},
+{"name": "main's record cannot be read: nothing merges, told once, its gate writes the file anew", "steps": [
+  {"batches": {"a": {"state": "mergeable"}}, "put": {"kit/main-gate.json": "{"},
+   "acts": ["to coordinator: main-gate.json", "kit check main"], "stopped": {"main": "record"}},
+  {"age": 2, "acts": [], "stopped": {"main": "record"}},
+  {"main": {}, "acts": ["kit merge a"], "stopped": {}},
+  {"batches": {"a": {"state": "closed"}}, "put": {"kit/main-gate.json": "{"}, "acts": ["to coordinator: main-gate.json", "kit check main"]}]},
+{"name": "main's record cannot be read for a while: its red is told once all the same", "steps": [
+  {"red": "<m2>", "acts": ["to coordinator: main is red"]},
+  {"put": {"kit/main-gate.json": "{"}, "acts": ["to coordinator: main-gate.json", "kit check main"], "stopped": {"main": "record"}},
+  {"red": "<m2>", "acts": [], "stopped": {"main": "red"}}]},
+{"name": "a batch's record cannot be read: it alone stops, told once, and goes on by itself", "steps": [
+  {"batches": {"a": {"state": "mergeable"}, "b": {"state": "mergeable"}}, "put": {"a/review-1.json": "{"},
+   "acts": ["to coordinator: review-1.json", "kit merge b"]},
+  {"acts": []},
+  {"batches": {"a": {"state": "mergeable"}}, "acts": ["kit merge a"]},
+  {"put": {"a/review-1.json": "{"}, "acts": ["to coordinator: review-1.json"]}]},
+{"name": "not now: asked again each tick, told once after 15 minutes, never stopped; the next wait is told again", "steps": [
+  {"batches": {"a": {"state": "mergeable"}}, "answers": {"merge": [3, "NOT NOW a: open edit in src/x"]}, "acts": ["kit merge a"]},
+  {"age": 5, "acts": ["kit merge a"]},
+  {"age": 11, "acts": ["to coordinator: open edit in src/x", "kit merge a"], "stopped": {}},
+  {"age": 60, "acts": ["kit merge a"], "stopped": {}},
+  {"answers": {}, "acts": ["kit merge a"]},
+  {"batches": {"a": {"state": "closed"}}, "acts": []},
+  {"batches": {"b": {"state": "mergeable"}}, "answers": {"merge": [3, "NOT NOW b: src/y"]}, "acts": ["kit merge b"]},
+  {"age": 16, "acts": ["to coordinator: src/y", "kit merge b"]}]},
+{"name": "not now from any other command: told once after 15 minutes, the next wait again", "steps": [
+  {"batches": {"a": {"state": "merged", "since": 20}}, "answers": {"drop": [3, "NOT NOW a: a file is open"]}, "acts": ["kit drop a"]},
+  {"age": 16, "acts": ["to coordinator: a file is open", "kit drop a"], "stopped": {}},
+  {"age": 60, "acts": ["kit drop a"]},
+  {"batches": {"a": {"state": "closed"}, "b": {"state": "merged", "since": 20}}, "acts": ["kit drop b"]},
+  {"age": 16, "acts": ["to coordinator: a file is open", "kit drop b"]}]},
+{"name": "not now from main's gate: told too", "steps": [
+  {"origin": "<m1>", "main": {"head": "<m1>", "done": []}, "answers": {"check main": [3, "NOT NOW main: the queue is held"]}, "acts": ["kit check main"]},
+  {"age": 16, "acts": ["to coordinator: the queue is held", "kit check main"], "stopped": {}},
+  {"answers": {}, "acts": ["kit check main"]},
+  {"age": 16, "acts": []}]},
+{"name": "not now, and the batch moved on: nothing waits any more", "steps": [
+  {"batches": {"a": {"state": "checking"}}, "sessions": {"coordinator": {}, "builder a": {}}, "answers": {"spawn": [3, "NOT NOW a: held"]}, "acts": ["kit spawn reviewer a"]},
+  {"age": 10, "batches": {"a": {"state": "changes"}}, "acts": ["to builder a: CHANGES"]},
+  {"age": 6, "acts": []}]},
+{"name": "not now, then main turns red: the merge is not asked for, so nothing is told of it", "steps": [
+  {"batches": {"b": {"state": "mergeable"}}, "answers": {"merge": [3, "NOT NOW b: src/y"]}, "acts": ["kit merge b"]},
+  {"age": 16, "red": "<m2>", "acts": ["to coordinator: main is red"]},
+  {"main": {}, "acts": ["kit merge b"]},
+  {"age": 14, "acts": ["kit merge b"]},
+  {"age": 2, "acts": ["to coordinator: src/y", "kit merge b"]}]},
+{"name": "a merge that fails is tried once more, then stopped with its error; a resume tries afresh", "steps": [
+  {"batches": {"a": {"state": "mergeable"}}, "answers": {"merge": [1, "gate: no gate"]}, "acts": ["kit merge a"]},
+  {"acts": ["kit merge a"]},
+  {"acts": ["to coordinator: merge failed twice: gate: no gate"], "stopped": {"a": "mergeable"}},
+  {"resume": "a", "answers": {}, "acts": ["kit merge a"], "stopped": {}}]},
+{"name": "a merge that finds a conflict is no failure: the builder gets it", "steps": [
+  {"batches": {"a": {"state": "mergeable"}}, "sessions": {"coordinator": {}, "builder a": {}},
+   "answers": {"merge": [1, "gate: a conflicts", {"a/conflict.json": {"id": "a", "head": "<a2>", "main": "<m2>", "files": ["src/x"], "at": "-0m"}}]},
+   "acts": ["kit merge a"]},
+  {"acts": ["to builder a: CONFLICT"], "stopped": {}}]},
+
+{"name": "ship: a merge that no passed gate covers", "steps": [
+  {"origin": "<m1>", "main": {"head": "<m1>", "done": []}, "acts": ["kit check main"]},
+  {"acts": []}]},
+{"name": "ship: not while main's gate runs", "steps": [
+  {"origin": "<m1>", "main": {"head": "<m1>", "exit": null, "done": []}, "hold": "check-main-<m1:8>", "acts": []}]},
+{"name": "ship: a failed push once more, then told", "steps": [
+  {"settings": {"ship": "auto"}, "origin": "<m1>", "main": {"ship_error": "remote away"}, "acts": ["kit check main"]},
+  {"age": 2, "acts": ["to coordinator: remote away"], "stopped": {"main": "ship"}},
+  {"origin": "<m2>", "main": {"ship_error": null}, "acts": [], "stopped": {}}]},
+{"name": "ship: a check of main that fails is run twice, told once, then left alone", "steps": [
+  {"origin": "<m1>", "main": {"head": "<m1>", "done": []}, "answers": {"check main": [1, "gate: no room"]}, "acts": ["kit check main"]},
+  {"acts": ["kit check main"]},
+  {"acts": ["to coordinator: kit check main failed twice: gate: no room"], "stopped": {"main": "check"}},
+  {"acts": []},
+  {"age": 60, "acts": []}]},
+{"name": "regate: the same for a lost gate of main", "steps": [
+  {"main": {"exit": 5, "done": []}, "answers": {"check main": [1, "gate: no room"]}, "acts": ["kit check main"]},
+  {"acts": ["kit check main"]},
+  {"acts": ["to coordinator: kit check main failed twice: gate: no room"]},
+  {"acts": []}]},
+{"name": "ship by hand: nothing is pushed", "steps": [{"origin": "<m1>", "acts": []}]},
+
+{"name": "regate: a lost gate once, then told", "steps": [
+  {"batches": {"a": {"state": "gate-lost"}}, "acts": ["kit check a"]},
+  {"age": 2, "acts": ["to coordinator: lost twice: GATE a"], "stopped": {"a": "gate-lost"}}]},
+{"name": "regate: main's too", "steps": [
+  {"main": {"exit": 5, "done": []}, "acts": ["kit check main"]},
+  {"age": 2, "acts": ["to coordinator: lost twice"], "stopped": {"main": "lost"}},
+  {"main": {}, "acts": [], "stopped": {}},
+  {"main": {"exit": 5, "done": []}, "acts": ["kit check main"]}]},
+
+{"name": "close: once nobody of the batch works", "steps": [
+  {"batches": {"a": {"state": "merged", "since": 2}}, "sessions": {"reviewer a": {"busy": true}}, "acts": []},
+  {"sessions": {"reviewer a": {}}, "acts": ["kit drop a"]}]},
+{"name": "close: after 15 minutes all the same", "steps": [
+  {"batches": {"a": {"state": "merged", "since": 16}}, "sessions": {"reviewer a": {"busy": true}}, "acts": ["kit drop a"]}]},
+
+{"name": "open: as many as there are slots, the oldest first", "steps": [
+  {"settings": {"builders": 2}, "batches": {"a": {"state": "building"}, "x": {"state": "queued", "since": 9}, "y": {"state": "queued", "since": 5}},
+   "sessions": {"builder a": {"busy": true}}, "acts": ["kit start x"]}]},
+{"name": "open: a batch behind another's path does not block a younger one", "steps": [
+  {"batches": {"a": {"state": "building"}, "x": {"state": "queued", "since": 9, "batch": {"touch": ["a/x"]}}, "y": {"state": "queued", "since": 5}},
+   "sessions": {"builder a": {"busy": true}}, "acts": ["kit start y"]}]},
+{"name": "open: nothing on a full disk", "steps": [{"free": 19, "batches": {"x": {"state": "queued"}}, "acts": []}]},
+
+{"name": "start: a reviewer beside the gate, once", "steps": [
+  {"batches": {"a": {"state": "checking"}}, "acts": ["kit spawn reviewer a"]},
+  {"acts": []}]},
+{"name": "start: none for a quick batch, nor while the reviewer works", "steps": [
+  {"batches": {"a": {"state": "checking", "level": {"level": "quick"}, "gate": {"exit": null}}}, "hold": "check-a-<a2:8>", "drop": "ci/<a2:8>.json", "acts": []},
+  {"batches": {"a": {"state": "checking"}}, "sessions": {"reviewer a": {"busy": true}}, "acts": []}]},
+
+{"name": "idle: reminded after 15 minutes, stopped 15 minutes after that", "steps": [
+  {"batches": {"a": {"state": "building", "since": 60}}, "sessions": {"coordinator": {}, "builder a": {"idle": 20}},
+   "acts": ["kit spawn builder a --note Batch a is still building. Go on; the job ends with: kit ready a"]},
+  {"age": 5, "acts": []},
+  {"age": 11, "acts": ["to coordinator: still building"], "stopped": {"a": "building"}}]},
+{"name": "idle: the session went on after the reminder", "steps": [
+  {"batches": {"a": {"state": "building", "since": 60}}, "sessions": {"builder a": {"idle": 20}}, "acts": ["kit spawn builder a"]},
+  {"age": 16, "sessions": {"builder a": {"busy": true}}, "acts": []}]},
+{"name": "idle: no session at all", "steps": [
+  {"batches": {"a": {"state": "building", "since": 16}}, "acts": ["kit spawn builder a"]}]},
+{"name": "idle: a session that has just been started may not show yet", "steps": [
+  {"batches": {"a": {"state": "building", "since": 3}}, "acts": []}]},
+{"name": "idle: an owed review", "steps": [
+  {"batches": {"a": {"state": "checking", "since": 20}}, "sessions": {"reviewer a": {"idle": 16}},
+   "acts": ["kit spawn reviewer a"]},
+  {"age": 16, "acts": ["kit spawn reviewer a --note Batch a is still checking"]}]},
+{"name": "idle: at work, or waiting on a command of its own", "steps": [
+  {"batches": {"a": {"state": "building", "since": 300}}, "sessions": {"builder a": {"idle": 200, "waits": true}}, "acts": []},
+  {"sessions": {"builder a": {"idle": 200, "busy": true, "idle_since": null}}, "acts": []}]},
+{"name": "idle: a step owed since a moment ago", "steps": [
+  {"batches": {"a": {"state": "changes", "since": 1}}, "sessions": {"builder a": {"idle": 120}}, "acts": ["to builder a: CHANGES"]}]},
+{"name": "idle: the machine slept, everyone looks idle", "steps": [
+  {"gap": 40, "batches": {"a": {"state": "building", "since": 60}}, "sessions": {"builder a": {"idle": 50}}, "acts": []},
+  {"acts": ["kit spawn builder a"]}]},
+{"name": "idle: the owner stopped the session", "steps": [
+  {"batches": {"a": {"state": "building", "since": 90}}, "acts": [], "sessions": {"builder a": {"idle": 30, "messages": [
+    ["code", 80, "go"], ["owner", 31, "wait"], ["agent", 30, "", {"aborted": true}]]}}},
+  {"sessions": {"builder a": {"idle": 30, "messages": [["owner", 60, "wait"], ["agent", 60, "", {"aborted": true}], ["code", 40, "go"], ["agent", 31, "ok"]]}},
+   "acts": ["kit spawn builder a"]}]},
+
+{"name": "silent: cut off by the owner's message, no answer begun: one reminder, then the page, until a text comes", "steps": [
+  {"sessions": {"coordinator": {"idle": 3, "messages": [["owner", 4, "and the menu?"]]}}, "acts": ["to coordinator: got no reply"], "page": 0},
+  {"sessions": {"coordinator": {"idle": 1, "messages": [["owner", 5, "and the menu?"], ["code", 1, "answer"]]}}, "acts": [], "page": 0},
+  {"age": 3, "acts": [], "page": 1},
+  {"age": 70, "acts": [], "page": 1},
+  {"age": 1440, "acts": [], "page": 0},
+  {"sessions": {"coordinator": {"idle": 3, "messages": [["owner", 80, "and the menu?"], ["agent", 4, "It is built last."]]}}, "acts": [], "page": 0}]},
+{"name": "silent: a message by code in between does not end the turn", "steps": [
+  {"sessions": {"coordinator": {"idle": 3, "messages": [["owner", 9, "stop that"], ["code", 7, "[watch]"], ["agent", 6, " "]]}},
+   "acts": ["to coordinator: got no reply"]}]},
+{"name": "silent: a failed turn, or an answer the owner stopped: the page only", "steps": [
+  {"sessions": {"coordinator": {"idle": 3, "messages": [["owner", 9, "go"], ["agent", 8, "", {"failed": "credit too low"}]]}}, "acts": [], "page": 1},
+  {"sessions": {"coordinator": {"idle": 3, "messages": [["owner", 9, "go"], ["agent", 8, "", {"aborted": true}]]}}, "acts": [], "page": 1}]},
+{"name": "silent: answered by the question tool, at work, or asked a moment ago", "steps": [
+  {"sessions": {"coordinator": {"idle": 3, "messages": [["owner", 9, "go"], ["agent", 8, "", {"tools": ["question"]}]]}}, "acts": [], "page": 0},
+  {"sessions": {"coordinator": {"busy": true, "messages": [["owner", 9, "go"]]}}, "acts": [], "page": 0},
+  {"sessions": {"coordinator": {"busy": true, "idle": 10, "messages": [["owner", 9, "go"]]}}, "acts": [], "page": 0},
+  {"sessions": {"coordinator": {"idle": 1, "messages": [["owner", 9, "go"]]}}, "acts": [], "page": 0}]},
+
+{"name": "the coding tool is closed: nothing fails, nothing is lost", "steps": [
+  {"batches": {"a": {"state": "red"}}, "sessions": {"coordinator": {}, "builder a": {}}, "away": true, "acts": [], "error": "the server is away"},
+  {"acts": [], "away": true, "error": "the server is away"},
+  {"acts": [], "away": true, "error": "the server is away"},
+  {"away": false, "acts": ["to builder a: GATE RED"], "error": null}]},
+{"name": "a stop while the coding tool is closed is told later", "steps": [
+  {"batches": {"a": {"state": "gate-lost"}}, "acts": ["kit check a"]},
+  {"age": 2, "away": true, "acts": [], "stopped": {"a": "gate-lost"}, "error": "away"},
+  {"away": false, "acts": ["to coordinator: lost twice"], "stopped": {"a": "gate-lost"}, "error": null}]},
+{"name": "a guard did not load: nobody is woken, the page says it", "steps": [
+  {"batches": {"a": {"state": "checking"}}, "answers": {"status": [1, "KIT guard not loaded: outside"]}, "acts": [], "error": "outside"}]},
+{"name": "the same trouble in other words is told once; again when it comes back after an hour", "steps": [
+  {"answers": {"view": [1, "gate: gave up after 31 s"]}, "acts": ["to coordinator: after 31 s"], "error": "31 s"},
+  {"answers": {"view": [1, "gate: gave up after 32 s"]}, "acts": [], "error": "32 s"},
+  {"age": 50, "answers": {"view": [1, "gate: gave up after 33 s"]}, "acts": [], "error": "33 s"},
+  {"age": 50, "answers": {"view": [1, "gate: gave up after 34 s"]}, "acts": [], "error": "34 s"},
+  {"age": 61, "answers": {}, "acts": [], "error": null},
+  {"answers": {"view": [1, "gate: gave up after 35 s"]}, "acts": ["to coordinator: after 35 s"], "error": "35 s"}]},
+{"name": "a closed batch by the name of a command takes no error with it", "steps": [
+  {"batches": {"view": {"state": "closed", "head": "<b0>"}}, "answers": {"view": [1, "gate: no page"]}, "acts": ["to coordinator: no page"], "error": "no page"},
+  {"acts": [], "error": "no page"}]},
+{"name": "a second changed kit file is another trouble", "steps": [
+  {"answers": {"status": [1, "KIT edited: guard/a.js"]}, "acts": ["to coordinator: guard/a.js"], "error": "a.js"},
+  {"answers": {"status": [1, "KIT edited: guard/a.js, guard/b.js"]}, "acts": ["to coordinator: guard/b.js"], "error": "b.js"}]},
+{"name": "a changed kit file is told once", "steps": [
+  {"answers": {"status": [1, "KIT edited: guard/outside.js"]}, "acts": ["to coordinator: guard/outside.js"], "error": "outside.js"},
+  {"answers": {"status": [1, "KIT edited: guard/outside.js"]}, "acts": [], "error": "outside.js"},
+  {"answers": {}, "acts": [], "error": null}]}
+]

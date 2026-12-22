@@ -5,8 +5,10 @@
 | `../kit.py` | command to part: imports `<part>/cli.py`, calls `main(argv)`; `argv[0]` is the command. In a lane it hands over to the main checkout's copy |
 | `../common.py` | paths, records, locks, processes. Its list is fixed |
 | `../selftest.py` | `kit selftest [<part>]` |
+| `opencode.py` | OpenCode: its database is only read; every change goes through `opencode api` |
 | `fake.py` | every engine function over `.work/kit/fake.json`: set `"engine": "fake"` in `.kit/kit.json` |
 | `said.py` | does a quote stand in the owner's texts |
+| `tests/by_hand.py` | run it after each OpenCode update: a second OpenCode with a made-up model, 2 minutes, no cost |
 
 **Using `common`**
 - `engine = common.engine()`, then `engine.sessions()`. A part never imports `engine.<name>` itself.
@@ -16,6 +18,16 @@
 - `run` never raises on a red command: read `returncode` (124: stopped at the limit). `git` raises a refusal.
 - `detach(kit_cmd() + ["tick", "once"])` starts a `kit` command that outlives its caller.
 
-**Writing a test**
-- `<part>/tests/test_*.py`, `unittest`. `import common`, `from branch import state`: `core/` is on the path, and so is the test's own folder. Each file runs in its own process.
-- The home is a scratch one, with a git identity and `main` as first branch. A test makes its repository in a temp folder and changes into it.
+**Calling the engine**
+- A model is named `<provider>/<id>`, as `models()` lists it; `effort` is its variant.
+- `write_agents` takes the entries of `roles.json`, each with `"text"`, its brief. A name in `may_spawn` needs an entry too.
+- `owner_said` and `messages` work while OpenCode is closed. All else refuses, and `models()` gives `None`.
+
+**Traps in OpenCode (2.6.6)**
+- An action that no line of an agent file names falls to the owner's own `ask`, and the turn hangs. So each file opens with "allow all".
+- Its tool `opencode_worktree_remove` asks for `edit`; denying the tool's name does nothing. The agent files deny `edit` on `<repo>-wt/<id>` itself.
+- A denied `execute` turns every MCP tool into a direct one. `*_*` denies them, whichever servers a machine has.
+- A turn cut off by a restart looks at work in the database for ever. Only `/api/session/active` knows better.
+- `opencode.cmd` breaks the quotes of a JSON body, and an error may come with exit code 0.
+
+**Writing a test:** `<part>/tests/test_*.py`, `unittest`, each file in its own process. `core/` and the test's folder are on the path. The home is a scratch one, with a git identity and `main` as first branch.
