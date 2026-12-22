@@ -11,7 +11,7 @@ if sys.version_info < (3, 10):
     print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
     sys.exit(2)
 
-import concurrent.futures, datetime, importlib.util, json, os, pathlib, re, shutil, subprocess, time, unicodedata
+import concurrent.futures, importlib.util, json, os, pathlib, re, shutil, subprocess, time, unicodedata
 
 HERE = pathlib.Path(__file__).resolve().parent
 CYAN, MAGENTA, PINK, PURPLE = (24, 240, 255), (255, 34, 188), (255, 112, 214), (150, 72, 204)
@@ -140,12 +140,15 @@ def names_of(rows: list) -> list:
                   else r["name"]) for r in rows]
 
 
+def name_width(rows: list) -> int:
+    return min(28, max(14, max(map(len, names_of(rows))) + 1))
+
+
 def project_menu(projects: list, chosen: int, inner: int, shown: int, height: int, keys: str = "") -> list:
     """Step 1. `projects`: projects.py's rows; `chosen` -1: none is."""
     known = load("projects")
     first = max(0, min(chosen - shown + 1, len(projects) - shown))
-    names = names_of(projects)
-    wide = min(28, max(14, max(map(len, names)) + 1))
+    names, wide = names_of(projects), name_width(projects)
     lines = []
     for index in range(first, min(first + shown, len(projects))):
         row = projects[index]
@@ -368,7 +371,7 @@ class Menus:
 
     def project_box(self, rows: list, at: int, keys: str = "") -> list:
         shown = max(1, min(SHOWN, len(rows), self.lines - len(self.top) - 2))
-        inner = min(self.cols - 2, 58)
+        inner = min(self.cols - 2, max(58, name_width(rows) + 44))
         return self.indented(project_menu(rows, at, inner, shown, max(shown, 3), keys))
 
     def cli_box(self, have: dict, install: dict, at: int, name: str, keys: str = "") -> list:
@@ -428,7 +431,7 @@ def show(folder=None, stream=None, env=None) -> list:
         stream, env = stream or sys.stdout, os.environ if env is None else env
         if wanted(stream, env):
             cols, lines = shutil.get_terminal_size()
-            top = body(*layout(STYLE, cols, lines)[:2], facts(folder), {}, cols)
+            top = body(*layout(STYLE, cols, lines), facts(folder), {}, cols)
             if write(stream, top, env):
                 return top
     except Exception:  # decoration only

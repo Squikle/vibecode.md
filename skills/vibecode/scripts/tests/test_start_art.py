@@ -81,6 +81,9 @@ class Screen(unittest.TestCase):
                 with mock.patch.object(art, "enable_ansi", return_value=lambda: None), \
                         mock.patch.object(art, "pressed", iter(keys).__next__):
                     self.assertEqual(menus.project(rows), picked)
+        long = dict(row("a-project-with-a-rather-long-name"), used=1e9)  # its last use stays in the box
+        box = art.Menus(Terminal(), {}, 120, 30, "a", "full", []).project_box([long, ok], 0)
+        self.assertIn("2001-09-", "".join(ch for ch, _, _ in box[1]))
         with self.assertRaises(ValueError):  # a two-column character would break the redraw: the plain question
             art.Menus(Terminal(), {}, 120, 30, "a", "full", []).project([row("\u4e2d\u6587"), ok])
 
