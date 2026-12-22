@@ -1,5 +1,6 @@
 """Runs `git_guard.mjs` on many shell calls in one node process, for the tables beside this file."""
 import json
+import os
 import shutil
 import subprocess
 import tempfile
@@ -28,12 +29,13 @@ def table(folder, roles=None) -> Path:
     return file
 
 
-def judge(root, roles, calls, kit="") -> list[str]:
-    """`calls`: dicts of agent, command, and as needed batch (its session is that batch's), dir, workdir."""
+def judge(root, roles, calls, kit="", env=None) -> list[str]:
+    """`calls`: dicts of agent, command, and as needed batch (its session is that batch's), dir, workdir. `env`: laid
+    over this process's own."""
     with tempfile.TemporaryDirectory() as tmp:
         (Path(tmp) / "run.mjs").write_text(RUN, encoding="utf-8")
         done = subprocess.run([NODE, str(Path(tmp) / "run.mjs"), GUARD.as_uri()], capture_output=True, text=True,
-                              encoding="utf-8", timeout=120, input=json.dumps(
+                              encoding="utf-8", timeout=120, env={**os.environ, **(env or {})}, input=json.dumps(
                                   {"root": str(root), "roles": str(roles), "kit": str(kit), "calls": calls}))
     if done.returncode:
         raise AssertionError(done.stderr)

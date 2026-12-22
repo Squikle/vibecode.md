@@ -67,7 +67,8 @@ function trees(first) {  // the real path of every tree `git worktree list` name
 }
 
 export function lanes({ root, role, ownLane, session }) {
-  // {own(dirs): may this role undo in that tree; place(dirs, path, absolute, deep): "own" (its lane, the
+  // {own(dirs): may this role undo in that tree; tree(dirs, name): does git read `name` as a closed worktree's last
+  // folders; place(dirs, path, absolute, deep): "own" (its lane, the
   // temp folder), "closed" or "" for a delete}. The own lane follows from the session id alone: `<main>-wt/<id>`
   // where the id hashes to it, and only when git lists that folder as a worktree; no file an agent writes opens one
   const top = real(root), first = real(firstTree(root)), work = join(first, ".work"), wt = first + "-wt"
@@ -76,7 +77,8 @@ export function lanes({ root, role, ownLane, session }) {
   try { names = readdirSync(wt).filter((n) => ID.test(n)) } catch { /* no lanes */ }
   const id = ownLane && session ? names.find((n) => [...new Set([root, first])]
     .some((r) => sessionIds(r, role, n).includes(session))) : undefined
-  let lane = id && listed.some((t) => same(t, real(join(wt, id)))) ? real(join(wt, id)) : ""
+  const at = id ? real(join(wt, id)) : ""  // a lane folder that is itself a link leads to another tree: no lane
+  let lane = at && same(at, join(real(wt), id)) && listed.some((t) => same(t, at)) ? at : ""
   const others = [...batches(work).map((b) => real(b.tree)), ...listed.filter((t) => inside(t, real(wt)))]
     .filter((t) => !lane || !same(t, lane))
   const closed = [top, first, ...others]
@@ -120,5 +122,11 @@ export function lanes({ root, role, ownLane, session }) {
     const got = all.map((x) => one(x))
     return got.includes("closed") ? "closed" : got.length && got.every((g) => g === "own") ? "own" : ""
   }
-  return { own, place }
+  const tree = (dirs, name) => {  // git takes such a name before it looks for a folder; the own lane is not asked here
+    try { if (!same(real(mainTree(rootOf(standing(dirs)))), first)) return false } catch { /* folder not read: ask */ }
+    const slashed = (p) => "/" + p.replace(/[\\/]+/g, "/").replace(/\/$/, "").toLowerCase()
+    return [first, ...listed, ...others].some((t) => slashed(t).endsWith(slashed(name)) && !(lane && same(t, lane))
+      && one(t) !== "own")
+  }
+  return { own, place, tree }
 }

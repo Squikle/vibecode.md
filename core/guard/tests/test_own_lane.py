@@ -51,6 +51,11 @@ CASES = [  # (where, the builder's command, "" or the guard that refuses)
     (MINE, 'git -C "{main}" rm -rf src', DEL), (MINE, 'git -C "{other}" rm -rf src', DEL), ("main", "git rm -f src/a.js", DEL), ("main", "git rm src/a.js", OPEN),
     (MINE, 'git worktree move "{other}" "{temp}/gone"', DEL), (MINE, 'git worktree remove "{other}"', DEL),
     (MINE, 'git worktree move "{mine}" "{temp}/gone"', DEL), ("main", 'git worktree move "{scratch}" "{temp}/s2"', OPEN),
+    # git reads a name as a worktree's last folders before it looks for a folder of that name
+    *[(w, c, DEL) for w, c in ((MINE, "git worktree remove other"), (MINE, 'git worktree move other "{temp}/gone"'),
+      (MINE, "git worktree remove main-wt/other"), (MINE, "git worktree remove --force OTHER"), ("mine/src", "git worktree remove other"),
+      (MINE, "cd src; git worktree remove other"), ("scratch", "git worktree remove other"), (MINE, "git worktree remove main"))],
+    (MINE, "git worktree remove mine", OPEN), (MINE, "git worktree move src/ther x", OPEN),
     # plain deletes the reader once missed: `find`, an alias, .NET's own
     (MINE, 'find "{main}/src" -delete', DEL), (MINE, 'find "{other}/src" -type f -exec rm {} +', DEL),
     (MINE, 'Set-Alias zap Remove-Item; zap "{main}/src" -Recurse', DEL), (MINE, 'New-Alias zz ri; zz "{other}/src" -r', DEL),
@@ -59,6 +64,8 @@ CASES = [  # (where, the builder's command, "" or the guard that refuses)
     (MINE, "find src -name '*.tmp' -delete", OPEN), (MINE, "[IO.File]::Delete('src/a.js')", OPEN),
     (MINE, 'find "{temp}/x" -delete', OPEN), (MINE, "Set-Alias zap Remove-Item; zap src/a.js", OPEN),
 ]
+
+LOST = [('rm -rf "{other}/src"', DEL), ('git -C "{other}" restore .', GIT), ("git worktree remove other", DEL)]
 
 
 def link(at: Path, to: Path):
@@ -102,14 +109,14 @@ class OwnLane(unittest.TestCase):
         (self.main / ".work" / folder / "batch.json").write_text(json.dumps({"id": batch, "tree": Path(tree).as_posix()}),
                                                                  encoding="utf-8")
 
-    def said(self, cases, agent="builder", batch="mine"):
+    def said(self, cases, agent="builder", batch="mine", env=None):
         def fill(command):
             for name, path in self.at.items():
                 command = command.replace("{" + name + "}", path.as_posix())
             return command
         where = lambda w: self.at[w.split("/")[0]].joinpath(*w.split("/")[1:])
         return guard_run.judge(self.main, self.roles, [{"agent": agent, "batch": batch, "dir": str(where(w)),
-                                                        "command": fill(command)} for w, command, *_ in cases])
+                                                        "command": fill(command)} for w, command, *_ in cases], env=env)
 
     def test_a_builder_undoes_and_deletes_in_its_own_lane_and_nowhere_else(self):
         for (where, command, want), got in zip(CASES, self.said(CASES), strict=True):
@@ -137,6 +144,41 @@ class OwnLane(unittest.TestCase):
                 self.assertTrue(got.startswith(want + ": "), got)
         self.record("mine", "mine", self.at["other"])  # its record names another lane: that lane stays closed
         self.assertTrue(self.said([(MINE, 'rm -rf "{other}/src"')])[0].startswith(DEL + ": "))
+
+    def test_a_folder_that_is_no_plain_lane_of_its_own_opens_nothing(self):
+        # the trees lie outside the temp folder here, so only the lane rule can open one
+        out = self.tmp / "t"
+        out.mkdir()
+        env = {k: str(out) for k in ("TEMP", "TMP", "TMPDIR")}
+        wt, git = self.tmp / "main-wt", shutil.which("git")
+        (wt / "plain" / "src").mkdir(parents=True)
+        (wt / "plain" / "src" / "a.js").write_text("a\n", encoding="utf-8")
+        for name, to in (("jm", self.main), ("jl", self.at["other"])):
+            link(wt / name, to)
+            self.addCleanup(lambda at=wt / name: os.unlink(at) if at.is_symlink() else os.rmdir(at))
+        self.at["plain"] = wt / "plain"
+        subprocess.run([git, "-C", str(self.main), "worktree", "add", "-q", "-b", "nest", str(wt / "around")], check=True, capture_output=True)
+        subprocess.run([git, "-C", str(self.main), "worktree", "add", "-q", "-b", "in", str(wt / "around" / "in")], check=True, capture_output=True)
+        self.at["around"] = wt / "around"
+        away = {**env, "PATH": str(out)}
+        for batch, where, command, want, there in (
+                ("mine", MINE, "rm src/a.js", OPEN, env),
+                ("jm", "main", "rm src/a.js", DEL, env), ("jm", "main", "git restore src/a.js", GIT, env),  # a link to main
+                ("jl", "other", "rm src/a.js", DEL, env), ("jl", "other", "git restore src/a.js", GIT, env),  # and to a lane
+                ("plain", "plain", "rm src/a.js", DEL, env),  # no worktree
+                ("around", "around", "rm src/a.js", DEL, env),  # it holds another worktree
+                ("mine", MINE, "rm src/a.js", DEL, away), ("mine", MINE, "git restore src/a.js", GIT, away)):  # git is away
+            with self.subTest(batch=batch, command=command, git=there is env):
+                got = self.said([(where, command)], batch=batch, env=there)[0]
+                self.assertTrue(got.startswith(want + ": ") if want else got == "", got)
+
+    def test_a_lane_whose_record_is_gone_stays_closed(self):
+        for text in (None, '{"id": "oth'):
+            file = self.main / ".work" / "other" / "batch.json"
+            file.unlink() if text is None else file.write_text(text, encoding="utf-8")
+            for (command, want), got in zip(LOST, self.said([(MINE, c) for c, _ in LOST]), strict=True):
+                with self.subTest(text=text, command=command):
+                    self.assertTrue(got.startswith(want + ": "), got)
 
     def test_no_role_moves_or_git_rms_another_tree(self):
         cases = [(MINE, 'git worktree move "{other}" "{temp}/gone"'), (MINE, 'git -C "{main}" rm -rf src'),

@@ -46,12 +46,29 @@ const SHORT = { commit: ["mFCct", "Su"], am: ["", "SCp"], checkout: ["bB", ""], 
 // `.gitconfig`, XDG_CONFIG_HOME: its `git/config`; Git for Windows falls back to HOMEDRIVE+HOMEPATH, then USERPROFILE)
 const HOME_ENV = "(XDG_CONFIG_HOME|HOME|USERPROFILE|HOMEDRIVE|HOMEPATH)"
 // (`HOME=`, `$env:HOME =`, `Env:HOME`, `{'HOME': }`, `environ['HOME'] =`, `("HOME", `; a read such as `$env:HOME` passes)
-const HOOK_TEXT = new RegExp("hookspath|core\\.hooks|GIT_CONFIG|\\.git[\\\\/]+hooks|" +
+const HOOK_TEXT = new RegExp("hookspath|core\\.hooks|GIT_CONFIG|" +
   "(precommit\\.py|main_hook\\.mjs)[\"']?\\s+remove|" +
   `\\b${HOME_ENV}(['"]\\]?\\s*[=,:]|}?\\s*[=,])|(^|[^\${\\w])env:${HOME_ENV}\\b`, "i")
 
-export function hooksOff(text) {  // "" unless `text` can turn git's hooks off (the pre-commit hook, main_hook.mjs's)
-  return HOOK_TEXT.test(String(text ?? "")) ? "git-guard: git's hooks stay on: no hooksPath, no GIT_CONFIG* " +
+// `git config [--get] core.hooksPath` with nothing after it only reads (`xargs` would add a value)
+const HOOK_READ = new RegExp("\\bconfig\\s+((--(get|get-all|show-origin|show-scope|local|global|system|worktree)|get)\\s+)*" +
+  "core\\.hookspath(?=[\"']?[ \\t]*(\\d?>[ \\t]*(\\$null|/dev/null|&\\d)[ \\t]*)*($|[;|)}\\r\\n]|&&))", "gi")
+// `.git/hooks` is only named, unless the call also holds a program that can write there: a shell's own, a copier, an
+// interpreter with its text on the call or the folder as a word (a script from a file is not read), a .NET or `fs` call, a program held in a variable, a `>` to a file
+const HOOK_DIR = /\.git[\\/]+hooks/i
+const WRITER = new RegExp("(?<![\\w.-])(remove-item|rm|ri|del|erase|rd|rmdir|unlink|shred|set-content|sc|add-content|ac|" +
+  "clear-content|clc|out-file|new-item|ni|mkdir|md|touch|copy-item|copy|cp|cpi|xcopy|robocopy|move-item|move|mv|mi|" +
+  "rename-item|ren|rni|tee|tee-object|install|ln|mklink|dd|truncate|sed|awk|perl|tar|unzip|7z|expand-archive|curl|wget|iwr|irm|" +
+  "invoke-webrequest|invoke-restmethod|start-bitstransfer|rsync|scp|patch|chmod|attrib|icacls|set-acl|set-item|si|" +
+  "set-itemproperty|sp)(?![\\w-])|" +
+  "(?<![\\w.-])(python[\\d.]*|py|node|ruby|deno|bun|php)(\\.exe)?(?![\\w-])(\\s*($|[;|\\n])|[^;|\\n]*(\\s-{1,2}([a-z]*[cepr]|eval|print)?(?![\\w-])|\\.git[\\\\/]+hooks))|" +
+  "write(all|_|text|bytes|line|file)|append|open\\s*\\(|\\.(delete|moveto|copyto|create\\w*|replace)\\s*\\(|" +
+  "\\]::(move|copy|delete|create|replace)|&\\s*[$(]|(^|[^-=])>(?!\\s*(\\$null|/dev/null|nul\\b|&\\d))", "i")
+const writer = (text) => WRITER.test(text) || WRITER.test(text.replace(/[`^\\'"]/g, ""))
+
+export function hooksOff(typed) {  // "" unless `typed` can turn git's hooks off (the pre-commit hook, main_hook.mjs's)
+  const raw = String(typed ?? ""), text = /\bxargs\b/i.test(raw) ? raw : raw.replace(HOOK_READ, "config x")
+  return HOOK_TEXT.test(text) || (HOOK_DIR.test(text) && writer(text)) ? "git-guard: git's hooks stay on: no hooksPath, no GIT_CONFIG* " +
     "variable, no HOME, USERPROFILE, HOMEDRIVE, HOMEPATH or XDG_CONFIG_HOME set, no edit under .git/hooks, no " +
     "`precommit.py remove` or `main_hook.mjs remove`; fix: let the hooks run, or the owner changes them in a terminal" : ""
 }
@@ -163,14 +180,24 @@ const SHELLS = /^((ba|z|da|k)?sh|pwsh|powershell|cmd)$/  // a heredoc to one of 
 // a program that only prints or searches its words, and one that only reads what is piped to it
 const SHOWS = /^(echo|printf|write-output|write-host|write|rg|grep|egrep|fgrep|select-string|sls|findstr)$/
 const READS = /^(sort|sort-object|head|tail|more|less|out-host|out-string|select-object|select|measure-object|wc|uniq|format-table|ft|format-list|fl)$/
+// `%` and `?` read what is piped to them, unless the call names a shell or a program that could run or write it
+const EACH = /^(%|\?|foreach-object|foreach|where-object|where)$/
+const RUNS = new RegExp("\\b(iex|eval|xargs|source|wsl|ssh|(ba|z|da|k)?sh|pwsh|powershell|cmd|start|start-process|saps|" +
+  "scriptblock|invoke\\w*|icm|setx|setenvironmentvariable|export)\\b|[&]\\s*[$({'\"]|(^|[\\s;{(|])\\.\\s+[$({'\"]", "i")
+// a quote behind `\` or a backtick, or a curly one (pwsh takes it for a straight one): the shells differ on where the
+// word ends (pwsh closes `"C:\p\"`, bash does not), so no quoted word of such a call is blanked
+const UNSURE = /[\\`]["']|[\u2018-\u201f]/
 const DEFINES = /\b(set-alias|sal|new-alias|nal|alias|doskey|function|filter)\b|\w\s*\(\)\s*\{/i  // `echo` may be renamed
 
 export function shown(command) {
   // `command` with the quoted words of a print or search call blanked (`echo 'git push origin main'`, `rg "rm -rf"`):
   // its words only show. Kept: a word that runs something (`$( )`, a backtick), a call whose output goes to a file or
-  // on to a program that is no reader (`| bash`), any call when the command defines a name
+  // on to a program that is no reader (`| bash`, also behind the end of a block), any call when the command defines a name
   const text = String(command ?? "")
-  if (DEFINES.test(text)) return text
+  if (DEFINES.test(text) || UNSURE.test(text)) return text
+  // looked for outside the quoted words, which are what is searched for
+  const plain = text.replace(/'[^']*'|"[^"]*"/g, (q) => (q[0] === '"' && q.includes("$(") ? q : '""'))
+  const each = !RUNS.test(plain) && !writer(plain)
   const segs = [[]]
   for (const w of words(text)[0]) if (w === SEP || w.brace) segs.push([]); else segs.at(-1).push(w)
   const runs = segs.filter((s) => s.length && s.every((w) => w.s !== undefined))
@@ -178,16 +205,19 @@ export function shown(command) {
   const shows = (s) => (SHOWS.test(name(s)) || (name(s) === "git" && flat(s[1]?.v ?? "") === "grep"))
     && !s.some((w) => /^--pre\b/.test(w.v))  // `rg --pre <cmd>` runs a program
   let out = text, safe = true, reads = false  // walking back: does this call's output end in readers only
+  let leaks = false  // a block after it sends its output to a file or a program: any call before that may stand in it
   for (let k = runs.length - 1; k >= 0; k--) {
     const s = runs[k], end = s.at(-1).e, next = runs[k + 1]
     const rest = text.slice(end, next ? next[0].s : text.length)
-    const piped = /^[ \t]*\|(?!\|)/.test(rest)
+    const piped = /^[^|]*\|(?!\|)/.test(rest)  // past a redirection and a block's end
+    const shut = /[})]/.test(rest) || /^(done|fi|esac)$/.test(name(s))
     let own = text.slice(s[0].s, end)  // its redirections: `>` writes a file (`2>&1`, `> $null` only show)
     for (const w of s) if (w.q) own = own.slice(0, w.s - s[0].s) + " ".repeat(w.e - w.s) + own.slice(w.e - s[0].s)
-    const writes = /(^|[^2])>(?!\s*(\$null|\/dev\/null|nul\b|&\d))/i.test(own + rest.split(/[;|&\n]/)[0])
+    const writes = /(^|[^2])>(?!\s*(\$null|\/dev\/null|nul\b|&\d))/i.test(own + (shut ? rest : rest.split(/[;|&\n]/)[0]))
     safe = !writes && (!piped || (reads && safe))
-    reads = (shows(s) || READS.test(name(s))) && safe
-    if (!shows(s) || !safe) continue
+    leaks ||= shut && !safe
+    reads = (shows(s) || READS.test(name(s)) || (each && EACH.test(name(s)))) && safe
+    if (!shows(s) || !safe || leaks) continue
     for (const w of s.slice(1)) {
       if (w.q && !w.sub && !w.inner && !/`|\$\(/.test(text.slice(w.s, w.e)))
         out = out.slice(0, w.s) + " ".repeat(w.e - w.s) + out.slice(w.e)
@@ -352,7 +382,8 @@ const RULES = {
     // a `git -C <dir> push` entry: only in a folder under `<dir>` (pushedAt)
     if (sub !== "push" || (!opts?.moved && (opts?.pushAllow ?? []).some((p) => p.every((w, k) => args[k] === w)))) return ""
     if (pushedAt(s, opts)) return ""
-    return "`push` publishes: the owner runs it; on their ask print the exact command (`roles.json` `outward_allow`: this project's own sends)"
+    return "`push` publishes: the owner runs it; on their ask print the exact command " +
+      `(this project's own sends: \`outward_allow\` in \`${opts?.table ?? ".kit/kit.json"}\`)`
   },
   history(sub, s) {
     if (["push", "rebase", "reset", "filter-branch", "replace", "update-ref"].includes(sub)) return `\`${sub}\` rewrites or publishes history`
@@ -611,7 +642,7 @@ function deletes(text, val, at, depth = 0, ws = words(text)[0]) {
       if (sub === "rm" && !rest.includes("--cached") && rest.some((v) => /^-[a-z]*f[a-z]*$/i.test(v) || /^--f/.test(v)))
         out.push(Object.assign(pos, { dirs, depth, deep: rest.some((v) => /^-[a-z]*r/.test(v)) }))
       if (sub === "worktree" && ["move", "remove"].includes(pos[0]))
-        out.push(Object.assign(pos.slice(1, 2), { dirs, depth, deep: true }))
+        out.push(Object.assign(pos.slice(1, 2), { dirs, depth, deep: true, tree: true }))
     }
     // `[IO.File]::Delete(<path>)`, `[System.IO.Directory]::Delete(<path>, $true)`, wherever it stands in the call
     for (const w of seg) {
@@ -654,7 +685,8 @@ function full(p, val) {  // [the path, is it absolute], or null when it cannot b
 export function deleteRefusal(command, opts = {}) {
   // "" when every delete in `command` names only paths under `.work/`, the temp folder or the caller's own lane; else
   // `delete-guard: <why>`. `opts.dirs`: the folders the call runs in; `opts.place(dirs, path, absolute, deep)` knows the
-  // trees (`lane.mjs`): "own" passes, "closed" is refused even in `.work/` or temp, "" leaves it to the path's words
+  // trees (`lane.mjs`): "own" passes, "closed" is refused even in `.work/` or temp, "" leaves it to the path's words;
+  // `opts.tree(dirs, name)`: does git read `name` as another worktree's last folders (`git worktree remove other`)
   const text = String(command ?? ""), vars = assigned(text), val = literals(text)
   const value = (p) => p.replace(/^\$((?:env:)?\w+)/i, (m, n) => vars[n.toLowerCase()] ?? m)
   for (const paths of deletes(text, val, { dirs: MAYBE_CD.test(text) ? null : opts.dirs ?? null, stack: [],
@@ -664,7 +696,8 @@ export function deleteRefusal(command, opts = {}) {
       const p = value(typed)
       if (NOT_FILES.test(p)) continue
       const sure = full(typed, val), f = sure ?? full(p, val)  // a path put together (`Join-Path`) can close, never open
-      const place = f && opts.place ? opts.place(paths.dirs, f[0], f[1], paths.deep) : ""
+      const place = paths.tree && opts.tree?.(paths.dirs, f?.[0] ?? p) ? "closed"
+        : f && opts.place ? opts.place(paths.dirs, f[0], f[1], paths.deep) : ""
       if (KIT.test(p.replace(/[\\/]+(\.[\\/]+)*/g, "/"))) why.kit.push(p)
       else if (place === "own" && sure && !(paths.depth && AWAY.test(text))) continue
       else if (place === "closed" || !SCRATCH.test(f?.[1] ? f[0] : p) || UP(f?.[1] ? f[0] : p)) why.bad.push(p)

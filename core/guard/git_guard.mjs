@@ -24,11 +24,16 @@ function laid(reg, kit) {  // a project's `.kit/kit.json` over the kit's table: 
 }
 
 export function guarded(file, kitFile = "") {
-  // {roles: {agent: {sets, pushAllow, pushAt, deletes, main, ffOnly, ownLane}}, broken}. A table that cannot be read
-  // closes: `broken` says why, and every agent gets every rule
+  // {roles: {agent: {sets, pushAllow, pushAt, deletes, main, ffOnly, ownLane}}, broken, own}. A table that cannot be
+  // read closes: `broken` says why, and every agent gets every rule. `own`: the file its owner edits: a project's
+  // `.kit/kit.json` (the kit's copy is not its own to change), `roles.json` in the kit itself
+  const own = /[\\/]core[\\/]roles[\\/]roles\.json$/.test(file) ? "core/roles/roles.json" : ".kit/kit.json"
+  let reading = "roles.json"
   try {
     let kit = {}
+    reading = ".kit/kit.json"
     if (kitFile) try { kit = JSON.parse(readFileSync(kitFile, "utf8")) } catch (x) { if (x.code !== "ENOENT") throw x }
+    reading = "roles.json"
     const reg = laid(JSON.parse(readFileSync(file, "utf8")), kit)
     const roles = kitSets(reg)
     for (const [name, { agent = {} } = {}] of Object.entries(reg.roles)) {
@@ -36,9 +41,10 @@ export function guarded(file, kitFile = "") {
         main: agent.main_commit ?? null, ffOnly: !!agent.main_merge_ff_only, ownLane: !!agent.own_lane }
     }
     if (!Object.values(roles).some((r) => r.ffOnly)) throw new Error("no role in it has main_merge_ff_only")
-    return { roles, broken: "" }
+    return { roles, broken: "", own }
   } catch (x) {
-    return { roles: {}, broken: `roles.json could not be read (${x?.message ?? x}), so every rule holds for every role` }
+    return { roles: {}, own, broken: `${reading} could not be read (${x?.message ?? x}), so every rule holds for every ` +
+      `role; fix: the owner puts ${reading} right` }
   }
 }
 
@@ -57,14 +63,14 @@ const SETS_PERMIT = new RegExp(`\\b${PERMIT}(['"]\\]?\\s*[=,:]|\\}?\\s*[=,])|(^|
 export async function judge(table, root, call) {
   // "" or why this shell call is refused. `call`: {agent, command, workdir, session, dir: the session's folder, async}
   const { agent } = call
-  const g = table.broken ? ALL : table.roles[agent] ?? ALL  // a role the table does not name gets every rule
-  const why = await read(g, root, call)
-  if (why && table.broken) return `${why} (${table.broken}; fix: the owner puts roles.json right)`
-  return why && !table.roles[agent] ? `${why} (role \`${agent}\` is not in roles.json, so every rule holds; fix: ` +
-    "the owner names it there)" : why
+  const named = !table.broken && Object.hasOwn(table.roles, agent)
+  const why = await read(named ? table.roles[agent] : ALL, root, call, table.own)
+  if (why && table.broken) return `${why} (${table.broken})`
+  return why && !named ? `${why} (role \`${agent}\` is in no role table, so every rule holds; fix: the owner names it ` +
+    `under \`roles\` in \`${table.own}\`)` : why
 }
 
-async function read(g, root, { agent, command: typed, workdir, session, dir }) {
+async function read(g, root, { agent, command: typed, workdir, session, dir }, file) {
   const command = shown(typed)  // quoted words that are only printed or searched for are no command
   const bare = command.replace(/[`^\\'"]/g, "")
   const at = resolve(await dir(), workdir ?? ".")
@@ -72,7 +78,8 @@ async function read(g, root, { agent, command: typed, workdir, session, dir }) {
   const trees = () => (known ??= lanes({ root, role: agent, ownLane: g.ownLane, session }))
   if (g.deletes) {
     try {
-      const why = deleteRefusal(command, { dirs: [at], place: (...a) => trees().place(...a) })
+      const why = deleteRefusal(command, { dirs: [at], place: (...a) => trees().place(...a),
+        tree: (...a) => trees().tree(...a) })
       if (why) return why
     } catch (x) {
       return `delete-guard: this call could not be read (${x?.message ?? x}): split it into plain commands`
@@ -99,7 +106,7 @@ async function read(g, root, { agent, command: typed, workdir, session, dir }) {
   }
   if (!g.sets.length) return ""
   try {  // a shell run in another folder is outside this project's repository
-    return refusal(command, g.sets, { pushAllow: g.pushAllow, pushAt: g.pushAt, dirs: [at],
+    return refusal(command, g.sets, { pushAllow: g.pushAllow, pushAt: g.pushAt, table: file, dirs: [at],
       moved: Boolean(workdir) && resolve(root, workdir) !== resolve(root), own: (d) => trees().own(d) })
   } catch (x) {
     return `git-guard: this call names git and could not be read (${x?.message ?? x}): split it into plain commands`

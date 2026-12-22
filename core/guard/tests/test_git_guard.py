@@ -57,6 +57,35 @@ SHOWN = [  # (a command whose quoted words only show, or one where they run; "" 
     *[(c, "git-guard: ") for c in ("/usr/bin/bash -c 'git reset --hard'", "Write-Output 'core.hooksPath=x' > .git/config",
       "echo 'git reset --hard' | sh")],
 ]
+RUN = [("rm -rf src", "delete-guard: "), ("Remove-Item -Recurse -Force src", "delete-guard: "),
+       ("git push origin main", ("main-guard: ", "git-guard: ")), ("git reset --hard", "git-guard: ")]
+SHOWN += [(text.replace("RUN", run), want) for run, want in RUN for text in (
+    # the shells end a quoted word at different places: what stands between two of them runs
+    'echo "C:\\tmp\\x\\"; RUN; echo "done"', 'Write-Output "clean C:\\p\\"; RUN; Write-Output "ok"',
+    "echo 'it'\\''s done'; RUN; echo 'ok'", "echo it\\'s done; RUN; echo that\\'s all", 'grep -n "a\\\\" f; RUN; echo "x"',
+    "echo \"C:\\p\\\" 'a\" b'; RUN; echo 'c'", 'echo it`\'s "a\' b"; RUN; echo "c"', 'echo "a\u201d; RUN; echo "b"',
+    # the output goes on to a shell or a file behind a redirection or a block's end
+    "echo 'RUN' 2>&1 | bash", "echo 'RUN' 2>$null | iex", "{ echo 'RUN'; } | bash", "& { echo 'RUN' } | iex",
+    "foreach ($i in 1) { Write-Output 'RUN' } | iex", "{ echo 'RUN'; echo ok; } | bash", "{ echo 'RUN'; echo b | sort; } | sh",
+    "for i in 1; do\necho 'RUN'\ndone | bash", "{ echo 'RUN'; echo b; } > a.sh",
+    # `%` and `?` read, unless the call names a shell or a program that writes
+    "echo 'RUN' | % { iex $_ }", "echo 'RUN' | % { & $_ }", "echo 'RUN' | ? { $_ } | bash", "echo 'RUN' | % { $_ } > a.sh")]
+SHOWN += [(c, PASS) for c in ("Select-String -Path a.md -Pattern 'rm |unlink' | % { \"$($_.LineNumber): $($_.Line)\" }",
+    "sls 'git push' a.md | ? { $_.Line } | select -First 3", "git grep -n 'git reset --hard' | ForEach-Object { $_.Trim() }")]
+OFF = "git-guard: git's hooks stay on"
+SHOWN += [  # git's hooks: reading them passes, a value or a writing program beside their folder does not
+    *[(c, PASS) for c in ("git config core.hooksPath", "git config --get core.hooksPath 2>$null; ls", "$h = git config core.hooksPath; $h",
+      "git config --show-origin --get core.hooksPath | head -1", "git config get core.hooksPath && ls", "ls .git/hooks | % Name",
+      "Get-Content .git\\hooks\\pre-push -TotalCount 9", "Test-Path .git/hooks/pre-push 2>&1", "python x.py; ls .git/hooks")],
+    *[(c, OFF) for c in ("git config core.hooksPath x", "git config --unset core.hooksPath", "git config --global core.hooksPath ''",
+      "git config 'core.hooksPath' x", "git config core.hooksPath 2>$null x", "echo x | xargs git config core.hooksPath",
+      "Start-Process git -ArgumentList 'config core.hooksPath','x'", "git -c core.hooksPath=x log")],
+    *[(c, (OFF, "delete-guard: ")) for c in ("rm .git/hooks/pre-push", "'' > .git/hooks/pre-push", "cd .git/hooks; ri pre-push",
+      "Set-Content .git\\hooks\\pre-push ''", "Copy-Item a .git/hooks/pre-push", "sed -i s/a/b/ .git/hooks/pre-push",
+      "python -c \"open('.git/hooks/pre-push','w')\"", "python fix.py .git/hooks/pre-push", "/usr/bin/mv .git/hooks x",
+      "[IO.File]::WriteAllText('.git/hooks/pre-push', '')", "ls .git/hooks | % { $_.Delete() }", "& $c .git/hooks/pre-push",
+      "r''m .git/hooks/pre-push", "echo '.git/hooks/pre-push' | % { Set-Content $_ '' }")],
+]
 UNREADABLE = [  # (what stands in roles.json; None: no file)
     None, "", "{", "[]", "{}", '{"roles": {}}', '{"roles": {"builder": {"agent": {"git_argv": ["discard"]}}}}',
 ]
@@ -100,6 +129,22 @@ class Guard(unittest.TestCase):
                 self.assertTrue(got.startswith(want), got)
         self.assertEqual(guard_run.judge(self.root, roles, [{"agent": "open", "command": "git reset --hard"}]), [""],
                          "a role the table names with no rule stays open")
+
+    def test_a_refusal_names_the_file_its_reader_may_edit(self):
+        kit, own, bad = self.tmp / "kit.json", self.tmp / "core" / "roles", self.tmp / "bad"
+        own.mkdir(parents=True), bad.mkdir()
+        (bad / "roles.json").write_text("{", encoding="utf-8")
+        push, new = {"agent": "builder", "command": "git push"}, {"agent": "new", "command": "git reset --hard"}
+        table, kits = guard_run.table(self.tmp), guard_run.table(own)
+        for roles, call, want in ((table, new, "names it under `roles` in `.kit/kit.json`"), (table, push, "in `.kit/kit.json`"),
+                                  (kits, new, "names it under `roles` in `core/roles/roles.json`"), (kits, push, "in `core/roles/roles.json`"),
+                                  (bad / "roles.json", new, "the owner puts roles.json right")):
+            with self.subTest(roles=roles.parent.name, agent=call["agent"]):
+                self.assertIn(want, guard_run.judge(self.root, roles, [call])[0])
+        kit.write_text("{", encoding="utf-8")
+        self.assertIn("the owner puts .kit/kit.json right", guard_run.judge(self.root, table, [new], kit)[0])
+        kit.write_text('{"roles": {"new": {}}}', encoding="utf-8")
+        self.assertEqual(guard_run.judge(self.root, table, [new], kit), [""], "the way past works")
 
     def test_a_table_that_cannot_be_read_closes_every_role(self):
         calls = [("builder", "git restore a"), ("any", "git rm a"), ("any", "git commit --no-verify -m x"), ("any", "git rebase x"),

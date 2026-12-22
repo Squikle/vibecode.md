@@ -14,8 +14,11 @@
 - **Who gets which rule** stands in `../roles/roles.json`, field `agent`: `git_argv` (sets `discard`, `delete`, `hooks`,
   `history`, `push`), `delete_guard`, `own_lane`, `main_commit`, `main_merge_ff_only`. A project's `.kit/kit.json` adds to
   a role; it takes nothing out.
-- **`roles.json` cannot be read:** every role gets every rule, and each refusal says so.
-- **Not covered, accepted:** a script's own deletes, `robocopy /MIR`, `Move-Item`, an alias in a git config file.
+- **A role no table names** (OpenCode's `general`, `plan`, `explore`) gets every rule. The way past: the owner names it
+  under `"roles"` in the project's `.kit/kit.json`; in the kit itself in `roles.json`.
+- **`roles.json` or `.kit/kit.json` cannot be read:** every role gets every rule, and each refusal says so.
+- **Not covered, accepted:** a script's or an interpreter's own deletes, `robocopy /MIR`, `Move-Item`, `.Delete()` on an
+  object, pwsh `-EncodedCommand`, `Start-Process` of a shell with a comma list, an alias in a git config file.
 - **Trying it by hand:** never load `git-guard.js` in a real checkout on `main` you do not want hooked: it installs
   `main_hook.mjs` there. The tests use scratch repositories in the temp folder.
 - **Tests:** `kit selftest guard`. `tests/moved.json` says where the moved suites came from. `test_git_argv.py` is most of
