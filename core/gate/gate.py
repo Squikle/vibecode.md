@@ -12,7 +12,7 @@ names the parts (test kinds), their commands, the paths that trigger each and wh
     kit gate status [sha]                            the last run's line again, the gate slots, the line
     kit gate wait [sha] [--only]                     silent while its gate lives, then its lines and exit
     kit gate cancel [sha]                            its live gate killed, its holds freed: CANCELLED
-    kit gate ship <sha> --batch <id> --what .. [--dry-run]
+    kit gate ship <sha> [--dry-run]                  `main` published at the sha, its gate passed
     kit gate hosts                                   each host reached, or its refusal and its fix
 
 Verdicts: GREEN, KNOWN-RED (every red listed in known-reds.json, or green alone 2 of 2; 3 of 3 for a listed flake),
@@ -197,7 +197,8 @@ def do_run(config: dict, plan: dict, keep: bool, queue: bool = False, name: str 
     now_ns = time.time_ns()  # `at_ns`: two gates of one second never tie (`gate_history.gates`)
     result = {"sha": sha, "at": round(now_ns / 1e9, 3), "at_ns": now_ns, "verdict": "STOPPED" if stopped else gate_reds.verdict(parts),
               "seconds": round(time.monotonic() - started), "queued_s": queued, "mode": plan["mode"],
-              "base": plan["base"], "options": plan["options"], "parts": parts, "skipped": plan["skipped"],
+              "base": plan["base"], "since": plan.get("since"), "options": plan["options"], "parts": parts,
+              "skipped": plan["skipped"],
               "new_flaky": flaky, "shipped": {}, "logs": str(logs.relative_to(config["main"])).replace("\\", "/") + "/",
               **({"stopped": stopped} if stopped else {}), **({"base_run": base_run} if base_run else {}),
               **({"old_base": base_run["base"]} if base_run.get("old") else {})}
@@ -273,7 +274,7 @@ def main(argv=None) -> int:
     if a.cmd == "ship":
         line = gate_ship.ship(sha, a, config)
         print(printable(line))
-        return 0 if " OK " in f"{line} " else 1
+        return gate_ship.exit_of_ship(line)
     if verb := {"status": gate_ship.status, "cancel": gate_cancel.cancel}.get(a.cmd):
         text, code = verb(config, sha)
         print(printable(text))
@@ -282,6 +283,11 @@ def main(argv=None) -> int:
         line, code = gate_ship.wait(core.out_dir(config), sha, a.only)
         print(printable(line))
         return code
+    try:
+        config = core.of_commit(config, sha, a.config)
+    except ValueError as e:
+        print(printable(f"GATE {sha[:8]} PRECHECK - .kit/ci.json: {e}"))
+        return gate_slots.EXIT_PRECHECK
     if a.no_remote:
         config = {**config, "no_remote": True}
     if getattr(a, "fresh", False) and config.get("cache") is not False:

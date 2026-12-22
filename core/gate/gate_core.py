@@ -134,19 +134,49 @@ def data(name: str) -> str:
 
 
 def load(path: str | None) -> dict:
-    """The main checkout's `.kit/ci.json` with this machine's `.work/ci/machine.json` (git-ignored, or `--config`) merged over it."""
+    """The main checkout's `.kit/ci.json` with this machine's `.work/ci/machine.json` (git-ignored, or `--config`)
+    merged over it."""
     if not (text := data("ci.json").strip()):
         print("gate: main's checkout has no .kit/ci.json, so no part is named; fix: add it (REFERENCE.md, `ci.json`)",
               file=sys.stderr)
         raise SystemExit(2)
-    config = {**DEFAULTS, **json.loads(text)}
-    local = Path(path) if path else main_tree() / ".work" / "ci" / "machine.json"
-    if local.exists():
-        for k, v in json.loads(local.read_text(encoding="utf-8")).items():
-            config[k] = {**config[k], **v} if isinstance(v, dict) and isinstance(config.get(k), dict) else v
+    config = over({**DEFAULTS, **json.loads(text)}, machine(path))
     config.setdefault("name", platform.node().split(".")[0].lower() or "this")
     config["main"] = str(main_tree())
     return config
+
+
+def machine(path: str | None) -> dict:
+    local = Path(path) if path else main_tree() / ".work" / "ci" / "machine.json"
+    return json.loads(local.read_text(encoding="utf-8")) if local.exists() else {}
+
+
+def over(config: dict, top: dict) -> dict:
+    """`top` over `config`, a dict in both merged one level deep."""
+    return {**config, **{k: {**config[k], **v} if isinstance(v, dict) and isinstance(config.get(k), dict) else v
+                         for k, v in top.items()}}
+
+
+# What a commit says itself: a batch may move a folder or rename its test command. Every other key is a limit or a
+# setting all lanes share, so it stays main's.
+COMMITS_OWN = ("parts", "docs_only", "precheck", "precheck_minutes", "setup", "setup_timeout", "stop_reds", "docker")
+
+
+def of_commit(config: dict, sha: str, path: str | None) -> dict:
+    """`load(path)`'s config with `COMMITS_OWN` from the sha's own `.kit/ci.json` (a key it lacks: the default), the
+    machine's file over both. A commit without the file gets main's, said on stderr. ValueError: it does not parse."""
+    shown = run(["git", "show", f"{sha}:.kit/ci.json"], cwd=config["main"], timeout=GIT_S)
+    if shown.returncode == -9:
+        raise SystemExit(f"git show {sha[:8]}:.kit/ci.json: {shown.stderr}")
+    if shown.returncode != 0:
+        print(f"gate: {sha[:8]} has no .kit/ci.json: main's is used", file=sys.stderr)
+        return config
+    own = json.loads(shown.stdout)
+    if not isinstance(own, dict) or not isinstance(own.get("parts"), list):
+        raise ValueError("not an object with a `parts` list")
+    kept = {k: v for k, v in config.items() if k not in COMMITS_OWN}
+    said = {k: own.get(k, DEFAULTS.get(k)) for k in COMMITS_OWN if k in own or k in DEFAULTS}
+    return over({**kept, **said}, {k: v for k, v in machine(path).items() if k in COMMITS_OWN})
 
 
 def out_dir(config: dict) -> Path:

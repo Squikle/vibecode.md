@@ -170,25 +170,15 @@ class ShipError(Exception):
         self.step, self.reason = step, " ".join(reason.split())[:200]
 
 
-def main_worktree(config: dict) -> Path:
-    """The worktree with `main` checked out (`ship.tree` in the config overrides)."""
-    if (config.get("ship") or {}).get("tree"):
-        return Path(config["ship"]["tree"])
-    if tree := core.main_checkout(config["main"]):
-        return tree
-    raise SystemExit("no worktree has main checked out")
-
-
 def ship(sha: str, a, config: dict) -> str:
-    """Only after a GREEN or KNOWN-RED gate of this very sha, from the main worktree at that sha. In order: fetch
-    (MOVED when origin/main is no longer under the sha), the push, the deploy (not for a docs-only diff) and its health
-    check, the remote's fast-forward."""
-    short, tree, steps = sha[:8], main_worktree(config), []
+    """`main` published at this very sha, which has passed its gate; HEAD may have moved on. In order: fetch, the
+    refusals (`not_ready`), the push of the sha (never forced), the deploy (not for a docs-only diff) and its health
+    check, the remote's fast-forward. One line, its third word the outcome (`exit_of_ship`)."""
+    short, cfg, steps = sha[:8], config.get("ship") or {}, []
+    tree = Path(cfg.get("tree") or core.main_checkout(config["main"]) or config["main"])
     os.environ["VIBECODE_MAIN"] = "1"  # main_hook.mjs's permit for the push of `main`
     path = core.out_dir(config) / f"{short}.json"
     result = json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
-    if core.git("rev-parse", "HEAD", cwd=tree) != sha and not a.dry_run:
-        return f"SHIP {short} FAIL tree: {tree} is not at the gated sha"
 
     def step(name: str, args, check=True, shell=False, env=None) -> str:
         steps.append(name)
@@ -203,8 +193,16 @@ def ship(sha: str, a, config: dict) -> str:
         if wait and done.returncode == -9 and done.stderr == "timed out":
             raise ShipError(name, f"timed out after {wait}s (a hook, a prompt or the network)")
         if check and done.returncode != 0:
-            raise ShipError(name, (done.stderr or done.stdout or f"exit {done.returncode}").strip().splitlines()[-1])
+            said = (done.stderr or done.stdout or f"exit {done.returncode}").strip().splitlines()
+            why = [ln for ln in said if ln.startswith(("remote: ", " ! "))]  # a refused push: git's last line is a hint
+            raise ShipError(name, " ".join(why) or said[-1])
         return done.stdout
+
+    def record(**more) -> None:
+        if result and not a.dry_run:
+            result.update(more)
+            result["line"] = gate_reds.status_line(result)
+            path.write_text(json.dumps(result, indent=1), encoding="utf-8")
 
     if "origin" not in core.run(["git", "remote"], cwd=str(tree)).stdout.split():  # ship pushes there: nothing done yet
         return (f"SHIP {short} NO REMOTE: {tree} has no git remote `origin`, which ship fetches and pushes; add it "
@@ -213,46 +211,68 @@ def ship(sha: str, a, config: dict) -> str:
         fetched = core.run(["git", "fetch", "-q", "origin"], cwd=str(tree), env=core.git_env(), timeout=core.GIT_NET_S)
         if fetched.returncode != 0:
             raise ShipError("fetch", "git fetch failed: " + ((fetched.stderr or "").strip().splitlines() or ["?"])[0])
-        if refused := not_ready(sha, a, tree, result):
+        there, owed = under(sha, "refs/remotes/origin/main", tree), bool((result or {}).get("deploy_owed"))
+        if there and not owed:
+            line = f"SHIP {short} OK in origin/main already: nothing pushed"
+            if result and not result.get("shipped"):  # pushed by hand, or a ship that died before it wrote this
+                record(shipped={"summary": f"{short} already", "line": line, "steps": []})
+            return line
+        if not there and (refused := not_ready(sha, tree, result)):
             return refused
-        files = core.changed_files(sha, "origin/main", cwd=tree)
-        code = [f for f in files if not core.matches(f, config["docs_only"])]
-        cfg = config.get("ship") or {}
-        pushed = sha if a.dry_run else core.git("rev-parse", "HEAD", cwd=tree)
-        step("push", ["git", "push", "-q", "origin", "HEAD:main"], env=core.git_env())
-        deployed = "no"
-        if code and cfg.get("deploy"):
+        files = [] if there else core.changed_files(sha, "origin/main", cwd=tree)
+        due = bool(cfg.get("deploy")) and (owed or any(not core.matches(f, config["docs_only"]) for f in files))
+        if due and (head := core.git("rev-parse", "HEAD", cwd=tree)) != sha:
+            return (f"SHIP {short} NOT-NOW: the deploy needs {tree} at this sha, it is at {head[:8]}; nothing "
+                    f"{'deployed' if there else 'pushed'}; gate and ship {head[:8]}")
+        if not there:
+            record(deploy_owed=due)  # before the push: a ship that dies after it leaves its deploy to the next one
+            step("push", ["git", "push", "-q", "origin", f"{sha}:refs/heads/main"], env=core.git_env())
+        if due:
             step("deploy", cfg["deploy"], shell=True)
-            deployed = "yes"
             if cfg.get("health") and not a.dry_run:
                 healthy(cfg["health"])
-        remote = remote_ff(config, step, short)
+        remote = remote_ff(config, step, sha)
     except ShipError as e:
-        line = f"SHIP {short} FAIL {e.step}: {e.reason}"
-    else:
-        flaky = result.get("new_flaky") or []
-        old = [f"{p['name']}:{i['id']}" for p in result.get("parts") or [] for i in p.get("old") or []]
-        line = (f"SHIP {short} OK pushed={pushed[:8]} deploy={deployed} remote={remote}"
-                + (f" new-flaky={','.join(f['part'] + ':' + f['id'] for f in flaky)} (list it in .kit/known-reds.json)" if flaky else "")
-                + (f" old={','.join(old)} (list each: its `listing` in .work/ci/{short}.json)" if old else "")
-                + (" (dry run: nothing changed)" if a.dry_run else ""))
-        if not a.dry_run:
-            result["shipped"] = {"summary": f"{pushed[:8]} deploy={deployed}", "line": line, "steps": steps}
-            result["line"] = gate_reds.status_line(result)
-            path.write_text(json.dumps(result, indent=1), encoding="utf-8")
+        return f"SHIP {short} FAIL {e.step}: {e.reason}"
+    deployed = "yes" if due else "no"
+    flaky = result.get("new_flaky") or []
+    old = [f"{p['name']}:{i['id']}" for p in result.get("parts") or [] for i in p.get("old") or []]
+    line = (f"SHIP {short} OK pushed={short} deploy={deployed} remote={remote}"
+            + (f" new-flaky={','.join(f['part'] + ':' + f['id'] for f in flaky)} (list it in .kit/known-reds.json)" if flaky else "")
+            + (f" old={','.join(old)} (list each: its `listing` in .work/ci/{short}.json)" if old else "")
+            + (" (dry run: nothing changed)" if a.dry_run else ""))
+    record(shipped={"summary": f"{short} deploy={deployed}", "line": line, "steps": steps}, deploy_owed=False)
     return line
 
 
-def not_ready(sha: str, a, tree: Path, result: dict | None) -> str:
-    """`ship`'s refusals once fetched: no full gate of the sha, not green, origin/main moved, old reds judged at
-    another base. "" when it may ship."""
-    short = sha[:8]
+def exit_of_ship(line: str) -> int:
+    """0 shipped, or in `origin/main` already; 3 not now: a deploy is due and the checkout moved on; else 1."""
+    return {"OK": 0, "NOT-NOW": 3}.get(line.split()[2].strip(":"), 1)
+
+
+def under(old: str, new: str, tree: Path) -> bool:
+    """Whether commit `old` is `new` or lies under it; False when either is unknown."""
+    return core.run(["git", "merge-base", "--is-ancestor", old, new], cwd=str(tree)).returncode == 0
+
+
+def not_ready(sha: str, tree: Path, result: dict | None) -> str:
+    """`ship`'s refusals once fetched: a sha `main` does not have, no full gate of it, not green, `origin/main` moved,
+    an earlier merge no gate tested, old reds judged at another base. "" when it may ship."""
+    short, there = sha[:8], "refs/remotes/origin/main"
+    if not under(sha, "refs/heads/main", tree):
+        return f"SHIP {short} NOT-IN-MAIN: `main` does not hold this sha; merge it first"
     if not result or result.get("sha") != sha or result.get("mode") == "only":
-        return f"SHIP {short} NOT-GATED: no full gate of this sha (run `kit gate run {short}` first)"
+        return f"SHIP {short} NOT-GATED: no full gate of this sha (run `kit gate run {short} --base origin/main` first)"
     if result["verdict"] not in core.SHIPPABLE:
         return f"SHIP {short} NOT-GREEN: the gate said {result['verdict']}"
-    if core.run(["git", "merge-base", "--is-ancestor", "origin/main", sha], cwd=str(tree)).returncode != 0:
+    if core.run(["git", "rev-parse", "--verify", "--quiet", there], cwd=str(tree)).returncode != 0:
+        return f"SHIP {short} NO MAIN: origin has no `main` yet; its first push is made by hand"
+    if not under(there, sha, tree):
         return f"SHIP {short} MOVED: origin/main moved past the merge's base; merge it and gate again"
+    # a commit on `main` gated against `main` is measured from its first parent: a merge just below it is untested
+    if (since := result.get("since")) and since != core.EMPTY_TREE and not under(since, there, tree):
+        return (f"SHIP {short} UNTESTED: its gate looked only at what came after {since[:8]}, which origin/main lacks; "
+                f"run `kit gate run {short} --base origin/main` first")
     # old reds judged at local main's tip (a gate before the fast-forward onto main) may be unshipped reds of other
     # branches: only those judged where origin/main as fetched meets the sha hold (`old_reds`)
     if n_old := sum(len(p.get("old") or []) for p in result.get("parts") or []):
@@ -274,15 +294,15 @@ def healthy(url: str) -> None:
     raise ShipError("health", f"{url} did not answer 200")
 
 
-def remote_ff(config: dict, step, short: str) -> str:
+def remote_ff(config: dict, step, sha: str) -> str:
     """The remote machine's checkout fast-forwarded to the pushed main (a push of a temp branch, then `--ff-only`
     there). `skip` with no `remote.git`; a failure is reported, the ship stands."""
     r = config.get("remote") or {}
     if not r.get("git") or config.get("no_remote"):
         return "skip"
-    tmp = f"ci/ship-{short}"
+    tmp = f"ci/ship-{sha[:8]}"
     try:
-        step("remote-push", ["git", "push", "-q", "-f", r["git"], f"HEAD:refs/heads/{tmp}"], env=core.git_env())
+        step("remote-push", ["git", "push", "-q", "-f", r["git"], f"{sha}:refs/heads/{tmp}"], env=core.git_env())
         step("remote-ff", ["ssh", *core.SSH_OPTS, r["ssh"], f"cd {r.get('repo', '.')} && {{ git merge -q --ff-only {tmp}; rc=$?; git branch -q -D {tmp}; exit $rc; }}"])
     except ShipError as e:
         return f"fail({e.reason[:60]})"

@@ -43,11 +43,11 @@ def code_hash(root: Path = core.HERE) -> str:
     return h.hexdigest()
 
 
-def compose_hash(config: dict) -> str:
-    """The running tree's docker compose file (`docker.compose`), "" when none: a docker part runs in it."""
+def compose_hash(config: dict, sha: str) -> str:
+    """The blob id of the sha's docker compose file (`docker.compose`), "" when none: a docker part runs in it."""
     name = (config.get("docker") or {}).get("compose") or ""
-    path = Path(config["main"]) / name if name else None
-    return hashlib.sha256(path.read_bytes()).hexdigest() if path and path.is_file() else ""
+    done = core.run(["git", "rev-parse", "--verify", "--quiet", f"{sha}:{name}"], cwd=config["main"]) if name else None
+    return done.stdout.strip() if done and done.returncode == 0 else ""
 
 
 def blobs(sha: str, cwd) -> dict[str, str]:
@@ -127,7 +127,7 @@ class Cache:
         if config.get("cache") is False or not plan.get("parts"):
             return
         try:
-            self.ctx = {"sha": plan["sha"], "code": code_hash(), "compose": compose_hash(config),
+            self.ctx = {"sha": plan["sha"], "code": code_hash(), "compose": compose_hash(config, plan["sha"]),
                         "now": time.time(),
                         "files": blobs(plan["sha"], config["main"])}
         except (Exception, SystemExit):  # noqa: BLE001 - no listing: nothing reused, nothing stored
@@ -288,7 +288,7 @@ def carry(plan: dict, config: dict) -> None:
             or plan["since"] == plan["sha"] or not (fit := [p for p in plan["parts"] if carries(p)])):
         return
     try:
-        ctx = {"code": code_hash(), "compose": compose_hash(config), "now": time.time()}
+        ctx = {"code": code_hash(), "compose": compose_hash(config, plan["sha"]), "now": time.time()}
         results = gate_history.gates(core.out_dir(config))
         files = gate_history.tracked(plan["sha"], config["main"])
     except (Exception, SystemExit):  # noqa: BLE001 - nothing read: nothing carried

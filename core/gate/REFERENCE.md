@@ -17,7 +17,7 @@ kit gate run <sha>               # the gate (foreground, one call, long timeout)
 kit gate status <sha>            # the last run's line again, the gate slots, the line
 kit gate wait <sha> [--only]     # silent while its gate lives, then its lines (<= 15) and exit
 kit gate cancel <sha>           # its live gate's tree killed, its own slots, tickets and locks freed
-kit gate ship <sha> --batch <id> --what "<what>" [--dry-run]
+kit gate ship <sha> [--dry-run]  # `main` published at the sha, its gate passed
 kit gate run --only unit tests/test_x.py   # a lane's quiet run: <= 15 lines, never shippable
 kit gate run <sha> --stack 2     # each locked part on the 2nd lock of its `lock` list
 kit gate run <sha> --queue       # all gate slots taken: wait in the line, not HELD
@@ -85,7 +85,7 @@ kit gate hosts                   # each other machine reached, or its refusal an
   project): every rerun waited for the second machine's browser suite, 21-25 min of wall time per whole gate.
 - **Reuse** (`gate_cache.py`): a part that ran whole and `GREEN` on this machine under 12 h ago, on the same
   inputs (the blob ids of the sha's tracked files matching its `inputs`, else its `paths`), with the same
-  `core/gate` code (`known-reds.json` and `blind-ok.json` left out), compose file, config, plan options and planned
+  `core/gate` code (`known-reds.json` and `blind-ok.json` left out), the sha's compose file, config, plan options and planned
   part, does not run again, a push in between or not: the line shows `unit 3593/0 (reused 3c5a6ad0 41m)`. A
   docs-only commit after a green gate reruns nothing whose `inputs` it misses. Stored: only a part that ran whole
   and green; never one with a red, an error, a wait, BUSY, a stop cap, old reds, a remote run or a reuse, so the
@@ -190,6 +190,23 @@ kit gate hosts                   # each other machine reached, or its refusal an
   `overnight`), `no pass` (merged heads with no passing gate of their own), and the NEW and old reds. A sha counts
   once (its whole run over its `--only` run); a STOPPED gate never.
 
+## Whose `.kit/` counts
+
+| From | What |
+|---|---|
+| the gated commit's `.kit/ci.json` | `parts`, `docs_only`, `precheck`, `precheck_minutes`, `setup`, `setup_timeout`, `stop_reds`, `docker`: a batch may move a folder or rename a test command. A key it lacks has its default |
+| the main checkout's `.kit/ci.json` | every other key, so no lane lifts a limit all lanes share |
+| the main checkout | `known-reds.json`, `blind-ok.json`: no branch excuses its own red |
+| `.work/ci/machine.json` | over all of them |
+
+- A commit without `.kit/ci.json`: main's is used, one line on stderr says so.
+- One that does not parse, or has no `parts` list: `GATE <sha8> PRECHECK - .kit/ci.json: <error>`, exit 6, nothing ran.
+- `ship` reads its settings from the main checkout.
+
+**A gate of the project's own:** with `"gate": "<command>"` in the main checkout's `.kit/kit.json` every word goes to that
+command, run in the caller's folder; its exit code comes back unchanged. A file it names is the main checkout's. `run`
+gets `--attached`. A command that does not start, or a `kit.json` that does not parse: exit 2, never this gate instead.
+
 ## `ci.json`: the parts
 
 A new project starts from `kit deploy`'s; its first batch fills a `cmd` left empty. A part:
@@ -226,19 +243,24 @@ Most runners write JUnit with one flag: pytest `--junitxml`, vitest/jest/Playwri
 
 ## Ship
 
-`ship` only after a **GREEN or KNOWN-RED gate of that very sha**, from the worktree that has `main` checked out at it:
-- It needs a git remote `origin` (it fetches and pushes there): with none it refuses first, `NO REMOTE`, naming
-  `git remote add origin <url>`, nothing done.
-- It refuses with `NOT-GATED` (no full gate of this sha; an `--only` run is not one), `NOT-GREEN`, `MOVED` (origin/main
-  moved: merge it and gate again; no auto-merge).
+`kit gate ship <sha>` publishes `main` at exactly that sha, once it has passed its gate. `main` may have moved on since:
+what stands above the sha is not pushed, and `HEAD` is not looked at (but for a deploy, below).
+- It needs a git remote `origin`: with none it refuses first, `NO REMOTE`, nothing done.
+- After a fetch it refuses, exit 1, nothing pushed: `NOT-IN-MAIN`; `NOT-GATED` (no full gate of this sha; an `--only` run
+  is not one); `NOT-GREEN`; `NO MAIN` (origin has none yet); `MOVED` (origin/main moved: merge it and gate again);
+  `UNTESTED` (the gate's diff starts at `since`, which origin/main lacks: a merge below the sha was never tested).
+  `kit gate run <sha> --base origin/main` covers every merge not shipped yet.
 - Old reds ship only judged at the sha's merge-base with `origin/main` as fetched (`old_base`): a gate run before the
   fast-forward onto `main` judged them at local main's tip, where another branch's unshipped red is old too. Else
   `NOT-GREEN: 1 old red(s) judged at <sha8>, not at origin/main's <sha8>: gate it again`. Shipped, the line names them,
   `old=<part>:<id>`: whoever ships commits each `listing` (the entry and its row).
-- Then, in order: the push, the deploy (not for a docs-only diff) and its health check, the remote's fast-forward.
-  Documents a merge must change are the project's: `before_merge` and `after_merge` in `.kit/kit.json`.
-- One line: `SHIP <sha8> OK pushed=.. deploy=yes|no remote=ok|skip [new-flaky=..]` or
-  `SHIP <sha8> FAIL <step>: <reason>`. A FAIL leaves the steps after it to do by hand, in that order.
+- Then: the push, never forced; the deploy (`ship.deploy`, not for a docs-only diff) and its health check; the remote's
+  fast-forward.
+- **Again is safe.** A sha in `origin/main` already: `OK in origin/main already`, exit 0, nothing pushed. A deploy that
+  failed, or never ran because the ship died, runs then.
+- **A deploy needs the checkout at the sha.** `main` moved on: `NOT-NOW`, exit 3, nothing pushed; gate and ship the newer one.
+- One line: `SHIP <sha8> OK pushed=.. deploy=yes|no remote=ok|skip [new-flaky=..]` or `SHIP <sha8> FAIL <step>: <reason>`.
+- Documents a merge must change are the project's: `before_merge` and `after_merge` in `.kit/kit.json`.
 
 ## Hosts: parts on other machines
 
