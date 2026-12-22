@@ -10,6 +10,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from view import files, now as page
+from view.try_it import try_line
 
 KEPT = timedelta(hours=24)            # a closed batch's note stays this long, then it moves to `old/`
 LAST = 5                              # messages a note shows
@@ -28,7 +29,8 @@ def batch_text(b, f, brief, report, records, asks, said, spent):
     if done := _part(report, "What changed"):
         out += ["", "## What was done", *(f"- {short(x, 200)}" for x in done[:LAST])]
         out += [f"- and {len(done) - LAST} more"] if len(done) > LAST else []
-        out += ["", f"**Try it:** {page.try_line(report) or 'nothing to see'}"]
+        see = try_line(report, f".work/{b['id']}/report.md")
+        out += ["", f"**Try it:** {see or 'nothing to see'}"]
     if asks:
         out += ["", "## Questions", *(f"- {_ask(a)}" for a in asks)]
     out += ["", "## What happened", *(f"- {day(at)}: {text}" for at, text in _story(b, records))]

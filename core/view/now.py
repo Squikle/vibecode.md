@@ -40,7 +40,6 @@ CHECKING = {                          # (tests still owed, review still owed)
     (False, False): "built, being checked",
 }
 STOPS = {"2 red gates": "the tests failed twice", "second changes": "the review found something twice"}
-NO_TRY = re.compile(r"^(try spec:\s*)?(none|nothing|no |n/a|-+$)", re.I)
 TIME = re.compile(r"(\d{4}-\d\d-\d\d)[T ](\d\d:\d\d(?::\d\d)?)(?:[.,]\d+)?\s*(?:([zZ])|([+-]\d\d):?(\d\d))?")
 
 
@@ -97,16 +96,6 @@ def plain(text, names, limit=160):
 
 def some(n, one, many):
     return f"{n} {one if n == 1 else many}"
-
-
-def try_line(report):
-    """What `## Try` of a report says, in one line; None when there is nothing to see."""
-    part = re.search(r"^## Try\b[^\n]*\n(.*?)(?=^## |\Z)", report, re.M | re.S)
-    steps = [re.sub(r"^\s*(?:[-*]|\d+[.)])\s+", "", line).strip() for line in part[1].splitlines()] if part else []
-    steps = [s for s in steps if s]
-    if not steps or NO_TRY.match(steps[0]):
-        return None
-    return clean(" ".join(s if s[-1] in ".:;,!?" else s + "." for s in steps[:3]), 160, code=True).rstrip(".")
 
 
 # ---- the page ----

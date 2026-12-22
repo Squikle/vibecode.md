@@ -6,7 +6,8 @@ would run out and blame a dead tick.
 import re
 from datetime import timedelta
 
-from view.now import RENEW, SILENT, WANTED, at_work, clean, day_start, stamp, try_line
+from view.now import RENEW, SILENT, WANTED, at_work, clean, day_start, stamp
+from view.try_it import try_line
 
 REPLY = timedelta(hours=24)           # a message without a reply is shown this long
 QUIET = {"red": None, "running": False, "ship_error": None, "ready": 0, "unshipped": 0, "remote": True, "unread": None, "lost": False}
@@ -115,7 +116,7 @@ def _jobs(bad, batches, names, queue, acts, reports, today):
         if merged:
             row.update(merged_at=bad.time(merged["at"], f"at in merged.json {of}"), after_error=merged["after_error"],
                        unreviewed=merged["unreviewed"])
-            row["try"] = bad.attempt(f"report.md {of}", lambda: try_line(reports(bid) or ""))
+            row["try"] = bad.attempt(f"report.md {of}", lambda: try_line(reports(bid) or "", f".work/{bid}/report.md"))
         elif b["state"] == "checking":
             passed = b["result"] and b["result"]["verdict"] in ("GREEN", "KNOWN-RED")
             row.update(testing=not passed, reviewing=bool(b["review_owed"]))

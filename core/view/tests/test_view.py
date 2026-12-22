@@ -224,6 +224,36 @@ class View(unittest.TestCase):
         self.view()
         self.assertNotIn("is kept in", self.page())
 
+    def test_the_page_of_the_kit_before_this_one_is_taken_over_without_a_word(self):
+        head, now = '---\ntags:\n  - "shop/now"\n---\n# Now\n', self.live / "Now.md"
+        table = (head + "_state of 2026-12-15 02:44 \u00b7 built 2026-12-22 00:15 from the coordinator's checkpoint \u00b7 1 job_\n\n"
+                 "| State | Job | Batch | Now | Since | Seen | Next |\n|---|---|---|---|---|---|---|\n| gate | A \\| b | herbs | x | 1 | 2 | |\n")
+        stub = head + "\nThe coordinator's jobs show here once `tools/vault/vault_now.py` has run (`tools/vault/README.md`).\n"
+        for old in (table, table + "\n- couldn't read row 7\n", stub):
+            for his in ("", "call mum\n", "| call mum | | | | | | |\n"):
+                with self.subTest(old[60:90], his=his):
+                    now.parent.mkdir(parents=True, exist_ok=True)
+                    now.write_bytes((old + his).encode())
+                    self.assertEqual("KEPT" in self.view(out=True), bool(his))
+                    self.assertEqual("is kept in" in self.page(), bool(his))
+                    for path in (self.top / ".work/kit/kept").glob("*"):
+                        path.unlink()
+
+    def test_what_to_try_of_a_merged_job_is_in_the_main_checkout(self):
+        lane = self.top.parent / "my shop-wt" / "herbs"
+        tip, main = self.commit(), self.top.resolve().as_posix()
+        self.world()
+        self.batch("herbs", "A herb page", tree=lane.as_posix())
+        self.put(".work/herbs/report.md", f"## What changed\n- not `{lane.as_posix()}-2`\n\n## Try\n"
+                                          f"1. Open `{lane.as_posix()}/a.html`\n2. `cd ../my shop-wt/herbs`\n")
+        self.view()
+        self.assertIn(f"`{lane.as_posix()}/a.html`", self.notes()["A herb page"])
+        self.put(".work/herbs/merged.json", {"id": "herbs", "head": tip, "merge": tip, "by": "kit", "unreviewed": None, "after_error": None,
+                                                 "at": ago(minutes=1)})
+        self.view()
+        for text in (self.page(), self.notes()["A herb page"]):
+            self.assertIn(f"Open `{main}/a.html`. `cd {main}`", text)
+
     def test_a_kept_text_that_git_would_store_is_told(self):
         for rule, told in (("x\n", True), (".work/\n", False)):
             self.put(".gitignore", rule)
