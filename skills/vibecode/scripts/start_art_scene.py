@@ -563,23 +563,26 @@ def scene(cols, rows):
     trunk(near, PALM, True, H, near_crown[1])
     crown(NEAR_CROWN, near_crown, LEAF, SUNLIT)
 
-    # the underline: one brush stroke, thin at its left end, over its shadow. Its foot sits only where a cell can hold
-    # line over shadow (or the cell border), so no cell holds line, shadow and night and the pink edge stays unbroken.
-    curve = bezier(at((12, 379), (270, 332), (730, 296), (1112, 302)), 48)
-    under, shade = set(), set()
+    # the underline: one brush stroke, thin at its left end, over its shadow. Its top follows the curve in eighth steps;
+    # its foot takes the nearest place where a cell holds only line over shadow, so the pink edge never breaks.
+    curve = bezier(at((34, 357), (270, 328), (730, 299), (1112, 297)), 48)
+    under, shade, last = set(), set(), rows * CH
     for c in range(cols):
         x = (c + .5) * CW
         seg = next(((a, b) for a, b in zip(curve, curve[1:]) if a[0] <= x <= b[0]), None)
         if not seg:
             continue
         (x0, y0), (x1, y1) = seg
-        row, part = divmod(y0 + (y1 - y0) * (x - x0) / (x1 - x0) + 5, CH)
-        part = 0 if part < 5 else 10 if part < 10 else min(15, round(part / 2.5) * 2.5) if part < 17.5 else CH
-        bottom = row * CH + part
-        thick = max(part if part < CH else 0, 7.5 if x < curve[0][0] + 80 * kx else 15)
-        for mask, top, low in ((under, bottom - thick, bottom),
-                               (shade, bottom, (row + 1) * CH if 0 < part < CH else bottom + CH / 2)):
-            mask |= canvas.polygon([(c * CW, top), ((c + 1) * CW, top), ((c + 1) * CW, low), (c * CW, low)])
+        along = (x - curve[0][0]) / (curve[-1][0] - curve[0][0])
+        thick = max(5, 18.5 * min(1, k + .1) * math.sin(math.pi * min(.93, along * .9 + .05)) ** .7)
+        top = round((y0 + (y1 - y0) * (x - x0) / (x1 - x0) + 2 - thick / 2) / 2.5) * 2.5
+        top = min(top, (rows - 1) * CH - 2.5)  # the pink needs a row under the line
+        edge_ = (top // CH + 1) * CH
+        top = max(top, edge_ - thick - 7.5) if along < .2 else top  # no tall stub at the thin tip
+        foot = min((edge_ + part for part in (0, 7.5, 10, 12.5, 15)), key=lambda v: abs(v - top - thick))
+        foot = last = min(foot, last)  # the foot only climbs, or one column stands out as a notch
+        for mask, high, low in ((under, top, foot), (shade, foot, edge_ + (CH if foot > edge_ else CH / 2))):
+            mask |= canvas.polygon([(c * CW, high), ((c + 1) * CW, high), ((c + 1) * CW, low), (c * CW, low)])
     canvas.clear(canvas.grown(under | shade, 6 * k) - under - shade)
     canvas.paint(under, "word", lambda x, y: mix((160, 236, 255), CYAN, x / (500 * kx)))
     canvas.paint(shade, "edge", MAGENTA)
