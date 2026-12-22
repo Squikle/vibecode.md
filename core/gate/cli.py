@@ -11,6 +11,7 @@ FILES = {"flow": "gate_flow", "hold": "gate_hold", "lock": "lock"}  # each with 
 
 
 def main(argv: list[str]) -> int:
+    argv = argv[1:] if argv[:1] == ["gate"] else argv  # `kit.py` hands its command word on; by hand there is none
     if HERE not in sys.path:
         sys.path.insert(0, HERE)
     try:
