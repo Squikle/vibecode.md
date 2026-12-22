@@ -244,16 +244,39 @@ def word_layout(left, right, space):
     return s, out
 
 
-# Low-poly ranges drawn by hand: / \ _ become line glyphs. Only empty cells take them.
-LEFT_RANGE = [r"   /\      ",
-              r"  /  \/\   ",
-              r" /\  /  \  ",
-              r"/  \/  \ \ "]
-RIGHT_RANGE = [r"                 /\   ",
-               r"                /  \  ",
-               r"          /\   / /\ \/",
-               r"    /\   /  \_/ /  \ \ ",
-               r" /\/  \_/ /\ \ /    \ "]
+# The hills: outlines of fine dots (braille), a far and a near ridge a side, as (column, rows above the bottom) of 116x19.
+RIDGES = (
+    (((0, 3.4), (4, 6.6), (7, 4.8), (10, 5.6), (16, 2.4), (21, 3.9), (26, 2.0), (32, 3.1), (39, .6), (44, 1.4), (49, 0)),
+     ((0, 1.4), (3, 3.0), (8, 1.0), (13, 3.2), (18, .9), (23, 2.2), (29, .4), (35, 1.3), (41, 0))),
+    (((78, 0), (85, 2.2), (90, 1.2), (97, 4.6), (101, 3.0), (108, 6.8), (112, 4.6), (116, 5.6)),
+     ((76, 0), (83, 1.6), (88, .5), (94, 2.6), (100, .8), (105, 3.4), (109, 1.8), (116, 3.0))),
+)
+DOTS = ((1, 2, 4, 64), (8, 16, 32, 128))
+
+
+def hills(cols, rows):
+    """{(column, row): (braille, colour)}: each ridge one dot thick, unbroken, with dotted falls under its peaks."""
+    out, kx, ky = {}, cols / 116, rows / 19
+    for pair in RIDGES:
+        for near, ridge in enumerate(pair):
+            pts = [(x * kx * 2, rows * 4 - 1 - up * ky * 4) for x, up in ridge]
+            peaks = {round(x) for (_, a), (x, y), (_, b) in zip(pts, pts[1:], pts[2:]) if y < a and y < b}
+            last = None
+            for x in range(max(0, round(pts[0][0])), min(cols * 2, round(pts[-1][0]) + 1)):
+                (x0, y0), (x1, y1) = next((a, b) for a, b in zip(pts, pts[1:]) if x <= b[0] + .5)
+                y = round(y0 + (y1 - y0) * (x - x0) / max(1, x1 - x0))
+                run = range(y, y + 1) if last is None or abs(y - last) < 2 else range(min(y, last + 1), max(y, last - 1) + 1)
+                fall = range(y + 3, rows * 4, 2 if x in peaks else 3) if x in peaks or (not near and x % 7 == 3) else ()
+                last = y
+                for d in (*run, *fall):
+                    if 0 <= d < rows * 4:
+                        high = 1 - d / (rows * 4)
+                        colour = ramp(((168, 92, 236), (132, 116, 255), (84, 160, 255), (130, 214, 255)), high * 2.6 + (.1 if near else -.1))
+                        if d in fall:
+                            colour = mix(colour, BG, .3)
+                        at = (x // 2, d // 4)
+                        out[at] = (chr((ord(out[at][0]) if at in out else 0x2800) | DOTS[x % 2][d % 4]), colour)
+    return out
 
 
 # A palm crown's leaves from the hub, back to front: (tone, half width, the two bend points, the tip), in layout pixels.
@@ -513,22 +536,12 @@ def scene(cols, rows):
             colour = ramp(((110, 210, 255), BLUE, (110, 96, 250), VIOLET, (132, 62, 210)), high)
             cells[r][c] = (sparks.choice(glyphs), mix(colour, BG, high * .45), None)
 
-    # ground and mountains: only in the free margins
-    right_range = RIGHT_RANGE if cols >= 90 else [text[10:] for text in RIGHT_RANGE]
-    for stencil, col, row in ((LEFT_RANGE, 0, rows - 5), (right_range, cols - len(right_range[0]), rows - 5)):
-        for dr, text in enumerate(stencil):
-            for dc, ch in enumerate(text):
-                c, r = col + dc, row + dr
-                if ch != " " and 0 <= c < cols and cells[r][c][0] == " ":
-                    tone = ramp(((90, 170, 255), BLUE, (110, 76, 220), PURPLE), dr / (len(stencil) - 1))
-                    cells[r][c] = ({"/": "\u2571", "\\": "\u2572", "_": "\u2581"}[ch], tone, None)
-
-    for text, col, row in ((r" /\  _/\ ", 2, rows - 7), (r"/  \/   \/\ ", 1, rows - 6),
-                           (r"   /\_     /\    ", cols - 19, rows - 7), (r" _/    \/\_/  \/\ ", cols - 19, rows - 6))[:4 if cols >= 90 else 0]:
-        for dc, ch in enumerate(text):
-            c = col + dc
-            if ch != " " and 0 <= c < cols and cells[row][c][0] == " ":
-                cells[row][c] = ({"/": "\u2571", "\\": "\u2572", "_": "\u2581"}[ch], (62, 58, 132), None)
+    # the hills: dots, only in cells that are clear on both sides
+    dots = hills(cols, rows)
+    clear = {(c, r) for c, r in dots
+             if all(cells[r][i][0] == " " and not cells[r][i][2] for i in (c - 1, c, c + 1) if 0 <= i < cols)}
+    for c, r in clear:
+        cells[r][c] = (*dots[(c, r)], None)
 
     def empty(c, r):
         return all(cells[r][i][0] == " " for i in (c - 1, c, c + 1))
