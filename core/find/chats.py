@@ -2,6 +2,7 @@
 import json
 import re
 import sqlite3
+from datetime import datetime
 from pathlib import Path
 
 import common
@@ -94,13 +95,14 @@ def listing():
     message; `newest` grows when any of the newest rows changes, so also a part of an older message.
 
     `engine.sessions()` would ask the running server and drops the chats of removed worktrees; the times in the session
-    row lag behind its messages. So an engine with a database is read here, any other through `sessions()`."""
+    row lag behind its messages. So an engine with a database is read here, any other through `sessions()`. Not through
+    `engine.chats()`: there one broken record ends the listing, and a worktree removed by half is no longer ours."""
     engine = common.engine()
-    if not hasattr(engine, "_db"):
+    if not hasattr(engine, "database"):
         return {s["id"]: {"mark": s["updated"], "name": mask(s["title"] or ""), "role": s["role"], "engine": engine}
                 for s in engine.sessions(24 * 36500)}, []
     try:
-        with engine._db() as db:
+        with engine.database() as db:
             rows = db.execute("select id, parent_id, directory, title, agent, metadata from session_v2").fetchall()
             own, lost, broken = _own(rows, common.main_tree())
             marks = {r["id"]: r["mark"] for r in db.execute(MARK, (json.dumps([r["id"] for r in own]),))}
@@ -108,8 +110,10 @@ def listing():
             for table in ("session_message", "session_part"):
                 for r in db.execute(NEWEST.format(table), (LATE,)):
                     newest[r["session_id"]] = max(r["at"], newest.get(r["session_id"], 0))
-    except (common.Refused, sqlite3.Error, OSError) as e:
-        raise Unread(getattr(e, "why", None) or str(e))
+    except common.Refused as e:
+        raise Unread(f"{e.why} ({e.fix})")
+    except (sqlite3.Error, OSError) as e:
+        raise Unread(f"their database: {e}")
     out = {}
     for r in own:
         try:
@@ -139,13 +143,13 @@ def _who(m):
 def _answers(engine, sid, since):
     """{message id: [(question, answer, header)]}: what the owner picked or wrote in the question tool."""
     out = {}
-    if not hasattr(engine, "_db") or sid.startswith(engine.OURS):
+    if not hasattr(engine, "database") or sid.startswith(engine.OURS):
         return out
-    with engine._db() as db:
+    with engine.database() as db:
         for r in db.execute(
                 "select p.message_id, p.data from session_part p join session_v2 s on s.id = p.session_id where "
                 "p.session_id = ? and s.parent_id is null and p.time_created >= ? and p.type = 'tool' and "
-                "json_extract(p.data, '$.name') = 'question'", (sid, engine._ms(since) if since else 0)):
+                "json_extract(p.data, '$.name') = 'question'", (sid, engine.ms(since) if since else 0)):
             state = json.loads(r["data"]).get("state") or {}
             asked = (state.get("input") or {}).get("questions") or []
             for n, some in enumerate((state.get("metadata") or {}).get("answers") or []):
@@ -176,7 +180,7 @@ def _since(engine, sid, last):
 
     def one(ask, *more):
         return db.execute(ask, (sid, *more)).fetchone()
-    with engine._db() as db:
+    with engine.database() as db:
         count, end, newest = one(f"select count(*), max(time_created), max(time_updated) from {ours}")
         part, = one("select max(time_updated) from session_part where session_id = ?")
         newest = max(newest or 0, part or 0)
@@ -190,7 +194,8 @@ def _since(engine, sid, last):
         first, = one(f"select min(time_created) from {ours} and time_updated >= ?", newest)
         part, = one("select min(m.time_created) from session_part p join session_message m on m.id = p.message_id where "
                     "p.session_id = ? and p.time_updated >= ?", newest)
-        return engine._iso(min(end, first or end, part or end)), after
+        oldest = min(end, first or end, part or end) / 1000
+        return datetime.fromtimestamp(oldest).isoformat(timespec="seconds"), after
 
 
 def read(sid, item, last):
@@ -198,7 +203,7 @@ def read(sid, item, last):
     `last` is the third value of the call before. A piece: (ref, n, who, at, head, text, what stands beside it)."""
     engine = item["engine"]
     try:
-        since, last = _since(engine, sid, last) if hasattr(engine, "_db") else (None, None)
+        since, last = _since(engine, sid, last) if hasattr(engine, "database") else (None, None)
         said = engine.messages(sid, since)
         answers = _answers(engine, sid, since)
     except (common.Refused, sqlite3.Error, OSError, ValueError, KeyError, TypeError, AttributeError) as e:

@@ -2,12 +2,13 @@
 import json
 import os
 import re
+import sqlite3
 import time
 import unittest
 from unittest import mock
 
 import common
-from find import chats, files, index, mask
+from find import chats, files, index, mask, rank
 from find.tests.test_find import HOUR, KEY, NOW, World, git
 
 HEX, MIX = "5f4dcc3b5aa765d61d8327deb882cf99", "4eC39HqLyjWDarjtT1zdp7dc"
@@ -117,6 +118,28 @@ class Chats(World):
         shown = self.find("--show", self.ids("teal")[0])
         self.assertRegex(shown, r"(?s)\| owner \| .*Which quoll colour.*Teal please")
         self.assertNotIn(HEX, self.find("quokka"))
+
+    def test_small_words_of_a_question_do_not_count(self):
+        self.assertEqual(rank.terms("Why can't all tests run, and should they?"), ["tests", "run"])
+        self.assertEqual(rank.terms("must all"), ["must", "all"])  # nothing else to look for
+
+    def test_no_usable_database_is_said_and_the_rest_is_searched(self):
+        self.put(self.main / ".work/a.md", "numbat\n")
+        self.assertIn("NOTHING FOUND in 0 chats, 0 docs, 1 reports", self.find("quokka"))
+        self.db.execute("pragma locking_mode = exclusive")
+        self.db.execute("begin exclusive")
+        connect = sqlite3.connect
+        with mock.patch.object(sqlite3, "connect", lambda *a, **k: connect(*a, **{**k, "timeout": 0.1})):
+            self.assertRegex(self.find("numbat"), r"NOT READ chats: their database: database is locked; what stands here is of")
+            index._wipe()
+            for argv, said in ((["quokka"], "nothing in 0 docs, 1 reports; NOT READ chats: their database: database is locked; fix"),
+                               (["quokka", "--in", "chats"], "^gate: NOT READ chats: their database: database is locked; fix")):
+                with self.subTest(argv), self.assertRaisesRegex(common.Refused, said) as got:
+                    self.find(*argv)
+                self.assertEqual(got.exception.code, 2)
+        self.db.close()
+        (self.top / "data/opencode/opencode.db").unlink()
+        self.assertRegex(self.find("numbat"), r"numbat\nNOT READ chats: no OpenCode database at .* \(start OpenCode once\)\n")
 
     def test_the_answer_to_a_question_for_a_password_is_hidden(self):
         self.session("ses_a")
