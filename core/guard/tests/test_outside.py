@@ -63,6 +63,8 @@ SHELL = {
     "rule 8": ["python tools/up.py --all", "python -I tools/up.py x --all"],
     "rule 9": ["python tools/slow.py", "python C:/a/tools/slow.py x", "node .\\tools\\slow.py"],
     "is the reviewer's": ["kit review x --verdict ready", "python tools/kit/kit.py review x", "python -I -X utf8 C:/p/tools/kit/kit.py review x"],
+    "counts as typed by the owner": ["kit owner set builders 4", "python tools/kit/kit.py owner set ship auto", "kit owner yes x", "kit menu",
+                                     "echo 4 | kit owner set builders 4", "python -I C:/p/tools/kit/kit.py menu"],
     "is the coordinator's": ["kit gate ship", "kit merge x --unreviewed y", "kit merge x --unrev y", "kit level x --lower quick --why y", "kit drop x",
                              "kit owner yes x --words y", "kit ask done 3", "kit tick mode merge off", "kit tick resume x", "kit deploy",
                              "python tools/kit/kit.py drop x", "git status; kit drop x"],
@@ -95,6 +97,10 @@ SHELL = {
 # (what it says, what differs from a builder's shell call in the main checkout)
 MORE = [
     *[(PASS, {"agent": "coordinator", "command": c}) for c in ("gh pr close 3", "kit drop x", "kit deploy", "kit gate ship", "npm ci", "kit owner yes a --words b")],
+    *[("counts as typed by the owner", {"command": c, **who}) for c in ("kit owner set builders 4", "kit menu")
+      for who in ({"agent": "coordinator"}, {"agent": "build", "chat": True})],
+    *[(PASS, {"agent": "coordinator", "command": c}) for c in ("kit owner set builders 4 --words 'up to 4'", "kit owner set x y --words=z",
+                                                              "kit owner --help", "kit menu --help")],
     ("publishes", {"agent": "coordinator", "command": "npm publish"}), ("is the reviewer's", {"agent": "coordinator", "command": "kit review x"}),
     (PASS, {"agent": "reviewer", "command": "kit review x"}), ("is the coordinator's", {"agent": "reviewer", "command": "kit drop x"}),
     ("publishes", {"agent": "general", "command": "npm publish"}), ("is the coordinator's", {"agent": "", "command": "kit drop x"}),

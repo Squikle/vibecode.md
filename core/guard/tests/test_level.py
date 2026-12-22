@@ -35,6 +35,7 @@ CASES = [
     ("the project's hooks", {".kit/profile.py": "a"}, "", ("full", True), [], []), ("the project's own guard", {"db/schema.sql": "b"}, "", ("full", True), [], []),
     ("an engine's plugin", {".fake/plugins/b.js": "b"}, "", ("full", True), [], []),
     ("the same folder for Windows", {".Fake/Plugins/c.js": "b"}, "", ("full", True), [], []),
+    ("another spelling of a guard's name", {"core/branch/Merge.PY": "b"}, "", ("full", True), [], []),
     ("an agent file by hand", {".fake/agents/a.md": "b"}, "", ("full", True), [], []),
     *[(f"kit copy: {said or 'nothing'}", {"tools/kit/a.py": "b"}, said, want, [], []) for said, want in (
         (SYNC, ("quick", False)), ("KIT 3 behind 4", ("quick", False)), ("KIT 3 behind 3-abcdef0", ("quick", False)),

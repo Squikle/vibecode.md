@@ -1,6 +1,6 @@
 {
   "roles": {
-    "coordinator": {"agent": {"git_argv": ["discard", "delete", "hooks", "push"], "delete_guard": true,
+    "coordinator": {"default": true, "agent": {"git_argv": ["discard", "delete", "hooks", "push"], "delete_guard": true,
       "main_commit": ["docs/"], "main_merge_ff_only": true}},
     "builder": {"agent": {"git_argv": ["discard", "hooks", "push"], "delete_guard": true, "own_lane": true,
       "main_commit": [], "main_merge_ff_only": true}},

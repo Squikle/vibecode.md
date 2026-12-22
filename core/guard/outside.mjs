@@ -252,6 +252,12 @@ function kitCommand(s, agent, role) {
     "say in your report what it should do, or `kit ask`") : ""
 }
 
+function asTheOwner(s) {  // without his words such a call counts as typed at his own keyboard, and an agent's shell can look like one
+  const args = kitCall(s) ?? []
+  if (!/^(owner|menu)$/.test(args[0] ?? "") || args.some((v) => /^--(help|words)(=|$)/.test(v))) return ""
+  return gate(`\`kit ${args[0]}\` without \`--words\` counts as typed by the owner himself`, "`kit owner set <key> <value> --words \"<his words>\"`")
+}
+
 function denied(s, deny) {  // a role's `{"shell": "npm ci", "why": ...}`: its words, from the program or a script's name on
   const path = (v) => flat(v) === v ? v : v.replace(/\\/g, "/")
   const words = s.map((w) => path(String(w.v))), same = (v, want) => v.toLowerCase() === want.toLowerCase()
@@ -280,7 +286,7 @@ async function shell(command, role, agent, { root, kit }, cwd, chat) {
       const f = full(String(w.v), val), rel = f && (f[1] || dirs) ? guardFile(f[1] ? f[0] : resolve(...dirs, f[0]), root) : ""
       if (rel) return GUARD_WRITE(rel)
     }
-    const always = secrets(s) || (s.prog === "git" ? linked(s, dirs, val, kit) : "") || denied(s, role.deny ?? [])
+    const always = secrets(s) || (s.prog === "git" ? linked(s, dirs, val, kit) : "") || asTheOwner(s) || denied(s, role.deny ?? [])
     if (always) return always
     const others = leaves(s, val, agent === "coordinator" && !role.broken) || kitCommand(s, agent, role)
     if (others && !(await chat())) return others  // the owner's own chat (his yes, 2026-12-22): none of these there
