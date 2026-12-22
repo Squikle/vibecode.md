@@ -245,7 +245,8 @@ def write_agents(roles):
 
 
 def owner_said(words, days=7):
-    since, texts = (time.time() - days * 86400) * 1000, []
+    """Only in this project: a yes to another one allows nothing here."""
+    since, texts, main = (time.time() - days * 86400) * 1000, [], common.main_tree()
     theirs = "from session_v2 s join {} x on x.session_id = s.id where s.time_updated >= :since and s.parent_id is " \
              "null and s.id not like 'ses\\_kit%' escape '\\' and x.time_created >= :since and "
     with _db() as db:
@@ -258,7 +259,9 @@ def owner_said(words, days=7):
                             "x.type = 'tool' and json_extract(x.data, '$.name') = 'question'", {"since": since}):
             answers = ((json.loads(r["data"]).get("state") or {}).get("metadata") or {}).get("answers") or []
             texts += [{"sid": r["id"], "at": _iso(r["at"]), "text": text} for some in answers for text in some or []]
-    return said.find(words, texts)
+        here = {r["id"] for r in db.execute("select id, directory from session_v2 where time_updated >= ?", (since,))
+                if _in_project(r["directory"], main)}
+    return said.find(words, [t for t in texts if t["sid"] in here])
 
 
 def models():

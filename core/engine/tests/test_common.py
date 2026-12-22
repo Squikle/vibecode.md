@@ -54,6 +54,9 @@ class Records(Project):
         self.assertEqual((common.owner("builders"), common.owner("own"), common.owner("top_model")), (6, 1, None))
         put(self.main / ".work/kit/owner.json", {"set": {"builders": {"value": 2, "words": "2"}}, "yes": {}})
         self.assertEqual(common.owner("builders"), 2)
+        for bad in (0, 21, "4", True, None):  # edited by hand: the setting holds
+            put(self.main / ".work/kit/owner.json", {"set": {"builders": {"value": bad}}})
+            self.assertEqual(common.owner("builders"), 6)
         for bad in (0, 21, "4", True):
             with self.subTest(bad=bad):
                 put(self.main / ".kit/kit.json", {"builders": bad})
