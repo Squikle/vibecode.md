@@ -22,7 +22,7 @@ def main(argv):
 BRANCH = """import json, sys, common
 def main(argv):
     top, folder = common.main_tree(), common.work() / argv[1]
-    if top.with_name("red").exists():
+    if argv[0] == "ready" and top.with_name("red").exists():
         print("gate: stand-in refuses", file=sys.stderr)
         return 1
     with open(top.with_name("calls.txt"), "a") as calls:

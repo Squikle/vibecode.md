@@ -179,6 +179,7 @@ class Processes(Project):
         done = common.run([*PY, f"import subprocess,sys; subprocess.Popen({PY + [child]!r}).wait()"], 3)
         self.assertEqual(done.returncode, 124)
         self.assertIn("stopped after 3 s", done.stderr)
+        time.sleep(0.5)  # the last beat may still be on its way when the kill returns
         size = beat.stat().st_size
         time.sleep(0.5)
         self.assertEqual(beat.stat().st_size, size)
