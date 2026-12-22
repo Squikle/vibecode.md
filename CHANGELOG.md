@@ -627,6 +627,12 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### Changed or broken
 
+- **The top tier is Opus at `high`:** `SKILL.md`'s tier rule picks the newest Opus on a Claude provider, the
+  provider's flagship general model elsewhere, at `high`; a model above it (Fable) or a higher effort runs only when
+  the owner picks one. `setups.json`'s `M_PRODUCT` and `M_ARCH` efforts and `roles.json`'s product and architect hints
+  drop `xhigh`. The price table and the effort lists keep both. Guard: `test_setups.py`
+  `test_no_default_starts_a_model_above_opus_or_xhigh`. A deployed project: `tools/work/roles.json` is its state
+  (`setups.json` `state`), so `deploy.py upgrade` keeps its two hints and its filled models; the owner edits them.
 - **Opus and Sonnet defaults are 5.6** (m56-kit): this repository's own roles, `trial.py --judge-model` and
   `model-prices.json`'s aliases `opus`, `opus-lane`, `sonnet` and `sonnet-lane`. The 5-5 price rows stay, and 5.6 costs
   the same, so an old alias session's dollars do not move. Haiku stays 5.5 (no 5.6). A deployed project keeps the
