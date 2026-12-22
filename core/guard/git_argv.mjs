@@ -248,8 +248,10 @@ function program(seg) {
     const n = w ? flat(w.v) : ""
     return KNOWN.has(n.toLowerCase()) || n === "-c" || GLOBAL_VALUE.has(n.split("=")[0]) || GLOBAL_FLAG.has(n)
   }
-  // `$g reset`, and `$g $s -C <dir> ...` (two variables, then a word only git takes); `$x $y` alone passes
-  if (isVar(s[0]) && (gitWord(s[1]) || (s[1] && isVar(s[1]) && gitWord(s[2])))) return [s, GIVEN]
+  // `$g reset`, and `$g $s -C <dir> ...` (two variables, then a tree only git is told); `$x $y` alone passes
+  const tree = (w) => !!w && /^(-C|--git-dir|--work-tree)(=|$)/.test(flat(w.v))
+  const two = s[1] && !BLOCK.test(s[0].v) && /^(\$[\w:{}]+|%\w+%)$/.test(s[1].v) && tree(s[2])  // not `if( ) $l=git -C`
+  if (isVar(s[0]) && (gitWord(s[1]) || two)) return [s, GIVEN]
   return [s, ""]
 }
 
@@ -411,7 +413,7 @@ function pushedAt(s, opts) {
 }
 
 function spread(argv) {
-  // the words git gets: a word with spaces or commas is a list (`Start-Process git '-C x reset --hard'`, `saps git
+  // the words git gets: a quoted word with spaces or commas is a list (`Start-Process git '-C x reset --hard'`, `saps git
   // -ArgumentList 'reset','--hard'`); when git is another program's word, that program's options before git's
   // command are dropped (`x git --bogus=1 reset --hard`)
   // split up to the word that holds git's command: a commit message after it stays one word
@@ -419,7 +421,8 @@ function spread(argv) {
   const parts = []
   let sub = false
   for (const w of argv) {
-    const list = !sub && /[\s,]/.test(String(w.v)) ? String(w.v).split(/[\s,]+/).filter(Boolean)
+    const value = parts.length && takes(parts.at(-1).v)  // `-c user.name="A B"` stays one word
+    const list = !sub && !value && w.q && /[\s,]/.test(String(w.v)) ? String(w.v).split(/[\s,]+/).filter(Boolean)
       .map((v) => ({ v, q: true, vars: w.vars && /\$|\( \)/.test(v) })) : [w]
     for (const p of list) {
       if (!sub && !flat(p.v).startsWith("-") && !(parts.length && takes(parts.at(-1).v))) sub = true
@@ -465,7 +468,7 @@ function check(whole, sets, opts) {  // why this one call is refused, or ""
   if (i >= raw.length) return ""
   const sub = raw[i].toLowerCase()  // Windows finds `git-CHECKOUT.exe` too
   if (argv[i].vars) return "the git command is a variable: write it out"
-  if (!KNOWN.has(sub) && !argv.first) return ""  // prose: `install git 2.38`, `the git hooks`
+  if (!KNOWN.has(sub) && !(argv.first && /^[a-z][\w-]*$/.test(sub))) return ""  // prose: `the git hooks`, `git 2.38`
   if (!KNOWN.has(sub)) return `\`git ${raw[i]}\` is not a git command (an alias hides what runs): write the command out`
   const s = shape(sub, raw.slice(i + 1))
   // the owner's yes, 2026-12-21: a builder undoes its own files in its own lane (`git apply $patch` is no undo, but
@@ -783,9 +786,9 @@ const MOVES = new Set(["cherry-pick", "rebase", "revert", "am", "reset", "push",
 // text as typed and with the shells' quotes and escapes dropped (`'cd'`, `export GIT_\DIR=`, `--g\it-dir`)
 const ELSEWHERE = /(^|[;&|(\s])(cd|pushd|chdir|set-location|sl|env)(\s|$)|\bGIT_(DIR|WORK_TREE|COMMON_DIR)\b|--(git-dir|work-tree)\b/i
 
-// the word `git`, or a call whose program is a variable (`& $g $s -C <dir> reset --hard`)
+// the word `git`, or two variables told a tree (`& $g $s -C <dir> --hard`)
 export const mayGit = (text) => /git/i.test(String(text).replace(/[`^\\'"]/g, "")) ||
-  /(^|[;&|({\n]|\b(do|then))\s*[$%]/.test(String(text))
+  /[$%][\w:{}%]+\s+[$%][\w:{}%]+\s+(-C|--git-dir|--work-tree)(\s|=)/.test(String(text))
 
 export function refusal(command, sets, opts = {}) {
   // "" when every git call in `command` passes `sets`; else `git-guard: <why>`; `opts.pushAllow`: see kitSets;
