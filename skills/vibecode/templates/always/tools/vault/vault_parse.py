@@ -1,8 +1,13 @@
 """Parsers of the vault script: BACKLOG rows, ROADMAP plain view and theme rows, MERGES entries and tables, status labels.
 Each returns plain dicts and reports a row of an unknown shape through `miss(text)`."""
 import re
+import sys
+from pathlib import Path
 
 from vault_text import STATE, cells, clip, ids, one_line, sections
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "work"))  # the core's spec reader; `-I` leaves it off
+from cause import NO_TRY, SPEC_TRY, spec_tries, spec_try  # noqa: E402,F401  (the one reading of a spec's Try)
 
 PLAIN_HEAD = ["#", "Feature", "Batches", "Left", "State", "Lands"]
 PLAIN = "The plain view"                         # ROADMAP's features table sits under this heading, when it has one
@@ -22,22 +27,7 @@ PROSE = re.compile(r"^\*\*(?:On the board|Nothing visible|Under the hood)[^*]*:\
 OLD_FROM = re.compile(r"^- \*\*From\*\* `([\w-]+)`: (.+)$", re.M)
 ENTRY = re.compile(r"^### (\d{4}-\d\d-\d\d) (\d\d:\d\d) · ([\w-]+) · (\w+)\n\n?((?:- .*\n?)*)", re.M)
 
-
-# A spec's Try: ONE line `**Try:** <one clause>` (`docs/PLANNING.md` section 4); `-` or a dash is none
-SPEC_TRY = re.compile(r"^\*\*Try:\*\*[ \t]*(.*?)[ \t\r]*$", re.M)      # a CRLF file leaves a `\r` before the `$`
-NO_TRY = ("", "-", "–", "—")
 OWNER = "the owner's word"                       # what a row waiting for the owner waits for
-
-
-def spec_tries(text):
-    """The text after each `**Try:**` line start of a spec."""
-    return SPEC_TRY.findall(text)
-
-
-def spec_try(text):
-    """A spec's Try, or "" when it has none, a dash or two lines (one batch, one Try)."""
-    got = spec_tries(text)
-    return one_line(got[0]) if len(got) == 1 and got[0] not in NO_TRY else ""
 
 
 def table_rows(text):

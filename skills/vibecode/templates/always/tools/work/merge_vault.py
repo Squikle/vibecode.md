@@ -17,7 +17,7 @@ from pathlib import Path
 
 import merge_text
 
-PATHS = ("docs", "AGENTS.md", "tools/vault")
+PATHS = ("docs", "AGENTS.md", "tools/vault", "tools/work/cause.py")  # cause.py: the spec reader vault_parse imports
 MERGED = ("docs/HANDOVER.md", "docs/BACKLOG.md", "docs/reports/")  # ready-check's stand-in for
 # integrate.py's `SHARED`: the merge's day report is named only at the merge
 VAULT_CACHE = Path("watch") / "vault-miss.json"  # {"<head>:<main:docs>": [miss, ...]}, at most one build a watch run

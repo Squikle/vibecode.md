@@ -1,16 +1,24 @@
 """vibecode: open this folder's chat with the kit deployed and the coordinator ready.
 
 Usage: vibecode [--env opencode|claude|pi]   (the shims in bin/ run this file; Python 3.10 or later)
+- Asks the project first (projects.py; `ask_project`): this folder is the default, then the others that have the kit;
+  the rest runs as if typed in the picked one. No question with `--env`, without a terminal or with one row only.
+- In a terminal both questions are menus under the start picture (start_art.py); `VIBECODE_ART=0`, a small window or
+  a picture that fails: the plain questions.
 - Asks the env (default: `.work/seat.json`'s, else the first installed: a CLI whose `--version` does not run is
   missing and is offered with its install line), deploys or upgrades the kit for it, opens its chat idle: no
   prompt goes in its command line, so nothing is spent before the owner picks the model and types the printed line.
+- A project on the new core (`tools/kit/manifest.json`, projects.py): the picked CLI opens there and nothing else: no
+  deploy, seat, handover or last session; `switch` and `status` are refused with the command that fits.
 - A folder with no kit (no `tools/work/kit.json` or `roles.json`): `deploy.py --install <folder>`, then the env's chat with `/vibecode` (the
   setup interview); when that chat ends with the kit deployed, the coordinator's chat opens.
-- A deployed folder: `deploy.py upgrade <folder> --apply` (files you edited are kept), then the coordinator's chat:
+- A deployed folder: `deploy.py upgrade <folder> --apply` (files you edited are kept) when the record's kit version
+  (`tools/work/kit.json` `version`) has the kit's major; another major, or none: the plan only, nothing written, and
+  the line that applies it; no readable record: nothing run, that line with `<answers.json>`. Then the coordinator's chat:
   the seat's last one resumes (claude `--resume <session>`, OpenCode `--continue`, pi `-c`); `--new` starts one.
 - Another env than the seat's: `switch` below.
 Usage: vibecode switch <env> [--wait]   - refuses while this project's work runs (`live_work`), listing it by
-  pid; `--wait` waits for it instead. Then writes `.work/seat-handover.md` (the checkpoint's state, the lanes with
+  pid; `--wait` waits for it instead. Upgrades as the start does (the same stop across a major). Then writes `.work/seat-handover.md` (the checkpoint's state, the lanes with
   their env and session, open pins, the ledger's last 20 lines), moves the seat in `.work/seat.json` (the old env stays `lane_host` while lanes it started
   run), opens the new env's coordinator idle and prints the line that reads the handover. Lanes never move.
 Usage: vibecode status         - the seat and the lanes each env hosts.
@@ -31,6 +39,7 @@ INSTALL = {"opencode": "https://opencode.ai/docs/",  # kit README's Install bloc
            "pi": "npm install -g @earendil-works/pi-coding-agent (https://github.com/earendil-works/pi)"}
 HERE = pathlib.Path(__file__).resolve().parent
 DEPLOY = HERE / "deploy.py"
+RECORD = pathlib.Path("tools/work/kit.json")  # deploy.py's record: the kit's version, answers, shas
 MODEL = {"opencode": "/models", "claude": "/model", "pi": "/model"}  # each chat's model picker
 SEAT, HANDOVER = pathlib.Path(".work/seat.json"), pathlib.Path(".work/seat-handover.md")
 NOW, LEDGER = pathlib.Path(".work/coordinator-now.md"), pathlib.Path(".work/coordinator.md")
@@ -94,9 +103,110 @@ def read_seat(folder: pathlib.Path) -> dict:
 
 
 def default_env(folder: pathlib.Path, have: dict) -> str:
-    if (folder / SEAT).is_file():
+    if (folder / SEAT).is_file() and not projects().new_core(folder):  # there, a left-over of this kit
         return read_seat(folder)["env"]
     return next((e for e in ENVS if have.get(e)), ENVS[0])
+
+
+def projects():
+    return module(HERE / "projects.py")
+
+
+def start_art():
+    return module(HERE / "start_art.py")
+
+
+def art_menus(folder: pathlib.Path):
+    """The start screen's menus, its picture drawn; None: the plain questions."""
+    try:
+        return start_art().opening(folder)
+    except Exception:  # the picture never stands in the way
+        return None
+
+
+def on_screen(menus, step: str, *args) -> tuple:
+    """(True, the answer of the screen's menu `step`), or (False, None): the plain question is asked."""
+    if menus and not menus.broken:
+        try:
+            return True, getattr(menus, step)(*args)
+        except Exception:
+            menus.broken = True
+    return False, None
+
+
+def project_rows(folder: pathlib.Path) -> list:
+    """The projects to pick from, as data (projects.py's docstring), for whatever draws the question."""
+    known = projects()
+    rows = known.rows(known.core_root(folder) or folder, lambda f: known.new_core(f) or deployed(f),
+                      lambda f: read_seat(f)["env"] if (f / SEAT).is_file() and not known.new_core(f) else "")
+    return [r for r in rows if r["base"] is not False or not known.core_root(r["path"])]  # no set-up row inside one
+
+
+def ask_project(rows: list, ask=input) -> pathlib.Path | None:
+    """A numbered pick; Enter takes the first row, but never one that is not reachable, not read yet or sets the kit up.
+    A number is always a row's. A name two rows share, or no project, is refused: only its number sets the kit up."""
+    known, up = projects(), [r for r in rows if r["base"] and r["reachable"]]
+    cells = {id(r): (r["name"], r["branch"] or "-", r["env"] or "-", known.ago(r["used"])) for r in up}
+    wide = [max((len(c[i]) for c in cells.values()), default=0) for i in range(4)]
+    print("Which project?")
+    is_cut = lambda r: r["name"].startswith("others in ")
+    for i, r in enumerate(rows, 1):
+        text = ("  ".join(x.ljust(w) for x, w in zip(cells[id(r)], wide)) if id(r) in cells else
+                known.note(r) if r["base"] is False else f"{r['name']:<{wide[0]}}  {known.note(r)}")
+        print(f"  {i}. {text}  {r['path']}" + ("  (this folder)" if r["here"] else ""))
+    default = rows[0] if rows[0] in up else None
+    answer = ask(f"Pick 1-{len(rows)} or a name" + (f" [{default['name']}]: " if default else ": ")).strip()
+    if answer.isdecimal():
+        hits = [r for i, r in enumerate(rows, 1) if str(i) == answer]
+    elif answer:
+        hits = [r for r in rows if r["name"].casefold() == answer.casefold()]
+    else:
+        hits = [default] if default else []
+    hit = hits[0] if len(hits) == 1 else None
+    by_name = hit and hit["base"] is False and not answer.isdecimal()
+    if hit and hit["reachable"] and not by_name:
+        return pathlib.Path(hit["path"])
+    print(f"{len(hits)} projects named {answer!r}: pick its number" if hits and not hit else
+          f"no project {answer!r}: to set vibecode up in {hit['path']}, type {rows.index(hit) + 1}" if by_name else
+          f"the look into {hit['path']} was cut: run `vibecode` in the project itself" if hit and is_cut(hit) else
+          f"{hit['path']} is not reachable: run `vibecode` again when it answers" if hit else
+          f"no project {answer!r}" if answer else "nothing picked: type a number", file=sys.stderr)
+    return None
+
+
+def interactive() -> bool:
+    return bool(sys.stdin and sys.stdout) and sys.stdin.isatty() and sys.stdout.isatty()
+
+
+def pick_project(folder: pathlib.Path, ask=input, menus=None) -> pathlib.Path | None:
+    """The folder to start in; None: refused, said. Another one than `folder` becomes this process's own, PWD too
+    (a launch's `cwd` leaves PWD, which a CLI may read): each later step runs as if `vibecode` was typed there."""
+    rows = project_rows(folder)
+    if len(rows) < 2:
+        return folder
+    drawn, at = on_screen(menus, "project", rows)
+    if not drawn:
+        picked = ask_project(rows, ask)
+    elif at is None:
+        print("nothing started", file=sys.stderr)
+        return None
+    else:
+        picked = pathlib.Path(rows[at]["path"])
+    if picked and picked != folder:
+        try:
+            os.chdir(picked)
+        except OSError as e:
+            print(f"cannot open {picked}: {e}", file=sys.stderr)
+            return None
+        if "PWD" in os.environ:
+            os.environ["PWD"] = str(picked)
+        if drawn:
+            menus.now_in(picked)
+    return picked
+
+
+def say_missing(env: str) -> None:
+    print(f"{env} is missing (`{env} --version` does not run); get it: {INSTALL[env]}", file=sys.stderr)
 
 
 def ask_env(have: dict, default: str, ask=input) -> str | None:
@@ -104,12 +214,27 @@ def ask_env(have: dict, default: str, ask=input) -> str | None:
     for i, env in enumerate(ENVS, 1):
         print(f"  {i}. {env:<9} {have[env] or 'missing: ' + INSTALL[env]}")
     answer = ask(f"Pick 1-{len(ENVS)} or a name [{default}]: ").strip().lower() or default
-    env = ENVS[int(answer) - 1] if answer.isdigit() and 1 <= int(answer) <= len(ENVS) else answer
+    env = ENVS[int(answer) - 1] if answer.isdecimal() and 1 <= int(answer) <= len(ENVS) else answer
     if env not in ENVS:
         print(f"no env {answer!r}: one of {', '.join(ENVS)}", file=sys.stderr)
         return None
     if not have[env]:
-        print(f"{env} is missing (`{env} --version` does not run); get it: {INSTALL[env]}", file=sys.stderr)
+        say_missing(env)
+        return None
+    return env
+
+
+def ask_cli(have: dict, folder: pathlib.Path, ask=input, menus=None) -> str | None:
+    """The CLI for `folder`, its own as the default: on the screen's menu, else the plain question."""
+    default = default_env(folder, have)
+    drawn, env = on_screen(menus, "cli", have, INSTALL, default, folder.name or str(folder))
+    if not drawn:
+        print(f"Which environment for {folder}?")
+        return ask_env(have, default, ask)
+    if not env:
+        print("nothing started", file=sys.stderr)
+    elif not have[env]:
+        say_missing(env)
         return None
     return env
 
@@ -120,10 +245,12 @@ def deployed(folder: pathlib.Path) -> bool:
 
 
 def deploy_cmd(folder: pathlib.Path, env: str, upgrade: bool) -> list:
-    """The deploy.py line for `env`; the one place `--env` goes. OpenCode is today's deploy, without the flag."""
+    """The deploy.py line for `env`; the one place `--env` goes, on an install only (OpenCode's without it): an upgrade
+    takes the env from the record's answers, and `deploy.py upgrade` refuses the flag."""
     cmd = [sys.executable, "-I", "-X", "utf8", str(DEPLOY)]
-    cmd += ["upgrade", str(folder), "--apply"] if upgrade else ["--install", str(folder)]
-    return cmd + ([] if env == "opencode" else ["--env", env])
+    if upgrade:
+        return cmd + ["upgrade", str(folder), "--apply"]
+    return cmd + ["--install", str(folder)] + ([] if env == "opencode" else ["--env", env])
 
 
 def deploy(folder: pathlib.Path, env: str, upgrade: bool) -> int:
@@ -158,6 +285,21 @@ def hop(folder: pathlib.Path, env: str = "") -> str:
     if env == "pi":
         return "/coordinator"
     return "/coordinator" if (folder / "docs/workflow/lane-brief.md").is_file() else "/product"
+
+
+def warn_gaps(folder: pathlib.Path, env: str, moving: bool) -> None:
+    """What `env` lacks: each gap on a switch, on a start only when the command the chat opens on is not there; with
+    that command missing, also the line that writes the env's files (an upgrade writes the record's env only)."""
+    miss, command = lacks(folder)[env], hop(folder, env)
+    dead = not (folder / LAYOUT[env][1] / f"{command[1:]}.md").is_file()
+    if not miss or not (moving or dead):
+        return
+    print("WARN " + gap_line(env, miss) + f" (the deploy for {env} did not write them)")
+    if dead:
+        cmd = deploy_cmd(folder, env, upgrade=True)
+        cmd.insert(-1, "<answers.json>")
+        print(f"  {command} does not work in {env} until they are there: save `answers` of {RECORD.as_posix()} as a"
+              f" file with \"ENV\": \"{env}\" in it, put it for <answers.json> and run:\n  {shown(cmd)}")
 
 
 def claude_chat(folder: pathlib.Path, session: str) -> bool:
@@ -205,7 +347,19 @@ def launch_cmd(env: str, folder: pathlib.Path, command: str, prompt: str = "", s
 def launch(env: str, folder: pathlib.Path, command: str, prompt: str = "", session: str = "", back=False) -> int:
     argv, line = resume_cmd(env, folder, session) if back else launch_cmd(env, folder, command, prompt, session)
     print(line)
+    if deployed(folder):
+        projects().remember(folder)
     return run(argv, cwd=str(folder), capture=False).returncode
+
+
+def open_core(env: str, folder: pathlib.Path) -> int:
+    """A project on the new core: the CLI as it is, in its folder. No last session: the core starts its builders and
+    reviewers as sessions of this folder, so `--continue` could open one of theirs."""
+    projects().remember(folder)
+    print("OpenCode: idle; this project runs the new core: talk to its `coordinator` agent (Tab switches agents)"
+          if env == "opencode" else
+          f"{env}: idle; this project runs the new core, whose coordinator is an OpenCode agent: a plain {env} chat")
+    return run([env, str(folder)] if env == "opencode" else [env], cwd=str(folder), capture=False).returncode
 
 
 def setup_chat(env: str, folder: pathlib.Path) -> tuple:
@@ -233,6 +387,7 @@ def setup_chat(env: str, folder: pathlib.Path) -> tuple:
     if not isinstance(moved, dict) or not moved.get("session") or not deployed(to):
         return rc, folder
     print(f"pi: the setup deployed into {to}; the same chat goes on there (pi --fork)")
+    projects().remember(to)
     return run([env, "--approve", "--fork", moved["session"]], cwd=str(to), capture=False).returncode, to
 
 
@@ -457,8 +612,7 @@ def switch(folder: pathlib.Path, env: str) -> int:
     (folder / HANDOVER).write_text(handover_text(folder, old, env, when), encoding="utf-8")
     move_seat(folder, env, when)
     seat = read_seat(folder)
-    if miss := lacks(folder)[env]:
-        print("WARN " + gap_line(env, miss) + f" (the deploy for {env} did not write them)")
+    warn_gaps(folder, env, moving=True)
     print(f"seat: {old['env']} to {env}" + (f"; {seat['lane_host']} stays lane_host of the worktrees started in it"
                                            " (a lane that runs again runs there)" if seat["lane_host"] else "")
           + f"; handover: {HANDOVER.as_posix()}")
@@ -488,7 +642,8 @@ def status(folder: pathlib.Path) -> int:
     return 0
 
 
-def start(folder: pathlib.Path, env_flag: str | None, ask=input, new: bool = False) -> int:
+def start(folder: pathlib.Path, env_flag: str | None, ask=input, new: bool = False, menus=None) -> int:
+    core = projects().core_root(folder)
     have = {e: version_of(e) for e in ENVS}
     if not any(have.values()):
         print("no env runs here; get one:\n" + "\n".join(f"  {e}: {INSTALL[e]}" for e in ENVS), file=sys.stderr)
@@ -498,10 +653,13 @@ def start(folder: pathlib.Path, env_flag: str | None, ask=input, new: bool = Fal
         if not env:
             print(f"{env_flag} is missing; get it: {INSTALL[env_flag]}", file=sys.stderr)
     else:
-        print(f"Which environment for {folder}?")
-        env = ask_env(have, default_env(folder, have), ask)
+        if not core and not deployed(folder):
+            print(f"vibecode is not set up in {folder}: any pick, Enter too, installs the kit there")
+        env = ask_cli(have, core or folder, ask, menus)
     if not env:
         return 1
+    if core:  # before any look at this kit's own files: the new core wins
+        return open_core(env, core)
     fresh = not deployed(folder)
     if fresh:
         if rc := deploy(folder, env, upgrade=False):
@@ -516,10 +674,12 @@ def start(folder: pathlib.Path, env_flag: str | None, ask=input, new: bool = Fal
     else:
         if env != read_seat(folder)["env"] and (rc := hold(folder, False)):  # refused before any deploy
             return rc
-        upgrade(folder, env)
+        start_upgrade(folder, env)
     seat = read_seat(folder)
     if not fresh and env != seat["env"]:  # a running project: its coordinator moves, with the handover
         return switch(folder, env)
+    if not fresh:
+        warn_gaps(folder, env, moving=False)
     had = (folder / SEAT).is_file() and not new
     back = had and (claude_chat(folder, seat["session"]) if env == "claude" else not fresh)
     if not back and (env != seat["env"] or not had or env == "claude"):  # a fresh claude chat takes a new id
@@ -576,6 +736,54 @@ def update_notice() -> None:
         print(f"kit: update check skipped: {e}")
 
 
+def major(version) -> str | None:
+    """`2` of `2.3.0` (or `v2.3.0`); None for anything else."""
+    m = re.match(r"v?(\d+)\.", version.strip()) if isinstance(version, str) else None
+    return m[1] if m else None
+
+
+def kit_version() -> str:
+    return (HERE.parent / "VERSION").read_text(encoding="utf-8").strip()
+
+
+def record(folder: pathlib.Path) -> dict | None:
+    """The project's record as `deploy.py upgrade` reads it (an object with its answers); None when it is missing or
+    unreadable: the upgrade then needs the answers file."""
+    try:
+        rec = json.loads((folder / RECORD).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return rec if isinstance(rec, dict) and isinstance(rec.get("answers"), dict) else None
+
+
+def shown(cmd: list) -> str:
+    """`cmd` as a line to paste in this OS's usual shell (projects.py)."""
+    return projects().shown(cmd)
+
+
+def start_upgrade(folder: pathlib.Path, env: str) -> None:
+    """The upgrade before a start or a switch: applied when the record's version has the kit's major; across a major
+    (either way), deploy.py's plan only (it writes nothing), then the one line that applies it; with no readable
+    record, no plan (it needs the answers file), the line with `<answers.json>` in it. The chat opens either way, on
+    the project's files as they are (the owner 2026-12-21: shows, asks before a jump)."""
+    rec, kit = record(folder), kit_version()
+    have = rec.get("version") if rec and isinstance(rec.get("version"), str) else None
+    if major(have) is not None and major(have) == major(kit):
+        return upgrade(folder, env)
+    cmd = deploy_cmd(folder, env, upgrade=True)
+    if rec is None:
+        cmd.insert(-1, "<answers.json>")
+        print(f"STOP this project's kit version is unknown ({RECORD} is missing or unreadable), kit {kit}: nothing"
+              " written, the chat opens on the files as they are. To upgrade, put the project's answers file (the one"
+              f" its deploy took) for <answers.json> and run:\n  {shown(cmd)}")
+        return
+    r = run(cmd[:-1])
+    print((r.stdout + r.stderr).rstrip())
+    was = f"another major version than this project's ({have})" if have else "this project's kit version is unknown"
+    print(f"STOP kit {kit}: {was}; nothing written, the chat opens on the files as they are. To apply the plan above,"
+          f" run:\n  {shown(cmd)}")
+
+
 def upgrade(folder: pathlib.Path, env: str) -> None:
     if rc := deploy(folder, env, upgrade=True):
         print(f"WARN the upgrade stopped (exit {rc}); opening the chat on what is there")
@@ -583,7 +791,7 @@ def upgrade(folder: pathlib.Path, env: str) -> None:
 
 def main(argv: list) -> int:
     p = argparse.ArgumentParser(prog="vibecode", description=__doc__.split("\n")[0])
-    p.add_argument("--env", choices=ENVS, help="skip the question")
+    p.add_argument("--env", choices=ENVS, help="skip the questions: this folder, that env")
     p.add_argument("--new", action="store_true", help="a new coordinator chat, not the seat's last one")
     sub = p.add_subparsers(dest="verb")
     sw = sub.add_parser("switch", help="move the coordinator's seat to another env")
@@ -598,6 +806,9 @@ def main(argv: list) -> int:
     if a.verb == "install":
         return install()
     folder = pathlib.Path.cwd().resolve()
+    if a.verb in ("switch", "status") and (core := projects().core_root(folder)):
+        print(projects().core_says(core), file=sys.stderr)
+        return 1
     if a.verb == "switch":
         if a.env == read_seat(folder)["env"]:
             print(f"the seat is {a.env} already" + ("" if (folder / SEAT).is_file() else " (the default)"))
@@ -608,12 +819,17 @@ def main(argv: list) -> int:
         if rc := hold(folder, a.wait):
             return rc
         if deployed(folder):
-            upgrade(folder, a.env)  # the new env's agents and commands, before its chat opens
+            start_upgrade(folder, a.env)  # before its chat opens; across a major, a plan and its line only
         return switch(folder, a.env)
     if a.verb == "status":
         return status(folder)
+    menus = None
+    if not a.env and interactive():
+        menus = art_menus(folder)
+        if not (folder := pick_project(folder, menus=menus)):
+            return 1
     update_notice()
-    return start(folder, a.env, new=a.new)
+    return start(folder, a.env, new=a.new, menus=menus)
 
 
 if __name__ == "__main__":

@@ -8,7 +8,8 @@ Usage: vibecode update [--check] [--auto on|off]
   installed there. Only what is installed is touched, file by file: a missing one is ADDED; one the kit ever shipped
   (its git blob is in the clone's history of that path) is replaced, UPDATED, or deleted when the kit dropped it,
   REMOVED; one that matches no kit version is the owner's: EDITED, kept, the kit's file named beside it.
-- A project's files: never. `vibecode` in a project runs `deploy.py upgrade --apply` before its chat (the Next line).
+- A project's files: never. `vibecode` in a project runs `deploy.py upgrade --apply` before its chat
+  within the kit's major, the plan only across one (the Next line).
 - Offline (the fetch fails, or takes over FETCH_S): says so, keeps the clone as it is, still syncs the copies from it.
 - --check: fetches and prints the commits the clone lacks; changes nothing.
 - --auto on|off: `vibecode` (the start) checks once a day, CHECK_S at most: off (the default) prints the line to run,
@@ -20,7 +21,7 @@ if sys.version_info < (3, 10):
     print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
     sys.exit(2)
 
-import argparse, hashlib, json, os, pathlib, shutil, subprocess, sys, time
+import argparse, hashlib, importlib.util, json, os, pathlib, shutil, subprocess, sys, time
 
 REPO = "https://github.com/Squikle/vibecode.md"
 BRANCH = "main"
@@ -39,6 +40,14 @@ def git(clone: pathlib.Path, *args, timeout=None) -> subprocess.CompletedProcess
     return subprocess.run(["git", "-C", str(clone), "-c", "core.quotepath=off", *args], capture_output=True,
                           text=True, encoding="utf-8", errors="replace", timeout=timeout,
                           env={**env, "GIT_TERMINAL_PROMPT": "0"})
+
+
+def core_root(folder):
+    """projects.core_root: by its path, since isolated mode (`-I`) puts no folder on sys.path."""
+    spec = importlib.util.spec_from_file_location("projects", pathlib.Path(__file__).with_name("projects.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.core_root(folder)
 
 
 def is_clone(clone: pathlib.Path) -> bool:
@@ -201,9 +210,11 @@ def update(clone: pathlib.Path = CLONE, check=False, home=None, folder=None, tim
         else:
             print(f"kit: up to date ({old})")
     show_copies(clone, home)
-    deployed = folder and any((pathlib.Path(folder) / "tools" / "work" / n).is_file() for n in ("kit.json", "roles.json"))
+    deployed = folder and not core_root(folder) and any(  # the new core is not this kit's to bring up
+        (pathlib.Path(folder) / "tools" / "work" / n).is_file() for n in ("kit.json", "roles.json"))
     print("Next: `vibecode` " + ("here" if deployed else "in each project")
-          + " brings its kit files up (deploy.py upgrade --apply; edited ones are parked, never overwritten)")
+          + " brings its kit files up (deploy.py upgrade --apply within the kit's major, the plan and the line to run"
+          " across one; edited ones are parked, never overwritten)")
     return 3 if err else 0
 
 

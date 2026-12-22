@@ -51,6 +51,8 @@ class Reply(unittest.TestCase):
         cls.root = Path(cls.tmp)
         shas = []
         cls.git("init", "-q")
+        (cls.root / "tools" / "ci").mkdir(parents=True)  # a project with the kit's gate; an outside one has none
+        (cls.root / "tools" / "ci" / "gate.py").write_text("", encoding="utf-8")
         for n in ("a", "b"):
             (cls.root / n).write_text(n, encoding="utf-8")
             cls.git("add", "-A")
@@ -144,6 +146,40 @@ class Reply(unittest.TestCase):
                     warn = json.loads(out).get("warn", [])
                     self.assertTrue(any(warned in w for w in warn) if warned else not warn, out)
         shutil.rmtree(work, ignore_errors=True)
+
+    def test_a_ready_in_an_outside_repository_needs_no_local_gate(self):
+        """`--repo` an outside code repository (no `tools/ci/gate.py`: its checks run on its PR or MR): the shas are
+        checked there, the report is this project's `.work/<id>/` (its main tree's, then the repository's), a quoted
+        GATE line is still checked, and a missing report or count only warns."""
+        with tempfile.TemporaryDirectory() as tree, tempfile.TemporaryDirectory() as other:
+            tree, other = Path(tree), Path(other)
+            shutil.copytree(TOOL.parent, tree / "tools" / "work", ignore=shutil.ignore_patterns("tests", "__pycache__"))
+            subprocess.run(["git", "init", "-q", str(tree)], check=True, capture_output=True)
+            subprocess.run(["git", "clone", "-q", str(self.root), str(other)], check=True, capture_output=True)
+            shutil.rmtree(other / "tools", ignore_errors=True)  # its own CI, no kit gate
+            gate = "GATE abcdef12 GREEN 3m10s | unit 5/0"
+            cases = [  # (this project's report, refused with, warned with)
+                (None, None, "outside repository"),
+                ("done: the MR's pipeline passed\n", None, "its PR or MR checks"),
+                ("done\n12 passed\n", None, "which no run log of the batch holds"),
+                (f"done\n{gate}\n", "which no run log", None),
+            ]
+            for report, refused, warned in cases:
+                with self.subTest(report=report):
+                    shutil.rmtree(tree / ".work", ignore_errors=True)
+                    (tree / ".work" / "7").mkdir(parents=True)
+                    if report is not None:
+                        (tree / ".work" / "7" / "report.md").write_text(report, encoding="utf-8")
+                    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(tree / "tools" / "work" / "reply.py"),
+                                           "check", "builder", "--repo", str(other), "--id", "7", "-"],
+                                          input=f"READY FOR REVIEW 7 base={self.b} head={self.h}\nBrief: ok",
+                                          capture_output=True, text=True, encoding="utf-8", timeout=60)
+                    self.assertEqual(done.returncode, int(bool(refused)), done.stdout + done.stderr)
+                    if refused:
+                        self.assertIn(refused, done.stdout)
+                    else:
+                        warn = json.loads(done.stdout).get("warn", [])
+                        self.assertTrue(any(warned in w for w in warn), done.stdout)
 
     def test_usage_and_an_unknown_role_exit_2(self):
         self.assertEqual(self.check("nobody", "READY TO MERGE 7 head=x")[0], 2)
