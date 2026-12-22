@@ -6,6 +6,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -30,7 +31,7 @@ SHOW = [  # columns, lines, more env, at a terminal, rows drawn (0: silent)
     (120, 30, {"TERM": "dumb"}, True, 0),
     (120, 30, {}, False, 0),
 ]
-KEYS = [(["²", "enter"], 0), (["①", "down", "enter"], 1), (["2"], 1), (["0", "9", "enter"], 0), (["²", "esc"], None)]
+KEYS = [(["²", "enter"], 0), (["①", "down", "enter"], 1), (["2", "enter"], 1), (["2", "esc"], None), (["0", "9", "enter"], 0), (["²", "esc"], None)]
 
 
 class Terminal(io.StringIO):
@@ -71,21 +72,78 @@ class Screen(unittest.TestCase):
         ok, slow, gone, new = row("app"), row("app2", None), row("nas", True, False), row("new", False)
         many = [row(f"p{n}") for n in range(12)]
         for rows, keys, picked in (
-                ([ok, new], ["enter"], 0), ([ok, new], ["2"], 1),
-                ([slow, ok], ["enter", "esc"], None), ([slow, ok], ["1"], 0), ([slow, ok], ["down", "enter"], 0),
+                ([ok, new], ["enter"], 0), ([ok, new], ["2", "enter"], 1), ([ok, new], ["2", "up", "enter"], 0),
+                ([slow, ok], ["enter", "esc"], None), ([slow, ok], ["1", "enter"], 0), ([slow, ok], ["down", "enter"], 0),
                 ([ok, gone], ["2", "enter", "esc"], None), ([ok, gone], ["down", "enter", "up", "enter"], 0),
                 ([gone, new], ["enter", "esc"], None), ([gone, new], ["up", "enter"], 1),
-                (many, ["1", "2"], 11), (many, ["1", "enter"], 0), (many, ["2"], 1), (many, ["1", "down", "enter"], 1)):
+                (many, ["1", "2", "enter"], 11), (many, ["1", "enter"], 0), (many, ["2", "enter"], 1), (many, ["1", "down", "enter"], 1)):
             with self.subTest(first=rows[0]["name"], rows=len(rows), keys=keys):
                 menus = art.Menus(Terminal(), {}, 120, 30, "a", "full", [])
                 with mock.patch.object(art, "enable_ansi", return_value=lambda: None), \
-                        mock.patch.object(art, "pressed", iter(keys).__next__):
+                        mock.patch.object(art, "pressed", iter(keys).__next__), \
+                        mock.patch.object(art, "drop_typed"):
                     self.assertEqual(menus.project(rows), picked)
         long = dict(row("a-project-with-a-rather-long-name"), used=1e9)  # its last use stays in the box
         box = art.Menus(Terminal(), {}, 120, 30, "a", "full", []).project_box([long, ok], 0)
         self.assertIn("2001-09-", "".join(ch for ch, _, _ in box[1]))
         with self.assertRaises(ValueError):  # a two-column character would break the redraw: the plain question
             art.Menus(Terminal(), {}, 120, 30, "a", "full", []).project([row("\u4e2d\u6587"), ok])
+
+    def test_a_key_typed_before_a_menu_shows_never_answers_it(self):
+        row = {"name": "app", "path": "/dev/app", "branch": "main", "env": "pi", "used": None, "here": True,
+               "base": True, "reachable": True}
+        asks = {"project": lambda menus: menus.project([row, dict(row, name="web")]),
+                "cli": lambda menus: menus.cli({"claude": "1", "pi": "1"}, {}, "pi", "app")}
+        for which, ask in asks.items():
+            with self.subTest(menu=which):
+                waiting = ["enter"]  # typed while the start was busy
+
+                class Typist(Terminal):
+                    def write(self, text):
+                        if not self.getvalue():
+                            waiting.append("esc")  # typed at the menu on screen
+                        return super().write(text)
+
+                with mock.patch.object(art, "enable_ansi", return_value=lambda: None), \
+                        mock.patch.object(art, "pressed", lambda: waiting.pop(0)), \
+                        mock.patch.object(art, "drop_typed", waiting.clear):
+                    self.assertIsNone(ask(art.Menus(Typist(), {}, 120, 30, "a", "full", [])))
+
+    def test_dropping_typed_keys_empties_the_keyboard(self):
+        typed = ["\r", "2"]
+        windows = types.SimpleNamespace(kbhit=lambda: bool(typed), getwch=lambda: typed.pop(0))
+        posix = types.SimpleNamespace(TCIFLUSH=0, tcflush=lambda fd, which: typed.clear())
+        with mock.patch.dict(sys.modules, msvcrt=windows, termios=posix), \
+                mock.patch.object(sys, "stdin", mock.Mock(fileno=lambda: 0)):
+            art.drop_typed()
+        self.assertEqual(typed, [])
+
+    def test_the_branch_needs_no_git_and_an_off_switch_reads_none(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, ".git").mkdir()
+            Path(tmp, ".git/HEAD").write_text("ref: refs/heads/feat/x\n", encoding="utf-8")
+            with mock.patch.object(subprocess, "Popen", side_effect=AssertionError("a process was started")):
+                self.assertIn(("branch", "feat/x"), art.facts(tmp))
+            for env in ({"VIBECODE_ART": "0"}, {"NO_COLOR": "1"}, {"CI": "true"}):
+                with self.subTest(env=env), mock.patch.object(art, "branch_of") as read, \
+                        mock.patch.object(art, "real_console", return_value=True), \
+                        mock.patch.object(art.shutil, "get_terminal_size", return_value=(120, 30)), \
+                        mock.patch.object(sys, "stdin", Terminal()):
+                    self.assertIsNone(art.opening(tmp, Terminal(), env))
+                    read.assert_not_called()
+
+    def test_a_write_cut_halfway_leaves_no_colour_on(self):
+        class Cut(Terminal):
+            def write(self, text):
+                if not self.getvalue():
+                    super().write(text[:len(text) // 2])
+                    raise OSError("cut")
+                return super().write(text)
+
+        out = Cut()
+        with mock.patch.object(art, "enable_ansi", return_value=lambda: None), self.assertRaises(OSError):
+            art.write(out, [[("x", (1, 2, 3), None)] * 20], {})
+        self.assertTrue(out.getvalue().endswith("\x1b[0m"), ascii(out.getvalue()))
 
     def test_no_control_character_reaches_the_menu(self):
         for key in ("name", "branch", "env"):

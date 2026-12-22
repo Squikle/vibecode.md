@@ -1,6 +1,6 @@
 # vibecode
 
-**v3.0.0-beta.32**: what changed and how to upgrade a deployed project: [CHANGELOG.md](CHANGELOG.md).
+**v3.0.0-beta.34**: what changed and how to upgrade a deployed project: [CHANGELOG.md](CHANGELOG.md).
 
 ## Start here
 

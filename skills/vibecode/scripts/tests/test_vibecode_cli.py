@@ -322,7 +322,8 @@ class Picture(Base):
     KEYS = [  # keys, exit code (None: Ctrl+C raises), (project, CLI) started
         (["enter", "enter"], 0, ("app", "opencode")),
         (["down", "enter", "enter"], 0, ("web", "claude")),  # the picked project's own CLI is the default
-        (["2", "enter"], 0, ("web", "claude")),
+        (["2", "enter", "enter"], 0, ("web", "claude")),  # a number only moves the bar
+        (["2", "enter", "esc"], 1, None),
         (["esc"], 1, None), (["q"], 1, None), (["enter", "esc"], 1, None), (["enter", "q"], 1, None),
         ([EOFError], 1, None), ([KeyboardInterrupt], None, None), (["enter", KeyboardInterrupt], None, None),
     ]
@@ -357,6 +358,7 @@ class Picture(Base):
         patches = [mock.patch.object(cli, "run", fake), mock.patch.object(cli, "interactive", lambda: terminal),
                    mock.patch.object(cli, "start_art", fail if broken == "start_art" else lambda: art),
                    mock.patch.object(art, "pressed", press), mock.patch.object(art, "real_console", lambda: True),
+                   mock.patch.object(art, "drop_typed", lambda: None),
                    mock.patch.object(art, "enable_ansi", take), mock.patch("sys.stdin", Terminal("\n\n")),
                    mock.patch.object(shutil, "get_terminal_size", lambda *a: os.terminal_size(window)),
                    mock.patch.dict(os.environ)]

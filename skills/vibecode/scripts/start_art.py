@@ -11,7 +11,7 @@ if sys.version_info < (3, 10):
     print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
     sys.exit(2)
 
-import concurrent.futures, importlib.util, json, os, pathlib, re, shutil, subprocess, time, unicodedata
+import concurrent.futures, importlib.util, json, os, pathlib, re, shutil, time, unicodedata
 
 HERE = pathlib.Path(__file__).resolve().parent
 CYAN, MAGENTA, PINK, PURPLE = (24, 240, 255), (255, 34, 188), (255, 112, 214), (150, 72, 204)
@@ -34,13 +34,7 @@ def load(name: str):
     return mod
 
 
-def branch_of(folder) -> str:
-    try:
-        r = subprocess.run(["git", "-C", str(folder), "rev-parse", "--abbrev-ref", "HEAD"],
-                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5)
-    except (OSError, subprocess.SubprocessError):
-        return ""
-    return r.stdout.strip() if r.returncode == 0 else ""
+branch_of = load("projects").branch_of  # read from .git's files: a git that hangs would hold the start
 
 
 def clean(text: str) -> str:
@@ -284,6 +278,9 @@ def write(stream, rows: list, env, end: str = "\n", before: str = "") -> bool:
     try:
         stream.write(out)
         stream.flush()
+    except BaseException:  # a write cut short leaves its colour on
+        print("" if plain else "\x1b[0m", end="", file=stream, flush=True)
+        raise
     finally:
         restore()
     return True
@@ -316,9 +313,20 @@ def pressed() -> str:
     return {"\r": "enter", "\n": "enter", "\x1b": "esc"}.get(key, key)
 
 
+def drop_typed() -> None:
+    """Throws away the keys typed so far: none may answer a menu that was not on screen yet."""
+    if os.name == "nt":
+        import msvcrt
+        while msvcrt.kbhit():
+            msvcrt.getwch()
+    else:
+        import termios
+        termios.tcflush(sys.stdin.fileno(), termios.TCIFLUSH)
+
+
 def choose(count: int, at: int, read, redraw, pickable=lambda index: True) -> int | None:
-    """Arrows move, a number picks (at once, unless a longer one starts with it), Enter takes the chosen; `at` -1: none
-    is chosen yet. Esc, q or the end of the input is None."""
+    """Arrows and a number move (two digits past 9), only Enter takes the chosen; `at` -1: none is chosen yet. Esc, q or
+    the end of the input is None."""
     digits = ""
     while True:
         try:
@@ -335,8 +343,6 @@ def choose(count: int, at: int, read, redraw, pickable=lambda index: True) -> in
             if 1 <= int(digits) <= count:
                 at = int(digits) - 1
                 redraw(at)
-                if int(digits) * 10 > count and pickable(at):
-                    return at
             continue
         elif key in ("up", "down"):
             step = 1 if key == "down" else -1
@@ -382,6 +388,7 @@ class Menus:
     def ask(self, count: int, at: int, box, pickable=lambda index: True) -> tuple:
         """Draws `box(at)` and redraws it in place as the keys move: (the pick, the box's rows on screen)."""
         rows = box(at)
+        drop_typed()
         self.put(rows)  # no newline after the last row: a window of exactly this height keeps its top row
         up = f"\x1b[{len(rows) - 1}A\r"
         try:
@@ -444,7 +451,7 @@ def opening(folder, stream=None, env=None):
     try:
         stream, env = stream or sys.stdout, os.environ if env is None else env
         cols, lines = shutil.get_terminal_size()
-        if cols < MENU_COLS or lines < MENU_LINES or not real_console():
+        if not wanted(stream, env) or cols < MENU_COLS or lines < MENU_LINES or not real_console():
             return None
         if not narrow(pathlib.Path(folder).name, branch_of(folder)):
             return None
