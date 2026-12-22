@@ -599,7 +599,7 @@ def record_version(folder: pathlib.Path) -> str | None:
 
 
 def shown(cmd: list) -> str:
-    """`cmd` as a line to paste: a part with a space in double quotes, which cmd, pwsh and sh read alike."""
+    """`cmd` as a line to paste: a part with a space in double quotes, which every common shell reads alike."""
     return " ".join(f'"{x}"' if " " in x else x for x in map(str, cmd))
 
 
