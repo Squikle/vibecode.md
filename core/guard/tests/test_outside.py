@@ -79,7 +79,7 @@ SHELL = {
     "counts as typed by the owner": ["kit owner set builders 4", "python tools/kit/kit.py owner set ship auto", "kit owner yes x", "kit menu",
                                      "echo 4 | kit owner set builders 4", "python -I C:/p/tools/kit/kit.py menu"],
     "is the coordinator's": ["kit gate ship", "kit merge x --unreviewed y", "kit merge x --unrev y", "kit level x --lower quick --why y", "kit drop x",
-                             "kit owner yes x --words y", "kit ask done 3", "kit tick mode merge off", "kit tick resume x", "kit deploy",
+                             "kit owner yes x --words y", "kit spawn builder b2 --note y", "kit spawn reviewer b1", "kit ask done 3", "kit tick mode merge off", "kit tick resume x", "kit deploy",
                              "python tools/kit/kit.py drop x", "git status; kit drop x"],
     PASS: [
         # quoted text is no command
@@ -110,7 +110,7 @@ SHELL = {
 }
 # (what it says, what differs from a builder's shell call in the main checkout)
 MORE = [
-    *[(PASS, {"agent": "coordinator", "command": c}) for c in ("gh pr close 3", "kit drop x", "kit deploy", "kit gate ship", "npm ci", "kit owner yes a --words b")],
+    *[(PASS, {"agent": "coordinator", "command": c}) for c in ("gh pr close 3", "kit drop x", "kit spawn reviewer b1 --note 'w'", "kit deploy", "kit gate ship", "npm ci", "kit owner yes a --words b")],
     *[("counts as typed by the owner", {"command": c, **who}) for c in ("kit owner set builders 4", "kit menu")
       for who in ({"agent": "coordinator"}, {"agent": "build", "chat": True})],
     *[(PASS, {"agent": "coordinator", "command": c}) for c in ("kit owner set builders 4 --words 'up to 4'", "kit owner set x y --words=z",
@@ -129,6 +129,25 @@ MORE = [
     ("shows the value of", {"agent": "build", "chat": True, "command": "npm publish; echo $env:HF_TOKEN"}),
     ("a guard's own file", {"agent": "build", "chat": True, "command": "rm .kit/kit.json"}),
     ("is a link", {"agent": "build", "chat": True, "command": "git worktree remove <linked>"}),
+    # the kit's own records: its commands write them, no role does
+    *[("holds the kit's own records", {**who, "tool": "edit", "input": {"path": p}, "dir": d}) for who in (*[{"agent": a} for a in ("coordinator", "builder", "reviewer", "general", "")],
+      {"agent": "build", "chat": True}) for d, p in (("<root>", ".work/kit/owner.json"), ("<lane>", "<root>/.work/kit/owner.json"), ("<lane>", ".work\\kit\\b1\\ready.json"))],
+    *[("holds the kit's own records", {"agent": a, "command": c}) for a in ("coordinator", "builder") for c in ("Set-Content .work/kit/owner.json '{}'",
+      "echo x > .work/kit/owner.json", "cp a.json .work/kit/owner.json", "cd .work/kit; echo x > owner.json", "mv .work/kit .work/k",
+      "[IO.File]::WriteAllText('<root>/.work/kit/owner.json', $t)", "cd '<lane>'; echo x > <root>/.work/kit/a")],
+    ("holds the kit's own records", {"workdir": "<root>/.work/kit", "command": "sed -i s/a/b/ owner.json"}),
+    *[(PASS, {"command": c}) for c in ("cat .work/kit/owner.json", "cp .work/kit/owner.json .work/o.json", "echo x > .work/kit.md", "echo x > .work/kits/a", "ls .work/kit > .work/l")],
+    (PASS, {"tool": "write", "input": {"path": ".work/report.md"}}), (PASS, {"command": "python tools/kit/kit.py ready b1"}),
+    # a program behind `Start-Process` is a call like any other
+    *[("counts as typed by the owner", {"agent": a, "command": c}) for a in ("coordinator", "builder") for c in (
+      "Start-Process python -ArgumentList 'tools/kit/kit.py owner set ship auto'", "Remove-Item Env:X; Start-Process python -ArgumentList 'tools/kit/kit.py owner set ship auto' -Wait",
+      "Start-Process -FilePath python -ArgumentList '-I','tools/kit/kit.py','owner','set','ship','auto' -WindowStyle Hidden", "saps -Args 'tools/kit/kit.py','menu' -FilePath python",
+      "saps python -Wait -Args @('tools/kit/kit.py', 'menu')", "start python 'tools/kit/kit.py menu'", "Start-Process -WorkingDirectory x kit menu",
+      "Start-Process pwsh -ArgumentList '-NoProfile -Command kit menu'", "Start-Process cmd '/c kit owner set a b'", "Start-Process pwsh '-c','python tools/kit/kit.py menu'")],
+    ("is the coordinator's", {"command": "Start-Process kit 'drop x'"}), ("publishes", {"command": "Start-Process npm -ArgumentList 'publish'"}),
+    ("holds the kit's own records", {"command": "Start-Process pwsh -ArgumentList '-c Set-Content .work/kit/owner.json x'"}),
+    *[(PASS, {"command": c}) for c in ("Start-Process python -ArgumentList 'tools/kit/kit.py ready b1'", "Start-Process code .", "Start-Process pwsh -ArgumentList '-File a.ps1' -Wait",
+      "Start-Process npm -ArgumentList 'run dev' -RedirectStandardOutput .work/o.txt", "Start-Process $exe", "Start-Process -WorkingDirectory menu kit status")],
     # the folder a call runs in
     (PASS, {"dir": "<lane>", "command": "echo x > .kit/kit.json"}), (PASS, {"workdir": "<lane>", "command": "echo x > tools/kit/a"}),
     ("a guard's own file", {"dir": "<lane>", "command": "echo x > <root>/.kit/kit.json"}),

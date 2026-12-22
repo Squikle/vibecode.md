@@ -17,6 +17,16 @@ const HIS = "the owner does it himself, or asks for it in his own chat"
 const RUNS_TEXT = /^(iex|invoke-expression|eval|wsl|ssh|xargs)$/  // besides the shells: a quoted word of theirs runs
 const BEFORE = /^(npx|pnpx|bunx|uvx|xargs|&|--no|--yes|-y)$/i  // stands before the program it runs
 
+const STARTS = /^(start-process|saps|start)$/
+
+function started(args) {  // the program line of a `Start-Process`; behind a shell's `-c`, what that shell runs
+  const at = (w, k) => (k && !args[k - 1].q ? String(args[k - 1].v) : "")  // the parameter it belongs to
+  const mine = args.filter((w, k) => (w.q || !/^([-/]|$)/.test(w.v)) && !/^-(wo|wi|v|r|c|e)/i.test(at(w, k)))
+  const file = mine.find((w) => /^-(f|pa)/i.test(at(w, args.indexOf(w)))) ?? mine[0]
+  const line = [file, ...mine.filter((w) => w !== file)].flatMap((w) => (w?.inner?.length ? w.inner.flat() : [w])).map((w) => String(w?.v ?? "").replace(/,/g, " ")).join(" ")
+  return SHELLS.test(base(line.split(" ")[0])) ? line.replace(/^\S+(\s+[-/]\S+)*\s+/, "") : line
+}
+
 function segments(text) {
   // every simple call, in order: its words, with `text` (what they stand in), `depth` (of `( )`, blocks and quoted
   // scripts), `paren` (inside a `( )`: its value is used, not shown), `prog` and `args` (runners and assignments off)
@@ -35,6 +45,9 @@ function segments(text) {
         else if (w.sub) for (const x of words(w.v)[0]) for (const inner of x.inner ?? []) walk(inner, w.v, depth + 1, true)
       }
       out.push(Object.assign(seg, { text: from, depth: depth + block, paren, prog, args: s.slice(1) }))
+      const k = seg.findIndex((w) => !w.q && STARTS.test(base(flat(w.v))))  // `program` takes `start` off as a runner
+      const line = k >= 0 && k <= seg.length - s.length && depth <= 4 ? started(seg.slice(k + 1)) : ""
+      if (line) walk(words(line)[0], line, depth + 1, false)
       seg = []
     }
     for (const w of ws) {
@@ -208,6 +221,7 @@ function guardFile(path, root) {  // why no agent writes `path`, or null; `soft`
     if (PC.some((d) => !isAbsolute(relative(d, p)) && !relative(d, p).startsWith(".."))) return { why: rights(p), soft: true }
     if (!top || relative(mainTree(top), mainTree(root)) !== "") return null
     const rel = relative(top, p).replace(/\\/g, "/"), lane = relative(top, real(root)) !== "" && branchOf(top) !== "main"
+    if (/^\.work\/kit(\/|$)/i.test(rel)) return { why: gate("`.work/kit/` holds the kit's own records, so no role writes there", "the `kit` command they belong to") }
     if (!lane && (OWN.test(rel) || (KITS_OWN.test(rel) && existsSync(join(top, "core", "VERSION")))))
       return { why: gate(`\`${rel}\` is a guard's own file, and this is the main checkout`, /^\.git\//i.test(rel)
         ? "the owner changes it in a terminal" : "change it in a lane: `kit start <id>`; its review is `fixed`") }
@@ -271,7 +285,7 @@ function kitCommand(s, agent, role) {
   if (!args) return ""
   const [a, b] = args, flag = (name) => args.some((v) => v.length > 3 && name.startsWith(v.split("=")[0]))
   if (a === "review" && !role.reviews) return gate(`\`kit review\` is the reviewer's`, "`kit ready <id>`: the review starts by itself")
-  const his = ["drop", "owner", "deploy"].includes(a) ? a : a === "gate" && b === "ship" ? "gate ship" : a === "ask" && b === "done" ? "ask done"
+  const his = ["drop", "owner", "deploy", "spawn"].includes(a) ? a : a === "gate" && b === "ship" ? "gate ship" : a === "ask" && b === "done" ? "ask done"
     : a === "tick" && ["mode", "resume"].includes(b) ? `tick ${b}` : a === "merge" && flag("--unreviewed") ? "merge --unreviewed"
       : a === "level" && flag("--lower") ? "level --lower" : ""
   return his && (agent !== "coordinator" || role.broken) ? gate(`\`kit ${his}\` is the coordinator's`,
