@@ -9,7 +9,7 @@
 | `main_hook.mjs` | the same at the ref: two git hooks, for any command or script |
 | `lane.mjs` | whose tree a path lies in: a builder's own lane opens, the main checkout and other lanes stay closed |
 | `relpath.mjs`, `nested_rules.mjs` | a relative .NET path; another worktree's `AGENTS.md` |
-| `outside.js`, `outside.mjs` | what would leave this machine, a secret shown, a guard's file in the main checkout, another role's `kit` command |
+| `outside.js`, `outside.mjs` | what would leave this machine, a secret shown, a guard's file in the main checkout, a file that says what an agent may do, another role's `kit` command |
 | `alarm.js` | tells the owner's chat when the tick has stood still for 15 minutes |
 | `level.py`, `levels.json` | `kit level`: which review a batch needs, from its files |
 | `root.mjs` | the checkout, the first tree, its branch, read without git |
@@ -27,9 +27,9 @@
 - **A role no table names** (OpenCode's `general`, `plan`, `explore`) gets every rule. The way past: the owner names it
   under `"roles"` in the project's `.kit/kit.json`; in the kit itself in `roles.json`.
 - **`roles.json` or `.kit/kit.json` cannot be read:** every role gets every rule, and each refusal says so.
-- **`outside`** holds for every role; in the owner's own `build` chat only secrets, the guards' files and a worktree over a
-  link stay refused. A role's own `"deny": [{"shell": "npm ci", "why": "..."}]` in `roles.json` or `.kit/kit.json` is
-  matched on command words, never on quoted text. It stops slips, not intent: a script gets past it.
+- **`outside`** holds for every role; in the owner's own `build` chat only secrets, the guards' files and a worktree over a link stay
+  refused. OpenCode reads a changed agent, setting, plugin or command within seconds: no agent writes the first two in any tree, nor the
+  others in the main checkout (`RIGHTS`, `RUNS`). A role's `"deny": [{"shell": "npm ci", "why": "..."}]` is matched on command words.
 - **A new file here** goes into `levels.json` `"fixed"` by name (a test asks for it). A project adds its guards in
   `.kit/kit.json` `"fixed"`. Test names are read in Python and JavaScript; a file in another language counts as a whole.
 - **Not covered, accepted:** a script's or an interpreter's own deletes, `robocopy /MIR`, `Move-Item`, `.Delete()` on an

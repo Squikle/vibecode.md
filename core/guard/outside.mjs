@@ -1,9 +1,9 @@
 // outside: what no git rule sees. For one tool call: what would leave this machine, a secret shown, a guard's own
-// file changed in the main checkout, a lane removed over a link, a `kit` command that is another role's, and what a
+// file changed in the main checkout, a file changed that says what an agent may do, a lane removed over a link, a `kit` command that is another role's, and what a
 // role's `deny` names. It reads parsed command words (`words` of `git_argv.mjs`); a quoted text counts only where a
 // shell runs it. It stops slips, not intent: a script, a variable that holds the program, or a new spelling gets through.
-import { existsSync, lstatSync, readFileSync } from "node:fs"
-import { join, relative, resolve } from "node:path"
+import { existsSync, lstatSync, readFileSync, statSync } from "node:fs"
+import { basename, join, relative, resolve } from "node:path"
 import { base, flat, full, literals, MAYBE_CD, moved, program, SEP, SHELLS, words } from "./git_argv.mjs"
 import { real } from "./lane.mjs"
 import { branchOf, mainTree, root as rootOf } from "./root.mjs"
@@ -189,24 +189,39 @@ function secrets(s) {
 
 const WRITES = /^(set-content|sc|add-content|ac|clear-content|clc|out-file|tee|tee-object|new-item|ni|touch|truncate|remove-item|rm|ri|del|erase|rd|rmdir|unlink|mkdir|md|rename-item|ren|rni|move-item|mv|move|mi)$/
 const COPIES = /^(copy-item|cp|copy|cpi|xcopy|robocopy|install|ln)$/
+const MOVES = /^(move-item|mv|move|mi)$/
 const NO_PATH = /^-(value|encoding|itemtype|type|filter|include|exclude|inputobject|newname)$/i
 const OWN = /^(tools\/kit|\.kit)(\/|$)|^\.opencode\/plugins\/(git-guard|outside|relpath-guard|nested-rules|alarm)\.js$/i
+// What says what an agent may do: OpenCode reads a change of it within seconds, so an agent could free itself. The agents and
+// the settings in every tree; a plugin, or a command (its shell blocks pass no guard) only in the main checkout, a lane is reviewed.
+const RIGHTS = /^\.opencode(\/agents?(\/|$)|\/opencode\.jsonc?$|$)|^opencode\.jsonc?$/i, RUNS = /^\.opencode\/(plugins?|commands?)(\/|$)/i
+const AGENTS = /(^|[\\/])\.opencode[\\/]+agents?([\\/]|$)/i
 const KITS_OWN = /^core\/(guard|roles)(\/|$)/i  // in the kit's own repository
 
-function guardFile(path, root) {  // `path` as a guard's file of the main checkout, or ""; a lane or another repository: ""
+function guardFile(path, root) {  // why no agent writes `path`, or null; `soft`: in the owner's own chat it may. Another repository: null
   try {
     const p = real(path), top = rootOf(p)
-    if (!top || relative(mainTree(top), mainTree(root)) !== "") return ""
-    if (relative(top, real(root)) !== "" && branchOf(top) !== "main") return ""
-    const rel = relative(top, p).replace(/\\/g, "/")
-    return OWN.test(rel) || (KITS_OWN.test(rel) && existsSync(join(top, "core", "VERSION"))) ? rel : ""
-  } catch { return "" }
+    if (!top || relative(mainTree(top), mainTree(root)) !== "") return null
+    const rel = relative(top, p).replace(/\\/g, "/"), lane = relative(top, real(root)) !== "" && branchOf(top) !== "main"
+    if (!lane && (OWN.test(rel) || (KITS_OWN.test(rel) && existsSync(join(top, "core", "VERSION")))))
+      return { why: gate(`\`${rel}\` is a guard's own file, and this is the main checkout`, "change it in a lane: `kit start <id>`; its review is `fixed`") }
+    return RIGHTS.test(rel) || (!lane && RUNS.test(rel)) ? { why: rights(rel), soft: true } : null
+  } catch { return null }
 }
-const GUARD_WRITE = (rel) => gate(`\`${rel}\` is a guard's own file, and this is the main checkout`,
-  "change it in a lane: `kit start <id>`; its review is `fixed`")
+const rights = (rel, first = "") => gate(`\`${rel}\` says what an agent may do, so no agent writes it`, first + (AGENTS.test(rel)
+  ? "a ban or a role goes into `.kit/kit.json` in a lane, then `kit roles gen`" : RUNS.test(rel) ? "change it in a lane: `kit start <id>`"
+    : "say in your report what it should hold") + "; or the owner asks for it in his own `build` chat")
+
+function netFiles(s) {  // `[IO.File]::WriteAllText(<path>, ..)`: its path; both of a copy or a move
+  return s.flatMap((w) => {
+    const verb = !w.q && /\bio\.(?:file|directory)\]::(write|append|create|delete|move|copy|replace)\w*\( \)/i.exec(w.v)?.[1]
+    const args = verb ? (w.inner?.[0] ?? []).flatMap((x) => String(x.v).split(",").filter(Boolean).map((v) => ({ ...x, v }))) : []
+    return args.slice(0, /^(move|copy|replace)$/i.test(verb) ? 2 : 1)
+  })
+}
 
 function targets(s) {  // the words a call writes to
-  const to = [...(s.to ?? []), ...s.flatMap((w) => w.to ?? [])]
+  const to = [...(s.to ?? []), ...s.flatMap((w) => w.to ?? []), ...netFiles(s)]
   const paths = s.args.filter((w, k, a) => (w.q || !/^-/.test(w.v)) && !NO_PATH.test(a[k - 1]?.v ?? ""))
   if (WRITES.test(s.prog) || (/^(sed|perl)$/.test(s.prog) && s.args.some((w) => /^(-\w*i|--in-place)/.test(w.v)))) return [...to, ...paths]
   if (!COPIES.test(s.prog)) return to
@@ -287,9 +302,14 @@ async function shell(command, role, agent, { root, kit }, cwd, chat) {
   const text = String(command ?? ""), val = literals(text), stack = []
   let dirs = MAYBE_CD.test(text) ? null : [cwd]
   for (const s of segments(text)) {
-    for (const w of targets(s)) {  // a target nobody can read passes: `kit status` in the next tick names a changed guard
-      const f = full(String(w.v), val), rel = f && (f[1] || dirs) ? guardFile(f[1] ? f[0] : resolve(...dirs, f[0]), root) : ""
-      if (rel) return GUARD_WRITE(rel)
+    // into a folder: the file it makes there has its source's name
+    const names = COPIES.test(s.prog) || MOVES.test(s.prog) ? plain(s.args).map((v) => basename(flat(v))) : []
+    for (const w of targets(s)) {  // a target nobody can read passes, as `kit status` names a changed guard in the next tick; an agent's file is not
+      const f = full(String(w.v), val), at = f && (f[1] || dirs) ? (f[1] ? f[0] : resolve(...dirs, f[0])) : ""
+      const into = at && names.length && existsSync(at) && statSync(at).isDirectory() ? names.map((n) => join(at, n)) : []
+      const hit = at ? [at, ...into].map((p) => guardFile(p, root)).find(Boolean) 
+        : AGENTS.test(w.v) && !/[\n;|]/.test(w.v) ? { why: rights(String(w.v), "write the full path out if this is a scratch project; "), soft: true } : null
+      if (hit && !(hit.soft && await chat())) return hit.why
     }
     const always = secrets(s) || (s.prog === "git" ? linked(s, dirs, val, kit) : "") || asTheOwner(s) || denied(s, role.deny ?? [])
     if (always) return always
@@ -315,8 +335,10 @@ export async function judge(table, at, { tool, agent, input, dir, chat }) {
       return input.model && !(await own()) ? gate("a `subagent` call names no model", "leave `model` out: the agent's own entry holds") : ""
     if (["edit", "write", "multiedit", "patch", "apply_patch"].includes(tool)) {
       const files = [input.path, input.filePath, ...patched(input.patchText ?? input.patch)].filter(Boolean)
-      const rel = files.length ? files.map((f) => [f]) : []
-      for (const [f] of rel) { const hit = guardFile(resolve(await dir(), String(f)), at.root); if (hit) return GUARD_WRITE(hit) }
+      for (const f of files) {
+        const hit = guardFile(resolve(await dir(), String(f)), at.root)
+        if (hit && !(hit.soft && await own())) return hit.why
+      }
     }
     return ""
   } catch (x) {

@@ -1,6 +1,8 @@
 """`outside.mjs`: one table of tool calls, refused and passing. Every command is only text here: none is run."""
+import ast
 import json
 import os
+import re
 import subprocess
 import tempfile
 import unittest
@@ -61,6 +63,13 @@ SHELL = {
         "Set-Content .kit/kit.json x", "'x' > .kit/kit.json", "echo x >> tools/kit/guard/a.mjs", "rm tools/kit/kit.py", "sed -i s/a/b/ .kit/kit.json",
         "Copy-Item a.js tools/kit/a.js", "cp a b .kit/", "cd tools; echo x > kit/a", "Out-File -FilePath .kit/kit.json", "mv a.js .opencode/plugins/outside.js",
         "$f = '.kit/kit.json'; Set-Content $f x", "New-Item .kit/new.json", "if ($x) { 'a' > .kit/kit.json }", "tee .kit/kit.json"],
+    "says what an agent may do": [
+        "Set-Content .opencode/agents/coordinator.md x", "'x' > .opencode/agents/builder.md", "echo x >> .opencode/agent/x.md",
+        "cd .opencode; echo x > agents/builder.md", "sed -i s/deny/allow/ .opencode/agents/coordinator.md", "Copy-Item a.md .opencode/agents",
+        "[IO.File]::WriteAllText('<root>/.opencode/agents/coordinator.md', $t)", "[System.IO.File]::Copy('a.md','<root>/.opencode/agents/b.md',$true)",
+        "Set-Content \"$top/.opencode/agents/coordinator.md\" x", "mv .opencode old", "echo '{}' > opencode.json", "Set-Content .opencode/opencode.jsonc x",
+        "cp <tmp>/opencode.json .", "mv <tmp>/opencode.json .", "Copy-Item <tmp>/opencode.json -Destination <root>", "ni .opencode/plugins/mine.js", "echo x > .opencode/commands/a.md",
+        "Set-Content <lane>/.opencode/agents/builder.md x", "echo x > <lane>/opencode.json", "bash -c 'echo x > .opencode/agents/builder.md'"],
     "is a link": ["git worktree remove <linked>", "git worktree remove --force '<linked>'", "$t = '<linked>'; git worktree remove $t"],
     "cannot be read": ["git worktree remove $t", "git worktree remove nowhere", "foreach ($t in $all) { git worktree remove $t }"],
     "rule 7": ["npm ci", "cd web; npm ci --no-audit", "npm --silent ci", "cmd /c 'npm ci'", "NPM CI"],
@@ -125,6 +134,25 @@ MORE = [
     ("a guard's own file", {"dir": "<lane>", "command": "echo x > <root>/.kit/kit.json"}),
     ("a guard's own file", {"dir": "<lane>", "command": "cd <root>; echo x > .kit/kit.json"}),
     ("a guard's own file", {"dir": "<root>/tools", "command": "echo x > kit/a"}),
+    # what says what an agent may do: in every tree the agents and the settings, in the main checkout the plugins and commands too
+    *[("says what an agent may do", {"agent": a, "tool": t, "input": {k: p}, "dir": d}) for a in ("coordinator", "builder", "reviewer", "general", "")
+      for t, k in (("edit", "path"), ("write", "filePath")) for d, p in (
+          ("<root>", ".opencode/agents/coordinator.md"), ("<root>", "<lane>/.opencode/agents/builder.md"), ("<lane>", ".opencode\\agents\\x\\y.md"),
+          ("<root>", "opencode.json"), ("<lane>", "opencode.jsonc"), ("<lane>", ".opencode/opencode.json"), ("<root>", ".opencode/plugins/mine.ts"),
+          ("<root>", ".opencode/command/x.md"))],
+    ("says what an agent may do", {"tool": "patch", "input": {"patchText": "*** Begin Patch\n*** Update File: .opencode/agents/builder.md\n"}}),
+    ("says what an agent may do", {"agent": "build", "command": "echo x > .opencode/agents/builder.md"}),
+    *[(PASS, {"agent": "build", "chat": True, **c}) for c in ({"command": "echo x > .opencode/agents/builder.md"},
+      {"tool": "edit", "input": {"path": "opencode.json"}}, {"tool": "write", "input": {"path": ".opencode/plugins/mine.ts"}})],
+    *[("a guard's own file", {"agent": "build", "chat": True, "tool": "edit", "input": {"path": f}}) for f in (".opencode/plugins/outside.js", ".kit/kit.json")],
+    *[(PASS, {"dir": "<lane>", "command": c}) for c in ("echo x > .opencode/plugins/mine.ts", "echo x > .opencode/commands/a.md", "mkdir .opencode/plugins",
+      "python tools/kit/kit.py roles gen", "kit roles gen", "kit roles check")],
+    *[(PASS, {"agent": "coordinator", "command": c}) for c in ("kit deploy", "python -I -X utf8 tools/kit/kit.py deploy .", "kit roles gen",
+      "cat .opencode/agents/builder.md", "cp .opencode/agents/builder.md .work/b.md", "cp opencode.json .work/", "git checkout HEAD -- .opencode/agents/builder.md",
+      "Get-Content opencode.json > .work/a.json", "echo x > .opencode/skills/a/SKILL.md", "echo x > web/opencode.json.md",
+      "echo x > <tmp>/scratch/.opencode/agents/a.md", "echo x > <other>/.opencode/agents/a.md", "[IO.File]::ReadAllText('<root>/opencode.json')",
+      "[IO.File]::WriteAllText('<root>/a.md', 'see .opencode/agents/builder.md')")],
+    ("write the full path out", {"command": "mkdir \"$p/.opencode/agents\""}), (PASS, {"command": "echo x > \"$p; a/.opencode/agents/b\""}),
     ("is a link", {"dir": "<linked>", "command": "git worktree remove ."}), ("is a link", {"command": "git -C <linked> worktree remove ."}),
     # the kit's own repository
     *[("a guard's own file", {"dir": "<kitrepo>", "root": "<kitrepo>", "command": f"echo x > core/{f}"}) for f in ("guard/a.mjs", "roles/roles.json")],
@@ -195,6 +223,14 @@ class Outside(unittest.TestCase):
         self.assertEqual(wrong, [], "\n" + "\n".join(wrong))
         for got in filter(None, said):
             self.assertRegex(got, r"^gate: .+(; fix: .+|rule \d)", "a refusal names its way past")
+
+    def test_every_file_of_its_own_the_engine_names_is_covered(self):
+        engine = GUARD.parent / "engine" / "opencode.py"
+        if not engine.exists():
+            self.skipTest("no engine beside the guards yet")
+        own = ast.literal_eval(re.search(r"^OWN = (\{.*\})$", engine.read_text(encoding="utf-8"), re.M)[1])
+        rows = [{"tool": "edit", "input": {"path": p + "x.md" * p.endswith("/")}} for p in sum(own.values(), [])]
+        self.assertEqual([p for p, said in zip(rows, self.judge(rows), strict=True) if not said], [])
 
     def test_the_kits_own_repository(self):
         rows = [r for r in MORE if "root" in r[1]]
