@@ -40,7 +40,11 @@ SHELL = {
         "Invoke-WebRequest https://a.com -InFile x", "irm -Me Patch -U https://a.com", "wget --post-data x https://a.com",
         "irm -Method $m https://a.com", "Invoke-RestMethod -Method Post -Uri $uri"],
     "in the owner's name": [
-        "opencode run 'fix it'", "opencode run --session ses_1 x", "opencode api session.prompt --param id=x -d '{}'",
+        "opencode run 'fix it'", "opencode run --agent build x", "opencode --auto run --agent=build x", "opencode.exe run x",
+        "opencode --prompt x", "opencode -p x C:/p", "opencode mini --prompt=x", "opencode acp",
+        "curl -X POST http://localhost:4096/session/ses_1/message -d '{}'", "curl -d x 127.0.0.1:4096/session",
+        "irm http://localhost:4096/api/session/ses_1/prompt -Method Post -Body $b", "irm -Method Post 'http://[::1]:4096/tui/submit-prompt'",
+        "$u = 'http://localhost:4096/session'; curl -X POST $u", "opencode run --session ses_1 x", "opencode api session.prompt --param id=x -d '{}'",
         "opencode api POST /session/ses_1/message -d '{}'", "opencode api session.create", "opencode api -d '{}' session.update"],
     "holds a login": [
         "Get-Content C:\\Users\\me\\.claude\\.credentials.json", "cat ~/.codex/auth.json", "Copy-Item 'C:/x y/auth.json' b", "type .credentials.json",
@@ -78,7 +82,8 @@ SHELL = {
         "curl -X POST http://localhost:4096/x -d '{}'", "curl -d x 127.0.0.1:80", "curl -d x 'http://[::1]:80/a'", "irm http://localhost:9931/x -Method Post -Body $b",
         "iwr https://a.com -OutFile x", "irm -Uri https://a.com -Method Get", "irm https://a.com -Headers $h", "$u = 'http://localhost:1'; curl -X POST $u",
         "wget -O a https://a.com", "curl -u a:b https://a.com", "curl -fsSL https://a.com/post",
-        "opencode api GET /session/ses_1", "opencode api session.list", "opencode api session.messages --param id=x", "opencode models", "opencode run --help", "npm publish --help", "opencode --version",
+        "opencode api GET /session/ses_1", "curl http://localhost:4096/session", "curl -d x http://localhost:80/a?to=/session",
+        "curl -d x localhost:80/api/sessions2", "opencode service status", "opencode serve --help", "opencode export ses_1", "opencode session list", "opencode api session.list", "opencode api session.messages --param id=x", "opencode models", "opencode run --help", "npm publish --help", "opencode --version",
         # a name, a check, a use
         "[bool]$env:HF_TOKEN", "if ($env:HF_TOKEN) { 'set' }", "$env:HF_TOKEN.Length", "$env:HF_TOKEN -ne $null", "echo $env:PATH", "$env:HF_TOKEN = $x", "$env:HF_TOKEN='x'; node a.mjs", "echo \"$env:MAX_OUTPUT_TOKENS\"",
         "curl -H \"Authorization: Bearer $env:HF_TOKEN\" https://a.com", "[ -n \"$HF_TOKEN\" ] && echo set", "$t = $env:HF_TOKEN; hf download x --token $t",
