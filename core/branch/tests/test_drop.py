@@ -69,6 +69,7 @@ class Drop(Working):
                 for file in "deep/dump.sql", "deep/.DS_Store", "more/Thumbs.db", "cache/his.sql":
                     common.write(lane / file, "x")
                 self.assertEqual(self.kit("ready", "a")[0], 0)
+                self.until(lambda: not common.locked(f"check-a-{head[:8]}"))  # its gate has ended
                 argv = ["drop", "a", *([] if merged else ["--keep-branch", "x"])]
                 if merged:
                     self.merge("a")

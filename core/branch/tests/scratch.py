@@ -150,8 +150,9 @@ class Working(Project):
         """As `kit merge` leaves it."""
         head = common.git("rev-parse", name)
         common.git("merge", "-q", "--no-ff", "-m", f"Merge {name}", name, cwd=self.main)
-        self.put(f"{name}/merged.json", {"id": name, "head": head, "merge": common.git("rev-parse", "main"), "by": "kit",
-                                         "at": f"{DAY}21:00:00"})
+        self.put(f"{name}/merged.json", {
+            "id": name, "head": head, "merge": common.git("rev-parse", "main"), "by": "kit", "gate": "GREEN", "review": 1,
+            "unreviewed": None, "tests_edited": [], "after_error": None, "at": f"{DAY}21:00:00"})
 
     def calls(self, word: str) -> list[str]:
         every = [common.read(x) for x in sorted((self.work / "calls").glob("[0-9]*"))]

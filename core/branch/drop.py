@@ -174,7 +174,7 @@ def _unlink(tree: Path, whole: bool) -> str:
     rows = shared.told("ls-files", "-s", "-z", cwd=tree).split("\0") if whole else []
     own = {os.path.normcase(tree / x.split("\t", 1)[1]) for x in rows if x.startswith("120000 ")}
     try:
-        links, inside = _walk(tree)
+        links, inside = walk(tree)
         if inside:
             common.refuse(f"a repository of its own is in the lane: {shared.names(map(str, inside))}",
                           "see that its commits are kept elsewhere, move it away, then run this again")
@@ -183,13 +183,13 @@ def _unlink(tree: Path, whole: bool) -> str:
                 os.rmdir(path)
             elif os.path.normcase(path) not in own:
                 os.unlink(path)
-        left = [x for x in _walk(tree)[0] if os.path.normcase(x) not in own]
+        left = [x for x in walk(tree)[0] if os.path.normcase(x) not in own]
     except OSError as e:  # what an unreadable folder holds is unknown
         return f"{e.filename}: {e.strerror}"
     return f"a link is left in it: {shared.names(map(str, left))}" if left else ""
 
 
-def _walk(tree: Path) -> tuple[list[Path], list[Path]]:
+def walk(tree: Path) -> tuple[list[Path], list[Path]]:
     """(every link in the tree, every repository below its top), no link entered."""
     links, inside, todo = [], [], [tree]
     while todo:

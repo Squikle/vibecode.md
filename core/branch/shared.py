@@ -34,9 +34,9 @@ def need(batch: str, broken=False) -> dict:
     return found
 
 
-def git(*args, cwd=None, env=None):
+def git(*args, cwd=None, env=None, wait=GIT_S):
     """git with its exit code left to the caller; from the main checkout unless `cwd` says where."""
-    return common.run(["git", "-c", "core.quotepath=off", "-c", "core.fsmonitor=false", *args], GIT_S,
+    return common.run(["git", "-c", "core.quotepath=off", "-c", "core.fsmonitor=false", *args], wait,
                       cwd=cwd or common.main_checkout(), env=env)
 
 
@@ -139,9 +139,10 @@ def link(src: Path, dst: Path) -> None:
         os.symlink(src, dst, target_is_directory=True)
 
 
-def dirty(tree: Path) -> list[str]:
-    """Changed, staged and untracked files, also those git was told to keep quiet about."""
-    found = [name for _, name in _status(tree)]
+def dirty(tree: Path, *more) -> list[str]:
+    """Changed, staged and untracked files, also those git was told to keep quiet about. A staged rename is its new
+    name, and both names with `--no-renames`."""
+    found = [name for _, name in status(tree, *more)]
     quiet = {x[2:] for x in told("ls-files", "-v", "-z", cwd=tree).split("\0") if x[:1] == "S" or x[:1].islower()}
     if quiet:  # marked `skip-worktree` or `assume-unchanged`: git does not look at them
         found += [x for x in unsaved(tree, sha("HEAD", tree)) if x in quiet and x not in found]
@@ -164,11 +165,11 @@ def unsaved(tree: Path, commit: str, everyone=False) -> list[str]:
         rules = told("ls-files", "-z", "--", ":(glob)**/.gitignore", cwd=tree, env=env).split("\0")
         if gone := [x for x in rules if x and (tree / x).parent.is_dir() and not (tree / x).exists()]:
             told("update-index", "--skip-worktree", "--", *gone, cwd=tree, env=env)  # read from the index then
-        rows = _status(tree, "--no-renames", *["--untracked-files=all"] * everyone, env=env, everyone=everyone)
+        rows = status(tree, "--no-renames", *["--untracked-files=all"] * everyone, env=env, everyone=everyone)
         return [name for code, name in rows if code[1] not in " D"]
 
 
-def _status(tree: Path, *more, env=None, everyone=False) -> list[tuple[str, str]]:
+def status(tree: Path, *more, env=None, everyone=False) -> list[tuple[str, str]]:
     """(git's two letters, the name) of each file, whatever the user's settings hide. A link the kit made is none:
     `folder/` in .gitignore misses a symlink."""
     links = [f":(exclude){x}" for x in common.settings()["links"] if is_link(tree / x)]
