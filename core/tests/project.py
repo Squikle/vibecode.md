@@ -8,12 +8,12 @@ import sys
 import tempfile
 import time
 import unittest
+from datetime import datetime
 from pathlib import Path
 
 import common
 
 PY = [sys.executable, "-I", "-X", "utf8"]
-MERGES = (common.HERE / "branch" / "merge.py").is_file()  # `kit merge` is the last part to come
 WAIT_S = 120
 TEST = "import unittest\nimport {0}\n\n\nclass T(unittest.TestCase):\n    def test_{0}(self):\n        self.assertEqual({0}.{0}(), {1})\n"
 PARTS = {"parts": [{"name": "unit", "cmd": f'"{sys.executable}" -X utf8 -m unittest', "paths": ["*.py"], "timeout": 2}]}
@@ -117,32 +117,30 @@ class Project(unittest.TestCase):
     def record(self, batch, name):
         return common.read(self.top / ".work" / batch / f"{name}.json")
 
+    def hand_in(self, batch, removed="none", code=0):
+        self.put({f".work/{batch}/report.md": REPORT.format(removed)})
+        said = self.kit("ready", batch, cwd=self.lane(batch), code=code)
+        self.turn_ends("builder", batch)
+        return said
+
     def ready(self, batch, removed="none", ends="checking"):
         """The builder's last word, and the end of its gate."""
-        self.put({f".work/{batch}/report.md": self.report(removed)})
-        self.assertIn(f"READY FOR REVIEW {batch}", self.kit("ready", batch, cwd=self.lane(batch)))
+        self.assertIn(f"READY FOR REVIEW {batch}", self.hand_in(batch, removed))
         self.until(batch, lambda: self.record(batch, "gate") and self.record(batch, "gate")["exit"] is not None)
         self.tick()
         self.assertEqual(self.state(batch), ends, self.log())
         return self.record(batch, "ready")["head"]
 
-    def report(self, removed="none"):
-        return REPORT.format(removed)
-
     def review(self, batch, verdict="ready"):
         self.put({f".work/{batch}/found.md": "# Found\n\n1. it\n"})
         head = self.record(batch, "ready")["head"]
         self.kit("review", batch, "--head", head, "--verdict", verdict, "--file", self.top / f".work/{batch}/found.md")
+        self.turn_ends("reviewer", batch)
         self.tick()
         return head
 
     def merged(self, *batches):
-        """The tick has merged them. Before `kit merge` is there, the walk ends here, and says so."""
-        if not MERGES:
-            for batch in batches:
-                self.assertEqual(self.state(batch), "stopped", self.log())
-                self.assertIn("kit merge: not built", self.kit("batch", batch))
-            self.skipTest("waits for kit merge: everything before it is green")
+        """The tick has merged them and cleared them away."""
         for batch in batches:
             self.until(batch, lambda: self.record(batch, "closed"))
             head = self.record(batch, "merged")["head"]
@@ -175,6 +173,14 @@ class Project(unittest.TestCase):
             change(world)
             common.write(path, dict(world))
         return world
+
+    def turn_ends(self, role, batch):
+        """Its last command is through: the session stands still."""
+        def still(world):
+            for s in world["sessions"]:
+                if (s["role"], s["batch"]) == (role, batch):
+                    s.update(busy=False, idle_since=datetime.now().isoformat(timespec="seconds"))
+        self.world(still)
 
     def session(self, role, batch):
         return next((s for s in self.world()["sessions"] if (s["role"], s["batch"]) == (role, batch)), None)

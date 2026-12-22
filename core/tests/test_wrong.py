@@ -6,7 +6,7 @@ import unittest
 from datetime import datetime
 
 import common
-from project import MERGES, module, Project, TEST
+from project import module, Project, TEST
 
 
 class Wrong(Project):
@@ -16,7 +16,7 @@ class Wrong(Project):
         head = self.ready("r", ends="red")
         self.assertIn(f"head {head[:8]}: GATE RED", self.told("builder", "r")[-1])
         before = self.git("rev-parse", "main")
-        self.assertIn("gate:", self.kit("merge", "r", "--head", head, code=1 if MERGES else 2))
+        self.assertIn("gate:", self.kit("merge", "r", "--head", head, code=1))
         self.review("r")  # the reviewer had begun: its "ready" outweighs no red gate
         self.assertEqual((self.state("r"), self.git("rev-parse", "main")), ("red", before))
         self.commit("Break it another way", {"app.py": "def app():\n    return 3\n"}, cwd=self.lane("r"))
@@ -38,12 +38,10 @@ class Wrong(Project):
         self.start("x", "x.py", "test_x.py", files=module("x", 1))
         self.start("y", "y.py", "test_slow.py", files={**module("y", 1), **slow})
         self.assertIn("QUEUED z: behind y", self.start("z", "y.py"))
-        self.put({".work/y/report.md": self.report()})
-        self.kit("ready", "y", cwd=self.lane("y"))
+        self.hand_in("y")
         head = self.record("y", "ready")["head"]
         self.until("y's gate", lambda: "$ unit" in (common.read(self.top / f".work/ci/{head[:8]}/gate.log") or ""))
-        self.put({".work/x/report.md": self.report()})
-        self.kit("ready", "x", cwd=self.lane("x"))  # one gate at a time: this one waits for y's
+        self.hand_in("x")
         self.assertEqual((self.state("x"), self.state("y")), ("checking", "checking"))
         self.assertIn("kit gate cancel", self.kit("drop", "y", "--keep-branch", "not wanted", code=3))
         self.kit("gate", "cancel", head)
@@ -70,26 +68,59 @@ class Wrong(Project):
         self.assertIsNone(self.session("reviewer", "k"))
         with common.lock("state"):
             pass
-        state = self.top / ".work/kit/state.json"
-        record = common.read(state)
-        common.write(state, {**record, "mode": {"all": "live"}})
+        self.killed_when("the reviewer", lambda: self.session("reviewer", "k"))
+        self.tick()
+        self.assertEqual(len(self.told("reviewer", "k")), 1)
+        self.kit("tick", "mode", "merge", "off")
+        self.review("k")
+        before = self.git("rev-parse", "main")
+        self.killed_when("the merge", lambda: self.git("rev-parse", "main") != before)
+        self.tick()
+        self.merged("k")
+        self.assertEqual(self.git("rev-list", "--count", "--merges", f"{before}..main"), "1")
+        self.assertEqual([x[:16] for x in self.told("coordinator")], ["Merged: Title k "])
+
+    def killed_when(self, what, holds):
+        """Turns every rule on and kills the tick that acts as soon as that is there to see."""
+        path = self.top / ".work/kit/state.json"
+        common.write(path, {**common.read(path), "mode": {"all": "live"}})  # `kit tick mode` would start a tick itself
         one = self.detached("tick", "once")
-        self.until("the reviewer", lambda: self.session("reviewer", "k"))
+        self.until(what, holds)
         one.kill()
         one.wait()
         self.quiet()
+
+    def test_two_green_batches_that_are_red_together_hold_every_merge_but_the_repair(self):
+        self.deployed()
+        self.start("one", "app.py", "test_app.py", files=module("app", 2))
+        self.start("two", "test_two.py", files={"test_two.py": TEST.format("app", 1)})
+        self.start("last", "last.py", "test_last.py", files=module("last", 1))
+        for batch in ("one", "two", "last"):
+            self.ready(batch)
+        self.review("one")
+        self.review("two")
+        self.merged("one", "two")
+        self.until("main's gate", lambda: "BATCH main red" in self.kit("batch"))
         self.tick()
-        self.assertEqual(len(self.told("reviewer", "k")), 1)
-        self.assertEqual(self.told("coordinator"), [])
-        self.review("k")
-        self.merged("k")
+        red = self.git("rev-parse", "main")
+        self.review("last")
+        self.assertEqual((self.state("last"), self.git("rev-parse", "main")), ("mergeable", red), self.log())
+        self.assertEqual(sum("main" in x and "red" in x for x in self.told("coordinator")), 1, self.told("coordinator"))
+        self.assertIn("NOT-GREEN", self.kit("gate", "ship", red, code=None))
+        self.assertNotEqual(self.git("rev-parse", "main", cwd=self.remote), red)
+        self.start("fix", "test_two.py", files={"test_two.py": TEST.format("app", 2)})
+        self.ready("fix")
+        self.review("fix")
+        self.merged("fix")
+        self.until("main's gate", lambda: "BATCH main green" in self.kit("batch"))
+        self.tick()
+        self.merged("last")
 
     def test_a_gate_killed_or_cancelled_in_the_middle_runs_again(self):
         self.deployed()
         slow = "import time, unittest\n\n\nclass T(unittest.TestCase):\n    def test(self):\n        time.sleep(8)\n"
         self.start("g", "test_slow.py", files={"test_slow.py": slow})
-        self.put({".work/g/report.md": self.report()})
-        self.kit("ready", "g", cwd=self.lane("g"))
+        self.hand_in("g")
         head = self.record("g", "ready")["head"]
         log = self.top / f".work/ci/{head[:8]}/gate.log"
         self.until("g's gate", lambda: "$ unit" in (common.read(log) or ""))
@@ -103,7 +134,7 @@ class Wrong(Project):
         self.assertEqual(self.record("g", "gate")["exit"], 0, self.log())
         self.assertEqual(self.told("coordinator"), [])
         head = self.commit("More", {"g.txt": "g\n"}, cwd=self.lane("g"))
-        self.kit("ready", "g", cwd=self.lane("g"))
+        self.hand_in("g")
         self.until("g's gate", lambda: "$ unit" in (common.read(self.top / f".work/ci/{head[:8]}/gate.log") or ""))
         self.kit("gate", "cancel", head)
         self.until("its end", lambda: self.record("g", "gate")["exit"] is not None)
@@ -117,8 +148,7 @@ class Wrong(Project):
     def test_a_removed_test_waits_for_the_owner_s_own_words(self):
         self.deployed()
         self.start("d", "test_app.py", files={"test_app.py": TEST.format("app", 1).replace("test_app", "test_other")})
-        self.put({".work/d/report.md": self.report()})
-        self.assertIn("test_app", self.kit("ready", "d", cwd=self.lane("d"), code=1))
+        self.assertIn("test_app", self.hand_in("d", code=1))
         gone = self.record("d", "level")["tests_gone"]
         self.assertEqual(len(gone), 1)
         self.ready("d", f"- {gone[0]} -> none: it says nothing")
