@@ -9,6 +9,7 @@
 | `facts.py` | `collect(...)`: what the records say. A bad one costs its own rows and is named under Stuck |
 | `now.py` | `page(...)`: the text. `save(...)`: writes only what is new. `stamp`: the one reader of times. `clean`: what Markdown must not read as its own |
 | `session_note.py` | one note per batch and one for the coordinator's chat; `update` never overwrites a file or an edit of the owner |
+| `menu.py` | the settings on one screen. `press` and `lines` need no terminal; each change runs `kit owner set` |
 | `ask.py` | `asks.json`, and the way an answer goes back |
 | `tests/busy_day.py` | a busy day as an example; run it to print its page |
 
