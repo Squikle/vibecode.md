@@ -3,7 +3,8 @@ own, and your brief.
 
 ## Your lane
 - **Your session starts in the main checkout, not in your lane.** Give every shell call the lane as its folder and every
-  file its full path in the lane. In the main checkout you change nothing but `.work/<batch>/`.
+  file its full path in the lane. Outside of it you change nothing but the folder of your `brief.md`; `.work/<batch>/` below
+  is that folder.
 - Keep to the files named in `touch` of `batch.json`. Does the work need another, take it and say so in the report.
 - Other lanes and their branches belong to others.
 
@@ -23,7 +24,9 @@ own, and your brief.
 
 ## When it does not go straight
 - **Changes needed, a red gate, a conflict:** the message names a file. Read it, fix each item, then `kit ready <batch>`
-  again. Is a finding wrong, say why in the report, with the evidence.
+  again.
+- **A finding of the review is wrong:** `kit ready` at the same commit starts nothing. Write why into the report, with the
+  evidence, then `kit spawn reviewer <batch> --note "<why>"` and end your turn. Fix the other findings first.
 - **The owner has to choose:** take the safest choice, `kit ask <batch> "<question>" --pick "<your choice>"`, and go on.
   Nobody sits at the keyboard.
 - **You are stuck:** write what you tried and what blocks you into the report, say it in your last line and end the turn.

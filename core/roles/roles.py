@@ -1,21 +1,26 @@
 """The table of roles: `roles.json`, with the project's `.kit/kit.json` laid over it, and the agent files made from it.
-A project adds roles and rules; what the kit's own table refuses stays refused. An entry with no `model` is one of the
-coding tool's own agents: the guards read it, and it gets no file."""
-import contextlib
-import os
+A project adds bans and roles of its own; it opens nothing. An entry with no `model` is the owner's own chat, an agent of
+the coding tool: the guards read it, and it gets no file."""
 import re
 import sys
-import tempfile
 from pathlib import Path
 
 import common
 
 HERE = Path(__file__).resolve().parent
+NONE = type(None)
+KEYS = {"model": str, "effort": str, "on": (str, NONE), "unless_level": [str], "reviews": bool, "may_spawn": [str],
+        "edit": [str], "agent": dict, "deny": list, "brief_tokens": int, "default": bool}
+AGENT = {"git_argv": [str], "delete_guard": bool, "main_commit": [str], "main_merge_ff_only": bool, "own_lane": bool,
+         "owner_chat": bool, "outward_allow": [str]}  # what the guards read
+MODEL = {"id": str, "rank": (int, float), "input": (int, NONE), "price": dict}
 SETS = {"discard", "delete", "hooks", "history", "push", "lose"}  # of `guard/git_argv.mjs`
-KEYS = {"model": str, "effort": str, "on": (str, type(None)), "unless_level": list, "reviews": bool, "may_spawn": list,
-        "edit": list, "agent": dict, "deny": list, "brief_tokens": int, "default": bool}
-OVER = {"model", "effort", "brief_tokens", "deny", "may_spawn", "edit", "agent"}  # what a project may say of a kit's role
-ADDS = {"git_argv", "main_commit", "outward_allow"}  # and of its `agent`: the guards add these, and read no other
+OPEN = {"model", "effort", "deny", "may_spawn"}  # what a project may say of a role, and `edit` of its own ones
+PLACES = {".work/**", "docs/**"}  # where a project's own role may edit
+STRICT = {"git_argv": ["discard", "delete", "hooks", "history", "push"], "delete_guard": True, "main_commit": [],
+          "main_merge_ff_only": True}  # what the guards hold for it
+TOOLS = {"edit", "glob", "grep", "question", "read", "shell", "webfetch", "websearch"}  # a ban on these was seen to work
+MEANT = {"write": "edit", "patch": "edit", "bash": "shell"}  # these hang on another one
 TOKENS = 2000  # of a brief whose role names no limit
 
 
@@ -25,7 +30,10 @@ def main(what):
 
 
 def gen(top):
-    print(f"ROLES {len(common.engine().write_agents(entries(top)))} written")
+    roles = entries(top)
+    for path in _keep(top, _made(top, roles)):
+        print(f"KEPT a text that `kit roles gen` did not write: {path.as_posix()}")
+    print(f"ROLES {len(common.engine().write_agents(roles))} written")
     return 0
 
 
@@ -49,100 +57,139 @@ def check(top):
 
 # The table
 
-def settings(top):
-    """`.kit/kit.json` of this checkout: a lane that changes it makes its own agent files."""
-    return common.read(top / ".kit" / "kit.json") or {}
-
-
 def table(top):
     """{name: entry} as it holds in `top`, or a refusal that names what is wrong."""
-    roles, kits, bad = dict(common.read(HERE / "roles.json")["roles"]), settings(top).get("roles") or {}, []
-    if not isinstance(kits, dict):
-        common.refuse('"roles" in .kit/kit.json is no object', 'write {"roles": {"<name>": {...}}}')
-    for name, over in kits.items():
-        bad += [f"{name}: {why}" for why in _shape(over)]
-        if not bad:
-            roles[name] = _laid(roles[name], over, lambda why: bad.append(f"{name}: {why}")) if name in roles else dict(over)
-    bad = bad or _faults(roles, models(top))
-    if bad:
-        common.refuse(f"the table of roles: {'; '.join(bad)}", "put it right in .kit/kit.json" if kits else
-                      "put it right in roles/roles.json of the kit")
+    roles, known, bad = _kit("roles"), models(top), []
+    _refuse(_faults(roles, known), "roles/roles.json of the kit")
+    for name, over in _own(top, "roles").items():
+        kit = roles.get(name)
+        if why := _shape(over, KEYS) or _opens(name, over, kit, known):
+            bad += [f"{name}: {x}" for x in why]
+        elif kit:
+            roles[name] = {**kit, **over, **{key: kit.get(key, []) + [x for x in over.get(key, []) if x not in kit.get(key, [])]
+                                             for key in ("deny", "may_spawn")}}
+        else:
+            roles[name] = {"deny": [], "may_spawn": [], **over, "agent": STRICT}
+    _refuse(bad or _faults(roles, known), ".kit/kit.json")
     return roles
 
 
 def models(top):
     """{name: {"id", "rank", "input", "price"}}: the kit's, with the project's own laid over them."""
-    out = dict(common.read(HERE / "models.json")["models"])
-    for name, over in (settings(top).get("models") or {}).items():
-        out[name] = one = {**out.get(name, {}), **over} if isinstance(over, dict) else {}
-        if not re.fullmatch(r"[^/\s]+/\S+", str(one.get("id"))) or type(one.get("rank")) not in (int, float):
-            common.refuse(f'model {name} in .kit/kit.json needs an "id" and a "rank"', f'"{name}": {{"id": "<provider>/<id>", "rank": 2}}')
+    out, own = _kit("models"), _own(top, "models")
+    kits = {name: one.get("rank") for name, one in out.items() if isinstance(one, dict)}
+    for rows, where in ((dict(out), "roles/models.json of the kit"), (own, ".kit/kit.json")):
+        bad = []
+        for name, one in rows.items():
+            if not (why := _shape(one, MODEL)):
+                out[name] = one = {**out.get(name, {}), **one}
+                why += ['needs an "id": <provider>/<id>'] * (not re.fullmatch(r"[^/\s]+/\S+", one.get("id", "")))
+                why += ['needs a "rank"'] * ("rank" not in one)
+                why += ["a project cannot set the rank of a model of the kit"] * (one.get("rank") != kits.get(name, one.get("rank")))
+            bad += [f"model {name}: {x}" for x in why]
+        _refuse(bad, where)
     return out
 
 
-def _shape(role):
-    """What is wrong with one entry by itself."""
-    if not isinstance(role, dict):
-        return ["is no object"]
-    bad = [f"no key {key!r}" for key in role if key not in KEYS]
-    bad += [f"{key!r} holds a wrong value" for key, kind in KEYS.items() if key in role and (
-        not isinstance(role[key], kind) or kind is int and (isinstance(role[key], bool) or role[key] < 1))]
+def _kit(part):
+    """`roles` or `models` of the kit itself."""
+    path = HERE / f"{part}.json"
+    rows = common.read(path)
+    rows = rows.get(part) if isinstance(rows, dict) else None
+    if not rows or not isinstance(rows, dict):
+        common.refuse(f"{path} holds no {part}", "take the kit's own file: kit deploy")
+    return dict(rows)
+
+
+def _own(top, part):
+    """The same part of the project, by the checkout at hand: a lane that changes it makes its own agent files."""
+    rows = common.read(top / ".kit" / "kit.json")
+    rows = {} if rows is None else rows.get(part, {}) if isinstance(rows, dict) else None
+    if not isinstance(rows, dict):
+        common.refuse(f'"{part}" in .kit/kit.json is no object', f'write {{"{part}": {{"<name>": {{...}}}}}}')
+    return rows
+
+
+def _refuse(bad, where):
     if bad:
-        return bad
-    for key in ("may_spawn", "edit", "unless_level"):
-        bad += [f"{key!r} holds {x!r}, not a text" for x in role.get(key, []) if not isinstance(x, str) or not x.strip()]
-    for x in role.get("deny", []):
-        if isinstance(x, dict):
-            bad += [f"a ban needs \"shell\" and a \"why\": {dict(x)}"] * (not all(
-                isinstance(x.get(key), str) and x[key].strip() for key in ("shell", "why")) or len(x) > 2)
-        elif not isinstance(x, str) or not re.fullmatch(r"[\w*-]+", x):
-            bad.append(f"\"deny\" holds {x!r}: a tool's name, or {{\"shell\": \"<words>\", \"why\": \"<reason>\"}}")
-    agent = role.get("agent", {})
-    bad += [f"\"agent\": {key!r} is no list of texts" for key in ADDS if not isinstance(agent.get(key, []), list)
-            or not all(isinstance(x, str) for x in agent.get(key, []))]
-    if not bad and (odd := set(agent.get("git_argv", [])) - SETS):
-        bad.append(f"no set {', '.join(sorted(odd))} in \"git_argv\"")
+        common.refuse("; ".join(bad), f"put it right in {where}")
+
+
+def _is(value, kind):
+    if kind == [str]:
+        return isinstance(value, list) and all(_is(x, str) for x in value)
+    if kind is str:
+        return isinstance(value, str) and bool(value.strip())
+    return isinstance(value, kind) and isinstance(value, bool) == (kind is bool)
+
+
+def _shape(entry, keys):
+    """What is wrong with one entry by itself."""
+    if not isinstance(entry, dict):
+        return ["is no object"]
+    bad = [f"no key {key!r}" for key in entry if key not in keys]
+    bad += [f"{key!r} holds a wrong value" for key in entry if key in keys and not _is(entry[key], keys[key])]
+    if keys is KEYS and not bad:
+        bad = [why for x in entry.get("deny", []) for why in _ban(x)] + _shape(entry.get("agent", {}), AGENT)
     return bad
 
 
-def _laid(role, over, bad):
-    """The kit's entry with the project's over it. The guards lay `deny` and `agent` over in the same way."""
-    if odd := [key for key in over if key not in OVER] + [f"agent.{key}" for key in over.get("agent", {}) if key not in ADDS]:
-        bad(f"a project cannot set {', '.join(odd)} of a role of the kit")
-        return role
-    out, both = {**role, **over}, lambda a, b: [*a, *(x for x in b if x not in a)]
-    for key in ("deny", "may_spawn"):
-        out[key] = both(role.get(key, []), over.get(key, []))
-    if "edit" in role and (wide := [x for x in over.get("edit", []) if x not in role["edit"]]):
-        bad(f"a project cannot let it edit {', '.join(wide)}")
-    mine, more = role["agent"], over.get("agent", {})
-    out["agent"] = {**mine, **{key: both(mine.get(key, []), more[key]) for key in more}}
-    return out
+def _ban(x):
+    if isinstance(x, dict):
+        fits = set(x) == {"shell", "why"} and _is(list(x.values()), [str])
+        return [] if fits else [f'a ban of a command needs a "shell" and a "why", not {dict(x)}']
+    if x in list(TOOLS):
+        return []
+    return [f"a ban on {x!r} does nothing: " + (f'"{MEANT[x]}" is its name' if x in list(MEANT) else
+            f'a tool is one of {", ".join(sorted(TOOLS))}, a command {{"shell": "<words>", "why": "<reason>"}}')]
+
+
+def _opens(name, over, kit, known):
+    """What a project may not say of a role: the guards, the flow and the limits are the kit's."""
+    if kit and "model" not in kit:
+        return ["is the owner's own chat, a project sets nothing there"]
+    if kit and "edit" in over:
+        return ['a project cannot set "edit" of a role of the kit, it would shut its lane; take a tool from it with "deny"']
+    odd = [f"agent.{key}" for key in over.get("agent", {})] or ["agent"] * ("agent" in over)
+    if odd := odd + [key for key in over if key not in OPEN | {"edit", "agent"}]:
+        return [f"a project cannot set {', '.join(odd)}: what the guards and the flow hold is the kit's"]
+    if kit:
+        bad = {**kit, **over}["model"]
+        return [f"{bad} is stronger than the kit's {kit['model']}"] * (
+            bad in known and known[bad]["rank"] > known[kit["model"]]["rank"])
+    bad = [] if re.fullmatch(r"[a-z][a-z0-9-]{0,39}", name) and name != "constructor" else [  # JavaScript has one in each object
+        "a role's name is small letters, digits and `-`"]
+    return bad + ['"edit" of a project\'s own role is a list: ".work/**", "docs/**", both or none'] * (
+        not isinstance(over.get("edit"), list) or not set(over["edit"]) <= PLACES)
 
 
 def _faults(roles, known):
-    """What is wrong with the whole table."""
-    bad, children = [], {x for role in roles.values() for x in role.get("may_spawn", [])}
-    for name, role in roles.items():
-        agent = role.get("agent", {})
-        why = [] if agent.get("owner_chat") or "push" in agent.get("git_argv", []) else ['"agent.git_argv" lacks push']
-        if "model" in role:
-            if not re.fullmatch(r"[a-z][a-z0-9-]{0,39}", name):
-                why.append("a role's name is small letters, digits and `-`")
-            if role["model"] not in known:
-                why.append(f"no model {role['model']} in models.json")
-            if agent.get("owner_chat"):
-                why.append('"owner_chat" belongs to the owner\'s own chat')
-            why += [f'"agent.{key}" is not true' for key in ("delete_guard", "main_merge_ff_only") if agent.get(key) is not True]
-            if not isinstance(agent.get("main_commit"), list):
-                why.append('"agent.main_commit" is no list')
-        if name in children and ("model" not in role or role.get("on") or role.get("default")):
-            why.append('it is in a "may_spawn", but only a role of the kit with neither "on" nor "default" runs as a child')
-        bad += [f"{name}: {x}" for x in why]
-    bad += [f"{name}: in a \"may_spawn\", and in no table" for name in sorted(children - set(roles))]
-    if sum(bool(role.get("default")) for role in roles.values()) != 1:
+    """What is wrong with a whole table."""
+    bad = [f"{name}: {why}" for name, role in roles.items() for why in _shape(role, KEYS) or _role(role, roles, known)]
+    if not bad and sum(role.get("default", False) for role in roles.values()) != 1:
         bad.append('one role has "default": true, no more and no fewer')
     return bad
+
+
+def _role(role, roles, known):
+    agent = role.get("agent", {})
+    must = {"delete_guard": True}
+    if "model" not in role:  # the owner's own chat
+        must["owner_chat"] = True
+    else:
+        must |= {"main_merge_ff_only": True, "owner_chat": False}
+    bad = [f'"agent.{key}" is not {str(want).lower()}' for key, want in must.items() if agent.get(key, False) is not want]
+    if odd := set(agent.get("git_argv", [])) - SETS:
+        bad.append(f"no set {', '.join(sorted(odd))} in \"agent.git_argv\"")
+    if "model" not in role:
+        return bad
+    bad += [f"needs {key!r}" for key in ("effort", "deny") if key not in role]
+    bad += ['needs "edit": only a role with a lane of its own edits everything'] * ("edit" not in role and not agent.get("own_lane"))
+    bad += ['"agent.git_argv" lacks push'] * ("push" not in agent.get("git_argv", []))
+    bad += ['needs "agent.main_commit"'] * ("main_commit" not in agent)
+    bad += [f"no model {role['model']}"] * (role["model"] not in known)
+    return bad + [f'"may_spawn" names {x}: a child is a role with "edit": []' for x in role.get("may_spawn", [])
+                  if roles.get(x, {}).get("edit") != []]
 
 
 # The agent files
@@ -153,46 +200,70 @@ def entries(top):
 
 
 def _text(top, name, role):
-    here = common.HERE.relative_to(common.root(common.HERE)).as_posix()
-    own, more = (common.read(at / "briefs" / f"{name}.md") for at in (HERE, top / ".kit"))
-    if not (own or more or "").strip():
-        common.refuse(f"no brief for {name}", f"write .kit/briefs/{name}.md")
-    out = [own or more, *(["## In this project\n\n" + more] if own and (more or "").strip() else [])]
+    kits = name in _kit("roles")
+    own, more, shared = (_brief(path) for path in (
+        HERE / f"briefs/{name}.md", top / f".kit/briefs/{name}.md", HERE / "briefs/shared.md"))
+    if not shared or not (own if kits else more):
+        at = "roles/briefs/ of the kit" if not shared or kits else ".kit/briefs/"
+        common.refuse(f"no brief {'shared' if not shared else name}.md", f"write it in {at}")
+    out = [own, *([f"## In this project\n\n{more}"] if more else [])] if kits else [more]
     if (edit := role.get("edit")) is not None:
         out.append(f"You may edit only {', '.join(f'`{x}`' for x in edit)}." if edit else "You edit no file.")
-    out.append(common.read(HERE / "briefs" / "shared.md").replace("{kit}", f"{here}/kit.py"))
-    return "\n\n".join(x.strip() for x in out) + "\n"
+    here = common.HERE.relative_to(common.root(common.HERE)).as_posix()
+    return "\n\n".join([*out, shared.replace("{kit}", f"{here}/kit.py")]) + "\n"
+
+
+def _brief(path):
+    return (common.read(path) or "").strip()
+
+
+def _made(top, roles):
+    """{path: text} of what the engine writes for these roles. It writes with `common.write`, so nothing is written here."""
+    out, write = {}, common.write
+    common.write = lambda path, text: out.update({Path(path).relative_to(top).as_posix(): text})
+    try:
+        common.engine().write_agents(roles)
+    finally:
+        common.write = write
+    return out
+
+
+def _keep(top, made):
+    """Copies what `gen` would write over and nobody could bring back: it is neither committed nor what `gen` makes."""
+    kept = []
+    for path, text in made.items():
+        have = _text_of(top / path)
+        if have in (None, text) or have == common.run(["git", "show", f"HEAD:./{path}"], 60, cwd=top).stdout:
+            continue
+        name = Path(path)
+        for n in range(1, 1000):
+            to = common.work() / "kit" / "kept" / f"{name.stem}{f'-{n}' * (n > 1)}{name.suffix}"
+            if (old := _text_of(to)) in (None, have):
+                break
+        if old is None:
+            common.write(to, have)
+        kept.append(to)
+    return kept
+
+
+def _text_of(path):
+    try:
+        return path.read_bytes().decode("utf-8").replace("\r\n", "\n") if path.is_file() else None
+    except ValueError:
+        common.refuse(f"{path} is no UTF-8 text", "move it away")
 
 
 def _files(top, roles):
     """Refuses agent files that are not what `kit roles gen` makes."""
-    engine = common.engine()
-    folder, want = top / engine.OWN["generated"][0], _made(engine, roles)
-    odd = [path for path, data in want.items() if not (top / path).is_file() or _lf(top / path) != data]
-    if odd:
+    made = _made(top, roles)
+    if odd := [path for path, text in made.items() if _text_of(top / path) != text]:
         common.refuse(f"not what `kit roles gen` makes: {', '.join(sorted(odd))}",
                       "change roles.json, a brief or .kit/ instead, then kit roles gen")
-    old = [at.name for at in sorted(folder.glob("*")) if at.is_file() and at.stem not in roles
-           and not engine.foreign_agents([at.stem])]
+    some = top / next(iter(made))
+    old = [at.name for at in sorted(some.parent.glob(f"*{some.suffix}")) if at.is_file() and at.stem not in roles
+           and not common.engine().foreign_agents([at.stem])]
     if old:
         common.refuse(f"the agent files of roles that are gone: {', '.join(old)}", "delete them")
-
-
-def _made(engine, roles):
-    """{path: bytes} of what the engine writes for these roles. It writes into the checkout it stands in, so it is given
-    an empty one."""
-    before = os.getcwd()
-    with tempfile.TemporaryDirectory() as folder:
-        (Path(folder) / ".git").mkdir()
-        os.chdir(folder)
-        try:
-            return {path: _lf(Path(folder) / path) for path in engine.write_agents(roles)}
-        finally:
-            os.chdir(before)
-
-
-def _lf(path):
-    return path.read_bytes().replace(b"\r\n", b"\n")
 
 
 # The models
@@ -200,12 +271,12 @@ def _lf(path):
 def _models(top, roles):
     known, notes = models(top), []
     names = {role["model"] for role in roles.values()}
-    with contextlib.suppress(common.Refused):
-        names |= {common.owner("top_model")} - {None}
+    if limit := common.owner("top_model"):
+        names.add(limit)
+        if limit not in known:
+            common.refuse(f"top_model is {limit}, which is no model here", "kit owner set top_model <model>")
     live = listed()
     for name in sorted(names) if live else []:
-        if name not in known:
-            common.refuse(f"top_model is {name}, which models.json does not have", "kit owner set top_model <model>")
         notes += [note] if (note := against(name, known[name], live)) else []
     if notes:
         common.refuse("; ".join(notes), "correct the number in one of the two places")

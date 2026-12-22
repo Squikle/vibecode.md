@@ -6,8 +6,7 @@ from engine import fake
 from world import CORE, Project
 
 MODELS = common.read(CORE / "roles/models.json")["models"]
-GUARDED = {"git_argv": ["push"], "delete_guard": True, "main_commit": [], "main_merge_ff_only": True}
-NEW = {"model": "sonnet-5.6", "effort": "high", "agent": GUARDED}
+NEW = {"model": "sonnet-5.6", "effort": "high", "edit": []}
 
 
 class Spawn(Project):

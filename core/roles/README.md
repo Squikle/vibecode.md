@@ -4,7 +4,7 @@
 
 | Command | Does |
 |---|---|
-| `kit roles gen` | writes the agent files; `ROLES 3 written`. The same input makes the same bytes |
+| `kit roles gen` | writes the agent files; `ROLES 3 written`. The same input makes the same bytes. A text it did not write and nobody committed goes to `.work/kit/kept/` first: `KEPT ...` |
 | `kit roles check` | `ROLES ok`, or a refusal: a wrong entry, a brief over its limit, an agent file edited by hand or left over, a model the coding tool does not have or with another input limit |
 | `kit spawn <role> <batch> [--note "<text>"] [--key <key>]` | `SPAWNED <role> <batch> <session>`. A role has one session for each batch: the first call makes it, a later one speaks to it. One key is one message; without `--key` the text is the key, so say what is new with `--note` |
 | `kit owner set <key> <value> --words "<quote>"` | `builders`, `top_model`, `vault` or `ship`, over `.kit/kit.json`. `kit menu` is the same for the owner, without words |
@@ -20,9 +20,11 @@
 
 | Key | Does |
 |---|---|
-| `roles.<role of the kit>` | `model`, `effort`, `brief_tokens` in place of the kit's; `deny`, `may_spawn` and `agent.git_argv`, `main_commit`, `outward_allow` on top of them; `edit` only narrower. Any other key is refused |
-| `roles.<new role>` | a whole entry, with its brief in `.kit/briefs/<role>.md` |
-| `models.<name>` | laid over `models.json`: the `id` on this machine's provider, or a new model |
+| `roles.<role of the kit>` | `deny` and `may_spawn` on top of the kit's; another `effort`, or a `model` no stronger than the kit's |
+| `roles.<new role>` | `model`, `effort`, `deny`, `may_spawn`, and `edit`: `.work/**`, `docs/**`, both or `[]`. Its brief is `.kit/briefs/<role>.md`. The strictest rules of the guards hold for it |
+| `models.<name>` | laid over `models.json`: the `id` on this machine's provider, or a new model with its `rank` |
+
+Any other key is refused by name: a project adds, it opens nothing. `deny` takes a tool (`roles.py`, `TOOLS`: those whose ban works) or `{"shell": "npm ci", "why": "<reason>"}`. `may_spawn` takes roles with `"edit": []`. The kit's own table goes through the same check.
 
 `.kit/briefs/<role of the kit>.md` stands under the kit's own brief.
 
@@ -30,6 +32,6 @@
 
 **The owner's words** are looked up by the engine in the owner's own chats of this project, 7 days back. That finds invented consent; it does not prove that they meant this setting. Without words only a real console counts, and none with an agent's session id in its environment.
 
-**A new role** is an entry and a brief, nothing else. `on` names the batch state that starts it, `null` means by hand. The guards read the same two files (`guard/git_guard.mjs`); a test holds both readings equal.
+**A new role of the kit** is an entry and a brief, nothing else. `on` names the batch state that starts it, `null` means by hand. The guards read the same two files (`guard/git_guard.mjs`); a test holds both readings equal.
 
 After a change of any of these files: `kit roles gen`, then commit the agent files with it. Tests: `kit selftest roles`.

@@ -1,8 +1,10 @@
 """roles.py: the table with a project's own part over it, and the agent files made from it."""
+import contextlib
 import json
 import os
 import shutil
 import subprocess
+from pathlib import Path
 from unittest import mock
 
 import common
@@ -10,66 +12,129 @@ from engine import opencode
 from roles import roles
 from world import CORE, Project
 
-GUARDED = {"git_argv": ["push"], "delete_guard": True, "main_commit": [], "main_merge_ff_only": True}
-NEW = {"model": "sonnet-5.6", "effort": "high", "agent": GUARDED}
+NEW = {"model": "sonnet-5.6", "effort": "high", "edit": [".work/**"]}
+READ = {**NEW, "edit": []}
 BAN = {"shell": "npm ci", "why": "all lanes share node_modules; name the package in report.md"}
 FINE = [  # (what a project adds, the role, the key, what holds then)
-    ({"builder": {"deny": [BAN, "webfetch"]}}, "builder", "deny", ["question", BAN, "webfetch"]),
-    ({"builder": {"model": "sonnet-5.6"}}, "builder", "model", "sonnet-5.6"),
-    ({"builder": {"edit": ["src/**"]}}, "builder", "edit", ["src/**"]),
-    ({"reviewer": {"edit": []}}, "reviewer", "edit", []),
-    ({"coordinator": {"agent": {"main_commit": ["known-reds.json"]}}}, "coordinator", "agent",
-     {"git_argv": ["discard", "delete", "hooks", "push"], "delete_guard": True, "main_commit": ["docs/", "known-reds.json"],
-      "main_merge_ff_only": True}),
-    ({"reader": {**NEW, "edit": []}, "builder": {"may_spawn": ["reader"]}}, "builder", "may_spawn", ["reader"]),
-    ({"general": {"agent": {"git_argv": ["push"]}}}, "general", "agent", {"git_argv": ["push"]}),
+    ({"builder": {"deny": [BAN, "webfetch", "question"]}}, "builder", "deny", ["question", BAN, "webfetch"]),
+    ({"builder": {"model": "sonnet-5.6", "effort": "low"}}, "builder", "model", "sonnet-5.6"),
+    ({"reader": READ, "reviewer": {"may_spawn": ["reader"]}}, "reviewer", "may_spawn", ["reader"]),
+    ({"judge": NEW}, "judge", "edit", [".work/**"]),
 ]
 WRONG = [  # (what a project adds, what the refusal says)
     ({"builder": {"agent": {"delete_guard": False}}}, "cannot set agent.delete_guard"),
-    ({"builder": {"agent": {"own_lane": False, "git_argv": []}}}, "cannot set agent.own_lane"),
+    ({"builder": {"agent": {"outward_allow": ["git push"], "main_commit": ["src/"]}}}, "cannot set agent.outward_allow, agent.main_commit"),
+    ({"judge": {**NEW, "agent": {"owner_chat": True}}}, "cannot set agent.owner_chat"),
+    ({"general": {"agent": {"git_argv": ["push"]}}}, "cannot set agent.git_argv"),
+    ({"judge": {**NEW, "agent": {}}}, "cannot set agent:"),
+    ({"build": {"deny": [BAN]}}, "the owner's own chat"),
+    ({"judge": {**NEW, "on": "checking"}}, "cannot set on"),
+    ({"judge": {**NEW, "default": True}}, "cannot set default"),
     ({"builder": {"reviews": True}}, "cannot set reviews"),
+    ({"builder": {"brief_tokens": 9000}}, "cannot set brief_tokens"),
     ({"reviewer": {"unless_level": ["full"]}}, "cannot set unless_level"),
-    ({"reviewer": {"edit": [".work/**", "src/**"]}}, "cannot let it edit src/**"),
+    ({"builder": {"edit": ["src/**"]}}, 'take a tool from it with "deny"'),
+    ({"judge": {**NEW, "edit": [".work/**", "src/**"]}}, 'both or none'),
+    ({"judge": {"model": "sonnet-5.6", "effort": "high"}}, 'both or none'),
+    ({"judge": {"edit": []}}, "judge: "),
+    ({"judge": {"model": "sonnet-5.6", "edit": []}}, "needs 'effort'"),
     ({"builder": {"denny": [BAN]}}, "no key 'denny'"),
     ({"builder": {"deny": BAN}}, "'deny' holds a wrong value"),
     ({"builder": {"deny": [{"shell": "npm ci"}]}}, 'a "why"'),
-    ({"builder": {"deny": [{"tool": "x"}]}}, 'a "why"'),
-    ({"builder": {"deny": ["npm ci"]}}, "holds 'npm ci'"),
-    ({"builder": {"agent": {"git_argv": ["lost"]}}}, "no set lost"),
+    ({"builder": {"deny": [{"shell": "npm ci", "why": " "}]}}, 'a "why"'),
+    ({"builder": {"deny": ["npm ci"]}}, "a ban on 'npm ci' does nothing"),
+    ({"builder": {"deny": ["websarch"]}}, "websearch"),
+    ({"builder": {"deny": ["write"]}}, '"edit" is its name'),
+    ({"builder": {"deny": [["edit"]]}}, "does nothing"),
     ({"builder": {"model": "gpt"}}, "no model gpt"),
-    ({"builder": {"brief_tokens": True}}, "'brief_tokens' holds a wrong value"),
-    ({"builder": {"may_spawn": ["ghost"]}}, "ghost: in a \"may_spawn\", and in no table"),
-    ({"builder": {"may_spawn": ["reviewer"]}}, "reviewer: it is in a \"may_spawn\""),
+    ({"builder": {"model": "fable-5.2"}}, "stronger than the kit's opus-5.6"),
+    ({"builder": {"effort": True}}, "'effort' holds a wrong value"),
+    ({"builder": {"may_spawn": ["ghost"]}}, "names ghost"),
+    ({"builder": {"may_spawn": ["builder"]}}, "names builder"),
+    ({"reviewer": {"may_spawn": ["builder"]}}, "names builder"),
+    ({"reviewer": {"may_spawn": ["judge"]}, "judge": NEW}, "names judge"),
     ({"builder": 5}, "builder: is no object"),
-    ([], "is no object"),
-    ({"reader": {**NEW, "agent": {**GUARDED, "git_argv": ["hooks"]}}}, "lacks push"),
-    ({"reader": {**NEW, "agent": {"git_argv": ["push"]}}}, "\"agent.delete_guard\" is not true"),
-    ({"reader": {"model": "sonnet-5.6"}}, "lacks push"),
-    ({"reader": {**NEW, "agent": {**GUARDED, "owner_chat": True}}}, "the owner's own chat"),
+    (5, '"roles" in .kit/kit.json is no object'),
     ({"../x": NEW}, "a role's name"),
-    ({"boss": {**NEW, "default": True}}, "one role has"),
+    ({"constructor": NEW}, "a role's name"),
+]
+MODELS = [  # (what a project says of the models, what the refusal says)
+    ({"x": 5}, "is no object"), ({"x": {"id": "a/b"}}, 'needs a "rank"'), ({"x": {"id": "b", "rank": 1}}, 'needs an "id"'),
+    ({"x": {"rank": 1}}, 'needs an "id"'), ({"x": {"id": "a/b", "rank": "3"}}, "'rank' holds"), ({"x": {"id": "a/b", "rnk": 3}}, "no key 'rnk'"),
+    ({"fable-5.2": {"rank": 0}}, "cannot set the rank"), ([1], '"models" in .kit/kit.json is no object')]
+KIT = [  # a fault in the kit's own files: (file, what is changed there, what the refusal says)
+    ("roles.json", lambda r: r["builder"].update(denny=["question"]), "builder: no key 'denny'"),
+    ("roles.json", lambda r: r["builder"].update(deny="question"), "builder: 'deny' holds a wrong value"),
+    ("roles.json", lambda r: r["builder"].update(deny=[{"shell": "npm ci"}]), 'a "why"'),
+    ("roles.json", lambda r: r["reviewer"].pop("deny"), "reviewer: needs 'deny'"),
+    ("roles.json", lambda r: r["reviewer"].pop("edit"), 'reviewer: needs "edit"'),
+    ("roles.json", lambda r: r["reviewer"].pop("effort"), "reviewer: needs 'effort'"),
+    ("roles.json", lambda r: r["builder"]["agent"].update(git_argv=["push", "discrd"]), "no set discrd"),
+    ("roles.json", lambda r: r["builder"]["agent"].update(git_argv=["discard"]), "lacks push"),
+    ("roles.json", lambda r: r["builder"]["agent"].update(own_lne=True), "no key 'own_lne'"),
+    ("roles.json", lambda r: r["builder"]["agent"].update(owner_chat=True), '"agent.owner_chat" is not false'),
+    ("roles.json", lambda r: r["builder"]["agent"].pop("main_merge_ff_only"), '"agent.main_merge_ff_only" is not true'),
+    ("roles.json", lambda r: r["builder"]["agent"].pop("delete_guard"), '"agent.delete_guard" is not true'),
+    ("roles.json", lambda r: r["builder"]["agent"].pop("main_commit"), 'needs "agent.main_commit"'),
+    ("roles.json", lambda r: r["builder"].pop("model"), 'builder: "agent.owner_chat" is not true'),
+    ("roles.json", lambda r: r["builder"].update(default=True), "one role has"),
+    ("roles.json", lambda r: r["builder"].update(may_spawn=["reviewer"]), "names reviewer"),
+    ("roles.json", lambda r: r.clear(), "holds no roles"),
+    ("roles.json", None, "holds no roles"),
+    ("models.json", lambda m: m.update({"opus-5.6": {}}), 'model opus-5.6: needs an "id"'),
+    ("models.json", lambda m: m["opus-5.6"].update(rank="1"), "'rank' holds a wrong value"),
+    ("models.json", None, "holds no models"),
+    ("briefs/shared.md", " \n", "no brief shared.md"),
+    ("briefs/shared.md", None, "no brief shared.md"),
+    ("briefs/builder.md", None, "no brief builder.md"),
 ]
 
 
 class Table(Project):
-    def test_a_project_adds_and_never_loosens(self):
+    def refused(self, want, where):
+        for word in ("gen", "check"):
+            code, out, err = self.kit("roles", word)
+            self.assertEqual((code, out), (1, ""), err)
+            self.assertIn(want, err)
+            self.assertIn(where, err)
+        self.assertFalse((self.main / ".fake").exists())
+
+    def test_a_project_adds_and_opens_nothing(self):
         for add, name, key, want in FINE:
             with self.subTest(add=add):
                 self.kit_json(roles=add)
                 self.assertEqual(roles.table(self.main)[name][key], want)
         for add, want in WRONG:
             with self.subTest(add=add):
-                self.kit_json(roles=add if add else 5)
-                for word in ("gen", "check"):
-                    code, out, err = self.kit("roles", word)
-                    self.assertEqual((code, out), (1, ""))
-                    self.assertIn(want, err)
-                    self.assertIn(".kit/kit.json", err)
-        for add in ({"x": 5}, {"x": {"id": "a/b"}}, {"x": {"id": "b", "rank": 1}}, {"opus-5.6": {"rank": "3"}}):
+                self.kit_json(roles=add)
+                self.refused(want, ".kit/kit.json")
+        for add, want in MODELS:
             with self.subTest(add=add):
                 self.kit_json(models=add)
-                self.assertIn('needs an "id" and a "rank"', self.kit("roles", "gen")[2])
-        self.assertFalse((self.main / ".fake").exists())
+                self.refused(want, ".kit/kit.json")
+
+    def test_the_kits_own_files_are_checked_too(self):
+        self.put(".kit/briefs/builder.md", "Of the project.\n")
+        for file, change, want in KIT:
+            with self.subTest(file=file, want=want), self.kits_own(file, change):
+                self.refused(want, "the kit")
+
+    @contextlib.contextmanager
+    def kits_own(self, file, change):
+        """The kit's folder with one file changed: by a function on its rows, to a text, or gone."""
+        folder = self.main.parent / "kit's"
+        shutil.copytree(CORE / "roles", folder, ignore=shutil.ignore_patterns("tests", "__pycache__"))
+        if change is None:
+            (folder / file).unlink()
+        elif isinstance(change, str):
+            self.put(file, change, folder)
+        else:
+            whole = json.loads((folder / file).read_text(encoding="utf-8"))
+            change(whole[Path(file).stem])
+            self.put(file, whole, folder)
+        with mock.patch.object(roles, "HERE", folder):
+            yield
+        shutil.rmtree(folder)
 
     def test_the_guards_read_the_same_table(self):
         for add in [add for add, *_ in FINE] + [{}]:
@@ -83,9 +148,11 @@ class Table(Project):
                 self.assertEqual(done.returncode, 0, done.stderr)
                 for name, role in roles.table(self.main).items():
                     seen, agent = json.loads(done.stdout)[name], role["agent"]
-                    self.assertEqual((sorted(seen["sets"]), seen["main"], seen["deletes"], seen["reviews"], seen["deny"]), (
-                        sorted(agent["git_argv"]), agent.get("main_commit"), agent.get("delete_guard", False),
-                        role.get("reviews", False), [x for x in role.get("deny", []) if isinstance(x, dict)]))
+                    same = lambda bans: {json.dumps(x, sort_keys=True) for x in bans if isinstance(x, dict)}
+                    self.assertEqual(same(seen["deny"]), same(role.get("deny", [])))
+                    if name in common.read(CORE / "roles/roles.json")["roles"]:
+                        self.assertEqual((sorted(seen["sets"]), seen["main"], seen["deletes"], seen["reviews"]), (
+                            sorted(agent["git_argv"]), agent.get("main_commit"), agent["delete_guard"], role.get("reviews", False)))
 
 
 class Files(Project):
@@ -104,6 +171,8 @@ class Files(Project):
         self.assertEqual(self.kit("roles", "gen")[0], 0)
         self.assertEqual(self.files(), first)
         self.assertEqual(self.kit("roles", "check"), (0, "ROLES ok", ""))
+        text = json.loads(first["coordinator.json"])["text"]
+        self.assertIn("\n\nYou may edit only `.work/**`, `docs/**`.\n\n", text)
         for name, data in first.items():  # as git may check it out on Windows
             (self.main / ".fake/agents" / name).write_bytes(data.replace(b"\n", b"\r\n"))
         self.assertEqual(self.kit("roles", "check")[0], 0)
@@ -119,17 +188,37 @@ class Files(Project):
                 self.assertEqual((code, out), (1, ""))
                 self.assertIn(".fake/agents/builder.json", err)
                 self.kit("roles", "gen")
-        self.kit_json(roles={"reader": NEW})
+        self.kit_json(roles={"reader": READ})
         self.put(".kit/briefs/reader.md", "You read.\n")
         self.kit("roles", "gen")
         self.kit_json()
-        self.put(".fake/agents/theirs.json", "{}")  # the project's own agent
+        for name in ("theirs.json", "notes.txt", "README", "builder.json.bak", ".DS_Store"):  # not the kit's
+            self.put(f".fake/agents/{name}", "{}")
         code, _, err = self.kit("roles", "check")
-        self.assertEqual((code, "reader.json" in err, "theirs" in err), (1, True, False))
+        self.assertEqual((code, err), (1, "gate: the agent files of roles that are gone: reader.json; fix: delete them"))
+        (self.main / ".fake/agents/reader.json").unlink()
+        self.assertEqual(self.kit("roles", "check")[1], "ROLES ok")
+
+    def test_gen_loses_no_text(self):
+        kept, path = self.main / ".work/kit/kept", self.main / ".fake/agents/builder.json"
+        self.kit("roles", "gen")
+        self.commit()
+        made = path.read_text(encoding="utf-8")
+        self.kit_json(roles={"builder": {"deny": [BAN]}})
+        self.assertEqual(self.kit("roles", "gen")[1], "ROLES 3 written")  # what is committed is not lost
+        self.assertFalse(kept.exists())
+        for add, copy in (("Привет", "builder.json"), ("Привет", "builder.json"), ("two", "builder-2.json")):
+            with self.subTest(add=add):
+                path.write_bytes(made.replace('"text": "', f'"text": "{add} ').encode())
+                self.assertEqual(self.kit("roles", "gen")[1].splitlines(), [
+                    f"KEPT a text that `kit roles gen` did not write: {(kept / copy).as_posix()}", "ROLES 3 written"])
+                self.assertIn(add, (kept / copy).read_text(encoding="utf-8"))
+                self.assertNotIn(add, path.read_text(encoding="utf-8"))
+        self.assertEqual(len(list(kept.iterdir())), 2)
 
     def test_a_projects_briefs(self):
-        self.kit_json(roles={"reader": {**NEW, "edit": []}})
-        self.assertIn("no brief for reader", self.kit("roles", "gen")[2])
+        self.kit_json(roles={"reader": READ})
+        self.assertIn("no brief reader.md", self.kit("roles", "gen")[2])
         self.put(".kit/briefs/reader.md", "You read. Привет\r\n")
         self.put(".kit/briefs/builder.md", "Run the tests with make.\n")
         self.assertEqual(self.kit("roles", "gen")[1], "ROLES 4 written")
@@ -139,9 +228,15 @@ class Files(Project):
         shared = text["reader.json"].split("You edit no file.\n\n")[1]
         self.assertTrue(all(x.endswith(shared) for x in text.values()))
         self.assertNotIn("{kit}", shared)
-        self.put(".kit/briefs/builder.md", "x" * 9000)
-        self.kit("roles", "gen")
-        self.assertIn("the brief of builder has", self.kit("roles", "check")[2])
+        for name, size, fits in (("builder", 9000, False), ("reviewer", 3500, False), ("coordinator", 3500, True)):
+            with self.subTest(name=name):  # 1500 tokens for the reviewer, 2500 for the coordinator
+                self.kit_json()
+                shutil.rmtree(self.main / ".kit/briefs", ignore_errors=True)
+                self.put(f".kit/briefs/{name}.md", "x" * size)
+                (self.main / ".fake/agents/reader.json").unlink(missing_ok=True)
+                self.kit("roles", "gen")
+                code, _, err = self.kit("roles", "check")
+                self.assertEqual((code, f"the brief of {name} has" in err), (0, False) if fits else (1, True), err)
 
     def test_a_lane_makes_its_files_from_its_own_settings(self):
         self.kit_json(self.lane, roles={"builder": {"deny": [BAN]}})
@@ -167,6 +262,15 @@ class Files(Project):
                 got = self.kit("roles", "check")
                 self.assertEqual(got[0], code, got)
                 self.assertIn(want, got[2])
+        self.kit_json()
+        for top, models, code, want in (("fable-5.2", live, 0, ""), ("gone", live, 1, "top_model is gone"), (
+                "fable-5.2", {k: v for k, v in live.items() if "fable" not in k}, 1, "model fable-5.2: the coding tool has no")):
+            with self.subTest(top=top, code=code):
+                self.world(models=models)
+                self.put(".work/kit/owner.json", {"set": {"top_model": {"value": top, "words": "x", "at": "x"}}})
+                got = self.kit("roles", "check")
+                self.assertEqual(got[0], code, got)
+                self.assertIn(want, got[2])
 
     def test_with_opencode_itself(self):
         """The real `write_agents`, which needs no server."""
@@ -183,3 +287,7 @@ class Files(Project):
             path = self.main / ".opencode/agents/reviewer.md"
             path.write_bytes(path.read_bytes().replace(b"deny", b"allow", 1))
             self.assertIn("agents/reviewer.md", self.kit("roles", "check")[2])
+        torn = path.read_bytes() + b"\xff"
+        path.write_bytes(torn)
+        self.assertIn("is no UTF-8 text", self.kit("roles", "gen")[2])
+        self.assertEqual(path.read_bytes(), torn)
