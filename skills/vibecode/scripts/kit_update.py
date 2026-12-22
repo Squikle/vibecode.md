@@ -21,7 +21,7 @@ if sys.version_info < (3, 10):
     print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
     sys.exit(2)
 
-import argparse, hashlib, json, os, pathlib, shutil, subprocess, sys, time
+import argparse, hashlib, importlib.util, json, os, pathlib, shutil, subprocess, sys, time
 
 REPO = "https://github.com/Squikle/vibecode.md"
 BRANCH = "main"
@@ -40,6 +40,14 @@ def git(clone: pathlib.Path, *args, timeout=None) -> subprocess.CompletedProcess
     return subprocess.run(["git", "-C", str(clone), "-c", "core.quotepath=off", *args], capture_output=True,
                           text=True, encoding="utf-8", errors="replace", timeout=timeout,
                           env={**env, "GIT_TERMINAL_PROMPT": "0"})
+
+
+def core_root(folder):
+    """projects.core_root: by its path, since isolated mode (`-I`) puts no folder on sys.path."""
+    spec = importlib.util.spec_from_file_location("projects", pathlib.Path(__file__).with_name("projects.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.core_root(folder)
 
 
 def is_clone(clone: pathlib.Path) -> bool:
@@ -202,8 +210,7 @@ def update(clone: pathlib.Path = CLONE, check=False, home=None, folder=None, tim
         else:
             print(f"kit: up to date ({old})")
     show_copies(clone, home)
-    new_core = folder and (pathlib.Path(folder) / "tools/kit/manifest.json").exists()  # not this kit's to bring up
-    deployed = folder and not new_core and any(
+    deployed = folder and not core_root(folder) and any(  # the new core is not this kit's to bring up
         (pathlib.Path(folder) / "tools" / "work" / n).is_file() for n in ("kit.json", "roles.json"))
     print("Next: `vibecode` " + ("here" if deployed else "in each project")
           + " brings its kit files up (deploy.py upgrade --apply within the kit's major, the plan and the line to run"

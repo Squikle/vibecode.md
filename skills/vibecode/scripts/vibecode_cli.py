@@ -31,7 +31,7 @@ if sys.version_info < (3, 10):
     print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
     sys.exit(2)
 
-import argparse, datetime, importlib.util, json, os, pathlib, re, shlex, shutil, subprocess, tempfile, time, uuid
+import argparse, datetime, importlib.util, json, os, pathlib, re, shutil, subprocess, tempfile, time, uuid
 
 ENVS = ("opencode", "claude", "pi")
 INSTALL = {"opencode": "https://opencode.ai/docs/",  # kit README's Install block
@@ -137,7 +137,7 @@ def on_screen(menus, step: str, *args) -> tuple:
 def project_rows(folder: pathlib.Path) -> list:
     """The projects to pick from, as data (projects.py's docstring), for whatever draws the question."""
     known = projects()
-    rows = known.rows(folder, lambda f: known.new_core(f) or deployed(f),
+    rows = known.rows(known.core_root(folder) or folder, lambda f: known.new_core(f) or deployed(f),
                       lambda f: read_seat(f)["env"] if (f / SEAT).is_file() and not known.new_core(f) else "")
     return [r for r in rows if r["base"] is not False or not known.core_root(r["path"])]  # no set-up row inside one
 
@@ -757,13 +757,8 @@ def record(folder: pathlib.Path) -> dict | None:
 
 
 def shown(cmd: list) -> str:
-    """`cmd` as a line to paste in this OS's usual shell: sh's quoting off Windows; on Windows PowerShell's (`& ` first,
-    so a quoted program runs; a part with anything but letters, digits and `-_.:\\/=` in single quotes, each quote
-    in it doubled: PowerShell reads the curly ones as quotes too)."""
-    if os.name != "nt":
-        return shlex.join(map(str, cmd))
-    quoted = lambda x: "'" + re.sub("(['\u2018-\u201b])", r"\1\1", x) + "'"
-    return "& " + " ".join(x if re.fullmatch(r"[\w\-.:\\/=]+", x) else quoted(x) for x in map(str, cmd))
+    """`cmd` as a line to paste in this OS's usual shell (projects.py)."""
+    return projects().shown(cmd)
 
 
 def start_upgrade(folder: pathlib.Path, env: str) -> None:

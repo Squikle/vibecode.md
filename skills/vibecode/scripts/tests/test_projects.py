@@ -4,6 +4,7 @@ import errno
 import importlib.util
 import json
 import os
+import subprocess
 import tempfile
 import threading
 import time
@@ -24,6 +25,15 @@ def deployed(folder):
 
 def last_env(folder):
     return (folder / "kit").read_text(encoding="utf-8")
+
+
+def git(at, *args):
+    """git with no settings of the machine's and no repository of the caller's."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+    done = subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "core.autocrlf=false",
+                           "-c", "protocol.file.allow=always", *map(str, args)], cwd=at, env=env, capture_output=True)
+    assert done.returncode == 0, done.stderr
 
 
 class Projects(unittest.TestCase):
@@ -163,6 +173,76 @@ class Projects(unittest.TestCase):
         with self.subTest("cannot be looked at: nothing may be installed"), \
                 mock.patch.object(projects.os, "stat", side_effect=PermissionError):
             self.assertEqual(projects.core_root(self.root), self.root)
+
+    def test_a_worktree_asks_the_main_checkout(self):
+        """A lane whose branch is older than the core holds no manifest; a submodule is a repository of its own."""
+        def commit(at):
+            git(at, "add", "-A")
+            git(at, "commit", "-q", "--allow-empty", "-m", "x")
+
+        def repo(name, core, *init):
+            at = self.root / name
+            at.mkdir(parents=True)
+            git(at, "init", "-q", "-b", "main", *init)
+            commit(at)
+            git(at, "branch", "old")
+            if core:
+                (at / "tools/kit").mkdir(parents=True)
+                (at / "tools/kit/manifest.json").write_text("{}", encoding="utf-8")
+                commit(at)
+            return at
+
+        def lane(of, name, branch="old"):
+            at = self.root / "lanes" / name
+            git(of, "worktree", "add", "-q", at, *([branch] if branch else []))
+            return at
+
+        app, plain = repo("core app", True), repo("plain", False)
+        old, new = lane(app, "old"), lane(app, "new", "main~0")
+        git(app, "worktree", "add", "-q", "-b", "in", app / ".work/lanes/in", "old")
+        (old / "src/deep").mkdir(parents=True)
+        for name, source in (("vendor", plain), ("vendored", app)):
+            git(app, "submodule", "add", "-q", source, name)
+        sub_lane, sub_core_lane = lane(app / "vendor", "sub"), lane(app / "vendored", "subcore")
+        git(self.root, "clone", "-q", "--bare", app, "bare.git")
+        bare_main, bare_old = lane(self.root / "bare.git", "bm", "main"), lane(self.root / "bare.git", "bo")
+        git(self.root, "clone", "-q", "--bare", plain, "bare-plain.git")
+        lane(self.root / "bare-plain.git", "pm", "main")
+        moved = repo("moved on", True)  # the first checkout stands on the old branch, `main` in a lane
+        git(moved, "checkout", "-q", "old")
+        moved_main = lane(moved, "mm", "main")
+        git(moved, "worktree", "add", "-q", "-b", "o2", self.root / "lanes/o2", "old")
+        apart = repo("apart", True, "--separate-git-dir", self.root / "store")
+        for name, text in (("nowhere", "gitdir: ../no/such/folder\\n"), ("garbled", "x\\n")):
+            (self.root / name).mkdir()
+            (self.root / name / ".git").write_text(text, encoding="utf-8")
+        for name, folder, want in (
+                ("a lane from before the core", old, app), ("a folder in it", old / "src/deep", app),
+                ("a lane inside the project", app / ".work/lanes/in", app), ("a lane with the core", new, new),
+                ("a folder that is not there yet", old / "later", app),
+                ("a lane of the old kit's project", lane(plain, "plain"), None),
+                ("a submodule of a core project", app / "vendor", None),
+                ("a lane of that submodule", sub_lane, None),
+                ("a lane of a submodule on the core", sub_core_lane, app / "vendored"),
+                ("bare: a lane beside main's", bare_old, bare_main),
+                ("bare, no core", lane(self.root / "bare-plain.git", "po"), None),
+                ("main is in a lane", self.root / "lanes/o2", moved_main),
+                ("the git folder is kept apart", apart, apart),
+                ("its lane: no telling where the main checkout is", lane(apart, "apart"), self.root / "lanes/apart"),
+                ("a .git that points nowhere", self.root / "nowhere", self.root / "nowhere"),
+                ("a .git of no sense", self.root / "garbled", self.root / "garbled")):
+            with self.subTest(name), mock.patch.object(subprocess, "Popen", side_effect=AssertionError("a process")):
+                self.assertEqual(projects.core_root(folder), want)
+
+    def test_the_refusal_names_a_command_that_is_there(self):
+        root = self.root / "a b"
+        (root / "tools/kit").mkdir(parents=True)
+        for made, want in ((False, False), (True, True)):
+            if made:
+                (root / "tools/kit/kit.py").write_text("", encoding="utf-8")
+            said = projects.core_says(root)
+            with self.subTest(kit_py=made):
+                self.assertEqual(("run: " in said, "runs the new core" in said), (want, True), said)
 
     def test_away_is_not_gone(self):
         path = str(self.root / "x")

@@ -13,7 +13,7 @@ Where it looks: the list file, the folders beside `cwd` and beside each listed p
 has no kit: one level each, all at once, LOOK_S in total. Left out: git worktrees (`.git` is a file; `cwd` itself and
 the one it lies in stay), folders that are gone, hidden folders, and the home's own PERSONAL ones.
 Last use: the newest of its last start here (the list file), its seat's last write, its last commit or checkout.
-A project on the new core (CORE in it, whole or not) is one of them, and this kit writes nothing into it: the caller's
+A project on the new core (CORE in it, whole or not; its git worktrees with it) is one of them, and this kit writes nothing into it: the caller's
 `deployed` counts it in; core_root() is what deploy.py and `vibecode` refuse by.
 The list file: `~/.vibecode-projects.json`, `[{"path", "used"}]`, KEEP at most. remember() writes it at each start in a
 project. It is a memory, never a need: unreadable, broken or read-only, a start goes on without it.
@@ -23,7 +23,7 @@ if sys.version_info < (3, 10):
     print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
     sys.exit(2)
 
-import datetime, importlib.util, json, os, pathlib, threading, time
+import datetime, importlib.util, json, os, pathlib, re, shlex, threading, time
 
 LIST = ".vibecode-projects.json"  # in the home folder
 CORE = "tools/kit/manifest.json"  # the new core's record in a project
@@ -46,18 +46,59 @@ def new_core(folder, doubt=False) -> bool:
 
 
 def core_root(folder):
-    """The new core's project `folder` is or lies in, up to its repository's top; None: none. In doubt it is one."""
+    """The new core's project `folder` is, lies in or is a git worktree of; None: none. In doubt it is one."""
     folder = pathlib.Path(folder).expanduser().resolve()
     for at in (folder, *folder.parents):
         if new_core(at, doubt=True):
             return at
         if os.path.exists(at / ".git"):
-            break
+            return core_checkout(at)
     return None
 
 
+def core_checkout(top):
+    """For `top`, a checkout without CORE: the core's checkout it is a git worktree of, the one on `main` or the first
+    one; None: none; `top` itself: in doubt. From git's own files: a git that hangs would hold the start."""
+    if os.path.isdir(top / ".git"):
+        return None
+    try:
+        to = (top / ".git").read_text(encoding="utf-8").partition("gitdir:")[2].strip()
+        if not to or not (top / to).is_dir():
+            return top
+        gitdir = (top / to).resolve()
+        if not (gitdir / "commondir").exists():  # a submodule's, or a git folder kept apart: `top` is its checkout
+            return None
+        common = (gitdir / (gitdir / "commondir").read_text(encoding="utf-8").strip()).resolve()
+        config = (common / "config").read_text(encoding="utf-8", errors="replace")
+        named = re.search(r'(?m)^\s*worktree\s*=\s*"?(.*?)"?\s*$', config)  # a submodule names its checkout here
+        first = (common / named[1]).resolve() if named else common.parent if common.name == ".git" else None
+        mains = [(at.parent / at.read_text(encoding="utf-8").strip()).parent for at in common.glob("worktrees/*/gitdir")
+                 if (at.parent / "HEAD").read_text(encoding="utf-8").strip() == "ref: refs/heads/main"]
+    except (OSError, ValueError):
+        return top
+    if found := next((at for at in (*mains, first) if at and new_core(at, doubt=True)), None):
+        return found
+    bare = re.search(r"(?m)^\s*bare\s*=\s*true\s*$", config)
+    return None if first or mains or bare else top
+
+
 def core_says(root) -> str:
-    return f"{root} runs the new core, and this kit writes nothing there; run: python -I -X utf8 tools/kit/kit.py status"
+    """The refusal, with a line that runs from any folder."""
+    kit, said = os.path.join(root, "tools", "kit", "kit.py"), "runs the new core"
+    if not os.path.isfile(kit):
+        return f"{root} counts as a project that {said}, with no tools/kit/kit.py to ask; this kit writes nothing there"
+    line = shown([sys.executable, "-I", "-X", "utf8", kit, "status", root])
+    return f"{root} {said}, and this kit writes nothing there; run: {line}"
+
+
+def shown(cmd: list) -> str:
+    """`cmd` as a line to paste in this OS's usual shell: sh's quoting off Windows; on Windows PowerShell's (`& ` first,
+    so a quoted program runs; a part with anything but letters, digits and `-_.:\\/=` in single quotes, each quote
+    in it doubled: PowerShell reads the curly ones as quotes too)."""
+    if os.name != "nt":
+        return shlex.join(map(str, cmd))
+    quoted = lambda x: "'" + re.sub("(['\u2018-\u201b])", r"\1\1", x) + "'"
+    return "& " + " ".join(x if re.fullmatch(r"[\w\-.:\\/=]+", x) else quoted(x) for x in map(str, cmd))
 
 
 def list_file(home=None) -> pathlib.Path:

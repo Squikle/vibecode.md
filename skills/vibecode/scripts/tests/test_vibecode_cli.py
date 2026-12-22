@@ -764,6 +764,24 @@ class RealDeploy(unittest.TestCase):
                     self.assertEqual((done.returncode, cli.lacks(p)[env]), (0, []), line + done.stdout + done.stderr)
 
 
+def git(at, *args):
+    """git with no settings of the machine's and no repository of the caller's."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+    done = subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "core.autocrlf=false",
+                           "-c", "protocol.file.allow=always", *map(str, args)], cwd=at, env=env, capture_output=True)
+    assert done.returncode == 0, done.stderr
+
+
+KIT_PY = "import json, sys\nprint(json.dumps(sys.argv[1:]))\n"
+
+
+def unlock(remove, path, error):
+    """git's objects are read-only, which stops a removal on Windows."""
+    os.chmod(path, 0o600)
+    remove(path)
+
+
 class NewCore(Base):
     """A project on the new core (tools/kit/manifest.json): the CLI opens there, and this kit writes nothing in it."""
 
@@ -785,8 +803,27 @@ class NewCore(Base):
             deploy_kit(folder, cli.ENVS)
             write(folder, cli.SEAT, json.dumps({"env": "claude", "session": "s1"}))
         write(folder, "tools/kit/manifest.json", manifest)
+        write(folder, "tools/kit/kit.py", KIT_PY)
         write(folder, ".git/HEAD", "ref: refs/heads/main\n")
-        return folder
+        return folder.resolve()
+
+    def lane(self, old_kit=False):
+        """A core project and a worktree of it whose branch is from before the core."""
+        project, lane = self.folder / "it's a core" / "app", self.folder / "lanes" / "old"
+        project.mkdir(parents=True)
+        git(project, "init", "-q", "-b", "main")
+        if old_kit:
+            deploy_kit(project, cli.ENVS)
+            write(project, cli.SEAT, json.dumps({"env": "claude", "session": "s1"}))
+        write(project, "src/x", "")
+        git(project, "add", "-A")
+        git(project, "commit", "-q", "-m", "x")
+        git(project, "worktree", "add", "-q", "-b", "old", lane)
+        write(project, "tools/kit/manifest.json", "{}")
+        write(project, "tools/kit/kit.py", KIT_PY)
+        git(project, "add", "-A")
+        git(project, "commit", "-q", "-m", "core")
+        return project.resolve(), lane.resolve()
 
     @staticmethod
     def tree(folder):
@@ -811,7 +848,64 @@ class NewCore(Base):
         if not starts:
             self.assertEqual(len(out.strip().splitlines()), 1, out)
             self.assertIn("runs the new core", out)
-            self.assertIn("python -I -X utf8 tools/kit/kit.py status", out)
+            self.assertIn(cli.shown(self.status_of(project)), out)
+
+    @staticmethod
+    def status_of(project):
+        return [sys.executable, "-I", "-X", "utf8", project / "tools/kit/kit.py", "status", project]
+
+    def real_deploy(self, *mode):
+        env = dict(os.environ, HOME=str(self.home), USERPROFILE=str(self.home),
+                   XDG_CONFIG_HOME=str(self.home / ".config"))
+        return subprocess.run([sys.executable, "-I", "-X", "utf8", str(cli.DEPLOY), *mode], env=env, timeout=300,
+                              capture_output=True, text=True, encoding="utf-8", errors="replace")
+
+    def test_a_lane_from_before_the_core(self):
+        for old_kit in (False, True):
+            with self.subTest(old_kit=old_kit):
+                project, lane = self.lane(old_kit)
+                before = self.tree(lane)
+                for argv, want, starts in self.RUNS:
+                    for terminal in (False, True):
+                        with self.subTest(argv=argv, terminal=terminal):
+                            self.check(project, lane, argv, want, starts, terminal)
+                write(self.folder, "a.json", "{}")
+                a, whole = str(self.folder / "a.json"), self.tree(project)
+                for mode in ([str(lane), a], ["--install", str(lane)], ["upgrade", str(lane), "--apply"]):
+                    with self.subTest(mode=mode[0]):
+                        r = self.real_deploy(*mode)
+                        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+                        self.assertIn(cli.shown(self.status_of(project)), r.stderr)
+                self.assertEqual((self.tree(lane), self.tree(project)), (before, whole))
+                os.chdir(self.folder)  # Windows removes no folder a process stands in
+                for folder in ("it's a core", "lanes"):
+                    shutil.rmtree(self.folder / folder, onerror=unlock)
+
+    def test_the_list_from_such_a_lane_holds_its_project(self):
+        project, lane = self.lane()
+        deploy_kit(project.parent / "other")
+        write(project.parent / "other", ".git/HEAD", "ref: refs/heads/main\n")
+        os.chdir(lane)
+        self.assertEqual([(r["name"], r["base"], r["here"]) for r in cli.project_rows(lane)],
+                         [("app", True, True), ("other", True, False)])
+        rc, out, fake = self.vibecode(lane, [], terminal=True, typed="\n\n")
+        self.assertEqual((rc, fake.launches, fake.cwds, fake.deploys),
+                         (0, [["opencode", str(project)]], [str(project)], []), out)
+
+    def test_the_printed_line_runs_from_elsewhere(self):
+        project, lane = self.lane()
+        (self.folder / "elsewhere").mkdir()
+        write(self.folder, "a.json", "{}")
+        shell = ([shutil.which("pwsh") or "powershell", "-NoProfile", "-Command"] if os.name == "nt" else ["sh", "-c"])
+        said = {"status in a folder of it": self.vibecode(project / "src", ["status"])[1],
+                "switch in a lane": self.vibecode(lane, ["switch", "claude"])[1],
+                "deploy.py": self.real_deploy(str(project), str(self.folder / "a.json")).stderr}
+        for name, out in said.items():
+            with self.subTest(name):
+                done = subprocess.run([*shell, out.split("run: ", 1)[-1].strip()], cwd=self.folder / "elsewhere",
+                                      capture_output=True, text=True, encoding="utf-8", errors="replace")
+                self.assertEqual((done.returncode, done.stdout.strip()), (0, json.dumps(["status", str(project)])),
+                                 out + done.stderr)
 
     def test_every_option_writes_nothing(self):
         for name, manifest, old in self.KINDS:
@@ -842,13 +936,15 @@ class NewCore(Base):
 
     def test_update_does_not_promise_to_bring_it_up(self):
         kit_update = cli.module(cli.HERE / "kit_update.py")
-        project, out = self.core("app", old=True), io.StringIO()
-        with mock.patch.object(kit_update, "is_clone", lambda clone: True), \
-                mock.patch.object(kit_update, "git", lambda *a: subprocess.CompletedProcess(a, 0, "abc", "")), \
-                mock.patch.object(kit_update, "fetch", lambda *a: "no network"), \
-                mock.patch.object(kit_update, "show_copies", lambda *a: None), contextlib.redirect_stdout(out):
-            kit_update.update(folder=project, home=self.home)
-        self.assertNotIn("`vibecode` here", out.getvalue())
+        for folder in (self.core("app", old=True), self.lane(old_kit=True)[1]):
+            out = io.StringIO()
+            with self.subTest(folder=folder.name), \
+                    mock.patch.object(kit_update, "is_clone", lambda clone: True), \
+                    mock.patch.object(kit_update, "git", lambda *a: subprocess.CompletedProcess(a, 0, "abc", "")), \
+                    mock.patch.object(kit_update, "fetch", lambda *a: "no network"), \
+                    mock.patch.object(kit_update, "show_copies", lambda *a: None), contextlib.redirect_stdout(out):
+                kit_update.update(folder=folder, home=self.home)
+                self.assertNotIn("`vibecode` here", out.getvalue())
 
     def test_the_real_deploy_writes_nothing_into_it(self):
         project = self.core("p/app", old=True)

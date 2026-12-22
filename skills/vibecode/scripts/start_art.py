@@ -34,7 +34,8 @@ def load(name: str):
     return mod
 
 
-branch_of = load("projects").branch_of  # read from .git's files: a git that hangs would hold the start
+known = load("projects")
+branch_of = known.branch_of  # read from .git's files: a git that hangs would hold the start
 
 
 def clean(text: str) -> str:
@@ -42,14 +43,15 @@ def clean(text: str) -> str:
 
 
 def facts(folder=None) -> list:
-    """(label, value) pairs, all true: the kit's version, the project, its branch, the seat's CLI."""
+    """(label, value) pairs, all true: the kit's version, the project, its branch, the seat's CLI (not on the new core,
+    where a seat file is a left-over)."""
     folder = pathlib.Path(folder or os.getcwd()).resolve()
     version = HERE.parent / "VERSION"
     out = [("version", version.read_text(encoding="utf-8").strip() if version.is_file() else "unknown"),
            ("project", clean(folder.name) or "/")]
     out.append(("branch", clean(branch_of(folder)) or "-"))
     try:
-        seat = json.loads((folder / ".work/seat.json").read_text(encoding="utf-8"))
+        seat = {} if known.core_root(folder) else json.loads((folder / ".work/seat.json").read_text(encoding="utf-8"))
         out.append(("seat", clean(f"{seat['env']} since {seat['since'][:10]}")))
     except (OSError, ValueError, KeyError, TypeError):
         pass

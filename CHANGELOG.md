@@ -41,8 +41,9 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   tightens: a new `outward_allow` entry takes a new session.
 - **A project on the new core is opened, never installed over:** a folder with `tools/kit/manifest.json`, whole or
   not, stands in the project list; the picked CLI opens there, without the last session, and `vibecode` writes nothing
-  into it, also from a folder inside it. `switch` and `status` answer with one line that names `tools/kit/kit.py
-  status`; `deploy.py` refuses to install or upgrade there. With both kits' files, the new core wins.
+  into it, also from a folder inside it or a git worktree of it whose branch is older than the core. `switch` and
+  `status` answer with one line that holds the project's own `kit.py status` command; `deploy.py` refuses to install
+  or upgrade there. With both kits' files, the new core wins, and the start screen shows no seat.
 - **`ready-check` satisfies `tests` via a green gate for non-Python projects, and `start-read` / `ready-check` take logged owner-word waivers:** empty or non-Python `ready_tests` with configured `parts` in `tools/ci/ci.json` pass `tests` from `.work/ci/<sha8>.json` (while Python `ready_tests` keep running `lk.py test` and no tests + no gate parts still FAIL); `Waive start-read: "<their words>"`, and `flow.py ready-check`/`ready --waive "<their words>"` let the coordinator apply an owner's waiver and log their words in `.work/telemetry/`.
 - **`vibecode` stops before a major version jump** (`skills/vibecode/scripts/vibecode_cli.py` `start_upgrade`):
   the start applies `deploy.py upgrade <folder> --apply` only when the record `tools/work/kit.json` names a

@@ -118,6 +118,19 @@ class Screen(unittest.TestCase):
             art.drop_typed()
         self.assertEqual(typed, [])
 
+    def test_no_seat_of_the_old_kit_on_the_new_core(self):
+        for name, files, at, seat in (
+                ("the old kit", ("tools/work/kit.json",), "", True), ("no kit", (), "", True),
+                ("both kits", ("tools/work/kit.json", "tools/kit/manifest.json"), "", False),
+                ("the new core", ("tools/kit/manifest.json",), "", False),
+                ("a folder in it", ("tools/kit/manifest.json",), "src", False)):
+            with self.subTest(name), tempfile.TemporaryDirectory() as tmp:
+                for rel in (".git/HEAD", *files, str(Path(at, ".work/seat.json"))):
+                    Path(tmp, rel).parent.mkdir(parents=True, exist_ok=True)
+                    Path(tmp, rel).write_text(json.dumps({"env": "claude", "since": "2026-12-01"}), encoding="utf-8")
+                self.assertEqual([label for label, _ in art.facts(Path(tmp, at))],
+                                 ["version", "project", "branch"] + ["seat"] * seat)
+
     def test_the_branch_needs_no_git_and_an_off_switch_reads_none(self):
         with tempfile.TemporaryDirectory() as tmp:
             Path(tmp, ".git").mkdir()

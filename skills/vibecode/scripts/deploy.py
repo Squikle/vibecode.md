@@ -273,7 +273,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # -I leaves th
 import env_pi
 import kit_upgrade
 import projects
-# A project on the new core takes nothing from this kit, whichever mode would write into the folder named first.
+# A project on the new core, its worktrees too, takes nothing from this kit, in any mode that writes into a folder.
 if sys.argv[1:2] not in (["--global"], ["status"], ["--lite-check"], ["--lite-detach"]):
     rest = sys.argv[2:] if sys.argv[1:2] == ["upgrade"] else sys.argv[1:]
     into = next((x for i, x in enumerate(rest) if not x.startswith("-") and rest[i - 1:i] != ["--env"]), None)
