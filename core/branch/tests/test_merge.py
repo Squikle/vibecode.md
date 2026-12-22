@@ -101,7 +101,12 @@ class Merge(Merging):
         common.git("add", "staged.txt", cwd=self.main)
         (self.main / "new.txt").write_bytes(b"his\n")
         was = common.git("status", "--porcelain", cwd=self.main)
+        hook = self.tree / ".git/hooks/reference-transaction"  # as the kit's own: `main` moves by `kit merge` alone
+        common.write(hook, '#!/bin/sh\n[ "$1" = prepared ] || exit 0\nwhile read old new ref; do\n'
+                           '[ "$ref" != refs/heads/main ] || [ "$VIBECODE_MAIN" = 1 ] || exit 1\ndone\n')
+        hook.chmod(0o755)
         rec = self.merged("a", "--head", head)
+        hook.unlink()
         self.assertEqual(common.git("status", "--porcelain", cwd=self.main), was)
         self.assertEqual(common.git("rev-parse", "main", "main^1", "main^2").split(), [rec["merge"], before, head])
         self.assertEqual({k: rec[k] for k in ("head", "by", "gate", "review", "unreviewed", "after_error")},
