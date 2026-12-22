@@ -37,5 +37,5 @@
   object, pwsh `-EncodedCommand`, a program packing `.git` whole, `Start-Process` of a shell with a comma list, an alias in a git config file.
 - **Trying it by hand:** never load `git-guard.js` in a real checkout on `main` you do not want hooked: it installs
   `main_hook.mjs` there. The tests use scratch repositories in the temp folder.
-- **Tests:** `kit selftest guard`. `tests/moved.json` says where the moved suites came from. `test_git_argv.py` is most of
+- **Tests:** `kit selftest guard`. `test_git_argv.py` is most of
   the time: it starts a few real git calls for each command on `main`.
