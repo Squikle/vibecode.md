@@ -51,7 +51,8 @@ def deploy(project, where=None, dry=False):
         return 0
     with common.lock("deploy"):
         common.write(common.work() / "kit/source.json", {"path": str(kit)})
-        _hide(top)
+        if common.work().parent != top:  # the first worktree, whose branch may lack the line in `.gitignore`
+            hide()
         _sweep(top)
         old, was, new, gone, late = _todo(top, kit, manifest, files)  # another run may have come first
         back = bool(gone)
@@ -171,7 +172,7 @@ def _roles(files):
 def _unignored(top):
     """Lines `.gitignore` lacks: work files and Python's own would make `main` dirty, and a dirty `main` stops a merge."""
     return [line for line, probe in ((".work/", ".work/x"), ("__pycache__/", KIT + "__pycache__/x.pyc"))
-            if ask(top, "check-ignore", "-q", probe) is None]
+            if ask(top, "check-ignore", "-q", probe) is None or (ask(top, "check-ignore", "-v", probe) or "").startswith(".work/")]
 
 
 # Writing
@@ -205,10 +206,10 @@ def _put(tree, manifest, files, was):
     return [*out, *(set(was) - set(out))]
 
 
-def _hide(top):
-    """`main` in a second worktree: `.work/` lies in the first one, whose branch may lack the line in `.gitignore`."""
+def hide():
+    """`.work/` hides itself where no `.gitignore` does it. `_unignored` does not count this: another clone needs the line."""
     work = common.work()
-    if work.parent != top and not (work / ".gitignore").exists() and ask(work.parent, "check-ignore", "-q", ".work/x") is None:
+    if not (work / ".gitignore").exists() and ask(work.parent, "check-ignore", "-q", ".work/x") is None:
         common.write(work / ".gitignore", "*\n")
 
 
