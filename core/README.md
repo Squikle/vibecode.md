@@ -12,7 +12,7 @@ You tell one chat what you want. Its agent, the coordinator, turns each wish int
 2. Put it in, as one commit on the project's `main`: the same line without `--dry-run`.
 3. Name your tests in `<project>/.kit/ci.json` and commit it: `{"parts": [{"name": "tests", "cmd": "<the command that runs them>"}]}`
 4. In the project's folder, let it work by itself: `python3 -I -X utf8 tools/kit/kit.py tick mode all live`
-5. Open OpenCode there, pick the agent `coordinator`, and say what you want.
+5. Open OpenCode there and say what you want. The line under the input says `Coordinator`; if not, press Shift+Tab until it does.
 
 **See how it stands:** `python3 -I -X utf8 <kit>/core/kit.py status <project>`; `python3 -I -X utf8 tools/kit/kit.py view` in the project writes `Now.md` and prints its path.
 
@@ -29,5 +29,6 @@ You tell one chat what you want. Its agent, the coordinator, turns each wish int
 | [`gate/`](gate/README.md) | the project's tests on an exact commit, and the push |
 | [`guard/`](guard/README.md) | what no agent may do |
 | [`roles/`](roles/README.md) | coordinator, builder, reviewer: their briefs, models and rights |
+| `tests/` | the parts together: jobs from the wish to the merge, in a made-up project |
 | [`tick/`](tick/README.md) | what is due happens by itself |
 | [`view/`](view/README.md) | `Now.md`, your settings, your answers |
