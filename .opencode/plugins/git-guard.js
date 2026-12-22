@@ -15,7 +15,7 @@ import { execFileSync } from "node:child_process"
 import { readFileSync, realpathSync, statSync } from "node:fs"
 import { basename, dirname, isAbsolute, join, posix, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import { commits, deleteRefusal, hooksOff, kitSets, mainPushAllowed, refusal } from "../../tools/work/git_argv.mjs"
+import { commits, deleteRefusal, hooksOff, kitSets, mainPushAllowed, refusal, words } from "../../tools/work/git_argv.mjs"
 import { install, PERMIT } from "../../tools/work/main_hook.mjs"
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url))
@@ -118,6 +118,8 @@ const UNREAD = "main-guard: a `git commit` or `git merge` after a `cd` this chec
   "`popd`, or inside `( )`, `{ }` or a quoted script), or told its tree by `--git-dir`, `--work-tree` or " +
   "`GIT_DIR`: give the shell call `workdir` set to that tree instead"
 
+const SHELL = /^(bash|sh|pwsh|powershell|cmd|eval|iex|invoke-expression)$/i  // mainRefusal's `typed`: one word
+
 function mainRefusal(command, main, workdir, ffOnly, pushAt, own) {
   // "" or `main-guard: <why>` for the first `git commit` or `git merge` on `main`, read in the tree it runs in;
   // `pushAt`: the role's `git -C <dir> push` entries (heldPushAt) when its `push` set reads each push after this;
@@ -167,10 +169,14 @@ function mainRefusal(command, main, workdir, ffOnly, pushAt, own) {
     if (bad) return NOT(dir, `\`${m.pull ? m.revs.join(" ") : bad}\` is not main's upstream`)
   }
   // whether a `push` is typed outside quotes, or in a shell's own script: `rg 'git push' docs` only names one, and
-  // so does `rg "bash|git push" docs` (a shell read as a command word outside quotes, never inside a file's name)
+  // so does `rg "bash|git push" docs` (a shell read as a command word outside quotes, never inside a file's name);
+  // a word that is all a shell's name or a path to one, quoted or joined, runs one (`'bash' -c`, `b''ash -c`, a quoted
+  // path with a space: review 5), and a word that is all `push` is one (`git "push"`)
   const bare = command.replace(/'[^']*'|"[^"]*"/g, " ")
+  const said = (ws) => ws.some((x) => !x.sep && ((x.inner ?? []).some(said) || String(x.v).replace(/\\/g, "") === "push"
+    || SHELL.test(String(x.v).split(/[\\/]/).pop().replace(/\.exe$/i, ""))))
   const typed = /(^|[\s;&|(/\\])(bash|sh|pwsh|powershell|cmd|eval|iex|invoke-expression)(\.exe)?(?=[\s;&|()]|$)/i.test(bare)
-    || /\bpush\b/.test(bare)
+    || /\bpush\b/.test(bare) || said(words(command)[0])
   for (const m of ffOnly ? cs.moves : []) {
     if (!m.dirs) return UNREAD
     const dir = resolve(workdir, ...m.dirs)
