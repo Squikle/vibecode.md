@@ -129,7 +129,8 @@ def resolve(parts: list[dict], config: dict, skipped: list[dict]) -> None:
 
 
 def run_of(sha: str, part: dict) -> str:
-    return f"{sha[:8]}-{part['name']}"
+    """Its folder on the host. `run`: an `--only` run beside the whole gate of one sha has its own (`gate.do_run`)."""
+    return f"{sha[:8]}-{part['name']}{part.get('run', '')}"
 
 
 def carrier(host: dict) -> list[str]:

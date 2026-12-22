@@ -109,7 +109,7 @@ def merged(main: str, since: float) -> list[dict]:
     """Local `main`'s merge commits (first parent) since `since`: `at`, `head` (its second parent) and `shas` (the
     branch's commits, `^1..^2`); none without a local `main`."""
     done = core.run(["git", "log", "--first-parent", "--merges", "--format=%ct %P", f"--since={int(since)}",
-                     "refs/heads/main"], cwd=main)
+                     f"refs/heads/{core.trunk(main)}"], cwd=main)
     out = []
     for line in done.stdout.splitlines() if done.returncode == 0 else []:
         at, first, head = line.split()[:3]

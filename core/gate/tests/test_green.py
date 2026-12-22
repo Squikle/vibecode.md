@@ -42,6 +42,31 @@ class Part(Base):
                 if verdict != "ERROR":  # the count makes a listed red KNOWN-RED, never GREEN
                     self.assertEqual(got["failed"], int(verdict == "NEW-RED"))
 
+    def test_a_red_is_green_alone_only_when_that_test_passed(self):
+        """The part's `t::a` is red; what each run of it alone leaves (None: no report) with exit 0."""
+        other = PASS.replace('"a"', '"b"')
+        for name, more, cases, want in (
+                ("it passed", {}, PASS, "KNOWN-RED"), ("no report", {}, None, "NEW-RED"),
+                ("a report without a test", {}, "", "NEW-RED"), ("another test passed", {}, other, "NEW-RED"),
+                ("it was skipped", {}, SKIP, "NEW-RED"), ("red in the report", {}, FAIL, "NEW-RED"),
+                ("a report cut off", {}, "<", "NEW-RED")):
+            calls = []
+
+            def ran(args, cwd=None, **_):
+                calls.append(args)
+                text = FAIL if len(calls) == 1 else cases
+                if text is not None:
+                    (Path(cwd) / "out.xml").write_text(f"<testsuite>{text}</testsuite>", encoding="utf-8")
+                return subprocess.CompletedProcess(args, int(len(calls) == 1), "", "")
+            with self.subTest(name), mock.patch.object(core, "run", ran):
+                part = {"name": "unit", "cmd": "x", "rerun": "x {name}", "light": True, "machine": "dev",
+                        "junit": "out.xml", **more}
+                (self.main / "out.xml").unlink(missing_ok=True)
+                got = gate_part.run_part(part, {**self.config, "name": "dev"}, self.main, self.main, "a" * 40)
+                gate_reds.rerun([got], [part], self.config, self.main, self.main, "a" * 40, [])
+                self.assertGreater(len(calls), 1)
+                self.assertEqual(gate_reds.verdict([got]), want, got)
+
     def test_a_known_red_is_one_whole_test(self):
         red = {"id": "a.spec.ts::menu > login", "name": "menu > login", "classname": "a.spec.ts", "file": "a.spec.ts"}
         for entry, want in (({"test": "a.spec.ts::menu > login"}, True),

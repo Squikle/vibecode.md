@@ -4,11 +4,12 @@ again; the gate shows it `reused <sha8> <age>`. A green part holds no red, so th
 
 The key: the context (the hash of the running `core/gate`, not of `.kit/`: a new known red changes a judgement, never
 a run; the docker compose file, the whole config, the plan's options, the planned part without its cap and its order, `only` or `full`),
-then the hash of the part's inputs at the sha (each tracked file matching its `inputs` globs, else its `paths`, by its
-blob id): `.work/ci/cache/<context>-<inputs>.json`, one file per key, written to a temp file and renamed. Stored: a
+then the hash of the part's inputs at the sha (each tracked file matching its `inputs` globs, else its `paths`, and each
+one that is no part's: `core.strays`; by its mode and blob id): `.work/ci/cache/<context>-<inputs>.json`, one file per key, written to a temp file and renamed. Stored: a
 part that ran whole and GREEN on this machine; never one with a red, an error, a wait, BUSY, a stop, a cap (`capped`),
 old reds, a carry or a reuse. An `--only` run may reuse a full run's part, never the other way. Config `"cache":
-false`: off; `kit gate run --fresh`: reads nothing, stores what runs. A cache fault is a miss, never the gate's
+false`: off; `kit gate run --fresh`: reads nothing, drops what is stored for its parts, stores what runs; a part that
+ends not green drops its entry too, so no later gate takes an older green for a newer red. A cache fault is a miss, never the gate's
 error. The carry (below) lives here too. Imports `gate_core` and `gate_history`."""
 import hashlib
 import json
@@ -25,7 +26,7 @@ SWEEP_S = 2 * MAX_AGE_S  # an entry past this is deleted by the next gate that s
 TMP_S = 3600  # a temp file this old is a dead writer's
 NOT_GREEN = ("reds", "failed", "error", "waited", "busy", "stopped", "capped", "old", "new", "known", "unjudged",
              "reused", "carried", "picked")
-VOLATILE = ("stop", "runs", "ordered", "try_locks", "carried", "carried_files", "carry_run", "carry_whole", "picked",
+VOLATILE = ("run", "stop", "runs", "ordered", "try_locks", "carried", "carried_files", "carry_run", "carry_whole", "picked",
             "pick_text")  # a part's keys set per gate: the cap, the order, `--stack`, the carry, the pick
 
 
@@ -47,17 +48,26 @@ def compose_hash(config: dict, sha: str) -> str:
 
 
 def blobs(sha: str, cwd) -> dict[str, str]:
-    """Each tracked file of `sha` with its blob id."""
+    """Each tracked file of `sha` with its mode, type and id: a script that lost its `x` is another file."""
     out = {}
     for line in core.paths(core.git("ls-tree", "-r", "-z", sha, cwd=cwd)):
         meta, _, path = line.partition("\t")
-        out[path] = meta.split()[-1]
+        out[path] = meta
     return out
 
 
-def inputs_hash(files: dict[str, str], globs: list[str]) -> str:
+def inputs_of(part: dict) -> list[str]:
+    return part.get("inputs") or part.get("paths") or ["*"]
+
+
+def loose(files, config: dict, parts: list[dict]) -> set[str]:
+    """The files that are no part's input."""
+    return set(core.strays(files, config, [inputs_of(p) for p in config.get("parts") or parts]))
+
+
+def inputs_hash(files: dict[str, str], globs: list[str], also=frozenset()) -> str:
     h = hashlib.sha256()
-    for path in sorted(f for f in files if core.matches(f, globs)):
+    for path in sorted(f for f in files if f in also or core.matches(f, globs)):
         h.update(path.encode() + b"\0" + files[path].encode() + b"\0")
     return h.hexdigest()[:24]
 
@@ -117,7 +127,7 @@ class Cache:
     the parts are judged. Off (no hits, nothing kept) when the config says so or git cannot list the sha."""
 
     def __init__(self, config: dict, plan: dict):
-        self.config, self.plan, self.hits, self.keys, self.carry_keys = config, plan, {}, {}, {}
+        self.config, self.plan, self.hits, self.keys, self.carry_keys, self.looks = config, plan, {}, {}, {}, {}
         self.mode = "only" if plan.get("mode") == "only" else "full"
         self.folder = core.out_dir(config) / "cache"
         if config.get("cache") is False or not plan.get("parts"):
@@ -126,19 +136,21 @@ class Cache:
             self.ctx = {"sha": plan["sha"], "code": code_hash(), "compose": compose_hash(config, plan["sha"]),
                         "now": time.time(),
                         "files": blobs(plan["sha"], config["main"])}
+            also = loose(self.ctx["files"], config, plan["parts"])
         except (Exception, SystemExit):  # noqa: BLE001 - no listing: nothing reused, nothing stored
             return
         for part in plan["parts"]:
             if part.get("remote"):
                 continue
-            inputs = inputs_hash(self.ctx["files"], part.get("inputs") or part.get("paths") or ["*"])
+            inputs = inputs_hash(self.ctx["files"], inputs_of(part), also)
             self.carry_keys[part["name"]] = key_of(self.ctx, config, plan, part, self.mode)
             self.keys[part["name"]] = f"{self.carry_keys[part['name']]}-{inputs}"
-            if config.get("cache") == "fresh":
-                continue
-            looks = [self.keys[part["name"]]]
+            looks = self.looks[part["name"]] = [self.keys[part["name"]]]
             if self.mode == "only":
                 looks.append(f"{key_of(self.ctx, config, plan, part, 'full')}-{inputs}")
+            if config.get("cache") == "fresh":
+                self.drop(part["name"])  # now, not at its end: this run may be killed
+                continue
             if hit := self.find(looks):
                 self.hits[part["name"]] = hit
             elif "carry_whole" in part:
@@ -159,6 +171,13 @@ class Cache:
             if part.get("name") not in self.hits and spec.get("picked"):
                 part["picked"] = spec["picked"]  # it ran these files only: never stored, carried only from
 
+    def drop(self, name: str) -> None:
+        for look in self.looks.get(name, []):
+            try:
+                (self.folder / f"{look}.json").unlink(missing_ok=True)
+            except OSError:
+                pass
+
     def find(self, looks: list[str]) -> dict | None:
         for name in looks:
             entry = read(self.folder / f"{name}.json")
@@ -174,6 +193,8 @@ class Cache:
         kept = []
         for part in parts:
             key = self.keys.get(part.get("name"))
+            if any(part.get(k) for k in ("reds", "failed", "error")):
+                self.drop(part.get("name"))
             if key and green(part) and part.get("name") not in self.hits:
                 entry = {"v": VERSION, "sha": self.ctx["sha"], "at": self.ctx["now"],
                          "part": part}
@@ -192,7 +213,7 @@ class Cache:
 # when all hold: that gate's sha is an ancestor of this one and under `MAX_AGE_S` old; its part had the same context
 # (`carry`: the key above without the inputs) and ran whole (no error, wait, BUSY, stop, cap, wide break, unjudged red
 # or reuse); the file held no red there; the diff from there to here touches it neither as a test file (`match`) nor
-# through a non-test input (one changes every file's result: all run). Never on an `--only` run, a sha already in the
+# through a non-test input or a file that is no part's (one changes every file's result: all run). Never on an `--only` run, a sha already in the
 # base, `--fresh` or `"cache": false`. A carried file holds no red, so no judgement is carried: the reds of the files
 # that run are judged as a first pass's (the stop cap, the order, the base check). Why (the source project): a lane's
 # fix re-gate ran the whole part to rerun one red test file.
@@ -231,16 +252,15 @@ def red_files(part: dict, files: list[str]) -> set[str] | None:
     return got
 
 
-def touched(part: dict, diff: list[str]) -> set[str] | None:
-    """The part's test files `diff` changes; None (all) when it changes a non-test input."""
-    tests = {f for f in diff if core.matches(f, part["match"])}
-    inputs = part.get("inputs") or part.get("paths") or ["*"]
-    return None if any(f not in tests and core.matches(f, inputs) for f in diff) else tests
+def touched(part: dict, diff: list[str], config: dict) -> set[str] | None:
+    """The part's test files `diff` changes; None (all) when it changes a non-test input or a file that is no part's."""
+    tests, also = {f for f in diff if core.matches(f, part["match"])}, loose(diff, config, [part])
+    return None if any(f not in tests and (f in also or core.matches(f, inputs_of(part))) for f in diff) else tests
 
 
-def split(part: dict, want: list[str], found: list[tuple[dict, dict]], cwd, sha: str) -> tuple[list[str], dict]:
+def split(part: dict, want: list[str], found: list[tuple[dict, dict]], config: dict, sha: str) -> tuple[list[str], dict]:
     """The files of `want` to run, and those carried with the sha8 they ran at (the newest source that ran each)."""
-    run, carried, seen = [], {}, {}
+    run, carried, seen, cwd = [], {}, {}, config["main"]
     for f in want:
         at = next(((r, p) for r, p in found if f not in (p.get("carried_files") or {})
                    and f in (p.get("picked") or [f])), None)  # the newest that ran it
@@ -250,7 +270,7 @@ def split(part: dict, want: list[str], found: list[tuple[dict, dict]], cwd, sha:
         r, p = at
         if r["sha"] not in seen:
             diff = core.paths(core.git("diff", "--name-only", "-z", "--no-renames", r["sha"], sha, cwd=cwd))
-            seen[r["sha"]] = (red_files(p, gate_history.tracked(r["sha"], cwd)), touched(part, diff))
+            seen[r["sha"]] = (red_files(p, gate_history.tracked(r["sha"], cwd)), touched(part, diff, config))
         bad, hit = seen[r["sha"]]
         if bad is None or hit is None or f in bad or f in hit:
             run.append(f)
@@ -263,7 +283,7 @@ def carry_part(part: dict, plan: dict, config: dict, ctx: dict, results: list[di
     found = sources(results, part["name"], key_of(ctx, config, plan, part, "full"), plan["sha"], config["main"],
                     ctx["now"])
     want = [f for f in part.get("picked") or files if core.matches(f, part["match"])] if found else []
-    run, carried = split(part, want, found, config["main"], plan["sha"]) if want else ([], {})
+    run, carried = split(part, want, found, config, plan["sha"]) if want else ([], {})
     if not carried:
         return
     newest = next((r, p) for r, p in found if r["sha"][:8] in carried.values())

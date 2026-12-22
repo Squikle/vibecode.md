@@ -14,7 +14,7 @@ log, fail-first order), `gate_pick.py` (the test pick), `gate_cache.py` (part re
 ```
 kit gate plan <sha>              # what would run, and why (no run)
 kit gate run <sha>               # the gate (foreground, one call, long timeout)
-kit gate status <sha>            # the last run's line again, the gate slots, the line
+kit gate status <sha>            # the newest run's line again (or that it runs or died), the gate slots, the line
 kit gate wait <sha> [--only]     # silent while its gate lives, then its lines (<= 15) and exit
 kit gate cancel <sha>           # its live gate's tree killed, its own slots, tickets and locks freed
 kit gate ship <sha> [--dry-run]  # `main` published at the sha, its gate passed
@@ -32,6 +32,8 @@ kit gate hosts                   # each other machine reached, or its refusal an
 - **Verdicts** (exit 0 for the first two, 3 for `STOPPED`, else 1):
   - `GREEN`: nothing red.
   - `KNOWN-RED`: every red is listed in `known-reds.json`, or green alone 2 of 2 (3 of 3 for a listed `flake`).
+    Alone counts only when the report of that run shows this very test passed: a `rerun` that matches no test leaves
+    the red a red, and the line says to correct it.
     An unlisted red green alone 2 of 2 is named **new-flaky** (in the line, the json and the ship's line): whoever ships
     lists it in `known-reds.json` as a `flake` with its `docs/QUESTIONS.md` row.
   - `NEW-RED`: a red the batch owns.
@@ -40,7 +42,7 @@ kit gate hosts                   # each other machine reached, or its refusal an
     runs alone does the same: their reds are `unjudged` (`e2e 5/2 (known 1, waited 1, new 0)`), never NEW.
   - `BUSY`: a `heavy` part was skipped (a listed process runs). Run again later.
   - `ERROR`: the gate or a runner broke (no JUnit report, a report in which no test ran, a timeout, exit non-zero with
-    no red, no `cmd` set). Read the log. A part that has no tests says so: `"no_tests": true`.
+    no red, no `cmd` set; files of the commit gone from the checkout at the end: a lint over no files says ok). Read the log. A part that has no tests says so: `"no_tests": true`.
   - `STOPPED`: a newer head of the same branch started its gate (stop-older, below), or its branch moved on or went
     while it waited in the line (stale head, below); the parts run so far are kept.
 - **Its end ends what it started** (`gate_end.py`): the time limit of a part, Ctrl+C (`GATE <sha8> STOPPED - by Ctrl+C`,
@@ -90,11 +92,13 @@ kit gate hosts                   # each other machine reached, or its refusal an
 - **Reuse** (`gate_cache.py`): a part that ran whole and `GREEN` on this machine under 12 h ago, on the same
   inputs (the blob ids of the sha's tracked files matching its `inputs`, else its `paths`), with the same
   `core/gate` code, the sha's compose file, config, plan options and planned part (never `.kit/`'s known reds), does not run again, a push in between or not: the line shows `unit 3593/0 (reused 3c5a6ad0 41m)`. A
-  docs-only commit after a green gate reruns nothing whose `inputs` it misses. Stored: only a part that ran whole
+  docs-only commit after a green gate reruns nothing whose `inputs` it misses. A file counts with its mode. A file that
+  is no part's (in no part's `inputs`, nor in `docs_only`) counts for every part, here and in the carry: a change of it
+  reruns them all. A part that ends red drops what was stored for the same inputs. Stored: only a part that ran whole
   and green; never one with a red, an error, a wait, BUSY, a stop cap, old reds, a remote run or a reuse, so the
   cache never holds a judgement. An `--only` run may reuse a whole run's part, never the other way. One file a key
   in `.work/ci/cache/`, written whole (temp file, rename), swept after 24 h; a cache fault is a miss.
-  `--fresh`: reads nothing, stores what runs; `"cache": false`: off.
+  `--fresh`: reads nothing, drops what is stored for its parts, stores what runs; `"cache": false`: off.
 - **Carry** (`gate_cache.py`; a part with `files_cmd`, `match` and `junit`, run on this machine): a lane's later head
   runs only the test files its fix touched and carries the rest from the newest earlier gate of the lane that ran
   them. A file is carried when that gate's sha is an ancestor of this one, under 12 h old, with the same `core/gate`
@@ -221,7 +225,7 @@ A new project starts from `kit deploy`'s; its first batch fills a `cmd` left emp
 | `inputs` | globs of the tracked files its result depends on, for reuse (above); unset: its `paths` |
 | `junit` | glob of the JUnit XML it writes (relative to the export). Without it the part is one test: exit 0 or red; never list such a part in `known-reds.json`: its one red would hide every later one (fix it, or give it a `junit`) |
 | `no_tests` | `true`: this part may end with no test run. Without it a `junit` part whose report shows no test passed or failed is `ERROR` |
-| `rerun` | the command for one red alone: `{id}`, `{name}`, `{classname}`, `{file}` from the report; the base check reads its `junit` report, so it writes one |
+| `rerun` | the command for one red alone: `{id}`, `{name}`, `{classname}`, `{file}` from the report; the base check and the count of green runs alone read its `junit` report, so it writes one |
 | `files_cmd`, `match` | `--only` with files: a file matching `match` runs `files_cmd` with `{files}`; `file:<line>` (one test by its line) matches as the file and is passed as given |
 | `order` | `true`: the fail-first order (below); needs `files_cmd`, `match`, `junit`, and a part on this machine |
 | `pick` | the map file's path in the repository (`core/gate/pick.json`): the test pick (above); unset: no pick |
@@ -250,23 +254,29 @@ Most runners write JUnit with one flag: pytest `--junitxml`, vitest/jest/Playwri
 `kit gate ship <sha>` publishes `main` at exactly that sha, once it has passed its gate. `main` may have moved on since:
 what stands above the sha is not pushed, and `HEAD` is not looked at (but for a deploy, below).
 - It needs a git remote `origin`: with none it refuses first, `NO REMOTE`, nothing done.
+- `main` here is the project's main branch: `master` where there is that one and no `main`.
+- **The newest run of the sha counts,** never an older green one: it runs: `NOT-NOW`, exit 3; it was killed, cancelled or
+  its json cannot be read: `NOT-GATED`; a newer `--only` run was red: `NOT-GREEN`. A run is known by the name in its
+  `gate.pid` and its json (`run`), not by the files' times. A gate that begins during the ship stops it before the push.
 - After a fetch it refuses, exit 1, nothing pushed: `NOT-IN-MAIN`; `NOT-GATED` (no gate of this sha, or not
-  every part of its `ci.json` ran, below); `NOT-GREEN`; `NO MAIN` (origin has none yet); `MOVED` (origin/main moved:
+  every part of its `ci.json` ran, below); `NOT-GREEN`; `NO MAIN` (origin has none); `PUSH-URL` (a push to `origin` goes to
+  another repository than a fetch from it); `MOVED` (origin/main moved:
   merge it and gate again); `UNTESTED` (the gate's diff starts at `since`, which origin/main lacks: a merge below the
   sha was never tested).
 - **Which part may be missing:** one the plan itself skipped (`no file of its paths changed`), in a gate whose `since`
   is the very commit `origin/main` stands on. So gate what you ship with `kit gate run <sha> --base origin/main`. Ship
   reads the diff again and does not trust the reason in the json. Any other gap is refused: `--only`, `--parts`,
   `--no-remote`, another base, no reason. A reused part did run.
-- **A path no part has in its `paths`** makes the plan run nothing for it. Ship then refuses each skipped part and
-  names the path: give it to a part, or gate with `--all`. Paths in `docs_only` need no part.
+- **A path no part has in its `paths`** makes the plan run nothing for it. Ship then refuses, also when every part ran for
+  other paths, and names the path: give it to a part, or gate with `--all`. Paths in `docs_only` need no part. A
+  `ci.json` without parts ships only those.
 - Old reds ship only judged at the sha's merge-base with `origin/main` as fetched (`old_base`): a gate run before the
   fast-forward onto `main` judged them at local main's tip, where another branch's unshipped red is old too. Else
   `NOT-GREEN: 1 old red(s) judged at <sha8>, not at origin/main's <sha8>: gate it again`. Shipped, the line names them,
   `old=<part>:<id>`: whoever ships commits each `listing` (the entry and its row).
-- Then: the push, never forced; the deploy (`ship.deploy`, not for a docs-only diff) and its health check; the remote's
+- Then: the push of that one commit to that one branch, never forced, no tag, whatever git's settings add; the deploy (`ship.deploy`, not for a docs-only diff) and its health check; the remote's
   fast-forward.
-- **Again is safe.** A sha in `origin/main` already: `OK in origin/main already`, exit 0, nothing pushed. A deploy that
+- **Again is safe.** A sha in `origin/main` already, as origin says now: `OK in origin/main already`, exit 0, nothing pushed. A deploy that
   failed, or never ran because the ship died, runs then.
 - **A deploy needs the checkout at the sha.** `main` moved on: `NOT-NOW`, exit 3, nothing pushed; gate and ship the newer one.
 - One line: `SHIP <sha8> OK pushed=.. deploy=yes|no remote=ok|skip [new-flaky=..]` or `SHIP <sha8> FAIL <step>: <reason>`.

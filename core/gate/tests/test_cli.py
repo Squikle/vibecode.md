@@ -3,6 +3,7 @@ import json
 import os
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -11,7 +12,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from test_gate import Repo, core
+from test_gate import Repo, core, gate_ship, gate_slots
 
 GATE = Path(__file__).resolve().parents[1]
 PY = f'"{sys.executable}"'
@@ -31,6 +32,7 @@ def suite(red: bool) -> str:
 
 class Project(unittest.TestCase):
     """One scratch project for a class; each row makes a lane of its own."""
+    BRANCH = "main"
 
     @classmethod
     def setUpClass(cls):
@@ -38,6 +40,7 @@ class Project(unittest.TestCase):
         cls.addClassCleanup(tmp.cleanup)
         cls.root = Path(tmp.name).resolve()
         cls.main = Repo(cls.root / "main")
+        cls.main.git("symbolic-ref", "HEAD", f"refs/heads/{cls.BRANCH}")
         shutil.copytree(GATE, cls.main.root / "kit/gate", ignore=shutil.ignore_patterns("tests", "__pycache__"))
         shutil.copy(GATE.parent / "common.py", cls.main.root / "kit")
         cls.main.commit("start", {".gitignore": "kit/\n.work/\n", "t.py": suite(False), ".kit/ci.json": ci("t.py")})
@@ -155,6 +158,119 @@ sys.exit(cli.main(sys.argv[1:]))"""
         while not (got := true()) and time.monotonic() < end:
             time.sleep(0.1)
         return bool(got)
+
+
+def link(at: Path, to: Path) -> None:
+    """A link to the folder `to`; on Windows a junction, which needs no rights."""
+    if os.name == "nt":
+        import _winapi
+        _winapi.CreateJunction(str(to), str(at))
+    else:
+        at.symlink_to(to, target_is_directory=True)
+
+
+class Checkout(Project):
+    def test_an_only_run_beside_the_whole_gate_of_one_sha(self):
+        """The whole gate's part waits until the `--only` run has ended, then looks for the files of its commit."""
+        hold = ("import os, time\nat = os.environ.get('HOLD')\nif at:\n    open(at + '.in', 'w').close()\n"
+                "    while not os.path.exists(at + '.go'):\n        time.sleep(0.1)\n"
+                "    assert os.path.exists('seen.txt') and os.path.exists('t.py')\n")
+        lane = self.lane("both", {"t.py": hold + suite(False), "seen.txt": "x"})
+        sha, at = lane.git("rev-parse", "HEAD"), self.root / "hold"
+        whole = subprocess.Popen([*self.kit(), "run", sha], cwd=lane.root, env={**os.environ, "HOLD": str(at)},
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        self.addCleanup(whole.stdout.close)
+        try:
+            self.assertTrue(WhoseCi.until(at.with_name("hold.in").exists, 30), "the part did not start")
+            code, out, err = self.gate(lane.root, "run", sha, "--only", "unit")
+        finally:
+            at.with_name("hold.go").touch()
+        self.assertEqual((code, " GREEN " in out), (0, True), out + err)
+        said = whole.communicate(timeout=60)[0].decode()
+        self.assertEqual((whole.returncode, " GREEN " in said), (0, True), said)
+        self.assertEqual(sorted(p.name for p in (self.main.root / ".work/ci/src").iterdir()), [])
+
+    def test_a_part_without_tests_whose_files_went_is_not_green(self):
+        lint = json.loads(ci("lint.py"))
+        lint["parts"][0].pop("junit")
+        for name, gone, code, said in (("nothing", "", 0, " GREEN "), ("a file", "os.remove('seen.txt')", 1, "seen.txt"),
+                                       ("the checkout", "[os.remove(f) for f in os.listdir('.') if os.path.isfile(f)]", 1,
+                                        "all of it")):
+            with self.subTest(name):
+                lane = self.lane(name.replace(" ", "-"), {".kit/ci.json": json.dumps(lint), "seen.txt": "x",
+                                                          "lint.py": f"import os\n{gone}\n"})
+                got = self.gate(lane.root, "run", "HEAD")
+                self.assertEqual((got[0], said in got[1]), (code, True), got)
+
+    def test_what_a_link_points_at_is_never_deleted(self):
+        """Links in a run's folder and in a left checkout, the checkout itself a link, a file that is read-only."""
+        config, sha = {**core.DEFAULTS, "main": str(self.main.root)}, self.main.git("rev-parse", "HEAD")
+        ours, logs = self.root / "ours", self.root / "logs"
+        ours.mkdir()
+        (ours / "work.txt").write_text("a day of work", encoding="utf-8")
+        tree = self.main.root / ".work/ci/src/x"
+
+        def logs_cleared():
+            (logs / "deep").mkdir(parents=True)
+            link(logs / "straight", ours)
+            link(logs / "deep/er", ours)
+            gate_ship.clear(logs)
+            return list(logs.iterdir())
+
+        def checkout_left():
+            gate_slots.export(sha, config, "x")
+            (tree / "sub").mkdir()
+            link(tree / "sub/modules", ours)
+            (tree / "sub/fixed").write_text("x", encoding="utf-8")
+            (tree / "sub/fixed").chmod(stat.S_IREAD)
+            if os.name != "nt":
+                (tree / "sub").chmod(stat.S_IREAD | stat.S_IXUSR)
+
+        def exported_again():
+            checkout_left()
+            self.assertEqual(gate_slots.export(sha, config, "x"), tree)
+            self.assertTrue((tree / "t.py").exists())
+            return [p for p in tree.iterdir() if p.name == "sub"]
+
+        def removed():
+            checkout_left()
+            gate_slots.remove(tree)
+            return [tree] if os.path.lexists(tree) else []
+
+        def a_link_itself():
+            tree.parent.mkdir(parents=True, exist_ok=True)
+            link(tree, ours)
+            gate_slots.remove(tree)
+            return [tree] if os.path.lexists(tree) else []
+        for case in (logs_cleared, removed, exported_again, removed, a_link_itself):
+            with self.subTest(case.__name__):
+                self.assertEqual(case(), [])
+                self.assertEqual([p.name for p in ours.iterdir()], ["work.txt"])
+
+
+class Master(Project):
+    """A project whose branch is `master`, first without a remote."""
+    BRANCH = "master"
+
+    def test_the_gate_runs_and_ship_says_where_it_stands(self):
+        sha = self.main.git("rev-parse", "HEAD")
+        code, out, err = self.gate(self.main.root, "run", "HEAD")
+        self.assertEqual((code, " GREEN " in out), (0, True), out + err)
+        origin = self.root / "origin.git"
+        core.git("init", "-q", "--bare", "--template=", "-b", "master", str(origin), cwd=self.root)
+        for name, before, want, exit_code in (
+                ("no remote", lambda: None, "NO REMOTE", 1),
+                ("an empty remote", lambda: self.main.git("remote", "add", "origin", str(origin)), "NO MAIN", 1),
+                ("pushed by hand", lambda: self.main.git("push", "-q", "origin", "master"), "OK in origin/master already", 0)):
+            with self.subTest(name):
+                before()
+                code, out, err = self.gate(self.main.root, "ship", sha)
+                self.assertEqual((code, out.startswith(f"SHIP {sha[:8]} {want}")), (exit_code, True), out + err)
+        with self.subTest("the next commit"):
+            sha = self.main.commit("next", {"b.py": "1"})
+            self.assertEqual(self.gate(self.main.root, "run", "HEAD", "--base", "origin/master")[0], 0)
+            code, out, err = self.gate(self.main.root, "ship", sha)
+            self.assertEqual((code, core.git("rev-parse", "master", cwd=origin)), (0, sha), out + err)
 
 
 class Forward(Project):

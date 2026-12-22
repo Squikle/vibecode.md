@@ -35,7 +35,8 @@ TIMEOUT_RED = re.compile(r"Test timeout of \d+ms exceeded|^Failed: Timeout")  # 
 def base_of(config: dict, sha: str) -> str:
     """The sha's merge-base with local `main`, else (a head on `main`) with `origin/main`; "" when each is the sha
     itself or missing."""
-    for ref in ("refs/heads/main", "refs/remotes/origin/main"):
+    name = core.trunk(config["main"])
+    for ref in (f"refs/heads/{name}", f"refs/remotes/origin/{name}"):
         done = core.run(["git", "merge-base", sha, ref], cwd=config["main"])
         if done.returncode == 0 and (base := done.stdout.strip()) and base != sha:
             return base

@@ -48,7 +48,7 @@ import gate_end  # noqa: E402
 import hosts  # noqa: E402
 import shares  # noqa: E402
 import skips  # noqa: E402
-from lock import SAY_LOG, STOP_AT, Stopped, printable, say, since  # noqa: E402
+from lock import SAY_LOG, STOP_AT, Stopped, hold_text, printable, say, since  # noqa: E402
 
 
 def build_plan(config: dict, sha: str, base: str, picked: list[str] | None, only: list[str] | None,
@@ -153,7 +153,10 @@ def do_run(config: dict, plan: dict, keep: bool, queue: bool = False, name: str 
     before a part ends it STOPPED, the parts run so far kept."""
     sha, started = plan["sha"], time.monotonic()
     logs = gate_reds.logs_of(config, plan)
-    folder = logs.name
+    folder, named = logs.name, core.RUN.search(hold_text(logs / "gate.pid"))
+    if plan["mode"] == "only":
+        for p in plan["parts"]:
+            p["run"] = ".only"  # its folder on another machine, as `folder` is its own here
     logs.mkdir(parents=True, exist_ok=True)
     gate_ship.clear(logs)
     known = gate_reds.load_known()
@@ -171,7 +174,7 @@ def do_run(config: dict, plan: dict, keep: bool, queue: bool = False, name: str 
             gate_hold.hold(config, plan, queue, skip=cache.hits):
         queued = round(time.monotonic() - started)  # the gate line and the ship gate's hold (`gate_flow.py`)
         todo = [p for p in plan["parts"] if p["name"] not in cache.hits]
-        tree = gate_slots.export(sha, config) if todo else None
+        tree = gate_slots.export(sha, config, folder) if todo else None
         try:
             if config.get("setup") and todo:
                 began = time.monotonic()
@@ -186,9 +189,14 @@ def do_run(config: dict, plan: dict, keep: bool, queue: bool = False, name: str 
                 gate_line.run(plan, config, tree, logs, known, cache.hits, parts)
                 base_run = gate_reds.judged(parts, plan["parts"], config, tree, logs, sha, known,
                                             lambda: (time.monotonic() - started) / 60, setup_s)
+                if tree and (lost := gate_slots.missing(tree)):  # a lint over no files says ok
+                    parts.append({"name": "checkout", "machine": config["name"], "where": "host", "error":
+                                  f"at the end files of the commit are gone ({lost}), so a part may have passed without "
+                                  "them; run it again, and if a command of a part deletes them, correct that command",
+                                  "log": str((logs / "gate.log").relative_to(config["main"])).replace("\\", "/")})
                 gate_history.mark_seen(config, sha, parts)
                 cache.mark(parts)
-                cache.keep(parts)
+                cache.keep([] if parts and parts[-1]["name"] == "checkout" and parts[-1].get("error") else parts)
         except Stopped as e:
             stopped = str(e)
         finally:
@@ -199,7 +207,7 @@ def do_run(config: dict, plan: dict, keep: bool, queue: bool = False, name: str 
     result = {"sha": sha, "at": round(now_ns / 1e9, 3), "at_ns": now_ns, "verdict": "STOPPED" if stopped else gate_reds.verdict(parts),
               "seconds": round(time.monotonic() - started), "queued_s": queued, "mode": plan["mode"],
               "base": plan["base"], "since": plan.get("since"), "options": plan["options"], "parts": parts,
-              "skipped": plan["skipped"],
+              "skipped": plan["skipped"], **({"run": named[1]} if named else {}),
               "new_flaky": flaky, "shipped": {}, "logs": str(logs.relative_to(config["main"])).replace("\\", "/") + "/",
               **({"stopped": stopped} if stopped else {}), **({"base_run": base_run} if base_run else {}),
               **({"old_base": base_run["base"]} if base_run.get("old") else {})}
@@ -302,6 +310,7 @@ def main(argv=None) -> int:
     if a.cmd == "plan":
         print(json.dumps(plan, indent=1) if a.json else printable(describe(plan)))
         return 0
+    gate_end.tie()
     refuse, said_lines = gate_slots.PRECHECK(config, sha, a.base or config["base"], plan["mode"] == "only")
     if said_lines:
         print(printable(said_lines))
@@ -312,7 +321,6 @@ def main(argv=None) -> int:
     if not gate_ship.take(logs, mark):                    # a second run would wipe the live one's logs and its mark
         print(printable(gate_slots.refused(logs, sha)))
         return core.EXIT_LIVE
-    gate_end.tie()
     try:
         with gate_queue.urgent(config, sha, a.why if a.urgent else None):
             result = do_run(config, plan, a.keep, a.queue or a.urgent, name)

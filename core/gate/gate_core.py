@@ -17,7 +17,7 @@ import threading
 import time
 from pathlib import Path
 
-from lock import since
+from lock import hold_text, since
 
 HERE = Path(__file__).resolve().parent
 sys.path.append(str(HERE.parent))  # last: under this name a file of the gate wins over the kit's
@@ -104,13 +104,24 @@ def git(*args, cwd=None, timeout=None) -> str:
     return done.stdout.strip()
 
 
+TRUNKS = ("main", "master")
+
+
+def trunk(cwd) -> str:
+    """The branch that merges land on and `ship` publishes: `main`, or `master` where there is that one and no `main`.
+    Wherever a text here says `main`, it means this branch."""
+    have = run(["git", "for-each-ref", "--format=%(refname)"], cwd=cwd, timeout=GIT_S).stdout.split()
+    return next((b for at in ("refs/heads/", "refs/remotes/origin/") for b in TRUNKS if at + b in have), "main")
+
+
 def default_base(cwd=None) -> str:
     """What a diff is measured from when neither `--base` nor ci.json's `base` says: the local `main`, which merges
     land on and which may be pushed late (a lane's diff from `origin/main` would hold the merged, unpushed batches);
     `origin/main` only where the repository has no `main`. Where `origin/main` holds commits `main` lacks, the diff
     from `main` only grows: a plan is never too small."""
-    ok = run(["git", "rev-parse", "--verify", "--quiet", "refs/heads/main"], cwd=cwd or HERE).returncode == 0
-    return "main" if ok else "origin/main"
+    name = trunk(cwd or HERE)
+    ok = run(["git", "rev-parse", "--verify", "--quiet", f"refs/heads/{name}"], cwd=cwd or HERE).returncode == 0
+    return name if ok else f"origin/{name}"
 
 
 def caller(repo: Path | None = None) -> Path:
@@ -136,11 +147,11 @@ def main_tree() -> Path:
 
 def main_checkout(cwd) -> Path | None:
     """The worktree with `main` checked out, or None. Not always `main_tree()`: that folder may hold another branch."""
-    tree = None
+    tree, name = None, trunk(cwd)
     for line in git("worktree", "list", "--porcelain", cwd=cwd).splitlines():
         if line.startswith("worktree "):
             tree = line[9:]
-        elif line.strip() == "branch refs/heads/main" and tree:
+        elif line.strip() == f"branch refs/heads/{name}" and tree:
             return Path(tree)
     return None
 
@@ -208,6 +219,13 @@ def out_dir(config: dict) -> Path:
 def matches(path: str, globs: list[str]) -> bool:
     """fnmatch on the posix path: `*` crosses folders, so `web/*` is everything under web/."""
     return any(g == "*" or fnmatch.fnmatch(path, g) for g in globs)
+
+
+def strays(files, config: dict, owned: list[list[str]]) -> list[str]:
+    """The `files` that no part answers for: in none of the globs `owned` (a list per part), nor in `docs_only`. A change
+    of one may break any part, so a reused part ran on the same ones, and `ship` wants a gate of every part."""
+    known = [*(config.get("docs_only", DEFAULTS["docs_only"]) or []), *(g for globs in owned for g in globs)]
+    return [f for f in files if not matches(f, known)]
 
 
 # ---------------------------------------------------------------- plan
@@ -352,6 +370,27 @@ def live(path: Path, text: str) -> bool:
     return runs(text, written, time.time())
 
 
+RUN = re.compile(r"^run (\S+)\s*$", re.M)  # `gate.pid`'s name of its run; the run's result holds the same under `run`
+
+
+def ended(folder: Path, path: Path) -> bool:
+    """Whether the result `path` is that of the newest run in `folder`: it names the run that `gate.pid` names. False:
+    that run goes on, was killed, or could not write its result, and what `path` says is an older run's. By name, not
+    by time: `ship` writes into a result later, and a clock may be set back. A mark without a name: by the times."""
+    pid = folder / "gate.pid"
+    try:
+        done = path.stat().st_mtime
+        marked = pid.stat().st_mtime
+    except OSError:
+        return path.exists()  # no mark: the result is all there is
+    name = RUN.search(hold_text(pid))
+    try:
+        said = json.loads(path.read_text(encoding="utf-8")) if name else {}
+    except (OSError, ValueError):  # its reader says so
+        return done >= marked
+    return isinstance(said, dict) and said.get("run") == name[1] if name else done >= marked
+
+
 def fill(cmd: str, got: dict) -> str:
     """`{lock}` and `{stack}` in a command: the lock the part holds and its place (from 1) in the part's `lock` list."""
     return cmd.replace("{lock}", got.get("lock", "")).replace("{stack}", str(got.get("stack", "")))
@@ -376,6 +415,8 @@ def processes() -> set[str]:
 # not at the part's `timeout`.
 SSH_OPTS = ("-o", "BatchMode=yes", "-o", "ConnectTimeout=20", "-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=4")
 GIT_NET_S = 10 * 60  # a push or fetch that has not finished in this long is killed
+# A push of the one ref it names, whatever git's settings add (`push.followTags`, `push.recurseSubmodules`).
+PUSH = ("git", "push", "-q", "--no-follow-tags", "--recurse-submodules=no")
 # The ship's git steps that can hang (a push waits on a prompt or the network).
 GIT_STEP_S = {"push": 180, "remote-push": 180}
 
@@ -403,7 +444,7 @@ def command(part: dict, config: dict, tree: Path, cmd: str) -> tuple[list[str] |
         return hosts.remote_cmd(hosts.named(config, part["host"]), config["_sha"], part, cmd), False, str(tree)
     if part.get("remote"):
         r = config["remote"]
-        repo, src = r.get("repo", "."), f".work/ci/src/{config['_sha'][:8]}"
+        repo, src = r.get("repo", "."), f".work/ci/src/{config['_sha'][:8]}{part.get('run', '')}"
         script = (f"cd {repo} && git worktree add -q --detach {src} {config['_sha']} && cd {src} && {{ {cmd}; }}; rc=$?; "
                   f"cd {repo} && git worktree remove --force {src}; git branch -q -D ci/{config['_sha'][:8]}; exit $rc")
         return (["ssh", *SSH_OPTS, r["ssh"], script], False, str(tree))

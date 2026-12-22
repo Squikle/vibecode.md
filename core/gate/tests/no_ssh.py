@@ -1,6 +1,6 @@
 """No gate test reaches another machine: `hosts.carrier` builds a real `ssh`, and a test that forgets to stand it in
 (`hosts.carrier = lambda host: [SH, "-c"]`) would run it. Imported by each root test file (`test_gate.py`,
-`test_hosts.py`, `test_lock.py`, `test_push_lts.py`; the rest import `test_gate`), it fails closed:
+`test_hosts.py`, `test_lock.py`; the rest import `test_gate`), it fails closed:
 
 - an audit hook refuses (PermissionError) a process that runs ssh, scp, sftp or rsync, as is or as a command of
   `sh -c`, `bash -c`, `cmd /c` or `pwsh -c`; a program under the temp folder is a test's own stand-in;

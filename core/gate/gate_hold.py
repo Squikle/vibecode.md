@@ -50,7 +50,8 @@ def ships(plan: dict, config: dict) -> bool:
     """A ship gate: a whole run (not `--only`) of local `main`'s head."""
     if plan["mode"] == "only":
         return False
-    done = core.run(["git", "rev-parse", "-q", "--verify", "main^{commit}"], cwd=config["main"])
+    done = core.run(["git", "rev-parse", "-q", "--verify", f"refs/heads/{core.trunk(config['main'])}^{{commit}}"],
+                    cwd=config["main"])
     return done.stdout.strip() == plan["sha"]
 
 

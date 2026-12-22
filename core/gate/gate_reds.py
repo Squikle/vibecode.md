@@ -65,18 +65,23 @@ def judge_reds(part: dict, spec: dict, config: dict, tree: Path, logs: Path, kno
             part["unjudged"] += gate_part.tests(item)
             item.update(alone="", why="unjudged: its runs alone waited for the lock")
             continue
-        if need and spec.get("rerun"):
+        if need and spec.get("rerun") and spec.get("junit"):  # without a report nothing shows that the test ran
             cmd = spec["rerun"]
             for k in ("id", "name", "classname", "file"):
                 cmd = cmd.replace("{" + k + "}", item[k])
             for n in range(need):
+                for old in gate_part.reports(tree, spec):
+                    old.unlink(missing_ok=True)
                 args, shell, cwd = core.command(spec, config, tree, core.fill(cmd, part))
                 done = core.run(args, cwd=cwd, shell=shell, env=core.held_env(part),
                                 timeout=spec.get("timeout", 30) * 60, log=logs / f"{part['name']}.alone{i}.{n}.log")
                 runs += 1
-                green += done.returncode == 0
                 if done.returncode != 0:
                     break
+                if not gate_part.shows_pass(tree, spec, item["id"]):
+                    item["blank"] = "exit 0, but its report does not show this test passed: correct the part's `rerun`"
+                    break
+                green += 1
         item["alone"] = f"{green}/{runs}" if runs else ""
         if runs:  # one run alone's seconds: what the base check costs (`base_cost`)
             item["alone_s"] = round((time.monotonic() - began) / runs, 1)
@@ -111,7 +116,7 @@ def judge_reds(part: dict, spec: dict, config: dict, tree: Path, logs: Path, kno
 def mark_stop(plan: dict, config: dict, name: str, known: list[dict]) -> None:
     """`stop` on each part a lane's first pass caps."""
     n = int(config.get("stop_reds", 0))
-    if n <= 0 or name in ("", "main") or plan.get("since") == plan["sha"]:
+    if n <= 0 or name in ("", *core.TRUNKS) or plan.get("since") == plan["sha"]:
         return
     for p in plan["parts"]:
         if p.get("stop_flag") and p.get("junit") and not p.get("remote"):
@@ -296,6 +301,7 @@ def details(r: dict) -> list[str]:
                          "them never ran")
         for item in p.get("new", []):
             alone = f", alone {item['alone']}" if item.get("alone") else ""
+            alone += f" ({item['blank']})" if item.get("blank") else ""
             before = f" [{item['seen']}]" if item.get("seen") else ""  # the red history (`mark_seen`)
             base = f"; {item['base']}" if item.get("base") else ""  # the base check (`old_reds`)
             lines.append(f"  NEW {p['name']} {item['id']}{alone}: {item['error']}{before}{base} (log {p['log']})")

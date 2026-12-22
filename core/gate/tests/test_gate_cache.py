@@ -119,10 +119,11 @@ class Carry(Base):
         self.assertEqual((result["verdict"], len(self.ran()), part["reused"], part["carried_files"]),
                          ("GREEN", runs, f"carried {fix[:8]}, 3 files",
                           {"tests/t_a.py": red[:8], "tests/t_b.py": fix[:8], "tests/t_c.py": red[:8]}))
-        src = self.repo.commit("src", {"src/a.py": "2"})
-        plan, result = self.gate(src)
-        self.assertEqual(("carried" in plan["parts"][0], self.ran()[-1]),
-                         (False, "tests/t_a.py tests/t_b.py tests/t_c.py"))
+        for path in ("src/a.py", "tool.cfg"):  # an input, and a file that is no part's
+            with self.subTest(path):
+                runs, (plan, result) = len(self.ran()), self.gate(self.repo.commit(path, {path: "2"}))
+                self.assertEqual(("carried" in plan["parts"][0], self.ran()[runs:]),
+                                 (False, ["tests/t_a.py tests/t_b.py tests/t_c.py"]))
 
     def test_gates_of_one_second_are_newest_by_their_time(self):
         # Two sibling lanes merged into the head, both gated in one second (`at` ties): `at_ns` says which is newer,
@@ -203,19 +204,33 @@ class Reuse(Base):
         self.assertEqual(self.gate(first)["verdict"], "GREEN")
         docs = self.repo.commit("docs only", {"docs/x.md": "2"})
         src = self.repo.commit("src", {"src/a.py": "2"})
+        self.repo.git("update-index", "--chmod=+x", "src/a.py")
+        mode = self.repo.commit("mode", {})
+        nobodys = self.repo.commit("a file no part has", {"tool.cfg": "1"})
         for name, sha, config, runs, reused in (
                 ("the same sha", first, None, 1, f"reused {first[:8]} 0m"),
                 ("a file outside its inputs", docs, None, 1, f"reused {first[:8]} 0m"),
                 ("an input changed", src, None, 2, None),
-                ("--fresh", src, {**self.config, "cache": "fresh"}, 3, None),
-                ("cache off", src, {**self.config, "cache": False}, 4, None),
-                ("another part config", src, {**self.config, "parts": [{**self.part, "timeout": 6}]}, 5, None)):
+                ("an input's mode changed", mode, None, 3, None),
+                ("a file that is no part's changed", nobodys, None, 4, None),
+                ("that one again", nobodys, None, 4, f"reused {nobodys[:8]} 0m"),
+                ("--fresh", src, {**self.config, "cache": "fresh"}, 5, None),
+                ("cache off", src, {**self.config, "cache": False}, 6, None),
+                ("another part config", src, {**self.config, "parts": [{**self.part, "timeout": 6}]}, 7, None)):
             with self.subTest(name):
                 result = self.gate(sha, config)
                 self.assertEqual((self.runs(), result["parts"][0].get("reused"), result["verdict"]),
                                  (runs, reused, "GREEN"))
                 if reused:
                     self.assertIn(f"| unit 1/0 ({reused}) |", result["line"])
+
+    def test_a_newer_red_ends_the_reuse_of_an_older_green(self):
+        sha, red = self.repo.git("rev-parse", "HEAD"), self.main / "red.txt"
+        self.assertEqual(self.gate(sha)["verdict"], "GREEN")
+        red.touch()
+        for name, config in (("--fresh", {**self.config, "cache": "fresh"}), ("the next one", None)):
+            with self.subTest(name):
+                self.assertEqual(self.gate(sha, config)["verdict"], "NEW-RED")
 
     def test_what_is_never_stored_or_reused(self):
         sha = self.repo.git("rev-parse", "HEAD")

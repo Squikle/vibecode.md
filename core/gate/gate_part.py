@@ -53,7 +53,7 @@ def at_of(text: str, file: str, classname: str) -> str:
 def parse_junit(paths: list[Path]) -> dict:
     """Passed / failed / skipped and each red (`id` = `<classname>::<name>`, `file` when the report has one, `at`:
     `at_of`); a second failed test of one id folds into its red (`fold`)."""
-    out = {"passed": 0, "failed": 0, "skipped": 0, "reds": [], "skipped_ids": []}
+    out = {"passed": 0, "failed": 0, "skipped": 0, "reds": [], "skipped_ids": [], "passed_ids": []}
     for path in paths:
         try:
             root = ET.parse(path).getroot()
@@ -78,7 +78,19 @@ def parse_junit(paths: list[Path]) -> dict:
                                            "reason": (skip.get("message") or skip.text or "").strip()[:200]})
             else:
                 out["passed"] += 1
+                out["passed_ids"].append(f"{case.get('classname', '')}::{case.get('name', '')}")
     return out
+
+
+def reports(at: Path, part: dict) -> list[Path]:
+    return [Path(p) for p in sorted(glob.glob(str(at / part["junit"])))]
+
+
+def shows_pass(tree: Path, part: dict, test: str) -> bool:
+    """Whether the reports in `tree` show this very test passed, and red nowhere: a runner given a name that matches no
+    test ends with 0 too."""
+    got = parse_junit(reports(tree, part))
+    return not got.get("errors") and test in got["passed_ids"] and all(r["id"] != test for r in got["reds"])
 
 
 def add_run(got: dict, one: dict) -> None:
@@ -106,8 +118,8 @@ def run_cmds(part: dict, config: dict, tree: Path, logs: Path, got: dict, cmds: 
         if part.get("stop"):  # a lane's first pass (`mark_stop`): the cap left after the runs before
             one = f"{one} {part['stop_flag'].replace('{n}', str(part['stop'] - got.get('failed', 0)))}"
         if part.get("junit"):
-            for j in glob.glob(str(at / part["junit"])):
-                Path(j).unlink(missing_ok=True)  # a report from an earlier run is not this run's
+            for old in reports(at, part):
+                old.unlink(missing_ok=True)  # a report from an earlier run is not this run's
             folder = Path(part["junit"]).parent  # made here, so a runner that writes but never makes it reports
             if not part.get("host") and not glob.has_magic(str(folder)):
                 (at / folder).mkdir(parents=True, exist_ok=True)
@@ -126,10 +138,10 @@ def run_cmds(part: dict, config: dict, tree: Path, logs: Path, got: dict, cmds: 
             break
         if not reported(part):
             break  # one run (ordered parts have a report): judged below
-        reports = [Path(p) for p in sorted(glob.glob(str(at / part["junit"])))]
-        one_run = parse_junit(reports)
+        found = reports(at, part)
+        one_run = parse_junit(found)
         add_run(got, one_run)
-        if not reports:
+        if not found:
             got["error"] = f"exit {done.returncode} and no JUnit report at {part['junit']}{where}"
             break
         if done.returncode != 0 and not one_run["reds"]:
@@ -191,7 +203,7 @@ def run_part(part: dict, config: dict, tree: Path, logs: Path, sha: str) -> dict
                 return {**got, "error": why}
         elif part.get("remote"):  # the remote cannot fetch the lane's commit: push it there first
             r = config["remote"]
-            pushed = core.run(["git", "push", "-q", "-f", r["git"], f"{sha}:refs/heads/ci/{sha[:8]}"],
+            pushed = core.run([*core.PUSH, "-f", r["git"], f"{sha}:refs/heads/ci/{sha[:8]}"],
                               cwd=config["main"], env=core.git_env(), timeout=core.GIT_NET_S)
             if pushed.returncode != 0:
                 return {**got, "error": f"push to the remote failed: {(pushed.stderr or '').strip()[:150]}", "rc": pushed.returncode}

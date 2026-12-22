@@ -8,6 +8,7 @@ if sys.version_info < (3, 10):
 import os
 import re
 import shutil
+import stat
 import threading
 import time
 from contextlib import contextmanager
@@ -114,7 +115,7 @@ def branch(sha: str = "", repo: Path | None = None) -> str:
 def stop_older(config: dict, logs: Path, sha: str, name: str) -> list[str]:
     """`stop` written into each live whole gate's folder of branch `name` whose sha is a strict ancestor of `sha`;
     the sha8s stopped."""
-    if not name or name == "main" or logs.name.endswith(".only"):
+    if not name or name in core.TRUNKS or logs.name.endswith(".only"):
         return []
     done = []
     for pid in sorted(core.out_dir(config).glob("*/gate.pid")):
@@ -162,7 +163,7 @@ def stale_queued(config: dict) -> list[tuple[str, str, str, str]]:
     heads = {ref.removeprefix("refs/heads/"): sha for ref, sha in (ln.split()[:2] for ln in r.stdout.splitlines()
                                                                    if ln.strip())}
     return [(folder, sha, on, heads.get(on, "")) for folder, (sha, on) in sorted(queued(config).items())
-            if on != "main" and heads.get(on) != sha]
+            if on not in core.TRUNKS and heads.get(on) != sha]
 
 
 def stop_stale(config: dict, folder: str, head: str, name: str) -> bool:
@@ -185,7 +186,6 @@ def stop_stale(config: dict, folder: str, head: str, name: str) -> bool:
 # Skipped: `--only`, a sha in main.
 
 EXIT_PRECHECK = 6
-ORIGIN = "refs/remotes/origin/main"
 GIT_LOOK_S = 45
 
 
@@ -197,9 +197,11 @@ def said(args: list[str], cwd) -> tuple[int, str]:
 def stale(sha: str, base: str, root: Path) -> str:
     """The fork `merge-base <sha> main` when the plan's start (`merge-base <base> <sha>`) is strictly older; ""
     for the fork itself, a stacked base past it, a base off main, `origin/main` by name, or git that cannot say."""
-    code, fork = said(["merge-base", sha, "refs/heads/main"], root)
+    name = core.trunk(root)
+    code, fork = said(["merge-base", sha, f"refs/heads/{name}"], root)
     code2, since = said(["merge-base", base, sha], root)
-    if code or code2 or since == fork or said(["rev-parse", "--symbolic-full-name", base], root)[1] == ORIGIN:
+    if (code or code2 or since == fork
+            or said(["rev-parse", "--symbolic-full-name", base], root)[1] == f"refs/remotes/origin/{name}"):
         return ""
     return fork if said(["merge-base", "--is-ancestor", since, fork], root)[0] == 0 else ""
 
@@ -243,7 +245,7 @@ def precheck(config: dict, sha: str, base: str, only: bool, root: Path | None = 
     """(refused, the lines to say) for `run <sha>` in `root` (the caller's tree, `core.caller`); `base` the one given
     (`--base` or ci.json's), "" for none."""
     root = root or core.caller()
-    if only or said(["merge-base", "--is-ancestor", sha, "refs/heads/main"], root)[0] == 0:
+    if only or said(["merge-base", "--is-ancestor", sha, f"refs/heads/{core.trunk(root)}"], root)[0] == 0:
         return False, ""
     if base and (fork := stale(sha, base, root)):
         return True, (f"GATE {sha[:8]} PRECHECK - --base {base} is older than {sha[:8]}'s fork with main {fork[:9]}: "
@@ -263,19 +265,62 @@ def busy(config: dict) -> str | None:
 
 # ---------------------------------------------------------------- one part
 
-def export(sha: str, config: dict, name: str = "") -> Path:
-    """The sha checked out alone (a detached worktree under `.work/ci/src/<name or sha8>`): no lane's tree is touched."""
-    tree = core.out_dir(config) / "src" / (name or sha[:8])
-    if tree.exists():
+def export(sha: str, config: dict, name: str) -> Path:
+    """The sha checked out alone (a detached worktree under `.work/ci/src/<name>`): no lane's tree is touched, nor another
+    run's (`name` is the run's folder: an `--only` run beside the whole gate of one sha has its own)."""
+    tree = core.out_dir(config) / "src" / name
+    if os.path.lexists(tree):
         remove(tree)
     core.git("worktree", "add", "-q", "--detach", str(tree), sha, cwd=config["main"])
     return tree
 
 
 def remove(tree: Path) -> None:
-    core.run(["git", "worktree", "remove", "--force", str(tree)], cwd=str(tree.parent))
-    shutil.rmtree(tree, ignore_errors=True)
+    """Never by `git worktree remove`: on Windows it empties the folder behind a junction."""
+    wipe(tree)
     core.run(["git", "worktree", "prune"], cwd=str(tree.parent))
+
+
+def missing(tree: Path) -> str:
+    """What an export has lost since `export`: its parts may not have seen those files. "" when it is whole."""
+    if not (tree / ".git").exists():
+        return "all of it"
+    done = core.run(["git", "ls-files", "--deleted", "-z"], cwd=str(tree), timeout=core.GIT_S)
+    lost = core.paths(done.stdout)
+    return (f"git cannot list it ({done.stderr.strip()[:100]})" if done.returncode else
+            f"{lost[0]}{f' and {len(lost) - 1} more' if lost[1:] else ''}" if lost else "")
+
+
+def is_link(path) -> bool:
+    """A symbolic link, or a junction (Windows), which Python calls a folder."""
+    at = os.lstat(path)
+    return stat.S_ISLNK(at.st_mode) or getattr(at, "st_reparse_tag", 0) == getattr(stat, "IO_REPARSE_TAG_MOUNT_POINT", -1)
+
+
+def wipe(path: Path) -> None:
+    """A folder of the gate's deleted. A link or a junction in it goes, what it points at stays. What cannot be deleted
+    is left, and the next export of that name fails."""
+    at = ("\\\\?\\" if core.WINDOWS else "") + os.path.abspath(path)  # the prefix: paths over 260 characters
+
+    def loosen(folder: str) -> None:  # a read-only file (Windows) or folder stops the first try
+        os.chmod(folder, stat.S_IRWXU)
+        for entry in list(os.scandir(folder)):
+            if is_link(entry.path):
+                continue
+            if entry.is_dir(follow_symlinks=False):
+                loosen(entry.path)
+            elif core.WINDOWS:
+                os.chmod(entry.path, stat.S_IWRITE)
+    try:
+        if is_link(at):
+            os.unlink(at)
+            return
+        shutil.rmtree(at, ignore_errors=True)  # it deletes a link or a junction, and never goes through one
+        if os.path.lexists(at):
+            loosen(at)
+            shutil.rmtree(at, ignore_errors=True)
+    except OSError:
+        pass
 
 
 def refused(logs: Path, sha: str) -> str:
