@@ -12,6 +12,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 SPEC = importlib.util.spec_from_file_location("gate", Path(__file__).resolve().parents[1] / "gate.py")
 gate = importlib.util.module_from_spec(SPEC)
@@ -1207,6 +1208,24 @@ class History(Base):
 
 
 class Run(unittest.TestCase):
+    def test_a_command_ends_with_its_own_limit_the_common_one_or_the_gates(self):
+        """No limit given: past the common one it raises, so no caller reads the silence as an answer."""
+        sleep, git = [sys.executable, "-c", "import time; time.sleep(20)"], ["git", "-c", "alias.w=!sleep 20", "w"]
+        for name, args, limit, up, want in (("its own", sleep, 1, False, -9), ("none", sleep, None, False, SystemExit),
+                                            ("none, git", git, None, False, SystemExit), ("the gate's", sleep, 9, True, lock.Stopped),
+                                            ("the gate's, git", git, 1, True, -9)):
+            with self.subTest(name), mock.patch.object(core, "GIT_S", 1):
+                core.END_AT[:] = [time.time() - 1] if up else []
+                began = time.monotonic()
+                try:
+                    got = core.run(args, timeout=limit).returncode
+                except (SystemExit, lock.Stopped) as exc:
+                    got = type(exc)
+                finally:
+                    core.END_AT[:] = []
+                self.assertEqual(got, want)
+                self.assertLess(time.monotonic() - began, 8)
+
     def test_a_timeout_kills_the_children_that_hold_the_pipes(self):
         """A plain timeout kills the command alone; its child (`git-remote-https`, `ssh`) kept the pipes and the read."""
         import subprocess

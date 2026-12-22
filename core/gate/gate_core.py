@@ -17,7 +17,7 @@ import threading
 import time
 from pathlib import Path
 
-from lock import hold_text, since
+from lock import END_AT, PID, alive, hold_text, since, started, time_up, too_long
 
 HERE = Path(__file__).resolve().parent
 sys.path.append(str(HERE.parent))  # last: under this name a file of the gate wins over the kit's
@@ -50,28 +50,35 @@ class Command(subprocess.Popen):
 
 def run(args, cwd=None, env=None, timeout=None, log=None, shell=False, stdin=None) -> subprocess.CompletedProcess:
     """A command; its output captured (or written to `log`). On timeout, Ctrl+C or any other end of the wait the whole
-    process tree is killed."""
+    process tree is killed. Without a `timeout` it has `GIT_S`, and past that raises SystemExit: most callers read a
+    failure as "no", and no answer is not that. A gate whose time is up (`END_AT`) ends it by `Stopped`, but not a git
+    command: those are short, and its clearing up needs them."""
     if ENDED and threading.current_thread() is not threading.main_thread():
         raise KeyboardInterrupt  # a line of parts beside the one that was stopped starts nothing more
-    out, p = open(log, "wb") if log else subprocess.PIPE, None
-    end = None if timeout is None else time.monotonic() + timeout
+    out, p, git = open(log, "wb") if log else subprocess.PIPE, None, isinstance(args, (list, tuple)) and args[0] == "git"
+    end = time.monotonic() + (GIT_S if timeout is None else timeout)
     try:
         p = Command(args, cwd=cwd, env=env, shell=shell, stdin=stdin, stdout=out,
                     stderr=subprocess.STDOUT if log else subprocess.PIPE, creationflags=NO_WINDOW,
-                    start_new_session=timeout is not None and not WINDOWS)  # an untimed run keeps the terminal
+                    start_new_session=not WINDOWS)
         LIVE.add(p)
         while True:
             try:
-                so, se = p.communicate(timeout=POLL_S if end is None else max(0, min(POLL_S, end - time.monotonic())))
+                so, se = p.communicate(timeout=max(0, min(POLL_S, end - time.monotonic())))
                 break
             except subprocess.TimeoutExpired:
-                if end is None or time.monotonic() < end:
+                over = time_up() and not git
+                if time.monotonic() < end and not over:
                     continue
             kill_tree(p)
             try:  # closes the dead tree's pipes; a grandchild still holding them is waited for DRAIN_S at most
                 p.communicate(timeout=DRAIN_S)
             except (subprocess.TimeoutExpired, OSError, ValueError):
                 pass
+            if over:
+                raise too_long()
+            if timeout is None:
+                raise SystemExit(f"{args if isinstance(args, str) else ' '.join(map(str, args))}: no end in {GIT_S / 60:g} min")
             return subprocess.CompletedProcess(args, -9, "", "timed out")
         dec = lambda b: b.decode("utf-8", "replace") if isinstance(b, bytes) else (b or "")
         return subprocess.CompletedProcess(args, p.returncode, dec(so), dec(se))
@@ -93,7 +100,7 @@ def end_started() -> None:
         kill_tree(p)
 
 
-GIT_S = 10 * 60  # a `git()` call's bound: plain git has none (a test's local `git clone` hung 28 min, 2026-12-18)
+GIT_S = 10 * 60  # the bound of `git()` and of a `run` that names none: plain git has none (a test's local `git clone` hung 28 min, 2026-12-18)
 
 
 def git(*args, cwd=None, timeout=None) -> str:
@@ -110,7 +117,7 @@ TRUNKS = ("main", "master")
 def trunk(cwd) -> str:
     """The branch that merges land on and `ship` publishes: `main`, or `master` where there is that one and no `main`.
     Wherever a text here says `main`, it means this branch."""
-    have = run(["git", "for-each-ref", "--format=%(refname)"], cwd=cwd, timeout=GIT_S).stdout.split()
+    have = run(["git", "for-each-ref", "--format=%(refname)"], cwd=cwd).stdout.split()
     return next((b for at in ("refs/heads/", "refs/remotes/origin/") for b in TRUNKS if at + b in have), "main")
 
 
@@ -162,7 +169,7 @@ def data(name: str) -> str:
     if tree := main_checkout(HERE):
         path = tree / ".kit" / name
         return path.read_text(encoding="utf-8") if path.exists() else ""
-    shown = run(["git", "show", f"{default_base()}:.kit/{name}"], cwd=HERE, timeout=GIT_S)
+    shown = run(["git", "show", f"{default_base()}:.kit/{name}"], cwd=HERE)
     return shown.stdout if shown.returncode == 0 else ""
 
 
@@ -276,7 +283,7 @@ UNTOUCHED = "no file of its paths changed"  # the plan's reason to skip a part; 
 
 CPU_S = 3.0  # the CPU's sample
 SLOT_STALE_S = 6 * 3600  # a slot older than this is dead even if its pid lives
-PID = re.compile(r"^pid (\d+)\s*$", re.M)  # `\s*`: a file read as bytes keeps Windows' `\r`
+GATE_S = SLOT_STALE_S - 30 * 60  # a whole gate ends itself before its own mark and slot read as dead
 
 
 def cpu_percent(seconds: float = CPU_S) -> float:
@@ -294,51 +301,6 @@ def cpu_percent(seconds: float = CPU_S) -> float:
     time.sleep(seconds)
     idle1, all1 = times()
     return round(100.0 * (1 - (idle1 - idle0) / max(1, all1 - all0)), 1)
-
-
-def alive(pid: int) -> bool:
-    """Whether process `pid` runs (never signalled: `os.kill(pid, 0)` would end it on Windows)."""
-    if not WINDOWS:
-        try:
-            os.kill(pid, 0)
-        except ProcessLookupError:
-            return False
-        except PermissionError:
-            return True
-        try:  # a killed orphan stays a zombie (`Z`) while its new parent, a container's `sh` as PID 1, never reaps it
-            return Path(f"/proc/{pid}/stat").read_text().rpartition(") ")[2][:1] != "Z"
-        except OSError:  # no /proc (macOS): launchd reaps orphans
-            return True
-    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    k32.OpenProcess.restype = ctypes.c_void_p
-    handle = k32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
-    if not handle:
-        return ctypes.get_last_error() == 5  # access denied: it is there
-    code = ctypes.c_ulong()
-    try:
-        k32.GetExitCodeProcess(ctypes.c_void_p(handle), ctypes.byref(code))
-    finally:
-        k32.CloseHandle(ctypes.c_void_p(handle))
-    return code.value == 259  # STILL_ACTIVE
-
-
-def started(pid: int) -> float | None:
-    """When process `pid` started (epoch seconds), or None when unknown (not Windows, no access, gone)."""
-    if not WINDOWS:
-        return None
-    from ctypes import wintypes
-    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    k32.OpenProcess.restype = ctypes.c_void_p
-    handle = k32.OpenProcess(0x1000, False, pid)
-    if not handle:
-        return None
-    times = [wintypes.FILETIME() for _ in range(4)]  # creation, exit, kernel, user
-    try:
-        if not k32.GetProcessTimes(ctypes.c_void_p(handle), *(ctypes.byref(t) for t in times)):
-            return None
-    finally:
-        k32.CloseHandle(ctypes.c_void_p(handle))
-    return ((times[0].dwHighDateTime << 32) | times[0].dwLowDateTime) / 1e7 - 11644473600  # from 1601, 100 ns
 
 
 CPU, ALIVE, STARTED = cpu_percent, alive, started  # tests give their own

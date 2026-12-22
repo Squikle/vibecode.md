@@ -26,6 +26,7 @@ from lock import TOUCH_S, check_stop, drop_if, hold_text, say, since, stamp
 # nothing run. 0 slots: off. A ticket of a gate begun before the ranks (`<start ns>-<pid>`) sorts after `0` and
 # before `1`: the old gate waits for a ship gate, an urgent gate waits for it.
 
+REFUSED_S = 60  # a dead urgent gate's hold that cannot be deleted (a program has it open) is tried this long
 EXIT_HELD = 3  # `run` held (slots full, no --queue, or the line's limit) or stopped by a newer head
 
 
@@ -156,13 +157,15 @@ def urgent_words(text: str) -> str:
 @contextmanager
 def urgent(config: dict, sha: str, why: str | None):
     """While the block runs this gate's ticket ranks `1` (`URGENT`), when `why` is given. The hold is taken with `x`;
-    a dead holder's dropped, a live one's refused (`Taken`); freed after while still its own."""
+    a dead holder's dropped, a live one's refused (`Taken`), and so is a dead one's that Windows will not let go for
+    `REFUSED_S`; freed after while still its own."""
     if why is None:
         yield
         return
     why, out = " ".join(why.split()), core.out_dir(config)
     path, mine = out / URGENT_NAME, f"gate-{sha[:8]} {stamp()}\npid {os.getpid()}\nwhy {why}"
     out.mkdir(parents=True, exist_ok=True)
+    end = time.monotonic() + REFUSED_S
     while True:
         try:
             with open(path, "x", encoding="utf-8") as hold:
@@ -170,9 +173,10 @@ def urgent(config: dict, sha: str, why: str | None):
             break
         except FileExistsError:
             other = hold_text(path)
-            if core.live(path, other):
+            if core.live(path, other) or time.monotonic() >= end:
                 raise Taken(other) from None
-            drop_if(path, other)
+            if not drop_if(path, other):
+                time.sleep(1)
     with open(out / URGENT_LOG, "a", encoding="utf-8") as log:
         log.write(f"gate-{sha[:8]} {stamp()} why {why}\n")
     say(f"urgent: this gate goes first in the gate line, after a ship gate ({why})")

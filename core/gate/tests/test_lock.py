@@ -10,6 +10,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 LOCK_PY = Path(__file__).resolve().parents[1] / "lock.py"
 SPEC = importlib.util.spec_from_file_location("lock", LOCK_PY)
@@ -50,8 +51,10 @@ class Hold(Base):
 
     def test_a_hold_past_the_stale_age_is_taken_over_and_release_frees_only_its_own(self):
         young = lock.Lock(self.config, ["e2e"], "gate-aaaa", tag="e2e")
-        self.hold("e2e", "old 1", 49)
-        self.assertIn("for e2e, held by old since 1", young.take(time.monotonic() + 0.05))
+        for name, text in (("no pid", "old 1"), ("its process runs", f"old 1\npid {os.getpid()}")):
+            with self.subTest(name):
+                self.hold("e2e", text, 0 if "pid" in text else 49)
+                self.assertIn("for e2e, held by old since 1", young.take(time.monotonic() + 0.05))
         path = self.hold("e2e", "old 1", 51)
         taker = lock.Lock(self.config, ["e2e"], "gate-aaaa", tag="e2e")
         self.assertIsNone(taker.take(time.monotonic() + 1))
@@ -60,6 +63,23 @@ class Hold(Base):
         path.write_text("other 3", encoding="utf-8")
         taker.release()
         self.assertEqual(lock.hold_text(path), "other 3")
+
+    def test_a_hold_whose_process_is_gone_is_taken_at_once(self):
+        """It ended, or its number is a younger process's; and Windows refuses to delete the file: the wait ends then."""
+        ended = subprocess.Popen(PY + [""])
+        ended.wait()
+        for name, pid, minutes, refused in (("ended", ended.pid, 0, False), ("another's number", os.getpid(), 40, False),
+                                            ("not deleted", ended.pid, 0, True)):
+            with self.subTest(name):
+                self.hold("e2e", f"old 1\npid {pid}", minutes)
+                taker, tries = lock.Lock(self.config, ["e2e"], "one", tag="e2e"), []
+                with mock.patch.object(lock, "STARTED", lambda pid: time.time() - 60), \
+                        mock.patch.object(lock, "WAIT_S", 0.1), \
+                        mock.patch.object(lock, "drop_if", (lambda *a: tries.append(a)) if refused else lock.drop_if):
+                    said = taker.take(time.monotonic() + 0.3)
+                taker.release()
+                self.assertEqual(said is None, not refused, said)
+                self.assertLessEqual(len(tries), 5)
 
     def test_the_second_of_two_runs_waits_for_the_first(self):
         first, second = (lock.Lock(self.config, ["e2e"], who, tag="e2e") for who in ("one", "two"))

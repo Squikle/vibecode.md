@@ -114,24 +114,28 @@ class WhoseCi(Project):
                 of_commit(text)
 
     def test_the_end_of_a_gate_ends_what_it_started(self):
-        """A part whose command starts two more processes; the gate is stopped as Ctrl+C does, or killed by the pid in
-        its `gate.pid`. Within seconds none of them is left."""
+        """A part whose command starts two more processes; the gate is stopped as Ctrl+C does, its time is up, or it is
+        killed by the pid in its `gate.pid`. Within seconds none of them is left."""
         child = "import os,time;open(os.environ['PIDS'],'a').write(str(os.getpid())+'\\n');time.sleep(25)"
         lane = self.lane("slow", {"t.py": "import subprocess, sys\n"
                                           f"subprocess.Popen([sys.executable, '-c', {child!r}])\n"
                                           f"subprocess.run([sys.executable, '-c', {child!r}])\n"})
         sha = lane.git("rev-parse", "HEAD")
-        as_ctrl_c = """import _thread, os, sys, threading, time
+        pressed = """import _thread, os, sys, threading, time
 def press():
     while not os.path.exists(os.environ['PIDS'] + '.stop'):
         time.sleep(0.1)
-    _thread.interrupt_main()
+    if 'ctrl-c' in os.environ['PIDS']:
+        _thread.interrupt_main()
+    elif 5.4 < (sys.modules['lock'].END_AT[0] - time.time()) / 3600 <= 5.5:
+        sys.modules['lock'].END_AT[0] = 0
 threading.Thread(target=press, daemon=True).start()
 sys.path.insert(0, sys.argv.pop(1))
 import cli
 sys.exit(cli.main(sys.argv[1:]))"""
         py, own = [sys.executable, "-I", "-X", "utf8"], str(self.main.root / "kit/gate")
-        for name, start in (("ctrl-c", [*py, "-c", as_ctrl_c, own]), ("killed", self.kit())):
+        for name, start in (("ctrl-c", [*py, "-c", pressed, own]), ("time-up", [*py, "-c", pressed, own]),
+                            ("killed", self.kit())):
             with self.subTest(name):
                 pids = self.root / f"{name}.pids"
                 gate = subprocess.Popen([*start, "run", sha], cwd=lane.root, env={**os.environ, "PIDS": str(pids)},
@@ -147,10 +151,10 @@ sys.exit(cli.main(sys.argv[1:]))"""
                     pids.with_name(pids.name + ".stop").touch()
                 self.assertTrue(self.until(lambda: not any(core.alive(pid) for pid in running), 10), "still running")
                 code = gate.wait(20)
-                if name == "ctrl-c":
+                if name != "killed":
                     self.assertEqual(code, 3)
                     self.assertIn(f"GATE {sha[:8]} STOPPED", gate.stdout.read().decode())
-                    self.assertFalse((self.main.root / f".work/ci/{sha[:8]}.json").exists())
+                    self.assertEqual((self.main.root / f".work/ci/{sha[:8]}.json").exists(), name == "time-up")
 
     @staticmethod
     def until(true, seconds: float) -> bool:

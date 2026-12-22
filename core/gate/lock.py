@@ -4,8 +4,8 @@
     kit gate lock <name> <who> [--dir <folder>] [--stale-min 50] -- <command...> [--then <command...>]
 
 The lock is the file `.work/<name>.lock` of the main tree, holding `<who> <time>` then `pid <n>`, taken by one atomic
-create, the same on every OS; the gate takes it with `Lock`. A hold older than `--stale-min` minutes is left by a dead
-run and taken over. With `CI_LOCK_HELD` naming the lock (the gate holds it for this run) it neither waits nor frees.
+create, the same on every OS; the gate takes it with `Lock`. A hold whose process is gone, or that is older than
+`--stale-min` minutes, is left by a dead run and taken over. With `CI_LOCK_HELD` naming the lock (the gate holds it for this run) it neither waits nor frees.
 Each command is an argument list, never a shell string. A lone `--then` starts the next one, run only when the one
 before exited 0: a failed stack runs no tests. It exits with the code of the command that stopped the chain.
 `.work/lock-env.json` (names and values; this machine's, not tracked) joins the commands' environment."""
@@ -15,9 +15,11 @@ if sys.version_info < (3, 10):
     sys.exit(2)
 
 import argparse
+import ctypes
 import datetime
 import json
 import os
+import re
 import shutil
 import subprocess
 import threading
@@ -31,15 +33,29 @@ STALE_MIN = 50
 
 SAY_LOG: list[Path] = []  # the running gate's `gate.log` (its waits and each command's start)
 STOP_AT: list[Path] = []  # the running gate's `stop` file, written by a newer head's gate of its branch (`check_stop`)
+END_AT: list[float] = []  # the running gate's end at the latest (epoch seconds, as its mark's age is told: `time_up`)
+PID = re.compile(r"^pid (\d+)\s*$", re.M)  # `\s*`: a file read as bytes keeps Windows' `\r`
 
 
 class Stopped(Exception):
-    """A gate a newer head of its branch stopped (gate.py `stop_older`): no part runs after it, its verdict moot."""
+    """A gate a newer head of its branch stopped (gate.py `stop_older`), or that ran as long as a gate may: no part runs
+    after it, its verdict moot."""
+
+
+def time_up() -> bool:
+    return any(time.time() >= at for at in END_AT)
+
+
+def too_long() -> Stopped:
+    return Stopped("it ran as long as a gate may (`GATE_S`); see in its log what took the time, and run it again")
 
 
 def check_stop() -> None:
     """In each of a gate's waits and before each part: `Stopped` once its `stop` file holds `<newer sha8> <branch>`.
-    Read, never signalled: a part running then finishes first (a killed client would leave its container running)."""
+    Read, never signalled: a part running then finishes first (a killed client would leave its container running).
+    `Stopped` too once its time is up; `gate_core.run` ends a command that runs then."""
+    if time_up():
+        raise too_long()
     for path in STOP_AT:
         if words := hold_text(path).split():
             newer, name, how = (words + ["?", "?", ""])[:3]  # `how` "moved", `newer` "gone": gate_slots `stop_stale`
@@ -69,6 +85,66 @@ def say(text: str, console: bool = True) -> None:
 
 def stamp() -> str:
     return datetime.datetime.now().isoformat(timespec="seconds")
+
+
+def alive(pid: int) -> bool:
+    """Whether process `pid` runs (never signalled: `os.kill(pid, 0)` would end it on Windows)."""
+    if not WINDOWS:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            return True
+        try:  # a killed orphan stays a zombie (`Z`) while its new parent, a container's `sh` as PID 1, never reaps it
+            return Path(f"/proc/{pid}/stat").read_text().rpartition(") ")[2][:1] != "Z"
+        except OSError:  # no /proc (macOS): launchd reaps orphans
+            return True
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.OpenProcess.restype = ctypes.c_void_p
+    handle = k32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return ctypes.get_last_error() == 5  # access denied: it is there
+    code = ctypes.c_ulong()
+    try:
+        k32.GetExitCodeProcess(ctypes.c_void_p(handle), ctypes.byref(code))
+    finally:
+        k32.CloseHandle(ctypes.c_void_p(handle))
+    return code.value == 259  # STILL_ACTIVE
+
+
+def started(pid: int) -> float | None:
+    """When process `pid` started (epoch seconds), or None when unknown (not Windows, no access, gone)."""
+    if not WINDOWS:
+        return None
+    from ctypes import wintypes
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.OpenProcess.restype = ctypes.c_void_p
+    handle = k32.OpenProcess(0x1000, False, pid)
+    if not handle:
+        return None
+    times = [wintypes.FILETIME() for _ in range(4)]  # creation, exit, kernel, user
+    try:
+        if not k32.GetProcessTimes(ctypes.c_void_p(handle), *(ctypes.byref(t) for t in times)):
+            return None
+    finally:
+        k32.CloseHandle(ctypes.c_void_p(handle))
+    return ((times[0].dwHighDateTime << 32) | times[0].dwLowDateTime) / 1e7 - 11644473600  # from 1601, 100 ns
+
+
+ALIVE, STARTED = alive, started  # tests give their own
+
+
+def gone(text: str, written: float) -> bool:
+    """A hold's text names a process that is not there: it ended, or its number is another's, begun after the hold was
+    last `written`. A text without a pid says nothing: False."""
+    pid = PID.search(text)
+    if not pid:
+        return False
+    if not ALIVE(int(pid[1])):
+        return True
+    born = STARTED(int(pid[1]))
+    return born is not None and born > written + 2  # 2 s: the clocks' grain
 
 
 def drop(path: Path, tries: int = 50, pause: float = 0.02) -> bool:
@@ -123,8 +199,9 @@ def since(text: str) -> str:
 class Lock:
     """The machine lock (`.work/<name>.lock`, holding `<who> <time>` then `pid <n>`: `kit gate cancel` frees a killed
     gate's by that pid; a gate's parts take it in the gate's own process, threads). `names` are the stacks it may take,
-    the first tried first: it holds the first free one, taken by trying (never by looking first). A hold older than
-    `lock_minutes` is stale and taken over (only that very hold: `drop_if`); its own hold is kept fresh; it frees only
+    the first tried first: it holds the first free one, taken by trying (never by looking first). A hold whose process is
+    `gone`, or that is older than `lock_minutes`, is stale and taken over (only that very hold: `drop_if`; Windows may
+    refuse while a program has the file open: then it is held, and the wait goes on to its limit); its own hold is kept fresh; it frees only
     its own (a timeout too). The wait has its own limit, `wait_minutes` (the gate's WAITED past it)."""
 
     def __init__(self, config: dict, names: list[str], who: str, tag: str = ""):
@@ -148,8 +225,8 @@ class Lock:
             except FileExistsError:
                 seen = hold_text(path)  # read before its age: a hold taken since is then too young to drop
                 try:
-                    if time.time() - path.stat().st_mtime > self.stale:
-                        drop_if(path, seen)
+                    written = path.stat().st_mtime
+                    if (time.time() - written > self.stale or gone(seen, written)) and drop_if(path, seen):
                         continue
                 except FileNotFoundError:
                     continue

@@ -44,10 +44,13 @@ kit gate hosts                   # each other machine reached, or its refusal an
   - `ERROR`: the gate or a runner broke (no JUnit report, a report in which no test ran, a timeout, exit non-zero with
     no red, no `cmd` set; files of the commit gone from the checkout at the end: a lint over no files says ok). Read the log. A part that has no tests says so: `"no_tests": true`.
   - `STOPPED`: a newer head of the same branch started its gate (stop-older, below), or its branch moved on or went
-    while it waited in the line (stale head, below); the parts run so far are kept.
+    while it waited in the line (stale head, below), or it ran 5 h 30 min, the longest a gate may (its mark reads as
+    dead at 6 h); the parts run so far are kept.
 - **Its end ends what it started** (`gate_end.py`): the time limit of a part, Ctrl+C (`GATE <sha8> STOPPED - by Ctrl+C`,
   exit 3, no result), `kit gate cancel`, a kill by the pid in `gate.pid`, and its normal end: a server a test left
   running goes too. One gap: `kill -9` on macOS or Linux; there use `kit gate cancel`.
+- **Every wait ends:** a git call after 10 min, and then the gate or the ship says so and ends: no answer is not a "no".
+  A lock whose process is gone is taken at once, one without a pid after `lock_minutes`.
 - **Refused before any part** (nothing run, nothing judged):
   - `GATE <sha8> HELD - ...`, exit 3: every gate slot taken and no `--queue`, or `gate_wait_minutes` in the line.
   - `GATE <sha8> PRECHECK - ...`, exit 6, nothing queued: the precheck (below) refused, its fix on the line.

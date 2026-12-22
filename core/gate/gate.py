@@ -48,7 +48,7 @@ import gate_end  # noqa: E402
 import hosts  # noqa: E402
 import shares  # noqa: E402
 import skips  # noqa: E402
-from lock import SAY_LOG, STOP_AT, Stopped, hold_text, printable, say, since  # noqa: E402
+from lock import END_AT, SAY_LOG, STOP_AT, Stopped, hold_text, printable, say, since  # noqa: E402
 
 
 def build_plan(config: dict, sha: str, base: str, picked: list[str] | None, only: list[str] | None,
@@ -321,6 +321,7 @@ def main(argv=None) -> int:
     if not gate_ship.take(logs, mark):                    # a second run would wipe the live one's logs and its mark
         print(printable(gate_slots.refused(logs, sha)))
         return core.EXIT_LIVE
+    END_AT[:] = [time.time() + core.GATE_S]
     try:
         with gate_queue.urgent(config, sha, a.why if a.urgent else None):
             result = do_run(config, plan, a.keep, a.queue or a.urgent, name)
