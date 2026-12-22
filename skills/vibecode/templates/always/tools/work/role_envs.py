@@ -18,17 +18,19 @@ import roles_pi
 
 CLAUDE_MARK = pathlib.Path(".claude", "settings.json")
 CLAUDE_HOOK = "tools/work/claude_hook"
-ALIASES = ("opus", "sonnet", "haiku")  # what Claude Code takes besides a full `claude-...` id and `inherit`
+# A family -> what Claude Code gets for it: a full id, since it reads its own alias `opus` as the model it shipped with
+# (2.1.317: 5.5, with 5.6 out). A new model: here, model-prices.json `aliases` and `.pi/extensions/claude-sub.ts`.
+FAMILIES = {"opus": "claude-opus-5-6", "sonnet": "claude-sonnet-5-6", "haiku": "haiku"}
 
 
 def claude_model(model):
     """A registry `provider/id[#effort]` as Claude Code takes it: a `claude-...` id as it is, an id naming a family by
-    its alias (`claude-agent/haiku#low`: `haiku`), anything else (another vendor, an unfilled `{{M_...}}`): `inherit`,
+    `FAMILIES` (`claude-agent/opus-lane#high`: `claude-opus-5-6`), anything else (another vendor, an unfilled `{{M_...}}`): `inherit`,
     the caller's model."""
     mid = str(model or "").split("/", 1)[-1].split("#", 1)[0].strip()
     if mid.startswith("claude-"):
         return mid
-    return next((a for a in ALIASES if a in mid.lower()), "inherit")
+    return next((full for name, full in FAMILIES.items() if name in mid.lower()), "inherit")
 
 
 def split_head(text):

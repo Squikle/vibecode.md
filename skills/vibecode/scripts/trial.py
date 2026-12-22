@@ -1,7 +1,7 @@
 """A cheap-model trial of the kit: shows the gaps a smart model hides by being smart (plan: kit-parity section 8).
 
 Usage: python3 -I -X utf8 scripts/trial.py --model <provider/model> [--cap 10] [--hours 3] [--kit-sha <sha>]
-           [--judge-model anthropic/claude-sonnet-5-5] [--out <folder>] [--no-judge] [--dry <script.json>]
+           [--judge-model anthropic/claude-sonnet-5-6] [--out <folder>] [--no-judge] [--dry <script.json>]
            [--project split|existing]
 
 1. A new folder with its own HOME (`home/`, the XDG folders under it) and an empty project (`project/`); the kit at
@@ -290,7 +290,7 @@ def trial(a, runner, root, home, proj, db, spent):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--model", required=True)
-    ap.add_argument("--judge-model", default="anthropic/claude-sonnet-5-5")
+    ap.add_argument("--judge-model", default="anthropic/claude-sonnet-5-6")
     ap.add_argument("--kit-sha", default="HEAD")
     ap.add_argument("--cap", type=float, default=10.0)
     ap.add_argument("--hours", type=float, default=3.0)
