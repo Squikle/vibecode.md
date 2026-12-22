@@ -160,7 +160,8 @@ def keep_out(tree: Path | None = None, links=()) -> None:
     path = _rules()
     old = path.read_bytes() if path.is_file() else b""
     rows = old.splitlines(keepends=True)
-    lanes = [Path(x[9:]) for x in told("worktree", "list", "--porcelain", "-z").split("\0") if x.startswith("worktree ")]
+    listed = told("worktree", "list", "--porcelain", "-z").split("\0")
+    lanes = [Path(x[9:]) for x in listed if x.startswith("worktree ")]
     gone = {n for n, name in _kept_out(rows).items() if not any(is_link(x / name) for x in lanes)}
     text = b"".join(row for n, row in enumerate(rows) if not {n, n - 1} & gone)
     for name in links:
@@ -184,11 +185,11 @@ def dirty(tree: Path, *more) -> list[str]:
 
 
 def hidden(tree: Path, commit: str) -> list[str]:
-    """What `commit` lacks and no .gitignore names: only a personal list, `core.excludesFile` or `info/exclude`, keeps it
-    out of `dirty` and `unsaved`."""
+    """What `commit` lacks and no .gitignore names: only a personal list, `core.excludesFile` or `info/exclude`, keeps
+    it out of `dirty` and `unsaved`."""
     with _beside(tree, commit) as env:
-        rows = told("ls-files", "-z", "--others", "--exclude-per-directory=.gitignore", "--", ".", *_no_links(tree), cwd=tree,
-                    env=env).split("\0")
+        rows = told("ls-files", "-z", "--others", "--exclude-per-directory=.gitignore", "--", ".",
+                    *_no_links(tree), cwd=tree, env=env).split("\0")
     return [x for x in rows if x and x.rsplit("/", 1)[-1].casefold() not in LITTER]
 
 
@@ -213,17 +214,18 @@ def _beside(tree: Path, commit: str):
 
 
 def _no_links(tree: Path) -> list[str]:
-    """A link the kit made is no file of the lane: `folder/` in .gitignore misses a symlink. Also one that the project has
-    taken out of its settings since."""
+    """A link the kit made is no file of the lane: `folder/` in .gitignore misses a symlink. Also one that the project
+    has taken out of its settings since."""
     path = _rules()
-    names = {*common.settings()["links"], *(_kept_out(path.read_bytes().splitlines()).values() if path.is_file() else ())}
+    kept = _kept_out(path.read_bytes().splitlines()).values() if path.is_file() else ()
+    names = {*common.settings()["links"], *kept}
     return [f":(exclude){x}" for x in sorted(names) if is_link(tree / x)]
 
 
 def status(tree: Path, *more, env=None) -> list[tuple[str, str]]:
     """(git's two letters, the name) of each file, whatever the user's settings hide."""
-    out, rows = [], iter(told("status", "--porcelain", "-z", "--untracked-files=normal", "--ignore-submodules=none", *more,
-                              "--", ".", *_no_links(tree), cwd=tree, env=env).split("\0"))
+    out, rows = [], iter(told("status", "--porcelain", "-z", "--untracked-files=normal", "--ignore-submodules=none",
+                              *more, "--", ".", *_no_links(tree), cwd=tree, env=env).split("\0"))
     for row in rows:
         if not row:
             continue

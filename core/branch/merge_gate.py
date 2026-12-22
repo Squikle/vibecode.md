@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 PASS = ("GREEN", "KNOWN-RED")
-MODES = ("auto", "all")  # the plan picked from the diff, or `--all`; a hand-picked `--parts` or an `--only` run never counts
+MODES = ("auto", "all")  # the plan picked from the diff, or `--all`; never a hand-picked `--parts` or an `--only` run
 CHAIN = 30  # first-parent commits looked back from the head for the branch's newest gate
 
 

@@ -202,7 +202,9 @@ def _one(folder, tips: dict, now: float) -> dict:
 def _kept(folder, closed: dict, kind: str) -> dict | None:
     """The record as `kit drop` put it into `closed.json`: closed batches pile up, one read each. Else its own file."""
     rec = closed.pop(kind, "not there")
-    return rec if rec is None or records.fits(rec, records.NEEDS[kind]) else records.whole(folder / f"{kind}.json", kind)
+    if rec is None or records.fits(rec, records.NEEDS[kind]):
+        return rec
+    return records.whole(folder / f"{kind}.json", kind)
 
 
 def _records(**some) -> dict:
@@ -251,7 +253,8 @@ def _at_head(r: dict, folder) -> None:
     if r["gate"] and r["gate"]["exit"] is None and not r["held"]:
         r["held"] = common.locked(lock)  # it may have begun after the look
     r["result"] = result(head, r["held"])
-    found = [records.read(p, "review") for p in folder.glob("review-*.json") if re.fullmatch(r"review-\d+\.json", p.name)]
+    found = [records.read(p, "review") for p in folder.glob("review-*.json")
+             if re.fullmatch(r"review-\d+\.json", p.name)]
     r["review"] = max((x for x in found if x["head"] == head), key=lambda x: x["n"], default=None)
     r["review_owed"] = not r["review"] and (r["level"] or {}).get("level") != "quick"
     if r["ready"]["needs_yes"]:
