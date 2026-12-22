@@ -555,7 +555,7 @@ def before_merge(batch, tree):
         (self.main / "docs/log.md").write_bytes(b"his\n")
         self.stays(3, "in what this merge writes: docs/log.md")
         self.holds("docs/log.md", "his\n")
-        common.git("update-index", "--assume-unchanged", "docs/log.md", cwd=self.main)  # git itself would write it over
+        common.git("update-index", "--assume-unchanged", "docs/log.md", cwd=self.main)  # `git status` is silent
         self.stays(3, "in what this merge writes: docs/log.md")
         self.holds("docs/log.md", "his\n")
         common.git("update-index", "--no-assume-unchanged", "docs/log.md", cwd=self.main)
