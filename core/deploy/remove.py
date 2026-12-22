@@ -1,6 +1,7 @@
 """`kit deploy <project> --remove`: takes out what the kit put into a project and into this computer for it, and nothing that
 someone changed since. The last step of the way back, also when git has already taken the files out."""
 import contextlib
+import io
 import json
 import os
 import re
@@ -17,6 +18,7 @@ from deploy.look import KIT, MANIFEST, ask, hashed, names
 EMPTY = (".kit/kit.json", ".kit/ci.json")  # a first deploy writes `{}`: anything else is the project's own setting
 HOOK = "tools/kit/guard/main_hook.mjs"  # it says how the kit's git hooks read, in `TEXT`
 START = "before-core"  # the tag on the last commit before the change to this kit
+JOBS = "tools/jobs/jobs.py"  # the older kit's command for its timers
 CHAIN = ".main-chained"  # where both keep a hook that was there before
 TEXTS = """const out = []
 for (const file of process.argv.slice(1)) {
@@ -31,6 +33,10 @@ def remove(project, back=None, dry=False):
     typed, back = back, back or ask(top, "rev-parse", "-q", "--verify", f"refs/tags/{START}") and START
     if back and not typed:
         _older_kit_is_back(top, START, "HEAD")
+        same = ask(top, "rev-parse", f"{START}^{{commit}}") == ask(top, "rev-parse", "HEAD") and ask(top, "cat-file", "-e", f"HEAD:{OLDER}") is not None
+        if same and ask(top, "diff", "--name-only", "--diff-filter=D", "HEAD", "--", "tools/work", "tools/ci"):
+            common.refuse("a `kit move` was cut off while it took the older kit out",
+                          f'let it end, {look.CALL}"{common.HERE / "kit.py"}" move "{top}"; then this again, if you still want to go back')
     if lanes := _lanes():
         common.refuse(f"batches are open: {names(lanes)}", f'in {top}, for each: {look.CALL}"{common.HERE / "kit.py"}" drop <id> '
                       '--keep-branch "going back"')
@@ -39,6 +45,13 @@ def remove(project, back=None, dry=False):
         common.refuse(f"a link or a file in place of a folder: {names(odd)}", "look where it leads, and take it out by hand")
     if odd := theirs & look.marked(top):  # it stops every command once its guard is gone
         common.refuse(f"changed by hand: {names(odd)}", "take the change back with git or remove the file, then run this again")
+    if back and not typed and ours and way.moved(top, back):  # `kit move` stopped, or was cut off, while the kit came in
+        if dry:
+            print(f"WOULD REMOVE from {top} what an unfinished `kit move` left, then go back to {back}")
+            return 0
+        with contextlib.redirect_stdout(io.StringIO()):
+            remove(top, "HEAD")
+        ours, theirs = _sort(top, look.in_head(top))
     if ours or back:
         common.git("var", "GIT_COMMITTER_IDENT", cwd=top)  # refused with git's own words: it can commit nothing here
     plan = way.plan(top, back, ours, theirs) if back else None
@@ -73,6 +86,8 @@ def remove(project, back=None, dry=False):
     print(f"{'WOULD REMOVE' if dry else 'REMOVED'} the kit from {top}: {', '.join(did)}" if did else f"no kit in {top}")
     if plan and plan["paths"] and plan["undone"]:
         print(f"back to {back}, undone with it: {'; '.join(plan['undone'][:8])}" + f" and {len(plan['undone']) - 8} more" * (len(plan["undone"]) > 8))
+    if plan and JOBS in plan["paths"] and JOBS in plan["new"]:
+        print(f'the older kit\'s timers do not come back by themselves; this sets them again: {look.CALL}"{top / JOBS}" sync --apply')
     _left(top, plan["kept"] if plan else theirs, hidden, others, did and not fresh)
     return 0
 

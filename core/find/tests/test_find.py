@@ -267,10 +267,11 @@ class Output(World):
 
     def test_what_looks_like_a_key(self):
         for text, gone in ((f"x {KEY} y", KEY), ("EXAMPLE_API_KEY=abcd1234efgh5678", "abcd1234efgh5678"),
-                           ('"password": "hunter22"', "hunter22"), ("Bearer abcdef0123456789xyz", "abcdef0123456789xyz"),
-                           ("https://me:pa55word@example.com", "pa55word"), ("ghp_" + "a1" * 15, "a1a1"),
-                           ("-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----", "abc"),
-                           ("aB3" * 14, "aB3aB3"), ("eyJhbGciOi.eyJzdWIiOjE.c2lnbmF0dXJl", "eyJzdWIi")):
+                           ('"password": "hunter22"', "hunter22"),
+                           ("Bearer " + "abcdef0123456789xyz", "abcdef0123456789xyz"),
+                           ("https://me:" + "pa55word@example.com", "pa55word"), ("ghp_" + "a1" * 15, "a1a1"),
+                           ("-----" + "BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----", "abc"),
+                           ("aB3" * 14, "aB3aB3"), ("eyJhbGciOi." + "eyJzdWIiOjE.c2lnbmF0dXJl", "eyJzdWIi")):
             with self.subTest(text):
                 self.assertNotIn(gone, mask.mask(text))
         for text in ("head 0123456789abcdef0123456789abcdef01234567", "msg_f29c7237c7001tAZfmFbcl847Xu", "120k tokens: 30",

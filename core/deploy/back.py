@@ -9,6 +9,7 @@ from deploy import deploy, look
 from deploy.look import MANIFEST, ask, names
 
 OLDER = "tools/work/main_hook.mjs"  # the kit before this one had it: it wrote the git hooks on `main`
+MOVED = "Take the older kit out, and carry over what this project made of it."  # the commit of `kit move` before its deploy
 
 
 def plan(top, back, ours, theirs):
@@ -22,7 +23,8 @@ def plan(top, back, ours, theirs):
     if start == head:
         return None
     now, then = _files(top, head), _files(top, start)
-    first = first_deploy(top, start, head)
+    deployed = first_deploy(top, start, head)
+    first = deployed or moved(top, start)
     if not first:
         return _never_deployed(top, back, start, head, now, then)
     was = _files(top, first)
@@ -34,7 +36,7 @@ def plan(top, back, ours, theirs):
     new = _files(top, tree)
     paths = [path for path in {*now, *new} if now.get(path) != new.get(path)]
     _no_open_edits(top, paths, now, new, tree)
-    undone = ask(top, "log", "--reverse", "--format=%h %s", f"{start}..{first}^").splitlines()
+    undone = ask(top, "log", "--reverse", "--format=%h %s", f"{start}..{first}{'^' if deployed else ''}").splitlines()
     return {"head": head, "start": start, "tree": tree, "paths": paths, "new": new, "undone": undone,
             "kept": {*kept, *(path for path in theirs if path not in now or path in new and new[path] != then.get(path))}}
 
@@ -42,6 +44,13 @@ def plan(top, back, ours, theirs):
 def apply(top, back, plan):
     """The files, then the commit: a run that is cut off between finds its plan again."""
     common.write(_record(), {key: sorted(plan[key]) if key == "kept" else plan[key] for key in ("head", "start", "tree", "kept")})
+    undone = "\n".join(["", "Undone with it:", *plan["undone"]]) if plan["undone"] else ""
+    lay(top, plan, f"Take the kit out, back to {back}.\n{undone}", "kit deploy --remove --back")
+    _record().unlink(missing_ok=True)
+
+
+def lay(top, plan, text, why):
+    """The files of `plan["tree"]`, then the commit."""
     there = index(top)
     for path in plan["paths"]:
         if path not in there and path not in plan["new"]:  # git restore would not know it
@@ -52,10 +61,8 @@ def apply(top, back, plan):
             common.git("--literal-pathspecs", "restore", f"--source={plan['tree']}", "--staged", "--worktree",
                        f"--pathspec-from-file={Path(folder) / 'paths'}", "--pathspec-file-nul", cwd=top)
     if plan["paths"]:
-        undone = "\n".join(["", "Undone with it:", *plan["undone"]]) if plan["undone"] else ""
-        commit = common.git("commit-tree", plan["tree"], "-p", plan["head"], "-m", f"Take the kit out, back to {back}.\n{undone}", cwd=top)
-        common.git("update-ref", "-m", "kit deploy --remove --back", "HEAD", commit, plan["head"], cwd=top)
-    _record().unlink(missing_ok=True)
+        commit = common.git("commit-tree", plan["tree"], "-p", plan["head"], "-m", text, cwd=top)
+        common.git("update-ref", "-m", why, "HEAD", commit, plan["head"], cwd=top)
 
 
 def first_deploy(top, start, head):
@@ -103,6 +110,15 @@ def _files(top, tree):
     """{path: (mode, blob)} of a commit or a tree."""
     rows = common.git("ls-tree", "-r", "-z", tree, cwd=top).split("\0")
     return {row.split("\t", 1)[1]: (row.split()[0], row.split()[2]) for row in rows if row}
+
+
+def moved(top, start):
+    """The commit of `kit move` right after `start`, when no kit came in after it: that run was cut off, or its deploy refused."""
+    if look.committed(top):
+        return None
+    rows = (ask(top, "log", "--format=%H %P%x09%s", f"{start}..HEAD") or "").splitlines()
+    at = ask(top, "rev-parse", "-q", "--verify", f"{start}^{{commit}}")
+    return next((row.split()[0] for row in rows if row.partition(" ")[2] == f"{at}\t{MOVED}"), None)
 
 
 def _merge(top, back, first, start, head, files, ours):
@@ -154,7 +170,7 @@ def _tree(top, base, put, drop):
         return call("write-tree")
 
 
-def _no_open_edits(top, paths, now, new, tree):
+def _no_open_edits(top, paths, now, new, tree, what="the way back"):
     """Refuses when one of these files is neither as in `HEAD` nor as it will be, on disk or staged: it would be lost."""
     def differs(*call):
         return set((ask(top, "diff", "--no-ext-diff", "--no-renames", "--name-only", "-z", *call) or "").split("\0"))
@@ -171,7 +187,7 @@ def _no_open_edits(top, paths, now, new, tree):
         calls = [f"git update-index {flag} -- <file>" for flag, on in (
             ("--no-skip-worktree", any(tags[path] in "Ss" for path in his & marked)),
             ("--no-assume-unchanged", any(tags[path].islower() for path in his & marked))) if on]
-        common.refuse(f"open edits in files that the way back changes: {names(his)}", (
+        common.refuse(f"open edits in files that {what} changes: {names(his)}", (
             f"git was told not to show {names(his & marked)}: first {'; '.join(calls)}; then " if calls else "") + "commit them, or put them aside "
             "with git stash push -- <file>, and after this git stash pop (does it say CONFLICT, the edit stays in the stash until it "
             "fits); then run this again")

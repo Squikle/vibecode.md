@@ -105,9 +105,8 @@ def _todo(top, kit, manifest, files):
     new = not old or old["files"] != manifest["files"]
     if new and not gone and (odd := _clash(top, kit, files, set(was), head)):
         common.refuse(f"not the kit's, and in its way: {names(odd)}", "move or rename them, then run this again")
-    if not old and _unignored(top) and ask(top, "status", "--porcelain", "--", ".gitignore") \
-            and ".gitignore" not in look.extras(top, head):
-        common.refuse("open edits in .gitignore, which needs a line of the kit", "commit them, then run this again")
+    if not old:
+        _open_ignore(top, head)
     if not old or gone or late:
         no_merge(top)
     return old, was, new, gone, late
@@ -116,6 +115,21 @@ def _todo(top, kit, manifest, files):
 def no_merge(top):
     if ask(top, "rev-parse", "-q", "--verify", "MERGE_HEAD") is not None:
         common.refuse(f"a merge is open in {top}", "finish it, then run this again")
+
+
+def _open_ignore(top, head):
+    if _unignored(top) and ask(top, "status", "--porcelain", "--", ".gitignore") and ".gitignore" not in look.extras(top, head):
+        common.refuse("open edits in .gitignore, which needs a line of the kit", "commit them, then run this again")
+
+
+def before_first(top, kit, files, going):
+    """Refuses what a first deploy would, while the files `going` still stand there: `kit move` takes them out before it."""
+    common.git("var", "GIT_COMMITTER_IDENT", cwd=top)
+    head = {path: blob for path, blob in look.in_head(top).items() if path not in going}
+    if odd := set(_clash(top, kit, files, set(), head)) - going:
+        common.refuse(f"not the kit's, and in the way of the new one: {names(odd)}", "move or rename them, commit that, then run this again")
+    _open_ignore(top, head)
+    _tools(top, files)
 
 
 def _tools(top, files):

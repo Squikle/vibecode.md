@@ -5,6 +5,8 @@
 | `deploy.py` | `kit deploy <project> [--from <sha or folder>] [--dry-run]` |
 | `remove.py` | `kit deploy <project> --remove [--back <commit>] [--dry-run]` |
 | `back.py` | its commit: the kit and the change before it undone as one merge |
+| `move.py` | `kit move <project> [--dry-run] [--leave-chats]`: from the older kit to this one |
+| `older.py` | what that kit left there: its own files, and what the owner made of them |
 | `look.py` | `kit status [<project>]`; what stands on disk and in `HEAD`, against the kit's commits |
 | `stub.js` | what OpenCode loads as a plugin: one per guard, with the guard's name in it |
 
@@ -19,11 +21,22 @@
 - It ends with the rules of the tick that are off, and the command that turns them on. After a first deploy all are off.
 - The kit's own repository is refused: it runs `core/` as it stands.
 
+**`kit move <project> [--dry-run]`: a project of the older kit (3.0.0-beta.31 and later) moves here, in one command**
+- **`--dry-run` is the look:** what the owner loses, what is carried over and where it now lives, what stays. It names files and roles, never what stands in them, and refuses what the move would refuse.
+- **The move:** the older kit out in one commit, `kit deploy`, `kit status`, the project's tests, `kit tick mode all live`. It stops at the first wrong thing and says where the project stands, how to go on (the same command) and how to go back.
+- **Whose a file is:** the older kit's when it reads as `tools/work/kit.json` says, or as that kit's own `roles.py gen` writes it. An edited one goes too, and the look names it with the git command that shows the edit: an old guard beside the new ones would stop the deploy.
+- **Carried over:** the owner's lines of `AGENTS.md` and of the briefs of coordinator, builder and reviewer; roles of the project's own, models, efforts, forbidden commands and the number of builders; the test parts and known red tests; the owner's keys in `.opencode/opencode.json`. A line that names a tool of the older kit is lost, and named by its number.
+- **The new coordinator** is told in `.kit/briefs/coordinator.md` where the older kit wrote down how far the work was.
+- **Refused, and nothing changes:** work in a lane that is not in `main`, a chat at work, an open edit in a file that goes, a merge or revert half done, and all that `kit deploy` would refuse, such as a file of the owner's under a name that the new kit needs. A project worked on in pi or Claude Code needs `--leave-chats`: the new kit works in OpenCode only.
+- **The older kit's timers in OpenCode go,** and only those: that kit's whole command, this very folder and its own name must all fit. Any other that calls it is named and left alone. A way back does not make them again: it prints the command that does.
+- At the end the project is in the list that `vibecode` shows, unless it lies among the temporary files.
+
 **`kit deploy <project> --remove [--back <commit>] [--dry-run]`: the whole way back, in one command**
 - Call the `kit.py` of the kit's folder. OpenCode runs, and no batch is open.
 - **Where to:** the tag `before-core`, set before the change to this kit. What was committed between it and the first deploy is undone together with the kit, and named. `--back` names another commit; `--back HEAD` takes out the kit alone. Without a tag the kit alone goes too.
 - **An older kit was here** (`tools/work/main_hook.mjs`) and would not come back, as the tag is missing or stands too late: refused, with the commit to go back to. git cannot tell a late tag from a right one where that kit went long before the change: `--back before-core` says that the tag is right.
-- **The change before the kit is in, the kit is not** (`kit deploy` was refused): it names the commits since the tag, and the `git revert` that undoes them. The owner gives that command: some of them may be the owner's own. `--back HEAD` is the end of it.
+- **`kit move` stopped or was cut off while the kit came in:** the same line takes out what was written and brings the older kit back.
+- **A change by hand before the kit is in, the kit is not** (`kit deploy` was refused): it names the commits since the tag, and the `git revert` that undoes them. The owner gives that command: some of them may be the owner's own. `--back HEAD` is the end of it.
 - **One commit, or nothing changes.** git works the result out first, as a merge (`back.py`). Later work stays. No history is rewritten, nothing is pushed.
 - Refused, each with its files and the next command: an open or staged edit in a file it changes, later work on the same lines, a revert, merge or rebase half done. An edit in a file that git was told not to show (`skip-worktree`, `assume-unchanged`) counts too, and a `skip-worktree` file that would be taken out is refused, as git would stop at it. Other open edits stay as they are.
 - It removes the timer and its session, the stubs, the agent files, `tools/kit/`, empty `.kit/` files and the kit's git hooks.
