@@ -213,11 +213,10 @@ def cell(canvas, c, r):
 # --- the word ---
 # Strokes per letter: (x, up, radius) with the baseline at 0, x-height 100.
 LETTERS = {
-    "V": (132, [[(-44, 212, 9), (12, 100, 14), (60, 6, 12)],
-                [(60, 6, 10), (95, 104, 10), (130, 202, 6)]]),
-    "i": (34, [[(16, 100, 11), (12, 52, 13), (8, 4, 11)],
+    "V": (152, []),  # two straight strokes of its own: V_STEMS
+    "i": (34, [[(17, 104, 11), (12.5, 54, 12.5), (8, 4, 11)],
                [(18, 140, 9), (24, 152, 12)]]),
-    "b": (76, [[(22, 172, 6), (15, 89, 13), (8, 6, 11)],
+    "b": (76, [[(23, 174, 9), (15.5, 90, 12), (8, 6, 11)],
                [(10, 66, 7), (38, 96, 10), (66, 82, 12), (68, 40, 13), (46, 6, 11), (10, 6, 9)]]),
     "e": (76, [[(14, 50, 7), (42, 54, 8), (68, 62, 9), (62, 92, 11), (38, 100, 10), (14, 80, 12),
                 (8, 42, 14), (22, 10, 12), (48, 2, 10), (66, 8, 6)]]),
@@ -226,11 +225,11 @@ LETTERS = {
     "o": (76, [[(44, 100, 9), (16, 86, 12), (8, 46, 14), (18, 10, 11), (42, 1, 10), (64, 16, 12), (72, 56, 13),
                 (60, 92, 10), (40, 101, 8)]]),
     "d": (82, [[(66, 80, 8), (44, 100, 9), (16, 82, 12), (8, 44, 14), (20, 10, 11), (44, 4, 9), (68, 28, 7)],
-               [(84, 172, 6), (77, 86, 13), (70, 4, 12)]]),
+               [(84, 174, 9), (77, 89, 12), (70, 4, 12)]]),
     ".": (30, [[(11, 13, 18), (17, 18, 18)]]),
-    "m": (116, [[(14, 100, 8), (11, 50, 13), (8, 2, 10)],
-                [(14, 68, 6), (36, 98, 9), (56, 92, 12), (58, 50, 13), (54, 2, 9)],
-                [(58, 68, 6), (82, 98, 9), (102, 88, 12), (100, 45, 13), (98, 2, 10)]]),
+    "m": (116, [[(14, 100, 9), (11, 51, 12), (8, 2, 10.5)],
+                [(14, 68, 7), (36, 98, 9.5), (57, 88, 11.5), (58, 56, 12), (56, 30, 12), (54, 2, 10)],
+                [(58, 68, 7), (82, 98, 9.5), (102, 84, 11.5), (102, 55, 12), (100, 29, 12), (98, 2, 10)]]),
 }
 
 
@@ -299,17 +298,9 @@ PALM = {"dark": (46, 22, 98), "mid": (92, 48, 170), "lit": (150, 94, 236), "rim"
         "rose": (232, 88, 172), "back": ((136, 86, 224), (80, 42, 156)), "mid_leaf": ((168, 114, 244), (104, 58, 194)),
         "front": ((190, 144, 252), (124, 74, 214))}
 FAR = .34  # how far the farther palm fades to the night
-V_SIZE, V_SHIFT = 1.08, 22  # the V against the other letters
-V_WIDE = {116: (1.07, 1.1, -4)}  # per picture width: the V's extra size, width and shift
-V_BOLD = 1.18  # the V's strokes against the other letters'
-V_CUT, CHIP = 180, 2.2  # where the V's left branch breaks off, and how steeply the break slants
-
-
-def crown_pixels(stencil):
-    """A stencil's half-cell pixels: (x, y) with x in half columns and y in half rows."""
-    quad = " ▘▝▀▖▌▞▛▗▚▐▜▄▙▟█"
-    return {(2 * c + (bit & 1), 2 * r + (bit >> 1)) for r, line in enumerate(stencil) for c, ch in enumerate(line)
-            if ch in quad for bit in range(4) if quad.index(ch) >> bit & 1}
+# The V: two broad straight strokes on one flat foot, as (top x, up, width), (foot x, up, width).
+V_STEMS = (((-54, 232, 40), (58, -5, 36)), ((132, 218, 28), (86, -5, 34)))
+V_CUT, CHIP = 164, 1.7  # where the V's left branch breaks off, and how steeply the break slants
 
 
 def scene(cols, rows):
@@ -323,7 +314,7 @@ def scene(cols, rows):
     left, right = 66 * kx, 1034 * kx
     base = lambda x: (324 - 58 * math.sin(math.pi / 2 * max(0, min(1, (x - left) / (right - left))))) * ky
     scale, placed = word_layout(left, right, 17 if cols >= 116 else 22)
-    weight = 1.02 if cols >= 116 else .97
+    weight = 1.02 if cols >= 116 else .97 if cols >= 90 else .8  # the small word keeps its holes open
 
     def place(ch_x, t, px, up):
         """A letter's local point on the bent, slanted baseline; the near (left) letters are the taller."""
@@ -332,23 +323,28 @@ def scene(cols, rows):
         return x, base(ch_x) + slope * px * scale - up * ky * (1.08 - .14 * smooth(t * 1.4))
 
     word, dot_x, burning = set(), 0, []
+    v_size = 1 if cols >= 116 else .93
     for ch, x0, t in placed:
+        for number, stem in enumerate(V_STEMS if ch == "V" else ()):
+            (xt, ut, wt), (xf, uf, wf) = stem
+            corners = [(xt - wt / 2, ut), (xt + wt / 2, ut), (xf + wf / 2, uf), (xf - wf / 2, uf)]
+            shape = canvas.grown(canvas.polygon([place(x0, t, 78 + (px - 78) * v_size, uf + (up - uf) * v_size)
+                                                 for px, up in corners]), 2.5 * k)
+            word |= shape
+            if not number:
+                burning.append((shape, t, V_CUT * v_size, True))
         for number, stroke in enumerate(LETTERS[ch][1]):
             pts = []
             if ch == "d" and t > .8 and number == 1:
-                stroke = [(86, 204, 6), (78, 100, 13), (70, 4, 12)]  # the last d stands taller, to burn
-            if ch == "V":  # bigger round its foot, and nearer the i
-                grow, wide, shift = V_WIDE.get(cols, (1, 1, 0))
-                stroke = [(60 + (px - 60) * V_SIZE * grow * wide + V_SHIFT + shift, 6 + (up - 6) * V_SIZE * grow,
-                           r * V_BOLD) for px, up, r in stroke]
+                stroke = [(86, 204, 9), (78, 104, 12), (70, 4, 12)]  # the last d stands taller, to burn
             for n, (px, up, r) in enumerate(stroke):
                 end = n in (0, len(stroke) - 1)
-                r = r * (1 - .3 * smooth(t) if end else 1.0)  # the right half is the sharper brush
+                r = r * (1 - .22 * smooth(t) if end else 1.0)  # the right half is the sharper brush
                 pts.append((*place(x0, t, px, up), max(2.6, r * k * weight)))
             shape = canvas.stroke(pts)
             word |= shape
-            if (ch, number) == ("V", 0) or (ch == "d" and t > .8 and number == 1):
-                burning.append((shape, t, V_CUT * V_WIDE.get(cols, (1,))[0] if ch == "V" else 178, ch == "V"))
+            if ch == "d" and t > .8 and number == 1:
+                burning.append((shape, t, 178, False))
         if ch == ".":
             dot_x = place(x0, t, 13, 12)[0]
 
@@ -479,7 +475,7 @@ def scene(cols, rows):
     low = {m for m in near if (m // canvas.w + .5) * PY > base(dot_x) + 24 * ky}
     trunk(low, PALM, True, H, near_crown[1])
 
-    edge = canvas.shifted(word, 7 * k, 3 * k) - word
+    edge = canvas.shifted(word, 7 * k, 3 * k) - word if cols >= 90 else canvas.shifted(word, 5, 0) - word
     both = word | edge
     canvas.clear(canvas.grown(both, 6.5 * k) - both)
 
@@ -504,21 +500,18 @@ def scene(cols, rows):
     # the V's break dissolves straight up: big and dense at the break, smaller, thinner and dimmer higher up
     sparks = random.Random(7)
     x0, x1, y0 = sources[0]
-    rise = y0 / ky - 6
-    for i in range(110):
-        high = (i / 110) ** 1.4
-        x = sparks.uniform(x0, x1) + (8 * high + sparks.uniform(-34, 34) * high) * kx  # a plume, drifting a little right
-        y = y0 - (6 + high * rise + sparks.uniform(-5, 5)) * ky
-        c, r = int(x // CW), int(y // CH)
-        if not (0 <= c < cols and 0 <= r < rows) or any(samples_of(canvas, c, r)) or cells[r][c][0] != " ":
-            continue
-        if high > .3 and any(cells[r + dr][c + dc][0] != " " for dr, dc in ((-1, 0), (1, 0), (0, -1), (0, 1))
-                             if 0 <= r + dr < rows and 0 <= c + dc < cols):
-            continue  # thin out above the break: no two chips side by side
-        glyphs = ("\u259b\u259c\u2599\u259f\u2580\u2584" if high < .12 else "\u2580\u2584\u258c\u2590\u259a\u259e"
-                  if high < .3 else "\u2598\u259d\u2596\u2597" if high < .6 else "\u25aa" if high < .8 else "\u00b7")
-        colour = ramp(((110, 210, 255), BLUE, (110, 96, 250), VIOLET, (132, 62, 210)), high)
-        cells[r][c] = (sparks.choice(glyphs), mix(colour, BG, high * .55), None)
+    top_row, rise = int(y0 // CH), y0 / CH
+    for r in range(top_row, 0, -1):  # the top row stays clear of the logo above
+        high = (top_row - r) / max(1, rise)  # 0 at the break, 1 at the top of the picture
+        first, last = int(x0 // CW) - (high > .3), int(x1 // CW) + (high > .3)
+        count = max(1, round((last - first + 1) * (.75 - .55 * high)))
+        for c in sparks.sample(range(first, last + 1), min(count, last - first + 1)):
+            if not (0 <= c < cols and 0 <= r < rows) or any(samples_of(canvas, c, r)) or cells[r][c][0] != " ":
+                continue
+            glyphs = ("\u259f\u259e\u259a\u2599\u2584\u2590" if high < .2 else "\u259e\u259a\u258c\u2580" if high < .42
+                      else "\u2598\u259d\u2596\u2597" if high < .7 else "\u25aa\u00b7")
+            colour = ramp(((110, 210, 255), BLUE, (110, 96, 250), VIOLET, (132, 62, 210)), high)
+            cells[r][c] = (sparks.choice(glyphs), mix(colour, BG, high * .45), None)
 
     # ground and mountains: only in the free margins
     right_range = RIGHT_RANGE if cols >= 90 else [text[10:] for text in RIGHT_RANGE]
