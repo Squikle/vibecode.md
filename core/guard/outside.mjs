@@ -239,15 +239,15 @@ const OWN = /^(tools\/kit|\.kit|\.git\/hooks)(\/|$)|^\.git\/config$|^\.opencode\
 // the settings in every tree; a plugin, or a command (its shell blocks pass no guard) only in the main checkout, a lane is reviewed.
 const RIGHTS = /^\.opencode(\/agents?(\/|$)|\/opencode\.jsonc?$|$)|^opencode\.jsonc?$/i, RUNS = /^\.opencode\/(plugins?|commands?)(\/|$)/i
 const AGENTS = /(^|[\\/])\.(opencode[\\/]+agents?|config[\\/]+opencode)([\\/]|$)/i
-// the same for the whole PC: each folder, or the file, OpenCode reads its settings from
+// the same for the whole machine: each folder, or the file, OpenCode reads its settings from
 const { XDG_CONFIG_HOME: XDG, OPENCODE_CONFIG_DIR: DIR, OPENCODE_CONFIG: FILE } = process.env
-const PC = [join(homedir(), ".config/opencode"), join(homedir(), ".opencode"), XDG && join(XDG, "opencode"), DIR, FILE].filter(Boolean).map(real)
+const MACHINE = [join(homedir(), ".config/opencode"), join(homedir(), ".opencode"), XDG && join(XDG, "opencode"), DIR, FILE].filter(Boolean).map(real)
 const KITS_OWN = /^core\/(guard|roles)(\/|$)/i  // in the kit's own repository
 
 function guardFile(path, root) {  // why no agent writes `path`, or null; `soft`: in the owner's own chat it may. Another repository: null
   try {
     const p = real(path), top = rootOf(p)
-    if (PC.some((d) => !isAbsolute(relative(d, p)) && !relative(d, p).startsWith(".."))) return { why: rights(p), soft: true }
+    if (MACHINE.some((d) => !isAbsolute(relative(d, p)) && !relative(d, p).startsWith(".."))) return { why: rights(p), soft: true }
     if (!top || relative(mainTree(top), mainTree(root)) !== "") return null
     const rel = relative(top, p).replace(/\\/g, "/"), lane = relative(top, real(root)) !== "" && branchOf(top) !== "main"
     if (/^\.work\/kit(\/|$)/i.test(rel)) return { why: gate("`.work/kit/` holds the kit's own records, so no role writes there", "the `kit` command they belong to") }
@@ -430,7 +430,7 @@ async function shell(command, role, agent, { root, kit }, cwd, chat) {
   const open = (w, v, here) => {  // may a target that cannot be read be one of these files
     if (v !== null) return speaks(v) || lost
     const p = full(vars.start(w, here), val), at = p?.[0] && (p[1] || here) ? resolve(here ?? "", p[0], /[\\/]$/.test(p[0]) ? "." : "..") : ""
-    if (at && !guardFile(at, root) && rootOf(at) !== at && !PC.some((d) => !isAbsolute(relative(at, d)) && !relative(at, d).startsWith(".."))) return false
+    if (at && !guardFile(at, root) && rootOf(at) !== at && !MACHINE.some((d) => !isAbsolute(relative(at, d)) && !relative(at, d).startsWith(".."))) return false
     return vars.from(w)
   }
   const folder = (w, here) => {  // only the file's name cannot be read (`tools/kit/guard/$f`): its folder is judged

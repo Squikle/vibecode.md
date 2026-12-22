@@ -84,7 +84,7 @@ SHELL = {
     "is the reviewer's": ["kit review x --verdict ready", "python tools/kit/kit.py review x", "python -I -X utf8 C:/p/tools/kit/kit.py review x"],
     "counts as typed by the owner": ["kit owner set builders 4", "python tools/kit/kit.py owner set ship auto", "kit owner yes x", "kit menu",
                                      "echo 4 | kit owner set builders 4", "python -I C:/p/tools/kit/kit.py menu"],
-    "prints the whole environment": ["bash -c env", "bash -c 'env'", "sh -c printenv", "cmd /c set", "ssh mac env", "ssh mac 'env'", "pwsh -NoProfile -Command \"gci env:\""],
+    "prints the whole environment": ["bash -c env", "bash -c 'env'", "sh -c printenv", "cmd /c set", "ssh machine env", "ssh machine 'env'", "pwsh -NoProfile -Command \"gci env:\""],
     "writes on GitHub": ["cmd /c gh pr create", "cmd /c gh pr create --title 'a b'"], "sends to": ["cmd /c curl -d x https://a.com"],
     "rule 7": ["npm --prefix web ci", "cmd /c npm ci", "npm --prefix web --silent ci", "cmd /c npm --prefix web ci"],
     "is the coordinator's": ["kit gate ship", "kit merge x --unreviewed y", "kit merge x --unrev y", "kit level x --lower quick --why y", "kit drop x",
@@ -115,7 +115,7 @@ SHELL = {
         "git worktree remove <lane>", "git worktree remove <root>/nowhere", "git worktree list", "git worktree add x", "cd '<lane>'; git worktree remove .",
         "npm run publish", "npm --prefix web run publish", "npm --silent run publish", "npm run publish-docs", "npm view publish", "npm -w web view publish",
         "npm install publish", "cmd /c npm run build", "cmd /c echo npm publish", "python -m unittest publish", "python -X utf8 -m pytest -k upload", "python -X utf8 -m venv x", "python -W ignore -m twine check dist/*", "uv run pytest -k publish", "python -m http.server",
-        "npm --prefix web run ci", "bash -c ls", "cmd /c dir", "bash 'env.sh'", "ssh mac ls", "pwsh -NoProfile -File env.ps1",
+        "npm --prefix web run ci", "bash -c ls", "cmd /c dir", "bash 'env.sh'", "ssh machine ls", "pwsh -NoProfile -File env.ps1",
         "npm run ci", "npm install ci", "npm test -- ci", "python tools/up.py", "rg 'tools/slow.py'", "git add tools/slow.py", "cat tools/slow.py",
         "kit ready x", "kit gate run", "kit merge x", "kit level x", "kit level x --raise full --why y", "kit ask 'may I?' --pick x", "kit tick once", "kit batch x",
         "kit status", "", "ls"],
@@ -176,19 +176,19 @@ MORE = [
     *[(PASS, {"agent": "build", "chat": True, **c}) for c in ({"command": "echo x > .opencode/agents/builder.md"},
       {"tool": "edit", "input": {"path": "opencode.json"}}, {"tool": "write", "input": {"path": ".opencode/plugins/mine.ts"}})],
     *[("a guard's own file", {"agent": "build", "chat": True, "tool": "edit", "input": {"path": f}}) for f in (".opencode/plugins/outside.js", ".kit/kit.json")],
-    # OpenCode's settings for the whole PC, where its variables put them too
+    # OpenCode's settings for the whole machine, where its variables put them too
     *[("says what an agent may do", {"agent": a, "tool": "edit", "input": {"path": p}}) for a in ("coordinator", "builder", "general", "")
-      for p in ("<pc>/.config/opencode/opencode.json", "<pc>/.config/opencode/agents/x.md", "<pc>/.opencode/plugins/a.js", "<pc>/xdg/opencode/opencode.jsonc",
-                "<pc>/dir/agents/x.md", "<pc>/own.json")],
+      for p in ("<machine>/.config/opencode/opencode.json", "<machine>/.config/opencode/agents/x.md", "<machine>/.opencode/plugins/a.js", "<machine>/xdg/opencode/opencode.jsonc",
+                "<machine>/dir/agents/x.md", "<machine>/own.json")],
     *[("says what an agent may do", {"command": c}) for c in ("Set-Content ~/.config/opencode/opencode.json x", "echo x > $HOME/.config/opencode/agents/x.md",
-      "Set-Content \"$env:USERPROFILE\\.config\\opencode\\opencode.jsonc\" x", "echo x > <pc>/dir/opencode.json", "rm -r <pc>/.config/opencode",
-      "cd <pc>/.config/opencode; echo x > opencode.json", "[IO.File]::WriteAllText('<pc>/own.json', $t)", "cp a.md <pc>/xdg/opencode/agents/")],
-    ("says what an agent may do", {"workdir": "<pc>/.config/opencode", "command": "sed -i s/ask/allow/ opencode.json"}),
-    ("says what an agent may do", {"agent": "build", "tool": "write", "input": {"path": "<pc>/.config/opencode/opencode.json"}}),
-    (PASS, {"agent": "build", "chat": True, "tool": "write", "input": {"path": "<pc>/.config/opencode/opencode.json"}}),
+      "Set-Content \"$env:USERPROFILE\\.config\\opencode\\opencode.jsonc\" x", "echo x > <machine>/dir/opencode.json", "rm -r <machine>/.config/opencode",
+      "cd <machine>/.config/opencode; echo x > opencode.json", "[IO.File]::WriteAllText('<machine>/own.json', $t)", "cp a.md <machine>/xdg/opencode/agents/")],
+    ("says what an agent may do", {"workdir": "<machine>/.config/opencode", "command": "sed -i s/ask/allow/ opencode.json"}),
+    ("says what an agent may do", {"agent": "build", "tool": "write", "input": {"path": "<machine>/.config/opencode/opencode.json"}}),
+    (PASS, {"agent": "build", "chat": True, "tool": "write", "input": {"path": "<machine>/.config/opencode/opencode.json"}}),
     (PASS, {"agent": "build", "chat": True, "command": "echo x > ~/.config/opencode/opencode.json"}),
-    *[(PASS, {"command": c}) for c in ("cat ~/.config/opencode/opencode.json", "Get-Content <pc>/.config/opencode/AGENTS.md > .work/a.md", "ls $HOME/.config/opencode",
-      "cp <pc>/.config/opencode/opencode.json .work/x.json", "echo x > <pc>/.config/other/a.json", "echo x > <pc>/dir2/a.json", "echo x > <pc>/own.json.bak", "echo x > Z:/a.json", "echo x > //server/share/a.json")],
+    *[(PASS, {"command": c}) for c in ("cat ~/.config/opencode/opencode.json", "Get-Content <machine>/.config/opencode/AGENTS.md > .work/a.md", "ls $HOME/.config/opencode",
+      "cp <machine>/.config/opencode/opencode.json .work/x.json", "echo x > <machine>/.config/other/a.json", "echo x > <machine>/dir2/a.json", "echo x > <machine>/own.json.bak", "echo x > Z:/a.json", "echo x > //server/share/a.json")],
     # an edit tool's `~/` is the home folder, for every path it takes
     *[("says what an agent may do", {"agent": a, "tool": t, "input": i}) for a in ("coordinator", "builder") for t, i in (
       ("write", {"path": "~/.config/opencode/opencode.jsonc"}), ("edit", {"filePath": "~/.config/opencode/agents/x.md"}), ("edit", {"path": "~\\.opencode\\agents\\x.md" if os.name == "nt" else "~/.opencode/agents/x.md"}),
@@ -220,7 +220,7 @@ MORE = [
       "$d='.work'; cat .opencode/agents/builder.md > \"$d/b.md\"", "foreach ($f in 'a','b') { Set-Content $f x }", "Set-Content $f x", "echo x > $x/a.txt",
       "git commit -m 'Say what .opencode/agents/x.md and opencode.json hold'; Set-Content $f x", "cd $where; echo x > a.txt", "$p = '.opencode/agents/b.md'; $p = 'a.txt'; Set-Content $p x",
       "$p=\"$PWD\\src\\a.ts\"; [IO.File]::WriteAllText($p, 'opencode.json')", "foreach ($f in gci .opencode/agents) { gc $f }", "$a = gc .opencode/agents/b.md -Raw; Set-Content \"$out/s.md\" ($a + 'x')", "Set-Content a.txt .opencode/agents/b.md", "gci src | % { Set-Content $_.FullName (gc .opencode/agents/b.md -Raw) }",
-      "ssh mac 'if true; then git worktree remove \"$T\"; fi'",
+      "ssh machine 'if true; then git worktree remove \"$T\"; fi'",
       # it names such a file, and writes elsewhere to a place that cannot be read
       "git grep x -- .opencode tools; [IO.File]::WriteAllText((Resolve-Path $f), $n)", "cat .opencode/agents/a.md; echo x > $out", "gci .opencode/agents | % { gc $_ }; gci src | % { Set-Content $_.FullName x }",
       "$keys = '.opencode/agents/a.md','b.md'; foreach ($k in $keys) { git show HEAD:$k > \"<tmp>/o/$k\" }", "$keys = '.opencode/agents/a.md','b.md'; foreach ($k in $keys) { gc $k > \".work/o/$k\" }",
@@ -273,7 +273,7 @@ class Outside(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         cls.addClassCleanup(tmp.cleanup)
         at = Path(tmp.name).resolve()
-        cls.at = {k: (at / k).as_posix() for k in ("root", "lane", "linked", "other", "kitrepo", "pc")} | {"tmp": at.as_posix()}
+        cls.at = {k: (at / k).as_posix() for k in ("root", "lane", "linked", "other", "kitrepo", "machine")} | {"tmp": at.as_posix()}
 
         def git(tree, *args):
             subprocess.run(["git", "-C", str(tree), "-c", "user.name=t", "-c", "user.email=t@t", *args], check=True, capture_output=True)
@@ -303,9 +303,9 @@ class Outside(unittest.TestCase):
         return json.loads(text)
 
     def judge(self, rows, root="root"):
-        pc = self.at["pc"]
+        machine = self.at["machine"]
         env = {**{k: v for k, v in os.environ.items() if os.name != "nt" or k.upper() != "HOME"},  # Windows has no `HOME` of its own
-               "HOME" if os.name != "nt" else "KIT_HOME": pc, "KIT_TEST": self.at["root"], "USERPROFILE": pc, "XDG_CONFIG_HOME": f"{pc}/xdg", "OPENCODE_CONFIG_DIR": f"{pc}/dir", "OPENCODE_CONFIG": f"{pc}/own.json"}
+               "HOME" if os.name != "nt" else "KIT_HOME": machine, "KIT_TEST": self.at["root"], "USERPROFILE": machine, "XDG_CONFIG_HOME": f"{machine}/xdg", "OPENCODE_CONFIG_DIR": f"{machine}/dir", "OPENCODE_CONFIG": f"{machine}/own.json"}
         done = subprocess.run([NODE, f"{self.at['tmp']}/run.mjs", GUARD.as_uri()], capture_output=True, text=True, encoding="utf-8", env=env,
                               timeout=120, input=json.dumps({"root": self.at[root], "roles": f"{self.at['tmp']}/roles.json",
                                                              "kit": f"{self.at['tmp']}/kit.json", "calls": self.fill(rows)}))
