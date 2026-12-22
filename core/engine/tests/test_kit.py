@@ -1,5 +1,6 @@
 """kit.py: a command reaches its part, a lane is judged by main's copy, every end has its exit code."""
 import os
+import re
 import shutil
 import sys
 
@@ -68,3 +69,14 @@ class Kit(Project):
         done = self.kit(self.lane, "selftest", "tick")
         self.assertRegex(done.stdout, r"^TESTS RED 1/1 \d+s\n$")
         self.assertRegex(done.stderr, r"test_b\.py(.|\n)*no test")
+
+    def test_selftest_says_where_a_stopped_file_stood(self):
+        code = (CORE / "selftest.py").read_text(encoding="utf-8")
+        self.put(self.lane / "tools/kit/selftest.py", re.sub(r"(?m)^FILE_S = \d+", "FILE_S = 5", code))
+        self.put(self.lane / "tools/kit/tick/tests/test_a.py", "import unittest, time\nclass T(unittest.TestCase):\n"
+                 " def test_a(self): pass\n def test_b(self): print('its own words')\n def test_c(self): time.sleep(60)\n")
+        done = self.kit(self.lane, "selftest", "tick")
+        self.assertRegex(done.stdout, r"^TESTS RED 1/3 \d+s\n$")
+        self.assertRegex(done.stderr, r"(?m)^== .*test_a\.py: stopped after 5 s, 2 tests had finished, test_a\.T\.test_c was running$")
+        self.assertIn("its own words", done.stderr)
+        self.assertNotIn("KIT-", done.stderr)
