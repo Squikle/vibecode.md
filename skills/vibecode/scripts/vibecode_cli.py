@@ -1,6 +1,8 @@
 """vibecode: open this folder's chat with the kit deployed and the coordinator ready.
 
 Usage: vibecode [--env opencode|claude|pi]   (the shims in bin/ run this file; Python 3.10 or later)
+- Asks the project first (projects.py; `ask_project`): this folder is the default, then the others that have the kit;
+  the rest runs as if typed in the picked one. No question with `--env`, without a terminal or with one row only.
 - Asks the env (default: `.work/seat.json`'s, else the first installed: a CLI whose `--version` does not run is
   missing and is offered with its install line), deploys or upgrades the kit for it, opens its chat idle: no
   prompt goes in its command line, so nothing is spent before the owner picks the model and types the printed line.
@@ -23,7 +25,7 @@ if sys.version_info < (3, 10):
     print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
     sys.exit(2)
 
-import argparse, datetime, importlib.util, json, os, pathlib, re, shutil, subprocess, tempfile, time, uuid
+import argparse, datetime, functools, importlib.util, json, os, pathlib, re, shutil, subprocess, tempfile, time, uuid
 
 ENVS = ("opencode", "claude", "pi")
 INSTALL = {"opencode": "https://opencode.ai/docs/",  # kit README's Install block
@@ -97,6 +99,59 @@ def default_env(folder: pathlib.Path, have: dict) -> str:
     if (folder / SEAT).is_file():
         return read_seat(folder)["env"]
     return next((e for e in ENVS if have.get(e)), ENVS[0])
+
+
+@functools.lru_cache(maxsize=None)
+def projects():
+    return module(HERE / "projects.py")
+
+
+def project_rows(folder: pathlib.Path) -> list:
+    """The projects to pick from, as data (projects.py's docstring), for whatever draws the question."""
+    return projects().rows(folder, deployed, lambda f: read_seat(f)["env"] if (f / SEAT).is_file() else "")
+
+
+def ask_project(rows: list, ask=input) -> pathlib.Path | None:
+    """A numbered pick; Enter takes the first row. A name two rows share, or no row, is refused: a typo must not set
+    the kit up in this folder."""
+    cells = [(r["name"], r["branch"] or "-", r["env"] or "-", projects().ago(r["used"])) if r["base"]
+             else ("set up vibecode here", "", "", "") for r in rows]
+    wide = [max((len(c[i]) for c, r in zip(cells, rows) if r["base"]), default=0) for i in range(4)]
+    print("Which project?")
+    for i, (r, c) in enumerate(zip(rows, cells), 1):
+        text = "  ".join(x.ljust(w) for x, w in zip(c, wide)) if r["base"] else c[0]
+        print(f"  {i}. {text}  {r['path']}" + ("  (this folder)" if r["here"] else ""))
+    answer = ask(f"Pick 1-{len(rows)} or a name [{rows[0]['name']}]: ").strip()
+    if answer.isdigit() and 1 <= int(answer) <= len(rows):
+        return pathlib.Path(rows[int(answer) - 1]["path"])
+    hits = [r for r in rows if r["name"].casefold() == answer.casefold()] if answer else rows[:1]
+    if len(hits) != 1:
+        print(f"{len(hits)} projects named {answer!r}: pick its number" if hits else f"no project {answer!r}",
+              file=sys.stderr)
+        return None
+    return pathlib.Path(hits[0]["path"])
+
+
+def interactive() -> bool:
+    return bool(sys.stdin and sys.stdout) and sys.stdin.isatty() and sys.stdout.isatty()
+
+
+def pick_project(folder: pathlib.Path, ask=input) -> pathlib.Path | None:
+    """The folder to start in; None: refused, said. Another one than `folder` becomes this process's own, PWD too
+    (a launch's `cwd` leaves PWD, which a CLI may read): each later step runs as if `vibecode` was typed there."""
+    rows = project_rows(folder)
+    if len(rows) < 2:
+        return folder
+    picked = ask_project(rows, ask)
+    if picked and picked != folder:
+        try:
+            os.chdir(picked)
+        except OSError as e:
+            print(f"cannot open {picked}: {e}", file=sys.stderr)
+            return None
+        if "PWD" in os.environ:
+            os.environ["PWD"] = str(picked)
+    return picked
 
 
 def ask_env(have: dict, default: str, ask=input) -> str | None:
@@ -205,6 +260,8 @@ def launch_cmd(env: str, folder: pathlib.Path, command: str, prompt: str = "", s
 def launch(env: str, folder: pathlib.Path, command: str, prompt: str = "", session: str = "", back=False) -> int:
     argv, line = resume_cmd(env, folder, session) if back else launch_cmd(env, folder, command, prompt, session)
     print(line)
+    if deployed(folder):
+        projects().remember(folder)
     return run(argv, cwd=str(folder), capture=False).returncode
 
 
@@ -233,6 +290,7 @@ def setup_chat(env: str, folder: pathlib.Path) -> tuple:
     if not isinstance(moved, dict) or not moved.get("session") or not deployed(to):
         return rc, folder
     print(f"pi: the setup deployed into {to}; the same chat goes on there (pi --fork)")
+    projects().remember(to)
     return run([env, "--approve", "--fork", moved["session"]], cwd=str(to), capture=False).returncode, to
 
 
@@ -583,7 +641,7 @@ def upgrade(folder: pathlib.Path, env: str) -> None:
 
 def main(argv: list) -> int:
     p = argparse.ArgumentParser(prog="vibecode", description=__doc__.split("\n")[0])
-    p.add_argument("--env", choices=ENVS, help="skip the question")
+    p.add_argument("--env", choices=ENVS, help="skip the questions: this folder, that env")
     p.add_argument("--new", action="store_true", help="a new coordinator chat, not the seat's last one")
     sub = p.add_subparsers(dest="verb")
     sw = sub.add_parser("switch", help="move the coordinator's seat to another env")
@@ -612,6 +670,8 @@ def main(argv: list) -> int:
         return switch(folder, a.env)
     if a.verb == "status":
         return status(folder)
+    if not a.env and interactive() and not (folder := pick_project(folder)):
+        return 1
     update_notice()
     return start(folder, a.env, new=a.new)
 
