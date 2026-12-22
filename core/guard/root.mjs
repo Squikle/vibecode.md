@@ -22,6 +22,9 @@ export function mainTree(top = root()) {
   return existsSync(common) ? dirname(resolve(dir, readFileSync(common, "utf8").trim())) : top  // no worktree: itself
 }
 
-export function branchOf(top) {  // the branch checked out there, or "" (detached)
-  return /^ref: refs\/heads\/(.+?)\s*$/.exec(readFileSync(join(gitDir(top), "HEAD"), "utf8"))?.[1] ?? ""
+export function branchOf(top) {  // the branch checked out there, or "" (detached); `Main` is `main`: one file on Windows
+  const name = /^ref: refs\/heads\/(.+?)\s*$/iu.exec(readFileSync(join(gitDir(top), "HEAD"), "utf8"))?.[1] ?? ""
+  return isMain(name) ? "main" : name
 }
+
+export const isMain = (ref) => /^((refs\/)?heads\/)?main$/iu.test(ref)  // every name git takes for it, in any letter case (`u`: `ſ` is an `s`)

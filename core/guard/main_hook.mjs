@@ -20,6 +20,8 @@
 //   a deletion. It passes by two facts: `packed-refs` has `main` at its present commit, and nobody holds
 //   `packed-refs.lock`. A real deletion holds that lock itself while the hook runs, wherever `main` is stored.
 // - `pre-push`: a remote's `refs/heads/main` takes only the local `main` (a mirror's push of it passes).
+// `main` in any letter case is `main`: on Windows and macOS `Main` is the same file. A read that fails is no answer
+// (another git replaces `packed-refs`): it is tried again for about 2 s, then the move is refused.
 // A hook already there that is not ours moves to `<name>.main-chained` and runs first with git's arguments and
 // input; its refusal stands. Install changes nothing when that slot is taken, or when the hooks folder is in the
 // work tree (a `core.hooksPath` such as `.husky`: the hooks would be committed). Not covered: `--no-verify` on a push
@@ -35,6 +37,9 @@ import { fileURLToPath } from "node:url"
 export const MARK = "vibecode-main-guard"
 export const PERMIT = "VIBECODE_MAIN"
 const CHAIN = ".main-chained"
+// sh patterns for every name that is `main`'s file on some disk; macOS takes `ſ` for an `s` too (`refs/headſ/main`)
+const NAMES = ["[Ss]", "\u017f"].flatMap((a, _, s) => s.map((b) => `[Rr][Ee][Ff]${a}/[Hh][Ee][Aa][Dd]${b}/[Mm][Aa][Ii][Nn]`))
+const main = (before, after) => NAMES.map((n) => before + n + after).join("|")
 
 // No fork before the quick exits (each sh start and each `$(cat)` costs tens of ms where processes are slow to
 // start): git's input is read by the builtin `read`, and only after the hook knows it may act. A chained hook gets
@@ -42,7 +47,7 @@ const CHAIN = ".main-chained"
 const head = (name, what) => `#!/bin/sh
 # ${MARK}: ${what} (tools/kit/guard/main_hook.mjs; \`node tools/kit/guard/main_hook.mjs remove\` takes it out)
 c="\${0%/*}/${name}${CHAIN}" in= got=
-if [ -x "$c" ]; then in=$(cat); got=1; printf '%s\\n' "$in" | "$c" "$@" || exit $?; fi
+if [ -x "$c" ]; then in=$(cat) || exit 1; got=1; printf '%s\\n' "$in" | "$c" "$@" || exit $?; fi
 `
 const lines = `[ -n "$got" ] || while IFS= read -r l; do in="$in$l
 "; done
@@ -50,27 +55,60 @@ nl='
 '
 set -f; IFS=$nl
 `
+// `ask <git words>`: `out` is what git says. git can miss a ref with exit 0 and a warning (`for-each-ref`), or call a
+// file it cannot open a missing ref (`rev-parse -q`), so `main` is missing only when no file holds it, three times over
+const reads = `no() {
+  echo "main-guard (git hook): \\\`main\\\` stays: the refs could not be read just now ($1): run it again" >&2
+  exit 1
+}
+ask() {
+  for t in 1 2 3 4 5 6 7 8 9 10; do
+    out=$(LC_ALL=C git "$@" 2>&1) && case "$nl$out" in *"$nl"warning:*refs/*|*"$nl"error:*refs/*) ;; *) return 0 ;; esac
+    sleep 0.2
+  done
+  no "$out"
+}
+mains() {
+  none=
+  for t in 1 2 3 4 5 6 7 8 9 10; do
+    cur=$(git rev-parse -q --verify refs/heads/main 2>/dev/null) && return 0
+    if d=$(git rev-parse --git-common-dir) && [ ! -f "$d/refs/heads/main" ] &&
+      { [ ! -e "$d/packed-refs" ] || { grep -q " refs/heads/main$" "$d/packed-refs" 2>/dev/null; [ $? = 1 ]; }; }
+    then none=x$none; [ $none = xxx ] && return 1; fi
+    sleep 0.2
+  done
+  no "refs/heads/main"
+}
+`
 const BY_HAND = "the owner sets \\\`VIBECODE_MAIN=1\\\` for the call"
 
 export const TEXT = {
   "reference-transaction": head("reference-transaction", "`main` moves only by a new commit on it, a docs merge " +
     "or a fast-forward to its upstream") + `[ "$1" = prepared ] && [ "$${PERMIT}" != 1 ] || exit 0
-${lines}case "$in" in *" refs/heads/main"*) ;; *) exit 0 ;; esac
-cur=$(git rev-parse -q --verify refs/heads/main) || exit 0
-for l in $in; do
+${lines}case "$in" in ${main('*" "', "*")}) ;; *) exit 0 ;; esac
+${reads}for l in $in; do
   IFS=' '; set -- $l; old=$1 new=$2; IFS=$nl
-  [ "$3" = refs/heads/main ] && [ "$new" != "$cur" ] || continue
+  case "$3" in ${main("", "")}) ;; *) continue ;; esac
+  cur=  # git has checked a given old value under its own lock: no read; zeros: the caller named none
+  case "$new" in *[!0]*) case "$old" in *[!0]*) cur=$old ;; esac ;; esac
+  [ -n "$cur" ] || mains || continue
+  [ "$new" != "$cur" ] || continue
   why="not a new commit on it, a docs merge, nor a fast-forward to its upstream. A branch merges by \\\`kit merge\\\`"
-  case "$new" in *[!0]*) ;; *) why="a deletion"; new=nothing ;; esac
-  [ "$new" = nothing ] || ps=$(git rev-parse -q "$new^@" 2>/dev/null)
+  case "$new" in
+    *[!0-9a-f]*) why="a name for another ref"; ps= ;;
+    *[!0]*) ask rev-parse -q "$new^@"; ps=$out ;;
+    *) why="a deletion"; new=nothing ;;
+  esac
   if [ "$new" = nothing ]; then
     d=$(git rev-parse --git-common-dir)
     [ "$old" = "$cur" ] && [ -n "$d" ] && [ ! -e "$d/packed-refs.lock" ] &&
       grep -qxF "$cur refs/heads/main" "$d/packed-refs" 2>/dev/null && continue
-  elif [ "$ps" = "$cur" ] && [ -z "$(git for-each-ref --contains "$new" --format=x refs/heads refs/remotes refs/tags)" ]
+  elif [ "$ps" = "$cur" ] && ask for-each-ref --contains "$new" --format=x refs/heads refs/remotes refs/tags &&
+    [ -z "$out" ]
   then continue
   elif [ "\${ps%%$nl*}" = "$cur" ] && [ "\${ps#*$nl}" != "$ps" ] && [ "\${ps#*$nl*$nl}" = "$ps" ]; then
-    [ -z "$(git diff --name-only "$cur" "$new" -- . ':(exclude)docs/')" ] && continue
+    ask diff --name-only --no-renames "$cur" "$new" -- . ':(exclude)docs/'
+    [ -z "$out" ] && continue
     why="a merge that changes more than \\\`docs/\\\`: it merges by \\\`kit merge\\\`"
   else
     up=
@@ -83,7 +121,8 @@ for l in $in; do
       up="$up refs/remotes/origin/main"
     if [ -n "$up" ] && git merge-base --is-ancestor "$cur" "$new"; then
       rt= bt=  # when the upstream first held it; when another local branch first held it as its tip
-      for e in $(git log -g --all --date=unix --format='%H %gD'); do
+      ask log -g --all --date=unix --format='%H %gD'
+      for e in $out; do
         [ "\${e%% *}" = "$new" ] || continue
         r=\${e#* }; t=\${r##*@\\{}; t=\${t%\\}}; r=\${r%@\\{*}
         case "$r" in
@@ -105,11 +144,12 @@ exit 0
   "pre-push": head("pre-push", "a remote's `main` takes only the local `main`") +
     `[ "$${PERMIT}" != 1 ] || exit 0
 remote=$1
-${lines}case "$in" in *" refs/heads/main "*) ;; *) exit 0 ;; esac
+${lines}case "$in" in ${main('*" "', '" "*')}) ;; *) exit 0 ;; esac
 main=$(git rev-parse -q --verify refs/heads/main)
 for l in $in; do
   IFS=' '; set -- $l; IFS=$nl
-  [ "$3" = refs/heads/main ] && [ "$2" != "$main" ] || continue
+  case "$3" in ${main("", "")}) ;; *) continue ;; esac
+  [ "$2" != "$main" ] || continue
   echo "main-guard (git hook): a push of $1 into $remote's \\\`main\\\`: only \\\`kit gate ship\\\` publishes \\\`main\\\`;" \\
     "${BY_HAND}" >&2
   exit 1

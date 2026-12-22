@@ -61,6 +61,7 @@ const GH = { pr: /^(create|comment|review|merge|edit|ready|reopen|close)$/, issu
   release: /^(create|upload|edit|delete)$/, gist: /^(create|edit|delete)$/, repo: /^(create|delete|edit|rename|fork|sync)$/,
   workflow: /^run$/, run: /^(rerun|cancel|delete)$/ }
 const LOCAL = /^(https?:\/\/)?([^/@\\\s]*@)?(localhost|127\.0\.0\.1|\[::1\]|::1)(:[^/@\\]*)?([/?#]|$)/i
+const TALKS = /^(https?:\/\/)?[^/?#]*(\/[^/?#]+)*\/(session|tui|prompt)([/?#]|$)/i  // the OpenCode server's own paths, on any port
 const SENDS = /^(post|put|patch|delete)$/i
 const CURL_VALUE = "AbcCdDeEFHKmoPQrtTuUwxXyYz"  // curl's short options that take a value
 
@@ -119,10 +120,14 @@ function leaves(s, val, coordinator) {
   }
   const web = /^(curl|wget)$/.test(s.prog) && !args.some((v) => /^-(me|bo|inf|uri)/i.test(v)) ? curl(s.args)
     : /^(invoke-restmethod|invoke-webrequest|irm|iwr|curl|wget)$/.test(s.prog) ? invoke(s.args) : [false, []]
-  if (web[0] && !(web[1].length && web[1].every((w) => LOCAL.test(val(w) ?? String(w?.v ?? "")))))
+  const to = web[0] ? web[1].map((w) => val(w) ?? String(w?.v ?? "")) : []
+  if (web[0] && !(to.length && to.every((v) => LOCAL.test(v))))
     return gate(`\`${s.prog}\` sends to ${web[1].map((w) => w?.v).join(" ").slice(0, 80) || "an address it does not show"}, not to this ` +
       "machine", `write \`localhost\` or \`127.0.0.1\` out where it is meant, or ${HIS}`)
-  if (s.prog === "opencode" && a === "run") return gate("`opencode run` writes a prompt in the owner's name", "`kit spawn <role> <batch>`")
+  // a session opened so has no parent, and one with the agent `build` would count as the owner's own chat
+  if (to.some((v) => TALKS.test(v)) || (s.prog === "opencode" && (plain(s.args).slice(0, 3).some((v) => /^(run|mini|acp)$/.test(v))
+    || (!/^(api|serve|service)$/.test(a) && args.some((v) => /^(--prompt(=|$)|-p$)/.test(v))))))
+    return gate("this opens or writes to an OpenCode session in the owner's name", "`kit spawn <role> <batch>`; to a running one `--note \"<text>\"`")
   if (s.prog === "opencode" && a === "api") {
     const what = plain(s.args).slice(1).join(" ")
     const reads = /^get\s/i.test(what) || /^[\w.]*\.(get|list|messages?|children|status|active|context|history|diff|todo)(\s|$)/i.test(what)

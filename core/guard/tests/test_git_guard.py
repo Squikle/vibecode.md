@@ -2,6 +2,7 @@
 role table that cannot be read closes everything, a project adds rules and takes none out, and only the checkout on
 `main` installs main's own hooks."""
 import json
+import os
 import shutil
 import subprocess
 import tempfile
@@ -9,6 +10,7 @@ import unittest
 from pathlib import Path
 
 import guard_run
+from test_own_lane import link
 
 PASS = ""
 CASES = [  # (the builder's command in the main checkout, "" or how its refusal starts)
@@ -38,6 +40,9 @@ CASES = [  # (the builder's command in the main checkout, "" or how its refusal 
     *[(f"{c}; git -C $d commit -m x", "main-guard: ") for c in ('$d = "../x" + $y', '$d = "a","b"', "$d = 'a'; $d = 'b'",
       "Set-Variable d x", "$d += 'a'", "foreach ($d in 'a') { }", "$d, $e = 'a', 'b'", "ls -OutVariable d")],
     ("git -C ~ commit -m x", "main-guard: "), ("cd $d; git fetch", PASS), ("cd $d; git push origin lane:main", "main-guard: "),
+    # `main` under every name git takes for it; on a disk that does not know letter case, `Main` is its file too
+    *[(f"git {c}{n}", "main-guard: ") for c in ("fetch . lane:", "push origin lane:", "branch -u origin/x ")
+      for n in ("Main", "heads/main", "refs/heads/MAIN", "refs/Heads/main", "refs/head\u017f/main")], ("git fetch . lane:maintenance", PASS),
     # git started by another program, or under a variable: read as the old guard read it
     *[(c, "git-guard: ") for c in ("Start-Process git -ArgumentList '-C','../w','reset','--hard' -Wait",
       "Start-Process git 'reset --hard' -WorkingDirectory ../w", "saps git '-C ../w reset --hard'", "start git 'reset --hard'",
@@ -76,7 +81,14 @@ OFF = "git-guard: git's hooks stay on"
 SHOWN += [  # git's hooks: reading them passes, a value or a writing program beside their folder does not
     *[(c, PASS) for c in ("git config core.hooksPath", "git config --get core.hooksPath 2>$null; ls", "$h = git config core.hooksPath; $h",
       "git config --show-origin --get core.hooksPath | head -1", "git config get core.hooksPath && ls", "ls .git/hooks | % Name",
-      "Get-Content .git\\hooks\\pre-push -TotalCount 9", "Test-Path .git/hooks/pre-push 2>&1", "python x.py; ls .git/hooks")],
+      "Get-Content .git\\hooks\\pre-push -TotalCount 9", "Test-Path .git/hooks/pre-push 2>&1", "cd .git/hooks; ls; cat pre-push",
+      "if (Test-Path .git/hooks) { Get-ChildItem .git/hooks | Select-Object -First 3 }", "cat .git/hooks/pre-push | grep main | wc -l",
+      "Get-ChildItem .git/hooks | % { \"$($_.Name) $($_.Length)\" }", "$h = Get-Content .git/hooks/pre-push -Raw; $h.Length",
+      "foreach ($f in Get-ChildItem .git/hooks) { $f.Name }", "git status; ls .git/hooks", "sha256sum .git/hooks/*",
+      "diff .git/hooks/pre-push x",
+      "ls .git/hooks | ? Name -notlike '*.sample' | % { $_.Name.Substring(0,[Math]::Min(9,$_.Length)) }",
+      "$g = git rev-parse --git-common-dir; ls $g/hooks | ? { $_.Extension -ne '.sample' } | Select-Object Name,Length", "Get-FileHash .git/hooks/pre-push", "ls $(git rev-parse --git-path hooks)",
+      "gzip x.txt", "python tests/hooks.py", "git log -- hooks/x.py | gzip > x.gz")],
     *[(c, OFF) for c in ("git config core.hooksPath x", "git config --unset core.hooksPath", "git config --global core.hooksPath ''",
       "git config 'core.hooksPath' x", "git config core.hooksPath 2>$null x", "echo x | xargs git config core.hooksPath",
       "Start-Process git -ArgumentList 'config core.hooksPath','x'", "git -c core.hooksPath=x log")],
@@ -84,7 +96,20 @@ SHOWN += [  # git's hooks: reading them passes, a value or a writing program bes
       "Set-Content .git\\hooks\\pre-push ''", "Copy-Item a .git/hooks/pre-push", "sed -i s/a/b/ .git/hooks/pre-push",
       "python -c \"open('.git/hooks/pre-push','w')\"", "python fix.py .git/hooks/pre-push", "/usr/bin/mv .git/hooks x",
       "[IO.File]::WriteAllText('.git/hooks/pre-push', '')", "ls .git/hooks | % { $_.Delete() }", "& $c .git/hooks/pre-push",
-      "r''m .git/hooks/pre-push", "echo '.git/hooks/pre-push' | % { Set-Content $_ '' }")],
+      "r''m .git/hooks/pre-push", "echo '.git/hooks/pre-push' | % { Set-Content $_ '' }",
+      "gzip .git/hooks/pre-push", "cd .git/hooks; gzip pre-push", "zip -m x.zip .git/hooks/pre-push", "7z a -sdel x.7z .git/hooks/pre-push", "cd .git; gzip hooks/pre-push",
+      "gzip '.git/hooks/pre-push'", "gzip .git/ho''oks/pre-push", "gzip .git/h*/pre-push", "gzip .git/*/pre-push",
+      "gzip $(git rev-parse --git-path hooks)/pre-push", "$h = git rev-parse --git-path hooks; gzip $h/pre-push",
+      "$d = git rev-parse --git-common-dir; gzip $d/hooks/pre-push", "$p = '.git/hooks/pre-push'; gzip $p", "ls .git/hooks | xargs gzip",
+      "ls .git/hooks | % Delete", "ls .git/hooks | % MoveTo x", "ls .git/hooks | % { $_.MoveTo('x') }", "$null = [IO.File]::Move('.git/hooks/pre-push', 'x')",
+      "cat <(gzip .git/hooks/pre-push)", "cat() { gzip $1; }; cat .git/hooks/pre-push", "Set-Alias cat gzip; cat .git/hooks/pre-push",
+      "if ($x) { ls } gzip .git/hooks/pre-push", "Get-ChildItem .git/hooks | % { gzip $_ }", "foreach ($f in ls .git/hooks) { gzip $f }",
+      "for f in .git/hooks/*; do gzip $f; done", "c='gzip .git/hooks/pre-push'; $c", "echo `gzip .git/hooks/pre-push`",
+      "echo $(gzip .git/hooks/pre-push)", "cat \"$(gzip .git/hooks/pre-push)\"", "nice gzip .git/hooks/pre-push", "find .git/hooks -exec gzip {} +",
+      "gzip .GIT/HOOKS/pre-push", "ls .git/hooks; made-up-tool x", "sort -o .git/hooks/pre-push x", "uniq x .git/hooks/pre-push",
+      "less -o .git/hooks/pre-push x", "git archive -o .git/hooks/pre-push HEAD", "git log --output=.git/hooks/pre-push",
+      "git mv .git/hooks x", "git bundle create .git/hooks/pre-push HEAD", "echo x | parallel git config core.hooksPath",
+      "tree -o .git/hooks/pre-push", "Get-Content x -OutVariable y; Out-File .git/hooks/x")],
 ]
 LOSE, GONE, MAIN = "git-guard: ", "delete-guard: ", "main-guard: "
 CHAT = [  # the owner's yes of 2026-12-22, `build` in his own chat, on `main`: (command, "" or how its refusal starts)
@@ -98,7 +123,7 @@ CHAT = [  # the owner's yes of 2026-12-22, `build` in his own chat, on `main`: (
       "git branch -d x", "git tag -d x", "git rm src/a.js", "git config user.name x", "git config --unset branch.x.remote",
       "git remote add o ../o.git", "git remote set-url o ../o.git",
       "rm src/a.js", "Remove-Item src/a.js, src/b.js", "Remove-Item -LiteralPath src/a.js -ErrorAction SilentlyContinue", "rm src/*.js",
-      "cd src; del a.js", "rm -rf .work/b1/x", "Remove-Item -Recurse -Force $env:TEMP/x")],
+      "$f = 'src/a.js'; rm $f", "rm src/@types/a.js", "cd src; del a.js", "rm -rf .work/b1/x", "Remove-Item -Recurse -Force $env:TEMP/x")],
     *[(c, LOSE) for c in ("git push -f", "git push --force origin main", "git push --force-with-lease", "git push origin +main",
       "git push -fu origin x", "git push origin :feature", "git push --delete origin feature", "git push -d origin v1",
       "git push --mirror", "git push --prune origin", "git push origin main --forc", "git -C . push -f", "bash -c 'git push -f'",
@@ -111,8 +136,11 @@ CHAT = [  # the owner's yes of 2026-12-22, `build` in his own chat, on `main`: (
       "git config --global core.pager x", "git config --edit", "git config remote.o.push +main")],
     *[(c, GONE) for c in ("rm -rf src", "rm -f src/a.js", "rm -r src", "Remove-Item -Recurse src", "Remove-Item src/a.js -Force",
       "rd /s /q src", "del /f src/a.js", "find src -delete", "shred src/a.js", "git rm -f src/a.js", "ls src | rm", "rm $x",
-      "alias z='rm -rf'; z src", "cd $y; rm src/a.js", "rm {lane}/a.js", "rm nested/src/a.js", "git worktree remove {lane}", "git worktree remove --force x", "rm .", "rm *",
+      "alias z='rm -rf'; z src", "cd $y; rm src/a.js", "timeout 5 rm -rf src", "nice -n 10 rm -rf src", "echo src | parallel rm -rf", "rm {lane}/a.js", "rm nested/src/a.js", "rm olink/src/a.js", "git worktree remove {lane}", "git worktree remove --force x", "rm .", "rm *",
       "rm .work/kit/owner.json", "rm .git/index", "rm .opencode/plugins/git-guard.js", "cd .opencode/plugins; rm git-guard.js",
+      "$o=@{Recurse=$true;Force=$true}; Remove-Item src @o", "$o=@('-r'); rm @o src", "Remove-Item @args src", "rm {-rf,src}",
+      "rm -{r,f} src", "rm $'-rf' src", 'rm $"-rf" src', 'rm "$@" src', 'rm "-rf" src', "rm --% -r src", "o=-rf; rm $o src",
+      "$PSDefaultParameterValues['Remove-Item:Recurse']=$true; Remove-Item src",
       "rm tools/kit/guard/lane.mjs", "rm .kit/kit.json", "rm core/guard/*.mjs", "rm src/../.kit/kit.json", "rm opencode.json")],
     *[(c, PASS) for c in ("$env:VIBECODE_MAIN='1'; git merge x", "$env:VIBECODE_MAIN=1; git merge --no-ff x -m 'a; b'",
       "$env:VIBECODE_MAIN = \"1\"; git -C . commit -am x", "VIBECODE_MAIN=1 git merge x && git commit -m y",
@@ -173,6 +201,8 @@ class Guard(unittest.TestCase):
         lane = self.tmp / "r-wt" / "lane"
         self.git("worktree", "add", "-q", "-b", "lane", str(lane))
         self.git("worktree", "add", "-q", "-b", "nested", str(self.root / "nested"))
+        link(self.root / "olink", lane)
+        self.addCleanup(lambda at=self.root / "olink": os.unlink(at) if at.is_symlink() else os.rmdir(at))
         call = lambda c, **more: {"agent": "build", "command": c.replace("{lane}", lane.as_posix()), "chat": True, **more}
         broken = self.tmp / "broken"
         broken.mkdir()
@@ -190,7 +220,8 @@ class Guard(unittest.TestCase):
         run = """const { plugin } = await import(process.argv[1]), [root, roles] = process.argv.slice(2), said = []
 for (const [id, get] of [["ses_a", async () => ({ id: "ses_a" })], ["ses_a", async () => ({ data: { id: "ses_a", parentID: null } })],
   ["ses_a", async () => ({ id: "ses_a", parentID: "ses_b" })], ["ses_a", async () => ({ data: { id: "ses_a", parentID: "ses_b" } })],
-  ["ses_kit1", async () => ({ id: "ses_kit1" })], ["ses_a", async () => { throw new Error("away") }], ["ses_a", async () => undefined]]) {
+  ["ses_kit1", async () => ({ id: "ses_kit1" })], ["ses_a", async () => { throw new Error("away") }], ["ses_a", async () => undefined],
+  ["ses_a", async () => ({ id: "ses_b" })], [undefined, async () => ({ id: "ses_b" })], ["ses_a", async () => ({ id: "ses_a", parent_id: "ses_b" })]]) {
   let hook
   await plugin({ root, roles, kit: "", begin: () => "" }).setup({ session: { get }, tool: { hook: async (_, f) => { hook = f } } })
   said.push(await hook({ tool: "shell", agent: "build", sessionID: id, input: { command: "git stash" } }).then(() => "", (x) => x.message))
@@ -200,7 +231,7 @@ console.log(JSON.stringify(said))"""
                                str(self.root), str(guard_run.TABLE)], check=True, capture_output=True, text=True, encoding="utf-8",
                               cwd=self.root, timeout=60)
         said = json.loads(done.stdout.splitlines()[-1])
-        self.assertEqual([s == "" for s in said], [True, True, False, False, False, False, False], said)
+        self.assertEqual([s == "" for s in said], [True, True] + [False] * 8, said)
 
     def test_a_role_the_table_does_not_name_gets_every_rule(self):
         roles = guard_run.table(self.tmp, {**guard_run.ROLES, "open": {}})
@@ -259,6 +290,12 @@ console.log(JSON.stringify(said))"""
         self.assertEqual([bool(s) for s in said], [False, True, True, True, True, True], said)
         kit.write_text("{", encoding="utf-8")
         self.assertIn("could not be read", guard_run.judge(self.root, roles, calls[:1], kit)[0])
+
+    def test_a_checkout_that_calls_its_branch_Main_is_on_main(self):
+        self.git("symbolic-ref", "HEAD", "refs/heads/Main")
+        said = guard_run.judge(self.root, guard_run.table(self.tmp), [{"agent": "coordinator", "command": c} for c in (
+            "git commit -m x -- src/a.js", "git merge lane")])
+        self.assertEqual([s[:12] for s in said], ["main-guard: "] * 2, said)
 
     def test_only_the_checkout_on_main_installs_its_hooks(self):
         lane = self.tmp / "lane"

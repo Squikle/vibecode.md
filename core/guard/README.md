@@ -22,6 +22,8 @@
   delete), `owner_chat` holds it to a chat with no parent. As a child, or with no readable table, `build` gets every rule.
   `main_hook.mjs` does not know who calls: a code merge into `main` needs `VIBECODE_MAIN=1`. In that chat, and nowhere
   else, it passes as the first word of a call that holds only `git merge` and `git commit`.
+- **git's hook files:** a call that names their folder passes only when every program in it is a known reader (`READERS` in
+  `git_argv.mjs`). No list of writers is whole, so keep it that way round. `main` in any letter case is `main`.
 - **A role no table names** (OpenCode's `general`, `plan`, `explore`) gets every rule. The way past: the owner names it
   under `"roles"` in the project's `.kit/kit.json`; in the kit itself in `roles.json`.
 - **`roles.json` or `.kit/kit.json` cannot be read:** every role gets every rule, and each refusal says so.
@@ -31,7 +33,7 @@
 - **A new file here** goes into `levels.json` `"fixed"` by name (a test asks for it). A project adds its guards in
   `.kit/kit.json` `"fixed"`. Test names are read in Python and JavaScript; a file in another language counts as a whole.
 - **Not covered, accepted:** a script's or an interpreter's own deletes, `robocopy /MIR`, `Move-Item`, `.Delete()` on an
-  object, pwsh `-EncodedCommand`, `Start-Process` of a shell with a comma list, an alias in a git config file.
+  object, pwsh `-EncodedCommand`, a program packing `.git` whole, `Start-Process` of a shell with a comma list, an alias in a git config file.
 - **Trying it by hand:** never load `git-guard.js` in a real checkout on `main` you do not want hooked: it installs
   `main_hook.mjs` there. The tests use scratch repositories in the temp folder.
 - **Tests:** `kit selftest guard`. `tests/moved.json` says where the moved suites came from. `test_git_argv.py` is most of
