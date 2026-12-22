@@ -274,7 +274,8 @@ what stands above the sha is not pushed, and `HEAD` is not looked at (but for a 
   fast-forward onto `main` judged them at local main's tip, where another branch's unshipped red is old too. Else
   `NOT-GREEN: 1 old red(s) judged at <sha8>, not at origin/main's <sha8>: gate it again`. Shipped, the line names them,
   `old=<part>:<id>`: whoever ships commits each `listing` (the entry and its row).
-- Then: the push of that one commit to that one branch, never forced, no tag, whatever git's settings add; the deploy (`ship.deploy`, not for a docs-only diff) and its health check; the remote's
+- Then: the push of that one commit to that one branch, never forced, no tag, whatever git's settings add, and a look that
+  origin holds it now; the deploy (`ship.deploy`, not for a docs-only diff) and its health check; the remote's
   fast-forward.
 - **Again is safe.** A sha in `origin/main` already, as origin says now: `OK in origin/main already`, exit 0, nothing pushed. A deploy that
   failed, or never ran because the ship died, runs then.

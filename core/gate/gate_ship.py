@@ -236,7 +236,8 @@ def ship(sha: str, a, config: dict) -> str:
     try:
         ask = {"cwd": str(tree), "env": core.git_env(), "timeout": core.GIT_NET_S}
         # by its name: git's own fetch settings may leave this branch out, and an old copy of it would answer
-        fetched = core.run(["git", "fetch", "-q", "--no-tags", "origin", f"+refs/heads/{branch}:{there}"], **ask)
+        look = ["git", "fetch", "-q", "--no-tags", "origin", f"+refs/heads/{branch}:{there}"]
+        fetched = core.run(look, **ask)
         if fetched.returncode != 0:
             if core.run(["git", "ls-remote", "--exit-code", "origin", f"refs/heads/{branch}"], **ask).returncode == 2:
                 return no_main(short, branch)
@@ -263,6 +264,9 @@ def ship(sha: str, a, config: dict) -> str:
             if not record(deploy_owed=due):  # before the push: a ship that dies after it leaves its deploy to the next one
                 return f"SHIP {short} NOT-NOW: a newer gate of it began; nothing pushed; ship again when it has ended"
             step("push", [*core.PUSH, "origin", f"{sha}:refs/heads/{branch}"], env=core.git_env())
+            step("look", look, env=core.git_env())  # the push itself moved `there`, also when it went to a `pushurl`
+            if not a.dry_run and not under(sha, there, tree):
+                raise ShipError("look", f"origin/{branch} does not hold it after the push: see where `git remote -v` pushes")
         if due:
             step("deploy", cfg["deploy"], shell=True)
             if cfg.get("health") and not a.dry_run:

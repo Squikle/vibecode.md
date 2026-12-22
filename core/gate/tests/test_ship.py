@@ -251,6 +251,7 @@ class Ship(unittest.TestCase):
                 ("its main went back", "back", "OK pushed", 0, self.m1),
                 ("its main is gone", "gone", "NO MAIN", 1, None),
                 ("a push goes to another place", "pushurl", "PUSH-URL", 1, self.m0),
+                ("another place that stands at the same commit", "twin", "FAIL look", 1, self.m0),
                 ("the same place by another name", "alias", "OK pushed", 0, self.m1),
                 ("origin does not answer", "away", "FAIL fetch", 1, None)):
             with self.subTest(name):
@@ -258,7 +259,7 @@ class Ship(unittest.TestCase):
                 self.gated(self.m1, since=self.m0)
                 self.repo.git("push", "-q", "origin", f"{self.m1}:refs/heads/main")
                 self.assertEqual(self.repo.git("rev-parse", "refs/remotes/origin/main"), self.m1)
-                if change in ("narrow", "back", "pushurl", "alias"):
+                if change in ("narrow", "back", "pushurl", "twin", "alias"):
                     core.git("update-ref", "refs/heads/main", self.m0, cwd=self.origin)
                 if change == "narrow":
                     self.repo.git("config", "remote.origin.fetch", "+refs/heads/x*:refs/remotes/origin/x*")
@@ -267,6 +268,9 @@ class Ship(unittest.TestCase):
                 elif change == "pushurl":
                     core.git("init", "-q", "--bare", "--template=", "-b", "main", str(self.root / "away.git"), cwd=self.root)
                     self.repo.git("remote", "set-url", "--push", "origin", "../away.git")
+                elif change == "twin":
+                    shutil.copytree(self.origin, self.root / "twin.git")
+                    self.repo.git("remote", "set-url", "--push", "origin", "../twin.git")
                 elif change == "alias":
                     self.repo.git("remote", "set-url", "--push", "origin", str(self.origin))
                 elif change == "away":
