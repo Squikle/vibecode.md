@@ -52,8 +52,7 @@ def refuse(why, fix, code=1):
 def root(at=None):
     """The checkout that holds `at` (default: the current folder)."""
     at = Path(at or os.getcwd()).resolve()
-    top = next((folder for folder in (at, *at.parents) if (folder / ".git").exists()), None)
-    return top or refuse(f"{at} is in no git repository", "run it inside the project")
+    return next((folder for folder in (at, *at.parents) if (folder / ".git").exists()), None) or refuse(f"{at} is in no git repository", "run it inside the project")
 
 
 def main_tree(at=None):
@@ -70,12 +69,13 @@ def main_tree(at=None):
 
 @functools.lru_cache(maxsize=None)
 def _on_main(tree):
-    for folder in re.findall(r"^worktree (.+)\n(?:.+\n)*branch refs/heads/main$", git("worktree", "list", "--porcelain", cwd=tree), re.M):
-        if Path(folder).is_dir():
-            return Path(folder).resolve()
+    said = git("worktree", "list", "--porcelain", cwd=tree)
+    if there := [x for x in re.findall(r"^worktree (.+)\n(?:.+\n)*branch refs/heads/main$", said, re.M) if Path(x).is_dir()]:
+        return Path(there[0]).resolve()
     have = git("branch", "--format=%(refname:short)", cwd=tree).split()  # the fix is to be pasted as it stands
     act = "switch main" if "main" in have else "branch -m master main" if "master" in have else "switch -c main"
-    refuse(f"no worktree of {tree} has main checked out, the branch the kit works on", f'git -C "{tree.as_posix()}" {act}')
+    refuse(f"no worktree of {tree} has main checked out, the branch the kit works on" + act.startswith("branch") * (
+        ". The fix renames only the local branch: a server with `master` needs its own rename first"), f'git -C "{tree.as_posix()}" {act}')
 
 
 def main_checkout(at=None):

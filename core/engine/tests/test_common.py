@@ -54,6 +54,7 @@ class Folders(Project):
                 for _ in range(steps):
                     with self.assertRaises(common.Refused) as no:
                         common.main_checkout(top)
+                    self.assertEqual("needs its own rename first" in str(no.exception), "branch -m" in no.exception.fix)
                     subprocess.run(no.exception.fix, shell=True, check=True, capture_output=True, cwd=self.main.parent)
                 self.assertEqual(common.main_checkout(top), top)
                 if commit:
