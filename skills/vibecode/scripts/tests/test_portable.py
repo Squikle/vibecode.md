@@ -47,8 +47,12 @@ ALLOWED = {
     "README.md": 10,  # +2: Install's Windows lines (the pwsh heading, its Test-Path), beside the macOS ones; +1: /digest's time windows; +2: Start here's PATH line per OS, the Layout's bin/vibecode.cmd; +1: the install line per OS
     "bin/vibecode.cmd": 1,  # the vibecode shim for cmd and pwsh: python, as a Windows install names it
     "S/knowledge-and-roles.md": 3,
-    "S/scripts/vibecode_cli.py": 10,  # install(): a Windows shim is `vibecode.cmd`, a POSIX one is chmod +x; +3: processes() lists them with Get-CimInstance on Windows, else ps; +2: shown() quotes for PowerShell on Windows, for sh elsewhere
-    "S/scripts/tests/test_vibecode_cli.py": 6,  # the shim name install() writes on this OS; +1: the fake answers either process lister; +2: RealDeploy runs the printed line in PowerShell on Windows, sh elsewhere
+    "S/scripts/vibecode_cli.py": 8,  # install(): a Windows shim is `vibecode.cmd`, a POSIX one is chmod +x; +3: processes() lists them with Get-CimInstance on Windows, else ps
+    "S/scripts/tests/test_vibecode_cli.py": 11,  # the shim name install() writes on this OS; +1: the fake answers either process lister; +2: RealDeploy runs the printed line in PowerShell on Windows, sh elsewhere; +5: two more scratch homes' USERPROFILE, a printed line run in this OS's shell, and what Windows does not remove (git's read-only objects, the folder a process stands in)
+    "S/scripts/start_art.py": 19,  # the start screen per OS: escapes turned on in a Windows console and its mode put back,
+    # keys read by msvcrt there and by termios elsewhere, 24-bit colour taken for granted on Windows; +5: NUL says it is a
+    # terminal and is none, so the menu asks Windows for a console (windll, msvcrt); +4: keys typed before a menu are
+    # dropped by msvcrt there and by termios elsewhere
     "S/scripts/kit_install.py": 5,  # +4: real_home() reads the profile from the OS (Windows' shell32, else pwd), lesson 677
     "S/scripts/tests/test_upgrade.py": 1,  # a fake home for owner_profile.py sync: USERPROFILE beside HOME
     "S/scripts/tests/test_deploy.py": 4,  # real_home() ignores HOME and USERPROFILE: a test sets both; +2: pi upgrade & setup temp home USERPROFILE
@@ -200,6 +204,8 @@ ALLOWED = {
     "T/pi/dot-pi/extensions/pacer.ts": 1,  # pacer.py's python: `python` on win32, `python3` elsewhere
     "T/always/tools/work/tests/test_pi_extensions.py": 13,  # H1 detached grandchild on win32; H6 Windows Stop-Process and taskkill refusal cases; +4: Finding 10 Windows path backslash escaping test
     "T/pi/dot-pi/extensions/guards.ts": 4,  # H6 killRefusal matches Windows shell wrappers, taskkill, and kill.exe beside POSIX kill
+    "S/scripts/tests/test_start_art.py": 2,  # stands in for both modules that drop typed keys, so either OS's branch is run
+    "S/scripts/projects.py": 2,  # shown() quotes a line to paste: for PowerShell on Windows, for sh elsewhere
 }
 
 

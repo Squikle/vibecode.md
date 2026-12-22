@@ -9,6 +9,19 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### New
 
+- **`vibecode` opens on a start picture, both questions as menus under it:** the small logo and a few true facts, the
+  word `Vibecode.md`, then the project menu and the CLI menu (arrows or a number, Enter; Esc, q or Ctrl+C leave). The
+  picture is wide from 116x30, compact from 78x24, else the logo and facts alone. The plain questions come instead
+  under 60x11, without a terminal, with `NO_COLOR`, `CI`, `TERM=dumb` or `VIBECODE_ART=0`, and when the picture
+  fails. A number only moves the bar, and keys typed before a menu shows are dropped. `²` at the CLI question no
+  longer crashes. Modules: `scripts/start_art.py`, `start_art_cells.py` (written by `start_art_scene.py`). Tests: `scripts/tests/test_start_art.py`, `test_vibecode_cli.py`.
+- **`vibecode` asks the project first, then the CLI:** the folders that have the kit, this one first and the default,
+  the rest by last use, each with its branch, last CLI and last use. A folder without the kit is the last row, `set up
+  vibecode here`, never the default while there is another project. The CLI, the upgrade and the git calls run in the
+  picked folder. Found beside this folder and beside each project started before (`~/.vibecode-projects.json`), one
+  level deep, worktrees left out but the one you are in; one that gives no answer within a second is shown as `not
+  reachable`. With `--env`, a subcommand, no terminal or one row only, nothing is asked. Module:
+  `scripts/projects.py`. Tests: `scripts/tests/test_projects.py`, `test_vibecode_cli.py`.
 - **`/catchup`: a catch-up after time away** (every setup; `.opencode/commands/catchup.md`,
   `docs/workflow/catchup.md`): four stages. The live state read today and sorted into verified, unknown and waiting;
   written to `.work/catchup/<date>.md` in reading order; the root constraint behind clustered questions; then the
@@ -26,6 +39,11 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   rows take no waiver. Reviewers: new `tools/work/weak_tests.py` and `pack_pages.py`; merge `review-pack.py`
   and `docs/workflow/reviewer-brief.md`. The git guard reads a `roles.json` change mid-session only where it
   tightens: a new `outward_allow` entry takes a new session.
+- **A project on the new core is opened, never installed over:** a folder with `tools/kit/manifest.json`, whole or
+  not, stands in the project list; the picked CLI opens there, without the last session, and `vibecode` writes nothing
+  into it, also from a folder inside it or a git worktree of it whose branch is older than the core. `switch` and
+  `status` answer with one line that holds the project's own `kit.py status` command; `deploy.py` refuses to install
+  or upgrade there. With both kits' files, the new core wins, and the start screen shows no seat.
 - **`ready-check` satisfies `tests` via a green gate for non-Python projects, and `start-read` / `ready-check` take logged owner-word waivers:** empty or non-Python `ready_tests` with configured `parts` in `tools/ci/ci.json` pass `tests` from `.work/ci/<sha8>.json` (while Python `ready_tests` keep running `lk.py test` and no tests + no gate parts still FAIL); `Waive start-read: "<their words>"`, and `flow.py ready-check`/`ready --waive "<their words>"` let the coordinator apply an owner's waiver and log their words in `.work/telemetry/`.
 - **`vibecode` stops before a major version jump** (`skills/vibecode/scripts/vibecode_cli.py` `start_upgrade`):
   the start applies `deploy.py upgrade <folder> --apply` only when the record `tools/work/kit.json` names a
@@ -1331,6 +1349,10 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 38. **`/catchup`:** copy `.opencode/commands/catchup.md` and `docs/workflow/catchup.md`; merge the `/catchup` line
     of `docs/workflow/tools.md` and the `docs/workflow/catchup.md` budget of `tools/work/check-docs.py`. Check:
     `python3 -I -X utf8 tools/work/check-docs.py` names no `docs/workflow/catchup.md` line.
+
+## v3.0.0-beta.34
+
+The kit's version (`skills/vibecode/VERSION`) from this beta on; what changed stands under Unreleased until `v3.0.0`.
 
 ## v3.0.0-beta.32
 

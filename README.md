@@ -1,6 +1,6 @@
 # vibecode
 
-**v3.0.0-beta.32**: what changed and how to upgrade a deployed project: [CHANGELOG.md](CHANGELOG.md).
+**v3.0.0-beta.34**: what changed and how to upgrade a deployed project: [CHANGELOG.md](CHANGELOG.md).
 
 ## Start here
 
@@ -37,10 +37,12 @@ When it says the folder is not on PATH, add `~/.local/bin` once: Windows `[Envir
 |---|---|
 | `vibecode` | Asks the env: the default is the seat's (`.work/seat.json`), else the first that runs; one whose `--version` does not run is shown with its install line. A folder with no kit: `deploy.py --install`, then the setup chat (`/vibecode`); when you quit it with the kit deployed, the coordinator's chat opens. A deployed folder: `deploy.py upgrade --apply` (your edited files are kept) when `tools/work/kit.json` records a version of the kit's major; another major, or no version in it: the plan only, nothing written, and the `deploy.py upgrade <folder> --apply` line to run after reading it; no readable record: nothing run, that line with `<answers.json>` (the answers file the deploy took). `vibecode switch` does the same. Then the coordinator's chat: the seat's last one resumes (`claude --resume <session>`, `opencode --continue`, `pi -c`), else a new one. |
 | `vibecode --new` | The same, with a new coordinator chat instead of the last one. |
-| `vibecode --env claude` | The same, without the question. |
+| `vibecode --env claude` | The same, without the questions: this folder, that env. |
 | `vibecode switch <env>` | Moves the coordinator to another env. It refuses while this project's work runs: a lane's process, or a gate or suites run whose command line, or a parent's, names the project's folder or one of its worktrees (another project's runs never count); it lists each by pid, and `--wait` waits until none runs. Then it deploys that env's agents and commands, writes `.work/seat-handover.md` (the lanes with their env and session, the checkpoint's state, open pins, the ledger's last 20 lines), points `.work/seat.json` at it (the old env stays `lane_host` of the worktrees started in it), opens the new chat idle and prints the line that reads the handover. |
 | `vibecode status` | The seat, the lanes each env hosts, and each env's missing agents, commands or context file. |
 | `vibecode update` | The kit from GitHub and its copies outside projects (Updates, above); exit 0 done, 1 behind (`--check`), 2 refused, 3 offline. |
+
+**Which project:** `vibecode` first lists the folders that have the kit, with branch, last CLI and last use; then it asks the env and runs in the one you picked, as if you had typed it there. Enter takes this folder. A folder with no kit is the last row, `set up vibecode here (installs the kit)`, and Enter takes the project it lies in, else the last used one, never that row. A number is always a row's. A project on a drive or host that gives no answer within a second is shown as `not reachable`. When this folder itself is that slow, it stays the first row and Enter picks nothing: type a number. It looks beside this folder and beside each project started before (`~/.vibecode-projects.json`, yours to delete, with its `.lock`), one level deep; git worktrees are left out, but the one you are in. It does not ask with `--env`, without a terminal, or when there is only this folder; when that has no kit, the env question says that a pick installs it.
 
 How each env's chat opens: idle, with no prompt in its command line, so nothing is spent before you pick the model (`/model`; OpenCode `/models`). Claude Code opens as the `coordinator` agent; OpenCode (2.4.1 has no agent start flag) prints "press Tab to the `coordinator` agent"; pi opens plain. Each prints the line to type (`/coordinator`, or `/vibecode` in a new folder).
 
@@ -431,7 +433,8 @@ The picked setup (`setups.json`) decides which template sets are deployed, and i
 ```
 skills/vibecode/SKILL.md          the skill
 skills/vibecode/scripts/deploy.py copies and fills the templates
-skills/vibecode/scripts/vibecode_cli.py  the `vibecode` command (bin/vibecode, bin/vibecode.cmd run it): env, deploy, chat, switch
+skills/vibecode/scripts/vibecode_cli.py  the `vibecode` command (bin/vibecode, bin/vibecode.cmd run it): project, env, deploy, chat, switch
+skills/vibecode/scripts/projects.py      the projects `vibecode` lists at its start, as plain data, and the list file it keeps
 skills/vibecode/scripts/kit_update.py    `vibecode update`: the clone from GitHub, the installed copies by git history
 skills/vibecode/vault.md          the vault: append-only logs as a zero-LLM database
 skills/vibecode/knowledge-and-roles.md  the planning roles, the build order, the knowledge map, role telemetry, the role registry, background jobs
