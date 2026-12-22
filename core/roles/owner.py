@@ -1,0 +1,98 @@
+"""`kit owner`: the owner's settings and their yes, in `.work/kit/owner.json`; this file alone writes it. An agent quotes the
+owner, and the quote is looked up in their own chats: that finds invented consent. It does not prove that they meant this.
+Without a quote only the owner may set something, at a keyboard of their own."""
+import os
+import re
+import sys
+from datetime import datetime
+
+import common
+from branch import state
+from roles import roles
+
+SHIP = ("hand", "auto")
+AGENT = "OPENCODE_SESSION_ID"  # stands in an agent's shell
+
+
+def set_(key, value, words=None):
+    value, found = _value(key, value), _said(words) if words is not None else _typed()
+    _keep("set", key, {"value": value, "words": words, "at": found["at"] if found else _now()})
+    print(f"OWNER {key} {value}")
+    return _tick()
+
+
+def yes(key, words):
+    if not re.fullmatch(r"[a-z0-9][a-z0-9._-]*", key):
+        common.refuse(f"no key {key!r}", "small letters, digits, `.`, `_` and `-`", 2)
+    covers, asked = _tests(key[len("tests-"):]) if key.startswith("tests-") else ([], None)
+    found = _said(words)
+    _keep("yes", key, {"words": words, "covers": covers, **found})
+    print(f"OWNER yes {key}{': ' + ', '.join(covers) if covers else ''}")
+    if asked and found["at"] < asked:
+        print("kit: these words are older than that list of tests: name the tests to the owner", file=sys.stderr)
+    return _tick()
+
+
+def _value(key, value):
+    value = value.strip()
+    if key == "builders":
+        if re.fullmatch(r"\d{1,2}", value, re.A) and 1 <= int(value) <= 20:
+            return int(value)
+        common.refuse(f"builders is a number from 1 to 20, not {value!r}", "kit owner set builders 4", 2)
+    if key == "top_model":
+        known = roles.models(common.main_checkout())
+        return value if value in known else common.refuse(f"no model {value!r}", f"one of {', '.join(known)}", 2)
+    if key == "ship":
+        return value if value in SHIP else common.refuse(f"ship is {' or '.join(SHIP)}, not {value!r}", "kit owner set ship hand", 2)
+    if key == "vault":
+        return value if value and value.isprintable() else common.refuse("vault is a folder", "kit owner set vault .work/vault", 2)
+    common.refuse(f"no setting {key!r}", "one of builders, top_model, vault, ship", 2)
+
+
+def _typed():
+    """An agent's shell may look like a terminal, so its mark counts too; the guard refuses such a call before it runs."""
+    if os.environ.get(AGENT) or not _keyboard():
+        common.refuse("no words of the owner", 'add --words "<their words>"; the owner sets it in kit menu')
+
+
+def _keyboard():
+    if not sys.stdin or not sys.stdin.isatty():
+        return False
+    if not common.WIN:
+        return True
+    import ctypes  # for Windows `nul` is a terminal too: only a console has a mode
+    import msvcrt
+    mode = ctypes.c_ulong()
+    return bool(ctypes.windll.kernel32.GetConsoleMode(ctypes.c_void_p(msvcrt.get_osfhandle(sys.stdin.fileno())), ctypes.byref(mode)))
+
+
+def _said(words):
+    return common.engine().owner_said(words) or common.refuse(
+        f"the owner did not write {words!r} in a chat of this project in the last 7 days",
+        "quote them letter by letter, or ask them. One or two words count only as their whole message, for a day")
+
+
+def _tests(batch):
+    """(the tests this yes allows to go: those the batch names now, when it named them)."""
+    found = state.of(batch)
+    ready = found and found["id"] == batch and found["ready"]
+    if not ready or not ready["needs_yes"]:
+        common.refuse(f"no removed test of {batch or 'a batch'} waits for a yes", "kit batch <id> shows what waits")
+    return list(ready["needs_yes"]), ready["at"]
+
+
+def _keep(part, key, entry):
+    path = common.work() / "kit" / "owner.json"
+    with common.lock("owner"):
+        have = common.read(path) or {}
+        common.write(path, {**have, part: {**(have.get(part) or {}), key: entry}})
+
+
+def _now():
+    return datetime.now().isoformat(timespec="seconds")
+
+
+def _tick():
+    if not os.environ.get("KIT_TICK"):
+        common.detach([*common.kit_cmd(), "tick", "once"], cwd=common.main_checkout())
+    return 0
