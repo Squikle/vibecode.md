@@ -234,9 +234,8 @@ class Killed(Project):
         from branch import land
         at = int(time.time()) - land.OVER_S - 1
         if common.git("for-each-ref", land.REF):
-            text, *of = common.git("log", "-1", "--format=%s%n%T%n%P", land.REF).split("\n")
-            tree, parents = of[0], of[1].split()
-            older = common.run(["git", "commit-tree", tree, *(x for one in parents for x in ("-p", one)), "-m", text], 60,
+            tree, parents, text = common.git("log", "-1", "--format=%T%n%P%n%B", land.REF).split("\n", 2)  # with its trailers
+            older = common.run(["git", "commit-tree", tree, *(x for one in parents.split() for x in ("-p", one)), "-m", text], 60,
                                env={**os.environ, "GIT_COMMITTER_DATE": f"@{at} +0000"}).stdout.strip()
             common.git("update-ref", land.REF, older)
         with contextlib.suppress(FileNotFoundError):
