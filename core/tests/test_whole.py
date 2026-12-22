@@ -73,14 +73,14 @@ class Whole(Project):
         before = self.git("rev-parse", "main")
         self.assertIn("batches are open: o", self.deploy("--remove", code=1))
         self.kit("drop", "o", "--keep-branch", "going back")
-        ignored = (self.top / ".gitignore").read_text(encoding="utf-8")
-        self.put({"app.py": "def app():\n    return 1  # his own open edit\n", ".gitignore": ignored + "his/\n"})
-        said = self.deploy("--remove", code=None)
-        if "REMOVED" not in said:  # refused: nothing has changed
-            self.assertEqual(self.git("rev-parse", "main"), before)
-            self.assertIn("in sync", self.kit("status"))
-            self.put({".gitignore": ignored})
-            self.assertIn("REMOVED", self.deploy("--remove"))
+        stub = ".fake/plugins/outside.js"
+        self.put({"app.py": "def app():\n    return 1  # his own open edit\n",
+                  stub: (self.top / stub).read_text(encoding="utf-8") + "// his\n"})
+        self.deploy("--remove", code=1)
+        self.assertEqual((self.git("rev-parse", "main"), self.world()["timer"]), (before, True))
+        self.git("restore", stub)
+        self.assertIn("in sync", self.kit("status"))
+        self.assertIn("REMOVED", self.deploy("--remove"))
         self.assertEqual(self.git("rev-list", "--count", f"{before}..main"), "1")
         self.assertEqual(self.git("ls-files", "tools", ".fake"), "")
         self.assertIn("w.py", self.git("ls-files"))
