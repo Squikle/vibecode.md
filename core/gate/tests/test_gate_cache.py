@@ -348,6 +348,8 @@ class OpenRed(Base):
                             {**self.unit, "name": "box", "host": "box"}]}, noted[:20], ["unit", "lint"],
                  [{**off, "name": "far"}, {**off, "name": "box"}])):
             with self.subTest(name):
+                for other in self.out.glob("*.red"):
+                    other.unlink()
                 path.write_bytes(line)
                 plan = gate.build_plan({**self.config, **change}, mended, there, None, None)
                 self.assertEqual(([p["name"] for p in plan["parts"]], plan["skipped"], plan["blocked"]), (runs, skips, ""))
