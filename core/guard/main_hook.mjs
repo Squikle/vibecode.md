@@ -16,6 +16,9 @@
 //   - a fast-forward to its upstream (a configured remote's branch, never `.`) or `origin/main`, unless a local
 //     branch held that commit as its tip before the upstream did (a lane copied into a remote, then pulled).
 //   A deletion, a lane's commit, a code merge and a rewind are refused. Its first commit and a rename into it pass.
+//   `pack-refs` (and `gc`) takes away `main`'s own file once `packed-refs` holds the same commit, and git shows that as
+//   a deletion. It passes by two facts: `packed-refs` has `main` at its present commit, and nobody holds
+//   `packed-refs.lock`. A real deletion holds that lock itself while the hook runs, wherever `main` is stored.
 // - `pre-push`: a remote's `refs/heads/main` takes only the local `main` (a mirror's push of it passes).
 // A hook already there that is not ours moves to `<name>.main-chained` and runs first with git's arguments and
 // input; its refusal stands. Install changes nothing when that slot is taken, or when the hooks folder is in the
@@ -55,12 +58,15 @@ export const TEXT = {
 ${lines}case "$in" in *" refs/heads/main"*) ;; *) exit 0 ;; esac
 cur=$(git rev-parse -q --verify refs/heads/main) || exit 0
 for l in $in; do
-  IFS=' '; set -- $l; new=$2; IFS=$nl
+  IFS=' '; set -- $l; old=$1 new=$2; IFS=$nl
   [ "$3" = refs/heads/main ] && [ "$new" != "$cur" ] || continue
   why="not a new commit on it, a docs merge, nor a fast-forward to its upstream. A branch merges by \\\`kit merge\\\`"
   case "$new" in *[!0]*) ;; *) why="a deletion"; new=nothing ;; esac
   [ "$new" = nothing ] || ps=$(git rev-parse -q "$new^@" 2>/dev/null)
-  if [ "$new" = nothing ]; then :
+  if [ "$new" = nothing ]; then
+    d=$(git rev-parse --git-common-dir)
+    [ "$old" = "$cur" ] && [ -n "$d" ] && [ ! -e "$d/packed-refs.lock" ] &&
+      grep -qxF "$cur refs/heads/main" "$d/packed-refs" 2>/dev/null && continue
   elif [ "$ps" = "$cur" ] && [ -z "$(git for-each-ref --contains "$new" --format=x refs/heads refs/remotes refs/tags)" ]
   then continue
   elif [ "\${ps%%$nl*}" = "$cur" ] && [ "\${ps#*$nl}" != "$ps" ] && [ "\${ps#*$nl*$nl}" = "$ps" ]; then
