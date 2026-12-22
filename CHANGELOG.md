@@ -1353,6 +1353,10 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
     of `docs/workflow/tools.md` and the `docs/workflow/catchup.md` budget of `tools/work/check-docs.py`. Check:
     `python3 -I -X utf8 tools/work/check-docs.py` names no `docs/workflow/catchup.md` line.
 
+## v3.0.0-beta.35
+
+The new core, `core/`, comes with the kit; what changed stands under Unreleased until `v3.0.0`.
+
 ## v3.0.0-beta.34
 
 The kit's version (`skills/vibecode/VERSION`) from this beta on; what changed stands under Unreleased until `v3.0.0`.
