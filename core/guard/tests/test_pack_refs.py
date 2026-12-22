@@ -156,6 +156,14 @@ class PackRefs(unittest.TestCase):
                 threading.Timer(0.6, free).start()
                 done = self.asked(main, own)
                 self.assertEqual((done.returncode, done.stderr), (0, ""))
+        self.ok("-c", "core.hooksPath=none", "update-ref", "-d", "refs/heads/main")
+        self.ok("-c", "core.hooksPath=none", "update-ref", "refs/heads/main", main)
+        for at, stored in (("refs/heads/main", (True, False)), ("packed-refs", (False, True))):
+            if at == "packed-refs":
+                self.ok("pack-refs", "--all")
+            self.assertEqual(self.stored(), stored)
+            with self.subTest("held, and `main` nowhere else", held=at), held(git / at):
+                self.assertEqual(self.asked("0" * 40, first).returncode, 1)
         with self.subTest("no `main` yet"):
             self.ok("-c", "core.hooksPath=none", "update-ref", "-d", "refs/heads/main")
             self.assertEqual(self.asked("0" * 40, own).returncode, 0)

@@ -10,6 +10,7 @@
 // pwsh `-EncodedCommand`, another program's own git call (`python -c "subprocess.run(['git', ...])"`).
 import { tmpdir } from "node:os"
 import { resolve } from "node:path"
+import { isMain } from "./root.mjs"
 
 const SEP = { sep: true }
 // a word that opens a block, or stands before one: `if ( )`, `try`, bash's `do`, pwsh's `%`
@@ -56,7 +57,7 @@ const HOOK_READ = new RegExp("(?<=(^|[;|&({=\\n])\\s*git(\\.exe)?\\s+(-C\\s+(\"[
   "core\\.hookspath(?=[\"']?[ \\t]*(\\d?>[ \\t]*(\\$null|/dev/null|&\\d)[ \\t]*)*($|[;|)}\\r\\n]|&&))", "gi")
 // a call that names git's hooks folder: `.git/hooks`, `.git/*`, or git's folder and a hook's name apart (`cd .git; x hooks/y`)
 const HOOK_DIR = /\.git[\\/]+(\.[\\/]+)*(hooks|[^\s\\/]*[*?[])/i
-const GIT_DIR = /(^|[\s\\/=(,;])\.git(?![\w.-])|--git-(path|dir|common-dir)/i, HOOK = /\b(hooks|pre-push|reference-transaction)\b/i
+const GIT_DIR = /(^|[\s\\/=(,;])\.git(?![\w.-])|--(git-(path|dir|common-dir)|absolute-git-dir)/i, HOOK = /\b(hooks|pre-push|reference-transaction)\b/i
 // Such a call passes only when each program in it is known to read: no list of writers is ever whole (`gzip` was missing).
 // The way past is a call of its own, so this list stays short.
 const READERS = new RegExp("^(ls|dir|gci|gi|cat|type|gc|get-[a-z]+|convert(from|to)-[a-z]+|head|tail|more|test-path|test|stat|" +
@@ -86,7 +87,8 @@ export function hooksOff(typed) {  // "" unless `typed` can turn git's hooks off
   const text = String(typed ?? "").replace(HOOK_READ, "config x"), bare = text.replace(/[`^'"]/g, "")
   if (!HOOK_TEXT.test(text) && [text, bare].some((t) => HOOK_DIR.test(t) || (GIT_DIR.test(t) && HOOK.test(t))) && !onlyReads(text))
     return "git-guard: git's hooks stay on: a call that names their folder may only read, and this one holds a program not known to; " +
-      "fix: read them in a call of its own (`ls .git/hooks`, `Get-Content .git/hooks/pre-push`), the rest in another; a change is the owner's"
+      "fix: read them in a call of its own (`ls .git/hooks`, `Get-Content .git/hooks/pre-push`), the rest in another; " +
+      "words that are not about git's hooks go into a script file; a change is the owner's"
   return HOOK_TEXT.test(text) ? "git-guard: git's hooks stay on: no hooksPath, no GIT_CONFIG* " +
     "variable, no HOME, USERPROFILE, HOMEDRIVE, HOMEPATH or XDG_CONFIG_HOME set, no edit under .git/hooks, no " +
     "`precommit.py remove` or `main_hook.mjs remove`; fix: let the hooks run, or the owner changes them in a terminal" : ""
@@ -424,6 +426,8 @@ const RULES = {
     if (sub === "stash" && !["list", "show"].includes(s.pos[0])) return "`stash` takes work out of the tree (the stash is shared with every worktree)"
     if (sub === "apply" && (s.short.has("R") || has(s, "--reverse", 5))) return "`apply -R` reverts uncommitted work"
     if (sub === "worktree" && s.pos[0] === "remove" && (s.short.has("f") || has(s, "--force"))) return "`worktree remove --force` deletes a dirty tree"
+    if (sub === "branch" && (anyShort(s, "mMcC") || has(s, "--move") || has(s, "--copy")) && isMain(s.pos.at(-1) ?? ""))
+      return "a branch renamed or copied to `main` moves it, and git runs no hook there; fix: take another name; a batch merges by `kit merge`"
     if (sub === "branch" && (anyShort(s, "DfMC") || has(s, "--force"))) return "`branch -f`, `-D`, `-M` or `-C` moves or drops a branch's commits"
     if (sub === "symbolic-ref" && (s.pos.length > 1 || s.short.has("d") || has(s, "--delete"))) return "`symbolic-ref` rewrites a ref"
     if (sub === "reflog" && ["expire", "delete"].includes(s.pos[0])) return "`reflog expire` drops the way back"
@@ -684,7 +688,7 @@ function deletes(text, val, at, depth = 0, ws = words(text)[0]) {
     let [s] = program(unblock(seg))
     for (let k = 0; k < 4 && s[0] && !s[0].q && (SHELLS.test(base(flat(s[0].v))) || WRAPS.test(base(flat(s[0].v)))); k++) {
       let i = 1
-      while (s[i] && !s[i].q && /^([-/]\w|\d+[smhd]?$)/.test(String(s[i].v))) i++  // its flags (`/c`, `-NoProfile`, `-n 1`)
+      while (s[i] && !s[i].q && (/^(--?\w|\/\w|\d+[smhd]?$)/.test(String(s[i].v)) || /^-(s|-signal)$/.test(s[i - 1].v))) i++  // its flags (`/c`, `-n 1`, `-s KILL`)
       ;[s] = program(s.slice(i))
     }
     const name = s[0] ? base(flat(s[0].v)) : ""

@@ -98,7 +98,9 @@ async function read(g, root, { agent, command: typed, workdir, session, dir }, f
   if (SETS_PERMIT.test(command) || SETS_PERMIT.test(bare))
     return `main-guard: ${PERMIT} is set by \`kit merge\` and \`kit gate ship\` in their own process, or by ` +
       "the owner, never by an agent's shell call"
-  if (hooksOff(command)) return hooksOff(command)
+  // run in git's own folder (`workdir`, the session's folder) its bare names are git's files: read as after a `cd` there
+  const off = hooksOff(/(^|[\\/])\.git([\\/]|$)/i.test(at) ? `cd '${at.replace(/'/g, "''")}'; ${command}` : command)
+  if (off) return off
   if (!mayGit(command)) return ""
   if (g.main) {
     try {
