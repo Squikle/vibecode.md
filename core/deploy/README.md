@@ -9,7 +9,7 @@
 | `stub.js` | what OpenCode loads as a plugin: one per guard, with the guard's name in it |
 
 **`kit deploy`**
-- It copies a commit of the kit, never open edits: by default the last one that changed `core/` on `main` (on `core` while `main` has none). `tests/` stay out.
+- It copies a commit of the kit, never open edits: by default the last one that changed `core/` on `main` (on `core` while `main` has none, else on `origin/main`: a clone that stands on a tag). `tests/` stay out.
 - Before it writes anything it tries git, Python, the coding tool and every guard, its `setup` too, and names each file in its way. A file the kit did not write is never replaced; a folder that is a link is refused.
 - First time: one commit on the project's `main`, with only the kit's files in it.
 - Later: the batch `kit-<version>-<sha7>`; the gate tries it, the tick merges it. A version that comes back gets `-2`.

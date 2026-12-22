@@ -6,6 +6,7 @@ if sys.version_info < (3, 10):
     print(f"gate: Python {sys.version.split()[0]} is too old; fix: run it with Python 3.10 or newer", file=sys.stderr)
     sys.exit(2)
 
+import contextlib
 import importlib
 import subprocess
 import traceback
@@ -30,6 +31,9 @@ def main_copy():
         other = main / HERE.relative_to(top) / "kit.py"
         why = "" if other.is_file() else "the main checkout has none"
     except (common.Refused, OSError) as e:
+        with contextlib.suppress(OSError):  # a clone that stands on a tag is no lane
+            if not (HERE.parent / ".git/HEAD").read_text(encoding="utf-8").startswith("ref:"):
+                return None
         why = str(e)
     if not why:
         return other

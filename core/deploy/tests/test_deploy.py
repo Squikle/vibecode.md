@@ -525,6 +525,22 @@ console.log(JSON.stringify([g.id, shown, failed, Object.keys(said), said.write ?
         self.assertTrue(lock.is_file())
         self.assertEqual(self.deploy(), "KIT 0.1.0 in sync")
 
+    def test_a_clone_that_stands_on_a_tag(self):
+        """Its own `main` is the one of the day it was cloned, from before the core."""
+        git(self.kit, "tag", "v1")
+        clone = self.kit.with_name("clone")
+        git(self.kit.parent, "clone", "-q", str(self.kit), str(clone))
+        git(clone, "switch", "-q", "--detach", "v1")
+        empty = git(clone, "commit-tree", "4b825dc642cb6eb9a060e54bf8d69288fbee4904", "-m", "before the core")
+        git(clone, "branch", "-f", "main", empty)
+        for argv, want in ((["deploy", self.main], "DEPLOYED 0.1.0 "), (["deploy", self.main, "--from", "v1"], "KIT 0.1.0 in sync"),
+                           (["status", self.main], "KIT 0.1.0 in sync")):
+            with self.subTest(argv=argv[0::2]):
+                done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(clone / "core/kit.py"), *map(str, argv)],
+                                      cwd=self.main.parent, capture_output=True, text=True, encoding="utf-8")
+                self.assertEqual((done.returncode, done.stderr), (0, ""), done.stdout)
+                self.assertTrue(done.stdout.startswith(want), done.stdout)
+
     def test_the_kits_own_repository_is_refused(self):
         put(self.kit / ".kit/kit.json", '{"engine": "fake"}\n')
         commit(self.kit)
@@ -542,8 +558,8 @@ console.log(JSON.stringify([g.id, shown, failed, Object.keys(said), said.write ?
         self.assertEqual((self.dirt(), (self.kit / ".work").exists()), ("M core/guard/word.mjs", False))
 
     def test_the_rules_that_are_off_are_named(self):
-        for path in [*(CORE / "tick").rglob("*.py"), CORE / "branch/state.py"]:
-            if "tests" not in path.parts:
+        for path in [*(CORE / "tick").rglob("*.py"), *(CORE / "branch").glob("*.py")]:
+            if "tests" not in path.parts and path != CORE / "branch/cli.py":  # the stand-in of that one stays
                 put(self.kit / path.relative_to(CORE.parent), path.read_bytes().decode("utf-8"))
         commit(self.kit)
         call = "  " + ("python" if sys.platform == "win32" else "python3") + " -I -X utf8 tools/kit/kit.py tick mode "
