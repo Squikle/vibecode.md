@@ -121,6 +121,23 @@ class Projects(unittest.TestCase):
                              [("others in dev", str(self.dev))])
             self.assertIn("app0", [r["name"] for r in rows])
 
+    def test_a_slow_look_at_this_folder_leaves_no_default(self):
+        """Standing in app1, 1.5 s to read: it was `not reachable` and Enter took a sibling (review 2)."""
+        for i in range(3):
+            self.make(f"dev/app{i}", used=100 + i)
+        sub = self.dev / "app1/sub"
+        sub.mkdir()
+        slow = lambda f: time.sleep(1.5 * (f == self.dev / "app1")) or deployed(f)
+        for cwd, first in ((self.dev / "app1", ("app1", True, None, True)),  # here, its state unknown
+                           (sub, ("others in app1", False, True, False))):  # maybe in a project: that look is late
+            with self.subTest(cwd=cwd.name):
+                self.keep((self.dev / "app2", NOW))
+                rows = projects.rows(cwd, slow, last_env, home=self.home)
+                self.assertEqual(tuple(rows[0][k] for k in ("name", "here", "base", "reachable")), first)
+                self.assertEqual([r["name"] for r in rows if r["base"] and r["reachable"]], ["app2", "app0"])
+                self.assertEqual(sum(r["here"] for r in rows), 1)
+                self.assertEqual(len({r["path"] for r in rows}), len(rows))  # each place said once
+
     def test_away_is_not_gone(self):
         path = str(self.root / "x")
         for error, want in ((OSError(errno.EHOSTDOWN, "down"), True),
@@ -159,6 +176,11 @@ class Projects(unittest.TestCase):
                 self.assertEqual(len(projects.rows(here, deployed, last_env, home=home)), 1)
                 self.assertEqual([p.name for p in home.glob("*") if p.suffix != ".lock"],
                                  [projects.LIST] if home == taken else [])  # no temp file left
+
+    def test_a_kit_copy_without_the_lock_stops_nothing(self):
+        with mock.patch.object(projects, "locks", side_effect=FileNotFoundError):
+            projects.remember(self.make("dev/app"), self.home, NOW)
+        self.assertEqual(projects.listed(self.home), {})
 
     def test_remember_keeps_the_last_ones(self):
         here, tree = self.make("dev/app"), self.make("dev/tree", worktree=True)

@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -178,7 +179,7 @@ class Project(Base):
         nas, new = row("nas", "/n/nas", reachable=False), row("new", "/b/new", False, True)
         rows = [row("app", "/a/app"), row("web", "/a/web"), row("web", "/b/web"), new, row("2", "/a/2"),
                 row("9", "/a/9"), nas]
-        for answer, want in (("", "/a/app"), ("2", "/a/web"), ("APP", "/a/app"), ("4", "/b/new"), ("new", "/b/new"),
+        for answer, want in (("", "/a/app"), ("2", "/a/web"), ("APP", "/a/app"), ("4", "/b/new"), ("new", None),
                              ("web", None), ("8", None), ("0", None), ("ap", None),
                              ("9", None), ("5", "/a/2"),  # a number is a row's, never a name
                              ("7", None), ("nas", None)):  # not reachable
@@ -190,10 +191,20 @@ class Project(Base):
                 self.assertIn("  1. app  main  pi  -  /a/app\n", out.getvalue())
                 self.assertIn("  4. set up vibecode here (installs the kit)  /b/new  (this folder)\n", out.getvalue())
                 self.assertIn("  7. nas  not reachable  /n/nas\n", out.getvalue())
-        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-            asked = []
-            self.assertIsNone(cli.ask_project([nas, new], ask=lambda q: asked.append(q) or ""))  # Enter: no install
-        self.assertEqual(asked, ["Pick 1-2 or a name: "])
+        cut, late = row("others in dev", "/dev", reachable=False), row("app", "/a/app", None, True)
+        for rows, answer, want, said in (
+                ([nas, new], "", None, "nothing picked: type a number"),  # Enter: no install
+                ([nas, new], "new", None, "no project 'new': to set vibecode up in /b/new, type 2"),
+                ([cut, new], "1", None, "the look into /dev was cut: "),
+                ([late, nas], "", None, "nothing picked: type a number"),
+                ([late, nas], "1", Path("/a/app"), "  1. app  slow, not read yet  /a/app  (this folder)\n")):
+            with self.subTest(answer=answer, first=rows[0]["name"]):
+                out, asked = io.StringIO(), []
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                    got = cli.ask_project(rows, ask=lambda q: asked.append(q) or answer)
+                self.assertEqual((got, asked), (want, ["Pick 1-2 or a name: "]))
+                self.assertIn(said, out.getvalue())
+                self.assertNotIn("/dev is not reachable", out.getvalue())
 
     def test_the_picked_project_is_where_everything_runs(self):
         for env in cli.ENVS:
@@ -232,6 +243,15 @@ class Project(Base):
             rc, out, fake = self.main(self.new, typed="web-shop\n\n")
             self.assertIn("not reachable", out)
             self.assertEqual((rc, [d[0] for d in fake.deploys], fake.cwds), (0, ["upgrade"], [str(self.web)]), out)
+
+    def test_a_slow_folder_never_makes_enter_another_project(self):
+        real = cli.deployed
+        for typed, rc_want, cwds in (("\n", 1, []), ("1\n\n", 0, [str(self.app)])):
+            with self.subTest(typed=typed), mock.patch.object(
+                    cli, "deployed", lambda f: time.sleep(1.5 * (f == self.app)) or real(f)):
+                rc, out, fake = self.main(self.app, typed=typed)
+                self.assertEqual((rc, fake.cwds, [d[:2] for d in fake.deploys]),
+                                 (rc_want, cwds, [["upgrade", c] for c in cwds]), out)
 
     def test_a_wrong_pick_starts_nothing(self):
         rc, out, fake = self.main(self.new, typed="web-shp\n")

@@ -111,15 +111,17 @@ def project_rows(folder: pathlib.Path) -> list:
 
 
 def ask_project(rows: list, ask=input) -> pathlib.Path | None:
-    """A numbered pick; Enter takes the first row, but never one that is not reachable or sets the kit up. A number is
-    always a row's. A name two rows share, or no row, is refused: a typo must not set the kit up in this folder."""
+    """A numbered pick; Enter takes the first row, but never one that is not reachable, not read yet or sets the kit up.
+    A number is always a row's. A name two rows share, or no project, is refused: only its number sets the kit up."""
     ago, up = projects().ago, [r for r in rows if r["base"] and r["reachable"]]
     cells = {id(r): (r["name"], r["branch"] or "-", r["env"] or "-", ago(r["used"])) for r in up}
     wide = [max((len(c[i]) for c in cells.values()), default=0) for i in range(4)]
     print("Which project?")
+    is_cut = lambda r: r["name"].startswith("others in ")
     for i, r in enumerate(rows, 1):
+        why = "slow, not read yet" if r["base"] is None else "not all read in time" if is_cut(r) else "not reachable"
         text = ("  ".join(x.ljust(w) for x, w in zip(cells[id(r)], wide)) if id(r) in cells else
-                f"{r['name']:<{wide[0]}}  not reachable" if r["base"] else "set up vibecode here (installs the kit)")
+                "set up vibecode here (installs the kit)" if r["base"] is False else f"{r['name']:<{wide[0]}}  {why}")
         print(f"  {i}. {text}  {r['path']}" + ("  (this folder)" if r["here"] else ""))
     default = rows[0] if rows[0] in up else None
     answer = ask(f"Pick 1-{len(rows)} or a name" + (f" [{default['name']}]: " if default else ": ")).strip()
@@ -129,10 +131,14 @@ def ask_project(rows: list, ask=input) -> pathlib.Path | None:
         hits = [r for r in rows if r["name"].casefold() == answer.casefold()]
     else:
         hits = [default] if default else []
-    if len(hits) == 1 and hits[0]["reachable"]:
-        return pathlib.Path(hits[0]["path"])
-    print(f"{len(hits)} projects named {answer!r}: pick its number" if len(hits) > 1 else
-          f"{hits[0]['path']} is not reachable: run `vibecode` again when it answers" if hits else
+    hit = hits[0] if len(hits) == 1 else None
+    by_name = hit and hit["base"] is False and not answer.isdecimal()
+    if hit and hit["reachable"] and not by_name:
+        return pathlib.Path(hit["path"])
+    print(f"{len(hits)} projects named {answer!r}: pick its number" if hits and not hit else
+          f"no project {answer!r}: to set vibecode up in {hit['path']}, type {rows.index(hit) + 1}" if by_name else
+          f"the look into {hit['path']} was cut: run `vibecode` in the project itself" if hit and is_cut(hit) else
+          f"{hit['path']} is not reachable: run `vibecode` again when it answers" if hit else
           f"no project {answer!r}" if answer else "nothing picked: type a number", file=sys.stderr)
     return None
 

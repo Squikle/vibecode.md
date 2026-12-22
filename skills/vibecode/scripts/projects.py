@@ -3,7 +3,8 @@
 rows(cwd, deployed, last_env) -> a list of dicts, in the order a menu shows them; the first one is the default, unless
 it is not `reachable` or has no `base`: then nothing is:
   name, path (absolute); branch ("" when git names none); env (the CLI its seat names, "" when it has none);
-  used (epoch seconds, None when nothing says); here (it is `cwd`); base (False only in the row that sets the kit up);
+  used (epoch seconds, None when nothing says); here (it is `cwd`); base (False only in the row that sets the kit up,
+  None while `cwd` is too slow to tell: then it is the first row, may be picked, and nothing is the default);
   reachable (False: no answer within LOOK_S, or its drive is away; shown, never to be picked).
 - `cwd` with the kit is first, else the project `cwd` lies in; the rest by last use, newest first.
 - Then the ones not reachable; `others in <folder>`: a look into that folder was cut, what it found is listed.
@@ -48,8 +49,12 @@ def listed(home=None) -> dict:
 def remember(folder, home=None, now=None) -> None:
     """`folder` was started now. Under the kit's file lock (`<list>.lock`), so starts at once lose no entry; swapped in
     whole, so a reader never sees half a file."""
-    folder, tmp, ledger = os.path.realpath(folder), None, locks()
+    folder, tmp = os.path.realpath(folder), None
     if is_worktree(folder):
+        return
+    try:
+        ledger = locks()
+    except OSError:  # a copy of the kit without its templates
         return
     try:
         path = list_file(home)
@@ -206,9 +211,12 @@ def rows(cwd, deployed, last_env, home=None) -> list:
         looks[-1][-1].start()
     for *_, thread in looks:
         thread.join(max(0, end - time.monotonic()))
-    late = [(fn, place) for fn, place, _, thread in looks if thread.is_alive()]
+    # is_alive before got: a thread may end in between
+    looks = [(fn, place, thread.is_alive(), list(got)) for fn, place, got, thread in looks]
     over.set()
-    all_rows = [r for _, _, got, _ in looks for r in list(got)] + [unreached(p) for fn, p in late if fn is one]
+    late = [(fn, place) for fn, place, alive, got in looks if alive and (fn is look_in or not got)]
+    all_rows = [r for *_, got in looks for r in got] + [unreached(p) for fn, p in late if fn is one and p != cwd]
+    lead = [{**unreached(cwd), "base": None, "reachable": True}] if (one, cwd) in late else []
 
     dead, found, last = {r["path"]: r for r in all_rows if not r["reachable"]}, {}, []
     for r in all_rows:
@@ -219,11 +227,13 @@ def rows(cwd, deployed, last_env, home=None) -> list:
                 found.setdefault(same_key(r["path"]), r)
             except OSError:  # gone since
                 pass
-    silent = {*dead, *map(os.path.dirname, dead)}  # a place whose own row says it already
+    silent = {*dead, *map(os.path.dirname, dead), *(r["path"] for r in lead)}  # its own row says it already
     cut = [unreached(p, others=True) for p in dict.fromkeys(p for fn, p in late if fn is not one) if p not in silent]
-    first = cwd if not last else next((r["path"] for fn, _, got, _ in looks if fn is around for r in list(got)), None)
+    if last and (around, beside) in late:  # `cwd` may lie in a project: no other one is the default
+        lead, cut = [unreached(beside, others=True)], [r for r in cut if r["path"] != beside]
+    first = cwd if not last else next((r["path"] for fn, *_, got in looks if fn is around for r in got), None)
     order = lambda r: (r["path"] != first, -(r["used"] or 0), r["name"].lower())
-    return sorted(found.values(), key=order) + sorted(dead.values(), key=order) + cut + last
+    return lead + sorted(found.values(), key=order) + sorted(dead.values(), key=order) + cut + last
 
 
 def ago(used, now=None) -> str:
