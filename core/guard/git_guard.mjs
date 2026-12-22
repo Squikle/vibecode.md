@@ -24,7 +24,7 @@ function laid(reg, kit) {  // a project's `.kit/kit.json` over the kit's table: 
 }
 
 export function guarded(file, kitFile = "") {
-  // {roles: {agent: {sets, pushAllow, pushAt, deletes, main, ffOnly, ownLane}}, broken, own}. A table that cannot be
+  // {roles: {agent: {sets, pushAllow, pushAt, deletes, main, ffOnly, ownLane, chat}}, broken, own}. A table that cannot be
   // read closes: `broken` says why, and every agent gets every rule. `own`: the file its owner edits: a project's
   // `.kit/kit.json` (the kit's copy is not its own to change), `roles.json` in the kit itself
   const own = /[\\/]core[\\/]roles[\\/]roles\.json$/.test(file) ? "core/roles/roles.json" : ".kit/kit.json"
@@ -38,7 +38,8 @@ export function guarded(file, kitFile = "") {
     const roles = kitSets(reg)
     for (const [name, { agent = {} } = {}] of Object.entries(reg.roles)) {
       roles[name] = { sets: [], pushAllow: [], pushAt: [], ...roles[name], deletes: !!agent.delete_guard,
-        main: agent.main_commit ?? null, ffOnly: !!agent.main_merge_ff_only, ownLane: !!agent.own_lane }
+        main: agent.main_commit ?? null, ffOnly: !!agent.main_merge_ff_only, ownLane: !!agent.own_lane,
+        chat: !!agent.owner_chat }
     }
     if (!Object.values(roles).some((r) => r.ffOnly)) throw new Error("no role in it has main_merge_ff_only")
     return { roles, broken: "", own }
@@ -61,11 +62,15 @@ export function start(root) {  // main's own hooks, put back at each start; "" o
 const SETS_PERMIT = new RegExp(`\\b${PERMIT}(['"]\\]?\\s*[=,:]|\\}?\\s*[=,])|(^|[^\${\\w])env:${PERMIT}\\b|\\bsetx\\s+${PERMIT}\\b`, "i")
 
 export async function judge(table, root, call) {
-  // "" or why this shell call is refused. `call`: {agent, command, workdir, session, dir: the session's folder, async}
+  // "" or why this shell call is refused. `call`: {agent, command, workdir, session, dir: the session's folder, async,
+  // chat: is this a chat of the owner's own, async}. An entry with `owner_chat` holds in such a chat only
   const { agent } = call
   const named = !table.broken && Object.hasOwn(table.roles, agent)
-  const why = await read(named ? table.roles[agent] : ALL, root, call, table.own)
+  const role = named ? table.roles[agent] : ALL, child = !!role.chat && !(await call.chat?.())
+  const why = await read(child ? ALL : role, root, call, table.own)
   if (why && table.broken) return `${why} (${table.broken})`
+  if (why && child) return `${why} (role \`${agent}\` has its own rules in the owner's chat only; as another session's ` +
+    "child every rule holds; fix: the owner asks for it in their own chat)"
   return why && !named ? `${why} (role \`${agent}\` is in no role table, so every rule holds; fix: the owner names it ` +
     `under \`roles\` in \`${table.own}\`)` : why
 }
@@ -79,7 +84,7 @@ async function read(g, root, { agent, command: typed, workdir, session, dir }, f
   if (g.deletes) {
     try {
       const why = deleteRefusal(command, { dirs: [at], place: (...a) => trees().place(...a),
-        tree: (...a) => trees().tree(...a) })
+        tree: (...a) => trees().tree(...a), plain: g.chat ? (...a) => trees().plain(...a) : undefined })
       if (why) return why
     } catch (x) {
       return `delete-guard: this call could not be read (${x?.message ?? x}): split it into plain commands`
@@ -106,7 +111,7 @@ async function read(g, root, { agent, command: typed, workdir, session, dir }, f
   }
   if (!g.sets.length) return ""
   try {  // a shell run in another folder is outside this project's repository
-    return refusal(command, g.sets, { pushAllow: g.pushAllow, pushAt: g.pushAt, table: file, dirs: [at],
+    return refusal(command, g.sets, { pushAllow: g.pushAllow, pushAt: g.pushAt, table: file, chat: g.chat, dirs: [at],
       moved: Boolean(workdir) && resolve(root, workdir) !== resolve(root), own: (d) => trees().own(d) })
   } catch (x) {
     return `git-guard: this call names git and could not be read (${x?.message ?? x}): split it into plain commands`

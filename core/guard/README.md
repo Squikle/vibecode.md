@@ -12,8 +12,12 @@
 | `root.mjs` | the checkout, the first tree, its branch, read without git |
 
 - **Who gets which rule** stands in `../roles/roles.json`, field `agent`: `git_argv` (sets `discard`, `delete`, `hooks`,
-  `history`, `push`), `delete_guard`, `own_lane`, `main_commit`, `main_merge_ff_only`. A project's `.kit/kit.json` adds to
+  `history`, `push`, `lose`), `delete_guard`, `owner_chat`, `own_lane`, `main_commit`, `main_merge_ff_only`. A project's `.kit/kit.json` adds to
   a role; it takes nothing out.
+- **The owner's own `build` chat** (his yes, 2026-12-22) is the entry `build`: set `lose` refuses only what can lose work (a
+  forced or deleting push, `reset --hard`, `restore`, `checkout <path>`, `clean -f`, `stash drop`, a forced or recursive
+  delete), `owner_chat` holds it to a chat with no parent. As a child, or with no readable table, `build` gets every rule.
+  `main_hook.mjs` does not know who calls: a code merge into `main` still needs the owner's `VIBECODE_MAIN=1`.
 - **A role no table names** (OpenCode's `general`, `plan`, `explore`) gets every rule. The way past: the owner names it
   under `"roles"` in the project's `.kit/kit.json`; in the kit itself in `roles.json`.
 - **`roles.json` or `.kit/kit.json` cannot be read:** every role gets every rule, and each refusal says so.

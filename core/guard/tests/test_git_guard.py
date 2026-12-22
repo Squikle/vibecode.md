@@ -86,6 +86,38 @@ SHOWN += [  # git's hooks: reading them passes, a value or a writing program bes
       "[IO.File]::WriteAllText('.git/hooks/pre-push', '')", "ls .git/hooks | % { $_.Delete() }", "& $c .git/hooks/pre-push",
       "r''m .git/hooks/pre-push", "echo '.git/hooks/pre-push' | % { Set-Content $_ '' }")],
 ]
+LOSE, GONE, MAIN = "git-guard: ", "delete-guard: ", "main-guard: "
+CHAT = [  # the owner's yes of 2026-12-22, `build` in his own chat, on `main`: (command, "" or how its refusal starts)
+    *[(c, PASS) for c in ("git commit -am x", "git commit -m x -- src/a.js", "git commit --amend --no-edit", "git merge feature",
+      "git merge --no-ff -m x feature", "git merge --abort", "git pull", "git pull --rebase", "git rebase origin/main",
+      "git cherry-pick abc", "git revert HEAD", "git push", "git push origin main", "git push -u origin feature", "git push --tags",
+      "git push --follow-tags origin main", "git push origin feature:feature", "git push --dry-run",
+      "git reset", "git reset HEAD~1", "git reset --soft HEAD~1", "git reset -- src/a.js", "git restore --staged src/a.js",
+      "git restore -S .", "git stash", "git stash push -m x -- src/a.js", "git stash pop", "git stash apply", "git stash list",
+      "git clean -n", "git clean -nfd", "git switch feature", "git switch -c x", "git checkout -b x", "git checkout main",
+      "git branch -d x", "git tag -d x", "git rm src/a.js", "git config user.name x", "git config --unset branch.x.remote",
+      "git remote add o ../o.git", "git remote set-url o ../o.git",
+      "rm src/a.js", "Remove-Item src/a.js, src/b.js", "Remove-Item -LiteralPath src/a.js -ErrorAction SilentlyContinue", "rm src/*.js",
+      "cd src; del a.js", "rm -rf .work/b1/x", "Remove-Item -Recurse -Force $env:TEMP/x")],
+    *[(c, LOSE) for c in ("git push -f", "git push --force origin main", "git push --force-with-lease", "git push origin +main",
+      "git push -fu origin x", "git push origin :feature", "git push --delete origin feature", "git push -d origin v1",
+      "git push --mirror", "git push --prune origin", "git push origin main --forc", "git -C . push -f", "bash -c 'git push -f'",
+      "git push origin $b", "git reset --hard", "git reset --hard HEAD~1", "git reset --merge",
+      "git restore src/a.js", "git restore -SW .", "git restore --staged --worktree .", "git checkout -- src/a.js", "git checkout src/a.js",
+      "git checkout HEAD src/a.js", "git checkout -f main", "git switch -f x", "git switch --discard-changes x",
+      "git clean -f", "git clean -fdx", "git clean -f -e n", "git stash drop", "git stash clear", "git stash drop 'stash@{0}'",
+      "git branch -D x", "git apply -R x.patch", "git update-ref -d refs/heads/x",
+      "git push --no-verify", "git commit --no-verify -m x", "git config core.hooksPath x", "git config alias.p 'push -f'",
+      "git config --global core.pager x", "git config --edit", "git config remote.o.push +main")],
+    *[(c, GONE) for c in ("rm -rf src", "rm -f src/a.js", "rm -r src", "Remove-Item -Recurse src", "Remove-Item src/a.js -Force",
+      "rd /s /q src", "del /f src/a.js", "find src -delete", "shred src/a.js", "git rm -f src/a.js", "ls src | rm", "rm $x",
+      "alias z='rm -rf'; z src", "cd $y; rm src/a.js", "rm {lane}/a.js", "rm nested/src/a.js", "git worktree remove {lane}", "git worktree remove --force x", "rm .", "rm *",
+      "rm .work/kit/owner.json", "rm .git/index", "rm .opencode/plugins/git-guard.js", "cd .opencode/plugins; rm git-guard.js",
+      "rm tools/kit/guard/lane.mjs", "rm .kit/kit.json", "rm core/guard/*.mjs", "rm src/../.kit/kit.json", "rm opencode.json")],
+    ("$env:VIBECODE_MAIN='1'; git merge x", MAIN), ("rm .git/hooks/pre-push", (GONE, LOSE)),
+]
+CLOSED = [("git commit -am x", MAIN), ("git merge feature", MAIN), ("git push origin main", (MAIN, LOSE)), ("git push", LOSE),
+          ("git stash", LOSE), ("rm src/a.js", GONE), ("git config user.name x", LOSE), ("git remote add o ../o.git", LOSE)]
 UNREADABLE = [  # (what stands in roles.json; None: no file)
     None, "", "{", "[]", "{}", '{"roles": {}}', '{"roles": {"builder": {"agent": {"git_argv": ["discard"]}}}}',
 ]
@@ -118,11 +150,53 @@ class Guard(unittest.TestCase):
             with self.subTest(agent=agent, command=command):
                 self.assertTrue(got.startswith(want) if want else got == "", got)
 
+    def test_the_owners_build_chat_is_refused_only_what_can_lose_work(self):
+        (self.root / "src").mkdir()
+        for name in ("a.js", "b.js"):
+            (self.root / "src" / name).write_text("a\n", encoding="utf-8")
+        for folder in (".opencode/plugins", "core/guard"):
+            (self.root / folder).mkdir(parents=True)
+            (self.root / folder / "x.mjs").write_text("a\n", encoding="utf-8")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "b")
+        (self.root / "src" / "a.js").write_text("b\n", encoding="utf-8")
+        lane = self.tmp / "r-wt" / "lane"
+        self.git("worktree", "add", "-q", "-b", "lane", str(lane))
+        self.git("worktree", "add", "-q", "-b", "nested", str(self.root / "nested"))
+        call = lambda c, **more: {"agent": "build", "command": c.replace("{lane}", lane.as_posix()), "chat": True, **more}
+        broken = self.tmp / "broken"
+        broken.mkdir()
+        (broken / "roles.json").write_text("{", encoding="utf-8")
+        for name, table, cases, more in (
+                ("chat", guard_run.TABLE, CHAT, {}), ("another session's child", guard_run.TABLE, CLOSED, {"chat": False}),
+                ("table unreadable", broken / "roles.json", CLOSED, {}), *[(f"{a} in a chat", guard_run.TABLE, CLOSED, {"agent": a})
+                                                                           for a in ("general", "explore", "plan", "x", "constructor")]):
+            for (command, want), got in zip(cases, guard_run.judge(self.root, table, [call(c, **more) for c, _ in cases]), strict=True):
+                with self.subTest(who=name, command=command):
+                    self.assertTrue(got.startswith(want) if want else got == "", got)
+                    self.assertTrue(not got or "fix: " in got or "owner" in got or "write" in got or "deletes in" in got, got)
+
+    def test_a_session_counts_as_the_owners_chat_only_when_it_is_read_as_one(self):
+        run = """const { plugin } = await import(process.argv[1]), [root, roles] = process.argv.slice(2), said = []
+for (const [id, get] of [["ses_a", async () => ({ id: "ses_a" })], ["ses_a", async () => ({ data: { id: "ses_a", parentID: null } })],
+  ["ses_a", async () => ({ id: "ses_a", parentID: "ses_b" })], ["ses_a", async () => ({ data: { id: "ses_a", parentID: "ses_b" } })],
+  ["ses_kit1", async () => ({ id: "ses_kit1" })], ["ses_a", async () => { throw new Error("away") }], ["ses_a", async () => undefined]]) {
+  let hook
+  await plugin({ root, roles, kit: "", begin: () => "" }).setup({ session: { get }, tool: { hook: async (_, f) => { hook = f } } })
+  said.push(await hook({ tool: "shell", agent: "build", sessionID: id, input: { command: "git stash" } }).then(() => "", (x) => x.message))
+}
+console.log(JSON.stringify(said))"""
+        done = subprocess.run([guard_run.NODE, "--input-type=module", "-e", run, (guard_run.GUARD / "git-guard.js").as_uri(),
+                               str(self.root), str(guard_run.TABLE)], check=True, capture_output=True, text=True, encoding="utf-8",
+                              cwd=self.root, timeout=60)
+        said = json.loads(done.stdout.splitlines()[-1])
+        self.assertEqual([s == "" for s in said], [True, True, False, False, False, False, False], said)
+
     def test_a_role_the_table_does_not_name_gets_every_rule(self):
         roles = guard_run.table(self.tmp, {**guard_run.ROLES, "open": {}})
         calls = [("rm -rf src", "delete-guard: "), ("git reset --hard", "git-guard: "), ("git clean -fdx", "git-guard: "),
                  ("git push origin HEAD:main", "main-guard: "), ("git commit -m x -- a.js", "main-guard: ")]
-        agents = ("general", "build", "helper", "explore", "")
+        agents = ("general", "plan", "helper", "explore", "")
         said = guard_run.judge(self.root, roles, [{"agent": a, "command": c} for a in agents for c, _ in calls])
         for (agent, (command, want)), got in zip([(a, c) for a in agents for c in calls], said, strict=True):
             with self.subTest(agent=agent, command=command):

@@ -8,17 +8,14 @@ from pathlib import Path
 
 GUARD = Path(__file__).resolve().parents[1]
 NODE = shutil.which("node")
-ROLES = {  # as the kit's own table sets them (contracts, section 5)
-    "coordinator": {"git_argv": ["discard", "delete", "hooks", "push"], "main_commit": ["docs/"]},
-    "builder": {"git_argv": ["discard", "hooks", "push"], "main_commit": [], "own_lane": True},
-    "reviewer": {"git_argv": ["discard", "delete", "hooks", "history", "push"], "main_commit": []},
-}
+TABLE = GUARD.parent / "roles" / "roles.json"
+ROLES = {name: role["agent"] for name, role in json.loads(TABLE.read_text(encoding="utf-8"))["roles"].items()}
 RUN = """import { readFileSync } from "node:fs"
 const [guard, lane] = [await import(process.argv[2] + "/git_guard.mjs"), await import(process.argv[2] + "/lane.mjs")]
 const { root, roles, kit, calls } = JSON.parse(readFileSync(0, "utf8"))
 const table = guard.guarded(roles, kit), said = []
-for (const { agent, batch, dir, command, workdir } of calls) said.push(await guard.judge(table, root, { agent, command, workdir,
-  session: batch ? lane.sessionIds(root, agent, batch)[0] : "ses_other", dir: async () => dir ?? root }))
+for (const { agent, batch, dir, command, workdir, chat } of calls) said.push(await guard.judge(table, root, { agent, command, workdir,
+  session: batch ? lane.sessionIds(root, agent, batch)[0] : "ses_other", dir: async () => dir ?? root, chat: async () => !!chat }))
 console.log(JSON.stringify(said))"""
 
 
@@ -30,7 +27,8 @@ def table(folder, roles=None) -> Path:
 
 
 def judge(root, roles, calls, kit="", env=None) -> list[str]:
-    """`calls`: dicts of agent, command, and as needed batch (its session is that batch's), dir, workdir. `env`: laid
+    """`calls`: dicts of agent, command, and as needed batch (its session is that batch's), dir, workdir,
+    chat (it is the owner's own chat). `env`: laid
     over this process's own."""
     with tempfile.TemporaryDirectory() as tmp:
         (Path(tmp) / "run.mjs").write_text(RUN, encoding="utf-8")

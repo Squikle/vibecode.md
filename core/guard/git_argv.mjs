@@ -4,8 +4,8 @@
 // `|` or `&`, in `( )` and `$( )`, in a quoted string an interpreter runs (`bash -c '...'`), spelled `git.exe`, a full
 // path or `git-<command>`; it drops the escapes pwsh, cmd and bash take (`` ` ``, `^`, `\` + newline) and redirections.
 // `refusal(command, sets)`: "" or why. Sets: `discard` (uncommitted work), `delete` (files), `hooks` (the pre-commit),
-// `history` (commits, branches), `push`. Pure, no file read: `git_guard.mjs` calls it per role (`roles.json`
-// `agent.git_argv`). Over 400 lines: one reader, moved whole with its suite. Not read (no rule can):
+// `history` (commits, branches), `push`, and `lose`: of `discard` and `push` only what can lose work.
+// Pure, no file read: `git_guard.mjs` calls it per role (`roles.json` `agent.git_argv`). Over 400 lines: one reader, moved whole with its suite. Not read (no rule can):
 // an alias from a config file, a script run from a file, `Start-Process` of a shell,
 // pwsh `-EncodedCommand`, another program's own git call (`python -c "subprocess.run(['git', ...])"`).
 import { tmpdir } from "node:os"
@@ -40,7 +40,8 @@ const RISKY = new Set(["am", "apply", "branch", "checkout", "checkout-index", "c
   "merge", "pull", "push", "read-tree", "rebase", "reflog", "reset", "restore", "revert", "rm", "stash", "submodule",
   "switch", "symbolic-ref", "update-ref", "worktree"])
 // short options that take a value (the rest of the cluster or the next word), then those whose value is only attached
-const SHORT = { commit: ["mFCct", "Su"], am: ["", "SCp"], checkout: ["bB", ""], switch: ["cC", ""], branch: ["u", ""],
+const SHORT = { commit: ["mFCct", "Su"], clean: ["e", ""], restore: ["s", "U"], am: ["", "SCp"],
+  checkout: ["bB", ""], switch: ["cC", ""], branch: ["u", ""],
   apply: ["", "pC"], merge: ["msX", "S"], pull: ["sX", "S"], tag: ["mFu", ""], revert: ["m", "S"], "cherry-pick": ["mX", "S"] }
 // a hook path set on the call, or a config file git reads instead (GIT_CONFIG_GLOBAL, _SYSTEM, a moved HOME: its
 // `.gitconfig`, XDG_CONFIG_HOME: its `git/config`; Git for Windows falls back to HOMEDRIVE+HOMEPATH, then USERPROFILE)
@@ -344,6 +345,17 @@ const has = (s, name, min = 3) => s.long.some((l) => l.length >= min && name.sta
 const anyShort = (s, chars) => [...chars].some((c) => s.short.has(c))
 
 const RULES = {
+  lose(sub, s) {  // the owner's own chat: a stash, a plain `reset`, an unstage and a normal push pass
+    if (sub === "push") {
+      return s.short.has("f") || s.short.has("d") || ["--force", "--force-with-lease", "--delete", "--mirror", "--prune"].some((n) => has(s, n))
+        || s.pos.some((p) => /^\+|^:./.test(p)) ? "a forced push, or one that deletes a branch or tag, loses what the remote holds; fix: " +
+          "push without it, or the owner runs it in a terminal" : ""
+    }
+    if (sub === "stash") return ["drop", "clear"].includes(s.pos[0]) ? "`stash drop` or `clear` deletes stashed work" : ""
+    if (sub === "clean" && (s.short.has("n") || has(s, "--dry-run"))) return ""
+    if (sub === "restore" && (s.short.has("S") || has(s, "--staged", 4)) && !s.short.has("W") && !has(s, "--worktree")) return ""
+    return RULES.discard(sub, s)
+  },
   discard(sub, s) {
     if (sub === "clean") return "`clean` deletes untracked files"
     if (sub === "restore") return "`restore` discards uncommitted work"
@@ -399,6 +411,13 @@ function configWrites(s) {  // `git config` that changes a value: an alias or a 
   if (["get", "list"].includes(verb)) return false
   return s.short.has("e") || ["--unset", "--unset-all", "--add", "--replace-all", "--edit", "--rename-section",
     "--remove-section"].some((n) => has(s, n, 4)) || s.pos.length > 1
+}
+
+// the config keys the owner's own chat may write, beside CONFIG_OK: none runs a program or hides what a command does
+const CHAT_CONFIG = /^(branch\..+|pull\.(rebase|ff)|push\.(default|autosetupremote|followtags)|fetch\.prune|remote\..+\.(url|fetch))$/
+const chatWrites = (s) => {
+  const key = String(s.pos[["set", "unset", "replace-all"].includes(s.pos[0]) ? 1 : 0] ?? "").toLowerCase()
+  return CONFIG_OK.test(key) || CHAT_CONFIG.test(key)
 }
 
 // the sets a role gets from the kit's code whatever its `roles.json` says: an upgrade keeps a project's registry
@@ -510,19 +529,21 @@ function check(whole, sets, opts) {  // why this one call is refused, or ""
   const adds = sub === "worktree" && ["add", "list", "prune"].includes(s.pos[0])  // each names only a new tree, or none
   if (RISKY.has(sub) && !adds && argv.slice(i + 1).some((w, k) => w.vars && !isMsg(argv[i + k]) && !/^--(me|fi)/.test(flat(w.v))))
     return `\`git ${sub}\` with a variable or a \`( )\`: write the value out, this check cannot read it`
-  if (sub === "config" && configWrites(s))
+  if (sub === "config" && configWrites(s) && !(opts?.chat && chatWrites(s)))
     return "`git config` that writes: an alias or a hook path set there hides what runs; fix: `-c <key>=<value>` on one call, or the owner sets it"
   // round 7: a remote retargeted at a clone of a lane, then `git pull --ff-only`, fast-forwarded `main` to the lane
-  if (sub === "remote" && ["add", "set-url", "rename", "set-branches"].includes(s.pos[0]))
+  if (sub === "remote" && !opts?.chat && ["add", "set-url", "rename", "set-branches"].includes(s.pos[0]))
     return `\`git remote ${s.pos[0]}\` writes a remote: one aimed at a lane's copy fast-forwards \`main\` to it; fix: the owner sets it`
   for (const set of sets) {
     const why = RULES[set]?.(sub, s, raw.slice(i + 1), { ...opts, moved, at })
-    if (why) return set === "push" ? why : `${why}; fix: ${WAY[set]}`
+    if (why) return set === "push" || why.includes("; fix: ") ? why : `${why}; fix: ${WAY[set]}`
   }
   return ""
 }
 
 const WAY = {  // the way past each set, in one line
+  lose: "keep the work first (`git stash` and a commit pass), change branch with `git switch <branch>`, drop a merged one " +
+    "with `git branch -d`; else the owner runs it in a terminal",
   discard: "do it in your own lane, or in a scratch clone in the temp folder; in main the owner does it",
   delete: "a builder deletes in its own lane; anyone in a scratch clone in the temp folder; a lane goes by `kit drop <id>`",
   hooks: "let the hook run and fix what it names",
@@ -531,7 +552,8 @@ const WAY = {  // the way past each set, in one line
 
 // Deletes (roles.json `agent.delete_guard`): a builder removed its probe files and an uncommitted new file under `src/`
 // (kit-trial-final split-2-b, 2026-12-17). A delete program passes only when each path it names is under `.work/` or
-// the OS temp folder or the caller's own lane; `git rm`, `git worktree move|remove`, `find -delete`, an alias of a
+// the OS temp folder or the caller's own lane (the owner's own chat: also a plain one, no force and no recursion, in its
+// checkout); `git rm`, `git worktree move|remove`, `find -delete`, an alias of a
 // delete program and `[IO.File]::Delete` count too. Not read: an interpreter's own delete (`shutil.rmtree`).
 const DELETERS = /^(rm|rmdir|rd|del|erase|remove-item|ri|unlink|shred)$/
 // `.work/<x>` (relative, or inside an absolute path: a lane's `<main tree>/.work/<id>/`), the temp folder by its
@@ -547,6 +569,7 @@ const WRAPS = /^(xargs|%|foreach|foreach-object)$/
 // a pwsh parameter whose value is no path (`-ErrorAction SilentlyContinue`); a pwsh drive that is no file (`Env:X`)
 const VALUE_PARAM = new RegExp(`^-(${["erroraction", "ea", "warningaction", "wa", "informationaction", "ia",
   "errorvariable", "ev", "outvariable", "ov", "filter", "include", "exclude", "stream"].join("|")})$`, "i")
+const CALM = /^-(-?|[iv]|-verbose|verbose|path|literalpath|whatif)$/i  // the flags of a delete that force nothing
 const NOT_FILES = /^(env|variable|function|alias):/i
 const HERE = /^(\(get-location\)\.path|\(pwd\)\.path|\$pwd(\.path)?|\.)$/i
 
@@ -617,7 +640,8 @@ function deletes(text, val, at, depth = 0, ws = words(text)[0]) {
       const args = s.slice(1).flatMap((w) => String(w.v).split(","))  // parameter's value dropped; `a,b` is two
       out.push(Object.assign(args.filter((v, i) => v && !/^-/.test(v) && !/^\/[A-Za-z]$/.test(v)
         && !VALUE_PARAM.test(args[i - 1] ?? "")),
-      { dirs: at.dirs, depth, deep: args.some((v) => /^(-rec|-[dfiv]*r[dfiv]*$|\/s$|--rec)/i.test(v)) }))
+      { dirs: at.dirs, depth, calm: name !== "shred" && DELETERS.test(name) && !at.alias?.has(name)
+        && args.every((v) => !/^-|^\/[A-Za-z]$/.test(v) || CALM.test(v) || VALUE_PARAM.test(v)), deep: args.some((v) => /^(-rec|-[dfiv]*r[dfiv]*$|\/s$|--rec)/i.test(v)) }))
     }
     // `find <paths> -delete` or `-exec rm`: a delete of each place it starts from (none: `.`)
     if (name === "find" && s.some((w, k) => /^-delete$/.test(w.v) || (/^-(exec|execdir|ok|okdir)$/.test(w.v)
@@ -686,7 +710,8 @@ export function deleteRefusal(command, opts = {}) {
   // "" when every delete in `command` names only paths under `.work/`, the temp folder or the caller's own lane; else
   // `delete-guard: <why>`. `opts.dirs`: the folders the call runs in; `opts.place(dirs, path, absolute, deep)` knows the
   // trees (`lane.mjs`): "own" passes, "closed" is refused even in `.work/` or temp, "" leaves it to the path's words;
-  // `opts.tree(dirs, name)`: does git read `name` as another worktree's last folders (`git worktree remove other`)
+  // `opts.plain(dirs, path, absolute)`: may a delete without force or recursion take it; `opts.tree(dirs, name)`: does
+  // git read `name` as another worktree's last folders (`git worktree remove other`)
   const text = String(command ?? ""), vars = assigned(text), val = literals(text)
   const value = (p) => p.replace(/^\$((?:env:)?\w+)/i, (m, n) => vars[n.toLowerCase()] ?? m)
   for (const paths of deletes(text, val, { dirs: MAYBE_CD.test(text) ? null : opts.dirs ?? null, stack: [],
@@ -699,7 +724,8 @@ export function deleteRefusal(command, opts = {}) {
       const place = paths.tree && opts.tree?.(paths.dirs, f?.[0] ?? p) ? "closed"
         : f && opts.place ? opts.place(paths.dirs, f[0], f[1], paths.deep) : ""
       if (KIT.test(p.replace(/[\\/]+(\.[\\/]+)*/g, "/"))) why.kit.push(p)
-      else if (place === "own" && sure && !(paths.depth && AWAY.test(text))) continue
+      else if (sure && !(paths.depth && AWAY.test(text))
+        && (place === "own" || (paths.calm && opts.plain?.(paths.dirs, f[0], f[1])))) continue
       else if (place === "closed" || !SCRATCH.test(f?.[1] ? f[0] : p) || UP(f?.[1] ? f[0] : p)) why.bad.push(p)
     }
     if (why.kit.length) return `delete-guard: \`.work/kit/\` holds the kit's own records (${why.kit.join(" ")}): no role ` +
@@ -708,6 +734,7 @@ export function deleteRefusal(command, opts = {}) {
       return `delete-guard: no delete outside \`.work/\`, the temp folder and a builder's own lane ` +
         `(${why.bad.join(" ") || "no path named"}): a probe lives in \`.work/<id>/\`; a builder deletes in its own ` +
         "lane, a reviewer in a scratch clone in the temp folder; a lane goes by `kit drop <id>`; " +
+        (opts.plain ? "in this chat a delete with no force and no recursion passes, but for a guard's own file; " : "") +
         "a link's target, a linked folder and what holds one stay; a `$variable` path is read only when this call " +
         "assigns it a literal or a `Join-Path`."
   }

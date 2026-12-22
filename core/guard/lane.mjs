@@ -56,6 +56,8 @@ function matches(path) {  // the paths a wildcard names; after its first folder 
 }
 
 const firstTree = (root) => { try { return mainTree(root) } catch { return root } }  // no repository: nothing is a lane
+// the guards' own files and the records, in a project and in the kit
+const GUARDS = /^(\.git|\.kit|\.opencode|\.work|tools[\\/]kit|core[\\/](guard|roles)|opencode\.jsonc?)([\\/]|$)/i
 const ID = /^[a-z0-9][a-z0-9._-]{0,59}$/  // a batch id
 
 function trees(first) {  // the real path of every tree `git worktree list` names
@@ -68,9 +70,10 @@ function trees(first) {  // the real path of every tree `git worktree list` name
 
 export function lanes({ root, role, ownLane, session }) {
   // {own(dirs): may this role undo in that tree; tree(dirs, name): does git read `name` as a closed worktree's last
-  // folders; place(dirs, path, absolute, deep): "own" (its lane, the
-  // temp folder), "closed" or "" for a delete}. The own lane follows from the session id alone: `<main>-wt/<id>`
-  // where the id hashes to it, and only when git lists that folder as a worktree; no file an agent writes opens one
+  // folders; plain(dirs, path, absolute): does it lie in this checkout, in no worktree nested there, and is no guard's
+  // own file; place(dirs, path, absolute, deep): "own" (its lane, the temp folder), "closed" or "" for a delete}. The own
+  // lane follows from the session id alone: `<main>-wt/<id>` where the id hashes to it, and only when git lists that
+  // folder as a worktree; no file an agent writes opens one
   const top = real(root), first = real(firstTree(root)), work = join(first, ".work"), wt = first + "-wt"
   const listed = trees(first), same = (a, b) => relative(a, b) === ""
   let names = []
@@ -128,5 +131,12 @@ export function lanes({ root, role, ownLane, session }) {
     return [first, ...listed, ...others].some((t) => slashed(t).endsWith(slashed(name)) && !(lane && same(t, lane))
       && one(t) !== "own")
   }
-  return { own, place, tree }
+  const plain = (dirs, path, absolute) => {
+    const at = absolute ? "" : standing(dirs)
+    if (!absolute && !at) return false
+    const p = resolve(at || ".", path)
+    return (/[*?[]/.test(path) ? matches(p) : [p]).map(self).every((s) => inside(s, top) && !same(s, top)
+      && !GUARDS.test(relative(top, s)) && ![...closed, ...listed].some((c) => !same(c, top) && inside(s, c)))
+  }
+  return { own, place, tree, plain }
 }

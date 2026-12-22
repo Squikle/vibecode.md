@@ -17,6 +17,16 @@ export async function sessionDir(ctx, sessionID, root) {  // where a call with n
   }
 }
 
+export async function ownerChat(ctx, sessionID) {  // no parent, not started by the kit; a session it cannot read is none
+  try {
+    const s = await ctx.session.get({ sessionID })
+    const info = s?.data ?? s
+    return Boolean(info?.id) && !info.parentID && !String(sessionID).startsWith("ses_kit")
+  } catch {
+    return false
+  }
+}
+
 export const plugin = ({ root = rootOf(), roles = fileURLToPath(new URL("../roles/roles.json", import.meta.url)),
   kit = join(root, ".kit", "kit.json"), begin = start } = {}) => ({
   id: "git-guard",
@@ -28,7 +38,8 @@ export const plugin = ({ root = rootOf(), roles = fileURLToPath(new URL("../role
     await ctx.tool.hook("execute.before", async (e) => {
       if (e?.tool !== "shell" && e?.tool !== "bash") return
       const why = await judge(table, root, { agent: agentName(e.agent), command: String(e.input?.command ?? ""),
-        workdir: e.input?.workdir, session: e.sessionID, dir: () => sessionDir(ctx, e.sessionID, root) })
+        workdir: e.input?.workdir, session: e.sessionID, dir: () => sessionDir(ctx, e.sessionID, root),
+        chat: () => ownerChat(ctx, e.sessionID) })
       if (why) throw new Error(why)
     })
   },
