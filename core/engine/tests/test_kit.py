@@ -56,6 +56,9 @@ class Kit(Project):
         home = f"os.path.expanduser('~') != {os.path.expanduser('~')!r} and os.path.isfile(os.path.expanduser('~/.gitconfig'))"
         self.put(self.lane / "tools/kit/tick/tests/test_a.py", test % home)
         self.assertRegex(self.kit(self.lane, "selftest", "tick").stdout, r"^TESTS ok 1 \d+s\n$")
+        self.put(self.lane / "tools/kit/find/tests/test_a.py", test.replace(" def", " @unittest.skip('x')\n def") % 1)
+        self.assertRegex(self.kit(self.lane, "selftest", "find").stdout, r"^TESTS ok 1, 1 skipped \d+s\n$")
+        shutil.rmtree(self.lane / "tools/kit/find")
         self.put(self.lane / "tools/kit/view/tests/test_a.py", test % "False")
         self.put(self.lane / "tools/kit/view/tests/test_b.py", "import nothing_here\n")
         done = self.kit(self.lane, "selftest")
