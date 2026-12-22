@@ -91,15 +91,15 @@ class Ask(unittest.TestCase):
             ("-", "", {}, "is gone; fix:", 0),
             ("-", "ses_9", {}, "you asked it", 0),
         ]
-        for batch, by, records, says, messages in cases:
+        for n, (batch, by, records, says, messages) in enumerate(cases, 1):
             with self.subTest(says):
                 for kind in ("merged", "closed"):
                     (self.top / f".work/sign-in/{kind}.json").unlink(missing_ok=True)
                     if kind in records:
                         self.put(f".work/sign-in/{kind}.json", records[kind])
                 before = len(self.sent()) + len(self.sent("ses_9"))
-                self.assertEqual(self.kit(batch, "Which?", "--pick", "this", by=by), "ASKED 1")
-                self.assertIn(says, self.kit("done", "1", "--words", "that", by="ses_9"))
+                self.assertEqual(self.kit(batch, "Which?", "--pick", "this", by=by), f"ASKED {n}")
+                self.assertIn(says, self.kit("done", str(n), "--words", "that", by="ses_9"))
                 self.assertEqual(len(self.sent()) + len(self.sent("ses_9")) - before, messages)
                 self.assertEqual((self.asks()[-1]["done"], self.asks()[-1]["answer"]), (True, "that"))
 
@@ -107,12 +107,37 @@ class Ask(unittest.TestCase):
         first = [self.kit("-", q, "--pick", "x") for q in ("a?", "b?", "a?")]
         self.assertEqual(first, ["ASKED 1", "ASKED 2", "ASKED 1"])          # asked again by the same session: the same question
         self.kit("done", "1")
-        self.assertEqual(self.kit("-", "c?", "--pick", "x"), "ASKED 3")     # 1 is used up while others are open
-        self.assertIn("no open question 1; fix: open are 2, 3", self.kit("done", "1"))
+        self.assertEqual(self.kit("-", "c?", "--pick", "x"), "ASKED 3")
         self.kit("done", "2"), self.kit("done", "3")
-        self.assertEqual(self.kit("-", "d?", "--pick", "x"), "ASKED 1")
-        self.assertEqual(self.kit("done", "1"), "ANSWERED 1: choice stands")
-        self.assertEqual([a["done"] for a in self.asks()], [True] * 4)
+        self.assertEqual(self.kit("-", "d?", "--pick", "x"), "ASKED 4")     # no number comes back, also when nothing is open
+
+    def test_a_late_answer_changes_nothing(self):
+        self.kit("sign-in", "7 or 30 days?", "--pick", "30")
+        self.kit("done", "1", "--words", "14 days", by="ses_9")
+        self.kit("-", "Delete 12 GB for good?", "--pick", "not done")
+        before = self.asks(), self.sent()
+        for late in (["--words", "7 days"], []):
+            with self.subTest(late):
+                said = self.kit("done", "1", *late, by="ses_9")
+                for fact in ("question 1", "closed", "14 days", "open are 2"):
+                    self.assertIn(fact, said)
+                self.assertEqual((self.asks(), self.sent()), before)
+
+    def test_two_answers_at_once_send_one(self):
+        self.kit("sign-in", "7 or 30 days?", "--pick", "30")
+        env = {**os.environ, "OPENCODE_SESSION_ID": "ses_9"}
+        code = RUN.replace("sys.exit(ask.main(sys.argv[2:]))", "ask.main(sys.argv[2:])")
+        runs = [subprocess.Popen([sys.executable, "-I", "-c", code, str(CORE), "ask", "done", "1", "--words", f"{i} days"],
+                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, env=env) for i in range(4)]
+        self.assertEqual(sum("ANSWERED" in r.communicate()[0] for r in runs), 1)
+        self.assertEqual(len(self.sent()), 1)
+        self.assertIn(self.asks()[0]["answer"], self.sent()[0])
+
+    def test_the_owners_words_keep_their_lines(self):
+        self.kit("sign-in", "7 or 30 days?", "--pick", "30")
+        self.kit("done", "1", "--words", " one\ntwo\n- three ", by="ses_9")
+        self.assertEqual(self.asks()[0]["answer"], "one\ntwo\n- three")
+        self.assertIn("one\ntwo\n- three", self.sent()[0])
 
     def test_ten_at_once_get_ten_numbers(self):
         env = {**os.environ, "OPENCODE_SESSION_ID": "ses_kit1"}
@@ -125,7 +150,7 @@ class Ask(unittest.TestCase):
         cases = [(["sign-in", "7 or 30?"], 'where no choice is safe: --pick "not done"'), (["sign-in", "7 or 30?", "--pick", " "], "--pick"),
                  (["nope", "7 or 30?", "--pick", "30"], "no batch nope"), (["-", " ", "--pick", "30"], "no question"),
                  (["-", "x" * 200, "--pick", "30"], "200 characters"), (["-", "Which?", "--pick", "x" * 61], "61 characters"),
-                 (["done", "one"], "kit ask done <n>"), (["done", "4"], "no open question 4"), ([], "kit ask <batch|->"),
+                 (["done", "one"], "kit ask done <n>"), (["done", "4"], "no question 4"), ([], "kit ask <batch|->"),
                  (["-", "Which?", "--pick", "x", "--wait"], "--wait")]
         for args, says in cases:
             with self.subTest(args):

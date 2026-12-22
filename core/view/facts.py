@@ -72,9 +72,9 @@ def collect(batches, queue, main, tick, asks, sessions, commits, reports, messag
             for a in bad.given(asks, "asks.json", [], hides=True)]
     unanswered = [bad.attempt("a message with no reply", lambda: _unanswered(bad, key, act, messages, now), hides=True)
                   for key, act in acts.items() if key.startswith("silent:")]
-    main = bad.given(main, "the state of the main version", {})
+    main = bad.given(main, "the state of the main version", {}, hides=True)
     shipping = bad.attempt("what is not shipped", lambda: _shipping(main, batches, commits), QUIET, hides=True) if main else QUIET
-    settings = bad.given(settings, "the settings", {})
+    settings = bad.given(settings, "the settings", {}, hides=True)
     last_ok = bad.time(tick["last_ok"], "last_ok in state.json") if tick.get("last_ok") else None
     if last_ok and last_ok > now + RENEW:                   # a page dated ahead would look fresh when it is old
         bad.add(f"last_ok in state.json lies ahead of the clock: {tick['last_ok']}")
@@ -149,7 +149,8 @@ def _unanswered(bad, key, act, messages, now):
     if at is None or now - at >= REPLY:
         return None
     later = bad.attempt("the messages of a chat", lambda: messages(key.split(":")[1], act["at"]), [])
-    replied = any(m["who"] == "agent" and m["text"].strip() and (stamp(m["at"]) or at) > at for m in later)
+    replied = any(m["who"] == "agent" and (m["text"].strip() or any("question" in t for t in m["tools"]))
+                  and (stamp(m["at"]) or at) > at for m in later)
     return None if replied else act["what"]
 
 

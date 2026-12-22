@@ -141,9 +141,9 @@ class Page(unittest.TestCase):
         self.assertEqual(["12:30" in r for r in section(text(sessions=busy), "Moving")], [False, False, True])
 
     def test_a_message_with_no_reply_stays_until_a_reply_or_a_day(self):
-        def reply(clock, who="agent", text="Here."):
-            return [{"at": day.at(clock), "who": who, "text": text}]
-        cases = [("13:58", [], True), ("13:58", reply("14:10"), False), ("13:58", reply("14:10", "owner"), True), ("13:58", reply("14:10", text=" "), True),
+        def reply(clock, who="agent", text="Here.", tools=()):
+            return [{"at": day.at(clock), "who": who, "text": text, "tools": list(tools)}]
+        cases = [("13:58", [], True), ("13:58", reply("14:10"), False), ("13:58", reply("14:10", "owner"), True), ("13:58", reply("14:10", text=" ", tools=["shell"]), True), ("13:58", reply("14:10", text="", tools=["question"]), False),
                  ("13:58", reply("13:50"), True), ("13:58", OSError("away"), True)]
         for at, said, stays in [*((day.at(c), s, x) for c, s, x in cases), (day.at("14:19", 20), [], False), (day.at("14:21", 20), [], True)]:
             def messages(sid, since=None):
@@ -193,8 +193,8 @@ class Page(unittest.TestCase):
             ({"asks": {}}, "asks.json", ["Question 1", "Question 3"], True),
             ({"sessions": [dark]}, "last", [], False), ({"sessions": OSError("server away")}, "server away", [], False),
             ({"tick": broken}, "state.json", [], False), ({"tick": {**day.TICK, "acts": []}}, "acts", [], False),
-            ({"queue": broken}, "state.json", [], False), ({"settings": broken}, "settings", ["Ship 4"], False),
-            ({"main": broken}, "main version", ["Ship 4"], False), ({"commits": locked}, "shipped", ["Ship 4"], True),
+            ({"queue": broken}, "state.json", [], False), ({"settings": broken}, "settings", ["Ship 4"], True),
+            ({"main": broken}, "main version", ["Ship 4"], True), ({"commits": locked}, "shipped", ["Ship 4"], True),
             ({"reports": locked}, "report.md", ["The board opens where you left it", "Bigger text", "Undo"], False),
         ]
         for given, named, gone, partial in cases:
@@ -207,12 +207,18 @@ class Page(unittest.TestCase):
         self.assertEqual(where(text(batches=ValueError("x"))).keys() & {"Undo", "Copy a card"}, set())
 
     def test_a_title_reads_as_it_was_written(self):
-        cases = [("_init_ `x` ~~z~~ &lt; sep \\", r"\_init\_ \`x\` \~\~z\~\~ \&lt; sep \\"), ("a*b [[c]] #d <e> $f$ ==g== 50%% h", r"a\*b \[\[c\]\] \#d \<e\> \$f\$ \=\=g\=\= 50% h")]
+        cases = [("_init_ `x` ~~z~~ &lt; sep \\", r"\_init\_ \`x\` \~\~z\~\~ \&lt; sep \\"), ("a*b [[c]] #d <e> $f$ ==g== 50%% h", r"a\*b \[\[c\]\] \#d \<e\> \$f\$ \=\=g\=\= 50% h"),
+                 ("a %%% b %%%%%", "a % b %")]
         for title, shown in cases:
             with self.subTest(title):
                 page = alone(day.batch("a-job", title, "building", "13:00"), asks=[{**day.ASKS[0], "ask": title, "pick": title}])
                 self.assertEqual(page.count(f"**{shown}**"), 2)          # the job and the pick
                 self.assertIn(f": {shown}**", page)                      # the question
+
+    def test_the_example_answer_never_says_ok_to_what_is_not_done(self):
+        for asks, shown in ((day.ASKS, ["1 ok", "1"]), (day.ASKS[2:], ["3"]), ([], [])):
+            with self.subTest(shown):
+                self.assertEqual(re.findall(r"`(\d+(?: ok)?)`", alone(asks=asks)), shown)
 
     def test_long_lists_fold_and_nothing_is_lost(self):
         page = alone(*(day.batch(f"job-{i}", f"Job {i}", "building", "13:00") for i in range(8)))
@@ -246,7 +252,7 @@ class Page(unittest.TestCase):
 
     def test_seconds_since_1970_are_a_time_too(self):
         self.assertEqual(now.stamp(day.NOW.timestamp()), day.NOW)
-        for odd in (True, float("inf"), [], {}, ""):
+        for odd in (True, float("inf"), 12345, -1, [], {}, ""):
             self.assertIsNone(now.stamp(odd))
         self.assertIsNone(datetime.now().tzinfo or now.stamp(zoned("13:12", 2)).tzinfo)
 

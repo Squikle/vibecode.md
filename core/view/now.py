@@ -45,6 +45,8 @@ def stamp(value):
     for anything else. By hand, as Python 3.10 reads fewer forms than 3.14."""
     try:
         if isinstance(value, (int, float)) and not isinstance(value, bool):
+            if value < 1e9:                                 # 2001: a count, not a time
+                return None
             return datetime.fromtimestamp(value).replace(microsecond=0)
         day, clock, utc, hours, minutes = TIME.fullmatch(value.strip()).groups()
         zone = "+00:00" if utc else f"{hours}:{minutes}" if hours else ""
@@ -65,12 +67,13 @@ def when(at, now):
 
 def clean(text, limit=90, code=False):
     """One line that Markdown shows as it was written. `code`: what stands between two backticks stays code."""
-    text = re.sub(r"\s+", " ", str(text)).strip().replace("%%", "%")          # Obsidian hides what follows %%
+    text = re.sub(r"\s+", " ", str(text)).strip()
     if len(text) > limit:
         text = text[:limit].rsplit(" ", 1)[0].rstrip(" ,;:.") + "…"
+    if code and text.count("`") % 2:                                          # a backtick with no partner
+        text = "".join(text.rsplit("`", 1))
+    text = re.sub(r"%{2,}", "%", text)                                        # Obsidian hides what follows %%
     parts = text.split("`") if code else [text]
-    if len(parts) % 2 == 0:                                                   # a backtick with no partner
-        parts[-2:] = ["".join(parts[-2:])]
     return "`".join(p if i % 2 else re.sub(r"([\\`*_~&<>\[\]#$=])", r"\\\1", p) for i, p in enumerate(parts))
 
 
@@ -145,14 +148,17 @@ def waits(f):
             stands = "It stands still until you answer" if b["state"] == "asking" else "Needed before it goes in"
             rows.append(job(b, f"may it delete {n}? {stands}. Say `yes, delete them`, or ask the coordinator which"))
     for a in f["asks"]:
-        undone = a["pick"].strip().lower() == "not done"
-        pick = "It is **not done** until you say so" if undone else f"Went with **{clean(a['pick'], 60)}**"
+        pick = "It is **not done** until you say so" if undone(a) else f"Went with **{clean(a['pick'], 60)}**"
         about = f" ({clean(a['title'], 60)})" if a.get("title") else ""
         rows.append(f"- **Question {a['n']}: {clean(a['ask'], 160)}** {pick}{about}")
     if ship_now(f):
         n = f["main"]["ready"]
         rows.append(f"- **Ship {some(n, 'finished job', 'finished jobs')}?** Tested together, all green. Say `ship it`")
     return rows
+
+
+def undone(a):
+    return a["pick"].strip().lower() == "not done"
 
 
 def ship_now(f):
@@ -253,8 +259,9 @@ def page(f):
                 more.extend(rows[ROWS:])
 
     first = f["asks"][0]["n"] if f["asks"] else None
+    fine = next((f"`{a['n']} ok`, or " for a in f["asks"] if not undone(a)), "")    # "ok" to "not done" would read as "do it"
     section("Waits on you", asked, "Answer in the coordinator chat"
-            + (f". A question by its number: `{first} ok`, or `{first}` and your own words. No answer: it stays as it is."
+            + (f". A question by its number: {fine}`{first}` and your own words. No answer: it stays as it is."
                if first else "."))
     section("Moving", going)
     section("Stuck", main + halted + kit, "The coordinator decides these, you need not.")

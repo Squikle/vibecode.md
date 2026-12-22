@@ -1,7 +1,7 @@
 """`kit ask`: a question to the owner that stops nobody.
 
 The asker names the choice it took and goes on; `Now.md` shows the question. `kit ask done` closes it, and brings other
-words back to the session that asked. `.work/kit/asks.json` holds them all.
+words back to the session that asked. `.work/kit/asks.json` holds them all, closed ones too: nobody takes one out, as the next number is counted from them.
 """
 import argparse
 import hashlib
@@ -34,7 +34,7 @@ def main(argv):
     got = args.parse_args(argv[2:] if closing else argv[1:])
     me = os.environ.get("OPENCODE_SESSION_ID") or None
     if closing:
-        print(f"ANSWERED {got.n}: {done(got.n, _line(got.words or ''), me)}")
+        print(f"ANSWERED {got.n}: {done(got.n, (got.words or '').strip(), me)}")
     else:
         print(f"ASKED {add(None if got.batch == '-' else got.batch, _line(got.question), _line(got.pick), me)}")
     return 0
@@ -52,13 +52,12 @@ def add(batch, question, pick, by):
         common.refuse(f"no batch {batch}", 'a question about no batch: kit ask - "<question>" --pick "<choice>"')
     with common.lock("asks"):
         asks = _read()
-        still = [a for a in asks if not a["done"]]
-        for a in still:
-            if (a["batch"], a["by"], a["ask"]) == (batch, by, question):
+        for a in asks:
+            if (a["batch"], a["by"], a["ask"], a["done"]) == (batch, by, question, False):
                 a["pick"] = pick
                 common.write(_path(), asks)
                 return a["n"]
-        n = max((a["n"] for a in still), default=0) + 1
+        n = max((a["n"] for a in asks), default=0) + 1      # never used again: a late answer must not meet another question
         common.write(_path(), [*asks, {"n": n, "batch": batch, "by": by, "ask": question, "pick": pick,
                                        "at": datetime.now().isoformat(timespec="seconds"), "answer": None, "done": False}])
     return n
@@ -67,14 +66,12 @@ def add(batch, question, pick, by):
 def done(n, words, me):
     """Closes question `n` and says what became of the answer. It is stored last: when the sending fails, the same command
     works again, and the key keeps it one message."""
-    one = _find(_read(), n)
-    says = _deliver(one, words, me) if words else "choice stands"
-    with common.lock("asks"):
-        asks = _read()
-        for a in asks:
-            if (a["n"], a["at"], a["done"]) == (n, one["at"], False):
-                a.update(answer=words or None, done=True)
-        common.write(_path(), asks)
+    with common.lock("answers"):                            # of two answers at once the second finds it closed
+        says = _deliver(_open(_read(), n), words, me) if words else "choice stands"
+        with common.lock("asks"):                           # only now: nobody who asks waits for the sending
+            asks = _read()
+            _open(asks, n).update(answer=words or None, done=True)
+            common.write(_path(), asks)
     return says
 
 
@@ -102,10 +99,12 @@ def _title(engine, sid):
     return next((s["title"] for s in engine.sessions() if s["id"] == sid), "the session that asked")
 
 
-def _find(asks, n):
-    still = [a for a in asks if not a["done"]]
-    one = next((a for a in still if a["n"] == n), None)
-    return one or common.refuse(f"no open question {n}", f"open are {', '.join(str(a['n']) for a in still) or 'none'}")
+def _open(asks, n):
+    one = next((a for a in asks if a["n"] == n), None)
+    if one and not one["done"]:
+        return one
+    why = f"question {n} is closed already, with \"{one['answer'] or one['pick']}\"; nothing changed" if one else f"no question {n}"
+    common.refuse(why, f"open are {', '.join(str(a['n']) for a in asks if not a['done']) or 'none'}")
 
 
 def _path():

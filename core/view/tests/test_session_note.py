@@ -65,7 +65,9 @@ class Text(unittest.TestCase):
         self.assertIn("**The job:** Make undo work.\n", text)
         self.assertEqual(part(text, "What was done"), ["- `web/undo.ts`: undo for cards", "- b"])
         self.assertIn("**Try it:** Press `Ctrl+Z`\n", text)
-        self.assertEqual(part(text, "Questions"), ["- **Question 1, open:** 7 or 30? Went with 30", "- Red? You said: blue", "- Big? yes stands"])
+        for row, says in zip(part(text, "Questions"), (["1", "7 or 30?", "30"], ["Red?", "blue"], ["Big?", "yes"]), strict=True):
+            for fact in says:
+                self.assertIn(fact, row)
         self.assertEqual([re.sub(r", .*:\*\*", ":", x) for x in part(text, "Last words")],
                          ["- **Builder: Step 1", "- **Builder: Step 2", "- **Builder: Step 3", "- **Reviewer: Fine.", "- **You: no, blue"])
         self.assertEqual(re.findall(r"1\.2M|900|\b1 request\b", text.splitlines()[-1]), ["1.2M", "1.2M", "900", "1 request"])
@@ -126,6 +128,24 @@ class Files(unittest.TestCase):
         for changed in (7, 0):
             self.assertEqual(self.run_with(*notes), (changed, []))
             self.assertEqual(self.files(), wanted)
+
+    def test_no_key_leads_out_of_the_folder(self):
+        self.live.mkdir(parents=True)
+        (self.live / "His.md").write_text("mine", encoding="utf-8")
+        for key in ("bad/../../../escape", "..\\..\\escape", str(self.live.parents[1] / "x"), "..", "a b"):
+            for title in ("", "His"):
+                for old in (False, True):
+                    with self.subTest(key, title=title, old=old):
+                        self.assertEqual(self.run_with((key, title, "x", old)), (1, []))
+                        self.assertEqual(self.run_with((key, title, "x", old)), (0, []))
+        top = self.live.parents[1]
+        self.assertEqual({p.parent.relative_to(top).as_posix() for p in top.rglob("*") if p.is_file()}, {"live/sessions", "live/sessions/old"})
+        self.assertEqual((self.live / "His.md").read_text(encoding="utf-8"), "mine")
+
+    def test_a_title_that_changes_only_its_case(self):
+        self.run_with(("a", "Login", "1", False))
+        self.assertEqual(self.run_with(("a", "LOGIN", "1", False)), (1, []))
+        self.assertEqual([p.name for p in self.live.glob("*.md")], ["LOGIN.md"])
 
     def test_what_the_owner_typed_into_a_note_is_kept(self):
         self.run_with(("a", "Undo", "1", False))

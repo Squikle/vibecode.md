@@ -154,24 +154,26 @@ def update(live, notes, write):
     live, changed, trouble = Path(live), 0, []
     mine = ours(live)
     for key, title, old, make in notes:
+        key = re.sub(r"\s+", "-", key)                      # the mark line is read back word by word
         here = mine.get(key)
         if old and not here:
             continue
         try:
             body = make()
             text = f"{body}\n%% kit {key} {_digest(body)} %%\n"
-            name, before = file_name(title) or key, _read(here) if here else None
+            tail = file_name(key) or "note"                 # an id is no safer than a title
+            name, before = file_name(title) or tail, _read(here) if here else None
             if before == text and not old and _named(here, name):
                 continue
             if before and _digest(before[:MARK.search(before).start()]) != MARK.search(before)[2]:
-                write(_free(live, f"{name} (your copy)", key), MARK.sub("\n", before))
+                write(_free(live, f"{name} (your copy)", tail), MARK.sub("\n", before))
             if here and (old or not _named(here, name)):
-                to = _free(live / "old" if old else live, name, key)
+                to = _free(live / "old" if old else live, name, tail, here)
                 to.parent.mkdir(parents=True, exist_ok=True)
                 os.replace(here, to)
                 here = to
             if before != text:
-                write(here or _free(live, name, key), text)
+                write(here or _free(live, name, tail), text)
             changed += 1
         except Exception as e:                      # one note never costs the others, nor the page
             trouble.append(f"the note on \"{title}\": {e}")
@@ -183,10 +185,11 @@ def _named(path, name):
     return stem == name or stem.startswith(f"{name} (")
 
 
-def _free(folder, name, key):
+def _free(folder, name, key, me=None):
     """A path in `folder` where no file stands: the owner's file or another note keeps its name."""
     for tail in ("", f" ({key})", *(f" ({key} {n})" for n in range(2, 100))):
-        if not (path := folder / f"{name}{tail}.md").exists():
+        path = folder / f"{name}{tail}.md"
+        if not path.exists() or me and path.samefile(me):   # itself: only the case of its name changes
             return path
     raise FileExistsError(f"{folder / name}.md and 98 more")
 
