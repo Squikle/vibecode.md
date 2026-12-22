@@ -15,8 +15,20 @@ def at(clock, day=21):
 
 def batch(bid, title, state, since, day=21, **more):
     """One batch with the keys `branch.state.batches()` gives it, as far as the page reads them."""
+    owes = "builder" if state in ("building", "red", "changes", "conflict") else "reviewer" if more.get("review_owed") else None
     return {"id": bid, "title": title, "state": state, "since": at(since, day), "mark": HEAD, "asks": [], "review_owed": False,
-            "stop": None, "result": None, "merged": None, "closed": None, **more}
+            "owes": (owes, "") if owes else None, "stop": None, "result": None, "merged": None, "closed": None, **more}
+
+
+def session(bid, role="builder", busy=True, last="14:18", idle=None, **more):
+    """The newest session of a batch, with the keys the engine gives it."""
+    return {"id": f"ses_{bid}_{role}", "title": bid, "batch": bid, "role": role, "parent": None, "busy": busy, "waits": False, "last": at(last),
+            "idle_since": idle and at(idle), "failed": None, **more}
+
+
+def at_work(batches):
+    """A session with a fresh sign of life for each job that somebody owes a step."""
+    return [session(b["id"], b["owes"][0]) for b in batches if isinstance(b, dict) and b["owes"]] if isinstance(batches, list) else []
 
 
 def done(bid, title, clock, sha, day=21, state="closed", **more):
@@ -64,7 +76,7 @@ def report(bid):
 
 def facts(**more):
     """The arguments of `facts.collect`, changed by `more`."""
-    return {"batches": BATCHES, "queue": QUEUE, "main": MAIN, "tick": TICK, "asks": ASKS, "sessions": [], "commits": commits,
+    return {"batches": BATCHES, "queue": QUEUE, "main": MAIN, "tick": TICK, "asks": ASKS, "sessions": at_work(more.get("batches", BATCHES)), "commits": commits,
             "reports": report, "messages": lambda sid, since=None: [], "settings": SETTINGS, "disk_gb": 300, "now": NOW, **more}
 
 

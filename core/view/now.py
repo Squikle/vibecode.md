@@ -7,20 +7,26 @@ import re
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from view import files
+
 GOOD_FOR = timedelta(minutes=15)      # after the last good tick
 RENEW = timedelta(minutes=5)          # a page with nothing new: only its date is renewed, this often
 SILENT = timedelta(minutes=70)        # at work, but no sign of life
+WANTED = timedelta(minutes=5)         # a step nobody has taken up by the next tick
 HELD = timedelta(minutes=60)          # a merge held up this long waits on the owner
 DAY_STARTS = 6                        # "today": work goes on past midnight
 ROWS = 5                              # rows a section shows; more go to "The rest"
 DISK_GB = 20                          # under this no job is started
 
 # state -> what happens now; `checking`, `mergeable` and `queued` depend on more and have their own function
+FACTS = {
+    "red": "the tests failed",
+    "changes": "the review found something",
+    "conflict": "clashes with a job that merged first",
+}
 MOVING = {
     "building": "being built",
-    "red": "the tests failed, being fixed",
-    "changes": "the review found something, being fixed",
-    "conflict": "clashes with a job that merged first, being fixed",
+    **{state: f"{fact}, being fixed" for state, fact in FACTS.items()},
     "gate-lost": "the tests broke off, they start again",
     "splitting": "being split into parts",
     "planning": "being planned",
@@ -56,10 +62,12 @@ def stamp(value):
         return None
 
 
-def when(at, now):
-    """12:40 today, Sat 12:40 this week, 3 Dec 12:40 before that."""
+def when(at, now=None):
+    """12:40 today, Sat 12:40 this week, 3 Dec 12:40 before that, or when nobody knows which day it is read."""
     if at is None:
         return "unknown"
+    if now is None:
+        return f"{at.day} {at:%b %H:%M}"
     if at.date() == now.date():
         return f"{at:%H:%M}"
     return f"{at:%a %H:%M}" if timedelta(0) <= now - at < timedelta(days=6) else f"{at.day} {at:%b %H:%M}"
@@ -107,10 +115,38 @@ def job(b, text):
     return f"- **{clean(b['title'])}**: {text}"
 
 
-def moving(b, now):
-    text = CHECKING[b["testing"], b["reviewing"]] if b["state"] == "checking" else MOVING.get(b["state"])
-    text = f"{text or b['state']}, since {when(b['since'], now)}"
-    return text + (f". No sign of life since {when(b['quiet'], now)}" if b.get("quiet") else "")
+def clock(at, f):
+    """A time and never an age: a file may be read long after it was written. `dated`: it does not say when that was."""
+    return when(at, None if f.get("dated") else f["now"])
+
+
+def at_work(b):
+    return b["state"] in MOVING or b["state"] == "checking"
+
+
+def work(b, f):
+    """(`moves`, `silent`, `unseen` or `stuck`; the words) of a job in somebody's hands. Only a session with a sign of life makes it
+    "being built"; `life` is what `facts` found out about that session."""
+    since = f"since {clock(b['since'], f)}"
+    if b["state"] == "checking":
+        says, fact = CHECKING[b["testing"], b["reviewing"]], "built, the tests run" if b["testing"] else "the tests passed"
+    else:
+        says, fact = MOVING[b["state"]], FACTS.get(b["state"])
+    if b["state"] == "gate-lost" and not f["tests_again"]:
+        return "stuck", f"the tests broke off, {since}, and nobody starts them again by itself"
+    if not b.get("life"):                                   # no session owes it anything: the gate or the tick has it
+        return "moves", f"{says}, {since}"
+    (kind, at, why), who, lead = b["life"], b["who"], f"{fact}; " if fact else ""
+    if kind == "works":
+        return "moves", f"{says}, {since}. Last sign of life {clock(at, f)}"
+    if kind == "unseen":
+        return "unseen", f"{lead}with its {who} {since}; whether it is at work cannot be seen"
+    if kind == "wanted":
+        late, since = f["now"] - at >= WANTED, f"since {clock(at, f)}"
+        return "stuck" if late else "moves", f"{lead}no {who} works on it, {since}" if late else f"{lead}goes to its {who}, {since}"
+    if kind == "silent":
+        return "silent", f"{lead}its {who} is silent, last sign of life {clock(at, f)}"
+    return "stuck", f"{lead}its {who} {'failed' if why else 'stopped'} {clock(at, f)}" + (f": {plain(why, f['names'])}" if why else "")
 
 
 def stop_text(b, names):
@@ -118,7 +154,7 @@ def stop_text(b, names):
 
 
 def in_line(b, f):
-    now = f["now"]
+    soon = "by itself" if f.get("dated") else "in a few minutes"
     if b["state"] == "queued":
         if f["disk_gb"] is not None and f["disk_gb"] < DISK_GB:
             return f"not started: only {f['disk_gb']:.0f} GB of disk left, jobs start again at {DISK_GB} GB"
@@ -126,12 +162,14 @@ def in_line(b, f):
             return f"starts after \"{clean(b['behind'])}\", it changes the same files"
         if b["wait"]:
             return f"starts when a builder is free, all {f['builders']} are busy" if f["builders"] else "starts when a builder is free"
-        return "starts in a few minutes" if f["opens"] else "waits until the coordinator starts it"
+        return f"starts {soon}" if f["opens"] else "waits until the coordinator starts it"
     if f["main"]["red"]:
         return "done and checked; goes in once the tests of the main version pass again"
+    if f["main"]["unread"]:
+        return "done and checked; goes in once the record of the main version can be read again"
     if b.get("held_why"):
-        return f"done and checked; held up since {when(b['held'], now)}: {plain(b['held_why'], f['names'])}"
-    return "done and checked; " + ("goes in by itself in a few minutes" if f["merges"] else "waits until the coordinator merges it")
+        return f"done and checked; held up since {clock(b['held'], f)}: {plain(b['held_why'], f['names'])}"
+    return "done and checked; " + ("goes in " + soon if f["merges"] else "waits until the coordinator merges it")
 
 
 def waits(f):
@@ -171,18 +209,27 @@ def stuck(f):
     main, jobs = [], []
     if f["main"]["red"]:
         main.append("- **The main version**: its tests fail. Finished jobs wait until that is fixed")
-    elif f["main"]["stop"]:
-        main.append(f"- **The main version**: {plain(f['main']['stop'], names)}")
+    elif f["main"]["unread"] or f["main"]["stop"]:
+        main.append(f"- **The main version**: {plain(f['main']['unread'] or f['main']['stop'], names)}")
+    elif f["main"]["lost"]:
+        main.append("- **The main version**: the test of everything together broke off with no result. "
+                    + ("It starts again by itself" if f["tests_again"] else "The coordinator starts it again"))
     for b in f["batches"]:
         if b["state"] == "stopped":
             jobs.append(job(b, f"{stop_text(b, names)}, since {when(b['since'], now)}"))
+        elif at_work(b) and work(b, f)[0] == "stuck":
+            jobs.append(job(b, work(b, f)[1]))
         elif b.get("after_error"):
             jobs.append(job(b, f"merged, but a step after it failed: {plain(b['after_error'], names)}"))
     return main, jobs, [f"- **The kit itself**: {plain(why, names)}" for why in f["trouble"]]
 
 
-def why_quiet(f, lined, halted):
+def why_quiet(f, lined, halted, silent):
     """Why no job moves."""
+    if f["first"]:
+        return "there is none yet, see Start here"
+    if silent:
+        return "what is at work gives no sign of life"
     if f["partial"] and not lined and not halted:
         return "not every record can be read, see Stuck"
     if f["disk_gb"] is not None and f["disk_gb"] < DISK_GB:
@@ -218,11 +265,30 @@ def shipping(f):
     return ["", f"{some(n, 'finished job is', 'finished jobs are')} not ready to ship: {how}."]
 
 
+def start_here(f):
+    """What to do first, in a project that never had a job."""
+    place, agent = f.get("folder"), f.get("agent")
+    chat = "Open a chat of your coding tool in " + (f"`{place}`" if place else "this project") + (f", with the agent `{agent}`" if agent else "")
+    return ["", "## Start here", f"1. {chat}.", "2. Say there what you want built or changed, in your own words.",
+            "3. It becomes a job. Come back to this page: it says what moves, what waits on you and what you can try."]
+
+
+def kept_text(paths, seen):
+    """Where words of the owner's went that stood in a file of the kit's. Said until they took them away from there."""
+    if not paths:
+        return []
+    others = f" (and {len(paths) - 1} more beside it)" if len(paths) > 1 else ""
+    return ["", f"Your own text from a file of the kit's is kept in `{paths[0]}`{others}. Take it away from there, and this line goes."
+            + " **Git would store it: add `.work/` to `.gitignore`.**" * seen]
+
+
 def page(f):
-    now = f["now"]
+    now, kit = f["now"], f.get("kit", "kit")                # `kit`: how the command is typed in this project
     asked = waits(f)
-    going = [job(b, moving(b, now)) for b in f["batches"] if b["state"] in MOVING or b["state"] == "checking"]
-    main, halted, kit = stuck(f)
+    hands = [(*work(b, f), b) for b in f["batches"] if at_work(b)]
+    going = [job(b, text) for kind, text, b in hands if kind != "stuck"]
+    moves, silent, unseen = (sum(kind == x for kind, _, _ in hands) for x in ("moves", "silent", "unseen"))
+    main, halted, own = stuck(f)
     lined = [job(b, in_line(b, f)) for b in f["batches"] if b["state"] in ("queued", "mergeable")]
     see, inside = merged(f)
     n_done = len(see) + len(inside)
@@ -230,14 +296,16 @@ def page(f):
     head = [some(len(asked), "thing waits on you", "things wait on you") if asked else "Nothing waits on you"]
     if f["partial"]:                                        # what cannot be read may wait too
         head = [f"At least {head[0]}" if asked else "Not every record can be read, so something may wait on you: see Stuck"]
-    jobs = [some(len(going), "job moves", "jobs move")] if going else []
+    jobs = [some(moves, "job moves", "jobs move")] if moves else []
+    jobs += [f"{silent} silent"] if silent else []
+    jobs += [f"{unseen} perhaps at work"] if unseen else []
     jobs += [f"{len(halted)} stuck"] if halted else []
     jobs += [f"{len(lined)} in line"] if lined else []
-    if not going:
-        head.append(f"No job moves: {why_quiet(f, lined, halted)}")
+    if not moves and not unseen:
+        head.append(f"No job moves: {why_quiet(f, lined, halted, silent)}")
     if jobs:
         head.append(", ".join(jobs))
-    if main or kit:
+    if main or own:
         head.append("The kit or the main version needs care, see Stuck")
     if n_done:
         head.append(f"{n_done} merged today" + (f", {len(see)} of them you can try" if see else ""))
@@ -245,10 +313,12 @@ def page(f):
     if f["last_ok"]:
         until = f["last_ok"] + GOOD_FOR
         out = [f"Good until {until:%a} {until.day} {until:%b}, {until:%H:%M}. After that it is out of date: "
-               "tell the coordinator, or run `kit tick once`."]
+               f"tell the coordinator, or run `{kit} tick once`."]
     else:
-        out = ["Not kept up to date yet. Tell the coordinator, or run `kit tick once`."]
+        out = [f"Made {now:%a} {now.day} {now:%b}, {now:%H:%M}, and not kept up to date. Tell the coordinator, or run `{kit} tick once`."]
     out += ["", f"**{'. '.join(head)}.**"]
+    out += kept_text(*f["kept"]) if f.get("kept") else []
+    out += start_here(f) if f["first"] else []
     more = []
 
     def section(name, rows, intro=None):
@@ -264,7 +334,7 @@ def page(f):
             + (f". A question by its number: {fine}`{first}` and your own words. No answer: it stays as it is."
                if first else "."))
     section("Moving", going)
-    section("Stuck", main + halted + kit, "The coordinator decides these, you need not.")
+    section("Stuck", main + halted + own, "The coordinator decides these, you need not.")
     section("In line", lined)
     if n_done:
         section("Merged today: try it", see)
@@ -279,23 +349,26 @@ def page(f):
     more += [f"- Dropped today: {'; '.join(f['dropped'])}"] if f["dropped"] else []
     if f["builders"] and f["ship"]:
         more.append(f"- Settings: at most {some(f['builders'], 'job is', 'jobs are')} built at once; "
-                    + ("finished work ships when you say so" if f["ship"] == "hand" else "finished work ships by itself"))
+                    + ("finished work stays on this machine, as the project has no remote" if not f["main"]["remote"] else
+                       "finished work ships when you say so" if f["ship"] == "hand" else "finished work ships by itself"))
     out += ["", "## The rest", *more] if more else []
     return "\n".join(out) + "\n"
 
 
 # ---- the file ----
 
-def save(path, text, write, now):
-    """Written only when it says something new; the date line alone at most every 5 minutes, so an open page stays still."""
+def save(path, text, shelf, now):
+    """Written only when it says something new; the date line and signs of life alone at most every 5 minutes, so an open page stays still. What
+    the owner typed into it, or a file of theirs of that name, is kept."""
     path = Path(path)
-    try:
-        old = path.read_text(encoding="utf-8")
-        age = now.timestamp() - path.stat().st_mtime
-    except (OSError, ValueError):
-        old, age = None, 0
-    same = old is not None and old.split("\n", 1)[1:] == text.split("\n", 1)[1:]
-    if old == text or same and 0 <= age < RENEW.total_seconds():
-        return False
-    write(path, text)
+    old = files.raw(path)
+    if old is not None and files.intact(old):
+        before, age = files.body_of(old), now.timestamp() - path.stat().st_mtime
+        if before == text or _news(before) == _news(text) and 0 <= age < RENEW.total_seconds():
+            return False
+    shelf.put(path, files.seal("Now", text))
     return True
+
+
+def _news(text):
+    return re.sub(r"Last sign of life .*", "", text.partition("\n")[2])

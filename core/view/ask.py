@@ -37,6 +37,8 @@ def main(argv):
         print(f"ANSWERED {got.n}: {done(got.n, (got.words or '').strip(), me)}")
     else:
         print(f"ASKED {add(None if got.batch == '-' else got.batch, _line(got.question), _line(got.pick), me)}")
+    if not os.environ.get("KIT_TICK"):                      # the page shows it now, not at the next 5 minutes
+        common.detach([*common.kit_cmd(), "tick", "once"], cwd=common.main_checkout())
     return 0
 
 
@@ -97,7 +99,10 @@ def _deliver(one, words, me):
 
 
 def _title(engine, sid):
-    return next((s["title"] for s in engine.sessions() if s["id"] == sid), "the session that asked")
+    try:
+        return next(s["title"] for s in engine.sessions() if s["id"] == sid)
+    except (StopIteration, OSError, RuntimeError, common.Refused):      # it was sent: a name is no reason to say otherwise
+        return "the session that asked"
 
 
 def _open(asks, n):
