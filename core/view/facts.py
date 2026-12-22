@@ -6,7 +6,7 @@ would run out and blame a dead tick.
 import re
 from datetime import timedelta
 
-from view.now import RENEW, SILENT, WANTED, at_work, clean, day_start, stamp
+from view.now import RENEW, SILENT, WANTED, at_work, clean, day_start, page, stamp
 from view.try_it import try_line
 
 REPLY = timedelta(hours=24)           # a message without a reply is shown this long
@@ -85,13 +85,18 @@ def collect(batches, queue, main, tick, asks, sessions, commits, reports, messag
     if last_ok and last_ok > now + RENEW:                   # a page dated ahead would look fresh when it is old
         bad.append(f"last_ok in state.json lies ahead of the clock: {tick['last_ok']}")
         last_ok = None
-    return {"now": now, "last_ok": last_ok, "batches": rows, "names": names, "dropped": dropped,
+    f = {"now": now, "last_ok": last_ok, "batches": rows, "names": names, "dropped": dropped,
             "asks": [a for a in asks if a], "unanswered": [a for a in unanswered if a],
             "main": {**shipping, "stop": (stopped.get("main") or {}).get("why")},
             "merges": live(mode, "merge"), "opens": live(mode, "open"), "tests_again": live(mode, "regate"),
             "first": none,
             "builders": settings.get("builders"), "ship": settings.get("ship"), "disk_gb": disk_gb,
-            "trouble": list(bad), "partial": bad.partial}
+            "trouble": [], "partial": False}
+    alone = {**f, "batches": [], "asks": [], "unanswered": []}
+    for key, name in (("batches", lambda b: f"a record of \"{b['title']}\""), ("asks", lambda a: f"question {a['n']} in asks.json"),
+                      ("unanswered", lambda _: "a message with no reply")):
+        f[key] = [x for x in f[key] if bad.attempt(name(x), lambda: page({**alone, key: [x]}))]     # a row that cannot be made costs only itself
+    return {**f, "trouble": list(bad), "partial": bad.partial}
 
 
 def _jobs(bad, batches, names, queue, acts, reports, today):
@@ -108,11 +113,18 @@ def _jobs(bad, batches, names, queue, acts, reports, today):
                 bad.add(f"how the job \"{b['title']}\" ended cannot be read: closed.json is damaged")
                 if not merged:
                     return
-            elif closed["as"] != "merged":
+            elif closed["as"] == "merged":
+                if not merged:
+                    bad.add(f"the record of the merge of \"{b['title']}\" cannot be read: merged.json is damaged")
+                    merged = {"at": closed["at"], "after_error": None, "unreviewed": None}
+            else:
                 dropped.append(clean(b["title"]) + (f" ({clean(closed['why'])})" if closed["why"] else ""))
                 return
         row = {"id": bid, "title": b["title"], "state": b["state"], "needs_yes": b["asks"], "since": bad.time(b["since"], f"since {of}"),
                "owed": _owed(b, acts), "who": b["owes"][0] if b["owes"] else None, "by_hand": (b.get("batch") or {}).get("spawn") is False}
+        if b["state"] == "stopped":                         # before a merge, or after it
+            row["why"] = b["stop"]["why"]
+            bad.partial |= b["stop"].get("state") == "stopped"      # by a record that cannot be read; its row names the file
         if merged:
             row.update(merged_at=bad.time(merged["at"], f"at in merged.json {of}"), after_error=merged["after_error"],
                        unreviewed=merged["unreviewed"])
@@ -120,9 +132,6 @@ def _jobs(bad, batches, names, queue, acts, reports, today):
         elif b["state"] == "checking":
             passed = b["result"] and b["result"]["verdict"] in ("GREEN", "KNOWN-RED")
             row.update(testing=not passed, reviewing=bool(b["review_owed"]))
-        elif b["state"] == "stopped":
-            row["why"] = b["stop"]["why"]
-            bad.partial |= b["stop"].get("state") == "stopped"      # by a record that cannot be read; its row names the file
         elif b["state"] == "queued":
             row["wait"] = queue.get(bid)
             behind = re.match(r"behind ([^:\s]+)", row["wait"] or "")

@@ -139,7 +139,15 @@ def work(b, f):
 
 
 def stop_text(b, names):
+    if "merged_at" in b:
+        return f"its work is in the main version, only {left_undone(b['why'], names)}"
     return next((v for k, v in STOPS.items() if k in b["why"]), None) or plain(b["why"], names)
+
+
+def left_undone(why, names):
+    """What stands still of a job whose work is in `main`, and why."""
+    rule, _, text = why.partition(" failed twice: ")
+    return f"{'a step after the merge' if rule == 'merge' else 'the clean-up after it'} stands still: {plain(text or why, names)}"
 
 
 def in_line(b, f):
@@ -227,7 +235,7 @@ def why_quiet(f, lined, halted, silent):
         return "the open job waits for your answer"
     if lined:
         return "the next job starts or goes in within minutes" if not f["main"]["red"] else "the tests of the main version fail"
-    return "what is open is stuck" if halted else "no job is open. Tell the coordinator what you want next"
+    return "what is open is stuck" if halted and any("merged_at" not in b for b in f["batches"]) else "no job is open. Tell the coordinator what you want next"
 
 
 def merged(f):
