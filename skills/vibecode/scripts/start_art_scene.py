@@ -133,22 +133,16 @@ class Canvas:
             self.put(left + 2 * n - 1 - i, top + 1 + i, "\u2571", tone(left + 2 * n - 1 - i))
 
 
-def masks():
-    """The block glyphs and the samples each fills."""
-    out = {" ": frozenset(), "█": frozenset(range(SX * SY))}
-    quads = {"▘": (0,), "▝": (1,), "▀": (0, 1), "▖": (2,), "▌": (0, 2), "▞": (1, 2), "▛": (0, 1, 2), "▗": (3,),
-             "▚": (0, 3), "▐": (1, 3), "▜": (0, 1, 3), "▄": (2, 3), "▙": (0, 2, 3), "▟": (1, 2, 3)}
-    for glyph, parts in quads.items():
-        out[glyph] = frozenset(j * SX + i for j in range(SY) for i in range(SX)
-                               if (j * 2 // SY) * 2 + i * 2 // SX in parts)
-    for k, glyph in zip((1, 2, 3, 5, 6, 7), "▁▂▃▅▆▇"):
-        out[glyph] = frozenset(j * SX + i for j in range(SY - 2 * k, SY) for i in range(SX))
-    for k, glyph in zip((1, 2, 3, 5, 6, 7), "▏▎▍▋▊▉"):
-        out[glyph] = frozenset(j * SX + i for j in range(SY) for i in range(k))
-    return out
+# The block glyphs as (glyph, part, arg): a part is a sum of quarter cells, of the lower sample rows or the left columns.
+BLOCKS = [(glyph, "q", bits) for bits, glyph in enumerate(" ▘▝▀▖▌▞▛▗▚▐▜▄▙▟") if bits]
+BLOCKS += [(glyph, "low", k) for k, glyph in zip((1, 2, 3, 5, 6, 7), "▁▂▃▅▆▇")]
+BLOCKS += [(glyph, "left", k) for k, glyph in zip((1, 2, 3, 5, 6, 7), "▏▎▍▋▊▉")]
+ALL = SX * SY
+FLAT = 40  # a cell stays one colour unless a shape takes this much squared error a sample away
 
 
-MASKS = masks()
+def near_night(colour):
+    return max(abs(a - b) for a, b in zip(colour, BG)) <= 7
 
 
 def mean(colours):
@@ -159,37 +153,60 @@ def samples_of(canvas, c, r):
     return [canvas.samples[(r * SY + j) * canvas.w + c * SX + i] for j in range(SY) for i in range(SX)]
 
 
+def fit(rgb):
+    """(glyph, fg, bg) closest to a cell's samples: two averaged colours, so an edge takes a mix of both."""
+    first = rgb[0]
+    if all(v == first for v in rgb):
+        return (" ", None, None) if near_night(first) else ("█", first, None)
+    cols, rows, quads = [[0, 0, 0] for _ in range(SX)], [[0, 0, 0] for _ in range(SY)], [[0, 0, 0] for _ in range(4)]
+    for n, v in enumerate(rgb):
+        j, i = divmod(n, SX)
+        for part in (cols[i], rows[j], quads[j * 2 // SY * 2 + i * 2 // SX]):
+            part[0] += v[0]
+            part[1] += v[1]
+            part[2] += v[2]
+    total = [sum(q[k] for q in quads) for k in range(3)]
+    flat = sum(t * t for t in total) / ALL
+    best = None
+    for glyph, kind, arg in BLOCKS:
+        if kind == "q":
+            parts = [quads[b] for b in range(4) if arg >> b & 1]
+            n = len(parts) * ALL // 4
+        else:
+            parts = rows[SY - 2 * arg:] if kind == "low" else cols[:arg]
+            n = arg * ALL // 8
+        inside = [sum(p[k] for p in parts) for k in range(3)]
+        rest = [t - v for t, v in zip(total, inside)]
+        score = sum(v * v for v in inside) / n + (sum(v * v for v in rest) / (ALL - n) if n < ALL else 0)
+        if best is None or score > best[0] + .5:
+            fg = tuple(round(v / n) for v in inside)
+            bg = tuple(round(v / (ALL - n)) for v in rest) if n < ALL else BG
+            if kind != "q" and near_night(fg) and not near_night(bg):
+                continue  # the night stays the terminal's own: these glyphs have no counterpart to swap with
+            best = (score, glyph, fg, bg, kind, arg)
+    score, glyph, fg, bg, kind, arg = best
+    if score - flat < FLAT * ALL:
+        colour = tuple(round(t / ALL) for t in total)
+        return (" ", None, None) if near_night(colour) else ("█", colour, None)
+    if near_night(fg):
+        if near_night(bg):
+            return " ", None, None
+        glyph, fg, bg = BLOCKS[(15 - arg) - 1][0], bg, fg
+    return glyph, fg, None if near_night(bg) else bg
+
+
 def cell(canvas, c, r):
     """(glyph, fg, bg) of one cell; None is the terminal's own background."""
     got = samples_of(canvas, c, r)
-    groups = {}
-    for k, s in enumerate(got):
-        groups.setdefault(s[0] if s else None, []).append(k)
-    order = sorted(groups, key=lambda g: -len(groups[g]))
-    colour = {g: mean([got[k][1] for k in groups[g]]) if g else None for g in order}
-    if "crown" in colour:  # leaves keep clean tones: the most common one, never a muddy mean
-        tones = [got[k][1] for k in groups["crown"]]
-        colour["crown"] = max(set(tones), key=tones.count)
-    if len(groups.get(None, ())) > .85 * SX * SY:
-        if (c, r) in canvas.chars:
+    covered = sum(s is not None for s in got)
+    if (c, r) in canvas.chars:
+        if covered < .15 * ALL:
             return (*canvas.chars[(c, r)], None)
-    if (c, r) in canvas.chars and "sun" in groups and set(groups) <= {"sun", None}:
-        glyph, fg = canvas.chars[(c, r)]
-        return glyph, fg, colour["sun"] if len(groups["sun"]) > .5 * SX * SY else None
-    a = order[0]
-    if len(order) == 1:
-        return (" ", None, None) if a is None else ("█", colour[a], None)
-    b = order[1]
-    want_a, want_b = set(groups[a]), set(groups[b])
-    best = None
-    for glyph, mask in MASKS.items():
-        for fg, bg, f_set, b_set in ((a, b, want_a, want_b), (b, a, want_b, want_a)):
-            if fg is None:
-                continue  # the terminal's background can only be what a glyph leaves empty
-            score = len(mask & f_set) + len(b_set - mask)
-            if best is None or score > best[0]:
-                best = (score, glyph, colour[fg], colour[bg] if bg else None)
-    return best[1:] if best[1] != " " else (" ", None, best[3])
+        sun = [s[1] for s in got if s and s[0] == "sun"]
+        if len(sun) == covered:
+            glyph, fg = canvas.chars[(c, r)]
+            return glyph, fg, mean(sun) if len(sun) > .5 * ALL else None
+    return fit([s[1] if s else BG for s in got])
 
 
 # --- the word ---
