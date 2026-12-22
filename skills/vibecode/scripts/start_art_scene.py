@@ -343,9 +343,9 @@ def scene(cols, rows):
     def at(*pts):
         return [(x * kx, y * ky) for x, y in pts]
 
-    left, right = 66 * kx, 1034 * kx
+    left, right = (18 if cols == 90 else 66) * kx, 1034 * kx  # beside the text the word takes the free room at its left
     base = lambda x: (324 - 58 * math.sin(math.pi / 2 * max(0, min(1, (x - left) / (right - left))))) * ky
-    scale, placed = word_layout(left, right, 17 if cols >= 116 else 22)
+    scale, placed = word_layout(left, right, 17 if cols >= 116 else 19 if cols >= 90 else 22)
     weight = 1.02 if cols >= 116 else .97 if cols >= 90 else .8  # the small word keeps its holes open
 
     def place(ch_x, t, px, up):
