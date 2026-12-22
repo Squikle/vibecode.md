@@ -218,7 +218,7 @@ def lettered(got):
             own[which].append(v[1])
     colours = [mean(own[0]) if own[0] else None, MAGENTA,
                mean(own[2]) if len(own[2]) * 2 > masks[2].bit_count() else None]  # None is the night
-    if not own[0] and len(own[1]) < .3 * ALL:
+    if not own[0] and len(own[1]) < .25 * ALL:
         masks[1], masks[2] = 0, masks[1] | masks[2]  # a chip of shadow alone in a cell reads as a loose pink square
     present = [i for i in range(3) if masks[i]]
     best = (-1, " ", None, None)
@@ -383,7 +383,7 @@ PALM = {"dark": (46, 22, 98), "mid": (92, 48, 170), "lit": (150, 94, 236), "rim"
         "rose": (232, 88, 172), "back": ((136, 86, 224), (80, 42, 156)), "mid_leaf": ((168, 114, 244), (104, 58, 194)),
         "front": ((190, 144, 252), (124, 74, 214))}
 FAR = .34  # how far the farther palm fades to the night
-SHADOW = (5, 5)  # the drop shadow: one step down and to the right, the same under every letter and the line
+SHADOW = (7.5, 5)  # the drop shadow: one step down and to the right, the same under every letter and the line
 V_SIZE, V_SHIFT, V_BOLD = 1.08, 22, 1.18  # the V against the other letters: size, nearer the i, bolder
 V_WIDE = {116: (1.07, 1.1, -4)}  # per picture width: the V's extra size, width and shift
 V_CUT, CHIP = 180, 2.2  # where the V's left arm breaks off, and how steeply the break slants
@@ -613,19 +613,21 @@ def scene(cols, rows):
     # the V's break dissolves straight up: big and dense at the break, smaller, thinner and dimmer higher up
     sparks = random.Random(7)
     x0, x1, y0 = sources[0]
-    top_row, rise = int(y0 // CH), y0 / CH
-    for r in range(top_row, 0, -1):  # the top row stays clear of the logo above
-        high = (top_row - r) / max(1, rise)  # 0 at the break, 1 at the top of the picture
-        first = max(0, int(x0 // CW) - 1 - (high > .3))  # the stream drifts a column off the tip, to the left
-        last = int(x1 // CW) - 1 + (high > .3)
-        count = max(1, round((last - first + 1) * (.75 - .55 * high)))
-        for c in sparks.sample(range(first, last + 1), min(count, last - first + 1)):
-            if not (0 <= c < cols and 0 <= r < rows) or any(samples_of(canvas, c, r)) or cells[r][c][0] != " ":
-                continue
-            glyphs = ("\u259f\u259e\u259a\u2599\u2584\u2590" if high < .2 else "\u259e\u259a\u258c\u2580" if high < .42
-                      else "\u2598\u259d\u2596\u2597" if high < .7 else "\u25aa\u00b7")
-            colour = ramp(((110, 210, 255), BLUE, (110, 96, 250), VIOLET, (132, 62, 210)), high)
-            cells[r][c] = (sparks.choice(glyphs), mix(colour, BG, high * .45), None)
+    rise = y0 / ky - 6
+    for i in range(90):
+        high = (i / 90) ** 1.4
+        x = sparks.uniform(x0, x1) - (14 + 8 * high - sparks.uniform(-34, 34) * high) * kx  # a plume, drifting left
+        y = y0 - (6 + high * rise + sparks.uniform(-5, 5)) * ky
+        c, r = int(x // CW), int(y // CH)
+        if not (0 <= c < cols and 0 <= r < rows) or any(samples_of(canvas, c, r)) or cells[r][c][0] != " ":
+            continue
+        if high > .3 and any(cells[r + dr][c + dc][0] != " " for dr, dc in ((-1, 0), (1, 0), (0, -1), (0, 1))
+                             if 0 <= r + dr < rows and 0 <= c + dc < cols):
+            continue  # thin out above the break: no two chips side by side
+        glyphs = ("\u259b\u259c\u2599\u259f\u2580\u2584" if high < .12 else "\u2580\u2584\u258c\u2590\u259a\u259e"
+                  if high < .3 else "\u2598\u259d\u2596\u2597" if high < .6 else "\u25aa" if high < .8 else "\u00b7")
+        colour = ramp(((110, 210, 255), BLUE, (110, 96, 250), VIOLET, (132, 62, 210)), high)
+        cells[r][c] = (sparks.choice(glyphs), mix(colour, BG, high * .55), None)
 
     # the hills: dots, only in cells that are clear on both sides
     dots = hills(cols, rows)
