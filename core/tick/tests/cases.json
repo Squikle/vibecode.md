@@ -82,6 +82,27 @@
   {"batches": {"a": {"state": "closed"}}, "acts": []},
   {"batches": {"b": {"state": "mergeable"}}, "answers": {"merge": [3, "NOT NOW b: src/y"]}, "acts": ["kit merge b"]},
   {"age": 16, "acts": ["to coordinator: src/y", "kit merge b"]}]},
+{"name": "not now from any other command: told once after 15 minutes, the next wait again", "steps": [
+  {"batches": {"a": {"state": "merged", "since": 20}}, "answers": {"drop": [3, "NOT NOW a: a file is open"]}, "acts": ["kit drop a"]},
+  {"age": 16, "acts": ["to coordinator: a file is open", "kit drop a"], "stopped": {}},
+  {"age": 60, "acts": ["kit drop a"]},
+  {"batches": {"a": {"state": "closed"}, "b": {"state": "merged", "since": 20}}, "acts": ["kit drop b"]},
+  {"age": 16, "acts": ["to coordinator: a file is open", "kit drop b"]}]},
+{"name": "not now from main's gate: told too", "steps": [
+  {"origin": "<m1>", "main": {"head": "<m1>", "done": []}, "answers": {"check main": [3, "NOT NOW main: the queue is held"]}, "acts": ["kit check main"]},
+  {"age": 16, "acts": ["to coordinator: the queue is held", "kit check main"], "stopped": {}},
+  {"answers": {}, "acts": ["kit check main"]},
+  {"age": 16, "acts": []}]},
+{"name": "not now, and the batch moved on: nothing waits any more", "steps": [
+  {"batches": {"a": {"state": "checking"}}, "sessions": {"coordinator": {}, "builder a": {}}, "answers": {"spawn": [3, "NOT NOW a: held"]}, "acts": ["kit spawn reviewer a"]},
+  {"age": 10, "batches": {"a": {"state": "changes"}}, "acts": ["to builder a: CHANGES"]},
+  {"age": 6, "acts": []}]},
+{"name": "not now, then main turns red: the merge is not asked for, so nothing is told of it", "steps": [
+  {"batches": {"b": {"state": "mergeable"}}, "answers": {"merge": [3, "NOT NOW b: src/y"]}, "acts": ["kit merge b"]},
+  {"age": 16, "red": "<m2>", "acts": ["to coordinator: main is red"]},
+  {"main": {}, "acts": ["kit merge b"]},
+  {"age": 14, "acts": ["kit merge b"]},
+  {"age": 2, "acts": ["to coordinator: src/y", "kit merge b"]}]},
 {"name": "a merge that fails is tried once more, then stopped with its error; a resume tries afresh", "steps": [
   {"batches": {"a": {"state": "mergeable"}}, "answers": {"merge": [1, "gate: no gate"]}, "acts": ["kit merge a"]},
   {"acts": ["kit merge a"]},
@@ -102,6 +123,17 @@
   {"settings": {"ship": "auto"}, "origin": "<m1>", "main": {"ship_error": "remote away"}, "acts": ["kit check main"]},
   {"age": 2, "acts": ["to coordinator: remote away"], "stopped": {"main": "ship"}},
   {"origin": "<m2>", "main": {"ship_error": null}, "acts": [], "stopped": {}}]},
+{"name": "ship: a check of main that fails is run twice, told once, then left alone", "steps": [
+  {"origin": "<m1>", "main": {"head": "<m1>", "done": []}, "answers": {"check main": [1, "gate: no room"]}, "acts": ["kit check main"]},
+  {"acts": ["kit check main"]},
+  {"acts": ["to coordinator: kit check main failed twice: gate: no room"], "stopped": {"main": "check"}},
+  {"acts": []},
+  {"age": 60, "acts": []}]},
+{"name": "regate: the same for a lost gate of main", "steps": [
+  {"main": {"exit": 5, "done": []}, "answers": {"check main": [1, "gate: no room"]}, "acts": ["kit check main"]},
+  {"acts": ["kit check main"]},
+  {"acts": ["to coordinator: kit check main failed twice: gate: no room"]},
+  {"acts": []}]},
 {"name": "ship by hand: nothing is pushed", "steps": [{"origin": "<m1>", "acts": []}]},
 
 {"name": "regate: a lost gate once, then told", "steps": [
@@ -180,6 +212,7 @@
 {"name": "silent: answered by the question tool, at work, or asked a moment ago", "steps": [
   {"sessions": {"coordinator": {"idle": 3, "messages": [["owner", 9, "go"], ["agent", 8, "", {"tools": ["question"]}]]}}, "acts": [], "page": 0},
   {"sessions": {"coordinator": {"busy": true, "messages": [["owner", 9, "go"]]}}, "acts": [], "page": 0},
+  {"sessions": {"coordinator": {"busy": true, "idle": 10, "messages": [["owner", 9, "go"]]}}, "acts": [], "page": 0},
   {"sessions": {"coordinator": {"idle": 1, "messages": [["owner", 9, "go"]]}}, "acts": [], "page": 0}]},
 
 {"name": "the coding tool is closed: nothing fails, nothing is lost", "steps": [
@@ -193,6 +226,19 @@
   {"away": false, "acts": ["to coordinator: lost twice"], "stopped": {"a": "gate-lost"}, "error": null}]},
 {"name": "a guard did not load: nobody is woken, the page says it", "steps": [
   {"batches": {"a": {"state": "checking"}}, "answers": {"status": [1, "KIT guard not loaded: outside"]}, "acts": [], "error": "outside"}]},
+{"name": "the same trouble in other words is told once; again when it comes back after an hour", "steps": [
+  {"answers": {"view": [1, "gate: gave up after 31 s"]}, "acts": ["to coordinator: after 31 s"], "error": "31 s"},
+  {"answers": {"view": [1, "gate: gave up after 32 s"]}, "acts": [], "error": "32 s"},
+  {"age": 50, "answers": {"view": [1, "gate: gave up after 33 s"]}, "acts": [], "error": "33 s"},
+  {"age": 50, "answers": {"view": [1, "gate: gave up after 34 s"]}, "acts": [], "error": "34 s"},
+  {"age": 61, "answers": {}, "acts": [], "error": null},
+  {"answers": {"view": [1, "gate: gave up after 35 s"]}, "acts": ["to coordinator: after 35 s"], "error": "35 s"}]},
+{"name": "a closed batch by the name of a command takes no error with it", "steps": [
+  {"batches": {"view": {"state": "closed", "head": "<b0>"}}, "answers": {"view": [1, "gate: no page"]}, "acts": ["to coordinator: no page"], "error": "no page"},
+  {"acts": [], "error": "no page"}]},
+{"name": "a second changed kit file is another trouble", "steps": [
+  {"answers": {"status": [1, "KIT edited: guard/a.js"]}, "acts": ["to coordinator: guard/a.js"], "error": "a.js"},
+  {"answers": {"status": [1, "KIT edited: guard/a.js, guard/b.js"]}, "acts": ["to coordinator: guard/b.js"], "error": "b.js"}]},
 {"name": "a changed kit file is told once", "steps": [
   {"answers": {"status": [1, "KIT edited: guard/outside.js"]}, "acts": ["to coordinator: guard/outside.js"], "error": "outside.js"},
   {"answers": {"status": [1, "KIT edited: guard/outside.js"]}, "acts": [], "error": "outside.js"},

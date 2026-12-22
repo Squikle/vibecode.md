@@ -162,10 +162,34 @@ def main_trouble(b):
     return out
 
 
+def may_merge(b, x):
+    """While `main` is red only a batch that holds the red commit goes in: its own green gate is the proof of the fix.
+    While `main`'s record cannot be read nobody knows whether it is red: nothing does."""
+    red = b.main["red"]
+    return x["state"] == "mergeable" and not b.main["stop"] and (not red or contains(x["head"], red))
+
+
 def held(b):
-    """The batches ready to merge that "not now" keeps out of `main`: [(since, why)], the longest first."""
-    acts = [b.acts.get(f"merge:{x['id']}:{x['mark']}") or {} for x in b if x["state"] == "mergeable"]
-    return sorted((a["not_now"], a["what"]) for a in acts if a.get("not_now"))
+    """What "not now" holds up: {the breaker's key: (since when, the message)}. All merges are one."""
+    by_id, merges, out = {x["id"]: x for x in b}, [], {}
+    for key, act in b.acts.items():
+        rule, name, mark = key.split(":")[:3]
+        x = by_id.get(name)
+        if act["done"] or not act["not_now"] or (b.main["running"] if name == "main" else not x or (
+                x["mark"], x["state"]) != (mark, act["state"]) or rule == "merge" and not may_merge(b, x)):
+            continue
+        if rule == "merge":
+            merges.append((act["not_now"], act["what"]))
+        else:
+            out[f"breaker:{name}:{mark}:not-now-{rule}"] = act["not_now"], (
+                f"The rule {rule} waits for {name} since {act['not_now'][11:16]}: {act['what']}. It goes through by "
+                "itself once that is free")
+    if merges:
+        since, why = min(merges)
+        out["breaker:main:-:not-now"] = since, (
+            f"main cannot take {len(merges)} batch{'es' * (len(merges) > 1)} since {since[11:16]}: {why}. Have its session "
+            "commit it; discard nothing. The merge then goes through by itself")
+    return out
 
 
 def some(names, most=5):

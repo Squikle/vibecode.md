@@ -5,8 +5,10 @@ A rule is a file `rules/<rule>.py` with `RULE` and `look(batches, engine, now) -
 ("kit", *args) a command; ("send", session, text); ("tell", text) to the coordinator; ("stop", state, why, text) stops
 the key's batch and tells; None: a line for the owner's page, gone when the rule stops naming it.
 """
+import contextlib
 import hashlib
 import importlib
+import io
 import os
 import time
 from pathlib import Path
@@ -17,9 +19,12 @@ from tick import facts
 ORDER = ("breaker", "route", "ask", "merge", "ship", "regate", "close", "open", "start", "idle", "silent")
 PASSES = 5
 ROUNDS = 2
+TRIES = 2
 ACT_S = 300
 GAP_S = 15 * 60
+KEEP_S = {"silent": 7 * 86400, "error": 60 * 60}  # an error not seen for an hour is a new one
 LOG_BYTES = 1_000_000
+INSIDE = ("status", "view")  # every tick runs both: no new process, which costs more than their work
 WAKES = ("spawn", "start", "drop")  # commands that need the coding tool
 HISTORY = ("red", "changes")  # a stop for what has happened: after a resume it does not stop again at that mark
 
@@ -45,7 +50,8 @@ def _tick(again):
     tick = Tick(gap=not last or time.time() - facts.seconds(last) > GAP_S)
     code, line = kit(["status"])
     if code:
-        tick.errors.append(line)
+        what, _, place = line.partition(": ") if line.startswith("KIT ") else (f"exit {code}", "", "")
+        tick.error(f"status {what} {place}", line)
         tick.away = line if "guard not loaded" in line else None
     ok, b = True, None
     for _ in range(PASSES):
@@ -56,16 +62,16 @@ def _tick(again):
             b, did = tick.one_pass(b)
         except Exception as e:  # a record or git cannot be read
             ok, b, did = False, None, False
-            tick._error(_words(e))
+            tick.error(f"look {type(e).__name__}", _words(e))
         if not did and not again.exists():
             break
     tick.tell_errors()
-    change(lambda r: r.update(last_error="; ".join(tick.errors) or None, **({"last_ok": facts.iso()} if ok else {})))
+    change(lambda r: r.update(last_error="; ".join(tick.errors.values()) or None, **({"last_ok": facts.iso()} if ok else {})))
     code, line = kit(["view"])
     if code:
-        tick.errors.append(f"kit view: {line}")
+        tick.error(f"view exit {code}", f"kit view: {line}")
         tick.tell_errors()
-        change(lambda r: r.update(last_error="; ".join(tick.errors)))
+        change(lambda r: r.update(last_error="; ".join(tick.errors.values())))
     print("\n".join(tick.lines) or "TICK nothing")
     return 0 if ok else 2
 
@@ -73,12 +79,12 @@ def _tick(again):
 class Tick:
     def __init__(self, gap=False):
         self.gap, self.away = gap, None
-        self.tried, self.lines, self.errors = set(), [], []
+        self.tried, self.lines, self.errors = set(), [], {}
 
     def look(self):
         b = facts.look(_record(), time.time(), self.gap)
         if b.away:
-            self._error(b.away)
+            self.error("sessions", b.away)
         b.away = b.away or self.away
         return b
 
@@ -100,12 +106,13 @@ class Tick:
                 items = importlib.import_module(f"tick.rules.{rule}").look(b, b.engine, b.now)
                 acted = [self.act(b, item) for item in items]
             except Exception as e:
-                self._error(f"rule {rule}: {_words(e)}")
+                self.error(f"rule {rule} {type(e).__name__}", f"rule {rule}: {_words(e)}")
                 continue
             if not b.away:
                 due = {item["key"] for item in items}
-                gone = [k for k in b.acts if k.startswith(f"{rule}:") and k.endswith(":page") and k not in due]
-                if gone:
+                gone = [k for k, act in b.acts.items() if k.startswith(f"{rule}:") and k not in due
+                        and (act["not_now"] or k.endswith(":page"))]
+                if gone:  # a line of the page that no longer holds, a wait for an act that is no longer due
                     change(lambda r: [r["acts"].pop(k, None) for k in gone])
             if any(acted):
                 did, b = True, self.full_look()
@@ -115,17 +122,22 @@ class Tick:
         """True when it was done. Saved before and after, so a killed tick does it later; failed twice: the breaker."""
         key, act = item["key"], item["act"]
         old, kind = b.acts.get(key), act[0] if act else "page"
-        if key in self.tried or old and (old["done"] or old["tries"] >= 2 and kind not in ("tell", "stop")):
+        if key in self.tried or old and old["done"]:
+            return False
+        if old and old["tries"] >= TRIES:
+            if kind in ("tell", "stop") and not key.startswith("error:"):  # no breaker for these: the page says it
+                self.errors[f"untold:{key}"] = f"the coordinator's session took no message, so read it here: {old['what']}"
             return False
         waits = b.away and (kind in ("send", "tell") or kind == "kit" and act[1] in WAKES)
         if waits:
             return False
         self.tried.add(key)
         name, mark = key.split(":")[1:3]
+        state = next((x["state"] for x in b if x["id"] == name), None)
 
         def begin(r):
             saved = r["acts"].setdefault(key, {"at": facts.iso(), "done": False, "tries": 0, "not_now": None})
-            saved["what"] = act[3] if kind == "stop" else item["what"]
+            saved.update(what=act[3] if kind == "stop" else item["what"], state=state)
             if kind == "stop":
                 saved["why"] = act[2]
                 r["stopped"][name] = {"mark": mark, "state": act[1], "why": act[2], "at": facts.iso()}
@@ -169,17 +181,19 @@ class Tick:
         return (0, "") if b.engine.send(sid, text, stamp) else (1, f"session {sid} is gone")
 
     def tell_errors(self):
-        """Each text once, and only once the rule that speaks to the coordinator is live."""
+        """Each kind and place once, whatever its words, and again when it comes back after an hour. Only while the rule
+        that speaks to the coordinator is live."""
         if mode("breaker") != "live" or not self.errors:
             return
         b = self.look()
-        for text in list(self.errors):
-            key = f"error:-:{hashlib.sha256(text.encode()).hexdigest()[:12]}"
+        due = {key: text for key, text in self.errors.items() if key.startswith("error:")}
+        for key, text in due.items():
             self.act(b, {"key": key, "what": text, "act": ("tell", f"The kit has a problem: {text}")})
+        change(lambda r: [r["acts"][key].update(at=facts.iso()) for key in due if key in r["acts"]])  # seen just now
 
-    def _error(self, text):
-        if text not in self.errors:
-            self.errors.append(text)
+    def error(self, where, text):
+        """`where`: the place and the kind, with nothing in it that changes from tick to tick."""
+        self.errors.setdefault(f"error:-:{where.strip()}", text)
 
 
 def tidy(record, b):
@@ -197,18 +211,18 @@ def tidy(record, b):
             del acts[key]
         elif x and rule == "breaker" and rest[-1] == "record" and x["below"] != "stopped":  # the file is good again
             del acts[key]
-        elif rule in ("silent", "error") and b.now - facts.seconds(acts[key]["at"]) > 7 * 86400:
+        elif rule in KEEP_S and b.now - facts.seconds(acts[key]["at"]) > KEEP_S[rule]:
             del acts[key]
         elif name == "main" and not b.main["stop"] and rule in ("ship", "regate") \
                 and (rest[0] not in (b.main_head, b.main["head"], b.main["covered"], b.main["red"])
                      or rule == "regate" and not b.main["lost"] and not b.main["running"]):  # it has its result
             del acts[key]
+    waits = facts.held(b)
+    for key in [k for k in acts if k.startswith("breaker:") and ":not-now" in k and k not in waits]:
+        del acts[key]
     trouble = {f"breaker:main:{mark}:{kind}": (kind, mark, why) for kind, mark, why, _ in facts.main_trouble(b)}
-    for key in [k for k in acts if k.startswith("breaker:main:") and k not in trouble]:
-        if key.endswith(":not-now"):
-            if not facts.held(b):
-                del acts[key]
-        elif not b.main["stop"]:  # else nobody knows whether it still holds
+    for key in [k for k in acts if k.startswith("breaker:main:") and k not in trouble and k not in waits]:
+        if not b.main["stop"]:  # else nobody knows whether it still holds
             forget(record, "main", key.split(":")[2])
     told = [k for k in trouble if k in acts and not acts[k].get("resumed")]
     if told:
@@ -268,10 +282,28 @@ def names():
 
 def kit(args):
     """(exit code, its refusal or last line) of a `kit` command. `KIT_TICK`: it starts no tick of its own."""
-    done = common.run([*common.kit_cmd(), *args], ACT_S, cwd=common.main_checkout(), env={**os.environ, "KIT_TICK": "1"})
-    lines = [x.strip() for x in f"{done.stdout}\n{done.stderr}".splitlines() if x.strip()]
-    said = [x for x in lines if done.returncode and x.startswith(("gate:", "NOT NOW", "KIT "))]
-    return done.returncode, (said or lines or [f"exit {done.returncode}"])[-1]
+    if args[0] in INSIDE:
+        code, text = _inside(args)
+    else:
+        done = common.run([*common.kit_cmd(), *args], ACT_S, cwd=common.main_checkout(), env={**os.environ, "KIT_TICK": "1"})
+        code, text = done.returncode, f"{done.stdout}\n{done.stderr}"
+    lines = [x.strip() for x in text.splitlines() if x.strip()]
+    said = [x for x in lines if code and x.startswith(("gate:", "NOT NOW", "KIT "))]
+    return code, (said or lines or [f"exit {code}"])[-1]
+
+
+def _inside(args):
+    """The same in this process. Whatever goes wrong in there is its answer, never the end of the tick."""
+    here, out = os.getcwd(), io.StringIO()
+    try:
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            code = importlib.import_module("kit").main(list(args)) or 0
+    except (Exception, SystemExit) as e:
+        code = 2
+        out.write(f"\n{_words(e)}")
+    finally:
+        os.chdir(here)
+    return code, out.getvalue()
 
 
 def change(fn):

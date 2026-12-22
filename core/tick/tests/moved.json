@@ -15,7 +15,7 @@
   "test_coord_watch.py::Watch.test_an_ack_of_a_counted_key_holds_till_the_count_grows": "its code did not move. It protected: an acked count speaks again only when it grows. In the core: none: no counts",
   "test_coord_watch.py::Watch.test_the_ack_command_writes_a_counted_key_bare": "its code did not move. It protected: the ack command takes a key as pasted. In the core: none",
   "test_coord_watch.py::Watch.test_a_context_past_its_retire_one_never_compacted_and_lessons_unfiled": "owner's yes 2026-12-21, item 1e: no alarm for a context past its limit or for lessons not filed",
-  "test_coord_watch.py::Watch.test_no_watch_key_holds_a_count": "its code did not move. It protected: no count in a key, else each change is a new alarm. In the core: a case of `core/tick/tests`",
+  "test_coord_watch.py::Watch.test_no_watch_key_holds_a_count": "its code did not move. It protected: no count in a key, else each change is a new alarm. In the core: keys hold ids and heads; an error's key holds its place and kind, case \"the same trouble in other words\"",
   "test_coord_watch_habits.py::Habits.test_each_habit_past_its_constant_shows": "owner's yes 2026-12-21, item 1e: no alarm for a session that polls or carries too much context",
   "test_coord_watch_habits.py::Habits.test_audited_at_most_every_interval_and_per_session": "owner's yes 2026-12-21, item 1e: no alarm for a session that polls or carries too much context",
   "test_coord_watch_habits.py::Habits.test_nothing_to_read_is_no_line_and_no_crash": "owner's yes 2026-12-21, item 1e: no alarm for a session that polls or carries too much context",

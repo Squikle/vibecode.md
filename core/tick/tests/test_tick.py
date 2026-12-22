@@ -12,6 +12,7 @@ import unittest
 from unittest import mock
 
 import common
+from engine import fake
 from tick import cli, facts, run
 from world import HERE, World, ago
 
@@ -139,6 +140,20 @@ class Ticks(World):
         self.assertIn("rule route: ZeroDivisionError", state["last_error"])
         self.assertGreaterEqual(state["last_ok"], ago(0.5))
 
+    def test_a_message_that_never_arrives_is_tried_twice_and_then_stands_on_the_page(self):
+        self.batch("a", "asking")
+        self.sessions({"coordinator": {}})
+        tries, errors = [], []
+        with mock.patch.object(fake, "send", lambda sid, text, key: tries.append(text)):
+            for _ in range(5):
+                self.tick()
+                errors.append(self.read("kit/state.json")["last_error"])
+        self.assertEqual(len(tries), 2, tries)
+        self.assertIn("test_old", errors[-1])
+        self.batch("a", "mergeable")
+        self.tick()
+        self.assertIsNone(self.read("kit/state.json")["last_error"])
+
     def test_a_look_that_fails_is_told_and_the_tick_does_not_call_itself_well(self):
         self.sessions({"coordinator": {}})
         before = self.read("kit/state.json")["last_ok"]
@@ -200,7 +215,24 @@ class RealCommand(unittest.TestCase):
             with self.subTest(body), mock.patch.object(common, "kit_cmd", lambda: [
                     sys.executable, "-I", "-c", f"import os, sys\n{body}"]), \
                     mock.patch.object(common, "main_checkout", os.getcwd):
-                self.assertEqual(run.kit([]), wanted)
+                self.assertEqual(run.kit(["check"]), wanted)
+
+    def test_status_and_view_run_in_the_ticks_own_process_and_cannot_end_it(self):
+        def ends(e):
+            os.chdir(HERE.parent)
+            raise e
+        here = os.getcwd()
+        for body, wanted in (
+                (lambda argv: print("KIT edited: x") or 1, (1, "KIT edited: x")),
+                (lambda argv: print("ok"), (0, "ok")),
+                (lambda argv: ends(SystemExit(2)), (2, "SystemExit: 2")),
+                (lambda argv: ends(ImportError("no part")), (2, "ImportError: no part")),
+                (None, (2, "AttributeError: "))):
+            with self.subTest(wanted), mock.patch.dict(sys.modules, {
+                    "kit": types.SimpleNamespace(**({"main": body} if body else {}))}), \
+                    mock.patch.object(common, "run", side_effect=AssertionError("a process")):
+                code, line = run.kit(["view"])
+                self.assertEqual((code, line[:len(wanted[1])], os.getcwd()), (*wanted, here))
 
 
 del World  # else unittest runs the fixture as a test of its own
