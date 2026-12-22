@@ -3,7 +3,6 @@ import common
 from tick import facts
 
 RULE = "breaker"
-HELD_S = 15 * 60
 
 
 def look(batches, engine, now):
@@ -24,7 +23,7 @@ def look(batches, engine, now):
         if f"breaker:main:{mark}:{kind}" not in b.acts:
             out.append({"key": f"breaker:main:{mark}:{kind}", "what": why, "act": ("stop", kind, why, text)})
     out += [{"key": key, "what": text, "act": ("tell", text)} for key, (since, text) in facts.held(b).items()
-            if now - facts.seconds(since) >= HELD_S and key not in b.acts]
+            if now - facts.seconds(since) >= facts.HELD_S and key not in b.acts]
     return out
 
 
@@ -32,7 +31,7 @@ def _reason(b, x, now):
     """(kind, why), or None."""
     for key, act in b.acts.items():
         rule, name, mark = key.split(":")[:3]
-        if (name, mark) == (x["id"], x["mark"]) and rule not in ("breaker", "ask") and not act["done"] \
+        if name == x["id"] and facts.at_mark(x, rule, mark) and rule not in ("breaker", "ask") and not act["done"] \
                 and act["tries"] >= 2 and act["state"] == x["state"]:  # else the batch moved on
             return rule, f"{rule} failed twice: {act['what']}"
     if x["state"] == "gate-lost" and facts.settled(b, f"regate:{x['id']}:{x['mark']}"):

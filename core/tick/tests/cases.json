@@ -62,7 +62,7 @@
    "acts": ["to coordinator: main-gate.json", "kit check main"], "stopped": {"main": "record"}},
   {"age": 2, "acts": [], "stopped": {"main": "record"}},
   {"main": {}, "acts": ["kit merge a"], "stopped": {}},
-  {"batches": {"a": {"state": "closed"}}, "put": {"kit/main-gate.json": "{"}, "acts": ["to coordinator: main-gate.json", "kit check main"]}]},
+  {"batches": {"a": {"state": "closed", "since": 2000}}, "put": {"kit/main-gate.json": "{"}, "acts": ["to coordinator: main-gate.json", "kit check main"]}]},
 {"name": "main's record cannot be read for a while: its red is told once all the same", "steps": [
   {"red": "<m2>", "acts": ["to coordinator: main is red"]},
   {"put": {"kit/main-gate.json": "{"}, "acts": ["to coordinator: main-gate.json", "kit check main"], "stopped": {"main": "record"}},
@@ -79,14 +79,14 @@
   {"age": 11, "acts": ["to coordinator: open edit in src/x", "kit merge a"], "stopped": {}},
   {"age": 60, "acts": ["kit merge a"], "stopped": {}},
   {"answers": {}, "acts": ["kit merge a"]},
-  {"batches": {"a": {"state": "closed"}}, "acts": []},
+  {"batches": {"a": {"state": "closed", "since": 2000}}, "acts": []},
   {"batches": {"b": {"state": "mergeable"}}, "answers": {"merge": [3, "NOT NOW b: src/y"]}, "acts": ["kit merge b"]},
   {"age": 16, "acts": ["to coordinator: src/y", "kit merge b"]}]},
 {"name": "not now from any other command: told once after 15 minutes, the next wait again", "steps": [
   {"batches": {"a": {"state": "merged", "since": 20}}, "answers": {"drop": [3, "NOT NOW a: a file is open"]}, "acts": ["kit drop a"]},
   {"age": 16, "acts": ["to coordinator: a file is open", "kit drop a"], "stopped": {}},
   {"age": 60, "acts": ["kit drop a"]},
-  {"batches": {"a": {"state": "closed"}, "b": {"state": "merged", "since": 20}}, "acts": ["kit drop b"]},
+  {"batches": {"a": {"state": "closed", "since": 2000}, "b": {"state": "merged", "since": 20}}, "acts": ["kit drop b"]},
   {"age": 16, "acts": ["to coordinator: a file is open", "kit drop b"]}]},
 {"name": "not now from main's gate: told too", "steps": [
   {"origin": "<m1>", "main": {"head": "<m1>", "done": []}, "answers": {"check main": [3, "NOT NOW main: the queue is held"]}, "acts": ["kit check main"]},
@@ -151,12 +151,31 @@
 {"name": "close: after 15 minutes all the same", "steps": [
   {"batches": {"a": {"state": "merged", "since": 16}}, "sessions": {"reviewer a": {"busy": true}}, "acts": ["kit drop a"]}]},
 
+{"name": "close: one message for all that merged since the last one, once a batch", "steps": [
+  {"batches": {"a": {"state": "merged", "since": 2}, "b": {"state": "merged", "since": 2, "batch": {"title": "The list"}}},
+   "answers": {"drop a": [0, "DROPPED a", {"a/closed.json": {"id": "a", "as": "merged", "why": null, "left": null, "at": "-0m"}}],
+               "drop b": [0, "DROPPED b", {"b/closed.json": {"id": "b", "as": "merged", "why": null, "left": null, "at": "-0m"}}]},
+   "acts": ["kit drop a", "kit drop b", "to coordinator: Merged: a (a), The list (b). Tell the owner in one line what works now."]},
+  {"acts": []},
+  {"batches": {"x": {"state": "closed", "head": "<a1>"}, "y": {"state": "closed", "head": "<a0>", "closed": {"as": "dropped"}}}, "acts": ["to coordinator: Merged: x (x). Tell"]},
+  {"age": 1000, "acts": []},
+  {"age": 2000, "acts": []}]},
+{"name": "close: with no coordinator open the page alone says it", "steps": [
+  {"batches": {"a": {"state": "closed"}}, "sessions": {}, "acts": []},
+  {"sessions": {"coordinator": {}}, "acts": []}]},
+
 {"name": "open: as many as there are slots, the oldest first", "steps": [
   {"settings": {"builders": 2}, "batches": {"a": {"state": "building"}, "x": {"state": "queued", "since": 9}, "y": {"state": "queued", "since": 5}},
    "sessions": {"builder a": {"busy": true}}, "acts": ["kit start x"]}]},
 {"name": "open: a batch behind another's path does not block a younger one", "steps": [
   {"batches": {"a": {"state": "building"}, "x": {"state": "queued", "since": 9, "batch": {"touch": ["a/x"]}}, "y": {"state": "queued", "since": 5}},
    "sessions": {"builder a": {"busy": true}}, "acts": ["kit start y"]}]},
+{"name": "open: its slot was taken since the look, so it still waits", "steps": [
+  {"batches": {"x": {"state": "queued"}}, "answers": {"start": [0, "QUEUED x: no free slot of 4"]}, "acts": ["kit start x"], "stopped": {}},
+  {"acts": ["kit start x"], "stopped": {}},
+  {"acts": ["kit start x"], "stopped": {}},
+  {"answers": {}, "acts": ["kit start x"]},
+  {"acts": []}]},
 {"name": "open: nothing on a full disk", "steps": [{"free": 19, "batches": {"x": {"state": "queued"}}, "acts": []}]},
 
 {"name": "start: a reviewer beside the gate, once", "steps": [
@@ -233,8 +252,13 @@
   {"age": 50, "answers": {"view": [1, "gate: gave up after 34 s"]}, "acts": [], "error": "34 s"},
   {"age": 61, "answers": {}, "acts": [], "error": null},
   {"answers": {"view": [1, "gate: gave up after 35 s"]}, "acts": ["to coordinator: after 35 s"], "error": "35 s"}]},
+{"name": "not now from the page: no trouble until it lasts", "steps": [
+  {"answers": {"view": [3, "gate: another process holds the page"]}, "acts": [], "error": null},
+  {"age": 5, "answers": {}, "acts": [], "error": null},
+  {"age": 11, "answers": {"view": [3, "gate: another process holds the page"]}, "acts": [], "error": null},
+  {"age": 16, "acts": ["to coordinator: holds the page"], "error": "holds the page"}]},
 {"name": "a closed batch by the name of a command takes no error with it", "steps": [
-  {"batches": {"view": {"state": "closed", "head": "<b0>"}}, "answers": {"view": [1, "gate: no page"]}, "acts": ["to coordinator: no page"], "error": "no page"},
+  {"batches": {"view": {"state": "closed", "since": 2000, "head": "<b0>"}}, "answers": {"view": [1, "gate: no page"]}, "acts": ["to coordinator: no page"], "error": "no page"},
   {"acts": [], "error": "no page"}]},
 {"name": "a second changed kit file is another trouble", "steps": [
   {"answers": {"status": [1, "KIT edited: guard/a.js"]}, "acts": ["to coordinator: guard/a.js"], "error": "a.js"},

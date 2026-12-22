@@ -3,10 +3,10 @@
 A rule is a file `rules/<rule>.py` with `RULE` and `look(batches, engine, now) -> [{"key", "what", "act"}]`; `batches` is
 `facts.Batches`. A key is `<rule>:<batch>:<mark>`, with a fourth word when a rule has more to say at one mark. An act:
 ("kit", *args) a command; ("send", session, text); ("tell", text) to the coordinator; ("stop", state, why, text) stops
-the key's batch and tells; None: a line for the owner's page, gone when the rule stops naming it.
+the key's batch and tells; None: a line for the owner's page, gone when the rule stops naming it. An item may have
+`with`: the keys that its act settles too.
 """
 import contextlib
-import hashlib
 import importlib
 import io
 import os
@@ -22,7 +22,7 @@ ROUNDS = 2
 TRIES = 2
 ACT_S = 300
 GAP_S = 15 * 60
-KEEP_S = {"silent": 7 * 86400, "error": 60 * 60}  # an error not seen for an hour is a new one
+KEEP_S = {"silent": 7 * 86400, "error": 60 * 60, "close:-": 2 * 86400}  # an error not seen for an hour is a new one
 LOG_BYTES = 1_000_000
 INSIDE = ("status", "view")  # every tick runs both: no new process, which costs more than their work
 WAKES = ("spawn", "start", "drop")  # commands that need the coding tool
@@ -48,7 +48,7 @@ def once():
 def _tick(again):
     last = _record()["last_ok"]
     tick = Tick(gap=not last or time.time() - facts.seconds(last) > GAP_S)
-    code, line = kit(["status"])
+    code, line = inside("status")
     if code:
         what, _, place = line.partition(": ") if line.startswith("KIT ") else (f"exit {code}", "", "")
         tick.error(f"status {what} {place}", line)
@@ -67,7 +67,7 @@ def _tick(again):
             break
     tick.tell_errors()
     change(lambda r: r.update(last_error="; ".join(tick.errors.values()) or None, **({"last_ok": facts.iso()} if ok else {})))
-    code, line = kit(["view"])
+    code, line = inside("view")
     if code:
         tick.error(f"view exit {code}", f"kit view: {line}")
         tick.tell_errors()
@@ -83,8 +83,10 @@ class Tick:
 
     def look(self):
         b = facts.look(_record(), time.time(), self.gap)
-        if b.away:
-            self.error("sessions", b.away)
+        for what, why in b.trouble.items():
+            self.error(what, why)
+        if why := b.trouble.get("roles", "").partition(": ")[2][-400:]:  # `kit status` reads the table too, and says the same
+            self.errors = {key: text for key, text in self.errors.items() if key == "error:-:roles" or why not in text}
         b.away = b.away or self.away
         return b
 
@@ -122,6 +124,8 @@ class Tick:
         """True when it was done. Saved before and after, so a killed tick does it later; failed twice: the breaker."""
         key, act = item["key"], item["act"]
         old, kind = b.acts.get(key), act[0] if act else "page"
+        if kind == "page" and old and old["what"] != item["what"]:
+            change(lambda r: r["acts"][key].update(what=item["what"]))
         if key in self.tried or old and old["done"]:
             return False
         if old and old["tries"] >= TRIES:
@@ -136,8 +140,12 @@ class Tick:
         state = next((x["state"] for x in b if x["id"] == name), None)
 
         def begin(r):
+            for other in () if key in r["acts"] else item.get("with", ()):
+                r["acts"][other] = {"at": facts.iso(), "done": True, "tries": 0, "not_now": None, "what": f"with {key}"}
             saved = r["acts"].setdefault(key, {"at": facts.iso(), "done": False, "tries": 0, "not_now": None})
             saved.update(what=act[3] if kind == "stop" else item["what"], state=state)
+            if kind in ("send", "tell", "stop"):  # a tick killed after the sending sends the same words, so they come once
+                saved.setdefault("text", act[-1])
             if kind == "stop":
                 saved["why"] = act[2]
                 r["stopped"][name] = {"mark": mark, "state": act[1], "why": act[2], "at": facts.iso()}
@@ -146,7 +154,7 @@ class Tick:
         if kind == "stop" and b.away:
             return False
         try:
-            code, line = self.do(b, act, key, saved["at"])
+            code, line = self.do(b, act, f"{key}@{saved['at']}", saved.get("text"))
         except Exception as e:
             code, line = 1, _words(e)
 
@@ -160,21 +168,20 @@ class Tick:
                 now.update(tries=now["tries"] + 1, what=now["what"] if kind in ("tell", "stop") else line)
             else:
                 now.update(at=facts.iso(), done=True, tries=now["tries"] + 1, not_now=None)
+                now.pop("text", None)
         change(end)
         word = {0: "", 3: "not now: "}.get(code, "failed: ")
         self.lines.append(f"{key} {word}{line if code else item['what']}")
         _log(self.lines[-1])
         return code == 0 and kind != "page"
 
-    def do(self, b, act, key, at):
-        """(exit code, a line)."""
+    def do(self, b, act, stamp, text):
+        """(exit code, a line). The engine sends one stamp once: a key that comes back after a stop has another time."""
         if act is None:
             return 0, ""
-        text = act[-1]
-        # The engine sends one key once and wants one text a key. A key that comes back after a stop is a new message.
-        stamp = f"{key}@{at}#{hashlib.sha256(str(text).encode()).hexdigest()[:8]}"
         if act[0] == "kit":
-            return kit([*act[1:], *(["--key", stamp] if act[1] == "spawn" else [])])
+            code, line = kit([*act[1:], *(["--key", stamp] if act[1] == "spawn" else [])])
+            return 3 if line.startswith("QUEUED ") else code, line  # another batch took the slot since the look
         sid = act[1] if act[0] == "send" else facts.coordinator(b)
         if sid is None:  # no coordinator is open: the page says it
             return 0, ""
@@ -186,6 +193,8 @@ class Tick:
         if mode("breaker") != "live" or not self.errors:
             return
         b = self.look()
+        if b.away == b.trouble.get("roles"):  # the coordinator's session is there and needs no table
+            b.away = self.away
         due = {key: text for key, text in self.errors.items() if key.startswith("error:")}
         for key, text in due.items():
             self.act(b, {"key": key, "what": text, "act": ("tell", f"The kit has a problem: {text}")})
@@ -211,7 +220,7 @@ def tidy(record, b):
             del acts[key]
         elif x and rule == "breaker" and rest[-1] == "record" and x["below"] != "stopped":  # the file is good again
             del acts[key]
-        elif rule in KEEP_S and b.now - facts.seconds(acts[key]["at"]) > KEEP_S[rule]:
+        elif (keep := KEEP_S.get(rule) or KEEP_S.get(f"{rule}:{name}")) and b.now - facts.seconds(acts[key]["at"]) > keep:
             del acts[key]
         elif name == "main" and not b.main["stop"] and rule in ("ship", "regate") \
                 and (rest[0] not in (b.main_head, b.main["head"], b.main["covered"], b.main["red"])
@@ -233,12 +242,15 @@ def tidy(record, b):
 
 
 def forget(record, name, mark, keep=()):
-    """The keys of a batch at a mark, so that the same state coming back is told again."""
+    """The keys of a batch at a mark, so that the same state coming back is told again. A start that failed is tried
+    afresh."""
     for key in [k for k in record["acts"] if k.split(":")[1:3] == [name, mark]]:
         if key.startswith("breaker:") and key.split(":")[3] in keep:
             record["acts"][key].update(done=True, resumed=True)
         else:
             del record["acts"][key]
+    if (start := record["acts"].get(f"open:{name}:-")) and not start["done"]:
+        start["tries"] = 0
 
 
 def resume(name):
@@ -288,8 +300,19 @@ def kit(args):
         done = common.run([*common.kit_cmd(), *args], ACT_S, cwd=common.main_checkout(), env={**os.environ, "KIT_TICK": "1"})
         code, text = done.returncode, f"{done.stdout}\n{done.stderr}"
     lines = [x.strip() for x in text.splitlines() if x.strip()]
-    said = [x for x in lines if code and x.startswith(("gate:", "NOT NOW", "KIT "))]
+    said = [x for x in lines if x.startswith(("gate:", "NOT NOW", "KIT ", "QUEUED "))]
     return code, (said or lines or [f"exit {code}"])[-1]
+
+
+def inside(word):
+    """`kit status` or `kit view`. Its "not now" is no trouble, unless it says so for a quarter of an hour."""
+    (code, line), key, now = kit([word]), f"wait:-:{word}", facts.iso()
+    if code != 3:
+        if key in _record()["acts"]:
+            change(lambda r: r["acts"].pop(key, None))
+        return code, line
+    since = change(lambda r: r["acts"].setdefault(key, {"at": now, "done": False, "tries": 0, "not_now": now, "what": line}))
+    return code if time.time() - facts.seconds(since["not_now"]) >= facts.HELD_S else 0, line
 
 
 def _inside(args):

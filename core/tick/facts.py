@@ -1,26 +1,30 @@
 """What a rule may look at: every batch as `branch.state` gives it, and beside them the sessions, `main`, the roles and
 what the tick did so far. Reads only."""
+import contextlib
 import shutil
 import time
 from datetime import datetime
 
 import common
 from branch import state
+from roles import roles
 
 QUIET_S = 15 * 60  # a session that owes something and stands still this long is reminded, then its batch stopped
+HELD_S = 15 * 60  # "not now" is told after this long
 SETTLE_S = 60  # a gate or a ship started again shows in the records after a moment
 PASS = ("GREEN", "KNOWN-RED")
 
 
 class Batches(list):
-    """`acts`, `stopped`: from state.json. `sessions`: {id: session}; empty with `away` set, the reason why no session
-    can be read or woken. `gap`: the first tick after the machine slept or the tick was dead."""
+    """`acts`, `stopped`: from state.json. `sessions`: {id: session}. `roles`: {name: its entry}. `trouble`: {what: why
+    it cannot be read}, and `away` the reason why no session is woken now. `gap`: the first tick after the machine slept
+    or the tick was dead."""
 
     def __init__(self, record, now, gap=False):
         super().__init__()
         self.now, self.gap = now, gap
         self.acts, self.stopped = record["acts"], record["stopped"]
-        self.engine, self.sessions, self.away = None, {}, None
+        self.engine, self.sessions, self.roles, self.trouble, self.away = None, {}, {}, {}, None
         self.main, self.main_head = {}, None
 
 
@@ -31,7 +35,14 @@ def look(record, now, gap=False):
         b.engine = common.engine()
         b.sessions = {s["id"]: s for s in b.engine.sessions()}
     except Exception as e:  # the coding tool is closed or restarts: no failure of any batch
-        b.away = f"the sessions cannot be read: {e}"
+        b.trouble["sessions"] = f"the sessions cannot be read: {e}"
+    try:
+        b.roles = roles.table(common.main_checkout())
+    except Exception as e:  # `kit spawn` would refuse every session, and each batch would stop for it
+        b.trouble["roles"] = f"the table of roles cannot be used: {e}"
+        with contextlib.suppress(Exception):  # the kit's own, with no project's: the coordinator is to hear of it
+            b.roles = roles.table(common.HERE)
+    b.away = next(iter(b.trouble.values()), None)
     return b
 
 
@@ -59,16 +70,9 @@ def iso(at=None):
     return datetime.fromtimestamp(time.time() if at is None else at).isoformat(timespec="seconds")
 
 
-def roles():
-    """roles.json with the project's own entries laid over it."""
-    out = {k: dict(v) for k, v in (common.read(common.HERE / "roles" / "roles.json") or {}).items() if isinstance(v, dict)}
-    for name, over in settings()["roles"].items():
-        out[name] = {**out.get(name, {}), **over}
-    return out
-
-
-def settings():
-    return common.settings()
+def clock(at, now):
+    """The time of day, with its date when that is another day than `now`'s."""
+    return at[11:16] if at[:10] == iso(now)[:10] else f"{at[:10]} {at[11:16]}"
 
 
 def free_gb():
@@ -77,7 +81,7 @@ def free_gb():
 
 def coordinator(b):
     """The newest open session of the default role that the owner started, or None."""
-    names = [name for name, role in roles().items() if role.get("default")]
+    names = [name for name, role in b.roles.items() if role.get("default")]
     found = [s for s in b.sessions.values() if s["role"] in names and not s["ours"] and not s["closed"]]
     return max(found, key=lambda s: s["updated"])["id"] if found else None
 
@@ -169,25 +173,30 @@ def may_merge(b, x):
     return x["state"] == "mergeable" and not b.main["stop"] and (not red or contains(x["head"], red))
 
 
+def at_mark(x, rule, mark):
+    """The key speaks of the batch as it stands. That of its start has no commit yet, also once the lane stands."""
+    return mark == x["mark"] or rule == "open"
+
+
 def held(b):
     """What "not now" holds up: {the breaker's key: (since when, the message)}. All merges are one."""
     by_id, merges, out = {x["id"]: x for x in b}, [], {}
     for key, act in b.acts.items():
         rule, name, mark = key.split(":")[:3]
         x = by_id.get(name)
-        if act["done"] or not act["not_now"] or (b.main["running"] if name == "main" else not x or (
-                x["mark"], x["state"]) != (mark, act["state"]) or rule == "merge" and not may_merge(b, x)):
+        if act["done"] or not act["not_now"] or (b.main["running"] if name == "main" else not x or
+                x["state"] != act["state"] or not at_mark(x, rule, mark) or rule == "merge" and not may_merge(b, x)):
             continue
         if rule == "merge":
             merges.append((act["not_now"], act["what"]))
         else:
             out[f"breaker:{name}:{mark}:not-now-{rule}"] = act["not_now"], (
-                f"The rule {rule} waits for {name} since {act['not_now'][11:16]}: {act['what']}. It goes through by "
+                f"The rule {rule} waits for {name} since {clock(act['not_now'], b.now)}: {act['what']}. It goes through by "
                 "itself once that is free")
     if merges:
         since, why = min(merges)
         out["breaker:main:-:not-now"] = since, (
-            f"main cannot take {len(merges)} batch{'es' * (len(merges) > 1)} since {since[11:16]}: {why}. Have its session "
+            f"main cannot take {len(merges)} batch{'es' * (len(merges) > 1)} since {clock(since, b.now)}: {why}. Have its session "
             "commit it; discard nothing. The merge then goes through by itself")
     return out
 
