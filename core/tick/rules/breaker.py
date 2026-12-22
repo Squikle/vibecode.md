@@ -3,7 +3,6 @@ import common
 from tick import facts
 
 RULE = "breaker"
-HELD_S = 15 * 60
 
 
 def look(batches, engine, now):
@@ -24,7 +23,7 @@ def look(batches, engine, now):
         if f"breaker:main:{mark}:{kind}" not in b.acts:
             out.append({"key": f"breaker:main:{mark}:{kind}", "what": why, "act": ("stop", kind, why, text)})
     out += [{"key": key, "what": text, "act": ("tell", text)} for key, (since, text) in facts.held(b).items()
-            if now - facts.seconds(since) >= HELD_S and key not in b.acts]
+            if now - facts.seconds(since) >= facts.HELD_S and key not in b.acts]
     return out
 
 

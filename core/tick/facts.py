@@ -8,6 +8,7 @@ import common
 from branch import state
 
 QUIET_S = 15 * 60  # a session that owes something and stands still this long is reminded, then its batch stopped
+HELD_S = 15 * 60  # "not now" is told after this long
 SETTLE_S = 60  # a gate or a ship started again shows in the records after a moment
 PASS = ("GREEN", "KNOWN-RED")
 TABLE = common.HERE / "roles" / "roles.json"

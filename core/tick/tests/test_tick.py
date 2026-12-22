@@ -108,8 +108,10 @@ class Ticks(World):
             raise KeyboardInterrupt
         with mock.patch.object(run.Tick, "do", killed), self.assertRaises(KeyboardInterrupt):
             self.tick()
-        self.tick()
+        with mock.patch.object(facts, "reds", return_value=([], ["another.log"])):  # and in other words by now
+            self.tick()
         self.assertEqual([len(m) for m in self.read("kit/fake.json")["messages"].values()], [1])
+        self.assertEqual([act["done"] for act in self.read("kit/state.json")["acts"].values()], [True])
 
     def test_a_second_tick_leaves_a_note_and_the_running_one_looks_again(self):
         note = self.work / "kit" / "again"
@@ -268,6 +270,7 @@ class RealCommand(unittest.TestCase):
                 ("print('x'); print('MERGED a', os.environ['KIT_TICK'])", (0, "MERGED a 1")),
                 ("print('NOT NOW a: y'); print('noise', file=sys.stderr); sys.exit(3)", (3, "NOT NOW a: y")),
                 ("print('gate: no; fix: z', file=sys.stderr); sys.exit(1)", (1, "gate: no; fix: z")),
+                ("print('QUEUED a: y'); print('noise', file=sys.stderr)", (0, "QUEUED a: y")),
                 ("sys.exit(2)", (2, "exit 2"))):
             with self.subTest(body), mock.patch.object(common, "kit_cmd", lambda: [
                     sys.executable, "-I", "-c", f"import os, sys\n{body}"]), \

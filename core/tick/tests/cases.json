@@ -157,6 +157,12 @@
 {"name": "open: a batch behind another's path does not block a younger one", "steps": [
   {"batches": {"a": {"state": "building"}, "x": {"state": "queued", "since": 9, "batch": {"touch": ["a/x"]}}, "y": {"state": "queued", "since": 5}},
    "sessions": {"builder a": {"busy": true}}, "acts": ["kit start y"]}]},
+{"name": "open: its slot was taken since the look, so it still waits", "steps": [
+  {"batches": {"x": {"state": "queued"}}, "answers": {"start": [0, "QUEUED x: no free slot of 4"]}, "acts": ["kit start x"], "stopped": {}},
+  {"acts": ["kit start x"], "stopped": {}},
+  {"acts": ["kit start x"], "stopped": {}},
+  {"answers": {}, "acts": ["kit start x"]},
+  {"acts": []}]},
 {"name": "open: nothing on a full disk", "steps": [{"free": 19, "batches": {"x": {"state": "queued"}}, "acts": []}]},
 
 {"name": "start: a reviewer beside the gate, once", "steps": [
@@ -233,6 +239,11 @@
   {"age": 50, "answers": {"view": [1, "gate: gave up after 34 s"]}, "acts": [], "error": "34 s"},
   {"age": 61, "answers": {}, "acts": [], "error": null},
   {"answers": {"view": [1, "gate: gave up after 35 s"]}, "acts": ["to coordinator: after 35 s"], "error": "35 s"}]},
+{"name": "not now from the page: no trouble until it lasts", "steps": [
+  {"answers": {"view": [3, "gate: another process holds the page"]}, "acts": [], "error": null},
+  {"age": 5, "answers": {}, "acts": [], "error": null},
+  {"age": 11, "answers": {"view": [3, "gate: another process holds the page"]}, "acts": [], "error": null},
+  {"age": 16, "acts": ["to coordinator: holds the page"], "error": "holds the page"}]},
 {"name": "a closed batch by the name of a command takes no error with it", "steps": [
   {"batches": {"view": {"state": "closed", "head": "<b0>"}}, "answers": {"view": [1, "gate: no page"]}, "acts": ["to coordinator: no page"], "error": "no page"},
   {"acts": [], "error": "no page"}]},
