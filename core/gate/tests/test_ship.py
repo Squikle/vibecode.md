@@ -195,6 +195,7 @@ class Ship(unittest.TestCase):
                 ("its json is cut off", dead, '{"run": "new", "verdict": "GREEN"', None, "NOT-GATED", 1),
                 ("its json is no result", dead, "[]", None, "NOT-GATED", 1),
                 ("a newer `--only` run is red", dead, {**green, "run": "new", "at": 5}, "only", "NOT-GREEN", 1),
+                ("a red before it is open", dead, {**green, "run": "new", "at": 7, "reds_before": 1}, "only", "NOT-GREEN", 1),
                 ("it is green", dead, {**green, "run": "new"}, None, "OK pushed", 0)):
             with self.subTest(name):
                 shutil.rmtree(self.repo.root / ".work/ci")

@@ -28,7 +28,7 @@ TMP_S = 3600  # a temp file this old is a dead writer's
 NOT_GREEN = ("reds", "failed", "error", "waited", "busy", "stopped", "capped", "old", "new", "known", "unjudged",
              "reused", "carried", "picked")
 VOLATILE = ("run", "stop", "runs", "ordered", "try_locks", "carried", "carried_files", "carry_run", "carry_whole", "picked",
-            "pick_text")  # a part's keys set per gate: the cap, the order, `--stack`, the carry, the pick
+            "pick_text", "open_red")  # a part's keys set per gate: the cap, the order, `--stack`, the carry, the pick
 
 
 def code_hash(root: Path = core.HERE) -> str:
@@ -153,7 +153,10 @@ class Cache:
             if config.get("cache") == "fresh":
                 self.drop(part["name"])  # now, not at its end: this run may be killed
                 continue
-            if hit := self.find(looks, max([e["at"] for e in reds if e["part"] in (None, part["name"])], default=0)):
+            of = [e for e in reds if e["part"] in (None, part["name"])]  # no split part here: its shares are remote
+            if any(e["open"] for e in of):
+                continue
+            if hit := self.find(looks, max([e["at"] for e in of], default=0)):
                 self.hits[part["name"]] = hit
             elif "carry_whole" in part:
                 c = part["carried"]
@@ -212,23 +215,59 @@ class Cache:
         return kept
 
 
-def note(config: dict, result: dict, planned: list[dict]) -> None:
-    """The run's reds into `<sha8>.red` (`core.reds`), a line per part with the test files that were red, or null for
-    all. A part's error counts, and a red no run alone judged. Not a `setup` or a checkout that broke: nothing ran."""
-    names, rows = {p["name"] for p in planned}, []
+def note(config: dict, result: dict, planned: list[dict], before=()) -> None:
+    """The run's reds into `<sha8>.red` (`core.reds`), a line per part; and one that closes those of `before`, the reds
+    at the run's start, whose part passed (`settled`). A part's error counts, a red no run alone judged, and a blind test
+    that is red, for each part that skipped it. Not a `setup` or a checkout that broke: nothing ran."""
+    path, names, rows = core.out_dir(config) / f"{result['sha'][:8]}.red", {p["name"] for p in planned}, []
+    said = {"sha": result["sha"], "at": result["at"], "run": result.get("run")}
     for part in result["parts"]:
         if part["name"] in names and any(part.get(k) for k in ("new", "error", "unjudged")):
             try:
                 files = None if part.get("error") else red_files(part, gate_history.tracked(result["sha"], config["main"]))
             except (SystemExit, OSError):
                 files = None
-            rows.append((part["name"], sorted(files) if files else None))
-    if not rows and result["verdict"] == "NEW-RED":  # a blind test: no part's own
-        rows = [(None, None)]
+            rows.append({**said, "part": part.get("of") or part["name"], "files": sorted(files) if files else None})
+    for test in (result.get("blind") or {}).get("ids", []):
+        rows += [{**said, "part": name, "files": None, "blind": test["id"], "suite": test["suite"]}
+                 for name in test["reasons"] if test["red"]]
+    if closes := settled(config, result, planned, before):
+        rows.append({**said, "closes": closes})
     if rows:
-        with open(core.out_dir(config) / f"{result['sha'][:8]}.red", "a", encoding="utf-8", newline="\n") as out:
-            out.write("".join(json.dumps({"sha": result["sha"], "at": result["at"], "run": result.get("run"), "part": name,
-                                          "files": files}) + "\n" for name, files in rows))
+        text = "".join(json.dumps(row) + "\n" for row in rows).encode()
+        with open(path, "a+b") as out:  # a run killed while it wrote left half a line: never glued to
+            if out.seek(0, os.SEEK_END):
+                out.seek(-1, os.SEEK_END)
+                text = text if out.read(1) == b"\n" else b"\n" + text
+            out.write(text)
+
+
+NOT_PASSED = ("new", "error", "waited", "busy", "stopped", "unjudged", "reused", "carried")
+
+
+def settled(config: dict, result: dict, planned: list[dict], before) -> list[int]:
+    """The lines of the open reds in `before` that this run ends: it ran the part, in every share of a split one, with
+    the files that were red in it, and all passed, known reds as in the verdict. A blind test's: no longer blind. A red
+    of no part's name: every part of the config, whole."""
+    got, ran, found = {p["name"]: p for p in result["parts"]}, {}, result.get("blind")
+    if (got.get("checkout") or {}).get("error"):  # files of the commit were gone: a pass says nothing
+        return []
+    for spec in planned:  # a part: the files it ran, None for all, False when it did not pass
+        name, p = spec.get("of") or spec["name"], got.get(spec["name"]) or {}
+        files, had = spec.get("files") or p.get("picked"), ran.get(name, set())
+        passed = "passed" in p and (not p.get("failed") or "new" in p) and not any(p.get(k) for k in NOT_PASSED)
+        ran[name] = False if not passed or had is False else None if not files or had is None else had | set(files)
+    blind = {t["id"] for t in (found or {}).get("ids", []) if not t["listed"]}
+
+    def ends(e: dict) -> bool:
+        if e["part"] is None:
+            every = [p["name"] for p in config.get("parts") or []]
+            return bool(every) and all(ran.get(name, False) is None for name in every)
+        if "blind" in e and (not found or e["suite"] in found["unsure"] or e["blind"] in blind):
+            return False
+        files = ran.get(e["part"], False)
+        return files is None or bool(files and e["files"]) and set(e["files"]) <= files
+    return [e["line"] for e in before if e["open"] and e["line"] is not None and ends(e)]
 
 
 # ---------------------------------------------------------------- carry: a re-gate runs only what its fix touched
@@ -285,19 +324,20 @@ def later_reds(name: str, sha: str, config: dict, now: float) -> list[dict]:
     """The reds of the part `name` in runs of `sha` or a commit below it, as young as what may be carried."""
     found = [e for path in core.out_dir(config).glob("*.red") for e in core.reds(path)
              if e["part"] in (None, name) and now - e["at"] < MAX_AGE_S]
-    return [e for e in found if "sha" not in e or core.run(["git", "merge-base", "--is-ancestor", e["sha"], sha],
-                                                           cwd=config["main"]).returncode == 0]
+    return [e for e in found if core.run(["git", "merge-base", "--is-ancestor", e["sha"], sha],
+                                         cwd=config["main"]).returncode == 0]
 
 
 def split(part: dict, want: list[str], found: list[tuple[dict, dict]], config: dict, sha: str,
           reds: list[dict]) -> tuple[list[str], dict]:
     """The files of `want` to run, and those carried with the sha8 they ran at (the newest source that ran each); one
-    that was red after its source (`reds`) runs."""
+    that was red after its source (`reds`), or at the source's commit and is open, runs."""
     run, carried, seen, cwd = [], {}, {}, config["main"]
     for f in want:
         at = next(((r, p) for r, p in found if f not in (p.get("carried_files") or {})
                    and f in (p.get("picked") or [f])), None)  # the newest that ran it
-        if at is None or any(e["at"] > at[0]["at"] and f in (e["files"] or [f]) for e in reds):
+        if at is None or any(f in (e["files"] or [f]) and (e["at"] > at[0]["at"] or e["open"] and
+                                                           at[0]["sha"].startswith(e["sha"])) for e in reds):
             run.append(f)
             continue
         r, p = at
@@ -335,7 +375,8 @@ def carry(plan: dict, config: dict) -> None:
     """Each part of a lane's whole plan that carries files (`carried`, `carried_files`, `carry_run`; `runs` cut to
     the files to run, the order kept). A fault carries nothing: the part runs whole."""
     if (plan.get("mode") == "only" or config.get("cache") in (False, "fresh") or not plan.get("since")
-            or plan["since"] == plan["sha"] or not (fit := [p for p in plan["parts"] if carries(p)])):
+            or plan["since"] == plan["sha"]
+            or not (fit := [p for p in plan["parts"] if carries(p) and not p.get("open_red")])):
         return
     try:
         ctx = {"code": code_hash(), "compose": compose_hash(config, plan["sha"]), "now": time.time()}

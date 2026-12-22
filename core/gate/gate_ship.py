@@ -111,8 +111,8 @@ def status(config: dict, sha: str) -> tuple[str, int]:
     out, view = core.out_dir(config), gate_queue.gate_view(config)
     gone = [g for n in (sha[:8], sha[:8] + ".only") if (g := cancelled(out / n, out / f"{n}.json", sha))]
     result, why = latest(out, sha[:8], sha)
-    if result and (red := red_since(out, sha)):
-        gone.append(f"GATE {sha[:8]} NOT-GREEN: {red}")
+    if result and (red := over(out, sha, result)):
+        gone.append(red)
     if result:
         return "\n".join([*gone, gate_reds.show(result, quiet=False), view]), 1 if gone else 0
     if gone:
@@ -178,7 +178,8 @@ def wait(out: Path, sha: str, only: bool, sleep=time.sleep, clock=time.time) -> 
             continue
         note = "" if done >= since else (f"no live gate: the result of {time.strftime('%H:%M:%S', time.localtime(done))}"
                                        f", {int((since - done) // 60)} min ago")
-        return gate_reds.show(result, quiet=True, note=note), exit_of(result)
+        red = "" if name != sha[:8] else over(out, sha, result)
+        return gate_reds.show(result, quiet=True, note="\n".join(x for x in (red, note) if x)), 1 if red else exit_of(result)
 
 
 def exit_of(result: dict) -> int:
@@ -346,12 +347,23 @@ def no_main(short: str, branch: str) -> str:
 
 
 def red_since(out: Path, sha: str) -> str:
-    """Why the sha's passed gate no longer counts: a later run of it, an `--only` one too, was red (`core.outdone`)."""
+    """Why a passed gate of the sha does not count: a red of it is open, or came after that gate had begun
+    (`core.outdone`). An `--only` run's red too."""
+    path = out / f"{sha[:8]}.red"
+    found = core.reds(path)
+    if names := sorted({e["part"] or "a line that cannot be read" for e in found if e["open"]}):
+        return (f"a red of it is open ({', '.join(names)}; {path}) until that part passes; run `kit gate run {sha[:8]}` again "
+                f"with the same `--base`: it runs it whole")
     if not core.outdone(out / f"{sha[:8]}.json"):
         return ""
-    last = core.reds(out / f"{sha[:8]}.red")[-1]
-    return (f"a newer run of it was red ({last['part'] or 'no part named'}, {out / sha[:8]}.red); run "
-            f"`kit gate run {sha[:8]}` again with the same `--base`")
+    return (f"a newer run of it was red ({found[-1]['part']}, {path}); run `kit gate run {sha[:8]}` again with the same "
+            f"`--base`")
+
+
+def over(out: Path, sha: str, result: dict) -> str:
+    """The line over a whole run's passed result that does not count (`red_since`), else ""."""
+    red = red_since(out, sha) if result["verdict"] in core.SHIPPABLE else ""
+    return red and f"GATE {sha[:8]} NOT-GREEN: {red}"
 
 
 def elsewhere(short: str, tree: Path, branch: str, ask: dict) -> str:

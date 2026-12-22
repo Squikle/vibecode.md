@@ -59,6 +59,8 @@ def build_plan(config: dict, sha: str, base: str, picked: list[str] | None, only
     while a gate waits for a busy one)."""
     parts, skipped, why = [], [], {}
     known = {p["name"]: p for p in config["parts"]}
+    opened = core.opened(config, sha)
+    red = {n for e in opened for n in ([e["part"]] if e["part"] else known)}  # each runs, whole, until it passes
     if only:
         files: dict[str, list[str]] = {}
         for item in only:
@@ -87,9 +89,9 @@ def build_plan(config: dict, sha: str, base: str, picked: list[str] | None, only
                     why[p["name"]] = "--parts"
                 continue
             hit = [f for f in changed if core.matches(f, p.get("paths", ["*"]))]
-            if hit:
+            if hit or p["name"] in red:
                 parts.append(dict(p))
-                why[p["name"]] = f"{len(hit)} file(s), e.g. {hit[0]}"
+                why[p["name"]] = f"{len(hit)} file(s), e.g. {hit[0]}" if hit else core.UNTOUCHED
             else:
                 skipped.append({"name": p["name"], "off": True, "reason": core.UNTOUCHED})
         if picked:
@@ -97,6 +99,10 @@ def build_plan(config: dict, sha: str, base: str, picked: list[str] | None, only
             if unknown:
                 raise SystemExit(f"--parts: unknown part(s) {', '.join(unknown)} (parts: {', '.join(known)})")
         mode = "parts" if picked is not None else "auto"
+    for p in parts:
+        if p["name"] in red:
+            p["open_red"] = True
+            why[p["name"]] += "; its red of an earlier run of this commit is open: never picked, carried or reused"
     for p in list(parts):
         if p.get("remote") and (config.get("no_remote") or not config.get("remote")):
             parts.remove(p)
@@ -112,7 +118,7 @@ def build_plan(config: dict, sha: str, base: str, picked: list[str] | None, only
         raise SystemExit(f"--stack {stack}: no part of this run has a lock {stack} (a `lock` list in .kit/ci.json); "
                          "run without --stack")
     for p in parts:
-        if mode == "auto" and p.get("pick"):
+        if mode == "auto" and p.get("pick") and not p.get("open_red"):
             gate_pick.pick_part(p, config, sha, changed)  # before the order: it sorts the picked files
         if mode == "only" or p.get("order") is not True:
             continue
@@ -124,10 +130,26 @@ def build_plan(config: dict, sha: str, base: str, picked: list[str] | None, only
         except (SystemExit, OSError, KeyError, TypeError, ValueError) as e:  # never fails the plan: runs whole
             p["ordered"] = f"not ordered: {str(e)[:120]}"
     plan = {"sha": sha, "base": base, "since": since, "mode": mode, "files": len(changed), "parts": parts, "why": why,
-            "skipped": skipped,
+            "skipped": skipped, "blocked": blocked(opened, red, parts, known, only, picked),
             "options": {"no_remote": bool(config.get("no_remote")), **({"stack": stack} if stack else {})}}
     gate_cache.carry(plan, config)
     return plan
+
+
+def blocked(opened: list[dict], red: set, parts: list[dict], known: dict, only, picked) -> str:
+    """Why this gate could not end the commit's open reds even if all it runs passes: a part of one is gone from the
+    config, or left out here. "" when it can, and for a run of parts picked by hand."""
+    if only or set(picked or known) != set(known):
+        return ""
+    names = red - {p.get("of") or p["name"] for p in parts}
+    if opened and not known:
+        names = names or {"a line that cannot be read"}
+    if not names:
+        return ""
+    fix = ("run it without --no-remote" if names <= set(known) else
+           "name the part again in .kit/ci.json or .work/ci/machine.json, or make a new commit: its gate begins anew")
+    return (f"an earlier run of this commit was red in {', '.join(sorted(names))}, and that red is open, but this gate has no "
+            f"such part to run; {fix}")
 
 
 def describe(plan: dict) -> str:
@@ -155,7 +177,7 @@ def do_run(config: dict, plan: dict, keep: bool, queue: bool = False, name: str 
     sha, started = plan["sha"], time.monotonic()
     logs = gate_reds.logs_of(config, plan)
     folder, named = logs.name, core.RUN.search(hold_text(logs / "gate.pid"))
-    reds_before = len(core.reds(core.out_dir(config) / f"{sha[:8]}.red"))
+    before = core.reds(core.out_dir(config) / f"{sha[:8]}.red")
     if plan["mode"] == "only":
         for p in plan["parts"]:
             p["run"] = ".only"  # its folder on another machine, as `folder` is its own here
@@ -211,13 +233,13 @@ def do_run(config: dict, plan: dict, keep: bool, queue: bool = False, name: str 
               "seconds": round(time.monotonic() - started), "queued_s": queued, "mode": plan["mode"],
               "base": plan["base"], "since": plan.get("since"), "options": plan["options"], "parts": parts,
               "skipped": plan["skipped"], **({"run": named[1]} if named else {}),
-              "new_flaky": flaky, "reds_before": reds_before, "shipped": {}, "logs": str(logs.relative_to(config["main"])).replace("\\", "/") + "/",
+              "new_flaky": flaky, "reds_before": len(before), "shipped": {}, "logs": str(logs.relative_to(config["main"])).replace("\\", "/") + "/",
               **({"stopped": stopped} if stopped else {}), **({"base_run": base_run} if base_run else {}),
               **({"old_base": base_run["base"]} if base_run.get("old") else {})}
     if not stopped and (found := skips.blind(parts, config["parts"], skips.listed(), lambda: changed_of(plan))):
         result["blind"], result["verdict"] = found, skips.judged(result["verdict"], found)
     result["line"] = gate_reds.status_line(result)
-    gate_cache.note(config, result, plan["parts"])  # before the result, which the next run writes over
+    gate_cache.note(config, result, plan["parts"], before)  # before the result, which the next run writes over
     core.write(logs / "result.json", result)
     core.write(core.out_dir(config) / f"{folder}.json", result)
     gate_history.history(config, result)
@@ -315,6 +337,9 @@ def main(argv=None) -> int:
     if not config["parts"] and (new := core.strays(changed_of(plan), config, [])):
         print(printable(f"GATE {sha[:8]} PRECHECK - .kit/ci.json: {new[0]} changed, but {core.NO_PARTS}"))
         return gate_slots.EXIT_PRECHECK
+    if plan.get("blocked"):
+        print(printable(f"GATE {sha[:8]} PRECHECK - {plan['blocked']}"))
+        return gate_slots.EXIT_PRECHECK
     if a.cmd == "plan":
         print(json.dumps(plan, indent=1) if a.json else printable(describe(plan)))
         return 0
@@ -342,8 +367,9 @@ def main(argv=None) -> int:
     except KeyboardInterrupt:
         print(f"GATE {sha[:8]} STOPPED - by Ctrl+C or a stop signal; what it started is ended, no result")
         return gate_queue.EXIT_HELD
-    print(printable(gate_reds.show(result, quiet=plan["mode"] == "only")))
-    return gate_ship.exit_of(result)
+    over = "" if plan["mode"] == "only" else gate_ship.over(core.out_dir(config), sha, result)
+    print(printable(gate_reds.show(result, quiet=plan["mode"] == "only", note=over)))
+    return 1 if over else gate_ship.exit_of(result)
 
 
 if __name__ == "__main__":

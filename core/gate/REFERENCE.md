@@ -99,15 +99,26 @@ kit gate hosts                   # each other machine reached, or its refusal an
   `core/gate` code, the sha's compose file, config, plan options and planned part (never `.kit/`'s known reds), does not run again, a push in between or not: the line shows `unit 3593/0 (reused 3c5a6ad0 41m)`. A
   docs-only commit after a green gate reruns nothing whose `inputs` it misses. A file counts with its mode. A file that
   is no part's (in no part's `inputs`, nor in `docs_only`) counts for every part, here and in the carry: a change of it
-  reruns them all. A part that ends red drops what was stored for the same inputs. **A newer red ends an older green:**
-  each run, an `--only` run of one file too, writes its reds and errors into `.work/ci/<sha8>.red`, which only grows. The
-  next plain gate of that commit runs the part again; `status` and `ship` say `NOT-GREEN` until then, and `core.ended` (what
-  `kit merge` asks) says no, also when a second `--only` run was green. Cost: an `--only` run that only broke (a wrong
-  filter) makes that part run once more. Stored: only a part that ran whole
+  reruns them all. A part that ends red drops what was stored for the same inputs. **A red ends only by its own
+  part** (`core.reds`): see the next point. Stored: only a part that ran whole
   and green; never one with a red, an error, a wait, BUSY, a stop cap, old reds, a remote run or a reuse, so the
   cache never holds a judgement. An `--only` run may reuse a whole run's part, never the other way. One file a key
   in `.work/ci/cache/`, written whole (temp file, rename), swept after 24 h; a cache fault is a miss.
   `--fresh`: reads nothing, drops what is stored for its parts, stores what runs; `"cache": false`: off.
+- **Open reds** (`.work/ci/<sha8>.red`, which only grows): each run of a commit, an `--only` run of one file too, writes a
+  line per part that was red or broke, with its red files. The red stays open until a later run of the same commit ran
+  that part, with those files in it, and it passed (known reds do not count, as in the verdict). A split part is one
+  part: every share must pass. A blind test's red ends when it is no longer blind.
+  - **While one is open** the next plain gate of the commit, and every one after it, runs that part whole: never off by
+    its `paths` or `--base`, never picked, carried or reused. A passed result does not count: the gate, `wait` and
+    `status` put `NOT-GREEN` over it and end with 1, `ship` refuses, and `core.ended` (what `kit merge` asks) says no.
+  - **A passed gate that began before a red** does not count again once that red has ended: run a new one.
+  - **Its part is gone** from the config, or left out by `--no-remote`: `GATE <sha8> PRECHECK - an earlier run of this
+    commit was red in <part> ...`, exit 6, nothing ran, the red stays open. Name the part again, run without
+    `--no-remote`, or make a new commit, whose gate begins anew.
+  - **A line that cannot be read** (a gate killed while it wrote) is an open red of every part: a plain gate that runs
+    them all green ends it.
+  - Cost: an `--only` run that only broke (a wrong filter) makes that part run whole once more.
 - **Carry** (`gate_cache.py`; a part with `files_cmd`, `match` and `junit`, run on this machine): a lane's later head
   runs only the test files its fix touched and carries the rest from the newest earlier gate of the lane that ran
   them. A file is carried when that gate's sha is an ancestor of this one, under 12 h old, with the same `core/gate`
@@ -218,10 +229,12 @@ kit gate hosts                   # each other machine reached, or its refusal an
 | `.work/ci/machine.json` | over all of them |
 
 - A commit without `.kit/ci.json`: main's is used, one line on stderr says so.
-- One that does not parse, or has no `parts` list: `GATE <sha8> PRECHECK - .kit/ci.json: <error>`, exit 6, nothing ran.
-- **A new project:** no file in main or the commit, or an empty `parts` list, and the diff is not `docs_only`: the same exit
-  6. The line says that this batch adds the project's own test commands, and shows the shortest valid file.
-- main's file is read also when a sparse checkout hides it. Gone from the checkout though committed: exit 2, its fix named.
+- One that does not parse, or has no `parts` list while main's has parts: `GATE <sha8> PRECHECK - .kit/ci.json: <error>`, exit 6, nothing ran.
+- **A new project:** no part named in main or the commit, and the diff is not `docs_only`: the same exit 6. The line says
+  that this batch adds the project's own test commands, and shows the shortest valid file. No file, an empty one, one that
+  is no JSON object and an empty `parts` list are the same here.
+- main's file is read also when a sparse checkout hides it. Gone from the checkout, or no object there, though a good one is
+  committed: exit 2, its fix named.
 - `ship` reads its settings from the main checkout.
 
 **A gate of the project's own:** with `"gate": "<command>"` in the main checkout's `.kit/kit.json` every word goes to that
@@ -270,7 +283,7 @@ what stands above the sha is not pushed, and `HEAD` is not looked at (but for a 
 - It needs a git remote `origin`: with none it refuses first, `NO REMOTE`, nothing done.
 - `main` here is the project's main branch: `master` where there is that one and no `main`.
 - **The newest run of the sha counts,** never an older green one: it runs: `NOT-NOW`, exit 3; it was killed, cancelled or
-  its json cannot be read: `NOT-GATED`; a run since was red, an `--only` run too: `NOT-GREEN` (Reuse, above). A run is known by the name in its
+  its json cannot be read: `NOT-GATED`; a red of it is open, or came after that gate began, an `--only` run's too: `NOT-GREEN` (Open reds, above). A run is known by the name in its
   `gate.pid` and its json (`run`), not by the files' times. A gate that begins during the ship stops it before the push.
 - After a fetch it refuses, exit 1, nothing pushed: `NOT-IN-MAIN`; `NOT-GATED` (no gate of this sha, or not
   every part of its `ci.json` ran, below); `NOT-GREEN`; `NO MAIN` (origin has none); `PUSH-URL` (a push to `origin` goes to

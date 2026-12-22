@@ -57,9 +57,18 @@ class WhoseData(unittest.TestCase):
         self.assertEqual(core.load(None)["ship"], {"deploy": "x"})
         self.git(self.main, "sparse-checkout", "disable")
         path.unlink()
-        with self.assertRaises(SystemExit) as refused:
-            core.load(None)
-        self.assertEqual(refused.exception.code, 2)
+        for text in (None, "", "[]", '{"parts"'):  # a good one is committed
+            with self.subTest(text=text):
+                if text is not None:
+                    path.write_text(text, encoding="utf-8")
+                with self.assertRaises(SystemExit) as refused:
+                    core.load(None)
+                self.assertEqual(refused.exception.code, 2)
+        for text in ("", "[]", '"x"', '{"parts"'):  # that is what `main` holds: none
+            with self.subTest(committed=text):
+                path.write_text(text, encoding="utf-8")
+                self.git(self.main, "commit", "-q", "-a", "-m", "no object")
+                self.assertEqual(core.load(None)["parts"], [])
 
 
 if __name__ == "__main__":

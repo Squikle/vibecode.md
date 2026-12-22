@@ -91,6 +91,23 @@ class WhoseCi(Project):
             code, out, _ = self.gate(self.root / "its-own-red-listed", "run", "HEAD")
             self.assertEqual((code, " KNOWN-RED " in out), (0, True), out)
 
+    def test_a_red_that_is_open_is_in_every_answer(self):
+        """The part is not the diff's: a gate by hand that leaves it out, `wait`, `status`, the next gate, and a gate for
+        which the part is gone."""
+        parts = [{"name": "unit", "cmd": f"{PY} t.py", "paths": ["src/*"], "junit": "out.xml"},
+                 {"name": "lint", "cmd": f'{PY} -c ""', "paths": ["*"]}]
+        lane = self.lane("open-red", {"t.py": suite(True), ".kit/ci.json": json.dumps({"parts": parts, "cache": False})})
+        gone = self.root / "gone.json"
+        gone.write_text(json.dumps({"parts": parts[1:]}), encoding="utf-8")
+        for words, code, says in (
+                (("run",), 0, " GREEN "), (("run", "HEAD", "--only", "unit"), 1, " NEW-RED "),
+                (("run", "HEAD", "--parts", "lint"), 1, " NOT-GREEN: "), (("wait",), 1, " NOT-GREEN: "),
+                (("status",), 1, " NOT-GREEN: "), (("--config", str(gone), "run"), 6, " PRECHECK - "),
+                (("run",), 1, " NEW-RED ")):
+            with self.subTest(" ".join(words[:4:2])):
+                got = self.gate(lane.root, *words)
+                self.assertEqual((got[0], says in got[1].splitlines()[0]), (code, True), got)
+
     def test_which_keys_a_commit_sets(self):
         """A key's value in main, in the commit and on this machine (None: not there), and the one that counts."""
         own = self.root / "machine.json"
@@ -109,9 +126,10 @@ class WhoseCi(Project):
                 own.write_text(json.dumps({key: machines} if machines else {}), encoding="utf-8")
                 text = json.dumps({"parts": [], **({key: commits} if commits else {})})
                 self.assertEqual(of_commit(text, **{key: mains}).get(key), want)
-        for text in ("{}", "[]", '{"parts": {}}'):
+        for text in ("", "{}", "[]", '{"parts": {}}'):
             with self.subTest(text), self.assertRaises(ValueError):
-                of_commit(text)
+                of_commit(text, parts=[{"name": "unit"}])
+            self.assertEqual(of_commit(text)["parts"], [])  # main names none either: the same as an empty list
 
     def test_the_end_of_a_gate_ends_what_it_started(self):
         """A part whose command starts two more processes; the gate is stopped as Ctrl+C does, its time is up, or it is
@@ -329,13 +347,13 @@ class Checkout(Project):
 class FirstBatch(Project):
     def test_a_project_without_test_parts(self):
         """Its red says what to do, and the example in it, with a real command, is one that works. Documents alone pass.
-        `main` has no ci.json yet, or one that names nothing."""
+        `main` has no ci.json yet, or one that names nothing, is empty or no object."""
         for name, mains, lanes in (("an empty list", '{"parts": []}', '{"parts": []}'), ("no file", None, None),
-                                   ("no list", None, "{}")):
+                                   ("no list", None, "{}"), ("an empty file", "", None), ("an array", "[]", None)):
             with self.subTest(name):
                 if mains is None and (self.main.root / ".kit/ci.json").exists():
                     self.main.git("rm", "-q", ".kit/ci.json")
-                self.main.commit(name, {".kit/ci.json": mains} if mains else {})
+                self.main.commit(name, {} if mains is None else {".kit/ci.json": mains})
                 docs = self.lane(f"{name} docs".replace(" ", "-"), {"docs/plan.md": "x"})
                 self.assertEqual(self.gate(docs.root, "run", "HEAD")[0], 0)
                 lane = self.lane(f"{name} code".replace(" ", "-"), {"a.py": "x", **({".kit/ci.json": lanes} if lanes else {})})
