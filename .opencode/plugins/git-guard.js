@@ -127,6 +127,9 @@ function mainRefusal(command, main, workdir, ffOnly, pushAt, own) {
       : m.revs.find((r) => !upstream(dir, r))
     if (bad) return NOT(dir, `\`${m.pull ? m.revs.join(" ") : bad}\` is not main's upstream`)
   }
+  // whether a `push` is typed outside quotes, or in a shell's own script: `rg 'git push' docs` only names one
+  const typed = /\b(bash|sh|pwsh|powershell|cmd|eval|iex|invoke-expression)\b/i.test(command)
+    || /\bpush\b/.test(command.replace(/'[^']*'|"[^"]*"/g, " "))
   for (const m of ffOnly ? cs.moves : []) {
     if (!m.dirs) return UNREAD
     const dir = resolve(workdir, ...m.dirs)
@@ -137,6 +140,10 @@ function mainRefusal(command, main, workdir, ffOnly, pushAt, own) {
     const ref = m.sub === "push" ? m.pos.slice(1).some((p) => tracking(p) || into(p))
       : m.sub === "fetch" && m.pos.slice(1).some((p) => p.includes(":") && (into(p) || tracking(p)))
     if (ref) return NOT("", `a \`git ${m.sub}\` into \`main\` or a remote-tracking ref moves it from any tree`)
+    // a push that names no branch, or `HEAD`, sends the checked-out one; `--all` and its like send every branch
+    if (m.sub === "push" && typed && (m.long.some((l) => l.length > 3 && ["--all", "--branches", "--mirror"].some((n) => n.startsWith(l)))
+      || ((m.pos.length < 2 ? !m.long.includes("--tags") : m.pos.slice(1).some((p) => /^\+?(HEAD|@)$/i.test(p))) && onMain(dir))))
+      return NOT("", "this `git push` names no branch of yours and sends `main` into `main`: name the branch")
     if (m.sub === "branch") {  // its upstream picks what `merge --ff-only` takes
       if (m.up && (m.pos.some((p) => MAIN.has(p)) || onMain(dir)))
         return NOT(onMain(dir) ? dir : "", "`git branch -u`, `--set-upstream-to` or `--track` on it picks what fast-forwards into `main`")

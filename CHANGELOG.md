@@ -656,6 +656,9 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   counts only once this repository's `main` holds it committed in `tools/work/roles.json` (one only in the tree, staged
   or on a feature branch opens nothing), for every role, and never in a tree of this repository (`/c/x`, `pushd`,
   `popd` and a `\` in the call read too); a second clone of it is not seen.
+- **`build` and `builder` push `main` by no short form either** (`.opencode/plugins/git-guard.js`): on `main`, a
+  `git push` that names no branch or `HEAD`, and from any tree `--all`, `--branches` or `--mirror`, is refused, as
+  `git push origin main` was. `git push --tags`, a named branch, and a bare push from a branch's own tree pass.
 - **`lk test --pytest` and `lk why` read a run with subtests** (kit-lk-subtests): pytest 9 ends such a run
   `1 failed, 3 passed, 5 subtests passed in 0.08s`, which the summary reader (`<n> <word>`) missed. The run showed
   as `ERROR (exit 1)` with no red named, and was not logged to `runs.log`. Now the counts show, and a failed

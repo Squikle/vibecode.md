@@ -249,6 +249,11 @@ class GitGuard(unittest.TestCase):
             ("git push origin lane:main", R, R, G), ("git push origin +lane:refs/heads/main", R, R, G),
             ("git.exe push origin lane:main", R, R, G), ("git  push origin lane:main", R, R, G),
             ("git push origin main", R, R, G), ("git push origin lane", P, P, G),
+            # M2 review 4: `main` checked out and no branch named, or every branch at once
+            *[(f"git push{a}", R, R, G) for a in ("", " origin", " -u origin HEAD", " origin @", " --follow-tags", " --all origin")],
+            (f'git -C "{lane}" push --mirror origin', R, R, G), ("git push --tags", P, P, G),
+            ("rg 'git push' docs", P, P, G), ("bash -c 'git push'", R, R, G),  # text that names one, a script that runs it
+            (f'git -C "{lane}" push', P, P, G), (f'git -C "{lane}" push -u origin HEAD', P, P, G),
             ("git remote add z C:/c", G, G, G), ("git remote set-url origin C:/c", G, G, G),
             ("git.exe remote add z .", G, G, G), ("git remote rename origin o", G, G, G),
             ("git remote set-branches origin lane", G, G, G), ("git remote -v", P, P, P),
