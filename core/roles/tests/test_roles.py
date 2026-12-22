@@ -281,6 +281,7 @@ class Files(Project):
                 self.assertEqual(got[0], code, got)
                 self.assertIn(want, got[2])
         self.kit_json()
+        self.kit("roles", "gen")
         for top, models, code, want in (("fable-5.2", live, 0, ""), ("gone", live, 1, "top_model is gone"), (
                 "fable-5.2", {k: v for k, v in live.items() if "fable" not in k}, 1, "model fable-5.2: the coding tool has no")):
             with self.subTest(top=top, code=code):
