@@ -383,6 +383,40 @@ class OpenRed(Base):
                 after = self.repo.commit("after", {"docs/x.md": name})  # `unit` was looked at above the red: carried from there
                 self.assertEqual((self.gate(after, there), self.passes(after), len(self.ran()) - ran), ("GREEN", True, 1))
 
+    def test_a_red_noted_below_after_the_gate_was_planned(self):
+        """The gate of the tip could not see it. `ship` asks for one more, which does; a red closed since holds nobody up."""
+        self.repo.git("update-ref", "refs/remotes/origin/main", "main")
+        self.repo.git("checkout", "-q", "main")
+        below, tip = self.repo.commit("below", {"lib/b.py": "2"}), self.repo.commit("tip", {"src/a.py": "2"})
+        path = self.out / f"{tip[:8]}.json"
+
+        def run(which: str) -> None:
+            if which == "the red below is noted":
+                self.red.touch()
+            sha, how, want = ((tip, {}, "GREEN") if which == "the tip's gate" else
+                              (below, {"only": ["unit"]}, "NEW-RED" if self.red.exists() else "GREEN"))
+            self.config["cache"] = which == "the tip's gate"  # below, `red.txt` alone changes: no stored green there
+            self.assertEqual(self.gate(sha, "origin/main", **how), want)
+            self.red.unlink(missing_ok=True)
+
+        late, closed = "the red below is noted", "it passes there"
+        for name, steps, want in (
+                ("none", ["the tip's gate"], ""), ("a late one", [late], "after"), ("closed again", [closed], ""),
+                ("late, then the tip's gate again", [late, "the tip's gate"], ""),
+                ("the one it knew closed, another late: as many as before", [closed, late], "after"),
+                ("a result of an older `core/gate`", ["the tip's gate", "no `below`"], "does not say"),
+                ("the same, and nothing open below", [closed], "")):
+            with self.subTest(name):
+                for step in steps:
+                    if step == "no `below`":
+                        path.write_text(json.dumps({k: v for k, v in json.loads(path.read_text(encoding="utf-8")).items()
+                                                    if k != "below"}), encoding="utf-8")
+                    else:
+                        run(step)
+                line = gate_ship.not_ready(tip, self.main, json.loads(path.read_text(encoding="utf-8")), self.config, None)
+                self.assertEqual([w in line for w in ("NOT-GREEN", want, below[:8], "unit", f"kit gate run {tip[:8]} --base")]
+                                 if want else line, [True] * 5 if want else "", line)
+
     def test_a_line_that_cannot_be_read_is_open_and_hides_no_later_one(self):
         """A gate killed while it wrote, or a full disk, left half a line."""
         sha = self.repo.commit("lib", {"lib/b.py": "2"})

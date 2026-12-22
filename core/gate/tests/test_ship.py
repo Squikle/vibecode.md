@@ -219,18 +219,23 @@ class Ship(unittest.TestCase):
                 self.assertTrue(line.split(" ", 2)[2].startswith(want), line)
                 self.assertEqual(path.read_bytes() == before, bool(code))
 
-    def test_a_gate_that_begins_during_a_ship_stops_it(self):
-        self.gated(self.m1, since=self.m0)
-        before, real = self.json(self.m1).read_bytes(), gate_ship.not_ready
-
-        def late(*a):
-            said = real(*a)
-            self.mark(self.m1, "new", os.getpid())
-            return said
-        with mock.patch.object(gate_ship, "not_ready", late):
-            line, code = self.ship(self.m1)
-        self.assertEqual((self.word(line), code, self.there()), ("NOT-NOW", 3, self.m0), line)
-        self.assertEqual(self.json(self.m1).read_bytes(), before)
+    def test_what_begins_or_is_noted_during_a_ship_stops_it(self):
+        self.gated(self.m2, since=self.m0, below=[])
+        before, real = self.json(self.m2).read_bytes(), gate_ship.not_ready
+        for name, then, want in (
+                ("a red of the commit below", lambda: gate_cache.note(
+                    {"main": str(self.repo.root)}, {**self.result(self.m1), "at": 6, "parts": [{"name": "unit", "error": "x"}]},
+                    [{"name": "unit"}]), ("NOT-GREEN", 1, self.m0)),
+                ("a gate", lambda: self.mark(self.m2, "new", os.getpid()), ("NOT-NOW", 3, self.m0))):
+            def late(*a):
+                said = real(*a)
+                then()
+                return said
+            with self.subTest(name), mock.patch.object(gate_ship, "not_ready", late):
+                line, code = self.ship(self.m2)
+                self.assertEqual((self.word(line), code, self.there()), want, line)
+                self.assertEqual(self.json(self.m2).read_bytes(), before)
+                self.json(self.m1).with_suffix(".red").unlink(missing_ok=True)
 
     def refs(self) -> list[str]:
         return core.git("for-each-ref", "--format=%(refname)", cwd=self.origin).splitlines()

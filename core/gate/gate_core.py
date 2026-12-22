@@ -429,13 +429,13 @@ def opened(config: dict, sha: str) -> list[dict]:
     return [e for e in reds(out_dir(config) / f"{sha[:8]}.red") if e["open"]]
 
 
-def opened_below(config: dict, sha: str, since: str) -> list[dict]:
+def opened_below(config: dict, sha: str, since: str, cwd=None) -> list[dict]:
     """The open reds of the commits below `sha`, from `since` on: what ships is that range, and `kit merge` makes a new
-    commit above a red one."""
+    commit above a red one. git runs in `cwd`, else in the main checkout."""
     files = {p.stem: p for p in out_dir(config).glob("*.red")}
     if not files or since == EMPTY_TREE:
         return []
-    below = git("rev-list", f"{since}..{sha}", cwd=config["main"]).split()
+    below = git("rev-list", f"{since}..{sha}", cwd=cwd or config["main"]).split()
     return [e for s in below if s != sha and s[:8] in files for e in reds(files[s[:8]]) if e["open"]]
 
 
@@ -448,7 +448,8 @@ def against(found: list[dict]) -> list[dict]:
 def outdone(path: Path) -> bool:
     """Whether the passed result `path` is not the commit's last word: a red of the commit is open (`against`), or one,
     an old one too, was found after the result's run had begun, by the count of the reds it knew (`reds_before`, its own
-    old ones in it): a clock may be set back. False for a result that did not pass: it says so itself."""
+    old ones in it): a clock may be set back, and the count never stands still, as closed ones count too. False
+    for a result that did not pass: it says so itself."""
     try:
         result = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):  # its reader says so

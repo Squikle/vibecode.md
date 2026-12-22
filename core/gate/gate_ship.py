@@ -290,6 +290,8 @@ def ship(sha: str, a, config: dict) -> str:
             if not a.dry_run:
                 if not same() or core.outdone(path):
                     return f"SHIP {short} NOT-NOW: a newer gate of it began; nothing pushed; ship again when it has ended"
+                if late := late_red(sha, result, config, tree):
+                    return late
                 owe(out, [*debts, *([("deploy", sha)] if due else []), *([("remote", sha)] if has_remote(config) else [])])
             step("push", [*core.PUSH, "origin", f"{sha}:refs/heads/{branch}"], env=core.git_env())
             step("look", look, env=core.git_env())  # the push itself moved `there`, also when it went to a `pushurl`
@@ -415,9 +417,27 @@ def unrun(sha: str, result: dict, config: dict, machine: str | None, tree: Path)
     return ", ".join(f"{n} ({why})" for n in missing if (why := stops(n)))
 
 
+def late_red(sha: str, result: dict, config: dict, tree: Path) -> str:
+    """The refusal for an open red of a commit below the sha, not in `origin/main` yet, that the sha's gate did not know
+    when it was planned: by its line, as `<sha8>.red` only grows (`below` in the result), not by a count, which stays the
+    same when one ends and another comes. The next gate knows it, whatever it finds. "" when there is none."""
+    short, there = sha[:8], f"origin/{core.trunk(tree)}"
+    known = {tuple(e) for e in result.get("below") or []}
+    late = [e for e in core.opened_below(config, sha, f"refs/remotes/{there}", tree) if (e["sha"][:8], e["line"]) not in known]
+    if not late:
+        return ""
+    more = f" (and {len(late) - 1} more)" if late[1:] else ""
+    why = ("noted after its gate was planned" if "below" in result else
+           "and its result, of an older core/gate, does not say whether its gate knew that")
+    return (f"SHIP {short} NOT-GREEN: a commit below it, {late[0]['sha'][:8]}, is red in "
+            f"{late[0]['part'] or 'a line that cannot be read'}{more}, {why}; run `kit gate run {short} --base {there}` again: "
+            f"it looks at that")
+
+
 def not_ready(sha: str, tree: Path, result: dict | None, config: dict, machine: str | None) -> str:
     """`ship`'s refusals once fetched: a sha `main` does not have, no gate of it with every part (`unrun`), not green,
-    `origin/main` moved, an earlier merge no gate tested, old reds judged at another base. "" when it may ship."""
+    `origin/main` moved, an earlier merge no gate tested, a red below it (`late_red`), old reds
+    judged at another base. "" when it may ship."""
     short, branch = sha[:8], core.trunk(tree)
     there, again = f"refs/remotes/origin/{branch}", f"run `kit gate run {short} --base origin/{branch}` first"
     if not under(sha, f"refs/heads/{branch}", tree):
@@ -437,6 +457,8 @@ def not_ready(sha: str, tree: Path, result: dict | None, config: dict, machine: 
     if left := unrun(sha, result, config, machine, tree):
         every = "no part has " in left  # the same plan again would skip the same parts
         return f"SHIP {short} NOT-GATED: not all of it was tested: {left}; {again.replace(' --base', ' --all --base') if every else again}"
+    if late := late_red(sha, result, config, tree):
+        return late
     # old reds judged at local main's tip (a gate before the fast-forward onto main) may be unshipped reds of other
     # branches: only those judged where origin/main as fetched meets the sha hold (`old_reds`)
     if n_old := sum(len(p.get("old") or []) for p in result.get("parts") or []):

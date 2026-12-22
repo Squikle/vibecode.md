@@ -242,7 +242,9 @@ def do_run(config: dict, plan: dict, keep: bool, queue: bool = False, name: str 
               "seconds": round(time.monotonic() - started), "queued_s": queued, "mode": plan["mode"],
               "base": plan["base"], "since": plan.get("since"), "options": plan["options"], "parts": parts,
               "skipped": plan["skipped"], **({"run": named[1]} if named else {}),
-              "new_flaky": flaky, "reds_before": len(before), "shipped": {}, "logs": str(logs.relative_to(config["main"])).replace("\\", "/") + "/",
+              "new_flaky": flaky, "reds_before": len(before), "shipped": {},
+              "below": [[e["sha"][:8], e["line"]] for e in plan.get("below") or []],  # what `gate_ship.late_red` compares
+              "logs": str(logs.relative_to(config["main"])).replace("\\", "/") + "/",
               **({"stopped": stopped} if stopped else {}), **({"base_run": base_run} if base_run else {}),
               **({"old_base": base_run["base"]} if base_run.get("old") else {})}
     if not stopped and (found := skips.blind(parts, config["parts"], skips.listed(), lambda: changed_of(plan))):
