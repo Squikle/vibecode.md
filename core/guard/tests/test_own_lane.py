@@ -172,6 +172,20 @@ class OwnLane(unittest.TestCase):
                 got = self.said([(where, command)], batch=batch, env=there)[0]
                 self.assertTrue(got.startswith(want + ": ") if want else got == "", got)
 
+    def test_a_checkout_reached_through_a_link(self):
+        # macOS: `/tmp` and `/var` are links, so a path as typed is not the real path of `.work/`
+        way, out = self.tmp / "way", self.main / ".work" / "b1" / "out"
+        out.parent.mkdir(parents=True)
+        for at, to in ((out, self.main / "src"), (way, self.main)):
+            link(at, to)
+            self.addCleanup(lambda at=at: os.unlink(at) if at.is_symlink() else os.rmdir(at))
+        self.at["main"] = self.main = way
+        cases = [("main", c, w) for c, w in (("rm -rf .work/b1/probe", OPEN), ('rm "{main}/.work/b1/a.js"', OPEN), ("rm src/a.js", DEL),
+                 ("rm .work/kit/owner.json", DEL), ("rm .work/b1/out/a.js", DEL), ("rm -rf .work", DEL))]
+        for (_, command, want), got in zip(cases, self.said(cases), strict=True):
+            with self.subTest(command=command):
+                self.assertTrue(got.startswith(want + ": ") if want else got == "", got)
+
     def test_a_lane_whose_record_is_gone_stays_closed(self):
         for text in (None, '{"id": "oth'):
             file = self.main / ".work" / "other" / "batch.json"

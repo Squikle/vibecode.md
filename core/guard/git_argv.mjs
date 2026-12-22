@@ -721,12 +721,13 @@ export function deleteRefusal(command, opts = {}) {
       const p = value(typed)
       if (NOT_FILES.test(p)) continue
       const sure = full(typed, val), f = sure ?? full(p, val)  // a path put together (`Join-Path`) can close, never open
+      const words = f?.[1] && !TEMP.test(p) ? f[0] : p  // macOS: the temp folder's own path has no `temp` in it
       const place = paths.tree && opts.tree?.(paths.dirs, f?.[0] ?? p) ? "closed"
         : f && opts.place ? opts.place(paths.dirs, f[0], f[1], paths.deep) : ""
       if (KIT.test(p.replace(/[\\/]+(\.[\\/]+)*/g, "/"))) why.kit.push(p)
       else if (sure && !(paths.depth && AWAY.test(text))
         && (place === "own" || (paths.calm && opts.plain?.(paths.dirs, f[0], f[1])))) continue
-      else if (place === "closed" || !SCRATCH.test(f?.[1] ? f[0] : p) || UP(f?.[1] ? f[0] : p)) why.bad.push(p)
+      else if (place === "closed" || !SCRATCH.test(words) || UP(words)) why.bad.push(p)
     }
     if (why.kit.length) return `delete-guard: \`.work/kit/\` holds the kit's own records (${why.kit.join(" ")}): no role ` +
       "deletes there; name one batch's folder, `.work/<id>/`."
