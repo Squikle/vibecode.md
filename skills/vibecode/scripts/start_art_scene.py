@@ -667,8 +667,10 @@ def scene(cols, rows):
         low = {m for m in whole if (m // canvas.w + .5) * PY > base((m % canvas.w + .5) * PX) - 10 * ky}
         trunk(low, tone, tone is PALM, H, top, whole)
 
-    edge = canvas.shifted(word, *(SHADOW if cols >= 90 else (5, 5))) - word  # the small letters clog with more
-    edge = (edge - lip) | (canvas.shifted(word, SHADOW[0] if cols >= 90 else 5, 0) - word) & lip  # no pink lid on the d
+    edge = set()
+    if cols >= 90:  # the small word has no shadow: pink closes the gaps in its letters
+        edge = canvas.shifted(word, *SHADOW) - word
+        edge = (edge - lip) | (canvas.shifted(word, SHADOW[0], 0) - word) & lip  # no pink lid on the d
     both = word | edge
     canvas.clear(canvas.grown(both, 6.5 * k) - both)
 
