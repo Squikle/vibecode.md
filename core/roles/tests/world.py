@@ -27,6 +27,7 @@ class Project(unittest.TestCase):
         self.addCleanup(os.chdir, os.getcwd())
         patch = mock.patch.dict(os.environ, {"KIT_TICK": "1"})  # no test starts a tick
         patch.start()
+        os.environ.pop("OPENCODE_SESSION_ID", None)
         self.addCleanup(patch.stop)
         self.main = Path(temp.name).resolve() / "Мой pro ject"
         self.main.mkdir()
@@ -64,6 +65,20 @@ class Project(unittest.TestCase):
             except SystemExit as e:
                 code = e.code
         return code, out.getvalue().strip(), err.getvalue().strip()
+
+    def batch(self, name="b1", ready=None, **more):
+        """A batch in its lane; with `ready` also a finished commit, whose review is open."""
+        base, tip = git(self.main, "rev-parse", "main"), self.commit(self.lane)
+        at = {"at": "2026-01-10T10:00:00"}
+        folder = f".work/{name}"
+        self.put(f"{folder}/batch.json", {"id": name, "kind": "build", "plan": None, "title": "A title", "branch": name,
+                                          "base": base, "tree": str(self.lane), "touch": ["a/"], **at, **more})
+        self.put(f"{folder}/brief.md", "Do it.\n")
+        if ready is not None:
+            self.put(f"{folder}/report.md", "## What changed\n")
+            self.put(f"{folder}/level.json", {"head": tip, "level": "full", "files": [], "tests_edited": [], "tests_gone": [], **at})
+            self.put(f"{folder}/ready.json", {"id": name, "base": base, "head": tip, "round": 1, "needs_yes": ready, **at})
+        return base, tip
 
     def world(self, **more):
         """Lays keys over the fake engine's world, and gives it."""
