@@ -6,6 +6,7 @@ import { execFileSync } from "node:child_process"
 import { realpathSync } from "node:fs"
 import { basename, dirname, isAbsolute, join, posix, relative, resolve } from "node:path"
 import { commits } from "./git_argv.mjs"
+import { isMain } from "./root.mjs"
 
 const UNREAD = "main-guard: a `git commit` or `git merge` after a `cd` this check cannot read (a variable, `~`, " +
   "`popd`, or inside `( )`, `{ }` or a quoted script), or told its tree by `--git-dir`, `--work-tree` or " +
@@ -17,7 +18,7 @@ export function mainRefusal(command, main, workdir, ffOnly) {
     { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 10000 })
   const ok = (p) => main.some((m) => (m.endsWith("/") ? (p + "/").startsWith(m) : p === m))  // `docs` is `docs/`
   const onMain = (dir) => {  // false: detached, or no repository
-    try { return git(dir, "symbolic-ref", "-q", "--short", "HEAD").trim() === "main" } catch { return false }
+    try { return isMain(git(dir, "symbolic-ref", "-q", "HEAD").trim()) } catch { return false }
   }
   const cs = commits(command)
   // `main_merge_ff_only`: a hand merge into `main` skips `kit merge`'s checks (TEST GONE, NO GATE ON HEAD), so by
@@ -40,7 +41,7 @@ export function mainRefusal(command, main, workdir, ffOnly) {
     return !!c && [tracked(dir), origin].filter(Boolean).includes(c)
   }
   const MAIN = new Set(["main", "refs/heads/main"])
-  const into = (spec) => MAIN.has(spec.replace(/^\+/, "").split(":").at(-1))  // a refspec whose end is `main`
+  const into = (spec) => isMain(spec.replace(/^\+/, "").split(":").at(-1))  // a refspec whose end is `main`
   const tracking = (spec) => spec.includes(":") && spec.replace(/^\+/, "").split(":").at(-1).startsWith("refs/remotes/")
   const NOT = (dir, what) => `main-guard: ${dir ? `\`${dir}\` is on \`main\`, where ` : ""}a branch merges by ` +
     `\`kit merge\` only; ${what}. By hand only \`git merge --ff-only origin/main\` (or \`'@{u}'\`), ` +
@@ -65,7 +66,7 @@ export function mainRefusal(command, main, workdir, ffOnly) {
     if (!m.dirs || m.blind) return UNREAD
     const dir = resolve(workdir, ...m.dirs)
     if (m.sub === "branch") {  // its upstream picks what `merge --ff-only` takes
-      if (m.pos.some((p) => MAIN.has(p)) || onMain(dir))
+      if (m.pos.some(isMain) || onMain(dir))
         return NOT(onMain(dir) ? dir : "", "`git branch -u`, `--set-upstream-to` or `--track` on it picks what fast-forwards into `main`")
       continue
     }
