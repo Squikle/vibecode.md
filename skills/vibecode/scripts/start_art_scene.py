@@ -593,8 +593,11 @@ def logo(leaves=LOGO_LEAVES, arms=LOGO_ARMS, hubs=LOGO_HUBS, flat=None):
     def crisp(c, r):
         """A cell without the faint squares around a small shape: a tone close to the night is the night."""
         glyph, fg, bg = cell(canvas, c, r)
-        bg = None if bg and max(abs(a - b) for a, b in zip(bg, BG)) < 44 else bg
-        return BLANK if fg and not bg and max(abs(a - b) for a, b in zip(fg, BG)) < 44 else (glyph, fg, bg)
+        dim = lambda colour: colour and max(abs(x - y) for x, y in zip(colour, BG)) < 44
+        bg = None if dim(bg) else bg
+        if dim(fg):
+            return BLANK if not bg else (glyph, BG, bg)
+        return glyph, fg, bg
 
     return [[crisp(c, r) for c in range(canvas.cols)] for r in range(canvas.rows)]
 
