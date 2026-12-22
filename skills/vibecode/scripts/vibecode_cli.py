@@ -6,7 +6,9 @@ Usage: vibecode [--env opencode|claude|pi]   (the shims in bin/ run this file; P
   prompt goes in its command line, so nothing is spent before the owner picks the model and types the printed line.
 - A folder with no kit (no `tools/work/kit.json` or `roles.json`): `deploy.py --install <folder>`, then the env's chat with `/vibecode` (the
   setup interview); when that chat ends with the kit deployed, the coordinator's chat opens.
-- A deployed folder: `deploy.py upgrade <folder> --apply` (files you edited are kept), then the coordinator's chat:
+- A deployed folder: `deploy.py upgrade <folder> --apply` (files you edited are kept) when the record's kit version
+  (`tools/work/kit.json` `version`) has the kit's major; another major, or no readable one: the plan only, nothing
+  written, and the line that applies it. Then the coordinator's chat:
   the seat's last one resumes (claude `--resume <session>`, OpenCode `--continue`, pi `-c`); `--new` starts one.
 - Another env than the seat's: `switch` below.
 Usage: vibecode switch <env> [--wait]   - refuses while this project's work runs (`live_work`), listing it by
@@ -31,6 +33,7 @@ INSTALL = {"opencode": "https://opencode.ai/docs/",  # kit README's Install bloc
            "pi": "npm install -g @earendil-works/pi-coding-agent (https://github.com/earendil-works/pi)"}
 HERE = pathlib.Path(__file__).resolve().parent
 DEPLOY = HERE / "deploy.py"
+RECORD = pathlib.Path("tools/work/kit.json")  # deploy.py's record: the kit's version, answers, shas
 MODEL = {"opencode": "/models", "claude": "/model", "pi": "/model"}  # each chat's model picker
 SEAT, HANDOVER = pathlib.Path(".work/seat.json"), pathlib.Path(".work/seat-handover.md")
 NOW, LEDGER = pathlib.Path(".work/coordinator-now.md"), pathlib.Path(".work/coordinator.md")
@@ -516,7 +519,7 @@ def start(folder: pathlib.Path, env_flag: str | None, ask=input, new: bool = Fal
     else:
         if env != read_seat(folder)["env"] and (rc := hold(folder, False)):  # refused before any deploy
             return rc
-        upgrade(folder, env)
+        start_upgrade(folder, env)
     seat = read_seat(folder)
     if not fresh and env != seat["env"]:  # a running project: its coordinator moves, with the handover
         return switch(folder, env)
@@ -574,6 +577,44 @@ def update_notice() -> None:
         module(HERE / "kit_update.py").notice()
     except (OSError, subprocess.SubprocessError) as e:
         print(f"kit: update check skipped: {e}")
+
+
+def major(version) -> str | None:
+    """`2` of `2.3.0` (or `v2.3.0`); None for anything else."""
+    m = re.match(r"v?(\d+)\.", version.strip()) if isinstance(version, str) else None
+    return m[1] if m else None
+
+
+def kit_version() -> str:
+    return (HERE.parent / "VERSION").read_text(encoding="utf-8").strip()
+
+
+def record_version(folder: pathlib.Path) -> str | None:
+    """The kit version the project's record holds; None when the record is missing, unreadable or names none."""
+    try:
+        rec = json.loads((folder / RECORD).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return rec.get("version") if isinstance(rec, dict) and isinstance(rec.get("version"), str) else None
+
+
+def shown(cmd: list) -> str:
+    """`cmd` as a line to paste: a part with a space in double quotes, which cmd, pwsh and sh read alike."""
+    return " ".join(f'"{x}"' if " " in x else x for x in map(str, cmd))
+
+
+def start_upgrade(folder: pathlib.Path, env: str) -> None:
+    """The start's upgrade: applied when the record's version has the kit's major; across a major (either way), or
+    with no readable version, deploy.py's plan only (it writes nothing), then the one line that applies it. The
+    chat opens either way, on the project's files as they are (the owner 2026-12-21: shows, asks before a jump)."""
+    have, kit = record_version(folder), kit_version()
+    if major(have) is not None and major(have) == major(kit):
+        return upgrade(folder, env)
+    cmd = deploy_cmd(folder, env, upgrade=True)
+    r = run([x for x in cmd if x != "--apply"])
+    print((r.stdout + r.stderr).rstrip())
+    print(f"STOP kit {kit} is another major version than this project's record ({have or 'no version'}): nothing"
+          f" written, the chat opens on the files as they are. To apply the plan above, run:\n  {shown(cmd)}")
 
 
 def upgrade(folder: pathlib.Path, env: str) -> None:

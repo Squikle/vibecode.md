@@ -9,6 +9,12 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### New
 
+- **`vibecode` stops before a major version jump** (`skills/vibecode/scripts/vibecode_cli.py` `start_upgrade`):
+  the start applies `deploy.py upgrade <folder> --apply` only when the record `tools/work/kit.json` names a
+  version of the kit's major. Across a major (either way), or with the record missing, unreadable or naming no
+  version, it runs the plan alone (no `--apply`: nothing written), prints a `STOP kit <version> ...` line and the
+  `deploy.py upgrade <folder> --apply` line that applies it, then opens the chat on the project's files as they
+  are. `vibecode switch` still applies.
 - **`ready-check` satisfies `tests` via a green gate for non-Python projects, and `start-read` / `ready-check` take logged owner-word waivers:** empty or non-Python `ready_tests` with configured `parts` in `tools/ci/ci.json` pass `tests` from `.work/ci/<sha8>.json` (while Python `ready_tests` keep running `lk.py test` and no tests + no gate parts still FAIL); `Waive start-read: "<their words>"`, `flow.py ready-check`/`ready --waive "<their words>"`, and `Waive ready-check: "<their words>"` let the coordinator apply an owner's waiver and log their words in `.work/telemetry/`.
 - **`roles.py add <name> --from <role>` and `roles.py remove <name>`: a role of your own.** The copy takes the source's
   `agent` block, its brief (`docs/workflow/<name>.md`, to edit) and its command (`/<name>`); it starts `on-request`

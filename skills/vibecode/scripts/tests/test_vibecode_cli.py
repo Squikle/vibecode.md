@@ -67,7 +67,7 @@ def write(folder, rel, text=""):
 
 def deploy_kit(folder, envs=("opencode",)):
     """A deployed team project: the record, the lane brief, the agents and commands of each env in `envs`."""
-    write(folder, "tools/work/kit.json", "{}")
+    write(folder, "tools/work/kit.json", json.dumps({"version": cli.kit_version()}))
     write(folder, "docs/workflow/lane-brief.md")
     for env in envs:
         agents, commands, context = cli.LAYOUT[env]
@@ -299,6 +299,29 @@ console.log(JSON.stringify({ down, sent, setup: process.env.VIBECODE_SETUP }))""
         self.assertEqual(fake.launches, [["opencode", str(self.folder)]])
         self.assertEqual(self.seat()["env"], "opencode")
         self.assertFalse((self.folder / cli.HANDOVER).exists())
+
+    def test_the_start_applies_within_the_kits_major_and_only_plans_across_one(self):
+        """The record's version against the kit's (3.1.0 here): another major, a record with no version or none
+        readable runs deploy.py's plan (no `--apply`) and prints the line that applies it; the chat opens either way
+        and the project's files stay as they were."""
+        for i, (record, applied) in enumerate((('{"version": "3.0.0"}', True), ('{"version": "2.3.0"}', False),
+                                               ('{"version": "4.0.0"}', False), ("{", False), ("{}", False),
+                                               (None, False))):
+            with self.subTest(record=record):
+                f = self.folder / str(i)
+                deploy_kit(f)
+                write(f, "tools/work/roles.json", "{}")  # still deployed with no record
+                (f / cli.RECORD).unlink()
+                if record is not None:
+                    write(f, cli.RECORD, record)
+                files = lambda: {p: p.read_bytes() for p in f.rglob("*") if p.is_file() and ".work" not in p.parts}
+                before, fake = files(), Fake(f)
+                with mock.patch.object(cli, "kit_version", lambda: "3.1.0"):
+                    rc, out = self.go(fake, cli.start, f, "opencode")
+                apply = cli.deploy_cmd(f, "opencode", upgrade=True)
+                self.assertEqual(fake.deploys, [["upgrade", str(f)] + ["--apply"] * applied], out)
+                self.assertEqual((rc, fake.launches, files() == before), (0, [["opencode", str(f)]], True), out)
+                self.assertEqual(("STOP kit 3.1.0" in out, cli.shown(apply) in out), (not applied,) * 2, out)
 
     def test_deployed_folder_resumes_the_seats_chat(self):
         f = self.folder
