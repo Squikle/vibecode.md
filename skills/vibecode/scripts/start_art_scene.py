@@ -167,6 +167,9 @@ def cell(canvas, c, r):
         groups.setdefault(s[0] if s else None, []).append(k)
     order = sorted(groups, key=lambda g: -len(groups[g]))
     colour = {g: mean([got[k][1] for k in groups[g]]) if g else None for g in order}
+    if "crown" in colour:  # leaves keep clean tones: the most common one, never a muddy mean
+        tones = [got[k][1] for k in groups["crown"]]
+        colour["crown"] = max(set(tones), key=tones.count)
     if len(groups.get(None, ())) > .85 * SX * SY:
         if (c, r) in canvas.chars:
             return (*canvas.chars[(c, r)], None)
@@ -192,24 +195,24 @@ def cell(canvas, c, r):
 # --- the word ---
 # Strokes per letter: (x, up, radius) with the baseline at 0, x-height 100.
 LETTERS = {
-    "V": (132, [[(-10, 176, 5), (10, 192, 9), (32, 182, 15), (44, 120, 18), (56, 40, 17), (62, 4, 12)],
-                [(62, 4, 10), (84, 60, 9), (110, 140, 9), (138, 196, 9), (162, 208, 3)]]),
-    "i": (34, [[(14, 100, 12), (13, 55, 13), (10, 18, 12), (18, 4, 9), (32, 14, 3)],
+    "V": (132, [[(-14, 212, 9), (26, 100, 14), (60, 6, 12)],
+                [(60, 6, 10), (95, 104, 10), (130, 202, 6)]]),
+    "i": (34, [[(16, 100, 11), (12, 52, 13), (8, 4, 11)],
                [(18, 140, 9), (24, 152, 12)]]),
-    "b": (76, [[(22, 172, 6), (16, 130, 13), (10, 60, 13), (8, 6, 11)],
+    "b": (76, [[(22, 172, 6), (15, 89, 13), (8, 6, 11)],
                [(10, 66, 7), (38, 96, 10), (66, 82, 12), (68, 40, 13), (46, 6, 11), (10, 6, 9)]]),
     "e": (76, [[(14, 50, 7), (42, 54, 8), (68, 62, 9), (62, 92, 11), (38, 100, 10), (14, 80, 12),
-                (8, 42, 14), (22, 10, 12), (48, 2, 10), (78, 22, 3)]]),
+                (8, 42, 14), (22, 10, 12), (48, 2, 10), (66, 8, 6)]]),
     "c": (70, [[(70, 78, 4), (58, 96, 10), (36, 100, 10), (14, 80, 12), (8, 42, 14), (22, 10, 12),
-                (48, 2, 10), (74, 22, 3)]]),
+                (48, 2, 10), (64, 8, 6)]]),
     "o": (76, [[(44, 100, 9), (16, 86, 12), (8, 46, 14), (18, 10, 11), (42, 1, 10), (64, 16, 12), (72, 56, 13),
                 (60, 92, 10), (40, 101, 8)]]),
     "d": (82, [[(66, 80, 8), (44, 100, 9), (16, 82, 12), (8, 44, 14), (20, 10, 11), (44, 4, 9), (68, 28, 7)],
-               [(84, 172, 5), (74, 130, 13), (70, 60, 13), (70, 14, 12), (82, 4, 8), (94, 16, 3)]]),
+               [(84, 172, 6), (77, 86, 13), (70, 4, 12)]]),
     ".": (30, [[(11, 13, 18), (17, 18, 18)]]),
-    "m": (116, [[(6, 102, 6), (14, 92, 12), (12, 40, 13), (8, 2, 9)],
+    "m": (116, [[(14, 100, 8), (11, 50, 13), (8, 2, 10)],
                 [(14, 68, 6), (36, 98, 9), (56, 92, 12), (58, 50, 13), (54, 2, 9)],
-                [(58, 68, 6), (82, 98, 9), (102, 90, 12), (102, 45, 13), (104, 10, 11), (118, 8, 4)]]),
+                [(58, 68, 6), (82, 98, 9), (102, 88, 12), (100, 45, 13), (98, 2, 10)]]),
 }
 
 
@@ -287,15 +290,30 @@ SPECKS = {
 }
 
 
-# How many random draws the first cut of the V took, per width: skipping them keeps the d's approved ragged edge.
-V_DRAWS = {116: 4998, 90: 3568, 78: 2163}
+# Palm colourings: trunk dark to lit, its rim toward the sun, back and front leaves, the leaves' sunlit edge.
+PALMS = {
+    1: {"dark": (24, 12, 40), "mid": (44, 22, 72), "lit": (74, 36, 108), "rim": (255, 146, 84),
+        "back": (30, 15, 50), "front": (54, 28, 88), "edge": (255, 122, 96)},
+    2: {"dark": (92, 8, 74), "mid": (170, 22, 134), "lit": (232, 66, 178), "rim": (255, 168, 232),
+        "back": (112, 14, 92), "front": (206, 40, 156), "edge": (255, 150, 222)},
+    3: {"dark": (46, 22, 98), "mid": (92, 48, 170), "lit": (150, 94, 236), "rim": (255, 176, 112),
+        "back": (62, 32, 128), "front": (122, 72, 212), "edge": (255, 160, 124)},
+}
+FAR = .34  # how far the farther palm fades to the night
+FAVOURITE = 3  # the colouring the start shows; `--palms` picks another
 
 
-def scene(cols, rows):
+def crown_pixels(stencil):
+    """A stencil's half-cell pixels: (x, y) with x in half columns and y in half rows."""
+    quad = " ▘▝▀▖▌▞▛▗▚▐▜▄▙▟█"
+    return {(2 * c + (bit & 1), 2 * r + (bit >> 1)) for r, line in enumerate(stencil) for c, ch in enumerate(line)
+            if ch in quad for bit in range(4) if quad.index(ch) >> bit & 1}
+
+
+def scene(cols, rows, palms=1):
     canvas, kx, ky = Canvas(cols, rows), cols / 116, rows / 19  # laid out for 116x19 and scaled
     k = min(kx, ky)
     W, H = cols * CW, rows * CH
-    rng = random.Random(1221)
 
     def at(*pts):
         return [(x * kx, y * ky) for x, y in pts]
@@ -316,9 +334,7 @@ def scene(cols, rows):
         for number, stroke in enumerate(LETTERS[ch][1]):
             pts = []
             if ch == "d" and t > .8 and number == 1:
-                stroke = [(px, up if up <= 100 else 100 + (up - 100) * 1.4, r) for px, up, r in stroke]
-            if (ch, number) == ("V", 0):
-                stroke = [(px, up if up <= 100 else 100 + (up - 100) * 1.2, r) for px, up, r in stroke]
+                stroke = [(86, 204, 6), (78, 100, 13), (70, 4, 12)]  # the last d stands taller, to burn
             for n, (px, up, r) in enumerate(stroke):
                 end = n in (0, len(stroke) - 1)
                 r = r * (1 - .3 * smooth(t) if end else 1.0)  # the right half is the sharper brush
@@ -334,7 +350,7 @@ def scene(cols, rows):
     heat, sources = {}, []
     for shape, t, top in burning:
         jitter, gone = {}, set()
-        edge = random.Random(5) if top > 200 else rng
+        edge = random.Random(5 if top > 200 else 1221)
         glow = 22 if top > 200 else 34
         for n in shape:
             j, i = divmod(n, canvas.w)
@@ -345,9 +361,6 @@ def scene(cols, rows):
                 gone.add(n)
             elif over > -glow:
                 heat[n] = 1 + over / glow
-        if top > 200:
-            for _ in range(V_DRAWS[cols]):
-                rng.random()
         word -= gone
         ends = [((n % canvas.w + .5) * PX, (n // canvas.w + .5) * PY) for n in shape - gone
                 if heat.get(n, 0) > .6]
@@ -371,21 +384,58 @@ def scene(cols, rows):
 
     canvas.triangle(lx, 1, n, (CYAN, (100, 150, 255), VIOLET, MAGENTA))
 
-    # the palms: trunks from the dot, one leaning left, one right
-    def trunk(shape, rim, body):
+    # the palms: two trunks from the dot, both bowing the same way, tall and seen from below
+    tones = PALMS[palms]
+    faded = {name: mix(rgb, BG, FAR * (.6 if name in ("rim", "edge") else 1)) for name, rgb in tones.items()}
+
+    def trunk(shape, tone):
+        """Shaded across: dark side, lit side toward the sun, a bright rim; a ring every second row."""
+        span = {}
+        for m in shape:
+            j, i = divmod(m, canvas.w)
+            lo, hi = span.get(j, (i, i))
+            span[j] = (min(lo, i), max(hi, i))
+
+        def body(x, y):
+            lo, hi = span[int(y / PY)]
+            across = (x / PX - .5 - lo) / max(1, hi - lo)
+            colour = ramp((tone["dark"], tone["mid"], tone["lit"]), across)
+            return mix(colour, BG, .3) if int(y / CH) % 2 else colour
+
         canvas.clear(canvas.grown(shape, 4 * k) - shape)
-        canvas.paint(shape, "body", lambda x, y: body if int(y / (13 * k)) % 2 else mix(body, BG, .22))
-        canvas.paint(shape - canvas.shifted(shape, 5 * kx, 0), "rim", rim)
+        canvas.paint(shape, "body", body)
+        canvas.paint(shape - canvas.shifted(shape, -6 * kx, 0), "rim", tone["rim"])
 
-    def curved(foot, ctrl, crown, width):
-        path = bezier([foot, ctrl, crown], 24)
-        return canvas.stroke([(x, y, (width - width * .4 * n / 24) * k) for n, (x, y) in enumerate(path)])
+    def curved(foot, bow, top, width):
+        path = bezier([foot, bow, top], 24)
+        return canvas.stroke([(x, y, width * k * (1 - .62 * n / 24)) for n, (x, y) in enumerate(path)])
 
-    near_crown, far_crown = (dot_x - 82 * kx, 50 * ky), (dot_x + 188 * kx, 116 * ky)
-    near = curved((dot_x + 24 * kx, H + 6), (dot_x + 84 * kx, 168 * ky), near_crown, 11)
-    far = curved((dot_x + 48 * kx, H + 6), (dot_x + 150 * kx, 240 * ky), far_crown, 9)
-    trunk(far, (196, 130, 255), (128, 62, 196))
-    trunk(near, (255, 110, 214), (206, 36, 164))
+    def crown(stencil, hub, tone):
+        """The stencil's leaves on the canvas: back ones above the hub dark, front ones bright, sunlit edges."""
+        stencil, hub_row = stencil[cols >= 90]
+        pixels = crown_pixels(stencil)
+        x0, y0 = (int(hub[0] // CW) - len(stencil[0]) // 2) * CW, (int(hub[1] // CH) - hub_row) * CH
+        shape, colours = set(), {}
+        for px, py in pixels:
+            front = py >= 2 * hub_row
+            near = sum((px + dx, py + dy) in pixels for dx in (-1, 0, 1) for dy in (-1, 0, 1)) - 1
+            colour = tone["edge"] if near <= 1 and front else tone["front" if front else "back"]
+            block = canvas.polygon([(x0 + px * CW / 2, y0 + py * CH / 2), (x0 + (px + 1) * CW / 2, y0 + py * CH / 2),
+                                    (x0 + (px + 1) * CW / 2, y0 + (py + 1) * CH / 2), (x0 + px * CW / 2, y0 + (py + 1) * CH / 2)])
+            shape |= block
+            for m in block:
+                colours[m] = colour
+        for m in shape:
+            canvas.samples[m] = ("crown", colours[m])
+        canvas.wipe(shape, .08)
+
+    near_top, far_top = (dot_x - 66 * kx, 52 * ky), (dot_x - 196 * kx, 104 * ky)
+    near = curved((dot_x + 24 * kx, H + 6), (dot_x + 66 * kx, 200 * ky), near_top, 15)
+    far = curved((dot_x - 96 * kx, H + 6), (dot_x - 74 * kx, 236 * ky), far_top, 11)
+    trunk(far, faded)
+    crown(FAR_CROWN, far_top, faded)
+    trunk(near, tones)
+    crown(NEAR_CROWN, near_top, tones)
 
     # the underline: one brush stroke, thin at both ends
     curve = bezier(at((12, 379), (270, 332), (730, 296), (1112, 302)), 48)
@@ -396,7 +446,7 @@ def scene(cols, rows):
     canvas.paint(canvas.shifted(under, 5 * k, 5 * k) - under, "edge", MAGENTA)
 
     low = {m for m in near if (m // canvas.w + .5) * PY > base(dot_x) + 24 * ky}
-    trunk(low, (255, 110, 214), (206, 36, 164))
+    trunk(low, tones)
 
     edge = canvas.shifted(word, 7 * k, 3 * k) - word
     both = word | edge
@@ -418,22 +468,6 @@ def scene(cols, rows):
             canvas.samples[m] = ("word", tone)
 
     cells = [[cell(canvas, c, r) for c in range(cols)] for r in range(rows)]
-
-    for stencil, hub, high, low in ((FAR_CROWN, far_crown, (214, 160, 255), (112, 52, 190)),
-                                    (NEAR_CROWN, near_crown, (255, 140, 224), (196, 24, 152))):
-        stencil, hub_row = stencil[cols >= 90]
-        col, row = int(hub[0] // CW) - len(stencil[0]) // 2, int(hub[1] // CH) - hub_row
-        for dr, text in enumerate(stencil):
-            for dc, ch in enumerate(text):
-                c, r = col + dc, row + dr
-                if ch == " " or not (0 <= c < cols and 0 <= r < rows):
-                    continue
-                got = samples_of(canvas, c, r)
-                if any(v and v[0] not in ("sun", "body", "rim") for v in got):
-                    continue
-                sun = [v[1] for v in got if v and v[0] == "sun"]
-                cells[r][c] = (ch, mix(high, low, dr / (len(stencil) - 1)),
-                               mean(sun) if len(sun) > .5 * SX * SY and ch != "\u2588" else None)
 
     # the cut pieces rise: the higher, the smaller and dimmer
     sparks = random.Random(7)
@@ -495,13 +529,16 @@ SIZES = {"full": (116, 19), "side": (90, 19), "compact": (78, 13)}
 
 
 def main():
+    """Writes the cells per size and colouring: `full/1` to `full/3`, and `full` for the favourite."""
     lines = ['"""The start picture\'s cells, written by start_art_scene.py: per size, rows of (text, fg, bg) runs."""',
-             "CELLS = {"]
-    for name, (cols, rows) in SIZES.items():
-        lines.append(f"    {name!r}: [")
-        lines += [f"        {runs(row)!r}," for row in scene(cols, rows)]
-        lines.append("    ],")
-    text = "\n".join(lines + ["}", ""])
+             f"PALMS = {PALMS!r}", f"FAVOURITE = {FAVOURITE}", "CELLS = {"]
+    for palms in PALMS:
+        for name, (cols, rows) in SIZES.items():
+            lines.append(f"    {name + '/' + str(palms)!r}: [")
+            lines += [f"        {runs(row)!r}," for row in scene(cols, rows, palms)]
+            lines.append("    ],")
+    favourite = "CELLS.update({key.split(\"/\")[0]: rows for key, rows in list(CELLS.items()) if key.endswith(f\"/{FAVOURITE}\")})"
+    text = "\n".join(lines + ["}", favourite, ""])
     pathlib.Path(__file__).with_name("start_art_cells.py").write_text(text, encoding="utf-8")
 
 

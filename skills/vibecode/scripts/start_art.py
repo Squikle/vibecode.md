@@ -1,6 +1,6 @@
 """The start screen of `vibecode`: the picture (start_art_cells.py), a few true facts and the pick of a CLI.
 
-Usage: python start_art.py [--style a|b] [--size full|compact|line]
+Usage: python start_art.py [--style a|b] [--size full|compact|line] [--palms 1|2|3]
   a  wide: the small logo and the facts on top, the picture, the menu.   b  left text: the facts beside the picture.
 The menu asks the project, then the CLI. Both steps take their rows as data.
 `show()` draws the screen at the interactive start only; VIBECODE_ART=0 turns it off. Run directly it is a preview:
@@ -16,23 +16,25 @@ ORANGE = (255, 150, 72)
 COLOUR = {"opencode": CYAN, "claude": ORANGE, "pi": VIOLET}
 BLANK = (" ", None, None)
 STYLE = "a"
+PALMS = 0  # the palms' colouring, 1-3; 0 is start_art_cells.py's FAVOURITE
 BLOCK = 28  # columns of the text beside the picture in style b
 SHOWN = 6  # the most project rows on screen; the list scrolls
 
-# The small logo: two palms whose straight trunks make a V, then `.md`. LOGO_INK colours it cell by cell.
-LOGO = ("▟▀▙▟▀▙  ▟▀▙▟▀▙    ",
-        "▘▞▜▛▚▝  ▘▞▜▛▚▝    ",
-        " ▘ ▜▞    ▚▛ ▝     ",
-        "    █▖  ▗█      ▐▌",
-        "     █▌▐█ ▐▛█▜▌▟▜▌",
-        "     ▝██▘▄▐▌█▐▌▜▟▌")
-LOGO_INK = ("PPPPPP  VVVVVV    ",
-            "PPPPPP  VVVVVV    ",
-            " P MM    UU V     ",
-            "    MM  UU      CC",
-            "     MMUU CCCCCCCC",
-            "     MMUUCCCCCCCCC")
-INK = {"P": PINK, "M": MAGENTA, "V": VIOLET, "U": PURPLE, "C": CYAN, " ": None}
+# The small logo: two palms whose straight trunks make a V, then `.md`; two pixels a cell each way.
+# b back leaves, f front leaves, e leaf tips, d m l trunk dark to lit, C `.md`.
+LOGO = ("..bb....bb........bb....bb.........",
+        ".b..b..b..b......b..b..b..b........",
+        "e...ffff...e....e...ffff...e.......",
+        "...f.ml.f..........f.ml.f..........",
+        "..e...ml.e........e.ml...e.........",
+        ".......ml..........ml..............",
+        "........ml........ml.............CC",
+        ".........ml......ml..............CC",
+        "..........ml....ml...CCCCCCCC.CCCCC",
+        "..........dml..dml...CC.CC.CC.CC.CC",
+        "...........dmldml....CC.CC.CC.CC.CC",
+        "............ddml..CC.CC.CC.CC.CCCCC")
+QUAD = " ▘▝▀▖▌▞▛▗▚▐▜▄▙▟█"
 
 
 def load(name: str):
@@ -72,9 +74,14 @@ def facts(folder=None, engine: str = None) -> list:
     return out + ([("engine", engine)] if engine else [])
 
 
+def palms() -> int:
+    return PALMS or load("start_art_cells").FAVOURITE
+
+
 def cells_of(size: str) -> list:
     """The picture as rows of (char, fg, bg)."""
-    return [[(ch, fg, bg) for text, fg, bg in row for ch in text] for row in load("start_art_cells").CELLS[size]]
+    rows = load("start_art_cells").CELLS[f"{size}/{palms()}"]
+    return [[(ch, fg, bg) for text, fg, bg in row for ch in text] for row in rows]
 
 
 def text(string: str, fg=None, bg=None) -> list:
@@ -86,7 +93,24 @@ def pad(row: list, width: int) -> list:
 
 
 def small_logo() -> list:
-    return [[(ch, INK[ink], None) for ch, ink in zip(line, inks)] for line, inks in zip(LOGO, LOGO_INK)]
+    """LOGO in cells, in the picture's palm colouring, made bright enough for the bare background."""
+    tone = load("start_art_cells").PALMS[palms()]
+    ink = {"b": tuple(round(a + (b - a) * .7) for a, b in zip(tone["back"], tone["lit"])), "f": tone["lit"],
+           "e": tone["edge"], "d": tone["mid"], "m": tone["lit"], "l": tone["rim"], "C": CYAN}
+    rows = []
+    for r in range(0, len(LOGO), 2):
+        row = []
+        for c in range(0, len(LOGO[0]), 2):
+            quad = [(LOGO[r + j] + ".")[c + i] for j in (0, 1) for i in (0, 1)]
+            inks = sorted({q for q in quad if q != "."}, key=lambda q: -quad.count(q))
+            if not inks:
+                row.append(BLANK)
+            elif len(inks) > 1 and "." not in quad:  # full: the main ink on the second
+                row.append((QUAD[sum(1 << n for n, q in enumerate(quad) if q == inks[0])], ink[inks[0]], ink[inks[1]]))
+            else:
+                row.append((QUAD[sum(1 << n for n, q in enumerate(quad) if q != ".")], ink[inks[0]], None))
+        rows.append(row)
+    return rows
 
 
 def labelled(info: list, width: int) -> list:
@@ -409,10 +433,11 @@ def preview(style: str, size: str, folder: pathlib.Path, stream, env) -> None:
 if __name__ == "__main__":
     args = sys.argv[1:]
     asked = dict(zip(args[::2], args[1::2]))
-    bad = len(args) % 2 or set(asked) - {"--size", "--style"}
+    bad = len(args) % 2 or set(asked) - {"--size", "--style", "--palms"} or asked.get("--palms", "1") not in "123"
     if bad or asked.get("--size", "full") not in ("full", "compact", "line") or asked.get("--style", "a") not in ("a", "b"):
         print(__doc__.strip(), file=sys.stderr)
         sys.exit(2)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="strict", encoding="utf-8")
+    PALMS = int(asked.get("--palms", PALMS))
     preview(asked.get("--style", STYLE), asked.get("--size", ""), pathlib.Path.cwd(), sys.stdout, os.environ)
