@@ -1,0 +1,39 @@
+{
+ "sha": "ec8b8e8a628fd2847d36c51cb9ab558491c7d32a",
+ "at": 1797912732.599,
+ "at_ns": 1797912732599054700,
+ "verdict": "GREEN",
+ "seconds": 1,
+ "queued_s": 0,
+ "mode": "auto",
+ "base": "main",
+ "options": {
+  "no_remote": true
+ },
+ "parts": [
+  {
+   "name": "unit",
+   "machine": "local",
+   "where": "host",
+   "log": ".work/ci/ec8b8e8a/unit.log",
+   "renderer": "any",
+   "rc": 0,
+   "single": true,
+   "passed": 1,
+   "failed": 0,
+   "skipped": 0,
+   "reds": [],
+   "seconds": 0,
+   "known": 0,
+   "green_alone": 0,
+   "new": [],
+   "new_flaky": [],
+   "carry": "97ef80a5c59dd1ff358c344d"
+  }
+ ],
+ "skipped": [],
+ "new_flaky": [],
+ "shipped": {},
+ "logs": ".work/ci/ec8b8e8a/",
+ "line": "GATE ec8b8e8a GREEN 0m01s | unit ok | shipped: no"
+}

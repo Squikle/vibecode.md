@@ -1,0 +1,67 @@
+{
+ "roles": {
+  "product": {
+   "agent": {
+    "delete_guard": true
+   }
+  },
+  "architect": {
+   "agent": {
+    "delete_guard": true
+   }
+  },
+  "plan-review": {
+   "agent": {
+    "delete_guard": true
+   }
+  },
+  "coordinator": {
+   "agent": {
+    "git_argv": [
+     "discard",
+     "delete"
+    ],
+    "main_commit": [
+     "docs/ROADMAP.md",
+     "docs/BACKLOG.md",
+     "docs/log/order.md",
+     "docs/MERGES.md",
+     "docs/QUESTIONS.md",
+     "tools/ci/known-reds.json"
+    ]
+   }
+  },
+  "builder": {
+   "agent": {
+    "git_argv": [
+     "discard"
+    ],
+    "delete_guard": true,
+    "main_commit": [],
+    "main_merge_ff_only": true
+   }
+  },
+  "build": {
+   "agent": {
+    "git_argv": [
+     "discard"
+    ],
+    "delete_guard": true,
+    "main_commit": [
+     "docs/",
+     "tools/ci/known-reds.json"
+    ],
+    "main_merge_ff_only": true
+   }
+  },
+  "reviewer": {
+   "agent": {
+    "git_argv": [
+     "discard",
+     "hooks",
+     "history"
+    ]
+   }
+  }
+ }
+}

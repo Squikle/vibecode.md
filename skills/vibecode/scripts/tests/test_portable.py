@@ -206,6 +206,84 @@ ALLOWED = {
     "T/pi/dot-pi/extensions/guards.ts": 4,  # H6 killRefusal matches Windows shell wrappers, taskkill, and kill.exe beside POSIX kill
     "S/scripts/tests/test_start_art.py": 2,  # stands in for both modules that drop typed keys, so either OS's branch is run
     "S/scripts/projects.py": 2,  # shown() quotes a line to paste: for PowerShell on Windows, for sh elsewhere
+    "core/README.md": 1,  # one line says `python` for Windows beside `python3`
+    "core/branch/README.md": 1,  # how long the tests take on each system
+    "core/branch/drop.py": 2,  # Windows moves no folder in use: asked first there, elsewhere it just goes
+    "core/branch/merge.py": 2,  # Windows' lock on an open file; the other is git's `%P%n%B`, no variable
+    "core/branch/shared.py": 3,  # a junction on Windows, a link elsewhere; names in any letter case
+    "core/branch/start.py": 2,  # a batch's name must be one that Windows can make a folder of
+    "core/branch/tests/test_check.py": 2,  # set-up and cases for one system, beside the others'
+    "core/branch/tests/test_drop.py": 3,  # set-up and cases for one system, beside the others'
+    "core/branch/tests/test_merge.py": 1,  # set-up and cases for one system, beside the others'
+    "core/branch/tests/test_start.py": 2,  # set-up and cases for one system, beside the others'
+    "core/common.py": 11,  # the one place for the hidden console, the file lock and the retry of Windows, each beside the other systems' way
+    "core/deploy/README.md": 1,  # the Windows store's `python` that only opens the store
+    "core/deploy/back.py": 1,  # Windows' limit for a command line, kept to everywhere
+    "core/deploy/deploy.py": 1,  # the Windows store's `python` that only opens the store
+    "core/deploy/remove.py": 1,  # the way out of a stopped merge, as a line for PowerShell and one for sh
+    "core/deploy/tests/test_deploy.py": 11,  # set-up and cases for one system, beside the others'
+    "core/engine/README.md": 1,  # why the `.cmd` of OpenCode is passed by on Windows
+    "core/engine/opencode.py": 4,  # Windows: the program itself instead of its `.cmd`, which breaks a message
+    "core/engine/tests/by_hand.py": 1,  # set-up and cases for one system, beside the others'
+    "core/engine/tests/test_common.py": 1,  # set-up and cases for one system, beside the others'
+    "core/engine/tests/test_opencode.py": 7,  # set-up and cases for one system, beside the others'
+    "core/find/files.py": 1,  # a link, or a junction on Windows
+    "core/find/index.py": 1,  # Windows holds an open database: the next search tries again
+    "core/find/tests/test_safe.py": 3,  # set-up and cases for one system, beside the others'
+    "core/gate/REFERENCE.md": 1,  # names the three systems it runs on
+    "core/gate/cli.py": 3,  # no window on Windows; how each system splits a command
+    "core/gate/gate.py": 7,  # names the three systems; the project's own set-up line runs in a shell; `a.cmd` is an argument, no file
+    "core/gate/gate_base.py": 1,  # the project's own set-up line runs in a shell
+    "core/gate/gate_cancel.py": 3,  # ends a tree of processes: taskkill on Windows, a signal elsewhere
+    "core/gate/gate_core.py": 9,  # Windows' way to start, wait for and end processes, beside the other systems'
+    "core/gate/gate_end.py": 1,  # Windows' way to start, wait for and end processes, beside the other systems'
+    "core/gate/gate_line.py": 1,  # Windows' way to start, wait for and end processes, beside the other systems'
+    "core/gate/gate_queue.py": 1,  # Windows does not let go of a file in use
+    "core/gate/gate_ship.py": 1,  # the project's own deploy line runs in a shell
+    "core/gate/gate_slots.py": 5,  # junctions, long paths and read-only files of Windows; the project's own check runs in a shell
+    "core/gate/lock.py": 6,  # Windows renames, and asks after a process, in another way than the others
+    "core/gate/tests/no_ssh.py": 7,  # the shells and paths through which a test could reach another machine
+    "core/gate/tests/test_cli.py": 4,  # set-up and cases for one system, beside the others'
+    "core/gate/tests/test_gate.py": 2,  # set-up and cases for one system, beside the others'
+    "core/gate/tests/test_gate_queue.py": 1,  # set-up and cases for one system, beside the others'
+    "core/gate/tests/test_lock.py": 3,  # set-up and cases for one system, beside the others'
+    "core/gate/tests/test_no_ssh.py": 1,  # the shells and paths through which a test could reach another machine
+    "core/guard/README.md": 1,  # names what a guard cannot read, PowerShell's too
+    "core/guard/git_argv.mjs": 37,  # the guards read commands of every shell: sh, PowerShell and cmd
+    "core/guard/git_guard.mjs": 1,  # the guards read commands of every shell: sh, PowerShell and cmd
+    "core/guard/lane.mjs": 2,  # paths and branch names in any letter case, as Windows has them
+    "core/guard/level.py": 1,  # paths and branch names in any letter case, as Windows has them
+    "core/guard/main_hook.mjs": 3,  # paths and branch names in any letter case, as Windows has them
+    "core/guard/nested_rules.mjs": 1,  # paths and branch names in any letter case, as Windows has them
+    "core/guard/outside.mjs": 11,  # the guards read commands of every shell: sh, PowerShell and cmd
+    "core/guard/relpath-guard.js": 1,  # the guard is for a trap of .NET on Windows only
+    "core/guard/relpath.mjs": 6,  # the guard is for a trap of .NET on Windows only
+    "core/guard/root.mjs": 1,  # paths and branch names in any letter case, as Windows has them
+    "core/guard/tests/test_git_argv.py": 48,  # the commands a guard refuses or lets through, in every shell's words
+    "core/guard/tests/test_git_guard.py": 47,  # the commands a guard refuses or lets through, in every shell's words
+    "core/guard/tests/test_level.py": 2,  # the commands a guard refuses or lets through, in every shell's words
+    "core/guard/tests/test_outside.py": 98,  # the commands a guard refuses or lets through, in every shell's words
+    "core/guard/tests/test_own_lane.py": 9,  # the commands a guard refuses or lets through, in every shell's words
+    "core/guard/tests/test_pack_refs.py": 2,  # the commands a guard refuses or lets through, in every shell's words
+    "core/guard/tests/test_relpath_guard.py": 13,  # the commands a guard refuses or lets through, in every shell's words
+    "core/kit.py": 1,  # one comment on what `python -I` leaves out
+    "core/roles/briefs/reviewer.md": 2,  # how to take a linked folder away, for sh and for PowerShell
+    "core/roles/briefs/shared.md": 1,  # says `python3` for macOS and Linux beside it
+    "core/roles/owner.py": 3,  # is there a person at the console: Windows calls `nul` a terminal
+    "core/roles/spawn.py": 1,  # Windows finds `a` for `A`
+    "core/roles/tests/test_owner.py": 2,  # set-up and cases for one system, beside the others'
+    "core/roles/tests/test_roles.py": 1,  # set-up and cases for one system, beside the others'
+    "core/selftest.py": 1,  # the scratch home under both its names
+    "core/tests/project.py": 1,  # set-up and cases for one system, beside the others'
+    "core/tick/tests/test_real.py": 2,  # set-up and cases for one system, beside the others'
+    "core/view/README.md": 1,  # one command as it is typed on Windows
+    "core/view/menu.py": 2,  # the keys of a Windows console; other systems' come another way
+    "core/view/session_note.py": 2,  # a note's file name must be one that Windows takes
+    "core/view/tests/busy_day.py": 1,  # set-up and cases for one system, beside the others'
+    "core/view/tests/shop.py": 1,  # set-up and cases for one system, beside the others'
+    "core/view/tests/test_menu.py": 2,  # set-up and cases for one system, beside the others'
+    "core/view/tests/test_now.py": 4,  # set-up and cases for one system, beside the others'
+    "core/view/tests/test_view.py": 1,  # set-up and cases for one system, beside the others'
 }
 
 

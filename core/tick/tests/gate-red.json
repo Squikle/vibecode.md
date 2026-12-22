@@ -1,0 +1,60 @@
+{
+ "sha": "3ca6fcec867c76fba38065565e0d2ebbc7057139",
+ "at": 1797912735.415,
+ "at_ns": 1797912735414666400,
+ "verdict": "NEW-RED",
+ "seconds": 1,
+ "queued_s": 0,
+ "mode": "auto",
+ "base": "main",
+ "options": {
+  "no_remote": true
+ },
+ "parts": [
+  {
+   "name": "unit",
+   "machine": "local",
+   "where": "host",
+   "log": ".work/ci/3ca6fcec/unit.log",
+   "renderer": "any",
+   "rc": 1,
+   "single": true,
+   "passed": 0,
+   "failed": 1,
+   "skipped": 0,
+   "reds": [
+    {
+     "id": "unit",
+     "name": "unit",
+     "classname": "",
+     "file": "",
+     "error": "bad",
+     "alone": ""
+    }
+   ],
+   "seconds": 0,
+   "known": 0,
+   "green_alone": 0,
+   "new": [
+    {
+     "id": "unit",
+     "name": "unit",
+     "classname": "",
+     "file": "",
+     "error": "bad",
+     "alone": ""
+    }
+   ],
+   "new_flaky": [],
+   "carry": "97ef80a5c59dd1ff358c344d"
+  }
+ ],
+ "skipped": [],
+ "new_flaky": [],
+ "shipped": {},
+ "logs": ".work/ci/3ca6fcec/",
+ "base_run": {
+  "why": "a red with no `at` line to compare (unit)"
+ },
+ "line": "GATE 3ca6fcec NEW-RED 0m01s | unit 0/1 (known 0, new 1) | shipped: no"
+}

@@ -9,6 +9,9 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### New
 
+- **`core/`: a new, smaller kit for OpenCode, early (0.1.0), beside this one.** One chat takes what you want; plain code
+  has it built, tested, reviewed and merged. Nothing changes for a project of the kit in `skills/vibecode`: its deploy
+  and its upgrade do not touch `core/`. What it is and how to try it: `core/README.md`.
 - **`vibecode` opens on a start picture, both questions as menus under it:** the small logo and a few true facts, the
   word `Vibecode.md`, then the project menu and the CLI menu (arrows or a number, Enter; Esc, q or Ctrl+C leave). The
   picture is wide from 116x30, compact from 78x24, else the logo and facts alone. The plain questions come instead
@@ -1349,6 +1352,10 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 38. **`/catchup`:** copy `.opencode/commands/catchup.md` and `docs/workflow/catchup.md`; merge the `/catchup` line
     of `docs/workflow/tools.md` and the `docs/workflow/catchup.md` budget of `tools/work/check-docs.py`. Check:
     `python3 -I -X utf8 tools/work/check-docs.py` names no `docs/workflow/catchup.md` line.
+
+## v3.0.0-beta.35
+
+The new core, `core/`, comes with the kit; what changed stands under Unreleased until `v3.0.0`.
 
 ## v3.0.0-beta.34
 
