@@ -1,0 +1,281 @@
+"""opencode.py over a small database and a stub `opencode`. What the real one does with it: by_hand.py."""
+import fnmatch
+import inspect
+import json
+import os
+import sqlite3
+import sys
+import time
+from unittest import mock
+
+import common
+from engine import fake, opencode as engine
+from scratch import Project
+
+# Answers what answers.json says for "<method> <path without the query>": [exit code, text], or a list of those by turn.
+STUB = '''import json, pathlib, sys
+here = pathlib.Path(__file__).parent
+method, path, *more = sys.argv[2:]
+calls = here / "calls.json"
+done = json.loads(calls.read_text()) if calls.is_file() else []
+answers = json.loads((here / "answers.json").read_text()).get(f"{method} {path.partition('?')[0]}", [0, {"data": {}}])
+turn = sum(c[:2] == [method, path] for c in done)
+code, out = answers if isinstance(answers[0], int) else answers[min(turn, len(answers) - 1)]
+calls.write_text(json.dumps(done + [[method, path, json.loads(more[1]) if more else None]]))
+print(out if isinstance(out, str) else json.dumps(out))
+sys.exit(code)
+'''
+NOW = int(time.time()) * 1000
+MIN = 60_000
+
+
+def at(minutes):
+    return engine._iso(NOW + minutes * MIN)
+
+
+class World(Project):
+    def setUp(self):
+        super().setUp()
+        self.home = self.main.with_name("ho me")
+        self.put(self.home / "stub.py", STUB)
+        (self.home / "data/opencode").mkdir(parents=True)
+        self.db = sqlite3.connect(self.home / "data/opencode/opencode.db")
+        self.addCleanup(self.db.close)
+        self.db.executescript('''
+            create table session_v2 (id, parent_id, directory, title, metadata, agent, time_created, time_updated,
+                                     time_archived, time_idle, time_busy, idle_outcome);
+            create table session_message (id, session_id, type, seq, time_created, time_updated, data);
+            create table session_part (message_id, session_id, ordinal, type, time_created, time_updated, data);''')
+        for patch in (mock.patch.dict(os.environ, {"XDG_DATA_HOME": str(self.home / "data")}),
+                      mock.patch.object(engine, "_exe", lambda: [sys.executable, "-I", str(self.home / "stub.py")]),
+                      mock.patch.object(engine, "SETTLE_S", 1)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.answers()
+
+    def answers(self, **more):
+        there = [{"id": name, "state": {"status": "active"}} for name in engine.GUARDS]
+        common.write(self.home / "answers.json", {"GET /api/plugin": [0, {"data": there}], **more})
+        (self.home / "calls.json").unlink(missing_ok=True)
+
+    def calls(self):
+        return common.read(self.home / "calls.json") or []
+
+    def session(self, sid, folder=None, **more):
+        row = {"id": sid, "directory": str(folder or self.main), "title": "t", "agent": "builder",
+               "time_created": NOW - 60 * MIN, "time_updated": NOW, **more}
+        self.db.execute(f"insert into session_v2 ({', '.join(row)}) values ({', '.join('?' * len(row))})", [*row.values()])
+        self.db.commit()
+
+    def message(self, sid, kind, minutes, parts=(), **data):
+        n = self.db.execute("select count(*) from session_message").fetchone()[0] + 1
+        when = NOW + minutes * MIN
+        self.db.execute("insert into session_message values (?, ?, ?, ?, ?, ?, ?)",
+                        (f"m{n}", sid, kind, n, when, when, json.dumps(data)))
+        for i, (type_, part) in enumerate(parts):
+            self.db.execute("insert into session_part values (?, ?, ?, ?, ?, ?, ?)",
+                            (f"m{n}", sid, i, type_, when, when + MIN, json.dumps(part)))
+        self.db.commit()
+
+
+class Reads(World):
+    def test_the_states_of_a_session(self):
+        busy, idle = {"time_busy": NOW - 30 * MIN}, {"time_busy": NOW - 30 * MIN, "time_idle": NOW - 20 * MIN}
+        rows = {"work": busy, "shell": {**idle, "idle_outcome": "succeeded"}, "cut": busy, "new": {},
+                "done": {**idle, "idle_outcome": "succeeded"}, "failed": {**idle, "idle_outcome": "failed"},
+                "stopped": {**idle, "idle_outcome": "interrupted"}, "old": {**busy, "time_updated": NOW - 3000 * MIN},
+                "long": {**busy, "time_updated": NOW - 3000 * MIN}}
+        for name, more in rows.items():
+            self.session(f"ses_kit{name}", metadata=json.dumps({"kit": {"role": "reviewer", "batch": name}}), **more)
+            if name != "new":
+                self.message(f"ses_kit{name}", "assistant", -26, [("text", {"text": "x"})])
+        self.message("ses_kitfailed", "idle", -20, outcome="failed", error={"message": "over the limit"})
+        self.answers(**{"GET /api/session/active": [0, {"data": {"ses_kitwork": {}, "ses_kitlong": {}}}],
+                        "GET /api/shell": [0, {"data": [{"metadata": {"sessionID": "ses_kitshell"}}, {}]}]})
+        got = {s["batch"]: (s["busy"], s["waits"], s["idle_since"], s["failed"]) for s in engine.sessions()}
+        self.assertEqual(got, {
+            "work": (True, False, None, None), "long": (True, False, None, None), "shell": (False, True, at(-20), None),
+            "cut": (False, False, at(-25), None), "new": (False, False, at(-60), None),
+            "done": (False, False, at(-20), None), "failed": (False, False, at(-20), "over the limit"),
+            "stopped": (False, False, at(-20), None)})
+
+    def test_whose_session_and_of_which_project(self):
+        self.session("ses_a", self.lane, agent="coordinator", time_archived=NOW)
+        self.session("ses_b", self.main / "sub", parent_id="ses_a")
+        self.session("ses_c", self.home)
+        self.session("ses_d", self.home / "gone")
+        self.assertEqual([(s["id"], s["role"], s["batch"], s["parent"], s["ours"], s["closed"]) for s in engine.sessions()],
+                         [("ses_a", "coordinator", None, None, False, True), ("ses_b", "builder", None, "ses_a", False, False)])
+
+    def test_who_said_what(self):
+        self.session("ses_a")
+        self.session("ses_child", parent_id="ses_a")
+        self.message("ses_a", "user", -9, text="old")
+        self.message("ses_a", "user", -5, text="Polished.", metadata={"promptPolish": {"original": "raw words"}})
+        self.message("ses_a", "assistant", -4, [("text", {"text": "one"}), ("tool", {"name": "shell"}),
+                                                ("reasoning", {"text": "hm"}), ("text", {"text": "two"})])
+        self.message("ses_a", "synthetic", -3, text="from code")
+        self.message("ses_a", "user", -3, text="on time", metadata={"automation": {}})
+        self.message("ses_a", "idle", -3)
+        self.message("ses_a", "assistant", -2, error={"type": "aborted", "message": "Step interrupted"})
+        self.message("ses_a", "assistant", -1, error={"type": "provider.unknown", "message": "limit"})
+        self.message("ses_child", "user", -1, text="read it")
+        self.assertEqual([(m["who"], m["text"], m["tools"], m["aborted"], m["failed"]) for m in engine.messages("ses_a", at(-5))], [
+            ("owner", "raw words", [], False, None), ("agent", "one\ntwo", ["shell"], False, None),
+            ("code", "from code", [], False, None), ("code", "on time", [], False, None),
+            ("agent", "", [], True, None), ("agent", "", [], False, "limit")])
+        self.assertEqual([m["who"] for m in engine.messages("ses_child")], ["code"])
+        self.assertEqual((len(engine.messages("ses_a")), engine.messages("none")), (7, []))
+
+    def test_only_the_owners_own_words_count(self):
+        for sid, more in (("ses_a", {}), ("ses_kitx", {}), ("ses_child", {"parent_id": "ses_a"})):
+            self.session(sid, **more)
+        self.message("ses_a", "user", -60, text="Polished text of mine", metadata={"promptPolish": {"original": "raw words here"}})
+        self.message("ses_a", "user", -60, text="a timer said this", metadata={"automation": {}})
+        self.message("ses_a", "synthetic", -60, text="code said all this")
+        self.message("ses_a", "user", -60 * 24 * 8, text="much too long ago")
+        self.message("ses_a", "assistant", -50, [
+            ("text", {"text": "the agent said this"}),
+            ("tool", {"name": "question", "state": {"input": {"questions": [{"question": "may I really delete"}]},
+                                                    "metadata": {"answers": [["Yes, remove all three"], ["my own answer / text"]]}}}),
+            ("tool", {"name": "question", "state": {"status": "error"}})])
+        self.message("ses_kitx", "user", -60, text="typed into a lane")
+        self.message("ses_child", "user", -60, text="the parent wrote this")
+        for quote, when in (("raw words here", -60), ("polished text of mine", -60), ("remove all three", -49),
+                            ("my own answer / text", -49), ("a timer said", None), ("code said all", None),
+                            ("much too long ago", None), ("the agent said", None), ("may I really delete", None),
+                            ("typed into a lane", None), ("the parent wrote", None)):
+            with self.subTest(quote=quote):
+                self.assertEqual(engine.owner_said(quote), when and {"sid": "ses_a", "at": at(when)})
+
+    def test_no_database_is_a_refusal_and_a_relative_data_home_is_dropped(self):
+        for home in (str(self.home / "none"), "data"):
+            os.chdir(self.home)
+            with self.subTest(home=home), mock.patch.dict(os.environ, {"XDG_DATA_HOME": home}):
+                with self.assertRaisesRegex(common.Refused, "no OpenCode database"):
+                    os.chdir(self.main) if home != "data" else None
+                    engine.messages("ses_a")
+
+
+class Calls(World):
+    M = "fake/b"
+    WANT = {"providerID": "fake", "id": "b", "variant": "high"}
+
+    def test_start_says_it_once_and_mends_what_differs(self):
+        sid, path = engine.session_id("builder", "b1"), f"/api/session/{engine.session_id('builder', 'b1')}"
+        same = {"id": sid, "model": self.WANT, "time": {}}
+        for now, between in ((same, []), ({**same, "time": {"archived": 5}}, [["PATCH", path, {"archived": False}]]),
+                             ({**same, "model": {"id": "a"}}, [["POST", path + "/model", {"model": self.WANT}]])):
+            with self.subTest(now=now):
+                self.answers(**{"POST /api/session": [0, {"data": now}]})
+                self.assertEqual(engine.start("builder", "b1", 'say "é" & %PATH%\nnow', "k", self.M, "high"), sid)
+                _, create, *rest, say = self.calls()
+                self.assertEqual((create[2]["id"], create[2]["agent"], create[2]["model"], create[2]["location"]),
+                                 (sid, "builder", self.WANT, {"directory": str(self.main)}))
+                self.assertEqual((rest, say[1], say[2]["text"]), (between, path + "/synthetic", 'say "é" & %PATH%\nnow'))
+
+    def test_one_key_is_one_message(self):
+        ids = []
+        for sid, key in (("ses_a", "k"), ("ses_a", "k"), ("ses_a", "k2"), ("ses_b", "k")):
+            self.answers()
+            self.assertTrue(engine.send(sid, "x", key))
+            ids.append(self.calls()[-1][2]["id"])
+        self.assertEqual((ids[0] == ids[1], len(set(ids))), (True, 3))
+        self.answers(**{"POST /api/session/ses_a/synthetic": [0, {"data": {"payload": {"text": "the first"}}}]})
+        self.assertTrue(engine.send("ses_a", "the first", "k"))
+        with self.assertRaises(common.Refused):
+            engine.send("ses_a", "another", "k")
+
+    def test_what_comes_back_wrong(self):
+        gone = {"_tag": "SessionNotFoundError", "message": "x"}
+        for answer, want in (([1, gone], False), ([0, gone], False), ([0, ""], True), ([0, {"_tag": "BadRequest"}], None),
+                             ([1, "Unable to connect"], None), ([0, "<html>"], None)):
+            self.answers(**{"PATCH /api/session/ses_a": answer})
+            for act in (lambda: engine.send("ses_a", "x", "k"), lambda: engine.close("ses_a")):
+                with self.subTest(answer=answer):
+                    if want is None:
+                        self.assertRaises(common.Refused, act)
+                    else:
+                        self.assertEqual(act(), want)
+        self.answers(**{"GET /api/session/active": [1, "Unable to connect"]})
+        self.assertRaises(common.Refused, engine.sessions)
+
+    def test_a_guard_counts_only_active_and_by_its_own_name(self):
+        def there(*rows):
+            return [0, {"data": [{"id": name, "state": {"status": status}} for name, status in rows]}]
+        git, out = ("git-guard", "active"), ("outside", "active")
+        for answer, gone in ((there(git, out), []), ([there(), there(git), there(git, out)], []),
+                             (there(git), ["outside"]), (there(git, ("outside", "failed")), ["outside"]),
+                             (there(("git-guard-refusing", "active"), out), ["git-guard"]),
+                             ([0, {"data": [{"state": {"status": "failed"}}]}], ["git-guard", "outside"])):
+            with self.subTest(gone=gone, answer=answer):
+                self.answers(**{"GET /api/plugin": answer})
+                self.assertEqual(engine.guards(), gone)
+        for act in (lambda: engine.send("ses_a", "x", "k"), lambda: engine.start("a", "b", "x", "k", self.M, "high")):
+            self.answers(**{"GET /api/plugin": there(git)})
+            with self.assertRaisesRegex(common.Refused, "guard not loaded: outside"):
+                act()
+            self.assertEqual({c[0] for c in self.calls()}, {"GET"})
+
+    def test_the_models_or_none(self):
+        listed = {"data": [{"providerID": "p", "id": "a/b", "limit": {"input": 5}}, {"providerID": "p", "id": "c"}]}
+        for answer, want in (([0, listed], {"p/a/b": {"input": 5}, "p/c": {"input": None}}), ([1, "no"], None),
+                             ([0, {"data": []}], None), ([0, {"data": None}], None)):
+            with self.subTest(want=want):
+                self.answers(**{"GET /api/model": answer})
+                self.assertEqual(engine.models(), want)
+
+    def test_one_timer(self):
+        path = "/api/experimental/automation"
+        self.answers(**{f"GET {path}": [0, {"data": [{"id": "aut_0", "name": "another"}]}],
+                        f"POST {path}": [0, {"data": {"id": "aut_1"}}]})
+        self.assertEqual(engine.timer(), "aut_1")
+        made = self.calls()[-1][2]
+        self.assertIn("tick", made["action"]["command"])
+        for command, writes in ((made["action"]["command"], []), ("old", [["PATCH", f"{path}/aut_1"]])):
+            with self.subTest(command=command[:9]):
+                old = {**made, "id": "aut_1", "action": {"type": "shell", "command": command}}
+                self.answers(**{f"GET {path}": [0, {"data": [old]}]})
+                self.assertEqual((engine.timer(), [c[:2] for c in self.calls()[1:]]), ("aut_1", writes))
+
+
+class Agents(World):
+    def test_what_each_role_may_do(self):
+        roles = {"builder": {"may_spawn": ["reader"], "deny": ["question", {"shell": "npm ci", "why": "x"}], "text": "Build."},
+                 "reviewer": {"edit": [".work/**"]}, "reader": {"edit": []}}
+        os.chdir(self.lane)
+        self.assertEqual(engine.write_agents(roles), [f".opencode/agents/{name}.md" for name in roles])
+        rules = {}
+        for name in roles:
+            head, _, body = common.read(self.lane / f".opencode/agents/{name}.md")[4:].partition("\n---\n")
+            self.assertTrue(body.startswith("## This role, every turn\n"))
+            self.assertNotIn("model:", head)
+            self.assertIn(f"mode: {'subagent' if name == 'reader' else 'primary'}\n", head)
+            rules[name] = [json.loads(line[4:]) for line in head.splitlines() if line.startswith("  - ")]
+        self.assertTrue(body.strip())
+        for role, action, resource, want in (
+                ("builder", "shell", "npm ci", "allow"), ("builder", "anything", "x", "allow"), ("builder", "edit", "a/b", "allow"),
+                ("builder", "external_directory", "/x/*", "allow"), ("builder", "read", "a/.env", "deny"),
+                ("builder", "read", "auth.json", "deny"), ("builder", "read", "/h/.credentials.json", "deny"),
+                ("builder", "read", "a.py", "allow"), ("builder", "skill", "x", "deny"), ("builder", "execute", "x", "deny"),
+                ("builder", "classify", "x", "deny"), ("builder", "server_tool", "x", "deny"),
+                ("builder", "question", "x", "deny"), ("reviewer", "question", "x", "allow"),
+                ("builder", "subagent", "reader", "allow"), ("builder", "subagent", "general", "deny"),
+                ("reviewer", "subagent", "reader", "deny"), ("builder", "edit", "/p/x-wt/b1", "deny"),
+                ("builder", "edit", "/p/x-wt/b1/a.py", "allow"), ("reviewer", "edit", "/p/x-wt/b1", "deny"),
+                ("reviewer", "edit", ".work/b1/r.md", "allow"), ("reviewer", "edit", "/p/x/.work/b1/r.md", "allow"),
+                ("reviewer", "edit", "a.py", "deny"), ("reader", "edit", ".work/a", "deny")):
+            with self.subTest(role=role, action=action, resource=resource):
+                fits = [r["effect"] for r in rules[role] if fnmatch.fnmatchcase(action, r["action"])
+                        and fnmatch.fnmatchcase(resource, r["resource"])]
+                self.assertEqual(fits[-1], want)
+        with self.assertRaises(common.Refused):
+            engine.write_agents({"builder": {"may_spawn": ["nobody"]}})
+
+    def test_the_fake_offers_the_same_functions(self):
+        for name in ("sessions", "messages", "session_id", "start", "send", "close", "write_agents", "owner_said",
+                     "models", "guards", "timer"):
+            with self.subTest(name=name):
+                self.assertEqual(inspect.signature(getattr(engine, name)), inspect.signature(getattr(fake, name)))
+        self.assertEqual(engine.session_id("builder", "b1"), fake.session_id("builder", "b1"))
+        self.assertEqual(set(engine.OWN), set(fake.OWN))

@@ -27,7 +27,8 @@ CONFIG = {"model": "fake/a", "small_model": "fake/a", "providers": {"fake": {
     "mcp": {"servers": {"probe": {"type": "local", "command": [sys.executable, "-I", __file__, "mcp"]}}},
     "permissions": [{"action": a, "resource": "*", "effect": "ask"} for a in ("shell", "edit", "read", "subagent")]}
 GUARD = 'export default { id: "%s", setup() {} }\n'
-WANT = {"read", "edit", "write", "shell", "glob", "grep", "subagent", "webfetch"}  # what a builder is offered
+# What a builder is offered. The last one hangs on `edit`, so only the folders it may remove can be denied.
+WANT = {"read", "edit", "write", "shell", "glob", "grep", "subagent", "webfetch", "opencode_worktree_remove"}
 ROLES = {"builder": {"may_spawn": ["reader"], "deny": ["question", "websearch"], "text": "Build it."},
          "reviewer": {"edit": [".work/**"], "text": "Review it."},
          "reader": {"edit": [], "deny": ["question"], "text": "Read it."}}
@@ -167,16 +168,18 @@ def checks(project):
         engine.messages(sid)) == 2))
     offered = {t["function"]["name"] for t in seen[-1].get("tools", [])}
     check("the tools a builder is offered", offered, WANT)
-    plain = engine._api("POST", "/api/session", {"location": {"directory": str(project)}, "agent": "plain"})["id"]
-    engine._api("POST", f"/api/session/{plain}/prompt", {"text": "hello"})
-    until(lambda: len(engine.messages(plain)) == 2)
-    print("    without the denies:", sorted({t["function"]["name"] for t in seen[-1].get("tools", [])} - WANT))
     system = " ".join(str(m["content"]) for m in seen[-1]["messages"] if m["role"] == "system")
     check("its brief is the system text", "## This role, every turn" in system and "Build it." in system)
+    plain = engine._api("POST", "/api/session", {"location": {"directory": str(project)}, "agent": "plain"})["id"]
+    engine._api("POST", f"/api/session/{plain}/prompt", {"text": "good day"})
+    until(lambda: len(engine.messages(plain)) == 2)
+    print("    without the denies:", sorted({t["function"]["name"] for t in seen[-1].get("tools", [])} - WANT))
     engine.start("builder", "b1", "hello", "k1", "fake/a", "high")
     engine.close(sid)
     check("closed", one(sid)["closed"])
     check("sent twice", [engine.send(sid, "more", "k2"), engine.send(sid, "more", "k2")], [True, True])
+    with contextlib.suppress(common.Refused):
+        check("another text for one key is refused", engine.send(sid, "else", "k2"), "a refusal")
     until(lambda: len(engine.messages(sid)) == 4)
     time.sleep(2)
     check("one message per key, sent by code", [(m["who"], m["text"]) for m in engine.messages(sid)],
@@ -185,12 +188,16 @@ def checks(project):
     engine.start("builder", "b1", "third", "k3", "fake/b", "high")
     check("another model holds from the next message on", until(lambda: seen[-1]["model"] == "b"))
     check("an unknown session is gone", [engine.send("ses_kitnone", "x", "k"), engine.close("ses_kitnone")], [False, False])
-    outside = str(project.parent / "o.txt")
+    outside, lane = str(project.parent / "o.txt"), project.with_name("project-wt") / "b1"
+    git(project, "worktree", "add", "-q", "-b", "b1", str(lane))
     for role, tool, args, want in (
             ("builder", "shell", {"command": "echo hi"}, "completed"), ("builder", "read", {"path": "a.txt"}, "completed"),
             ("builder", "read", {"path": ".env"}, "error"), ("builder", "read", {"path": "sub/auth.json"}, "error"),
             ("builder", "write", {"path": outside, "content": "x"}, "completed"),
             ("builder", "read", {"path": outside}, "completed"),
+            ("builder", "write", {"path": str(lane / "a.txt"), "content": "x"}, "completed"),
+            ("builder", "opencode_worktree_remove", {"directory": str(lane), "force": True}, "error"),
+            ("reviewer", "opencode_worktree_remove", {"directory": str(lane), "force": True}, "error"),
             ("builder", "subagent", {"agent": "reader", "description": "d", "prompt": "hi"}, "completed"),
             ("builder", "subagent", {"agent": "general", "description": "d", "prompt": "hi"}, "error"),
             ("reviewer", "write", {"path": ".work/b.txt", "content": "x"}, "completed"),
@@ -200,6 +207,7 @@ def checks(project):
             ("reader", "write", {"path": ".work/a.txt", "content": "y"}, "error")):
         state, why = call(role, tool, args)
         check(f"{role}: {tool} {json.dumps(args)[:70]} {why[:90]}", state, want)
+    check("the lane still stands", (lane / "a.txt").is_file())
     kid = [s for s in engine.sessions() if s["parent"]]
     check("a child's prompt is not the owner's", [m["who"] for m in engine.messages(kid[0]["id"])][:1], ["code"])
     chat = engine._api("POST", "/api/session", {"agent": "builder", "location": {"directory": str(project)}})["id"]

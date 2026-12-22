@@ -24,7 +24,7 @@ EVERY = "5 minutes"
 OPEN = [("*", "*", "allow")]
 # `*_*`: the tools of every MCP server, `<server>_<tool>`, whichever servers this machine has.
 SHUT = [("*_*", "*", "deny"), ("external_directory", "*", "allow"),
-        *((tool, "*", "deny") for tool in ("skill", "execute", "classify", "opencode_worktree_remove")),
+        *((tool, "*", "deny") for tool in ("skill", "execute", "classify")),
         *(("read", secret, "deny") for secret in ("*.env", "*.env.*", "*.credentials.json", "*auth.json"))]
 
 
@@ -42,7 +42,7 @@ def _exe():
 def _api(method, path, body=None):
     done = common.run([*_exe(), "api", method, path, *([] if body is None else ["-d", json.dumps(body)])], 60)
     try:
-        out = json.loads(done.stdout or "{}")
+        out = json.loads(done.stdout.strip() or "{}")
     except ValueError:
         out = None
     if done.returncode or not isinstance(out, dict) or "_tag" in out or "error" in out:  # an error may exit 0
@@ -120,6 +120,11 @@ def _why(db, sid):
     return ((json.loads(row[0]).get("error") or {}).get("message") if row else None) or "failed"
 
 
+def _timed(data):
+    """An automation sent this `user` message, not the owner."""
+    return "automation" in (data.get("metadata") or {})
+
+
 def _typed(data):
     """The texts of a `user` message, the owner's own words first: a plugin may have rewritten his prompt."""
     own = ((data.get("metadata") or {}).get("promptPolish") or {}).get("original")
@@ -140,7 +145,7 @@ def messages(sid, since=None):
                             (sid, since)):
             data, mine = json.loads(r["data"]), parts.get(r["id"]) or {"text": [], "tool": []}
             error = data.get("error") or {}
-            by_hand = r["type"] == "user" and not child["parent_id"] and not (data.get("metadata") or {}).get("automation")
+            by_hand = r["type"] == "user" and not child["parent_id"] and not _timed(data)
             agent = r["type"] == "assistant"
             out.append({"id": r["id"], "at": _iso(r["time_created"]),
                         "who": "agent" if agent else "owner" if by_hand else "code",
@@ -151,7 +156,7 @@ def messages(sid, since=None):
 
 
 def session_id(role, batch):
-    return OURS + hashlib.sha256(f"{common.main_checkout()}|{role}|{batch}".encode()).hexdigest()[:24]
+    return OURS + hashlib.sha256(f"{common.main_checkout().as_posix()}|{role}|{batch}".encode()).hexdigest()[:24]
 
 
 def _awake():
@@ -160,9 +165,11 @@ def _awake():
 
 
 def _say(sid, text, key):
-    # The id makes a second send of one key the same message. OpenCode then drops the text without a word.
+    # The id makes a second send of one key the same message, and OpenCode answers with the first.
     name = "msg_kit" + hashlib.sha256(f"{sid}|{key}".encode()).hexdigest()[:24]
-    _api("POST", f"/api/session/{sid}/synthetic", {"id": name, "text": text, "metadata": {"source": "kit"}})
+    kept = _api("POST", f"/api/session/{sid}/synthetic", {"id": name, "text": text, "metadata": {"source": "kit"}}) or {}
+    if (kept.get("payload") or {}).get("text", text) != text:
+        common.refuse(f"key {key!r} was sent with another text", "a new key", 2)
 
 
 def _archive(sid, yes):
@@ -209,7 +216,10 @@ def close(sid):
 def _rules(role, spawns):
     """The permission lines of one role, the later ones stronger."""
     out = [*OPEN, *SHUT, ("subagent", "*", "deny"), *(("subagent", name, "allow") for name in spawns)]
-    if (edit := role.get("edit")) is not None:
+    if (edit := role.get("edit")) is None:
+        # OpenCode's tool `opencode_worktree_remove` asks for `edit` of the folder it removes: a lane goes by `kit drop`.
+        out += [("edit", "*-wt/*", "deny"), ("edit", "*-wt/*/*", "allow")]
+    else:
         out.append(("edit", "*", "deny"))
         for path in edit:
             # `.work/` may lie outside the main checkout: it stands in the first worktree.
@@ -242,7 +252,7 @@ def owner_said(words, days=7):
         for r in db.execute(f"select s.id, x.time_created at, x.data {theirs.format('session_message')} "
                             "x.type = 'user'", {"since": since}):
             data = json.loads(r["data"])
-            if not (data.get("metadata") or {}).get("automation"):
+            if not _timed(data):
                 texts += [{"sid": r["id"], "at": _iso(r["at"]), "text": text} for text in _typed(data)]
         for r in db.execute(f"select s.id, x.time_updated at, x.data {theirs.format('session_part')} "
                             "x.type = 'tool' and json_extract(x.data, '$.name') = 'question'", {"since": since}):
