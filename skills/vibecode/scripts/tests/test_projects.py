@@ -2,6 +2,7 @@
 a scratch home; nothing of the machine's own is read."""
 import errno
 import importlib.util
+import itertools
 import json
 import os
 import subprocess
@@ -138,9 +139,13 @@ class Projects(unittest.TestCase):
         sub = self.dev / "app1/sub"
         sub.mkdir()
         slow = lambda f: time.sleep(1.5 * (f == self.dev / "app1")) or deployed(f)
-        for cwd, first in ((self.dev / "app1", ("app1", True, None, True)),  # here, its state unknown
-                           (sub, ("others in app1", False, True, False))):  # maybe in a project: that look is late
-            with self.subTest(cwd=cwd.name):
+        real = projects.inside
+        for (cwd, first), back in itertools.product(
+                ((self.dev / "app1", ("app1", True, None, True)),  # here, its state unknown
+                 (sub, ("others in app1", False, True, False))),  # maybe in a project: that look is late
+                (False, True)):  # the order of a folder's entries, which no system promises
+            ordered = lambda parent, home: sorted(real(parent, home), reverse=back)
+            with self.subTest(cwd=cwd.name, back=back), mock.patch.object(projects, "inside", ordered):
                 self.keep((self.dev / "app2", NOW))
                 rows = projects.rows(cwd, slow, last_env, home=self.home)
                 self.assertEqual(tuple(rows[0][k] for k in ("name", "here", "base", "reachable")), first)

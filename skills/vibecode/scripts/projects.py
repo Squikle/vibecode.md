@@ -266,7 +266,8 @@ def rows(cwd, deployed, last_env, home=None) -> list:
     def look_in(parent, got) -> None:
         if parent == cwd and has_kit(cwd):
             return
-        for folder in inside(parent, home):
+        # The one `cwd` lies in comes last, so a slow read of it cuts off no other: no system promises the entries' order.
+        for folder in sorted(inside(parent, home), key=lambda f: cwd.startswith(os.path.join(f, ""))):
             if over.is_set():
                 return
             if folder != cwd and folder not in known and has_kit(folder) and not is_worktree(folder):
