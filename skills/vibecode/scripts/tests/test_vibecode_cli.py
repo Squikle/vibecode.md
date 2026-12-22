@@ -9,6 +9,8 @@ import os
 import shutil
 import subprocess
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -94,6 +96,12 @@ class Base(unittest.TestCase):
         quiet = mock.patch.object(cli, "update_notice", lambda: None)  # kit_update has its own tests
         quiet.start()
         self.addCleanup(quiet.stop)
+        own = tempfile.TemporaryDirectory()  # the home that holds the project list: never the machine's
+        self.addCleanup(own.cleanup)
+        self.home = Path(own.name).resolve()
+        home = mock.patch.object(Path, "home", return_value=self.home)
+        home.start()
+        self.addCleanup(home.stop)
 
     def go(self, fake, fn, *args):
         out = io.StringIO()
@@ -140,6 +148,128 @@ class Pick(Base):
                 if text is not None:
                     write(self.folder, cli.SEAT, text)
                 self.assertEqual(cli.read_seat(self.folder)["env"], "opencode")
+
+
+class Project(Base):
+    """Step 1, the project; `projects.py`'s own tests are in test_projects.py."""
+
+    def setUp(self):
+        super().setUp()
+        self.addCleanup(os.chdir, os.getcwd())  # before the temp folder goes
+        self.app, self.web, self.new = (self.folder / n for n in ("my-app", "web-shop", "new-thing"))
+        for folder, env in ((self.app, "opencode"), (self.web, "claude")):
+            deploy_kit(folder, cli.ENVS)
+            write(folder, cli.SEAT, json.dumps({"env": env}))
+        self.new.mkdir()
+
+    def main(self, folder, argv=(), typed="", terminal=True):
+        """`vibecode <argv>` typed in `folder`; an unexpected question finds no answer and raises."""
+        os.chdir(folder)
+        fake = Fake(folder, versions=cli.ENVS)
+        with mock.patch.object(cli, "interactive", lambda: terminal), mock.patch("sys.stdin", io.StringIO(typed)), \
+                mock.patch.dict(os.environ, {"PWD": str(folder)}):
+            rc, out = self.go(fake, cli.main, list(argv))
+            self.pwd = os.environ["PWD"]
+        return rc, out, fake
+
+    def test_ask_project(self):
+        row = lambda name, path, base=True, here=False, reachable=True: {
+            "name": name, "path": path, "branch": "main", "env": "pi", "used": None, "here": here, "base": base,
+            "reachable": reachable}
+        nas, new = row("nas", "/n/nas", reachable=False), row("new", "/b/new", False, True)
+        rows = [row("app", "/a/app"), row("web", "/a/web"), row("web", "/b/web"), new, row("2", "/a/2"),
+                row("9", "/a/9"), nas]
+        for answer, want in (("", "/a/app"), ("2", "/a/web"), ("APP", "/a/app"), ("4", "/b/new"), ("new", None),
+                             ("web", None), ("8", None), ("0", None), ("ap", None),
+                             ("9", None), ("5", "/a/2"),  # a number is a row's, never a name
+                             ("7", None), ("nas", None)):  # not reachable
+            with self.subTest(answer=answer):
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                    got = cli.ask_project(rows, ask=lambda _: answer)
+                self.assertEqual(got, want and Path(want))
+                self.assertIn("  1. app  main  pi  -  /a/app\n", out.getvalue())
+                self.assertIn("  4. set up vibecode here (installs the kit)  /b/new  (this folder)\n", out.getvalue())
+                self.assertIn("  7. nas  not reachable  /n/nas\n", out.getvalue())
+        cut, late = row("others in dev", "/dev", reachable=False), row("app", "/a/app", None, True)
+        for rows, answer, want, said in (
+                ([nas, new], "", None, "nothing picked: type a number"),  # Enter: no install
+                ([nas, new], "new", None, "no project 'new': to set vibecode up in /b/new, type 2"),
+                ([cut, new], "1", None, "the look into /dev was cut: "),
+                ([late, nas], "", None, "nothing picked: type a number"),
+                ([late, nas], "1", Path("/a/app"), "  1. app  slow, not read yet  /a/app  (this folder)\n")):
+            with self.subTest(answer=answer, first=rows[0]["name"]):
+                out, asked = io.StringIO(), []
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                    got = cli.ask_project(rows, ask=lambda q: asked.append(q) or answer)
+                self.assertEqual((got, asked), (want, ["Pick 1-2 or a name: "]))
+                self.assertIn(said, out.getvalue())
+                self.assertNotIn("/dev is not reachable", out.getvalue())
+
+    def test_the_picked_project_is_where_everything_runs(self):
+        for env in cli.ENVS:
+            with self.subTest(env=env):
+                write(self.web, cli.SEAT, json.dumps({"env": env}))
+                rc, out, fake = self.main(self.app, typed="web-shop\n\n")
+                self.assertEqual(rc, 0, out)
+                self.assertIn(f"Which environment for {self.web}?", out)
+                self.assertIn(f"a name [{env}]: ", out)  # that project's last CLI
+                self.assertEqual([d[:2] for d in fake.deploys], [["upgrade", str(self.web)]])
+                self.assertEqual((fake.launches[0][0], fake.cwds), (env, [str(self.web)]))
+                self.assertEqual((os.getcwd(), self.pwd), (str(self.web), str(self.web)))
+                self.assertNotIn(str(self.app), " ".join(fake.launches[0]))
+        self.assertEqual(list(cli.projects().listed(self.home)), [str(self.web)])
+
+    def test_enter_is_this_folder_or_never_an_install(self):
+        for folder, typed, want, deploy in ((self.app, "\n\n", self.app, "upgrade"),
+                                            (self.new, "1\n\n", self.app, "upgrade"),
+                                            (self.new, "\n\n", self.web, "upgrade"),  # the last used one
+                                            (self.new, "3\n\n", self.new, "--install")):
+            with self.subTest(folder=folder.name, typed=typed):
+                (self.home / cli.projects().LIST).unlink(missing_ok=True)
+                cli.projects().remember(self.web, now=4e9)
+                if typed == "1\n\n":
+                    cli.projects().remember(self.app, now=5e9)
+                rc, out, fake = self.main(folder, typed=typed)
+                self.assertEqual((rc, fake.deploys[0][:2], fake.cwds), (0, [deploy, str(want)], [str(want)]), out)
+
+    def test_a_dead_host_in_the_list_makes_enter_no_install(self):
+        dead = [self.folder / f"nas{i}" / "far" for i in range(2)]
+        for i, folder in enumerate(dead):
+            cli.projects().remember(folder, now=5e9 + i)
+        answer, real = threading.Event(), cli.deployed
+        self.addCleanup(answer.set)
+        with mock.patch.object(cli, "deployed", lambda f: answer.wait(3) if f in dead else real(f)):
+            rc, out, fake = self.main(self.new, typed="web-shop\n\n")
+            self.assertIn("not reachable", out)
+            self.assertEqual((rc, [d[0] for d in fake.deploys], fake.cwds), (0, ["upgrade"], [str(self.web)]), out)
+
+    def test_a_slow_folder_never_makes_enter_another_project(self):
+        real = cli.deployed
+        for typed, rc_want, cwds in (("\n", 1, []), ("1\n\n", 0, [str(self.app)])):
+            with self.subTest(typed=typed), mock.patch.object(
+                    cli, "deployed", lambda f: time.sleep(1.5 * (f == self.app)) or real(f)):
+                rc, out, fake = self.main(self.app, typed=typed)
+                self.assertEqual((rc, fake.cwds, [d[:2] for d in fake.deploys]),
+                                 (rc_want, cwds, [["upgrade", c] for c in cwds]), out)
+
+    def test_a_wrong_pick_starts_nothing(self):
+        rc, out, fake = self.main(self.new, typed="web-shp\n")
+        self.assertEqual((rc, fake.deploys, fake.launches), (1, [], []))
+        self.assertIn("no project 'web-shp'", out)
+
+    def test_no_question(self):
+        alone = self.folder / "far" / "alone"
+        alone.mkdir(parents=True)
+        for folder, argv, typed, terminal in ((alone, [], "\n", True),  # before a start lists another project
+                                              (self.app, ["--env", "opencode"], "", True), (self.app, [], "\n", False),
+                                              (self.app, ["status"], "", True)):
+            with self.subTest(argv=argv, terminal=terminal, folder=folder.name):
+                rc, out, fake = self.main(folder, argv, typed, terminal)
+                self.assertEqual((rc, set(fake.cwds)), (0, set() if argv == ["status"] else {str(folder)}), out)
+                self.assertNotIn("Which project?", out)
+                self.assertEqual(f"not set up in {folder}: any pick, Enter too, installs the kit there" in out,
+                                 folder == alone)
 
 
 class Lines(Base):

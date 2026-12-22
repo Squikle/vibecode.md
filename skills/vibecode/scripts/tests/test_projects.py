@@ -1,0 +1,214 @@
+"""projects: which folders `vibecode` offers at its start, in which order, and the list file it keeps. Temp folders and
+a scratch home; nothing of the machine's own is read."""
+import errno
+import importlib.util
+import json
+import os
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+spec = importlib.util.spec_from_file_location("projects", Path(__file__).resolve().parents[1] / "projects.py")
+projects = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(projects)
+
+NOW = 1_800_000_000
+
+
+def deployed(folder):
+    return (folder / "kit").is_file()
+
+
+def last_env(folder):
+    return (folder / "kit").read_text(encoding="utf-8")
+
+
+class Projects(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve()
+        self.home, self.dev = self.root / "home", self.root / "dev"
+        self.home.mkdir()
+
+    def make(self, rel, kit="claude", used=None, head="ref: refs/heads/main\n", worktree=False):
+        """A folder of a repository; its last checkout at `used`."""
+        folder = self.root / rel
+        git = folder / ".git"
+        if worktree:
+            git = self.root / "gitdirs" / folder.name
+            folder.mkdir(parents=True)
+            (folder / ".git").write_text(f"gitdir: {git}\n", encoding="utf-8")
+        (git / "logs").mkdir(parents=True)
+        (git / "HEAD").write_text(head, encoding="utf-8")
+        (git / "logs/HEAD").write_text("", encoding="utf-8")
+        os.utime(git / "logs/HEAD", (used or 1000, used or 1000))
+        if kit is not None:
+            (folder / "kit").write_text(kit, encoding="utf-8")
+        return folder
+
+    def rows(self, cwd):
+        return projects.rows(cwd, deployed, last_env, home=self.home)
+
+    def names(self, cwd):
+        return [r["name"] + ("" if r["base"] else "?") for r in self.rows(cwd)]
+
+    def keep(self, *rows):
+        path = projects.list_file(self.home)
+        path.write_text(json.dumps([{"path": str(p), "used": t} for p, t in rows]), encoding="utf-8")
+
+    def test_a_row_holds_the_facts(self):
+        web = self.make("dev/web", "pi", NOW, head="ref: refs/heads/feat/cart\n")
+        here = self.make("dev/app", "", NOW - 50, head="0123456789abcdef\n")
+        self.assertEqual(self.rows(here), [
+            {"name": "app", "path": str(here), "branch": "0123456", "env": "", "used": NOW - 50, "here": True,
+             "base": True, "reachable": True},
+            {"name": "web", "path": str(web), "branch": "feat/cart", "env": "pi", "used": NOW, "here": False,
+             "base": True, "reachable": True}])
+
+    def test_who_is_listed_and_in_which_order(self):
+        self.make("dev/old", used=100)
+        self.make("dev/new", used=900)
+        self.make("dev/plain", kit=None)
+        self.make("dev/tree", worktree=True)
+        self.make("dev/.hidden")
+        (self.dev / "old/src/deep").mkdir(parents=True)
+        (self.dev / "tree/src/deep").mkdir(parents=True)
+        far = self.make("far/known", used=500)
+        self.make("far/beside", used=400)
+        self.make("home/Documents")
+        in_home = self.make("home/mine", used=300)
+        self.keep((far, 5000), (self.dev / "new/../old", 200), (self.root / "gone/x", NOW), (in_home, 1))
+        rest = ["beside", "mine"]
+        for cwd, want in (("dev/old", ["old", "known", "new", *rest]),  # here first, whatever its last use
+                          ("dev/plain", ["known", "new", *rest, "old", "plain?"]),  # no kit here: last, no default
+                          ("dev", ["known", "new", *rest, "old", "dev?"]),  # the folder that holds the projects
+                          ("dev/old/src/deep", ["old", "known", "new", *rest, "deep?"]),  # in a project: it is first
+                          ("dev/tree", ["tree", "known", "new", *rest, "old"]),  # a worktree only when it is here
+                          ("dev/tree/src/deep", ["tree", "known", "new", *rest, "old", "deep?"])):  # or holds it
+            with self.subTest(cwd=cwd):
+                self.assertEqual(self.names(self.root / cwd), want)
+
+    def test_a_path_that_does_not_answer_hides_nothing(self):
+        """A dead network host holds a file call for 20 s; two listed ones cost every local project (review 1)."""
+        self.make("dev/plain", kit=None)
+        for i in range(3):
+            self.make(f"dev/app{i}", used=100 + i)
+        slow = [self.root / f"nas{i}" / f"far{i}" for i in range(2)]
+        self.keep(*((p, NOW + i) for i, p in enumerate(slow)))
+        answer = threading.Event()
+        self.addCleanup(answer.set)
+
+        def deployed_slow(folder):
+            return answer.wait(3) if any(folder == p or p.parent == folder for p in slow) else deployed(folder)
+        for cwd, want in (("dev/plain", ["app2", "app1", "app0", "far1!", "far0!", "plain?"]),
+                          ("dev/app0", ["app0", "app2", "app1", "far1!", "far0!"])):
+            with self.subTest(cwd=cwd):
+                start = time.monotonic()
+                rows = projects.rows(self.root / cwd, deployed_slow, last_env, home=self.home)
+                took = time.monotonic() - start
+                self.assertEqual([r["name"] + ("" if r["base"] else "?") + ("" if r.get("reachable", True) else "!")
+                                  for r in rows], want)
+                self.assertLess(took, projects.LOOK_S + 0.5)
+        with self.subTest("a slow look beside keeps what it found and says it was cut"):
+            self.keep()
+            rows = projects.rows(self.dev / "app0", lambda f: answer.wait(3) if f.name == "plain" else deployed(f),
+                                 last_env, home=self.home)
+            self.assertEqual([(r["name"], r["path"]) for r in rows if not r["reachable"]],
+                             [("others in dev", str(self.dev))])
+            self.assertIn("app0", [r["name"] for r in rows])
+
+    def test_a_slow_look_at_this_folder_leaves_no_default(self):
+        """Standing in app1, 1.5 s to read: it was `not reachable` and Enter took a sibling (review 2)."""
+        for i in range(3):
+            self.make(f"dev/app{i}", used=100 + i)
+        sub = self.dev / "app1/sub"
+        sub.mkdir()
+        slow = lambda f: time.sleep(1.5 * (f == self.dev / "app1")) or deployed(f)
+        for cwd, first in ((self.dev / "app1", ("app1", True, None, True)),  # here, its state unknown
+                           (sub, ("others in app1", False, True, False))):  # maybe in a project: that look is late
+            with self.subTest(cwd=cwd.name):
+                self.keep((self.dev / "app2", NOW))
+                rows = projects.rows(cwd, slow, last_env, home=self.home)
+                self.assertEqual(tuple(rows[0][k] for k in ("name", "here", "base", "reachable")), first)
+                self.assertEqual([r["name"] for r in rows if r["base"] and r["reachable"]], ["app2", "app0"])
+                self.assertEqual(sum(r["here"] for r in rows), 1)
+                self.assertEqual(len({r["path"] for r in rows}), len(rows))  # each place said once
+
+    def test_away_is_not_gone(self):
+        path = str(self.root / "x")
+        for error, want in ((OSError(errno.EHOSTDOWN, "down"), True),
+                            (FileNotFoundError(errno.ENOENT, "none"), bool(os.path.splitdrive(path)[0]))):
+            with self.subTest(error=error), mock.patch.object(projects.os, "stat", side_effect=error):
+                self.assertEqual(projects.away(path), want)
+        self.assertFalse(projects.away(path))  # its drive answers: the folder is gone
+
+    def test_an_unreadable_seat_stops_nothing(self):
+        here = self.make("dev/app")
+        rows = projects.rows(here, deployed, mock.Mock(side_effect=PermissionError), home=self.home)
+        self.assertEqual([(r["name"], r["env"]) for r in rows], [("app", "")])
+
+    def test_alone(self):
+        for kit, want in ((None, ["one?"]), ("claude", ["one"])):
+            with self.subTest(kit=kit):
+                self.assertEqual(self.names(self.make(f"{kit}/one", kit)), want)
+
+    def test_a_bad_list_file_is_no_list(self):
+        here, path = self.make("dev/app"), projects.list_file(self.home)
+        for text in (b"", b"{", b"\xff\xfe", b"{}", b"[1, {}, null]", b'[{"path": 1, "used": 2}]',
+                     b'[{"path": "rel", "used": 1}]', b'[{"path": "/x\\u0000", "used": NaN}]', b"[" * 100_000):
+            with self.subTest(text=text[:40]):
+                path.write_bytes(text)
+                self.assertEqual(self.names(here), ["app"])
+                projects.remember(here, self.home, NOW)
+                self.assertEqual(json.loads(path.read_text(encoding="utf-8")), [{"path": str(here), "used": NOW}])
+
+    def test_a_list_that_cannot_be_read_or_written_stops_nothing(self):
+        here = self.make("dev/app")
+        taken, gone = self.root / "taken", self.root / "gone"
+        projects.list_file(taken).mkdir(parents=True)  # a folder has its name: neither read nor replaced
+        for home in (taken, gone):
+            with self.subTest(home=home.name):
+                projects.remember(here, home, NOW)
+                self.assertEqual(len(projects.rows(here, deployed, last_env, home=home)), 1)
+                self.assertEqual([p.name for p in home.glob("*") if p.suffix != ".lock"],
+                                 [projects.LIST] if home == taken else [])  # no temp file left
+
+    def test_a_kit_copy_without_the_lock_stops_nothing(self):
+        with mock.patch.object(projects, "locks", side_effect=FileNotFoundError):
+            projects.remember(self.make("dev/app"), self.home, NOW)
+        self.assertEqual(projects.listed(self.home), {})
+
+    def test_remember_keeps_the_last_ones(self):
+        here, tree = self.make("dev/app"), self.make("dev/tree", worktree=True)
+        self.keep(*((self.root / f"p{i}", i) for i in range(projects.KEEP + 5)), (here, 0))
+        projects.remember(tree, self.home, NOW)  # a worktree: not a project of its own
+        projects.remember(here, self.home, NOW)
+        got = projects.listed(self.home)
+        self.assertEqual((len(got), got[str(here)], str(tree) in got), (projects.KEEP, NOW, False))
+        self.assertNotIn(str(self.root / "p5"), got)  # the oldest went
+        self.assertEqual(self.rows(here)[0]["used"], NOW)
+
+    def test_starts_at_once_lose_no_entry(self):
+        folders = [self.root / f"p{i}" for i in range(30)]
+        starts = [threading.Thread(target=projects.remember, args=(f, self.home, NOW)) for f in folders]
+        for t in starts:
+            t.start()
+        for t in starts:
+            t.join()
+        self.assertEqual(set(projects.listed(self.home)), set(map(str, folders)))
+
+    def test_ago(self):
+        for s, want in ((-5, "just now"), (59, "just now"), (60, "1 min ago"), (7200, "2 h ago"), (86400, "1 day ago"),
+                        (30 * 86400, "30 days ago")):
+            with self.subTest(s=s):
+                self.assertEqual(projects.ago(NOW - s, NOW), want)
+        self.assertEqual(projects.ago(None), "-")
+        self.assertRegex(projects.ago(NOW - 40 * 86400, NOW), r"^\d{4}-\d\d-\d\d$")
+
+
+if __name__ == "__main__":
+    unittest.main()
