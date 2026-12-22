@@ -11,6 +11,7 @@
 | `relpath.mjs`, `nested_rules.mjs` | a relative .NET path; another worktree's `AGENTS.md` |
 | `outside.js`, `outside.mjs` | what would leave this machine, a secret shown, a guard's file in the main checkout, another role's `kit` command |
 | `alarm.js` | tells the owner's chat when the tick has stood still for 15 minutes |
+| `first-agent.js` | no guard: a new chat opens on `coordinator`, also where the owner's home names another agent. It says so only once the agent files are in OpenCode's list: earlier, the home's settings win |
 | `level.py`, `levels.json` | `kit level`: which review a batch needs, from its files |
 | `root.mjs` | the checkout, the first tree, its branch, read without git |
 

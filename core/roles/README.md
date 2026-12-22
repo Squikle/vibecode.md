@@ -22,9 +22,12 @@
 |---|---|
 | `roles.<role of the kit>` | `deny` and `may_spawn` on top of the kit's; another `effort`, or a `model` no stronger than the kit's. Only the agent file of `coordinator` names them, for nobody spawns it: `kit roles gen` after a change. `top_model` never reaches a file |
 | `roles.<new role>` | `model`, `effort`, `deny`, `may_spawn`, and `edit`: `.work/**`, `docs/**`, both or `[]`. Its brief is `.kit/briefs/<role>.md`. The strictest rules of the guards hold for it |
+| `default_agent` | the agent a new chat opens on: `coordinator` without it, `null` as OpenCode's own settings say. Restart OpenCode after a change. A `default_agent` in the project's `opencode.json` stays |
 | `models.<name>` | laid over `models.json`: the `id` on this machine's provider, or a new model with its `rank` |
 
-Any other key is refused by name: a project adds, it opens nothing. `deny` takes a tool (`roles.py`, `TOOLS`: those whose ban works) or `{"shell": "npm ci", "why": "<reason>"}`. `may_spawn` takes roles with `"edit": []`. The kit's own table goes through the same check.
+Any other key of these is refused by name: a project adds, it opens nothing. `deny` takes a tool (`roles.py`, `TOOLS`: those whose ban works) or `{"shell": "npm ci", "why": "<reason>"}`. `may_spawn` takes roles with `"edit": []`. The kit's own table goes through the same check.
+
+**The line under the input** shows the model and the effort a chat really has: what the owner picked by hand for a model stays, and wins over the agent file.
 
 `.kit/briefs/<role of the kit>.md` stands under the kit's own brief.
 
