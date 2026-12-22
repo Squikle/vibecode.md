@@ -29,11 +29,11 @@ def table(folder, roles=None) -> Path:
 def judge(root, roles, calls, kit="", env=None) -> list[str]:
     """`calls`: dicts of agent, command, and as needed batch (its session is that batch's), dir, workdir,
     chat (it is the owner's own chat). `env`: laid
-    over this process's own."""
+    over this process's own. The limit is for a hang: 208 calls took 100 s, and over 120 s at low priority, on a full machine."""
     with tempfile.TemporaryDirectory() as tmp:
         (Path(tmp) / "run.mjs").write_text(RUN, encoding="utf-8")
         done = subprocess.run([NODE, str(Path(tmp) / "run.mjs"), GUARD.as_uri()], capture_output=True, text=True,
-                              encoding="utf-8", timeout=120, env={**os.environ, **(env or {})}, input=json.dumps(
+                              encoding="utf-8", timeout=600, env={**os.environ, **(env or {})}, input=json.dumps(
                                   {"root": str(root), "roles": str(roles), "kit": str(kit), "calls": calls}))
     if done.returncode:
         raise AssertionError(done.stderr)

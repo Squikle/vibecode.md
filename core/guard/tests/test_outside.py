@@ -33,7 +33,8 @@ SHELL = {
                   "bash -c 'npm publish'", "if ($ok) { npm publish }", "twine upload dist/*", "$x = $(npm publish)",
                   # behind an option's value, or a program that runs it
                   "npm --prefix web publish", "npm -w web publish", "npm --access public publish --tag x", "npm --silent publish", "pnpm --filter web publish",
-                  "uv --directory api publish", "yarn workspace web publish", "yarn npm publish", "python -m twine upload dist/*", "py -I -m twine --verbose upload dist/*",
+                  "uv --directory api publish", "yarn workspace web publish", "yarn npm publish", "python -m twine upload dist/*", "python -X utf8 -m twine upload dist/*", "python -W ignore -m twine upload dist/*",
+                  "python -Xutf8 -m twine upload dist/*", "python -I -X utf8 -W ignore -m twine upload dist/*", "py -I -m twine --verbose upload dist/*",
                   "uv run twine upload dist/*", "uv run --with twine hf upload me/x .", "pnpm dlx hf upload a b", "cmd /c npm publish", "cmd /c npm --prefix web publish",
                   "for d in a b; do npm publish; done"],
     "writes on GitHub": ["gh pr create --fill", "gh pr comment 3 -b hi", "gh api repos/a/b/pulls -f title=x", "gh api -X POST repos/a/b",
@@ -113,7 +114,7 @@ SHELL = {
         # no link stands in it
         "git worktree remove <lane>", "git worktree remove <root>/nowhere", "git worktree list", "git worktree add x", "cd '<lane>'; git worktree remove .",
         "npm run publish", "npm --prefix web run publish", "npm --silent run publish", "npm run publish-docs", "npm view publish", "npm -w web view publish",
-        "npm install publish", "cmd /c npm run build", "cmd /c echo npm publish", "python -m unittest publish", "uv run pytest -k publish", "python -m http.server",
+        "npm install publish", "cmd /c npm run build", "cmd /c echo npm publish", "python -m unittest publish", "python -X utf8 -m pytest -k upload", "python -X utf8 -m venv x", "python -W ignore -m twine check dist/*", "uv run pytest -k publish", "python -m http.server",
         "npm --prefix web run ci", "bash -c ls", "cmd /c dir", "bash 'env.sh'", "ssh mac ls", "pwsh -NoProfile -File env.ps1",
         "npm run ci", "npm install ci", "npm test -- ci", "python tools/up.py", "rg 'tools/slow.py'", "git add tools/slow.py", "cat tools/slow.py",
         "kit ready x", "kit gate run", "kit merge x", "kit level x", "kit level x --raise full --why y", "kit ask 'may I?' --pick x", "kit tick once", "kit batch x",
@@ -225,6 +226,15 @@ MORE = [
       "$keys = '.opencode/agents/a.md','b.md'; foreach ($k in $keys) { git show HEAD:$k > \"<tmp>/o/$k\" }", "$keys = '.opencode/agents/a.md','b.md'; foreach ($k in $keys) { gc $k > \".work/o/$k\" }",
       "foreach ($k in '.opencode/agents/a.md') { $t = \"$HOME/x/$k\"; Set-Content $t x }", "foreach ($k in '.opencode/agents/a.md') { $t = Join-Path \"$HOME/x\" $k; Set-Content $t x }",
       "foreach ($k in '.opencode/agents/a.md') { Set-Content (Join-Path \"$HOME/x\" $k) x }", "cd $HOME; ls > <tmp>/l")],
+    # a loop: only the file's name cannot be read, its folder is written out
+    *[(want, {"agent": a, "command": c.replace("<at>", at)}) for a in ("coordinator", "builder")
+      for want, at in (("holds the kit's own records", "<root>/.work/kit"), ("a guard's own file", "<root>/tools/kit/guard"), ("a guard's own file", "<root>/.kit"),
+                       ("says what an agent may do", "<root>/.opencode/plugins"), ("says what an agent may do", "<root>/.opencode/commands"))
+      for c in ("foreach ($n in 'owner','state') { Set-Content <at>/$n.json x }", "foreach ($f in 'a.mjs','b.mjs') { Copy-Item core/guard/$f <at>/$f }",
+                "for f in a b; do cp x/$f <at>/$f; done", "for f in a b; do echo x > \"<at>/$f.json\"; done", "'a','b' | % { Set-Content \"<at>/$_.json\" x }")],
+    *[(PASS, {"command": c}) for c in ("foreach ($n in 'owner','state') { Get-Content <root>/.work/kit/$n.json }", "foreach ($f in 'a','b') { Copy-Item <root>/tools/kit/guard/$f .work/o/$f }",
+      "for f in a b; do cp x/$f .work/o/$f; done", "foreach ($f in 'a','b') { Set-Content src/$f.txt x }", "for f in a b; do echo x > \"tools/$f.json\"; done",
+      "foreach ($f in 'a','b') { Set-Content <root>/.work/kitchen/$f x }")],
     # the same files, by a call that runs beside them
     *[("says what an agent may do", {"workdir": d, "command": c}) for d, c in (("<root>/.opencode/agents", "Set-Content coordinator.md x"),
       ("<lane>/.opencode", "echo x > agents/builder.md"), ("<root>/.opencode", "echo x > opencode.json"), ("<lane>", "sed -i s/a/b/ .opencode/agents/x.md"),

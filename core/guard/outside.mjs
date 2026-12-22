@@ -21,7 +21,7 @@ function runner(s) {  // how many words stand before the program that `python -m
   const prog = base(flat(s[0].v)), dash = (w) => !!w && String(w.v).startsWith("-")
   let k = 1
   if (/^(python[\d.]*|py)$/.test(prog)) {
-    while (dash(s[k]) && s[k].v !== "-m") k++
+    while (dash(s[k]) && s[k].v !== "-m") k += /^-[XW]$/.test(s[k].v) ? 2 : 1  // `-X utf8`
     return s[k]?.v === "-m" ? k + 1 : 0
   }
   if (!(/^(uv|pipx)$/.test(prog) && s[1]?.v === "run") && !(/^(npm|pnpm|yarn|bun)$/.test(prog) && /^(exec|dlx|x)$/.test(s[1]?.v))) return BEFORE.test(s[0].v) ? 1 : 0
@@ -433,6 +433,11 @@ async function shell(command, role, agent, { root, kit }, cwd, chat) {
     if (at && !guardFile(at, root) && rootOf(at) !== at && !PC.some((d) => !isAbsolute(relative(at, d)) && !relative(at, d).startsWith(".."))) return false
     return vars.from(w)
   }
+  const folder = (w, here) => {  // only the file's name cannot be read (`tools/kit/guard/$f`): its folder is judged
+    const p = full(vars.start(w, here), val), at = p?.[0] && (p[1] || here) && /[\\/]$/.test(p[0]) ? resolve(here ?? "", p[0]) : ""
+    const hit = at && guardFile(at, root)
+    return hit && !(hit.soft && basename(at) === ".opencode") ? hit : null
+  }
   for (const s of segments(text)) {
     const here = dirs && resolve(...dirs)
     vars.assign(s, here)
@@ -442,7 +447,7 @@ async function shell(command, role, agent, { root, kit }, cwd, chat) {
       const v = vars.read(w, here), f = full(v ?? String(w.v), val), at = f && (f[1] || dirs) ? (f[1] ? f[0] : resolve(...dirs, f[0])) : ""
       const into = at && names.length && existsSync(at) && statSync(at).isDirectory() ? names.map((n) => join(at, n)) : []
       const hit = at ? [at, ...into].map((p) => guardFile(p, root)).find(Boolean) 
-        : open(w, v, here) ? { why: rights(String(w.v).slice(0, 80), "write the full path out if it is another file: this one cannot be read here; "), soft: true } : null
+        : (v === null && folder(w, here)) || (open(w, v, here) ? { why: rights(String(w.v).slice(0, 80), "write the full path out if it is another file: this one cannot be read here; "), soft: true } : null)
       if (hit && !(hit.soft && await chat())) return hit.why
     }
     const always = secrets(s) || (s.prog === "git" && !s.far ? linked(s, dirs, val, kit) : "") || asTheOwner(s) || denied(s, role.deny ?? [])
