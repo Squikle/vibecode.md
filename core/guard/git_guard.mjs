@@ -2,7 +2,7 @@
 // role's git sets. No engine in here: `git-guard.js` hands it the call and throws what comes back.
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
-import { commits, deleteRefusal, hooksOff, kitSets, mayGit, refusal, shown } from "./git_argv.mjs"
+import { calls, commits, deleteRefusal, hooksOff, kitSets, mayGit, refusal, shown } from "./git_argv.mjs"
 import { lanes } from "./lane.mjs"
 import { install, PERMIT } from "./main_hook.mjs"
 import { mainRefusal } from "./main_rule.mjs"
@@ -12,19 +12,33 @@ const ALL = { sets: ["discard", "delete", "hooks", "history", "push"], pushAllow
   ffOnly: true, ownLane: false }
 const POLICY = /roles\.json|roles\.py|gate_coord\.py/i  // the coordinator's own policy files
 
-function laid(reg, kit) {  // a project's `.kit/kit.json` over the kit's table: it adds a role or a rule, it takes none out
-  const roles = { ...reg.roles }
+const STRICT = { git_argv: ALL.sets, delete_guard: true, main_commit: [], main_merge_ff_only: true }  // as in `roles.py`
+const OPEN = ["model", "effort", "deny", "may_spawn"]  // what a project may say of a role, and `edit` of its own ones
+const TOOLS = ["edit", "glob", "grep", "question", "read", "shell", "webfetch", "websearch"]
+
+const plain = (x) => !!x && typeof x === "object" && !Array.isArray(x)
+
+function laid(reg, kit) {
+  // a project's `.kit/kit.json` over the kit's table: it adds a ban, or a role with the strictest rules. What `roles.py`
+  // (`_opens`, `_shape`) refuses of what a guard reads is refused here too, so the two never disagree on a rule
+  const roles = Object.fromEntries(Object.entries(reg.roles).map(([n, r]) => [n, { ...r, agent: r.agent ?? STRICT }]))
+  const no = (name, why) => { throw new Error(`role ${name}: ${why}`) }
+  if (!plain(kit) || !plain(kit.roles === undefined ? {} : kit.roles)) throw new Error("it, or its `roles`, is no object")
   for (const [name, r] of Object.entries(kit.roles ?? {})) {
-    const a = roles[name]?.agent, b = r.agent ?? {}
-    const both = (k) => [...new Set([...(a?.[k] ?? []), ...(b[k] ?? [])])]
-    roles[name] = !roles[name] ? r : { ...roles[name], agent: { ...a, git_argv: both("git_argv"),
-      outward_allow: both("outward_allow"), main_commit: a?.main_commit && both("main_commit") } }
+    const kits = Object.hasOwn(roles, name) ? roles[name] : null, { agent: _, deny = [], ...rest } = plain(r) ? r : no(name, "is no object")
+    if (kits?.agent.owner_chat) no(name, "is the owner's own chat, a project sets nothing there")
+    if (!kits && (!/^[a-z][a-z0-9-]{0,39}$/.test(name) || name === "constructor")) no(name, "a name is small letters, digits and `-`")
+    const odd = [...("agent" in r ? ["agent"] : []), ...Object.keys(rest).filter((k) => !OPEN.includes(k) && (kits || k !== "edit"))]
+    if (odd.length) no(name, `a project cannot set ${odd.join(", ")}`)
+    const ban = (d) => TOOLS.includes(d) || (plain(d) && Object.keys(d).sort().join() === "shell,why" && [d.shell, d.why].every((v) => typeof v === "string" && v.trim()))
+    if (!Array.isArray(deny) || !deny.every(ban)) no(name, "`deny` holds tools and `{\"shell\", \"why\"}`")
+    roles[name] = kits ? { ...kits, deny: [...(kits.deny ?? []), ...deny] } : { deny, agent: STRICT }
   }
   return { ...reg, roles }
 }
 
 export function guarded(file, kitFile = "") {
-  // {roles: {agent: {sets, pushAllow, pushAt, deletes, main, ffOnly, ownLane, chat}}, broken, own}. A table that cannot be
+  // {roles: {agent: {sets, pushAllow, pushAt, deletes, main, ffOnly, ownLane, chat, reviews, deny}}, broken, own}. A table that cannot be
   // read closes: `broken` says why, and every agent gets every rule. `own`: the file its owner edits: a project's
   // `.kit/kit.json` (the kit's copy is not its own to change), `roles.json` in the kit itself
   const own = /[\\/]core[\\/]roles[\\/]roles\.json$/.test(file) ? "core/roles/roles.json" : ".kit/kit.json"
@@ -32,14 +46,17 @@ export function guarded(file, kitFile = "") {
   try {
     let kit = {}
     reading = ".kit/kit.json"
-    if (kitFile) try { kit = JSON.parse(readFileSync(kitFile, "utf8")) } catch (x) { if (x.code !== "ENOENT") throw x }
+    if (kitFile) try { kit = JSON.parse(readFileSync(kitFile, "utf8")) ?? {} } catch (x) { if (x.code !== "ENOENT") throw x }
     reading = "roles.json"
-    const reg = laid(JSON.parse(readFileSync(file, "utf8")), kit)
-    const roles = kitSets(reg)
-    for (const [name, { agent = {} } = {}] of Object.entries(reg.roles)) {
-      roles[name] = { sets: [], pushAllow: [], pushAt: [], ...roles[name], deletes: !!agent.delete_guard,
+    const table = JSON.parse(readFileSync(file, "utf8"))
+    laid(table, {})
+    reading = ".kit/kit.json"
+    const reg = laid(table, kit), sets = kitSets(reg), roles = {}
+    reading = "roles.json"
+    for (const [name, { agent = {}, reviews, deny } = {}] of Object.entries(reg.roles)) {
+      roles[name] = { sets: [], pushAllow: [], pushAt: [], ...sets[name], deletes: !!agent.delete_guard,
         main: agent.main_commit ?? null, ffOnly: !!agent.main_merge_ff_only, ownLane: !!agent.own_lane,
-        chat: !!agent.owner_chat }
+        chat: !!agent.owner_chat, reviews: !!reviews, deny: (deny ?? []).filter((d) => d?.shell) }
     }
     if (!Object.values(roles).some((r) => r.ffOnly)) throw new Error("no role in it has main_merge_ff_only")
     return { roles, broken: "", own }
@@ -61,6 +78,16 @@ export function start(root) {  // main's own hooks, put back at each start; "" o
 
 const SETS_PERMIT = new RegExp(`\\b${PERMIT}(['"]\\]?\\s*[=,:]|\\}?\\s*[=,])|(^|[^\${\\w])env:${PERMIT}\\b|\\bsetx\\s+${PERMIT}\\b`, "i")
 
+// the owner's yes (2026-12-22): in his own chat the permit may stand in front of a hand merge or commit on `main`
+const PERMITTED = new RegExp(`^\\s*(\\$env:${PERMIT}\\s*=\\s*(['"]?)1\\2\\s*;|export\\s+${PERMIT}=1\\s*(;|&&)|${PERMIT}=1\\s)`, "i")
+
+function behindPermit(command) {  // the calls behind it, or "" when one is no `git merge` or `git commit`: it holds for each
+  const rest = command.replace(PERMITTED, ""), others = []
+  if (rest === command || SETS_PERMIT.test(rest)) return ""
+  const git = calls(rest, 0, undefined, others), cs = commits(rest)
+  return git.length && !others.length && cs.length + cs.merges.filter((m) => !m.pull).length === git.length ? rest : ""
+}
+
 export async function judge(table, root, call) {
   // "" or why this shell call is refused. `call`: {agent, command, workdir, session, dir: the session's folder, async,
   // chat: is this a chat of the owner's own, async}. An entry with `owner_chat` holds in such a chat only
@@ -71,12 +98,14 @@ export async function judge(table, root, call) {
   if (why && table.broken) return `${why} (${table.broken})`
   if (why && child) return `${why} (role \`${agent}\` has its own rules in the owner's chat only; as another session's ` +
     "child every rule holds; fix: the owner asks for it in their own chat)"
-  return why && !named ? `${why} (role \`${agent}\` is in no role table, so every rule holds; fix: the owner names it ` +
-    `under \`roles\` in \`${table.own}\`)` : why
+  return why && !named ? `${why} (role \`${agent}\` is in no role table, so every rule holds; ` + (table.own === ".kit/kit.json"
+    ? "a role that `.kit/kit.json` adds gets the same; fix: a role of the kit does it, or the owner)"
+    : `fix: the owner names it under \`roles\` in \`${table.own}\`)`) : why
 }
 
 async function read(g, root, { agent, command: typed, workdir, session, dir }, file) {
-  const command = shown(typed)  // quoted words that are only printed or searched for are no command
+  let command = shown(typed)  // quoted words that are only printed or searched for are no command
+  if (g.chat) command = behindPermit(command) || command
   const bare = command.replace(/[`^\\'"]/g, "")
   const at = resolve(await dir(), workdir ?? ".")
   let known
@@ -97,7 +126,8 @@ async function read(g, root, { agent, command: typed, workdir, session, dir }, f
   // `GIT_CONFIG_GLOBAL` or a moved `HOME`), with or without a git call in the same line; reading either passes
   if (SETS_PERMIT.test(command) || SETS_PERMIT.test(bare))
     return `main-guard: ${PERMIT} is set by \`kit merge\` and \`kit gate ship\` in their own process, or by ` +
-      "the owner, never by an agent's shell call"
+      "the owner, never by an agent's shell call" + (g.chat ? "; in this chat it passes as the first word of a call " +
+      "that holds only `git merge` and `git commit`" : "")
   // run in git's own folder (`workdir`, the session's folder) its bare names are git's files: read as after a `cd` there
   const off = hooksOff(/(^|[\\/])\.git([\\/]|$)/i.test(at) ? `cd '${at.replace(/'/g, "''")}'; ${command}` : command)
   if (off) return off

@@ -93,9 +93,10 @@ CASES = [  # (command, coordinator, reviewer)
     *[(c, P, P) for c in ("sed\t-n 1p docs/x.md", "cat <<'EOF' > .work/n.md\nroles.py\nEOF")],
 ]
 
-HARNESS = """const m = await import(process.argv[2]); let hook
-await m.default.setup({tool: {hook: async (_n, f) => { hook = f }}, location: {directory: process.argv[4]}})
-for (const [tool, agent, command] of JSON.parse(process.argv[3])) {
+HARNESS = """import { readFileSync } from "node:fs"
+const m = await import(process.argv[2]); let hook
+await m.default.setup({tool: {hook: async (_n, f) => { hook = f }}, location: {directory: process.argv[3]}})
+for (const [tool, agent, command] of JSON.parse(readFileSync(0, "utf8"))) {
   try { await hook({tool, agent, sessionID: "ses_test", input: {command}}); console.log("pass") }
   catch (e) { console.log("refuse " + e.message.replace(/\\n/g, " ")) } }"""
 
@@ -106,7 +107,7 @@ class GitGuard(unittest.TestCase):
         tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, tmp, True)
         (tmp / "h.mjs").write_text(HARNESS, encoding="utf-8")
-        done = subprocess.run([NODE, str(tmp / "h.mjs"), PLUGIN.as_uri(), json.dumps(calls), str(where or tmp)],
+        done = subprocess.run([NODE, str(tmp / "h.mjs"), PLUGIN.as_uri(), str(where or tmp)], input=json.dumps(calls),
                               capture_output=True, text=True, encoding="utf-8", timeout=300)  # ~35 s alone, more in suites
         said = done.stdout.splitlines()
         self.assertEqual(len(said), len(calls), done.stderr)
@@ -578,7 +579,7 @@ class ConfigElsewhere(unittest.TestCase):
             commands += [f"$env:{var}='{at}'; git commit --allow-empty -m x", f"{var}={at.as_posix()} git commit -m x"]
         (tmp / "h.mjs").write_text(HARNESS, encoding="utf-8")
         calls = [("shell", a, c) for c in commands for a in ("reviewer", "build", "builder")]  # round 8: main_hook.mjs
-        said = subprocess.run([NODE, str(tmp / "h.mjs"), PLUGIN.as_uri(), json.dumps(calls)], capture_output=True,
+        said = subprocess.run([NODE, str(tmp / "h.mjs"), PLUGIN.as_uri()], input=json.dumps(calls), capture_output=True,
                               text=True, encoding="utf-8", timeout=60).stdout.splitlines()
         for (_, a, command), got in zip(calls, said, strict=True):
             with self.subTest(agent=a, command=command):
