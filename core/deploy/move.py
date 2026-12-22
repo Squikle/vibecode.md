@@ -50,7 +50,7 @@ def _in(top):
             back = None
             if not look.committed(top):  # what it had written goes again, else git would not revert over it
                 _quietly(remove.remove, top, "HEAD")
-                back = f'git -C "{top.as_posix()}" revert --no-edit {remove.START}..HEAD'
+                back = f'git -C "{top.as_posix()}" revert --no-edit ' + ask(top, "log", "-1", "--format=%h", "--diff-filter=D", "--", older.RECORD)
             guards = "guard not loaded" in said
             return _stop(top, "OpenCode runs, and has not taken up the new guards" if guards else said,
                          "the new kit is in, and does nothing by itself yet" if look.committed(top) else
@@ -104,6 +104,9 @@ def _quietly(act, *args):
         with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said):
             code = act(*args)
     except common.Refused as e:
+        if git := re.match(r"(?s)git ([a-z-]+) .*?: (.+)", e.why):  # its own words, without a call and warnings that name every file
+            lines = [line for line in git[2].splitlines() if line.strip() and not line.startswith("warning: ")]
+            return e.code, f"git {git[1]} said: {' '.join(lines[-5:] or [git[2]])}"
         return e.code, f"{e.why}. What helps: {e.fix}"
     return code, said.getvalue()
 

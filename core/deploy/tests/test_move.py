@@ -280,11 +280,12 @@ class Move(unittest.TestCase):
 
     def test_the_printed_way_back_when_the_new_kit_did_not_come_in(self):
         before, hook = self.all(), self.main / ".git/hooks/pre-commit"
-        put(hook, "#!/bin/sh\nexit 1\n")
+        put(hook, "#!/bin/sh\necho lint: no node_modules >&2\nexit 1\n")
         hook.chmod(0o755)
-        line = re.search(r"To go back: (.+)", self.move(code=1))[1]
+        said = self.move(code=1)
+        self.assertIn("\nSTOPPED: git commit said: lint: no node_modules\n", said)
+        line = re.search(r"To go back: (.+)", said)[1]
         self.assertEqual(git(self.main, "status", "--porcelain"), "")  # nothing half done is left
-        hook.unlink()
         done = subprocess.run(line, shell=True, capture_output=True, text=True, cwd=self.main)
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(self.all()[1], before[1])

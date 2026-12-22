@@ -363,7 +363,7 @@ def _roles(old, out, gone, briefs):
         elif role != before.get(name):
             _changed_role(out, name, role, before.get(name) or {}, kits, known, add)
     if others := [name for name, role in rows.items() if name not in kits and "from" not in role and role.get("mode") != "off"]:
-        out.lost.append(f"the roles {', '.join(others)} and their commands: the new kit has a coordinator, builders and reviewers")
+        out.lost.append(f"the older kit's own roles and their commands ({', '.join(others)}): the new kit has a coordinator, builders and reviewers")
     if rows != before:
         out.lost.append(f"all you changed in the roles, to see it: {old.edit(REGISTRY)}")
     for name in before.keys() - rows.keys():
