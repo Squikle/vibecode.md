@@ -175,6 +175,7 @@ def inside(tree, code, what):
     done = common.run([sys.executable, "-I", "-X", "utf8", "-c", code], 300, cwd=tree, env={**os.environ, "KIT_TICK": "1"})
     if done.returncode:
         common.refuse(f"{what}: {(done.stderr or done.stdout).strip()[-600:]}", "repair it, then run this again")
+    sys.stderr.write(done.stderr)
     return done.stdout
 
 

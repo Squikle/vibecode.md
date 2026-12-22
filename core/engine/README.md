@@ -19,7 +19,7 @@
 - `detach(kit_cmd() + ["tick", "once"])` starts a `kit` command that outlives its caller.
 
 **Calling the engine**
-- A model is named `<provider>/<id>`, as `models()` lists it; `effort` is its variant.
+- A model is named `<provider>/<id>`, as `models()` lists it with its `input` limit and its `efforts` (OpenCode: variants; `default` is none of them and always runs). An `efforts` of `None`: not known. Just after a folder was opened the list is half full: ask again before you call a model missing.
 - `write_agents` takes the entries of `roles.json`, each with `"text"`, its brief. `"starts_on"`, `[<model>, <effort>]`, goes into the file as the model of a new chat; `start` overrules it. The entry's own `model` does not go in. A name in `may_spawn` needs an entry too.
 - `timer_off(dry=False)` takes away what `timer()` made, its session too, and says whether there was one; `dry` only looks.
 - Only `opencode.py` has these, for `kit find`: `with engine.database() as db:` (read-only), `engine.chats(db)` (every chat of this project, children and removed lanes too), `engine.ms(iso)` (a time as the database holds it), `engine.OURS`.

@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 import common
-from roles import cli
+from roles import cli, roles
 
 CORE = Path(__file__).resolve().parents[2]
 
@@ -28,6 +28,9 @@ class Project(unittest.TestCase):
         patch = mock.patch.dict(os.environ, {"KIT_TICK": "1"})  # no test starts a tick
         patch.start()
         os.environ.pop("OPENCODE_SESSION_ID", None)
+        still = mock.patch.object(roles, "STILL_S", 0)
+        still.start()
+        self.addCleanup(still.stop)
         self.addCleanup(patch.stop)
         self.main = Path(temp.name).resolve() / "Мой pro ject"
         self.main.mkdir()

@@ -2,7 +2,7 @@
 `.work/kit/fake.json`, which a test may write itself:
 
 {"sessions": [as `sessions()` gives them], "messages": {sid: [as `messages()` gives them, plus "key"]},
- "models": {id: {"input": n}} | null, "guards": [names that did not load], "away": true: the server is off,
+ "models": {id: {"input": n, "efforts": [names]}} | null, "guards": [names that did not load], "away": true: the server is off,
  "spend": {sid: as `spend()`}, "timer": true: there is one}"""
 import copy
 import datetime

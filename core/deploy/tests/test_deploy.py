@@ -97,6 +97,13 @@ class Deploy(unittest.TestCase):
         commit(self.kit, f"Change {path}")
         return git(self.kit, "rev-parse", "HEAD")
 
+    def test_what_the_agent_files_warn_of(self):
+        put(self.kit / "core/roles/cli.py", ROLES.replace('== "common":  # as', '== "common":\n        print("kit: no such effort", file=__import__("sys").stderr)  # as'))
+        commit(self.kit)
+        done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(self.kit / "core/kit.py"), "deploy", str(self.main)],
+                              capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual((done.returncode, done.stderr.count("kit: no such effort")), (0, 1), done.stderr)
+
     def test_first_deploy(self):
         put(self.main / "his.txt", "his open edit\n")
         put(self.main / "new.txt", "staged by him\n")

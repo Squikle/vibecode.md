@@ -298,8 +298,11 @@ class Calls(World):
             self.assertEqual({c[0] for c in self.calls()}, {"GET"})
 
     def test_the_models_or_none(self):
-        listed = {"data": [{"providerID": "p", "id": "a/b", "limit": {"input": 5}}, {"providerID": "p", "id": "c"}]}
-        for answer, want in (([0, listed], {"p/a/b": {"input": 5}, "p/c": {"input": None}}), ([1, "no"], None),
+        listed = {"data": [{"providerID": "p", "id": "a/b", "limit": {"input": 5}, "variants": [{"id": "low"}, {"id": "high"}]},
+                           {"providerID": "p", "id": "c", "variants": []}, {"providerID": "p", "id": "d"}]}
+        models = {"p/a/b": {"input": 5, "efforts": ["low", "high", "default"]}, "p/c": {"input": None, "efforts": ["default"]},
+                  "p/d": {"input": None, "efforts": None}}
+        for answer, want in (([0, listed], models), ([[0, {"data": []}], [0, listed]], models), ([1, "no"], None),
                              ([0, {"data": []}], None), ([0, {"data": None}], None)):
             with self.subTest(want=want):
                 self.answers(**{"GET /api/model": answer})
