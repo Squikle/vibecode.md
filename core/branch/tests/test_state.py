@@ -5,6 +5,7 @@ import itertools
 import json
 import os
 import shutil
+import time
 import unittest
 from datetime import datetime
 from pathlib import Path
@@ -224,7 +225,8 @@ class Batch(Looked):
         self.raw(path, '{"sha": "')
         with common.lock(f"check-a-{self.head[:8]}"):
             self.assertEqual(state.of("a", NOW)["state"], "checking")
-        with mock.patch.object(state.time, "sleep", side_effect=lambda _: self.put(path, self.result())) as wait:
+        wait = mock.Mock(side_effect=lambda _: self.put(path, self.result()))
+        with mock.patch.object(state, "time", mock.Mock(wraps=time, sleep=wait)):  # only state's: `Popen.wait` sleeps too
             self.assertEqual(state.of("a", NOW)["state"], "mergeable")
         wait.assert_called_once()
 

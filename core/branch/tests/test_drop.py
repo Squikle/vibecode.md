@@ -291,8 +291,15 @@ class Drop(Working):
     def test_a_link_that_does_not_go_stops_the_removal(self):
         self.built()
         self.merge("a")
+        name = "rmdir" if os.name == "nt" else "unlink"
+        real = getattr(os, name)
         for fault, why in ((PermissionError(13, "not allowed"), "not allowed"), (None, "a link is left")):  # None: it only says so
-            with mock.patch.object(os, "rmdir" if os.name == "nt" else "unlink", side_effect=fault):
+            def out(path, *more, **kw):
+                if not str(path).startswith(str(self.wt / "a")):  # `tempfile` uses it too
+                    return real(path, *more, **kw)
+                if fault:
+                    raise fault
+            with mock.patch.object(os, name, out):
                 code, text = self.kit("drop", "a")
             self.assertEqual((code, self.whole(), (self.wt / "a/a/x.txt").is_file()), (0, True, True), text)
             self.assertIn(why, text)

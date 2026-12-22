@@ -33,6 +33,17 @@ class Start(Working):
         self.assertEqual(self.kit("start", "a")[0], 0)  # again: the builder's message has the same text, so the same key
         self.assertEqual(self.calls("spawn"), ["spawn builder a"] * 2)
 
+    def test_a_link_is_never_committed(self):
+        """`git add -A` takes in a symlink, which `folder/` in .gitignore misses, and all that lies behind a junction no
+        rule names."""
+        self.commit("no rule for it", {".gitignore": ".work/\n"}, cwd=self.main)
+        for name in "ab":
+            self.start(name)
+            self.commit("all", {f"{name}.txt": "x"}, cwd=self.wt / name)
+            self.assertEqual(common.git("ls-files", "web", cwd=self.wt / name), "web/page.txt")
+        rules = common.read(self.tree / ".git/info/exclude").splitlines()
+        self.assertEqual(rules.count("/web/modules"), 1)
+
     def test_ids_at_the_edge_of_the_rule(self):
         for name in ("0", "con-1", "a_b.c-9", "x" * 60):
             with self.subTest(name):
