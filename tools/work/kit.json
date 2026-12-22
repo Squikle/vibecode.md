@@ -1,6 +1,6 @@
 {
  "_doc": "Written by the vibecode kit's deploy.py: `deploy.py status <this folder>` compares the project with the kit, `deploy.py upgrade <this folder>` plans the upgrade. Edit `answers` (for example \"VAULT\") and run the upgrade with --apply to switch an optional tool.",
- "version": "2.3.0",
+ "version": "3.0.0-beta.32",
  "answers": {
   "PROJECT": "vibecode.md",
   "IDEA": "vibecode.md: an OpenCode skill that deploys a team of AI roles, their docs and tools into a project.",
