@@ -128,7 +128,7 @@ class Pick(Base):
     def test_ask_env(self):
         have = {"opencode": "opencode 2.4.1", "claude": "2.1.317", "pi": None}
         for answer, want in (("", "claude"), ("1", "opencode"), ("CLAUDE", "claude"), ("pi", None), ("x", None),
-                             ("7", None)):
+                             ("7", None), ("²", None)):
             with self.subTest(answer=answer):
                 out = io.StringIO()
                 with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
@@ -270,6 +270,125 @@ class Project(Base):
                 self.assertNotIn("Which project?", out)
                 self.assertEqual(f"not set up in {folder}: any pick, Enter too, installs the kit there" in out,
                                  folder == alone)
+
+
+class Stack(list):
+    """Patches started one by one and stopped together, last first."""
+
+    def __enter__(self):
+        return self
+
+    def on(self, patch):
+        patch.start()
+        self.append(patch)
+
+    def __exit__(self, *exc):
+        for patch in reversed(self):
+            patch.stop()
+
+
+class Terminal(io.StringIO):
+    encoding = "utf-8"
+
+    def isatty(self):
+        return True
+
+
+class Picture(Base):
+    """The start screen (start_art.py) in place of the two plain questions, and when it keeps out of the way."""
+
+    WHICH = [  # argv, a terminal, more env, window, what breaks, (picture, menu on it, plain questions)
+        ([], True, {}, (120, 30), "", (1, 1, 0)),
+        (["--new"], True, {}, (80, 24), "", (1, 1, 0)),
+        (["--env", "opencode"], True, {}, (120, 30), "", (0, 0, 0)),
+        (["--help"], True, {}, (120, 30), "", (0, 0, 0)),
+        (["status"], True, {}, (120, 30), "", (0, 0, 0)),
+        ([], False, {}, (120, 30), "", (0, 0, 1)),  # the CLI question, as before
+        ([], True, {"VIBECODE_ART": "0"}, (120, 30), "", (0, 0, 1)),
+        ([], True, {"NO_COLOR": "1"}, (120, 30), "", (0, 0, 1)),
+        ([], True, {"CI": "true"}, (120, 30), "", (0, 0, 1)),
+        ([], True, {"TERM": "dumb"}, (120, 30), "", (0, 0, 1)),
+        ([], True, {}, (59, 30), "", (0, 0, 1)),
+        ([], True, {}, (120, 10), "", (0, 0, 1)),
+        ([], True, {}, (120, 30), "start_art", (0, 0, 1)),  # the module does not load
+        ([], True, {}, (120, 30), "body", (0, 0, 1)),
+        ([], True, {}, (120, 30), "enable_ansi", (0, 0, 1)),  # a console that takes no escapes
+        ([], True, {}, (120, 30), "project_menu", (1, 0, 1)),
+        ([], True, {}, (120, 30), "cli_menu", (1, 1, 1)),
+    ]
+    KEYS = [  # keys, exit code (None: Ctrl+C raises), (project, CLI) started
+        (["enter", "enter"], 0, ("app", "opencode")),
+        (["down", "enter", "enter"], 0, ("web", "claude")),  # the picked project's own CLI is the default
+        (["2", "enter"], 0, ("web", "claude")),
+        (["esc"], 1, None), (["q"], 1, None), (["enter", "esc"], 1, None), (["enter", "q"], 1, None),
+        ([EOFError], 1, None), ([KeyboardInterrupt], None, None), (["enter", KeyboardInterrupt], None, None),
+    ]
+
+    def setUp(self):
+        super().setUp()
+        self.addCleanup(os.chdir, os.getcwd())
+        self.app, self.web = self.folder / "my-app", self.folder / "web-shop"
+        for folder, env in ((self.app, "opencode"), (self.web, "claude")):
+            deploy_kit(folder, cli.ENVS)
+            write(folder, cli.SEAT, json.dumps({"env": env}))
+
+    def start(self, keys, argv=(), terminal=True, env=(), window=(120, 30), broken=""):
+        """`vibecode <argv>` in my-app: (exit code, output, the fake, console modes taken less those given back)."""
+        os.chdir(self.app)
+        art = cli.start_art()
+        fake, out, modes = Fake(self.app, versions=cli.ENVS), Terminal(), []
+
+        def press():
+            key = keys.pop(0)
+            if isinstance(key, type):
+                raise key
+            return key
+
+        def take(stream):
+            modes.append(1)
+            return lambda: modes.append(-1)
+
+        def fail(*args, **kwargs):
+            raise RuntimeError(broken)
+
+        patches = [mock.patch.object(cli, "run", fake), mock.patch.object(cli, "interactive", lambda: terminal),
+                   mock.patch.object(cli, "start_art", fail if broken == "start_art" else lambda: art),
+                   mock.patch.object(art, "pressed", press), mock.patch.object(art, "real_console", lambda: True),
+                   mock.patch.object(art, "enable_ansi", take), mock.patch("sys.stdin", Terminal("\n\n")),
+                   mock.patch.object(shutil, "get_terminal_size", lambda *a: os.terminal_size(window)),
+                   mock.patch.dict(os.environ)]
+        if broken and broken != "start_art":
+            patches.append(mock.patch.object(art, broken, (lambda s: None) if broken == "enable_ansi" else fail))
+        with Stack() as stack, contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            for patch in patches:
+                stack.on(patch)
+            for name in ("VIBECODE_ART", "NO_COLOR", "CI", "TERM"):
+                os.environ.pop(name, None)
+            os.environ.update(env)
+            try:
+                rc = cli.main(list(argv))
+            except KeyboardInterrupt:
+                rc = None
+            except SystemExit as e:
+                rc = e.code
+        return rc, out.getvalue(), fake, sum(modes)
+
+    def test_which_start_draws_the_screen(self):
+        for argv, terminal, env, window, broken, want in self.WHICH:
+            with self.subTest(argv=argv, terminal=terminal, env=env, window=window, broken=broken):
+                rc, out, fake, left = self.start(["enter", "enter"], argv, terminal, env, window, broken)
+                got = ("\u2580" in out, "SELECT YOUR " in out, "Which " in out)
+                self.assertEqual((rc, got, left), (0, tuple(map(bool, want)), 0), out[-2000:])
+                self.assertEqual(len(fake.launches), 0 if argv[:1] in (["--help"], ["status"]) else 1)
+
+    def test_the_keys_of_the_two_menus(self):
+        folders = {"app": str(self.app), "web": str(self.web)}
+        for keys, want, started in self.KEYS:
+            with self.subTest(keys=keys):
+                (self.home / cli.projects().LIST).unlink(missing_ok=True)
+                rc, out, fake, left = self.start(list(keys))
+                self.assertEqual((rc, [(c, x[0]) for c, x in zip(fake.cwds, fake.launches)], left),
+                                 (want, [(folders[started[0]], started[1])] if started else [], 0), out[-2000:])
 
 
 class Lines(Base):

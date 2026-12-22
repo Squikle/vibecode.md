@@ -55,18 +55,40 @@ class Screen(unittest.TestCase):
                     out = Terminal(tty)
                     with mock.patch.object(art.shutil, "get_terminal_size", return_value=(cols, lines)), \
                             mock.patch.object(art, "branch_of", return_value="feature/a-long-branch-" + DIRTY), \
-                            mock.patch.object(art, "enable_ansi", return_value=True), \
+                            mock.patch.object(art, "enable_ansi", return_value=lambda: None), \
                             mock.patch.object(sys, "stdin", Terminal()):
-                        art.show(folder, stream=out, env=env)
+                        top = art.show(folder, stream=out, env=env)
+                    self.assertEqual(len(top), rows)
                     shown = re.sub(r"\x1b\[[0-9;]*m", "", out.getvalue()).split("\n")[:-1]
                     self.assertEqual(len(shown), rows)
                     self.assertLessEqual(max(map(len, shown), default=0), cols)
                     self.assertTrue(all(map(str.isprintable, shown)), shown)
 
+    def test_what_the_screen_menu_lets_you_pick(self):
+        row = lambda name, base=True, reachable=True: {
+            "name": name, "path": f"/dev/{name}", "branch": "main", "env": "pi", "used": None, "here": False,
+            "base": base, "reachable": reachable}
+        ok, slow, gone, new = row("app"), row("app2", None), row("nas", True, False), row("new", False)
+        many = [row(f"p{n}") for n in range(12)]
+        for rows, keys, picked in (
+                ([ok, new], ["enter"], 0), ([ok, new], ["2"], 1),
+                ([slow, ok], ["enter", "esc"], None), ([slow, ok], ["1"], 0), ([slow, ok], ["down", "enter"], 0),
+                ([ok, gone], ["2", "enter", "esc"], None), ([ok, gone], ["down", "enter", "up", "enter"], 0),
+                ([gone, new], ["enter", "esc"], None), ([gone, new], ["up", "enter"], 1),
+                (many, ["1", "2"], 11), (many, ["1", "enter"], 0), (many, ["2"], 1), (many, ["1", "down", "enter"], 1)):
+            with self.subTest(first=rows[0]["name"], rows=len(rows), keys=keys):
+                menus = art.Menus(Terminal(), {}, 120, 30, "a", "full", [])
+                with mock.patch.object(art, "enable_ansi", return_value=lambda: None), \
+                        mock.patch.object(art, "pressed", iter(keys).__next__):
+                    self.assertEqual(menus.project(rows), picked)
+        with self.assertRaises(ValueError):  # a two-column character would break the redraw: the plain question
+            art.Menus(Terminal(), {}, 120, 30, "a", "full", []).project([row("\u4e2d\u6587"), ok])
+
     def test_no_control_character_reaches_the_menu(self):
         for key in ("name", "branch", "env"):
             with self.subTest(entered=key):
-                row = {"name": "n", "branch": "b", "env": "pi", "used": None, "base": True, key: DIRTY}
+                row = {"name": "n", "path": "/p/n", "branch": "b", "env": "pi", "used": None, "base": True,
+                       "reachable": True, key: DIRTY}
                 drawn = art.project_menu([row], 0, 70, 1, 1)
                 self.assertTrue(all(ch.isprintable() for line in drawn for ch, _, _ in line))
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(art, "branch_of", return_value=DIRTY):

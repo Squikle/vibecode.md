@@ -236,6 +236,17 @@ def rows(cwd, deployed, last_env, home=None) -> list:
     return lead + sorted(found.values(), key=order) + sorted(dead.values(), key=order) + cut + last
 
 
+def note(row) -> str:
+    """What a menu says of a row instead of its branch, CLI and last use; "" for a project read in full."""
+    if row["base"] is False:
+        return "set up vibecode here (installs the kit)"
+    if row["base"] is None:
+        return "slow, not read yet"
+    if row["reachable"]:
+        return ""
+    return "not all read in time" if row["name"].startswith("others in ") else "not reachable"
+
+
 def ago(used, now=None) -> str:
     """`used` for a reader: `5 min ago`, `3 h ago`, `2 days ago`, past 30 days the date; `-` for None."""
     if used is None:

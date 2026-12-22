@@ -49,8 +49,9 @@ ALLOWED = {
     "S/knowledge-and-roles.md": 3,
     "S/scripts/vibecode_cli.py": 8,  # install(): a Windows shim is `vibecode.cmd`, a POSIX one is chmod +x; +3: processes() lists them with Get-CimInstance on Windows, else ps
     "S/scripts/tests/test_vibecode_cli.py": 4,  # the shim name install() writes on this OS; +1: the fake answers either process lister
-    "S/scripts/start_art.py": 10,  # the start screen per OS: escapes turned on in a Windows console (windll, msvcrt),
-    # one key read by msvcrt there and by termios elsewhere, 24-bit colour taken for granted on Windows
+    "S/scripts/start_art.py": 15,  # the start screen per OS: escapes turned on in a Windows console and its mode put back,
+    # keys read by msvcrt there and by termios elsewhere, 24-bit colour taken for granted on Windows; +5: NUL says it is a
+    # terminal and is none, so the menu asks Windows for a console (windll, msvcrt)
     "S/scripts/kit_install.py": 5,  # +4: real_home() reads the profile from the OS (Windows' shell32, else pwd), lesson 677
     "S/scripts/tests/test_upgrade.py": 1,  # a fake home for owner_profile.py sync: USERPROFILE beside HOME
     "S/scripts/tests/test_deploy.py": 4,  # real_home() ignores HOME and USERPROFILE: a test sets both; +2: pi upgrade & setup temp home USERPROFILE

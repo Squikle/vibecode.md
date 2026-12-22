@@ -9,6 +9,12 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### New
 
+- **`vibecode` opens on a start picture, both questions as menus under it:** the small logo and a few true facts, the
+  word `Vibecode.md`, then the project menu and the CLI menu (arrows or a number, Enter; Esc, q or Ctrl+C leave). The
+  picture is wide from 116x30, compact from 78x24, else the logo and facts alone. The plain questions come instead
+  under 60x11, without a terminal, with `NO_COLOR`, `CI`, `TERM=dumb` or `VIBECODE_ART=0`, and when the picture
+  fails. `²` at the CLI question no longer crashes. Modules: `scripts/start_art.py`, `start_art_cells.py` (written by
+  `start_art_scene.py`). Tests: `scripts/tests/test_start_art.py`, `test_vibecode_cli.py`.
 - **`vibecode` asks the project first, then the CLI:** the folders that have the kit, this one first and the default,
   the rest by last use, each with its branch, last CLI and last use. A folder without the kit is the last row, `set up
   vibecode here`, never the default while there is another project. The CLI, the upgrade and the git calls run in the

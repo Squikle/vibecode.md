@@ -1,18 +1,17 @@
-"""The start screen of `vibecode`: the picture (start_art_cells.py), a few true facts and the pick of a CLI.
+"""The start screen of `vibecode`: the picture (start_art_cells.py), a few true facts, the project and CLI menus.
 
 Usage: python start_art.py [--style a|b] [--size full|compact|line]
   a  wide: the small logo and the facts on top, the picture, the menu.   b  left text: the facts beside the picture.
-The menu asks the project, then the CLI. Both steps take their rows as data.
-`show()` draws the screen for the interactive start; VIBECODE_ART=0 turns it off. Nothing calls it yet: the start is
-wired when this merges with the project menu. Run directly this file is a preview: the other projects are made-up
-rows, the menu takes keys at a terminal and starts nothing.
+`vibecode` draws it at an interactive start (`opening`; VIBECODE_ART=0 turns it off) and asks its plain questions
+when nothing is drawn. The menus take their rows as data. Run directly this file is a preview: the other projects
+are made-up rows, and a pick starts nothing.
 """
 import sys
 if sys.version_info < (3, 10):
     print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
     sys.exit(2)
 
-import concurrent.futures, datetime, importlib.util, json, os, pathlib, re, shutil, subprocess, time
+import concurrent.futures, datetime, importlib.util, json, os, pathlib, re, shutil, subprocess, time, unicodedata
 
 HERE = pathlib.Path(__file__).resolve().parent
 CYAN, MAGENTA, PINK, PURPLE = (24, 240, 255), (255, 34, 188), (255, 112, 214), (150, 72, 204)
@@ -24,6 +23,7 @@ NAMES = {"opencode": "OpenCode", "claude": "Claude", "pi": "pi"}
 STYLE = "a"
 BLOCK = 28  # columns of the text beside the picture in style b
 SHOWN = 6  # the most project rows on screen; the list scrolls
+MENU_COLS, MENU_LINES = 60, 11  # a smaller window gets the plain questions
 
 
 def load(name: str):
@@ -47,7 +47,7 @@ def clean(text: str) -> str:
     return "".join(c for c in text if c.isprintable())
 
 
-def facts(folder=None, engine: str = None) -> list:
+def facts(folder=None) -> list:
     """(label, value) pairs, all true: the kit's version, the project, its branch, the seat's CLI."""
     folder = pathlib.Path(folder or os.getcwd()).resolve()
     version = HERE.parent / "VERSION"
@@ -59,7 +59,7 @@ def facts(folder=None, engine: str = None) -> list:
         out.append(("seat", clean(f"{seat['env']} since {seat['since'][:10]}")))
     except (OSError, ValueError, KeyError, TypeError):
         pass
-    return out + ([("engine", engine)] if engine else [])
+    return out
 
 
 def cells_of(size: str) -> list:
@@ -109,20 +109,6 @@ def boot_text(info: list, have: dict) -> list:
     return rows
 
 
-def ago(used) -> str:
-    if used is None:
-        return "-"
-    s = time.time() - used
-    if s < 3600:
-        return f"{max(1, int(s // 60))} min ago"
-    if s < 86400:
-        return f"{int(s // 3600)} h ago"
-    days = int(s // 86400)
-    if days < 31:
-        return f"{days} day{'s' if days > 1 else ''} ago"
-    return datetime.date.fromtimestamp(used).isoformat()
-
-
 def frame(title: str, lines: list, keys: str, inner: int, height: int) -> list:
     """The retro box, `height` rows inside, so one step can replace the other in place."""
     def edge(left, label, right):
@@ -147,18 +133,31 @@ def column(value: str, width: int) -> str:
     return value[:width - 1].ljust(width)
 
 
+def names_of(rows: list) -> list:
+    """The rows' names; two that are alike get their parent folder's in front."""
+    names = [r["name"] for r in rows]
+    return [clean(f"{os.path.basename(os.path.dirname(r['path']))}/{r['name']}" if names.count(r["name"]) > 1
+                  else r["name"]) for r in rows]
+
+
 def project_menu(projects: list, chosen: int, inner: int, shown: int, height: int, keys: str = "") -> list:
-    """Step 1. `projects`: dicts of name, branch, env, used (a timestamp or None) and base."""
+    """Step 1. `projects`: projects.py's rows; `chosen` -1: none is."""
+    known = load("projects")
     first = max(0, min(chosen - shown + 1, len(projects) - shown))
+    names = names_of(projects)
+    wide = min(28, max(14, max(map(len, names)) + 1))
     lines = []
     for index in range(first, min(first + shown, len(projects))):
         row = projects[index]
-        if row["base"]:
-            parts = [(column(clean(row["name"]), 14), WHITE), (column(clean(row["branch"] or "-"), 16), GREY),
-                     (column(clean(row["env"] or "-"), 10), COLOUR.get(row["env"], GREY)), (ago(row["used"]), GREY)]
+        note, name = known.note(row), (column(names[index], wide), WHITE)
+        if row["base"] is False:
+            parts = [(note, MAGENTA)]
+        elif note:
+            parts = [name, (note, MAGENTA)]
         else:
-            parts = [(column(clean(row["name"]), 14), WHITE), ("not set up yet", MAGENTA)]
-        bar = COLOUR.get(row["env"], CYAN) if row["base"] else MAGENTA
+            parts = [name, (column(clean(row["branch"] or "-"), 16), GREY),
+                     (column(clean(row["env"] or "-"), 10), COLOUR.get(row["env"], GREY)), (known.ago(row["used"]), GREY)]
+        bar = MAGENTA if note else COLOUR.get(row["env"], CYAN)
         lines.append(entry(index == chosen, index + 1, parts, bar, inner))
     more = ("  ▲" if first else "") + ("  ▼" if first + shown < len(projects) else "")
     keys = keys or f" ↑↓ or number · Enter next · Esc quit{more} "
@@ -170,7 +169,7 @@ def cli_menu(have: dict, install: dict, chosen: str, project: str, inner: int, h
     lines = [entry(env == chosen, number, [(f"{env:<11}", COLOUR[env]),
                                            (have[env] or "missing: " + install[env], GREY)], COLOUR[env], inner)
              for number, env in enumerate(have, 1)]
-    keys = keys or " ↑↓ or 1-3 · Enter start · Esc back "
+    keys = keys or " ↑↓ or 1-3 · Enter start · Esc quit "
     return frame(f" SELECT YOUR CLI · {clean(project)} ", lines, keys, inner, height)
 
 
@@ -182,10 +181,11 @@ def sample_rows(folder: pathlib.Path, has_base: bool) -> list:
         env, used = clean(json.loads(seat.read_text(encoding="utf-8"))["env"]), seat.stat().st_mtime
     except (OSError, ValueError, KeyError, TypeError):
         env, used = "", None
-    here = {"name": clean(folder.name) or "/", "branch": clean(branch_of(folder)), "env": env, "used": used,
-            "base": has_base}
-    made = [{"name": "my-app", "branch": "main", "env": "claude", "used": now - 7200, "base": True},
-            {"name": "web-shop", "branch": "feat/cart", "env": "pi", "used": now - 3 * 86400, "base": True}]
+    here = {"name": clean(folder.name) or "/", "path": str(folder), "branch": clean(branch_of(folder)), "env": env,
+            "used": used, "here": True, "base": has_base, "reachable": True}
+    made = [{"name": name, "path": f"/projects/{name}", "branch": branch, "env": env, "used": now - age, "here": False,
+             "base": True, "reachable": True}
+            for name, branch, env, age in (("my-app", "main", "claude", 7200), ("web-shop", "feat/cart", "pi", 3 * 86400))]
     return [here] + made if has_base else made + [here]
 
 
@@ -244,36 +244,57 @@ def has_truecolor(env) -> bool:
     return os.name == "nt" or any(x in env.get("TERM", "") for x in ("direct", "kitty"))
 
 
-def enable_ansi(stream) -> bool:
-    """Windows consoles read escapes only after ENABLE_VIRTUAL_TERMINAL_PROCESSING."""
+def enable_ansi(stream):
+    """A Windows console reads escapes only in one mode: turns it on and returns what puts the console's own back.
+    None: it takes none."""
     if os.name != "nt" or not stream.isatty():
-        return True
+        return lambda: None
     import ctypes, msvcrt
     kernel = ctypes.windll.kernel32
     handle = ctypes.c_void_p(msvcrt.get_osfhandle(stream.fileno()))
     mode = ctypes.c_uint32()
-    return bool(kernel.GetConsoleMode(handle, ctypes.byref(mode)) and kernel.SetConsoleMode(handle, mode.value | 4))
+    if not (kernel.GetConsoleMode(handle, ctypes.byref(mode)) and kernel.SetConsoleMode(handle, mode.value | 4)):
+        return None
+    return lambda: kernel.SetConsoleMode(handle, mode.value)
 
 
-def write(stream, rows: list, env, end: str = "\n") -> None:
+def real_console() -> bool:
+    """Keys can be read: Windows' NUL says it is a terminal and is none."""
+    if os.name != "nt":
+        return True
+    import ctypes, msvcrt
+    handle = ctypes.c_void_p(msvcrt.get_osfhandle(sys.stdin.fileno()))
+    return bool(ctypes.windll.kernel32.GetConsoleMode(handle, ctypes.byref(ctypes.c_uint32())))
+
+
+def write(stream, rows: list, env, end: str = "\n", before: str = "") -> bool:
+    """`rows` as one write, after the cursor moves `before`; False, and nothing written: this stream cannot show it."""
     plain = bool(env.get("NO_COLOR"))
-    out = "\n".join(paint(row, has_truecolor(env), plain) for row in rows) + end
+    out = before + "\n".join(paint(row, has_truecolor(env), plain) for row in rows) + end
     try:
         out.encode(stream.encoding or "ascii")
-        fits = plain or enable_ansi(stream)
     except (UnicodeError, LookupError):
-        fits = False
-    stream.write(out if fits else "Vibecode.md\n")
-    stream.flush()
+        return False
+    restore = (lambda: None) if plain else enable_ansi(stream)
+    if restore is None:
+        return False
+    try:
+        stream.write(out)
+        stream.flush()
+    finally:
+        restore()
+    return True
 
 
 def pressed() -> str:
-    """One key of a terminal: up, down, enter, esc or the character."""
+    """One key of a terminal: up, down, enter, esc or the character. Ctrl+C raises, as at any question."""
     if os.name == "nt":
         import msvcrt
         key = msvcrt.getwch()
         if key in ("\x00", "\xe0"):
             return {"H": "up", "P": "down"}.get(msvcrt.getwch(), "")
+        if key == "\x03":
+            raise KeyboardInterrupt
     else:
         import termios, tty
         fd = sys.stdin.fileno()
@@ -283,52 +304,115 @@ def pressed() -> str:
             key = os.read(fd, 8).decode("utf-8", "replace")
         finally:
             termios.tcsetattr(fd, termios.TCSADRAIN, saved)
+        if not key:
+            raise EOFError
         if key in ("\x1b[A", "\x1bOA"):
             return "up"
         if key in ("\x1b[B", "\x1bOB"):
             return "down"
-    return {"\r": "enter", "\n": "enter", "\x1b": "esc", "\x03": "esc"}.get(key, key)
+    return {"\r": "enter", "\n": "enter", "\x1b": "esc"}.get(key, key)
 
 
-def choose(count: int, at: int, read, redraw) -> int | None:
-    """Arrows move, a number picks at once, Enter takes the chosen, Esc is None."""
+def choose(count: int, at: int, read, redraw, pickable=lambda index: True) -> int | None:
+    """Arrows move, a number picks (at once, unless a longer one starts with it), Enter takes the chosen; `at` -1: none
+    is chosen yet. Esc, q or the end of the input is None."""
+    digits = ""
     while True:
         try:
             key = read()
-        except (KeyboardInterrupt, EOFError):
+        except EOFError:
             return None
-        if key == "esc":
+        if key in ("esc", "q", "Q"):
             return None
         if key == "enter":
-            return at
-        if key.isdecimal() and 1 <= int(key) <= count:
-            redraw(int(key) - 1)
-            return int(key) - 1
-        if key in ("up", "down"):
-            at = (at + (1 if key == "down" else -1)) % count
+            if at >= 0 and pickable(at):
+                return at
+        elif key.isascii() and key.isdecimal():
+            digits = digits + key if 1 <= int(digits + key) <= count else key
+            if 1 <= int(digits) <= count:
+                at = int(digits) - 1
+                redraw(at)
+                if int(digits) * 10 > count and pickable(at):
+                    return at
+            continue
+        elif key in ("up", "down"):
+            step = 1 if key == "down" else -1
+            at = (at + step) % count if at >= 0 else (0 if step > 0 else count - 1)
             redraw(at)
+        digits = ""
 
 
-def two_steps(projects: list, envs: list, preset, read, draw) -> tuple | None:
-    """The project, then the CLI; Esc in step 2 goes back. `preset(row)`: its CLI; `draw(step, at, row)`."""
-    at = 0
-    while True:
-        draw(1, at, None)
-        seen = [at]
+def narrow(*values) -> bool:
+    """No character takes two columns: with one, a row would wrap and a menu could not redraw in place."""
+    return not any(unicodedata.east_asian_width(c) in "WF" for value in values for c in value)
 
-        def moved(index):
-            seen[0] = index
-            draw(1, index, None)
 
-        at = choose(len(projects), at, read, moved)
-        if at is None:
-            return None
-        row = projects[at]
-        start = envs.index(preset(row))
-        draw(2, start, row)
-        picked = choose(len(envs), start, read, lambda index: draw(2, index, row))
-        if picked is not None:
-            return row, envs[picked]
+class Menus:
+    """The two menus under the drawn picture `top`. A pick is the answer, None is the owner leaving; a fault raises."""
+
+    broken = False  # after a fault every later question is the plain one
+
+    def __init__(self, stream, env, cols: int, lines: int, style: str, size: str, top: list):
+        self.stream, self.env, self.cols, self.lines = stream, env, cols, lines
+        self.style, self.size, self.top = style, size, top
+
+    def put(self, rows: list, before: str = "", end: str = "") -> None:
+        if not write(self.stream, rows, self.env, end, before):
+            raise OSError("the terminal does not take the menu")
+
+    def indented(self, box: list) -> list:
+        """The box under the middle of the picture."""
+        width = BLOCK + 90 if self.style == "b" else {"full": 116, "compact": 78}.get(self.size, self.cols)
+        indent = [BLANK] * max(0, (min(width, self.cols) - len(box[0])) // 2)
+        return [indent + row for row in box]
+
+    def project_box(self, rows: list, at: int, keys: str = "") -> list:
+        shown = max(1, min(SHOWN, len(rows), self.lines - len(self.top) - 2))
+        inner = min(self.cols - 2, 58)
+        return self.indented(project_menu(rows, at, inner, shown, max(shown, 3), keys))
+
+    def cli_box(self, have: dict, install: dict, at: int, name: str, keys: str = "") -> list:
+        values = [have[e] or "missing: " + install[e] for e in have]
+        inner = min(self.cols - 2, max(58, max(map(len, values)) + 20))
+        return self.indented(cli_menu(have, install, list(have)[at], name, inner, len(have), keys))
+
+    def ask(self, count: int, at: int, box, pickable=lambda index: True) -> tuple:
+        """Draws `box(at)` and redraws it in place as the keys move: (the pick, the box's rows on screen)."""
+        rows = box(at)
+        self.put(rows)  # no newline after the last row: a window of exactly this height keeps its top row
+        up = f"\x1b[{len(rows) - 1}A\r"
+        try:
+            picked = choose(count, at, pressed, lambda index: self.put(box(index), up), pickable)
+        except BaseException:
+            self.stream.write("\n")
+            raise
+        return picked, len(rows)
+
+    def project(self, rows: list) -> int | None:
+        """The index of the picked row; the box is taken away again."""
+        if not narrow(*(str(r[key]) for r in rows for key in ("name", "branch", "env"))):
+            raise ValueError("a two-column character in a row")
+        default = 0 if rows[0]["base"] and rows[0]["reachable"] else -1
+        picked, high = self.ask(len(rows), default, lambda at: self.project_box(rows, at),
+                                lambda index: rows[index]["reachable"])
+        self.put([], f"\x1b[{high - 1}A\r\x1b[J")
+        return picked
+
+    def now_in(self, folder) -> None:
+        """The facts over the picture become the picked folder's; the cursor is right under the picture."""
+        try:
+            if narrow(pathlib.Path(folder).name, branch_of(folder)):
+                top = body(self.style, self.size, facts(folder), {}, self.cols)
+                self.put(top, f"\x1b[{len(self.top)}A\r\x1b[J", "\n")
+                self.top = top
+        except Exception:  # decoration only
+            pass
+
+    def cli(self, have: dict, install: dict, default: str, name: str) -> str | None:
+        envs = list(have)
+        picked, _ = self.ask(len(envs), envs.index(default), lambda at: self.cli_box(have, install, at, name))
+        self.stream.write("\n")
+        return None if picked is None else envs[picked]
 
 
 def wanted(stream, env) -> bool:
@@ -338,17 +422,33 @@ def wanted(stream, env) -> bool:
     return env.get("TERM") != "dumb" and stream.isatty() and sys.stdin.isatty()
 
 
-def show(folder=None, engine: str = None, stream=None, env=None) -> None:
-    """For the interactive start, not wired yet (comes with the project menu's merge): draws the logo and picture
-    when `wanted`; no failure here may stop the start."""
+def show(folder=None, stream=None, env=None) -> list:
+    """Draws the logo and picture when `wanted`: the rows drawn, [] for none. No failure here may stop the start."""
     try:
         stream, env = stream or sys.stdout, os.environ if env is None else env
         if wanted(stream, env):
             cols, lines = shutil.get_terminal_size()
-            style, size = layout(STYLE, cols, lines)
-            write(stream, body(style, size, facts(folder, engine), {}, cols), env)
+            top = body(*layout(STYLE, cols, lines)[:2], facts(folder), {}, cols)
+            if write(stream, top, env):
+                return top
     except Exception:  # decoration only
         pass
+    return []
+
+
+def opening(folder, stream=None, env=None):
+    """The start's picture, drawn, and its menus; None: nothing is drawn, the plain questions are asked."""
+    try:
+        stream, env = stream or sys.stdout, os.environ if env is None else env
+        cols, lines = shutil.get_terminal_size()
+        if cols < MENU_COLS or lines < MENU_LINES or not real_console():
+            return None
+        if not narrow(pathlib.Path(folder).name, branch_of(folder)):
+            return None
+        top = show(folder, stream, env)
+        return Menus(stream, env, cols, lines, *layout(STYLE, cols, lines), top) if top else None
+    except Exception:  # the picture never stands in the way
+        return None
 
 
 def preview(style: str, size: str, folder: pathlib.Path, stream, env) -> None:
@@ -361,49 +461,23 @@ def preview(style: str, size: str, folder: pathlib.Path, stream, env) -> None:
     cols, lines = shutil.get_terminal_size()
     style, size = layout(style, cols, lines, size)
     plain = bool(env.get("NO_COLOR"))
-    live = not plain and env.get("TERM") != "dumb" and stream.isatty() and sys.stdin.isatty()
+    live = not plain and env.get("TERM") != "dumb" and stream.isatty() and sys.stdin.isatty() and real_console()
     top = header(facts(folder), cols) if plain else body(style, size, facts(folder), have, cols)
-
-    values = [have[e] or "missing: " + cli.INSTALL[e] for e in have]
-    inner = min(cols - 2, max(58, max(map(len, values)) + 20))
-    shown = max(1, min(SHOWN, len(projects), lines - len(top) - 2))
-    height = max(shown, len(have))
-    width = BLOCK + 90 if style == "b" else 116 if size == "full" else 78 if size == "compact" else cols
-    indent = [BLANK] * max(0, (min(width, cols) - inner - 2) // 2)
-
-    def preset(row):
-        return row["env"] if have.get(row["env"]) else default
-
-    def box(step, at, row):
-        if step == 1:
-            keys = "" if live else f" default: {projects[at]['name']} "
-            rows = project_menu(projects, at, inner, shown, height, keys)
-        else:
-            keys = "" if live else f" default: {list(have)[at]} "
-            rows = cli_menu(have, cli.INSTALL, list(have)[at], row["name"], inner, height, keys)
-        return [indent + line for line in rows]
+    menus = Menus(stream, env, cols, lines, style, size, top)
 
     if not live:
-        write(stream, top + box(1, 0, None), env)
+        write(stream, top + menus.project_box(projects, 0, f" default: {projects[0]['name']} "), env)
         return
-    drawn = []
-
-    def draw(step, at, row):
-        # no newline after the last row: a window of exactly this height keeps its top row
-        if drawn:
-            stream.write(f"\x1b[{height + 1}A\r")
-            write(stream, box(step, at, row), env, end="")
-        else:
-            write(stream, top + box(step, at, row), env, end="")
-            drawn.append(True)
-
-    picked = two_steps(projects, list(have), preset, pressed, draw)
-    stream.write("\n")
-    if picked is None:
+    if not write(stream, top, env):
+        return
+    at = menus.project(projects)
+    chosen = None
+    if at is not None:
+        row = projects[at]
+        chosen = menus.cli(have, cli.INSTALL, row["env"] if have.get(row["env"]) else default, row["name"])
+    if chosen is None:
         stream.write("nothing started\n")
-        return
-    row, chosen = picked
-    if not have[chosen]:
+    elif not have[chosen]:
         stream.write(f"{chosen} is missing (`{chosen} --version` does not run); get it: {cli.INSTALL[chosen]}\n")
     else:
         stream.write(f"preview only: vibecode would now start {chosen} in {clean(row['name'])}\n")

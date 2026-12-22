@@ -3,6 +3,8 @@
 Usage: vibecode [--env opencode|claude|pi]   (the shims in bin/ run this file; Python 3.10 or later)
 - Asks the project first (projects.py; `ask_project`): this folder is the default, then the others that have the kit;
   the rest runs as if typed in the picked one. No question with `--env`, without a terminal or with one row only.
+- In a terminal both questions are menus under the start picture (start_art.py); `VIBECODE_ART=0`, a small window or
+  a picture that fails: the plain questions.
 - Asks the env (default: `.work/seat.json`'s, else the first installed: a CLI whose `--version` does not run is
   missing and is offered with its install line), deploys or upgrades the kit for it, opens its chat idle: no
   prompt goes in its command line, so nothing is spent before the owner picks the model and types the printed line.
@@ -105,6 +107,28 @@ def projects():
     return module(HERE / "projects.py")
 
 
+def start_art():
+    return module(HERE / "start_art.py")
+
+
+def art_menus(folder: pathlib.Path):
+    """The start screen's menus, its picture drawn; None: the plain questions."""
+    try:
+        return start_art().opening(folder)
+    except Exception:  # the picture never stands in the way
+        return None
+
+
+def on_screen(menus, step: str, *args) -> tuple:
+    """(True, the answer of the screen's menu `step`), or (False, None): the plain question is asked."""
+    if menus and not menus.broken:
+        try:
+            return True, getattr(menus, step)(*args)
+        except Exception:
+            menus.broken = True
+    return False, None
+
+
 def project_rows(folder: pathlib.Path) -> list:
     """The projects to pick from, as data (projects.py's docstring), for whatever draws the question."""
     return projects().rows(folder, deployed, lambda f: read_seat(f)["env"] if (f / SEAT).is_file() else "")
@@ -113,15 +137,14 @@ def project_rows(folder: pathlib.Path) -> list:
 def ask_project(rows: list, ask=input) -> pathlib.Path | None:
     """A numbered pick; Enter takes the first row, but never one that is not reachable, not read yet or sets the kit up.
     A number is always a row's. A name two rows share, or no project, is refused: only its number sets the kit up."""
-    ago, up = projects().ago, [r for r in rows if r["base"] and r["reachable"]]
-    cells = {id(r): (r["name"], r["branch"] or "-", r["env"] or "-", ago(r["used"])) for r in up}
+    known, up = projects(), [r for r in rows if r["base"] and r["reachable"]]
+    cells = {id(r): (r["name"], r["branch"] or "-", r["env"] or "-", known.ago(r["used"])) for r in up}
     wide = [max((len(c[i]) for c in cells.values()), default=0) for i in range(4)]
     print("Which project?")
     is_cut = lambda r: r["name"].startswith("others in ")
     for i, r in enumerate(rows, 1):
-        why = "slow, not read yet" if r["base"] is None else "not all read in time" if is_cut(r) else "not reachable"
         text = ("  ".join(x.ljust(w) for x, w in zip(cells[id(r)], wide)) if id(r) in cells else
-                "set up vibecode here (installs the kit)" if r["base"] is False else f"{r['name']:<{wide[0]}}  {why}")
+                known.note(r) if r["base"] is False else f"{r['name']:<{wide[0]}}  {known.note(r)}")
         print(f"  {i}. {text}  {r['path']}" + ("  (this folder)" if r["here"] else ""))
     default = rows[0] if rows[0] in up else None
     answer = ask(f"Pick 1-{len(rows)} or a name" + (f" [{default['name']}]: " if default else ": ")).strip()
@@ -147,13 +170,20 @@ def interactive() -> bool:
     return bool(sys.stdin and sys.stdout) and sys.stdin.isatty() and sys.stdout.isatty()
 
 
-def pick_project(folder: pathlib.Path, ask=input) -> pathlib.Path | None:
+def pick_project(folder: pathlib.Path, ask=input, menus=None) -> pathlib.Path | None:
     """The folder to start in; None: refused, said. Another one than `folder` becomes this process's own, PWD too
     (a launch's `cwd` leaves PWD, which a CLI may read): each later step runs as if `vibecode` was typed there."""
     rows = project_rows(folder)
     if len(rows) < 2:
         return folder
-    picked = ask_project(rows, ask)
+    drawn, at = on_screen(menus, "project", rows)
+    if not drawn:
+        picked = ask_project(rows, ask)
+    elif at is None:
+        print("nothing started", file=sys.stderr)
+        return None
+    else:
+        picked = pathlib.Path(rows[at]["path"])
     if picked and picked != folder:
         try:
             os.chdir(picked)
@@ -162,7 +192,13 @@ def pick_project(folder: pathlib.Path, ask=input) -> pathlib.Path | None:
             return None
         if "PWD" in os.environ:
             os.environ["PWD"] = str(picked)
+        if drawn:
+            menus.now_in(picked)
     return picked
+
+
+def say_missing(env: str) -> None:
+    print(f"{env} is missing (`{env} --version` does not run); get it: {INSTALL[env]}", file=sys.stderr)
 
 
 def ask_env(have: dict, default: str, ask=input) -> str | None:
@@ -170,12 +206,27 @@ def ask_env(have: dict, default: str, ask=input) -> str | None:
     for i, env in enumerate(ENVS, 1):
         print(f"  {i}. {env:<9} {have[env] or 'missing: ' + INSTALL[env]}")
     answer = ask(f"Pick 1-{len(ENVS)} or a name [{default}]: ").strip().lower() or default
-    env = ENVS[int(answer) - 1] if answer.isdigit() and 1 <= int(answer) <= len(ENVS) else answer
+    env = ENVS[int(answer) - 1] if answer.isdecimal() and 1 <= int(answer) <= len(ENVS) else answer
     if env not in ENVS:
         print(f"no env {answer!r}: one of {', '.join(ENVS)}", file=sys.stderr)
         return None
     if not have[env]:
-        print(f"{env} is missing (`{env} --version` does not run); get it: {INSTALL[env]}", file=sys.stderr)
+        say_missing(env)
+        return None
+    return env
+
+
+def ask_cli(have: dict, folder: pathlib.Path, ask=input, menus=None) -> str | None:
+    """The CLI for `folder`, its own as the default: on the screen's menu, else the plain question."""
+    default = default_env(folder, have)
+    drawn, env = on_screen(menus, "cli", have, INSTALL, default, folder.name or str(folder))
+    if not drawn:
+        print(f"Which environment for {folder}?")
+        return ask_env(have, default, ask)
+    if not env:
+        print("nothing started", file=sys.stderr)
+    elif not have[env]:
+        say_missing(env)
         return None
     return env
 
@@ -557,7 +608,7 @@ def status(folder: pathlib.Path) -> int:
     return 0
 
 
-def start(folder: pathlib.Path, env_flag: str | None, ask=input, new: bool = False) -> int:
+def start(folder: pathlib.Path, env_flag: str | None, ask=input, new: bool = False, menus=None) -> int:
     have = {e: version_of(e) for e in ENVS}
     if not any(have.values()):
         print("no env runs here; get one:\n" + "\n".join(f"  {e}: {INSTALL[e]}" for e in ENVS), file=sys.stderr)
@@ -569,8 +620,7 @@ def start(folder: pathlib.Path, env_flag: str | None, ask=input, new: bool = Fal
     else:
         if not deployed(folder):
             print(f"vibecode is not set up in {folder}: any pick, Enter too, installs the kit there")
-        print(f"Which environment for {folder}?")
-        env = ask_env(have, default_env(folder, have), ask)
+        env = ask_cli(have, folder, ask, menus)
     if not env:
         return 1
     fresh = not deployed(folder)
@@ -683,10 +733,13 @@ def main(argv: list) -> int:
         return switch(folder, a.env)
     if a.verb == "status":
         return status(folder)
-    if not a.env and interactive() and not (folder := pick_project(folder)):
-        return 1
+    menus = None
+    if not a.env and interactive():
+        menus = art_menus(folder)
+        if not (folder := pick_project(folder, menus=menus)):
+            return 1
     update_notice()
-    return start(folder, a.env, new=a.new)
+    return start(folder, a.env, new=a.new, menus=menus)
 
 
 if __name__ == "__main__":
