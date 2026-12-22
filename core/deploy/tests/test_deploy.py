@@ -17,6 +17,10 @@ ROLES = """import json, common
 def main(argv):
     roles = json.loads((common.HERE / "roles/roles.json").read_text())["roles"]
     print("ROLES", len(common.engine().write_agents(roles)), "written")
+    if common.write.__module__ == "common":  # as the real one: a role that is gone, and only the kit's own file
+        for at in (common.root() / ".fake/agents").glob("*.json"):
+            if at.stem not in roles and not common.engine().foreign_agents([at.stem]):
+                at.unlink()
     return 0
 """
 BRANCH = """import json, sys, common
@@ -246,6 +250,43 @@ class Deploy(unittest.TestCase):
         report = (self.main / ".work" / f"kit-0.1.0-{first[:7]}" / "report.md").read_text(encoding="utf-8")
         self.assertRegex(report, r"- nothing new\n\nTaken back:\n- \w+ Change guard/fresh.js\n")
         self.assertIn("batch.json", os.listdir(self.main / ".work" / f"{name}-2"))
+
+    def test_the_file_of_a_role_that_is_gone(self):
+        """`kit roles gen` takes it away, and that is committed; what someone else deleted is not, and stays deleted."""
+        agents = self.main / ".fake/agents"
+        judge, his = agents / "judge.json", agents / "his.json"
+
+        def old():
+            put(judge, '{"text": "a role of an older kit"}\n'), put(his, '{"by": "him"}\n')
+            commit(self.main)
+
+        def took(at):
+            return [x for x in git(at, "show", "--name-status", "--format=", "HEAD").splitlines() if x[0] == "D"]
+        want = ["D\t.fake/agents/judge.json"]
+        old(), his.unlink()
+        self.deploy()
+        self.assertEqual((took(self.main), self.dirt(), his.exists()), (want, "D .fake/agents/his.json", False))
+        old()
+        sha = self.change_kit("VERSION", "0.2.0\n")
+        self.deploy()
+        lane = self.main.with_name("pro ject-wt") / f"kit-0.2.0-{sha[:7]}"
+        self.assertEqual((took(lane), git(lane, "status", "--porcelain")), (want, ""))
+        git(lane, "reset", "-q", "--mixed", "HEAD~1")  # killed before its commit
+        (lane / ".fake/agents/his.json").unlink()
+        self.deploy()
+        self.assertEqual((took(lane), git(lane, "status", "--porcelain")), (want, "D .fake/agents/his.json"))
+
+    def test_main_in_a_second_worktree(self):
+        """`.work/` lies in the first one, on a branch that knows nothing of the kit."""
+        first = self.main
+        git(first, "switch", "-q", "-c", "other")
+        self.main = first.with_name("second")
+        git(first, "worktree", "add", "-q", str(self.main), "main")
+        for _ in range(2):
+            self.deploy()
+            self.assertEqual((self.dirt(), git(first, "status", "--porcelain")), ("", ""))
+        self.assertTrue((first / ".work/kit/source.json").is_file())
+        self.assertIn(".work/", (self.main / ".gitignore").read_text().splitlines())
 
     def test_status_names_what_does_not_fit(self):
         self.deploy()

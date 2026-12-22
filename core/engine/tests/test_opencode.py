@@ -165,12 +165,13 @@ class Reads(World):
             self.message(sid, "user", -60, text=f"said in {sid[4:]} itself")
         self.message("ses_kitx", "user", -60, text="typed into a lane")
         self.message("ses_child", "user", -60, text="the parent wrote this")
-        for quote, when in (("raw words here", -60), ("polished text of mine", None), ("remove all three", -49),
-                            ("my own answer / text", -49), ("a timer said", None), ("code said all", None),
+        for quote, when, *text in (("raw words here", -60, "raw words here"), ("polished text of mine", None),
+                            ("remove all three", -49, "Yes, remove all three"),
+                            ("my own answer / text", -49, "my own answer / text"), ("a timer said", None), ("code said all", None),
                             ("much too long ago", None), ("the agent said", None), ("may I really delete", None),
                             ("typed into a lane", None), ("said in other itself", None), ("the parent wrote", None)):
             with self.subTest(quote=quote):
-                self.assertEqual(engine.owner_said(quote), when and {"sid": "ses_a", "at": at(when)})
+                self.assertEqual(engine.owner_said(quote), when and {"sid": "ses_a", "at": at(when), "text": text[0]})
         self.assertEqual(engine.owner_said("said in lane itself")["sid"], "ses_lane")
 
     def test_what_a_session_cost(self):
