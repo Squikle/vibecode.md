@@ -6,6 +6,7 @@ import subprocess
 import sys
 import time
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
@@ -153,6 +154,8 @@ class Merge(Merging):
                 ("a removed test", lambda: self.level(**gone), [], 1, "not named: test_x"),
                 ("no yes to it", lambda: self.level(**gone) or self.put("a/report.md", REPORT + "- test_x -> none: old\n"),
                  [], 1, "kit owner yes tests-a"),
+                ("no yes to one that only `kit ready` found", lambda: self.put("a/ready.json", {
+                    **self.record("a/ready.json"), "needs_yes": ["test_y"]}), [], 1, "without his yes: test_y"),
                 ("a queued batch", lambda: self.batch("a", tree=None), [], 1, "a is queued"),
                 ("the branch moved", move, [], 1, "is what was ready; fix: kit ready a"),
                 ("the branch is gone", gone_branch, [], 1, "the branch a is gone; fix: git branch a ")]:
@@ -434,11 +437,11 @@ class Halves(Merging):
             os.utime(lock, (time.time() - lock_s,) * 2)
 
     def test_killed_after_main_moved(self):
-        for other in (False, True):
-            with self.subTest(other=other):
+        for other, where, step in (False, merge, "_record"), (True, merge, "_record"), (False, common, "write"):
+            with self.subTest(step, other=other):  # `write`: at `merged.json`, the one record it writes
                 self.setUp()
                 head = self.judged(review=None)
-                self.kill(merge, "_record")
+                self.kill(where, step)
                 self.assertTrue(shared.in_main(head))
                 self.assertFalse((self.work / "a/merged.json").exists())
                 if other:
@@ -782,6 +785,20 @@ def before_merge(batch, tree):
         self.judged("d")
         self.stays(1, "is a repository of its own", name="d")
         self.assertTrue((bench / "left/x").exists())
+
+    def test_the_place_it_works_in_lies_in_a_lane_and_lost_its_git(self):
+        """git takes it for a folder of that lane then, of the very same repository: cleaning it would clean his work."""
+        self.hook("pass")
+        self.judged("a"), self.judged("b")
+        self.merged("a")
+        common.git("worktree", "add", "-q", "-b", "his", self.wt / "his", "main")
+        shutil.move(self.wt / "his/.git", self.wt / ".git")
+        common.git("worktree", "repair", self.wt)
+        common.write(self.wt / "web/page.txt", "his\n")
+        (self.wt / ".merge/.git").unlink()
+        self.assertEqual(Path(common.git("rev-parse", "--show-toplevel", cwd=self.wt / ".merge")).resolve(), self.wt)
+        self.merged("b")
+        self.assertEqual(((self.wt / "web/page.txt").read_text("utf-8"), self.runs()), ("his\n", "ab"))
 
     def test_main_moves_while_it_works(self):
         for once in (True, False):
