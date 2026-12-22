@@ -38,6 +38,9 @@ CASES = [  # (the builder's command in the main checkout, "" or how its refusal 
     *[(f"{c}; git -C $d commit -m x", "main-guard: ") for c in ('$d = "../x" + $y', '$d = "a","b"', "$d = 'a'; $d = 'b'",
       "Set-Variable d x", "$d += 'a'", "foreach ($d in 'a') { }", "$d, $e = 'a', 'b'", "ls -OutVariable d")],
     ("git -C ~ commit -m x", "main-guard: "), ("cd $d; git fetch", PASS), ("cd $d; git push origin lane:main", "main-guard: "),
+    # `main` under every name git takes for it; on a disk that does not know letter case, `Main` is its file too
+    *[(f"git {c}{n}", "main-guard: ") for c in ("fetch . lane:", "push origin lane:", "branch -u origin/x ")
+      for n in ("Main", "heads/main", "refs/heads/MAIN", "refs/Heads/main")], ("git fetch . lane:maintenance", PASS),
     # git started by another program, or under a variable: read as the old guard read it
     *[(c, "git-guard: ") for c in ("Start-Process git -ArgumentList '-C','../w','reset','--hard' -Wait",
       "Start-Process git 'reset --hard' -WorkingDirectory ../w", "saps git '-C ../w reset --hard'", "start git 'reset --hard'",
@@ -249,6 +252,12 @@ console.log(JSON.stringify(said))"""
         self.assertEqual([bool(s) for s in said], [False, True, True, True, True, True], said)
         kit.write_text("{", encoding="utf-8")
         self.assertIn("could not be read", guard_run.judge(self.root, roles, calls[:1], kit)[0])
+
+    def test_a_checkout_that_calls_its_branch_Main_is_on_main(self):
+        self.git("symbolic-ref", "HEAD", "refs/heads/Main")
+        said = guard_run.judge(self.root, guard_run.table(self.tmp), [{"agent": "coordinator", "command": c} for c in (
+            "git commit -m x -- src/a.js", "git merge lane")])
+        self.assertEqual([s[:12] for s in said], ["main-guard: "] * 2, said)
 
     def test_only_the_checkout_on_main_installs_its_hooks(self):
         lane = self.tmp / "lane"
