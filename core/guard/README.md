@@ -17,7 +17,8 @@
 - **The owner's own `build` chat** (his yes, 2026-12-22) is the entry `build`: set `lose` refuses only what can lose work (a
   forced or deleting push, `reset --hard`, `restore`, `checkout <path>`, `clean -f`, `stash drop`, a forced or recursive
   delete), `owner_chat` holds it to a chat with no parent. As a child, or with no readable table, `build` gets every rule.
-  `main_hook.mjs` does not know who calls: a code merge into `main` still needs the owner's `VIBECODE_MAIN=1`.
+  `main_hook.mjs` does not know who calls: a code merge into `main` needs `VIBECODE_MAIN=1`. In that chat, and nowhere
+  else, it passes as the first word of a call that holds only `git merge` and `git commit`.
 - **A role no table names** (OpenCode's `general`, `plan`, `explore`) gets every rule. The way past: the owner names it
   under `"roles"` in the project's `.kit/kit.json`; in the kit itself in `roles.json`.
 - **`roles.json` or `.kit/kit.json` cannot be read:** every role gets every rule, and each refusal says so.

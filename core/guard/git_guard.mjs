@@ -2,7 +2,7 @@
 // role's git sets. No engine in here: `git-guard.js` hands it the call and throws what comes back.
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
-import { commits, deleteRefusal, hooksOff, kitSets, mayGit, refusal, shown } from "./git_argv.mjs"
+import { calls, commits, deleteRefusal, hooksOff, kitSets, mayGit, refusal, shown } from "./git_argv.mjs"
 import { lanes } from "./lane.mjs"
 import { install, PERMIT } from "./main_hook.mjs"
 import { mainRefusal } from "./main_rule.mjs"
@@ -61,6 +61,16 @@ export function start(root) {  // main's own hooks, put back at each start; "" o
 
 const SETS_PERMIT = new RegExp(`\\b${PERMIT}(['"]\\]?\\s*[=,:]|\\}?\\s*[=,])|(^|[^\${\\w])env:${PERMIT}\\b|\\bsetx\\s+${PERMIT}\\b`, "i")
 
+// the owner's yes (2026-12-22): in his own chat the permit may stand in front of a hand merge or commit on `main`
+const PERMITTED = new RegExp(`^\\s*(\\$env:${PERMIT}\\s*=\\s*(['"]?)1\\2\\s*;|export\\s+${PERMIT}=1\\s*(;|&&)|${PERMIT}=1\\s)`, "i")
+
+function behindPermit(command) {  // the calls behind it, or "" when one is no `git merge` or `git commit`: it holds for each
+  const rest = command.replace(PERMITTED, ""), others = []
+  if (rest === command || SETS_PERMIT.test(rest)) return ""
+  const git = calls(rest, 0, undefined, others), cs = commits(rest)
+  return git.length && !others.length && cs.length + cs.merges.filter((m) => !m.pull).length === git.length ? rest : ""
+}
+
 export async function judge(table, root, call) {
   // "" or why this shell call is refused. `call`: {agent, command, workdir, session, dir: the session's folder, async,
   // chat: is this a chat of the owner's own, async}. An entry with `owner_chat` holds in such a chat only
@@ -76,7 +86,8 @@ export async function judge(table, root, call) {
 }
 
 async function read(g, root, { agent, command: typed, workdir, session, dir }, file) {
-  const command = shown(typed)  // quoted words that are only printed or searched for are no command
+  let command = shown(typed)  // quoted words that are only printed or searched for are no command
+  if (g.chat) command = behindPermit(command) || command
   const bare = command.replace(/[`^\\'"]/g, "")
   const at = resolve(await dir(), workdir ?? ".")
   let known
@@ -97,7 +108,8 @@ async function read(g, root, { agent, command: typed, workdir, session, dir }, f
   // `GIT_CONFIG_GLOBAL` or a moved `HOME`), with or without a git call in the same line; reading either passes
   if (SETS_PERMIT.test(command) || SETS_PERMIT.test(bare))
     return `main-guard: ${PERMIT} is set by \`kit merge\` and \`kit gate ship\` in their own process, or by ` +
-      "the owner, never by an agent's shell call"
+      "the owner, never by an agent's shell call" + (g.chat ? "; in this chat it passes as the first word of a call " +
+      "that holds only `git merge` and `git commit`" : "")
   if (hooksOff(command)) return hooksOff(command)
   if (!mayGit(command)) return ""
   if (g.main) {

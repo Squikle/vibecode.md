@@ -114,9 +114,19 @@ CHAT = [  # the owner's yes of 2026-12-22, `build` in his own chat, on `main`: (
       "alias z='rm -rf'; z src", "cd $y; rm src/a.js", "rm {lane}/a.js", "rm nested/src/a.js", "git worktree remove {lane}", "git worktree remove --force x", "rm .", "rm *",
       "rm .work/kit/owner.json", "rm .git/index", "rm .opencode/plugins/git-guard.js", "cd .opencode/plugins; rm git-guard.js",
       "rm tools/kit/guard/lane.mjs", "rm .kit/kit.json", "rm core/guard/*.mjs", "rm src/../.kit/kit.json", "rm opencode.json")],
-    ("$env:VIBECODE_MAIN='1'; git merge x", MAIN), ("rm .git/hooks/pre-push", (GONE, LOSE)),
+    *[(c, PASS) for c in ("$env:VIBECODE_MAIN='1'; git merge x", "$env:VIBECODE_MAIN=1; git merge --no-ff x -m 'a; b'",
+      "$env:VIBECODE_MAIN = \"1\"; git -C . commit -am x", "VIBECODE_MAIN=1 git merge x && git commit -m y",
+      "export VIBECODE_MAIN=1; git merge x")],
+    *[(c, MAIN) for c in ("$env:VIBECODE_MAIN='1'", "$env:VIBECODE_MAIN='1'; git push origin x:main", "$env:VIBECODE_MAIN='1'; git pull",
+      "$env:VIBECODE_MAIN='1'; git merge x; git push", "$env:VIBECODE_MAIN='1'; git merge x; node a.mjs",
+      "$env:VIBECODE_MAIN='1'; git reset --hard x", "$env:VIBECODE_MAIN='1'; git update-ref refs/heads/main x",
+      "$env:VIBECODE_MAIN='1'; git commit -m \"$(node a.mjs)\"", "git merge x; $env:VIBECODE_MAIN='1'; git merge y",
+      "$env:VIBECODE_MAIN='1'; $env:VIBECODE_MAIN='1'; git merge y", "VIBECODE_MAIN=1 bash -c 'git merge x; node a.mjs'",
+      "setx VIBECODE_MAIN 1; git merge x", "$env:VIBECODE_MAIN='1'; & $g merge x")],
+    ("$env:VIBECODE_MAIN='1'; git merge --no-verify x", LOSE), ("$env:VIBECODE_MAIN='1'; git -c core.hooksPath=x commit -m y", LOSE),
+    ("rm .git/hooks/pre-push", (GONE, LOSE)),
 ]
-CLOSED = [("git commit -am x", MAIN), ("git merge feature", MAIN), ("git push origin main", (MAIN, LOSE)), ("git push", LOSE),
+CLOSED = [("$env:VIBECODE_MAIN='1'; git merge x", MAIN), ("VIBECODE_MAIN=1 git commit -m x", MAIN), ("git commit -am x", MAIN), ("git merge feature", MAIN), ("git push origin main", (MAIN, LOSE)), ("git push", LOSE),
           ("git stash", LOSE), ("rm src/a.js", GONE), ("git config user.name x", LOSE), ("git remote add o ../o.git", LOSE)]
 UNREADABLE = [  # (what stands in roles.json; None: no file)
     None, "", "{", "[]", "{}", '{"roles": {}}', '{"roles": {"builder": {"agent": {"git_argv": ["discard"]}}}}',
