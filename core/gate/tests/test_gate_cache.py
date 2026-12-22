@@ -349,11 +349,12 @@ class OpenRed(Base):
         def note(parts, planned=shares, found=None):
             result = {"sha": sha, "at": time.time(), "verdict": "", "parts": parts, "blind": found}
             gate_cache.note(self.config, result, planned, core.reds(self.out / f"{sha[:8]}.red"))
-            return list(dict.fromkeys(e["part"] for e in core.opened(self.config, sha)))
+            return [e["part"] for e in core.opened(self.config, sha)]
         for name, args, want in (
                 ("a red share", ([ok[0], red],), ["unit"]), ("only one share ran", ([ok[0]],), ["unit"]),
-                ("the red share first", ([red, ok[0]], shares[::-1]), ["unit"]),
-                ("one waited", ([ok[0], {**ok[1], "waited": "x"}],), ["unit"]), ("both passed", (ok,), []),
+                ("one waited", ([ok[0], {**ok[1], "waited": "x"}],), ["unit"]),
+                ("the red share first, a green one last: both lines", ([red, ok[0]], shares[::-1]), ["unit", "unit"]),
+                ("both passed", (ok,), []),
                 ("blind", (ok, shares, blind), ["unit", "far"]),
                 ("blind, of a file this base leaves out", (ok, shares, {**blind, "ids": [{**blind["ids"][0], "red": False}]}),
                  ["unit", "far"]),
