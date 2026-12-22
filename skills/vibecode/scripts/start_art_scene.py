@@ -285,14 +285,13 @@ def hills(cols, rows, ridges=RIDGES, kx=0, ky=0):
 # The two crowns, leaf by leaf from the hub, back to front: (tone, half width, the two bend points, the tip), in layout
 # pixels. Uneven on purpose, as in a light wind: long leaves low on the near one's left, one standing, two to the right.
 NEAR_CROWN = (
-    ("back", 13, (-30, -52), (-104, -68), (-170, 6)), ("back", 10, (4, -38), (14, -68), (-36, -70)),
-    ("back", 12, (26, -54), (84, -74), (132, -16)), ("mid", 13, (-52, -18), (-134, -12), (-170, 82)),
-    ("mid", 12, (42, -16), (80, 6), (84, 96)), ("front", 10, (-24, 8), (-64, 32), (-66, 94)),
+    ("back", 19, (-30, -54), (-106, -70), (-172, 8)), ("back", 14, (2, -40), (14, -70), (-38, -72)),
+    ("back", 18, (28, -54), (84, -72), (128, -18)), ("mid", 15, (34, -14), (68, 4), (72, 66)),
+    ("front", 18, (-54, -16), (-134, -8), (-158, 92)),
 )
 FAR_CROWN = (
-    ("back", 13, (-20, -54), (-72, -72), (-124, -22)), ("back", 12, (-8, -34), (-18, -64), (4, -80)),
-    ("mid", 13, (36, -16), (94, -12), (110, 48)), ("mid", 12, (-30, -10), (-66, 12), (-62, 82)),
-    ("front", 10, (20, 6), (52, 30), (50, 92)),
+    ("back", 17, (-14, -52), (-52, -76), (-96, -46)), ("back", 13, (-4, -36), (-4, -66), (24, -80)),
+    ("mid", 18, (32, -42), (84, -44), (112, 12)), ("mid", 15, (-32, -14), (-62, -8), (-70, 40)),
 )
 SUNLIT = ((214, 128, 216), (255, 170, 118), (255, 226, 96))  # violet to yellow by way of rose, never a brown
 
@@ -463,31 +462,23 @@ def scene(cols, rows):
         return canvas.stroke([(x, y, (width - width * .38 * n / 24) * k) for n, (x, y) in enumerate(path)])
 
     def leaf(hub, half, bends, side, size):
-        """A long arched frond: a rib with pointed leaflets hanging from its lower side; returns it and its upper half."""
+        """A long arched frond: one blade, widest in the middle, pointed, two soft notches below; returns it and its upper half."""
         path = bezier([hub] + [(hub[0] + x * size * kx, hub[1] + y * size * ky) for x, y in bends], 48)
-        spine = []
+        upper, lower = [], []
         for n, (x, y) in enumerate(path):
             (ax, ay), (bx, by) = path[max(0, n - 1)], path[min(48, n + 1)]
             length = math.hypot(bx - ax, by - ay) or 1
-            tx, ty = (bx - ax) / length, (by - ay) / length
-            w = half * size * k * (1 if cols >= 90 else 1.2) * math.sin(math.pi * (.12 + .86 * n / 48)) ** .7
-            spine.append((x, y, tx, ty, -side * ty, side * tx, w))  # (nx, ny) points out of the arch's upper side
-        upper = [(x + nx * w * .75, y + ny * w * .75) for x, y, _, _, nx, ny, w in spine]
-        lower = [(x - nx * w * .55, y - ny * w * .55) for x, y, _, _, nx, ny, w in spine]
-        whole = canvas.polygon(upper + lower[::-1])
-        for n in range(5, 47, 7 if cols >= 90 else 11):  # long and apart: finer leaflets vanish at a cell's size
-            x, y, tx, ty, nx, ny, w = spine[n]
-            dx, dy = -nx, .7 - ny
-            length = math.hypot(dx, dy) or 1
-            reach = max(w * 3.7, 20 * size * k)
-            tip = (x + (dx / length + tx * .45) * reach, y + (dy / length + ty * .45) * reach)
-            whole |= canvas.polygon([spine[n - 2][:2], spine[min(48, n + 2)][:2], tip])
-        return whole, canvas.polygon(upper + path[::-1])
+            nx, ny = -side * (by - ay) / length, side * (bx - ax) / length  # points out of the arch's upper side
+            w = half * size * k * (1 if cols >= 90 else .95) * math.sin(math.pi * (.1 + .9 * n / 48))
+            notch = max(0, max(1 - abs(n - at) / 4 for at in (22, 34))) if cols >= 90 else 0
+            upper.append((x + nx * w * .8, y + ny * w * .8))
+            lower.append((x - nx * w * (1 - .55 * notch), y - ny * w * (1 - .55 * notch)))
+        return canvas.polygon(upper + lower[::-1]), canvas.polygon(upper + path[::-1])
 
     halo = canvas.grown(ball, 9 * k)
 
     def crown(leaves, hub, tone, size, light):
-        for name, half, *bends in leaves[:None if cols >= 90 else -1]:  # the small picture drops the front leaf
+        for name, half, *bends in leaves:
             side = -1 if bends[-1][0] > 0 else 1
             whole, top = leaf(hub, half, bends, side, size)
             high, low = tone["mid_leaf" if name == "mid" else name]
@@ -512,12 +503,12 @@ def scene(cols, rows):
     size = 1 if cols >= 90 else .94
     wide = cols >= 116  # the narrower pictures keep the far palm off the sun
     near_crown = (dot_x - 92 * kx, 72 * ky)
-    far_crown = (dot_x + (218 if wide else 232) * kx, (106 if wide else 96) * ky)
+    far_crown = (dot_x + (230 if wide else 236) * kx, (94 if wide else 92) * ky)
     near = curved((dot_x + 24 * kx, H + 6), (dot_x + 84 * kx, 172 * ky), near_crown, 15.5)
     far = curved((dot_x + 48 * kx, H + 6), (dot_x + 154 * kx, 240 * ky), far_crown, 12.5)
     trunk(far, faded, False, H, far_crown[1])
     crown(FAR_CROWN, far_crown, {n: fade(v, FAR * .55) for n, v in PALM.items()}, .86 * size,
-          tuple(mix(c, BG, FAR * .3) for c in SUNLIT))
+          SUNLIT[:2])  # no yellow on the far one: faded it reads olive
     trunk(near, PALM, True, H, near_crown[1])
     crown(NEAR_CROWN, near_crown, PALM, size, SUNLIT)
 
