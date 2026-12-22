@@ -4,12 +4,12 @@ Usage: python start_art_scene.py   writes start_art_cells.py.
 Coordinates are pixels of a 10x20 cell. Solid shapes are sampled 8x16 times a cell; each cell gets the block glyph
 and two averaged colours closest to its samples, so an edge takes a mix of both. Thin lines are one glyph a cell.
 Back to front: the triangle's echoes, the sun, the triangle, the palms, the underline, the word, the sparks of the
-two burning letter tops, the outlined hills, the specks, the glow.
+the two letter tops blowing away, the outlined hills, the specks, the glow.
 """
 import math, pathlib, random, sys
 
 BG = (13, 10, 20)
-CYAN, MAGENTA, PINK, HOT = (24, 240, 255), (255, 34, 188), (255, 112, 214), (255, 60, 150)
+CYAN, MAGENTA = (24, 240, 255), (255, 34, 188)
 VIOLET, PURPLE, BLUE = (158, 88, 240), (112, 56, 184), (64, 128, 255)
 CW, CH, SX, SY = 10, 20, 8, 16  # a cell in pixels and in samples
 PX, PY = CW / SX, CH / SY
@@ -429,10 +429,9 @@ DRIFT = {
 }
 
 
-# The palms' colours: trunk dark to lit, the trunk's sunny rim, leaves from back to front.
+# The trunks' colours: dark to lit, then the sunny rim.
 PALM = {"dark": (46, 22, 98), "mid": (92, 48, 170), "lit": (150, 94, 236), "rim": (255, 144, 78), "sun": (255, 196, 110),
-        "rose": (232, 88, 172), "back": ((136, 86, 224), (80, 42, 156)), "mid_leaf": ((168, 114, 244), (104, 58, 194)),
-        "front": ((190, 144, 252), (124, 74, 214))}
+        "rose": (232, 88, 172)}
 FAR = .34  # how far the farther palm fades to the night
 SHADOW = (7.5, 5)  # the drop shadow: one step down and to the right, the same under every letter and the line
 V_SIZE, V_SHIFT, V_BOLD = 1.08, 22, 1.18  # the V against the other letters: size, nearer the i, bolder
@@ -526,10 +525,7 @@ def scene(cols, rows):
     canvas.triangle(lx, 1, n, (CYAN, (100, 150, 255), VIOLET, MAGENTA))
 
     # the palms: from the dot, one leaning left, one right; violet, the trunks lit orange on the sunny side
-    def fade(rgb, t):
-        return tuple(mix(c, BG, t) for c in rgb) if isinstance(rgb[0], tuple) else mix(rgb, BG, t)
-
-    faded = {name: fade(rgb, FAR * (.6 if name in ("rim", "sun") else 1)) for name, rgb in PALM.items()}
+    faded = {name: mix(rgb, BG, FAR * (.6 if name in ("rim", "sun") else 1)) for name, rgb in PALM.items()}
 
     def trunk(shape, tone, sunny_right, foot_y, top_y, whole=None):
         """Dark purple at the foot, violet above, a ring every second row; the sunny edge turns rose, then orange by the crown."""
@@ -616,7 +612,8 @@ def scene(cols, rows):
     far_crown = (dot_x + 188 * kx, 98 * ky)
     near = curved((dot_x + 24 * kx, H + 6), (dot_x + 84 * kx, 172 * ky), near_crown, 15.5)
     far = curved((dot_x + 48 * kx, H + 6), (dot_x + 154 * kx, 240 * ky), far_crown, 12.5)
-    trunk(far, faded, False, H, far_crown[1])
+    behind = {m for m in far if (m // canvas.w + .5) * PY > base((m % canvas.w + .5) * PX) - 60 * ky}
+    trunk(behind, faded, False, H, far_crown[1], far)
     drawn(FAR_CROWN, far_crown, [mix(c, BG, .08) for c in LEAF])
     trunk(near, PALM, True, H, near_crown[1])
     crown(NEAR_CROWN, near_crown, LEAF, SUNLIT)
@@ -672,6 +669,19 @@ def scene(cols, rows):
 
     cells = [[cell(canvas, c, r) for c in range(cols)] for r in range(rows)]
 
+    # the far trunk from its hub down behind the letters, a cell wide: it fills the night the leaves and letters leave free
+    c = round(far_crown[0] / (CW / 2)) // 2
+    for r in range(int(far_crown[1] // CH) + 1, rows):
+        glyph, fg, bg = cells[r][c]
+        groups = {v[0] for v in samples_of(canvas, c, r) if v}
+        bark = mix(PALM["mid"], PALM["lit"], .25 if r % 2 else .85)
+        if glyph == " " and not groups & {"word", "edge"}:
+            cells[r][c] = ("\u258e", PALM["rim"], bark)  # in the clear: with its warm edge toward the sun
+        elif bg is None:
+            cells[r][c] = (glyph, fg, bark)
+        if "word" in groups:
+            break
+
     for (c, r), dot in hills(cols, rows).items():
         if cells[r][c] == BLANK:
             cells[r][c] = (*dot, None)
@@ -692,7 +702,7 @@ def scene(cols, rows):
             for c, glyph in enumerate(line, left):
                 if glyph != " " and c < cols and cells[r][c] == BLANK:
                     cells[r][c] = (glyph, mix(ramp(V_FADE, high), BG, high * .4), None)
-    aura(canvas, cells, (sx, sy, sr))
+    aura(cells, (sx, sy, sr))
     return cells
 
 # The small logo: two palms on one shared foot, both trunks bent `))`, one filled outline; then `.md`.
@@ -759,7 +769,7 @@ def logo(leaves=LOGO_LEAVES, arms=LOGO_ARMS, hubs=LOGO_HUBS, flat=None):
 SUN_GLOW = (255, 50, 150)
 
 
-def aura(canvas, cells, sun):
+def aura(cells, sun):
     """A dim light behind the sun: only the night around it takes it, so edges stay as they are."""
     sx, sy, sr = sun
     for r, row in enumerate(cells):
