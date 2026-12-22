@@ -100,7 +100,7 @@ SHOWN += [  # git's hooks: reading them passes, a value or a writing program bes
       "gzip .git/hooks/pre-push", "cd .git/hooks; gzip pre-push", "zip -m x.zip .git/hooks/pre-push", "7z a -sdel x.7z .git/hooks/pre-push", "cd .git; gzip hooks/pre-push",
       "gzip '.git/hooks/pre-push'", "gzip .git/ho''oks/pre-push", "gzip .git/h*/pre-push", "gzip .git/*/pre-push",
       "gzip $(git rev-parse --git-path hooks)/pre-push", "$h = git rev-parse --git-path hooks; gzip $h/pre-push",
-      "$d = git rev-parse --git-common-dir; gzip $d/hooks/pre-push", "$d = git rev-parse --absolute-git-dir; mv $d/hooks x", "$p = '.git/hooks/pre-push'; gzip $p", "ls .git/hooks | xargs gzip",
+      "$d = git rev-parse --git-common-dir; gzip $d/hooks/pre-push", "$d = git rev-parse --absolute-git-dir; mv $d/hooks x", "$p = '.git/hooks/pre-push'; gzip $p", "ls .git/hooks | xargs gzip", "mv .git/ho'o'ks x", 'gzip .g"i"t/hooks/pre-push',
       "ls .git/hooks | % Delete", "ls .git/hooks | % MoveTo x", "ls .git/hooks | % { $_.MoveTo('x') }", "$null = [IO.File]::Move('.git/hooks/pre-push', 'x')",
       "cat <(gzip .git/hooks/pre-push)", "cat() { gzip $1; }; cat .git/hooks/pre-push", "Set-Alias cat gzip; cat .git/hooks/pre-push",
       "if ($x) { ls } gzip .git/hooks/pre-push", "Get-ChildItem .git/hooks | % { gzip $_ }", "foreach ($f in ls .git/hooks) { gzip $f }",
