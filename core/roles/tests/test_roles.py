@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest import mock
 
 import common
-from engine import opencode
+from engine import fake, opencode
 from roles import roles
 from world import CORE, Project
 
@@ -191,13 +191,29 @@ class Files(Project):
         self.kit_json(roles={"reader": READ})
         self.put(".kit/briefs/reader.md", "You read.\n")
         self.kit("roles", "gen")
-        self.kit_json()
-        for name in ("theirs.json", "notes.txt", "README", "builder.json.bak", ".DS_Store"):  # not the kit's
+        self.commit()
+        folder, kept = self.main / ".fake/agents", self.main / ".work/kit/kept"
+        made = (folder / "reader.json").read_bytes()
+        theirs = ("theirs.json", "notes.txt", "README", "builder.json.bak", ".DS_Store")  # not the kit's
+        for name in theirs:
             self.put(f".fake/agents/{name}", "{}")
-        code, _, err = self.kit("roles", "check")
-        self.assertEqual((code, err), (1, "gate: the agent files of roles that are gone: reader.json; fix: delete them"))
-        (self.main / ".fake/agents/reader.json").unlink()
-        self.assertEqual(self.kit("roles", "check")[1], "ROLES ok")
+        self.kit_json()
+        for text, copies in ((made, []), (made.replace(b"You read.", b"Mine."), ["reader.json"])):
+            with self.subTest(copies=copies):
+                (folder / "reader.json").write_bytes(text)
+                self.assertEqual(self.kit("roles", "check")[::2], (
+                    1, "gate: the agent files of roles that are gone: reader.json; fix: kit roles gen"))
+                code, out, _ = self.kit("roles", "gen")
+                self.assertEqual((code, "GONE .fake/agents/reader.json" in out.splitlines()), (0, True), out)
+                self.assertFalse((folder / "reader.json").exists())
+                self.assertEqual([x.name for x in kept.glob("reader*")], copies)
+                self.assertEqual({x.name for x in folder.iterdir()} - set(theirs),
+                                 {"builder.json", "coordinator.json", "reviewer.json"})
+                self.assertEqual(self.kit("roles", "check")[1], "ROLES ok")
+        self.assertEqual((kept / "reader.json").read_bytes(), made.replace(b"You read.", b"Mine."))
+        with mock.patch.object(common, "write", lambda *_: None), mock.patch.object(fake, "foreign_agents", lambda names: []):
+            self.assertEqual(self.kit("roles", "gen")[0], 0)  # `kit status` asks so what gen would write
+        self.assertEqual((folder / "theirs.json").read_text(encoding="utf-8"), "{}")
 
     def test_gen_loses_no_text(self):
         kept, path = self.main / ".work/kit/kept", self.main / ".fake/agents/builder.json"

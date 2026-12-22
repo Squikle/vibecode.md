@@ -4,7 +4,7 @@
 
 | Command | Does |
 |---|---|
-| `kit roles gen` | writes the agent files; `ROLES 3 written`. The same input makes the same bytes. A text it did not write and nobody committed goes to `.work/kit/kept/` first: `KEPT ...` |
+| `kit roles gen` | writes the agent files; `ROLES 3 written`. The same input makes the same bytes. A text it did not write and nobody committed goes to `.work/kit/kept/` first: `KEPT ...`. The file of a role that is gone goes too, if it has the kit's mark: `GONE ...` |
 | `kit roles check` | `ROLES ok`, or a refusal: a wrong entry, a brief over its limit, an agent file edited by hand or left over, a model the coding tool does not have or with another input limit |
 | `kit spawn <role> <batch> [--note "<text>"] [--key <key>]` | `SPAWNED <role> <batch> <session>`. A role has one session for each batch: the first call makes it, a later one speaks to it. One key is one message; without `--key` the text is the key, so say what is new with `--note` |
 | `kit owner set <key> <value> --words "<quote>"` | `builders`, `top_model`, `vault` or `ship`, over `.kit/kit.json`. `kit menu` is the same for the owner, without words |

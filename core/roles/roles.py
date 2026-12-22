@@ -31,9 +31,15 @@ def main(what):
 
 def gen(top):
     roles = entries(top)
-    for path in _keep(top, _made(top, roles)):
+    made = _made(top, roles)
+    # `kit deploy` and `kit status` ask what this would write, with `common.write` and the test of the mark replaced
+    gone = _gone(top, roles, made) if common.write.__module__ == common.__name__ else []
+    for path in _keep(top, {**made, **dict.fromkeys(gone)}):
         print(f"KEPT a text that `kit roles gen` did not write: {path.as_posix()}")
     print(f"ROLES {len(common.engine().write_agents(roles))} written")
+    for path in gone:
+        (top / path).unlink()
+        print(f"GONE {path}")
     return 0
 
 
@@ -229,7 +235,7 @@ def _made(top, roles):
 
 
 def _keep(top, made):
-    """Copies what `gen` would write over and nobody could bring back: it is neither committed nor what `gen` makes."""
+    """Copies what `gen` would write over or delete and nobody could bring back: it is neither committed nor what `gen` makes."""
     kept = []
     for path, text in made.items():
         have = _text_of(top / path)
@@ -259,11 +265,15 @@ def _files(top, roles):
     if odd := [path for path, text in made.items() if _text_of(top / path) != text]:
         common.refuse(f"not what `kit roles gen` makes: {', '.join(sorted(odd))}",
                       "change roles.json, a brief or .kit/ instead, then kit roles gen")
+    if gone := _gone(top, roles, made):
+        common.refuse(f"the agent files of roles that are gone: {', '.join(Path(x).name for x in gone)}", "kit roles gen")
+
+
+def _gone(top, roles, made):
+    """The files with the kit's own mark whose role is no more."""
     some = top / next(iter(made))
-    old = [at.name for at in sorted(some.parent.glob(f"*{some.suffix}")) if at.is_file() and at.stem not in roles
-           and not common.engine().foreign_agents([at.stem])]
-    if old:
-        common.refuse(f"the agent files of roles that are gone: {', '.join(old)}", "delete them")
+    return [at.relative_to(top).as_posix() for at in sorted(some.parent.glob(f"*{some.suffix}"))
+            if at.is_file() and at.stem not in roles and not common.engine().foreign_agents([at.stem])]
 
 
 # The models

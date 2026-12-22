@@ -31,6 +31,11 @@ class Spawn(Project):
         self.assertIn(f"Read first: {work / 'brief.md'}, {work / 'report.md'}, {work / 'level.json'}\n", text)
         self.assertIn(f"Head: {tip}\n", text)
         self.assertIn(f"kit review b1 --head {tip} --verdict", text)
+        (work / "level.json").unlink()
+        self.kit("spawn", "reviewer", "b1", "--key", "no level")
+        self.assertIn(f"Read first: {work / 'brief.md'}, {work / 'report.md'}\n", self.said("reviewer")[1])
+        self.kit("spawn", "builder", "b1", "--key", "after the report")
+        self.assertIn(f"Read first: {work / 'brief.md'}\n", self.said("builder")[1])
         held = {s["role"]: (s["model"], s["effort"]) for s in fake.sessions()}
         self.assertEqual(held, dict.fromkeys(("builder", "reviewer"), (MODELS["opus-5.6"]["id"], "high")))
 
