@@ -581,9 +581,9 @@ def logo(leaves=LOGO_LEAVES, arms=LOGO_ARMS, hubs=LOGO_HUBS, flat=None):
     def leaf(x, y):
         return ramp(((184, 138, 252), (140, 86, 232), (100, 56, 180)), y / 50)
 
+    canvas.paint(trunks, "logo", flat or bark)
+    canvas.paint(rim, "logo", flat or lit)
     canvas.paint(crowns, "logo", flat or leaf)
-    canvas.paint(trunks - crowns, "logo", flat or bark)
-    canvas.paint(rim - crowns, "logo", flat or lit)
     for j, line in enumerate(MD):
         for i, ink in enumerate(line):
             if ink == "C":
