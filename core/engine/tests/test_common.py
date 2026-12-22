@@ -6,6 +6,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from unittest import mock
 
 import common
 from scratch import CORE, Project, git
@@ -77,6 +78,14 @@ class Records(Project):
         with self.assertRaisesRegex(common.Refused, r"b\.json"):
             common.read(self.main / "b.json")
 
+    def test_a_file_that_stays_held_is_a_refusal_not_a_crash(self):
+        path = self.main / "a.json"
+        common.write(path, {})
+        with mock.patch.object(common, "RETRY_S", 0.2), mock.patch.object(os, "replace", side_effect=PermissionError(13, "x")):
+            with self.assertRaisesRegex(common.Refused, r"a\.json") as held:
+                common.write(path, {"n": 1})
+        self.assertEqual((held.exception.code, common.read(path), len(list(self.main.glob(".*.tmp")))), (3, {}, 0))
+
     def test_readers_and_writers_at_once_never_see_half_a_file(self):
         path, bad, stop = self.main / "r.json", [], threading.Event()
         common.write(path, {"n": 0, "pad": ""})
@@ -120,6 +129,23 @@ class Locks(Project):
         self.assertFalse(common.locked("x"))
 
 
+    def test_a_look_never_costs_a_taker_the_lock(self):
+        stop = threading.Event()
+
+        def look():
+            while not stop.is_set():
+                common.locked("x")
+        looker = threading.Thread(target=look)
+        looker.start()
+        try:
+            for _ in range(300):
+                with common.lock("x", wait=0):
+                    pass
+        finally:
+            stop.set()
+            looker.join()
+
+
 class Processes(Project):
     def test_run_gives_code_and_text(self):
         done = common.run([*PY, "import sys; print('é'); print('no', file=sys.stderr); sys.exit(3)"], 30)
@@ -138,7 +164,8 @@ class Processes(Project):
     def test_run_does_not_wait_for_a_grandchild_that_stays(self):
         stay = [*PY, "import time; time.sleep(8)"]
         start = time.monotonic()
-        common.run([*PY, f"import subprocess; subprocess.Popen({stay!r})"], 30)
+        # Not in the scratch folder: a process that stands in it keeps it from being removed.
+        common.run([*PY, f"import subprocess; subprocess.Popen({stay!r})"], 30, cwd=CORE)
         self.assertLess(time.monotonic() - start, 6)
 
     def test_a_detached_child_outlives_its_caller_without_the_callers_marks(self):
@@ -146,7 +173,7 @@ class Processes(Project):
         child = f"import json,os,time; time.sleep(1); open({str(out)!r}, 'w').write(json.dumps(sorted(os.environ)))"
         code = f"import sys; sys.path.insert(0, {str(CORE)!r}); import common; common.detach({PY + [child]!r})"
         env = {**os.environ, "KIT_TICK": "1", "VIBECODE_MAIN": "1", "GIT_DIR": "x", "KEEP_ME": "1"}
-        self.assertEqual(common.run([*PY, code], 30, env=env).returncode, 0)
+        self.assertEqual(common.run([*PY, code], 30, cwd=CORE, env=env).returncode, 0)
         self.assertTrue(until(lambda: out.is_file() and out.stat().st_size))
         names = json.loads(out.read_text())
         self.assertIn("KEEP_ME", names)
@@ -157,6 +184,13 @@ class Processes(Project):
         self.assertEqual(common.git("status", "--short", cwd=self.lane), "?? é.txt")
         with self.assertRaisesRegex(common.Refused, "nonsense"):
             common.git("nonsense")
+        self.put(self.main / ".gitignore", "x\n")  # git answers this one in four lines
+        with self.assertRaises(common.Refused) as no:
+            git(self.lane, "commit", "-q", "--allow-empty", "-m", "x")
+            self.put(self.lane / ".gitignore", "y\n")
+            self.commit(self.lane)
+            common.git("merge", "lane")
+        self.assertRegex(str(no.exception), r"^gate: git merge lane: .*\.gitignore.*; fix: .+$")
 
     def test_the_engine_is_the_one_of_kit_json(self):
         common.write(self.main / ".kit/kit.json", {"engine": "fake"})

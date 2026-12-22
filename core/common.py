@@ -23,10 +23,10 @@ DEFAULTS = {"engine": "opencode", "vault": ".work/vault", "builders": 4, "ship":
 
 
 class Refused(Exception):
-    """A refusal. `kit.py` prints it as one line and exits with `code`."""
+    """A refusal, one line whatever a program said. `kit.py` prints it and exits with `code`."""
 
     def __init__(self, why, fix, code=1):
-        super().__init__(f"gate: {why}; fix: {fix}")
+        super().__init__(" ".join(f"gate: {why}; fix: {fix}".split()))
         self.why, self.fix, self.code = why, fix, code
 
 
@@ -36,7 +36,10 @@ class Held(Refused):
 
 class Record(dict):
     """A JSON object from a file. An unknown key is ignored; a missing one read with `[]` names file and key."""
-    path = None
+
+    def __init__(self, path, pairs):
+        super().__init__(pairs)
+        self.path = path
 
     def __missing__(self, key):
         raise KeyError(f"{self.path}: no key {key!r}")
@@ -100,15 +103,15 @@ def owner(key):
     return said["value"] if said else settings().get(key)
 
 
-def _again(act):
+def _again(act, path):
     """`act`, tried again while Windows says that another process has the file open."""
     end = time.monotonic() + RETRY_S
     while True:
         try:
             return act()
-        except PermissionError:
+        except PermissionError as e:
             if time.monotonic() > end:
-                raise
+                refuse(f"{path} cannot be opened: {e.strerror}", "close the program that holds it, or try later", 3)
             time.sleep(0.02)
 
 
@@ -116,18 +119,13 @@ def read(path):
     """A `.json` file as its object, any other file as text; None when there is none."""
     path = Path(path)
     try:
-        text = _again(path.read_bytes).decode("utf-8-sig")
+        text = _again(path.read_bytes, path).decode("utf-8-sig")
     except FileNotFoundError:
         return None
     if path.suffix != ".json":
         return text.replace("\r\n", "\n")
-
-    def record(pairs):
-        out = Record(pairs)
-        out.path = path
-        return out
     try:
-        return json.loads(text, object_pairs_hook=record)
+        return json.loads(text, object_pairs_hook=functools.partial(Record, path))
     except ValueError as e:
         refuse(f"{path} is not valid JSON: {e}", "correct that file")
 
@@ -139,20 +137,24 @@ def write(path, what):
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_name(f".{path.name}.{uuid.uuid4().hex[:8]}.tmp")
     try:
-        temp.write_bytes(text.encode("utf-8"))
-        _again(lambda: os.replace(temp, path))
+        with open(temp, "wb") as file:
+            file.write(text.encode("utf-8"))
+            file.flush(), os.fsync(file.fileno())  # else a power cut may leave an empty record, which stops every tick
+        _again(lambda: os.replace(temp, path), path)
     finally:
         temp.unlink(missing_ok=True)
 
 
-def _try_lock(file):
+def _grab(file, take=True):
+    """Takes the lock, or frees it. False: another process holds it."""
+    file.seek(0)  # Windows locks from the current position on
     try:
         if WIN:
             import msvcrt
-            msvcrt.locking(file.fileno(), msvcrt.LK_NBLCK, 1)
+            msvcrt.locking(file.fileno(), msvcrt.LK_NBLCK if take else msvcrt.LK_UNLCK, 1)
         else:
             import fcntl
-            fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB if take else fcntl.LOCK_UN)
         return True
     except OSError:
         return False
@@ -166,21 +168,21 @@ def _lock_file(name):
 def lock(name, wait=RETRY_S):
     """Held by another after `wait` seconds: `Held`. The system frees it when its holder dies; its file stays."""
     _lock_file(name).parent.mkdir(parents=True, exist_ok=True)
-    end = time.monotonic() + wait
+    end = time.monotonic() + max(wait, 0.3)  # else a mere look by `locked` would refuse `wait=0`
     with open(_lock_file(name), "ab") as file:
-        file.seek(0)  # Windows locks from the current position on
-        while not _try_lock(file):
+        while not _grab(file):
             if time.monotonic() >= end:
                 raise Held(f"another process holds {name}", "try again later", 3)
-            time.sleep(0.05)
-        yield  # closing the file frees the lock
+            time.sleep(0.01)
+        yield
+        _grab(file, False)  # after an error the close frees it, on Windows a moment later
 
 
 def locked(name):
     """Is it held now? A look takes the lock for a moment."""
     try:
         with open(_lock_file(name), "r+b") as file:
-            return not _try_lock(file)
+            return not (_grab(file) and _grab(file, False))
     except FileNotFoundError:
         return False
 
@@ -206,8 +208,7 @@ def _kill_tree(proc):
 def run(args, timeout, cwd=None, env=None):
     """`returncode`, `stdout`, `stderr` of a command. After `timeout` seconds its whole tree is killed: code 124."""
     args = [str(a) for a in args]
-    # Files, not pipes: a grandchild that keeps a pipe open would hold the caller after the command has ended.
-    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:  # a pipe would wait for a grandchild too
         proc = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=out, stderr=err, cwd=cwd, env=env,
                                 **({"creationflags": FLAGS} if WIN else {"start_new_session": True}))
         code, late = 124, f"stopped after {timeout:g} s"
@@ -226,12 +227,11 @@ def detach(args, cwd=None, log=None):
     """Starts a command that outlives its caller, with no window: its pid. `log`: a file its output is added to."""
     env = {k: v for k, v in os.environ.items()
            if k.upper() not in ("KIT_TICK", "VIBECODE_MAIN") and not k.upper().startswith("GIT_")}
-    tries = [{"creationflags": FLAGS | BREAKAWAY}, {"creationflags": FLAGS}] if WIN else [{"start_new_session": True}]
     with open(log or os.devnull, "ab") as out:
-        for how in tries:
+        for flag in (BREAKAWAY, 0):
             with contextlib.suppress(PermissionError):  # the job forbids the breakaway
-                return subprocess.Popen([str(a) for a in args], stdin=subprocess.DEVNULL, stdout=out, stderr=out,
-                                        cwd=cwd, env=env, **how).pid
+                return subprocess.Popen([str(a) for a in args], cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=out,
+                                        stderr=out, **({"creationflags": FLAGS | flag} if WIN else {"start_new_session": True})).pid
     raise PermissionError(f"cannot start {args[0]}")
 
 
