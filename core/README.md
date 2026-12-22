@@ -14,9 +14,13 @@ You tell one chat what you want. Its agent, the coordinator, turns each wish int
 4. In the project's folder, let it work by itself: `python3 -I -X utf8 tools/kit/kit.py tick mode all live`
 5. Open OpenCode there and say what you want. The line under the input says `Coordinator`; if not, press Shift+Tab until it does.
 
+**A project of the older kit** (`tools/work/kit.json` is there): not steps 1 to 4, but one command that does it all. Look first: `python3 -I -X utf8 <kit>/core/kit.py move <project> --dry-run`, then the same without `--dry-run`. [What it does](deploy/README.md).
+
+**The server refuses a push to `main`:** after step 2 or the move, `git push origin main:new-kit` and a merge request. Once it is merged with a merge commit: `git pull --ff-only`. After a squash local `main` has to be set to the server's, which throws away open edits and commits that are only there: sh `git fetch && VIBECODE_MAIN=1 git reset --hard origin/main`; PowerShell `git fetch; $env:VIBECODE_MAIN='1'; git reset --hard origin/main; $env:VIBECODE_MAIN=$null`. Finished work goes the same way, as `main:work-1`; do not say "ship it".
+
 **See how it stands:** `python3 -I -X utf8 <kit>/core/kit.py status <project>`; `python3 -I -X utf8 tools/kit/kit.py view` in the project writes `Now.md` and prints its path.
 
-**Take it out again:** `python3 -I -X utf8 <kit>/core/kit.py deploy <project> --remove` (`--dry-run` shows what would go). One new commit; your work stays, and so do its records in `.work/`. A project that had an older kit before: read [deploy](deploy/README.md) before step 1, on the tag `before-core`.
+**Take it out again:** `python3 -I -X utf8 <kit>/core/kit.py deploy <project> --remove` (`--dry-run` shows what would go). One new commit; your work stays, and so do its records in `.work/`. A project that came by `kit move` gets its older kit back; one moved by hand: read [deploy](deploy/README.md) first, on the tag `before-core`.
 
 **Its tests:** `python3 -I -X utf8 <kit>/core/kit.py selftest`, 10 minutes or more; one part: `selftest find`, about 1 minute.
 
