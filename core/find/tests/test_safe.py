@@ -1,4 +1,6 @@
-"""kit find: what must stay out of the answer, and what must never be lost from it. Invented data only."""
+"""kit find: what must stay out of the answer, and what must never be lost from it. Invented data only.
+
+An example key is put together at run time: written whole, a scanner of the repository takes it for a real one."""
 import json
 import os
 import re
@@ -12,7 +14,8 @@ from find import chats, files, index, mask, rank
 from find.tests.test_find import HOUR, KEY, NOW, World, git
 
 HEX, MIX = "5f4dcc3b5aa765d61d8327deb882cf99", "4eC39HqLyjWDarjtT1zdp7dc"
-SLASH = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYzzzzzzKEY1"
+SLASH = "wJalrXUtnFEMI" + "/K7MDENG/bPxRfiCYzzzzzzKEY1"
+BEGIN, END = "-----" + "BEGIN", "-----" + "END"
 QUESTION = "Some context first. " * 80 + "I would delete the emu database right now. " + "More text here. " * 80
 
 
@@ -232,12 +235,12 @@ class Chats(World):
 
     def test_a_mention_of_a_marker_swallows_nothing(self):
         self.session("ses_a")
-        for text in ("the scanner looks for -----BEGIN PRIVATE KEY----- in a file.\n\nThe kakapo lamp shall be green",
-                     "from `-----BEGIN PRIVATE KEY-----` the kea rule to `-----END PRIVATE KEY-----`",
+        for text in (f"the scanner looks for {BEGIN} PRIVATE KEY----- in a file.\n\nThe kakapo lamp shall be green",
+                     f"from `{BEGIN} PRIVATE KEY-----` the kea rule to `{END} PRIVATE KEY-----`",
                      "why do I see <system-reminder> in my chat? And the kiwi lamp shall be blue",
                      "why <system-reminder>? The weka is red.\n<system-reminder>the plugin says takahe</system-reminder>"):
             self.say("ses_a", "user", text)
-        self.put(self.main / ".work/r.md", "It looks for `-----BEGIN PRIVATE KEY-----`.\n\nThe moa rule: not on Friday.\n")
+        self.put(self.main / ".work/r.md", f"It looks for `{BEGIN} PRIVATE KEY-----`.\n\nThe moa rule: not on Friday.\n")
         for word, who in (("kakapo", "owner"), ("kea", "owner"), ("kiwi", "owner"), ("weka", "owner"), ("moa", "written")):
             with self.subTest(word):
                 self.assertIn(f"| {who} |", self.find(word))
@@ -261,20 +264,21 @@ class Mask(unittest.TestCase):
 
     def test_known_forms_and_passwords(self):
         for text, gone in (
-                (f"sk_live_{MIX}", MIX), ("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", "Ab1cd2"),
-                ("ya29.a0AfH6SMBx1y2z3-abc_def", "a0AfH6"),
-                ("bot 123456789:AAHdqTcvCH1vGWJxfSe-ofSAs0K5PALDsaw", "AAHdqTcv"), (SLASH, "K7MDENG"),
+                (f"sk_live_{MIX}", MIX), ("GOCSPX-" + "Ab1cd2Ef3gh4Ij5kl6Mn7op8Qr9s", "Ab1cd2"),
+                ("ya29." + "a0AfH6SMBx1y2z3-abc_def", "a0AfH6"),
+                ("bot 123456789:" + "AAHdqTcvCH1vGWJxfSe-ofSAs0K5PALDsaw", "AAHdqTcv"), (SLASH, "K7MDENG"),
                 ("a" * 200 + KEY, KEY[3:]),
-                ("sk-ant-api03-Ab1_cd-Ef2gh3ij4kl5", "Ab1_cd"),
+                ("sk-" + "ant-api03-Ab1_cd-Ef2gh3ij4kl5", "Ab1_cd"),
                 ("DB_PASS=hunter2222", "hunter"), ("pwd: hunter2222", "hunter"),
                 ("password is hunter2222", "hunter"), ("password=correcthorse", "correct"),
                 ("password = correcthorse", "correct"), ("password: correcthorse\nnext", "correct"),
                 ('{\\"password\\": \\"correcthorse\\"}', "correct"),
-                ("Authorization: Basic dXNlcjpwYXNzd29yZDEyMw==", "dXNlcjpw"),
-                ("curl -u me:pa55word https://x.example", "pa55"), ("postgres://me:p4ss@w0rd99@host/db", "w0rd99"),
-                ("-----BEGIN PGP PRIVATE KEY BLOCK-----\nlQOYBGxyz/12\n-----END PGP PRIVATE KEY BLOCK-----", "lQOYBG"),
-                (f"-----BEGIN RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\n\n{MIX * 3}\nabcd==\n and so on", "abcd"),
-                (f"-----BEGIN PRIVATE KEY-----\\n{MIX * 2}\\n{MIX}\\n-----END", MIX)):
+                ("Authorization: Basic " + "dXNlcjpwYXNzd29yZDEyMw==", "dXNlcjpw"),
+                ("curl -u me:" + "pa55word https://x.example", "pa55"),
+                ("postgres://me:" + "p4ss@w0rd99@host/db", "w0rd99"),
+                (f"{BEGIN} PGP PRIVATE KEY BLOCK-----\nlQOYBGxyz/12\n{END} PGP PRIVATE KEY BLOCK-----", "lQOYBG"),
+                (f"{BEGIN} RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\n\n{MIX * 3}\nabcd==\n and so on", "abcd"),
+                (f"{BEGIN} PRIVATE KEY-----\\n{MIX * 2}\\n{MIX}\\n{END}", MIX)):
             with self.subTest(text):
                 self.assertNotIn(gone, mask.mask(text))
 
@@ -316,15 +320,27 @@ class Mask(unittest.TestCase):
         for text in ("password" + " " * 40000, "password" * 5000, "pwd" * 100000, "password: " * 4000, "password is " * 4000,
                      "http://a:b/" * 4000, "http://a:b@" * 4000, "://" + "a:" * 20000, "eyJaaaaaaaa-" * 4000, "--user" * 6000,
                      "token" * 8000, "token" + " " * 40000 + "x", "key for " * 5000, "password" + "\"" * 40000, "bearer " * 6000,
-                     "basic " * 6000, "-----BEGIN PRIVATE KEY-----" + " " * 40000 + ".",
-                     "-----BEGIN PRIVATE KEY-----\n" + "A1b2" * 10000 + ".",
-                     "-----BEGIN PRIVATE KEY-----\n" + "abcd1234abcd1234abcd\n" * 2000 + ".", "aB3xK9" * 7000, "a." * 20000,
+                     "basic " * 6000, f"{BEGIN} PRIVATE KEY-----" + " " * 40000 + ".",
+                     f"{BEGIN} PRIVATE KEY-----\n" + "A1b2" * 10000 + ".",
+                     f"{BEGIN} PRIVATE KEY-----\n" + "abcd1234abcd1234abcd\n" * 2000 + ".", "aB3xK9" * 7000, "a." * 20000,
                      "a" * 20000 + "." * 20000, "<system-reminder>" * 3000, "<system-reminder><background-result>" * 1500):
             with self.subTest(text[:40]):
                 start = time.monotonic()
                 mask.mask(text)
                 chats._who({"who": "owner", "text": text})
                 self.assertLess(time.monotonic() - start, 5)
+
+    def test_no_file_of_the_repository_holds_such_a_form(self):
+        """GitHub raised an alarm over an example here, and the owner took it for a key of theirs."""
+        top, forms = common.HERE.parent, [mask.HEADER, *(rule for _, rule, _ in mask.RULES[:2])]
+        if not (top / ".git").exists():
+            self.skipTest("a copy without git")
+        listed = common.git("ls-files", "-z", "--cached", "--others", "--exclude-standard", cwd=top)
+        names = [x for x in listed.split("\0") if x and (top / x).is_file()]
+        self.assertIn("core/find/mask.py", names)
+        found = [f"{name}: {text[:12]}..." for name in names for form in forms
+                 for text in {m[0] for m in form.finditer((top / name).read_text(encoding="utf-8", errors="replace"))}]
+        self.assertEqual(found, [])
 
     def test_what_is_no_key_stays(self):
         sha = "0123456789abcdef0123456789abcdef01234567"
