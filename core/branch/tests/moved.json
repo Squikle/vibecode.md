@@ -1,0 +1,41 @@
+{
+ "from": "c2d94d168dc76380eb409eb98f3224a1afce8218",
+ "files": {},
+ "paths": {},
+ "changed": {
+  "test_lane.py::Lane.test_a_lane_is_made_linked_and_removed_without_touching_the_shared_folder": "the commands are `kit start` and `kit drop`, the links come from kit.json; a link nobody listed goes too. New names: test_lane.py::Start.test_a_batch_gets_its_lane_and_its_builder, Drop.test_a_merged_lane_goes_and_the_shared_folder_stays_whole",
+  "test_lane.py::Lane.test_a_real_folder_in_a_links_place_stops_the_removal": "owner's yes 2026-12-21, item 1g: a folder git ignores goes with the merged lane; one it does not ignore still stops the removal. New name: test_lane.py::Drop.test_a_real_folder_in_the_place_of_a_link",
+  "test_lane.py::Lane.test_a_wrong_link_makes_no_lane_and_says_which": "the links come from kit.json, new wording; still no lane, no branch, no record. New name: test_lane.py::Start.test_refusals_make_nothing"
+ },
+ "left": {
+  "test_lane_start.py::LaneStart.test_lane_start": "its code did not move. It protected: a lane starts only once its plan is done; a missing plan folder is named. In the core: the plan's yes",
+  "test_lane_start.py::LaneStart.test_a_plan_folder_that_is_not_there_refuses_with_the_fix": "its code did not move. It protected: a lane starts only once its plan is done; a missing plan folder is named. In the core: the plan's yes",
+  "test_flow_ready.py::Ready.test_a_report_with_a_placeholder_fails": "its code did not move. It protected: an unfinished report never reaches a reviewer. In the core: three headings are asked; an unfinished text under them is the reviewer's",
+  "test_flow_ready.py::Ready.test_a_spaced_or_em_dash_path_is_one_file_of_the_diff": "its code did not move. It protected: a path with a space or a dash is one file. In the core: one case",
+  "test_flow_ready.py::Ready.test_the_report_checks_name_what_a_merge_refuses": "its code did not move. It protected: the report names cause, row and Try. In the core: `## Try`; the rest the project's `before_ready`",
+  "test_flow_ready.py::Ready.test_checks_read_the_heads_diff_from_its_base_and_ask_for_their_settings": "its code did not move. It protected: an empty diff, no report, no tree, no settings fail. In the core: a case each",
+  "test_flow_ready.py::Ready.test_the_tree_s_quick_tests_and_its_dirt": "its code did not move. It protected: the tree's quick tests pass and it is clean. In the core: clean: yes. Tests: the gate",
+  "test_flow_ready.py::Ready.test_a_hand_numbered_decision_fails": "its code did not move. It protected: no hand-numbered decision. In the core: the project's `before_ready`",
+  "test_flow_ready.py::Ready.test_ready_check_says_whether_main_since_the_gated_base_needs_a_regate": "its code did not move. It protected: whether `main` moved so far that a gate must run again. In the core: nothing to ask: `kit check main` gates after the merge",
+  "test_flow_ready.py::Ready.test_a_head_holding_main_regates_from_its_fork": "its code did not move. It protected: whether `main` moved so far that a gate must run again. In the core: nothing to ask: `kit check main` gates after the merge",
+  "test_flow_ready.py::Ready.test_a_conflict_with_main_fails_unless_integrate_settles_it": "its code did not move. It protected: a conflict with `main` fails before the review. In the core: the same",
+  "test_flow_ready.py::Ready.test_the_gate_and_the_exit_checks_run_on_the_head": "its code did not move. It protected: gate and exit checks run on the head. In the core: `check` on the ready head",
+  "test_flow_ready.py::Ready.test_the_tree_s_dirt_names_a_spaced_path_as_written": "its code did not move. It protected: a path with a space or a dash is one file. In the core: one case",
+  "test_flow_ready.py::Ready.test_the_command_prints_each_check_and_exits_by_them": "its code did not move. It protected: one line per check, the exit code follows. In the core: first refusal with its fix",
+  "test_flow_ready.py::Ready.test_a_move_of_main_owes_the_merge_s_gate_not_the_lane_s": "its code did not move. It protected: whether `main` moved so far that a gate must run again. In the core: nothing to ask: `kit check main` gates after the merge",
+  "test_flow_ready.py::Ready.test_non_python_project_uses_green_gate_for_tests_item": "its code did not move. It protected: a project without Python passes by its green gate. In the core: nothing language-bound is left",
+  "test_flow_ready.py::Ready.test_owner_waiver_passes_ready_check_and_logs_words": "owner's yes 2026-12-21, item 1b. It protected: his waiver passes a check and is logged. In the core: none",
+  "test_flow_ready.py::ReadyLine.test_the_line_goes_last_once_and_only_after_ready_check": "its code did not move. It protected: the READY line stands last, once, only after the checks. In the core: `ready.json`",
+  "test_flow_ready.py::ReadyLine.test_ready_forwards_owner_waiver_to_ready_check": "owner's yes 2026-12-21, item 1b. It protected: his waiver passes a check and is logged. In the core: none",
+  "test_exit_checks.py::Siblings.test_lists_every_hit_of_the_briefs_sweep_as_fixed_or_skipped_with_a_why": "owner's yes 2026-12-21, item 1d. It protected: each hit of the brief's sweep is fixed or explained. In the core: none",
+  "test_exit_checks.py::RemovedChecks.test_quotes_each_guard_line_the_diff_drops_with_a_why": "owner's yes 2026-12-21, item 1d. It protected: a dropped guard line is quoted with a why. In the core: none; `fixed` review for guards",
+  "test_exit_checks.py::Cited.test_cited_file_lines_exist_at_the_head": "owner's yes 2026-12-21, item 1d. It protected: quoted `file:line` exist. In the core: none",
+  "test_exit_checks.py::Results.test_results_quoted_in_the_report_appear_in_a_run": "owner's yes 2026-12-21, item 1d. It protected: quoted results come from a real run; `lk test`'s log is read. In the core: none; the gate's JSON is the proof",
+  "test_exit_checks.py::Results.test_results_reads_the_summaries_lk_test_logged": "owner's yes 2026-12-21, item 1d. It protected: quoted results come from a real run; `lk test`'s log is read. In the core: none; the gate's JSON is the proof",
+  "test_exit_checks.py::Tokens.test_fail_an_unsplit_decision_token_with_no_row_before_review": "its code did not move. It protected: a decision token without a row fails. In the core: the project's `before_ready`",
+  "test_exit_checks.py::RedGreen.test_runs_the_new_tests_on_the_base_then_the_head": "owner's yes 2026-12-21, item 1d. It protected: new tests are red on the base, green on the head; no tree is a to-do; each runner's words are read. In the core: none; 2 of 2 were false",
+  "test_exit_checks.py::RedGreen.test_no_worktree_is_a_todo": "owner's yes 2026-12-21, item 1d. It protected: new tests are red on the base, green on the head; no tree is a to-do; each runner's words are read. In the core: none; 2 of 2 were false",
+  "test_exit_checks.py::RedGreen.test_a_cases_id_and_outcome_as_each_runner_says_it": "owner's yes 2026-12-21, item 1d. It protected: new tests are red on the base, green on the head; no tree is a to-do; each runner's words are read. In the core: none; 2 of 2 were false",
+  "test_exit_checks.py::Run.test_every_check_gives_its_row_in_order_with_its_fix": "owner's yes 2026-12-21, item 1d. It protected: the checks print in order, each with its fix. In the core: none"
+ }
+}
