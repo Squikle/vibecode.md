@@ -276,7 +276,7 @@ class Move(unittest.TestCase):
         put(hook, "#!/bin/sh\nexit 1\n")  # the commit of the new kit is refused, the older one is out by then
         hook.chmod(0o755)
         said = self.move(code=1)
-        self.assertRegex(said, f"(?s)STOPPED: .*the older kit is out and the new one is not in.*To go on: {call} .* move .*To go back: git -C .* revert ")
+        self.assertRegex(said, f"(?s)STOPPED: .*the older kit is out and the new one is not in.*To go on: {call} .* move .*To go back: .* deploy .* --remove")
         self.assertFalse((self.main / ".work/kit/on.json").exists())
         hook.unlink()
         put(red, "")
@@ -287,17 +287,30 @@ class Move(unittest.TestCase):
         red.unlink()
         self.assertRegex(self.move(), "(?s)^3/5 .*Done: ")
 
-    def test_the_printed_way_back_when_the_new_kit_did_not_come_in(self):
+    def test_the_way_back_when_the_new_kit_did_not_come_in(self):
         before, hook = self.all(), self.main / ".git/hooks/pre-commit"
         put(hook, "#!/bin/sh\necho lint: no node_modules >&2\nexit 1\n")
         hook.chmod(0o755)
-        said = self.move(code=1)
-        self.assertIn("\nSTOPPED: git commit said: lint: no node_modules\n", said)
-        line = re.search(r"To go back: (.+)", said)[1]
-        self.assertEqual(git(self.main, "status", "--porcelain"), "")  # nothing half done is left
-        done = subprocess.run(line, shell=True, capture_output=True, text=True, cwd=self.main)
-        self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertEqual(self.all()[1], before[1])
+        for what, act in (("its commit was refused", lambda: None), ("cut off before it was staged", lambda: git(self.main, "reset", "-q")),
+                          ("and he went on", lambda: (put(self.main / "later.txt", "x"), git(self.main, "add", "later.txt"),
+                                                      git(self.main, "commit", "-qnm", "Later.", "--", "later.txt")))):
+            with self.subTest(what=what):
+                said = self.move(code=1)
+                self.assertIn("\nSTOPPED: git commit said: lint: no node_modules\n", said)
+                line = re.search(r"To go back: (.+)", said)[1]
+                act()
+                look = subprocess.run(line + " --dry-run", shell=True, capture_output=True, text=True, cwd=self.main)
+                self.assertIn("what an unfinished `kit move` left, then go back to before-core", look.stdout + look.stderr)
+                done = subprocess.run(line, shell=True, capture_output=True, text=True, cwd=self.main)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertRegex(done.stdout, "(?s)back to before-core, undone with it: .* Take the older kit out.*this sets them again: ")
+                now, tree = self.all()
+                now.pop("later.txt", None)
+                self.assertEqual((now, git(self.main, "status", "--porcelain")), (before[0], ""))
+        self.assertTrue((self.main / "later.txt").exists())
+        (self.main / "tools/work/lk.py").unlink()  # as when a move is cut off while it takes files out
+        git(self.main, "tag", "-f", "before-core")
+        self.assertRegex(self.run_kit("deploy", self.main, "--remove", code=1), "a `kit move` was cut off .*; fix: let it end, .* move ")
 
     def test_a_real_project_gets_into_the_list(self):
         away = self.main.with_name("other temp")

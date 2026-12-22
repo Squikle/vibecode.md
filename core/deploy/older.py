@@ -593,7 +593,7 @@ def take_out(out):
         common.git("tag", "-f", remove.START, out.work["head"], cwd=top)
     print(f"1/5 Taking the older kit out. The way back is marked: {remove.START}.", flush=True)
     way.lay(top, out.work,
-            f"Take the older kit out, and carry over what this project made of it.\n\nThe files before: {remove.START}.", "kit move")
+            f"{way.MOVED}\n\nThe files before: {remove.START}.", "kit move")
     for folder in {(top / path).parent for path in out.drop}:
         shutil.rmtree(folder / "__pycache__", ignore_errors=True)
     remove._tidy(top, out.work["paths"])

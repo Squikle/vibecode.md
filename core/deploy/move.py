@@ -49,15 +49,11 @@ def _in(top):
         print("2/5 Putting the new kit in, up to 2 minutes.", flush=True)
         code, said = _quietly(deploy.deploy, top)
         if code:
-            back = None
-            if not look.committed(top):  # what it had written goes again, else git would not revert over it
-                _quietly(remove.remove, top, "HEAD")
-                back = f'git -C "{top.as_posix()}" revert --no-edit ' + ask(top, "log", "-1", "--format=%h", "--diff-filter=D", "--", older.RECORD)
             guards = "guard not loaded" in said
             return _stop(top, "OpenCode runs, and has not taken up the new guards" if guards else said,
                          "the new kit is in, and does nothing by itself yet" if look.committed(top) else
                          "the older kit is out and the new one is not in. Your own files are as they were",
-                         "close OpenCode, then " * guards, back)
+                         "close OpenCode, then " * guards)
     print("3/5 Checking it.", flush=True)
     code, said = _quietly(look.status, top)
     if code:
@@ -93,9 +89,9 @@ def _list(top):
                     "projects.remember(sys.argv[2])", there, top], 60)
 
 
-def _stop(top, why, state, first="", back=None):
+def _stop(top, why, state, first=""):
     print(f"\nSTOPPED: {' '.join(why.split())}\nWhere {top.name} stands: {state}.\nTo go on: {first}{_call('move', top)}\n"
-          f"To go back: {back or _call('deploy', top) + ' --remove'}", file=sys.stderr)
+          f"To go back: {_call('deploy', top)} --remove", file=sys.stderr)
     return 1
 
 

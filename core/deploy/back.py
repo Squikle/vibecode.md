@@ -9,6 +9,7 @@ from deploy import deploy, look
 from deploy.look import MANIFEST, ask, names
 
 OLDER = "tools/work/main_hook.mjs"  # the kit before this one had it: it wrote the git hooks on `main`
+MOVED = "Take the older kit out, and carry over what this project made of it."  # the commit of `kit move` before its deploy
 
 
 def plan(top, back, ours, theirs):
@@ -22,7 +23,8 @@ def plan(top, back, ours, theirs):
     if start == head:
         return None
     now, then = _files(top, head), _files(top, start)
-    first = first_deploy(top, start, head)
+    deployed = first_deploy(top, start, head)
+    first = deployed or moved(top, start)
     if not first:
         return _never_deployed(top, back, start, head, now, then)
     was = _files(top, first)
@@ -34,7 +36,7 @@ def plan(top, back, ours, theirs):
     new = _files(top, tree)
     paths = [path for path in {*now, *new} if now.get(path) != new.get(path)]
     _no_open_edits(top, paths, now, new, tree)
-    undone = ask(top, "log", "--reverse", "--format=%h %s", f"{start}..{first}^").splitlines()
+    undone = ask(top, "log", "--reverse", "--format=%h %s", f"{start}..{first}{'^' if deployed else ''}").splitlines()
     return {"head": head, "start": start, "tree": tree, "paths": paths, "new": new, "undone": undone,
             "kept": {*kept, *(path for path in theirs if path not in now or path in new and new[path] != then.get(path))}}
 
@@ -108,6 +110,15 @@ def _files(top, tree):
     """{path: (mode, blob)} of a commit or a tree."""
     rows = common.git("ls-tree", "-r", "-z", tree, cwd=top).split("\0")
     return {row.split("\t", 1)[1]: (row.split()[0], row.split()[2]) for row in rows if row}
+
+
+def moved(top, start):
+    """The commit of `kit move` right after `start`, when no kit came in after it: that run was cut off, or its deploy refused."""
+    if look.committed(top):
+        return None
+    rows = (ask(top, "log", "--format=%H %P%x09%s", f"{start}..HEAD") or "").splitlines()
+    at = ask(top, "rev-parse", "-q", "--verify", f"{start}^{{commit}}")
+    return next((row.split()[0] for row in rows if row.partition(" ")[2] == f"{at}\t{MOVED}"), None)
 
 
 def _merge(top, back, first, start, head, files, ours):
