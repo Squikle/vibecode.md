@@ -210,6 +210,11 @@ def run_part(part: dict, config: dict, tree: Path, logs: Path, sha: str) -> dict
                                                 "error": core.tail(logs / f"{name}.log", 1)}]})
         if got.get("errors") and not got.get("error"):
             got["error"] = got["errors"][0]
+        # carried files (`gate_cache`) were tested in the gate they come from
+        if (reported(part) and not got.get("error") and not got["passed"] + got["failed"]
+                and not part.get("no_tests") and not part.get("carried")):
+            got["error"] = (f"ran no test ({got['skipped']} skipped), so it shows nothing; a part that has none: "
+                            '`"no_tests": true` in its .kit/ci.json entry')
     finally:
         for slot in slots:
             slot.release()

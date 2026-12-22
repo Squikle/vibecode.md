@@ -32,7 +32,7 @@ class Repo:
     def __init__(self, root: Path):
         self.root = root
         root.mkdir(parents=True, exist_ok=True)
-        self.git("init", "-q", "-b", "main")
+        self.git("init", "-q", "--template=", "-b", "main")
 
     def git(self, *args) -> str:
         return subprocess.run(["git", "-C", str(self.root), *GIT_ID, *args], capture_output=True, text=True,
@@ -42,7 +42,8 @@ class Repo:
         for name, text in (files or {}).items():
             (self.root / name).parent.mkdir(parents=True, exist_ok=True)
             (self.root / name).write_text(text, encoding="utf-8")
-            self.git("add", name)
+        if files:
+            self.git("add", *files)
         self.git("commit", "-q", "--allow-empty", "-m", msg)
         return self.git("rev-parse", "HEAD")
 

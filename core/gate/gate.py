@@ -44,6 +44,7 @@ import gate_pick  # noqa: E402
 import gate_cache  # noqa: E402
 import gate_ship  # noqa: E402
 import gate_cancel  # noqa: E402
+import gate_end  # noqa: E402
 import hosts  # noqa: E402
 import shares  # noqa: E402
 import skips  # noqa: E402
@@ -205,9 +206,8 @@ def do_run(config: dict, plan: dict, keep: bool, queue: bool = False, name: str 
     if not stopped and (found := skips.blind(parts, config["parts"], skips.listed(), lambda: changed_of(plan))):
         result["blind"], result["verdict"] = found, skips.judged(result["verdict"], found)
     result["line"] = gate_reds.status_line(result)
-    data = json.dumps(result, indent=1)
-    (core.out_dir(config) / f"{folder}.json").write_text(data, encoding="utf-8")
-    (logs / "result.json").write_text(data, encoding="utf-8")
+    core.write(logs / "result.json", result)
+    core.write(core.out_dir(config) / f"{folder}.json", result)
     gate_history.history(config, result)
     return result
 
@@ -312,6 +312,7 @@ def main(argv=None) -> int:
     if not gate_ship.take(logs, mark):                    # a second run would wipe the live one's logs and its mark
         print(printable(gate_slots.refused(logs, sha)))
         return core.EXIT_LIVE
+    gate_end.tie()
     try:
         with gate_queue.urgent(config, sha, a.why if a.urgent else None):
             result = do_run(config, plan, a.keep, a.queue or a.urgent, name)
@@ -320,6 +321,9 @@ def main(argv=None) -> int:
         return gate_queue.EXIT_HELD
     except Stopped as e:  # in the gate line, before any part
         print(printable(f"GATE {sha[:8]} STOPPED - {e}; nothing ran"))
+        return gate_queue.EXIT_HELD
+    except KeyboardInterrupt:
+        print(f"GATE {sha[:8]} STOPPED - by Ctrl+C or a stop signal; what it started is ended, no result")
         return gate_queue.EXIT_HELD
     print(printable(gate_reds.show(result, quiet=plan["mode"] == "only")))
     return gate_ship.exit_of(result)

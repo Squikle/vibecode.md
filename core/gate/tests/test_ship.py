@@ -2,6 +2,7 @@
 import contextlib
 import io
 import json
+import shutil
 import sys
 import tempfile
 import types
@@ -13,29 +14,43 @@ from test_gate import Repo, core, gate_ship
 
 
 class Ship(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        """One origin and one clone, copied for each test."""
+        tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        cls.addClassCleanup(tmp.cleanup)
+        cls.start = Path(tmp.name).resolve()
+        core.git("init", "-q", "--bare", "--template=", "-b", "main", str(cls.start / "origin.git"), cwd=cls.start)
+        repo = Repo(cls.start / "tree")
+        repo.git("remote", "add", "origin", "../origin.git")
+        cls.m0 = repo.commit("m0", {"a.py": "0", ".kit/ci.json": '{"parts": [{"name": "unit"}, {"name": "e2e"}]}'})
+        repo.git("push", "-q", "origin", "main")
+        cls.m1 = repo.commit("m1", {"a.py": "1"})
+        cls.m2 = repo.commit("m2", {"docs/a.md": "2"})  # `main` has moved on past m1
+        (repo.root / ".work/ci").mkdir(parents=True)
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(tmp.cleanup)
-        self.root = Path(tmp.name).resolve()
-        self.origin, self.repo = self.root / "origin.git", Repo(self.root / "tree")
-        core.git("init", "-q", "--bare", "-b", "main", str(self.origin), cwd=self.root)
-        self.repo.git("remote", "add", "origin", str(self.origin))
-        self.m0 = self.repo.commit("m0", {"a.py": "0"})
-        self.repo.git("push", "-q", "origin", "main")
-        self.m1 = self.repo.commit("m1", {"a.py": "1"})
-        self.m2 = self.repo.commit("m2", {"docs/a.md": "2"})  # `main` has moved on past m1
-        (self.repo.root / ".work/ci").mkdir(parents=True)
+        self.root = Path(tmp.name).resolve() / "x"
+        shutil.copytree(self.start, self.root)
+        self.origin, self.repo = self.root / "origin.git", Repo.__new__(Repo)
+        self.repo.root = self.root / "tree"
+
+    @staticmethod
+    def result(gated: str, **more) -> dict:
+        return {"sha": gated, "verdict": "GREEN", "mode": "auto", "seconds": 1, "parts": [{"name": "unit"}, {"name": "e2e"}],
+                "skipped": [], "shipped": {}, **more}
 
     def gated(self, sha: str, **more) -> None:
-        self.json(sha).write_text(json.dumps({"sha": sha, "verdict": "GREEN", "mode": "auto", "seconds": 1, "parts": [],
-                                              "skipped": [], "shipped": {}, **more}), encoding="utf-8")
+        self.json(sha).write_text(json.dumps(self.result(sha, **more)), encoding="utf-8")
 
     def json(self, sha: str) -> Path:
         return self.repo.root / f".work/ci/{sha[:8]}.json"
 
     def ship(self, sha: str, dry=False, **ship) -> tuple[str, int]:
         with contextlib.redirect_stdout(io.StringIO()):
-            line = gate_ship.ship(sha, types.SimpleNamespace(dry_run=dry),
+            line = gate_ship.ship(sha, types.SimpleNamespace(dry_run=dry, config=str(self.root / "none")),
                                   {"main": str(self.repo.root), "docs_only": ["docs/*"], "ship": ship})
         return line, gate_ship.exit_of_ship(line)
 
@@ -68,24 +83,35 @@ class Ship(unittest.TestCase):
         self.assertIn("already", line)
         self.assertEqual(json.loads(self.json(self.m1).read_text()), first)
 
-    def test_refused_and_nothing_pushed(self):
+    def test_each_refusal(self):
         self.repo.git("checkout", "-q", "-b", "lane")
         lane = self.repo.commit("lane", {"c.py": "x"})
         self.repo.git("checkout", "-q", "main")
-        for name, sha, result, want in (
-                ("not in main", lane, {}, "NOT-IN-MAIN"),
-                ("red", self.m1, {"verdict": "NEW-RED"}, "NOT-GREEN"),
-                ("an --only run", self.m1, {"mode": "only"}, "NOT-GATED"),
-                ("the merge below it untested", self.m2, {"since": self.m1}, "UNTESTED")):
+        config, there = {"main": str(self.repo.root)}, "refs/remotes/origin/main"
+        unit, e2e, off = {"name": "unit"}, {"name": "e2e"}, "no file of its paths changed"
+        shares = [{"name": "unit@a", "of": "unit"}, e2e]
+        for name, sha, more, origin, want in (
+                ("every part ran", self.m1, {}, "", ""),
+                ("one reused, one in shares", self.m1, {"parts": [shares[0], {**e2e, "reused": "x"}]}, "", ""),
+                ("not in main", lane, {}, "", "NOT-IN-MAIN"),
+                ("no gate", self.m1, None, "", "NOT-GATED"),
+                ("the result of another sha", self.m1, {"sha": self.m1[:8] + self.m0[8:]}, "", "NOT-GATED"),
+                ("an --only run", self.m1, {"mode": "only"}, "", "NOT-GATED"),
+                ("a part left out (--parts)", self.m1, {"mode": "parts", "parts": [unit]}, "", "NOT-GATED"),
+                ("a part skipped", self.m1, {"parts": [unit], "skipped": [{**e2e, "reason": off}]}, "", "NOT-GATED"),
+                ("a share skipped", self.m1, {"parts": shares, "skipped": [{"name": "unit@b"}]}, "", "NOT-GATED"),
+                *((v, self.m1, {"verdict": v}, "", "NOT-GREEN") for v in ("NEW-RED", "ERROR", "WAITED", "BUSY", "STOPPED")),
+                ("the merge below it untested", self.m2, {"since": self.m1}, "", "UNTESTED"),
+                ("measured from origin/main", self.m2, {"since": self.m0}, "", ""),
+                ("origin moved", self.m1, {}, lane, "MOVED"),
+                ("origin has no main", self.m1, {}, "gone", "NO MAIN")):
             with self.subTest(name):
-                self.gated(sha, **result)
-                line, code = self.ship(sha)
-                self.assertEqual((self.word(line), code, self.there()), (want, 1, self.m0), line)
-        for name, since in (("from origin/main on", {"since": self.m0}), ("a file from before `since`", {})):
-            with self.subTest(name):
-                self.gated(self.m2, **since)
-                line, code = self.ship(self.m2, dry=True)
-                self.assertEqual(code, 0, line)
+                self.repo.git("update-ref", *(["-d", there] if origin == "gone" else [there, origin or self.m0]))
+                result = None if more is None else self.result(sha, **more)
+                line = gate_ship.not_ready(sha, self.repo.root, result, config, str(self.root / "no machine.json"))
+                self.assertEqual(self.word(line) if line else "", want, line)
+        self.assertIn(f"e2e ({off})", gate_ship.unrun(self.m1, self.result(
+            self.m1, parts=[unit], skipped=[{**e2e, "reason": off}]), config, str(self.root / "no machine.json")))
 
     def test_a_push_origin_refuses_then_the_same_ship_again(self):
         self.gated(self.m1, since=self.m0)

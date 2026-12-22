@@ -12,18 +12,21 @@ import json
 import os
 import platform
 import re
-import signal
 import subprocess
+import threading
 import time
 from pathlib import Path
 
 from lock import since
 
 HERE = Path(__file__).resolve().parent
+sys.path.append(str(HERE.parent))  # last: under this name a file of the gate wins over the kit's
+from common import _kill_tree as kill_tree, write  # noqa: E402, F401 - `write`: a result file, whole or not at all
 ROOT = next((p for p in HERE.parents if (p / ".git").exists()), HERE.parents[1])  # the checkout this code runs from
 
 WINDOWS = os.name == "nt"
 NO_WINDOW = 0x08000000 if WINDOWS else 0
+POLL_S = 0.5  # Windows wakes no wait for a command on Ctrl+C: `run` looks up this often
 DRAIN_S = 10  # after a timeout's kill, the longest wait for the dead tree's pipes to close
 QUIET_LINES = 15
 SHIPPABLE = ("GREEN", "KNOWN-RED")
@@ -38,16 +41,32 @@ LOG_TAIL = 40  # lines of a failed part's log kept in its error
 
 # ---------------------------------------------------------------- git, config, processes
 
+class Command(subprocess.Popen):
+    """Python 3.10 on Windows: after Ctrl+C it waits for the time left, which may be just under 0, and Windows takes
+    that as endless."""
+    def _wait(self, timeout):
+        return super()._wait(None if timeout is None else max(0, timeout))
+
+
 def run(args, cwd=None, env=None, timeout=None, log=None, shell=False, stdin=None) -> subprocess.CompletedProcess:
-    """A command; its output captured (or written to `log`). On timeout the whole process tree is killed."""
-    out = open(log, "wb") if log else subprocess.PIPE
+    """A command; its output captured (or written to `log`). On timeout, Ctrl+C or any other end of the wait the whole
+    process tree is killed."""
+    if ENDED and threading.current_thread() is not threading.main_thread():
+        raise KeyboardInterrupt  # a line of parts beside the one that was stopped starts nothing more
+    out, p = open(log, "wb") if log else subprocess.PIPE, None
+    end = None if timeout is None else time.monotonic() + timeout
     try:
-        p = subprocess.Popen(args, cwd=cwd, env=env, shell=shell, stdin=stdin, stdout=out,
-                             stderr=subprocess.STDOUT if log else subprocess.PIPE, creationflags=NO_WINDOW,
-                             start_new_session=timeout is not None and not WINDOWS)  # an untimed run keeps the terminal
-        try:
-            so, se = p.communicate(timeout=timeout)
-        except subprocess.TimeoutExpired:
+        p = Command(args, cwd=cwd, env=env, shell=shell, stdin=stdin, stdout=out,
+                    stderr=subprocess.STDOUT if log else subprocess.PIPE, creationflags=NO_WINDOW,
+                    start_new_session=timeout is not None and not WINDOWS)  # an untimed run keeps the terminal
+        LIVE.add(p)
+        while True:
+            try:
+                so, se = p.communicate(timeout=POLL_S if end is None else max(0, min(POLL_S, end - time.monotonic())))
+                break
+            except subprocess.TimeoutExpired:
+                if end is None or time.monotonic() < end:
+                    continue
             kill_tree(p)
             try:  # closes the dead tree's pipes; a grandchild still holding them is waited for DRAIN_S at most
                 p.communicate(timeout=DRAIN_S)
@@ -57,18 +76,21 @@ def run(args, cwd=None, env=None, timeout=None, log=None, shell=False, stdin=Non
         dec = lambda b: b.decode("utf-8", "replace") if isinstance(b, bytes) else (b or "")
         return subprocess.CompletedProcess(args, p.returncode, dec(so), dec(se))
     finally:
+        LIVE.discard(p)
+        if p and p.returncode is None:
+            kill_tree(p)
         if log:
             out.close()
 
 
-def kill_tree(p) -> None:
-    if WINDOWS:
-        subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True, creationflags=NO_WINDOW)
-    else:
-        try:
-            os.killpg(p.pid, signal.SIGKILL)
-        except OSError:
-            p.kill()
+LIVE, ENDED = set(), []  # the commands `run` waits for, in every thread; whether the gate was stopped
+
+
+def end_started() -> None:
+    """The gate is stopped (Ctrl+C): the commands of its other lines are ended too, and those lines start no more."""
+    ENDED.append(True)
+    for p in list(LIVE):
+        kill_tree(p)
 
 
 GIT_S = 10 * 60  # a `git()` call's bound: plain git has none (a test's local `git clone` hung 28 min, 2026-12-18)
@@ -402,9 +424,6 @@ def listed(item: dict, part: dict, known: list[dict]) -> dict | None:
             continue
         if e.get("at") and e["at"] != item.get("at"):  # an old red's entry: failing at another line it is not known
             continue
-        if e.get("title"):
-            if e["test"] in (item["file"], item["classname"]) and e["title"] in item["name"]:
-                return e
-        elif e["test"] == item["id"]:
+        if item["id"] == (f"{e['test']}::{e['title']}" if e.get("title") else e["test"]):  # the whole id, never a piece
             return e
     return None

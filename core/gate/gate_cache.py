@@ -2,8 +2,8 @@
 same gate code, config, options and planned part, under `MAX_AGE_S` ago, does not run
 again; the gate shows it `reused <sha8> <age>`. A green part holds no red, so the cache never holds a judgement.
 
-The key: the context (the hash of the running `core/gate` without `known-reds.json` and `blind-ok.json`, the docker
-compose file, the whole config, the plan's options, the planned part without its cap and its order, `only` or `full`),
+The key: the context (the hash of the running `core/gate`, not of `.kit/`: a new known red changes a judgement, never
+a run; the docker compose file, the whole config, the plan's options, the planned part without its cap and its order, `only` or `full`),
 then the hash of the part's inputs at the sha (each tracked file matching its `inputs` globs, else its `paths`, by its
 blob id): `.work/ci/cache/<context>-<inputs>.json`, one file per key, written to a temp file and renamed. Stored: a
 part that ran whole and GREEN on this machine; never one with a red, an error, a wait, BUSY, a stop, a cap (`capped`),
@@ -23,7 +23,6 @@ VERSION = 1
 MAX_AGE_S = 12 * 3600  # reuse a part under 12 h old
 SWEEP_S = 2 * MAX_AGE_S  # an entry past this is deleted by the next gate that stores one
 TMP_S = 3600  # a temp file this old is a dead writer's
-JUDGE_ONLY = ("known-reds.json", "blind-ok.json")  # in `core/gate`: a change judges anew, runs nothing
 NOT_GREEN = ("reds", "failed", "error", "waited", "busy", "stopped", "capped", "old", "new", "known", "unjudged",
              "reused", "carried", "picked")
 VOLATILE = ("stop", "runs", "ordered", "try_locks", "carried", "carried_files", "carry_run", "carry_whole", "picked",
@@ -31,15 +30,12 @@ VOLATILE = ("stop", "runs", "ordered", "try_locks", "carried", "carried_files", 
 
 
 def code_hash(root: Path = core.HERE) -> str:
-    """The running `core/gate` (no `__pycache__`), without `JUDGE_ONLY`: a new known red changes a judgement, never a
-    run."""
+    """The running `core/gate`, without `__pycache__` and its tests."""
     h = hashlib.sha256()
     files = [p for p in root.rglob("*") if p.is_file() and "__pycache__" not in p.relative_to(root).parts
              and p.relative_to(root).parts[0] != "tests"]
     for path in sorted(files, key=lambda p: p.relative_to(root).as_posix()):
-        rel = path.relative_to(root).as_posix()
-        if rel not in JUDGE_ONLY:
-            h.update(rel.encode() + b"\0" + path.read_bytes() + b"\0")
+        h.update(path.relative_to(root).as_posix().encode() + b"\0" + path.read_bytes() + b"\0")
     return h.hexdigest()
 
 

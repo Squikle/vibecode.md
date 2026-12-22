@@ -256,13 +256,12 @@ class Reuse(Base):
         cache = gate_cache.Cache(self.config, {"sha": "0" * 40, "mode": "auto", "parts": [self.part]})
         self.assertEqual((cache.hits, cache.keep([{"name": "unit", "passed": 1, "failed": 0}])), ({}, []))
 
-    def test_the_code_hash_leaves_the_judging_files_out(self):
+    def test_the_code_hash_leaves_the_tests_out(self):
         root = self.main / "ci"
         (root / "tests").mkdir(parents=True)
         (root / "gate.py").write_text("a")
         before = gate_cache.code_hash(root)
-        for name, change, same in (("known-reds.json", "x", True), ("blind-ok.json", "x", True),
-                                   ("tests/test_x.py", "x", True), ("gate_x.py", "x", False)):
+        for name, change, same in (("tests/test_x.py", "x", True), ("gate_x.py", "x", False)):
             with self.subTest(name):
                 (root / name).write_text(change)
                 self.assertEqual(gate_cache.code_hash(root) == before, same)

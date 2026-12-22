@@ -21,10 +21,16 @@ if sys.version_info < (3, 10):
 import threading
 from pathlib import Path
 
+import gate_core as core
 import gate_hold
 import gate_part
 import gate_reds
 from lock import check_stop
+
+
+def wait(thread: threading.Thread) -> None:
+    while thread.is_alive():
+        thread.join(core.POLL_S)  # Windows wakes no longer wait on Ctrl+C
 
 
 def run(plan: dict, config: dict, tree: Path, logs: Path, known: list[dict], hits: dict, parts: list[dict]) -> None:
@@ -66,8 +72,13 @@ def run(plan: dict, config: dict, tree: Path, logs: Path, known: list[dict], hit
             one(p)
         for p in later:
             one(p)
-    finally:
         for thread in threads:
-            thread.join()
+            wait(thread)
+    except BaseException as e:
+        if isinstance(e, KeyboardInterrupt):  # the gate ends now: the other lines' commands too
+            core.end_started()
+        for thread in threads:
+            wait(thread)
+        raise
     if failed:
         raise failed[0]

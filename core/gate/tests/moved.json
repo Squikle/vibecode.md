@@ -57,6 +57,7 @@
   },
   "changed": {
     "test_gate_cache.py::Reuse.test_a_stale_entry_or_another_series_runs": "the case \"another series\" went, owner's yes 2026-12-21, item 3: a push no longer empties the reuse; the 13 h and version cases stay. New name: Reuse.test_a_stale_entry_runs",
+    "test_gate_cache.py::Reuse.test_the_code_hash_leaves_the_judging_files_out": "the rows known-reds.json and blind-ok.json went: they are in `.kit/` now, never in the gate's folder. New name: Reuse.test_the_code_hash_leaves_the_tests_out",
     "test_gate.py::MissingSetting.test_each_missing_setting_names_its_fix": "the case `ship.deploy` waits for switch line 4 (`autodeploy.py`); the first case stays",
     "test_gate.py::(rest)": "`ShipTry`'s docstring and its `CASES` went with the Try test; the import of `autodeploy` with its tests"
   },

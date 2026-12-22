@@ -39,9 +39,13 @@ kit gate hosts                   # each other machine reached, or its refusal an
     held by <who> since <time>` under the line. No test counted red; run again when the holder is done. A wait of the
     runs alone does the same: their reds are `unjudged` (`e2e 5/2 (known 1, waited 1, new 0)`), never NEW.
   - `BUSY`: a `heavy` part was skipped (a listed process runs). Run again later.
-  - `ERROR`: the gate or a runner broke (no JUnit report, a timeout, exit non-zero with no red, no `cmd` set). Read the log.
+  - `ERROR`: the gate or a runner broke (no JUnit report, a report in which no test ran, a timeout, exit non-zero with
+    no red, no `cmd` set). Read the log. A part that has no tests says so: `"no_tests": true`.
   - `STOPPED`: a newer head of the same branch started its gate (stop-older, below), or its branch moved on or went
     while it waited in the line (stale head, below); the parts run so far are kept.
+- **Its end ends what it started** (`gate_end.py`): the time limit of a part, Ctrl+C (`GATE <sha8> STOPPED - by Ctrl+C`,
+  exit 3, no result), `kit gate cancel`, a kill by the pid in `gate.pid`, and its normal end: a server a test left
+  running goes too. One gap: `kill -9` on macOS or Linux; there use `kit gate cancel`.
 - **Refused before any part** (nothing run, nothing judged):
   - `GATE <sha8> HELD - ...`, exit 3: every gate slot taken and no `--queue`, or `gate_wait_minutes` in the line.
   - `GATE <sha8> PRECHECK - ...`, exit 6, nothing queued: the precheck (below) refused, its fix on the line.
@@ -85,8 +89,7 @@ kit gate hosts                   # each other machine reached, or its refusal an
   project): every rerun waited for the second machine's browser suite, 21-25 min of wall time per whole gate.
 - **Reuse** (`gate_cache.py`): a part that ran whole and `GREEN` on this machine under 12 h ago, on the same
   inputs (the blob ids of the sha's tracked files matching its `inputs`, else its `paths`), with the same
-  `core/gate` code (`known-reds.json` and `blind-ok.json` left out), the sha's compose file, config, plan options and planned
-  part, does not run again, a push in between or not: the line shows `unit 3593/0 (reused 3c5a6ad0 41m)`. A
+  `core/gate` code, the sha's compose file, config, plan options and planned part (never `.kit/`'s known reds), does not run again, a push in between or not: the line shows `unit 3593/0 (reused 3c5a6ad0 41m)`. A
   docs-only commit after a green gate reruns nothing whose `inputs` it misses. Stored: only a part that ran whole
   and green; never one with a red, an error, a wait, BUSY, a stop cap, old reds, a remote run or a reuse, so the
   cache never holds a judgement. An `--only` run may reuse a whole run's part, never the other way. One file a key
@@ -217,6 +220,7 @@ A new project starts from `kit deploy`'s; its first batch fills a `cmd` left emp
 | `paths` | globs (fnmatch, `*` crosses folders) of changed files that make it run; `["*"]` = always |
 | `inputs` | globs of the tracked files its result depends on, for reuse (above); unset: its `paths` |
 | `junit` | glob of the JUnit XML it writes (relative to the export). Without it the part is one test: exit 0 or red; never list such a part in `known-reds.json`: its one red would hide every later one (fix it, or give it a `junit`) |
+| `no_tests` | `true`: this part may end with no test run. Without it a `junit` part whose report shows no test passed or failed is `ERROR` |
 | `rerun` | the command for one red alone: `{id}`, `{name}`, `{classname}`, `{file}` from the report; the base check reads its `junit` report, so it writes one |
 | `files_cmd`, `match` | `--only` with files: a file matching `match` runs `files_cmd` with `{files}`; `file:<line>` (one test by its line) matches as the file and is passed as given |
 | `order` | `true`: the fail-first order (below); needs `files_cmd`, `match`, `junit`, and a part on this machine |
@@ -246,10 +250,12 @@ Most runners write JUnit with one flag: pytest `--junitxml`, vitest/jest/Playwri
 `kit gate ship <sha>` publishes `main` at exactly that sha, once it has passed its gate. `main` may have moved on since:
 what stands above the sha is not pushed, and `HEAD` is not looked at (but for a deploy, below).
 - It needs a git remote `origin`: with none it refuses first, `NO REMOTE`, nothing done.
-- After a fetch it refuses, exit 1, nothing pushed: `NOT-IN-MAIN`; `NOT-GATED` (no full gate of this sha; an `--only` run
-  is not one); `NOT-GREEN`; `NO MAIN` (origin has none yet); `MOVED` (origin/main moved: merge it and gate again);
+- After a fetch it refuses, exit 1, nothing pushed: `NOT-IN-MAIN`; `NOT-GATED` (no gate of this sha, or not
+  every part of its `ci.json` ran: `--only`, `--parts`, a part skipped because no file of its paths changed, a part
+  missing from the result; a reused part did run); `NOT-GREEN`; `NO MAIN` (origin has none yet); `MOVED` (origin/main moved: merge it and gate again);
   `UNTESTED` (the gate's diff starts at `since`, which origin/main lacks: a merge below the sha was never tested).
-  `kit gate run <sha> --base origin/main` covers every merge not shipped yet.
+  So gate what you ship with `kit gate run <sha> --all --base origin/main`: every part, or its reuse, over every merge
+  not shipped yet.
 - Old reds ship only judged at the sha's merge-base with `origin/main` as fetched (`old_base`): a gate run before the
   fast-forward onto `main` judged them at local main's tip, where another branch's unshipped red is old too. Else
   `NOT-GREEN: 1 old red(s) judged at <sha8>, not at origin/main's <sha8>: gate it again`. Shipped, the line names them,
@@ -301,8 +307,8 @@ skipped on every machine (unit: <reason>; unit-box: <reason>)`, and the line sho
 
 ## Known reds
 
-`known-reds.json` lists the reds a merge may carry: `part`, `test` (the JUnit id `<classname>::<name>`, or with `title`
-the file or class plus part of the test's name, so a moved line still matches), `kind` (`red` or `flake`), `machines`
+`known-reds.json` lists the reds a merge may carry: `part`, `test` (the whole JUnit id
+`<classname>::<name>`; or with `title` the classname, and the whole name in `title`: a piece of a name matches nothing), `kind` (`red` or `flake`), `machines`
 (`["any"]` or names), `renderer` (optional: only parts drawing that way), `at` (optional, an old red's: failing at
 another line it is not known), `why`, `source`. A red seen on one machine or
 renderer only is scoped by those and the test's title, never by its line alone. **Each one also has its `docs/QUESTIONS.md` row**; the librarian drops both once

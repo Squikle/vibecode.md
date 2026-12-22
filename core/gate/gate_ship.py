@@ -202,7 +202,7 @@ def ship(sha: str, a, config: dict) -> str:
         if result and not a.dry_run:
             result.update(more)
             result["line"] = gate_reds.status_line(result)
-            path.write_text(json.dumps(result, indent=1), encoding="utf-8")
+            core.write(path, result)
 
     if "origin" not in core.run(["git", "remote"], cwd=str(tree)).stdout.split():  # ship pushes there: nothing done yet
         return (f"SHIP {short} NO REMOTE: {tree} has no git remote `origin`, which ship fetches and pushes; add it "
@@ -217,7 +217,7 @@ def ship(sha: str, a, config: dict) -> str:
             if result and not result.get("shipped"):  # pushed by hand, or a ship that died before it wrote this
                 record(shipped={"summary": f"{short} already", "line": line, "steps": []})
             return line
-        if not there and (refused := not_ready(sha, tree, result)):
+        if not there and (refused := not_ready(sha, tree, result, config, getattr(a, "config", None))):
             return refused
         files = [] if there else core.changed_files(sha, "origin/main", cwd=tree)
         due = bool(cfg.get("deploy")) and (owed or any(not core.matches(f, config["docs_only"]) for f in files))
@@ -255,16 +255,28 @@ def under(old: str, new: str, tree: Path) -> bool:
     return core.run(["git", "merge-base", "--is-ancestor", old, new], cwd=str(tree)).returncode == 0
 
 
-def not_ready(sha: str, tree: Path, result: dict | None) -> str:
-    """`ship`'s refusals once fetched: a sha `main` does not have, no full gate of it, not green, `origin/main` moved,
-    an earlier merge no gate tested, old reds judged at another base. "" when it may ship."""
+def unrun(sha: str, result: dict, config: dict, machine: str | None) -> str:
+    """Each part of the sha's `ci.json` that has no run in this result, and each the gate left out, with its reason. A
+    reused or carried part ran on the same inputs; the shares of a split part stand for it."""
+    ran = {n for p in result.get("parts") or [] for n in (p["name"], p.get("of"))}
+    left = {s["name"]: s.get("reason", "skipped") for s in result.get("skipped") or []}
+    named = [p["name"] for p in core.of_commit(config, sha, machine).get("parts") or []]
+    return ", ".join(f"{n} ({left.get(n, 'not in the result')})" for n in dict.fromkeys([*named, *left]) if n not in ran)
+
+
+def not_ready(sha: str, tree: Path, result: dict | None, config: dict, machine: str | None) -> str:
+    """`ship`'s refusals once fetched: a sha `main` does not have, no gate of it that ran every part, not green,
+    `origin/main` moved, an earlier merge no gate tested, old reds judged at another base. "" when it may ship."""
     short, there = sha[:8], "refs/remotes/origin/main"
+    again = f"run `kit gate run {short} --all --base origin/main` first"
     if not under(sha, "refs/heads/main", tree):
         return f"SHIP {short} NOT-IN-MAIN: `main` does not hold this sha; merge it first"
     if not result or result.get("sha") != sha or result.get("mode") == "only":
-        return f"SHIP {short} NOT-GATED: no full gate of this sha (run `kit gate run {short} --base origin/main` first)"
+        return f"SHIP {short} NOT-GATED: no full gate of this sha; {again}"
     if result["verdict"] not in core.SHIPPABLE:
         return f"SHIP {short} NOT-GREEN: the gate said {result['verdict']}"
+    if left := unrun(sha, result, config, machine):
+        return f"SHIP {short} NOT-GATED: not every part ran: {left}; {again}"
     if core.run(["git", "rev-parse", "--verify", "--quiet", there], cwd=str(tree)).returncode != 0:
         return f"SHIP {short} NO MAIN: origin has no `main` yet; its first push is made by hand"
     if not under(there, sha, tree):
@@ -272,7 +284,7 @@ def not_ready(sha: str, tree: Path, result: dict | None) -> str:
     # a commit on `main` gated against `main` is measured from its first parent: a merge just below it is untested
     if (since := result.get("since")) and since != core.EMPTY_TREE and not under(since, there, tree):
         return (f"SHIP {short} UNTESTED: its gate looked only at what came after {since[:8]}, which origin/main lacks; "
-                f"run `kit gate run {short} --base origin/main` first")
+                f"{again}")
     # old reds judged at local main's tip (a gate before the fast-forward onto main) may be unshipped reds of other
     # branches: only those judged where origin/main as fetched meets the sha hold (`old_reds`)
     if n_old := sum(len(p.get("old") or []) for p in result.get("parts") or []):
