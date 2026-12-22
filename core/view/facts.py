@@ -9,7 +9,7 @@ from datetime import timedelta
 from view.now import RENEW, SILENT, clean, day_start, stamp, try_line
 
 REPLY = timedelta(hours=24)           # a message without a reply is shown this long
-QUIET = {"red": None, "running": False, "ship_error": None, "ready": 0, "unshipped": 0}
+QUIET = {"red": None, "running": False, "ship_error": None, "ready": 0, "unshipped": 0, "remote": True, "unread": None, "lost": False}
 
 
 class Trouble(list):
@@ -24,7 +24,11 @@ class Trouble(list):
         """`value`, or `empty` when there is no such file or it is an error or of another kind."""
         if value is None or isinstance(value, type(empty)):
             return empty if value is None else value
-        self.add(f"{what} cannot be read: {reason(value) if isinstance(value, Exception) else 'it holds something else'}", hides)
+        why = reason(value) if isinstance(value, Exception) else "it holds something else"
+        if any(why in told for told in self):               # the tick met the same and wrote it down
+            self.partial |= hides
+        else:
+            self.add(f"{what} cannot be read: {why}", hides)
         return empty
 
     def attempt(self, what, make, empty=None, hides=False):
@@ -82,7 +86,8 @@ def collect(batches, queue, main, tick, asks, sessions, commits, reports, messag
     return {"now": now, "last_ok": last_ok, "batches": rows, "names": names, "dropped": dropped,
             "asks": [a for a in asks if a], "unanswered": [a for a in unanswered if a],
             "main": {**shipping, "stop": (stopped.get("main") or {}).get("why")},
-            "merges": live(mode, "merge"), "opens": live(mode, "open"),
+            "merges": live(mode, "merge"), "opens": live(mode, "open"), "tests_again": live(mode, "regate"),
+            "first": not batches and not bad.partial,
             "builders": settings.get("builders"), "ship": settings.get("ship"), "disk_gb": disk_gb,
             "trouble": list(bad), "partial": bad.partial}
 
@@ -93,11 +98,15 @@ def _jobs(bad, batches, names, queue, acts, reports, today):
 
     def look(b):
         bid, merged, closed, of = b["id"], b["merged"], b["closed"], f"of \"{b['title']}\""
-        if closed:
-            at = bad.time(closed["at"], f"at in closed.json {of}")
+        if b["state"] == "closed":
+            at = bad.time(closed["at"] if closed else b["since"], f"at in closed.json {of}")
             if at is None or at < today:
                 return
-            if closed["as"] != "merged":
+            if not closed:
+                bad.add(f"how the job \"{b['title']}\" ended cannot be read: closed.json is damaged")
+                if not merged:
+                    return
+            elif closed["as"] != "merged":
                 dropped.append(clean(b["title"]) + (f" ({clean(closed['why'])})" if closed["why"] else ""))
                 return
         row = {"id": bid, "title": b["title"], "state": b["state"], "needs_yes": b["asks"], "since": bad.time(b["since"], f"since {of}")}
@@ -157,5 +166,6 @@ def _unanswered(bad, key, act, messages, now):
 def _shipping(main, batches, commits):
     ours, shipped = {b["merged"]["merge"] for b in batches if b["merged"]}, main["shipped"]
     return {"red": main["red"], "running": main["running"], "ship_error": main["ship_error"],
+            "remote": bool(shipped), "unread": (main.get("stop") or {}).get("why"), "lost": bool(main.get("lost")),
             "ready": len(ours & commits(shipped, main["covered"])) if shipped else 0,
             "unshipped": len(ours & commits(shipped, "main")) if shipped else 0}

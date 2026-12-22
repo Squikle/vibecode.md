@@ -1,0 +1,164 @@
+"""`kit view`: reads the records, git and the engine once, then writes the notes and, last, the page.
+
+Whatever cannot be read is named on the page; the page itself is written all the same. Only a vault that cannot be written
+ends the command.
+"""
+import contextlib
+import functools
+import shutil
+from datetime import datetime
+from pathlib import Path
+
+import common
+from branch import state
+from view import facts, now as page, session_note
+
+DAY_H, LONGEST_H = 24, 14 * 24        # how far back sessions are read: to the oldest open batch, at most two weeks
+KINDS = {"ready": ("at", "round"), "conflict": ("at",), "result": ("at", "verdict", "sha"), "review": ("at", "verdict", "n")}
+
+
+def main(argv):
+    if argv[1:]:
+        common.refuse(f"unknown argument {argv[1]!r}", "kit view", 2)
+    with common.lock("view"):                               # two at once would write one note twice
+        live = _live()
+        print(f"VIEW written {write(live, datetime.now().replace(microsecond=0))} notes")
+    print(f"PAGE {(live / 'Now.md').as_posix()}")
+    return 0
+
+
+def write(live, now):
+    """Notes first: what went wrong with one of them stands on the page. Returns how many notes changed."""
+    batches, tick, asks = _got(state.batches), _got(_record, "state.json"), _got(_record, "asks.json")
+    known = [] if isinstance(batches, Exception) else batches
+    engine = _got(common.engine)
+    sessions = engine if isinstance(engine, Exception) else _got(engine.sessions, _hours(known, now))
+    f = facts.collect(
+        batches, _got(state.queue, known), _got(state.main), tick, asks, sessions, _commits,
+        lambda bid: common.read(common.work() / bid / "report.md"), lambda sid, since=None: common.engine().messages(sid, since),
+        _got(lambda: {key: common.owner(key) for key in ("builders", "ship")}), _got(_free_gb, instead=None), now)
+    f.update(_got(_place, instead={}))
+    changed = 0
+    if not isinstance(sessions, Exception):                 # else each note would lose its last words until the engine is back
+        try:
+            notes = [*_batches(known, f, asks if isinstance(asks, list) else [], sessions, engine, now), *_chats(sessions, engine, live, now)]
+            changed, trouble = session_note.update(live / "sessions", notes, common.write)
+        except Exception as e:
+            trouble = [f"the notes cannot be written: {facts.reason(e)}"]
+        f["trouble"] += trouble
+    page.save(live / "Now.md", page.page(f), common.write, now)
+    return changed
+
+
+def _got(make, *args, **otherwise):
+    """What `make` gives, or its error, which `facts.collect` names on the page; `instead`: what to go on with quietly."""
+    try:
+        return make(*args)
+    except Exception as e:
+        return otherwise.get("instead", e)
+
+
+def _record(name):
+    return common.read(common.work() / "kit" / name)
+
+
+def _commits(a, b):
+    return set(common.git("rev-list", f"{a}..{'refs/heads/main' if b == 'main' else b}", "--", cwd=common.main_checkout()).split())
+
+
+def _free_gb():
+    return shutil.disk_usage(common.main_tree()).free / 1e9
+
+
+def _hours(batches, now):
+    begun = [page.stamp(b["batch"]["at"]) for b in batches if b["batch"] and not session_note.moved_out(b, now)]
+    oldest = min((at for at in begun if at), default=now)
+    return min(max(DAY_H, (now - oldest).total_seconds() / 3600 + 1), LONGEST_H)
+
+
+# ---- where things are in this project ----
+
+def _live():
+    """The vault's `live/`, made when it is missing, and never seen by git: it holds the owner's words."""
+    vault = common.main_tree() / Path(str(common.owner("vault"))).expanduser()
+    live, fix = vault / "live", 'give another folder: kit owner set vault "<folder>"'
+    try:
+        live.mkdir(parents=True, exist_ok=True)
+    except OSError as e:
+        common.refuse(f"the folder {vault} for the page cannot be made: {e.strerror}", fix)
+    try:
+        common.root(vault)
+    except common.Refused:                                  # in no repository: nothing could store it
+        return live
+    if not _ignored(live) and not (live / ".gitignore").exists():
+        common.write(live / ".gitignore", "*\n")
+    if not _ignored(live):
+        common.refuse(f"git would keep the owner's words that go to {live}", f"add live/ to the .gitignore there and git rm --cached what git holds of it, or {fix}")
+    return live
+
+
+def _ignored(live):
+    return common.run(["git", "check-ignore", "-q", "Now.md"], 60, cwd=live).returncode == 0
+
+
+def _place():
+    """How this project is reached, for a page that is read outside of any chat."""
+    main, kit = common.main_checkout(), Path(common.kit_cmd()[-1])
+    kit = (kit.relative_to(main) if kit.is_relative_to(main) else kit).as_posix()
+    names = _got(lambda: [name for name in _talks() for folder in common.engine().OWN["generated"] if (main / folder / f"{name}.md").is_file()], instead=[])
+    return {"kit": f"{'python' if common.WIN else 'python3'} -I -X utf8 " + (f'"{kit}"' if " " in kit else kit),
+            "folder": main.as_posix(), "agent": names[0] if names else None}
+
+
+def _talks():
+    """The roles the owner talks to: `"default": true` in the table of roles, the project's own entries laid over it."""
+    table = common.read(common.HERE / "roles" / "roles.json") or {}
+    table, own = table.get("roles", table), common.settings()["roles"]
+    return [name for name in {**table, **own} if {**(table.get(name) or {}), **(own.get(name) or {})}.get("default")] or ["coordinator"]
+
+
+# ---- the notes: (key, title, does it go to `old/`, its text) ----
+
+def _batches(batches, f, asks, sessions, engine, now):
+    for b in batches:
+        yield b["id"], b["title"], session_note.moved_out(b, now), functools.partial(_batch, b, f, asks, sessions, engine)
+
+
+def _batch(b, f, asks, sessions, engine):
+    folder, mine = common.work() / b["id"], [s for s in sessions if s["batch"] == b["id"]]
+    ready = _whole(folder / "ready.json", "ready")
+    result = _whole(common.work() / "ci" / f"{ready['head'][:8]}.json", "result") if ready and ready.get("head") else None
+    records = {"ready": ready, "result": result if result and result["sha"] == ready["head"] else None,
+               "conflict": _whole(folder / "conflict.json", "conflict"),
+               "reviews": [r for r in (_whole(p, "review") for p in sorted(folder.glob("review-*.json"))) if r]}
+    return session_note.batch_text(
+        b, f, common.read(folder / "brief.md"), common.read(folder / "report.md"), records, [a for a in asks if a.get("batch") == b["id"]],
+        [(s["role"], m) for s in mine for m in engine.messages(s["id"])], _spent(engine, mine))
+
+
+def _whole(path, kind):
+    """A record with all a note reads of it, or None: `branch.state` names a bad one, and the page shows that."""
+    with contextlib.suppress(common.Refused):
+        found = common.read(path)
+        return found if isinstance(found, dict) and all(k in found for k in KINDS[kind]) else None
+
+
+def _spent(engine, sessions):
+    out = {"in": 0, "cached": 0, "out": 0, "steps": 0}
+    if hasattr(engine, "spend"):
+        for one in [engine.spend(s["id"]) for s in sessions]:
+            out = {k: out[k] + one[k] for k in out}
+    return out
+
+
+def _chats(sessions, engine, live, now):
+    """The chat where the owner talks now. The one before it keeps its last text and goes a day after its last message."""
+    talks, by_id = _talks(), {s["id"]: s for s in sessions}
+    chat = max((s for s in sessions if s["role"] in talks and not (s["ours"] or s["parent"] or s["closed"])), key=lambda s: s["updated"], default=None)
+    if not chat:
+        return
+    yield chat["id"], chat["title"], False, lambda: session_note.chat_text([(chat["role"], m) for m in engine.messages(chat["id"])], _spent(engine, [chat]))
+    for key, path in session_note.ours(live / "sessions").items():
+        if key.startswith("ses_") and key != chat["id"]:
+            last = page.stamp(by_id[key]["last"]) if key in by_id else None
+            yield key, path.stem, last is None or now - last >= session_note.KEPT, functools.partial(session_note.body, path)

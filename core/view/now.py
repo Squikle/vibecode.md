@@ -129,6 +129,8 @@ def in_line(b, f):
         return "starts in a few minutes" if f["opens"] else "waits until the coordinator starts it"
     if f["main"]["red"]:
         return "done and checked; goes in once the tests of the main version pass again"
+    if f["main"]["unread"]:
+        return "done and checked; goes in once the record of the main version can be read again"
     if b.get("held_why"):
         return f"done and checked; held up since {when(b['held'], now)}: {plain(b['held_why'], f['names'])}"
     return "done and checked; " + ("goes in by itself in a few minutes" if f["merges"] else "waits until the coordinator merges it")
@@ -171,8 +173,11 @@ def stuck(f):
     main, jobs = [], []
     if f["main"]["red"]:
         main.append("- **The main version**: its tests fail. Finished jobs wait until that is fixed")
-    elif f["main"]["stop"]:
-        main.append(f"- **The main version**: {plain(f['main']['stop'], names)}")
+    elif f["main"]["stop"] or f["main"]["unread"]:
+        main.append(f"- **The main version**: {plain(f['main']['stop'] or f['main']['unread'], names)}")
+    elif f["main"]["lost"]:
+        main.append("- **The main version**: the test of everything together broke off with no result. "
+                    + ("It starts again by itself" if f["tests_again"] else "The coordinator starts it again"))
     for b in f["batches"]:
         if b["state"] == "stopped":
             jobs.append(job(b, f"{stop_text(b, names)}, since {when(b['since'], now)}"))
@@ -183,6 +188,8 @@ def stuck(f):
 
 def why_quiet(f, lined, halted):
     """Why no job moves."""
+    if f["first"]:
+        return "there is none yet, see Start here"
     if f["partial"] and not lined and not halted:
         return "not every record can be read, see Stuck"
     if f["disk_gb"] is not None and f["disk_gb"] < DISK_GB:
@@ -218,11 +225,19 @@ def shipping(f):
     return ["", f"{some(n, 'finished job is', 'finished jobs are')} not ready to ship: {how}."]
 
 
+def start_here(f):
+    """What to do first, in a project that never had a job."""
+    place, agent = f.get("folder"), f.get("agent")
+    chat = "Open a chat of your coding tool in " + (f"`{place}`" if place else "this project") + (f", with the agent `{agent}`" if agent else "")
+    return ["", "## Start here", f"1. {chat}.", "2. Say there what you want built or changed, in your own words.",
+            "3. It becomes a job. Come back to this page: it says what moves, what waits on you and what you can try."]
+
+
 def page(f):
-    now = f["now"]
+    now, kit = f["now"], f.get("kit", "kit")                # `kit`: how the command is typed in this project
     asked = waits(f)
     going = [job(b, moving(b, now)) for b in f["batches"] if b["state"] in MOVING or b["state"] == "checking"]
-    main, halted, kit = stuck(f)
+    main, halted, own = stuck(f)
     lined = [job(b, in_line(b, f)) for b in f["batches"] if b["state"] in ("queued", "mergeable")]
     see, inside = merged(f)
     n_done = len(see) + len(inside)
@@ -237,7 +252,7 @@ def page(f):
         head.append(f"No job moves: {why_quiet(f, lined, halted)}")
     if jobs:
         head.append(", ".join(jobs))
-    if main or kit:
+    if main or own:
         head.append("The kit or the main version needs care, see Stuck")
     if n_done:
         head.append(f"{n_done} merged today" + (f", {len(see)} of them you can try" if see else ""))
@@ -245,10 +260,11 @@ def page(f):
     if f["last_ok"]:
         until = f["last_ok"] + GOOD_FOR
         out = [f"Good until {until:%a} {until.day} {until:%b}, {until:%H:%M}. After that it is out of date: "
-               "tell the coordinator, or run `kit tick once`."]
+               f"tell the coordinator, or run `{kit} tick once`."]
     else:
-        out = ["Not kept up to date yet. Tell the coordinator, or run `kit tick once`."]
+        out = [f"Not kept up to date yet. Tell the coordinator, or run `{kit} tick once`."]
     out += ["", f"**{'. '.join(head)}.**"]
+    out += start_here(f) if f["first"] else []
     more = []
 
     def section(name, rows, intro=None):
@@ -264,7 +280,7 @@ def page(f):
             + (f". A question by its number: {fine}`{first}` and your own words. No answer: it stays as it is."
                if first else "."))
     section("Moving", going)
-    section("Stuck", main + halted + kit, "The coordinator decides these, you need not.")
+    section("Stuck", main + halted + own, "The coordinator decides these, you need not.")
     section("In line", lined)
     if n_done:
         section("Merged today: try it", see)
@@ -279,7 +295,8 @@ def page(f):
     more += [f"- Dropped today: {'; '.join(f['dropped'])}"] if f["dropped"] else []
     if f["builders"] and f["ship"]:
         more.append(f"- Settings: at most {some(f['builders'], 'job is', 'jobs are')} built at once; "
-                    + ("finished work ships when you say so" if f["ship"] == "hand" else "finished work ships by itself"))
+                    + ("finished work stays on this machine, as the project has no remote" if not f["main"]["remote"] else
+                       "finished work ships when you say so" if f["ship"] == "hand" else "finished work ships by itself"))
     out += ["", "## The rest", *more] if more else []
     return "\n".join(out) + "\n"
 

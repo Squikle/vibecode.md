@@ -1,6 +1,6 @@
 """The notes in `live/sessions/`: one per batch (builder, reviewer and tests in one story), one for the coordinator's chat.
 
-`batch_text` and `chat_text` make the text. `update` puts it into the folder. Its last line, hidden in Obsidian, says whose
+`batch_text` and `chat_text` make the text. `update` puts it into the folder. Its last line, a comment no viewer shows, says whose
 note it is and what was written: a file without it is the owner's and stays as it is, and so does what the owner typed into a note.
 """
 import hashlib
@@ -14,7 +14,7 @@ from view import now as page
 
 KEPT = timedelta(hours=24)            # a closed batch's note stays this long, then it moves to `old/`
 LAST = 5                              # messages a note shows
-MARK = re.compile(r"\n%% kit (\S+) ([0-9a-f]{8}) %%\s*\Z")
+MARK = re.compile(r"\n<!-- kit (\S+) ([0-9a-f]{8}) -->\s*\Z")
 DEVICES = re.compile(r"(con|prn|aux|nul|conin\$|conout\$|com[\d¹²³]|lpt[\d¹²³])(\..*)?", re.I)      # Windows takes no file of these names
 WHO = {"owner": "You", "agent": None}                                     # None: the session's role
 
@@ -38,7 +38,7 @@ def batch_text(b, f, brief, report, records, asks, said, spent):
 
 
 def chat_text(said, spent):
-    out = ["The chat where you say what you want. Where everything stands: [[Now]]."]
+    out = ["The chat where you say what you want. Where everything stands: [Now](../Now.md)."]
     return "\n".join(out + _said(said) + _cost(spent)) + "\n"
 
 
@@ -59,13 +59,17 @@ def short(text, limit=300):
 
 
 def _status(b, f):
+    if b["state"] == "closed" and not b["closed"] and not b["merged"]:
+        return f"Closed {day(page.stamp(b['since']))}; how it ended cannot be read."
     if b["closed"] and b["closed"]["as"] != "merged":
         why = f": {page.clean(b['closed']['why'])}" if b["closed"]["why"] else ""
         return f"Dropped {day(page.stamp(b['closed']['at']))}{why}."
     if b["merged"]:
         failed = f", but a step after it failed: {page.plain(b['merged']['after_error'], f['names'])}" if b["merged"]["after_error"] else ""
         return f"Merged {day(page.stamp(b['merged']['at']))}{failed}."
-    row = next(x for x in f["batches"] if x["id"] == b["id"])
+    row = next((x for x in f["batches"] if x["id"] == b["id"]), None)
+    if row is None:                                         # its records cost it the row on the page
+        return "Where it stands cannot be read. The page names the file, under Stuck."
     if b["state"] == "stopped":
         text = f"stuck: {page.stop_text(row, f['names'])}. The coordinator decides"
     elif b["state"] == "asking":
@@ -91,7 +95,7 @@ def _ask(a):
 
 def _story(b, records):
     """[(when, what)], the oldest first."""
-    out = [(b["batch"]["at"], "asked for")]
+    out = [(b["batch"]["at"], "asked for")] if b["batch"] else []
     if ready := records["ready"]:
         out.append((ready["at"], "built" if ready["round"] == 1 else f"built, round {ready['round']}"))
     if result := records["result"]:
@@ -132,7 +136,7 @@ def _count(n):
 # ---- the files ----
 
 def moved_out(b, at):
-    return bool(b["closed"]) and at - (page.stamp(b["closed"]["at"]) or at) >= KEPT
+    return b["state"] == "closed" and at - (page.stamp((b["closed"] or {}).get("at") or b["since"]) or at) >= KEPT
 
 
 def file_name(title):
@@ -154,13 +158,13 @@ def update(live, notes, write):
     live, changed, trouble = Path(live), 0, []
     mine = ours(live)
     for key, title, old, make in notes:
-        key = re.sub(r"[\s%]+", "-", key)                   # the mark line is read back word by word, and %% ends it
+        key = re.sub(r"[\s>]+", "-", key)                   # the mark line is read back word by word, and --> ends it
         here = mine.get(key)
         if old and not here:
             continue
         try:
             body = make()
-            text = f"{body}\n%% kit {key} {_digest(body)} %%\n"
+            text = f"{body}\n<!-- kit {key} {_digest(body)} -->\n"
             tail = file_name(key) or "note"                 # an id is no safer than a title
             name, before = file_name(title) or tail, _read(here) if here else None
             if before == text and not old and _named(here, name):
@@ -178,6 +182,11 @@ def update(live, notes, write):
         except Exception as e:                      # one note never costs the others, nor the page
             trouble.append(f"the note on \"{title}\": {e}")
     return changed, trouble
+
+
+def body(path):
+    """The text of a note as it stands, without its last line."""
+    return MARK.sub("", _read(path))
 
 
 def _named(path, name):

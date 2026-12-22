@@ -34,7 +34,8 @@ class Text(unittest.TestCase):
         cases = [("building", {}, [now.MOVING["building"][1:], "13:30"]), ("queued", {}, []),
                  ("stopped", {"stop": {"why": "2 red gates", "at": day.at("13:30")}}, [now.STOPS["2 red gates"]]), ("asking", {"asks": ["test_a"]}, ["1 "]),
                  ("merged", {"merged": after}, ["21 Dec 13:30"]), ("merged", {"merged": {**after, "after_error": "the vault is locked"}}, ["21 Dec 13:30", "the vault is locked"]),
-                 ("closed", {"closed": {"as": "dropped", "why": "not needed", "at": day.at("13:30", 19)}}, ["19 Dec 13:30", "not needed"])]
+                 ("closed", {"closed": {"as": "dropped", "why": "not needed", "at": day.at("13:30", 19)}}, ["19 Dec 13:30", "not needed"]),
+                 ("closed", {"closed": {}, "batch": None}, ["21 Dec 13:30"]), ("stopped", {"batch": None}, ["Stuck"])]   # damaged records
         lines = [note(day.batch("job", "The job", state, "13:30", **more)).splitlines()[0] for state, more, _ in cases]
         self.assertEqual(len(set(lines)), len(cases))
         for line, (state, _, says) in zip(lines, cases):
@@ -132,7 +133,7 @@ class Files(unittest.TestCase):
     def test_no_key_leads_out_of_the_folder(self):
         self.live.mkdir(parents=True)
         (self.live / "His.md").write_text("mine", encoding="utf-8")
-        for key in ("bad/../../../escape", "..\\..\\escape", str(self.live.parents[1] / "x"), "..", "a b", "%%"):
+        for key in ("bad/../../../escape", "..\\..\\escape", str(self.live.parents[1] / "x"), "..", "a b", "%%", "a --> b"):
             for title in ("", "His"):
                 for old in (False, True):
                     with self.subTest(key, title=title, old=old):
@@ -141,7 +142,7 @@ class Files(unittest.TestCase):
         top = self.live.parents[1]
         self.assertEqual({p.parent.relative_to(top).as_posix() for p in top.rglob("*") if p.is_file()}, {"live/sessions", "live/sessions/old"})
         for path in self.live.rglob("*.md"):
-            self.assertIn(path.read_text(encoding="utf-8").count("%%"), (0, 2))     # a third would end the hidden line early
+            self.assertIn(path.read_text(encoding="utf-8").count("-->"), (0, 1))    # a second would end the hidden line early
         self.assertEqual((self.live / "His.md").read_text(encoding="utf-8"), "mine")
 
     def test_a_title_that_changes_only_its_case(self):
@@ -163,10 +164,11 @@ class Files(unittest.TestCase):
         self.assertEqual(trouble, ['the note on "A": no key \'at\''])
 
     def test_a_day_after_it_closed_a_note_goes(self):
-        closed = {"closed": {"at": day.at("14:20", 20)}}
-        for minutes, gone in ((-1, False), (0, True)):
-            self.assertEqual(session_note.moved_out(closed, day.NOW + timedelta(minutes=minutes)), gone)
-        self.assertFalse(session_note.moved_out({"closed": None}, day.NOW))
+        for closed in ({"at": day.at("14:20", 20)}, {}):        # {}: closed.json is damaged, `since` is when it was written
+            for minutes, gone in ((-1, False), (0, True)):
+                b = {"state": "closed", "closed": closed, "since": day.at("14:20", 20)}
+                self.assertEqual(session_note.moved_out(b, day.NOW + timedelta(minutes=minutes)), gone)
+        self.assertFalse(session_note.moved_out({"state": "building", "closed": None}, day.NOW))
 
 
 if __name__ == "__main__":

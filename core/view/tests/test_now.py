@@ -14,6 +14,7 @@ from view import facts, now  # noqa: E402
 GREEN = {"verdict": "GREEN"}
 ALONE = {"tick": {"mode": {"all": "live"}}, "asks": [], "queue": {}, "main": {**day.MAIN, "shipped": None}}   # only the batches given
 RED = {"main": {**ALONE["main"], "red": "x"}}
+UNREAD = {"main": {**ALONE["main"], "stop": {"why": "C:/p/.work/kit/main-gate.json: no key done", "at": day.at("13:00")}, "lost": True}}
 
 
 def text(**more):
@@ -107,6 +108,7 @@ class Page(unittest.TestCase):
             ("stopped", {"stop": {"why": "2 red gates"}}, {}, "Stuck", [now.STOPS["2 red gates"], "13:30"]),
             ("stopped", {"stop": {"why": f"kit merge the-job failed at {day.HEAD}"}}, {}, "Stuck", ['"The job"']),
             ("merged", {"merged": merged(after_error="the vault is locked")}, {}, "Stuck", ["the vault is locked"]),
+            ("mergeable", {}, UNREAD, "In line", ["record of the main version"]),
         ]
         seen = set()
         for state, batch, more, name, says in cases:
@@ -118,8 +120,27 @@ class Page(unittest.TestCase):
                 self.assertNotIn(rows[0], seen)                      # each case reads differently
                 seen.add(rows[0])
 
+    def test_what_is_wrong_with_the_main_version(self):
+        lost, off = {"main": {**ALONE["main"], "lost": True}}, {"tick": {"mode": {}}}
+        told = {"tick": {**ALONE["tick"], "stopped": {"main": {"why": "its gate was lost twice"}}}}
+        cases = [({}, None), (RED, "tests fail"), (UNREAD, "main-gate.json"), (lost, "by itself"), ({**lost, **off}, "coordinator"), ({**lost, **told}, "lost twice")]
+        for given, says in cases:
+            with self.subTest(says):
+                rows = section(alone(job("building"), **given), "Stuck")
+                self.assertEqual([says in r and "main version" in r for r in rows], [True] if says else [])
+
+    def test_a_job_whose_end_cannot_be_read(self):
+        for more, told, shown in (({}, 1, False), ({"merged": merged()}, 1, True), ({"since": day.at("13:30", 19)}, 0, False)):
+            with self.subTest(more):
+                page = alone({**job("closed", closed={}), **more})
+                self.assertEqual((len(section(page, "Stuck")), "The job" in page.partition("## Merged")[2]), (told, shown))
+
+    def test_what_the_tick_says_already_is_not_said_again(self):
+        page = alone(tick={**ALONE["tick"], "last_error": "the sessions cannot be read: no line"}, sessions=OSError("no line"))
+        self.assertEqual(len(section(page, "Stuck")), 1)
+
     def test_a_quiet_day_says_why_nothing_moves(self):
-        cases = [([], {}, ""), ([job("queued")], {"disk_gb": 5}, "5 GB"), ([job("stopped", stop={"why": "x"})], {}, ""), ([job("mergeable")], RED, ""),
+        cases = [([], {}, "Start here"), ([day.done("old", "Old", "09:00", "m9", day=20)], {}, "coordinator"), ([job("queued")], {"disk_gb": 5}, "5 GB"), ([job("stopped", stop={"why": "x"})], {}, ""), ([job("mergeable")], RED, ""),
                  ([job("mergeable")], {}, ""), ([job("asking", asks=["test_a"])], {}, "")]
         heads = [alone(*batches, **more).split("\n")[2] for batches, more, _ in cases]
         self.assertEqual(len(set(heads)), len(cases))
