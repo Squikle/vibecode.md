@@ -22,10 +22,9 @@ def plan(top, back, ours, theirs):
     if start == head:
         return None
     now, then = _files(top, head), _files(top, start)
-    first = ask(top, "log", "--topo-order", "--reverse", "--diff-filter=A", "--format=%H", f"{start}..{head}", "--", MANIFEST)
+    first = first_deploy(top, start, head)
     if not first:
         return _never_deployed(top, back, start, head, now, then)
-    first = first.split()[0]
     was = _files(top, first)
     said = common.read(_record())
     if said and (said["head"], said["start"]) == (head, start) and ask(top, "cat-file", "-e", said["tree"]) is not None:
@@ -43,11 +42,11 @@ def plan(top, back, ours, theirs):
 def apply(top, back, plan):
     """The files, then the commit: a run that is cut off between finds its plan again."""
     common.write(_record(), {key: sorted(plan[key]) if key == "kept" else plan[key] for key in ("head", "start", "tree", "kept")})
-    index = set((ask(top, "ls-files", "-z") or "").split("\0"))
+    there = index(top)
     for path in plan["paths"]:
-        if path not in index and path not in plan["new"]:  # git restore would not know it
+        if path not in there and path not in plan["new"]:  # git restore would not know it
             (top / path).unlink(missing_ok=True)
-    if some := [path for path in plan["paths"] if path in index or path in plan["new"]]:
+    if some := [path for path in plan["paths"] if path in there or path in plan["new"]]:
         with tempfile.TemporaryDirectory() as folder:
             (Path(folder) / "paths").write_bytes("\0".join(some).encode())
             common.git("--literal-pathspecs", "restore", f"--source={plan['tree']}", "--staged", "--worktree",
@@ -57,6 +56,17 @@ def apply(top, back, plan):
         commit = common.git("commit-tree", plan["tree"], "-p", plan["head"], "-m", f"Take the kit out, back to {back}.\n{undone}", cwd=top)
         common.git("update-ref", "-m", "kit deploy --remove --back", "HEAD", commit, plan["head"], cwd=top)
     _record().unlink(missing_ok=True)
+
+
+def first_deploy(top, start, head):
+    """The oldest commit between the two that put the kit in, or None."""
+    return next(iter((ask(top, "log", "--topo-order", "--reverse", "--diff-filter=A", "--format=%H", f"{start}..{head}", "--", MANIFEST)
+                      or "").split()), None)
+
+
+def index(top):
+    """{path: its tag} of the files git follows. A small letter: assume-unchanged. S: skip-worktree."""
+    return {row[2:]: row[0] for row in (ask(top, "ls-files", "-v", "-z") or "").split("\0") if row}
 
 
 def _never_deployed(top, back, start, head, now, then):
@@ -80,8 +90,9 @@ def _never_deployed(top, back, start, head, now, then):
         said.append(f"{sha} {subject}" + " (your own, by its files and its time)" * his)
         own, merged = own or his, merged or " " in parents
     common.refuse(f"no commit after {back} put the kit in; there is only the change before it: {'; '.join(said)}",
-                  f"git revert --no-edit {'-m 1 --first-parent ' * merged}{back}..HEAD undoes all of these" + ", and git cherry-pick <commit> "
-                  "brings one of your own back" * own + "; then run this again, for what a deploy left")
+                  f"git revert --no-edit {'-m 1 --first-parent ' * merged}{back}..HEAD undoes all of these"
+                  + f", and git cherry-pick {'-m 1 ' * merged}<commit> brings one of your own back" * own
+                  + "; then, and also when that is done already, the same command with --back HEAD: it takes out what a deploy left")
 
 
 def _record():
@@ -115,7 +126,10 @@ def _merge(top, back, first, start, head, files, ours):
         fix = [f"for each: git checkout {back} -- <file>, and commit it; the later text stays in git: git show {head[:7]}:<file>"] if set(odd) - new else []
         if new:  # git checkout would not know them
             said = ask(top, "diff", "-M", "--diff-filter=R", "--name-status", "-z", first, head).strip("\0").split("\0")
-            moves = [f'git mv "{to}" "{at}"' for at, to in zip(said[1::3], said[2::3]) if to in new]
+            pairs = [(at, to) for at, to in zip(said[1::3], said[2::3]) if to in new]
+            folders = dict.fromkeys(x.as_posix() for at, _ in pairs for x in reversed(Path(at).parents) if not (top / x).exists())
+            # One by one: `mkdir` of sh makes no parents, and that of PowerShell knows no `-p` for sure.
+            moves = [f'mkdir "{folder}"' for folder in folders] + [f'git mv "{to}" "{at}"' for at, to in pairs]
             fix += [f"{'but ' * bool(fix)}{names(new)}, which {back} has not: move it back or remove it, and commit that"
                     + f": {'; '.join(moves)}" * bool(moves)]
         common.refuse(f"changed since the kit came in, on lines that the way back changes too: {names(set(odd))}",
@@ -145,18 +159,18 @@ def _no_open_edits(top, paths, now, new, tree):
     def differs(*call):
         return set((ask(top, "diff", "--no-ext-diff", "--no-renames", "--name-only", "-z", *call) or "").split("\0"))
     his = differs("HEAD") & differs(tree) | differs("--cached", "HEAD") & differs("--cached", tree)
-    index = {row[2:]: row[0] for row in (ask(top, "ls-files", "-v", "-z") or "").split("\0") if row}
-    marked = {path for path, tag in index.items() if tag.islower() or tag == "S"}
+    tags = index(top)
+    marked = {path for path, tag in tags.items() if tag.islower() or tag == "S"}
     for path in paths:
-        if (path not in index or path in marked) and os.path.lexists(at := top / path):  # git compares only what it follows
+        if (path not in tags or path in marked) and os.path.lexists(at := top / path):  # git compares only what it follows
             known = {files[path][1] for files in (now, new) if path in files}
             if at.is_symlink() or not at.is_file() or not known & {*look.blobs(at.read_bytes()), ask(top, "hash-object", "--", path)}:
                 his.add(path)
     his = his & set(paths) | set(deploy.in_the_way(top, [path for path in paths if path in new and path not in now], now))
     if his:
         calls = [f"git update-index {flag} -- <file>" for flag, on in (
-            ("--no-skip-worktree", any(index[path] in "Ss" for path in his & marked)),
-            ("--no-assume-unchanged", any(index[path].islower() for path in his & marked))) if on]
+            ("--no-skip-worktree", any(tags[path] in "Ss" for path in his & marked)),
+            ("--no-assume-unchanged", any(tags[path].islower() for path in his & marked))) if on]
         common.refuse(f"open edits in files that the way back changes: {names(his)}", (
             f"git was told not to show {names(his & marked)}: first {'; '.join(calls)}; then " if calls else "") + "commit them, or put them aside "
             "with git stash push -- <file>, and after this git stash pop (does it say CONFLICT, the edit stays in the stash until it "

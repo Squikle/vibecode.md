@@ -49,12 +49,16 @@ def remove(project, back=None, dry=False):
     paths = ours | set(plan["paths"] if plan else ())
     hidden = [path for path in (ask(top, "ls-files", "-oi", "--exclude-standard", "-z", "--", KIT) or "").split("\0")
               if path and "__pycache__" not in path.split("/") and not re.fullmatch(look.TEMP, Path(path).name)]
+    tags, stay = way.index(top), plan["new"] if plan else ()
+    if odd := [path for path in paths if path not in stay and tags.get(path, "H") in "Ss"]:  # git would stop in the middle
+        common.refuse(f"git was told to leave these alone (skip-worktree), and the way back takes them out: {names(odd)}",
+                      "for each: git update-index --no-skip-worktree -- <file>; then run this again")
     if not dry:
         with common.lock("deploy"), common.lock("tick"):
             timer = common.engine().timer_off()  # first: nothing of the kit starts from here on
             if plan:
                 way.apply(top, back, plan)
-            rest = ours - set(plan["new"] if plan else ())  # an older kit may have a file of the same name
+            rest = ours - set(stay)  # an older kit may have a file of the same name
             for path in sorted(rest, key=lambda path: (path.startswith(KIT), path == MANIFEST)):  # stubs before their guards
                 (top / path).unlink(missing_ok=True)
             _tidy(top, paths)
@@ -102,12 +106,21 @@ def _older_kit_is_back(top, *trees):
     """Is it in one of these, or was there none? Else refused: `REMOVED` would sound as if all were as before."""
     if any(ask(top, "cat-file", "-e", f"{tree}:{OLDER}") is not None for tree in trees):
         return
-    if gone := ask(top, "log", "-1", "-s", "--first-parent", "--diff-merges=first-parent", "--diff-filter=D", "--format=%h", "--", OLDER):
-        tag = ask(top, "log", "-1", "--format=%h (%s)", f"refs/tags/{START}")
-        common.refuse("an older kit was here before, and " + (f"the tag {START} stands on {tag}, where it was gone already" if tag else
-                      f"no tag {START} says where to go back to"), "the same command with --back "
-                      + ask(top, "log", "-1", "--format=%h, the last commit that had it (%s)", f"{gone}^")
-                      + ", or an earlier one; or --back HEAD, to go on without any kit")
+    gone = ask(top, "log", "-1", "-s", "--first-parent", "--diff-merges=first-parent", "--diff-filter=D", "--format=%h", "--", OLDER)
+    if not gone:
+        return
+    tag, ways = ask(top, "log", "-1", "--format=%h (%s)", f"refs/tags/{START}"), []
+    if tag:  # it may be right all the same: that kit may have gone long before the change, or by a later commit
+        ways += [f"--back {START}, if you set the tag before the change"]
+    if ask(top, "cat-file", "-e", f"{gone}^:{MANIFEST}") is None:
+        had, name = ask(top, "log", "-1", "--format=%h%x09%s", f"{gone}^").split("\t", 1)
+        first = way.first_deploy(top, had, "HEAD")
+        n = ask(top, "rev-list", "--count", f"{had}..{first}^" if first else f"{had}..HEAD")
+        ways += [f"--back {had}, the last commit that had it ({name}): that undoes {n} commit{'s' * (n != '1')} beside the kit"
+                 + ", and is right if the change began there" * (not tag)]
+    why = (f"no tag {START} says where to go back to" if not tag else f"{gone} took it out, after the tag {START}"
+           if ask(top, "cat-file", "-e", f"{START}:{OLDER}") is not None else f"the tag {START} stands on {tag}, where it was gone already")
+    common.refuse(f"an older kit was here before, and {why}", f"the same command with {'; or '.join([*ways, '--back HEAD, to go on without any kit'])}")
 
 
 def _lanes():
