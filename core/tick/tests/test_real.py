@@ -1,4 +1,6 @@
 """The tick with the real commands: each act once, whatever fails, waits or gets killed. The rules: test_tick.py."""
+import contextlib
+import os
 import subprocess
 import time
 import unittest
@@ -189,6 +191,21 @@ class Killed(Project):
         return subprocess.Popen([str(x) for x in self.argv("tick", "once")], cwd=self.top, stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, text=True, encoding="utf-8", **more)
 
+    def kill(self, one, alone=False):
+        """The tick, and unless `alone` every command it runs: but on Windows each of them has a group of its own."""
+        pids = [one.pid]
+        if not alone and common.WIN:
+            common._kill_tree(one)
+        elif not alone:
+            rows = [x.split() for x in common.run(["ps", "-axo", "pid=,ppid="], 10).stdout.splitlines()]
+            for pid in pids:
+                pids += [int(child) for child, parent in rows if int(parent) == pid]
+        for pid in () if common.WIN else pids:
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(pid, 9)
+        one.kill()
+        one.communicate()
+
     def test_ticks_at_once_do_each_act_once(self):
         self.due()
         for one in [self.go() for _ in range(4)]:
@@ -204,8 +221,7 @@ class Killed(Project):
         self.put("slow", "reviewer")
         one = self.go()
         self.until(lambda: self.session("reviewer", "z"))
-        one.kill()
-        one.communicate()
+        self.kill(one, alone=True)
         self.put("slow", None)
         self.assertFalse(next(v for k, v in self.acts().items() if k.startswith("start:z:"))["done"])
         self.done()
@@ -225,8 +241,7 @@ class Killed(Project):
                 self.put("slow", at)
                 one = self.go()
                 self.until(self.news if at == "sent" else lambda: any(k.startswith("close:-:") for k in self.acts()))
-                one.kill()
-                one.communicate()
+                self.kill(one, alone=True)
                 self.put("slow", None)
                 merge("z")
                 last = [self.tick() for _ in range(3)][-1]
@@ -238,8 +253,7 @@ class Killed(Project):
         self.put("slow", "before builder")
         one = self.go()
         self.until(lambda: self.state("y") == "building")
-        common._kill_tree(one)
-        one.communicate()
+        self.kill(one)
         self.put("slow", None)
         self.done()
 
@@ -252,11 +266,7 @@ class Killed(Project):
                 self.due()
                 one = self.go()
                 self.until(lambda: len(self.acts()) >= begun or one.poll() is not None)
-                if alone:
-                    one.kill()
-                else:
-                    common._kill_tree(one)
-                one.communicate()
+                self.kill(one, alone)
                 self.done()
 
     @unittest.skipUnless(MERGES, "kit merge is not there")
@@ -270,8 +280,7 @@ class Killed(Project):
         self.put("slow", "")
         one = self.go()
         self.until(lambda: self.read("x/merged.json"))
-        common._kill_tree(one)
-        one.communicate()
+        self.kill(one)
         self.put("slow", None)
         self.assertEqual(self.tick(), ["merge:x", "close:x", "close:-:x"])
         self.assertEqual([self.read("hook.txt"), self.read("x/merged.json")["after_error"]], ["x", None])
@@ -289,8 +298,7 @@ class Killed(Project):
                 one = self.go()
                 self.until(lambda: self.acts() or one.poll() is not None)
                 time.sleep(after)
-                common._kill_tree(one)
-                one.communicate()
+                self.kill(one)
                 last = [self.tick() for _ in range(3)][-1]
                 self.assertEqual([last, self.stopped(), self.news(), self.state("x")], [[], {}, ["Merged: x (x)"], "closed"])
                 self.assertEqual(len(common.git("rev-list", "--merges", "main").splitlines()), 1)
