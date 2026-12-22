@@ -34,7 +34,7 @@ GROUPS = {
 HIT = re.compile("|".join(f"(?:{g})" for g in GROUPS.values()))
 
 ALLOWED = {
-    "CHANGELOG.md": 38,  # +2: pi Windows shim and taskkill tree-kill entries; +3: pi lanes' brief past `pi.cmd`, not detached; +1: round 8's moved `USERPROFILE`; +1: round 7's main hook names `git.exe`; +2: the gate tests' ssh guard names `cmd /c` and Git for Windows; +1: the delete guard skips pwsh's `-ErrorAction` value and `Env:` drive; +2: relpath-guard, a Windows-only trap; +1: /digest's time `--windows`; +3: kit-coord-fix's delete rule names the commands; +2: r3's wrapped deletes (cmd, pwsh); +2: git-guard reads `git.exe`, pwsh's escapes and `-EncodedCommand`; +2: round 2's renamed git (`Set-Alias`, `%g%`) and moved HOME, USERPROFILE; +1: Claude Code lanes per OS
+    "CHANGELOG.md": 39,  # +2: pi Windows shim and taskkill tree-kill entries; +3: pi lanes' brief past `pi.cmd`, not detached; +1: round 8's moved `USERPROFILE`; +1: round 7's main hook names `git.exe`; +2: the gate tests' ssh guard names `cmd /c` and Git for Windows; +1: the delete guard skips pwsh's `-ErrorAction` value and `Env:` drive; +2: relpath-guard, a Windows-only trap; +1: /digest's time `--windows`; +3: kit-coord-fix's delete rule names the commands; +2: r3's wrapped deletes (cmd, pwsh); +2: git-guard reads `git.exe`, pwsh's escapes and `-EncodedCommand`; +2: round 2's renamed git (`Set-Alias`, `%g%`) and moved HOME, USERPROFILE; +1: Claude Code lanes per OS; +1: the start's printed line is PowerShell's on Windows, sh's elsewhere
     # +1: restart-oc's child per OS; +1: the pacer's quota windows (kit-providers)
     "docs/archive/optimizations-log.md": 9,
     ".gitattributes": 2,  # the kit's own deploy added `*.cmd` and `*.bat` eol=crlf (its `.gitignore` lines: no hit)
@@ -47,8 +47,8 @@ ALLOWED = {
     "README.md": 10,  # +2: Install's Windows lines (the pwsh heading, its Test-Path), beside the macOS ones; +1: /digest's time windows; +2: Start here's PATH line per OS, the Layout's bin/vibecode.cmd; +1: the install line per OS
     "bin/vibecode.cmd": 1,  # the vibecode shim for cmd and pwsh: python, as a Windows install names it
     "S/knowledge-and-roles.md": 3,
-    "S/scripts/vibecode_cli.py": 8,  # install(): a Windows shim is `vibecode.cmd`, a POSIX one is chmod +x; +3: processes() lists them with Get-CimInstance on Windows, else ps
-    "S/scripts/tests/test_vibecode_cli.py": 4,  # the shim name install() writes on this OS; +1: the fake answers either process lister
+    "S/scripts/vibecode_cli.py": 10,  # install(): a Windows shim is `vibecode.cmd`, a POSIX one is chmod +x; +3: processes() lists them with Get-CimInstance on Windows, else ps; +2: shown() quotes for PowerShell on Windows, for sh elsewhere
+    "S/scripts/tests/test_vibecode_cli.py": 6,  # the shim name install() writes on this OS; +1: the fake answers either process lister; +2: RealDeploy runs the printed line in PowerShell on Windows, sh elsewhere
     "S/scripts/kit_install.py": 5,  # +4: real_home() reads the profile from the OS (Windows' shell32, else pwd), lesson 677
     "S/scripts/tests/test_upgrade.py": 1,  # a fake home for owner_profile.py sync: USERPROFILE beside HOME
     "S/scripts/tests/test_deploy.py": 4,  # real_home() ignores HOME and USERPROFILE: a test sets both; +2: pi upgrade & setup temp home USERPROFILE

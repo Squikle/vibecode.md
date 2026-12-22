@@ -1,6 +1,6 @@
 # vibecode
 
-**v2.3.0**: what changed and how to upgrade a deployed project: [CHANGELOG.md](CHANGELOG.md).
+**v3.0.0-beta.32**: what changed and how to upgrade a deployed project: [CHANGELOG.md](CHANGELOG.md).
 
 ## Start here
 
@@ -35,7 +35,7 @@ When it says the folder is not on PATH, add `~/.local/bin` once: Windows `[Envir
 
 | Command | What it does |
 |---|---|
-| `vibecode` | Asks the env: the default is the seat's (`.work/seat.json`), else the first that runs; one whose `--version` does not run is shown with its install line. A folder with no kit: `deploy.py --install`, then the setup chat (`/vibecode`); when you quit it with the kit deployed, the coordinator's chat opens. A deployed folder: `deploy.py upgrade --apply` (your edited files are kept), then the coordinator's chat: the seat's last one resumes (`claude --resume <session>`, `opencode --continue`, `pi -c`), else a new one. |
+| `vibecode` | Asks the env: the default is the seat's (`.work/seat.json`), else the first that runs; one whose `--version` does not run is shown with its install line. A folder with no kit: `deploy.py --install`, then the setup chat (`/vibecode`); when you quit it with the kit deployed, the coordinator's chat opens. A deployed folder: `deploy.py upgrade --apply` (your edited files are kept) when `tools/work/kit.json` records a version of the kit's major; another major, or no version in it: the plan only, nothing written, and the `deploy.py upgrade <folder> --apply` line to run after reading it; no readable record: nothing run, that line with `<answers.json>` (the answers file the deploy took). `vibecode switch` does the same. Then the coordinator's chat: the seat's last one resumes (`claude --resume <session>`, `opencode --continue`, `pi -c`), else a new one. |
 | `vibecode --new` | The same, with a new coordinator chat instead of the last one. |
 | `vibecode --env claude` | The same, without the question. |
 | `vibecode switch <env>` | Moves the coordinator to another env. It refuses while this project's work runs: a lane's process, or a gate or suites run whose command line, or a parent's, names the project's folder or one of its worktrees (another project's runs never count); it lists each by pid, and `--wait` waits until none runs. Then it deploys that env's agents and commands, writes `.work/seat-handover.md` (the lanes with their env and session, the checkpoint's state, open pins, the ledger's last 20 lines), points `.work/seat.json` at it (the old env stays `lane_host` of the worktrees started in it), opens the new chat idle and prints the line that reads the handover. |

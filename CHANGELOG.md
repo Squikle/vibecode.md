@@ -27,6 +27,16 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   and `docs/workflow/reviewer-brief.md`. The git guard reads a `roles.json` change mid-session only where it
   tightens: a new `outward_allow` entry takes a new session.
 - **`ready-check` satisfies `tests` via a green gate for non-Python projects, and `start-read` / `ready-check` take logged owner-word waivers:** empty or non-Python `ready_tests` with configured `parts` in `tools/ci/ci.json` pass `tests` from `.work/ci/<sha8>.json` (while Python `ready_tests` keep running `lk.py test` and no tests + no gate parts still FAIL); `Waive start-read: "<their words>"`, and `flow.py ready-check`/`ready --waive "<their words>"` let the coordinator apply an owner's waiver and log their words in `.work/telemetry/`.
+- **`vibecode` stops before a major version jump** (`skills/vibecode/scripts/vibecode_cli.py` `start_upgrade`):
+  the start applies `deploy.py upgrade <folder> --apply` only when the record `tools/work/kit.json` names a
+  version of the kit's major. Across a major (either way), or with the record missing, unreadable or naming no
+  version, it runs the plan alone (no `--apply`: nothing written), prints a `STOP kit <version> ...` line and the
+  `deploy.py upgrade <folder> --apply` line that applies it, then opens the chat on the project's files as they
+  are; with no readable record it runs nothing and the line holds `<answers.json>`. `vibecode switch` does the
+  same. `skills/vibecode/VERSION` names the newest v3 beta, so a project recorded `2.x` stops once; the line is
+  PowerShell's on Windows (`& ` first), sh's elsewhere, and an upgrade no longer passes `--env` (it is refused).
+  A start or a switch into an env the deploy wrote no files for says so and prints the line that writes them.
+- **`ready-check` satisfies `tests` via a green gate for non-Python projects, and `start-read` / `ready-check` take logged owner-word waivers:** empty or non-Python `ready_tests` with configured `parts` in `tools/ci/ci.json` pass `tests` from `.work/ci/<sha8>.json` (while Python `ready_tests` keep running `lk.py test` and no tests + no gate parts still FAIL); `Waive start-read: "<their words>"`, `flow.py ready-check`/`ready --waive "<their words>"`, and `Waive ready-check: "<their words>"` let the coordinator apply an owner's waiver and log their words in `.work/telemetry/`.
 - **`roles.py add <name> --from <role>` and `roles.py remove <name>`: a role of your own.** The copy takes the source's
   `agent` block, its brief (`docs/workflow/<name>.md`, to edit) and its command (`/<name>`); it starts `on-request`
   with a seed budget and no colour, joins no name-bound grant, and the spawn gate holds the source's rules for it
@@ -1316,6 +1326,11 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 38. **`/catchup`:** copy `.opencode/commands/catchup.md` and `docs/workflow/catchup.md`; merge the `/catchup` line
     of `docs/workflow/tools.md` and the `docs/workflow/catchup.md` budget of `tools/work/check-docs.py`. Check:
     `python3 -I -X utf8 tools/work/check-docs.py` names no `docs/workflow/catchup.md` line.
+
+## v3.0.0-beta.32
+
+The kit's version (`skills/vibecode/VERSION`) since this beta: the v3 betas' entries stand under Unreleased until
+`v3.0.0`. Only the major decides `vibecode`'s stop, so the number need not follow each beta.
 
 ## v2.3.0
 

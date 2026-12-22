@@ -8,7 +8,8 @@ Usage: vibecode update [--check] [--auto on|off]
   installed there. Only what is installed is touched, file by file: a missing one is ADDED; one the kit ever shipped
   (its git blob is in the clone's history of that path) is replaced, UPDATED, or deleted when the kit dropped it,
   REMOVED; one that matches no kit version is the owner's: EDITED, kept, the kit's file named beside it.
-- A project's files: never. `vibecode` in a project runs `deploy.py upgrade --apply` before its chat (the Next line).
+- A project's files: never. `vibecode` in a project runs `deploy.py upgrade --apply` before its chat
+  within the kit's major, the plan only across one (the Next line).
 - Offline (the fetch fails, or takes over FETCH_S): says so, keeps the clone as it is, still syncs the copies from it.
 - --check: fetches and prints the commits the clone lacks; changes nothing.
 - --auto on|off: `vibecode` (the start) checks once a day, CHECK_S at most: off (the default) prints the line to run,
@@ -203,7 +204,8 @@ def update(clone: pathlib.Path = CLONE, check=False, home=None, folder=None, tim
     show_copies(clone, home)
     deployed = folder and any((pathlib.Path(folder) / "tools" / "work" / n).is_file() for n in ("kit.json", "roles.json"))
     print("Next: `vibecode` " + ("here" if deployed else "in each project")
-          + " brings its kit files up (deploy.py upgrade --apply; edited ones are parked, never overwritten)")
+          + " brings its kit files up (deploy.py upgrade --apply within the kit's major, the plan and the line to run"
+          " across one; edited ones are parked, never overwritten)")
     return 3 if err else 0
 
 
