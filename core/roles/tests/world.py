@@ -20,6 +20,17 @@ def git(at, *args):
     return subprocess.run(["git", *args], cwd=at, check=True, capture_output=True, encoding="utf-8").stdout.strip()
 
 
+class Clock:
+    """Stands in for `time`: a wait costs nothing."""
+    now = 0
+
+    def monotonic(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+
 class Project(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
@@ -28,9 +39,10 @@ class Project(unittest.TestCase):
         patch = mock.patch.dict(os.environ, {"KIT_TICK": "1"})  # no test starts a tick
         patch.start()
         os.environ.pop("OPENCODE_SESSION_ID", None)
-        still = mock.patch.object(roles, "STILL_S", 0)
-        still.start()
-        self.addCleanup(still.stop)
+        self.clock = Clock()
+        clock = mock.patch.object(roles, "time", self.clock)
+        clock.start()
+        self.addCleanup(clock.stop)
         self.addCleanup(patch.stop)
         self.main = Path(temp.name).resolve() / "Мой pro ject"
         self.main.mkdir()

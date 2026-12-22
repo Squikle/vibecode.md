@@ -23,7 +23,8 @@ STRICT = {"git_argv": ["discard", "delete", "hooks", "history", "push"], "delete
 TOOLS = {"edit", "glob", "grep", "question", "read", "shell", "webfetch", "websearch"}  # a ban on these was seen to work
 MEANT = {"write": "edit", "patch": "edit", "bash": "shell"}  # these hang on another one
 TAKEN = {"constructor", "general", "explore", "plan", "title", "summary", "compaction"}  # JavaScript's; the coding tool's agents
-STILL_S = 5  # the coding tool's list of models fills up for some seconds after it opened a folder (seen: 2.4)
+STILL_S = 10  # the coding tool's list of models fills up after it opened a folder (seen: half full and still for 3.6 s)
+MOST_S = 30  # for a list that never stands still
 TOKENS = 2000  # of a brief whose role names no limit
 
 
@@ -304,9 +305,11 @@ def faults(roles, known, more=()):
     """What the coding tool's own list says against the models and efforts of these roles, and against the models `more`:
     ([(what, the fix, does a session with it fail)], [what could not be looked at])."""
     ask, names = common.engine().models, sorted({role["model"] for role in roles.values()} | {*more})
+    first = time.monotonic()
     live, since = ask(), time.monotonic()
-    while live is not None and (bad := _against(roles, known, names, live)) and time.monotonic() - since < STILL_S:
-        time.sleep(STILL_S / 5)
+    while live is not None and (bad := _against(roles, known, names, live)) and time.monotonic() < min(
+            since + STILL_S, first + MOST_S):
+        time.sleep(1)
         if (now := ask()) != live:
             live, since = now, time.monotonic()
     if live is None:

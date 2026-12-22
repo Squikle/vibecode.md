@@ -317,11 +317,17 @@ class Files(Project):
         self.kit("roles", "gen")
         full = self.world()["models"]
         half = {name: {"input": None, "efforts": []} for name in list(full)[:1]}
-        for answers, want in (([half, half, full], (0, "ROLES ok")), ([half, None], (0, f"ROLES ok, but {UNSEEN}")), ([half], (1, ""))):
-            left = list(answers)
-            with self.subTest(answers=len(answers)), mock.patch.object(roles, "STILL_S", 0.5), \
-                    mock.patch.object(fake, "models", lambda: left.pop(0) if len(left) > 1 else left[0]):
-                self.assertEqual(self.kit("roles", "check")[:2], want)
+        for name, lists, want, ends in (  # {from this second on: the list}, and when the check has its answer
+                ("full at once", {0: full}, (0, "ROLES ok"), 0),
+                ("full after a while", {0: half, 9: full}, (0, "ROLES ok"), 9),
+                ("a change starts the wait anew", {0: half, 8: {**half, "x": {}}, 16: full}, (0, "ROLES ok"), 16),
+                ("it stands still", {0: half}, (1, ""), 10),
+                ("new at each look", {n: {**half, "x": n} for n in range(100)}, (1, ""), 30),
+                ("the server goes", {0: half, 3: None}, (0, f"ROLES ok, but {UNSEEN}"), 3)):
+            self.clock.now = 0
+            with self.subTest(name=name), mock.patch.object(
+                    fake, "models", lambda: lists[max(n for n in lists if n <= self.clock.now)]):
+                self.assertEqual((self.kit("roles", "check")[:2], self.clock.now), (want, ends))
 
     def test_only_the_role_nobody_spawns_names_its_model(self):
         ids = {name: one["id"] for name, one in common.read(CORE / "roles/models.json")["models"].items()}
