@@ -16,7 +16,6 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   repositories (the same git reads, which branches are pushed included), each open PR or MR (checks, unresolved
   threads, approvals, what it waits on) and each tracker item the work names (status, assignee, newest comment);
   time-boxed blocks follow the owner's working hours (upgrade step 38).
-- **`ready-check` satisfies `tests` via a green gate for non-Python projects, and `start-read` / `ready-check` take logged owner-word waivers:** empty or non-Python `ready_tests` with configured `parts` in `tools/ci/ci.json` pass `tests` from `.work/ci/<sha8>.json` (while Python `ready_tests` keep running `lk.py test` and no tests + no gate parts still FAIL); `Waive start-read: "<their words>"`, `flow.py ready-check`/`ready --waive "<their words>"`, and `Waive ready-check: "<their words>"` let the coordinator apply an owner's waiver and log their words in `.work/telemetry/`.
 - **A merge keeps a project's tests (`tools/work/kept_tests.py`, always):** TEST GONE, TEST SKIP ADDED (by token
   and test name: a skip in a fixture string is none, one moved to another test is one added), GATE LISTS and
   EXISTING TESTS WEAKENED (a body emptied, an assert dropped or made constant, a `return` above the asserts; the way
