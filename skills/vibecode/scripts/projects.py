@@ -13,6 +13,8 @@ Where it looks: the list file, the folders beside `cwd` and beside each listed p
 has no kit: one level each, all at once, LOOK_S in total. Left out: git worktrees (`.git` is a file; `cwd` itself and
 the one it lies in stay), folders that are gone, hidden folders, and the home's own PERSONAL ones.
 Last use: the newest of its last start here (the list file), its seat's last write, its last commit or checkout.
+A project on the new core (CORE in it, whole or not) is one of them, and this kit writes nothing into it: the caller's
+`deployed` counts it in; core_root() is what deploy.py and `vibecode` refuse by.
 The list file: `~/.vibecode-projects.json`, `[{"path", "used"}]`, KEEP at most. remember() writes it at each start in a
 project. It is a memory, never a need: unreadable, broken or read-only, a start goes on without it.
 """
@@ -24,11 +26,38 @@ if sys.version_info < (3, 10):
 import datetime, importlib.util, json, os, pathlib, threading, time
 
 LIST = ".vibecode-projects.json"  # in the home folder
+CORE = "tools/kit/manifest.json"  # the new core's record in a project
 KEEP = 50  # listed projects, the last used
 LOOK_S = 1.0  # for the whole look; 50 folders take a few ms
 LOCK_S = 3  # for another start to finish its write
 PERSONAL = {"desktop", "documents", "downloads", "library", "movies", "music", "pictures", "public"}
 # in the home folder only: macOS asks the owner before a terminal may look into some of these
+
+
+def new_core(folder, doubt=False) -> bool:
+    """`folder` holds CORE, readable or not; `doubt`: the answer when it cannot be looked at."""
+    try:
+        os.stat(os.path.join(folder, CORE))
+    except (FileNotFoundError, NotADirectoryError, ValueError):
+        return False
+    except OSError:
+        return doubt
+    return True
+
+
+def core_root(folder):
+    """The new core's project `folder` is or lies in, up to its repository's top; None: none. In doubt it is one."""
+    folder = pathlib.Path(folder).expanduser().resolve()
+    for at in (folder, *folder.parents):
+        if new_core(at, doubt=True):
+            return at
+        if os.path.exists(at / ".git"):
+            break
+    return None
+
+
+def core_says(root) -> str:
+    return f"{root} runs the new core, and this kit writes nothing there; run: python -I -X utf8 tools/kit/kit.py status"
 
 
 def list_file(home=None) -> pathlib.Path:

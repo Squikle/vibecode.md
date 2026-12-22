@@ -8,6 +8,8 @@ Usage: vibecode [--env opencode|claude|pi]   (the shims in bin/ run this file; P
 - Asks the env (default: `.work/seat.json`'s, else the first installed: a CLI whose `--version` does not run is
   missing and is offered with its install line), deploys or upgrades the kit for it, opens its chat idle: no
   prompt goes in its command line, so nothing is spent before the owner picks the model and types the printed line.
+- A project on the new core (`tools/kit/manifest.json`, projects.py): the picked CLI opens there and nothing else: no
+  deploy, seat, handover or last session; `switch` and `status` are refused with the command that fits.
 - A folder with no kit (no `tools/work/kit.json` or `roles.json`): `deploy.py --install <folder>`, then the env's chat with `/vibecode` (the
   setup interview); when that chat ends with the kit deployed, the coordinator's chat opens.
 - A deployed folder: `deploy.py upgrade <folder> --apply` (files you edited are kept) when the record's kit version
@@ -101,7 +103,7 @@ def read_seat(folder: pathlib.Path) -> dict:
 
 
 def default_env(folder: pathlib.Path, have: dict) -> str:
-    if (folder / SEAT).is_file():
+    if (folder / SEAT).is_file() and not projects().new_core(folder):  # there, a left-over of this kit
         return read_seat(folder)["env"]
     return next((e for e in ENVS if have.get(e)), ENVS[0])
 
@@ -134,7 +136,10 @@ def on_screen(menus, step: str, *args) -> tuple:
 
 def project_rows(folder: pathlib.Path) -> list:
     """The projects to pick from, as data (projects.py's docstring), for whatever draws the question."""
-    return projects().rows(folder, deployed, lambda f: read_seat(f)["env"] if (f / SEAT).is_file() else "")
+    known = projects()
+    rows = known.rows(folder, lambda f: known.new_core(f) or deployed(f),
+                      lambda f: read_seat(f)["env"] if (f / SEAT).is_file() and not known.new_core(f) else "")
+    return [r for r in rows if r["base"] is not False or not known.core_root(r["path"])]  # no set-up row inside one
 
 
 def ask_project(rows: list, ask=input) -> pathlib.Path | None:
@@ -345,6 +350,16 @@ def launch(env: str, folder: pathlib.Path, command: str, prompt: str = "", sessi
     if deployed(folder):
         projects().remember(folder)
     return run(argv, cwd=str(folder), capture=False).returncode
+
+
+def open_core(env: str, folder: pathlib.Path) -> int:
+    """A project on the new core: the CLI as it is, in its folder. No last session: the core starts its builders and
+    reviewers as sessions of this folder, so `--continue` could open one of theirs."""
+    projects().remember(folder)
+    print("OpenCode: idle; this project runs the new core: talk to its `coordinator` agent (Tab switches agents)"
+          if env == "opencode" else
+          f"{env}: idle; this project runs the new core, whose coordinator is an OpenCode agent: a plain {env} chat")
+    return run([env, str(folder)] if env == "opencode" else [env], cwd=str(folder), capture=False).returncode
 
 
 def setup_chat(env: str, folder: pathlib.Path) -> tuple:
@@ -628,6 +643,7 @@ def status(folder: pathlib.Path) -> int:
 
 
 def start(folder: pathlib.Path, env_flag: str | None, ask=input, new: bool = False, menus=None) -> int:
+    core = projects().core_root(folder)
     have = {e: version_of(e) for e in ENVS}
     if not any(have.values()):
         print("no env runs here; get one:\n" + "\n".join(f"  {e}: {INSTALL[e]}" for e in ENVS), file=sys.stderr)
@@ -637,11 +653,13 @@ def start(folder: pathlib.Path, env_flag: str | None, ask=input, new: bool = Fal
         if not env:
             print(f"{env_flag} is missing; get it: {INSTALL[env_flag]}", file=sys.stderr)
     else:
-        if not deployed(folder):
+        if not core and not deployed(folder):
             print(f"vibecode is not set up in {folder}: any pick, Enter too, installs the kit there")
-        env = ask_cli(have, folder, ask, menus)
+        env = ask_cli(have, core or folder, ask, menus)
     if not env:
         return 1
+    if core:  # before any look at this kit's own files: the new core wins
+        return open_core(env, core)
     fresh = not deployed(folder)
     if fresh:
         if rc := deploy(folder, env, upgrade=False):
@@ -793,6 +811,9 @@ def main(argv: list) -> int:
     if a.verb == "install":
         return install()
     folder = pathlib.Path.cwd().resolve()
+    if a.verb in ("switch", "status") and (core := projects().core_root(folder)):
+        print(projects().core_says(core), file=sys.stderr)
+        return 1
     if a.verb == "switch":
         if a.env == read_seat(folder)["env"]:
             print(f"the seat is {a.env} already" + ("" if (folder / SEAT).is_file() else " (the default)"))

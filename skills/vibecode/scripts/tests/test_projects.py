@@ -138,6 +138,32 @@ class Projects(unittest.TestCase):
                 self.assertEqual(sum(r["here"] for r in rows), 1)
                 self.assertEqual(len({r["path"] for r in rows}), len(rows))  # each place said once
 
+    def test_which_folder_is_on_the_new_core(self):
+        """tools/kit/manifest.json, whole or not; a folder under it, up to its repository's top, lies in the project."""
+        record = "tools/kit/manifest.json"
+        for name, made, at, here, root in (
+                ("whole", {record: '{"version": "0.1.0"}'}, "", True, ""),
+                ("half-written", {record: '{"ver'}, "", True, ""),
+                ("empty", {record: ""}, "", True, ""),
+                ("a folder in its place", {record + "/x": ""}, "", True, ""),
+                ("both kits", {record: "{}", "tools/work/kit.json": "{}"}, "", True, ""),
+                ("the old kit", {"tools/work/kit.json": "{}"}, "", False, None),
+                ("tools/kit of its own", {"tools/kit/kit.py": ""}, "", False, None),
+                ("under it", {record: "{}", "src/deep/x": ""}, "src/deep", False, ""),
+                ("a repository of its own under it", {record: "{}", "vendor/.git/HEAD": "", "vendor/lib/x": ""},
+                 "vendor/lib", False, None)):
+            with self.subTest(name):
+                project = self.make(f"cores/{name}", kit=None)
+                for rel, text in made.items():
+                    (project / rel).parent.mkdir(parents=True, exist_ok=True)
+                    (project / rel).write_text(text, encoding="utf-8")
+                folder = project / at
+                self.assertEqual((projects.new_core(folder), projects.core_root(folder)),
+                                 (here, None if root is None else project))
+        with self.subTest("cannot be looked at: nothing may be installed"), \
+                mock.patch.object(projects.os, "stat", side_effect=PermissionError):
+            self.assertEqual(projects.core_root(self.root), self.root)
+
     def test_away_is_not_gone(self):
         path = str(self.root / "x")
         for error, want in ((OSError(errno.EHOSTDOWN, "down"), True),

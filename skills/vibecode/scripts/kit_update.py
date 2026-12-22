@@ -202,7 +202,9 @@ def update(clone: pathlib.Path = CLONE, check=False, home=None, folder=None, tim
         else:
             print(f"kit: up to date ({old})")
     show_copies(clone, home)
-    deployed = folder and any((pathlib.Path(folder) / "tools" / "work" / n).is_file() for n in ("kit.json", "roles.json"))
+    new_core = folder and (pathlib.Path(folder) / "tools/kit/manifest.json").exists()  # not this kit's to bring up
+    deployed = folder and not new_core and any(
+        (pathlib.Path(folder) / "tools" / "work" / n).is_file() for n in ("kit.json", "roles.json"))
     print("Next: `vibecode` " + ("here" if deployed else "in each project")
           + " brings its kit files up (deploy.py upgrade --apply within the kit's major, the plan and the line to run"
           " across one; edited ones are parked, never overwritten)")

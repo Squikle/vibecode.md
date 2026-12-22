@@ -378,6 +378,12 @@ class Picture(Base):
                 rc = e.code
         return rc, out.getvalue(), fake, sum(modes)
 
+    def test_a_new_core_project_picked_on_the_menu(self):
+        write(self.web, "tools/kit/manifest.json", "{}")
+        rc, out, fake, left = self.start(["down", "enter", "enter"])
+        self.assertEqual((rc, fake.launches, fake.cwds, fake.deploys, left),
+                         (0, [["opencode", str(self.web)]], [str(self.web)], [], 0), out[-2000:])
+
     def test_which_start_draws_the_screen(self):
         for argv, terminal, env, window, broken, want in self.WHICH:
             with self.subTest(argv=argv, terminal=terminal, env=env, window=window, broken=broken):
@@ -756,6 +762,109 @@ class RealDeploy(unittest.TestCase):
                     done = subprocess.run(shell + [line], capture_output=True, text=True, encoding="utf-8",
                                           errors="replace")
                     self.assertEqual((done.returncode, cli.lacks(p)[env]), (0, []), line + done.stdout + done.stderr)
+
+
+class NewCore(Base):
+    """A project on the new core (tools/kit/manifest.json): the CLI opens there, and this kit writes nothing in it."""
+
+    KINDS = [("whole", '{"version": "0.1.0", "files": {}}', False), ("half-written", '{"version": "0.', False),
+             ("empty", "", False), ("both kits", "{}", True)]  # what the manifest holds, the old kit's files too
+    RUNS = [  # argv, exit code, what starts ("": the project's folder), None: nothing
+        ([], 0, ["opencode", ""]), (["--new"], 0, ["opencode", ""]), (["--env", "opencode"], 0, ["opencode", ""]),
+        (["--env", "claude"], 0, ["claude"]), (["--env", "pi"], 0, ["pi"]),
+        (["switch", "claude"], 1, None), (["switch", "opencode"], 1, None), (["status"], 1, None),
+    ]
+
+    def setUp(self):
+        super().setUp()
+        self.addCleanup(os.chdir, os.getcwd())
+
+    def core(self, rel, manifest="{}", old=False):
+        folder = self.folder / rel
+        if old:
+            deploy_kit(folder, cli.ENVS)
+            write(folder, cli.SEAT, json.dumps({"env": "claude", "session": "s1"}))
+        write(folder, "tools/kit/manifest.json", manifest)
+        write(folder, ".git/HEAD", "ref: refs/heads/main\n")
+        return folder
+
+    @staticmethod
+    def tree(folder):
+        return {p.relative_to(folder).as_posix(): p.read_bytes() for p in folder.rglob("*") if p.is_file()}
+
+    def vibecode(self, at, argv, terminal=False, typed="\n\n"):
+        os.chdir(at)
+        fake = Fake(at, versions=cli.ENVS)
+        with mock.patch.object(cli, "interactive", lambda: terminal), mock.patch("sys.stdin", io.StringIO(typed)):
+            rc, out = self.go(fake, cli.main, list(argv))
+        return rc, out, fake
+
+    def check(self, project, at, argv, want, starts, terminal):
+        before = self.tree(project)
+        rc, out, fake = self.vibecode(at, argv, terminal)
+        launched = [[x or str(project) for x in starts]] if starts else []
+        self.assertEqual((rc, fake.launches, fake.cwds, fake.deploys),
+                         (want, launched, [str(project)] * len(launched), []), out)
+        self.assertEqual(self.tree(project), before, out)
+        for never in ("/coordinator", "installs the kit"):
+            self.assertNotIn(never, out)
+        if not starts:
+            self.assertEqual(len(out.strip().splitlines()), 1, out)
+            self.assertIn("runs the new core", out)
+            self.assertIn("python -I -X utf8 tools/kit/kit.py status", out)
+
+    def test_every_option_writes_nothing(self):
+        for name, manifest, old in self.KINDS:
+            for i, (argv, want, starts) in enumerate(self.RUNS):
+                for terminal in (False, True):
+                    with self.subTest(kind=name, argv=argv, terminal=terminal):
+                        project = self.core(f"{name} {i} {terminal}/app", manifest, old)
+                        self.check(project, project, argv, want, starts, terminal)
+
+    def test_a_folder_inside_the_project(self):
+        project = self.core("p/app", old=True)
+        (project / "src/deep").mkdir(parents=True)
+        for argv, want, starts in self.RUNS:
+            for terminal in (False, True):
+                with self.subTest(argv=argv, terminal=terminal):
+                    self.check(project, project / "src/deep", argv, want, starts, terminal)
+
+    def test_it_is_in_the_project_list_and_a_pick_opens_it(self):
+        app, new = self.folder / "app", self.core("new", old=True)
+        deploy_kit(app)
+        os.chdir(app)
+        self.assertEqual([(r["name"], r["env"], r["base"]) for r in cli.project_rows(app)],
+                         [("app", "", True), ("new", "", True)])  # no seat of the old kit's is shown
+        before = self.tree(app), self.tree(new)
+        rc, out, fake = self.vibecode(app, [], terminal=True, typed="2\n\n")
+        self.assertEqual((rc, fake.launches, fake.cwds, fake.deploys), (0, [["opencode", str(new)]], [str(new)], []), out)
+        self.assertEqual((self.tree(app), self.tree(new)), before)
+
+    def test_update_does_not_promise_to_bring_it_up(self):
+        kit_update = cli.module(cli.HERE / "kit_update.py")
+        project, out = self.core("app", old=True), io.StringIO()
+        with mock.patch.object(kit_update, "is_clone", lambda clone: True), \
+                mock.patch.object(kit_update, "git", lambda *a: subprocess.CompletedProcess(a, 0, "abc", "")), \
+                mock.patch.object(kit_update, "fetch", lambda *a: "no network"), \
+                mock.patch.object(kit_update, "show_copies", lambda *a: None), contextlib.redirect_stdout(out):
+            kit_update.update(folder=project, home=self.home)
+        self.assertNotIn("`vibecode` here", out.getvalue())
+
+    def test_the_real_deploy_writes_nothing_into_it(self):
+        project = self.core("p/app", old=True)
+        write(self.folder, "a.json", "{}")
+        f, answers = str(project), str(self.folder / "a.json")
+        env = dict(os.environ, HOME=str(self.home), USERPROFILE=str(self.home),
+                   XDG_CONFIG_HOME=str(self.home / ".config"))
+        for mode in ([f, answers], [f, answers, "--env", "pi"], ["--env", "claude", f, answers], ["--install", f],
+                     ["--install", "--env", "pi", f], ["upgrade", f, "--apply"], ["--lite", f, answers],
+                     [str(project / "src"), answers]):
+            with self.subTest(mode=[x for x in mode if x not in (f, answers)]):
+                before = self.tree(project)
+                r = subprocess.run([sys.executable, "-I", "-X", "utf8", str(cli.DEPLOY), *mode], env=env, timeout=300,
+                                   capture_output=True, text=True, encoding="utf-8", errors="replace")
+                self.assertEqual((r.returncode, self.tree(project) == before), (2, True), r.stdout + r.stderr)
+                self.assertIn("runs the new core", r.stderr)
 
 
 class Install(Base):
