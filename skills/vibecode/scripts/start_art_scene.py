@@ -257,27 +257,13 @@ RIGHT_RANGE = [r"                 /\   ",
                r" /\/  \_/ /\ \ /    \ "]
 
 
-# Palm crowns, (compact, full), each with the row its trunk ends in.
-NEAR_CROWN = (
-    (["  ▗▄▄▖    ▗▄▄▖  ",
-      "▗▞▘ ▗▄▜▙▟▛▄▖ ▝▚▖",
-      "  ▗▞▘▗▟██▙▖▝▚▖  ",
-      "  ▝  ▐ ▐▌ ▌  ▘  "], 1),
-    (["     ▄▄▄▄▖      ▗▄▄▄▄     ",
-      "  ▗▟▀▀▘▝▀▜▙▖  ▗▟▛▀▘▝▀▀▙▖  ",
-      " ▗▛▘ ▗▄▄▄▄▄▜██▛▄▄▄▄▄▖ ▝▜▖ ",
-      " ▘ ▗▟▀▘▘▘ ▄████▄ ▝▝▝▀▙▖ ▝ ",
-      "  ▗▛▘    ▄▛▘▐▌▝▜▄    ▝▜▖  ",
-      "  ▐▘     ▛      ▜     ▝▌  "], 2))
-FAR_CROWN = (
-    ([" ▗▄▄▖  ▗▄▄▖ ",
-      "▞▘ ▗▄▜▛▄▖ ▝▚",
-      "  ▞▘▗▜▛▖▝▚  "], 1),
-    (["    ▗▄▄▄▖    ▗▄▄▄▖    ",
-      " ▗▟▀▀▘▝▀▜▙▖▗▟▛▀▘▝▀▀▙▖ ",
-      " ▀  ▗▄▄▄▄▄██▄▄▄▄▄▖  ▀ ",
-      "  ▗▞▀▘▘ ▗▟██▙▖ ▝▝▀▚▖  ",
-      "  ▝     ▛ ▐▌ ▜     ▘  "], 2))
+# A palm crown's leaves from the hub, back to front: (tone, half width, the two bend points, the tip), in layout pixels.
+LEAVES = (
+    ("back", 11, (-18, -48), (-84, -76), (-124, -4)), ("back", 11, (22, -50), (88, -72), (122, 2)),
+    ("mid", 10, (-30, -18), (-90, -18), (-102, 46)), ("mid", 10, (34, -16), (88, -14), (98, 48)),
+    ("front", 8, (-20, 4), (-46, 12), (-50, 54)), ("front", 8, (22, 2), (44, 16), (48, 56)),
+)
+
 
 # The stars, notes and the d's sparks of the approved picture, kept as data so a change elsewhere moves none of them:
 # per size `column,row,glyph,rrggbb`.
@@ -309,8 +295,9 @@ SPECKS = {
 
 
 # The palms' colours: trunk dark to lit, the trunk's sunny rim, leaves from back to front.
-PALM = {"dark": (46, 22, 98), "mid": (92, 48, 170), "lit": (150, 94, 236), "rim": (255, 176, 112),
-        "back": (62, 32, 128), "front": (122, 72, 212), "top": (170, 118, 244)}
+PALM = {"dark": (46, 22, 98), "mid": (92, 48, 170), "lit": (150, 94, 236), "rim": (255, 144, 78), "sun": (255, 196, 110),
+        "rose": (232, 88, 172), "back": ((136, 86, 224), (80, 42, 156)), "mid_leaf": ((168, 114, 244), (104, 58, 194)),
+        "front": ((190, 144, 252), (124, 74, 214))}
 FAR = .34  # how far the farther palm fades to the night
 V_SIZE, V_SHIFT = 1.08, 22  # the V against the other letters
 V_WIDE = {116: (1.07, 1.1, -4)}  # per picture width: the V's extra size, width and shift
@@ -403,7 +390,7 @@ def scene(cols, rows):
     sx, sy, sr = dot_x + 70 * kx, 90 * ky, 86 * k
     ball = set()
     canvas.disc(ball, sx, sy, sr)
-    for top, gap in ((80, 5), (100, 5), (120, 7.5), (140, 10)):
+    for top, gap in ((80, 5), (100, 5), (120, 7.5), (140, 10)) if ky > .8 else ((88, 8), (124, 12)):
         ball -= canvas.polygon([(0, top * ky), (W, top * ky), (W, (top + gap) * ky), (0, (top + gap) * ky)])
     canvas.clear(canvas.grown(ball, 5 * k))
     canvas.paint(ball, "sun", lambda x, y: ramp(((255, 238, 100), (255, 184, 48), (255, 112, 70), (255, 40, 140)),
@@ -412,55 +399,74 @@ def scene(cols, rows):
     canvas.triangle(lx, 1, n, (CYAN, (100, 150, 255), VIOLET, MAGENTA))
 
     # the palms: from the dot, one leaning left, one right; violet, the trunks lit orange on the sunny side
-    faded = {name: mix(rgb, BG, FAR * (.6 if name == "rim" else 1)) for name, rgb in PALM.items()}
+    def fade(rgb, t):
+        return tuple(mix(c, BG, t) for c in rgb) if isinstance(rgb[0], tuple) else mix(rgb, BG, t)
 
-    def trunk(shape, tone, sunny_right):
-        """Shaded across from the dark side to the lit one, an orange rim on the sunny edge, a ring every second row."""
+    faded = {name: fade(rgb, FAR * (.6 if name in ("rim", "sun") else 1)) for name, rgb in PALM.items()}
+
+    def trunk(shape, tone, sunny_right, foot_y, top_y):
+        """Dark purple at the foot, violet above, a ring every second row; the sunny edge turns rose, then orange by the crown."""
         span = {}
         for m in shape:
             j, i = divmod(m, canvas.w)
             lo, hi = span.get(j, (i, i))
             span[j] = (min(lo, i), max(hi, i))
 
+        def height(y):
+            return (foot_y - y) / (foot_y - top_y)
+
         def body(x, y):
             lo, hi = span[int(y / PY)]
             across = (x / PX - .5 - lo) / max(1, hi - lo)
-            colour = ramp((tone["dark"], tone["mid"], tone["lit"]), across if sunny_right else 1 - across)
+            colour = ramp((tone["dark"], tone["mid"], tone["lit"]), (across if sunny_right else 1 - across) * .65 + .4 * height(y))
             return mix(colour, BG, .3) if int(y / CH) % 2 else colour
 
-        canvas.clear(canvas.grown(shape, 4 * k) - shape)
+        def rim(x, y):
+            return ramp((tone["mid"], tone["mid"], tone["lit"], tone["rose"], tone["rim"], tone["rim"], tone["sun"]), height(y))
+
+        canvas.clear(canvas.grown(shape, 7 * k) - shape)
         canvas.paint(shape, "body", body)
-        canvas.paint(shape - canvas.shifted(shape, (-6 if sunny_right else 6) * kx, 0), "rim", tone["rim"])
+        canvas.paint(shape - canvas.shifted(shape, (-12 if sunny_right else 12) * k, 0), "rim", rim)
 
     def curved(foot, ctrl, top, width):
         path = bezier([foot, ctrl, top], 24)
-        return canvas.stroke([(x, y, (width - width * .4 * n / 24) * k) for n, (x, y) in enumerate(path)])
+        return canvas.stroke([(x, y, (width - width * .45 * n / 24) * k) for n, (x, y) in enumerate(path)])
 
-    def leaves(tone, y_top, y_low):
-        """Leaf colour: one smooth ramp from the back (top) to the front (low), no loose bright cells."""
-        return lambda x, y: ramp((tone["back"], tone["front"], tone["top"]), (y - y_top) / max(1, y_low - y_top))
+    def leaf(hub, half, bends, side, size):
+        """An arched, pointed leaf with notches in its lower edge; returns it and its upper half."""
+        path = bezier([hub] + [(hub[0] + x * size * kx, hub[1] + y * size * ky) for x, y in bends], 48)
+        upper, lower, run = [], [], 0.0
+        for n, (x, y) in enumerate(path):
+            (ax, ay), (bx, by) = path[max(0, n - 1)], path[min(48, n + 1)]
+            run += math.hypot(x - ax, y - ay)
+            length = math.hypot(bx - ax, by - ay) or 1
+            nx, ny = -side * (by - ay) / length, side * (bx - ax) / length  # out of the arch's upper side
+            w = half * size * k * math.sin(math.pi * (.1 + .9 * n / 48)) ** .8
+            tooth = 1.6 - 1.0 * (run / (17 * k) % 1) if 6 < n < 44 else .8
+            upper.append((x + nx * w * .8, y + ny * w * .8))
+            lower.append((x - nx * w * tooth, y - ny * w * tooth))
+        return canvas.polygon(upper + lower[::-1]), canvas.polygon(upper + path[::-1])
 
-    def crown(stencil, hub, tone):
-        """The stencil's leaves on the canvas, lit by one ramp from the back leaves to the front ones."""
-        stencil, hub_row = stencil[cols >= 90]
-        x0, y0 = (int(hub[0] // CW) - len(stencil[0]) // 2) * CW, (int(hub[1] // CH) - hub_row) * CH
-        shape = set()
-        for px, py in crown_pixels(stencil):
-            shape |= canvas.polygon([(x0 + px * CW / 2, y0 + py * CH / 2), (x0 + (px + 1) * CW / 2, y0 + py * CH / 2),
-                                     (x0 + (px + 1) * CW / 2, y0 + (py + 1) * CH / 2), (x0 + px * CW / 2, y0 + (py + 1) * CH / 2)])
-        colour = leaves(tone, y0, y0 + len(stencil) * CH)
-        for m in shape:
-            j, i = divmod(m, canvas.w)
-            canvas.samples[m] = ("crown", colour((i + .5) * PX, (j + .5) * PY))
-        canvas.wipe(shape, .08)
+    def crown(hub, tone, size):
+        for name, half, *bends in LEAVES:
+            side = -1 if bends[-1][0] > 0 else 1
+            whole, top = leaf(hub, half, bends, side, size)
+            high, low = tone["mid_leaf" if name == "mid" else name]
+            canvas.clear(canvas.grown(whole, 3.5 * k) - whole)
+            canvas.paint(whole, "crown", low)
+            canvas.paint(top & whole, "crown", high)
+        knot = set()
+        canvas.disc(knot, hub[0], hub[1] + 3 * ky, 11 * size * k)
+        canvas.paint(knot, "crown", tone["back"][0])
 
-    near_crown, far_crown = (dot_x - 82 * kx, 50 * ky), (dot_x + 188 * kx, 116 * ky)
-    near = curved((dot_x + 24 * kx, H + 6), (dot_x + 84 * kx, 168 * ky), near_crown, 11)
-    far = curved((dot_x + 48 * kx, H + 6), (dot_x + 150 * kx, 240 * ky), far_crown, 9)
-    trunk(far, faded, False)
-    crown(FAR_CROWN, far_crown, faded)
-    trunk(near, PALM, True)
-    crown(NEAR_CROWN, near_crown, PALM)
+    size = 1 if cols >= 90 else .92
+    near_crown, far_crown = (dot_x - 82 * kx, 58 * ky), (dot_x + 188 * kx, 116 * ky)
+    near = curved((dot_x + 24 * kx, H + 6), (dot_x + 84 * kx, 168 * ky), near_crown, 13)
+    far = curved((dot_x + 48 * kx, H + 6), (dot_x + 150 * kx, 240 * ky), far_crown, 10.5)
+    trunk(far, faded, False, H, far_crown[1])
+    crown(far_crown, faded, .72 * size)
+    trunk(near, PALM, True, H, near_crown[1])
+    crown(near_crown, PALM, size)
 
     # the underline: one brush stroke, thin at both ends
     curve = bezier(at((12, 379), (270, 332), (730, 296), (1112, 302)), 48)
@@ -471,7 +477,7 @@ def scene(cols, rows):
     canvas.paint(canvas.shifted(under, 5 * k, 5 * k) - under, "edge", MAGENTA)
 
     low = {m for m in near if (m // canvas.w + .5) * PY > base(dot_x) + 24 * ky}
-    trunk(low, PALM, True)
+    trunk(low, PALM, True, H, near_crown[1])
 
     edge = canvas.shifted(word, 7 * k, 3 * k) - word
     both = word | edge
