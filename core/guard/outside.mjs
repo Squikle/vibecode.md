@@ -4,7 +4,7 @@
 // shell runs it. It stops slips, not intent: a script, a variable that holds the program, or a new spelling gets through.
 import { existsSync, lstatSync, readFileSync, statSync } from "node:fs"
 import { homedir } from "node:os"
-import { basename, join, relative, resolve } from "node:path"
+import { basename, isAbsolute, join, relative, resolve } from "node:path"
 import { base, flat, full, literals, MAYBE_CD, moved, program, SEP, SHELLS, words } from "./git_argv.mjs"
 import { real } from "./lane.mjs"
 import { branchOf, mainTree, root as rootOf } from "./root.mjs"
@@ -205,7 +205,7 @@ const KITS_OWN = /^core\/(guard|roles)(\/|$)/i  // in the kit's own repository
 function guardFile(path, root) {  // why no agent writes `path`, or null; `soft`: in the owner's own chat it may. Another repository: null
   try {
     const p = real(path), top = rootOf(p)
-    if (PC.some((d) => !/^(\.\.|[a-z]:)/i.test(relative(d, p)))) return { why: rights(p), soft: true }
+    if (PC.some((d) => !isAbsolute(relative(d, p)) && !relative(d, p).startsWith(".."))) return { why: rights(p), soft: true }
     if (!top || relative(mainTree(top), mainTree(root)) !== "") return null
     const rel = relative(top, p).replace(/\\/g, "/"), lane = relative(top, real(root)) !== "" && branchOf(top) !== "main"
     if (!lane && (OWN.test(rel) || (KITS_OWN.test(rel) && existsSync(join(top, "core", "VERSION")))))

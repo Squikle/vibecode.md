@@ -157,7 +157,7 @@ MORE = [
     (PASS, {"agent": "build", "chat": True, "tool": "write", "input": {"path": "<pc>/.config/opencode/opencode.json"}}),
     (PASS, {"agent": "build", "chat": True, "command": "echo x > ~/.config/opencode/opencode.json"}),
     *[(PASS, {"command": c}) for c in ("cat ~/.config/opencode/opencode.json", "Get-Content <pc>/.config/opencode/AGENTS.md > .work/a.md", "ls $HOME/.config/opencode",
-      "cp <pc>/.config/opencode/opencode.json .work/x.json", "echo x > <pc>/.config/other/a.json", "echo x > <pc>/dir2/a.json", "echo x > <pc>/own.json.bak")],
+      "cp <pc>/.config/opencode/opencode.json .work/x.json", "echo x > <pc>/.config/other/a.json", "echo x > <pc>/dir2/a.json", "echo x > <pc>/own.json.bak", "echo x > Z:/a.json", "echo x > //server/share/a.json")],
     # the same files, by a call that runs beside them
     *[("says what an agent may do", {"workdir": d, "command": c}) for d, c in (("<root>/.opencode/agents", "Set-Content coordinator.md x"),
       ("<lane>/.opencode", "echo x > agents/builder.md"), ("<root>/.opencode", "echo x > opencode.json"), ("<lane>", "sed -i s/a/b/ .opencode/agents/x.md"),
