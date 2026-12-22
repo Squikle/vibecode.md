@@ -427,7 +427,7 @@ def scene(cols, rows):
 
     faded = {name: fade(rgb, FAR * (.6 if name in ("rim", "sun") else 1)) for name, rgb in PALM.items()}
 
-    def trunk(shape, tone, sunny_right, foot_y, top_y):
+    def trunk(shape, tone, sunny_right, foot_y, top_y, whole=None):
         """Dark purple at the foot, violet above, a ring every second row; the sunny edge turns rose, then orange by the crown."""
         span = {}
         for m in shape:
@@ -447,7 +447,7 @@ def scene(cols, rows):
         def rim(x, y):
             return ramp((tone["mid"], tone["mid"], tone["lit"], tone["rose"], tone["rim"], tone["rim"], tone["sun"]), height(y))
 
-        canvas.clear(canvas.grown(shape, 7 * k) - shape)
+        canvas.clear(canvas.grown(shape, 7 * k) - (whole or shape))  # the dark edge never cuts the trunk itself
         canvas.paint(shape, "body", body)
         canvas.paint(shape - canvas.shifted(shape, (-12 if sunny_right else 12) * k, 0), "rim", rim)
 
@@ -500,8 +500,10 @@ def scene(cols, rows):
     canvas.paint(under, "word", lambda x, y: mix((160, 236, 255), CYAN, x / (500 * kx)))
     canvas.paint(canvas.shifted(under, 5 * k, 5 * k) - under, "edge", MAGENTA)
 
-    low = {m for m in near if (m // canvas.w + .5) * PY > base(dot_x) + 24 * ky}
-    trunk(low, PALM, True, H, near_crown[1])
+    # in front of the underline; the word, drawn next, still covers them
+    for whole, tone, top in ((far, faded, far_crown[1]), (near, PALM, near_crown[1])):
+        low = {m for m in whole if (m // canvas.w + .5) * PY > base((m % canvas.w + .5) * PX) - 10 * ky}
+        trunk(low, tone, tone is PALM, H, top, whole)
 
     edge = canvas.shifted(word, 7 * k, 3 * k) - word if cols >= 90 else canvas.shifted(word, 5, 0) - word
     both = word | edge

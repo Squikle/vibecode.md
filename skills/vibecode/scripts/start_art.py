@@ -48,8 +48,7 @@ def facts(folder=None, engine: str = None) -> list:
     version = HERE.parent / "VERSION"
     out = [("version", version.read_text(encoding="utf-8").strip() if version.is_file() else "unknown"),
            ("project", clean(folder.name) or "/")]
-    branch = branch_of(folder)
-    out += [("branch", clean(branch))] if branch else []
+    out.append(("branch", clean(branch_of(folder)) or "-"))
     try:
         seat = json.loads((folder / ".work/seat.json").read_text(encoding="utf-8"))
         out.append(("seat", clean(f"{seat['env']} since {seat['since'][:10]}")))
