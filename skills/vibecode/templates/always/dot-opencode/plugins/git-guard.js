@@ -35,9 +35,25 @@ function guarded() {  // {agent: {sets, pushAllow, deletes, main, ffOnly}} from 
     }
     return out
   } catch (x) {
-    console.error(`[git-guard] roles.json not read, only the kit's sets guard: ${x?.message ?? x}`)
-    return kitSets({})
+    console.error(`[git-guard] roles.json not read, ${read.roles ? "the last read's guards stay" : "only the kit's sets guard"}: ${x?.message ?? x}`)
+    return read.roles ?? kitSets({})
   }
+}
+
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+function tighter(old, now) {  // a reload mid-session only adds guards: the session may write roles.json itself
+  // (m3 review MF1: a builder dropped its own guards; with M2 a new `outward_allow` entry would open a `main`)
+  const out = { ...now }
+  for (const [name, o] of Object.entries(old)) {
+    const n = now[name]
+    if (!n) { out[name] = o; continue }
+    out[name] = { ...n, sets: [...new Set([...o.sets, ...n.sets])], deletes: !!(o.deletes || n.deletes),
+      ffOnly: !!(o.ffOnly || n.ffOnly), pushAllow: (n.pushAllow ?? []).filter((p) => (o.pushAllow ?? []).some((q) => same(p, q))),
+      pushAt: (n.pushAt ?? []).filter((p) => (o.pushAt ?? []).some((q) => same(p, q))),
+      main: o.main == null ? n.main ?? null : n.main == null ? o.main : n.main.filter((p) => o.main.includes(p)) }
+  }
+  for (const [name, n] of Object.entries(now)) if (!old[name]) out[name] = { ...n, pushAllow: [], pushAt: [] }
+  return out
 }
 
 function installHook() {  // the ref-level guard (main_hook.mjs), put back at each start and each registry change
@@ -50,11 +66,12 @@ function installHook() {  // the ref-level guard (main_hook.mjs), put back at ea
 }
 
 let read = { mtime: undefined, roles: null }
-function current() {  // guarded(), read again when roles.json changes (before: a guard switched on mid-session never ran)
+function current() {  // guarded(), read again when roles.json changes (before: a guard switched on mid-session never
+  // ran); after the start a change only tightens (`tighter`), an unreadable file keeps the last read's
   let mtime = -1
   try { mtime = statSync(REGISTRY).mtimeMs } catch { /* none: the kit's sets alone */ }
   if (mtime !== read.mtime) {
-    read = { mtime, roles: guarded() }
+    read = { mtime, roles: read.roles ? tighter(read.roles, guarded()) : guarded() }
     if (Object.values(read.roles).some((r) => r.ffOnly)) installHook()
   }
   return read.roles

@@ -224,23 +224,35 @@ class GitGuard(unittest.TestCase):
         git("switch", "-q", "lane")
         git("commit", "-q", "--allow-empty", "-m", "l")
         git("switch", "-q", "main")
-        role = lambda agent: json.dumps({"roles": {"lander": {"agent": agent}}})
-        steps = [("shell", "lander", "rm -rf src/a.js"),
-                 ("write", str(registry), role({"delete_guard": True})), ("shell", "lander", "rm -rf src/a.js"),
-                 ("write", str(registry), role({"main_merge_ff_only": True})),
-                 ("shell", "lander", "git merge --no-ff lane -m x"), ("shell", "lander", "git merge --ff-only lane"),
-                 ("shell", "lander", "git commit --allow-empty -m x")]
+        role = lambda lander, pusher: json.dumps({"roles": {"lander": {"agent": lander}, "pusher": {"agent": pusher}}})
+        push = {"git_argv": ["push"]}
+        # after the start a registry edit only tightens, a broken one keeps the last guards (m3 review MF1: a
+        # builder dropped its own; a new `outward_allow` entry opened a push to `main`)
+        loose = [("shell", "lander", "rm -rf src/a.js", "refuse delete-guard: "),
+                 ("shell", "lander", "git merge --no-ff lane -m x", "refuse main-guard: "),
+                 ("shell", "lander", "$env:VIBECODE_MAIN='1'; git status", "refuse main-guard: "),
+                 ("shell", "lander", "git -c core.hooksPath=x commit -m y", "refuse "),
+                 ("shell", "pusher", "git push origin main", "refuse git-guard: "),
+                 ("shell", "pusher", "git -C /p/other push origin main", "refuse git-guard: ")]
+        steps = [("shell", "lander", "rm -rf src/a.js", "pass"),
+                 ("write", str(registry), role({"delete_guard": True}, push), ""),
+                 ("shell", "lander", "rm -rf src/a.js", "refuse delete-guard: "),
+                 ("write", str(registry), role({"main_merge_ff_only": True}, {**push, "outward_allow": [
+                     "git push origin main", "git -C /p/other push origin main"]}), ""),
+                 ("shell", "lander", "git merge --no-ff lane -m x", "refuse main-guard: "),
+                 ("shell", "lander", "git merge --ff-only lane", "refuse main-guard: "),
+                 ("shell", "lander", "git commit --allow-empty -m x", "pass"),  # no `main_commit` list: not read
+                 ("write", str(registry), role({}, {}), ""), *loose,
+                 ("write", str(registry), "{", ""), *loose]
         (tree / "s.mjs").write_text(STEPS, encoding="utf-8")
         done = subprocess.run([NODE, str(tree / "s.mjs"), (tree / ".opencode" / "plugins" / "git-guard.js").as_uri(),
-                               json.dumps(steps), str(repo)], capture_output=True, text=True, encoding="utf-8",
-                              timeout=300)
-        said = done.stdout.splitlines()
-        self.assertEqual(len(said), 5, done.stdout + done.stderr)
-        self.assertEqual(said[0], "pass")
-        self.assertTrue(said[1].startswith("refuse delete-guard: "), said[1])
-        for got in said[2:4]:
-            self.assertTrue(got.startswith("refuse main-guard: "), got)
-        self.assertEqual(said[4], "pass")  # no `main_commit` list: its commits are not read
+                               json.dumps([s[:3] for s in steps]), str(repo)], capture_output=True, text=True,
+                              encoding="utf-8", timeout=300)
+        said, want = done.stdout.splitlines(), [(s[2], s[3]) for s in steps if s[0] != "write"]
+        self.assertEqual(len(said), len(want), done.stdout + done.stderr)
+        for k, ((command, w), got) in enumerate(zip(want, said)):
+            with self.subTest(k=k, command=command):
+                self.assertTrue(got == w if w == "pass" else got.startswith(w), got)
 
     @unittest.skipIf(shutil.which("git") is None, "no git")
     def test_on_main_a_role_commits_by_hand_only_its_files(self):  # kit trial existing-1-c, rows 1 and 7
