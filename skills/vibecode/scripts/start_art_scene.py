@@ -265,7 +265,8 @@ def cell(canvas, c, r):
 # --- the word ---
 # Strokes per letter: (x, up, radius) with the baseline at 0, x-height 100.
 LETTERS = {
-    "V": (157, []),  # two straight strokes of its own: V_STEMS
+    "V": (132, [[(-44, 212, 9), (12, 100, 14), (60, 6, 12)],
+                [(60, 6, 10), (95, 104, 10), (130, 202, 6)]]),
     "i": (34, [[(17, 104, 11), (12.5, 54, 12.5), (8, 4, 11)],
                [(18, 140, 9), (24, 152, 12)]]),
     "b": (76, [[(23, 174, 9), (15.5, 90, 12), (8, 6, 11)],
@@ -382,10 +383,10 @@ PALM = {"dark": (46, 22, 98), "mid": (92, 48, 170), "lit": (150, 94, 236), "rim"
         "rose": (232, 88, 172), "back": ((136, 86, 224), (80, 42, 156)), "mid_leaf": ((168, 114, 244), (104, 58, 194)),
         "front": ((190, 144, 252), (124, 74, 214))}
 FAR = .34  # how far the farther palm fades to the night
-# The V: two broad straight strokes on one flat foot, as (top x, up, width), (foot x, up, width).
-V_STEMS = (((-64, 232, 49), (52, -5, 44)), ((138, 218, 35), (82, -5, 42)))
 SHADOW = (5, 5)  # the drop shadow: one step down and to the right, the same under every letter and the line
-V_CUT, CHIP = 164, 1.7  # where the V's left branch breaks off, and how steeply the break slants
+V_SIZE, V_SHIFT, V_BOLD = 1.08, 22, 1.18  # the V against the other letters: size, nearer the i, bolder
+V_WIDE = {116: (1.07, 1.1, -4)}  # per picture width: the V's extra size, width and shift
+V_CUT, CHIP = 180, 2.2  # where the V's left arm breaks off, and how steeply the break slants
 
 
 def scene(cols, rows):
@@ -408,28 +409,24 @@ def scene(cols, rows):
         return x, base(ch_x) + slope * px * scale - up * ky * (1.08 - .14 * smooth(t * 1.4))
 
     word, dot_x, burning = set(), 0, []
-    v_size = 1 if cols >= 116 else .93
     for ch, x0, t in placed:
-        for number, stem in enumerate(V_STEMS if ch == "V" else ()):
-            (xt, ut, wt), (xf, uf, wf) = stem
-            corners = [(xt - wt / 2, ut), (xt + wt / 2, ut), (xf + wf / 2, uf), (xf - wf / 2, uf)]
-            shape = canvas.grown(canvas.polygon([place(x0, t, 78 + (px - 78) * v_size, uf + (up - uf) * v_size)
-                                                 for px, up in corners]), 2.5 * k)
-            word |= shape
-            if not number:
-                burning.append((shape, t, V_CUT * v_size, True))
         for number, stroke in enumerate(LETTERS[ch][1]):
             pts = []
             if ch == "d" and t > .8 and number == 1:
                 stroke = [(86, 204, 9), (78, 104, 12), (70, 4, 12)]  # the last d stands taller, to burn
+            if ch == "V":  # bigger round its foot, and nearer the i
+                grow, wide, shift = V_WIDE.get(cols, (1, 1, 0))
+                stroke = [(60 + (px - 60) * V_SIZE * grow * wide + V_SHIFT + shift, 6 + (up - 6) * V_SIZE * grow,
+                           r * V_BOLD) for px, up, r in stroke]
             for n, (px, up, r) in enumerate(stroke):
                 end = n in (0, len(stroke) - 1)
                 r = r * (1 - .22 * smooth(t) if end else 1.0)  # the right half is the sharper brush
                 pts.append((*place(x0, t, px, up), max(2.6, r * k * weight)))
             shape = canvas.stroke(pts)
             word |= shape
-            if ch == "d" and t > .8 and number == 1:
-                burning.append((shape, t, 178, False))
+            if (ch, number) == ("V", 0) or (ch == "d" and t > .8 and number == 1):
+                top = V_CUT * V_WIDE.get(cols, (1,))[0] if ch == "V" else 178
+                burning.append((shape, t, top, ch == "V"))
         if ch == ".":
             dot_x = place(x0, t, 13, 12)[0]
 
@@ -619,7 +616,8 @@ def scene(cols, rows):
     top_row, rise = int(y0 // CH), y0 / CH
     for r in range(top_row, 0, -1):  # the top row stays clear of the logo above
         high = (top_row - r) / max(1, rise)  # 0 at the break, 1 at the top of the picture
-        first, last = int(x0 // CW) - (high > .3), int(x1 // CW) + (high > .3)
+        first = max(0, int(x0 // CW) - 1 - (high > .3))  # the stream drifts a column off the tip, to the left
+        last = int(x1 // CW) - 1 + (high > .3)
         count = max(1, round((last - first + 1) * (.75 - .55 * high)))
         for c in sparks.sample(range(first, last + 1), min(count, last - first + 1)):
             if not (0 <= c < cols and 0 <= r < rows) or any(samples_of(canvas, c, r)) or cells[r][c][0] != " ":
@@ -709,23 +707,19 @@ def logo(leaves=LOGO_LEAVES, arms=LOGO_ARMS, hubs=LOGO_HUBS, flat=None):
     return [[crisp(c, r) for c in range(canvas.cols)] for r in range(canvas.rows)]
 
 
-SUN_GLOW, WORD_GLOW = (255, 50, 150), (90, 60, 220)
+SUN_GLOW = (255, 50, 150)
 
 
 def aura(canvas, cells, sun):
-    """A dim light behind the sun and the word: only the night around them takes it, so edges stay as they are."""
+    """A dim light behind the sun: only the night around it takes it, so edges stay as they are."""
     sx, sy, sr = sun
-    lit = [(c, r) for r in range(canvas.rows) for c in range(canvas.cols)
-           if sum(v is not None and v[0] == "word" for v in samples_of(canvas, c, r)) > .5 * ALL]
     for r, row in enumerate(cells):
         for c, (glyph, fg, bg) in enumerate(row):
             if bg:
                 continue
             far = math.hypot((c + .5) * CW - sx, (r + .5) * CH - sy) - sr
             sun_light = .17 * math.exp(-(max(0, far) / 30) ** 2) * min(1, (r + .2) / 2.2) if far > 3 else 0
-            near = min((math.hypot((c - i) * .5, r - j) for i, j in lit if abs(c - i) < 7 and abs(r - j) < 4), default=9)
-            word_light = .1 * math.exp(-(near / 1.7) ** 2)
-            colour = mix(mix(BG, WORD_GLOW, word_light), SUN_GLOW, sun_light)
+            colour = mix(BG, SUN_GLOW, sun_light)
             if max(abs(a - b) for a, b in zip(colour, BG)) > 3:
                 row[c] = (glyph, fg, colour)
 
