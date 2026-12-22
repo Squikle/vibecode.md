@@ -2,10 +2,11 @@
 
 | File | What |
 |---|---|
-| `cli.py` | the words of each command, `kit batch`; `kit merge` is not built |
+| `cli.py`, `shared.py` | the words of each command, `kit batch`; what two commands need |
 | `start.py`, `drop.py` | a lane is made, linked, removed; the queue |
 | `ready.py`, `review.py`, `check.py` | a commit is judged: refusals, verdicts, the gate in a process of its own |
-| `state.py` | the state of every batch and of `main`, computed from the records and git; writes nothing |
+| `merge.py`, `land.py`, `merge_gate.py` | a judged commit goes into `main`: the checks and the merge commit; its landing in the main checkout; whether a gate counts |
+| `state.py`, `records.py` | the state of every batch and of `main`, computed from the records and git; how a record is read. Neither writes |
 
 **`from branch import state`**
 
@@ -29,11 +30,11 @@
 | `asks`, `review_owed` | removed tests the owner's yes does not cover; no review at this head though its level needs one |
 | `stop` | the entry of `state.json` that holds now, or the file that cannot be read and its error |
 
-- **A record that cannot be read** is tried once more after 0.2 s, then stops its own batch, computed on each read. With an unreadable `kit/state.json` that is each open batch. In a closed batch it changes nothing. A broken gate record is written anew by `kit check`.
+- **A record that cannot be read, or a `batch.json` that is gone,** is tried once more after 0.2 s, then stops its own batch, computed on each read. With an unreadable `kit/state.json` that is each open batch. In a closed batch it changes nothing. A broken gate record is written anew by `kit check`.
 - **`main()["stop"]`:** `{"why", "at"}` when `main-gate.json` cannot be read. `red` is unknown then: merge nothing. `lost` is true, so the next `kit check main` writes it anew. In it, `"done"` has the newest last.
 - **Slots:** only `building`, `red`, `changes` and `conflict` take one; a stopped batch and one of `kit start --no-spawn` take none.
-- **`red` can come without a gate record:** someone ran the gate by hand.
 - **`kit check`** holds the lock `check-<id>-<sha8>` as long as it lives, and writes its end before it frees it.
 - **`closed.json`** also holds the batch's `batch` and `merged` records: a closed batch costs one read.
-- **`kit start` and `kit drop`** compare a lane that is there already, or the rest of one, with its commit before they touch it, whatever git's settings hide.
-- **The tests take about 4 minutes** (over 150 s), one file after the other, on real repositories, links and processes.
+- **`kit start` and `kit drop`** compare a lane that is there already, or the rest of one, with its commit before they touch it, whatever git's settings hide. A file that only a personal ignore list hides stops `kit drop` until `--with-hidden`.
+- **Killed at any moment, `kit merge` leaves nothing half:** the next `kit merge`, of any batch, finishes or undoes it. For 2 minutes it says `NOT NOW`: the killed one's git may still be writing. The merge commit stands under `refs/kit/merging` until then.
+- **The tests take 8 to 10 minutes on Windows, about 4 on a Mac** (over 150 s): real repositories, links and processes, one file after the other.

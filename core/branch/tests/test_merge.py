@@ -1,6 +1,7 @@
 """`kit merge`: only a judged commit goes into `main`, whole or not at all, and never over the owner's open edits."""
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -549,9 +550,19 @@ def before_merge(batch, tree):
         (self.main / "docs/log.md").write_bytes(b"his\n")
         self.stays(3, "in what this merge writes: docs/log.md")
         self.holds("docs/log.md", "his\n")
+        common.git("update-index", "--assume-unchanged", "docs/log.md", cwd=self.main)  # git itself would write it over
+        self.stays(3, "in what this merge writes: docs/log.md")
+        self.holds("docs/log.md", "his\n")
+        common.git("update-index", "--no-assume-unchanged", "docs/log.md", cwd=self.main)
+        (self.main / "a").mkdir()
+        (self.main / "a/x.txt").write_bytes(b"his\n")
+        self.assertEqual(self.runs(), "aa")
+        self.stays(3, "in what this merge writes: a/x.txt")
+        self.assertEqual(self.runs(), "aa")  # known before the hook, so it does not run
+        shutil.rmtree(self.main / "a")
         common.git("checkout", "-q", "docs/log.md", cwd=self.main)
         rec = self.merged()
-        self.assertEqual(self.runs(), "aa")
+        self.assertEqual(self.runs(), "aaa")
         self.holds("docs/log.md", "1\na\n")
         self.assertEqual(common.git("diff", "--no-renames", "--name-only", "main^1", "main").splitlines(),
                          ["a/x.txt", "docs/gone.md", "docs/log.md", "docs/n w.md"])
