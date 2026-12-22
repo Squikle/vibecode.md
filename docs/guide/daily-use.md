@@ -10,6 +10,10 @@ answers: What do I type, what do I look at, and how do I go back?
 
 This page is about the new core. The commands of the older kit: [the older kit](older-kit.md).
 
+## Open the project
+
+Type `vibecode` in its folder, pick the project under the start picture, then OpenCode. The chat there is new, the project's files and history are the same, and chats from pi or Claude Code do not go on in the core.
+
 ## Say it in the chat
 
 | You want | You type |

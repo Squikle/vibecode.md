@@ -40,7 +40,11 @@ Needs OpenCode running, git, Python, Node.js, and a git project with a commit on
    ```
    python -I -X utf8 tools/kit/kit.py tick mode all live
    ```
-5. **Say what you want** in a new OpenCode chat there. The line under the input must say `Coordinator`; if not, press Shift+Tab until it does.
+5. **Open the project and say what you want.** Type `vibecode` in its folder, pick the project under the start picture, then OpenCode. The line under the input must say `Coordinator`; if not, press Shift+Tab until it does.
+
+   The chat there is new, the project's files and history are the same, and chats from pi or Claude Code do not go on in the core.
+
+No `vibecode` command yet? It is put in once: [the main README](../../README.md).
 
 The project had the older kit before? Read [deploy](parts/deploy.md) first: one git tag decides whether the way back works.
 
