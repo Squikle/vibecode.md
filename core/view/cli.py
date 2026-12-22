@@ -1,9 +1,9 @@
-"""`kit view`, `kit menu`, `kit ask`: what the owner sees and where he answers (README.md beside this file)."""
-import sys
-
-COMMANDS = ("view", "menu", "ask")
+"""The commands of view: `kit view`, `kit menu`, `kit ask`. `argv[0]` is the command's own word."""
+import common
 
 
 def main(argv):
-    print("gate: not built; fix: wait for the view lane", file=sys.stderr)
-    return 2
+    if argv[0] == "ask":
+        from view import ask
+        return ask.main(argv)
+    common.refuse(f"kit {argv[0]}: not built", "wait for the view lane", 2)
