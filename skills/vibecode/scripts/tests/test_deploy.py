@@ -973,6 +973,10 @@ class FirstScreen(unittest.TestCase):
         readme = re.match(r"\*\*v(\S+)\*\*", (KIT / "README.md").read_text(encoding="utf-8").splitlines()[2])
         log = re.search(r"^## v(\S+)", (KIT / "CHANGELOG.md").read_text(encoding="utf-8"), re.M)
         self.assertEqual((readme.group(1), log.group(1)), (VERSION, VERSION))
+        tags = subprocess.run(["git", "-c", "versionsort.suffix=-beta", "tag", "--list", "v*", "--sort=-v:refname"],
+                              cwd=KIT, capture_output=True, text=True).stdout.split()
+        if tags:  # VERSION's major is the newest tag's: a project's record then names the major it was deployed by
+            self.assertEqual(VERSION.split(".")[0], tags[0][1:].split(".")[0], tags[0])
 
 
 if __name__ == "__main__":
