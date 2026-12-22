@@ -200,13 +200,14 @@ def run_part(part: dict, config: dict, tree: Path, logs: Path, sha: str) -> dict
             cmd = part["files_cmd"].replace("{files}", " ".join(part["files"]))
         if part.get("host"):  # the sha's tree goes to the host (`hosts.py`); never run here instead
             if why := hosts.send(hosts.named(config, part["host"]), sha, part, config["main"]):
-                return {**got, "error": why}
+                return {**got, "error": why, "unsent": True}
         elif part.get("remote"):  # the remote cannot fetch the lane's commit: push it there first
             r = config["remote"]
             pushed = core.run([*core.PUSH, "-f", r["git"], f"{sha}:refs/heads/ci/{sha[:8]}"],
                               cwd=config["main"], env=core.git_env(), timeout=core.GIT_NET_S)
             if pushed.returncode != 0:
-                return {**got, "error": f"push to the remote failed: {(pushed.stderr or '').strip()[:150]}", "rc": pushed.returncode}
+                return {**got, "error": f"push to the remote failed: {(pushed.stderr or '').strip()[:150]}", "rc": pushed.returncode,
+                        "unsent": True}
         # an ordered part (`order_part`): one run per group of files, the likeliest red first; else the one `cmd`
         cmds = ([part["files_cmd"].replace("{files}", " ".join(fs)) for fs in part["runs"]]
                 if part.get("runs") and not part.get("files") else [cmd])

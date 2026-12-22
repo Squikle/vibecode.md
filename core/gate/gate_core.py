@@ -187,33 +187,40 @@ def main_checkout(cwd) -> Path | None:
 
 
 def data(name: str) -> str:
+    """`found`'s text, "" when there is no such file."""
+    return found(name) or ""
+
+
+def found(name: str) -> str | None:
     """The text of `.kit/<name>` in the main checkout, so no branch judges itself by its own copy; `main`'s committed
-    one when no worktree has `main` checked out; "" when there is none. A sparse checkout only hides a file: git's index
-    has it then, marked `S`."""
+    one when no worktree has `main` checked out; None when there is none. A sparse checkout only hides a file: git's
+    index has it then, marked `S`."""
     if tree := main_checkout(HERE):
         path = tree / ".kit" / name
         if path.exists():
             return path.read_text(encoding="utf-8")
         hidden = git("ls-files", "-t", "--", f".kit/{name}", cwd=tree).startswith("S ")
-        return git("show", f":.kit/{name}", cwd=tree) if hidden else ""
+        return git("show", f":.kit/{name}", cwd=tree) if hidden else None
     shown = run(["git", "show", f"{default_base()}:.kit/{name}"], cwd=HERE)
-    return shown.stdout if shown.returncode == 0 else ""
+    return shown.stdout if shown.returncode == 0 else None
 
 
 def load(path: str | None) -> dict:
     """The main checkout's `.kit/ci.json` with this machine's `.work/ci/machine.json` (git-ignored, or `--config`)
     merged over it. A new project has none yet, or one that is no object: the batch that adds it brings its own
-    (`of_commit`). Refused only when `main` has a good one committed: without it a ship would not know of its deploy."""
-    text = data("ci.json")
-    if (own := an_object(text)) is None:
+    (`of_commit`), and a `ship` refuses one that is no object (`_unread`): its deploy is not known. Refused here only
+    when `main` has a good one committed."""
+    text, broken = found("ci.json"), {}
+    if (own := an_object(text or "")) is None:
         shown = run(["git", "show", f"{default_base()}:.kit/ci.json"], cwd=HERE)
         if an_object(shown.stdout if shown.returncode == 0 else "") is not None:
             print("gate: .kit/ci.json is gone from main's checkout, or no JSON object there, though main has a good one "
                   "committed; fix: `git restore .kit/ci.json` there", file=sys.stderr)
             raise SystemExit(2)
-        if text.strip():
-            print("gate: main's .kit/ci.json is no JSON object: it counts as none", file=sys.stderr)
-    config = over({**DEFAULTS, **(own or {})}, machine(path))
+        if text is not None or shown.returncode == 0:
+            broken = {"_unread": "main's .kit/ci.json is no JSON object"}
+            print(f"gate: {broken['_unread']}: a gate counts it as none, and `ship` refuses until it is corrected", file=sys.stderr)
+    config = {**over({**DEFAULTS, **(own or {})}, machine(path)), **broken}
     config.setdefault("name", platform.node().split(".")[0].lower() or "this")
     config["main"] = str(main_tree())
     return config
@@ -394,8 +401,9 @@ def reds(path: Path) -> list[dict]:
     """The reds that the runs of one commit found, in `<sha8>.red` beside the results: a line per part (a split part by
     its own name) with the test files that were red, null for all. A result is written over by the next run; this file
     only grows (`gate_cache.note`). A red is `open` until a line says that it closes its `line`: a later run of the
-    commit ran that part, those files in it, and it passed. A line that cannot be read is a red of every part."""
-    unknown = {"sha": path.name[:8], "part": None, "files": None}
+    commit ran that part, those files in it, and it passed. An `old` one is red at the base too. A line that cannot be
+    read is a red of every part."""
+    unknown = {"sha": path.name[:8], "part": None, "files": None, "old": False}
     try:
         lines, at = path.read_bytes().decode("utf-8", "replace").split("\n"), path.stat().st_mtime
     except FileNotFoundError:
@@ -421,10 +429,16 @@ def opened(config: dict, sha: str) -> list[dict]:
     return [e for e in reds(out_dir(config) / f"{sha[:8]}.red") if e["open"]]
 
 
+def against(found: list[dict]) -> list[dict]:
+    """The open reds that let no gate of their commit count. An old one does: each gate runs its part, so it is in that
+    gate's own result, with the base it was judged at."""
+    return [e for e in found if e["open"] and not e["old"]]
+
+
 def outdone(path: Path) -> bool:
-    """Whether the passed result `path` is not the commit's last word: a red of the commit is open, or one was found
-    after the result's run had begun, by the count of reds it began with: a clock may be set back. False for a result
-    that did not pass: it says so itself."""
+    """Whether the passed result `path` is not the commit's last word: a red of the commit is open (`against`), or one,
+    an old one too, was found after the result's run had begun, by the count of the reds it knew (`reds_before`, its own
+    old ones in it): a clock may be set back. False for a result that did not pass: it says so itself."""
     try:
         result = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):  # its reader says so
@@ -432,7 +446,7 @@ def outdone(path: Path) -> bool:
     if not isinstance(result, dict) or result.get("verdict") not in SHIPPABLE:
         return False
     found = reds(path.with_name(f"{path.name[:8]}.red"))
-    return any(e["open"] for e in found) or len(found) > result.get("reds_before", 0)
+    return bool(against(found)) or len(found) > result.get("reds_before", 0)
 
 
 def named(folder: Path, path: Path) -> bool:

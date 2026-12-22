@@ -215,22 +215,28 @@ class Cache:
         return kept
 
 
-def note(config: dict, result: dict, planned: list[dict], before=()) -> None:
-    """The run's reds into `<sha8>.red` (`core.reds`), a line per part; and one that closes those of `before`, the reds
-    at the run's start, whose part passed (`settled`). A part's error counts, a red no run alone judged, and a blind test
-    that is red, for each part that skipped it. Not a `setup` or a checkout that broke: nothing ran."""
+def note(config: dict, result: dict, planned: list[dict], before=()) -> int:
+    """The run's reds into `<sha8>.red` (`core.reds`), a line per part, their count returned; and one that closes those of
+    `before`, the reds at the run's start, whose part passed (`settled`). A part's error counts, a red no run alone judged,
+    and a blind test that is red, for each part that skipped it. Not a `setup` or a checkout that broke, nor a part that
+    never reached its machine (`unsent`): nothing ran. A part with old reds only is noted as `old`, unless it is already."""
     path, names, rows = core.out_dir(config) / f"{result['sha'][:8]}.red", {p["name"] for p in planned}, []
     said = {"sha": result["sha"], "at": result["at"], "run": result.get("run")}
     for part in result["parts"]:
-        if part["name"] in names and any(part.get(k) for k in ("new", "error", "unjudged")):
+        red = any(part.get(k) for k in ("new", "error", "unjudged"))
+        if part["name"] in names and not part.get("unsent") and (red or part.get("old")):
             try:
                 files = None if part.get("error") else red_files(part, gate_history.tracked(result["sha"], config["main"]))
             except (SystemExit, OSError):
                 files = None
-            rows.append({**said, "part": part.get("of") or part["name"], "files": sorted(files) if files else None})
+            row = {**said, "part": part.get("of") or part["name"], "files": sorted(files) if files else None}
+            if red or not any(e["open"] and e["old"] and e["part"] == row["part"]
+                              and (not e["files"] or files and files <= set(e["files"])) for e in before):
+                rows.append(row if red else {**row, "old": True})
     for test in (result.get("blind") or {}).get("ids", []):
         rows += [{**said, "part": name, "files": None, "blind": test["id"], "suite": test["suite"]}
                  for name in test["reasons"] if test["red"]]
+    count = len(rows)
     if closes := settled(config, result, planned, before):
         rows.append({**said, "closes": closes})
     if rows:
@@ -240,6 +246,7 @@ def note(config: dict, result: dict, planned: list[dict], before=()) -> None:
                 out.seek(-1, os.SEEK_END)
                 text = text if out.read(1) == b"\n" else b"\n" + text
             out.write(text)
+    return count
 
 
 NOT_PASSED = ("new", "error", "waited", "busy", "stopped", "unjudged", "reused", "carried")
@@ -247,8 +254,8 @@ NOT_PASSED = ("new", "error", "waited", "busy", "stopped", "unjudged", "reused",
 
 def settled(config: dict, result: dict, planned: list[dict], before) -> list[int]:
     """The lines of the open reds in `before` that this run ends: it ran the part, in every share of a split one, with
-    the files that were red in it, and all passed, known reds as in the verdict. A blind test's: no longer blind. A red
-    of no part's name: every part of the config, whole."""
+    the files that were red in it, and all passed, known reds as in the verdict. An old one: none old in it either. A
+    blind test's: no longer blind. A red of no part's name: every part of the config, whole."""
     got, ran, found = {p["name"]: p for p in result["parts"]}, {}, result.get("blind")
     if (got.get("checkout") or {}).get("error"):  # files of the commit were gone: a pass says nothing
         return []
@@ -257,12 +264,15 @@ def settled(config: dict, result: dict, planned: list[dict], before) -> list[int
         files, had = spec.get("files") or p.get("picked"), ran.get(name, set())
         passed = "passed" in p and (not p.get("failed") or "new" in p) and not any(p.get(k) for k in NOT_PASSED)
         ran[name] = False if not passed or had is False else None if not files or had is None else had | set(files)
+    aged = {p.get("of") or p["name"] for p in result["parts"] if p.get("old")}
     blind = {t["id"] for t in (found or {}).get("ids", []) if not t["listed"]}
 
     def ends(e: dict) -> bool:
         if e["part"] is None:
             every = [p["name"] for p in config.get("parts") or []]
             return bool(every) and all(ran.get(name, False) is None for name in every)
+        if e["old"] and e["part"] in aged:
+            return False
         if "blind" in e and (not found or e["suite"] in found["unsure"] or e["blind"] in blind):
             return False
         files = ran.get(e["part"], False)

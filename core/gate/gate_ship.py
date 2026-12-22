@@ -241,6 +241,9 @@ def ship(sha: str, a, config: dict) -> str:
         if not a.dry_run:
             owe(out, [(step, at) for step, at in owed(out) if step != name or not under(at, sha, tree)])
 
+    if config.get("_unread"):
+        return (f"SHIP {short} CONFIG: {config['_unread']}, so its deploy is not known: nothing pushed; correct that file "
+                f"there, then ship again")
     if "origin" not in core.run(["git", "remote"], cwd=str(tree)).stdout.split():  # ship pushes there: nothing done yet
         return (f"SHIP {short} NO REMOTE: {tree} has no git remote `origin`, so there is nowhere to push; add it "
                 f"(`git remote add origin <url>`), then ship again")
@@ -351,7 +354,7 @@ def red_since(out: Path, sha: str) -> str:
     (`core.outdone`). An `--only` run's red too."""
     path = out / f"{sha[:8]}.red"
     found = core.reds(path)
-    if names := sorted({e["part"] or "a line that cannot be read" for e in found if e["open"]}):
+    if names := sorted({e["part"] or "a line that cannot be read" for e in core.against(found)}):
         return (f"a red of it is open ({', '.join(names)}; {path}) until that part passes; run `kit gate run {sha[:8]}` again "
                 f"with the same `--base`: it runs it whole")
     if not core.outdone(out / f"{sha[:8]}.json"):

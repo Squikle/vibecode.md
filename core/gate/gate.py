@@ -130,13 +130,17 @@ def build_plan(config: dict, sha: str, base: str, picked: list[str] | None, only
         except (SystemExit, OSError, KeyError, TypeError, ValueError) as e:  # never fails the plan: runs whole
             p["ordered"] = f"not ordered: {str(e)[:120]}"
     plan = {"sha": sha, "base": base, "since": since, "mode": mode, "files": len(changed), "parts": parts, "why": why,
-            "skipped": skipped, "blocked": blocked(opened, red, parts, known, only, picked),
+            "skipped": skipped, "blocked": blocked(opened, red, parts, known, skipped, only, picked),
             "options": {"no_remote": bool(config.get("no_remote")), **({"stack": stack} if stack else {})}}
     gate_cache.carry(plan, config)
     return plan
 
 
-def blocked(opened: list[dict], red: set, parts: list[dict], known: dict, only, picked) -> str:
+LEFT_OUT = {"--no-remote": "run it without --no-remote",
+            "no remote in the config": "name its `remote` in .work/ci/machine.json"}  # a `skipped` reason: the way back
+
+
+def blocked(opened: list[dict], red: set, parts: list[dict], known: dict, skipped: list[dict], only, picked) -> str:
     """Why this gate could not end the commit's open reds even if all it runs passes: a part of one is gone from the
     config, or left out here. "" when it can, and for a run of parts picked by hand."""
     if only or set(picked or known) != set(known):
@@ -146,10 +150,11 @@ def blocked(opened: list[dict], red: set, parts: list[dict], known: dict, only, 
         names = names or {"a line that cannot be read"}
     if not names:
         return ""
-    fix = ("run it without --no-remote" if names <= set(known) else
-           "name the part again in .kit/ci.json or .work/ci/machine.json, or make a new commit: its gate begins anew")
+    left = {s["name"]: s["reason"] for s in skipped}
+    fixes = dict.fromkeys(LEFT_OUT.get(left.get(n), "name the part again in .kit/ci.json or .work/ci/machine.json")
+                          for n in sorted(names))
     return (f"an earlier run of this commit was red in {', '.join(sorted(names))}, and that red is open, but this gate has no "
-            f"such part to run; {fix}")
+            f"such part to run; {' and '.join(fixes)}, or make a new commit: its gate begins anew")
 
 
 def describe(plan: dict) -> str:
@@ -239,7 +244,7 @@ def do_run(config: dict, plan: dict, keep: bool, queue: bool = False, name: str 
     if not stopped and (found := skips.blind(parts, config["parts"], skips.listed(), lambda: changed_of(plan))):
         result["blind"], result["verdict"] = found, skips.judged(result["verdict"], found)
     result["line"] = gate_reds.status_line(result)
-    gate_cache.note(config, result, plan["parts"], before)  # before the result, which the next run writes over
+    result["reds_before"] += gate_cache.note(config, result, plan["parts"], before)  # before the result, which the next run writes over
     core.write(logs / "result.json", result)
     core.write(core.out_dir(config) / f"{folder}.json", result)
     gate_history.history(config, result)

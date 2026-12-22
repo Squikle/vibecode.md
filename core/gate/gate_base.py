@@ -59,7 +59,8 @@ def unfit(news: list[tuple[dict, dict]], parts: list[dict], specs: dict, minutes
     if far := next((p["name"] for p, _ in news if not specs[p["name"]].get("rerun") or not specs[p["name"]].get("junit")
                     or specs[p["name"]].get("remote")), None):
         return f"part {far} has no `rerun` and `junit` on this machine"
-    if minutes < WORTH * cost:
+    # a re-gate of a commit whose red is open reuses the rest, so it is short each time: only the base can end an old red
+    if minutes < WORTH * cost and not all(specs[p["name"]].get("open_red") for p, _ in news):
         return f"base runs of {spent(cost)} dearer than 1/{WORTH} of the gate's {spent(minutes)}"
     return ""
 

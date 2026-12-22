@@ -13,7 +13,7 @@ import gate_history  # noqa: E402
 
 gate_history = sys.modules["gate_history"]
 
-gate_cache = sys.modules["gate_cache"]
+gate_cache, gate_base = sys.modules["gate_cache"], sys.modules["gate_base"]
 
 UNIT = """import sys
 from pathlib import Path
@@ -198,12 +198,14 @@ class Carry(Base):
 
 class OpenRed(Base):
     """A red ends only when a later run of its commit runs its part, with the files red in it, and that passes. Until then
-    each gate of the commit runs the part whole, and no green counts. `red.txt` makes `t_b.py` of `unit` red."""
+    each gate of the commit runs the part whole, and no green counts. `red.txt`, or a `lib/b.py` that says BAD, makes
+    `t_b.py` of `unit` red."""
 
     def setUp(self):
         super().setUp()
         self.repo, self.red, self.out = Repo(self.main), self.main / "red.txt", core.out_dir(self.config)
-        text = RUN.replace('if "bad" in Path(f).read_text()', 'if "t_b" in f and (Path(sys.argv[1]) / "red.txt").exists()')
+        text = RUN.replace('if "bad" in Path(f).read_text()', 'if "t_b" in f and ("BAD" in Path("lib/b.py").read_text() '
+                           'or (Path(sys.argv[1]) / "red.txt").exists())').replace("<failure>boom", "<failure>tests/t_b.py:1 boom")
         self.repo.commit("root", {"run.py": text, "src/a.py": "1", "lib/b.py": "1", "tests/t_a.py": "", "tests/t_b.py": "",
                                   "map.json": '{"map": [{"paths": ["src/*"], "tests": ["tests/t_a.py"]}]}'})
         self.repo.git("checkout", "-q", "-b", "lane")
@@ -273,6 +275,35 @@ class OpenRed(Base):
                 self.assertEqual((self.gate(sha, **how), is_open(), self.passes(sha)), ("GREEN", still, False))
         self.assertEqual((self.gate(sha), self.passes(sha)), ("GREEN", True))  # the older green began before the red
 
+    def test_an_old_red_passes_its_own_gate_and_ends_nothing(self):
+        """Red at the base too: the merge takes that, and each later gate judges it again, at its own base. The commit below
+        broke `unit` outside its `paths`, and is not in `origin/main` yet."""
+        root, there = self.repo.git("rev-parse", "main"), "refs/remotes/origin/main"
+        self.unit["rerun"] = self.unit["cmd"] + " {file}"
+        for name, before in (("its first gate", []), ("NEW in an `--only` run before", [("NEW-RED", {"only": ["unit"]})]),
+                             ("in an `--only` run after a green", [("GREEN", {}), ("KNOWN-RED", {"only": ["unit"]})])):
+            with self.subTest(name):
+                self.repo.git("checkout", "-q", "-B", "main", root)
+                self.repo.git("update-ref", there, root)
+                below = self.repo.commit(f"breaks unit, {name}", {"lib/b.py": "BAD"})
+                self.repo.git("checkout", "-q", "-B", "lane")
+                sha = self.repo.commit("lane", {"lib/c.py": name})
+                for said, how in before:
+                    with mock.patch.object(gate_base, "unfit", lambda *a, said=said: "" if said != "NEW-RED" else "dear"):
+                        self.assertEqual(self.gate(sha, **how), said)
+                if before[1:]:
+                    self.assertFalse(self.passes(sha))
+                with mock.patch.object(gate_base, "unfit", lambda *a: ""):
+                    self.assertEqual(self.gate(sha, parts=None if before else ["unit", "lint"]), "KNOWN-RED")
+                self.assertTrue(self.passes(sha))  # from here on by the real `unfit`: each gate is shorter than its base check
+                self.assertEqual((self.gate(sha, only=["unit"]), self.passes(sha)), ("KNOWN-RED", True))  # nothing new
+                self.repo.git("checkout", "-q", "-B", "main", sha)
+                self.assertEqual((self.gate(sha, there), self.passes(sha)), ("NEW-RED", False))
+                self.repo.git("update-ref", there, below)  # the red is out: known, and no longer in the way
+                self.assertEqual((self.gate(sha, there), self.passes(sha)), ("KNOWN-RED", True))
+                result = json.loads((self.out / f"{sha[:8]}.json").read_text(encoding="utf-8"))
+                self.assertEqual(gate_ship.not_ready(sha, self.main, result, self.config, None), "")
+
     def test_a_line_that_cannot_be_read_is_open_and_hides_no_later_one(self):
         """A gate killed while it wrote, or a full disk, left half a line."""
         sha = self.repo.commit("lib", {"lib/b.py": "2"})
@@ -295,11 +326,13 @@ class OpenRed(Base):
         for name, change, says in (
                 ("gone", {"parts": [lint]}, "name the part again"), ("no part at all", {"parts": []}, "name the part again"),
                 ("on a machine left out", {"parts": [{**unit, "host": "far"}, lint], "no_remote": True}, "without --no-remote"),
+                ("on a machine this one does not know", {"parts": [{**unit, "remote": True}, lint]}, "name its `remote`"),
                 ("there", {}, "")):
             with self.subTest(name):
                 plan = gate.build_plan({**self.config, **change}, sha, "main", None, None)
                 said = plan.get("blocked", "")
-                self.assertEqual((bool(said), says in said), (bool(says), True), said)
+                self.assertEqual((bool(said), says in said, "a new commit" in said), (bool(says), True, bool(says)), said)
+                self.assertEqual("without --no-remote" in said, "without --no-remote" in says, said)
         self.config["parts"] = [lint]
         self.assertEqual((self.gate(sha), self.passes(sha)), ("GREEN", False))
 
@@ -316,9 +349,10 @@ class OpenRed(Base):
         def note(parts, planned=shares, found=None):
             result = {"sha": sha, "at": time.time(), "verdict": "", "parts": parts, "blind": found}
             gate_cache.note(self.config, result, planned, core.reds(self.out / f"{sha[:8]}.red"))
-            return [e["part"] for e in core.opened(self.config, sha)]
+            return list(dict.fromkeys(e["part"] for e in core.opened(self.config, sha)))
         for name, args, want in (
                 ("a red share", ([ok[0], red],), ["unit"]), ("only one share ran", ([ok[0]],), ["unit"]),
+                ("the red share first", ([red, ok[0]], shares[::-1]), ["unit"]),
                 ("one waited", ([ok[0], {**ok[1], "waited": "x"}],), ["unit"]), ("both passed", (ok,), []),
                 ("blind", (ok, shares, blind), ["unit", "far"]),
                 ("blind, of a file this base leaves out", (ok, shares, {**blind, "ids": [{**blind["ids"][0], "red": False}]}),

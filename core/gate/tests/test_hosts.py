@@ -223,6 +223,9 @@ class Run(Base):
         self.assertEqual(sorted(p.name for p in self.main.glob("ran-*.txt")), ["ran-here.txt"])
         self.assertEqual((result["verdict"], result["blind"]["unsure"]), ("ERROR", ["unit"]))
         self.assertIn("blind 0 (? unit)", result["line"])
+        self.assertEqual(core.opened(self.config, result["sha"]), [])  # nothing ran: no red of the commit
+        plan = gate.build_plan({**self.config, "no_remote": True}, result["sha"], "main", None, None)
+        self.assertEqual((plan["blocked"], [p["name"] for p in plan["parts"]]), ("", ["unit"]))  # what its fix names, works
 
 
 if __name__ == "__main__":

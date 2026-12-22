@@ -1053,6 +1053,8 @@ class OldReds(Base):
                 ("no rerun", [(part, red)], [part], {"unit": {"junit": "j.xml"}}, 60, "part unit has no `rerun`"),
                 ("a remote part", [(part, red)], [part], {"unit": {**spec["unit"], "remote": True}}, 60, "part unit"),
                 ("dearer than a third", [(part, red)], [part], spec, 5, "base runs of 2 min dearer than 1/3"),
+                ("dearer, but its red is open: no later gate would be longer", [(part, red)], [part],
+                 {"unit": {**spec["unit"], "open_red": True}}, 5, ""),
                 ("a gate under a minute: seconds", [(part, {**red, "alone_s": 2})], [part], spec, 0.05,
                  "base runs of 4 s dearer than 1/3 of the gate's 3 s")):
             with self.subTest(name):

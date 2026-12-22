@@ -390,6 +390,18 @@ class Master(Project):
             self.assertEqual(self.gate(self.main.root, "run", "HEAD", "--base", "origin/master")[0], 0)
             code, out, err = self.gate(self.main.root, "ship", sha)
             self.assertEqual((code, core.git("rev-parse", "master", cwd=origin)), (0, sha), out + err)
+        good, last = (self.main.root / ".kit/ci.json").read_text(encoding="utf-8"), sha
+        sha = self.main.commit("then its ci.json breaks", {"c.py": "1"})
+        self.assertEqual(self.gate(self.main.root, "run", "HEAD", "--base", "origin/master")[0], 0)
+        for name, text, want, stands in (("cut off", good[:-1], "CONFIG", last), ("empty", "", "CONFIG", last),
+                                         ("an array", "[]", "CONFIG", last), ("corrected", good, "OK pushed", sha)):
+            with self.subTest(f"ci.json {name}"):  # its deploy is not known
+                self.main.commit(name, {".kit/ci.json": text})
+                code, out, err = self.gate(self.main.root, "status", sha)
+                self.assertEqual((code, "`ship` refuses" in err), (0, want == "CONFIG"), out + err)
+                code, out, err = self.gate(self.main.root, "ship", sha)
+                self.assertEqual((code, out.startswith(f"SHIP {sha[:8]} {want}"), core.git("rev-parse", "master", cwd=origin)),
+                                 (int(want == "CONFIG"), True, stands), out + err)
 
 
 class Forward(Project):

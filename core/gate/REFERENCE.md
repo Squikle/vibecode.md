@@ -108,14 +108,19 @@ kit gate hosts                   # each other machine reached, or its refusal an
 - **Open reds** (`.work/ci/<sha8>.red`, which only grows): each run of a commit, an `--only` run of one file too, writes a
   line per part that was red or broke, with its red files. The red stays open until a later run of the same commit ran
   that part, with those files in it, and it passed (known reds do not count, as in the verdict). A split part is one
-  part: every share must pass. A blind test's red ends when it is no longer blind.
+  part: every share must pass. A blind test's red ends when it is no longer blind. A part that never reached its machine
+  (unreachable, the tree not sent) is no red: nothing of it ran.
   - **While one is open** the next plain gate of the commit, and every one after it, runs that part whole: never off by
     its `paths` or `--base`, never picked, carried or reused. A passed result does not count: the gate, `wait` and
     `status` put `NOT-GREEN` over it and end with 1, `ship` refuses, and `core.ended` (what `kit merge` asks) says no.
   - **A passed gate that began before a red** does not count again once that red has ended: run a new one.
-  - **Its part is gone** from the config, or left out by `--no-remote`: `GATE <sha8> PRECHECK - an earlier run of this
-    commit was red in <part> ...`, exit 6, nothing ran, the red stays open. Name the part again, run without
-    `--no-remote`, or make a new commit, whose gate begins anew.
+  - **An old red** (red at the base too, below) is noted as well, and ends only when the part passes with none old in it. It
+    passes in the gate that judged it, so `kit merge` takes that, but every later plain gate of the commit runs the part
+    and judges the red again, at its own base. So `ship` finds it in the result, with its `old_base`: red where
+    `origin/main` meets the sha, it goes out as known; green there, it is NEW.
+  - **Its part is gone** from the config, or left out here: `GATE <sha8> PRECHECK - an earlier run of this commit was red
+    in <part> ...`, exit 6, nothing ran, the red stays open. The line names what fits: run without `--no-remote`, name the
+    `remote` or the part again; or, always, make a new commit, whose gate begins anew.
   - **A line that cannot be read** (a gate killed while it wrote) is an open red of every part: a plain gate that runs
     them all green ends it.
   - Cost: an `--only` run that only broke (a wrong filter) makes that part run whole once more.
@@ -173,7 +178,8 @@ kit gate hosts                   # each other machine reached, or its refusal an
   test timeout, a red with no `at`. A red's `at` is `<file>:<line>`, the last line of its own test file in the failure
   text. It runs only where it can spare a re-gate: at most 3 NEW reds, no part ERROR or wide break, every red with an
   `at`, each part with `rerun` and `junit` on this machine, and the gate's minutes at least 3 times the base runs' (the
-  `setup` plus 2 runs per red at its own time alone). `BASE <sha8>: 1 NEW red(s) run there alone, 1 old` or `BASE not
+  `setup` plus 2 runs per red at its own time alone; no such bound for a part whose red of this commit is open: its
+  re-gate reuses the rest and is short, so it could never be known). `BASE <sha8>: 1 NEW red(s) run there alone, 1 old` or `BASE not
   run: <why>` under the line; the json keeps `base_run` and, with an old red, `old_base`. Why (the source project): 65
   of 83 NEW reds of three parts in whole gates were old, found again at each retry of 100-160 min.
 - **Options:** `--parts a b` (these parts whatever the diff), `--all`, `--base <rev>` (what the diff is measured against;
@@ -232,7 +238,8 @@ kit gate hosts                   # each other machine reached, or its refusal an
 - One that does not parse, or has no `parts` list while main's has parts: `GATE <sha8> PRECHECK - .kit/ci.json: <error>`, exit 6, nothing ran.
 - **A new project:** no part named in main or the commit, and the diff is not `docs_only`: the same exit 6. The line says
   that this batch adds the project's own test commands, and shows the shortest valid file. No file, an empty one, one that
-  is no JSON object and an empty `parts` list are the same here.
+  is no JSON object and an empty `parts` list are the same here. `ship` refuses main's file that is no JSON object
+  (`CONFIG`): its deploy is not known.
 - main's file is read also when a sparse checkout hides it. Gone from the checkout, or no object there, though a good one is
   committed: exit 2, its fix named.
 - `ship` reads its settings from the main checkout.
@@ -280,7 +287,8 @@ Most runners write JUnit with one flag: pytest `--junitxml`, vitest/jest/Playwri
 
 `kit gate ship <sha>` publishes `main` at exactly that sha, once it has passed its gate. `main` may have moved on since:
 what stands above the sha is not pushed, and `HEAD` is not looked at (but for a deploy, below).
-- It needs a git remote `origin`: with none it refuses first, `NO REMOTE`, nothing done.
+- main's `.kit/ci.json` is there but empty or no JSON object: `CONFIG`, exit 1, nothing done; correct it, then ship again.
+- It needs a git remote `origin`: with none it refuses, `NO REMOTE`, nothing done.
 - `main` here is the project's main branch: `master` where there is that one and no `main`.
 - **The newest run of the sha counts,** never an older green one: it runs: `NOT-NOW`, exit 3; it was killed, cancelled or
   its json cannot be read: `NOT-GATED`; a red of it is open, or came after that gate began, an `--only` run's too: `NOT-GREEN` (Open reds, above). A run is known by the name in its
