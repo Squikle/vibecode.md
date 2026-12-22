@@ -1,0 +1,121 @@
+// git_guard: every git and delete rule for one shell call, in order: deletes, the permit and git's hooks, `main`, the
+// role's git sets. No engine in here: `git-guard.js` hands it the call and throws what comes back.
+import { readFileSync } from "node:fs"
+import { resolve } from "node:path"
+import { commits, deleteRefusal, hooksOff, kitSets, mayGit, refusal, shown } from "./git_argv.mjs"
+import { lanes } from "./lane.mjs"
+import { install, PERMIT } from "./main_hook.mjs"
+import { mainRefusal } from "./main_rule.mjs"
+import { branchOf } from "./root.mjs"
+
+const ALL = { sets: ["discard", "delete", "hooks", "history", "push"], pushAllow: [], pushAt: [], deletes: true, main: [],
+  ffOnly: true, ownLane: false }
+const POLICY = /roles\.json|roles\.py|gate_coord\.py/i  // the coordinator's own policy files
+
+function laid(reg, kit) {  // a project's `.kit/kit.json` over the kit's table: it adds a role or a rule, it takes none out
+  const roles = { ...reg.roles }
+  for (const [name, r] of Object.entries(kit.roles ?? {})) {
+    const a = roles[name]?.agent, b = r.agent ?? {}
+    const both = (k) => [...new Set([...(a?.[k] ?? []), ...(b[k] ?? [])])]
+    roles[name] = !roles[name] ? r : { ...roles[name], agent: { ...a, git_argv: both("git_argv"),
+      outward_allow: both("outward_allow"), main_commit: a?.main_commit && both("main_commit") } }
+  }
+  return { ...reg, roles }
+}
+
+export function guarded(file, kitFile = "") {
+  // {roles: {agent: {sets, pushAllow, pushAt, deletes, main, ffOnly, ownLane, chat}}, broken, own}. A table that cannot be
+  // read closes: `broken` says why, and every agent gets every rule. `own`: the file its owner edits: a project's
+  // `.kit/kit.json` (the kit's copy is not its own to change), `roles.json` in the kit itself
+  const own = /[\\/]core[\\/]roles[\\/]roles\.json$/.test(file) ? "core/roles/roles.json" : ".kit/kit.json"
+  let reading = "roles.json"
+  try {
+    let kit = {}
+    reading = ".kit/kit.json"
+    if (kitFile) try { kit = JSON.parse(readFileSync(kitFile, "utf8")) } catch (x) { if (x.code !== "ENOENT") throw x }
+    reading = "roles.json"
+    const reg = laid(JSON.parse(readFileSync(file, "utf8")), kit)
+    const roles = kitSets(reg)
+    for (const [name, { agent = {} } = {}] of Object.entries(reg.roles)) {
+      roles[name] = { sets: [], pushAllow: [], pushAt: [], ...roles[name], deletes: !!agent.delete_guard,
+        main: agent.main_commit ?? null, ffOnly: !!agent.main_merge_ff_only, ownLane: !!agent.own_lane,
+        chat: !!agent.owner_chat }
+    }
+    if (!Object.values(roles).some((r) => r.ffOnly)) throw new Error("no role in it has main_merge_ff_only")
+    return { roles, broken: "", own }
+  } catch (x) {
+    return { roles: {}, own, broken: `${reading} could not be read (${x?.message ?? x}), so every rule holds for every ` +
+      `role; fix: the owner puts ${reading} right` }
+  }
+}
+
+export function start(root) {  // main's own hooks, put back at each start; "" or one line to log
+  try {
+    if (branchOf(root) !== "main") return ""  // a lane shares the hooks folder: it would write its own version there
+    const said = install(root)
+    return /^(current|not a repository:)/.test(said) ? "" : `main hook: ${said}`
+  } catch (x) {
+    return `main hook not installed: ${x?.message ?? x}`
+  }
+}
+
+const SETS_PERMIT = new RegExp(`\\b${PERMIT}(['"]\\]?\\s*[=,:]|\\}?\\s*[=,])|(^|[^\${\\w])env:${PERMIT}\\b|\\bsetx\\s+${PERMIT}\\b`, "i")
+
+export async function judge(table, root, call) {
+  // "" or why this shell call is refused. `call`: {agent, command, workdir, session, dir: the session's folder, async,
+  // chat: is this a chat of the owner's own, async}. An entry with `owner_chat` holds in such a chat only
+  const { agent } = call
+  const named = !table.broken && Object.hasOwn(table.roles, agent)
+  const role = named ? table.roles[agent] : ALL, child = !!role.chat && !(await call.chat?.())
+  const why = await read(child ? ALL : role, root, call, table.own)
+  if (why && table.broken) return `${why} (${table.broken})`
+  if (why && child) return `${why} (role \`${agent}\` has its own rules in the owner's chat only; as another session's ` +
+    "child every rule holds; fix: the owner asks for it in their own chat)"
+  return why && !named ? `${why} (role \`${agent}\` is in no role table, so every rule holds; fix: the owner names it ` +
+    `under \`roles\` in \`${table.own}\`)` : why
+}
+
+async function read(g, root, { agent, command: typed, workdir, session, dir }, file) {
+  const command = shown(typed)  // quoted words that are only printed or searched for are no command
+  const bare = command.replace(/[`^\\'"]/g, "")
+  const at = resolve(await dir(), workdir ?? ".")
+  let known
+  const trees = () => (known ??= lanes({ root, role: agent, ownLane: g.ownLane, session }))
+  if (g.deletes) {
+    try {
+      const why = deleteRefusal(command, { dirs: [at], place: (...a) => trees().place(...a),
+        tree: (...a) => trees().tree(...a), plain: g.chat ? (...a) => trees().plain(...a) : undefined })
+      if (why) return why
+    } catch (x) {
+      return `delete-guard: this call could not be read (${x?.message ?? x}): split it into plain commands`
+    }
+  }
+  // a TAB or a `\`-newline splits words where a glob over the text sees none
+  if (agent === "coordinator" && /\t|\\\r?\n/.test(command) && POLICY.test(command))
+    return "git-guard: a TAB or a `\\`-newline beside the coordinator's own policy files: use spaces"
+  // main_hook.mjs's permit, and git config moved by the environment (a `core.hooksPath` that skips the hooks:
+  // `GIT_CONFIG_GLOBAL` or a moved `HOME`), with or without a git call in the same line; reading either passes
+  if (SETS_PERMIT.test(command) || SETS_PERMIT.test(bare))
+    return `main-guard: ${PERMIT} is set by \`kit merge\` and \`kit gate ship\` in their own process, or by ` +
+      "the owner, never by an agent's shell call"
+  // run in git's own folder (`workdir`, the session's folder) its bare names are git's files: read as after a `cd` there
+  const off = hooksOff(/(^|[\\/])\.git([\\/]|$)/i.test(at) ? `cd '${at.replace(/'/g, "''")}'; ${command}` : command)
+  if (off) return off
+  if (!mayGit(command)) return ""
+  if (g.main) {
+    try {
+      const cs = commits(command)
+      const why = cs.length || cs.merges.length || cs.moves.length ? mainRefusal(command, g.main, at, g.ffOnly) : ""
+      if (why) return why
+    } catch (x) {
+      return `main-guard: this commit could not be read (${x?.message ?? x}): split it into plain commands`
+    }
+  }
+  if (!g.sets.length) return ""
+  try {  // a shell run in another folder is outside this project's repository
+    return refusal(command, g.sets, { pushAllow: g.pushAllow, pushAt: g.pushAt, table: file, chat: g.chat, dirs: [at],
+      moved: Boolean(workdir) && resolve(root, workdir) !== resolve(root), own: (d) => trees().own(d) })
+  } catch (x) {
+    return `git-guard: this call names git and could not be read (${x?.message ?? x}): split it into plain commands`
+  }
+}
