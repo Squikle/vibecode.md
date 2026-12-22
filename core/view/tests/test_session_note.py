@@ -123,16 +123,16 @@ class Files(unittest.TestCase):
         self.live.mkdir(parents=True)
         (self.live / "His.md").write_text("mine", encoding="utf-8")
         notes = [("a", "Same", "1", False), ("b", "Same", "2", False), ("c", "His", "3", False), ("d", "Отмена", "4", False), ("e", "???", "5", False),
-                 ("f", "con", "6", False), ("g", "50% [x] #1.", "7", False)]
-        wanted = {"His": "mine", "Same": "1", "Same (b)": "2", "His (c)": "3", "Отмена": "4", "e": "5", "f": "6", "50% x 1": "7"}
-        for changed in (7, 0):
+                 ("f", "con", "6", False), ("h", "COM¹", "8", False), ("i", "conin$.x", "9", False), ("g", "50% [x] #1.", "7", False)]
+        wanted = {"His": "mine", "Same": "1", "Same (b)": "2", "His (c)": "3", "Отмена": "4", "e": "5", "f": "6", "h": "8", "i": "9", "50% x 1": "7"}
+        for changed in (9, 0):
             self.assertEqual(self.run_with(*notes), (changed, []))
             self.assertEqual(self.files(), wanted)
 
     def test_no_key_leads_out_of_the_folder(self):
         self.live.mkdir(parents=True)
         (self.live / "His.md").write_text("mine", encoding="utf-8")
-        for key in ("bad/../../../escape", "..\\..\\escape", str(self.live.parents[1] / "x"), "..", "a b"):
+        for key in ("bad/../../../escape", "..\\..\\escape", str(self.live.parents[1] / "x"), "..", "a b", "%%"):
             for title in ("", "His"):
                 for old in (False, True):
                     with self.subTest(key, title=title, old=old):
@@ -140,6 +140,8 @@ class Files(unittest.TestCase):
                         self.assertEqual(self.run_with((key, title, "x", old)), (0, []))
         top = self.live.parents[1]
         self.assertEqual({p.parent.relative_to(top).as_posix() for p in top.rglob("*") if p.is_file()}, {"live/sessions", "live/sessions/old"})
+        for path in self.live.rglob("*.md"):
+            self.assertIn(path.read_text(encoding="utf-8").count("%%"), (0, 2))     # a third would end the hidden line early
         self.assertEqual((self.live / "His.md").read_text(encoding="utf-8"), "mine")
 
     def test_a_title_that_changes_only_its_case(self):

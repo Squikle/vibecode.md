@@ -68,6 +68,11 @@ class Ask(unittest.TestCase):
     def test_other_words_reach_who_asked_once(self):
         self.kit("sign-in", "7 or 30 days?", "--pick", "30")
         self.put(".work/kit/fake.json", {**json.loads((self.top / ".work/kit/fake.json").read_text()), "guards": ["outside"]})
+        for error in (OSError("no line"), RuntimeError("no line"), common.Refused("no line", "start it"), common.Held("no line", "wait", 3)):
+            with self.subTest(type(error).__name__), mock.patch.object(common, "engine", side_effect=error):
+                said = self.kit("done", "1", "--words", "seven days", by="ses_9")
+                for fact in ("no line", "again", "nothing is stored", getattr(error, "fix", "")):
+                    self.assertIn(fact, said)
         self.assertIn("was not sent", self.kit("done", "1", "--words", "seven days", by="ses_9"))
         self.assertFalse(self.asks()[0]["done"])                # so the same command works once the engine is back
         self.put(".work/kit/fake.json", {**json.loads((self.top / ".work/kit/fake.json").read_text()), "guards": []})

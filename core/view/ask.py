@@ -89,8 +89,9 @@ def _deliver(one, words, me):
         engine = common.engine()
         if one["by"] and engine.send(one["by"], text, key):
             return f"sent to {batch['title'] if batch else _title(engine, one['by'])}"
-    except (OSError, RuntimeError) as e:
-        common.refuse(f"the answer was not sent: {e}", "run the same command again; nothing is stored yet")
+    except (OSError, RuntimeError, common.Refused) as e:
+        why, first = (e.why, f"{e.fix}, then ") if isinstance(e, common.Refused) else (e, "")
+        common.refuse(f"the answer was not sent: {why}", f"{first}run the same command again; nothing is stored yet")
     way = f"kit spawn builder {batch['id']} --note \"<the question and the answer>\"" if batch else "act on these words yourself"
     return f"the session that asked is gone; fix: {way}"
 

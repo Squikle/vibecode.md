@@ -15,7 +15,7 @@ from view import now as page
 KEPT = timedelta(hours=24)            # a closed batch's note stays this long, then it moves to `old/`
 LAST = 5                              # messages a note shows
 MARK = re.compile(r"\n%% kit (\S+) ([0-9a-f]{8}) %%\s*\Z")
-DEVICES = re.compile(r"(con|prn|aux|nul|com\d|lpt\d)(\..*)?", re.I)      # Windows takes no file of these names
+DEVICES = re.compile(r"(con|prn|aux|nul|conin\$|conout\$|com[\d¹²³]|lpt[\d¹²³])(\..*)?", re.I)      # Windows takes no file of these names
 WHO = {"owner": "You", "agent": None}                                     # None: the session's role
 
 
@@ -154,7 +154,7 @@ def update(live, notes, write):
     live, changed, trouble = Path(live), 0, []
     mine = ours(live)
     for key, title, old, make in notes:
-        key = re.sub(r"\s+", "-", key)                      # the mark line is read back word by word
+        key = re.sub(r"[\s%]+", "-", key)                   # the mark line is read back word by word, and %% ends it
         here = mine.get(key)
         if old and not here:
             continue
