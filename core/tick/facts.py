@@ -1,17 +1,18 @@
 """What a rule may look at: every batch as `branch.state` gives it, and beside them the sessions, `main`, the roles and
 what the tick did so far. Reads only."""
+import contextlib
 import shutil
 import time
 from datetime import datetime
 
 import common
 from branch import state
+from roles import roles
 
 QUIET_S = 15 * 60  # a session that owes something and stands still this long is reminded, then its batch stopped
 HELD_S = 15 * 60  # "not now" is told after this long
 SETTLE_S = 60  # a gate or a ship started again shows in the records after a moment
 PASS = ("GREEN", "KNOWN-RED")
-TABLE = common.HERE / "roles" / "roles.json"
 
 
 class Batches(list):
@@ -36,9 +37,11 @@ def look(record, now, gap=False):
     except Exception as e:  # the coding tool is closed or restarts: no failure of any batch
         b.trouble["sessions"] = f"the sessions cannot be read: {e}"
     try:
-        b.roles = roles()
-    except Exception as e:  # without them no coordinator is known, and "no roles" would start no reviewer in silence
+        b.roles = roles.table(common.main_checkout())
+    except Exception as e:  # `kit spawn` would refuse every session, and each batch would stop for it
         b.trouble["roles"] = f"the table of roles cannot be used: {e}"
+        with contextlib.suppress(Exception):  # the kit's own, with no project's: the coordinator is to hear of it
+            b.roles = roles.table(common.HERE)
     b.away = next(iter(b.trouble.values()), None)
     return b
 
@@ -70,20 +73,6 @@ def iso(at=None):
 def clock(at, now):
     """The time of day, with its date when that is another day than `now`'s."""
     return at[11:16] if at[:10] == iso(now)[:10] else f"{at[:10]} {at[11:16]}"
-
-
-def roles():
-    """{name: entry}: the kit's, and those a project adds. What a project says of a kit's role is its model and its bans:
-    nothing that is asked for here."""
-    out = {}
-    for path, table in ((common.main_checkout() / ".kit" / "kit.json", common.settings()["roles"]),
-                        (TABLE, (common.read(TABLE) or {}).get("roles"))):
-        if not isinstance(table, dict) or not all(isinstance(role, dict) for role in table.values()):
-            common.refuse(f'{path} is missing, or has no "roles" by name', "put that file right")
-        out |= table
-    if not any(role.get("default") for role in out.values()):
-        common.refuse(f'no role in {TABLE} has "default": true', "put that file right")
-    return out
 
 
 def free_gb():

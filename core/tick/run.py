@@ -85,6 +85,8 @@ class Tick:
         b = facts.look(_record(), time.time(), self.gap)
         for what, why in b.trouble.items():
             self.error(what, why)
+        if why := b.trouble.get("roles", "").partition(": ")[2][-400:]:  # `kit status` reads the table too, and says the same
+            self.errors = {key: text for key, text in self.errors.items() if key == "error:-:roles" or why not in text}
         b.away = b.away or self.away
         return b
 
@@ -191,6 +193,8 @@ class Tick:
         if mode("breaker") != "live" or not self.errors:
             return
         b = self.look()
+        if b.away == b.trouble.get("roles"):  # the coordinator's session is there and needs no table
+            b.away = self.away
         due = {key: text for key, text in self.errors.items() if key.startswith("error:")}
         for key, text in due.items():
             self.act(b, {"key": key, "what": text, "act": ("tell", f"The kit has a problem: {text}")})

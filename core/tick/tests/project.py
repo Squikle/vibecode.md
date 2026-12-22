@@ -14,7 +14,7 @@ from pathlib import Path
 
 import common
 from engine import fake
-from world import ROLES, ago, age
+from world import ago, age
 
 HERE = Path(__file__).resolve().parent
 KIT = "tools/kit"
@@ -38,16 +38,6 @@ def rest(role):
         time.sleep(0.05)
 '''
 STAND_INS = {
-    "roles": '''def main(argv):
-    from roles import stand_in
-    role, batch, *more = argv[1:]
-    stand_in.answer("spawn", role, batch)
-    more = dict(zip(more[::2], more[1::2]))
-    text = f"Batch {batch}. {more.get('--note') or ''}"
-    sid = common.engine().start(role, batch, text, more.get("--key") or text, "m", "high")
-    stand_in.rest(role)
-    print(f"SPAWNED {role} {batch} {sid}")
-''',
     "guard": '''def main(argv):
     head = common.git("rev-parse", f"refs/heads/{argv[1]}")
     common.write(common.work() / argv[1] / "level.json", {"head": head, "level": "full", "fixed": False, "why": [],
@@ -91,7 +81,7 @@ def send(sid, text, key):
     stand_in.rest("sent")
     return ok
 '''  # a sender that can be told to linger, before or after its message is there
-REAL = {"roles": "spawn.py", "guard": "level.py", "view": "show.py"}  # this file is there: so is the command
+REAL = {"guard": "level.py", "view": "show.py"}  # this file is there: so is the command
 REPORT = "# x\n\n## What changed\nit\n\n## Try\nit\n\n## Removed tests\nnone\n"
 MERGES = (common.HERE / "branch" / "merge.py").is_file()
 GATES = (common.HERE / "gate" / "gate.py").is_file()
@@ -118,15 +108,13 @@ def template(gate):
         cli = kit / part / "cli.py"
         if part not in REAL or not (kit / part / REAL[part]).is_file():
             common.write(cli, f"import time\nimport common\n\n\n{body}")
-        elif part == "roles":
-            cli.replace(cli.with_name("real_cli.py"))
-            common.write(cli, SPAWN)
+    common.write(kit / "roles" / "stand_in.py", HEAD)
+    (kit / "roles" / "cli.py").replace(kit / "roles" / "real_cli.py")
+    common.write(kit / "roles" / "cli.py", SPAWN)
     for name in ("green", "red"):
         shutil.copy(HERE / f"gate-{name}.json", kit / f"{name}.json")
     with open(kit / "engine" / "fake.py", "a", encoding="utf-8", newline="\n") as out:
         out.write(SENT)
-    if not (kit / "roles" / "roles.json").is_file():
-        common.write(kit / "roles" / "roles.json", ROLES)
     common.write(top / ".gitignore", ".work/\n__pycache__/\n")
     common.write(top / ".kit" / "kit.json", {"engine": "fake"})
     common.write(top / ".kit" / "ci.json", {"cpu_slots": 0, "cache": False, "parts": [
@@ -214,7 +202,8 @@ class Project(unittest.TestCase):
         head = common.git("rev-parse", name)
         common.git("merge", "-q", "--no-ff", "-m", f"Merge {name}", name)
         self.put(f"{name}/merged.json", {"id": name, "head": head, "merge": common.git("rev-parse", "main"), "by": "kit",
-                                         "at": ago(0)})
+                                         "gate": None, "review": None, "unreviewed": None, "tests_edited": [],
+                                         "after_error": None, "at": ago(0)})
         return head
 
     def until(self, check, seconds=60):

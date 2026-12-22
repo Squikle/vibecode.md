@@ -11,6 +11,13 @@ from project import GATES, MERGES, REPORT, Project, commit
 KILLS = ((0, False), (1, True), (3, False))  # how many acts had begun; the tick alone
 WAITS = (0, 0.6, 1.3)  # seconds after a merge had begun
 
+LANDING = """#!/bin/sh
+if [ "$1" = committed ] && grep -q ' refs/kit/merging$'; then
+    : > 'WORK/landing'
+    while [ -f 'WORK/slow' ]; do sleep 0.1; done
+fi
+"""  # git waits once the merge is composed and before it lands
+
 
 class Real(Project):
     def test_batches_go_from_the_queue_to_their_end(self):
@@ -121,6 +128,22 @@ class Real(Project):
             self.assertIn("gate of x runs", told)
         self.assertEqual([self.tick(), self.state("x"), self.tick()], [["close:x", "close:-:x"], "closed", []])
 
+    def test_a_table_of_roles_that_is_refused_stops_no_batch(self):
+        for name, over in (("reviewer", {"edit": ["x/"]}), ("notes", {"model": "opus-5.6", "edit": [], "on": "checking"})):
+            with self.subTest(name):
+                self.doCleanups()
+                self.setUp()
+                self.start("x")
+                self.built("x")
+                common.write(self.top / ".kit" / "kit.json", {"engine": "fake", "roles": {name: over}})
+                self.assertEqual([self.tick() for _ in range(4)], [["error:-:roles"], [], [], []])
+                told, = self.said()
+                self.assertIn(f"{name}: a project cannot set", told)
+                self.assertIn(told.split("problem: ")[1], self.read("kit/state.json")["last_error"])
+                self.assertEqual([self.stopped(), self.state("x")], [{}, "checking"])
+                common.write(self.top / ".kit" / "kit.json", {"engine": "fake"})
+                self.assertEqual([self.tick(), self.tick()], [["start:x:reviewer"], []])
+
     def test_a_builder_that_did_not_start_is_not_forgotten(self):
         self.mode(ship="off", close="off")
         self.put("stub.json", {"spawn builder y": {"exit": 1, "say": "gate: no guard; fix: restart"}})
@@ -206,6 +229,19 @@ class Killed(Project):
         one.kill()
         one.communicate()
 
+    def later(self):
+        """The merge that was cut off is as old as `kit merge` wants it: its commit, and a lock that its git left."""
+        from branch import land
+        at = int(time.time()) - land.OVER_S - 1
+        if common.git("for-each-ref", land.REF):
+            text, *of = common.git("log", "-1", "--format=%s%n%T%n%P", land.REF).split("\n")
+            tree, parents = of[0], of[1].split()
+            older = common.run(["git", "commit-tree", tree, *(x for one in parents for x in ("-p", one)), "-m", text], 60,
+                               env={**os.environ, "GIT_COMMITTER_DATE": f"@{at} +0000"}).stdout.strip()
+            common.git("update-ref", land.REF, older)
+        with contextlib.suppress(FileNotFoundError):
+            os.utime(self.top / ".git" / "index.lock", (at, at))
+
     def test_ticks_at_once_do_each_act_once(self):
         self.due()
         for one in [self.go() for _ in range(4)]:
@@ -287,18 +323,33 @@ class Killed(Project):
 
     @unittest.skipUnless(MERGES, "kit merge is not there")
     def test_a_tick_killed_while_it_merges(self):
-        """One merge, whether it died before it, in it, or before the record of it."""
-        for after in WAITS:
+        """One merge, whether it died before it, in it, or before the record of it. Cut off just before git lands it, it
+        is asked again until no git can be at work any more."""
+        for after in (*WAITS, "landing"):
             with self.subTest(after=after):
                 self.doCleanups()
                 self.setUp()
                 self.start("x")
                 head = self.built("x")
                 self.review("x", head)
+                if after == "landing":
+                    self.put("slow", "")
+                    hook = self.top / ".git" / "hooks" / "reference-transaction"
+                    common.write(hook, LANDING.replace("WORK", self.work.as_posix()))
+                    hook.chmod(0o755)
                 one = self.go()
-                self.until(lambda: self.acts() or one.poll() is not None)
-                time.sleep(after)
+                if after == "landing":
+                    self.until((self.work / "landing").is_file)
+                else:
+                    self.until(lambda: self.acts() or one.poll() is not None)
+                    time.sleep(after)
                 self.kill(one)
+                self.put("slow", None)
+                first = [self.tick(), self.tick()]
+                if (held := self.state("x") == "mergeable") or after == "landing":
+                    self.assertEqual([held, first, self.stopped(), self.news()], [True, [["merge:x not now"]] * 2, {}, []])
+                    self.assertEqual(common.git("rev-list", "--merges", "main"), "")
+                    self.later()
                 last = [self.tick() for _ in range(3)][-1]
                 self.assertEqual([last, self.stopped(), self.news(), self.state("x")], [[], {}, ["Merged: x (x)"], "closed"])
                 self.assertEqual(len(common.git("rev-list", "--merges", "main").splitlines()), 1)

@@ -14,7 +14,8 @@ from unittest import mock
 import common
 from engine import fake
 from tick import cli, facts, run
-from world import HERE, ROLES, World, ago
+from roles import roles
+from world import HERE, World, ago
 
 CASES = json.loads((HERE / "cases.json").read_text(encoding="utf-8"))
 
@@ -201,23 +202,40 @@ class Ticks(World):
         self.age(3000)
         self.assertEqual([self.tick()[0], self.read("kit/state.json")["acts"]], [[], {}])
 
-    def test_a_table_of_roles_that_cannot_be_used_is_said_and_no_session_is_woken(self):
-        """"No roles" would start no reviewer and find no coordinator, and nobody would hear of it."""
-        project = {"roles": {"reviewer": {"model": "x"}, "judge": {"on": "stopped"}}}
-        for table, more, said in ((None, {}, "roles.json"), ("{", {}, "roles.json"), ({"reviewer": {}}, {}, "roles.json"),
-                                  ({"roles": {"reviewer": 1}}, {}, "roles.json"),
-                                  ({"roles": {"reviewer": {"on": "checking"}}}, {}, "default"),
-                                  (ROLES, {"roles": ["judge"]}, "kit.json"), (ROLES, project, None)):
-            with self.subTest(table, more=more):
+    def test_a_table_of_roles_that_kit_spawn_refuses_is_told_once_and_stops_nothing(self):
+        """Else each batch fails twice at its next session and stops. All goes on by itself once the file is right."""
+        kits = {name: common.read(roles.HERE / name) for name in ("roles.json", "models.json")}
+        alone = {"roles": {k: {**v, "default": False} for k, v in kits["roles.json"]["roles"].items()}}
+        mine = {"model": "opus-5.6", "edit": [".work/**"], "on": "checking"}
+        for kit, project, why, told in (
+                (None, {}, "roles.json", 0), ("{", {}, "roles.json", 0), ({"reviewer": {}}, {}, "roles.json", 0),
+                ({"roles": {"reviewer": 1}}, {}, "roles.json", 0), (alone, {}, "default", 0),
+                (kits["roles.json"], {"roles": ["judge"]}, "kit.json", 1),
+                (kits["roles.json"], {"roles": {"reviewer": {"edit": ["x/"]}}}, 'cannot set "edit"', 1),
+                (kits["roles.json"], {"roles": {"notes": mine}}, "notes: a project cannot set on", 1)):
+            with self.subTest(why, project=project), mock.patch.object(roles, "HERE", self.work / "roles"):
                 self.batch("a", "checking")
+                self.batch("b", "queued")
                 self.sessions({"coordinator": {}})
-                self.put("roles.json", table)
-                self.settings(more)
+                for name, what in {**kits, "roles.json": kit}.items():
+                    self.put(f"roles/{name}", what)
+                self.settings(project)
                 self.state(acts={}, last_error=None)
-                calls, state = self.tick()[0], self.read("kit/state.json")
-                self.assertEqual(calls, [] if said else ["kit spawn reviewer a"])
-                self.assertIn(said or "None", str(state["last_error"]))
-                self.assertEqual([act["done"] for act in state["acts"].values()], [] if said else [True])
+                with self.assertRaises(common.Refused) as no:
+                    roles.table(self.checkout)
+                self.answers = {"status": (1, f"gate: kit roles gen: {no.exception}; fix: repair it")}  # it reads them too
+                calls = []
+                for _ in range(4):
+                    calls += self.tick()[0]
+                    self.assertEqual(self.read("kit/state.json")["last_error"], f"the table of roles cannot be used: {no.exception}")
+                    self.age(20)
+                self.assertEqual([why in call and call.startswith("to coordinator: ") for call in calls], [True] * told)
+                self.assertEqual(self.read("kit/state.json")["stopped"], {})
+                self.answers = {}
+                self.put("roles/roles.json", kits["roles.json"])
+                self.settings({"roles": {"reviewer": {"deny": ["websearch"]}}})
+                self.assertEqual(self.tick()[0], ["kit start b", "kit spawn reviewer a"])
+                self.assertIsNone(self.read("kit/state.json")["last_error"])
 
     def test_wrong_words_are_refused(self):
         for argv, code in ((["tick"], 2), (["tick", "once", "x"], 2), (["tick", "mode", "merge", "shadow"], 2),
