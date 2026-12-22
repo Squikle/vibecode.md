@@ -199,6 +199,11 @@ class EverySetupDeploys(unittest.TestCase):
                 self.assertIn(HAND + ("`/coordinator`:" if team else "`/builder`:"), planning)
                 # the list of what is coming, and the pointers to it (kit-port-audit r2 review, finding 1)
                 self.assertTrue((tmp / name / "docs/PREVIEWS.md").is_file())
+                # every setup: `/catchup` and the stages it follows, its project's name filled in
+                catchup = (tmp / name / ".opencode/commands/catchup.md").read_text(encoding="utf-8")
+                self.assertIn("`docs/workflow/catchup.md`", catchup)
+                self.assertNotIn("{{", catchup)
+                self.assertIn("## 4. Walk the decisions", (tmp / name / "docs/workflow/catchup.md").read_text(encoding="utf-8"))
                 # not AGENTS.md: a pointer in its ROADMAP row (+36 B) fits, but leaves under 24 B of its 11 KB cap
                 # (kit-port-audit r3, finding 1); ROADMAP and PLANNING point on
                 for rel in ("docs/ROADMAP.md", "docs/PLANNING.md"):
@@ -206,13 +211,13 @@ class EverySetupDeploys(unittest.TestCase):
                 self.assertIn("tools/work/order.py reserve",
                               (tmp / name / "docs/workflow/product.md").read_text(encoding="utf-8"))  # finding 2
                 # PROMPTS line 3 names each role command: a `subtask: true` one as a child session, the others as
-                # making the session that role (finding 3); `/digest` is a report, no role
+                # making the session that role (finding 3); `/digest` and `/catchup` are reports, no role
                 line = (tmp / name / "docs/PROMPTS.md").read_text(encoding="utf-8").splitlines()[2]
                 head, own = line.split(" run as a child session of the one they are typed in")
                 listed, child = head.rsplit(". ", 1)
                 own = own.split(" make the session they are typed in that role")[0]
                 for cmd in sorted((tmp / name / ".opencode/commands").glob("*.md")):
-                    if cmd.stem == "digest":
+                    if cmd.stem in ("digest", "catchup"):
                         continue
                     sub = "\nsubtask: true\n" in cmd.read_text(encoding="utf-8").split("\n---\n", 1)[0]
                     self.assertRegex(listed, rf"`/{re.escape(cmd.stem)}[` ]", cmd.stem)  # `/ask <question>`
@@ -308,6 +313,24 @@ class DeployedGate(unittest.TestCase):
         self.assertEqual(git("status", "--porcelain", "--untracked-files=all"), "")
         self.assertEqual(run.returncode, 6, run.stdout + run.stderr)
         self.assertIn("precheck ran", run.stdout + run.stderr)
+
+
+class DefaultModels(unittest.TestCase):
+    def test_no_default_starts_a_model_above_opus_or_xhigh(self):
+        """The kit's defaults pick the top tier at `high`: a model above Opus (Fable) or `xhigh` runs only when the
+        owner picks it. The tier's rule, its keys' efforts and the registry's hints name neither; the rule names
+        Opus at `high` for a Claude provider and stays a rule (no model id) for any other."""
+        rule = next(line for line in (SKILL / "SKILL.md").read_text(encoding="utf-8").splitlines()
+                    if "Pick three tiers" in line)
+        texts = {"SKILL.md tiers": rule, "setups.json": (SKILL / "setups.json").read_text(encoding="utf-8")}
+        for path in (SKILL / "templates/always/tools/work/roles.json", SKILL.parents[1] / "tools/work/roles.json"):
+            if path.is_file():
+                texts[str(path.relative_to(SKILL.parents[1]))] = path.read_text(encoding="utf-8")
+        for name, text in texts.items():
+            with self.subTest(name):
+                self.assertIsNone(re.search(r"(?i)\bfable\b|xhigh", text), name)
+        self.assertRegex(rule, r"\*\*top\*\*[^*]*\bOpus\b[^*]*`high`")
+        self.assertNotRegex(rule, r"(?i)claude-|\d+\.\d+|largest")  # a rule, not an id that goes stale
 
 
 if __name__ == "__main__":

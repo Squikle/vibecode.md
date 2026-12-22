@@ -15,6 +15,7 @@ from pathlib import Path
 WORK_DIR = Path(__file__).resolve().parents[1]
 # deployed, map.py sits beside the script; in the kit's templates it comes from the always layer
 MAP = next(p for p in (WORK_DIR / "map.py", WORK_DIR.parents[2] / "always/tools/work/map.py") if p.exists())
+KEPT = next(p for p in (WORK_DIR / "kept_tests.py", WORK_DIR.parents[2] / "always/tools/work/kept_tests.py") if p.exists())
 COPY = SCRIPT = pack = None  # setUpModule's: a scratch tools/work, so a `-k` run that picks none leaks no folder
 
 
@@ -24,6 +25,10 @@ def setUpModule():
     COPY.mkdir(parents=True)
     shutil.copy2(WORK_DIR / "review-pack.py", COPY)
     shutil.copy2(MAP, COPY)
+    shutil.copy2(WORK_DIR / "weak_tests.py", COPY)  # the pack's test-diff part
+    shutil.copy2(WORK_DIR / "pack_pages.py", COPY)
+    shutil.copy2(KEPT, COPY)  # the existing tests a branch edits
+    shutil.copy2(KEPT.with_name("test_parse.py"), COPY)  # what kept_tests.py reads a test file with
     SCRIPT = COPY / "review-pack.py"
     spec = importlib.util.spec_from_file_location("review_pack", SCRIPT)
     pack = importlib.util.module_from_spec(spec)
@@ -150,6 +155,65 @@ class Contents(Scratch):
         write(self.repo, "tools/scratch.py", "x = 1\n")
         _, text = self.make()
         self.assertIn("1 uncommitted files in ", text.split("## Builder report", 1)[0])
+
+    def test_a_weaker_test_diff_is_named_before_the_commits(self):
+        """the test diff's signs of a weaker test, by `weak_tests.py`, up top: a test gone, a skip added, an
+        assertion dropped, an expected value edited; a test file with none is only counted."""
+        git(self.repo, "checkout", "-q", "main")
+        tests = ("import unittest\n\n\nclass T(unittest.TestCase):\n    def test_a(self):\n        self.assertEqual(1, 1)\n"
+                 "        self.assertEqual(2, 2)\n\n    def test_b(self):\n        self.assertEqual(3, 3)\n")
+        write(self.repo, "tests/test_m.py", tests)
+        write(self.repo, "tests/test_n.py", "def test_n():\n    assert 1\n")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "tests")
+        git(self.repo, "checkout", "-q", "rp-batch")
+        git(self.repo, "merge", "-q", "--no-edit", "main")
+        write(self.repo, "tests/test_m.py", tests.replace("    def test_a", "    @unittest.skip('slow')\n    def test_a")
+              .replace("        self.assertEqual(2, 2)\n", "").replace("\n    def test_b(self):\n        self.assertEqual(3, 3)\n", "")
+              .replace("assertEqual(1, 1)", "assertEqual(1, 9)"))
+        write(self.repo, "tests/test_n.py", "def test_n():\n    assert 1\n    assert 2\n")
+        git(self.repo, "commit", "-qam", "rp-batch: tests")
+        _, text = self.make()
+        top = text.split("## Commits", 1)[0]
+        self.assertIn("## Test-diff highlight", top)
+        for part in ("- `tests/test_m.py`: 3 assertion line(s) out, 1 in", "tests gone: `test_b`",
+                     "skip or focus added: `tests/test_m.py:5` `@unittest.skip('slow')`",
+                     "assertion dropped (3 out, 1 in): base line 7 `self.assertEqual(2, 2)`",
+                     "assertion edited: base line 6 `self.assertEqual(1, 1)` -> `tests/test_m.py:7` `self.assertEqual(1, 9)`",
+                     "- no sign in 1 other test file(s) (1 assertion line(s) in, 0 out)"):
+            with self.subTest(part=part):
+                self.assertIn(part, top)
+
+    def test_each_existing_test_and_gate_file_edited_is_shown_whole_before_the_report(self):
+        """An existing test file the branch edits and a gate list go in whole above the report, over pages when long;
+        a test file only grown by new tests (audit 2026-12-21 F7) and a new one stay in the diff's order."""
+        git(self.repo, "checkout", "-q", "main")
+        write(self.repo, "tests/test_m.py", "def test_m():\n    assert 1 == 1\n")
+        write(self.repo, "tests/test_g.py", "def test_g():\n    assert 1\n")
+        write(self.repo, "tools/ci/known-reds.json", '{"reds": []}\n')
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "tests")
+        git(self.repo, "checkout", "-q", "rp-batch")
+        git(self.repo, "merge", "-q", "--no-edit", "main")
+        write(self.repo, "tests/test_m.py", "def test_m():\n    assert 1 in (1, 2)\n" + "".join(
+            f"# note {i}\n" for i in range(300)))
+        write(self.repo, "tests/test_g.py", "def test_g():\n    assert 1\n\n\ndef test_h():\n    assert 2\n")
+        write(self.repo, "tests/test_new.py", "def test_new():\n    assert 3\n")
+        write(self.repo, "tools/ci/known-reds.json", '{"reds": [{"part": "unit", "test": "t::m"}]}\n')
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "rp-batch: tests edited")
+        self.make("--cap", "3000")
+        text = "".join(self.pages())
+        top = text.split("## Builder report", 1)[0]
+        self.assertIn("## Existing tests & gates modified", top)
+        for part in ("### tests/test_m.py: 1 assertion line(s) out, 1 in", "-    assert 1 == 1", "+# note 299",
+                     "### tools/ci/known-reds.json: 0 assertion line(s) out, 0 in", '+{"reds": [{"part": "unit"'):
+            with self.subTest(part=part):
+                self.assertIn(part, top)
+        self.assertNotIn("### tests/test_g.py", top)
+        self.assertNotIn("### tests/test_new.py", top)
+        self.assertEqual(text.count("### tests/test_m.py"), 1 + text.count("### tests/test_m.py: 1 assertion line(s) "
+                                                                            "out, 1 in (continued)"))
 
 
 class Paging(Scratch):

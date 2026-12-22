@@ -128,6 +128,19 @@ class Integrate(unittest.TestCase):
             self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
             self.assertIn("UNGATED: the gate machine is down", git("log", "-1", "--format=%B"))
 
+    def test_a_resumed_merge_keeps_each_why(self):
+        """A merge stopped on a conflict and run again keeps each why its first run wrote into MERGE_MSG."""
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            msg = Path(tmp) / "MERGE_MSG"
+            msg.write_text("Merge lane/x\n\nUNGATED: down\n\nGATE LISTS: a flake listed\n", encoding="utf-8")
+            out = {"MERGE_HEAD": HEAD, "MERGE_HEAD^{commit}": HEAD, "MERGE_MSG": str(msg)}
+            git = lambda *a, check=True: subprocess.CompletedProcess(a, 0, out.get(a[-1], ""), "")
+            for given, want in ((None, "\n\nUNGATED: down\n\nGATE LISTS: a flake listed"),
+                                ("again", "\n\nUNGATED: again\n\nGATE LISTS: a flake listed")):
+                with self.subTest(given=given):
+                    self.assertEqual(merge_gate.head(git, "lane/x", given, {"GATE LISTS": None, "TEST SKIP ADDED": None}),
+                                     (True, HEAD, want))
+
 
 class MergeLog(unittest.TestCase):
     """merge-log.py carries the merge commit's `UNGATED: <why>` into its entry, right under From."""

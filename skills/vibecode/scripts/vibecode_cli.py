@@ -10,11 +10,13 @@ Usage: vibecode [--env opencode|claude|pi]   (the shims in bin/ run this file; P
   prompt goes in its command line, so nothing is spent before the owner picks the model and types the printed line.
 - A folder with no kit (no `tools/work/kit.json` or `roles.json`): `deploy.py --install <folder>`, then the env's chat with `/vibecode` (the
   setup interview); when that chat ends with the kit deployed, the coordinator's chat opens.
-- A deployed folder: `deploy.py upgrade <folder> --apply` (files you edited are kept), then the coordinator's chat:
+- A deployed folder: `deploy.py upgrade <folder> --apply` (files you edited are kept) when the record's kit version
+  (`tools/work/kit.json` `version`) has the kit's major; another major, or none: the plan only, nothing written, and
+  the line that applies it; no readable record: nothing run, that line with `<answers.json>`. Then the coordinator's chat:
   the seat's last one resumes (claude `--resume <session>`, OpenCode `--continue`, pi `-c`); `--new` starts one.
 - Another env than the seat's: `switch` below.
 Usage: vibecode switch <env> [--wait]   - refuses while this project's work runs (`live_work`), listing it by
-  pid; `--wait` waits for it instead. Then writes `.work/seat-handover.md` (the checkpoint's state, the lanes with
+  pid; `--wait` waits for it instead. Upgrades as the start does (the same stop across a major). Then writes `.work/seat-handover.md` (the checkpoint's state, the lanes with
   their env and session, open pins, the ledger's last 20 lines), moves the seat in `.work/seat.json` (the old env stays `lane_host` while lanes it started
   run), opens the new env's coordinator idle and prints the line that reads the handover. Lanes never move.
 Usage: vibecode status         - the seat and the lanes each env hosts.
@@ -27,7 +29,7 @@ if sys.version_info < (3, 10):
     print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
     sys.exit(2)
 
-import argparse, datetime, importlib.util, json, os, pathlib, re, shutil, subprocess, tempfile, time, uuid
+import argparse, datetime, importlib.util, json, os, pathlib, re, shlex, shutil, subprocess, tempfile, time, uuid
 
 ENVS = ("opencode", "claude", "pi")
 INSTALL = {"opencode": "https://opencode.ai/docs/",  # kit README's Install block
@@ -35,6 +37,7 @@ INSTALL = {"opencode": "https://opencode.ai/docs/",  # kit README's Install bloc
            "pi": "npm install -g @earendil-works/pi-coding-agent (https://github.com/earendil-works/pi)"}
 HERE = pathlib.Path(__file__).resolve().parent
 DEPLOY = HERE / "deploy.py"
+RECORD = pathlib.Path("tools/work/kit.json")  # deploy.py's record: the kit's version, answers, shas
 MODEL = {"opencode": "/models", "claude": "/model", "pi": "/model"}  # each chat's model picker
 SEAT, HANDOVER = pathlib.Path(".work/seat.json"), pathlib.Path(".work/seat-handover.md")
 NOW, LEDGER = pathlib.Path(".work/coordinator-now.md"), pathlib.Path(".work/coordinator.md")
@@ -237,10 +240,12 @@ def deployed(folder: pathlib.Path) -> bool:
 
 
 def deploy_cmd(folder: pathlib.Path, env: str, upgrade: bool) -> list:
-    """The deploy.py line for `env`; the one place `--env` goes. OpenCode is today's deploy, without the flag."""
+    """The deploy.py line for `env`; the one place `--env` goes, on an install only (OpenCode's without it): an upgrade
+    takes the env from the record's answers, and `deploy.py upgrade` refuses the flag."""
     cmd = [sys.executable, "-I", "-X", "utf8", str(DEPLOY)]
-    cmd += ["upgrade", str(folder), "--apply"] if upgrade else ["--install", str(folder)]
-    return cmd + ([] if env == "opencode" else ["--env", env])
+    if upgrade:
+        return cmd + ["upgrade", str(folder), "--apply"]
+    return cmd + ["--install", str(folder)] + ([] if env == "opencode" else ["--env", env])
 
 
 def deploy(folder: pathlib.Path, env: str, upgrade: bool) -> int:
@@ -275,6 +280,21 @@ def hop(folder: pathlib.Path, env: str = "") -> str:
     if env == "pi":
         return "/coordinator"
     return "/coordinator" if (folder / "docs/workflow/lane-brief.md").is_file() else "/product"
+
+
+def warn_gaps(folder: pathlib.Path, env: str, moving: bool) -> None:
+    """What `env` lacks: each gap on a switch, on a start only when the command the chat opens on is not there; with
+    that command missing, also the line that writes the env's files (an upgrade writes the record's env only)."""
+    miss, command = lacks(folder)[env], hop(folder, env)
+    dead = not (folder / LAYOUT[env][1] / f"{command[1:]}.md").is_file()
+    if not miss or not (moving or dead):
+        return
+    print("WARN " + gap_line(env, miss) + f" (the deploy for {env} did not write them)")
+    if dead:
+        cmd = deploy_cmd(folder, env, upgrade=True)
+        cmd.insert(-1, "<answers.json>")
+        print(f"  {command} does not work in {env} until they are there: save `answers` of {RECORD.as_posix()} as a"
+              f" file with \"ENV\": \"{env}\" in it, put it for <answers.json> and run:\n  {shown(cmd)}")
 
 
 def claude_chat(folder: pathlib.Path, session: str) -> bool:
@@ -577,8 +597,7 @@ def switch(folder: pathlib.Path, env: str) -> int:
     (folder / HANDOVER).write_text(handover_text(folder, old, env, when), encoding="utf-8")
     move_seat(folder, env, when)
     seat = read_seat(folder)
-    if miss := lacks(folder)[env]:
-        print("WARN " + gap_line(env, miss) + f" (the deploy for {env} did not write them)")
+    warn_gaps(folder, env, moving=True)
     print(f"seat: {old['env']} to {env}" + (f"; {seat['lane_host']} stays lane_host of the worktrees started in it"
                                            " (a lane that runs again runs there)" if seat["lane_host"] else "")
           + f"; handover: {HANDOVER.as_posix()}")
@@ -637,10 +656,12 @@ def start(folder: pathlib.Path, env_flag: str | None, ask=input, new: bool = Fal
     else:
         if env != read_seat(folder)["env"] and (rc := hold(folder, False)):  # refused before any deploy
             return rc
-        upgrade(folder, env)
+        start_upgrade(folder, env)
     seat = read_seat(folder)
     if not fresh and env != seat["env"]:  # a running project: its coordinator moves, with the handover
         return switch(folder, env)
+    if not fresh:
+        warn_gaps(folder, env, moving=False)
     had = (folder / SEAT).is_file() and not new
     back = had and (claude_chat(folder, seat["session"]) if env == "claude" else not fresh)
     if not back and (env != seat["env"] or not had or env == "claude"):  # a fresh claude chat takes a new id
@@ -697,6 +718,59 @@ def update_notice() -> None:
         print(f"kit: update check skipped: {e}")
 
 
+def major(version) -> str | None:
+    """`2` of `2.3.0` (or `v2.3.0`); None for anything else."""
+    m = re.match(r"v?(\d+)\.", version.strip()) if isinstance(version, str) else None
+    return m[1] if m else None
+
+
+def kit_version() -> str:
+    return (HERE.parent / "VERSION").read_text(encoding="utf-8").strip()
+
+
+def record(folder: pathlib.Path) -> dict | None:
+    """The project's record as `deploy.py upgrade` reads it (an object with its answers); None when it is missing or
+    unreadable: the upgrade then needs the answers file."""
+    try:
+        rec = json.loads((folder / RECORD).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return rec if isinstance(rec, dict) and isinstance(rec.get("answers"), dict) else None
+
+
+def shown(cmd: list) -> str:
+    """`cmd` as a line to paste in this OS's usual shell: sh's quoting off Windows; on Windows PowerShell's (`& ` first,
+    so a quoted program runs; a part with anything but letters, digits and `-_.:\\/=` in single quotes, each quote
+    in it doubled: PowerShell reads the curly ones as quotes too)."""
+    if os.name != "nt":
+        return shlex.join(map(str, cmd))
+    quoted = lambda x: "'" + re.sub("(['\u2018-\u201b])", r"\1\1", x) + "'"
+    return "& " + " ".join(x if re.fullmatch(r"[\w\-.:\\/=]+", x) else quoted(x) for x in map(str, cmd))
+
+
+def start_upgrade(folder: pathlib.Path, env: str) -> None:
+    """The upgrade before a start or a switch: applied when the record's version has the kit's major; across a major
+    (either way), deploy.py's plan only (it writes nothing), then the one line that applies it; with no readable
+    record, no plan (it needs the answers file), the line with `<answers.json>` in it. The chat opens either way, on
+    the project's files as they are (the owner 2026-12-21: shows, asks before a jump)."""
+    rec, kit = record(folder), kit_version()
+    have = rec.get("version") if rec and isinstance(rec.get("version"), str) else None
+    if major(have) is not None and major(have) == major(kit):
+        return upgrade(folder, env)
+    cmd = deploy_cmd(folder, env, upgrade=True)
+    if rec is None:
+        cmd.insert(-1, "<answers.json>")
+        print(f"STOP this project's kit version is unknown ({RECORD} is missing or unreadable), kit {kit}: nothing"
+              " written, the chat opens on the files as they are. To upgrade, put the project's answers file (the one"
+              f" its deploy took) for <answers.json> and run:\n  {shown(cmd)}")
+        return
+    r = run(cmd[:-1])
+    print((r.stdout + r.stderr).rstrip())
+    was = f"another major version than this project's ({have})" if have else "this project's kit version is unknown"
+    print(f"STOP kit {kit}: {was}; nothing written, the chat opens on the files as they are. To apply the plan above,"
+          f" run:\n  {shown(cmd)}")
+
+
 def upgrade(folder: pathlib.Path, env: str) -> None:
     if rc := deploy(folder, env, upgrade=True):
         print(f"WARN the upgrade stopped (exit {rc}); opening the chat on what is there")
@@ -729,7 +803,7 @@ def main(argv: list) -> int:
         if rc := hold(folder, a.wait):
             return rc
         if deployed(folder):
-            upgrade(folder, a.env)  # the new env's agents and commands, before its chat opens
+            start_upgrade(folder, a.env)  # before its chat opens; across a major, a plan and its line only
         return switch(folder, a.env)
     if a.verb == "status":
         return status(folder)

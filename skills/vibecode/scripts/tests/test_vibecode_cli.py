@@ -8,6 +8,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -53,6 +54,8 @@ class Fake:
             return done(0, "\n".join(rows))
         if str(cli.DEPLOY) in cmd:
             self.deploys.append(cmd[cmd.index(str(cli.DEPLOY)) + 1:])
+            if getattr(self, "real", False):  # RealDeploy: deploy.py itself runs
+                return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
             return done(self.deploy_rc, "deployed\n")
         self.launches.append(cmd)
         self.cwds.append(cwd)
@@ -69,7 +72,7 @@ def write(folder, rel, text=""):
 
 def deploy_kit(folder, envs=("opencode",)):
     """A deployed team project: the record, the lane brief, the agents and commands of each env in `envs`."""
-    write(folder, "tools/work/kit.json", "{}")
+    write(folder, "tools/work/kit.json", json.dumps({"version": cli.kit_version(), "answers": {}}))
     write(folder, "docs/workflow/lane-brief.md")
     for env in envs:
         agents, commands, context = cli.LAYOUT[env]
@@ -397,7 +400,7 @@ class Lines(Base):
         for env, upgrade, tail in (("opencode", False, ["--install", str(f)]),
                                    ("opencode", True, ["upgrade", str(f), "--apply"]),
                                    ("claude", False, ["--install", str(f), "--env", "claude"]),
-                                   ("pi", True, ["upgrade", str(f), "--apply", "--env", "pi"])):
+                                   ("pi", True, ["upgrade", str(f), "--apply"])):  # the record keeps the env
             with self.subTest(env=env, upgrade=upgrade):
                 cmd = cli.deploy_cmd(f, env, upgrade)
                 self.assertEqual(cmd[cmd.index(str(cli.DEPLOY)) + 1:], tail)
@@ -549,6 +552,34 @@ console.log(JSON.stringify({ down, sent, setup: process.env.VIBECODE_SETUP }))""
         self.assertEqual(self.seat()["env"], "opencode")
         self.assertFalse((self.folder / cli.HANDOVER).exists())
 
+    def test_the_start_applies_within_the_kits_major_and_only_plans_across_one(self):
+        """The record's version against the kit's (3.1.0 here): another major or no version runs deploy.py's plan
+        (no `--apply`) and prints the line that applies it; no readable record runs nothing and prints that line with
+        `<answers.json>`. The chat opens either way and the project's files stay as they were."""
+        for i, (record, deploys) in enumerate((('{"version": "3.0.0", "answers": {}}', ["--apply"]),
+                                               ('{"version": "2.3.0", "answers": {}}', []),
+                                               ('{"version": "4.0.0", "answers": {}}', []), ('{"answers": {}}', []),
+                                               ('{"version": "3.0.0"}', None), ("{", None), ("{}", None),
+                                               (None, None))):
+            with self.subTest(record=record):
+                f = self.folder / str(i)
+                deploy_kit(f)
+                write(f, "tools/work/roles.json", "{}")  # still deployed with no record
+                (f / cli.RECORD).unlink()
+                if record is not None:
+                    write(f, cli.RECORD, record)
+                files = lambda: {p: p.read_bytes() for p in f.rglob("*") if p.is_file() and ".work" not in p.parts}
+                before, fake = files(), Fake(f)
+                with mock.patch.object(cli, "kit_version", lambda: "3.1.0"):
+                    rc, out = self.go(fake, cli.start, f, "opencode")
+                apply = cli.deploy_cmd(f, "opencode", upgrade=True)
+                if deploys is None:
+                    apply.insert(-1, "<answers.json>")
+                self.assertEqual(fake.deploys, [] if deploys is None else [["upgrade", str(f)] + deploys], out)
+                self.assertEqual((rc, fake.launches, files() == before), (0, [["opencode", str(f)]], True), out)
+                stops = deploys != ["--apply"]
+                self.assertEqual(("STOP " in out, "3.1.0" in out, cli.shown(apply) in out), (stops,) * 3, out)
+
     def test_deployed_folder_resumes_the_seats_chat(self):
         f = self.folder
         deploy_kit(f, ("opencode", "claude"))
@@ -574,7 +605,7 @@ console.log(JSON.stringify({ down, sent, setup: process.env.VIBECODE_SETUP }))""
         deploy_kit(self.folder, ("opencode", "claude"))
         fake = Fake(self.folder)
         rc, out = self.go(fake, cli.start, self.folder, "claude")
-        self.assertEqual(fake.deploys, [["upgrade", str(self.folder), "--apply", "--env", "claude"]])
+        self.assertEqual(fake.deploys, [["upgrade", str(self.folder), "--apply"]])
         self.assertTrue((self.folder / cli.HANDOVER).is_file(), out)
         self.assertEqual(self.seat()["env"], "claude")
 
@@ -650,12 +681,79 @@ class Switch(Base):
         fake = Fake(self.folder)
         with mock.patch.object(cli.pathlib.Path, "cwd", return_value=self.folder):
             rc, out = self.go(fake, cli.main, ["switch", "claude"])
-        self.assertEqual(fake.deploys, [["upgrade", str(self.folder), "--apply", "--env", "claude"]])
+        self.assertEqual(fake.deploys, [["upgrade", str(self.folder), "--apply"]])
         self.assertIn("WARN claude lacks 5: .claude/agents/builder.md", out)
         self.assertEqual(rc, 0)
         with mock.patch.object(cli.pathlib.Path, "cwd", return_value=self.folder):
             rc, out = self.go(fake, cli.main, ["switch", "claude"])
         self.assertEqual((rc, out.strip()), (0, "the seat is claude already"))
+
+
+class RealDeploy(unittest.TestCase):
+    """The stop through the real deploy.py and this kit's VERSION, in a scratch HOME: a project recorded 2.3.0, one
+    with no readable record, a start and a switch; the printed line is run as printed, in this OS's shell."""
+    ANSWERS = {"PROJECT": "demo", "SCALE": "team", "REVIEWERS": "all", "TESTS": "unit", "VAULT": False,
+               "M_REVIEW": "top/model", "M_INTEG": "mid/model", "M_HELPER": "small/model"}
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = Path(tempfile.mkdtemp())
+        home = cls.tmp / "home"
+        env = {k: v for k, v in os.environ.items() if not k.startswith("OPENCODE")}
+        cls.env = mock.patch.dict(os.environ, dict(env, HOME=str(home), USERPROFILE=str(home),
+                                                   XDG_CONFIG_HOME=str(home / ".config")), clear=True)
+        cls.env.start()
+        (cls.tmp / "a.json").write_text(json.dumps(cls.ANSWERS), encoding="utf-8")
+        done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(cli.DEPLOY), str(cls.tmp / "fresh"),
+                               str(cls.tmp / "a.json")], capture_output=True, text=True, encoding="utf-8")
+        assert done.returncode == 0, done.stdout + done.stderr
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.env.stop()
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def test_across_the_major_nothing_changes_until_the_printed_line_runs(self):
+        shell = ([shutil.which("pwsh") or "powershell", "-NoProfile", "-Command"] if os.name == "nt" else ["sh", "-c"])
+        for i, (verb, env, record) in enumerate((("start", "opencode", "2.3.0"), ("switch", "opencode", "2.3.0"),
+                                                 ("start", "claude", "2.3.0"), ("start", "opencode", None),
+                                                 ("start", "opencode", "{"), ("start", "opencode", "{}"))):
+            with self.subTest(verb=verb, env=env, record=record):
+                p = self.tmp / f"it's a \u2019case\u2019 {i}"  # the printed line quotes the space and each quote
+                shutil.copytree(self.tmp / "fresh", p)
+                rec = json.loads((p / cli.RECORD).read_text(encoding="utf-8"))
+                if record is None:
+                    (p / cli.RECORD).unlink()
+                else:
+                    (p / cli.RECORD).write_text(json.dumps(dict(rec, version=record)) if record[0] != "{" else record,
+                                                encoding="utf-8")
+                (p / "AGENTS.md").unlink()  # one kit file behind, so the apply shows
+                files = lambda: {f: f.read_bytes() for f in p.rglob("*") if f.is_file() and ".work" not in f.parts}
+                before, fake = files(), Fake(p, versions=("opencode", "claude"))
+                fake.real = True
+                write(p, cli.SEAT, json.dumps({"env": "claude" if verb == "switch" else env}))
+                out = io.StringIO()
+                with mock.patch.object(cli, "run", fake), mock.patch.object(cli, "update_notice", lambda: None), \
+                        mock.patch.object(cli.pathlib.Path, "cwd", return_value=p), contextlib.redirect_stdout(out), \
+                        contextlib.redirect_stderr(out):
+                    rc = cli.main(["switch", env] if verb == "switch" else ["--env", env])
+                lines = out.getvalue().splitlines()
+                self.assertEqual((rc, files() == before, len(fake.launches)), (0, True, 1), out.getvalue())
+                stop = next(n for n, line in enumerate(lines) if line.startswith("STOP "))
+                line = lines[stop + 1].strip().replace("'<answers.json>'", "'" + str(self.tmp / "a.json") + "'")
+                done = subprocess.run(shell + [line], capture_output=True, text=True, encoding="utf-8",
+                                      errors="replace")
+                self.assertEqual(done.returncode, 0, line + "\n" + done.stdout + done.stderr)
+                got = json.loads((p / cli.RECORD).read_text(encoding="utf-8"))
+                self.assertEqual((got["version"], (p / "AGENTS.md").is_file()), (cli.kit_version(), True), done.stdout)
+                warn = [n for n, line in enumerate(lines) if line.startswith("WARN claude lacks ")]
+                self.assertEqual(len(warn), int(env == "claude"), out.getvalue())
+                if warn:  # deployed for OpenCode: the second line writes the env's files
+                    (self.tmp / "e.json").write_text(json.dumps(dict(got["answers"], ENV=env)), encoding="utf-8")
+                    line = lines[warn[0] + 2].strip().replace("'<answers.json>'", "'" + str(self.tmp / "e.json") + "'")
+                    done = subprocess.run(shell + [line], capture_output=True, text=True, encoding="utf-8",
+                                          errors="replace")
+                    self.assertEqual((done.returncode, cli.lacks(p)[env]), (0, []), line + done.stdout + done.stderr)
 
 
 class Install(Base):

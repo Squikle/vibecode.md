@@ -35,7 +35,7 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path[:0] = [str(HERE), str(HERE.parent / "jobs")]  # `-I` leaves them off
+sys.path.insert(0, str(HERE))  # `-I` leaves it off
 import flow  # noqa: E402
 import pi_sessions  # noqa: E402
 
@@ -114,7 +114,7 @@ class Real:
 
     @staticmethod
     def _api(*args: str, timeout: int) -> tuple[int, str]:
-        from jobs import opencode  # the binary, not npm's shim: a JSON body keeps its quotes
+        from oc_cli import opencode  # the binary, not npm's shim: a JSON body keeps its quotes
         exe = opencode()
         if not exe:
             return 1, "no `opencode` on PATH"

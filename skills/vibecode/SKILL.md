@@ -39,7 +39,7 @@ Put the recommended option first with "(Recommended)". Keep each option to one l
 
 ## 5. Models and effort
 
-Look up the exact model IDs and variants available to them (opencode: the `models` tool, or `opencode models` in the shell; prefer their current provider first). Never invent an ID. Pick three tiers: **top** (largest current), **mid**, **small**. Then fill each `M_*` key by its tier and effort: `python3 -I -X utf8 <skill base>/scripts/advise.py keys` prints them with the why (from `setups.json`; the product lead and the reviewer are top in every setup: what to build and why are the expensive mistakes, and a weak reviewer waves things through).
+Look up the exact model IDs and variants available to them (opencode: the `models` tool, or `opencode models` in the shell; prefer their current provider first). Never invent an ID. Pick three tiers: **top** (on a Claude provider the newest Opus, elsewhere the provider's flagship general model; at `high`: a model above it or a higher effort only when the owner picks one), **mid**, **small**. Then fill each `M_*` key by its tier and effort: `python3 -I -X utf8 <skill base>/scripts/advise.py keys` prints them with the why (from `setups.json`; the product lead and the reviewer are top in every setup: what to build and why are the expensive mistakes, and a weak reviewer waves things through).
 
 **A premium model above top** (priced over the top model; measured on real sessions it cost ~1.6x the top model, not its 2x list price, because cached reads cost the same): offer it only for the product lead and the architect's gate and sweeps, the two roles whose mistakes get built, reviewed and merged; every spawn on it needs the owner's word (the coordinator asks). Otherwise use top there too.
 

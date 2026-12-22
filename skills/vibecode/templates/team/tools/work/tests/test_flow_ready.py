@@ -58,6 +58,9 @@ class Ready(unittest.TestCase):
 
     def commit(self, files: dict, msg: str) -> str:
         for rel, text in files.items():
+            if text is None:  # the file deleted
+                (self.repo / rel).unlink()
+                continue
             (self.repo / rel).parent.mkdir(parents=True, exist_ok=True)
             (self.repo / rel).write_text(text, encoding="utf-8")
         self.git("add", "-A")
@@ -119,7 +122,7 @@ class Ready(unittest.TestCase):
         bare = self.commit({"tools/ci/ci.json": "{}"}, "no ready_tests")
         (self.main / ".work" / "rc" / "report.md").write_text(GOOD, encoding="utf-8")
         for at, since, tree, fails in [(head, base, None, {"tests"}), (head, head, None, {"diff", "tests"}),
-                                       (bare, base, self.repo, {"tests"})]:
+                                       (bare, base, self.repo, {"tests", "existing-tests"})]:  # ci.json edited
             with self.subTest(at=at[:7], since=since[:7], tree=tree):
                 got = {name: said for name, said, _ in rc.checks("rc", at, since, tree, self.main)}
                 self.assertEqual({n for n, s in got.items() if s.startswith("FAIL")}, fails, got)
@@ -345,8 +348,8 @@ class Ready(unittest.TestCase):
                 self.assertIn(want_word, got["tests"])
 
     def test_owner_waiver_passes_ready_check_and_logs_words(self):
-        """An owner waiver (`--waive` or report line `Waive ready-check: "<words>"`) turns FAIL into WAIVED,
-        exits 0, and logs the owner's words; missing or placeholder waivers still FAIL."""
+        """An owner waiver (`--waive`) turns FAIL into WAIVED, exits 0, and logs the owner's words; missing or
+        placeholder waivers still FAIL, and so does a builder's own `Waive ready-check:` line in its report."""
         base = self.commit({"tools/ci/ci.json": "{}"}, "base")
         self.git("checkout", "-q", "-b", "rc")
         head = self.commit({"src/a.ts": "x\n"}, "head")
@@ -360,7 +363,7 @@ class Ready(unittest.TestCase):
             ("blank cli", "", ["--waive", ""], 1, None),
             ("placeholder cli", "", ["--waive", "<their words>"], 1, None),
             ("cli waive", "", ["--waive", "go ready-check"], 0, "go ready-check"),
-            ("report waive", '\nWaive ready-check: "waive for bootstrap"\n', [], 0, "waive for bootstrap"),
+            ("report waive", '\nWaive ready-check: "waive for bootstrap"\n', [], 1, None),
         ]:
             with self.subTest(label):
                 log = self.repo / ".work" / "telemetry" / "ready-check.log"
@@ -378,6 +381,61 @@ class Ready(unittest.TestCase):
                 else:
                     self.assertIn("--waive", buf.getvalue())
                     self.assertFalse(log.is_file())
+
+
+    def test_an_existing_test_edited_needs_its_part_in_the_report(self):
+        """A branch that changes a test file the base had (a line added counts), or a gate file, says why under
+        `## Existing test changes`; a new test file, or new tests only added to one, needs none (audit 2026-12-21 F7)."""
+        base = self.commit({"tests/test_a.py": "def test_a():\n    assert 1 == 1\n"}, "base")
+        said = GOOD + "\n## Existing test changes\n\n- `tests/test_a.py::test_a`: the spec's new bound\n"
+        for label, files, report, want in [
+            ("a new test file", {"tests/test_b.py": "def test_b():\n    assert 2\n"}, GOOD, "PASS"),
+            ("a test added to an existing file",
+             {"tests/test_a.py": "def test_a():\n    assert 1 == 1\n\n\ndef test_b():\n    assert 2\n"}, GOOD,
+             "PASS"),
+            ("edited", {"tests/test_a.py": "def test_a():\n    assert 1\n"}, GOOD,
+             "FAIL the branch edits tests/test_a.py and its report's `## Existing test changes` part does not name"),
+            ("edited, said why", {}, said, "PASS"),
+            ("a heading, no line", {}, GOOD + "\n## Existing test changes\n\n## Next\n", "FAIL the branch edits"),
+            ("ci.json edited", {"tools/ci/ci.json": "{}"}, GOOD, "FAIL the branch edits tests/test_a.py, tools/ci/ci.json"),
+        ]:
+            with self.subTest(label):
+                head = self.commit(files, label)
+                (self.main / ".work" / "rc" / "report.md").write_text(report, encoding="utf-8")
+                got = {n: s for n, s, _ in rc.checks("rc", head, base, self.repo, self.main)}
+                self.assertTrue(got["existing-tests"].startswith(want), got["existing-tests"])
+
+    def test_a_waiver_never_waives_a_check_a_merge_refuses_a_test_by(self):
+        """A skip added, a gate list edited, a test gone, an existing test weakened or edited unexplained each FAIL as
+        the merge refuses them, and stay FAIL under `--waive`: only the coordinator's integrate.py flag or the report's
+        part lets one through. The other FAIL rows of the same run still turn WAIVED."""
+        test = "import unittest\n\n\nclass A(unittest.TestCase):\n    def test_a(self):\n        self.assertEqual(len(\"a\"), 1)\n"
+        base = self.commit({"tests/test_a.py": test, "tools/ci/known-reds.json": "{}"}, "base")
+        for label, files, row, want in [
+            ("skip added", {"tests/test_a.py": test.replace("    def test_a", "    @unittest.skip('red')\n    def test_a")},
+             "test-skip", "FAIL TEST SKIP ADDED: tests/test_a.py"),
+            ("gate list edited", {"tools/ci/known-reds.json": '{"x": 1}'}, "gate-lists",
+             "FAIL GATE LISTS: the branch edits tools/ci/known-reds.json"),
+            ("test gone", {"tests/test_a.py": test.replace("test_a(", "check_a(")}, "test-gone", "FAIL TEST GONE: test_a"),
+            ("existing weakened", {"tests/test_a.py": test.replace("self.assertEqual(len(\"a\"), 1)", "pass")},
+             "test-weakened", "FAIL EXISTING TESTS WEAKENED: tests/test_a.py::A.test_a"),
+            # m3 review MF2: a renamed test file reached no row (`git diff` without `--no-renames`)
+            ("renamed, emptied", {"tests/test_a.py": None, "tests/test_a2.py": test.replace(
+                "self.assertEqual(len(\"a\"), 1)", "pass")}, "test-weakened", "FAIL EXISTING TESTS WEAKENED"),
+            ("renamed out of the pattern", {"tests/test_a.py": None, "a_checks.py": test}, "test-gone",
+             "FAIL TEST GONE"),
+            ("existing edited", {"tests/test_a.py": test.replace(", 1)", ", 1 or 2)")}, "existing-tests",
+             "FAIL the branch edits tests/test_a.py"),
+        ]:
+            with self.subTest(label):
+                self.git("checkout", "-q", "-B", "rc", base)
+                head = self.commit(files, label)
+                (self.main / ".work" / "rc" / "report.md").write_text(GOOD, encoding="utf-8")
+                rows = rc.checks("rc", head, base, None, self.main, waive="go ready-check")
+                got = {n: s for n, s, _ in rows}
+                self.assertTrue(got[row].startswith(want), got[row])
+                self.assertTrue(got["tests"].startswith("WAIVED"), got["tests"])  # no worktree: waived as before
+                self.assertEqual(rc.verdict(rows), 1)
 
 
 class ReadyLine(unittest.TestCase):

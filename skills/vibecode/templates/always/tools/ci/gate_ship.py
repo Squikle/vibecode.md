@@ -231,7 +231,10 @@ def ship(sha: str, a, config: dict) -> str:
         vault = vault_of(tree, a, step) if (tree / "tools/vault/vaultify.py").exists() else "skip"
         deployed = "no"
         if code and cfg.get("deploy") and config.get("autodeploy") and not a.dry_run:
-            import autodeploy                                # the app follows main: its runner and lock, no 2nd build
+            try:
+                import autodeploy                            # the app follows main: its runner and lock, no 2nd build
+            except ImportError:
+                raise ShipError("deploy", "ci.json's `autodeploy` needs the ci-farm pack (tools/ci/autodeploy.py)") from None
             steps.append("deploy")
             autodeploy.mark(config)
             if autodeploy.run(config, tree, wait=True):

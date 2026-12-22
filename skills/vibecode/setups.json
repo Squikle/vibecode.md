@@ -98,9 +98,9 @@
     "optional": {"tools/vault/": {"answer": "VAULT", "what": "the docs vault: each doc's links and owners checked at commit, the gate's doc check; off keeps its two doc readers"}}
   },
   "keys": [
-    {"key": "M_PRODUCT", "role": "Product lead", "tier": "top", "effort": "high (xhigh for the first plan)", "why": "what to build and why are the expensive mistakes; retires at ~140k context"},
+    {"key": "M_PRODUCT", "role": "Product lead", "tier": "top", "effort": "high", "why": "what to build and why are the expensive mistakes; retires at ~140k context"},
     {"key": "M_PREGROOM", "role": "Pre-groomer (one per heavy task)", "tier": "top", "effort": "high", "why": "digs into one task with a small, fresh context"},
-    {"key": "M_ARCH", "role": "Architect, a pass's gate and sweeps", "tier": "top", "effort": "high (xhigh for a health sweep)", "why": "architecture, How to build and Fit: lines, refactor rows; retires at ~140k context"},
+    {"key": "M_ARCH", "role": "Architect, a pass's gate and sweeps", "tier": "top", "effort": "high", "why": "architecture, How to build and Fit: lines, refactor rows; retires at ~140k context"},
     {"key": "M_ARCH_QUICK", "role": "Architect, a single design call", "tier": "top", "effort": "high", "why": "one question from a builder or reviewer; also the librarian's heavy jobs"},
     {"key": "M_PLANREV", "role": "Plan reviewer", "tier": "top, another model than M_PRODUCT's when you can", "effort": "high", "why": "fresh, once per planning pass: the plan against the owner's words; another model sees other blind spots"},
     {"key": "M_DOCS", "role": "Librarian (docs only)", "tier": "mid (top for a heavy job)", "effort": "high", "why": "contradictions, compaction, doc budgets"},

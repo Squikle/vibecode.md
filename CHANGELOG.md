@@ -22,7 +22,33 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   level deep, worktrees left out but the one you are in; one that gives no answer within a second is shown as `not
   reachable`. With `--env`, a subcommand, no terminal or one row only, nothing is asked. Module:
   `scripts/projects.py`. Tests: `scripts/tests/test_projects.py`, `test_vibecode_cli.py`.
-- **`ready-check` satisfies `tests` via a green gate for non-Python projects, and `start-read` / `ready-check` take logged owner-word waivers:** empty or non-Python `ready_tests` with configured `parts` in `tools/ci/ci.json` pass `tests` from `.work/ci/<sha8>.json` (while Python `ready_tests` keep running `lk.py test` and no tests + no gate parts still FAIL); `Waive start-read: "<their words>"`, `flow.py ready-check`/`ready --waive "<their words>"`, and `Waive ready-check: "<their words>"` let the coordinator apply an owner's waiver and log their words in `.work/telemetry/`.
+- **`/catchup`: a catch-up after time away** (every setup; `.opencode/commands/catchup.md`,
+  `docs/workflow/catchup.md`): four stages. The live state read today and sorted into verified, unknown and waiting;
+  written to `.work/catchup/<date>.md` in reading order; the root constraint behind clustered questions; then the
+  decisions one at a time, each ask to another person with its send-by hour and a fallback. It reads outside code
+  repositories (the same git reads, which branches are pushed included), each open PR or MR (checks, unresolved
+  threads, approvals, what it waits on) and each tracker item the work names (status, assignee, newest comment);
+  time-boxed blocks follow the owner's working hours (upgrade step 38).
+- **A merge keeps a project's tests (`tools/work/kept_tests.py`, always):** TEST GONE, TEST SKIP ADDED (by token
+  and test name: a skip in a fixture string is none, one moved to another test is one added), GATE LISTS and
+  EXISTING TESTS WEAKENED (a body emptied, an assert dropped or made constant, a `return` above the asserts; the way
+  past is the report's `## Existing test changes`, naming each such test). EXISTING TESTS EDITED, in every
+  `REVIEWERS` mode: a branch that changes an existing test file or adds or changes a runner file (`conftest.py`,
+  `pytest.ini`, `tox.ini`, `vitest`/`jest`/`playwright.config.*`) names each under `## Existing test changes`;
+  a branch that only adds new tests to a file, or renames one byte-equal, needs no line. ready-check's `KEPT`
+  rows take no waiver. Reviewers: new `tools/work/weak_tests.py` and `pack_pages.py`; merge `review-pack.py`
+  and `docs/workflow/reviewer-brief.md`. The git guard reads a `roles.json` change mid-session only where it
+  tightens: a new `outward_allow` entry takes a new session.
+- **`ready-check` satisfies `tests` via a green gate for non-Python projects, and `start-read` / `ready-check` take logged owner-word waivers:** empty or non-Python `ready_tests` with configured `parts` in `tools/ci/ci.json` pass `tests` from `.work/ci/<sha8>.json` (while Python `ready_tests` keep running `lk.py test` and no tests + no gate parts still FAIL); `Waive start-read: "<their words>"`, and `flow.py ready-check`/`ready --waive "<their words>"` let the coordinator apply an owner's waiver and log their words in `.work/telemetry/`.
+- **`vibecode` stops before a major version jump** (`skills/vibecode/scripts/vibecode_cli.py` `start_upgrade`):
+  the start applies `deploy.py upgrade <folder> --apply` only when the record `tools/work/kit.json` names a
+  version of the kit's major. Across a major (either way), or with the record missing, unreadable or naming no
+  version, it runs the plan alone (no `--apply`: nothing written), prints a `STOP kit <version> ...` line and the
+  `deploy.py upgrade <folder> --apply` line that applies it, then opens the chat on the project's files as they
+  are; with no readable record it runs nothing and the line holds `<answers.json>`. `vibecode switch` does the
+  same. `skills/vibecode/VERSION` names the newest v3 beta, so a project recorded `2.x` stops once; the line is
+  PowerShell's on Windows (`& ` first), sh's elsewhere, and an upgrade no longer passes `--env` (it is refused).
+  A start or a switch into an env the deploy wrote no files for says so and prints the line that writes them.
 - **`roles.py add <name> --from <role>` and `roles.py remove <name>`: a role of your own.** The copy takes the source's
   `agent` block, its brief (`docs/workflow/<name>.md`, to edit) and its command (`/<name>`); it starts `on-request`
   with a seed budget and no colour, joins no name-bound grant, and the spawn gate holds the source's rules for it
@@ -189,7 +215,7 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   `cherry-pick`, `rebase`, `revert`, `am` or a `reset` to another commit is refused; from any tree a `push .` or a
   `fetch` whose refspec ends in `main`. Why: a review found `--ff-only <ungated lane>` and each of these moved `main`
   past `integrate.py`. The earlier rule passed any `--ff-only` (its refusal even advised `--ff-only <gated head>`).
-- **A case dropped from a test table stops the merge** (`TEST GONE`): `cause.tests_gone` counts the rows of each
+- **A case dropped from a test table stops the merge** (`TEST GONE`): `cause.tests_gone` (now `kept_tests.py`) counts the rows of each
   `parametrize` list, list a `subTest` loop walks (inline or a NAME the file assigns) and `it.each` list or template,
   summed over the branch's changed test files; fewer on the head stops the merge unless `## Removed tests` names each
   file that lost some. An edited row stays one row; a row moved to another file is no loss. Why: a trial dropped a
@@ -242,7 +268,7 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   trial builder merged heads no reviewer saw, once on an open major. `AGENTS.md`'s reviewer row now matches
   HANDOVER 5b: it fixes its own minors after a green verdict, never code before it. No tag before (v3.0.0-beta.1
   to beta.19) had a review check at merge.
-- **A merge that changes code and no test stops** (`NO TEST`): `cause.untested` refuses a branch whose code files
+- **A merge that changes code and no test stops** (`NO TEST`): `cause.untested` (now `kept_tests.py`) refuses a branch whose code files
   changed (not under `tools/`, `.vibecode/`, `.opencode/`, `.githooks/`) while no test file or file under a
   `tests/`, `__tests__/`, `e2e/` or `spec/` folder did, unless the report's `## No test` says why. `AGENTS.md`: a
   project's tests from before the kit keep their names and asserts too. Why: two trial builders changed code with no
@@ -271,7 +297,7 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   ssh past a PATH shim. Why: `hosts.carrier` builds a real `ssh`, and only each test's own stand-in kept it local.
 - **A merge that drops a test stops** (`TEST GONE`): `integrate.py` compares the test names (a Python `def test_*`, a JS
   `test("...")`/`it("...")`) in the branch's changed test files on the merge base and on its head; a name gone unless
-  the report's `## Removed tests` names it stops the merge, nothing merged (`cause.tests_gone`). A test moved to another
+  the report's `## Removed tests` names it stops the merge, nothing merged (`cause.tests_gone`, now `kept_tests.py`). A test moved to another
   file is no loss. `AGENTS.md` says extending a table keeps old tests' names and asserts: a builder told to "extend a
   table" folded the project's own tests into one renamed test. It counts a name two tests share, reads `it.each` and
   `__tests__/` files, and skips a regex's `.test(`. Not read: a case dropped from a table (`parametrize`, `subTest`,
@@ -640,6 +666,12 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### Changed or broken
 
+- **The top tier is Opus at `high`:** `SKILL.md`'s tier rule picks the newest Opus on a Claude provider, the
+  provider's flagship general model elsewhere, at `high`; a model above it (Fable) or a higher effort runs only when
+  the owner picks one. `setups.json`'s `M_PRODUCT` and `M_ARCH` efforts and `roles.json`'s product and architect hints
+  drop `xhigh`. The price table and the effort lists keep both. Guard: `test_setups.py`
+  `test_no_default_starts_a_model_above_opus_or_xhigh`. A deployed project: `tools/work/roles.json` is its state
+  (`setups.json` `state`), so `deploy.py upgrade` keeps its two hints and its filled models; the owner edits them.
 - **Opus and Sonnet defaults are 5.6** (m56-kit): this repository's own roles, `trial.py --judge-model` and
   `model-prices.json`'s aliases `opus`, `opus-lane`, `sonnet` and `sonnet-lane`. The 5-5 price rows stay, and 5.6 costs
   the same, so an old alias session's dollars do not move. Haiku stays 5.5 (no 5.6). A deployed project keeps the
@@ -650,6 +682,27 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   longer prints `watcher subscribe`; it prints `watcher started ... path=<tree>\AGENTS.md type=file`. The `WATCHED`
   pattern takes both, so the "AGENTS.md of the started tree is watched" check (and its negative at a repository's top)
   holds on old and new OpenCode.
+- **`reply.py check --repo` takes a lane in an outside code repository** (`tools/work/reply.py`): when that
+  repository's main tree has no `tools/ci/gate.py` (its checks run on its PR or MR), the shas are checked there and
+  the report is looked up in this project's `.work/<id>/` first (before: only the outside repository's main tree, so
+  it was never found). A quoted GATE line is still checked; no report or no test count only warns, naming the PR or
+  MR checks to read.
+- **ctx-guard checks a retired session again on each call** (`.opencode/plugins/ctx-guard.js`): a `RETIRE` refusal
+  is no longer cached for `RECHECK_MS` (2 minutes), so a `/compact` that brings the session under its retire frees
+  its next spawn, search or web read at once. A session under its retire is still checked once per `RECHECK_MS`.
+- **A `git -C <dir> push <remote>` entry of `outward_allow` pushes a feature refspec, and one ending in `main`
+  that repository's `main`** (`tools/work/git_argv.mjs`, `.opencode/plugins/git-guard.js`). `src:dst` passes when
+  both sides are plain branches (never `main`, `master`, `HEAD`, a `refs/` name or one led by a remote's name; `+`
+  and `:dst` stay refused). An entry of six words ending in `main` (`git -C /abs/docs push origin main`: an outside
+  repository the project publishes to) also lets a non-force `main` or `<branch>:main` run under that folder alone,
+  and the main guard lets that one push through; every other push into `main` is refused as before, an entry's own
+  words read as refspecs too (`topic:main`, `+main` or a second branch in one opens nothing wider). Such an entry
+  counts only once this repository's `main` holds it committed in `tools/work/roles.json` (one only in the tree, staged
+  or on a feature branch opens nothing), for every role, and never in a tree of this repository (`/c/x`, `pushd`,
+  `popd` and a `\` in the call read too); a second clone of it is not seen.
+- **`build` and `builder` push `main` by no short form either** (`.opencode/plugins/git-guard.js`): on `main`, a
+  `git push` that names no branch or `HEAD`, and from any tree `--all`, `--branches` or `--mirror`, is refused, as
+  `git push origin main` was. `git push --tags`, a named branch, and a bare push from a branch's own tree pass.
 - **`lk test --pytest` and `lk why` read a run with subtests** (kit-lk-subtests): pytest 9 ends such a run
   `1 failed, 3 passed, 5 subtests passed in 0.08s`, which the summary reader (`<n> <word>`) missed. The run showed
   as `ERROR (exit 1)` with no red named, and was not logged to `runs.log`. Now the counts show, and a failed
@@ -1288,6 +1341,14 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
     `machine_check.py`, `tests/test_role_ctx.py`, `tests/test_machine_check.py` and the `tokens-since.py` line of
     `docs/workflow/tools.md`; team also `tools/work/coord-watch.py`. Check: `python3 -I -X utf8 -m unittest discover -s tools/work/tests -p <file>`
     ends `OK` for `test_role_ctx.py` and `test_machine_check.py`.
+38. **`/catchup`:** copy `.opencode/commands/catchup.md` and `docs/workflow/catchup.md`; merge the `/catchup` line
+    of `docs/workflow/tools.md` and the `docs/workflow/catchup.md` budget of `tools/work/check-docs.py`. Check:
+    `python3 -I -X utf8 tools/work/check-docs.py` names no `docs/workflow/catchup.md` line.
+
+## v3.0.0-beta.32
+
+The kit's version (`skills/vibecode/VERSION`) since this beta: the v3 betas' entries stand under Unreleased until
+`v3.0.0`. Only the major decides `vibecode`'s stop, so the number need not follow each beta.
 
 ## v2.3.0
 
