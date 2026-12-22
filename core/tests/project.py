@@ -20,6 +20,11 @@ PARTS = {"parts": [{"name": "unit", "cmd": f'"{sys.executable}" -X utf8 -m unitt
 REPORT = "# Report\n\n## What changed\n- it\n\n## Try\n`python app.py`\n\n## Removed tests\n{0}\n"
 
 
+def module(name, value):
+    """A file and its test."""
+    return {f"{name}.py": f"def {name}():\n    return {value}\n", f"test_{name}.py": TEST.format(name, value)}
+
+
 class Project(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
