@@ -12,6 +12,7 @@ import common
 from engine import fake, opencode as engine
 from scratch import Project
 
+EXE = engine._exe
 # Answers what answers.json says for "<method> <path without the query>": [exit code, text], or a list of those by turn.
 STUB = '''import json, pathlib, sys
 here = pathlib.Path(__file__).parent
@@ -144,13 +145,17 @@ class Reads(World):
             self.message(sid, "user", -60, text=f"said in {sid[4:]} itself")
         self.message("ses_kitx", "user", -60, text="typed into a lane")
         self.message("ses_child", "user", -60, text="the parent wrote this")
-        for quote, when in (("raw words here", -60), ("polished text of mine", -60), ("remove all three", -49),
+        for quote, when in (("raw words here", -60), ("polished text of mine", None), ("remove all three", -49),
                             ("my own answer / text", -49), ("a timer said", None), ("code said all", None),
                             ("much too long ago", None), ("the agent said", None), ("may I really delete", None),
                             ("typed into a lane", None), ("said in other itself", None), ("the parent wrote", None)):
             with self.subTest(quote=quote):
                 self.assertEqual(engine.owner_said(quote), when and {"sid": "ses_a", "at": at(when)})
         self.assertEqual(engine.owner_said("said in lane itself")["sid"], "ses_lane")
+
+    def test_the_database_is_only_read(self):
+        with engine._db() as db, self.assertRaisesRegex(sqlite3.OperationalError, "readonly"):
+            db.execute("delete from session_v2")
 
     def test_no_database_is_a_refusal_and_a_relative_data_home_is_dropped(self):
         for home in (str(self.home / "none"), "data"):
@@ -189,6 +194,29 @@ class Calls(World):
         self.assertTrue(engine.send("ses_a", "the first", "k"))
         with self.assertRaises(common.Refused):
             engine.send("ses_a", "another", "k")
+        self.assertEqual(self.calls()[-1][2]["id"], ids[0])  # else the server would take it as a second message
+
+    def test_a_launcher_that_is_a_batch_file_is_never_run(self):
+        # `cmd.exe` would run what stands behind a `&` in a message and fill in a `%NAME%`.
+        npm, behind = self.home / "npm", "node_modules/@opencode/cli/bin/opencode.exe"
+        self.put(npm / behind, "")
+        for win, found, want in ((True, npm / "opencode.cmd", npm / behind), (True, npm / "OPENCODE.CMD", npm / behind),
+                                 (True, self.home / "opencode.cmd", None), (True, self.home / "opencode.BAT", None),
+                                 (True, self.home / "opencode.exe", self.home / "opencode.exe"),
+                                 (False, self.home / "opencode", self.home / "opencode"), (True, None, None)):
+            with self.subTest(found=found), mock.patch.object(common, "WIN", win), \
+                    mock.patch.object(engine.shutil, "which", return_value=found and str(found)):
+                if want:
+                    self.assertEqual(EXE(), [str(want)])
+                else:
+                    with self.assertRaisesRegex(common.Refused, "^gate: .*opencode.*; fix: .+") as no:
+                        EXE()
+                    self.assertEqual(no.exception.code, 2)
+
+    def test_a_call_that_hangs_ends(self):
+        with mock.patch.object(common, "run", return_value=mock.Mock(returncode=124, stdout="", stderr="stopped")) as run:
+            self.assertRaises(common.Refused, engine.close, "ses_a")
+        self.assertLessEqual(run.call_args.args[1], 60)
 
     def test_what_comes_back_wrong(self):
         gone = {"_tag": "SessionNotFoundError", "message": "x"}
