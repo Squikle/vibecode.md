@@ -1,5 +1,6 @@
 """`kit selftest [<part>]`: the tests in `<part>/tests/test_*.py`, parts side by side, each file in a process of its
-own, with a scratch home. `TESTS ok <n> <seconds>s`, or the output of each red file and `TESTS RED <red>/<n>`."""
+own, with a scratch home. `TESTS ok <n> <seconds>s`, or the output of each red file and `TESTS RED <red>/<n>`.
+Skipped tests are in <n> and counted once more: `TESTS ok 9, 7 skipped 60s`."""
 import concurrent.futures
 import importlib.util
 import json
@@ -84,9 +85,8 @@ def main(argv):
     for x in done:
         if x[1]:
             print(x[3], file=sys.stderr)
-    if skipped:
-        print(f"kit: {skipped} skipped", file=sys.stderr)
-    print(f"TESTS {f'RED {red}/{n}' if red else f'ok {n}'} {time.monotonic() - start:.0f}s")
+    line = (f"RED {red}/{n}" if red else f"ok {n}") + (f", {skipped} skipped" if skipped else "")
+    print(f"TESTS {line} {time.monotonic() - start:.0f}s")
     return 1 if red else 0
 
 
