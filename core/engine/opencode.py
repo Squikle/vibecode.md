@@ -5,6 +5,7 @@ import datetime
 import hashlib
 import json
 import os
+import re
 import shlex
 import shutil
 import sqlite3
@@ -25,10 +26,11 @@ OPEN = [("*", "*", "allow")]
 # `*_*`: the tools of every MCP server, `<server>_<tool>`, whichever servers this machine has.
 SHUT = [("*_*", "*", "deny"), ("external_directory", "*", "allow"),
         *((tool, "*", "deny") for tool in ("skill", "execute", "classify")),
-        *(("read", secret, "deny") for secret in ("*.env", "*.env.*", "*.credentials.json", "*auth.json"))]
+        *(("read", secret, "deny") for secret in ("*.env", "*.env.*", ".credentials.json",
+                                                    "*/.credentials.json", "auth.json", "*/auth.json"))]
 
 
-class _Gone(Exception):
+class _Gone(common.Refused):
     """The session does not exist."""
 
 
@@ -52,7 +54,7 @@ def _api(method, path, body=None):
     if done.returncode or not isinstance(out, dict) or "_tag" in out or "error" in out:  # an error may exit 0
         text = (done.stdout + done.stderr).strip()
         if "SessionNotFound" in text:
-            raise _Gone(path)
+            raise _Gone(f"no session at {path}", "start it again", 2)
         common.refuse(f"opencode api {method} {path.partition('?')[0]}: {text[:300]}", "is OpenCode running?", 2)
     return out.get("data")
 
@@ -62,7 +64,8 @@ def _here():
 
 
 @contextlib.contextmanager
-def _db():
+def database():
+    """OpenCode's database, read-only: any write fails."""
     data = Path(os.environ.get("XDG_DATA_HOME") or "")  # a relative one is invalid by its own standard
     path = (data if data.is_absolute() else Path.home() / ".local" / "share") / "opencode" / "opencode.db"
     if not path.is_file():
@@ -76,7 +79,8 @@ def _iso(ms):
     return datetime.datetime.fromtimestamp(ms / 1000).isoformat(timespec="seconds")
 
 
-def _ms(iso):
+def ms(iso):
+    """A time of this module as the database holds it."""
     return datetime.datetime.fromisoformat(iso).timestamp() * 1000
 
 
@@ -87,11 +91,49 @@ def _in_project(folder, main):
         return False
 
 
+_db, _ms = database, ms  # the names `core/find/` used before; they go once it uses the others
+
+
+def _place(folder, main):
+    """`own`, `other` (a repository that is not this one), `none` (no repository) or `gone`."""
+    if _in_project(folder, main):
+        return "own"
+    if not Path(folder).is_dir():  # a lane that is removed: still ours
+        return "own" if Path(f"{main}-wt") in Path(folder).resolve().parents else "gone"
+    with contextlib.suppress(common.Refused, OSError):
+        return "other" if common.root(folder) else "none"
+    return "none"
+
+
+def chats(db):
+    """(every chat of this project, how many children were left out because their folder is gone and nobody can tell whose
+    they are). `db`: from `database()`. Unlike `sessions()` it needs no server and has no limit in time. Its folders are
+    the repository, its worktrees and the lanes that are removed. A child that works in no repository belongs to its
+    parent; a chat in another repository is never listed."""
+    rows = {r["id"]: r for r in db.execute("select id, parent_id, directory, title, agent, metadata from session_v2")}
+    main = common.main_tree()
+    place, known = {folder: _place(folder, main) for folder in {r["directory"] for r in rows.values()}}, {}
+
+    def of(sid, depth=0):
+        if sid not in rows or depth > 50:
+            return "none"
+        if sid not in known:
+            known[sid] = here = place[rows[sid]["directory"]]
+            if here in ("none", "gone"):
+                above = of(rows[sid]["parent_id"], depth + 1)
+                known[sid] = above if here == "none" else "lost" if above in ("own", "lost") else "gone"
+        return known[sid]
+    out = [{"id": sid, "parent": r["parent_id"], "folder": r["directory"], "title": r["title"], "ours": sid.startswith(OURS),
+            "role": (json.loads(r["metadata"] or "{}").get("kit") or {}).get("role") or r["agent"]}
+           for sid, r in rows.items() if of(sid) == "own"]
+    return out, sum(where == "lost" for where in known.values())
+
+
 def sessions(since_h=24):
     busy = _api("GET", "/api/session/active") or {}  # before the database: a turn that starts in between is just young
     shells = {(s.get("metadata") or {}).get("sessionID") for s in _api("GET", "/api/shell" + _here()) or []}
     main, out = common.main_tree(), []
-    with _db() as db:
+    with database() as db:
         rows = db.execute("select * from session_v2 where time_updated >= ? or id in (select value from json_each(?))",
                           ((time.time() - since_h * 3600) * 1000, json.dumps(list(busy)))).fetchall()
         here = {folder: _in_project(folder, main) for folder in {r["directory"] for r in rows}}
@@ -135,8 +177,8 @@ def _typed(data):
 
 
 def messages(sid, since=None):
-    since, out = _ms(since) if since else 0, []
-    with _db() as db:
+    since, out = ms(since) if since else 0, []
+    with database() as db:
         child = db.execute("select parent_id from session_v2 where id = ?", (sid,)).fetchone()
         parts = {}
         for r in db.execute("select message_id, type, json_extract(data, case type when 'text' then '$.text' else "
@@ -231,7 +273,9 @@ def _rules(role, spawns):
 
 
 def write_agents(roles):
-    """`roles`: {name: its entry in roles.json, plus "text", its brief}."""
+    """`roles`: {name: its entry in roles.json, plus "text", its brief}. A file of the project itself is never replaced."""
+    if theirs := foreign_agents(roles):
+        common.refuse(f"not the kit's, and in its way: {', '.join(theirs)}", "move or rename them, then run this again")
     children = {name for role in roles.values() for name in role.get("may_spawn") or []}
     if missing := children - set(roles):
         common.refuse(f"may_spawn names no role: {', '.join(sorted(missing))}", "add it to roles.json")
@@ -247,12 +291,26 @@ def write_agents(roles):
     return list(files)
 
 
+def foreign_agents(names):
+    """The agent files of these names that `write_agents` did not write: `kit deploy` leaves them alone."""
+    files = {f".opencode/agents/{name}.md": f"\ndescription: The {name} of the kit\n" for name in names}
+    return [path for path, mark in files.items() if (at := common.root() / path).exists() and not (
+        at.is_file() and mark.encode() in at.read_bytes().replace(b"\r\n", b"\n"))]
+
+
+def check():
+    """Refuses an OpenCode the kit cannot work with, before `kit deploy` writes anything."""
+    said = common.run([*_exe(), "--version"], 60).stdout.strip()
+    if tuple(map(int, re.findall(r"\d+", said)[:3])) < (2, 4, 1):
+        common.refuse(f"OpenCode {said or 'without a version'} is too old", "install 2.4.1 or newer", 2)
+
+
 def owner_said(words, days=7):
     """Only in this project: a yes to another one allows nothing here."""
     since, texts, main = (time.time() - days * 86400) * 1000, [], common.main_tree()
     theirs = "from session_v2 s join {} x on x.session_id = s.id where s.time_updated >= :since and s.parent_id is " \
              "null and s.id not like 'ses\\_kit%' escape '\\' and x.time_created >= :since and "
-    with _db() as db:
+    with database() as db:
         for r in db.execute(f"select s.id, x.time_created at, x.data {theirs.format('session_message')} "
                             "x.type = 'user'", {"since": since}):
             data = json.loads(r["data"])
@@ -276,11 +334,15 @@ def models():
 
 
 def guards():
+    """One whose `setup` threw stands there as active, for a failed plugin loses its hooks: `stub.js` shows it by a command."""
     end = time.monotonic() + SETTLE_S
     while True:
-        there = {p.get("id") for p in _api("GET", "/api/plugin" + _here()) or [] if p["state"]["status"] == "active"}
+        there = {p.get("id") for p in _api("GET", "/api/plugin" + _here()) or [] if (p.get("state") or {}).get("status") == "active"}
         gone = [name for name in GUARDS if name not in there]
-        if not gone or time.monotonic() > end:
+        if not gone:
+            shown = {c.get("name") for c in _api("GET", "/api/command" + _here()) or []}
+            return [name for name in GUARDS if f"{name}-refusing" in shown]
+        if time.monotonic() > end:
             return gone
         time.sleep(0.5)
 
@@ -291,7 +353,7 @@ def timer():
     call = [*common.kit_cmd(), "tick", "once"]
     line = "& " + " ".join("'" + x.replace("'", "''") + "'" for x in call) if common.WIN else shlex.join(call)
     with common.lock("timer"):  # OpenCode makes a second one of the same name, and both would run
-        found = [a for a in _api("GET", "/api/experimental/automation") or [] if a["name"] == name]
+        found = [a for a in _api("GET", "/api/experimental/automation") or [] if a.get("name") == name]
         if not found:
             sid = session_id("timer", "")  # an automation lives in a session; archived, it stays out of his list
             _create(sid, name, metadata={"kit": {"role": "timer"}}, permissions=[  # his own `ask` would refuse it
@@ -300,6 +362,26 @@ def timer():
             found = [_api("POST", "/api/experimental/automation", {
                 "name": name, "sessionID": sid, "trigger": {"type": "every", "every": EVERY},
                 "action": {"type": "shell", "command": line}})]
-        elif found[0]["action"].get("command") != line:  # another Python, or the kit moved
+        elif (found[0].get("action") or {}).get("command") != line:  # another Python, or the kit moved
             _api("PATCH", f"/api/experimental/automation/{found[0]['id']}", {"action": {"type": "shell", "command": line}})
     return found[0]["id"]
+
+
+def spend(sid, until=None):
+    """`in`: tokens read at full price or written into the cache; `cached`: read from it. A compaction costs tokens and is
+    no step of the session's own."""
+    out = {"model": None, "in": 0, "cached": 0, "out": 0, "steps": 0}
+    with database() as db:
+        for r in db.execute("select type, json_extract(data, '$.model') model, json_extract(data, '$.tokens') tokens from "
+                            "session_message where session_id = ? and type in ('assistant', 'compaction') and "
+                            "time_created <= ? order by seq", (sid, ms(until) if until else 2 ** 62)):
+            tokens = json.loads(r["tokens"] or "{}")
+            cache = tokens.get("cache") or {}
+            out["in"] += (tokens.get("input") or 0) + (cache.get("write") or 0)
+            out["cached"] += cache.get("read") or 0
+            out["out"] += (tokens.get("output") or 0) + (tokens.get("reasoning") or 0)
+            if r["type"] == "assistant":
+                model = json.loads(r["model"] or "{}")
+                out["steps"] += 1
+                out["model"] = f"{model['providerID']}/{model['id']}" if model else out["model"]
+    return out

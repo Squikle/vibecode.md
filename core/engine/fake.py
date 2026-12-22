@@ -109,11 +109,22 @@ def close(sid):
 
 
 def write_agents(roles):
+    if theirs := foreign_agents(roles):
+        common.refuse(f"not the kit's, and in its way: {', '.join(theirs)}", "move or rename them, then run this again")
     files = {f".fake/agents/{name}.json": json.dumps(role, indent=1, sort_keys=True) + "\n"
              for name, role in roles.items()}
     for path, text in files.items():
         common.write(common.root() / path, text)
     return list(files)
+
+
+def foreign_agents(names):
+    files = [f".fake/agents/{name}.json" for name in names]
+    return [path for path in files if (common.root() / path).is_file() and "text" not in common.read(common.root() / path)]
+
+
+def check():
+    pass
 
 
 def owner_said(words, days=7):

@@ -70,11 +70,12 @@ def main_tree(at=None):
 
 @functools.lru_cache(maxsize=None)
 def _on_main(tree):
-    for block in git("worktree", "list", "--porcelain", cwd=tree).split("\n\n"):
-        lines = block.splitlines()
-        if "branch refs/heads/main" in lines and Path(lines[0][len("worktree "):]).is_dir():
-            return Path(lines[0][len("worktree "):]).resolve()
-    refuse(f"no worktree of {tree} has main checked out", "git switch main in the main checkout")
+    for folder in re.findall(r"^worktree (.+)\n(?:.+\n)*branch refs/heads/main$", git("worktree", "list", "--porcelain", cwd=tree), re.M):
+        if Path(folder).is_dir():
+            return Path(folder).resolve()
+    have = git("branch", "--format=%(refname:short)", cwd=tree).split()  # the fix is to be pasted as it stands
+    act = "switch main" if "main" in have else "branch -m master main" if "master" in have else "switch -c main"
+    refuse(f"no worktree of {tree} has main checked out, the branch the kit works on", f'git -C "{tree.as_posix()}" {act}')
 
 
 def main_checkout(at=None):
@@ -203,8 +204,7 @@ def _kill_tree(proc):
     else:
         with contextlib.suppress(ProcessLookupError):
             os.killpg(proc.pid, 9)
-    proc.kill()
-    proc.wait()
+    proc.kill(), proc.wait()
 
 
 def run(args, timeout, cwd=None, env=None):
