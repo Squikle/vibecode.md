@@ -13,7 +13,7 @@ import common
 HERE = Path(__file__).resolve().parent
 SETS = {"discard", "delete", "hooks", "history", "push", "lose"}  # of `guard/git_argv.mjs`
 KEYS = {"model": str, "effort": str, "on": (str, type(None)), "unless_level": list, "reviews": bool, "may_spawn": list,
-        "edit": list, "agent": dict, "deny": list, "brief_tokens": int, "default": bool, "ends": str}
+        "edit": list, "agent": dict, "deny": list, "brief_tokens": int, "default": bool}
 OVER = {"model", "effort", "brief_tokens", "deny", "may_spawn", "edit", "agent"}  # what a project may say of a kit's role
 ADDS = {"git_argv", "main_commit", "outward_allow"}  # and of its `agent`: the guards add these, and read no other
 TOKENS = 2000  # of a brief whose role names no limit
@@ -74,9 +74,9 @@ def models(top):
     """{name: {"id", "rank", "input", "price"}}: the kit's, with the project's own laid over them."""
     out = dict(common.read(HERE / "models.json")["models"])
     for name, over in (settings(top).get("models") or {}).items():
-        if not isinstance(over, dict):
-            common.refuse(f'model {name} in .kit/kit.json is no object', f'"{name}": {{"id": "<provider>/<id>", "rank": 2}}')
-        out[name] = {**out.get(name, {}), **over}
+        out[name] = one = {**out.get(name, {}), **over} if isinstance(over, dict) else {}
+        if not re.fullmatch(r"[^/\s]+/\S+", str(one.get("id"))) or type(one.get("rank")) not in (int, float):
+            common.refuse(f'model {name} in .kit/kit.json needs an "id" and a "rank"', f'"{name}": {{"id": "<provider>/<id>", "rank": 2}}')
     return out
 
 

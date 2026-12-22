@@ -65,6 +65,10 @@ class Table(Project):
                     self.assertEqual((code, out), (1, ""))
                     self.assertIn(want, err)
                     self.assertIn(".kit/kit.json", err)
+        for add in ({"x": 5}, {"x": {"id": "a/b"}}, {"x": {"id": "b", "rank": 1}}, {"opus-5.6": {"rank": "3"}}):
+            with self.subTest(add=add):
+                self.kit_json(models=add)
+                self.assertIn('needs an "id" and a "rank"', self.kit("roles", "gen")[2])
         self.assertFalse((self.main / ".fake").exists())
 
     def test_the_guards_read_the_same_table(self):
