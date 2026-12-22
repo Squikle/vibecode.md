@@ -17,6 +17,17 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   threads, approvals, what it waits on) and each tracker item the work names (status, assignee, newest comment);
   time-boxed blocks follow the owner's working hours (upgrade step 38).
 - **`ready-check` satisfies `tests` via a green gate for non-Python projects, and `start-read` / `ready-check` take logged owner-word waivers:** empty or non-Python `ready_tests` with configured `parts` in `tools/ci/ci.json` pass `tests` from `.work/ci/<sha8>.json` (while Python `ready_tests` keep running `lk.py test` and no tests + no gate parts still FAIL); `Waive start-read: "<their words>"`, `flow.py ready-check`/`ready --waive "<their words>"`, and `Waive ready-check: "<their words>"` let the coordinator apply an owner's waiver and log their words in `.work/telemetry/`.
+- **A merge keeps a project's tests (`tools/work/kept_tests.py`, always):** TEST GONE, TEST SKIP ADDED (by token
+  and test name: a skip in a fixture string is none, one moved to another test is one added), GATE LISTS and
+  EXISTING TESTS WEAKENED (a body emptied, an assert dropped or made constant, a `return` above the asserts; the way
+  past is the report's `## Existing test changes`, naming each such test). EXISTING TESTS EDITED, in every
+  `REVIEWERS` mode: a branch that changes an existing test file or adds or changes a runner file (`conftest.py`,
+  `pytest.ini`, `tox.ini`, `vitest`/`jest`/`playwright.config.*`) names each under `## Existing test changes`;
+  a branch that only adds new tests to a file, or renames one byte-equal, needs no line. ready-check's `KEPT`
+  rows take no waiver. Reviewers: new `tools/work/weak_tests.py` and `pack_pages.py`; merge `review-pack.py`
+  and `docs/workflow/reviewer-brief.md`. The git guard reads a `roles.json` change mid-session only where it
+  tightens: a new `outward_allow` entry takes a new session.
+- **`ready-check` satisfies `tests` via a green gate for non-Python projects, and `start-read` / `ready-check` take logged owner-word waivers:** empty or non-Python `ready_tests` with configured `parts` in `tools/ci/ci.json` pass `tests` from `.work/ci/<sha8>.json` (while Python `ready_tests` keep running `lk.py test` and no tests + no gate parts still FAIL); `Waive start-read: "<their words>"`, and `flow.py ready-check`/`ready --waive "<their words>"` let the coordinator apply an owner's waiver and log their words in `.work/telemetry/`.
 - **`roles.py add <name> --from <role>` and `roles.py remove <name>`: a role of your own.** The copy takes the source's
   `agent` block, its brief (`docs/workflow/<name>.md`, to edit) and its command (`/<name>`); it starts `on-request`
   with a seed budget and no colour, joins no name-bound grant, and the spawn gate holds the source's rules for it
@@ -183,7 +194,7 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   `cherry-pick`, `rebase`, `revert`, `am` or a `reset` to another commit is refused; from any tree a `push .` or a
   `fetch` whose refspec ends in `main`. Why: a review found `--ff-only <ungated lane>` and each of these moved `main`
   past `integrate.py`. The earlier rule passed any `--ff-only` (its refusal even advised `--ff-only <gated head>`).
-- **A case dropped from a test table stops the merge** (`TEST GONE`): `cause.tests_gone` counts the rows of each
+- **A case dropped from a test table stops the merge** (`TEST GONE`): `cause.tests_gone` (now `kept_tests.py`) counts the rows of each
   `parametrize` list, list a `subTest` loop walks (inline or a NAME the file assigns) and `it.each` list or template,
   summed over the branch's changed test files; fewer on the head stops the merge unless `## Removed tests` names each
   file that lost some. An edited row stays one row; a row moved to another file is no loss. Why: a trial dropped a
@@ -236,7 +247,7 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   trial builder merged heads no reviewer saw, once on an open major. `AGENTS.md`'s reviewer row now matches
   HANDOVER 5b: it fixes its own minors after a green verdict, never code before it. No tag before (v3.0.0-beta.1
   to beta.19) had a review check at merge.
-- **A merge that changes code and no test stops** (`NO TEST`): `cause.untested` refuses a branch whose code files
+- **A merge that changes code and no test stops** (`NO TEST`): `cause.untested` (now `kept_tests.py`) refuses a branch whose code files
   changed (not under `tools/`, `.vibecode/`, `.opencode/`, `.githooks/`) while no test file or file under a
   `tests/`, `__tests__/`, `e2e/` or `spec/` folder did, unless the report's `## No test` says why. `AGENTS.md`: a
   project's tests from before the kit keep their names and asserts too. Why: two trial builders changed code with no
@@ -265,7 +276,7 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   ssh past a PATH shim. Why: `hosts.carrier` builds a real `ssh`, and only each test's own stand-in kept it local.
 - **A merge that drops a test stops** (`TEST GONE`): `integrate.py` compares the test names (a Python `def test_*`, a JS
   `test("...")`/`it("...")`) in the branch's changed test files on the merge base and on its head; a name gone unless
-  the report's `## Removed tests` names it stops the merge, nothing merged (`cause.tests_gone`). A test moved to another
+  the report's `## Removed tests` names it stops the merge, nothing merged (`cause.tests_gone`, now `kept_tests.py`). A test moved to another
   file is no loss. `AGENTS.md` says extending a table keeps old tests' names and asserts: a builder told to "extend a
   table" folded the project's own tests into one renamed test. It counts a name two tests share, reads `it.each` and
   `__tests__/` files, and skips a regex's `.test(`. Not read: a case dropped from a table (`parametrize`, `subTest`,
@@ -634,6 +645,12 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### Changed or broken
 
+- **Opus and Sonnet defaults are 5.6** (m56-kit): this repository's own roles, `trial.py --judge-model` and
+  `model-prices.json`'s aliases `opus`, `opus-lane`, `sonnet` and `sonnet-lane`. The 5-5 price rows stay, and 5.6 costs
+  the same, so an old alias session's dollars do not move. Haiku stays 5.5 (no 5.6). A deployed project keeps the
+  models in its `roles.json`.
+- **A Claude Code or pi seat runs a `claude-agent/opus*` or `sonnet*` role on the full 5.6 id** (`role_envs.FAMILIES`,
+  `claude-sub.ts` `FULL`): Claude Code 2.1.317 reads its own alias `opus` as 5.5. Run `roles.py gen` after the upgrade.
 - **`test_opencode_load.py` reads OpenCode 2.6.6's log** (kit-oc266-load-test): `opencode debug agents --print-logs` no
   longer prints `watcher subscribe`; it prints `watcher started ... path=<tree>\AGENTS.md type=file`. The `WATCHED`
   pattern takes both, so the "AGENTS.md of the started tree is watched" check (and its negative at a repository's top)

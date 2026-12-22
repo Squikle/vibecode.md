@@ -8,8 +8,7 @@ name works in place of Owner). The default (`default_cause`): the batch's spec, 
 default when `--from` is not given) and integrate.py (refuses early), so a batch nobody can trace back never merges.
 The one reader of a batch's `.work/<id>/`: `reports` (the newest `report-N.md` first), `report_cause` (the reports'
 `From:`, the brief's, the brief itself), `row_none` (`Row: none`), `handover_rows`, `try_in` (the default Try of
-`gate.py ship` and merge-log.py: the spec's, else the report's), `try_refusal` (integrate.py's `RELATIVE TRY`),
-`tests_gone` (integrate.py's `TEST GONE`).
+`gate.py ship` and merge-log.py: the spec's, else the report's), `try_refusal` (integrate.py's `RELATIVE TRY`); a branch's tests: tools/work/kept_tests.py.
 """
 import sys
 if sys.version_info < (3, 10):
@@ -17,7 +16,6 @@ if sys.version_info < (3, 10):
     sys.exit(2)
 
 import re
-from collections import Counter
 from pathlib import Path
 
 # A spec's Try: ONE line `**Try:** <one clause>` (`docs/PLANNING.md` section 4); `-` or a dash is none. The one reader of
@@ -243,142 +241,6 @@ def upto(text: str, end: int) -> str:
     (`cd <folder>`; a step or bullet before it) or in its sentence counts, one in a later sentence never does."""
     after = SENTENCE.search(text, end)
     return text[:after.start() if after else len(text)]
-
-
-# A builder told to "extend a table" folded a project's own tests into one renamed table test (trial runs, 2 of 2):
-# each test name a branch's test files lose is named in its report's `## Removed tests`, with why, or never merges.
-# A case dropped from a table counts too (kit trial 2026-12-17: a dropped `subTest` row passed): the rows of each
-# `parametrize` list, list a `subTest` loop walks (inline or a NAME the file assigns) and `it.each` list or template,
-# summed over the changed test files, so a row moved to another file is no loss and an edited row stays one row.
-# Not read: a file named otherwise (`helpers_spec.py`), a table built by code: those removals are the report's to name.
-TEST_FILE = re.compile(r"(^|/)(test_[^/]*|[^/]*_test)\.py$|\.(test|spec)\.[cm]?[jt]sx?$"
-                       r"|(^|/)__tests__/[^/]+\.[cm]?[jt]sx?$")
-TEST_NAME = re.compile(r"^\s*(?:async\s+)?def\s+(test\w*)\s*\(|(?<![.\w])(?:test|it)\s*\(\s*([\"'`])(.+?)\2"
-                       r"|(?<![.\w])(?:test|it)\.each\b[\s\S]*?[)`]\s*\(\s*([\"'`])(.+?)\4", re.M)
-REMOVED = re.compile(r"^#{2,4}\s+Removed tests\s*$(.*?)(?=^#{1,4}\s|\Z)", re.M | re.S)
-
-
-def test_names(text: str) -> Counter:
-    """Each test a file defines, by name: a Python `def test_*`, a JS `test("...")`, `it("...")` or
-    `it.each(..)("...")`."""
-    return Counter(m.group(1) or m.group(3) or m.group(5) for m in TEST_NAME.finditer(text))
-
-
-TABLE = re.compile(r"\bparametrize\s*\(|^[ \t]*(?:async\s+)?for\b[^\n]*?\bin\s+"
-                   r"(?=[\[(]|(?:self\.|cls\.)?[A-Za-z_]\w*\s*:)"
-                   r"|(?<![.\w])(?:test|it|describe)\.each\s*(?=[\[(`])", re.M)
-OPEN, CLOSE = "([{", ")]}"
-
-
-def _skip(text: str, i: int, py: bool) -> int:
-    """The index after a string or comment starting at `i`, or `i` when none starts there."""
-    if text.startswith(("'''", '"""'), i) and py:
-        end = text.find(text[i:i + 3], i + 3)
-        return len(text) if end < 0 else end + 3
-    if text[i] in "'\"`":
-        j = i + 1
-        while j < len(text) and text[j] != text[i] and (text[i] == "`" or text[j] != "\n"):
-            j += 2 if text[j] == "\\" else 1
-        return j + 1
-    if text.startswith("#" if py else "//", i):
-        end = text.find("\n", i)
-        return len(text) if end < 0 else end
-    return i
-
-
-def _group(text: str, i: int, py: bool) -> tuple[int, list[str]]:
-    """(the index after the bracket group opening at `i`, the texts of its top-level items)."""
-    depth, j, items, start = 0, i, [], i + 1
-    while j < len(text):
-        if (k := _skip(text, j, py)) != j:
-            j = k
-            continue
-        c = text[j]
-        if c in OPEN:
-            depth += 1
-        elif c in CLOSE:
-            depth -= 1
-            if depth == 0:
-                return j + 1, [s for s in items + [text[start:j]] if s.strip()]
-        elif c == "," and depth == 1:
-            items.append(text[start:j])
-            start = j + 1
-        j += 1
-    return j, []
-
-
-def _named(text: str, name: str, py: bool) -> list[str]:
-    decl = r"^[ \t]*(?:(?:export\s+)?(?:const|let|var)\s+)?"  # a JS table; indented: a class attribute (`self.CASES`)
-    m = re.search(rf"{decl}{re.escape(name)}\s*(?::[^=\n]*)?=\s*(?=[\[(])", text, re.M)
-    return _group(text, m.end(), py)[1] if m else []
-
-
-def table_rows(text: str, py: bool) -> int:
-    """The cases of the tables a test file reads (`TABLE`)."""
-    n = 0
-    for m in TABLE.finditer(text):
-        at, word = m.end(), m.group(0)
-        if word.startswith("parametrize"):
-            end, args = _group(text, at - 1, py)
-            values = args[1].strip() if len(args) > 1 else ""
-            n += len(_group(values, 0, py)[1]) if values[:1] in OPEN else len(_named(text, values, py))
-        elif word.lstrip().startswith(("for", "async")):
-            if name := re.match(r"(?:self\.|cls\.)?([A-Za-z_]\w*)", text[at:]):
-                end, rows = at + len(name.group(0)), _named(text, name.group(1), py)
-            else:
-                end, rows = _group(text, at, py)
-            n += len(rows) if "subTest(" in text[end:end + 300] else 0
-        else:  # `it.each([..])`, `it.each(NAME)` or `` it.each`..` ``
-            at = re.compile(r"\(?\s*").match(text, at).end() if text[at] == "(" else at
-            if text[at:at + 1] == "`":
-                end = text.find("`", at + 1)
-                n += max(sum(1 for line in text[at + 1:end].splitlines() if line.strip()) - 1, 0)
-            elif name := re.match(r"[A-Za-z_]\w*", text[at:]):
-                n += len(_named(text, name.group(0), py))
-            elif text[at:at + 1] in OPEN:
-                n += len(_group(text, at, py)[1])
-    return n
-
-
-def tests_gone(before: dict[str, str], after: dict[str, str], report: str) -> str:
-    """integrate.py's TEST GONE, or "": `before`/`after` are the test files a branch changes ({path: text} on its merge
-    base, on its head; a file gone is ""). A name `before` holds more often than `after` is gone, unless a
-    `## Removed tests` part of `report` names it. A file that gains a test is a changed one, so a move is no loss.
-    Table cases count the same way, summed: fewer on the head is a loss unless the part names each file that lost
-    some."""
-    lost = sum((test_names(t) for t in before.values()), Counter()) - sum((test_names(t) for t in after.values()),
-                                                                          Counter())
-    said = "".join(REMOVED.findall(report))
-    rows = {p: table_rows(t, p.endswith(".py")) - table_rows(after.get(p, ""), p.endswith(".py"))
-            for p, t in before.items()}
-    fewer = sum(rows.values()) - sum(table_rows(t, p.endswith(".py")) for p, t in after.items() if p not in before)
-    if fewer > 0:
-        lost.update({f"{rows[p]} table case(s) of {p}": 1 for p in rows if rows[p] > 0 and not re.search(
-            rf"(?<![\w.-]){re.escape(p.rsplit('/', 1)[-1])}(?![\w.-])", said)})  # the name, not `test_s.py.bak`
-    if gone := sorted(n for n in lost if not re.search(rf"(?<!\w){re.escape(n)}(?!\w)", said)):
-        return (f"TEST GONE: {', '.join(gone[:5])}{' ...' if len(gone) > 5 else ''} (on the merge base, not on the "
-                'branch): a test the project had keeps its name and asserts; a real removal names it under '
-                '"## Removed tests" in the report, with why')
-    return ""
-
-
-# Test-first had only words: two trial builders changed the code with no test and lost a hidden test-first check
-# (split-1-c, split-2-c). A branch that changes code and no test never merges, unless its report says why.
-CODE = re.compile(r"\.(py|[cm]?[jt]sx?|go|rs|java|kt|cs|rb|php|swift|c|cc|cpp|h|vue|svelte)$")
-TESTISH = re.compile(r"(^|/)(tests?|__tests__|e2e|spec)/")  # a helper or fixture beside the tests is a test change
-KIT = re.compile(r"^(tools|\.vibecode|\.opencode|\.githooks)/")  # the kit's own tooling, tested in the kit
-NO_TEST = re.compile(r"^#{2,4}\s+No test\s*$\s*[^\s#]", re.M)  # a reason line, not the next heading
-
-
-def untested(files: list[str], report: str) -> str:
-    """integrate.py's NO TEST, or "": `files` are the paths a branch changes; a code file changed with no test file
-    changed, and no `## No test` part with a line in `report`."""
-    code = [f for f in files if CODE.search(f) and not (TEST_FILE.search(f) or TESTISH.search(f) or KIT.match(f))]
-    if code and not any(TEST_FILE.search(f) or TESTISH.search(f) for f in files) and not NO_TEST.search(report):
-        return (f"NO TEST: {', '.join(code[:3])}{' ...' if len(code) > 3 else ''} changed and no test did: logic gets a "
-                "test seen red first; a change no test can see (a rename, a constant) says why under \"## No test\" "
-                "in the report")
-    return ""
 
 
 # an unfinished report (`placeholder`): a lane writes `SUITES_PENDING` or `GATE_LINE_PLACEHOLDER` while its runs go on

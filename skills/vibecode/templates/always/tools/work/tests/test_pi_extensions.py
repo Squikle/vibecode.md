@@ -501,7 +501,7 @@ class Greens(unittest.TestCase):
         self.assertEqual((u["input"], u["output"], u["cacheRead"], u["cacheWrite"], u["totalTokens"]), (4, 10, 500, 2, 309))
         self.assertEqual(u["last"], {"input": 1, "output": 6, "cacheRead": 300, "cacheWrite": 2})
         self.assertEqual(got["window"], 1000000)  # Claude Code's reported window replaces the 200000 default
-        for flag, value in (("--model", "opus"), ("--effort", "high"), ("--append-system-prompt", "ROLE-ADDENDUM+HOP"),
+        for flag, value in (("--model", "claude-opus-5-6"), ("--effort", "high"), ("--append-system-prompt", "ROLE-ADDENDUM+HOP"),
                             ("--permission-prompt-tool", "stdio")):
             self.assertEqual(argv[argv.index(flag) + 1], value, flag)
         off = argv[argv.index("--disallowedTools") + 1].split(",")

@@ -37,6 +37,9 @@ CASES = [  # (command, coordinator, reviewer)
         "git reset --ha", "git switch --disc main", "git checkout-index -fa", "git checkout main >log.txt -- y",
         "git checkout main 2>&1 -- y", "git checkout main {x} -- y", "echo ok; git reset --hard",
         "git status | git checkout -- x", "Write-Output (git checkout -- x)", "echo $(git checkout -- x)",
+        # a redirect's target runs its `( )` or `$( )`: process and command substitution after `<` or `>`
+        "cat <(git reset --hard)", "cat < $(git reset --hard)", "echo x > >(git checkout -- x)",
+        "cat < \"$(git reset --hard)\"",
         "bash -c 'git checkout -- x'", "pwsh -Command \"git checkout -- x\"", "git checkout \\\n -- x",
         "git checkout `\r\n -- x", "git -c alias.co=checkout co -- x", "git co -- x", "git config alias.co checkout",
         "git -c core.pager=sh log", "git --exec-path=/tmp checkout main", "git $c -- x", "git checkout $p",
@@ -59,6 +62,27 @@ CASES = [  # (command, coordinator, reviewer)
     ]],
     *[(c, R, R) for c in ["git -c core.hooksPath=NUL commit -m x", "git -c core.hooksPath= commit -m x",
                           "git config core.hooksPath x"]],
+    # a reader that names a hook word passes; a write, a substitution or a git `-c` beside it does not
+    *[(c, P, P) for c in ["grep -rn hooksPath docs", "rg -n core.hooksPath docs 2>/dev/null", "echo .git/hooks",
+                          "cat .git/hooks/pre-commit | head -5", "git log -S hooksPath --oneline", "git grep -n GIT_CONFIG",
+                          "git log --no-ext-diff -S hooksPath", "git grep -rn hooksPath", "rg -n --pre-glob x hooksPath",
+                          "Write-Output $env:HOME; git log -S hooksPath"]],
+    *[(c, R, R) for c in ["echo x > .git/hooks/pre-commit", "echo x | tee .git/hooks/pre-commit",
+                          "rg -n hooksPath docs > .git/hooks/pre-commit", "cat $(git config core.hooksPath)/x",
+                          "grep -n x docs; git -c core.hooksPath=x commit -m y", "git -c core.hooksPath=x log",
+                          # a variable set before the call names a reader's path; a read's flag that writes or runs
+                          "GIT_CONFIG_GLOBAL=/tmp/ls git commit -m x", "HOME=/tmp/cat git commit -m x",
+                          "HOME=/tmp/h ls; git commit -m x", "git diff --output=.git/hooks/pre-commit",
+                          "git log -1 --output .git/hooks/pre-commit", "git -C . diff -o .git/hooks/pre-commit",
+                          "git grep -Osh hooksPath", "git grep --open-files-in-pager=sh hooksPath",
+                          "rg --pre sh hooksPath docs", "rg --pre=sh hooksPath docs",
+                          "cat <(git config core.hooksPath /dev/null)", "cat < $(git config core.hooksPath /dev/null)",
+                          "cat <(GIT_CONFIG_GLOBAL=/tmp/bad git commit -m x)", "HOME+=/tmp/cat git commit -m x",
+                          "$env:HOME=/tmp/cat", "$env:HOME = 'c:/t'; git commit -m x",
+                          "git grep -nO\"sh -c x #\" hooksPath", "git grep --open-files=sh hooksPath",
+                          "git grep --open hooksPath", "git grep -no hooksPath", "git diff --out=.git/hooks/pre-commit",
+                          "git log --ext-diff -S hooksPath", "git log --textconv -S hooksPath",
+                          "git log --ext -S hooksPath"]],
     # kit-spawn-guards r2 #3: the coordinator never pushes, past git's global options too (the glob deny's gap)
     *[(c, R, R) for c in [
         "git push", "git.exe push", "git -C ../w push", "git -C../w push", "git -c color.ui=never push origin main",
@@ -98,6 +122,14 @@ CASES = [  # (command, coordinator, reviewer)
 HARNESS = """const m = await import(process.argv[2]); let hook
 await m.default.setup({tool: {hook: async (_n, f) => { hook = f }}, location: {directory: process.argv[4]}})
 for (const [tool, agent, command] of JSON.parse(process.argv[3])) {
+  try { await hook({tool, agent, sessionID: "ses_test", input: {command}}); console.log("pass") }
+  catch (e) { console.log("refuse " + e.message.replace(/\\n/g, " ")) } }"""
+
+STEPS = """import { utimesSync, writeFileSync } from "node:fs"
+const m = await import(process.argv[2]); let hook, n = 0
+await m.default.setup({tool: {hook: async (_n, f) => { hook = f }}, location: {directory: process.argv[4]}})
+for (const [tool, agent, command] of JSON.parse(process.argv[3])) {
+  if (tool === "write") { writeFileSync(agent, command); const t = new Date(Date.now() + 10000 * ++n); utimesSync(agent, t, t); continue }
   try { await hook({tool, agent, sessionID: "ses_test", input: {command}}); console.log("pass") }
   catch (e) { console.log("refuse " + e.message.replace(/\\n/g, " ")) } }"""
 
@@ -148,7 +180,11 @@ class GitGuard(unittest.TestCase):
                  ('$env:S = ".work/p/s.json"; Remove-Item $env:S', ""),
                  ('$a = Join-Path (Get-Location).Path ".work/a"; Remove-Item -Recurse -Force $a', ""),
                  ("Remove-Item src/a.js -ErrorAction SilentlyContinue", "delete-guard"),
-                 ('$x = "src/a.js"; Remove-Item $x', "delete-guard"), ("Remove-Item $f", "delete-guard")]
+                 ('$x = "src/a.js"; Remove-Item $x', "delete-guard"), ("Remove-Item $f", "delete-guard"),
+                 # bash's `name=literal` alone in its call is read; set twice, after its use or by `$( )`: not
+                 ('d=.work/b1/probe; rm -rf "$d"', ""), ("d=.work/b1/probe && rm -rf ${d}/x", ""),
+                 ("d=src; rm -rf $d", "delete-guard"), ("d=.work/b1; d=src; rm -rf $d", "delete-guard"),
+                 ("rm -rf $d; d=.work/b1", "delete-guard"), ("d=$(pwd); rm -rf $d", "delete-guard")]
         said = self.hook([("shell", agent, c) for c, _ in cases for agent in ("build", "builder")])
         for (command, agent), got in zip([(c, a) for c, _ in cases for a in ("build", "builder")], said):
             want = dict(cases)[command]
@@ -163,6 +199,60 @@ class GitGuard(unittest.TestCase):
         for ((command, want), agent), got in zip([(c, a) for c in cases for a in roles], said):
             with self.subTest(agent=agent, command=command):
                 self.assertTrue(got.startswith(f"refuse {want}: ") if want else got == "pass", got)
+
+    @unittest.skipIf(shutil.which("git") is None, "no git")
+    def test_a_registry_edit_reaches_a_running_plugin_and_a_fast_forward_only_role_is_guarded(self):
+        """the plugin read roles.json once per process, so a guard switched on mid-session never ran; and a
+        role with `main_merge_ff_only` but no `main_commit` was skipped whole. Each step writes the registry anew."""
+        tree = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tree, True)
+        (tree / ".opencode" / "plugins").mkdir(parents=True)
+        (tree / "tools" / "work").mkdir(parents=True)
+        shutil.copyfile(PLUGIN, tree / ".opencode" / "plugins" / "git-guard.js")
+        for f in ("git_argv.mjs", "main_hook.mjs"):
+            shutil.copyfile(WORK / f, tree / "tools" / "work" / f)
+        registry = tree / "tools" / "work" / "roles.json"
+        registry.write_text('{"roles": {}}', encoding="utf-8")
+        repo = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, repo, True)
+        git = lambda *a: subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", *a],
+                                        check=True, capture_output=True)
+        git("init", "-q", "-b", "main")
+        git("commit", "-q", "--allow-empty", "-m", "base")
+        git("branch", "lane")
+        git("commit", "-q", "--allow-empty", "-m", "main moved")  # main and lane diverge: no fast-forward
+        git("switch", "-q", "lane")
+        git("commit", "-q", "--allow-empty", "-m", "l")
+        git("switch", "-q", "main")
+        role = lambda lander, pusher: json.dumps({"roles": {"lander": {"agent": lander}, "pusher": {"agent": pusher}}})
+        push = {"git_argv": ["push"]}
+        # after the start a registry edit only tightens, a broken one keeps the last guards (m3 review MF1: a
+        # builder dropped its own; a new `outward_allow` entry opened a push to `main`)
+        loose = [("shell", "lander", "rm -rf src/a.js", "refuse delete-guard: "),
+                 ("shell", "lander", "git merge --no-ff lane -m x", "refuse main-guard: "),
+                 ("shell", "lander", "$env:VIBECODE_MAIN='1'; git status", "refuse main-guard: "),
+                 ("shell", "lander", "git -c core.hooksPath=x commit -m y", "refuse "),
+                 ("shell", "pusher", "git push origin main", "refuse git-guard: "),
+                 ("shell", "pusher", "git -C /p/other push origin main", "refuse git-guard: ")]
+        steps = [("shell", "lander", "rm -rf src/a.js", "pass"),
+                 ("write", str(registry), role({"delete_guard": True}, push), ""),
+                 ("shell", "lander", "rm -rf src/a.js", "refuse delete-guard: "),
+                 ("write", str(registry), role({"main_merge_ff_only": True}, {**push, "outward_allow": [
+                     "git push origin main", "git -C /p/other push origin main"]}), ""),
+                 ("shell", "lander", "git merge --no-ff lane -m x", "refuse main-guard: "),
+                 ("shell", "lander", "git merge --ff-only lane", "refuse main-guard: "),
+                 ("shell", "lander", "git commit --allow-empty -m x", "pass"),  # no `main_commit` list: not read
+                 ("write", str(registry), role({}, {}), ""), *loose,
+                 ("write", str(registry), "{", ""), *loose]
+        (tree / "s.mjs").write_text(STEPS, encoding="utf-8")
+        done = subprocess.run([NODE, str(tree / "s.mjs"), (tree / ".opencode" / "plugins" / "git-guard.js").as_uri(),
+                               json.dumps([s[:3] for s in steps]), str(repo)], capture_output=True, text=True,
+                              encoding="utf-8", timeout=300)
+        said, want = done.stdout.splitlines(), [(s[2], s[3]) for s in steps if s[0] != "write"]
+        self.assertEqual(len(said), len(want), done.stdout + done.stderr)
+        for k, ((command, w), got) in enumerate(zip(want, said)):
+            with self.subTest(k=k, command=command):
+                self.assertTrue(got == w if w == "pass" else got.startswith(w), got)
 
     @unittest.skipIf(shutil.which("git") is None, "no git")
     def test_on_main_a_role_commits_by_hand_only_its_files(self):  # kit trial existing-1-c, rows 1 and 7
@@ -354,6 +444,14 @@ class OwnSends(unittest.TestCase):
                 (allow, "GIT_DIR=../o/.git git push origin lane", R), (allow, "GIT_WORK_TREE=../o git push origin lane", R),
                 (allow, "export GIT_COMMON_DIR=../o/.git; git push origin lane", R),
                 (allow, "env GIT_DIR=../o/.git git push origin lane", R), (allow, "env -C ../o git push origin lane", R),
+                # a word of a commit message is no `cd`; a `cd` in a block, a `( )` or a script still moves
+                (allow, 'git commit -m "cd into x" && git push origin lane', P),
+                (allow, 'git commit -m "use env" && git push origin lane', P),
+                (allow, 'git commit -m "set GIT_DIR" && git push origin lane', P),
+                (allow, "(cd ../o && git push origin lane)", R), (allow, "if true; then cd ../o; fi; git push origin lane", R),
+                (allow, "'cd' ../o && git push origin lane", R), (allow, "bash -c 'cd ../o && git push origin lane'", R),
+                (allow, "$env:GIT_DIR = '../o/.git'; git push origin lane", R),
+                (allow, "export GIT_\\DIR=../o/.git; git push origin lane", R),
                 (allow, "git push origin main", R), (allow, "git push", R), (allow, "git checkout -- x", R),
                 # the allowed push behind main_hook.mjs's remote rule: a retargeted `origin` is still refused
                 (allow, "git remote set-url origin ../copy && git push origin lane", R)):

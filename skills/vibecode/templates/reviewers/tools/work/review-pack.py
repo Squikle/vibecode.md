@@ -4,12 +4,14 @@
 It writes `<main tree>/.work/<id>/pack.md` (the batch's folder: `<branch>`, or the folder whose `report.md` names the
 branch, or `--id`), and `pack-2.md`, ... when it needs more pages of `--cap` characters, and prints one line:
 `PACK <branch> <head8> <chars> chars (~<tokens> tokens) in <n> pages | ... -> <path>`.
-In it, in this order: the head's latest gate line and its reds (`.work/ci/<sha8>.json` or `.only.json`); the commits
-and the diffstat against the merge base; the builder's report path and its What/Try parts; the spec's "What must be
-true"; the docs/ROADMAP.md and docs/BACKLOG.md rows that name the batch; one `tools/work/map.py` row per touched source
-file (its line count, its exported names, the declarations the diff touches, its job from docs/architecture); then each
-code file's diff whole (`--big N`: a longer one as its hunks alone, `-U0`), over as many pages as it takes, and the
-tests' and docs' diffs while the last page has room; each file left out named with its stat and its command.
+In it, in this order: the head's latest gate line and its reds (`.work/ci/<sha8>.json` or `.only.json`); a test the diff
+may weaken (`weak_tests.py`); the commits and the diffstat against the merge base; each existing test and gate file the
+branch edits, its diff whole and never cut (`kept_tests.existing`); the builder's report path and its
+What/Try parts; the spec's "What must be true"; the docs/ROADMAP.md and docs/BACKLOG.md rows that name the batch; one
+`tools/work/map.py` row per touched source file (its line count, its exported names, the declarations the diff touches,
+its job from docs/architecture); then each code file's diff whole (`--big N`: a longer one as its hunks alone, `-U0`),
+over as many pages as it takes, and the tests' and docs' diffs while the last page has room; each file left out named
+with its stat and its command.
 
 Git and Python only (no model, no network, no shell). Unknown arguments are an error.
 
@@ -34,11 +36,13 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 sys.path[:0] = [str(HERE)]
 import map as source_map  # noqa: E402  tools/work/map.py, read only as a module
+import kept_tests  # noqa: E402  the existing tests and gate files a branch edits
+import weak_tests  # noqa: E402  the test-diff highlight
+from pack_pages import LINE, PAGES, Pages, page_name  # noqa: E402,F401  the pages (LINE: the tests' cut)
 
 CAP = 40_000  # characters a page (about 10k tokens): one read each
 BIG = 0  # with --big N, a diff longer than N lines shows its hunks alone (-U0); by default each code diff is whole
 TESTS = 2  # `order`'s tier from which a diff goes in only where it fits (the tests, then the data and docs)
-LINE = 1_000  # a longer diff line is cut
 ROW_CHARS = 400
 REPORT_CHARS = 4_000
 SPEC_CHARS = 3_000
@@ -258,22 +262,29 @@ def build(repo: Path, work: Path, branch: str, base: str, wanted: str | None, ba
 
     head_part = [f"# Review pack: `{branch}` {head[:8]} on {base} (merge base {since[:8]})",
                  "Made by `tools/work/review-pack.py` (git only); read this first, then only the lines it points at.",
-                 "", "## Gate", *gate_lines(work, head), "",
+                 "", "## Gate", *gate_lines(work, head), "", *weak_tests.section(zero, lambda p: order(p)[0] == TESTS), "",
                  f"## Commits ({len(log)}{'+' if len(log) == COMMITS else ''}, `git log {base}..{branch}`)", *log, "",
                  "## Diffstat", git(repo, "diff", "--no-renames", "--stat=120", since, head).rstrip()]
     if note := dirty(repo, branch):
         head_part.append(note)
-    head_part += ["", f"## Builder report: {report}",
-                  report_parts(report.read_text(encoding="utf-8", errors="replace")) if report.exists() else "(none)"]
+    rest = ["", f"## Builder report: {report}",
+            report_parts(report.read_text(encoding="utf-8", errors="replace")) if report.exists() else "(none)"]
     if spec := spec_lines(repo, head, ids):
-        head_part += ["", f"## Spec: {spec[0]}", *spec[1:]]
-    head_part += ["", f"## Rows naming {', '.join(f'`{i}`' for i in ids)}", *(rows(repo, head, ids) or ["(none)"])]
+        rest += ["", f"## Spec: {spec[0]}", *spec[1:]]
+    rest += ["", f"## Rows naming {', '.join(f'`{i}`' for i in ids)}", *(rows(repo, head, ids) or ["(none)"])]
     maps = [r for p in files if (r := map_row(repo, head, p, zero[p], job.get(p)))]
-    head_part += ["", "## Touched files (map)", *(maps or ["(no source file)"]), "", "## Diff"]
+    rest += ["", "## Touched files (map)", *(maps or ["(no source file)"]), "", "## Diff"]
     head_part.insert(1, f"{PAGES}: read each, in order; the code is in whole, the tests and docs while there is room.")
 
     pages = Pages(cap, f"Review pack: `{branch}` {head[:8]}")
     pages.lines(head_part)
+    show = lambda rev: lambda f: git(repo, "show", f"{rev}:{f}", ok_missing=True)  # noqa: E731
+    if olds := kept_tests.edited(files, show(since), show(head)):
+        pages.lines(["", weak_tests.EXISTING])
+    for title, lines in weak_tests.existing_part(olds, lambda p: body(git(repo, "diff", "--no-renames", "-U3", since,
+                                                                          head, "--", p))):
+        pages.diff(title, lines)
+    pages.lines(rest)
 
     def stat(p: str) -> str:
         return f"- `{p}` +{counts[p][0]} -{counts[p][1]}: `git diff {three} -- {p}`"
@@ -286,8 +297,8 @@ def build(repo: Path, work: Path, branch: str, base: str, wanted: str | None, ba
     shown, left = [], []
     for p in files:
         a, r = counts[p]
-        if skip(p):
-            left.append(p)
+        if skip(p) or p in olds:  # an existing test or gate file is shown whole above
+            (shown if p in olds else left).append(p)
             continue
         lines, how = body(git(repo, "diff", "--no-renames", "-U3", since, head, "--", p)).splitlines(), ""
         if big and len(lines) > big:
@@ -303,65 +314,7 @@ def build(repo: Path, work: Path, branch: str, base: str, wanted: str | None, ba
     return folder, pages.texts(), {"head": head, "files": len(files), "shown": len(shown), "left": len(left)}
 
 
-PAGES = "\x00pages\x00"  # filled in once the pages are counted
 NOT_SHOWN = "## Not shown (tests and docs past the room, lock files, binaries)"
-
-
-class Pages:
-    """The pack in pages of at most `cap` characters: `pack.md`, `pack-2.md`, ...; a diff runs on over a page's end."""
-
-    def __init__(self, cap: int, title: str):
-        self.cap, self.title, self.pages, self.size = cap - 120, title, [[]], [0]  # 120: room for the filled names
-
-    def room(self) -> int:
-        return self.cap - self.size[-1]
-
-    def put(self, line: str) -> None:
-        line = line if len(line) <= LINE else line[: LINE - 10] + " ... (cut)"
-        self.pages[-1].append(line)
-        self.size[-1] += len(line) + 1
-
-    def turn(self) -> None:
-        self.pages.append([])
-        self.size.append(0)
-        self.put(f"# {self.title}, page {len(self.pages)} of {PAGES} (after the one before it)")
-
-    def lines(self, parts: list[str]) -> None:
-        """Each part's lines (a diffstat or a report's part is many: only a single line is cut at `LINE`)."""
-        for line in (line for part in parts for line in part.split("\n")):
-            if len(line) + 1 > self.room():
-                self.turn()
-            self.put(line)
-
-    def diff(self, head: str, lines: list[str], whole: bool = False, reserve: int = 0) -> bool:
-        """One file's diff; `whole` (the tests and docs) only where it fits in the page's room with `reserve` to
-        spare, else False."""
-        need = len(head) + 20 + sum(min(len(l), LINE) + 1 for l in lines)
-        if whole and need + reserve > self.room():
-            return False
-        if need > self.room() and self.room() < len(head) + 400:  # a long one starts on a new page, not on a scrap
-            self.turn()
-        for line in ["", head, "````diff"]:
-            self.put(line)
-        for line in lines:
-            if min(len(line), LINE) + 8 > self.room():
-                self.put("````")
-                self.turn()
-                for more in ["", f"{head} (continued)", "````diff"]:
-                    self.put(more)
-            self.put(line)
-        self.put("````")
-        return True
-
-    def texts(self) -> list[str]:
-        names = f"{len(self.pages)} page{'s' if len(self.pages) > 1 else ''}" + (
-            f" (`pack.md`, then `pack-2.md` .. `pack-{len(self.pages)}.md` beside it)" if len(self.pages) > 1 else "")
-        return ["\n".join(p).replace(PAGES, names if i == 0 else str(len(self.pages))) + "\n"
-                for i, p in enumerate(self.pages)]
-
-
-def page_name(n: int) -> str:
-    return "pack.md" if n == 1 else f"pack-{n}.md"
 
 
 def main(argv: list[str]) -> int:

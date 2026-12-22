@@ -17,11 +17,22 @@ import role_envs  # noqa: E402
 class Model(unittest.TestCase):
     def test_a_registry_model_as_claude_code_takes_it(self):
         for given, want in (("anthropic/claude-sonnet-4-5", "claude-sonnet-4-5"), ("claude-agent/haiku#low", "haiku"),
-                            ("openrouter/anthropic/claude-opus-4.5", "opus"), ("other/gpt-5", "inherit"),
+                            ("openrouter/anthropic/claude-opus-4.5", "claude-opus-5-6"),
+                            ("claude-agent/opus-lane#high", "claude-opus-5-6"),
+                            ("claude-agent/sonnet", "claude-sonnet-5-6"), ("other/gpt-5", "inherit"),
                             ("{{" + "M_COORD}}", "inherit"),  # split: a deploy fills the whole placeholder
                             ("", "inherit"), (None, "inherit")):
             with self.subTest(given=given):
                 self.assertEqual(role_envs.claude_model(given), want)
+
+    def test_a_family_runs_the_model_it_is_priced_as(self):
+        """Both name the newest: Claude Code reads a bare `opus` as the one it shipped with, not the newest."""
+        prices = json.loads((HERE / "model-prices.json").read_text(encoding="utf-8"))
+        for family in ("opus", "sonnet"):
+            for alias in (family, f"{family}-lane"):
+                with self.subTest(alias=alias):
+                    self.assertEqual(role_envs.claude_model(f"claude-agent/{alias}"), prices["aliases"][alias])
+                    self.assertIn(prices["aliases"][alias], prices["models"])
 
 
 class Command(unittest.TestCase):

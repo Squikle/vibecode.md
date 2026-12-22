@@ -52,6 +52,8 @@ const SHELLS: Record<string, string> = { Bash: "bash", PowerShell: "shell" }  //
 const EFFORT: Record<string, string> = { minimal: "low", low: "low", high: "high", xhigh: "xhigh", max: "max" }
 const ARG_MAX = 24000  // an append over this goes into the reminder: Windows' command line ends at 32767 chars
 const BASE = ["opus", "sonnet", "haiku", "fable"]
+// Claude Code reads its own alias `opus` as the model it shipped with: name the newest (role_envs.py `FAMILIES`).
+const FULL: Record<string, string> = { opus: "claude-opus-5-6", sonnet: "claude-sonnet-5-6" }
 const QUIET = Number(process.env.PI_CLAUDE_QUIET_MS) || 60000  // streamSimple: a result before any API call
 
 let promptOpts: any = null  // the last before_agent_start's systemPromptOptions
@@ -84,7 +86,8 @@ function aliases(): Record<string, any> {
 }
 
 export function cliModel(id: string, known = aliases()) {
-  return known[id]?.modelID ?? (id.endsWith("-lane") ? id.slice(0, -5) : id)
+  const own = id.endsWith("-lane") ? id.slice(0, -5) : id
+  return known[id]?.modelID ?? FULL[own] ?? own
 }
 
 // The models pi lists: the role registry's `claude-agent/*` ids, OpenCode's aliases and Claude Code's own aliases.

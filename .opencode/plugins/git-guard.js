@@ -12,29 +12,31 @@
 // `integrate.py` commits in its own process, unseen; a typed commit while `MERGE_HEAD` stands ends a merge and passes
 // (kit trial existing-1-c: a builder committed its ask on main, the coordinator `docs/ARCHITECTURE.md`).
 import { execFileSync } from "node:child_process"
-import { readFileSync, realpathSync } from "node:fs"
+import { readFileSync, realpathSync, statSync } from "node:fs"
 import { basename, dirname, isAbsolute, join, posix, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { commits, deleteRefusal, hooksOff, kitSets, mainPushAllowed, refusal } from "../../tools/work/git_argv.mjs"
 import { install, PERMIT } from "../../tools/work/main_hook.mjs"
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url))
+const REGISTRY = join(ROOT, "tools", "work", "roles.json")
 
 const agentName = (a) => (typeof a === "string" ? a : String(a?.id ?? a?.name ?? ""))
 
 function guarded() {  // {agent: {sets, pushAllow, deletes, main, ffOnly}} from roles.json and the kit; unreadable: the kit's alone, a stderr line
+  // (`main`: null with no `main_commit`; before: a role with only `main_merge_ff_only` was skipped whole)
   try {
-    const reg = JSON.parse(readFileSync(join(ROOT, "tools", "work", "roles.json"), "utf8"))
+    const reg = JSON.parse(readFileSync(REGISTRY, "utf8"))
     const out = kitSets(reg)
     for (const [name, r] of Object.entries(reg.roles ?? {})) {
-      if (!r.agent?.delete_guard && !r.agent?.main_commit) continue
+      if (!r.agent?.delete_guard && !r.agent?.main_commit && !r.agent?.main_merge_ff_only) continue
       out[name] = { sets: [], pushAllow: [], ...out[name], deletes: !!r.agent.delete_guard,
         main: r.agent.main_commit ?? null, ffOnly: !!r.agent.main_merge_ff_only }
     }
     return out
   } catch (x) {
-    console.error(`[git-guard] roles.json not read, only the kit's sets guard: ${x?.message ?? x}`)
-    return kitSets({})
+    console.error(`[git-guard] roles.json not read, ${read.roles ? "the last read's guards stay" : "only the kit's sets guard"}: ${x?.message ?? x}`)
+    return read.roles ?? kitSets({})
   }
 }
 
@@ -73,6 +75,43 @@ function heldPushAt(pushAt, role) {
   if (!(pushAt ?? []).some((p) => p.main)) return pushAt ?? []
   const held = committedPushAt(role).filter((p) => p.main).map((p) => JSON.stringify(p))
   return pushAt.filter((p) => !p.main || held.includes(JSON.stringify(p)))
+}
+
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+function tighter(old, now) {  // a reload mid-session only adds guards: the session may write roles.json itself
+  // (m3 review MF1: a builder dropped its own guards; with M2 a new `outward_allow` entry would open a `main`)
+  const out = { ...now }
+  for (const [name, o] of Object.entries(old)) {
+    const n = now[name]
+    if (!n) { out[name] = o; continue }
+    out[name] = { ...n, sets: [...new Set([...o.sets, ...n.sets])], deletes: !!(o.deletes || n.deletes),
+      ffOnly: !!(o.ffOnly || n.ffOnly), pushAllow: (n.pushAllow ?? []).filter((p) => (o.pushAllow ?? []).some((q) => same(p, q))),
+      pushAt: (n.pushAt ?? []).filter((p) => (o.pushAt ?? []).some((q) => same(p, q))),
+      main: o.main == null ? n.main ?? null : n.main == null ? o.main : n.main.filter((p) => o.main.includes(p)) }
+  }
+  for (const [name, n] of Object.entries(now)) if (!old[name]) out[name] = { ...n, pushAllow: [], pushAt: [] }
+  return out
+}
+
+function installHook() {  // the ref-level guard (main_hook.mjs), put back at each start and each registry change
+  try {
+    const said = install(ROOT)
+    if (!/^(current|not a repository:)/.test(said)) console.error(`[git-guard] main hook: ${said}`)  // a subfolder says so
+  } catch (x) {
+    console.error(`[git-guard] main hook not installed: ${x?.message ?? x}`)
+  }
+}
+
+let read = { mtime: undefined, roles: null }
+function current() {  // guarded(), read again when roles.json changes (before: a guard switched on mid-session never
+  // ran); after the start a change only tightens (`tighter`), an unreadable file keeps the last read's
+  let mtime = -1
+  try { mtime = statSync(REGISTRY).mtimeMs } catch { /* none: the kit's sets alone */ }
+  if (mtime !== read.mtime) {
+    read = { mtime, roles: read.roles ? tighter(read.roles, guarded()) : guarded() }
+    if (Object.values(read.roles).some((r) => r.ffOnly)) installHook()
+  }
+  return read.roles
 }
 
 const UNREAD = "main-guard: a `git commit` or `git merge` after a `cd` this check cannot read (a variable, `~`, " +
@@ -155,7 +194,7 @@ function mainRefusal(command, main, workdir, ffOnly, pushAt, own) {
     if (m.sub !== "reset" || (!m.dd && m.pos.length === 1 && ![commit(dir, "HEAD"), ""].includes(commit(dir, m.pos[0]))))
       return NOT(dir, `\`git ${m.sub}\` moves it`)
   }
-  for (const c of cs) {
+  for (const c of main ? cs : []) {  // no `main_commit`: a fast-forward-only role's commits are not read
     if (!c.dirs) return UNREAD
     const dir = resolve(workdir, ...c.dirs)
     if (!onMain(dir)) continue
@@ -214,17 +253,10 @@ const SPLIT_SELF = /roles\.json|roles\.py|gate_coord\.py/i  // the allow-list, t
 export default {
   id: "git-guard",
   async setup(ctx) {
-    const roles = guarded()
-    if (Object.values(roles).some((r) => r.ffOnly)) {  // the ref-level guard (main_hook.mjs), put back at each start
-      try {
-        const said = install(ROOT)
-        if (!/^(current|not a repository:)/.test(said)) console.error(`[git-guard] main hook: ${said}`)  // a subfolder says so
-      } catch (x) {
-        console.error(`[git-guard] main hook not installed: ${x?.message ?? x}`)
-      }
-    }
+    current()
     await ctx.tool.hook("execute.before", async (e) => {
       if (e?.tool !== "shell" && e?.tool !== "bash") return
+      const roles = current()
       const command = String(e.input?.command ?? "")
       let g = roles[agentName(e.agent)]
       if (g?.deletes) {
@@ -251,7 +283,7 @@ export default {
       if (!g && roles.coordinator && e.sessionID && e.sessionID === coordinatorId()) g = roles.coordinator
       const role = g === roles[agentName(e.agent)] ? agentName(e.agent) : "coordinator"
       const own = ownTree(await sessionDir(ctx, e.sessionID))
-      if (g?.main) {
+      if (g?.main || g?.ffOnly) {
         let why
         try {
           const cs = commits(command)
