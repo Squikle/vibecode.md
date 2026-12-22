@@ -42,7 +42,7 @@ const RISKY = new Set(["am", "apply", "branch", "checkout", "checkout-index", "c
   "switch", "symbolic-ref", "update-ref", "worktree"])
 // short options that take a value (the rest of the cluster or the next word), then those whose value is only attached
 const SHORT = { commit: ["mFCct", "Su"], clean: ["e", ""], restore: ["s", "U"], am: ["", "SCp"],
-  checkout: ["bB", ""], switch: ["cC", ""], branch: ["u", ""],
+  checkout: ["bB", ""], switch: ["cC", ""], worktree: ["bB", ""], branch: ["u", ""],
   apply: ["", "pC"], merge: ["msX", "S"], pull: ["sX", "S"], tag: ["mFu", ""], revert: ["m", "S"], "cherry-pick": ["mX", "S"] }
 // a hook path set on the call, or a config file git reads instead (GIT_CONFIG_GLOBAL, _SYSTEM, a moved HOME: its
 // `.gitconfig`, XDG_CONFIG_HOME: its `git/config`; Git for Windows falls back to HOMEDRIVE+HOMEPATH, then USERPROFILE)
@@ -88,7 +88,7 @@ export function hooksOff(typed) {  // "" unless `typed` can turn git's hooks off
   if (!HOOK_TEXT.test(text) && [text, bare].some((t) => HOOK_DIR.test(t) || (GIT_DIR.test(t) && HOOK.test(t))) && !onlyReads(text))
     return "git-guard: git's hooks stay on: a call that names their folder may only read, and this one holds a program not known to; " +
       "fix: read them in a call of its own (`ls .git/hooks`, `Get-Content .git/hooks/pre-push`), the rest in another; " +
-      "words that are not about git's hooks go into a script file; a change is the owner's"
+      "words that are not about git's hooks go into a file (a script, `git commit -F <file>`); a change is the owner's"
   return HOOK_TEXT.test(text) ? "git-guard: git's hooks stay on: no hooksPath, no GIT_CONFIG* " +
     "variable, no HOME, USERPROFILE, HOMEDRIVE, HOMEPATH or XDG_CONFIG_HOME set, no edit under .git/hooks, no " +
     "`precommit.py remove` or `main_hook.mjs remove`; fix: let the hooks run, or the owner changes them in a terminal" : ""
@@ -453,8 +453,8 @@ const RULES = {
     // a `git -C <dir> push` entry: only in a folder under `<dir>` (pushedAt)
     if (sub !== "push" || (!opts?.moved && (opts?.pushAllow ?? []).some((p) => p.every((w, k) => args[k] === w)))) return ""
     if (pushedAt(s, opts)) return ""
-    return "`push` publishes: the owner runs it; on their ask print the exact command " +
-      `(this project's own sends: \`outward_allow\` in \`${opts?.table ?? ".kit/kit.json"}\`)`
+    return "`push` publishes: the owner runs it; on their ask print the exact command" +
+      (/roles\.json$/.test(opts?.table ?? "") ? ` (the kit's own sends: \`outward_allow\` in \`${opts.table}\`)` : "")
   },
   history(sub, s) {
     if (["push", "rebase", "reset", "filter-branch", "replace", "update-ref"].includes(sub)) return `\`${sub}\` rewrites or publishes history`
@@ -578,7 +578,7 @@ function check(whole, sets, opts) {  // why this one call is refused, or ""
   const sub = raw[i].toLowerCase()  // Windows finds `git-CHECKOUT.exe` too
   if (argv[i].vars) return "the git command is a variable: write it out"
   if (!KNOWN.has(sub) && !(argv.first && /^[a-z][\w-]*$/.test(sub))) return ""  // prose: `the git hooks`, `git 2.38`
-  if (!KNOWN.has(sub)) return `\`git ${raw[i]}\` is not a git command (an alias hides what runs): write the command out`
+  if (!KNOWN.has(sub)) return `\`git ${raw[i]}\` is not a git command (an alias hides what runs): write the command out; as a search, take other words`
   const s = shape(sub, raw.slice(i + 1))
   // the owner's yes, 2026-12-21: a builder undoes its own files in its own lane (`git apply $patch` is no undo, but
   // there a variable hides nothing worse than one); `opts.own(dirs)` knows whose tree it is
@@ -838,12 +838,14 @@ export function commits(command) {
   // `git add <pathspec>`'s {dirs, paths}, null when another call may stage anything; `merges`: each `git merge`'s
   // or `pull`'s {dirs, pull, ff: `--ff-only` last of the fast-forward options, stop: `--abort`, `--quit`,
   // `--continue` or `--skip`, revs: its positionals}; `moves`: each other call that can move a branch (MOVES) as
-  // {dirs, sub, stop, pos, dd, up: a `branch` that sets an upstream}. A path keeps its `\` (`a\B.md`). `--git-dir`, `--work-tree` or a `GIT_DIR`-like
+  // {dirs, sub, stop, pos, dd, up: a `branch` that sets an upstream}. `went` on all three: each earlier call that puts
+  // a folder on another branch, {dirs, tree: a new worktree, to: the name typed, "" a new one or none, null unread}. A path keeps its `\` (`a\B.md`). `--git-dir`, `--work-tree` or a `GIT_DIR`-like
   // variable: dirs null.
   const out = []
   const merges = []
   const moves = []
   const others = []
+  const went = []
   let adds = []
   let cwd = TREE_ENV.test(String(command ?? "")) ? null : [], stack = [], seen = 0
   const val = literals(command ?? "")
@@ -875,16 +877,25 @@ export function commits(command) {
       else adds?.push({ dirs, paths: s.pos })
       return
     }
+    const tree = sub === "worktree" && raw[i + 1] === "add"
+    if (tree || sub === "switch" || sub === "checkout") {
+      const args = argv.slice(i + 1).map((w) => val(w) ?? "$")
+      const s = shape(sub, args), pos = tree ? s.pos.slice(2) : s.pos
+      const own = anyShort(s, "bBcCd") || ["--create", "--force-create", "--orphan", "--detach"].some((n) => has(s, n))
+      const to = own ? "" : pos[0] ?? (tree ? base(s.pos[1] ?? "") : null)
+      if (tree || own || (pos.length === 1 && (!s.dd || args.at(-1) === "--")))  // else files are checked out
+        went.push({ dirs: dirs && !blind ? [...dirs, ...(tree ? [s.pos[1] ?? "$"] : [])] : null, tree, to: to === "$" ? null : flat(to) })
+    }
     const stop = (s) => ["--abort", "--quit", "--continue", "--skip"].some((n) => has(s, n, 6))
     if (sub === "merge" || sub === "pull") {
       const s = shape(sub, raw.slice(i + 1))
       const ff = s.long.filter((l) => l === "--ff" || (l.length >= 5 && ["--no-ff", "--ff-only"].some((n) => n.startsWith(l))))
-      merges.push({ dirs, blind, pull: sub === "pull", ff: !!ff.at(-1)?.startsWith("--ff-"), stop: stop(s), revs: s.pos })
+      merges.push({ dirs, blind, pull: sub === "pull", ff: !!ff.at(-1)?.startsWith("--ff-"), stop: stop(s), revs: s.pos, went: [...went] })
     }
     if (MOVES.has(sub)) {
       const s = shape(sub, raw.slice(i + 1))
       const up = sub === "branch" && (s.short.has("u") || has(s, "--set-upstream-to", 5) || has(s, "--track", 4))
-      moves.push({ dirs, blind, sub, stop: stop(s), pos: s.pos, dd: s.dd, up })
+      moves.push({ dirs, blind, sub, stop: stop(s), pos: s.pos, dd: s.dd, up, went: [...went] })
     }
     if (sub !== "commit") { adds = null; return }
     const args = []
@@ -894,7 +905,7 @@ export function commits(command) {
       if (COMMIT_LONG_VALUE.has(raw[k])) k++  // its value
     }
     const s = shape("commit", args)
-    out.push({ dirs, blind, all: s.short.has("a") || has(s, "--all") || has(s, "--pathspec-from-file", 11), paths: s.pos })
+    out.push({ dirs, blind, all: s.short.has("a") || has(s, "--all") || has(s, "--pathspec-from-file", 11), paths: s.pos, went: [...went] })
   })
   return Object.assign(out, { adds: others.some((o) => !CD.test(base(flat(o[0]?.v ?? "")))) ? null : adds, merges, moves })
 }

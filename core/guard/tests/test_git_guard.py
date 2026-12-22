@@ -136,7 +136,7 @@ CHAT = [  # the owner's yes of 2026-12-22, `build` in his own chat, on `main`: (
       "git config --global core.pager x", "git config --edit", "git config remote.o.push +main")],
     *[(c, GONE) for c in ("rm -rf src", "rm -f src/a.js", "rm -r src", "Remove-Item -Recurse src", "Remove-Item src/a.js -Force",
       "rd /s /q src", "del /f src/a.js", "find src -delete", "shred src/a.js", "git rm -f src/a.js", "ls src | rm", "rm $x",
-      "alias z='rm -rf'; z src", "cd $y; rm src/a.js", "timeout 5 rm -rf src", "timeout -s KILL 5 rm -rf src", "timeout --signal=KILL 5 rm -rf src", "nice --adjustment=5 rm -rf src", "nice -n 10 rm -rf src", "echo src | parallel rm -rf", "rm {lane}/a.js", "rm nested/src/a.js", "rm olink/src/a.js", "git worktree remove {lane}", "git worktree remove --force x", "rm .", "rm *",
+      "alias z='rm -rf'; z src", "cd $y; rm src/a.js", "timeout 5 rm -rf src", "timeout -s KILL 5 rm -rf src", "timeout --signal=KILL 5 rm -rf src", "timeout --signal KILL 5 rm -rf src", "nice --adjustment=5 rm -rf src", "nice -n 10 rm -rf src", "echo src | parallel rm -rf", "rm {lane}/a.js", "rm nested/src/a.js", "rm olink/src/a.js", "git worktree remove {lane}", "git worktree remove --force x", "rm .", "rm *",
       "rm .work/kit/owner.json", "rm .git/index", "rm .opencode/plugins/git-guard.js", "cd .opencode/plugins; rm git-guard.js",
       "$o=@{Recurse=$true;Force=$true}; Remove-Item src @o", "$o=@('-r'); rm @o src", "Remove-Item @args src", "rm {-rf,src}",
       "rm -{r,f} src", "rm $'-rf' src", 'rm $"-rf" src', 'rm "$@" src', 'rm "-rf" src', "rm --% -r src", "o=-rf; rm $o src",
@@ -203,6 +203,47 @@ class Guard(unittest.TestCase):
             with self.subTest(**call):
                 self.assertTrue(got.startswith(want) if want else got == "", got)
 
+    def test_a_call_that_goes_to_main_and_commits_there_is_refused(self):
+        self.git("switch", "-q", "-c", "feat")
+        self.git("commit", "-q", "--allow-empty", "-m", "b")
+        self.git("switch", "-q", "-c", "work")
+        (self.root / "docs").mkdir()
+        (self.root / "docs" / "a.md").write_text("a\n", encoding="utf-8")
+        went, not_ff = "main-guard: this call goes to `main` and commits there", "main-guard: "
+        rows = [
+            *[(c, went) for c in ("git switch main; git add -A; git commit -m x", "git switch main && git add -A && git commit -m x",
+              "git switch main\ngit commit -am x", "git checkout main; git commit -m x", "git checkout main --; git commit -m x", "git switch Main; git commit -m x",
+              "git switch -q main; git commit -m x", "git switch feat; git switch main; git commit -m x", "$b = 'main'; git switch $b; git commit -m x",
+              "git switch $b; git commit -m x", "git switch -c y; git switch main; git commit -m x", "git switch main; git switch -; git switch -; git commit -m x",
+              "git switch main; git checkout docs/a.md; git commit -m x", "git switch main; git checkout feat -- docs/a.md; git commit -m x",
+              "git -C docs switch main; git commit -m x", "git switch main; git -C docs commit -m x", "cd docs; git switch main; cd ..; git commit -m x",
+              "git -C $x switch main; git commit -m x", "git worktree add ../w main; git -C ../w commit -am x", "git worktree add ../w main; cd ../w; git commit -m x",
+              "git worktree add ../w main && git -C ../w/docs commit -m x", "git worktree add ../main; git -C ../main commit -m x",
+              "git worktree add ../w feat; git -C ../w switch main; git -C ../w commit -m x", "git -C ../lane switch main; git -C ../lane commit -m x")],
+            *[(c, not_ff) for c in ("git switch main; git cherry-pick feat", "git switch main; git revert HEAD", "git switch main; git am x.patch",
+              "git switch main; git merge feat", "git switch main; git reset --hard feat", "git worktree add ../w main; git -C ../w merge feat")],
+            *[(c, PASS) for c in ("git switch -c y; git commit -m x", "git switch -c y main; git commit -m x", "git checkout -b y main; git commit -m x",
+              "git commit -m x; git switch main", "git switch main; git switch -c y; git commit -m x", "git switch main; git switch feat; git commit -m x",
+              "git switch main; git switch -; git commit -m x", "git checkout main -- docs/a.md; git commit -m x", "git checkout main docs/a.md; git commit -m x",
+              "git switch --detach main; git commit -m x", "git checkout --detach main; git commit -m x", "git switch main; git reset", "git switch main; git reset HEAD", "git switch main; git reset main", "git switch main; git status",
+              "git commit -m 'git switch main; git commit'", "git worktree add ../w main; git commit -m x", "git worktree add -b y ../w main; git -C ../w commit -m x",
+              "git worktree add ../w feat; git -C ../w commit -m x", "git -C ../lane switch main; git commit -m x", "git switch main; git -C ../lane commit -m x",
+              "git clone . ../c; git -C ../c switch main; git -C ../c commit -m x")],
+        ]
+        self.git("worktree", "add", "-q", "-b", "lane", str(self.tmp / "lane"))
+        who = ("builder", "reviewer", "coordinator", "general")
+        roles = {n: {"main_commit": [], **guard_run.ROLES.get(n, {}), "git_argv": [], "delete_guard": False} for n in who}  # this wall alone
+        calls = [{"agent": a, "command": c} for c, _ in rows for a in who]
+        wants = [want for _, want in rows for _ in who]
+        for call, want, got in zip(calls, wants, guard_run.judge(self.root, guard_run.table(self.tmp, roles), calls), strict=True):
+            with self.subTest(**call):
+                self.assertTrue(got.startswith(want) if want else got == "", got)
+        self.git("switch", "-q", "main")
+        self.git("switch", "-q", "work")
+        said = guard_run.judge(self.root, guard_run.table(self.tmp, roles), [{"agent": "builder", "command": f"git {c}; git commit -m x"}
+                                                                            for c in ("switch -", "checkout '@{-1}'")])
+        self.assertEqual([s.startswith(went) for s in said], [True, True], said)
+
     def test_quoted_words_pass_when_they_only_show(self):
         agents = ("builder", "reviewer", "coordinator")
         said = guard_run.judge(self.root, guard_run.table(self.tmp), [{"agent": a, "command": c} for c, _ in SHOWN for a in agents])
@@ -256,16 +297,21 @@ console.log(JSON.stringify(said))"""
         self.assertEqual([s == "" for s in said], [True, True] + [False] * 8, said)
 
     def test_a_role_the_table_does_not_name_gets_every_rule(self):
-        roles = guard_run.table(self.tmp, {**guard_run.ROLES, "open": {}})
+        roles, kit = guard_run.table(self.tmp), self.tmp / "kit.json"
+        reg = json.loads(roles.read_text(encoding="utf-8"))
+        reg["roles"]["bare"] = {"model": "x"}  # the table says nothing of its rules
+        del reg["roles"]["coordinator"]  # a set of the kit's code alone is no entry
+        roles.write_text(json.dumps(reg), encoding="utf-8")
+        kit.write_text(json.dumps({"roles": {"judge": {}, "expert": {"model": "opus-5.6", "effort": "high", "edit": [".work/**"], "may_spawn": [],
+                                                                     "deny": ["question", {"shell": "npm ci", "why": "w"}]}}}), encoding="utf-8")
         calls = [("rm -rf src", "delete-guard: "), ("git reset --hard", "git-guard: "), ("git clean -fdx", "git-guard: "),
-                 ("git push origin HEAD:main", "main-guard: "), ("git commit -m x -- a.js", "main-guard: ")]
-        agents = ("general", "plan", "helper", "explore", "")
-        said = guard_run.judge(self.root, roles, [{"agent": a, "command": c} for a in agents for c, _ in calls])
+                 ("git push origin HEAD:main", "main-guard: "), ("git commit -m x -- a.js", "main-guard: "),
+                 *[(f"git {c}", "git-guard: ") for c in ("commit --amend", "branch -D x", "push", "commit --no-verify -m x", "stash")]]
+        agents = ("general", "plan", "helper", "explore", "", "bare", "coordinator", "judge", "expert")  # the last two: the project's own
+        said = guard_run.judge(self.root, roles, [{"agent": a, "command": c} for a in agents for c, _ in calls], kit)
         for (agent, (command, want)), got in zip([(a, c) for a in agents for c in calls], said, strict=True):
             with self.subTest(agent=agent, command=command):
                 self.assertTrue(got.startswith(want), got)
-        self.assertEqual(guard_run.judge(self.root, roles, [{"agent": "open", "command": "git reset --hard"}]), [""],
-                         "a role the table names with no rule stays open")
 
     def test_a_refusal_names_the_file_its_reader_may_edit(self):
         kit, own, bad = self.tmp / "kit.json", self.tmp / "core" / "roles", self.tmp / "bad"
@@ -273,15 +319,13 @@ console.log(JSON.stringify(said))"""
         (bad / "roles.json").write_text("{", encoding="utf-8")
         push, new = {"agent": "builder", "command": "git push"}, {"agent": "new", "command": "git reset --hard"}
         table, kits = guard_run.table(self.tmp), guard_run.table(own)
-        for roles, call, want in ((table, new, "names it under `roles` in `.kit/kit.json`"), (table, push, "in `.kit/kit.json`"),
+        for roles, call, want in ((table, new, "a role that `.kit/kit.json` adds gets the same; fix: a role of the kit does it"), (table, push, "the owner runs it"),
                                   (kits, new, "names it under `roles` in `core/roles/roles.json`"), (kits, push, "in `core/roles/roles.json`"),
                                   (bad / "roles.json", new, "the owner puts roles.json right")):
             with self.subTest(roles=roles.parent.name, agent=call["agent"]):
                 self.assertIn(want, guard_run.judge(self.root, roles, [call])[0])
         kit.write_text("{", encoding="utf-8")
         self.assertIn("the owner puts .kit/kit.json right", guard_run.judge(self.root, table, [new], kit)[0])
-        kit.write_text('{"roles": {"new": {}}}', encoding="utf-8")
-        self.assertEqual(guard_run.judge(self.root, table, [new], kit), [""], "the way past works")
 
     def test_a_table_that_cannot_be_read_closes_every_role(self):
         calls = [("builder", "git restore a"), ("any", "git rm a"), ("any", "git commit --no-verify -m x"), ("any", "git rebase x"),
@@ -298,20 +342,45 @@ console.log(JSON.stringify(said))"""
                     self.assertIn("roles.json could not be read", got)
             self.assertEqual(said[-1], "")
 
-    def test_a_project_adds_roles_and_rules_and_takes_none_out(self):
+    def test_a_project_table_that_kit_roles_check_refuses_closes_every_role(self):
         roles, kit = guard_run.table(self.tmp), self.tmp / "kit.json"
-        calls = [{"agent": a, "command": c} for a, c in (
-            ("coordinator", "git commit -m x -- list.json"), ("coordinator", "git commit -m x -- src/a.js"),
-            ("builder", "git push"), ("builder", "rm src/a.js"), ("builder", "git rebase x"), ("expert", "git push"))]
-        kit.write_text(json.dumps({"roles": {
-            "coordinator": {"agent": {"main_commit": ["list.json"]}},
-            "builder": {"agent": {"git_argv": ["history"], "delete_guard": False, "main_commit": ["src/"]}},
-            "expert": {"agent": {"git_argv": ["push"]}}}}), encoding="utf-8")
+        docs, drop = {"agent": "coordinator", "command": "git commit -m x -- docs/a.md"}, {"agent": "builder", "command": "git rebase x", "workdir": str(self.tmp / "lane")}
+        self.git("worktree", "add", "-q", "-b", "lane", str(self.tmp / "lane"))
+        own = {"agent": "judge", "command": "git reset --hard"}
+        ban = {"shell": "npm ci", "why": "w"}
+        good = [None, "null", *map(json.dumps, [{}, {"links": []}, {"roles": {}}, *[{"roles": {n: r}} for n, r in (("builder", {"deny": ["shell", ban], "model": "x", "effort": "low", "may_spawn": []}),
+                ("judge", {"edit": [], "deny": [ban]}), ("judge", {"edit": [".work/**"]}))]])]
+        bad = ["{", "[]", *[json.dumps({"roles": r}) for r in (
+            [], None, "x", {"judge": []}, {"judge": None}, {"builder": "x"},
+            *[{n: {"agent": a}} for n in ("judge", "builder", "coordinator") for a in (  # each a try to widen
+                {"git_argv": []}, {"delete_guard": False}, {"main_commit": ["src/"]}, {"main_merge_ff_only": False}, {"own_lane": True},
+                {"owner_chat": True}, {"outward_allow": ["git push"]}, {}, None)],
+            *[{n: {k: True}} for n in ("judge", "builder") for k in ("reviews", "default", "on", "git_argv")],
+            *[{"builder": {"deny": d}} for d in ("npm ci", {}, None, [{"shell": "npm ci"}], [{"shell": "", "why": "w"}], [{**ban, "x": 1}], [1], ["bash"])],
+            {"builder": {"edit": []}}, {"build": {"deny": []}}, {"Judge": {}}, {"constructor": {}}, {"a b": {}}, {"": {}})]]
         self.git("switch", "-q", "main")
-        said = guard_run.judge(self.root, roles, calls, kit)
-        self.assertEqual([bool(s) for s in said], [False, True, True, True, True, True], said)
-        kit.write_text("{", encoding="utf-8")
-        self.assertIn("could not be read", guard_run.judge(self.root, roles, calls[:1], kit)[0])
+        for text, closed in [*[(x, False) for x in good], *[(x, True) for x in bad]]:
+            kit.unlink(missing_ok=True)
+            if text is not None:
+                kit.write_text(text, encoding="utf-8")
+            said = guard_run.judge(self.root, roles, [docs, drop, own], kit)
+            with self.subTest(text=text):
+                self.assertEqual([bool(s) for s in said], [closed, closed, True], said)
+                self.assertTrue(not closed or all("the owner puts .kit/kit.json right" in s for s in said), said)
+
+    def test_the_hooks_keep_what_kit_deploy_remove_finds_them_by(self):
+        """`kit deploy --remove` (`core/deploy/remove.py`) knows a hook of the kit by the path in its text, compares it with
+        the export `TEXT`, and puts `<name>.main-chained` back."""
+        file, hooks = guard_run.GUARD / "main_hook.mjs", self.root / ".git" / "hooks"
+        hooks.mkdir(exist_ok=True)
+        (hooks / "pre-push").write_text("#!/bin/sh\n# his\n", encoding="utf-8", newline="\n")
+        subprocess.run([guard_run.NODE, str(file), "install", str(self.root)], check=True, capture_output=True, timeout=60)
+        done = subprocess.run([guard_run.NODE, "--input-type=module", "-e", "const { TEXT } = await import(process.argv[1]); console.log(JSON.stringify(TEXT))",
+                               file.as_uri()], check=True, capture_output=True, text=True, encoding="utf-8", timeout=60)
+        texts = json.loads(done.stdout)
+        self.assertEqual({n: (hooks / n).read_bytes().decode("utf-8") for n in texts}, texts)
+        self.assertEqual(["tools/kit/guard/main_hook.mjs" in t for t in texts.values()], [True, True])
+        self.assertEqual((hooks / "pre-push.main-chained").read_text(encoding="utf-8"), "#!/bin/sh\n# his\n")
 
     def test_a_checkout_that_calls_its_branch_Main_is_on_main(self):
         self.git("symbolic-ref", "HEAD", "refs/heads/Main")

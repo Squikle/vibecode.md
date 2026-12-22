@@ -15,8 +15,8 @@
 | `root.mjs` | the checkout, the first tree, its branch, read without git |
 
 - **Who gets which rule** stands in `../roles/roles.json`, field `agent`: `git_argv` (sets `discard`, `delete`, `hooks`,
-  `history`, `push`, `lose`), `delete_guard`, `owner_chat`, `own_lane`, `main_commit`, `main_merge_ff_only`. A project's `.kit/kit.json` adds to
-  a role; it takes nothing out.
+  `history`, `push`, `lose`), `delete_guard`, `owner_chat`, `own_lane`, `main_commit`, `main_merge_ff_only`. A project's `.kit/kit.json` adds a
+  `deny` to a role, or a role of its own, which gets every rule. Anything else there is refused as in `roles.py`.
 - **The owner's own `build` chat** (his yes, 2026-12-22) is the entry `build`: set `lose` refuses only what can lose work (a
   forced or deleting push, `reset --hard`, `restore`, `checkout <path>`, `clean -f`, `stash drop`, a forced or recursive
   delete), `owner_chat` holds it to a chat with no parent. As a child, or with no readable table, `build` gets every rule.
@@ -24,9 +24,9 @@
   else, it passes as the first word of a call that holds only `git merge` and `git commit`.
 - **git's hook files:** a call that names their folder passes only when every program in it is a known reader (`READERS` in
   `git_argv.mjs`). No list of writers is whole, so keep it that way round. `main` in any letter case is `main`.
-- **A role no table names** (OpenCode's `general`, `plan`, `explore`) gets every rule. The way past: the owner names it
-  under `"roles"` in the project's `.kit/kit.json`; in the kit itself in `roles.json`.
-- **`roles.json` or `.kit/kit.json` cannot be read:** every role gets every rule, and each refusal says so.
+- **A role no table names** (OpenCode's `general`, `plan`, `explore`) gets every rule, and so does an entry
+  with no `agent`. The way past: a role of the kit does it; in the kit itself the owner names it in `roles.json`.
+- **`roles.json` or `.kit/kit.json` cannot be read, or is refused:** every role gets every rule, and each refusal says so.
 - **`outside`** holds for every role; in the owner's own `build` chat only secrets, the guards' files and a worktree over a link stay
   refused. OpenCode reads a changed agent, setting, plugin or command within seconds: no agent writes the first two in any tree, nor the
   others in the main checkout (`RIGHTS`, `RUNS`), nor OpenCode's settings for the whole PC (`PC`). A role's `"deny": [{"shell": "npm ci", "why": "..."}]` is matched on command words.
