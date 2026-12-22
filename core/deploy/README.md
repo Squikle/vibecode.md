@@ -21,9 +21,11 @@
 
 **`kit deploy <project> --remove [--back <commit>] [--dry-run]`: the whole way back, in one command**
 - Call the `kit.py` of the kit's folder. OpenCode runs, and no batch is open.
-- **Where to:** the tag `before-core`, set before the change to this kit. What was committed between it and the first deploy is undone together with the kit, and named. `--back` names another commit; `--back HEAD` takes out the kit alone. Without a tag the kit alone goes too, but where an older kit was (`tools/work/`) that is refused.
+- **Where to:** the tag `before-core`, set before the change to this kit. What was committed between it and the first deploy is undone together with the kit, and named. `--back` names another commit; `--back HEAD` takes out the kit alone. Without a tag the kit alone goes too.
+- **An older kit was here** (`tools/work/main_hook.mjs`) and would not come back, as the tag is missing or stands too late: refused, with the commit to go back to.
+- **The change before the kit is in, the kit is not** (`kit deploy` was refused): it names the commits since the tag, and the `git revert` that undoes them. The owner gives that command: some of them may be the owner's own.
 - **One commit, or nothing changes.** git works the result out first, as a merge (`back.py`). Later work stays. No history is rewritten, nothing is pushed.
-- Refused, each with its files and the next command: an open or staged edit in a file it changes, later work on the same lines, a revert, merge or rebase half done. Other open edits stay as they are.
+- Refused, each with its files and the next command: an open or staged edit in a file it changes, later work on the same lines, a revert, merge or rebase half done. An edit in a file that git was told not to show (`skip-worktree`, `assume-unchanged`) counts too. Other open edits stay as they are.
 - It removes the timer and its session, the stubs, the agent files, `tools/kit/`, empty `.kit/` files and the kit's git hooks.
 - **Only what is byte for byte the kit's goes** (line ends aside). What someone changed stays and is named. A changed stub stops the run at once: left alone, it would refuse every command.
 - **A git hook** is the kit's only when it reads as some version of the kit wrote it. The one before it, or the older kit's, takes its place in one step. With lines added below, it is kept as `<name>.kit-removed`. Any other is left alone, and so is a hooks folder outside `.git`, such as `.husky/`.

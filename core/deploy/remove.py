@@ -11,11 +11,11 @@ from pathlib import Path
 import common
 from deploy import back as way
 from deploy import deploy, look
+from deploy.back import OLDER
 from deploy.look import KIT, MANIFEST, ask, hashed, names
 
 EMPTY = (".kit/kit.json", ".kit/ci.json")  # a first deploy writes `{}`: anything else is the project's own setting
 HOOK = "tools/kit/guard/main_hook.mjs"  # it says how the kit's git hooks read, in `TEXT`
-OLDER = "tools/work/main_hook.mjs"  # the same in the kit before this one
 START = "before-core"  # the tag on the last commit before the change to this kit
 CHAIN = ".main-chained"  # where both keep a hook that was there before
 TEXTS = """const out = []
@@ -28,8 +28,9 @@ console.log(JSON.stringify(out))"""
 def remove(project, back=None, dry=False):
     top = deploy.enter(project)
     _idle(top)
-    if not back and ask(top, "rev-parse", "-q", "--verify", f"refs/tags/{START}"):
-        back = START
+    typed, back = back, back or ask(top, "rev-parse", "-q", "--verify", f"refs/tags/{START}") and START
+    if back and not typed:
+        _older_kit_is_back(top, START, "HEAD")
     if lanes := _lanes():
         common.refuse(f"batches are open: {names(lanes)}", f'in {top}, for each: {look.CALL}"{common.HERE / "kit.py"}" drop <id> '
                       '--keep-branch "going back"')
@@ -43,8 +44,8 @@ def remove(project, back=None, dry=False):
     plan = way.plan(top, back, ours, theirs) if back else None
     known, older, fresh = _known(top), _older(top, plan["tree"] if plan else "HEAD"), not common.work().exists()
     timer, (hooks, others) = common.engine().timer_off(dry=True), _hooks(top, known, older, True)
-    if not back and (ours or timer or hooks):
-        _older_kit_is_back(top)
+    if not typed and (back or ours or timer or hooks):
+        _older_kit_is_back(top, plan["tree"] if plan else "HEAD")
     paths = ours | set(plan["paths"] if plan else ())
     hidden = [path for path in (ask(top, "ls-files", "-oi", "--exclude-standard", "-z", "--", KIT) or "").split("\0")
               if path and "__pycache__" not in path.split("/") and not re.fullmatch(look.TEMP, Path(path).name)]
@@ -97,11 +98,16 @@ def _idle(top):
             common.refuse(f"a git {verb} is half done in {top}", f"go on: git {verb} --continue, or drop it: {abort}; then run this again")
 
 
-def _older_kit_is_back(top):
-    """`REMOVED` would sound as if all were as before."""
-    if ask(top, "cat-file", "-e", f"HEAD:{OLDER}") is None and (gone := ask(top, "log", "-1", "--diff-filter=D", "--format=%h", "--", OLDER)):
-        common.refuse(f"an older kit was here before, and no tag {START} says where to go back to", "the same command with --back "
-                      f"<the last commit before the change>, {gone}^ or an earlier one; or --back HEAD, to go on without any kit")
+def _older_kit_is_back(top, *trees):
+    """Is it in one of these, or was there none? Else refused: `REMOVED` would sound as if all were as before."""
+    if any(ask(top, "cat-file", "-e", f"{tree}:{OLDER}") is not None for tree in trees):
+        return
+    if gone := ask(top, "log", "-1", "-s", "--first-parent", "--diff-merges=first-parent", "--diff-filter=D", "--format=%h", "--", OLDER):
+        tag = ask(top, "log", "-1", "--format=%h (%s)", f"refs/tags/{START}")
+        common.refuse("an older kit was here before, and " + (f"the tag {START} stands on {tag}, where it was gone already" if tag else
+                      f"no tag {START} says where to go back to"), "the same command with --back "
+                      + ask(top, "log", "-1", "--format=%h, the last commit that had it (%s)", f"{gone}^")
+                      + ", or an earlier one; or --back HEAD, to go on without any kit")
 
 
 def _lanes():

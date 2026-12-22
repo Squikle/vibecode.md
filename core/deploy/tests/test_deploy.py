@@ -610,7 +610,7 @@ console.log(JSON.stringify([g.id, shown, failed, Object.keys(said), said.write ?
         self.change_kit("branch/cli.py", BRANCH)
         same("has no `kit start`")
 
-    HOOKS = """const TEXT = { "pre-push": "#!/bin/sh\\n# (tools/kit/guard/main_hook.mjs)\\nexit 0\\n" }\nexport { TEXT }\n"""
+    HOOKS = """const TEXT = { "pre-push": "#!/bin/sh\\n# (tools/kit/guard/main_hook.mjs)\\nexit 0\\n" }\nexport { TEXT }\n""" + "".join(f"// {n}\n" for n in range(40))  # git sees the one as the other, renamed
 
     def kit_here(self):
         """Everything of the kit that lies outside what git holds, as a guard and a run leave it."""
@@ -769,7 +769,8 @@ runpy.run_path(sys.argv[0], run_name="__main__")
         put(self.main / "his.txt", "work of a batch\n"), put(self.main / ".kit/more.json", "[1, 2]\n")
         put(self.main / "rules.md", (self.main / "rules.md").read_text() + "a later line\n")
         commit(self.main, "Later work")
-        sha = self.change_kit("guard/fresh.js", GUARD.format("fresh"))  # and the kit has moved on in between
+        self.change_kit("roles/roles.json", '{"roles": {"builder": {"text": "newer"}}}\n')  # and the kit has moved on in between:
+        sha = self.change_kit("guard/fresh.js", GUARD.format("fresh"))  # after a cut only the plan it wrote knows this agent file
         self.deploy()
         lane = self.main.with_name("pro ject-wt") / f"kit-0.1.0-{sha[:7]}"
         git(self.main, "merge", "-q", "--ff-only", lane.name), git(self.main, "worktree", "remove", "--force", str(lane))
@@ -816,6 +817,12 @@ runpy.run_path(sys.argv[0], run_name="__main__")
                 act()
                 refused("open edits in files that the way back changes: rules.md; fix: commit them, or .*git stash push", *back)
         git(self.main, "reset", "-q", "--hard", head)
+        for flag, no in (("--skip-worktree", "--no-skip-worktree"), ("--assume-unchanged", "--no-assume-unchanged")):
+            with self.subTest(what=flag):
+                git(self.main, "update-index", flag, "rules.md"), put(rules, good + "his, and git does not show it\n")
+                self.assertEqual(self.dirt(), "")
+                refused(f"open edits .*: rules.md; fix: git was told not to show rules.md: first git update-index {no} -- <file>; then commit", *back)
+                git(self.main, "update-index", no, "rules.md"), git(self.main, "checkout", "-q", "--", "rules.md")
         with self.subTest(what="a new file of his in the way"):
             put(self.main / "tools/work/main_hook.mjs", "his\n")
             refused("open edits .*tools/work/main_hook.mjs", *back)
@@ -823,9 +830,14 @@ runpy.run_path(sys.argv[0], run_name="__main__")
         with self.subTest(what="no start is marked"):
             start = git(self.main, "rev-parse", "before-core")
             git(self.main, "tag", "-d", "before-core")
-            refused("an older kit was here before, and no tag before-core .*; fix: .*--back <.*>, [0-9a-f]+\\^ or", *back)
-            self.assertRegex(self.deploy(*back, "--back", start, "--dry-run"), "^WOULD REMOVE [^\\n]*\\nback to ")
-            git(self.main, "tag", "before-core", start)
+            fix = f"; fix: the same command with --back {start[:7]}, the last commit that had it \\(x\\)"
+            refused(f"an older kit was here before, and no tag before-core says where to go back to{fix}", *back)
+            self.assertRegex(self.deploy(*back, "--back", start[:7], "--dry-run"), "^WOULD REMOVE [^\\n]*\\nback to ")
+        for at in ("HEAD", "HEAD~1", "HEAD~2"):  # after the deploy, at the end of the change, in it
+            with self.subTest(what="the tag stands on", at=at):
+                git(self.main, "tag", "-f", "before-core", at)
+                refused(f"an older kit was here before, and the tag before-core stands on [0-9a-f]+ .*, where it was gone already{fix}", *back)
+        git(self.main, "tag", "-f", "before-core", start)
         with self.subTest(what="another commit"):
             refused("nonsense is no commit behind main", "--remove", "--back", "nonsense", code=2)
             refused("--back goes with --remove", "--back", "before-core", code=2)
@@ -841,6 +853,54 @@ runpy.run_path(sys.argv[0], run_name="__main__")
             self.assertRegex(self.deploy(*back), "^REMOVED ")
             self.assertEqual(git(self.main, "diff", "--name-only", "before-core", "HEAD"), "")
             self.assertIn("tools/work", (hooks / "pre-push").read_text())
+
+    def test_back_where_his_files_moved(self):
+        """In one go: what the first run would do wrong is not hidden by a second one."""
+        self.changed(), git(self.main, "config", "merge.directoryRenames", "true")
+        git(self.main, "mv", ".kit/rules.json", "settings.json")
+        put(self.main / "tools/kit/guard/mine.mjs", "// his\n"), commit(self.main, "His")  # git: tools/kit/guard/ was tools/work/
+        git(self.main, "update-index", "--skip-worktree", "rules.md")  # as committed: nothing to lose
+        said = self.deploy("--remove", code=1)
+        self.assertRegex(said, "changed since .*: settings.json; fix: settings.json, which before-core has not: move it back or remove it, .*: "
+                               'git mv "settings.json" ".kit/rules.json"; then run this again$')
+        git(self.main, "mv", "settings.json", ".kit/rules.json"), commit(self.main, "Back")
+        head = git(self.main, "rev-parse", "HEAD")
+        self.assertRegex(self.deploy("--remove"), "^REMOVED .*\n.*\nleft, not as the kit wrote it: tools/kit/guard/mine.mjs\n")
+        self.assertEqual((git(self.main, "rev-parse", "HEAD^"), self.dirt()), (head, ""))
+        self.assertEqual(git(self.main, "diff", "--name-status", "before-core", "HEAD"), "A\ttools/kit/guard/mine.mjs")
+        self.assertEqual((self.main / "rules.md").read_text().split("\n")[1], "line 1")
+        self.assertTrue((self.main / ".fake/agents/builder.json").exists())  # the older kit's, under a name of this one
+
+    def test_back_when_the_kit_never_came_in(self):
+        """The change before it is in, and `kit deploy` was refused."""
+        for what, more in (("his commit in between", ""), ("his merge in between", "-m 1 --first-parent ")):
+            with self.subTest(what=what):
+                self.setUp()
+                hooks, rules = self.changed(), self.main / "rules.md"
+                git(self.main, "reset", "-q", "--hard", "HEAD~1")
+                put(self.main / ".git/info/exclude", ".work/\n")  # the line of the deploy is gone with it
+                put(rules, rules.read_text() + "from the patch\n"), git(self.main, "commit", "-q", "-a", "--date=2001-01-01T00:00:00Z", "-m", "Tests")
+                if more:
+                    git(self.main, "switch", "-q", "-c", "side"), put(self.main / "a.txt", "a\n"), commit(self.main, "One")
+                    git(self.main, "switch", "-q", "main"), git(self.main, "merge", "-q", "--no-ff", "-m", "Chart", "side")
+                else:
+                    put(self.main / "a.txt", "a\n"), commit(self.main, "Chart")
+                good = rules.read_text()
+                put(rules, good + "open\n")
+                self.assertIn("open edits in files that the way back changes: rules.md; ", self.deploy("--remove", code=1))
+                put(rules, good), put(self.main / "his.txt", "staged\n"), git(self.main, "add", "his.txt")
+                self.assertIn("staged, and git revert does not start then: his.txt; fix: git restore --staged -- ", self.deploy("--remove", code=1))
+                git(self.main, "restore", "--staged", "--", "his.txt")
+                said = self.deploy("--remove", code=1)
+                self.assertRegex(said, "no commit after before-core put the kit in; there is only the change before it: [0-9a-f]+ Take the older kit out; "
+                                       "[0-9a-f]+ Settings; [0-9a-f]+ Tests; [0-9a-f]+ Chart \\(your own, .*\\); fix: git revert")
+                call = f"git revert --no-edit {more}before-core..HEAD"
+                self.assertIn(f"; fix: {call} undoes all of these, and git cherry-pick <commit> ", said)
+                git(self.main, *call.split()[1:])
+                self.assertEqual((git(self.main, "diff", "--name-only", "before-core", "HEAD"), self.dirt()), ("", "M his.txt"))
+                self.assertRegex(self.deploy("--remove"), "^REMOVED the kit from .*: the timer, the git hook pre-push")
+                self.assertIn("tools/work", (hooks / "pre-push").read_text())
+                self.assertRegex(self.deploy("--remove"), "^no kit in ")
 
     def test_the_kit_alone_goes_when_he_says_so(self):
         self.changed()
