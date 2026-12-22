@@ -90,7 +90,7 @@ def build_plan(config: dict, sha: str, base: str, picked: list[str] | None, only
                 parts.append(dict(p))
                 why[p["name"]] = f"{len(hit)} file(s), e.g. {hit[0]}"
             else:
-                skipped.append({"name": p["name"], "off": True, "reason": "no file of its paths changed"})
+                skipped.append({"name": p["name"], "off": True, "reason": core.UNTOUCHED})
         if picked:
             unknown = sorted(set(picked) - set(known))
             if unknown:

@@ -251,11 +251,15 @@ Most runners write JUnit with one flag: pytest `--junitxml`, vitest/jest/Playwri
 what stands above the sha is not pushed, and `HEAD` is not looked at (but for a deploy, below).
 - It needs a git remote `origin`: with none it refuses first, `NO REMOTE`, nothing done.
 - After a fetch it refuses, exit 1, nothing pushed: `NOT-IN-MAIN`; `NOT-GATED` (no gate of this sha, or not
-  every part of its `ci.json` ran: `--only`, `--parts`, a part skipped because no file of its paths changed, a part
-  missing from the result; a reused part did run); `NOT-GREEN`; `NO MAIN` (origin has none yet); `MOVED` (origin/main moved: merge it and gate again);
-  `UNTESTED` (the gate's diff starts at `since`, which origin/main lacks: a merge below the sha was never tested).
-  So gate what you ship with `kit gate run <sha> --all --base origin/main`: every part, or its reuse, over every merge
-  not shipped yet.
+  every part of its `ci.json` ran, below); `NOT-GREEN`; `NO MAIN` (origin has none yet); `MOVED` (origin/main moved:
+  merge it and gate again); `UNTESTED` (the gate's diff starts at `since`, which origin/main lacks: a merge below the
+  sha was never tested).
+- **Which part may be missing:** one the plan itself skipped (`no file of its paths changed`), in a gate whose `since`
+  is the very commit `origin/main` stands on. So gate what you ship with `kit gate run <sha> --base origin/main`. Ship
+  reads the diff again and does not trust the reason in the json. Any other gap is refused: `--only`, `--parts`,
+  `--no-remote`, another base, no reason. A reused part did run.
+- **A path no part has in its `paths`** makes the plan run nothing for it. Ship then refuses each skipped part and
+  names the path: give it to a part, or gate with `--all`. Paths in `docs_only` need no part.
 - Old reds ship only judged at the sha's merge-base with `origin/main` as fetched (`old_base`): a gate run before the
   fast-forward onto `main` judged them at local main's tip, where another branch's unshipped red is old too. Else
   `NOT-GREEN: 1 old red(s) judged at <sha8>, not at origin/main's <sha8>: gate it again`. Shipped, the line names them,

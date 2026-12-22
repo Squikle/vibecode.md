@@ -233,7 +233,11 @@ def paths(out: str) -> list[str]:
 
 
 def changed_files(sha: str, since: str, cwd=None) -> list[str]:
-    return paths(git("diff", "--name-only", "-z", since, sha, cwd=cwd))
+    """Without renames: a file moved out of a part's folder shows its old path too, which that part must see."""
+    return paths(git("diff", "--name-only", "-z", "--no-renames", since, sha, cwd=cwd))
+
+
+UNTOUCHED = "no file of its paths changed"  # the plan's reason to skip a part; `ship` takes no other
 
 
 # ---------------------------------------------------------------- locks and the busy guard

@@ -7,7 +7,7 @@
 | `run [sha] [--queue]` | tests the commit in a checkout of its own; one line and `.work/ci/<sha8>.json` |
 | `plan [sha]` | what would run, and why |
 | `wait`, `status`, `cancel` | the result when it is there; the last line again; stop a live gate |
-| `ship <sha>` | publishes `main` at that commit after a passed gate that ran every part (`run <sha> --all --base origin/main`); again is safe |
+| `ship <sha>` | publishes `main` at that commit after a passed gate of everything `origin/main` lacks (`run <sha> --base origin/main`); again is safe |
 | `hosts`, `flow`, `hold` | other machines; numbers of the last days; the ship gate running now |
 | `lock <name> <who> -- <command>` | runs a command while holding a machine lock |
 

@@ -2,6 +2,7 @@
 import contextlib
 import io
 import json
+import os
 import shutil
 import sys
 import tempfile
@@ -10,7 +11,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from test_gate import Repo, core, gate_ship
+from test_gate import Repo, core, gate, gate_ship
 
 
 class Ship(unittest.TestCase):
@@ -23,7 +24,8 @@ class Ship(unittest.TestCase):
         core.git("init", "-q", "--bare", "--template=", "-b", "main", str(cls.start / "origin.git"), cwd=cls.start)
         repo = Repo(cls.start / "tree")
         repo.git("remote", "add", "origin", "../origin.git")
-        cls.m0 = repo.commit("m0", {"a.py": "0", ".kit/ci.json": '{"parts": [{"name": "unit"}, {"name": "e2e"}]}'})
+        cls.m0 = repo.commit("m0", {"a.py": "0", ".kit/ci.json": '{"parts": [{"name": "unit", "paths": ["*.py"]}, '
+                                                                '{"name": "e2e", "paths": ["web/*"]}]}'})
         repo.git("push", "-q", "origin", "main")
         cls.m1 = repo.commit("m1", {"a.py": "1"})
         cls.m2 = repo.commit("m2", {"docs/a.md": "2"})  # `main` has moved on past m1
@@ -87,9 +89,10 @@ class Ship(unittest.TestCase):
         self.repo.git("checkout", "-q", "-b", "lane")
         lane = self.repo.commit("lane", {"c.py": "x"})
         self.repo.git("checkout", "-q", "main")
+        web = self.repo.commit("web", {"web/x.js": "x"})
         config, there = {"main": str(self.repo.root)}, "refs/remotes/origin/main"
         unit, e2e, off = {"name": "unit"}, {"name": "e2e"}, "no file of its paths changed"
-        shares = [{"name": "unit@a", "of": "unit"}, e2e]
+        shares, skip = [{"name": "unit@a", "of": "unit"}, e2e], {"parts": [unit], "skipped": [{**e2e, "reason": off}]}
         for name, sha, more, origin, want in (
                 ("every part ran", self.m1, {}, "", ""),
                 ("one reused, one in shares", self.m1, {"parts": [shares[0], {**e2e, "reused": "x"}]}, "", ""),
@@ -98,7 +101,14 @@ class Ship(unittest.TestCase):
                 ("the result of another sha", self.m1, {"sha": self.m1[:8] + self.m0[8:]}, "", "NOT-GATED"),
                 ("an --only run", self.m1, {"mode": "only"}, "", "NOT-GATED"),
                 ("a part left out (--parts)", self.m1, {"mode": "parts", "parts": [unit]}, "", "NOT-GATED"),
-                ("a part skipped", self.m1, {"parts": [unit], "skipped": [{**e2e, "reason": off}]}, "", "NOT-GATED"),
+                ("skipped by the plan, measured from origin/main", self.m1, {**skip, "since": self.m0}, "", ""),
+                ("the same, a base below origin/main", self.m2, {**skip, "since": self.m0}, self.m1, "NOT-GATED"),
+                ("the same, no base", self.m1, skip, "", "NOT-GATED"),
+                ("the same in a --parts run", self.m1, {**skip, "since": self.m0, "mode": "parts"}, "", "NOT-GATED"),
+                ("skipped for no reason", self.m1, {**skip, "since": self.m0, "skipped": [e2e]}, "", "NOT-GATED"),
+                ("skipped for another", self.m1, {**skip, "since": self.m0, "skipped": [{**e2e, "reason": "--no-remote"}]},
+                 "", "NOT-GATED"),
+                ("its paths did change", web, {**skip, "since": self.m2}, self.m2, "NOT-GATED"),
                 ("a share skipped", self.m1, {"parts": shares, "skipped": [{"name": "unit@b"}]}, "", "NOT-GATED"),
                 *((v, self.m1, {"verdict": v}, "", "NOT-GREEN") for v in ("NEW-RED", "ERROR", "WAITED", "BUSY", "STOPPED")),
                 ("the merge below it untested", self.m2, {"since": self.m1}, "", "UNTESTED"),
@@ -110,8 +120,33 @@ class Ship(unittest.TestCase):
                 result = None if more is None else self.result(sha, **more)
                 line = gate_ship.not_ready(sha, self.repo.root, result, config, str(self.root / "no machine.json"))
                 self.assertEqual(self.word(line) if line else "", want, line)
-        self.assertIn(f"e2e ({off})", gate_ship.unrun(self.m1, self.result(
-            self.m1, parts=[unit], skipped=[{**e2e, "reason": off}]), config, str(self.root / "no machine.json")))
+
+    def test_what_the_plan_skips_and_whether_it_ships(self):
+        """The real plan of one commit measured from origin/main: the parts it runs, and the ship of its green result."""
+        web = self.repo.commit("web", {"web/x.js": "x"})
+        nobodys = self.repo.commit("a path no part has", {"tool.cfg": "x"})
+        self.repo.git("mv", "web/x.js", "docs/x.js")
+        moved = self.repo.commit("out of a part's folder", {})
+        here = os.getcwd()
+        self.addCleanup(os.chdir, here)
+        os.chdir(self.repo.root)
+        machine = str(self.root / "no machine.json")
+        for name, sha, origin, runs, want in (
+                ("code", self.m1, self.m0, ["unit"], ""), ("documents only", self.m2, self.m1, [], ""),
+                ("a path no part has", nobodys, web, [], "NOT-GATED"), ("moved away", moved, nobodys, ["e2e"], "")):
+            with self.subTest(name):
+                self.repo.git("update-ref", "refs/remotes/origin/main", origin)
+                config = core.of_commit({**core.DEFAULTS, "main": str(self.repo.root)}, sha, machine)
+                plan = gate.build_plan(config, sha, "origin/main", None, None)
+                self.assertEqual([p["name"] for p in plan["parts"]], runs)
+                result = self.result(sha, **{k: plan[k] for k in ("mode", "since", "parts", "skipped")})
+                line = gate_ship.not_ready(sha, self.repo.root, result, config, machine)
+                self.assertEqual(self.word(line) if line else "", want, line)
+                self.assertEqual("--all" in line, name == "a path no part has", line)
+        plan = gate.build_plan(config, nobodys, "origin/main", ["unit", "e2e"], None)  # `--all`: a way past it
+        self.repo.git("update-ref", "refs/remotes/origin/main", web)
+        self.assertEqual(gate_ship.not_ready(nobodys, self.repo.root, self.result(nobodys, since=web, mode="all",
+                                             parts=plan["parts"]), config, machine), "")
 
     def test_a_push_origin_refuses_then_the_same_ship_again(self):
         self.gated(self.m1, since=self.m0)
