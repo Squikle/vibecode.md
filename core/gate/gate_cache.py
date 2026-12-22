@@ -154,7 +154,7 @@ class Cache:
                 self.drop(part["name"])  # now, not at its end: this run may be killed
                 continue
             of = [e for e in reds if e["part"] in (None, part["name"])]  # no split part here: its shares are remote
-            if any(e["open"] for e in of):
+            if part.get("open_red") or any(e["open"] for e in of):
                 continue
             if hit := self.find(looks, max([e["at"] for e in of], default=0)):
                 self.hits[part["name"]] = hit

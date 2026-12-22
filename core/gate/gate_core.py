@@ -429,6 +429,16 @@ def opened(config: dict, sha: str) -> list[dict]:
     return [e for e in reds(out_dir(config) / f"{sha[:8]}.red") if e["open"]]
 
 
+def opened_below(config: dict, sha: str, since: str) -> list[dict]:
+    """The open reds of the commits below `sha`, from `since` on: what ships is that range, and `kit merge` makes a new
+    commit above a red one."""
+    files = {p.stem: p for p in out_dir(config).glob("*.red")}
+    if not files or since == EMPTY_TREE:
+        return []
+    below = git("rev-list", f"{since}..{sha}", cwd=config["main"]).split()
+    return [e for s in below if s != sha and s[:8] in files for e in reds(files[s[:8]]) if e["open"]]
+
+
 def against(found: list[dict]) -> list[dict]:
     """The open reds that let no gate of their commit count. An old one does: each gate runs its part, so it is in that
     gate's own result, with the base it was judged at."""

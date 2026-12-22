@@ -82,17 +82,16 @@ def build_plan(config: dict, sha: str, base: str, picked: list[str] | None, only
     else:
         since = core.merge_base(sha, base)
         changed = core.changed_files(sha, since)
+        below = {e["part"] for e in core.opened_below(config, sha, since)}
         for p in config["parts"]:
-            if picked is not None:
-                if p["name"] in picked:
-                    parts.append(dict(p))
-                    why[p["name"]] = "--parts"
-                continue
             hit = [f for f in changed if core.matches(f, p.get("paths", ["*"]))]
-            if hit or p["name"] in red:
-                parts.append(dict(p))
-                why[p["name"]] = f"{len(hit)} file(s), e.g. {hit[0]}" if hit else core.UNTOUCHED
-            else:
+            # its `paths` say off, but a commit below broke it by another path; one that runs anyway keeps its carry
+            again = not hit and (p["name"] in below or None in below and hosts.has(p, config))
+            if p["name"] in picked if picked is not None else hit or again or p["name"] in red:
+                parts.append({**p, **({"open_red": True} if again else {})})
+                why[p["name"]] = ("--parts" if picked is not None else f"{len(hit)} file(s), e.g. {hit[0]}" if hit
+                                  else core.UNTOUCHED)
+            elif picked is None:
                 skipped.append({"name": p["name"], "off": True, "reason": core.UNTOUCHED})
         if picked:
             unknown = sorted(set(picked) - set(known))
@@ -100,9 +99,10 @@ def build_plan(config: dict, sha: str, base: str, picked: list[str] | None, only
                 raise SystemExit(f"--parts: unknown part(s) {', '.join(unknown)} (parts: {', '.join(known)})")
         mode = "parts" if picked is not None else "auto"
     for p in parts:
-        if p["name"] in red:
+        if p["name"] in red or p.get("open_red"):
+            why[p["name"]] += (f"; its red of {'an earlier run of this commit' if p['name'] in red else 'a commit below'} is "
+                               "open: never picked, carried or reused")
             p["open_red"] = True
-            why[p["name"]] += "; its red of an earlier run of this commit is open: never picked, carried or reused"
     for p in list(parts):
         if p.get("remote") and (config.get("no_remote") or not config.get("remote")):
             parts.remove(p)
@@ -154,7 +154,7 @@ def blocked(opened: list[dict], red: set, parts: list[dict], known: dict, skippe
     fixes = dict.fromkeys(LEFT_OUT.get(left.get(n), "name the part again in .kit/ci.json or .work/ci/machine.json")
                           for n in sorted(names))
     return (f"an earlier run of this commit was red in {', '.join(sorted(names))}, and that red is open, but this gate has no "
-            f"such part to run; {' and '.join(fixes)}, or make a new commit: its gate begins anew")
+            f"such part to run; {' and '.join(fixes)}, or make a new commit")
 
 
 def describe(plan: dict) -> str:

@@ -234,8 +234,11 @@ class OpenRed(Base):
         self.assertEqual(merge, gate_ship.status(self.config, sha)[1] == 0 and result["verdict"] in core.SHIPPABLE)
         return merge
 
+    def ran(self) -> list[str]:
+        return (self.main / "ran.txt").read_text().splitlines()
+
     def whole(self) -> bool:
-        return (self.main / "ran.txt").read_text().splitlines()[-1] == "tests/t_a.py tests/t_b.py"
+        return self.ran()[-1] == "tests/t_a.py tests/t_b.py"
 
     def test_no_gate_that_leaves_the_red_part_out_ends_it(self):
         everything = ["unit", "lint"]
@@ -303,6 +306,51 @@ class OpenRed(Base):
                 self.assertEqual((self.gate(sha, there), self.passes(sha)), ("KNOWN-RED", True))
                 result = json.loads((self.out / f"{sha[:8]}.json").read_text(encoding="utf-8"))
                 self.assertEqual(gate_ship.not_ready(sha, self.main, result, self.config, None), "")
+
+    def test_a_red_of_a_commit_below_is_looked_at_again(self):
+        """What ships is a range: `unit` is red by `lib/b.py`, which its `paths` do not name, and that was noted one commit
+        below. The result here decides; the line below stays as it is."""
+        root, there, everything = self.repo.git("rev-parse", "main"), "refs/remotes/origin/main", ["unit", "lint"]
+        self.repo.git("update-ref", there, root)
+        self.unit["rerun"] = self.unit["cmd"] + " {file}"
+        self.repo.git("checkout", "-q", "main")
+        self.repo.commit("breaks unit", {"lib/b.py": "BAD"})
+        self.repo.git("checkout", "-q", "-B", "lane")
+        below = self.repo.commit("lane", {"lib/c.py": "1"})
+        with mock.patch.object(gate_base, "unfit", lambda *a: ""):
+            self.assertEqual(self.gate(below, parts=everything), "KNOWN-RED")  # an old red: the merge takes it
+        path = self.out / f"{below[:8]}.red"
+        noted = path.read_bytes()
+        self.repo.git("checkout", "-q", "-B", "beside", root)  # a green `unit` on the same inputs, stored after that red
+        self.assertEqual(self.gate(self.repo.commit("beside", {"docs/y.md": "1"}), parts=everything), "GREEN")
+        self.repo.git("checkout", "-q", "main")
+        self.repo.git("merge", "-q", "--no-ff", "-m", "merge", "lane")
+        merge = self.repo.git("rev-parse", "HEAD")
+        self.repo.git("checkout", "-q", "-B", "top", below)
+        top, mended = self.repo.commit("on top", {"docs/x.md": "1"}), self.repo.commit("mended", {"lib/b.py": "2"})
+        for name, sha, how, want in (("the merge of its lane", merge, {}, "NEW-RED"), ("a commit on top", top, {}, "NEW-RED"),
+                                     ("by --all", top, {"parts": everything}, "NEW-RED"),
+                                     ("mended by the next one", mended, {}, "GREEN")):
+            with self.subTest(name):
+                if sha != merge:  # else `below` is on `main`, and its red an old one there
+                    self.repo.git("branch", "-q", "-f", "main", root)
+                ran = len(self.ran())
+                self.assertEqual((self.gate(sha, there, **how), self.passes(sha)), (want, want == "GREEN"))
+                self.assertEqual("tests/t_a.py tests/t_b.py" in self.ran()[ran:], True)
+                self.assertEqual(path.read_bytes(), noted)
+        self.assertEqual(len(self.ran()) - ran, 1)
+        off = {"name": "unit", "off": True, "reason": core.UNTOUCHED}
+        for name, change, line, runs, skips in (
+                ("the part has another name now", {"parts": [{**self.unit, "name": "unit2"}, self.config["parts"][1]]}, noted,
+                 ["lint"], [{**off, "name": "unit2"}]),
+                ("a line that cannot be read: every part that this machine can run",
+                 {"parts": [*self.config["parts"], {**self.unit, "name": "far", "remote": True},
+                            {**self.unit, "name": "box", "host": "box"}]}, noted[:20], ["unit", "lint"],
+                 [{**off, "name": "far"}, {**off, "name": "box"}])):
+            with self.subTest(name):
+                path.write_bytes(line)
+                plan = gate.build_plan({**self.config, **change}, mended, there, None, None)
+                self.assertEqual(([p["name"] for p in plan["parts"]], plan["skipped"], plan["blocked"]), (runs, skips, ""))
 
     def test_a_line_that_cannot_be_read_is_open_and_hides_no_later_one(self):
         """A gate killed while it wrote, or a full disk, left half a line."""

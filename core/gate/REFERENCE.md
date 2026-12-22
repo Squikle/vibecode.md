@@ -120,9 +120,11 @@ kit gate hosts                   # each other machine reached, or its refusal an
     `origin/main` meets the sha, it goes out as known; green there, it is NEW.
   - **Its part is gone** from the config, or left out here: `GATE <sha8> PRECHECK - an earlier run of this commit was red
     in <part> ...`, exit 6, nothing ran, the red stays open. The line names what fits: run without `--no-remote`, name the
-    `remote` or the part again; or, always, make a new commit, whose gate begins anew.
+    `remote` or the part again; or, always, make a new commit.
+  - **What ships is a range:** a gate also runs each part that its `paths` leave off and that has an open red, an old one
+    too, in a commit of `since..sha`: whole, never reused. Its result there decides; the line below stays and never blocks.
   - **A line that cannot be read** (a gate killed while it wrote) is an open red of every part: a plain gate that runs
-    them all green ends it.
+    them all green ends it. In a commit below: of every part whose machines this machine's config names.
   - Cost: an `--only` run that only broke (a wrong filter) makes that part run whole once more.
 - **Carry** (`gate_cache.py`; a part with `files_cmd`, `match` and `junit`, run on this machine): a lane's later head
   runs only the test files its fix touched and carries the rest from the newest earlier gate of the lane that ran

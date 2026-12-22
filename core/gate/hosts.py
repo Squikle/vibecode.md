@@ -113,6 +113,16 @@ def named(config: dict, name: str) -> dict:
     return found
 
 
+def has(part: dict, config: dict) -> bool:
+    """Whether this machine's config names each other machine that the part runs on."""
+    try:
+        for name in [*(part.get("split") or []), *([part["host"]] if part.get("host") else [])]:
+            named(config, name)
+    except Refused:
+        return False
+    return not part.get("remote") or bool(config.get("remote"))
+
+
 def resolve(parts: list[dict], config: dict, skipped: list[dict]) -> None:
     """The plan's parts with a `host`: off with `--no-remote` (a `skipped` line), else marked `remote` so every rule
     of a remote part holds (no stop cap, no base check, no reuse); a host the config lacks refuses the plan."""
