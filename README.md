@@ -438,4 +438,5 @@ skills/vibecode/knowledge-and-roles.md  the planning roles, the build order, the
 skills/vibecode/templates/        always/ team/ solo/ reviewers/ e2e/ remote/ (opencode-global/: opt-in, deploy.py --global;
                                   lite/card.md: the lite card, deploy.py --lite)
 commands/vibecode.md              the /vibecode command
+core/                             a new, smaller kit for OpenCode only, early (0.1.0), beside this one: core/README.md
 ```
