@@ -1,13 +1,16 @@
 """The tick part's commands: `kit tick once | mode <rule|all> off|live | resume <id>|main`."""
-import sys
+import common
+from tick import run
 
-WORDS = {"once": 0, "mode": 2, "resume": 1}
+USAGE = "kit tick once | mode <rule|all> off|live | resume <id>|main"
 
 
 def main(argv: list[str]) -> int:
-    word, rest = (argv or [""])[0], argv[1:]
-    if WORDS.get(word) != len(rest):
-        print("usage: kit tick once | mode <rule|all> off|live | resume <id>|main", file=sys.stderr)
-        return 2
-    print("not built", file=sys.stderr)
-    return 2
+    word, *rest = argv[1:] or [""]
+    if word == "once" and not rest:
+        return run.once()
+    if word == "mode" and len(rest) == 2:
+        return run.set_mode(*rest)
+    if word == "resume" and len(rest) == 1:
+        return run.resume(*rest)
+    common.refuse(f"cannot read {' '.join(argv)!r}", USAGE, 2)

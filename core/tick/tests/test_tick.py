@@ -1,0 +1,195 @@
+"""The rules, as cases (cases.json: records and sessions in, acts out), and what holds for every rule: an act is done
+once, a killed tick does it later, one broken rule stops only itself."""
+import contextlib
+import io
+import json
+import os
+import sys
+import types
+import unittest
+from unittest import mock
+
+import common
+from tick import cli, facts, run
+from world import HERE, World, ago
+
+CASES = json.loads((HERE / "cases.json").read_text(encoding="utf-8"))
+
+
+class Cases(World):
+    def test_cases(self):
+        for case in CASES:
+            with self.subTest(case["name"]):
+                self.doCleanups()
+                self.setUp()
+                for n, step in enumerate(case["steps"]):
+                    self.step(f"{case['name']}, step {n + 1}", step)
+
+    def step(self, name, step):
+        if "age" in step:
+            self.age(step["age"])
+        for batch, how in step.get("batches", {}).items():
+            self.batch(batch, **how)
+        if "tip" in step:
+            self.ref("heads/a", step["tip"])
+        if "settings" in step:
+            self.settings(step["settings"])
+        if "origin" in step:
+            self.ref("remotes/origin/main", step["origin"])
+        if "main" in step:
+            self.main(step["main"])
+        if "red" in step:
+            red = json.loads((HERE / "gate-red.json").read_text(encoding="utf-8"))
+            self.put(f"ci/{step['red'][:-1]}:8>.json", {**red, "sha": step["red"]})
+            self.main({"done": [{"head": step["red"], "base": "<m1>", "verdict": "NEW-RED", "at": "-1m"}]})
+        for path, what in step.get("put", {}).items():
+            self.put(path, what)
+        if "drop" in step:
+            self.put(step["drop"], None)
+        if "sessions" in step:
+            self.sessions(step["sessions"])
+        if "away" in step:
+            self.put("kit/fake.json", {**self.read("kit/fake.json"), "away": step["away"]})
+        if "gap" in step:
+            self.put("kit/state.json", {**self.read("kit/state.json"), "last_ok": ago(step["gap"])})
+        if "resume" in step:
+            with contextlib.redirect_stdout(io.StringIO()):
+                run.resume(step["resume"])
+        self.answers = step.get("answers", self.answers)
+        self.free = step.get("free", self.free)
+        hold = common.lock(self.fill(step["hold"])) if "hold" in step else contextlib.nullcontext()
+        with hold:
+            calls, out = self.tick()
+        wanted = self.fill(step["acts"])
+        same = len(calls) == len(wanted) and all(self.fits(w, c) for w, c in zip(wanted, calls))
+        self.assertTrue(same, f"{name}\nwanted {wanted}\ngot    {json.dumps(calls, indent=1)}\n{out}")
+        state = self.read("kit/state.json")
+        if "stopped" in step:
+            self.assertEqual({k: v["state"] for k, v in state["stopped"].items()}, step["stopped"], name)
+        if "page" in step:
+            pages = [a["what"] for k, a in state["acts"].items() if k.endswith(":page")]
+            self.assertEqual(len(pages), step["page"], (name, pages))
+        if "error" in step or not self.answers:
+            wanted = step.get("error")
+            self.assertTrue(wanted in state["last_error"] if wanted and state["last_error"] else wanted == state["last_error"],
+                            (name, state["last_error"]))
+
+    @staticmethod
+    def fits(wanted, call):
+        if wanted.startswith("kit "):
+            return call.startswith(wanted)
+        who, text = wanted.split(": ", 1)
+        return call.startswith(f"{who}: ") and text in call
+
+
+class Ticks(World):
+    def state(self, **more):
+        self.put("kit/state.json", {**self.read("kit/state.json"), **more})
+
+    def test_a_tick_killed_after_it_saved_the_key_acts_later(self):
+        self.batch("a", "mergeable")
+        with mock.patch.object(run.Tick, "do", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            self.tick()
+        key = f"merge:a:{self.sha['a2']}"
+        self.assertFalse(self.read("kit/state.json")["acts"][key]["done"])
+        self.assertEqual(len(self.tick()[0]), 1)
+        self.assertTrue(self.read("kit/state.json")["acts"][key]["done"])
+
+    def test_a_message_killed_on_its_way_arrives_once(self):
+        self.batch("a", "red")
+        self.sessions({"builder a": {}})
+        do = run.Tick.do
+
+        def killed(*args):
+            do(*args)
+            raise KeyboardInterrupt
+        with mock.patch.object(run.Tick, "do", killed), self.assertRaises(KeyboardInterrupt):
+            self.tick()
+        self.tick()
+        self.assertEqual([len(m) for m in self.read("kit/fake.json")["messages"].values()], [1])
+
+    def test_a_second_tick_leaves_a_note_and_the_running_one_looks_again(self):
+        note = self.work / "kit" / "again"
+        seen, full_look = [], run.Tick.full_look
+
+        def look(tick):
+            seen.append(1)
+            if len(seen) == 1:
+                common.write(note, "")  # written while the first pass runs
+            return full_look(tick)
+        with mock.patch.object(run.Tick, "full_look", look):
+            self.tick()
+        self.assertEqual((len(seen), note.exists()), (2, False))
+        self.batch("a", "mergeable")
+        with common.lock("tick"):
+            calls, out = self.tick()
+        self.assertEqual((calls, out.split()[1], self.code, note.exists()), ([], "busy:", 0, True))
+
+    def test_a_broken_rule_stops_only_itself_and_is_told_once(self):
+        self.batch("a", "mergeable")
+        self.sessions({"coordinator": {}})
+        broken = types.SimpleNamespace(look=mock.Mock(side_effect=ZeroDivisionError("x")))
+        with mock.patch.dict(sys.modules, {"tick.rules.route": broken}):
+            first, second = self.tick()[0], self.tick()[0]
+        self.assertEqual([c.split(":")[0] for c in first], [f"kit merge a --head {self.sha['a2']}", "to coordinator"])
+        self.assertEqual(second, [])
+        state = self.read("kit/state.json")
+        self.assertIn("rule route: ZeroDivisionError", state["last_error"])
+        self.assertGreaterEqual(state["last_ok"], ago(0.5))
+
+    def test_a_record_that_cannot_be_read_is_told_and_the_tick_does_not_call_itself_well(self):
+        self.put("a/batch.json", {"id": "a"})
+        self.sessions({"coordinator": {}})
+        before = self.read("kit/state.json")["last_ok"]
+        calls, _ = self.tick()
+        self.assertEqual((len(calls), self.code), (1, 2))
+        self.assertIn("batch.json", calls[0])
+        self.assertEqual(self.read("kit/state.json")["last_ok"], before)
+
+    def test_no_rule_is_live_before_someone_says_so(self):
+        self.batch("a", "mergeable")
+        self.state(mode={})
+        self.assertEqual(self.tick()[0], [])
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(cli.main(["tick", "mode", "merge", "live"]), 0)
+        self.assertEqual(len(self.tick()[0]), 1)
+        self.assertEqual([run.mode("merge"), run.mode("open")], ["live", "off"])
+
+    def test_a_closed_batch_leaves_no_key(self):
+        self.batch("a", "merged", since=20)
+        self.answers = {"drop": (0, "DROPPED a", {"a/closed.json": {"id": "a", "as": "merged", "at": "-0m"}})}
+        self.assertEqual(self.tick()[0], ["kit drop a"])
+        self.assertEqual(self.read("kit/state.json")["acts"], {})
+
+    def test_wrong_words_are_refused(self):
+        for argv, code in ((["tick"], 2), (["tick", "once", "x"], 2), (["tick", "mode", "merge", "shadow"], 2),
+                           (["tick", "mode", "nothing", "live"], 2), (["tick", "resume", "a"], 1)):
+            with self.subTest(argv), self.assertRaises(common.Refused) as refused:
+                cli.main(argv)
+            self.assertEqual(refused.exception.code, code)
+
+
+class Reds(unittest.TestCase):
+    def test_one_test_red_on_two_machines_is_named_once_with_both_logs(self):
+        result = json.loads((HERE / "gate-red.json").read_text(encoding="utf-8"))
+        result["parts"].append({**result["parts"][0], "log": ".work/ci/x/second.log"})
+        with mock.patch.object(common, "main_tree", lambda: HERE):
+            tests, logs = facts.reds(result)
+        self.assertEqual((tests, len(logs)), (["unit"], 2))
+
+
+class RealCommand(unittest.TestCase):
+    def test_the_line_and_the_mark_of_a_command(self):
+        """`kit` runs the command itself: its refusal or last line, its code, and `KIT_TICK` set."""
+        for body, wanted in (
+                ("print('x'); print('MERGED a', os.environ['KIT_TICK'])", (0, "MERGED a 1")),
+                ("print('NOT NOW a: y'); print('noise', file=sys.stderr); sys.exit(3)", (3, "NOT NOW a: y")),
+                ("print('gate: no; fix: z', file=sys.stderr); sys.exit(1)", (1, "gate: no; fix: z")),
+                ("sys.exit(2)", (2, "exit 2"))):
+            with self.subTest(body), mock.patch.object(common, "kit_cmd", lambda: [
+                    sys.executable, "-I", "-c", f"import os, sys\n{body}"]), \
+                    mock.patch.object(common, "main_checkout", os.getcwd):
+                self.assertEqual(run.kit([]), wanted)
+
+
+del World  # else unittest runs the fixture as a test of its own
