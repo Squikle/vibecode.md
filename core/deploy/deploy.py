@@ -51,6 +51,7 @@ def deploy(project, where=None, dry=False):
         return 0
     with common.lock("deploy"):
         common.write(common.work() / "kit/source.json", {"path": str(kit)})
+        _hide(top)
         _sweep(top)
         old, was, new, gone, late = _todo(top, kit, manifest, files)  # another run may have come first
         back = bool(gone)
@@ -185,13 +186,30 @@ def _put(tree, manifest, files, was):
     for path, text in look.stubs(files, files["deploy/stub.js"]).items():  # last: a running OpenCode loads one at once
         common.write(tree / path, text)
         out.append(path)
+    # It also takes away the file of a role that is gone. One that is gone already comes back first: what a killed run took is
+    # taken again, and what someone else deleted is known by it.
+    folder = common.engine().OWN["generated"][0]
+    lost = [path for path in look.in_head(tree) if path.startswith(folder) and not os.path.lexists(tree / path)]
+    if lost:
+        common.git("--literal-pathspecs", "-c", "core.autocrlf=false", "restore", "--source=HEAD", "--worktree", "--", *lost, cwd=tree)
+    there = [path for path in look.listed(tree, folder) if os.path.lexists(tree / path)]
     # The tree's own copy writes the agent files: in a lane `kit` would hand over to main's older one.
     look.inside(tree, "sys.exit(kit.main(['roles', 'gen']))", "kit roles gen")
     out += look.agents(tree)
+    out += [path for path in there if not os.path.lexists(tree / path)]
+    for path in set(lost) - set(out):  # his deletion: it stays, and out of the commit
+        (tree / path).unlink()
     for path in set(was) - set(out):
         (tree / path).unlink(missing_ok=True)
     _sweep(tree, {Path(path).name for path in {*out, *was}} | {"kit.json", "ci.json"})
     return [*out, *(set(was) - set(out))]
+
+
+def _hide(top):
+    """`main` in a second worktree: `.work/` lies in the first one, whose branch may lack the line in `.gitignore`."""
+    work = common.work()
+    if work.parent != top and not (work / ".gitignore").exists() and ask(work.parent, "check-ignore", "-q", ".work/x") is None:
+        common.write(work / ".gitignore", "*\n")
 
 
 def _sweep(tree, theirs=()):

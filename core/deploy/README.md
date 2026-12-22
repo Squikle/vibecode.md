@@ -23,7 +23,7 @@
 - It removes the timer and its session, the stubs, the agent files, `tools/kit/`, empty `.kit/` files and the kit's git hooks, and commits that. A git hook that was there before comes back.
 - **Only what is byte for byte the kit's goes** (line ends aside). What someone changed stays and is named. A changed stub stops the run at once: left alone, it would refuse every command.
 - A changed git hook is kept beside as `<name>.kit-removed`; git does not run it.
-- `.work/` stays, with the lines in `.gitignore` that hide it: it holds the records and reports.
+- `.work/` stays, with the lines in `.gitignore` that hide it: it holds the records and reports. Where `main` is in a second worktree, a `.gitignore` in `.work/` itself hides it in the first one.
 - It refuses while a batch is open or OpenCode is off. Cut off half way: run it again.
 
 **`kit status`** (the tick runs it every 5 minutes)
