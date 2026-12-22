@@ -562,7 +562,8 @@ def logo(leaves=LOGO_LEAVES, arms=LOGO_ARMS, hubs=LOGO_HUBS, flat=None):
         path = bezier([foot, bend, hub], 24)
         arm = canvas.stroke([(x, y, 10 - 5 * n / 24) for n, (x, y) in enumerate(path)])
         trunks |= arm
-        rim |= arm - canvas.shifted(arm, -5, 0)
+        low = 40 if side else 58  # the left trunk leans across its own light near the crown: it starts lower
+        rim |= {m for m in arm - canvas.shifted(arm, -5, 0) if (m // canvas.w + .5) * PY > low}
         for bx, by, tx, ty, r in leaves:
             turn = -1 if side else 1
             path = bezier([hub, (hub[0] + bx * turn, hub[1] + by), (hub[0] + tx * turn, hub[1] + ty)], 16)
