@@ -5,6 +5,7 @@ or where git would store the page, ends the command.
 """
 import contextlib
 import functools
+import re
 import shutil
 from datetime import datetime
 from pathlib import Path
@@ -39,7 +40,7 @@ def write(shelf, now):
     sessions = engine if isinstance(engine, Exception) else _got(engine.sessions, _hours(known, now))
     f = facts.collect(
         batches, _got(state.queue, known), _got(state.main), tick, asks, sessions, _commits,
-        lambda bid: common.read(common.work() / bid / "report.md"), lambda sid, since=None: common.engine().messages(sid, since),
+        lambda bid: _report(next(b for b in known if b["id"] == bid)), lambda sid, since=None: common.engine().messages(sid, since),
         _got(lambda: {key: common.owner(key) for key in ("builders", "ship")}), _got(_free_gb, instead=None), now)
     f.update(_got(_place, instead={}))
     changed = 0
@@ -143,8 +144,22 @@ def _batch(b, f, asks, sessions, engine):
                "conflict": _whole(folder / "conflict.json", "conflict"),
                "reviews": [r for r in (_whole(p, "review") for p in sorted(folder.glob("review-*.json"))) if r]}
     return session_note.batch_text(
-        b, f, common.read(folder / "brief.md"), common.read(folder / "report.md"), records, [a for a in asks if a.get("batch") == b["id"]],
+        b, f, common.read(folder / "brief.md"), _report(b), records, [a for a in asks if a.get("batch") == b["id"]],
         [(s["role"], m) for s in mine for m in engine.messages(s["id"])], _spent(engine, mine))
+
+
+def _report(b):
+    """The report. The lane is gone after the merge, so then its folder is written as the main checkout."""
+    text, lane = common.read(common.work() / b["id"] / "report.md"), (b.get("batch") or {}).get("tree")
+    if not text or not b["merged"] or not lane:
+        return text
+    names = [re.escape(x).replace("\\ ", "(?: |%20)") for x in Path(lane).as_posix().split("/")]
+    slash, top = r"[\\/]+", common.main_checkout().as_posix()
+
+    def home(found):
+        here = top.replace(" ", "%20") if "%20" in found[0] else top
+        return here.replace("/", "\\") if "\\" in found[0] else here
+    return re.sub(rf"(?:{slash.join(names)}|(?:\.\.{slash})+{slash.join(names[-2:])})(?![\w-]|\.\w)", home, text, flags=re.I)
 
 
 def _whole(path, kind):

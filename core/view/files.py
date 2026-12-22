@@ -14,6 +14,11 @@ from pathlib import Path
 import common
 
 MARK = re.compile(rb"\A(.*)\n<!-- kit (\S+) [0-9a-f]{16} -->", re.S)       # the last one, whatever was typed below it
+OLD = re.compile("""---\ntags:\n  - "[\\w-]+/now"\n---\n# Now\n(?:
+The coordinator's jobs show here once `tools/vault/vault_now\\.py` has run \\(`tools/vault/README\\.md`\\)\\.\n|\
+_(?:state of [\\d: -]+ \u00b7 )?built [\\d: -]+ from the coordinator's checkpoint \u00b7 \\d+ jobs?_\n
+\\| State \\| Job \\|[\\w |]+\\|\n[|-]+\n(?:\\| (?:building|reviewing|gate|idle|waiting|done) \\|[^\n]*\\|\n)*(?:\n(?:- couldn't read row \\d+\n)+)?)\
+""".encode("utf-8"))                                       # `Now.md` as the kit before this one wrote it: a table, or a word that it comes
 LINES = ("/Now.md", "/sessions/", ".*.????????.tmp")       # the last: what `common.write` and `put` name a file for a moment
 SAMPLES = ("Now.md", ".Now.md.00000000.tmp", *(f"sessions/{x}" for x in ("kit.00000000.md", ".kit.00000000.tmp", "old/kit.00000000.md", "old/.kit.00000000.tmp")))
 
@@ -70,9 +75,9 @@ class Shelf:
                 last.unlink()
 
     def rescue(self, path):
-        """Keeps what stands at `path` unless it is the kit's to the last byte. Returns its bytes."""
+        """Keeps what stands at `path` unless it is the kit's to the last byte, or the old kit's. Returns its bytes."""
         data = raw(path)
-        if data is not None and not intact(data):
+        if data is not None and not intact(data) and not OLD.fullmatch(data):
             self._keep(path, data)
         return data
 
