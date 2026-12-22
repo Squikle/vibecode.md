@@ -14,7 +14,7 @@ from pathlib import Path
 import guard_run
 
 PACK = (("pack-refs", "--all"), ("gc", "-q"), ("gc", "-q", "--prune=now"))
-NAMES = ("refs/heads/Main", "refs/heads/MAIN", "refs/Heads/main", "REFS/heads/main", "refs/head\u017f/main")
+NAMES = ("refs/heads/Main", "refs/heads/MAIN", "refs/Heads/main", "refs/head\u017f/main", "REFS/heads/main", "ref\u017f/heads/main")
 DELETE = (("branch", "-D", "main"), ("update-ref", "-d", "refs/heads/main"), ("update-ref", "--no-deref", "-d", "refs/heads/main"))
 
 
@@ -122,11 +122,11 @@ class PackRefs(unittest.TestCase):
                     with self.subTest(packed=packed, call=call):
                         done = self.git(*call, at=self.lane)
                         self.assertEqual(self.git("rev-parse", "-q", "--verify", "refs/heads/main").stdout.strip(), head)
-                        if name in NAMES[:3] and call[0] != "branch":  # `branch -D Main` does not find a packed `main`
+                        if name in NAMES[:4] and call[0] != "branch":  # `branch -D Main` does not find a packed `main`
                             self.assertIn("main-guard (git hook): ", done.stderr)
                     if self.git("rev-parse", "-q", "--verify", "refs/heads/main").stdout.strip() != head:
                         self.git("-c", "core.hooksPath=none", "update-ref", "refs/heads/main", head)
-        for name in NAMES[:3]:
+        for name in NAMES[:4]:
             with self.subTest(push=name):
                 self.assertIn("main-guard (git hook): a push of", self.git("push", str(self.tmp / "o.git"), f"lane:{name}").stderr)
 

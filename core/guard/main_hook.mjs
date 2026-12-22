@@ -37,7 +37,9 @@ import { fileURLToPath } from "node:url"
 export const MARK = "vibecode-main-guard"
 export const PERMIT = "VIBECODE_MAIN"
 const CHAIN = ".main-chained"
-const NAME = "[Rr][Ee][Ff][Ss]/[Hh][Ee][Aa][Dd][Ss]/[Mm][Aa][Ii][Nn]"
+// sh patterns for every name that is `main`'s file on some disk; macOS takes `ſ` for an `s` too (`refs/headſ/main`)
+const NAMES = ["[Ss]", "\u017f"].flatMap((a, _, s) => s.map((b) => `[Rr][Ee][Ff]${a}/[Hh][Ee][Aa][Dd]${b}/[Mm][Aa][Ii][Nn]`))
+const main = (before, after) => NAMES.map((n) => before + n + after).join("|")
 
 // No fork before the quick exits (each sh start and each `$(cat)` costs tens of ms where processes are slow to
 // start): git's input is read by the builtin `read`, and only after the hook knows it may act. A chained hook gets
@@ -83,10 +85,10 @@ const BY_HAND = "the owner sets \\\`VIBECODE_MAIN=1\\\` for the call"
 export const TEXT = {
   "reference-transaction": head("reference-transaction", "`main` moves only by a new commit on it, a docs merge " +
     "or a fast-forward to its upstream") + `[ "$1" = prepared ] && [ "$${PERMIT}" != 1 ] || exit 0
-${lines}case "$in" in *" "${NAME}*) ;; *) exit 0 ;; esac
+${lines}case "$in" in ${main('*" "', "*")}) ;; *) exit 0 ;; esac
 ${reads}for l in $in; do
   IFS=' '; set -- $l; old=$1 new=$2; IFS=$nl
-  case "$3" in ${NAME}) ;; *) continue ;; esac
+  case "$3" in ${main("", "")}) ;; *) continue ;; esac
   cur=  # git has checked a given old value under its own lock: no read; zeros: the caller named none
   case "$new" in *[!0]*) case "$old" in *[!0]*) cur=$old ;; esac ;; esac
   [ -n "$cur" ] || mains || continue
@@ -142,11 +144,11 @@ exit 0
   "pre-push": head("pre-push", "a remote's `main` takes only the local `main`") +
     `[ "$${PERMIT}" != 1 ] || exit 0
 remote=$1
-${lines}case "$in" in *" "${NAME}" "*) ;; *) exit 0 ;; esac
+${lines}case "$in" in ${main('*" "', '" "*')}) ;; *) exit 0 ;; esac
 main=$(git rev-parse -q --verify refs/heads/main)
 for l in $in; do
   IFS=' '; set -- $l; IFS=$nl
-  case "$3" in ${NAME}) ;; *) continue ;; esac
+  case "$3" in ${main("", "")}) ;; *) continue ;; esac
   [ "$2" != "$main" ] || continue
   echo "main-guard (git hook): a push of $1 into $remote's \\\`main\\\`: only \\\`kit gate ship\\\` publishes \\\`main\\\`;" \\
     "${BY_HAND}" >&2

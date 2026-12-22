@@ -23,8 +23,8 @@ export function mainTree(top = root()) {
 }
 
 export function branchOf(top) {  // the branch checked out there, or "" (detached); `Main` is `main`: one file on Windows
-  const name = /^ref: refs\/heads\/(.+?)\s*$/i.exec(readFileSync(join(gitDir(top), "HEAD"), "utf8"))?.[1] ?? ""
+  const name = /^ref: refs\/heads\/(.+?)\s*$/iu.exec(readFileSync(join(gitDir(top), "HEAD"), "utf8"))?.[1] ?? ""
   return isMain(name) ? "main" : name
 }
 
-export const isMain = (ref) => /^((refs\/)?heads\/)?main$/i.test(ref)  // every name git takes for it, in any letter case
+export const isMain = (ref) => /^((refs\/)?heads\/)?main$/iu.test(ref)  // every name git takes for it, in any letter case (`u`: `ſ` is an `s`)
