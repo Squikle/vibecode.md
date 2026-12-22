@@ -1,21 +1,18 @@
 """One copy of the kit in a project, always made from a commit of the kit. The first deploy commits it on the project's
 `main`; each later one is a batch, so the gate tries it and the tick merges it. What a cut-off run left, the next one
 finishes: it looks at what is committed and at what lies on disk (`look.py`), never at what it did itself."""
-import contextlib
 import json
 import os
 import re
 import shutil
 import sys
-import tempfile
 from pathlib import Path
 
 import common
 from deploy import look
-from deploy.look import CORE, KIT, MANIFEST, ask, hashed, names
+from deploy.look import KIT, MANIFEST, TEMP, ask, hashed, names
 
 HARD = ("git-guard", "outside")  # no shell command is safe without them
-TEMP = r"\.(.+)\.[0-9a-f]{8}\.tmp"  # what `common.write` leaves when it is killed
 LOAD = """import { pathToFileURL } from "node:url"
 const say = console.log
 console.log = console.error
@@ -31,19 +28,24 @@ process.exit()"""
 
 
 def deploy(project, where=None, dry=False):
+    where = str(Path(where).resolve()) if where and Path(where).is_dir() else where
+    top = enter(project)
+    if look.is_kit(top):
+        common.refuse(f"{top} is the kit itself: it runs core/ as it stands, and a copy of itself would be a second kit",
+                      "name another project", 2)
     kit, sha, version, files = look.source(where)
-    top = look.enter(project)
-    if top != common.main_checkout():
-        common.refuse(f"{top} is a lane", f"kit deploy {common.main_checkout()}", 2)
-    if common.main_tree(top) == kit:
-        if where:
-            common.refuse(f"{top} is the kit itself, which runs core/ as it stands", "leave --from away", 2)
-        return _own(top, *look.source(top)[2:], dry)
     manifest = {"version": version, "from": sha, "files": {path: hashed(text) for path, text in files.items()}}
     old, was, new, gone, late = _todo(top, kit, manifest, files)
     if new:
-        _tools(files)
+        _tools(top, files)
+        if old and KIT + "branch/cli.py" not in was:
+            common.refuse(f"the kit {old['version']} there has no `kit start`, which a later deploy needs",
+                          f"kit deploy {top} --remove, then kit deploy {top}")
+    if new or gone or late:
+        common.git("var", "GIT_COMMITTER_IDENT", cwd=top)  # refused with git's own words: it can commit nothing here
     if dry:
+        if gone:
+            print(f"would put back from HEAD, and look at the rest only then: {names(gone)}")
         print(f"WOULD DEPLOY {version} to {top}: {len(files)} files" if new or gone or late else f"KIT {version} in sync")
         return 0
     with common.lock("deploy"):
@@ -56,10 +58,29 @@ def deploy(project, where=None, dry=False):
             print(f"kit: put back from HEAD: {names(gone)}", file=sys.stderr)
             old, was, new, gone, late = _todo(top, kit, manifest, files)
         if old and late:
-            _commit(top, late, f"Finish the kit {old['version']}: what a run that was cut off left.")
+            commit(top, late, f"Finish the kit {old['version']}: what a run that was cut off left.")
         batch = _batch(kit, manifest, old, files, was) if old and new else "" if old else _first(top, manifest, files)
     print(f"DEPLOYED {version} to {top}: {len(files)} files{batch}" if new or back or late else f"KIT {version} in sync")
+    _rules_off(top)
     return 0
+
+
+def enter(project):
+    top = look.enter(project)
+    if top != common.main_checkout():
+        common.refuse(f"{top} is a lane", f"name {common.main_checkout()}", 2)
+    return top
+
+
+def _rules_off(top):
+    """Nothing goes on by itself while the tick's rules are off, and they are after a first deploy."""
+    if not (top / KIT / "tick/run.py").is_file():
+        return
+    said = look.inside(top, "from tick import run\nfor rule in run.names():\n    print(rule, run.mode(rule))", "kit tick")
+    modes = dict(line.split() for line in said.splitlines())
+    if off := [rule for rule, mode in modes.items() if mode != "live"]:
+        print(f"TICK rules off: {', '.join(off)}. To turn them on, in {top}:")
+        print("\n".join(f"  {look.CALL}{KIT}kit.py tick mode {rule} live" for rule in (["all"] if len(off) == len(modes) else off)))
 
 
 # Before a byte is written
@@ -85,16 +106,16 @@ def _todo(top, kit, manifest, files):
             and ".gitignore" not in look.extras(top, head):
         common.refuse("open edits in .gitignore, which needs a line of the kit", "commit them, then run this again")
     if not old or gone or late:
-        _no_merge(top)
+        no_merge(top)
     return old, was, new, gone, late
 
 
-def _no_merge(top):
+def no_merge(top):
     if ask(top, "rev-parse", "-q", "--verify", "MERGE_HEAD") is not None:
         common.refuse(f"a merge is open in {top}", "finish it, then run this again")
 
 
-def _tools(files):
+def _tools(top, files):
     if tuple(map(int, re.findall(r"\d+", common.git("--version"))[:2])) < (2, 38):
         common.refuse(f"{common.git('--version')} cannot compose a merge", "install git 2.38 or newer (macOS: brew "
                       "install git)", 2)
@@ -109,12 +130,10 @@ def _tools(files):
     if missing := set(HARD) - set(guards):
         common.refuse(f"the kit has no guard {', '.join(sorted(missing))}", "deploy a commit that has it")
     node = shutil.which("node") or common.refuse("no `node` to try the guards with", "install Node.js 20 or newer", 2)
-    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
-        for path, text in files.items():
-            common.write(Path(folder, KIT, path), text)
-        common.git("init", "-q", "-b", "main", cwd=folder)  # a guard looks for its project, and puts its hooks there
-        common.write(Path(folder, "package.json"), {"type": "module"})  # an older Node guesses wrong without it
-        done = common.run([node, "--input-type=module", "-e", LOAD, Path(folder, KIT, "guard"), *guards], 60, cwd=folder)
+    with look.trial(top, files) as tree:  # a guard looks for its project, and puts its hooks there
+        look.agents(tree)
+        common.write(tree / "package.json", {"type": "module"})  # an older Node guesses wrong without it
+        done = common.run([node, "--input-type=module", "-e", LOAD, tree / KIT / "guard", *guards], 60, cwd=tree)
     if done.returncode or done.stdout.strip():
         common.refuse(f"a guard does not load: {done.stdout or done.stderr}", "repair it in the kit")
 
@@ -124,39 +143,21 @@ def _clash(top, kit, files, was, head):
     agents = common.engine().OWN["generated"][0]
     copy = {KIT + path: text for path, text in files.items()}
     want = {*copy, MANIFEST, *look.stubs(files, "")}
-    if odd := _in_the_way(top, {*want, agents + "x", ".kit/x"}, head):
+    if odd := in_the_way(top, {*want, agents + "x", ".kit/x"}, head):
         return odd
     if not was:  # else the comparison with the old copy found them
         want |= look.listed(top, KIT)
-    out = [path for path in want - was if not _fine(top, path, kit, copy.get(path), head.get(path))]
+    out = [path for path in want - was if not look.fine(top, path, kit, copy.get(path), head.get(path))]
     out += common.engine().foreign_agents(_roles(files))
     return out + [path for path in head if path.startswith(agents) and path not in was  # deleted, and still committed
                   and Path(path).stem in _roles(files) and not os.path.lexists(top / path)]
 
 
-def _in_the_way(top, paths, head):
+def in_the_way(top, paths, head):
     """Folders the copy needs that are a file, or a link: that would lead out of the project."""
     folders = {folder.as_posix() for path in paths for folder in Path(path).parents} - {"."}
     return [folder for folder in folders if folder in head or os.path.lexists(top / folder)
             and (not (top / folder).is_dir() or (top / folder).resolve() != top / folder)]
-
-
-def _fine(top, path, kit, text, blob):
-    """May the kit write or remove this file? It is not there, or the kit wrote it: now, or a run that was cut off.
-    `blob`: what is committed there."""
-    at = top / path
-    if not os.path.lexists(at):  # deleted, and maybe still committed
-        return not blob or (ask(kit, "cat-file", "-e", blob) is not None if path.startswith(KIT) else
-                            (ask(top, "cat-file", "blob", blob) or "").encode().startswith(look.MARK))
-    if at.is_symlink() or not at.is_file():
-        return False
-    if path == MANIFEST:
-        return look.on_disk(top) is not None
-    data = at.read_bytes()
-    if not path.startswith(KIT):
-        return data.startswith(look.MARK)
-    return hashed(data) == hashed(text or "\0") or bool(re.fullmatch(TEMP, at.name)) or any(
-        ask(kit, "cat-file", "-e", blob) is not None for blob in look.blobs(data))
 
 
 def _roles(files):
@@ -199,11 +200,13 @@ def _sweep(tree, theirs=()):
                 at.unlink(missing_ok=True)
 
 
-def _commit(tree, paths, text):
-    there = [p for p in paths if (tree / p).exists() or ask(tree, "ls-files", "--error-unmatch", "--", p) is not None]
-    common.git("add", "-f", "-A", "--", *there, cwd=tree)
-    there = [p for p in there if (tree / p).exists() or ask(tree, "cat-file", "-e", f"HEAD:{p}") is not None]
-    if ask(tree, "diff", "--cached", "--quiet", "--", *there) is None:
+def commit(tree, paths, text):
+    staged, head = ((ask(tree, *call, "-z") or "").split("\0") for call in (["ls-files"], ["ls-tree", "-r", "--name-only", "HEAD"]))
+    there = [p for p in paths if (tree / p).exists() or p in staged]
+    if there:  # without a path git would take everything
+        common.git("add", "-f", "-A", "--", *there, cwd=tree)
+    there = [p for p in paths if (tree / p).exists() or p in head]  # a run that was cut off has staged them
+    if there and ask(tree, "diff", "--cached", "--quiet", "--", *there) is None:
         common.git("commit", "-q", "-m", text, "--", *there, cwd=tree)  # the paths keep what he has staged out of it
 
 
@@ -218,7 +221,7 @@ def _first(top, manifest, files):
         end = b"\r\n" if b"\r\n" in old else b"\n"
         with open(path, "ab") as file:  # his bytes stay as they are, whatever their encoding
             file.write((end if old and not old.endswith(b"\n") else b"") + b"".join(line.encode() + end for line in lines))
-    _commit(top, [*paths, *look.extras(top, look.in_head(top))], f"Add the kit {manifest['version']} "
+    commit(top, [*paths, *look.extras(top, look.in_head(top))], f"Add the kit {manifest['version']} "
             f"({manifest['from'][:7]}).")
     try:
         look.inside(top, "try:\n    common.engine().timer()\nexcept common.Refused as e:\n    sys.exit(e.why)",
@@ -228,36 +231,6 @@ def _first(top, manifest, files):
     except common.Refused as e:  # the copy stands; `kit start` makes the timer too
         print(f"kit: {e.why}; it is made at the first kit start", file=sys.stderr)
     return ""
-
-
-def _own(top, version, files, dry):
-    """The kit's own repository runs `core/` as it stands: only the stubs and the agent files are made, on its `main`."""
-    _tools(files)
-    with contextlib.nullcontext() if dry else common.lock("deploy"):
-        head = look.in_head(top)
-        want = look.stubs(files, files["deploy/stub.js"], CORE)
-        folders = {*want, common.engine().OWN["generated"][0] + "x"}
-        if odd := _in_the_way(top, folders, head) or [p for p in want if not _fine(top, p, None, None, head.get(p))] + \
-                common.engine().foreign_agents(_roles(files)):
-            common.refuse(f"not the kit's, and in its way: {names(odd)}", "move or rename them, then run this again")
-        want.update(look.agents(top, CORE))
-        spare = look.marked(top) - set(want)
-        todo = [path for path, text in want.items() if not (top / path).is_file()
-                or hashed((top / path).read_bytes()) != hashed(text)]
-        if odd := [path for path in [*todo, *spare] if (top / path).is_file() and path in head
-                   and head[path] not in look.blobs((top / path).read_bytes())]:
-            common.refuse(f"open edits in {names(odd)}", "commit them or take them back with git, then run this again")
-        todo = {*todo, *spare, *look.unsaved(top, head, want)}
-        if todo:
-            _no_merge(top)
-        if todo and not dry:
-            for path in todo - spare:
-                common.write(top / path, want[path])
-            for path in spare:
-                (top / path).unlink()
-            _commit(top, todo, f"Make the stubs and the agent files of the kit {version}.")
-    print(f"{'WOULD DEPLOY' if dry else 'DEPLOYED'} {version} to {top}: {len(todo)} files" if todo else f"KIT {version} in sync")
-    return 0
 
 
 def _over(record, manifest):
@@ -285,7 +258,7 @@ def _batch(kit, manifest, old, files, was):
         _say(call + ["start", name])
     record = common.read(folder / "batch.json")
     tree = Path(record["tree"])
-    _commit(tree, _put(tree, manifest, files, was), f"Take the kit to {version} ({sha[:7]}).")
+    commit(tree, _put(tree, manifest, files, was), f"Take the kit to {version} ({sha[:7]}).")
     log = [ask(kit, "log", "--no-merges", "--format=- %h %s", "-n", "60", f"{a}..{b}", "--", "core") or ""
            for a, b in ((old["from"], sha), (sha, old["from"]))]
     common.write(folder / "report.md", "\n".join([

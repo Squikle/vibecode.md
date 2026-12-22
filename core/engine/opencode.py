@@ -347,23 +347,45 @@ def guards():
         time.sleep(0.5)
 
 
+AUTO = "/api/experimental/automation"
+
+
+def _timers():
+    """(the name of this checkout's timer, those there are): OpenCode allows two of one name."""
+    name = f"kit-tick {hashlib.sha256(str(common.main_checkout()).encode()).hexdigest()[:8]}"
+    return name, [a for a in _api("GET", AUTO) or [] if a.get("name") == name]
+
+
+def timer_off(dry=False):
+    """Takes the timer and the session it lives in away. False: there was neither. `dry`: only looks."""
+    path = f"/api/session/{session_id('timer', '')}"
+    with contextlib.nullcontext() if dry else common.lock("timer"):
+        there = bool(found := _timers()[1])
+        for one in [] if dry else found:
+            _api("DELETE", f"{AUTO}/{one['id']}")
+        with contextlib.suppress(_Gone):
+            _api("GET", path)
+            there = True
+            if not dry:
+                _api("DELETE", path)
+    return there
+
+
 def timer():
-    main = common.main_checkout()
-    name = f"kit-tick {hashlib.sha256(str(main).encode()).hexdigest()[:8]}"
     call = [*common.kit_cmd(), "tick", "once"]
     line = "& " + " ".join("'" + x.replace("'", "''") + "'" for x in call) if common.WIN else shlex.join(call)
     with common.lock("timer"):  # OpenCode makes a second one of the same name, and both would run
-        found = [a for a in _api("GET", "/api/experimental/automation") or [] if a.get("name") == name]
+        name, found = _timers()
         if not found:
             sid = session_id("timer", "")  # an automation lives in a session; archived, it stays out of his list
             _create(sid, name, metadata={"kit": {"role": "timer"}}, permissions=[  # his own `ask` would refuse it
                 {"action": "shell", "resource": "*", "effect": "allow"}])
             _archive(sid, True)
-            found = [_api("POST", "/api/experimental/automation", {
+            found = [_api("POST", AUTO, {
                 "name": name, "sessionID": sid, "trigger": {"type": "every", "every": EVERY},
                 "action": {"type": "shell", "command": line}})]
         elif (found[0].get("action") or {}).get("command") != line:  # another Python, or the kit moved
-            _api("PATCH", f"/api/experimental/automation/{found[0]['id']}", {"action": {"type": "shell", "command": line}})
+            _api("PATCH", f"{AUTO}/{found[0]['id']}", {"action": {"type": "shell", "command": line}})
     return found[0]["id"]
 
 

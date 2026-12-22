@@ -21,6 +21,7 @@
 **Calling the engine**
 - A model is named `<provider>/<id>`, as `models()` lists it; `effort` is its variant.
 - `write_agents` takes the entries of `roles.json`, each with `"text"`, its brief. A name in `may_spawn` needs an entry too.
+- `timer_off(dry=False)` takes away what `timer()` made, its session too, and says whether there was one; `dry` only looks.
 - Only `opencode.py` has these, for `kit find`: `with engine.database() as db:` (read-only), `engine.chats(db)` (every chat of this project, children and removed lanes too), `engine.ms(iso)` (a time as the database holds it), `engine.OURS`.
 - `owner_said`, `messages` and `spend` work while OpenCode is closed. All else refuses, and `models()` gives `None`.
 

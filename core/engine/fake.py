@@ -3,7 +3,7 @@
 
 {"sessions": [as `sessions()` gives them], "messages": {sid: [as `messages()` gives them, plus "key"]},
  "models": {id: {"input": n}} | null, "guards": [names that did not load], "away": true: the server is off,
- "spend": {sid: as `spend()`}}"""
+ "spend": {sid: as `spend()`}, "timer": true: there is one}"""
 import copy
 import datetime
 import hashlib
@@ -13,7 +13,7 @@ import common
 from engine import said
 
 OWN = {"guarded": [".fake/plugins/"], "generated": [".fake/agents/"]}
-EMPTY = {"sessions": [], "messages": {}, "models": None, "guards": [], "away": False, "spend": {}}
+EMPTY = {"sessions": [], "messages": {}, "models": None, "guards": [], "away": False, "spend": {}, "timer": False}
 
 
 def _path():
@@ -145,8 +145,18 @@ def guards():
 
 
 def timer():
-    _asked(_load())
+    with common.lock("fake"):
+        world = _asked(_load())
+        common.write(_path(), {**world, "timer": True})
     return "fake-timer"
+
+
+def timer_off(dry=False):
+    world = _asked(_load())
+    if world["timer"] and not dry:
+        with common.lock("fake"):
+            common.write(_path(), {**_load(), "timer": False})
+    return world["timer"]
 
 
 def spend(sid, until=None):

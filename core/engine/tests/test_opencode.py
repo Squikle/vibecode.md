@@ -316,6 +316,17 @@ class Calls(World):
                 old = {**made, "id": "aut_1", "action": {"type": "shell", "command": command}}
                 self.answers(**{f"GET {path}": [0, {"data": [old]}]})
                 self.assertEqual((engine.timer(), [c[:2] for c in self.calls()[1:]]), ("aut_1", writes))
+        chat = f"/api/session/{engine.session_id('timer', '')}"
+        gone, there = [1, '{"_tag": "SessionNotFoundError"}'], [0, {"data": {"id": "x"}}]
+        old, other = [{**made, "id": "aut_1"}, {**made, "id": "aut_2"}], {"id": "aut_0", "name": "kit-tick 00000000"}
+        for timers, session, dry, off, writes in (
+                (old, there, False, True, [f"{path}/aut_1", f"{path}/aut_2", chat]), (old, there, True, True, []),
+                ([], gone, False, False, []), ([], there, False, True, [chat]), (old[:1], gone, False, True, [f"{path}/aut_1"])):
+            with self.subTest(timers=len(timers), session=session[0], dry=dry):
+                self.answers(**{f"GET {path}": [0, {"data": [other, *timers]}], f"GET {chat}": session,
+                                **{f"DELETE {x}": [0, ""] for x in (f"{path}/aut_1", f"{path}/aut_2", chat)}})
+                self.assertEqual(engine.timer_off(dry), off)
+                self.assertEqual([c[:2] for c in self.calls() if c[0] != "GET"], [["DELETE", x] for x in writes])
 
 
 class Agents(World):
@@ -359,7 +370,7 @@ class Agents(World):
 
     def test_the_fake_offers_the_same_functions(self):
         for name in ("sessions", "messages", "session_id", "start", "send", "close", "write_agents", "owner_said",
-                     "models", "guards", "timer", "spend", "foreign_agents", "check"):
+                     "models", "guards", "timer", "timer_off", "spend", "foreign_agents", "check"):
             with self.subTest(name=name):
                 self.assertEqual(inspect.signature(getattr(engine, name)), inspect.signature(getattr(fake, name)))
         self.assertEqual(engine.session_id("builder", "b1"), fake.session_id("builder", "b1"))

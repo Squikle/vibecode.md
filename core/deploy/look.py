@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import sys
 import tarfile
 import tempfile
@@ -12,8 +13,10 @@ from pathlib import Path
 
 import common
 
-KIT, CORE = "tools/kit/", "core/"  # the copy in a project; the kit's own repository runs `core/` as it stands
+KIT, CORE = "tools/kit/", "core/"  # the copy in a project, and where it comes from
 MANIFEST = KIT + "manifest.json"
+TEMP = r"\.(.+)\.[0-9a-f]{8}\.tmp"  # what `common.write` leaves when it is killed
+CALL = f"{'python' if common.WIN else 'python3'} -I -X utf8 "
 MARK = b"// Written by `kit deploy`"  # how each stub begins
 
 
@@ -23,9 +26,12 @@ def status(project=None):
     if man := on_disk(top) or committed(top):
         odd, paths = compare(top, man)
         line = _against(_kit(), man)
-    elif common.main_tree(top) == _kit() and (top / CORE / "VERSION").is_file():
-        odd, paths = own(top)
+    elif is_kit(top):  # it runs `core/` as it stands
+        odd, paths = [line[3:] for line in common.git("status", "--porcelain", "--", CORE, cwd=top).splitlines()], []
         line = f"KIT {common.read(top / CORE / 'VERSION').strip()} in sync"
+    elif odd := (listed(top, KIT) | marked(top)) - set(head):  # a first deploy was cut off before its manifest
+        print(f"KIT not committed: {names(odd)}")
+        return 1
     else:
         common.refuse(f"no kit in {top}", f"kit deploy {top}")
     late = [] if odd else unsaved(top, head, paths) + (extras(top, head) if man else [])
@@ -69,6 +75,10 @@ def enter(project):
         common.refuse(f"{at} is not the top of its repository", f"name {top}", 2)
     os.chdir(top)
     return top
+
+
+def is_kit(top):
+    return (top / CORE / "deploy/stub.js").is_file()
 
 
 def ask(cwd, *args):
@@ -127,10 +137,9 @@ def guards(paths):
     return sorted(m[1] for path in paths if (m := re.fullmatch(r"guard/([^/]+)\.js", path)))
 
 
-def stubs(paths, text, base=KIT):
+def stubs(paths, text):
     """{path: text} of the stub of each guard in `paths`."""
-    text = (text or "").replace(KIT + "guard", base + "guard")
-    return {stub_path(name): text.replace("GUARD", name) for name in guards(paths)}
+    return {stub_path(name): (text or "").replace("GUARD", name) for name in guards(paths)}
 
 
 def marked(top):
@@ -145,23 +154,56 @@ def listed(top, folder):
     return {path for path in rows if path and "__pycache__" not in path.split("/")}
 
 
-def inside(tree, code, what, base=KIT):
+def inside(tree, code, what):
     """What a piece of Python prints that runs on the copy in `tree`."""
-    code = f"import sys\nsys.path.insert(0, {str(tree / base)!r})\nimport common, kit\nkit.main_copy = lambda: None\n{code}"
+    code = f"import sys\nsys.path.insert(0, {str(tree / KIT)!r})\nimport common, kit\nkit.main_copy = lambda: None\n{code}"
     done = common.run([sys.executable, "-I", "-X", "utf8", "-c", code], 300, cwd=tree, env={**os.environ, "KIT_TICK": "1"})
     if done.returncode:
         common.refuse(f"{what}: {(done.stderr or done.stdout).strip()[-600:]}", "repair it, then run this again")
     return done.stdout
 
 
-def agents(tree, base=KIT):
+def agents(tree):
     """{path: text} of the agent files that `kit roles gen` of the copy in `tree` would write now. Nothing is written."""
     said = inside(tree, "import json\nout = {}\ncommon.write = lambda path, what: out.update({str(path): what})\n"
                   "common.engine().foreign_agents = lambda names: []\ncode = kit.main(['roles', 'gen'])\n"
-                  "print(json.dumps(out))\nsys.exit(code)", "kit roles gen", base)
+                  "print(json.dumps(out))\nsys.exit(code)", "kit roles gen")
     folder = tree.resolve() / common.engine().OWN["generated"][0]
     return {Path(path).resolve().relative_to(tree.resolve()).as_posix(): text
             for path, text in json.loads(said.splitlines()[-1]).items() if folder in Path(path).resolve().parents}
+
+
+@contextlib.contextmanager
+def trial(top, files):
+    """A scratch repository with this copy and the settings of `top`: what runs there is what would run in `top`."""
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+        tree = Path(folder).resolve() / top.name  # a brief may name the project
+        for path, text in files.items():
+            common.write(tree / KIT / path, text)
+        if (top / ".kit").is_dir():
+            shutil.copytree(top / ".kit", tree / ".kit")
+        if said := common.read(common.work() / "kit/owner.json"):
+            common.write(tree / ".work/kit/owner.json", said)
+        common.git("init", "-q", "-b", "main", cwd=tree)
+        yield tree
+
+
+def fine(top, path, kit, text, blob):
+    """May the kit write or remove this file? It is not there, or the kit wrote it: now, or a run that was cut off.
+    `blob`: what is committed there."""
+    at = top / path
+    if not os.path.lexists(at):  # deleted, and maybe still committed
+        return not blob or (ask(kit, "cat-file", "-e", blob) is not None if path.startswith(KIT) else
+                            (ask(top, "cat-file", "blob", blob) or "").encode().startswith(MARK))
+    if at.is_symlink() or not at.is_file():
+        return False
+    if path == MANIFEST:
+        return on_disk(top) is not None
+    data = at.read_bytes()
+    if not path.startswith(KIT):
+        return data.startswith(MARK)
+    return hashed(data) == hashed(text or "\0") or bool(re.fullmatch(TEMP, at.name)) or any(
+        ask(kit, "cat-file", "-e", blob) is not None for blob in blobs(data))
 
 
 def _differ(top, want):
@@ -176,21 +218,9 @@ def compare(top, man):
     odd = [*_differ(top, want), *listed(top, KIT) - {*copy, MANIFEST}, *marked(top) - set(plugins)]
     if not on_disk(top):
         odd.append(MANIFEST)
-    return _with_agents(top, KIT, odd, [MANIFEST, *want])
-
-
-def own(top):
-    """The same for the kit's own repository, where only the stubs and the agent files are made."""
-    plugins = stubs([f"guard/{at.name}" for at in (top / CORE / "guard").glob("*.js")],
-                    common.read(top / CORE / "deploy/stub.js"), CORE)
-    odd = [line[3:] for line in common.git("status", "--porcelain", "--", CORE, cwd=top).splitlines()]
-    odd += [*_differ(top, {path: hashed(text) for path, text in plugins.items()}), *marked(top) - set(plugins)]
-    return _with_agents(top, CORE, odd, list(plugins))
-
-
-def _with_agents(top, base, odd, paths):
+    paths = [MANIFEST, *want]
     if not odd:  # else the copy may not even run
-        made = {path: hashed(text) for path, text in agents(top, base).items()}
+        made = {path: hashed(text) for path, text in agents(top).items()}
         odd, paths = _differ(top, made), [*paths, *made]
     return odd, paths
 
@@ -243,13 +273,13 @@ def _last(kit, ref):
 
 
 @functools.lru_cache(maxsize=None)
-def texts(kit, sha):
-    """{path: text} of `core/` at that commit, without its tests."""
+def texts(kit, sha, base=CORE):
+    """{path: text} of the kit's folder at that commit, without its tests."""
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / "core.tar"
-        common.git("-c", "core.autocrlf=false", "-c", "core.eol=lf", "archive", "-o", path, sha, "core", cwd=kit)
+        common.git("-c", "core.autocrlf=false", "-c", "core.eol=lf", "archive", "-o", path, sha, base, cwd=kit)
         with tarfile.open(path) as tar:
-            return {m.name[len("core/"):]: tar.extractfile(m).read().decode("utf-8") for m in tar
+            return {m.name[len(base):]: tar.extractfile(m).read().decode("utf-8") for m in tar
                     if m.isfile() and "tests" not in m.name.split("/")}
 
 

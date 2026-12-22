@@ -258,6 +258,8 @@ def checks(project):
     check("one timer", engine.timer() == engine.timer())
     check("the timer's session is closed", one(engine.session_id("timer", ""))["closed"])
     check("the timer runs a command", bool(until(ran.is_file, 80)))
+    check("the timer is seen, taken away with its session, and gone", [engine.timer_off(True), engine.timer_off(), engine.timer_off(True)],
+          [True, True, False])
 
 
 if __name__ == "__main__":
