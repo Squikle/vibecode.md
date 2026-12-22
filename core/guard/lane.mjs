@@ -1,6 +1,7 @@
 // lane: whose tree a path lies in. The owner's yes of 2026-12-21: a builder undoes and deletes files inside its own
 // lane; the main checkout and every other lane stay closed, also when they lie in the temp folder, and so does what a
 // link inside the lane points at. Paths are compared by their real path. Read at each call: a lane comes and goes.
+import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -55,16 +56,31 @@ function matches(path) {  // the paths a wildcard names; after its first folder 
 }
 
 const firstTree = (root) => { try { return mainTree(root) } catch { return root } }  // no repository: nothing is a lane
+const ID = /^[a-z0-9][a-z0-9._-]{0,59}$/  // a batch id
+
+function trees(first) {  // the real path of every tree `git worktree list` names
+  try {
+    return execFileSync("git", ["-C", first, "worktree", "list", "--porcelain"],
+      { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 10000 })
+      .split("\n").filter((l) => l.startsWith("worktree ")).map((l) => real(l.slice(9).trim()))
+  } catch { return [] }
+}
 
 export function lanes({ root, role, ownLane, session }) {
   // {own(dirs): may this role undo in that tree; place(dirs, path, absolute, deep): "own" (its lane, the
-  // temp folder), "closed" or "" for a delete}
-  const top = real(root), first = real(firstTree(root)), work = join(first, ".work")
-  const all = batches(work)
-  const mine = ownLane && session ? all.find((b) => sessionIds(root, role, b.id).includes(session)) : undefined
-  const lane = mine ? real(mine.tree) : ""
-  const others = all.filter((b) => b !== mine).map((b) => real(b.tree))
+  // temp folder), "closed" or "" for a delete}. The own lane follows from the session id alone: `<main>-wt/<id>`
+  // where the id hashes to it, and only when git lists that folder as a worktree; no file an agent writes opens one
+  const top = real(root), first = real(firstTree(root)), work = join(first, ".work"), wt = first + "-wt"
+  const listed = trees(first), same = (a, b) => relative(a, b) === ""
+  let names = []
+  try { names = readdirSync(wt).filter((n) => ID.test(n)) } catch { /* no lanes */ }
+  const id = ownLane && session ? names.find((n) => [...new Set([root, first])]
+    .some((r) => sessionIds(r, role, n).includes(session))) : undefined
+  let lane = id && listed.some((t) => same(t, real(join(wt, id)))) ? real(join(wt, id)) : ""
+  const others = [...batches(work).map((b) => real(b.tree)), ...listed.filter((t) => inside(t, real(wt)))]
+    .filter((t) => !lane || !same(t, lane))
   const closed = [top, first, ...others]
+  if (lane && closed.some((c) => inside(lane, c) || inside(c, lane))) lane = ""  // never main, never around another tree
   const temp = real(tmpdir())
 
   const standing = (dirs) => {  // the folder after each `cd`, "" when one is not there: that `cd` fails, the next call still runs

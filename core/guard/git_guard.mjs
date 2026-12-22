@@ -2,7 +2,7 @@
 // role's git sets. No engine in here: `git-guard.js` hands it the call and throws what comes back.
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
-import { commits, deleteRefusal, hooksOff, kitSets, refusal } from "./git_argv.mjs"
+import { commits, deleteRefusal, hooksOff, kitSets, mayGit, refusal, shown } from "./git_argv.mjs"
 import { lanes } from "./lane.mjs"
 import { install, PERMIT } from "./main_hook.mjs"
 import { mainRefusal } from "./main_rule.mjs"
@@ -31,9 +31,8 @@ export function guarded(file, kitFile = "") {
     if (kitFile) try { kit = JSON.parse(readFileSync(kitFile, "utf8")) } catch (x) { if (x.code !== "ENOENT") throw x }
     const reg = laid(JSON.parse(readFileSync(file, "utf8")), kit)
     const roles = kitSets(reg)
-    for (const [name, { agent = {} }] of Object.entries(reg.roles)) {
-      if (!agent.delete_guard && !agent.main_commit) continue
-      roles[name] = { sets: [], pushAllow: [], ...roles[name], deletes: !!agent.delete_guard,
+    for (const [name, { agent = {} } = {}] of Object.entries(reg.roles)) {
+      roles[name] = { sets: [], pushAllow: [], pushAt: [], ...roles[name], deletes: !!agent.delete_guard,
         main: agent.main_commit ?? null, ffOnly: !!agent.main_merge_ff_only, ownLane: !!agent.own_lane }
     }
     if (!Object.values(roles).some((r) => r.ffOnly)) throw new Error("no role in it has main_merge_ff_only")
@@ -57,14 +56,16 @@ const SETS_PERMIT = new RegExp(`\\b${PERMIT}(['"]\\]?\\s*[=,:]|\\}?\\s*[=,])|(^|
 
 export async function judge(table, root, call) {
   // "" or why this shell call is refused. `call`: {agent, command, workdir, session, dir: the session's folder, async}
-  const { agent, command } = call
-  const g = table.broken ? ALL : table.roles[agent]
-  if (!g) return ""
+  const { agent } = call
+  const g = table.broken ? ALL : table.roles[agent] ?? ALL  // a role the table does not name gets every rule
   const why = await read(g, root, call)
-  return why && table.broken ? `${why} (${table.broken}; fix: the owner puts roles.json right)` : why
+  if (why && table.broken) return `${why} (${table.broken}; fix: the owner puts roles.json right)`
+  return why && !table.roles[agent] ? `${why} (role \`${agent}\` is not in roles.json, so every rule holds; fix: ` +
+    "the owner names it there)" : why
 }
 
-async function read(g, root, { agent, command, workdir, session, dir }) {
+async function read(g, root, { agent, command: typed, workdir, session, dir }) {
+  const command = shown(typed)  // quoted words that are only printed or searched for are no command
   const bare = command.replace(/[`^\\'"]/g, "")
   const at = resolve(await dir(), workdir ?? ".")
   let known
@@ -86,7 +87,7 @@ async function read(g, root, { agent, command, workdir, session, dir }) {
     return `main-guard: ${PERMIT} is set by \`kit merge\` and \`kit gate ship\` in their own process, or by ` +
       "the owner, never by an agent's shell call"
   if (hooksOff(command)) return hooksOff(command)
-  if (!/git/i.test(bare)) return ""
+  if (!mayGit(command)) return ""
   if (g.main) {
     try {
       const cs = commits(command)

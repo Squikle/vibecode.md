@@ -6,7 +6,7 @@
 // `refusal(command, sets)`: "" or why. Sets: `discard` (uncommitted work), `delete` (files), `hooks` (the pre-commit),
 // `history` (commits, branches), `push`. Pure, no file read: `git_guard.mjs` calls it per role (`roles.json`
 // `agent.git_argv`). Over 400 lines: one reader, moved whole with its suite. Not read (no rule can):
-// an alias from a config file, a script run from a file, `Start-Process`,
+// an alias from a config file, a script run from a file, `Start-Process` of a shell,
 // pwsh `-EncodedCommand`, another program's own git call (`python -c "subprocess.run(['git', ...])"`).
 import { tmpdir } from "node:os"
 import { resolve } from "node:path"
@@ -53,7 +53,7 @@ const HOOK_TEXT = new RegExp("hookspath|core\\.hooks|GIT_CONFIG|\\.git[\\\\/]+ho
 export function hooksOff(text) {  // "" unless `text` can turn git's hooks off (the pre-commit hook, main_hook.mjs's)
   return HOOK_TEXT.test(String(text ?? "")) ? "git-guard: git's hooks stay on: no hooksPath, no GIT_CONFIG* " +
     "variable, no HOME, USERPROFILE, HOMEDRIVE, HOMEPATH or XDG_CONFIG_HOME set, no edit under .git/hooks, no " +
-    "`precommit.py remove` or `main_hook.mjs remove`" : ""
+    "`precommit.py remove` or `main_hook.mjs remove`; fix: let the hooks run, or the owner changes them in a terminal" : ""
 }
 
 export function words(text, at = 0, close = "") {
@@ -62,9 +62,9 @@ export function words(text, at = 0, close = "") {
   const out = []
   const open = []  // for each `{` not closed yet: is it a block's
   let cur = null, skip = false, i = at
-  const word = () => (cur ??= { v: "", q: false, vars: false })
+  const word = () => (cur ??= { v: "", q: false, vars: false, s: i })  // `s`, `e`: where it stands in `text`
   const push = () => {
-    if (cur && !skip) out.push(cur)
+    if (cur && !skip) out.push(Object.assign(cur, { e: i }))
     else if (cur) skip = false
     cur = null
   }
@@ -160,6 +160,42 @@ const flat = (v) => String(v).replace(/\\/g, "")  // bash's `g\it` is `git`; a W
 const base = (v) => String(v).split(/[\\/]/).pop().toLowerCase().replace(/\.(exe|cmd|bat|com)$/, "")
 const SHELLS = /^((ba|z|da|k)?sh|pwsh|powershell|cmd)$/  // a heredoc to one of these runs
 
+// a program that only prints or searches its words, and one that only reads what is piped to it
+const SHOWS = /^(echo|printf|write-output|write-host|write|rg|grep|egrep|fgrep|select-string|sls|findstr)$/
+const READS = /^(sort|sort-object|head|tail|more|less|out-host|out-string|select-object|select|measure-object|wc|uniq|format-table|ft|format-list|fl)$/
+const DEFINES = /\b(set-alias|sal|new-alias|nal|alias|doskey|function|filter)\b|\w\s*\(\)\s*\{/i  // `echo` may be renamed
+
+export function shown(command) {
+  // `command` with the quoted words of a print or search call blanked (`echo 'git push origin main'`, `rg "rm -rf"`):
+  // its words only show. Kept: a word that runs something (`$( )`, a backtick), a call whose output goes to a file or
+  // on to a program that is no reader (`| bash`), any call when the command defines a name
+  const text = String(command ?? "")
+  if (DEFINES.test(text)) return text
+  const segs = [[]]
+  for (const w of words(text)[0]) if (w === SEP || w.brace) segs.push([]); else segs.at(-1).push(w)
+  const runs = segs.filter((s) => s.length && s.every((w) => w.s !== undefined))
+  const name = (s) => (s[0].vars ? "" : base(flat(s[0].v)))
+  const shows = (s) => (SHOWS.test(name(s)) || (name(s) === "git" && flat(s[1]?.v ?? "") === "grep"))
+    && !s.some((w) => /^--pre\b/.test(w.v))  // `rg --pre <cmd>` runs a program
+  let out = text, safe = true, reads = false  // walking back: does this call's output end in readers only
+  for (let k = runs.length - 1; k >= 0; k--) {
+    const s = runs[k], end = s.at(-1).e, next = runs[k + 1]
+    const rest = text.slice(end, next ? next[0].s : text.length)
+    const piped = /^[ \t]*\|(?!\|)/.test(rest)
+    let own = text.slice(s[0].s, end)  // its redirections: `>` writes a file (`2>&1`, `> $null` only show)
+    for (const w of s) if (w.q) own = own.slice(0, w.s - s[0].s) + " ".repeat(w.e - w.s) + own.slice(w.e - s[0].s)
+    const writes = /(^|[^2])>(?!\s*(\$null|\/dev\/null|nul\b|&\d))/i.test(own + rest.split(/[;|&\n]/)[0])
+    safe = !writes && (!piped || (reads && safe))
+    reads = (shows(s) || READS.test(name(s))) && safe
+    if (!shows(s) || !safe) continue
+    for (const w of s.slice(1)) {
+      if (w.q && !w.sub && !w.inner && !/`|\$\(/.test(text.slice(w.s, w.e)))
+        out = out.slice(0, w.s) + " ".repeat(w.e - w.s) + out.slice(w.e)
+    }
+  }
+  return out
+}
+
 function gitName(v) {  // "" for git itself, the command for `git-<command>`, null for any other program
   const b = base(v)
   if (b === "git" || flat(v).toLowerCase() === "git") return ""
@@ -208,9 +244,12 @@ function program(seg) {
     const given = s.slice(1).some((w) => namesGit(w.v.includes("=") ? w.v.slice(w.v.indexOf("=") + 1) : w.v))
     return [s, given ? GIVEN : ""]
   }
-  const n = s[1] ? flat(s[1].v) : ""
-  const gitNext = KNOWN.has(n.toLowerCase()) || n === "-c" || GLOBAL_VALUE.has(n.split("=")[0]) || GLOBAL_FLAG.has(n)
-  if (isVar(s[0]) && s[1] && gitNext) return [s, GIVEN]
+  const gitWord = (w) => {
+    const n = w ? flat(w.v) : ""
+    return KNOWN.has(n.toLowerCase()) || n === "-c" || GLOBAL_VALUE.has(n.split("=")[0]) || GLOBAL_FLAG.has(n)
+  }
+  // `$g reset`, and `$g $s -C <dir> ...` (two variables, then a word only git takes); `$x $y` alone passes
+  if (isVar(s[0]) && (gitWord(s[1]) || (s[1] && isVar(s[1]) && gitWord(s[2])))) return [s, GIVEN]
   return [s, ""]
 }
 
@@ -371,8 +410,37 @@ function pushedAt(s, opts) {
   })
 }
 
-function check(argv, sets, opts) {  // why this one call is refused, or ""
-  if (argv.why) return argv.why
+function spread(argv) {
+  // the words git gets: a word with spaces or commas is a list (`Start-Process git '-C x reset --hard'`, `saps git
+  // -ArgumentList 'reset','--hard'`); when git is another program's word, that program's options before git's
+  // command are dropped (`x git --bogus=1 reset --hard`)
+  // split up to the word that holds git's command: a commit message after it stays one word
+  const takes = (v) => { const n = flat(v).split("=")[0]; return !flat(v).includes("=") && (n === "-c" || n === "--config-env" || GLOBAL_VALUE.has(n)) }
+  const parts = []
+  let sub = false
+  for (const w of argv) {
+    const list = !sub && /[\s,]/.test(String(w.v)) ? String(w.v).split(/[\s,]+/).filter(Boolean)
+      .map((v) => ({ v, q: true, vars: w.vars && /\$|\( \)/.test(v) })) : [w]
+    for (const p of list) {
+      if (!sub && !flat(p.v).startsWith("-") && !(parts.length && takes(parts.at(-1).v))) sub = true
+      parts.push(p)
+    }
+  }
+  const out = []
+  let i = 0
+  for (; !argv.first && i < parts.length && flat(parts[i].v).startsWith("-"); i++) {
+    const [name, ...rest] = flat(parts[i].v).split("=")
+    if (name === "-c" || name === "--config-env" || GLOBAL_VALUE.has(name)) {
+      out.push(parts[i])
+      if (!rest.length && parts[i + 1]) out.push(parts[++i])
+    } else if (GLOBAL_FLAG.has(name) || name === "--exec-path" || name === "--list-cmds") out.push(parts[i])
+  }
+  return Object.assign([...out, ...parts.slice(i)], { first: argv.first, depth: argv.depth, plain: argv.plain })
+}
+
+function check(whole, sets, opts) {  // why this one call is refused, or ""
+  if (whole.why) return whole.why
+  const argv = spread(whole)
   const raw = argv.map((w) => flat(w.v))
   let i = 0
   let moved = Boolean(opts?.moved)
@@ -392,12 +460,12 @@ function check(argv, sets, opts) {  // why this one call is refused, or ""
       if (value === null) i++
     } else if (name === "--exec-path" || name === "--list-cmds") {
       if (value !== null) return `\`git ${name}=\` runs git from another folder`
-    } else if (!GLOBAL_FLAG.has(name)) return !argv.first ? "" : `\`git ${raw[i]}\`: an option before the command this check cannot read`
+    } else if (!GLOBAL_FLAG.has(name)) return `\`git ${raw[i]}\`: an option before the command this check cannot read`
   }
   if (i >= raw.length) return ""
   const sub = raw[i].toLowerCase()  // Windows finds `git-CHECKOUT.exe` too
   if (argv[i].vars) return "the git command is a variable: write it out"
-  if (!KNOWN.has(sub) && !(argv.first && /^[a-z][\w-]*$/.test(sub))) return ""  // prose: `the git hooks`, `git 2.38`
+  if (!KNOWN.has(sub) && !argv.first) return ""  // prose: `install git 2.38`, `the git hooks`
   if (!KNOWN.has(sub)) return `\`git ${raw[i]}\` is not a git command (an alias hides what runs): write the command out`
   const s = shape(sub, raw.slice(i + 1))
   // the owner's yes, 2026-12-21: a builder undoes its own files in its own lane (`git apply $patch` is no undo, but
@@ -408,20 +476,29 @@ function check(argv, sets, opts) {  // why this one call is refused, or ""
   const adds = sub === "worktree" && ["add", "list", "prune"].includes(s.pos[0])  // each names only a new tree, or none
   if (RISKY.has(sub) && !adds && argv.slice(i + 1).some((w, k) => w.vars && !isMsg(argv[i + k]) && !/^--(me|fi)/.test(flat(w.v))))
     return `\`git ${sub}\` with a variable or a \`( )\`: write the value out, this check cannot read it`
-  if (sub === "config" && configWrites(s)) return "`git config` that writes: an alias or a hook path set there hides what runs"
+  if (sub === "config" && configWrites(s))
+    return "`git config` that writes: an alias or a hook path set there hides what runs; fix: `-c <key>=<value>` on one call, or the owner sets it"
   // round 7: a remote retargeted at a clone of a lane, then `git pull --ff-only`, fast-forwarded `main` to the lane
   if (sub === "remote" && ["add", "set-url", "rename", "set-branches"].includes(s.pos[0]))
-    return `\`git remote ${s.pos[0]}\` writes a remote: one aimed at a lane's copy fast-forwards \`main\` to it`
+    return `\`git remote ${s.pos[0]}\` writes a remote: one aimed at a lane's copy fast-forwards \`main\` to it; fix: the owner sets it`
   for (const set of sets) {
     const why = RULES[set]?.(sub, s, raw.slice(i + 1), { ...opts, moved, at })
-    if (why) return why
+    if (why) return set === "push" ? why : `${why}; fix: ${WAY[set]}`
   }
   return ""
 }
 
+const WAY = {  // the way past each set, in one line
+  discard: "do it in your own lane, or in a scratch clone in the temp folder; in main the owner does it",
+  delete: "a builder deletes in its own lane; anyone in a scratch clone in the temp folder; a lane goes by `kit drop <id>`",
+  hooks: "let the hook run and fix what it names",
+  history: "rewrite only on your own lane's branch; `main` moves by `kit merge`, a lane goes by `kit drop <id>`",
+}
+
 // Deletes (roles.json `agent.delete_guard`): a builder removed its probe files and an uncommitted new file under `src/`
 // (kit-trial-final split-2-b, 2026-12-17). A delete program passes only when each path it names is under `.work/` or
-// the OS temp folder; a tracked file goes with `git rm`. Not read: `find -delete`, an interpreter's own delete.
+// the OS temp folder or the caller's own lane; `git rm`, `git worktree move|remove`, `find -delete`, an alias of a
+// delete program and `[IO.File]::Delete` count too. Not read: an interpreter's own delete (`shutil.rmtree`).
 const DELETERS = /^(rm|rmdir|rd|del|erase|remove-item|ri|unlink|shred)$/
 // `.work/<x>` (relative, or inside an absolute path: a lane's `<main tree>/.work/<id>/`), the temp folder by its
 // variable, `/tmp/`, or an absolute path through a `temp`/`tmp` folder; not `.work` whole, not a relative `src/temp/`
@@ -501,11 +578,42 @@ function deletes(text, val, at, depth = 0, ws = words(text)[0]) {
       while (s[i] && !s[i].q && /^([-/]\w|\d+$)/.test(String(s[i].v))) i++  // its flags (`/c`, `-NoProfile`, `-n 1`)
       ;[s] = program(s.slice(i))
     }
-    if (s[0] && DELETERS.test(base(flat(s[0].v)))) {  // a path keeps its `\`; flags (`-r`, `/q`) and a
+    const name = s[0] ? base(flat(s[0].v)) : ""
+    if (s[0] && (DELETERS.test(name) || at.alias?.has(name))) {  // a path keeps its `\`; flags (`-r`, `/q`) and a
       const args = s.slice(1).flatMap((w) => String(w.v).split(","))  // parameter's value dropped; `a,b` is two
       out.push(Object.assign(args.filter((v, i) => v && !/^-/.test(v) && !/^\/[A-Za-z]$/.test(v)
         && !VALUE_PARAM.test(args[i - 1] ?? "")),
       { dirs: at.dirs, depth, deep: args.some((v) => /^(-rec|-[dfiv]*r[dfiv]*$|\/s$|--rec)/i.test(v)) }))
+    }
+    // `find <paths> -delete` or `-exec rm`: a delete of each place it starts from (none: `.`)
+    if (name === "find" && s.some((w, k) => /^-delete$/.test(w.v) || (/^-(exec|execdir|ok|okdir)$/.test(w.v)
+      && s[k + 1] && (DELETERS.test(base(flat(s[k + 1].v))) || at.alias?.has(base(flat(s[k + 1].v))))))) {
+      const from = []
+      for (const w of s.slice(1)) { if (/^[-(!]/.test(w.v)) break; from.push(String(w.v)) }
+      out.push(Object.assign(from.length ? from : ["."], { dirs: at.dirs, depth, deep: true }))
+    }
+    // `git rm` and `git worktree move|remove`: a delete of the place they name, where the call runs (its `-C`)
+    if (s[0] && gitName(s[0].v) === "") {
+      let i = 1, dirs = at.dirs
+      for (; s[i] && flat(s[i].v).startsWith("-"); i++) {
+        const [f, ...v] = flat(s[i].v).split("=")
+        if (f === "--git-dir" || f === "--work-tree") dirs = null
+        if (!(f === "-c" || f === "--config-env" || GLOBAL_VALUE.has(f)) || v.length) continue
+        if (f === "-C" && dirs) { const v = val(s[i + 1]); dirs = v === null ? null : [...dirs, v] }
+        i++
+      }
+      const sub = flat(s[i]?.v ?? "").toLowerCase(), rest = s.slice(i + 1).map((w) => String(w.v))
+      const pos = rest.filter((v) => !v.startsWith("-"))
+      // `git rm` alone keeps uncommitted work (git refuses), so only `-f` can lose some; `--cached` only unstages
+      if (sub === "rm" && !rest.includes("--cached") && rest.some((v) => /^-[a-z]*f[a-z]*$/i.test(v) || /^--f/.test(v)))
+        out.push(Object.assign(pos, { dirs, depth, deep: rest.some((v) => /^-[a-z]*r/.test(v)) }))
+      if (sub === "worktree" && ["move", "remove"].includes(pos[0]))
+        out.push(Object.assign(pos.slice(1, 2), { dirs, depth, deep: true }))
+    }
+    // `[IO.File]::Delete(<path>)`, `[System.IO.Directory]::Delete(<path>, $true)`, wherever it stands in the call
+    for (const w of seg) {
+      if (!/^\[(system\.)?io\.(file|directory)\]::delete\( \)$/i.test(String(w.v)) || !w.inner?.[0]?.[0]) continue
+      out.push(Object.assign([String(w.inner[0][0].v).split(",")[0]], { dirs: at.dirs, depth, deep: true }))
     }
     if (seg.length) at.dirs = moved(Object.assign([...seg], { depth: depth + block }), at.dirs, at.stack, val)
     seg = []
@@ -518,6 +626,18 @@ function deletes(text, val, at, depth = 0, ws = words(text)[0]) {
   }
   flush()
   return out
+}
+
+function aliases(text) {  // the names this call gives a delete program: `Set-Alias zap Remove-Item`, `alias zap='rm -rf'`
+  const got = new Set()
+  for (const [, rest] of text.matchAll(/\b(?:set-alias|sal|new-alias|nal)\b([^;\n|]*)/gi)) {
+    const [n, v] = rest.replace(/['"]/g, " ").split(/\s+/).filter((w, k, a) => w && !w.startsWith("-")
+      && !/^-(option|scope|description)$/i.test(a[k - 1] ?? ""))
+    if (n && v && DELETERS.test(base(v))) got.add(n.toLowerCase())
+  }
+  for (const [, n, v] of text.matchAll(/\b(?:alias|doskey)\s+([\w.-]+)=['"]?\s*([^\s'"]+)/gi))
+    if (DELETERS.test(base(v))) got.add(n.toLowerCase())
+  return got
 }
 
 function full(p, val) {  // [the path, is it absolute], or null when it cannot be read
@@ -534,7 +654,8 @@ export function deleteRefusal(command, opts = {}) {
   // trees (`lane.mjs`): "own" passes, "closed" is refused even in `.work/` or temp, "" leaves it to the path's words
   const text = String(command ?? ""), vars = assigned(text), val = literals(text)
   const value = (p) => p.replace(/^\$((?:env:)?\w+)/i, (m, n) => vars[n.toLowerCase()] ?? m)
-  for (const paths of deletes(text, val, { dirs: MAYBE_CD.test(text) ? null : opts.dirs ?? null, stack: [] })) {
+  for (const paths of deletes(text, val, { dirs: MAYBE_CD.test(text) ? null : opts.dirs ?? null, stack: [],
+    alias: aliases(text) })) {
     const why = { kit: [], bad: [] }
     for (const typed of paths) {
       const p = value(typed)
@@ -549,7 +670,8 @@ export function deleteRefusal(command, opts = {}) {
       "deletes there; name one batch's folder, `.work/<id>/`."
     if (!paths.length || why.bad.length)
       return `delete-guard: no delete outside \`.work/\`, the temp folder and a builder's own lane ` +
-        `(${why.bad.join(" ") || "no path named"}): a probe lives in \`.work/<id>/\`; a tracked file goes with \`git rm\`; ` +
+        `(${why.bad.join(" ") || "no path named"}): a probe lives in \`.work/<id>/\`; a builder deletes in its own ` +
+        "lane, a reviewer in a scratch clone in the temp folder; a lane goes by `kit drop <id>`; " +
         "a link's target, a linked folder and what holds one stay; a `$variable` path is read only when this call " +
         "assigns it a literal or a `Join-Path`."
   }
@@ -661,13 +783,17 @@ const MOVES = new Set(["cherry-pick", "rebase", "revert", "am", "reset", "push",
 // text as typed and with the shells' quotes and escapes dropped (`'cd'`, `export GIT_\DIR=`, `--g\it-dir`)
 const ELSEWHERE = /(^|[;&|(\s])(cd|pushd|chdir|set-location|sl|env)(\s|$)|\bGIT_(DIR|WORK_TREE|COMMON_DIR)\b|--(git-dir|work-tree)\b/i
 
+// the word `git`, or a call whose program is a variable (`& $g $s -C <dir> reset --hard`)
+export const mayGit = (text) => /git/i.test(String(text).replace(/[`^\\'"]/g, "")) ||
+  /(^|[;&|({\n]|\b(do|then))\s*[$%]/.test(String(text))
+
 export function refusal(command, sets, opts = {}) {
   // "" when every git call in `command` passes `sets`; else `git-guard: <why>`; `opts.pushAllow`: see kitSets;
   // `opts.moved`: the call runs outside the project's repository (another `workdir`); `opts.dirs`: the folders it runs
   // in; `opts.own(dirs)`: is that a tree where this role may undo
   const text = String(command ?? "")
   const bare = text.replace(/[`^\\'"]/g, "")
-  if (!/git/i.test(bare)) return ""
+  if (!mayGit(text)) return ""
   if (sets.includes("hooks") && hooksOff(text)) return hooksOff(text)
   const others = [], stack = [], val = literals(text)
   let cwd = TREE_ENV.test(text) || TREE_ENV.test(bare) || MAYBE_CD.test(text) ? null : opts.dirs ?? null, seen = 0

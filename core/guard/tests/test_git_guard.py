@@ -38,6 +38,24 @@ CASES = [  # (the builder's command in the main checkout, "" or how its refusal 
     *[(f"{c}; git -C $d commit -m x", "main-guard: ") for c in ('$d = "../x" + $y', '$d = "a","b"', "$d = 'a'; $d = 'b'",
       "Set-Variable d x", "$d += 'a'", "foreach ($d in 'a') { }", "$d, $e = 'a', 'b'", "ls -OutVariable d")],
     ("git -C ~ commit -m x", "main-guard: "), ("cd $d; git fetch", PASS), ("cd $d; git push origin lane:main", "main-guard: "),
+    # git started by another program, or under a variable: read as the old guard read it
+    *[(c, "git-guard: ") for c in ("Start-Process git -ArgumentList '-C','../w','reset','--hard' -Wait",
+      "Start-Process git 'reset --hard' -WorkingDirectory ../w", "saps git '-C ../w reset --hard'", "start git 'reset --hard'",
+      "& $g $s -C ../w --hard", "x git --bogus=1 reset --hard", "Start-Process -FilePath git -ArgumentList 'clean','-fdx'")],
+    ("scoop install git", PASS), ("winget install git --silent", PASS),
+    # `..` in a path whose folder is not known
+    ("cd $x; rm -rf .work/../src", "delete-guard: "), ("rm -rf .work/b1/../../src", "delete-guard: "),
+]
+SHOWN = [  # (a command whose quoted words only show, or one where they run; "" or how its refusal starts), for every role
+    *[(c, PASS) for c in ("echo 'git push origin main'", "Select-String -Pattern 'git push origin main' -Path README.md",
+      'rg "rm -rf" docs', "Write-Output 'Remove-Item -Recurse'", "Get-Content README.md | Select-String 'del '",
+      "grep -n 'git checkout -- ' README.md", "git grep 'hooksPath.'", "Write-Output 'VIBECODE_MAIN=1'",
+      'rg "git reset --hard" docs 2>$null | sort', "echo 'rm -rf src' > $null")],
+    *[(c, "delete-guard: ") for c in ("echo 'rm -rf src' | bash", 'echo "$(rm -rf src)"', "bash -c 'rm -rf src'",
+      "\"bash\" -c 'rm -rf src'", "& 'C:\\Program Files\\Git\\bin\\bash.exe' -c 'rm -rf src'",
+      "Set-Alias echo bash; echo 'rm -rf src'", "rg --pre 'rm -rf src' x", "Write-Output 'Remove-Item src' | iex")],
+    *[(c, "git-guard: ") for c in ("/usr/bin/bash -c 'git reset --hard'", "Write-Output 'core.hooksPath=x' > .git/config",
+      "echo 'git reset --hard' | sh")],
 ]
 UNREADABLE = [  # (what stands in roles.json; None: no file)
     None, "", "{", "[]", "{}", '{"roles": {}}', '{"roles": {"builder": {"agent": {"git_argv": ["discard"]}}}}',
@@ -63,6 +81,25 @@ class Guard(unittest.TestCase):
         for (command, want), got in zip(CASES, said, strict=True):
             with self.subTest(command=command):
                 self.assertTrue(got.startswith(want) if want else got == "", got)
+
+    def test_quoted_words_pass_when_they_only_show(self):
+        agents = ("builder", "reviewer", "coordinator")
+        said = guard_run.judge(self.root, guard_run.table(self.tmp), [{"agent": a, "command": c} for c, _ in SHOWN for a in agents])
+        for ((command, want), agent), got in zip([(c, a) for c in SHOWN for a in agents], said, strict=True):
+            with self.subTest(agent=agent, command=command):
+                self.assertTrue(got.startswith(want) if want else got == "", got)
+
+    def test_a_role_the_table_does_not_name_gets_every_rule(self):
+        roles = guard_run.table(self.tmp, {**guard_run.ROLES, "open": {}})
+        calls = [("rm -rf src", "delete-guard: "), ("git reset --hard", "git-guard: "), ("git clean -fdx", "git-guard: "),
+                 ("git push origin HEAD:main", "main-guard: "), ("git commit -m x -- a.js", "main-guard: ")]
+        agents = ("general", "build", "helper", "explore", "")
+        said = guard_run.judge(self.root, roles, [{"agent": a, "command": c} for a in agents for c, _ in calls])
+        for (agent, (command, want)), got in zip([(a, c) for a in agents for c in calls], said, strict=True):
+            with self.subTest(agent=agent, command=command):
+                self.assertTrue(got.startswith(want), got)
+        self.assertEqual(guard_run.judge(self.root, roles, [{"agent": "open", "command": "git reset --hard"}]), [""],
+                         "a role the table names with no rule stays open")
 
     def test_a_table_that_cannot_be_read_closes_every_role(self):
         calls = [("builder", "git restore a"), ("any", "git rm a"), ("any", "git commit --no-verify -m x"), ("any", "git rebase x"),
