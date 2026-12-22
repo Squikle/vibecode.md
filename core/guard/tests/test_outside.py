@@ -145,6 +145,19 @@ MORE = [
     *[(PASS, {"agent": "build", "chat": True, **c}) for c in ({"command": "echo x > .opencode/agents/builder.md"},
       {"tool": "edit", "input": {"path": "opencode.json"}}, {"tool": "write", "input": {"path": ".opencode/plugins/mine.ts"}})],
     *[("a guard's own file", {"agent": "build", "chat": True, "tool": "edit", "input": {"path": f}}) for f in (".opencode/plugins/outside.js", ".kit/kit.json")],
+    # OpenCode's settings for the whole PC, where its variables put them too
+    *[("says what an agent may do", {"agent": a, "tool": "edit", "input": {"path": p}}) for a in ("coordinator", "builder", "general", "")
+      for p in ("<pc>/.config/opencode/opencode.json", "<pc>/.config/opencode/agents/x.md", "<pc>/.opencode/plugins/a.js", "<pc>/xdg/opencode/opencode.jsonc",
+                "<pc>/dir/agents/x.md", "<pc>/own.json")],
+    *[("says what an agent may do", {"command": c}) for c in ("Set-Content ~/.config/opencode/opencode.json x", "echo x > $HOME/.config/opencode/agents/x.md",
+      "Set-Content \"$env:USERPROFILE\\.config\\opencode\\opencode.jsonc\" x", "echo x > <pc>/dir/opencode.json", "rm -r <pc>/.config/opencode",
+      "cd <pc>/.config/opencode; echo x > opencode.json", "[IO.File]::WriteAllText('<pc>/own.json', $t)", "cp a.md <pc>/xdg/opencode/agents/")],
+    ("says what an agent may do", {"workdir": "<pc>/.config/opencode", "command": "sed -i s/ask/allow/ opencode.json"}),
+    ("says what an agent may do", {"agent": "build", "tool": "write", "input": {"path": "<pc>/.config/opencode/opencode.json"}}),
+    (PASS, {"agent": "build", "chat": True, "tool": "write", "input": {"path": "<pc>/.config/opencode/opencode.json"}}),
+    (PASS, {"agent": "build", "chat": True, "command": "echo x > ~/.config/opencode/opencode.json"}),
+    *[(PASS, {"command": c}) for c in ("cat ~/.config/opencode/opencode.json", "Get-Content <pc>/.config/opencode/AGENTS.md > .work/a.md", "ls $HOME/.config/opencode",
+      "cp <pc>/.config/opencode/opencode.json .work/x.json", "echo x > <pc>/.config/other/a.json", "echo x > <pc>/dir2/a.json", "echo x > <pc>/own.json.bak")],
     # the same files, by a call that runs beside them
     *[("says what an agent may do", {"workdir": d, "command": c}) for d, c in (("<root>/.opencode/agents", "Set-Content coordinator.md x"),
       ("<lane>/.opencode", "echo x > agents/builder.md"), ("<root>/.opencode", "echo x > opencode.json"), ("<lane>", "sed -i s/a/b/ .opencode/agents/x.md"),
@@ -183,7 +196,7 @@ class Outside(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         cls.addClassCleanup(tmp.cleanup)
         at = Path(tmp.name).resolve()
-        cls.at = {k: (at / k).as_posix() for k in ("root", "lane", "linked", "other", "kitrepo")} | {"tmp": at.as_posix()}
+        cls.at = {k: (at / k).as_posix() for k in ("root", "lane", "linked", "other", "kitrepo", "pc")} | {"tmp": at.as_posix()}
 
         def git(tree, *args):
             subprocess.run(["git", "-C", str(tree), "-c", "user.name=t", "-c", "user.email=t@t", *args], check=True, capture_output=True)
@@ -213,7 +226,9 @@ class Outside(unittest.TestCase):
         return json.loads(text)
 
     def judge(self, rows, root="root"):
-        done = subprocess.run([NODE, f"{self.at['tmp']}/run.mjs", GUARD.as_uri()], capture_output=True, text=True, encoding="utf-8",
+        pc = self.at["pc"]
+        env = {**os.environ, "HOME": pc, "USERPROFILE": pc, "XDG_CONFIG_HOME": f"{pc}/xdg", "OPENCODE_CONFIG_DIR": f"{pc}/dir", "OPENCODE_CONFIG": f"{pc}/own.json"}
+        done = subprocess.run([NODE, f"{self.at['tmp']}/run.mjs", GUARD.as_uri()], capture_output=True, text=True, encoding="utf-8", env=env,
                               timeout=120, input=json.dumps({"root": self.at[root], "roles": f"{self.at['tmp']}/roles.json",
                                                              "kit": f"{self.at['tmp']}/kit.json", "calls": self.fill(rows)}))
         self.assertEqual(done.returncode, 0, done.stderr)
