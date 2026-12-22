@@ -192,8 +192,11 @@ class Move(unittest.TestCase):
         self.assertNotRegex(said, "you changed|your change|To see it")
         self.assertEqual((self.main / "AGENTS.md").read_text(encoding="utf-8"), "# demo\n\nIt adds numbers.\n")
         self.assertRegex(self.move(), "^3/5 (?s:.*)Done: ")  # once more: nothing to take out, and it is looked at again
-        self.run_kit("deploy", self.main, "--remove")
-        self.assertEqual(self.all(), before)
+        for again in (True, False):
+            self.run_kit("deploy", self.main, "--remove")
+            self.assertEqual(self.all(), before)
+            if again:
+                self.assertRegex(self.move(), "(?s)1/5 .*Done: ")
 
     def chat(self, **more):
         now = datetime.datetime.now().isoformat(timespec="seconds")

@@ -180,8 +180,9 @@ def _work_out(out):
     new = way._files(top, tree)
     paths = [path for path in {*out.files, *new} if out.files.get(path) != new.get(path)]
     way._no_open_edits(top, paths, out.files, new, tree, "the move")
-    out.marked = ask(top, "rev-parse", "-q", "--verify", f"refs/tags/{remove.START}^{{commit}}")
-    if out.marked and out.marked != head:
+    mark = ask(top, "rev-parse", "-q", "--verify", f"refs/tags/{remove.START}^{{commit}}")
+    out.marked = mark == head
+    if mark and ask(top, "rev-parse", f"{mark}^{{tree}}") != ask(top, "rev-parse", f"{head}^{{tree}}"):  # the same: after a way back
         common.refuse(f"the tag {remove.START} stands on another commit, from an earlier try",
                       f"git tag -f {remove.START}, then run this again")
     out.work = {"tree": tree, "paths": paths, "new": new, "head": head}
@@ -589,7 +590,7 @@ def take_out(out):
     top = out.top
     common.engine().older_jobs(out.jobs, off=True)
     if not out.marked:
-        common.git("tag", remove.START, out.work["head"], cwd=top)
+        common.git("tag", "-f", remove.START, out.work["head"], cwd=top)
     print(f"1/5 Taking the older kit out. The way back is marked: {remove.START}.", flush=True)
     way.lay(top, out.work,
             f"Take the older kit out, and carry over what this project made of it.\n\nThe files before: {remove.START}.", "kit move")
