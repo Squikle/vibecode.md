@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 import common
-from branch import drop, land, merge_gate, ready, shared, state
+from branch import drop, land, merge_gate, ready, records, shared, state
 
 TRIES = 3  # `main` may move while a merge is composed
 WAITS = "after_merge has not ended"  # in `after_error` from the merge until the hook is through
@@ -114,7 +114,7 @@ def _judged(a, b: dict, head: str) -> str | None:
     if no := merge_gate.check(git, common.work() / "ci", head, land.MAIN):
         common.refuse(re.split("; gate the head|; nothing merged", no)[0], f"kit check {a.id}",
                       3 if no.startswith("GATE NOT DONE") else 1)
-    level = state.whole(shared.folder(a.id) / "level.json", "level")
+    level = records.whole(shared.folder(a.id) / "level.json", "level")
     if not level or level["head"] != head or not isinstance(level.get("tests_gone"), list):
         common.refuse(f"no review level for {head[:12]}", f"kit ready {a.id}")
     fixed, newest, why = level.get("fixed") is not False, _review(a.id, head), None
@@ -139,7 +139,7 @@ def _judged(a, b: dict, head: str) -> str | None:
 
 def _review(batch: str, head: str) -> dict | None:
     """The newest review of that very commit."""
-    found = (state.whole(p, "review") for p in shared.folder(batch).glob("review-*.json"))
+    found = (records.whole(p, "review") for p in shared.folder(batch).glob("review-*.json"))
     return max((x for x in found if x and x["head"] == head), key=lambda x: x["n"], default=None)
 
 
@@ -222,7 +222,7 @@ def _found(commit: str, landed: list[str]) -> None:
 def _record(batch: str, head: str, commit: str, by: str, unreviewed: str | None, landed: list[str]) -> str:
     here = shared.folder(batch)
     gate, review = state.result(head, True), _review(batch, head)
-    level = state.whole(here / "level.json", "level")
+    level = records.whole(here / "level.json", "level")
     hooks = (common.main_checkout() / ".kit" / "profile.py").is_file()
     common.write(here / "merged.json", {
         "id": batch, "head": head, "merge": commit, "by": by, "gate": gate["verdict"] if gate else None,

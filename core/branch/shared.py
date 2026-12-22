@@ -30,7 +30,9 @@ def need(batch: str, broken=False) -> dict:
     if not found or found["id"] != batch:  # Windows finds `a` for `A`
         common.refuse(f"no batch {batch}", "kit batch lists them")
     if found["below"] == "stopped" and not (broken and found["batch"]):
-        common.refuse(found["stop"]["why"], "correct that file, then run this again")
+        gone = not (folder(batch) / "batch.json").exists()
+        common.refuse(found["stop"]["why"], "put it back, or move that folder away" if gone else
+                      "correct that file, then run this again")
     return found
 
 

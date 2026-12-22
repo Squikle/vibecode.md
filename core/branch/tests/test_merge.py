@@ -5,14 +5,19 @@ import subprocess
 import sys
 import time
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 import common
-from branch import land, merge, shared
+from branch import land, merge, merge_gate, shared
 from scratch import DAY, HERE, REPORT, Working
 
 
 NOISE = ("noise", "kit: ")  # what a hook prints goes to stderr, as the kit's own remarks do
+
+# as `gate_core.py` does it, where `core/gate/` is not there
+ENDED = SimpleNamespace(live=lambda path, text: False, ended=lambda folder, path: common.read(path)["run"] ==
+                        common.read(folder / "gate.pid").split()[-1])
 
 
 class Killed(BaseException):
@@ -141,7 +146,6 @@ class Merge(Merging):
                 ("no yes to it", lambda: self.level(**gone) or self.put("a/report.md", REPORT + "- test_x -> none: old\n"),
                  [], 1, "kit owner yes tests-a"),
                 ("a queued batch", lambda: self.batch("a", tree=None), [], 1, "a is queued"),
-                ("no such batch", lambda: self.put("a/batch.json", None), [], 1, "no batch a"),
                 ("the branch moved", move, [], 1, "is what was ready; fix: kit ready a"),
                 ("the branch is gone", gone_branch, [], 1, "the branch a is gone; fix: git branch a ")]:
             with self.subTest(name):
@@ -152,6 +156,33 @@ class Merge(Merging):
                 if change:
                     change()
                 self.stays(code, said, *argv)
+
+    def test_only_the_newest_run_of_the_gate_counts(self):
+        """Green, then a run of the same commit that goes on, was killed, or is red."""
+        head = self.judged()
+        mark, core = self.work / "ci" / head[:8] / "gate.pid", merge_gate._gate_core() or ENDED
+        for name, run, more, said in [
+                ("killed", "two", {"run": "one"}, "is older than its newest run"),
+                ("red", "two", {"run": "two", "verdict": "NEW-RED"}, "its gate is NEW-RED"),
+                ("green", "two", {"run": "two"}, "")]:
+            with self.subTest(name), mock.patch.object(merge_gate, "_gate_core", lambda: core):
+                common.write(mark, f"pid 4194300\nrun {run}\n")
+                self.gate(head, **more)
+                self.put("a/gate.json", {"id": "a", "head": head, "base": None, "pid": 1, "at": f"{DAY}21:00:05",
+                                         "exit": 1, "line": ""})
+                self.assertEqual(self.state(), {"killed": "gate-lost", "red": "red"}.get(name, "mergeable"))
+                self.stays(1, said) if said else self.merged()
+
+    def test_a_folder_without_its_batch_json(self):
+        head = self.judged()
+        (self.work / "a/batch.json").unlink()
+        new = ["--title", "t", "--brief", str(self.work / "brief.md"), "--touch", "x"]
+        for argv in ["merge"], ["ready"], ["drop"], ["drop", "--keep-branch", "x"], ["start"], ["start", *new]:
+            with self.subTest(argv):
+                code, said = self.kit(argv[0], "a", *argv[1:])
+                self.assertEqual((code, "gate: " in said and "fix: " in said), (1, True), said)
+                self.assertIn("a branch a already" if new[0] in argv else "lost its batch.json", said)
+        self.assertEqual((shared.sha("a"), (self.wt / "a").exists()), (head, True))
 
     def test_what_may_go_in(self):
         gone = {"tests_gone": ["test_x", "test_y"]}

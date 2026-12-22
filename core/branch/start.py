@@ -24,7 +24,7 @@ def start(a) -> int:
     with common.lock("start", 60):  # a neighbour's `git worktree add` may take a while
         if all(new):
             _new(a, rec_path)
-        elif not rec_path.is_file():
+        elif not state.of(a.id):
             common.refuse(f"no batch {a.id}", 'kit start <id> --title "<t>" --brief <file> --touch <a,b>')
         batch = shared.need(a.id)
         if batch["state"] == "queued":

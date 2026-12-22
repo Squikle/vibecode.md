@@ -197,6 +197,21 @@ class Batch(Looked):
                     datetime.fromisoformat(rows["a"]["since"])
                 self.assertIsNone(state.queue()["b"])
 
+    def test_a_batch_that_lost_its_batch_json(self):
+        """It is named as stopped, by its folder. A folder with none of the kit's records is no batch."""
+        self.put("notes/report.md", "x"), self.put("notes/other.json", {}), self.put("ci/12345678.json", {})
+        for kind in ("ready", "gate", "level", "conflict", "merged", "review-1"):
+            with self.subTest(kind):
+                self.put(f"lost/{kind}.json", {})
+                got = {b["id"]: b for b in state.batches(NOW)}
+                self.assertEqual({k: b["state"] for k, b in got.items()}, {"lost": "stopped"})
+                self.assertIn("lost its batch.json", got["lost"]["stop"]["why"])
+                self.assertIn("lost", Path(got["lost"]["stop"]["why"].split(": ")[0]).name)
+                self.assertEqual((state.of("lost")["state"], state.of("notes"), state.queue()), ("stopped", None, {}))
+                self.put(f"lost/{kind}.json", None)
+        self.put("lost/closed.json", {"id": "lost", "as": "merged", "why": None, "left": None, "at": f"{DAY}21:09:00"})
+        self.assertEqual([b["state"] for b in state.batches(NOW)], ["closed"])
+
     def test_unreadable_stops_stop_each_open_batch(self):
         """Nobody knows which one was stopped, so none goes on."""
         self.look()

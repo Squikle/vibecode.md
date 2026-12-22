@@ -42,20 +42,37 @@ def refusal(head: str, chain: list, base: str) -> str | None:
             f"--base {base[:8]}; nothing merged")
 
 
+def _gate_core():
+    folder = Path(__file__).resolve().parents[1] / "gate"
+    sys.path.insert(0, str(folder))
+    try:
+        import gate_core
+        return gate_core
+    except (ImportError, SystemExit):
+        return None
+    finally:
+        sys.path.remove(str(folder))
+
+
+def newest(ci: Path, sha: str) -> bool:
+    """The result of `sha` is of its newest run (`gate_core.py`'s `ended`). A later run that goes on, was killed or
+    wrote no result leaves the older one's green behind, and that one no longer counts."""
+    folder = ci / sha[:8]
+    if not (folder / "gate.pid").is_file():
+        return True
+    gate_core = _gate_core()
+    return bool(gate_core) and gate_core.ended(folder, ci / f"{sha[:8]}.json")
+
+
 def live(ci: Path, sha: str) -> bool:
     """A gate of `sha` (not an `--only` one) still runs: its `gate.pid` lives (`gate.py`'s `live`). False without
     `core/gate/gate.py`."""
     pid = ci / sha[:8] / "gate.pid"
     if not pid.is_file():
         return False
-    folder = Path(__file__).resolve().parents[1] / "gate"
-    sys.path.insert(0, str(folder))
-    try:
-        import gate_core
-    except (ImportError, SystemExit):
+    gate_core = _gate_core()
+    if not gate_core:
         return False
-    finally:
-        sys.path.remove(str(folder))
     try:
         return gate_core.live(pid, pid.read_text(encoding="utf-8", errors="replace"))
     except OSError:
@@ -70,6 +87,8 @@ def found_of(ci: Path, sha: str, head: bool):
     if head and live(ci, sha):
         return "running"
     path = next((p for p in (ci / f"{sha[:8]}.json", ci / f"{sha[:8]}.only.json")[:1 + head] if p.is_file()), None)
+    if head and path == ci / f"{sha[:8]}.json" and not newest(ci, sha):
+        return "older than its newest run, which left none"
     try:
         return json.loads(path.read_text(encoding="utf-8")) if path else None
     except (OSError, ValueError) as error:
