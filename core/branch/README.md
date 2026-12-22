@@ -35,4 +35,5 @@
 - **`red` can come without a gate record:** someone ran the gate by hand.
 - **`kit check`** holds the lock `check-<id>-<sha8>` as long as it lives, and writes its end before it frees it.
 - **`closed.json`** also holds the batch's `batch` and `merged` records: a closed batch costs one read.
-- **The tests take about 3 minutes** (over 150 s): 46 tests, one file after the other, with some 1,500 calls of the real git on real repositories, links and processes.
+- **`kit start` and `kit drop`** compare a lane that is there already, or the rest of one, with its commit before they touch it, whatever git's settings hide.
+- **The tests take about 4 minutes** (over 150 s), one file after the other, on real repositories, links and processes.

@@ -1,11 +1,18 @@
 """The commands of `branch/`: a batch from start to merged. `argv[0]` is the command's own word."""
 import argparse
+import os
 
 import common
 from branch import check, drop, ready, review, shared, start, state
 
 
+CALLERS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_NAMESPACE",
+           "GIT_PREFIX")  # a git hook hands these on: every git call here would look at the hook's repository
+
+
 def main(argv: list[str]) -> int:
+    for name in CALLERS:
+        os.environ.pop(name, None)
     if argv[0] == "merge":
         common.refuse("kit merge: not built", "wait for the branch lane", 2)
     a = _parser().parse_args(argv)

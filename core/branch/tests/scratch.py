@@ -29,7 +29,7 @@ if argv[0] == "check":
     sys.exit(cli.main(argv))
 if argv[0] == "level":
     head = common.git("rev-parse", "refs/heads/" + argv[1])
-    common.write(work / argv[1] / "level.json", {{"head": head, "level": stub.get("level", "full"), "fixed": False,
+    common.write(work / argv[1] / "level.json", {{"head": stub.get("head", head), "level": stub.get("level", "full"), "fixed": False,
         "why": [], "tests_edited": [], "tests_gone": stub.get("gone", []), "raised": None, "lowered": None}})
 if argv[:2] in (["gate", "run"], ["gate", "wait"]):
     answers = stub.get("gate") or [{{"kind": "green"}}]

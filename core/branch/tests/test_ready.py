@@ -6,7 +6,7 @@ from unittest import mock
 
 import common
 from branch import ready, shared
-from scratch import REPORT, Working
+from scratch import DAY, REPORT, Working
 
 
 class Ready(Working):
@@ -60,6 +60,7 @@ class Ready(Working):
                     REPORT + "- test_one -> none\n- test_two -> none:\n")), "not named: test_one, test_two"),
                 ("named under another heading", lambda: (self.put("stub.json", gone), report(
                     REPORT + "## More\n- test_one -> none: x\n- test_two -> none: x\n")), "not named: test_one, test_two"),
+                ("a level of another commit", lambda: self.put("stub.json", {"head": "0" * 40}), f"no review level for {good[:12]}"),
                 ("the project says no", lambda: hook("return [batch['id'] + ' has no row']"), "the project says: a has no row"),
                 ("a kit file changed by hand", lambda: self.commit("k", {
                     "tools/kit/kit.py": "mine\n", "tools/kit/manifest.json": json.dumps(
@@ -74,7 +75,7 @@ class Ready(Working):
                     code, said = self.kit("ready", "a")
                 self.assertEqual(code, 1, said)
                 self.assertIn(word, said)
-                self.assertFalse((self.work / "a/ready.json").exists())
+                self.assertFalse((self.work / "a/ready.json").exists() or (self.main / ".kit/__pycache__").exists())
             common.git("switch", "-q", "-f", "a", cwd=lane)
             common.git("reset", "-q", "--hard", good, cwd=lane)
             common.git("clean", "-q", "-fd", cwd=lane)
@@ -82,6 +83,34 @@ class Ready(Working):
             self.put("stub.json", None)
             (self.main / ".kit/profile.py").unlink(missing_ok=True)
         self.assertEqual(self.kit("ready", "a")[0], 0)
+
+    def test_the_head_that_was_checked_is_the_one_marked(self):
+        """A commit made while the project's own check runs is not ready; the base is where the lane left `main`."""
+        base, head = common.git("rev-parse", "main"), self.built()
+        self.commit("neighbour", {"b.txt": "x"}, cwd=self.main)
+        common.write(self.main / ".kit/profile.py", "import subprocess\n\ndef before_ready(batch):\n    subprocess.run("
+                     "['git', 'commit', '-q', '--allow-empty', '-m', 'late'], cwd=batch['tree'], check=True)\n")
+        self.assertIn(f"base={base[:12]} head={head[:12]}", self.kit("ready", "a")[1])
+        rec = self.record("a/ready.json")
+        self.assertEqual((rec["base"], rec["head"], self.state()), (base, head, "building"))
+        self.assertNotEqual(shared.sha("refs/heads/a"), head)
+
+    def test_a_corrected_report_at_the_same_head(self):
+        head = self.built()
+        self.put("stub.json", {"level": "quick", "gone": ["test_one"]})
+        at = None
+        for line, needs, state in (("other", [], "mergeable"), ("none: really gone", ["test_one"], "asking"),
+                                   ("other", [], "mergeable")):
+            self.put("a/report.md", f"{REPORT}- test_one -> {line}\n")
+            self.assertEqual(self.kit("ready", "a")[0], 0)
+            rec = self.record("a/ready.json")
+            if not at:
+                at = f"{DAY}20:00:00"
+                self.put("a/ready.json", {**rec, "at": at})
+                self.until(lambda: self.record("a/gate.json")["exit"] == 0 and not common.locked(f"check-a-{head[:8]}"))
+                rec = self.record("a/ready.json")
+            self.assertEqual((rec["needs_yes"], rec["round"], rec["at"], self.state()), (needs, 1, at, state))
+        self.assertEqual(len(self.calls("gate run")), 1)
 
     def test_a_deploy_may_change_the_kits_files(self):
         self.built(files={"tools/kit/kit.py": "kit\r\n", "tools/kit/manifest.json": json.dumps(

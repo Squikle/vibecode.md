@@ -3,9 +3,9 @@
  "files": {},
  "paths": {},
  "changed": {
-  "test_lane.py::Lane.test_a_lane_is_made_linked_and_removed_without_touching_the_shared_folder": "the commands are `kit start` and `kit drop`, the links come from kit.json; a link nobody listed goes too. New names: test_lane.py::Start.test_a_batch_gets_its_lane_and_its_builder, Drop.test_a_merged_lane_goes_and_the_shared_folder_stays_whole",
-  "test_lane.py::Lane.test_a_real_folder_in_a_links_place_stops_the_removal": "owner's yes 2026-12-21, item 1g: a folder git ignores goes with the merged lane; one it does not ignore still stops the removal. New name: test_lane.py::Drop.test_a_real_folder_in_the_place_of_a_link",
-  "test_lane.py::Lane.test_a_wrong_link_makes_no_lane_and_says_which": "the links come from kit.json, new wording; still no lane, no branch, no record. New name: test_lane.py::Start.test_refusals_make_nothing"
+  "test_lane.py::Lane.test_a_lane_is_made_linked_and_removed_without_touching_the_shared_folder": "the commands are `kit start` and `kit drop`, the links come from kit.json; a link nobody listed goes too. New names: test_start.py::Start.test_a_batch_gets_its_lane_and_its_builder, test_drop.py::Drop.test_a_merged_lane_goes_and_the_shared_folder_stays_whole",
+  "test_lane.py::Lane.test_a_real_folder_in_a_links_place_stops_the_removal": "owner's yes 2026-12-21, item 1g: a folder git ignores goes with the merged lane; one it does not ignore still stops the removal. New name: test_drop.py::Drop.test_a_real_folder_in_the_place_of_a_link",
+  "test_lane.py::Lane.test_a_wrong_link_makes_no_lane_and_says_which": "the links come from kit.json, new wording; still no lane, no branch, no record. Both cases stand: nothing there, a file there. New name: test_start.py::Start.test_refusals_make_nothing"
  },
  "left": {
   "test_lane_start.py::LaneStart.test_lane_start": "its code did not move. It protected: a lane starts only once its plan is done; a missing plan folder is named. In the core: the plan's yes",

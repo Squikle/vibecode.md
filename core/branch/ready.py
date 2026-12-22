@@ -29,13 +29,17 @@ def ready(batch: str) -> int:
             if reasons := before(b):
                 common.refuse(f"the project says: {'; '.join(reasons)}", f"see to each, then kit ready {batch}")
         line = f"READY FOR REVIEW {batch} base={base[:12]} head={head[:12]}"
-        if b["ready"] and b["ready"]["head"] == head:
-            print(line)
-            return 0
-        common.write(shared.folder(batch) / "ready.json", {
-            "id": batch, "base": base, "head": head, "round": 1 + len(verdicts(batch, "changes")),
-            "needs_yes": [name for name in gone if lines[name] == "none"], "at": shared.now()})
-        check.launch(batch, head, tree)  # says so itself when it cannot: rule `regate` tries again
+        old = common.read(shared.folder(batch) / "ready.json")
+        new = {"id": batch, "base": base, "head": head, "round": 1 + len(verdicts(batch, "changes")),
+               "needs_yes": [name for name in gone if lines[name] == "none"], "at": shared.now()}
+        if again := bool(old) and old["head"] == head:  # the report may say something else now: it is in no commit
+            new |= {"round": old["round"], "at": old["at"]}
+            if new == old:
+                print(line)
+                return 0
+        common.write(shared.folder(batch) / "ready.json", new)
+        if not again:
+            check.launch(batch, head, tree)  # says so itself when it cannot: rule `regate` tries again
     print(line)
     shared.tick()
     return 0
@@ -94,10 +98,10 @@ def _report(batch: str) -> str:
 def _kit_files(tree: Path, base: str, head: str) -> None:
     """The project's copy of the kit is changed by `kit deploy` alone. The lane is clean, so its files are the head's;
     the manifest is the lane's too, for a deploy brings its own."""
-    if not shared.git("diff", "--name-only", base, head, "--", KIT).stdout:
+    if not shared.told("diff", "--name-only", base, head, "--", KIT):
         return
     want = (common.read(tree / KIT / "manifest.json") or {}).get("files", {})
-    have = shared.git("ls-files", "-z", "--", KIT, cwd=tree).stdout.split("\0")
+    have = shared.told("ls-files", "-z", "--", KIT, cwd=tree).split("\0")
     have = {x.removeprefix(KIT) for x in have if x} - {"manifest.json"}
     odd = [x for x in sorted(have | set(want)) if x not in have or want.get(x) != hashlib.sha256(
         (tree / KIT / x).read_bytes().replace(b"\r\n", b"\n")).hexdigest()]

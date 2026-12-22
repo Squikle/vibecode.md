@@ -1,8 +1,9 @@
 """What two or more commands of `branch/` need."""
-import importlib.util
 import os
 import re
 import stat
+import tempfile
+import types
 from datetime import datetime
 from pathlib import Path
 
@@ -32,9 +33,18 @@ def need(batch: str, broken=False) -> dict:
     return found
 
 
-def git(*args, cwd=None):
+def git(*args, cwd=None, env=None):
     """git with its exit code left to the caller; from the main checkout unless `cwd` says where."""
-    return common.run(["git", "-c", "core.quotepath=off", *args], GIT_S, cwd=cwd or common.main_checkout())
+    return common.run(["git", "-c", "core.quotepath=off", "-c", "core.fsmonitor=false", *args], GIT_S,
+                      cwd=cwd or common.main_checkout(), env=env)
+
+
+def told(*args, cwd=None, env=None) -> str:
+    """What git prints. Its failure is a refusal: it must never read as "nothing there"."""
+    done = git(*args, cwd=cwd, env=env)
+    if done.returncode:
+        common.refuse(f"git {args[0]} in {cwd or common.main_checkout()}: {said(done)}", "see git's message")
+    return done.stdout
 
 
 def sha(ref: str, cwd=None) -> str | None:
@@ -93,9 +103,9 @@ def hook(name: str):
     path = common.main_checkout() / ".kit" / "profile.py"
     if not path.is_file():
         return None
-    spec = importlib.util.spec_from_file_location("kit_profile", path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = types.ModuleType("kit_profile")
+    module.__file__ = str(path)
+    exec(compile(path.read_bytes(), path, "exec"), module.__dict__)  # an import would write a cache beside it
     return getattr(module, name, None)
 
 
@@ -129,16 +139,37 @@ def link(src: Path, dst: Path) -> None:
 
 
 def dirty(tree: Path) -> list[str]:
-    """Changed, staged and untracked files. A link the kit made is none: `folder/` in .gitignore misses a symlink."""
+    """Changed, staged and untracked files, also those git was told to keep quiet about."""
+    found = [name for _, name in _status(tree)]
+    quiet = {x[2:] for x in told("ls-files", "-v", "-z", cwd=tree).split("\0") if x[:1] == "S" or x[:1].islower()}
+    if quiet:  # marked `skip-worktree` or `assume-unchanged`: git does not look at them
+        found += [x for x in unsaved(tree, sha("HEAD", tree)) if x in quiet and x not in found]
+    return found
+
+
+def unsaved(tree: Path, commit: str) -> list[str]:
+    """The files in `tree` that `commit` does not hold just so. Not a missing one, nor an ignored one. It asks neither
+    the lane's index nor its `.git`: a killed git leaves half of them, or none."""
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as own:
+        env = {**os.environ, "GIT_DIR": told("rev-parse", "--path-format=absolute", "--git-common-dir").strip(),
+               "GIT_WORK_TREE": str(tree), "GIT_INDEX_FILE": str(Path(own) / "index")}
+        told("read-tree", "--no-sparse-checkout", commit, cwd=tree, env=env)
+        rules = told("ls-files", "-z", "--", ":(glob)**/.gitignore", cwd=tree, env=env).split("\0")
+        if gone := [x for x in rules if x and (tree / x).parent.is_dir() and not (tree / x).exists()]:
+            told("update-index", "--skip-worktree", "--", *gone, cwd=tree, env=env)  # read from the index then
+        return [name for code, name in _status(tree, "--no-renames", env=env) if code[1] not in " D"]
+
+
+def _status(tree: Path, *more, env=None) -> list[tuple[str, str]]:
+    """(git's two letters, the name) of each file, whatever the user's settings hide. A link the kit made is none:
+    `folder/` in .gitignore misses a symlink."""
     links = [f":(exclude){x}" for x in common.settings()["links"] if is_link(tree / x)]
-    done = git("status", "--porcelain", "-z", "--", ".", *links, cwd=tree)
-    if done.returncode:
-        common.refuse(f"git status in {tree}: {said(done)}", "see git's message")
-    out, rows = [], iter(done.stdout.split("\0"))
+    out, rows = [], iter(told("status", "--porcelain", "-z", "--untracked-files=normal", "--ignore-submodules=none",
+                              *more, "--", ".", *links, cwd=tree, env=env).split("\0"))
     for row in rows:
         if not row:
             continue
-        if row[0] in "RC":
+        if set(row[:2]) & set("RC"):
             next(rows, None)  # the old name
-        out.append(row[3:])
+        out.append((row[:2], row[3:]))
     return out
