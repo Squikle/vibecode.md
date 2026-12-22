@@ -206,7 +206,7 @@ ALLOWED = {
     "T/pi/dot-pi/extensions/guards.ts": 4,  # H6 killRefusal matches Windows shell wrappers, taskkill, and kill.exe beside POSIX kill
     "S/scripts/tests/test_start_art.py": 2,  # stands in for both modules that drop typed keys, so either OS's branch is run
     "S/scripts/projects.py": 2,  # shown() quotes a line to paste: for PowerShell on Windows, for sh elsewhere
-    "core/README.md": 1,  # one line says `python` for Windows beside `python3`
+    "core/README.md": 2,  # `python` for Windows beside `python3`; one step as a line for PowerShell and one for sh
     "core/branch/README.md": 1,  # how long the tests take on each system
     "core/branch/drop.py": 2,  # Windows moves no folder in use: asked first there, elsewhere it just goes
     "core/branch/merge.py": 2,  # Windows' lock on an open file; the other is git's `%P%n%B`, no variable
@@ -218,15 +218,16 @@ ALLOWED = {
     "core/branch/tests/test_start.py": 2,  # set-up and cases for one system, beside the others'
     "core/common.py": 11,  # the one place for the hidden console, the file lock and the retry of Windows, each beside the other systems' way
     "core/deploy/README.md": 1,  # the Windows store's `python` that only opens the store
-    "core/deploy/back.py": 1,  # Windows' limit for a command line, kept to everywhere
+    "core/deploy/back.py": 2,  # Windows' limit for a command line, kept to everywhere; a format of git log that reads like `%NAME%`
     "core/deploy/deploy.py": 1,  # the Windows store's `python` that only opens the store
     "core/deploy/remove.py": 1,  # the way out of a stopped merge, as a line for PowerShell and one for sh
     "core/deploy/tests/test_deploy.py": 11,  # set-up and cases for one system, beside the others'
+    "core/deploy/tests/test_move.py": 8,  # the printed commands, typed into the shell of each system; `USERPROFILE` beside `HOME`
     "core/engine/README.md": 1,  # why the `.cmd` of OpenCode is passed by on Windows
     "core/engine/opencode.py": 4,  # Windows: the program itself instead of its `.cmd`, which breaks a message
     "core/engine/tests/by_hand.py": 1,  # set-up and cases for one system, beside the others'
     "core/engine/tests/test_common.py": 1,  # set-up and cases for one system, beside the others'
-    "core/engine/tests/test_opencode.py": 7,  # set-up and cases for one system, beside the others'
+    "core/engine/tests/test_opencode.py": 10,  # set-up and cases for one system, beside the others'
     "core/find/files.py": 1,  # a link, or a junction on Windows
     "core/find/index.py": 1,  # Windows holds an open database: the next search tries again
     "core/find/tests/test_safe.py": 3,  # set-up and cases for one system, beside the others'

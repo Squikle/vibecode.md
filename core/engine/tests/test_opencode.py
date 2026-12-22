@@ -332,6 +332,44 @@ class Calls(World):
                 self.assertEqual(engine.timer_off(dry), off)
                 self.assertEqual([c[:2] for c in self.calls() if c[0] != "GET"], [["DELETE", x] for x in writes])
 
+    def test_only_the_timers_of_the_older_kit_here(self):
+        path, here, wt = "/api/experimental/automation", self.main.as_posix(), self.lane.as_posix()
+
+        def job(name, command, folder=here, **more):
+            return {"name": name, "directory": folder, "action": {"type": "shell", "command": command}, **more}
+        call = '& "C:/py thon/python.exe" -I -X utf8 "{}/tools/jobs/jobs.py" run {}'.format
+        win = sys.platform == "win32"
+        rows = (("its job", job("demo-1a:watchdog", call(here, "watchdog")), True),
+                ("without quotes", job("demo-1a:watchdog", call(here, "watchdog").replace("py thon", "python").replace('"', "")), True),
+                ("other slashes", job("demo-1a:watchdog", call(here.replace("/", "\\"), "watchdog")), True),
+                ("another case", job("demo-1a:watchdog", call(here.upper(), "watchdog")), win),
+                ("its alarm that waits", job("demo-1a-alert:watchdog", "", action={"type": "prompt"}), True),
+                ("a folder that starts the same", job("demo-1a:watchdog", call(here + "-2", "watchdog")), False),
+                ("a folder in it", job("demo-1a:watchdog", call(here + "/sub", "watchdog")), False),
+                ("the folder above", job("demo-1a:watchdog", call(self.main.parent.as_posix(), "watchdog")), False),
+                ("a worktree", job("demo-1a:watchdog", call(wt, "watchdog"), wt), False),
+                ("the alarm of another folder", job("demo-1a-alert:watchdog", "", here + "-2", action={"type": "prompt"}), False),
+                ("his own timer that calls it", job("my watchdog", call(here, "watchdog")), None),
+                ("his own, with more behind", job("demo-1a:watchdog", call(here, "watchdog") + "; echo done"), None),
+                ("his own, with more before", job("demo-1a:export", "& C:/bin/backup.ps1; python " + call(here, "export").partition('" ')[2]), None),
+                ("his own that only names the file", job("history", f'git -C "{here}" log -1 -- "{here}/tools/jobs/jobs.py"'), None),
+                ("his own script", job("demo-1a:mine", f"python {here}/tools/mine.py"), False),
+                ("this kit's", job("kit-tick 12345678", f"python {here}/tools/kit/kit.py tick once"), False),
+                ("one without a command", {"name": "demo-1a:watchdog"}, False))
+        for what, row, ours in rows:
+            for off in (False, True):
+                with self.subTest(what=what, off=off):
+                    self.answers(**{f"GET {path}": [0, {"data": [{"id": "aut_0", "name": None}, {**row, "id": "aut_1"}]}]})
+                    self.assertEqual(engine.older_jobs("demo-1a:", off), ([row["name"]] * bool(ours), [row["name"]] * (ours is None)))
+                    self.assertEqual([c[:2] for c in self.calls()[1:]], [["DELETE", f"{path}/aut_1"]] * bool(ours and off))
+        self.answers(**{f"GET {path}": [0, {"data": [{**rows[0][1], "id": "aut_1"}]}]})
+        self.assertEqual(engine.older_jobs("", True), ([], [rows[0][1]["name"]]))  # that kit was never told how its timers are named
+
+    def test_when_the_owner_was_last_here(self):
+        for sid, more in (("ses_a", {}), ("ses_kid", {"parent_id": "ses_a"}), (engine.OURS + "x", {}), ("ses_far", {"folder": self.home})):
+            self.session(sid, **more)
+        self.assertEqual(engine.chat_times(), [NOW / 1000])
+
 
 class Agents(World):
     def test_what_each_role_may_do(self):
@@ -374,7 +412,7 @@ class Agents(World):
 
     def test_the_fake_offers_the_same_functions(self):
         for name in ("sessions", "messages", "session_id", "start", "send", "close", "write_agents", "owner_said",
-                     "models", "guards", "timer", "timer_off", "spend", "foreign_agents", "check"):
+                     "models", "guards", "timer", "timer_off", "older_jobs", "chat_times", "spend", "foreign_agents", "check"):
             with self.subTest(name=name):
                 self.assertEqual(inspect.signature(getattr(engine, name)), inspect.signature(getattr(fake, name)))
         self.assertEqual(engine.session_id("builder", "b1"), fake.session_id("builder", "b1"))

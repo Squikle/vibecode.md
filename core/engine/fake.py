@@ -3,7 +3,7 @@
 
 {"sessions": [as `sessions()` gives them], "messages": {sid: [as `messages()` gives them, plus "key"]},
  "models": {id: {"input": n, "efforts": [names]}} | null, "guards": [names that did not load], "away": true: the server is off,
- "spend": {sid: as `spend()`}, "timer": true: there is one}"""
+ "spend": {sid: as `spend()`}, "timer": true: there is one, "older_jobs": [names of the older kit's timers]}"""
 import copy
 import datetime
 import hashlib
@@ -13,7 +13,7 @@ import common
 from engine import said
 
 OWN = {"guarded": [".fake/plugins/"], "generated": [".fake/agents/"]}
-EMPTY = {"sessions": [], "messages": {}, "models": None, "guards": [], "away": False, "spend": {}, "timer": False}
+EMPTY = {"sessions": [], "messages": {}, "models": None, "guards": [], "away": False, "spend": {}, "timer": False, "older_jobs": []}
 
 
 def _path():
@@ -160,6 +160,19 @@ def timer_off(dry=False):
         with common.lock("fake"):
             common.write(_path(), {**_load(), "timer": False})
     return world["timer"]
+
+
+def older_jobs(prefix, off=False):
+    world = _asked(_load())
+    found = [name for name in world["older_jobs"] if prefix and name.startswith(prefix)]
+    if found and off:
+        with common.lock("fake"):
+            common.write(_path(), {**world, "older_jobs": [name for name in world["older_jobs"] if name not in found]})
+    return found, []
+
+
+def chat_times():
+    return [datetime.datetime.fromisoformat(s["updated"]).timestamp() for s in _load()["sessions"] if not s["ours"] and not s["parent"]]
 
 
 def spend(sid, until=None):
