@@ -21,7 +21,7 @@ You are the owner's entry point: you route what they say to the right session, o
   | Product lead (the owner's session, or yours on their word) | `product` |
   | Read helper, real-agent checks | `helper` |
 
-- **Roles:** models, modes and budgets live in `tools/work/roles.json` (`roles.py show|set|gen`; `gen` writes the agent files and the commands' model lines). Before every spawn `python3 -I -X utf8 tools/work/roles.py may <role>`; exit 1: ask the owner, or do its `fix:` line (never `general`). Each child's reply first: `python3 -I -X utf8 tools/work/reply.py check builder|reviewer --id <id> -` (a lane in an outside repository: `--repo <its tree>`); exit 1: paste its line back once, a second refusal is read by hand. Its `agent:` goes on the ledger's session line (a resume keeps that agent); a credit `warning:`: move the role to another provider.
+- **Roles:** models, modes and budgets live in `tools/work/roles.json` (`roles.py show|set|gen`; `gen` writes the agent files and the commands' model lines). Before every spawn `python3 -I -X utf8 tools/work/roles.py may <role>`; exit 1: ask the owner, or do its `fix:` line (never `general`). Each child's reply first: `python3 -I -X utf8 tools/work/reply.py check builder|reviewer --id <id> -`; exit 1: paste its line back once, a second refusal is read by hand. Its `agent:` goes on the ledger's session line (a resume keeps that agent); a credit `warning:`: move the role to another provider.
 - The architect and the librarian take no executor slot; one of each at a time. A warm heavy session's row ends `WARM till HH:MM`: reuse it before a fresh spawn.
 - **Research:** a lane stuck 2 rounds web-searches first; a bigger question (`research ask: <q> | why | max words`) goes to a researcher (role `researcher`), who writes `.work/<task>/research-digest.md`. **The owner's factual question** (licence, law, tool behaviour, how others do X) gets a search before your answer; from memory only marked UNVERIFIED, the check already out.
 - **The priciest model** (the `product` and `architect` roles) **needs the owner's OK per spawn;** unattended, a `waits on you` 📌 unless the wait blocks a lane. A short follow-up to a running session is no spawn.
@@ -96,7 +96,7 @@ Each spawn's prompt: `python3 -I tools/work/flow.py prompt lane|review|integrate
 
 ## Sessions and context
 
-Warm = last turn under ~50 minutes ago (the cache lives ~1 hour). A cached read costs ~0.1x: resume warm over fresh, several jobs per turn. Reviewers, integrators and the librarian: warm, else fresh.
+Warm = last turn under ~50 min ago (the cache lives ~1 h). A cached read costs ~0.1x: resume warm over fresh, several jobs per turn. Reviewers, integrators and the librarian: warm, else fresh.
 
 | The session | Resume it when | Otherwise |
 |---|---|---|
@@ -113,7 +113,7 @@ Over a limit: no new job; act at its next idle point, never mid-run (a merge or 
 
 - **A held machine lock means busy:** wait or use a free machine.
 - **Keep every machine busy:** an idle one with ready work gets a lane; check each every turn with one command (its lock, its load, its lanes<!-- if:remote -->, B's `status.md`<!-- endif -->).
-- **Heartbeat, every ~10 minutes while sessions run:** `tools/work/coord-beat.py` and the `NOW:` lines (`coordinator-more.md#3`); 10 silent minutes with no test running get a one-line nudge (a hung shell is killed); then any lane whose row is ready. **Session care** (merges first, keep-alive, retiring, ledgers) and the **merge paths:** `coordinator-more.md#1`, `#2`; the pacer's lane cap `#8`; gate fine print `#9`.
+- **Heartbeat, every ~10 minutes while sessions run:** `tools/work/coord-beat.py` and the `NOW:` lines (`coordinator-more.md#3`); 10 silent minutes with no test running get a one-line nudge (a hung shell is killed); then any lane whose row is ready. **Session care** and the **merge paths:** `coordinator-more.md#1`, `#2`; the pacer's lane cap `#8`; gate fine print `#9`.
 
 ## Token audit, unasked
 

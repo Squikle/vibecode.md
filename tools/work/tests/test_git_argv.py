@@ -457,10 +457,17 @@ console.log(m.refusal(process.argv[3], ["push"], {pushAt: [{dir: "/p/wt/*", pos:
 @unittest.skipIf(NODE is None or shutil.which("git") is None, "no node or git")
 class MainEntryGuard(unittest.TestCase):
     def test_the_main_guard_lets_the_push_its_main_entry_names_and_refuses_the_rest(self):
-        """`mainRefusal` refuses a push into `main` from any tree; the one an `outward_allow` entry `git -C <dir> push
-        <remote> main` names (a fast-forward-only coordinator's) passes it, and every other push into `main` is
-        still refused, by the main guard or by the `push` set. The entry counts only once `main` holds it committed
-        (M2 review, finding 1: one only in the tree opened a push with no review), and never for this repository."""
+        """An `outward_allow` entry `git -C <dir> push <remote> main` lets that push into `main` pass, and every other
+        push into `main` is still refused, by the main guard or by the `push` set. The entry counts only once `main`
+        holds it committed (M2 review, finding 1: one only in the tree opened a push with no review), and never for
+        this repository. Review 2, finding 1: for every role, so the coordinator runs with `main_merge_ff_only`,
+        without it, and as the kit's own roles.json ships it (no flag: its refusals are the `push` set's)."""
+        shipped = json.loads((WORK / "roles.json").read_text(encoding="utf-8"))
+        for how in ("flag", "no flag", "shipped"):
+            with self.subTest(coordinator=how):
+                self.entry_guard(how, shipped)
+
+    def entry_guard(self, how, shipped):
         tree = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, tree, True)
         (tree / ".opencode" / "plugins").mkdir(parents=True)
@@ -471,38 +478,50 @@ class MainEntryGuard(unittest.TestCase):
         env = {**{k: v for k, v in os.environ.items() if k != "GIT_DIR"}, "GIT_AUTHOR_NAME": "t",
                "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t", "VIBECODE_MAIN": "1"}
         me = tree.as_posix()[len(tree.drive):]  # `/...`: an entry's folder starts with `/` (kitSets)
+        no = "refuse main-guard" if how == "flag" else "refuse git-guard"
+
+        def git(*a):
+            self.assertEqual(subprocess.run([GIT, *a], cwd=tree, env=env, capture_output=True).returncode, 0, a)
 
         def roles(*allow, commit=False):
-            (tree / "tools" / "work" / "roles.json").write_text(json.dumps({"roles": {"coordinator": {"agent": {
-                "main_commit": ["docs/BACKLOG.md"], "main_merge_ff_only": True, "outward_allow": list(allow)}}}}), encoding="utf-8")
-            for a in (["init", "-q", "-b", "main"], ["add", "tools/work/roles.json"], ["commit", "-q", "-m", "r"])[:3 if commit else 0]:
-                self.assertEqual(subprocess.run([GIT, *a], cwd=tree, env=env, capture_output=True).returncode, 0, a)
+            reg = json.loads(json.dumps(shipped)) if how == "shipped" else {"roles": {"coordinator": {"agent": {
+                "main_commit": ["docs/BACKLOG.md"], **({"main_merge_ff_only": True} if how == "flag" else {})}}}}
+            reg["roles"]["coordinator"]["agent"]["outward_allow"] = list(allow)
+            (tree / "tools" / "work" / "roles.json").write_text(json.dumps(reg), encoding="utf-8")
+            if commit:
+                git("add", "tools/work/roles.json")
+                git("commit", "-q", "-m", "r")
 
-        def run(cases):
+        def run(cases, kept):
             done = subprocess.run([NODE, str(tree / "h.mjs"), (tree / ".opencode" / "plugins" / "git-guard.js").as_uri(),
                                    json.dumps([("shell", "coordinator", c) for c, _ in cases]), str(tree)],
                                   capture_output=True, text=True, encoding="utf-8", timeout=300)
             said = done.stdout.splitlines()
             self.assertEqual(len(said), len(cases), done.stdout + done.stderr)
             for (command, want), got in zip(cases, said):
-                with self.subTest(command=command, committed=commit):
-                    self.assertTrue(got.startswith(want), got)
+                with self.subTest(command=command, entry=kept):
+                    self.assertTrue(got.startswith(no if want == R else want), got)
 
         (tree / "h.mjs").write_text(HARNESS, encoding="utf-8")
         entries = ("git -C /p/docs push origin main", f"git -C {me} push origin main")
-        commit = False
+        git("init", "-q", "-b", "main")
         roles(commit=True)  # `main` holds no entry: the tree's own is not reviewed
         roles(*entries)
-        run([("git -C /p/docs push origin main", "refuse main-guard")])
-        commit = True
+        unheld = [("git -C /p/docs push origin main", R), ("git -C /p/docs push origin topic:main", R),
+                  (f"git -C {me} push origin main", R)]
+        run(unheld, "uncommitted")
+        git("add", "tools/work/roles.json")
+        run(unheld, "staged")
+        git("checkout", "-q", "-b", "topic")
+        git("commit", "-q", "-m", "r")
+        run(unheld, "committed on a feature branch only")
+        git("checkout", "-q", "main")
         roles(*entries, commit=True)
-        run([("git -C /p/docs push origin main", "pass"), ("git -C /p/docs push origin topic:main", "pass"),
-             ("git -C /p/docs push origin +main", "refuse main-guard"),
-             ("git -C /p/docs push origin main --force", "refuse main-guard"),
-             ("git -C /p/docs push origin topic:refs/heads/main", "refuse main-guard"),
-             ("git -C /p/other push origin main", "refuse main-guard"),
-             (f"git -C {me} push origin main", "refuse main-guard"),  # finding 5: never this repository's `main`
-             ("git push origin main", "refuse main-guard"), ("cd /p/docs && git push origin main", "refuse main-guard")])
+        run([("git -C /p/docs push origin main", P), ("git -C /p/docs push origin topic:main", P),
+             ("git -C /p/docs push origin +main", R), ("git -C /p/docs push origin main --force", R),
+             ("git -C /p/docs push origin topic:refs/heads/main", R), ("git -C /p/other push origin main", R),
+             (f"git -C {me} push origin main", R),  # finding 5: never this repository's `main`
+             ("git push origin main", R), ("cd /p/docs && git push origin main", R)], "committed on main")
 
 
 GIT = shutil.which("git")

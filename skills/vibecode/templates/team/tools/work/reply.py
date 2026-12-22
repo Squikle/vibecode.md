@@ -77,7 +77,8 @@ def commits(repo, found, errors):
                 continue
             done = git(repo, "rev-parse", "--verify", "--quiet", f"{found[key]}^{{commit}}")
             if done.returncode:
-                errors.append(f"{key}={found[key]} is not a commit in {repo}")
+                errors.append(f"{key}={found[key]} is not a commit in {repo} (a lane in an outside repository: "
+                              "`--repo <its tree>`)")
             else:
                 found[key] = done.stdout.strip()
         if "base" in found and "head" in found and not errors:

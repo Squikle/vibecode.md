@@ -46,12 +46,12 @@ import gate_ship  # noqa: E402
 import gate_cancel  # noqa: E402
 import skips  # noqa: E402
 from lock import SAY_LOG, STOP_AT, Stopped, printable, say, since  # noqa: E402
-try:  # the ci-farm pack (setups.json `packs`): parts on other hosts, split among them
+try:  # the ci-farm pack, not shipped in this kit: parts on other hosts, split among them
     import hosts  # noqa: E402
     import shares  # noqa: E402
 except ImportError:
     hosts = shares = None
-FARM_OFF = "needs the ci-farm pack (tools/ci/hosts.py): set \"CI_FARM\": true in tools/work/kit.json, then deploy.py upgrade"
+FARM_OFF = "needs the ci-farm pack (tools/ci/hosts.py), which this kit does not ship: give the part no host or split"
 
 
 def farm_off(parts: list[dict], config: dict, skipped: list[dict]) -> None:

@@ -651,7 +651,9 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   both sides are plain branches (never `main`, `master`, `HEAD`, a `refs/` name or one led by a remote's name; `+`
   and `:dst` stay refused). An entry of six words ending in `main` (`git -C /abs/docs push origin main`: an outside
   repository the project publishes to) also lets a non-force `main` or `<branch>:main` run under that folder alone,
-  and the main guard lets that one push through; every other push into `main` is refused as before.
+  and the main guard lets that one push through; every other push into `main` is refused as before. Such an entry
+  counts only once this repository's `main` holds it committed in `tools/work/roles.json` (one only in the tree, staged
+  or on a feature branch opens nothing), for every role, and it never opens this repository's own `main`.
 - **`lk test --pytest` and `lk why` read a run with subtests** (kit-lk-subtests): pytest 9 ends such a run
   `1 failed, 3 passed, 5 subtests passed in 0.08s`, which the summary reader (`<n> <word>`) missed. The run showed
   as `ERROR (exit 1)` with no red named, and was not logged to `runs.log`. Now the counts show, and a failed
