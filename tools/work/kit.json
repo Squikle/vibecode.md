@@ -64,7 +64,7 @@
   ".opencode/plugins/alive-alarm.js": "31f9b3d3f6a8117212b81486c486198f41565ba72e29c3869f526812e95769b8",
   ".opencode/plugins/core-keep.js": "49e48533821deb0d7fa720d94b0a4f49b92387e3c2eaa68c6d2cd22c1cf9b629",
   ".opencode/plugins/ctx-guard.js": "cf1b798da729c7a98c803903636e9a3c0f81ce981c2c81e5a7b77dc5a6f82cac",
-  ".opencode/plugins/git-guard.js": "d9ae9df0d2a6f428c3f6d9ca533bdd471f6fade07b0d4c7b0e90e5d7adc19e2f",
+  ".opencode/plugins/git-guard.js": "3ad6fb6395228c780852c93e3c9fababe60108e54fb1ac0949de928c5763d721",
   ".opencode/plugins/nested-rules.js": "dbf40a6d51264c377c4f11d3439fb8162c869308d81e1d9081b96d1dfc729d03",
   ".opencode/plugins/relpath-guard.js": "670ad0bbaeb3f05d600e1f0aef01a95be597cc501ac87483e706ce15d116acba",
   ".opencode/plugins/spawn-gate.js": "70bb265c990d4d2cf67feabc3f2c766dfa0476b22f6803adb8cfd5adf1dccf8e",

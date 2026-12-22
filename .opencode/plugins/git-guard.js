@@ -167,7 +167,7 @@ function mainRefusal(command, main, workdir, ffOnly, pushAt, own) {
     if (bad) return NOT(dir, `\`${m.pull ? m.revs.join(" ") : bad}\` is not main's upstream`)
   }
   // whether a `push` is typed outside quotes, or in a shell's own script: `rg 'git push' docs` only names one, and
-  // so does `rg "bash|git push" a.sh` (a shell read as a command word outside quotes, never a `.sh` file)
+  // so does `rg "bash|git push" docs` (a shell read as a command word outside quotes, never inside a file's name)
   const bare = command.replace(/'[^']*'|"[^"]*"/g, " ")
   const typed = /(^|[\s;&|(/\\])(bash|sh|pwsh|powershell|cmd|eval|iex|invoke-expression)(\.exe)?(?=[\s;&|()]|$)/i.test(bare)
     || /\bpush\b/.test(bare)

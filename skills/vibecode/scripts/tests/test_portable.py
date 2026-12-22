@@ -67,13 +67,13 @@ ALLOWED = {
     "T/always/dot-opencode/plugins/spawn-gate.js": 1,  # python on win32, python3 elsewhere
     "T/always/dot-opencode/plugins/ctx-guard.js": 1,  # the same launcher choice
     # git-guard: git as each shell spells it (`git.exe`, pwsh's `` ` `` and here-strings, cmd's `^`, a Windows path)
-    "T/always/dot-opencode/plugins/git-guard.js": 1,
+    "T/always/dot-opencode/plugins/git-guard.js": 2,  # +1: the main guard's `typed` reads a pwsh, cmd or bash shell that runs a push
     "T/always/tools/work/nested_rules.mjs": 1,  # paths compared without case on win32
     "T/always/tools/work/main_hook.mjs": 2,  # paths compare case-blind on Windows; +1: `path.relative` is too
-    "T/always/tools/work/git_argv.mjs": 23,  # +1: round 8's `HOMEDRIVE`/`HOMEPATH` refusal text; +3: the delete guard reads pwsh's parameter values, `Env:`, `$x =`;
+    "T/always/tools/work/git_argv.mjs": 26,  # +1: round 8's `HOMEDRIVE`/`HOMEPATH` refusal text; +3: the delete guard reads pwsh's parameter values, `Env:`, `$x =`; +3: `$env:HOME =` read as a variable set (2), a `\` pwsh keeps as a folder;
     # +1: the delete guard's temp-folder forms; +5: round 2, git renamed (pwsh `Set-Alias`, cmd `%g%`) and HOME,
     # USERPROFILE moved; +1: main-guard reads pwsh's `$env:GIT_DIR =`
-    "T/always/tools/work/tests/test_git_argv.py": 48,  # +2: product, architect, plan-review deletes; +1: round 9's junction for a linked path; +7: round 8's env-write rows (`Env:`, `cmd /c set`, `USERPROFILE`); +7: round 7's `git.exe`, `$env:` and path rows; +7: trial existing-1-c's pwsh cleanups; +2: the review's wrapped, listed and absolute deletes; +5: the builder's delete and discard forms; +10: round 2's pwsh and cmd forms, its real-git test's env; +1: round 3's `$env:GIT_DIR`
+    "T/always/tools/work/tests/test_git_argv.py": 55,  # +2: product, architect, plan-review deletes; +1: round 9's junction for a linked path; +7: round 8's env-write rows (`Env:`, `cmd /c set`, `USERPROFILE`); +7: round 7's `git.exe`, `$env:` and path rows; +7: trial existing-1-c's pwsh cleanups; +2: the review's wrapped, listed and absolute deletes; +5: the builder's delete and discard forms; +10: round 2's pwsh and cmd forms, its real-git test's env; +1: round 3's `$env:GIT_DIR` +7: `$env:HOME`, `$env:VIBECODE_MAIN`, `$env:GIT_DIR` and split `Remove-Item` rows, pwsh folder moves before a push entry, a `.sh` search on main;
     "T/always/gitattributes": 2,
     "T/always/tools/work/claude_lane.py": 12,  # a lane out of the chat's tree per OS: Windows' console and job flags, POSIX's own session; +5: why no brief passes npm's `pi.cmd` and why not DETACHED_PROCESS
     "T/always/tools/work/tests/test_claude_env.py": 16,  # the chat's tree kill per OS: `taskkill /T` on Windows, killpg elsewhere; +12: a kill-on-close job (Windows), a `pi.cmd` stand-in, the hook command's sh and its Windows pick
@@ -81,7 +81,7 @@ ALLOWED = {
     "T/always/tools/ci/autodeploy.py": 7,
     "T/always/tools/ci/tests/no_ssh.py": 7,  # the ssh guard reads Windows' ssh.exe, `cmd /c` and Git for Windows too
     "T/always/tools/ci/tests/test_no_ssh.py": 1,  # its case: Windows' OpenSSH path is refused
-    "T/always/docs/workflow/tools.md": 5,  # the main hook's measured cost (Windows); npx-guard's refused `npx.cmd`; restart-oc's child and gate PIDs per OS; git-guard's unread `Start-Process`; the pacer's quota windows
+    "T/always/docs/workflow/tools.md": 6,  # the main hook's measured cost (Windows); npx-guard's refused `npx.cmd`; restart-oc's child and gate PIDs per OS; git-guard's unread `Start-Process`; the pacer's quota windows; a push entry's `<dir>` with a drive never matches
     "T/always/tools/ci/gate.py": 7,  # +1: `if a.cmd == "wait":` (the verb `wait`), which `\.cmd\b` reads as a .cmd
     # script; +1: the same for the verb `hosts`
     "T/always/tools/ci/gate_base.py": 1,  # the base check runs ci.json's `setup` in the base's tree with shell=True,
@@ -96,7 +96,7 @@ ALLOWED = {
     "T/always/tools/ci/tests/test_gate.py": 2,
     "T/always/tools/ci/tests/test_lock.py": 1,
     "T/always/tools/jobs/jobs.json": 1,
-    "T/always/tools/jobs/jobs.py": 8,
+    "T/always/tools/jobs/jobs.py": 6,
     "T/always/tools/jobs/tests/test_jobs.py": 5,
     "T/always/tools/kmap/kmap_found.py": 1,
     "T/always/tools/kmap/kmap_parse.py": 1,
@@ -121,7 +121,7 @@ ALLOWED = {
     "T/always/tools/work/doubt.py": 4,
     "T/always/tools/work/friction.py": 15,
     "T/always/tools/work/role_data.py": 2,  # 1 after the lessons port, +1: its git call with no console window (0 off Windows)
-    "T/always/tools/work/oc_cli.py": 5,  # opencode's shim names per OS, the process list per OS (ps, Win32_Process)
+    "T/always/tools/work/oc_cli.py": 8,  # opencode's shim names per OS, the process list per OS (ps, Win32_Process); +3: npm's `.cmd` shim to its binary, moved from tools/jobs/jobs.py
     "T/always/tools/work/tests/test_machine_check.py": 5,  # a fake home (USERPROFILE), opencode per OS, a C:/ server
     "T/always/tools/work/roles.json": 96,  # +18: the coordinator's cmd, pwsh and powershell denies and -File allows
     "T/always/tools/work/row_ledger.py": 4,
@@ -147,7 +147,7 @@ ALLOWED = {
     "T/opencode-global/plugins/news/index.js": 1,
     "T/opencode-global/plugins/news/tui.js": 1,
     "T/opencode-global/plugins/pacer/index.js": 1,
-    "T/opencode-global/plugins/pacer/oc_cli.py": 5,  # a copy of tools/work/oc_cli.py (test_opencode_min)
+    "T/opencode-global/plugins/pacer/oc_cli.py": 8,  # a copy of tools/work/oc_cli.py (test_opencode_min)
     "T/opencode-global/plugins/pacer/pacer.py": 15,  # +7: agy's Windows installer place (LOCALAPPDATA), the quota
     # `windows` of `limits`, its `a.cmd` verb table
     "T/opencode-global/plugins/pacer/tui-core.js": 1,  # a group's quota `windows`
