@@ -7,7 +7,6 @@ import sys
 from unittest import mock
 
 import common
-from engine import fake
 from roles import owner
 from world import CORE, Project
 
@@ -28,12 +27,6 @@ class Owner(Project):
                    messages={"chat": said("owner", AUTO, ago(100)) + said("owner", HAND, ago(50)) + said("owner", TEXT)
                              + said("agent", "up to 9 at once"),
                              "ses_kit1": said("owner", "up to 8 at once")})
-
-        # Until `engine/said.py` gives the message itself (contract, S8): then this goes.
-        real, texts = fake.owner_said, {ago(100): AUTO, ago(50): HAND, NOW: TEXT}
-        patch = mock.patch.object(fake, "owner_said", lambda words: (found := real(words)) and {"text": texts[found["at"]], **found})
-        patch.start()
-        self.addCleanup(patch.stop)
 
     def file(self):
         path = self.main / ".work/kit/owner.json"
@@ -71,6 +64,19 @@ class Owner(Project):
                 self.assertEqual((code, out, common.owner("ship")), (1, "", "hand"))
                 self.assertTrue(err.endswith("; fix: ask the owner again"), err)
         self.assertEqual(self.kit("owner", "set", "builders", "6", "--words", AUTO)[0], 0)  # another key
+
+    def test_a_quote_is_out_of_one_message(self):
+        typos, no = "yeah those old tsts can go", "no, do not remove the search tests"
+        old, new = ago(100), ago(1)
+        said = lambda text, at: {"id": "m", "at": at, "who": "owner", "text": text, "tools": []}
+        self.world(messages={"chat": [said(typos, new), said(no, new), said("Please keep the old search tests", old), said("yes", new)]})
+        for words, code in (("old ... search ... tests ... may ... go", 1), ("yes ... keep the old search tests", 1),
+                            ("yeah those old tests can go", 1), ("can go ... those old tsts", 1),
+                            ("Yeah, those old tsts can go!", 0), ("yeah those old ... tsts can go", 0)):
+            with self.subTest(words=words):
+                got, out, err = self.kit("owner", "yes", "k", "--words", words)
+                self.assertEqual((got, out), (code, "" if code else f"OWNER yes k\nThe owner, {new}:\n> {typos}"), err)
+        self.assertEqual(self.kit("owner", "yes", "k", "--words", "remove the search tests")[1].splitlines()[-1], f"> {no}")
 
     def test_without_words_only_a_keyboard_that_is_no_agents(self):
         for tty, session, code in ((True, "", 0), (False, "", 1), (True, "ses_1", 1)):
