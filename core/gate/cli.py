@@ -1,4 +1,5 @@
 """`kit gate <word> ...`: run a project's tests on an exact commit; publish `main` (`REFERENCE.md`)."""
+import importlib.util
 import sys
 from pathlib import Path
 
@@ -12,12 +13,20 @@ def main(argv: list[str]) -> int:
         sys.path.insert(0, HERE)
     name = FILES.get(argv[0]) if argv else None
     try:
-        return __import__(name).main(argv[1:]) if name else __import__("gate").main(argv)
+        return importlib.import_module(name).main(argv[1:]) if name else gate_file().main(argv)
     except SystemExit as e:  # a refusal: text on stderr is "cannot run" (2), never a red gate's 1
         if isinstance(e.code, str):
             print(e.code, file=sys.stderr)
             return 2
         return e.code or 0
+
+
+def gate_file():
+    """`gate.py`, loaded by its path: under `kit.py` the name `gate` is this folder's, as a package."""
+    spec = importlib.util.spec_from_file_location("gate_py", Path(HERE) / "gate.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 if __name__ == "__main__":
