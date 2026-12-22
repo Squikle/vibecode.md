@@ -244,6 +244,40 @@ class Guard(unittest.TestCase):
                                                                             for c in ("switch -", "checkout '@{-1}'")])
         self.assertEqual([s.startswith(went) for s in said], [True, True], said)
 
+    def test_a_git_that_gives_no_answer_opens_no_way_to_main(self):
+        self.git("switch", "-q", "-c", "work")
+        lane, bare = self.tmp / "lane", self.tmp / "none"
+        self.git("worktree", "add", "-q", str(lane), "main")
+        bare.mkdir()
+        (lane / "x.js").write_text("x\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(lane), "add", "x.js"], check=True)
+        went, on, again = "main-guard: this call goes to `main`", f"main-guard: `{lane}` is on `main`", "main-guard: git gave this check no answer"
+        head, top, before = "symbolic-ref -q HEAD", "rev-parse --show-toplevel", "@{-1}"
+        lost = ("ETIMEDOUT", "EAGAIN", 128, 3221225794, "nothing")
+        rows = [  # (command, its folder, the git call that fails, how, how often, "" or how the refusal starts)
+            *[(c, lane, head, how, 99, again) for how in lost for c in ("git commit -m x", "git merge feat", "git revert HEAD", "git branch -u feat")],
+            *[("git commit -m x", lane, q, how, 99, again) for how in lost[:4] for q in ("--verify MERGE_HEAD", "--verify HEAD", "diff --cached")],
+            ("git commit -m x", lane, "--verify MERGE_HEAD", "nothing", 99, again), ("git commit -m x", lane, "--verify HEAD", 1, 1, on),
+            *[(c, self.root, top, how, 99, again) for how in lost for c in ("git switch main; git commit -m x", "git switch main; git merge feat")],
+            *[(f"git {c}; git commit -m x", self.root, before, how, 99, again) for how in ("ETIMEDOUT", "EAGAIN", 3221225794, "nothing") for c in ("switch -", "checkout '@{-1}'")],
+            ("git switch -; git commit -m x", self.root, before, 128, 99, went),  # no branch before it, or no reflog: it counts as `main`
+            # one failure is asked again, and the answer stands
+            *[("git commit -m x", lane, head, how, 1, on) for how in lost], *[("git commit -m x", self.root, head, how, 1, PASS) for how in lost],
+            *[("git switch -; git commit -m x", self.root, q, "ETIMEDOUT", 1, went) for q in (top, before)],
+            # a git that never answers shuts no call that cannot go to `main`, and "no repository" is an answer
+            *[(c, at, "", "ETIMEDOUT", 99, PASS) for at in (lane, self.root) for c in ("git status", "git add x.js", "git switch main", "git push origin work", "git fetch", "git log -3")],
+            ("git commit -m x", bare, "nosuch", 1, 0, PASS), *[("git commit -m x", at / "gone", "nosuch", 1, 0, PASS) for at in (self.tmp, lane)],
+        ]
+        roles = {"builder": {"main_commit": [], "git_argv": [], "delete_guard": False}}  # this wall alone
+        calls = [{"agent": "builder", "command": c, "workdir": str(at), "fail": {"on": q, "how": how, "times": n}} for c, at, q, how, n, _ in rows]
+        for call, (*_, want), got in zip(calls, rows, guard_run.judge(self.root, guard_run.table(self.tmp, roles), calls), strict=True):
+            with self.subTest(**call):
+                self.assertTrue(got.startswith(want) if want else got == "", got)
+        self.git("switch", "-q", "--detach")
+        self.git("switch", "-q", "work")
+        self.assertEqual(guard_run.judge(self.root, guard_run.table(self.tmp, roles), [{"agent": "builder", "command": "git switch -; git commit -m x"}]), [PASS],
+                         "back to a commit, no branch")
+
     def test_quoted_words_pass_when_they_only_show(self):
         agents = ("builder", "reviewer", "coordinator")
         said = guard_run.judge(self.root, guard_run.table(self.tmp), [{"agent": a, "command": c} for c, _ in SHOWN for a in agents])
