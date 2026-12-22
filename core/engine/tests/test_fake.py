@@ -1,0 +1,61 @@
+"""fake.py and said.py: what the other parts build against."""
+import datetime
+
+import common
+from engine import fake, said
+from scratch import Project
+
+NOW = datetime.datetime(2026, 1, 10, 12, 0)
+TEXTS = [{"sid": "s1", "at": "2026-01-10T11:00:00", "text": "Yes, delete them!"},
+         {"sid": "s2", "at": "2026-01-08T10:00:00", "text": "Up to 4 builders; ship it by hand / or not."},
+         {"sid": "s3", "at": "2026-01-10T09:00:00", "text": "ship it"},
+         {"sid": "s4", "at": "2026-01-07T09:00:00", "text": "go on"}]
+
+
+class Said(Project):
+    def test_a_quote_is_found_only_where_it_stands(self):
+        for quote, sid in (("yes delete THEM", "s1"), ("up to 4   builders", "s2"), ("up to 4 ... by hand", "s2"),
+                           ("up to 4 builders / yes, delete them", "s2"), ("up to 5 builders", None),
+                           ("up to 4 ... by foot", None), ("p to 4 builder", None), ("", None), ("...", None),
+                           ("ship it", "s3"), ("yes", None), ("delete them", None), ("go on", None)):
+            with self.subTest(quote=quote):
+                self.assertEqual((said.find(quote, TEXTS, NOW) or {}).get("sid"), sid)
+
+
+class Fake(Project):
+    def test_one_role_and_batch_is_one_session_and_one_key_one_message(self):
+        a = fake.start("builder", "b1", "go", "k1", "m", "high")
+        self.assertEqual(a, fake.start("builder", "b1", "go", "k1", "m", "high"))
+        self.assertNotEqual(a, fake.start("reviewer", "b1", "go", "k1", "m", "high"))
+        self.assertEqual([fake.close(a), fake.sessions()[0]["closed"]], [True, True])
+        self.assertEqual([fake.send(a, "more", "k2"), fake.send(a, "more", "k2"), fake.send("none", "x", "k")],
+                         [True, True, False])
+        self.assertEqual([m["text"] for m in fake.messages(a)], ["go", "more"])
+        with self.assertRaises(common.Refused):
+            fake.send(a, "other words", "k2")
+        s = fake.sessions()[0]
+        self.assertEqual((s["role"], s["batch"], s["ours"], s["busy"], s["closed"]), ("builder", "b1", True, True, False))
+
+    def test_the_world_a_test_writes_is_what_the_engine_says(self):
+        chat = {**dict.fromkeys(("role", "batch", "parent", "idle_since", "failed")), "id": "c", "title": "chat",
+                "ours": False, "busy": False, "waits": False, "closed": False}
+        chat["last"] = chat["updated"] = at = datetime.datetime.now().isoformat(timespec="seconds")
+        said_it = {"id": "m1", "at": at, "who": "owner", "text": "yes please delete them", "tools": [],
+                   "aborted": False, "failed": None}
+        world = {"sessions": [chat], "messages": {"c": [said_it]}, "models": {"m": {"input": 5}}}
+        common.write(self.main / ".work/kit/fake.json", world)
+        self.assertEqual((fake.models(), fake.guards(), fake.owner_said("please delete them")),
+                         ({"m": {"input": 5}}, [], {"sid": "c", "at": at}))
+        send, start = lambda: fake.send("c", "x", "k"), lambda: fake.start("a", "b", "x", "k", "m", "e")
+        for more, refused in (({"guards": ["git-guard"]}, (send, start)),
+                              ({"away": True}, (send, start, fake.sessions, lambda: fake.close("c"), fake.guards, fake.timer))):
+            common.write(self.main / ".work/kit/fake.json", {**world, **more})
+            for act in refused:
+                with self.subTest(more=more), self.assertRaises(common.Refused):
+                    act()
+        self.assertEqual((fake.models(), len(fake.messages("c"))), (None, 1))  # the database is there without the server
+
+    def test_a_new_world_is_empty(self):
+        fake.start("builder", "b1", "go", "k1", "m", "high")
+        (self.main / ".work/kit/fake.json").unlink()
+        self.assertEqual((fake.sessions(), fake.messages(fake.session_id("builder", "b1"))), ([], []))
