@@ -402,10 +402,11 @@ DRIFT = {
                   " \u2598      \u2597",
                   "    \u259a",
                   "      \u259e\u2599")),
-             (104, ("    \u00b7     \u00b7",
-                    "  \u2598    \u25aa",
-                    "     \u259d   \u2596",
-                    "  \u2597\u2599"))),
+             (104, ("           \u00b7",
+                    "         \u25aa",
+                    "    \u2596 \u2598",
+                    "   \u2597 \u259a  \u259d",
+                    "     \u2596 \u2580"))),
     "side": ((0, ("",
                   "\u00b7     \u00b7",
                   "    \u00b7",
@@ -413,19 +414,20 @@ DRIFT = {
                   "\u2598     \u2597",
                   "    \u259e",
                   "  \u2596  \u2580")),
-             (83, ("  \u00b7   \u00b7",
-                   "",
-                   "   \u259d  \u2596",
-                   "",
-                   " \u2599"))),
+             (83, ("    \u00b7",
+                   "  \u2598   \u00b7",
+                   " \u2597  \u25aa",
+                   "  \u259e",
+                   "   \u2596"))),
     "compact": ((0, ("\u00b7    \u00b7",
                      "   \u00b7",
                      "  \u2598",
                      "     \u259e",
                      "      \u2599")),
-                (71, (" \u00b7    \u00b7",
+                (71, ("     \u00b7",
+                      "  \u00b7 \u25aa",
                       "    \u2598",
-                      "\u2597\u2599"))),
+                      "  \u2599 \u2597"))),
 }
 
 
@@ -437,6 +439,7 @@ SHADOW = (7.5, 5)  # the drop shadow: one step down and to the right, the same u
 V_SIZE, V_SHIFT, V_BOLD = 1.08, 22, 1.18  # the V against the other letters: size, nearer the i, bolder
 V_WIDE = {116: (1.07, 1.1, -4)}  # per picture width: the V's extra size, width and shift
 V_CUT, CHIP = 180, 2.2  # where the V's left arm breaks off, and how steeply the break slants
+D_CUT, D_CHIP = 172, 1.6  # the same for the last d
 
 
 def scene(cols, rows):
@@ -475,13 +478,13 @@ def scene(cols, rows):
             shape = canvas.stroke(pts)
             word |= shape
             if (ch, number) == ("V", 0) or (ch == "d" and t > .8 and number == 1):
-                top = V_CUT * V_WIDE.get(cols, (1,))[0] if ch == "V" else 178
+                top = V_CUT * V_WIDE.get(cols, (1,))[0] if ch == "V" else D_CUT
                 burning.append((shape, t, top, ch == "V"))
         if ch == ".":
             dot_x = place(x0, t, 13, 12)[0]
 
-    # two letter tops burn away: a ragged piece is cut off, and the letter glows blue to purple under the cut
-    heat, v_heat = {}, set()
+    # two letter tops burn away: a ragged piece is cut off, and the letter goes lighter and bluer under the cut
+    heat, lip = {}, set()
     for shape, t, top, v in burning:
         jitter, gone = {}, set()
         edge = random.Random(8 if v else 1221)
@@ -494,16 +497,16 @@ def scene(cols, rows):
         high = [x for _, _, x, up in points.values() if up > top - 50]
         cx = sum(high) / len(high)
         for n, (i, j, x, up) in points.items():
-            slant = CHIP * (cx - x) / kx if v else 0  # the V breaks off diagonally, lower on its outer side
+            slant = CHIP * (cx - x) / kx if v else D_CHIP * (cx - x)  # both break off diagonally, lower on their outer side
             cell_ = (i // 4, j // 8)  # a quarter cell a chip
             over = up - top + slant + jitter.setdefault(cell_, edge.uniform(-26, 18) if v else edge.uniform(-20, 12))
             if over > 0:
                 gone.add(n)
-            elif over > -glow:
+            elif over > -glow and (v or up > top - 55):
                 heat[n] = 1 + over / glow
-                if v:
-                    v_heat.add(n)
         word -= gone
+        if not v:
+            lip = canvas.grown({n for n, (_, _, _, up) in points.items() if up > top - 45}, 12 * k)
 
     # the triangle: inverted, in three layers; the dim ones stand behind the sun
     n = round(16 * ky)
@@ -648,6 +651,7 @@ def scene(cols, rows):
         trunk(low, tone, tone is PALM, H, top, whole)
 
     edge = canvas.shifted(word, *(SHADOW if cols >= 90 else (5, 5))) - word  # the small letters clog with more
+    edge = (edge - lip) | (canvas.shifted(word, SHADOW[0] if cols >= 90 else 5, 0) - word) & lip  # no pink lid on the d
     both = word | edge
     canvas.clear(canvas.grown(both, 6.5 * k) - both)
 
@@ -663,8 +667,7 @@ def scene(cols, rows):
     for m, f in heat.items():
         if m in word:
             j, i = divmod(m, canvas.w)
-            ends = ((110, 210, 255), BLUE) if m in v_heat else (BLUE, VIOLET, (132, 62, 210))
-            tone = ramp((chrome((i + .5) * PX, (j + .5) * PY), *ends), f)  # the V's ends as its stream begins
+            tone = ramp((chrome((i + .5) * PX, (j + .5) * PY), (110, 210, 255), BLUE), f)  # as the cloud begins
             canvas.samples[m] = ("word", tone)
 
     cells = [[cell(canvas, c, r) for c in range(cols)] for r in range(rows)]
