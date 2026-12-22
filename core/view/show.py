@@ -36,6 +36,8 @@ def write(shelf, now):
     live = shelf.live
     batches, tick, asks = _got(state.batches), _got(_record, "state.json"), _got(_record, "asks.json")
     known = [] if isinstance(batches, Exception) else batches
+    for b in known:
+        b["since"] = _since(b)
     engine = _got(common.engine)
     sessions = engine if isinstance(engine, Exception) else _got(engine.sessions, _hours(known, now))
     f = facts.collect(
@@ -79,6 +81,16 @@ def _commits(a, b):
 
 def _free_gb():
     return shutil.disk_usage(common.main_tree()).free / 1e9
+
+
+def _since(b):
+    """Since when a job is in its step. A job from the line has only the time it was asked for: its lane, made as it began, has the other."""
+    if b["state"] == "building" and not b["ready"] and b["tree"]:
+        with contextlib.suppress(OSError):                  # no lane there
+            lane = datetime.fromtimestamp((Path(b["tree"]) / ".git").stat().st_mtime)
+            if (asked := page.stamp(b["since"])) and lane > asked:
+                return lane.isoformat(timespec="seconds")
+    return b["since"]
 
 
 def _hours(batches, now):

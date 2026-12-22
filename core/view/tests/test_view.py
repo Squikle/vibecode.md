@@ -3,13 +3,18 @@ import os
 import re
 import sys
 import unittest
+from datetime import datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[2]), str(Path(__file__).resolve().parent)]
 import common  # noqa: E402
 from shop import Shop, ago, said, session  # noqa: E402
-from view import files  # noqa: E402
+from view import files, now  # noqa: E402
+
+
+FORMS = {"crlf": lambda b: b.replace(b"\n", b"\r\n"), "bom": lambda b: b"\xef\xbb\xbf" + b, "no line end": lambda b: b[:-1],
+         "all three": lambda b: b"\xef\xbb\xbf" + b.replace(b"\n", b"\r\n")[:-2]}        # what an editor or a sync tool makes of a file
 
 
 class View(Shop):
@@ -175,6 +180,40 @@ class View(Shop):
                     self.assertEqual("is kept in" in self.page(), bool(his))
                     for path in (self.top / ".work/kit/kept").glob("*"):
                         path.unlink()
+        for name, form in FORMS.items():
+            for old in (table, stub, files.seal("Now", "Good until then.\n\n- a job\n")):
+                for his in ("", "call mum\n"):
+                    with self.subTest(old[60:90], form=name, his=his):
+                        shelf, data = files.Shelf(self.live, self.top / name), form((old + his).encode())
+                        now.write_bytes(data)
+                        shelf.rescue(now)
+                        self.assertEqual([p.read_bytes() for p in shelf.kept], [data] if his else [])
+
+    def test_other_line_ends_are_no_words_of_the_owners(self):
+        self.batch("herbs", "A herb page")
+        for away in (False, True):                          # away: a note keeps what it has, and is sealed anew with it
+            for name, form in FORMS.items():
+                with self.subTest(name, away=away):
+                    self.world(away=away)
+                    self.view()
+                    for path in (self.live / "Now.md", self.live / "sessions/A herb page.md"):
+                        path.write_bytes(form(files.lines(path.read_bytes())))
+                    self.batch("herbs", "A herb page", tree=None if name in ("crlf", "no line end") else "C:/none")    # news for both files
+                    self.assertNotIn("KEPT", self.view(out=True) + self.view(out=True))
+        self.assertEqual(self.kept(), [])
+
+    def test_a_job_from_the_line_is_built_since_its_lane_stands(self):
+        lane, began = self.top.parent / "lane", datetime.now() - timedelta(minutes=3)
+        lane.mkdir()
+        self.batch("herbs", "A herb page", tree=lane.as_posix(), at=ago(hours=2))
+        (lane / ".git").write_text("gitdir: x")
+        os.utime(lane / ".git", (began.timestamp(),) * 2)
+        for sessions in ([session("ses_kit1", batch="herbs", busy=True)], []):     # with none it would be stuck after 5 minutes
+            with self.subTest(sessions=len(sessions)):
+                self.world(*sessions)
+                self.view()
+                self.assertRegex(self.page().split("## Moving")[-1], f"A herb page.*since {now.when(began, datetime.now())}")
+                self.assertIn(f"since {now.when(began)}", self.notes()["A herb page"].splitlines()[0])
 
     def test_what_to_try_of_a_merged_job_is_in_the_main_checkout(self):
         lane = self.top.parent / "my shop-wt" / "herbs"
