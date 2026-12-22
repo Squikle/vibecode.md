@@ -627,6 +627,12 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### Changed or broken
 
+- **Opus and Sonnet defaults are 5.6** (m56-kit): this repository's own roles, `trial.py --judge-model` and
+  `model-prices.json`'s aliases `opus`, `opus-lane`, `sonnet` and `sonnet-lane`. The 5-5 price rows stay, and 5.6 costs
+  the same, so an old alias session's dollars do not move. Haiku stays 5.5 (no 5.6). A deployed project keeps the
+  models in its `roles.json`.
+- **A Claude Code or pi seat runs a `claude-agent/opus*` or `sonnet*` role on the full 5.6 id** (`role_envs.FAMILIES`,
+  `claude-sub.ts` `FULL`): Claude Code 2.1.317 reads its own alias `opus` as 5.5. Run `roles.py gen` after the upgrade.
 - **`test_opencode_load.py` reads OpenCode 2.6.6's log** (kit-oc266-load-test): `opencode debug agents --print-logs` no
   longer prints `watcher subscribe`; it prints `watcher started ... path=<tree>\AGENTS.md type=file`. The `WATCHED`
   pattern takes both, so the "AGENTS.md of the started tree is watched" check (and its negative at a repository's top)
