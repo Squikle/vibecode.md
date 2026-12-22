@@ -250,6 +250,8 @@ class Calls(World):
                         self.assertRaises(common.Refused, act)
                     else:
                         self.assertEqual(act(), want)
+        self.answers(**{"POST /api/session/ses_a/synthetic": [1, gone]})  # gone after it was brought back
+        self.assertRaises(common.Refused, engine.send, "ses_a", "x", "k")
         self.answers(**{"GET /api/session/active": [1, "Unable to connect"]})
         self.assertRaises(common.Refused, engine.sessions)
 
@@ -258,7 +260,7 @@ class Calls(World):
             return [0, {"data": [{"id": name, "state": {"status": status}} for name, status in rows]}]
         git, out = ("git-guard", "active"), ("outside", "active")
         for answer, gone in ((there(git, out), []), ([there(), there(git), there(git, out)], []),
-                             (there(git), ["outside"]), (there(git, ("outside", "failed")), ["outside"]),
+                             (there(git), ["outside"]), ([0, {"data": [{"id": "outside"}, {}]}], ["git-guard", "outside"]), (there(git, ("outside", "failed")), ["outside"]),
                              (there(("git-guard-refusing", "active"), out), ["git-guard"]),
                              ([0, {"data": [{"state": {"status": "failed"}}]}], ["git-guard", "outside"])):
             with self.subTest(gone=gone, answer=answer):
@@ -280,7 +282,7 @@ class Calls(World):
 
     def test_one_timer(self):
         path = "/api/experimental/automation"
-        self.answers(**{f"GET {path}": [0, {"data": [{"id": "aut_0", "name": "another"}]}],
+        self.answers(**{f"GET {path}": [0, {"data": [{"id": "aut_0", "name": "another"}, {"id": "aut_9"}]}],
                         f"POST {path}": [0, {"data": {"id": "aut_1"}}]})
         self.assertEqual(engine.timer(), "aut_1")
         made = self.calls()[-1][2]
@@ -310,7 +312,7 @@ class Agents(World):
                 ("builder", "shell", "npm ci", "allow"), ("builder", "anything", "x", "allow"), ("builder", "edit", "a/b", "allow"),
                 ("builder", "external_directory", "/x/*", "allow"), ("builder", "read", "a/.env", "deny"),
                 ("builder", "read", "auth.json", "deny"), ("builder", "read", "/h/.credentials.json", "deny"),
-                ("builder", "read", "a.py", "allow"), ("builder", "skill", "x", "deny"), ("builder", "execute", "x", "deny"),
+                ("builder", "read", "a.py", "allow"), ("builder", "read", "src/oauth.json", "allow"), ("builder", "skill", "x", "deny"), ("builder", "execute", "x", "deny"),
                 ("builder", "classify", "x", "deny"), ("builder", "server_tool", "x", "deny"),
                 ("builder", "question", "x", "deny"), ("reviewer", "question", "x", "allow"),
                 ("builder", "subagent", "reader", "allow"), ("builder", "subagent", "general", "deny"),

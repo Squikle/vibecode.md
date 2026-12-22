@@ -26,10 +26,11 @@ OPEN = [("*", "*", "allow")]
 # `*_*`: the tools of every MCP server, `<server>_<tool>`, whichever servers this machine has.
 SHUT = [("*_*", "*", "deny"), ("external_directory", "*", "allow"),
         *((tool, "*", "deny") for tool in ("skill", "execute", "classify")),
-        *(("read", secret, "deny") for secret in ("*.env", "*.env.*", "*.credentials.json", "*auth.json"))]
+        *(("read", secret, "deny") for secret in ("*.env", "*.env.*", ".credentials.json",
+                                                    "*/.credentials.json", "auth.json", "*/auth.json"))]
 
 
-class _Gone(Exception):
+class _Gone(common.Refused):
     """The session does not exist."""
 
 
@@ -53,7 +54,7 @@ def _api(method, path, body=None):
     if done.returncode or not isinstance(out, dict) or "_tag" in out or "error" in out:  # an error may exit 0
         text = (done.stdout + done.stderr).strip()
         if "SessionNotFound" in text:
-            raise _Gone(path)
+            raise _Gone(f"no session at {path}", "start it again", 2)
         common.refuse(f"opencode api {method} {path.partition('?')[0]}: {text[:300]}", "is OpenCode running?", 2)
     return out.get("data")
 
@@ -292,7 +293,7 @@ def models():
 def guards():
     end = time.monotonic() + SETTLE_S
     while True:
-        there = {p.get("id") for p in _api("GET", "/api/plugin" + _here()) or [] if p["state"]["status"] == "active"}
+        there = {p.get("id") for p in _api("GET", "/api/plugin" + _here()) or [] if (p.get("state") or {}).get("status") == "active"}
         gone = [name for name in GUARDS if name not in there]
         if not gone or time.monotonic() > end:
             return gone
@@ -305,7 +306,7 @@ def timer():
     call = [*common.kit_cmd(), "tick", "once"]
     line = "& " + " ".join("'" + x.replace("'", "''") + "'" for x in call) if common.WIN else shlex.join(call)
     with common.lock("timer"):  # OpenCode makes a second one of the same name, and both would run
-        found = [a for a in _api("GET", "/api/experimental/automation") or [] if a["name"] == name]
+        found = [a for a in _api("GET", "/api/experimental/automation") or [] if a.get("name") == name]
         if not found:
             sid = session_id("timer", "")  # an automation lives in a session; archived, it stays out of his list
             _create(sid, name, metadata={"kit": {"role": "timer"}}, permissions=[  # his own `ask` would refuse it
@@ -314,7 +315,7 @@ def timer():
             found = [_api("POST", "/api/experimental/automation", {
                 "name": name, "sessionID": sid, "trigger": {"type": "every", "every": EVERY},
                 "action": {"type": "shell", "command": line}})]
-        elif found[0]["action"].get("command") != line:  # another Python, or the kit moved
+        elif (found[0].get("action") or {}).get("command") != line:  # another Python, or the kit moved
             _api("PATCH", f"/api/experimental/automation/{found[0]['id']}", {"action": {"type": "shell", "command": line}})
     return found[0]["id"]
 

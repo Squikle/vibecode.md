@@ -1,10 +1,11 @@
-// Written by `kit deploy`: loads the guard named like this file from the kit's copy. No logic belongs here. Without one
-// of the two in HARD no shell command is safe, so each is refused until its guard loads.
+// Written by `kit deploy`, which puts the guard's name for GUARD: loads it from the kit's copy. No logic belongs here.
+// Without one of the two in HARD no shell command is safe, so each is refused until its guard loads. The path must stand
+// in the import as plain text: OpenCode then loads a changed guard at once, a computed path only at its next start.
 const HARD = ["git-guard", "outside"]
-const name = decodeURIComponent(new URL(import.meta.url).pathname).split("/").pop().replace(/\.js$/, "")
+const name = "GUARD"
 let guard
 try {
-  guard = (await import(`../../tools/kit/guard/${name}.js`)).default
+  guard = (await import("../../tools/kit/guard/GUARD.js")).default
   if (guard?.id !== name || typeof guard.setup !== "function") throw new Error(`it exports no guard ${name}`)
 } catch (e) {
   const why = `gate: ${name} did not load: ${e?.message ?? e}; fix: the owner runs in a terminal: git checkout HEAD -- tools/kit/guard`

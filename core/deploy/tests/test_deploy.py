@@ -171,6 +171,7 @@ class Deploy(unittest.TestCase):
         first = git(self.kit, "rev-parse", "HEAD")
         old = git(self.main, "rev-parse", "main")
         put(self.kit / "core/guard/alarm.js", GUARD.format("alarm") + "// new\n")
+        put(self.kit / "core/roles/roles.json", '{"roles": {"builder": {"text": "é"}, "reviewer": {"text": "new"}}}\n')
         (self.kit / "core/selftest.py").unlink()
         sha = self.change_kit("guard/fresh.js", GUARD.format("fresh"))
         self.assertEqual(self.run_kit("status", self.main), f"KIT 0.1.0 behind 0.1.0-{sha[:7]}")
@@ -183,10 +184,12 @@ class Deploy(unittest.TestCase):
         self.assertEqual((git(self.main, "rev-parse", "main"), git(lane, "status", "--porcelain")), (old, ""))
         self.assertEqual(git(lane, "rev-list", "--count", "main..HEAD"), "1")
         self.assertEqual(git(lane, "diff", "--name-status", "main", "HEAD").split("\n"), [
-            "A\t.fake/plugins/fresh.js", "M\ttools/kit/guard/alarm.js", "A\ttools/kit/guard/fresh.js",
-            "M\ttools/kit/manifest.json", "D\ttools/kit/selftest.py"])
+            "A\t.fake/agents/reviewer.json", "A\t.fake/plugins/fresh.js", "M\ttools/kit/guard/alarm.js",
+            "A\ttools/kit/guard/fresh.js", "M\ttools/kit/manifest.json", "M\ttools/kit/roles/roles.json",
+            "D\ttools/kit/selftest.py"])
         report = (self.main / ".work" / name / "report.md").read_text(encoding="utf-8")
         self.assertIn("Change guard/fresh.js", report)
+        self.assertNotIn("Taken back:", report)
         for heading in ("## What changed", "## Try", "## Removed tests"):
             self.assertIn(f"\n{heading}\n", report)
         self.assertEqual(self.run_kit("status", lane), "KIT 0.1.0 in sync")  # proven before it is merged
@@ -196,6 +199,8 @@ class Deploy(unittest.TestCase):
             git(self.main, "worktree", "remove", "--force", str(lane))
             self.assertRegex(self.deploy(*back), f", batch {batch}$")
             lane = self.main.with_name("pro ject-wt") / batch
+        report = (self.main / ".work" / f"kit-0.1.0-{first[:7]}" / "report.md").read_text(encoding="utf-8")
+        self.assertRegex(report, r"- nothing new\n\nTaken back:\n- \w+ Change guard/fresh.js\n")
         self.assertIn("batch.json", os.listdir(self.main / ".work" / f"{name}-2"))
 
     def test_status_names_what_does_not_fit(self):
@@ -241,6 +246,7 @@ class Deploy(unittest.TestCase):
     def test_the_stub(self):
         self.deploy()
         probe = self.main / "probe.mjs"
+        put(self.main / "package.json", '{"type": "module"}')
         put(probe, """const { default: g } = await import(process.argv[2])
 let hook = () => {}
 await g.setup({ tool: { hook: async (_, f) => { hook = f } } })

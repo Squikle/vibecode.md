@@ -138,7 +138,7 @@ def main(home):
     common.write(home / "config/opencode/opencode.json", CONFIG)
     for name in engine.GUARDS:
         common.write(project / f"tools/kit/guard/{name}.js", GUARD % name)
-        common.write(project / f".opencode/plugins/{name}.js", common.read(common.HERE / "deploy/stub.js"))
+        common.write(project / f".opencode/plugins/{name}.js", common.read(common.HERE / "deploy/stub.js").replace("GUARD", name))
     for name in (".env", "a.txt", ".work/a.txt", "sub/auth.json"):
         common.write(project / name, "x\n")
     engine.write_agents(ROLES)

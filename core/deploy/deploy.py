@@ -15,6 +15,7 @@ import common
 
 KIT = "tools/kit/"
 MANIFEST = KIT + "manifest.json"
+STUB = KIT + "deploy/stub.js"
 HARD = ("git-guard", "outside")  # no shell command is safe without them
 LOAD = """import { pathToFileURL } from "node:url"
 for (const name of process.argv.slice(2)) try {
@@ -195,6 +196,7 @@ def _tools(files):
         for path, text in files.items():
             common.write(Path(folder, KIT, path), text)
         Path(folder, ".git").mkdir()  # a guard looks for the top of its project
+        common.write(Path(folder, "package.json"), {"type": "module"})  # an older Node guesses wrong without it
         done = common.run([node, "--input-type=module", "-e", LOAD, Path(folder, KIT, "guard"), *guards], 60, cwd=folder)
     if done.returncode or done.stdout.strip():
         common.refuse(f"a guard does not load: {done.stdout or done.stderr}", "repair it in the kit")
@@ -208,12 +210,18 @@ def _stub(name):
     return f"{common.engine().OWN['guarded'][0]}{name}.js"
 
 
+def _stubs(paths, text):
+    """{path: text} of the stub of each guard in `paths`."""
+    return {_stub(guard): (text or "").replace("GUARD", guard) for guard in _guards(paths)}
+
+
 def _clash(top, files, old):
     """What the copy would overwrite and the kit did not write: other content than the old copy's and the new one's."""
     have = (old or {"files": {}})["files"]
     out = [KIT + path for path, text in files.items() if not _fine(top / KIT / path, have.get(path), _hash(text))]
-    stub = _hash(files["deploy/stub.js"])
-    out += [_stub(g) for g in _guards(files) if not _fine(top / _stub(g), have.get("deploy/stub.js"), stub)]
+    was = _stubs(have, common.read(top / STUB)) if old else {}
+    out += [path for path, text in _stubs(files, files["deploy/stub.js"]).items()
+            if not _fine(top / path, _hash(was.get(path, text)), _hash(text))]
     if not old:  # later on `kit roles` answers for its files
         out += common.engine().foreign_agents(_roles(files))
         if _unignored(top) and _ask(top, "status", "--porcelain", "--", ".gitignore"):
@@ -239,7 +247,7 @@ def _edited(top, man):
     """The kit's files in this checkout that are not what the manifest says: changed, gone or added."""
     want = {KIT + path: hash_ for path, hash_ in man["files"].items()}
     have = (_ask(top, "ls-files", "-co", "--exclude-standard", "-z", "--", KIT) or "").split("\0")
-    want.update({_stub(g): man["files"]["deploy/stub.js"] for g in _guards(man["files"])})
+    want.update({path: _hash(text) for path, text in _stubs(man["files"], common.read(top / STUB)).items()})
     return [path for path in {*want, *have} - {"", MANIFEST}
             if not (top / path).is_file() or _hash((top / path).read_bytes()) != want.get(path)]
 
@@ -254,9 +262,9 @@ def _put(tree, manifest, files, old):
         common.write(tree / KIT / path, text)
         out.append(KIT + path)
     common.write(tree / MANIFEST, manifest)
-    for guard in _guards(files):  # last: a running OpenCode loads one within a second, and by then its guard stands
-        common.write(tree / _stub(guard), files["deploy/stub.js"])
-        out.append(_stub(guard))
+    for path, text in _stubs(files, files["deploy/stub.js"]).items():  # last: a running OpenCode loads one at once
+        common.write(tree / path, text)
+        out.append(path)
     for path in [_stub(g) for g in set(_guards(was)) - set(_guards(files))] + [KIT + p for p in set(was) - set(files)]:
         (tree / path).unlink(missing_ok=True)
         out.append(path)
