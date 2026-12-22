@@ -105,6 +105,7 @@ class Batch(Looked):
                                                       "review-10": self.review(n=10)}, "mergeable"),
             ("the newest review counts: a dispute lost", {"review-2": self.review("changes", 2)}, "changes"),
             ("quick needs no review", {"level": self.level("quick"), "review-1": None}, "mergeable"),
+            ("quick, with fixed files", {"level": {**self.level("quick"), "fixed": True}, "review-1": None}, "checking"),
             ("quick, but the reviewer spoke", {"level": self.level("quick"), "review-1": self.review("changes")},
              "changes"),
             ("no level is a review owed", {"level": None, "review-1": None}, "checking"),
@@ -181,6 +182,8 @@ class Batch(Looked):
                 ("no list of paths", "a/batch.json", json.dumps({**whole, "touch": None}), "stopped", "touch"),
                 ("a path that is none", "a/batch.json", json.dumps({**whole, "touch": [1]}), "stopped", "touch"),
                 ("no time", "a/ready.json", json.dumps(self.ready(at="soon")), "stopped", "soon"),
+                ("asked at no time", "a/ready.json", json.dumps(self.ready(asked_at="then")), "stopped", "then"),
+                ("nothing asked", "a/ready.json", json.dumps(self.ready(asked_at=None)), "mergeable", None),
                 ("a result cut off, its gate dead", f"ci/{self.head[:8]}.json", '{"sha": "', "stopped", "not valid JSON"),
                 ("a record nobody reads now", "a/review-1.md.json", "{", "mergeable", None)]:
             with self.subTest(name):
@@ -196,6 +199,21 @@ class Batch(Looked):
                     self.assertIn(why, rows["a"]["stop"]["why"])
                     datetime.fromisoformat(rows["a"]["since"])
                 self.assertIsNone(state.queue()["b"])
+
+    def test_a_batch_that_lost_its_batch_json(self):
+        """It is named as stopped, by its folder. A folder with none of the kit's records is no batch."""
+        self.put("notes/report.md", "x"), self.put("notes/other.json", {}), self.put("ci/12345678.json", {})
+        for kind in ("ready", "gate", "level", "conflict", "merged", "review-1"):
+            with self.subTest(kind):
+                self.put(f"lost/{kind}.json", {})
+                got = {b["id"]: b for b in state.batches(NOW)}
+                self.assertEqual({k: b["state"] for k, b in got.items()}, {"lost": "stopped"})
+                self.assertIn("lost its batch.json", got["lost"]["stop"]["why"])
+                self.assertIn("lost", Path(got["lost"]["stop"]["why"].split(": ")[0]).name)
+                self.assertEqual((state.of("lost")["state"], state.of("notes"), state.queue()), ("stopped", None, {}))
+                self.put(f"lost/{kind}.json", None)
+        self.put("lost/closed.json", {"id": "lost", "as": "merged", "why": None, "left": None, "at": f"{DAY}21:09:00"})
+        self.assertEqual([b["state"] for b in state.batches(NOW)], ["closed"])
 
     def test_unreadable_stops_stop_each_open_batch(self):
         """Nobody knows which one was stopped, so none goes on."""

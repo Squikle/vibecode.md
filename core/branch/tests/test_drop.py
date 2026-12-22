@@ -15,8 +15,9 @@ class Drop(Working):
     def whole(self) -> bool:
         return (self.shared / "pkg.txt").is_file()
 
-    def cut(self, keep=("a", "cache", "web")):
-        """git's own removal, stopped by an open file: it forgets the lane, and part of the folder stays."""
+    def cut(self, keep=("a", "cache", "web"), late=None, code=255):
+        """git's own removal, stopped by an open file: it forgets the lane, and part of the folder stays. `late`: a file
+        that something writes there meanwhile."""
         real, lane = shared.git, self.wt / "a"
 
         def git(*args, **more):
@@ -28,7 +29,9 @@ class Drop(Working):
             for name in keep:
                 if (self.wt / "aside" / name).exists():
                     shutil.move(self.wt / "aside" / name, lane / name)
-            return subprocess.CompletedProcess(args, 255, done.stdout, f"error: failed to delete '{lane}'")
+            if late:
+                (lane / late).write_text("written since", encoding="utf-8")
+            return subprocess.CompletedProcess(args, code, done.stdout, f"error: failed to delete '{lane}'")
         return mock.patch.object(shared, "git", git)
 
     def test_nothing_git_was_told_to_hide_is_lost(self):
@@ -57,6 +60,35 @@ class Drop(Working):
                 self.assertEqual((lane / file).read_text(encoding="utf-8"), "hours of work")
         (lane / "a/x.txt").unlink()  # a sparse checkout: marked and not there
         self.assertEqual(shared.dirty(lane), [])
+
+    def test_files_that_only_a_personal_ignore_list_hides(self):
+        """They never stop `kit ready`. `kit drop` names them, also in what is left of a lane."""
+        for name, merged, cut in ("merged", True, False), ("kept", False, False), ("the rest of a lane", True, True), \
+                ("by git's own list", True, False):
+            with self.subTest(name):
+                self.setUp()
+                head, lane = self.built(), self.wt / "a"
+                common.write(self.wt / "personal", "*.sql\n.DS_Store\nThumbs.db\n")
+                if "own" in name:
+                    shutil.copy(self.wt / "personal", self.tree / ".git/info/exclude")
+                else:
+                    common.git("config", "core.excludesFile", str(self.wt / "personal"))
+                for file in "deep/dump.sql", "deep/.DS_Store", "more/Thumbs.db", "cache/his.sql":
+                    common.write(lane / file, "x")
+                self.assertEqual(self.kit("ready", "a")[0], 0)
+                self.until(lambda: not common.locked(f"check-a-{head[:8]}"))  # its gate has ended
+                argv = ["drop", "a", *([] if merged else ["--keep-branch", "x"])]
+                if merged:
+                    self.merge("a")
+                if cut:
+                    with self.cut(("a", "cache", "web", "deep", "more")):
+                        self.assertEqual(self.kit(*argv, "--with-hidden")[0], 0)
+                code, said = self.kit(*argv)
+                self.assertEqual((code, self.whole(), (lane / "deep/dump.sql").is_file()), (1, True, True), said)
+                self.assertIn("hides: deep/dump.sql; fix", said)
+                self.assertEqual(self.kit(*argv, "--with-hidden")[0], 0)
+                self.assertFalse(lane.exists())
+                self.assertTrue(shared.sha(head))
 
     def test_a_caller_inside_another_repository(self):
         """A git hook hands its own `GIT_DIR` and `GIT_INDEX_FILE` on to what it calls."""
@@ -100,6 +132,50 @@ class Drop(Working):
                         self.assertTrue((lane / file).exists())
                     else:
                         self.assertEqual((self.state(), self.record("a/closed.json")["left"]), ("closed", None))
+
+    def test_a_file_that_comes_while_git_removes(self):
+        self.built(), self.merge("a")
+        with self.cut(late="a/late.py", code=0):
+            code, said = self.kit("drop", "a")
+        self.assertEqual((code, (self.wt / "a/a/late.py").is_file()), (1, True), said)
+        self.assertIn("a/late.py", said)
+
+    def test_a_drop_killed_while_git_removed_and_its_git_file_there(self):
+        """As on macOS: files are gone, `.git` is not. The next drop ends it, and names only what came since."""
+        for name, merged, change, file in [
+                ("merged", True, None, None), ("kept", False, None, None),
+                ("a new file", True, "a/since.py", "a/since.py"), ("a changed one", True, "web/page.txt", "web/page.txt")]:
+            with self.subTest(name):
+                self.setUp()
+                head, lane, real = self.built(), self.wt / "a", shared.git
+                if merged:
+                    self.merge("a")
+
+                def git(*args, **more):
+                    if args[:2] != ("worktree", "remove"):
+                        return real(*args, **more)
+                    (lane / "a/x.txt").unlink(), (lane / ".gitignore").unlink()
+                    raise KeyboardInterrupt
+                argv = ["drop", "a", *([] if merged else ["--keep-branch", "x"])]
+                common.write(lane / "cache/mine.txt", "x")
+                with mock.patch.object(shared, "git", git), self.assertRaises(KeyboardInterrupt):
+                    self.kit(*argv)
+                if change:
+                    common.write(lane / change, "written since")
+                code, said = self.kit(*argv)
+                self.assertEqual((code, lane.exists(), self.whole()), (1, True, True) if file else (0, False, True), said)
+                self.assertIn(file or "DROPPED a", said)
+                self.assertTrue(shared.sha(head))
+                self.assertEqual((self.wt / "a").as_posix() in common.git("worktree", "list"), bool(file))
+
+    def test_a_lane_he_has_locked_stays(self):
+        self.built(), self.merge("a")
+        common.git("worktree", "lock", self.wt / "a")
+        for _ in range(2):
+            self.assertIn("unlock first", self.kit("drop", "a")[1])
+            self.assertTrue((self.wt / "a/a/x.txt").is_file())
+        common.git("worktree", "unlock", self.wt / "a")
+        self.assertEqual((self.kit("drop", "a")[0], (self.wt / "a").exists()), (0, False))
 
     def test_a_drop_killed_while_git_removed(self):
         """git takes the lane's `.git` first and forgets the lane last."""

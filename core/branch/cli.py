@@ -3,7 +3,7 @@ import argparse
 import os
 
 import common
-from branch import check, drop, ready, review, shared, start, state
+from branch import check, drop, merge, ready, review, shared, start, state
 
 
 CALLERS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_NAMESPACE",
@@ -13,11 +13,9 @@ CALLERS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_
 def main(argv: list[str]) -> int:
     for name in CALLERS:
         os.environ.pop(name, None)
-    if argv[0] == "merge":
-        common.refuse("kit merge: not built", "wait for the branch lane", 2)
     a = _parser().parse_args(argv)
-    if a.command in ("start", "review", "drop"):
-        return {"start": start.start, "review": review.review, "drop": drop.drop}[a.command](a)
+    if a.command in ("start", "review", "merge", "drop"):
+        return {"start": start.start, "review": review.review, "merge": merge.merge, "drop": drop.drop}[a.command](a)
     if a.command == "ready":
         return ready.ready(a.id)
     if a.command == "check":
@@ -45,7 +43,12 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--head", required=True, metavar="SHA")
     p.add_argument("--verdict", required=True, choices=("ready", "changes"))
     p.add_argument("--file", required=True)
-    command("drop").add_argument("--keep-branch", metavar="WHY", help="ends a batch that is not merged")
+    p = command("merge")
+    p.add_argument("--head", metavar="SHA", help="default: the ready one")
+    p.add_argument("--unreviewed", metavar="WHY", help="with no review that says ready; never for fixed files")
+    p = command("drop")
+    p.add_argument("--keep-branch", metavar="WHY", help="ends a batch that is not merged")
+    p.add_argument("--with-hidden", action="store_true", help="also files that only a personal ignore list hides")
     command("batch", nargs="?")
     return ap
 

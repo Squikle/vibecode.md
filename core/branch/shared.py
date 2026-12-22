@@ -1,4 +1,5 @@
 """What two or more commands of `branch/` need."""
+import contextlib
 import os
 import re
 import stat
@@ -13,6 +14,8 @@ from branch import state
 GIT = (2, 38)  # the first with `merge-tree --write-tree`
 GIT_S = 120  # seconds for one git command
 SHOWN = 5  # names of files in one refusal
+MARK = b"# kit: a link in its lanes; this line goes with the last one"
+LITTER = (".ds_store", "thumbs.db", "desktop.ini")  # the system writes them by itself
 
 
 def now() -> str:
@@ -29,13 +32,15 @@ def need(batch: str, broken=False) -> dict:
     if not found or found["id"] != batch:  # Windows finds `a` for `A`
         common.refuse(f"no batch {batch}", "kit batch lists them")
     if found["below"] == "stopped" and not (broken and found["batch"]):
-        common.refuse(found["stop"]["why"], "correct that file, then run this again")
+        gone = not (folder(batch) / "batch.json").exists()
+        common.refuse(found["stop"]["why"], "put it back, or move that folder away" if gone else
+                      "correct that file, then run this again")
     return found
 
 
-def git(*args, cwd=None, env=None):
+def git(*args, cwd=None, env=None, wait=GIT_S):
     """git with its exit code left to the caller; from the main checkout unless `cwd` says where."""
-    return common.run(["git", "-c", "core.quotepath=off", "-c", "core.fsmonitor=false", *args], GIT_S,
+    return common.run(["git", "-c", "core.quotepath=off", "-c", "core.fsmonitor=false", *args], wait,
                       cwd=cwd or common.main_checkout(), env=env)
 
 
@@ -52,8 +57,16 @@ def sha(ref: str, cwd=None) -> str | None:
     return done.stdout.strip() if done.returncode == 0 else None
 
 
+def within(commit: str, ref: str) -> bool:
+    """Does `ref` hold `commit`? A git that failed has not said no."""
+    done = git("merge-base", "--is-ancestor", commit, ref)
+    if done.returncode not in (0, 1):
+        common.refuse(f"git merge-base {commit[:12]} {ref}: {said(done)}", "see git's message, then run this again")
+    return done.returncode == 0
+
+
 def in_main(commit: str) -> bool:
-    return git("merge-base", "--is-ancestor", commit, "refs/heads/main").returncode == 0
+    return within(commit, "refs/heads/main")
 
 
 def kit(*args, timeout: float = 300, cwd=None):
@@ -138,18 +151,66 @@ def link(src: Path, dst: Path) -> None:
         os.symlink(src, dst, target_is_directory=True)
 
 
-def dirty(tree: Path) -> list[str]:
-    """Changed, staged and untracked files, also those git was told to keep quiet about."""
-    found = [name for _, name in _status(tree)]
+def _rules() -> Path:
+    return Path(told("rev-parse", "--path-format=absolute", "--git-path", "info/exclude").strip())
+
+
+def _kept_out(rows: list[bytes]) -> dict[int, str]:
+    """{the row of its `MARK`: a link the kit named in git's list}"""
+    return {n: rows[n + 1].strip().removeprefix(b"/").decode("utf-8", "surrogateescape")
+            for n in range(len(rows) - 1) if rows[n].strip() == MARK}
+
+
+def keep_out(tree: Path | None = None, links=()) -> None:
+    """`git add -A` must not commit a link: one that no rule names gets a line in git's own list of this repository.
+    With the last lane that has the link, the line goes: a real folder there would stay hidden. The other lines are his
+    and stay byte for byte, in whatever encoding. Under `lock("start")`."""
+    path = _rules()
+    old = path.read_bytes() if path.is_file() else b""
+    rows = old.splitlines(keepends=True)
+    listed = told("worktree", "list", "--porcelain", "-z").split("\0")
+    lanes = [Path(x[9:]) for x in listed if x.startswith("worktree ")]
+    gone = {n for n, name in _kept_out(rows).items() if not any(is_link(x / name) for x in lanes)}
+    text = b"".join(row for n, row in enumerate(rows) if not {n, n - 1} & gone)
+    for name in links:
+        if git("check-ignore", "-q", name, cwd=tree).returncode == 1:
+            text += b"\n" * (not text.endswith(b"\n") and text != b"") + MARK + b"\n/" + name.encode("utf-8") + b"\n"
+    if text != old:
+        path.parent.mkdir(exist_ok=True)
+        temp = path.with_name("exclude.kit")
+        temp.write_bytes(text)
+        common._again(lambda: os.replace(temp, path), path)
+
+
+def dirty(tree: Path, *more) -> list[str]:
+    """Changed, staged and untracked files, also those git was told to keep quiet about. A staged rename is its new
+    name, and both names with `--no-renames`."""
+    found = [name for _, name in status(tree, *more)]
     quiet = {x[2:] for x in told("ls-files", "-v", "-z", cwd=tree).split("\0") if x[:1] == "S" or x[:1].islower()}
     if quiet:  # marked `skip-worktree` or `assume-unchanged`: git does not look at them
         found += [x for x in unsaved(tree, sha("HEAD", tree)) if x in quiet and x not in found]
     return found
 
 
+def hidden(tree: Path, commit: str) -> list[str]:
+    """What `commit` lacks and no .gitignore names: only a personal list, `core.excludesFile` or `info/exclude`, keeps
+    it out of `dirty` and `unsaved`."""
+    with _beside(tree, commit) as env:
+        rows = told("ls-files", "-z", "--others", "--exclude-per-directory=.gitignore", "--", ".",
+                    *_no_links(tree), cwd=tree, env=env).split("\0")
+    return [x for x in rows if x and x.rsplit("/", 1)[-1].casefold() not in LITTER]
+
+
 def unsaved(tree: Path, commit: str) -> list[str]:
-    """The files in `tree` that `commit` does not hold just so. Not a missing one, nor an ignored one. It asks neither
-    the lane's index nor its `.git`: a killed git leaves half of them, or none."""
+    """The files in `tree` that `commit` does not hold just so. Not a missing one, nor an ignored one."""
+    with _beside(tree, commit) as env:
+        return [name for code, name in status(tree, "--no-renames", env=env) if code[1] not in " D"]
+
+
+@contextlib.contextmanager
+def _beside(tree: Path, commit: str):
+    """The settings for a git that compares `tree` with `commit`, and asks neither the lane's index nor its `.git`: a
+    killed git leaves half of them, or none."""
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as own:
         env = {**os.environ, "GIT_DIR": told("rev-parse", "--path-format=absolute", "--git-common-dir").strip(),
                "GIT_WORK_TREE": str(tree), "GIT_INDEX_FILE": str(Path(own) / "index")}
@@ -157,15 +218,22 @@ def unsaved(tree: Path, commit: str) -> list[str]:
         rules = told("ls-files", "-z", "--", ":(glob)**/.gitignore", cwd=tree, env=env).split("\0")
         if gone := [x for x in rules if x and (tree / x).parent.is_dir() and not (tree / x).exists()]:
             told("update-index", "--skip-worktree", "--", *gone, cwd=tree, env=env)  # read from the index then
-        return [name for code, name in _status(tree, "--no-renames", env=env) if code[1] not in " D"]
+        yield env
 
 
-def _status(tree: Path, *more, env=None) -> list[tuple[str, str]]:
-    """(git's two letters, the name) of each file, whatever the user's settings hide. A link the kit made is none:
-    `folder/` in .gitignore misses a symlink."""
-    links = [f":(exclude){x}" for x in common.settings()["links"] if is_link(tree / x)]
+def _no_links(tree: Path) -> list[str]:
+    """A link the kit made is no file of the lane: `folder/` in .gitignore misses a symlink. Also one that the project
+    has taken out of its settings since."""
+    path = _rules()
+    kept = _kept_out(path.read_bytes().splitlines()).values() if path.is_file() else ()
+    names = {*common.settings()["links"], *kept}
+    return [f":(exclude){x}" for x in sorted(names) if is_link(tree / x)]
+
+
+def status(tree: Path, *more, env=None) -> list[tuple[str, str]]:
+    """(git's two letters, the name) of each file, whatever the user's settings hide."""
     out, rows = [], iter(told("status", "--porcelain", "-z", "--untracked-files=normal", "--ignore-submodules=none",
-                              *more, "--", ".", *links, cwd=tree, env=env).split("\0"))
+                              *more, "--", ".", *_no_links(tree), cwd=tree, env=env).split("\0"))
     for row in rows:
         if not row:
             continue
