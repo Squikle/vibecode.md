@@ -256,7 +256,8 @@ def _at_head(r: dict, folder) -> None:
     found = [records.read(p, "review") for p in folder.glob("review-*.json")
              if re.fullmatch(r"review-\d+\.json", p.name)]
     r["review"] = max((x for x in found if x["head"] == head), key=lambda x: x["n"], default=None)
-    r["review_owed"] = not r["review"] and (r["level"] or {}).get("level") != "quick"
+    level = r["level"] or {}
+    r["review_owed"] = not r["review"] and (level.get("level") != "quick" or bool(level.get("fixed")))
     if r["ready"]["needs_yes"]:
         yes = records.entry(common.work() / "kit" / "owner.json", "yes", f"tests-{r['batch']['id']}", {"covers": [str]})
         covers = yes["covers"] if yes else []

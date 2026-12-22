@@ -5,6 +5,7 @@ program holds open, it leaves the first without the last. So the commit stands u
 the batch's record is written: `settle` finds it there, and either `main` holds it, or git's half work is taken back.
 A file that is neither the old one, nor the new one or its first part, is the owner's and stays as it is."""
 import os
+import re
 import tempfile
 import time
 from pathlib import Path
@@ -58,15 +59,34 @@ def refuse_edits(new: str) -> None:
                       "commit them there, or move them away", 3)
 
 
+def elsewhere() -> str:
+    """What the main checkout stands at when he has switched it: git moves whatever is checked out there."""
+    ref = shared.git("symbolic-ref", "-q", "HEAD", cwd=common.main_checkout()).stdout.strip()
+    return "" if ref == MAIN else ref.removeprefix("refs/heads/") or "a detached HEAD"
+
+
+def refuse_elsewhere() -> None:
+    if where := elsewhere():
+        common.refuse(f"{common.main_checkout()} stands at {where}: git switch main there", "then run this again", 3)
+
+
 def land(new: str) -> bool:
     """Did it land? No: `main` has moved, compose again. Whatever else stops git is a refusal, and the main checkout is
     as it was."""
     main = common.main_checkout()
     shared.told("update-ref", REF, new)
+    if elsewhere():
+        forget()
+        refuse_elsewhere()
     done = shared.git("merge", "--ff-only", "--no-overwrite-ignore", "--no-squash", "--no-autostash", "--no-stat", "-q",
                       new, cwd=main, env={**os.environ, "VIBECODE_MAIN": "1"}, wait=LAND_S)
     if shared.in_main(new):  # not is: a commit of his may stand on it already
         return True
+    if (where := elsewhere()) and shared.within(new, "HEAD"):  # he switched between the question and git
+        forget()
+        before = shared.sha("HEAD@{1}") or shared.sha(f"{new}^1")
+        common.refuse(f"{where} got this merge, main did not: {main} was switched to it in that very moment. There, "
+                      f"git reset --keep {before[:12]} takes it back; then git switch main", "then run this again", 3)
     half = _take_back(new)
     forget()
     if shared.sha(MAIN) != shared.sha(f"{new}^1"):
@@ -89,12 +109,24 @@ def settle() -> str | None:
     return new
 
 
+def unrecorded() -> str | None:
+    """The batch of a merge that `main` holds and no record tells of yet. Under `lock("merge")`: of a killed one."""
+    new = shared.sha(REF)
+    return batch_of(new) if new and shared.in_main(new) else None
+
+
+def batch_of(commit: str) -> str | None:
+    found = re.search(r"(?m)^Kit-Batch: (.+)$", shared.told("log", "-1", "--format=%B", commit))
+    return found and found[1]
+
+
 def forget() -> None:
     shared.told("update-ref", "-d", REF)
 
 
 def _take_back(new: str) -> bool:
-    """Was there anything to take back?"""
+    """Was there anything to take back? With another branch checked out nothing is touched, and `REF` stays."""
+    refuse_elsewhere()
     main, tip = common.main_checkout(), shared.sha(MAIN)
     lock, = _inside("index.lock")
     if lock.exists():
@@ -117,6 +149,7 @@ def _take_back(new: str) -> bool:
         elif (path.is_symlink() or path.is_file()) and name in want and (name not in was or name in odd_old) \
                 and (name not in odd_new or _begun(path, new, name)):
             ours.append(name)
+    refuse_elsewhere()  # reading all that takes a moment
     if staged:
         _files("reset", staged)
     for name in (x for x in ours if x not in was):

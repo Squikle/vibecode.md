@@ -57,8 +57,16 @@ def sha(ref: str, cwd=None) -> str | None:
     return done.stdout.strip() if done.returncode == 0 else None
 
 
+def within(commit: str, ref: str) -> bool:
+    """Does `ref` hold `commit`? A git that failed has not said no."""
+    done = git("merge-base", "--is-ancestor", commit, ref)
+    if done.returncode not in (0, 1):
+        common.refuse(f"git merge-base {commit[:12]} {ref}: {said(done)}", "see git's message, then run this again")
+    return done.returncode == 0
+
+
 def in_main(commit: str) -> bool:
-    return git("merge-base", "--is-ancestor", commit, "refs/heads/main").returncode == 0
+    return within(commit, "refs/heads/main")
 
 
 def kit(*args, timeout: float = 300, cwd=None):

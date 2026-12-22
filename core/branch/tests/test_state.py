@@ -105,6 +105,7 @@ class Batch(Looked):
                                                       "review-10": self.review(n=10)}, "mergeable"),
             ("the newest review counts: a dispute lost", {"review-2": self.review("changes", 2)}, "changes"),
             ("quick needs no review", {"level": self.level("quick"), "review-1": None}, "mergeable"),
+            ("quick, with fixed files", {"level": {**self.level("quick"), "fixed": True}, "review-1": None}, "checking"),
             ("quick, but the reviewer spoke", {"level": self.level("quick"), "review-1": self.review("changes")},
              "changes"),
             ("no level is a review owed", {"level": None, "review-1": None}, "checking"),

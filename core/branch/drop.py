@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 
 import common
-from branch import shared
+from branch import land, shared
 
 PROBE = ".busy-probe"
 BEGUN = "kit-drop"  # in the lane's own part of `.git`: git has begun to remove it
@@ -37,27 +37,38 @@ def drop(a) -> int:
 def _drop(a) -> None:
     with common.lock(f"drop-{a.id}"):
         b = shared.need(a.id)
-        old, tree = b["closed"], Path(b["tree"]) if b["tree"] else None
-        if not old:
-            _allowed(a, b)
-            if not tree and _registered(shared.lane(a.id)):  # of a start that was killed
-                tree = shared.lane(a.id)
-        left = why = None
-        if tree and (not old or old["left"]):
-            if why := _remove(tree, b["branch"], (b["merged"] or {}).get("head"), bool(b["merged"] or old),
-                              a.with_hidden):
-                left = tree.as_posix()
-        merged = bool(b["merged"]) if not old else old["as"] == "merged"
-        tip = shared.sha(f"refs/heads/{b['branch']}")
-        if (merged or old) and not left and tip and shared.in_main(tip):  # `-d` would ask its upstream
-            shared.git("branch", "-D", b["branch"])
-        if not old:
-            _close_sessions(a.id)
-        if not old or old["left"] != left:
-            common.write(shared.folder(a.id) / "closed.json", {
-                "id": a.id, "as": "merged" if merged else "dropped", "why": old["why"] if old else a.keep_branch,
-                "left": left, "at": old["at"] if old else shared.now(),
-                "batch": b["batch"], "merged": b["merged"]})  # so that a look at a closed batch reads this file alone
+        if b["merged"] or b["closed"]:
+            return _end(a, b)
+        with common.lock("merge"):  # it may be on its way into `main`. `kit merge` itself takes none of a drop's locks
+            b = shared.need(a.id)
+            if not b["merged"] and land.unrecorded() == a.id:
+                common.refuse(f"{a.id} is in main, by a merge that was cut off before its record", f"kit merge {a.id}")
+            _end(a, b)
+
+
+def _end(a, b: dict) -> None:
+    old, tree = b["closed"], Path(b["tree"]) if b["tree"] else None
+    if not old:
+        _allowed(a, b)
+        if not tree and _registered(shared.lane(a.id)):  # of a start that was killed
+            tree = shared.lane(a.id)
+    left = why = None
+    if tree and (not old or old["left"]):
+        if why := _remove(tree, b["branch"], (b["merged"] or {}).get("head"), bool(b["merged"] or old), a.with_hidden):
+            left = tree.as_posix()
+    merged = bool(b["merged"]) if not old else old["as"] == "merged"
+    tip = shared.sha(f"refs/heads/{b['branch']}")
+    if (merged or old) and not left and tip and shared.in_main(tip):  # `-d` would ask its upstream
+        shared.git("branch", "-D", b["branch"])
+    if not old:
+        _close_sessions(a.id)
+    if not old or old["left"] != left:
+        # read anew: its `after_merge` may have ended meanwhile
+        landed = b["merged"] and (common.read(shared.folder(a.id) / "merged.json") or b["merged"])
+        common.write(shared.folder(a.id) / "closed.json", {
+            "id": a.id, "as": "merged" if merged else "dropped", "why": old["why"] if old else a.keep_branch,
+            "left": left, "at": old["at"] if old else shared.now(),
+            "batch": b["batch"], "merged": landed})  # so that a look at a closed batch reads this file alone
     print(f"DROPPED {a.id}")
     if left:
         print(f"kit: {left} stays: {why}; kit drop {a.id} tries again", file=sys.stderr)

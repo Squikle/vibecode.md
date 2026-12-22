@@ -10,7 +10,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 import common
-from branch import land, merge, merge_gate, shared
+from branch import drop, land, merge, merge_gate, shared
 from scratch import DAY, HERE, REPORT, Working
 
 
@@ -148,6 +148,8 @@ class Merge(Merging):
                 ("no reason", lambda: self.put("a/review-1.json", None), ["--unreviewed", " "], 2, "no reason"),
                 ("fixed files", lambda: self.level(fixed=True) or self.put("a/review-1.json", None), ["--unreviewed", "x"], 1,
                  "never merged without one"),
+                ("fixed files at a quick level", lambda: self.level(level="quick", fixed=True) or self.put("a/review-1.json", None),
+                 ["--unreviewed", "x"], 1, "never merged without one"),
                 ("a removed test", lambda: self.level(**gone), [], 1, "not named: test_x"),
                 ("no yes to it", lambda: self.level(**gone) or self.put("a/report.md", REPORT + "- test_x -> none: old\n"),
                  [], 1, "kit owner yes tests-a"),
@@ -271,7 +273,8 @@ class Merge(Merging):
             if "--squash" not in how:
                 self.commit("later", {"later.txt": "x"}, cwd=self.main)
         for name, do, code in [
-                ("a merge", lambda: by_hand("--no-ff", "-m", "by hand"), 0), ("a fast-forward", lambda: by_hand("--ff-only"), 0),
+                ("a merge", lambda: by_hand("--no-ff", "-m", "by hand"), 0),
+                ("one that was never ready", lambda: (self.put("a/ready.json", None), by_hand("--no-ff", "-m", "x")), 0), ("a fast-forward", lambda: by_hand("--ff-only"), 0),
                 ("its branch tidied up", lambda: (by_hand("--no-ff", "-m", "x"), common.git("worktree", "remove", self.wt / "a"),
                                                   common.git("branch", "-D", "a")), 0),
                 ("a lane without a commit", lambda: (self.put("a/ready.json", None), common.git("reset", "-q", "--hard", "main~1",
@@ -286,6 +289,19 @@ class Merge(Merging):
                 rec = self.merged()
                 self.assertEqual((rec["by"], rec["head"], rec["review"]), ("hand", head, None))
                 self.assertEqual(rec["merge"], head if "fast" in name else common.git("rev-parse", "main~1"))
+
+    def test_a_batch_that_has_done_nothing(self):
+        """Started from `a`, it stands in `main` once `a` is merged, beside the first-parent line."""
+        head = self.judged()
+        for name, base in ("b", head), ("c", self.commit("two", {"a/y.txt": "y"}, cwd=self.wt / "a")):
+            common.git("worktree", "add", "-q", "-b", name, self.wt / name, head)  # `c` lies before its base
+            self.batch(name, base=base)
+        self.stays(1, "b stands at", name="b")
+        common.git("merge", "-q", "--no-ff", "-m", "by hand", "a", cwd=self.main)
+        for name in "bc":
+            for argv in [], ["--head", head]:
+                with self.subTest(name, argv=argv):
+                    self.stays(1, f"{name} has no commit of its own", *argv, name=name)
 
 
 class Edits(Merging):
@@ -448,6 +464,55 @@ class Halves(Merging):
                 self.merged()
                 self.clean()
 
+    def test_dropped_before_its_record(self):
+        """`main` holds it, and only the record is missing: that is no batch to give up."""
+        self.judged(review=None)
+        self.kill(merge, "_record")
+        code, said = self.kit("drop", "a", "--keep-branch", "x")
+        self.assertEqual((code, "kit merge a" in said, self.record("a/closed.json")), (1, True, None), said)
+        self.merged()
+
+    def test_git_fails_when_asked_whether_it_landed(self):
+        """No answer is not a no: a second merge commit would follow."""
+        self.judged(files=self.FILES)
+        real, asked = shared.git, []
+
+        def git(*args, **more):
+            asked.append(args[0])
+            if asked[-2:] == ["merge", "merge-base"]:
+                return subprocess.CompletedProcess(args, 128, "", "fatal: no memory")
+            return real(*args, **more)
+        with mock.patch.object(shared, "git", git):
+            code, said = self.kit("merge", "a")
+        self.assertEqual((code, "no memory" in said), (1, True), said)
+        self.merged()
+        self.assertEqual(common.git("rev-list", "--count", "--merges", "main"), "1")
+        self.clean()
+
+    def test_half_of_the_files_and_he_is_on_another_branch(self):
+        """Since before the look at them, or since then: nothing is touched until he is back."""
+        def switch(*_):
+            common.git("switch", "-q", "-c", "idea", cwd=self.main)
+        for late in (False, True):
+            with self.subTest(late=late):
+                self.setUp()
+                head, real = self.judged(files=self.FILES), land._index
+                self.half(merge._commit(shared.compose("main", head)[0], self.tip(), head, "x"), True, False, None)
+                common.main_checkout()  # known before he switches
+                with mock.patch.object(land, "_index", lambda tree: (real(tree), late and switch())[0]):
+                    if not late:
+                        switch()
+                        lock, = land._inside("index.lock")
+                        lock.touch(), os.utime(lock, (1, 1))
+                    self.stays(3, "stands at idea: git switch main there")
+                    if not late:
+                        lock.unlink()  # still there
+                self.holds("web/page.txt", "new\n")
+                self.assertIsNotNone(shared.sha(land.REF))
+                common.git("switch", "-q", "main", cwd=self.main)
+                self.merged()
+                self.clean()
+
     def test_half_of_the_files(self):
         for name, files, index, lock_s in [("a file cut short", True, False, 999), ("nothing yet", False, False, 999), ("files", True, False, 999),
                                            ("files, no lock", True, False, None), ("files and index", True, True, None)]:
@@ -575,6 +640,116 @@ def before_merge(batch, tree):
         self.assertIsNone(rec["after_error"])
         self.clean()
 
+    def on(self) -> tuple:
+        """What the main checkout stands at, and what is in it."""
+        files = {p.relative_to(self.main).as_posix(): p.read_bytes() for p in self.main.rglob("*") if p.is_file()}
+        return common.git("rev-parse", "--symbolic-full-name", "HEAD", cwd=self.main), common.git(
+            "rev-parse", "HEAD", cwd=self.main), common.git("status", "--porcelain", cwd=self.main), files
+
+    def back(self) -> None:
+        common.git("switch", "-q", "main", cwd=self.main)
+        common._on_main.cache_clear()
+
+    def test_he_switches_the_branch_while_it_works(self):
+        """git moves whatever is checked out there: that is asked right before it begins."""
+        for name, argv in ("idea", ["-c", "idea"]), ("older", ["older"]), ("a detached HEAD", ["--detach"]):
+            with self.subTest(name):
+                self.setUp()
+                self.commit("one more", {"more.txt": "x"}, cwd=self.main)
+                common.git("branch", "older", "main~1")
+                self.judged(files=Edits.FILES)
+                self.hook(f'import subprocess; len(runs.read_text()) > 1 or subprocess.run(["git", "switch", "-q", *{argv!r}], '
+                          f'cwd={str(self.main)!r}, check=True)')
+                tip, want = self.tip(), "HEAD" if "HEAD" in name else f"refs/heads/{name}"
+                there = common.git("rev-parse", "main~2" if name == "older" else "main")
+                code, said = self.kit("merge", "a")
+                self.assertEqual((code, f"stands at {name}: git switch main there" in said), (3, True), said)
+                self.assertEqual((self.tip(), self.on()[:3]), (tip, (want, there, "")))
+                self.assertFalse((self.work / "a/merged.json").exists())
+                self.assertIsNone(shared.sha(land.REF))
+                self.back()
+                self.merged()
+                self.clean()
+
+    def test_he_switches_in_the_very_moment_git_begins(self):
+        """It is said, and no file is touched after it. `beside` has a commit that `main` lacks: git refuses there."""
+        for name, argv in ("idea", ["-c", "idea"]), ("beside", ["beside"]):
+            with self.subTest(name), mock.patch.object(land, "OVER_S", 0):
+                self.setUp()
+                self.judged(files=Edits.FILES)
+                common.git("worktree", "add", "-q", "-b", "beside", self.wt / "b", "main")
+                self.commit("beside", {"beside.txt": "x"}, cwd=self.wt / "b")
+                common.git("worktree", "remove", self.wt / "b")
+                tip, real, seen = self.tip(), shared.git, []
+
+                def git(*args, **more):
+                    if args[0] != "merge" or seen:
+                        return real(*args, **more)
+                    common.git("switch", "-q", *argv, cwd=self.main)
+                    done = real(*args, **more)
+                    seen.append(self.on())
+                    return done
+                with mock.patch.object(shared, "git", git):
+                    code, said = self.kit("merge", "a")
+                self.assertEqual((code, self.tip(), self.on()), (3, tip, seen[0]), said)
+                self.assertFalse((self.work / "a/merged.json").exists())
+                if name == "idea":
+                    self.assertIn("idea got this merge, main did not", said)
+                    self.assertIn(f"git reset --keep {tip[:12]}", said)
+                    common.git("reset", "-q", "--keep", tip[:12], cwd=self.main)
+                else:
+                    self.assertIn("stands at beside: git switch main there", said)
+                self.back()
+                self.merged()
+                self.clean()
+
+    def test_a_drop_beside_it(self):
+        """One of the two gives way, and says so."""
+        self.hook(f"import common; from branch import cli\n    try: code = cli.main(['drop', 'a', '--keep-branch', 'x'])\n"
+                  f"    except common.Refused as e: code = e.code\n    common.write({str(self.work / 'code')!r}, str(code))")
+        self.judged()
+        self.merged()
+        self.assertEqual((common.read(self.work / "code"), self.record("a/closed.json"), self.state()), ("3", None, "merged"))
+        self.judged("b")
+        self.assertEqual(self.kit("drop", "b", "--keep-branch", "x")[0], 0)  # and first the drop
+        self.assertIn("b is closed", self.kit("merge", "b")[1])
+        self.profile("")
+        self.judged("c")
+        real, looks = shared.need, []
+
+        def need(*args):
+            found = real(*args)
+            looks.append(1)
+            if len(looks) == 2:
+                self.merged("c")  # in between its look and its lock
+            return found
+        with mock.patch.object(drop.shared, "need", need):
+            self.assertEqual(self.kit("drop", "c")[0], 0)
+        self.assertEqual(self.record("c/closed.json")["as"], "merged")
+
+    def test_judged_again_before_it_lands(self):
+        """What is said against it while the hook works stops it; a review that comes then is written down as one."""
+        for name, how, argv, code, word in [
+                ("review", {}, [], 1, "review 2 asks for changes"), ("gate", {}, [], 1, "its gate is NEW-RED"),
+                ("fine", {"review": None}, ["--unreviewed", "nobody there"], 3, "its review has changed")]:
+            with self.subTest(name):
+                self.setUp()
+                head = self.judged(**how)
+                late = self.work / "a/review-2.json"
+                self.review("a", 2, "ready" if name == "fine" else "changes")
+                if name == "gate":
+                    late.unlink()
+                    late = self.work / f"ci/{head[:8]}.json"
+                    green = late.read_bytes()
+                    self.gate(head, verdict="NEW-RED")
+                text = late.read_bytes()
+                late.write_bytes(green) if name == "gate" else late.unlink()
+                self.hook(f"Path({str(late)!r}).write_bytes({text!r})")
+                self.stays(code, word, *argv)
+                self.assertIsNone(shared.sha(land.REF))
+                if name == "fine":
+                    self.assertEqual((self.merged()["review"], self.record("a/merged.json")["unreviewed"]), (2, None))
+
     def test_an_error_merges_nothing(self):
         for body, said in ("raise ValueError('no row')", "before_merge: ValueError: no row"), ("raise SystemExit(0)", "SystemExit"), \
                 ("return ['not there']", "not there"), ("return ['../../x']", "x"), ("return 1/0 +", "SyntaxError"):
@@ -644,6 +819,28 @@ def before_merge(batch, tree):
             self.assertEqual(self.merged("b")["after_error"], merge.WAITS)  # killed while it ran
         self.assertIs(real, merge._after)
         self.assertIsNone(self.merged("b")["after_error"])
+        self.put("locked", "x")  # the tick closes a merged batch whatever its hook said
+        self.judged("c")
+        self.assertIn("locked", self.merged("c")["after_error"])
+        self.assertEqual(self.kit("drop", "c")[0], 0)
+        self.assertIn("locked", self.merged("c")["after_error"])
+        self.put("locked", None)
+        was = self.tip()
+        self.assertIsNone(self.merged("c")["after_error"])
+        self.assertEqual((self.state("c"), self.record("c/closed.json")["merged"]), ("closed", self.record("c/merged.json")))
+        self.assertIn("c is closed", self.kit("merge", "c")[1])
+        self.assertEqual((self.tip(), (self.work / "ran").read_text("utf-8")), (was, "mergedmergedclosed"))
+
+    def test_after_the_merge_and_a_drop_meanwhile(self):
+        """The drop began before the hook was through: the record it ends with is the one of now."""
+        self.profile("def after_merge(batch): pass\n")
+        self.judged()
+        with mock.patch.object(merge, "_after", lambda x: None):
+            self.merged()
+        real = drop._remove
+        with mock.patch.object(drop, "_remove", lambda *a: (real(*a), merge._after("a"))[0]):
+            self.assertEqual(self.kit("drop", "a")[0], 0)
+        self.assertIsNone(self.record("a/closed.json")["merged"]["after_error"])
 
 
 if __name__ == "__main__":

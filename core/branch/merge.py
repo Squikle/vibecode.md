@@ -45,8 +45,9 @@ def _merge(a, landed: list[str]) -> str:
     if done := land.settle():
         _found(done, landed)
     b = shared.need(a.id)
-    if b["below"] == "merged":
-        if b["merged"].get("after_error") and a.id not in landed:
+    owed = (b["merged"] or {}).get("after_error")
+    if b["below"] == "merged" or b["below"] == "closed" and owed:  # the tick closes one whose hook has failed too
+        if owed and a.id not in landed:
             landed.append(a.id)
         return b["merged"]["merge"]
     if b["below"] in ("queued", "closed"):
@@ -69,6 +70,8 @@ def _merge(a, landed: list[str]) -> str:
         land.refuse_edits(new)  # before the hook, which may take a while; and after it, for the files it wrote
         new = _hooked(b, new, main, head, text)
         land.refuse_edits(new)
+        if _judged(a, shared.need(a.id), head) != why:  # what was said of it while the hook worked counts
+            common.refuse("its review has changed while the merge was made", "run it again", 3)
         if land.land(new):
             return _record(a.id, head, new, "kit", why, landed)
     common.refuse("main moved on each time the merge was ready", "try again later", 3)
@@ -95,13 +98,14 @@ def _head(a, b: dict) -> str:
 
 def _by_hand(b: dict, head: str) -> str | None:
     """The commit that brought `head` into `main` before the kit did. A lane without a commit of its own lies in `main`
-    too; `kit ready` takes none, so a ready head there was put on `main` as it is."""
+    too, wherever the branch it began from was merged. `kit ready` takes none, so a ready head has one."""
     if not shared.in_main(head):
         return None
     line = shared.told("rev-list", "--first-parent", land.MAIN).split()  # the newest first
+    base = b["batch"]["base"]
+    if not (b["ready"] and b["ready"]["head"] == head) and (head in line or base and shared.within(head, base)):
+        common.refuse(f"{b['branch']} has no commit of its own", f"commit your work, then kit ready {b['id']}")
     if head in line:
-        if not b["ready"] or b["ready"]["head"] != head:
-            common.refuse(f"{b['branch']} has no commit of its own", f"commit your work, then kit ready {b['id']}")
         return head
     later = set(shared.told("rev-list", "--ancestry-path", f"{head}..{land.MAIN}").split())
     return [x for x in line if x in later][-1]
@@ -118,7 +122,7 @@ def _judged(a, b: dict, head: str) -> str | None:
     if not level or level["head"] != head or not isinstance(level.get("tests_gone"), list):
         common.refuse(f"no review level for {head[:12]}", f"kit ready {a.id}")
     fixed, newest, why = level.get("fixed") is not False, _review(a.id, head), None
-    if newest["verdict"] != "ready" if newest else level["level"] != "quick":
+    if newest["verdict"] != "ready" if newest else fixed or level["level"] != "quick":
         what = f"review {newest['n']} asks for changes" if newest else f"no review of {head[:12]}"
         if fixed or not a.unreviewed:
             common.refuse(what + ("; what it changes is never merged without one" if fixed else ""),
@@ -248,4 +252,8 @@ def _after(batch: str) -> None:
             error = f"after_merge: {type(e).__name__}: {e}"[:500]
             print(f"kit: {batch} is merged; {error}", file=sys.stderr)
         if rec := common.read(path):
-            common.write(path, {**rec, "after_error": error})
+            rec["after_error"] = error
+            common.write(path, rec)
+            closed = path.with_name("closed.json")
+            if (end := common.read(closed)) and end.get("merged"):  # dropped meanwhile: that copy is the one that is read
+                common.write(closed, {**end, "merged": rec})
