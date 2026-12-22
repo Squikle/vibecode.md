@@ -1,4 +1,5 @@
 """What two or more commands of `branch/` need."""
+import contextlib
 import os
 import re
 import stat
@@ -13,6 +14,7 @@ from branch import state
 GIT = (2, 38)  # the first with `merge-tree --write-tree`
 GIT_S = 120  # seconds for one git command
 SHOWN = 5  # names of files in one refusal
+MARK = b"# kit: a link in its lanes; this line goes with the last one"
 LITTER = (".ds_store", "thumbs.db", "desktop.ini")  # the system writes them by itself
 
 
@@ -141,6 +143,36 @@ def link(src: Path, dst: Path) -> None:
         os.symlink(src, dst, target_is_directory=True)
 
 
+def _rules() -> Path:
+    return Path(told("rev-parse", "--path-format=absolute", "--git-path", "info/exclude").strip())
+
+
+def _kept_out(rows: list[bytes]) -> dict[int, str]:
+    """{the row of its `MARK`: a link the kit named in git's list}"""
+    return {n: rows[n + 1].strip().removeprefix(b"/").decode("utf-8", "surrogateescape")
+            for n in range(len(rows) - 1) if rows[n].strip() == MARK}
+
+
+def keep_out(tree: Path | None = None, links=()) -> None:
+    """`git add -A` must not commit a link: one that no rule names gets a line in git's own list of this repository.
+    With the last lane that has the link, the line goes: a real folder there would stay hidden. The other lines are his
+    and stay byte for byte, in whatever encoding. Under `lock("start")`."""
+    path = _rules()
+    old = path.read_bytes() if path.is_file() else b""
+    rows = old.splitlines(keepends=True)
+    lanes = [Path(x[9:]) for x in told("worktree", "list", "--porcelain", "-z").split("\0") if x.startswith("worktree ")]
+    gone = {n for n, name in _kept_out(rows).items() if not any(is_link(x / name) for x in lanes)}
+    text = b"".join(row for n, row in enumerate(rows) if not {n, n - 1} & gone)
+    for name in links:
+        if git("check-ignore", "-q", name, cwd=tree).returncode == 1:
+            text += b"\n" * (not text.endswith(b"\n") and text != b"") + MARK + b"\n/" + name.encode("utf-8") + b"\n"
+    if text != old:
+        path.parent.mkdir(exist_ok=True)
+        temp = path.with_name("exclude.kit")
+        temp.write_bytes(text)
+        common._again(lambda: os.replace(temp, path), path)
+
+
 def dirty(tree: Path, *more) -> list[str]:
     """Changed, staged and untracked files, also those git was told to keep quiet about. A staged rename is its new
     name, and both names with `--no-renames`."""
@@ -152,14 +184,24 @@ def dirty(tree: Path, *more) -> list[str]:
 
 
 def hidden(tree: Path, commit: str) -> list[str]:
-    """What `commit` lacks and only a personal ignore list (`core.excludesFile`) keeps out of `dirty` and `unsaved`."""
-    return [x for x in unsaved(tree, commit, everyone=True) if x.rsplit("/", 1)[-1].casefold() not in LITTER]
+    """What `commit` lacks and no .gitignore names: only a personal list, `core.excludesFile` or `info/exclude`, keeps it
+    out of `dirty` and `unsaved`."""
+    with _beside(tree, commit) as env:
+        rows = told("ls-files", "-z", "--others", "--exclude-per-directory=.gitignore", "--", ".", *_no_links(tree), cwd=tree,
+                    env=env).split("\0")
+    return [x for x in rows if x and x.rsplit("/", 1)[-1].casefold() not in LITTER]
 
 
-def unsaved(tree: Path, commit: str, everyone=False) -> list[str]:
-    """The files in `tree` that `commit` does not hold just so. Not a missing one, nor an ignored one. It asks neither
-    the lane's index nor its `.git`: a killed git leaves half of them, or none. `everyone`: by the project's rules
-    alone."""
+def unsaved(tree: Path, commit: str) -> list[str]:
+    """The files in `tree` that `commit` does not hold just so. Not a missing one, nor an ignored one."""
+    with _beside(tree, commit) as env:
+        return [name for code, name in status(tree, "--no-renames", env=env) if code[1] not in " D"]
+
+
+@contextlib.contextmanager
+def _beside(tree: Path, commit: str):
+    """The settings for a git that compares `tree` with `commit`, and asks neither the lane's index nor its `.git`: a
+    killed git leaves half of them, or none."""
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as own:
         env = {**os.environ, "GIT_DIR": told("rev-parse", "--path-format=absolute", "--git-common-dir").strip(),
                "GIT_WORK_TREE": str(tree), "GIT_INDEX_FILE": str(Path(own) / "index")}
@@ -167,17 +209,21 @@ def unsaved(tree: Path, commit: str, everyone=False) -> list[str]:
         rules = told("ls-files", "-z", "--", ":(glob)**/.gitignore", cwd=tree, env=env).split("\0")
         if gone := [x for x in rules if x and (tree / x).parent.is_dir() and not (tree / x).exists()]:
             told("update-index", "--skip-worktree", "--", *gone, cwd=tree, env=env)  # read from the index then
-        rows = status(tree, "--no-renames", *["--untracked-files=all"] * everyone, env=env, everyone=everyone)
-        return [name for code, name in rows if code[1] not in " D"]
+        yield env
 
 
-def status(tree: Path, *more, env=None, everyone=False) -> list[tuple[str, str]]:
-    """(git's two letters, the name) of each file, whatever the user's settings hide. A link the kit made is none:
-    `folder/` in .gitignore misses a symlink."""
-    links = [f":(exclude){x}" for x in common.settings()["links"] if is_link(tree / x)]
-    out, rows = [], iter(told(*["-c", "core.excludesFile="] * everyone, "status", "--porcelain", "-z",
-                              "--untracked-files=normal", "--ignore-submodules=none", *more, "--", ".", *links,
-                              cwd=tree, env=env).split("\0"))
+def _no_links(tree: Path) -> list[str]:
+    """A link the kit made is no file of the lane: `folder/` in .gitignore misses a symlink. Also one that the project has
+    taken out of its settings since."""
+    path = _rules()
+    names = {*common.settings()["links"], *(_kept_out(path.read_bytes().splitlines()).values() if path.is_file() else ())}
+    return [f":(exclude){x}" for x in sorted(names) if is_link(tree / x)]
+
+
+def status(tree: Path, *more, env=None) -> list[tuple[str, str]]:
+    """(git's two letters, the name) of each file, whatever the user's settings hide."""
+    out, rows = [], iter(told("status", "--porcelain", "-z", "--untracked-files=normal", "--ignore-submodules=none", *more,
+                              "--", ".", *_no_links(tree), cwd=tree, env=env).split("\0"))
     for row in rows:
         if not row:
             continue

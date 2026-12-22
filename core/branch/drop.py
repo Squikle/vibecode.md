@@ -6,6 +6,7 @@ first, listed or not, and with one left nothing else is touched.
 No work gets lost from sight: files not committed, a repository inside the lane, and commits that neither `main` nor
 the batch's branch holds, stop the removal. What an earlier try left is looked at again. The branch goes only when
 `main` holds it; one that stays is listed by `kit batch` until it is merged."""
+import contextlib
 import os
 import shutil
 import sys
@@ -16,17 +17,24 @@ import common
 from branch import shared
 
 PROBE = ".busy-probe"
+BEGUN = "kit-drop"  # in the lane's own part of `.git`: git has begun to remove it
 ROLES = ("builder", "reviewer")
 
 
 def drop(a) -> int:
     if shared.need(a.id)["tree"]:
-        return _drop(a)
-    with common.lock("start", 60):  # else its start may come in between, and nobody removes that lane
-        return _drop(a)
+        _drop(a)
+        with contextlib.suppress(common.Held), common.lock("start", 5):  # held: the next start or drop does it
+            shared.keep_out()
+    else:
+        with common.lock("start", 60):  # else its start may come in between, and nobody removes that lane
+            _drop(a)
+            shared.keep_out()
+    shared.tick()
+    return 0
 
 
-def _drop(a) -> int:
+def _drop(a) -> None:
     with common.lock(f"drop-{a.id}"):
         b = shared.need(a.id)
         old, tree = b["closed"], Path(b["tree"]) if b["tree"] else None
@@ -53,8 +61,6 @@ def _drop(a) -> int:
     print(f"DROPPED {a.id}")
     if left:
         print(f"kit: {left} stays: {why}; kit drop {a.id} tries again", file=sys.stderr)
-    shared.tick()
-    return 0
 
 
 def _allowed(a, b: dict) -> None:
@@ -83,14 +89,18 @@ def _remove(tree: Path, branch: str, merged: str | None, may_stay: bool, yes: bo
             shared.git("worktree", "remove", tree)
         return ""
     whole = known and (tree / ".git").exists()
+    begun = tree / shared.told("rev-parse", "--git-path", BEGUN, cwd=tree).strip() if whole else None
     if whole:
-        _saved(tree, branch, yes)
+        _saved(tree, branch, yes, begun.exists())
     else:
         _rest(tree, branch, merged, yes)
     why = _busy(tree, probe) or _unlink(tree, whole)
-    if not why and whole:
+    if not why and whole and not begun.exists():  # else files are missing, and git would refuse
+        begun.touch()
         done = shared.git("worktree", "remove", tree)
         why = shared.said(done) if done.returncode else ""
+        if why and _registered(tree):  # git has not begun, such as with a locked lane
+            begun.unlink(missing_ok=True)
     if not why and tree.exists():  # no link is in it
         _rest(tree, branch, merged, yes)  # as close to its end as can be
         shutil.rmtree(tree, ignore_errors=True)
@@ -102,11 +112,12 @@ def _remove(tree: Path, branch: str, merged: str | None, may_stay: bool, yes: bo
     return why
 
 
-def _saved(tree: Path, branch: str, yes: bool) -> None:
+def _saved(tree: Path, branch: str, yes: bool, begun: bool) -> None:
+    """`begun`: a removal was killed, or stopped at an open file. What is missing went with it."""
     head = shared.sha("HEAD", tree)
     if not head:
         common.refuse(f"{tree} stands at no commit", f"git branch {branch} <the commit it stood at>")
-    if files := shared.dirty(tree):
+    if files := shared.unsaved(tree, head) if begun else shared.dirty(tree):
         common.refuse(f"{tree} holds work that is not committed: {shared.names(files)}",
                       "commit it or remove it by hand")
     if not shared.in_main(head) \
@@ -127,7 +138,8 @@ def _rest(tree: Path, branch: str, merged: str | None, yes: bool) -> None:
     """A folder without its lane, as a removal leaves it that was killed or met an open file. Each file in it must stand
     just so in the batch's commit."""
     commit = shared.sha(f"refs/heads/{branch}") or merged
-    if (tree / ".git").exists() and shared.git("rev-parse", "--git-dir", cwd=tree).returncode != 128:
+    if (tree / ".git").exists() and not _registered(tree) \
+            and shared.git("rev-parse", "--git-dir", cwd=tree).returncode != 128:
         common.refuse(f"{tree} is a repository of its own", "move it away, then run this again")
     files = shared.unsaved(tree, commit) if commit else [x for _, _, some in os.walk(tree) for x in some]
     if files:

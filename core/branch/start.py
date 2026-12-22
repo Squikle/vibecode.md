@@ -130,16 +130,8 @@ def _lane(rec: dict, rec_path: Path, links: list[str]) -> None:
             common.refuse(f"{tree / rel} is a folder of the branch, no place for a link",
                           'take it out of "links" in .kit/kit.json')
         shared.link(common.main_tree() / rel, tree / rel)
-    _keep_out(tree, links)
+    shared.keep_out(tree, links)
     common.write(rec_path, {**rec, "base": shared.sha("HEAD", tree), "tree": tree.as_posix()})
-
-
-def _keep_out(tree: Path, links: list[str]) -> None:
-    """`git add -A` must not commit a link: one that no rule names gets a line in git's own list of this repository."""
-    if new := [f"/{x}" for x in links if shared.git("check-ignore", "-q", x, cwd=tree).returncode == 1]:
-        rules = Path(shared.told("rev-parse", "--path-format=absolute", "--git-path", "info/exclude", cwd=tree).strip())
-        old = common.read(rules) or ""
-        common.write(rules, old + ("\n" if old and not old.endswith("\n") else "") + "\n".join(new) + "\n")
 
 
 def _take_over(tree: Path, branch: str, again: str) -> None:

@@ -1,5 +1,6 @@
 """`kit start`: a lane is made and linked, or what is there already is taken over, never written over."""
 import os
+import shutil
 import unittest
 from unittest import mock
 
@@ -43,6 +44,27 @@ class Start(Working):
             self.assertEqual(common.git("ls-files", "web", cwd=self.wt / name), "web/page.txt")
         rules = common.read(self.tree / ".git/info/exclude").splitlines()
         self.assertEqual(rules.count("/web/modules"), 1)
+
+    def test_git_s_list_keeps_his_lines_and_loses_the_kit_s(self):
+        """His may stand in any encoding. The kit's line goes with the last lane that has the link; else it would hide a
+        real folder of that name."""
+        self.commit("no rule for it", {".gitignore": ".work/\n"}, cwd=self.main)
+        path = self.tree / ".git/info/exclude"
+        for his in ("# мои\r\n*.sql".encode("cp1251"), "*.sql\n".encode("utf-16"), b"/web/modules2\n", None):
+            with self.subTest(his):
+                path.unlink(missing_ok=True) if his is None else path.write_bytes(his)
+                for name in "ab":
+                    self.start(name)
+                    self.assertEqual(shared.dirty(self.wt / name), [])
+                both = path.read_bytes()
+                self.assertEqual((both.startswith(his or b""), both.count(b"/web/modules\n")), (True, 1))
+                self.assertEqual(self.kit("drop", "a", "--keep-branch", "x")[0], 0)
+                self.assertEqual(path.read_bytes(), both)
+                path.write_bytes(both.replace(b"last one\n", b"last one\r\n"))  # an editor of his
+                self.assertEqual(self.kit("drop", "b", "--keep-branch", "x")[0], 0)
+                self.assertIn(path.read_bytes(), ((his or b""), (his or b"") + b"\n"))
+                for name in "ab":
+                    common.git("branch", "-D", name), shutil.rmtree(self.work / name)
 
     def test_ids_at_the_edge_of_the_rule(self):
         for name in ("0", "con-1", "a_b.c-9", "x" * 60):
