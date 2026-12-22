@@ -246,6 +246,15 @@ class View(unittest.TestCase):
         self.assertIn("**A herb page**", self.page())
         self.assertEqual(self.kept(), [b"typed just now"])
 
+    def test_a_kept_text_is_on_the_disk_before_the_page_is_written_over(self):
+        self.view()
+        now, text, steps, sync, real = self.live / "Now.md", b"typed" * 999, [], os.fsync, common.write
+        now.write_bytes(text)
+        with mock.patch.object(os, "fsync", lambda fd: steps.append(os.fstat(fd).st_size) or sync(fd)), \
+                mock.patch.object(common, "write", lambda path, what: steps.append(Path(path).name) or real(path, what)):
+            self.view()
+        self.assertIn(len(text), steps[:steps.index("Now.md")])
+
     def test_git_never_sees_the_kits_files_whatever_happens_to_the_rules(self):
         """The page and `sessions/` are the kit's; all else is the owner's, a copy of the page too."""
         self.batch("old", "Long done", at=ago(hours=60)), self.batch("herbs", "Paint [the] shed")
@@ -295,17 +304,40 @@ class View(unittest.TestCase):
         self.view()
         self.assertNotIn("git rm", self.page())
 
-    def test_git_is_asked_once(self):
+    def test_a_note_in_old_counts_like_an_open_one(self):
+        self.batch("herbs", "A herb page")
+        for n, (own, rules) in enumerate(((None, None), ("/Now.md\n/sessions/*.md\n.*.????????.tmp\n", None), (None, "live/*.md\nlive/sessions/*.md\n*.tmp\n"))):
+            with self.subTest(own=own, rules=rules):
+                vault = self.repo(f"old {n}", rules, git=n > 0)
+                old = "sessions/old/Plan.md"
+                self.put(self.live / old, files.seal("ses_1", "**You:** MY NOTE\n"))
+                if own:                                             # refused with the lines, and those are enough
+                    self.put(self.live / ".gitignore", own)
+                    with self.assertRaises(common.Refused) as e:
+                        self.view()
+                    self.put(self.live / ".gitignore", "\n".join(re.findall("`(.+?)`", e.exception.fix)))
+                elif not rules:                                     # a tool stored the whole folder: named until it is out
+                    self.put(self.live / "sessions/Mine.md", "the owner's own")
+                    self.git("init", "-q", at=vault), self.git("add", "-A", at=vault)
+                    self.view()
+                    self.assertIn(f'git rm --cached "{old}"', self.page())
+                    self.assertNotIn("Mine", self.page())
+                    self.git("rm", "-q", "--cached", old, at=self.live)
+                self.view()
+                self.assertNotIn(f"live/{old}", self.seen(vault))
+                self.assertNotIn("git rm", self.page())
+
+    def test_git_is_asked_as_often_for_many_notes(self):
         real, asked = files.Shelf._git, []
         for n in (1, 9):
             for i in range(n):
                 self.batch(f"job-{i}", f"Job {i}")
             self.repo(f"many {n}")
-            for calls in (2, 1):                                    # the first run writes the list and looks again
+            for again in (["check-ignore"], []):                    # the first run writes the list and looks again
                 asked.clear()
                 with mock.patch.object(files.Shelf, "_git", lambda *a: asked.append(a[1]) or real(*a)):
                     self.view()
-                self.assertEqual(asked, ["check-ignore"] * calls)
+                self.assertEqual(asked, ["check-ignore", "ls-files", *again])
 
     def test_a_list_of_the_owners_own_is_not_touched(self):
         vault = self.repo("repo")

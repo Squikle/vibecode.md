@@ -43,8 +43,7 @@ def write(shelf, now):
         _got(lambda: {key: common.owner(key) for key in ("builders", "ship")}), _got(_free_gb, instead=None), now)
     f.update(_got(_place, instead={}))
     changed = 0
-    f["trouble"] += [f'git stores the note "{p.stem}", which holds your words: git rm --cached "sessions/{p.name}", in the folder of this page'
-                     for p in shelf.check(list(session_note.ours(live / "sessions").values()))]
+    f["trouble"] += [f'git stores the note "{Path(x).stem}", which holds your words: git rm --cached "{x}", in the folder of this page' for x in shelf.check()]
     try:
         if isinstance(sessions, Exception):                 # else each note would lose its last words until the engine is back
             notes = [*_unread(known, f, live, now)]

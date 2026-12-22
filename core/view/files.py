@@ -15,7 +15,7 @@ import common
 
 MARK = re.compile(rb"\A(.*)\n<!-- kit (\S+) [0-9a-f]{16} -->", re.S)       # the last one, whatever was typed below it
 LINES = ("/Now.md", "/sessions/", ".*.????????.tmp")       # the last: what `common.write` and `put` name a file for a moment
-SAMPLES = ("Now.md", ".Now.md.00000000.tmp", "sessions/kit.00000000.md", "sessions/.kit.00000000.tmp")
+SAMPLES = ("Now.md", ".Now.md.00000000.tmp", *(f"sessions/{x}" for x in ("kit.00000000.md", ".kit.00000000.tmp", "old/kit.00000000.md", "old/.kit.00000000.tmp")))
 
 
 def seal(key, body):
@@ -86,43 +86,41 @@ class Shelf:
             to = self.away / f"{datetime.now():%Y-%m-%d %H-%M-%S}{f' {n}' * (n > 1)} {path.name}"
             with contextlib.suppress(FileExistsError), open(to, "xb") as file:
                 file.write(data)
+                file.flush(), os.fsync(file.fileno())       # else a power cut may leave the kit's new text and an empty copy
                 self.kept.append(to)
                 return
         raise FileExistsError(f"999 texts of this second in {self.away}")
 
-    def check(self, notes):
+    def check(self):
         """On every run, before anything is written: git ignores the page and the folder of the notes. Else `live/` gets a list
-        that says so; one that is there is not touched. Returns those of `notes` that git stores all the same."""
-        seen = self._seen(notes)
-        if seen.intersection(SAMPLES) - {"Now.md"} or "Now.md" in seen and not self._stored():
+        that says so; one that is there is not touched. Returns the notes that git stores all the same, those in `old/` too."""
+        seen, stored = self._seen(), self._stored()
+        if seen - stored:
             ignore = self.live / ".gitignore"
             if ignore.exists():
                 common.refuse(f"git would store the kit's page and notes in {self.live}, with the owner's words",
                               f"add these {len(LINES)} lines to {ignore}: {' '.join(f'`{x}`' for x in LINES)}")
             common.write(ignore, "\n".join(["/.gitignore", *LINES]) + "\n")
-            seen = self._seen(notes)
+            seen = self._seen()
         if "Now.md" in seen:
             common.refuse(f"git stores {self.live / 'Now.md'}, where the kit's page would show it the owner's words",
                           'there: git rm --cached Now.md; or, to keep a page of your own, git mv it to another name')
-        return [p for p in notes if self._name(p) in seen]
+        return [x for x in sorted(stored) if x.startswith("sessions/") and key_of(raw(self.live / x) or b"")]
 
-    def _seen(self, notes):
-        """Which of the samples and `notes` git would store, or stores."""
-        names = [*SAMPLES, *map(self._name, notes)]
-        done = self._git("check-ignore", "--", *names)
+    def _seen(self):
+        """Which of the samples git would store, or stores."""
+        done = self._git("check-ignore", "--", *SAMPLES)
         if done.returncode not in (0, 1):
             try:
                 common.root(self.live)
             except common.Refused:                          # in no repository: nothing can store them
                 return set()
             common.refuse(f"git cannot say what it ignores in {self.live}: {done.stderr.strip()}", "see git's message")
-        return set(names) - set(done.stdout.splitlines())
+        return set(SAMPLES) - set(done.stdout.splitlines())
 
     def _stored(self):
-        return self._git("ls-files", "--error-unmatch", "--", "Now.md").returncode == 0
-
-    def _name(self, path):
-        return path.relative_to(self.live).as_posix()
+        """What git has of the page and the notes folder. Nothing in no repository; `_seen` told a git that fails."""
+        return set(self._git("ls-files", "-z", "--", "Now.md", "sessions").stdout.split("\0")) - {""}
 
     def _git(self, *args):
         return common.run(["git", "-c", "core.quotepath=off", *args], 60, cwd=self.live)

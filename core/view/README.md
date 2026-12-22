@@ -15,7 +15,7 @@
 | `tests/busy_day.py` | a busy day as an example; run it to print its page |
 
 - **Never an error for a record or a closed coding tool:** the page names it under Stuck. Only a vault that cannot be written, or that git would store, is refused.
-- **The vault may be any folder,** no app needed. The kit answers for `live/Now.md` and all in `live/sessions/`, and git ignores both: `live/` gets a `.gitignore` for them, or the owner's own one needs the lines `kit view` names. Every other file is the owner's, also a copy of the page or a folder of notes under another name. One of theirs in `sessions/` stays as it is, but git ignores it too. `Shelf.check` asks on every run, with one call of git.
+- **The vault may be any folder,** no app needed. The kit answers for `live/Now.md` and all in `live/sessions/`, and git ignores both: `live/` gets a `.gitignore` for them, or the owner's own one needs the lines `kit view` names. Every other file is the owner's, also a copy of the page or a folder of notes under another name. One of theirs in `sessions/` stays as it is, but git ignores it too. `Shelf.check` asks on every run, with two calls of git however many notes there are.
 - **The kit writes only over its own words.** The last line of each file holds a digest. A text that differs by one byte first goes to `.work/kit/kept/`; `kit view` prints `KEPT` with the path, and the page says it until the owner took the text away.
 - **`Nothing waits on you` stands only when every record was read.** A new source goes through `Trouble` in `facts.py`, which sees to that.
 - **A job moves only with a sign of life** of the session that owes the next step (`now.work`): under Stuck when it failed, stopped or never began, `silent` after 70 minutes, with the time each.
