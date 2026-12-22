@@ -1,10 +1,10 @@
 """The source of the start picture: the scene as curves and shapes, turned into terminal cells.
 
 Usage: python start_art_scene.py   writes start_art_cells.py.
-Coordinates are pixels of a 10x20 cell. Solid shapes are sampled 8x16 times a cell and get the block glyph that
-fits the samples best; thin lines are one line glyph a cell. Back to front: ground and mountains, the
-triangle's echoes, the sun, the triangle, the palm trunks, the underline, the word, the crowns, the sparks of the
-two burning letter tops, the specks.
+Coordinates are pixels of a 10x20 cell. Solid shapes are sampled 8x16 times a cell; each cell gets the block glyph
+and two averaged colours closest to its samples, so an edge takes a mix of both. Thin lines are one glyph a cell.
+Back to front: the triangle's echoes, the sun, the triangle, the palms, the underline, the word, the sparks of the
+two burning letter tops, the dotted hills, the specks, the glow.
 """
 import math, pathlib, random, sys
 
@@ -251,13 +251,16 @@ RIDGES = (
     (((78, 0), (85, 2.2), (90, 1.2), (97, 4.6), (101, 3.0), (108, 6.8), (112, 4.6), (116, 5.6)),
      ((76, 0), (83, 1.6), (88, .5), (94, 2.6), (100, .8), (105, 3.4), (109, 1.8), (116, 3.0))),
 )
+LEFT_BLOCK = (28, 5)
+LEFT_RIDGES = ((((0, 1.4), (4, 3.6), (7, 2.3), (9, 3.0), (13, 1.0), (19, 4.4), (22, 2.4), (24, 3.0), (28, 3.8)),
+                ((0, .4), (6, 1.9), (11, .3), (16, 2.2), (21, .7), (25, 2.0), (28, 1.5))),)
 DOTS = ((1, 2, 4, 64), (8, 16, 32, 128))
 
 
-def hills(cols, rows):
+def hills(cols, rows, ridges=RIDGES, kx=0, ky=0):
     """{(column, row): (braille, colour)}: each ridge one dot thick, unbroken, with dotted falls under its peaks."""
-    out, kx, ky = {}, cols / 116, rows / 19
-    for pair in RIDGES:
+    out, kx, ky = {}, kx or cols / 116, ky or rows / 19
+    for pair in ridges:
         for near, ridge in enumerate(pair):
             pts = [(x * kx * 2, rows * 4 - 1 - up * ky * 4) for x, up in ridge]
             peaks = {round(x) for (_, a), (x, y), (_, b) in zip(pts, pts[1:], pts[2:]) if y < a and y < b}
@@ -409,8 +412,9 @@ def scene(cols, rows):
     sx, sy, sr = dot_x + 70 * kx, 90 * ky, 86 * k
     ball = set()
     canvas.disc(ball, sx, sy, sr)
-    for top, gap in ((80, 5), (100, 5), (120, 7.5), (140, 10)) if ky > .8 else ((88, 8), (124, 12)):
-        ball -= canvas.polygon([(0, top * ky), (W, top * ky), (W, (top + gap) * ky), (0, (top + gap) * ky)])
+    first = round(80 * ky / CH)  # each gap starts a cell row: a cell then holds two bands, so the stripes stay crisp
+    for row, gap in zip(range(first, first + 4), (5, 5, 7.5, 10)):
+        ball -= canvas.polygon([(0, row * CH), (W, row * CH), (W, row * CH + gap), (0, row * CH + gap)])
     canvas.clear(canvas.grown(ball, 5 * k))
     canvas.paint(ball, "sun", lambda x, y: ramp(((255, 238, 100), (255, 184, 48), (255, 112, 70), (255, 40, 140)),
                                                  (y - sy + sr) / (2 * sr)))
@@ -479,7 +483,8 @@ def scene(cols, rows):
         canvas.paint(knot, "crown", tone["back"][0])
 
     size = 1 if cols >= 90 else .92
-    near_crown, far_crown = (dot_x - 82 * kx, 58 * ky), (dot_x + 188 * kx, 116 * ky)
+    reach = 188 if cols >= 116 else 226  # the narrower picture keeps the far palm off the sun
+    near_crown, far_crown = (dot_x - 82 * kx, 58 * ky), (dot_x + reach * kx, (118 if cols >= 116 else 98) * ky)
     near = curved((dot_x + 24 * kx, H + 6), (dot_x + 84 * kx, 168 * ky), near_crown, 13)
     far = curved((dot_x + 48 * kx, H + 6), (dot_x + 150 * kx, 240 * ky), far_crown, 10.5)
     trunk(far, faded, False, H, far_crown[1])
@@ -552,6 +557,7 @@ def scene(cols, rows):
         c, r, glyph, colour = item.split(",")
         if (int(c), int(r)) in free:
             cells[int(r)][int(c)] = (glyph, tuple(bytes.fromhex(colour)), None)
+    aura(canvas, cells, (sx, sy, sr))
     return cells
 
 # The small logo: two palms on one shared foot, both trunks bent `))`, one filled outline; then `.md`.
@@ -615,6 +621,27 @@ def logo(leaves=LOGO_LEAVES, arms=LOGO_ARMS, hubs=LOGO_HUBS, flat=None):
     return [[crisp(c, r) for c in range(canvas.cols)] for r in range(canvas.rows)]
 
 
+SUN_GLOW, WORD_GLOW = (255, 50, 150), (90, 60, 220)
+
+
+def aura(canvas, cells, sun):
+    """A dim light behind the sun and the word: only the night around them takes it, so edges stay as they are."""
+    sx, sy, sr = sun
+    lit = [(c, r) for r in range(canvas.rows) for c in range(canvas.cols)
+           if sum(v is not None and v[0] == "word" for v in samples_of(canvas, c, r)) > .5 * ALL]
+    for r, row in enumerate(cells):
+        for c, (glyph, fg, bg) in enumerate(row):
+            if bg:
+                continue
+            far = math.hypot((c + .5) * CW - sx, (r + .5) * CH - sy) - sr
+            sun_light = .17 * math.exp(-(max(0, far) / 30) ** 2) * min(1, (r + .2) / 2.2) if far > 3 else 0
+            near = min((math.hypot((c - i) * .5, r - j) for i, j in lit if abs(c - i) < 7 and abs(r - j) < 4), default=9)
+            word_light = .1 * math.exp(-(near / 1.7) ** 2)
+            colour = mix(mix(BG, WORD_GLOW, word_light), SUN_GLOW, sun_light)
+            if max(abs(a - b) for a, b in zip(colour, BG)) > 3:
+                row[c] = (glyph, fg, colour)
+
+
 def runs(row):
     """(text, fg, bg) runs of one row."""
     out = []
@@ -627,7 +654,7 @@ def runs(row):
     return [tuple(x) for x in out]
 
 
-SIZES = {"full": (116, 19), "side": (90, 19), "compact": (78, 13)}
+SIZES = {"full": (116, 19), "side": (90, 21), "compact": (78, 13)}
 
 
 def main(compat=False):
@@ -638,6 +665,9 @@ def main(compat=False):
         lines.append(f"    {name!r}: [")
         lines += [f"        {runs(row)!r}," for row in scene(cols, rows)]
         lines.append("    ],")
+    dots = hills(*LEFT_BLOCK, LEFT_RIDGES, 1, 1)
+    under = [[(*dots[c, r], None) if (c, r) in dots else BLANK for c in range(LEFT_BLOCK[0])] for r in range(LEFT_BLOCK[1])]
+    lines += ["    'left': ["] + [f"        {runs(row)!r}," for row in under] + ["    ],"]
     lines += ["    'logo': ["] + [f"        {runs(row)!r}," for row in logo()] + ["    ],", "}"]
     if compat:
         lines += ["PALMS, FAVOURITE = {3: PALM}, 3", "CELLS.update({k + '/3': v for k, v in list(CELLS.items())})"]

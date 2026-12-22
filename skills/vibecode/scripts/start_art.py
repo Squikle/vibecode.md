@@ -7,7 +7,7 @@ The menu asks the project, then the CLI. Both steps take their rows as data.
 the other projects are made-up rows, the menu takes keys at a
 terminal and starts nothing.
 """
-import concurrent.futures, datetime, importlib.util, json, os, pathlib, shutil, subprocess, sys, time
+import concurrent.futures, datetime, importlib.util, json, os, pathlib, re, shutil, subprocess, sys, time
 
 HERE = pathlib.Path(__file__).resolve().parent
 CYAN, MAGENTA, PINK, PURPLE = (24, 240, 255), (255, 34, 188), (255, 112, 214), (150, 72, 204)
@@ -15,6 +15,7 @@ VIOLET, GREY, WHITE, DARK = (176, 120, 255), (138, 132, 166), (236, 240, 255), (
 ORANGE = (255, 150, 72)
 COLOUR = {"opencode": CYAN, "claude": ORANGE, "pi": VIOLET}
 BLANK = (" ", None, None)
+NAMES = {"opencode": "OpenCode", "claude": "Claude", "pi": "pi"}
 STYLE = "a"
 BLOCK = 28  # columns of the text beside the picture in style b
 SHOWN = 6  # the most project rows on screen; the list scrolls
@@ -88,12 +89,16 @@ def header(info: list, cols: int) -> list:
 
 def boot_text(info: list, have: dict) -> list:
     """Style b's left block: the logo, then what the machine really has."""
-    rows = small_logo()
-    rows = [row[:BLOCK] for row in rows] + [[]]
-    rows += [text("vibecode.md BIOS", CYAN), []] + labelled(info, BLOCK - 1) + [[]]
+    values = dict(info)
+    rows = [row[:BLOCK] for row in small_logo()] + [[]]
+    rows.append(text("vibecode.md BIOS ", WHITE) + text("v" + values.pop("version"), PINK))
+    rows += [text(f"{label.title():<9}", GREY) + text(value[:BLOCK - 10], WHITE) for label, value in values.items()]
+    rows.append([])
     for env, version in have.items():
-        head = f"Detecting {env} ".ljust(21, ".") + " "
-        rows.append(text(head, GREY) + text("ok" if version else "no", COLOUR[env] if version else MAGENTA))
+        number = re.search(r"\d+(\.\w+)+", version or "")
+        found = number.group() if number else "ok" if version else "missing"
+        rows.append(text("Detecting ", GREY) + text(f"{NAMES.get(env, env):<9}", WHITE)
+                    + text(found[:BLOCK - 20], COLOUR[env] if version else MAGENTA))
     return rows
 
 
@@ -180,7 +185,7 @@ def layout(style: str, cols: int, lines: int, size: str = "") -> tuple:
     """(style, picture size) that fits, the menu always staying on screen; "" is no picture."""
     if size:
         return "a", size if size != "line" else ""
-    if style == "b" and cols >= BLOCK + 90 and lines >= 25:
+    if style == "b" and cols >= BLOCK + 90 and lines >= 27:
         return "b", "side"
     if cols >= 116 and lines >= 30:
         return "a", "full"
@@ -190,8 +195,11 @@ def layout(style: str, cols: int, lines: int, size: str = "") -> tuple:
 def body(style: str, size: str, info: list, have: dict, cols: int) -> list:
     """Every row above the menu."""
     if style == "b":
-        left = boot_text(info, have)
-        return [pad(left[r] if r < len(left) else [], BLOCK) + row for r, row in enumerate(cells_of(size))]
+        picture, hills = cells_of(size), cells_of("left")
+        left = (boot_text(info, have) + [[]] * len(picture))[:len(picture)]
+        for r, row in enumerate(hills, len(picture) - len(hills)):
+            left[r] = left[r] or row
+        return [pad(text_row, BLOCK) + row for text_row, row in zip(left, picture)]
     return header(info, cols) + (cells_of(size) if size else [])
 
 
