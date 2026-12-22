@@ -266,7 +266,7 @@ class Guard(unittest.TestCase):
             *[("git switch -; git commit -m x", self.root, q, "ETIMEDOUT", 1, went) for q in (top, before)],
             # a git that never answers shuts no call that cannot go to `main`, and "no repository" is an answer
             *[(c, at, "", "ETIMEDOUT", 99, PASS) for at in (lane, self.root) for c in ("git status", "git add x.js", "git switch main", "git push origin work", "git fetch", "git log -3")],
-            ("git commit -m x", bare, "nosuch", 1, 0, PASS), ("git commit -m x", self.tmp / "gone", "nosuch", 1, 0, PASS),
+            ("git commit -m x", bare, "nosuch", 1, 0, PASS), *[("git commit -m x", at / "gone", "nosuch", 1, 0, PASS) for at in (self.tmp, lane)],
         ]
         roles = {"builder": {"main_commit": [], "git_argv": [], "delete_guard": False}}  # this wall alone
         calls = [{"agent": "builder", "command": c, "workdir": str(at), "fail": {"on": q, "how": how, "times": n}} for c, at, q, how, n, _ in rows]
