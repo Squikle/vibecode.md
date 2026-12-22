@@ -10,17 +10,19 @@ from branch import state
 QUIET_S = 15 * 60  # a session that owes something and stands still this long is reminded, then its batch stopped
 SETTLE_S = 60  # a gate or a ship started again shows in the records after a moment
 PASS = ("GREEN", "KNOWN-RED")
+TABLE = common.HERE / "roles" / "roles.json"
 
 
 class Batches(list):
-    """`acts`, `stopped`: from state.json. `sessions`: {id: session}; empty with `away` set, the reason why no session
-    can be read or woken. `gap`: the first tick after the machine slept or the tick was dead."""
+    """`acts`, `stopped`: from state.json. `sessions`: {id: session}. `roles`: {name: its entry}. `trouble`: {what: why
+    it cannot be read}, and `away` the reason why no session is woken now. `gap`: the first tick after the machine slept
+    or the tick was dead."""
 
     def __init__(self, record, now, gap=False):
         super().__init__()
         self.now, self.gap = now, gap
         self.acts, self.stopped = record["acts"], record["stopped"]
-        self.engine, self.sessions, self.away = None, {}, None
+        self.engine, self.sessions, self.roles, self.trouble, self.away = None, {}, {}, {}, None
         self.main, self.main_head = {}, None
 
 
@@ -31,7 +33,12 @@ def look(record, now, gap=False):
         b.engine = common.engine()
         b.sessions = {s["id"]: s for s in b.engine.sessions()}
     except Exception as e:  # the coding tool is closed or restarts: no failure of any batch
-        b.away = f"the sessions cannot be read: {e}"
+        b.trouble["sessions"] = f"the sessions cannot be read: {e}"
+    try:
+        b.roles = roles()
+    except Exception as e:  # without them no coordinator is known, and "no roles" would start no reviewer in silence
+        b.trouble["roles"] = f"the table of roles cannot be used: {e}"
+    b.away = next(iter(b.trouble.values()), None)
     return b
 
 
@@ -60,15 +67,17 @@ def iso(at=None):
 
 
 def roles():
-    """roles.json with the project's own entries laid over it."""
-    out = {k: dict(v) for k, v in (common.read(common.HERE / "roles" / "roles.json") or {}).items() if isinstance(v, dict)}
-    for name, over in settings()["roles"].items():
-        out[name] = {**out.get(name, {}), **over}
+    """{name: entry}: the kit's, and those a project adds. What a project says of a kit's role is its model and its bans:
+    nothing that is asked for here."""
+    out = {}
+    for path, table in ((common.main_checkout() / ".kit" / "kit.json", common.settings()["roles"]),
+                        (TABLE, (common.read(TABLE) or {}).get("roles"))):
+        if not isinstance(table, dict) or not all(isinstance(role, dict) for role in table.values()):
+            common.refuse(f'{path} is missing, or has no "roles" by name', "put that file right")
+        out |= table
+    if not any(role.get("default") for role in out.values()):
+        common.refuse(f'no role in {TABLE} has "default": true', "put that file right")
     return out
-
-
-def settings():
-    return common.settings()
 
 
 def free_gb():
@@ -77,7 +86,7 @@ def free_gb():
 
 def coordinator(b):
     """The newest open session of the default role that the owner started, or None."""
-    names = [name for name, role in roles().items() if role.get("default")]
+    names = [name for name, role in b.roles.items() if role.get("default")]
     found = [s for s in b.sessions.values() if s["role"] in names and not s["ours"] and not s["closed"]]
     return max(found, key=lambda s: s["updated"])["id"] if found else None
 

@@ -83,8 +83,8 @@ class Tick:
 
     def look(self):
         b = facts.look(_record(), time.time(), self.gap)
-        if b.away:
-            self.error("sessions", b.away)
+        for what, why in b.trouble.items():
+            self.error(what, why)
         b.away = b.away or self.away
         return b
 

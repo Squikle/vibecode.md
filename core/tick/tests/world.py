@@ -19,8 +19,8 @@ from tick import facts, run
 
 HERE = Path(__file__).resolve().parent
 ISO = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d")
-ROLES = {"coordinator": {"default": True}, "builder": {"on": None},
-         "reviewer": {"on": "checking", "unless_level": ["quick"], "reviews": True}}
+ROLES = {"roles": {"coordinator": {"on": None, "default": True}, "builder": {"on": None}, "build": {"agent": {}},
+                   "reviewer": {"on": "checking", "unless_level": ["quick"], "reviews": True}}}  # as roles/roles.json
 READS = {"for-each-ref", "rev-parse", "rev-list", "merge-base"}
 LINE = ("merged", "closed")
 
@@ -82,11 +82,12 @@ class World(unittest.TestCase):
             self.calls.append(f"to {self.title(sid)}: {text}" + ("" if ok else " (gone)"))
             return ok
         for where, name, new in ((run, "kit", self.kit), (run, "_again", lambda: None), (fake, "send", sent), (common, "run", cached),
-                                 (facts, "free_gb", lambda: self.free)):
+                                 (facts, "free_gb", lambda: self.free), (facts, "TABLE", self.work / "roles.json")):
             patch = mock.patch.object(where, name, new)
             patch.start()
             self.addCleanup(patch.stop)
         self.settings({})
+        self.put("roles.json", ROLES)
         self.put("kit/state.json", {"last_ok": ago(1), "mode": {"all": "live"}})
         self.world = {"sessions": [self.session("coordinator", busy=True)], "messages": {}}
         self.put("kit/fake.json", self.world)
@@ -103,7 +104,7 @@ class World(unittest.TestCase):
         return tuple(found[:2])
 
     def settings(self, more):
-        common.write(self.checkout / ".kit" / "kit.json", {"engine": "fake", "roles": ROLES, **more})
+        common.write(self.checkout / ".kit" / "kit.json", {"engine": "fake", **more})
 
     def ref(self, name, to):
         to = self.fill(to)

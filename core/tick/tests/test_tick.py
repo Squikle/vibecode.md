@@ -14,7 +14,7 @@ from unittest import mock
 import common
 from engine import fake
 from tick import cli, facts, run
-from world import HERE, World, ago
+from world import HERE, ROLES, World, ago
 
 CASES = json.loads((HERE / "cases.json").read_text(encoding="utf-8"))
 
@@ -186,6 +186,24 @@ class Ticks(World):
         self.answers = {"drop": (0, "DROPPED a", {"a/closed.json": {"id": "a", "as": "merged", "at": "-0m"}})}
         self.assertEqual(self.tick()[0], ["kit drop a"])
         self.assertEqual(self.read("kit/state.json")["acts"], {})
+
+    def test_a_table_of_roles_that_cannot_be_used_is_said_and_no_session_is_woken(self):
+        """"No roles" would start no reviewer and find no coordinator, and nobody would hear of it."""
+        project = {"roles": {"reviewer": {"model": "x"}, "judge": {"on": "stopped"}}}
+        for table, more, said in ((None, {}, "roles.json"), ("{", {}, "roles.json"), ({"reviewer": {}}, {}, "roles.json"),
+                                  ({"roles": {"reviewer": 1}}, {}, "roles.json"),
+                                  ({"roles": {"reviewer": {"on": "checking"}}}, {}, "default"),
+                                  (ROLES, {"roles": ["judge"]}, "kit.json"), (ROLES, project, None)):
+            with self.subTest(table, more=more):
+                self.batch("a", "checking")
+                self.sessions({"coordinator": {}})
+                self.put("roles.json", table)
+                self.settings(more)
+                self.state(acts={}, last_error=None)
+                calls, state = self.tick()[0], self.read("kit/state.json")
+                self.assertEqual(calls, [] if said else ["kit spawn reviewer a"])
+                self.assertIn(said or "None", str(state["last_error"]))
+                self.assertEqual([act["done"] for act in state["acts"].values()], [] if said else [True])
 
     def test_wrong_words_are_refused(self):
         for argv, code in ((["tick"], 2), (["tick", "once", "x"], 2), (["tick", "mode", "merge", "shadow"], 2),
