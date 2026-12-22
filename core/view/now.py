@@ -45,7 +45,11 @@ def clean(text, limit=90):
     text = re.sub(r"\s+", " ", str(text)).strip()
     if len(text) > limit:
         text = text[:limit].rsplit(" ", 1)[0].rstrip(" ,;:.") + "…"
-    return re.sub(r"([*<>\[\]#])", r"\\\1", text)
+    text = text.replace("%%", "%")                          # it would hide the rest in Obsidian
+    parts = text.split("`")
+    if len(parts) % 2 == 0:                                 # a code mark with no end
+        parts[-2:] = ["".join(parts[-2:])]
+    return "`".join(p if i % 2 else re.sub(r"([*<>\[\]#$])", r"\\\1", p) for i, p in enumerate(parts))
 
 
 def plain(text, names, limit=160):
@@ -83,6 +87,10 @@ def moving(b, now):
                 (False, True): "tests passed; the review still runs"}.get((b["testing"], b["reviewing"]), "built, being checked")
     text = f"{text or b['state']}, since {when(b['since'], now)}"
     return text + (f". No sign of life since {when(b['quiet'], now)}" if b.get("quiet") else "")
+
+
+def stop_text(b, names):
+    return next((v for k, v in STOPS.items() if k in b["why"]), None) or plain(b["why"], names)
 
 
 def in_line(b, f):
@@ -139,8 +147,7 @@ def stuck(f):
         rows.append(f"- **The kit itself**: {plain(why, names)}")
     for b in f["batches"]:
         if b["state"] == "stopped":
-            why = next((v for k, v in STOPS.items() if k in b["why"]), None) or plain(b["why"], names)
-            rows.append(job(b, f"{why}, since {when(b['since'], now)}"))
+            rows.append(job(b, f"{stop_text(b, names)}, since {when(b['since'], now)}"))
         elif b.get("after_error"):
             rows.append(job(b, f"merged, but a step after it failed: {plain(b['after_error'], names)}"))
     return rows
@@ -270,7 +277,7 @@ def facts(batches, queue, main, tick, asks, sessions, commits, reports, settings
         if closed and closed["as"] != "merged":
             dropped.append(clean(b["title"]) + (f" ({clean(closed['why'])})" if closed["why"] else ""))
             continue
-        row = {"title": b["title"], "state": b["state"], "since": stamp(b["since"]), "needs_yes": b["asks"]}
+        row = {"id": bid, "title": b["title"], "state": b["state"], "since": stamp(b["since"]), "needs_yes": b["asks"]}
         if merged_:
             row.update(merged_at=stamp(merged_["at"]), after_error=merged_["after_error"], unreviewed=merged_["unreviewed"])
             row["try"] = try_line(reports(bid) or "")
