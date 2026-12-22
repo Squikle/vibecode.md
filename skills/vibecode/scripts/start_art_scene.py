@@ -246,6 +246,21 @@ def lettered(got):
     return glyph, fg, bg
 
 
+def blocky(got):
+    """A cell of a crown: its two commonest tones as they are; a third one joins the nearer of the two."""
+    same = {}
+    for group in ("sun", "body", "rim"):
+        own = [v[1] for v in got if v and v[0] == group]
+        if own:
+            same[group] = mean(own)
+    tones = [BG if not v else same.get(v[0], v[1]) for v in got]
+    counts = {}
+    for t in tones:
+        counts[t] = counts.get(t, 0) + 1
+    top = sorted(counts, key=lambda t: -counts[t])[:2]
+    return fit([min(top, key=lambda u: sum((a - b) ** 2 for a, b in zip(t, u))) for t in tones])
+
+
 def cell(canvas, c, r):
     """(glyph, fg, bg) of one cell; None is the terminal's own background."""
     got = samples_of(canvas, c, r)
@@ -259,6 +274,8 @@ def cell(canvas, c, r):
             return glyph, fg, mean(sun) if len(sun) > .5 * ALL else None
     if any(s and s[0] in ("word", "edge") for s in got):
         return lettered(got)
+    if any(s and s[0] == "crown" for s in got):
+        return blocky(got)
     return fit([s[1] if s else BG for s in got])
 
 
@@ -335,17 +352,19 @@ def hills(cols, rows, ridges=RIDGES, kx=0, ky=0):
     return out
 
 
-# The two crowns, leaf by leaf from the hub, back to front: (tone, half width, the two bend points, the tip), in layout
-# pixels. Uneven on purpose, as in a light wind: long leaves low on the near one's left, one standing, two to the right.
+# The two crowns in quarter cells (5x10 px) from the hub, leaf by leaf, back to front: (layer, thickness, bend, tip).
+# Blocky leaves in tiers, uneven on purpose. The far crown keeps its long leaves toward the sun, off the last `d`.
 NEAR_CROWN = (
-    ("back", 19, (-30, -54), (-106, -70), (-172, 8)), ("back", 14, (2, -40), (14, -70), (-38, -72)),
-    ("back", 18, (28, -54), (84, -72), (128, -18)), ("mid", 15, (34, -14), (68, 4), (72, 66)),
-    ("front", 18, (-54, -16), (-134, -8), (-158, 92)),
+    (0, 2, (1, -9), (-9, -7)), (0, 3, (7, -13), (15, -6)), (0, 3, (-11, -12), (-30, -4)),
+    (1, 3, (11, -8), (15, 3)), (1, 3, (-19, -6), (-35, 6)),
+    (2, 3, (11, -4), (13, 10)), (2, 3, (-12, 0), (-19, 12)),
 )
 FAR_CROWN = (
-    ("back", 17, (-14, -52), (-52, -76), (-96, -46)), ("back", 13, (-4, -36), (-4, -66), (24, -80)),
-    ("mid", 18, (32, -42), (84, -44), (112, 12)), ("mid", 15, (-32, -14), (-62, -8), (-70, 40)),
+    (0, 3, (-5, -12), (-13, -6)), (0, 3, (3, -12), (8, -6)),
+    (1, 3, (-11, -7), (-15, 3)), (1, 3, (7, -8), (8, 3)),
+    (2, 3, (-7, -3), (-7, 9)),
 )
+LEAF = ((70, 36, 138), (112, 62, 200), (154, 100, 236), (192, 146, 255))  # three purples and a lit edge
 SUNLIT = ((214, 128, 216), (255, 170, 118), (255, 226, 96))  # violet to yellow by way of rose, never a brown
 
 
@@ -511,56 +530,50 @@ def scene(cols, rows):
         path = bezier([foot, ctrl, top], 24)
         return canvas.stroke([(x, y, (width - width * .38 * n / 24) * k) for n, (x, y) in enumerate(path)])
 
-    def leaf(hub, half, bends, side, size):
-        """A long arched frond: one blade, widest in the middle, pointed, two soft notches below; returns it and its upper half."""
-        path = bezier([hub] + [(hub[0] + x * size * kx, hub[1] + y * size * ky) for x, y in bends], 48)
-        upper, lower = [], []
-        for n, (x, y) in enumerate(path):
-            (ax, ay), (bx, by) = path[max(0, n - 1)], path[min(48, n + 1)]
-            length = math.hypot(bx - ax, by - ay) or 1
-            nx, ny = -side * (by - ay) / length, side * (bx - ax) / length  # points out of the arch's upper side
-            w = half * size * k * (1 if cols >= 90 else .95) * math.sin(math.pi * (.1 + .9 * n / 48))
-            notch = max(0, max(1 - abs(n - at) / 4 for at in (22, 34))) if cols >= 90 else 0
-            upper.append((x + nx * w * .8, y + ny * w * .8))
-            lower.append((x - nx * w * (1 - .55 * notch), y - ny * w * (1 - .55 * notch)))
-        return canvas.polygon(upper + lower[::-1]), canvas.polygon(upper + path[::-1])
+    def crown(leaves, hub, tones, light):
+        """Stamps the leaves as quarter cells: a lit upper edge, a notched lower one, its shadow on what lies under."""
+        hu, hv = round(hub[0] / (CW / 2)), round(hub[1] / (CH / 2))
+        pixels = {}
+        for layer, thick, bend, tip in leaves:
+            base_tone, high = tones[layer], tones[layer + 1]
+            path = bezier([(0, 0), (bend[0] * kx, bend[1] * min(1, ky)), (tip[0] * kx, tip[1] * min(1, ky))], 160)
+            columns = {}
+            for n, (u, v) in enumerate(path):
+                t = max(1, round((thick - (cols < 90) * .6) * math.sin(math.pi * (.3 + .66 * n / 160))))
+                cu, cv = hu + math.floor(u + .5), hv + math.floor(v + .5)
+                lo, hi = columns.get(cu, (cv, cv + t - 1))
+                columns[cu] = (min(lo, cv), max(hi, cv + t - 1))
+            for cu, (top, low) in columns.items():
+                for cv in range(top, low + 1):
+                    pixels[cu, cv] = high if cv == top else base_tone
+                if abs(cu - hu) > 3:  # a gap of night keeps the leaf apart from those behind it
+                    pixels.pop((cu, low + 1), None)
+                    pixels.pop((cu, top - 1), None)
+                if layer < 2 and light and (cu - hu) * (sx - hub[0]) >= -40:  # the sun's side of the crown
+                    near = 1 - (math.hypot(cu * CW / 2 - sx, top * CH / 2 - sy) - sr * 1.2) / (sr * 1.1)
+                    if near > 0:
+                        pixels[cu, top] = ramp((high,) + light, near)
+        for du in (-1, 0):
+            for dv in (0, 1):
+                pixels[hu + du, hv + dv] = tones[0]
+        for (cu, cv), tone in pixels.items():
+            if not (0 <= cu < cols * 2 and 0 <= cv < rows * 2):
+                continue
+            for j in range(cv * SY // 2, (cv + 1) * SY // 2):
+                for i in range(cu * SX // 2, (cu + 1) * SX // 2):
+                    at = j * canvas.w + i
+                    over_sun = canvas.samples[at] and canvas.samples[at][0] == "sun"
+                    canvas.samples[at] = ("crown", tones[0] if over_sun else tone)
+            canvas.chars.pop((cu // 2, cv // 2), None)
 
-    halo = canvas.grown(ball, 9 * k)
-
-    def crown(leaves, hub, tone, size, light):
-        for name, half, *bends in leaves:
-            side = -1 if bends[-1][0] > 0 else 1
-            whole, top = leaf(hub, half, bends, side, size)
-            high, low = tone["mid_leaf" if name == "mid" else name]
-            sun = {m for m, v in enumerate(canvas.samples) if v and v[0] == "sun"}
-            canvas.clear(canvas.grown(whole, 4 * k) - whole - halo)  # no edge at the sun: three colours a cell read brown
-            canvas.paint(whole, "crown", low if cols >= 90 else high)  # one tone a leaf when small: two smudge
-            canvas.paint(top & whole, "crown", high)
-            canvas.paint(whole & sun, "crown", tone["dark"])  # a dark silhouette against the sun: two colours, no brown
-            if name != "front":  # the sun's light along the upper leaves' top edge, strongest near it
-                full = {}  # light only the cells the leaf fills: a dimmed yellow reads olive
-                for m in whole:
-                    at = (m % canvas.w // SX, m // canvas.w // SY)
-                    full[at] = full.get(at, 0) + 1
-                edge = {m for m in whole - sun - canvas.shifted(whole, 0, 13 * k)
-                        if full[m % canvas.w // SX, m // canvas.w // SY] > .45 * ALL}
-                canvas.paint(edge, "crown", lambda x, y: ramp(
-                    (high,) + light, 1 - (math.hypot(x - sx, y - sy) - sr * 1.3) / (sr * 1.05)))
-        knot = set()
-        canvas.disc(knot, hub[0], hub[1] + 3 * ky, 13 * size * k)
-        canvas.paint(knot, "crown", tone["back"][0])
-
-    size = 1 if cols >= 90 else .94
-    wide = cols >= 116  # the narrower pictures keep the far palm off the sun
     near_crown = (dot_x - 92 * kx, 72 * ky)
-    far_crown = (dot_x + (230 if wide else 236) * kx, (94 if wide else 92) * ky)
+    far_crown = (dot_x + 213 * kx, 82 * ky)
     near = curved((dot_x + 24 * kx, H + 6), (dot_x + 84 * kx, 172 * ky), near_crown, 15.5)
     far = curved((dot_x + 48 * kx, H + 6), (dot_x + 154 * kx, 240 * ky), far_crown, 12.5)
     trunk(far, faded, False, H, far_crown[1])
-    crown(FAR_CROWN, far_crown, {n: fade(v, FAR * .55) for n, v in PALM.items()}, .86 * size,
-          SUNLIT[:2])  # no yellow on the far one: faded it reads olive
+    crown(FAR_CROWN, far_crown, [mix(c, BG, .08) for c in LEAF], tuple(mix(c, BG, .1) for c in SUNLIT[:2]))
     trunk(near, PALM, True, H, near_crown[1])
-    crown(NEAR_CROWN, near_crown, PALM, size, SUNLIT)
+    crown(NEAR_CROWN, near_crown, LEAF, SUNLIT)
 
     # the underline: one brush stroke, thin at its left end, over its shadow. Its foot sits only where a cell can hold
     # line over shadow (or the cell border), so no cell holds line, shadow and night and the pink edge stays unbroken.
