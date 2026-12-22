@@ -15,7 +15,19 @@ const HIS = "the owner does it himself, or asks for it in his own chat"
 // --- the calls of a command -----------------------------------------------------------------------------------------
 
 const RUNS_TEXT = /^(iex|invoke-expression|eval|wsl|ssh|xargs)$/  // besides the shells: a quoted word of theirs runs
-const BEFORE = /^(npx|pnpx|bunx|uvx|xargs|&|--no|--yes|-y)$/i  // stands before the program it runs
+const BEFORE = /^(npx|pnpx|bunx|uvx|xargs|&|--no|--yes|-y|do|then|else)$/i  // stands before the program it runs
+
+function runner(s) {  // how many words stand before the program that `python -m`, `uv run` or `npm exec` runs
+  const prog = base(flat(s[0].v)), dash = (w) => !!w && String(w.v).startsWith("-")
+  let k = 1
+  if (/^(python[\d.]*|py)$/.test(prog)) {
+    while (dash(s[k]) && s[k].v !== "-m") k++
+    return s[k]?.v === "-m" ? k + 1 : 0
+  }
+  if (!(/^(uv|pipx)$/.test(prog) && s[1]?.v === "run") && !(/^(npm|pnpm|yarn|bun)$/.test(prog) && /^(exec|dlx|x)$/.test(s[1]?.v))) return BEFORE.test(s[0].v) ? 1 : 0
+  for (k = 2; dash(s[k]); k++) if (/^--?(with|python|p|package|spec)$/.test(s[k].v)) k++
+  return k
+}
 
 const STARTS = /^(start-process|saps|start)$/
 
@@ -31,24 +43,29 @@ function segments(text) {
   // every simple call, in order: its words, with `text` (what they stand in), `depth` (of `( )`, blocks and quoted
   // scripts), `paren` (inside a `( )`: its value is used, not shown), `prog` and `args` (runners and assignments off)
   const out = []
+  let far = false  // behind `ssh`: another machine's folders
   const walk = (ws, from, depth, paren) => {
     let seg = [], block = 0
     const flush = () => {
       if (!seg.length) return
       let s = program(seg)[0]
-      while (s[1] && BEFORE.test(s[0].v)) s = program(s.slice(1))[0]
-      const prog = s[0] ? base(flat(s[0].v)) || base(s[0].v) : "", runs = SHELLS.test(prog) || RUNS_TEXT.test(prog)
+      for (let k; s[1] && (k = runner(s)) && s[k];) s = program(s.slice(k))[0]
+      const prog = s[0] ? base(flat(s[0].v)) || base(s[0].v) : "", runs = SHELLS.test(prog) || RUNS_TEXT.test(prog), near = far
+      far ||= prog === "ssh"
       for (const w of seg) {
         for (const inner of w.inner ?? []) walk(inner, from, depth + 1, true)
         if (depth > 4 || !w.q) continue
-        if (runs && /\s/.test(w.v)) walk(words(w.v)[0], w.v, depth + 1, false)
+        if (runs) walk(words(w.v)[0], w.v, depth + 1, false)
         else if (w.sub) for (const x of words(w.v)[0]) for (const inner of x.inner ?? []) walk(inner, w.v, depth + 1, true)
       }
-      out.push(Object.assign(seg, { text: from, depth: depth + block, paren, prog, args: s.slice(1) }))
+      out.push(Object.assign(seg, { text: from, depth: depth + block, paren, prog, args: s.slice(1), far: near }))
+      // a shell's `-c`, or `ssh <host>`, with the words of its call bare behind it
+      const at = SHELLS.test(prog) ? s.findIndex((w) => /^(-\w*c|-com\w*|\/[ck])$/i.test(w.v)) : prog === "ssh" ? s.findIndex((w, i) => i && !/^-/.test(w.v)) : -1
+      if (at > 0 && s[at + 1] && !s[at + 1].q && depth <= 4) walk(s.slice(at + 1), from, depth + 1, false)
       const k = seg.findIndex((w) => !w.q && STARTS.test(base(flat(w.v))))  // `program` takes `start` off as a runner
       const line = k >= 0 && k <= seg.length - s.length && depth <= 4 ? started(seg.slice(k + 1)) : ""
       if (line) walk(words(line)[0], line, depth + 1, false)
-      seg = []
+      seg = [], far = near
     }
     for (const w of ws) {
       if (w === SEP || w.brace) { flush(); block += w.brace ?? 0 } else seg.push(w)
@@ -122,10 +139,23 @@ function invoke(args) {  // the same for Invoke-RestMethod and Invoke-WebRequest
   return [sends, at.length ? at : loose.slice(0, 1)]
 }
 
+const COMMANDS = /^(run|run-script|exec|x|dlx|view|info|show|install|i|add|ci|test|t|start|search|docs|help|pack|version|build|sync|download)$/i
+
+function publishes(s) {  // the publishing word, when it is the program's command: a word behind an option may be that option's value
+  for (let k = 0; k < s.args.length; k++) {
+    const v = String(s.args[k].v), before = String(s.args[k - 1]?.v ?? "")
+    if (/^[-+]/.test(v)) continue
+    if (PUBLISH[s.prog].includes(v)) return v
+    if (COMMANDS.test(v) || !(/^-[^=]*$/.test(before) || (s.prog === "yarn" && (/^(workspace|npm)$/.test(v) || before === "workspace")))) return ""
+  }
+  return ""
+}
+
 function leaves(s, val, coordinator) {
   const args = typed(s.args), [a, b] = plain(s.args.filter((w, k, all) => s.prog !== "gh" || !/^(-R|--repo)$/.test(all[k - 1]?.v)))
   if (args.includes("--help")) return ""
-  if (PUBLISH[s.prog]?.includes(a)) return gate(`\`${s.prog} ${a}\` publishes`, HIS)
+  const out = PUBLISH[s.prog] ? publishes(s) : ""
+  if (out) return gate(`\`${s.prog} ${out}\` publishes`, HIS)
   if (s.prog === "gh") {
     if (coordinator && a === "pr" && b === "close") return ""
     if (GH[a]?.test(b ?? "")) return gate(`\`gh ${a} ${b}\` writes on GitHub`, HIS)
@@ -240,9 +270,83 @@ function netFiles(s) {  // `[IO.File]::WriteAllText(<path>, ..)`: its path; both
   })
 }
 
+// a path that says what an agent may do, as it stands in a word: what a target nobody can read may come from
+const NAMES = /(^|[\\/=])\.opencode([\\/]+(agents?([\\/]|$)|opencode\.jsonc?$)|[\\/]*$)|(^|[\\/=])opencode\.jsonc?$|\.config[\\/]+opencode([\\/]|$)|\bOPENCODE_CONFIG(_DIR)?\b|\bXDG_CONFIG_HOME\b/i
+const speaks = (v) => String(v).split(",").some((p) => NAMES.test(p)) && (!/\s/.test(v) || /^([a-z]:[\\/]|[~.$/])[^\n;|]*$/i.test(v))
+const CDS = /^(cd|chdir|sl|set-location|pushd|push-location)$/
+const home = (p) => p.replace(/^~(?=[\\/]|$)/, () => homedir())
+
+function reader() {
+  // {read(word, dir), assign(call, dir), from(word), start(word, dir)}: a word's value through `~`, `$HOME`, `$PWD`, the
+  // environment, `Join-Path` and what the calls before it assigned; null when it cannot be told: then `from` says whether
+  // it comes from such a path, and `start` how far it can be read. `dir`: the folder the call runs in, or null
+  const got = Object.create(null), bad = Object.create(null), begun = Object.create(null)
+  let pipe = false, last = null, was = false
+  const REF = /\$\{((?:env:)?\w+)\}|\$(?:(?:script|global|local|private):)?((?:env:)?\w+)/gi
+  const from = (w) => speaks(w.v) || (w.inner ?? []).flat().some((x) => x !== SEP && from(x))
+    || (!!w.vars && [...String(w.v).matchAll(REF)].some((m) => { const n = (m[1] ?? m[2]).toLowerCase(); return /^(_|psitem)$/.test(n) ? pipe : !!bad[n] }))
+  const known = (name, dir) => {
+    const n = name.toLowerCase(), env = n.replace(/^env:/, "")
+    if (n in got) return got[n]
+    if (/^(home|userprofile)$/.test(env)) return homedir()
+    return n === "pwd" ? dir : SECRET.test(env) ? null : process.env[name.replace(/^env:/i, "")] ?? null
+  }
+  const said = (ws, dir) => {  // what `Join-Path a b`, `Resolve-Path a`, `pwd` or `git rev-parse --show-toplevel` gives
+    const [head, ...rest] = ws, args = rest.filter((w) => w.q || !/^-/.test(w.v)), prog = base(head?.v ?? "")
+    if (!rest.length && !/^(pwd|get-location)$/.test(prog)) return head ? read(head, dir) : null
+    if (/^(pwd|get-location)$/.test(prog)) return dir
+    if (/^git rev-parse --show-toplevel$/.test(ws.map((w) => w.v).join(" "))) return dir && rootOf(dir)
+    if (/^(resolve-path|convert-path|get-item|gi)$/.test(prog) && args.length === 1) return read(args[0], dir)
+    const parts = prog === "join-path" ? args.map((w) => read(w, dir)) : [null]
+    return parts.includes(null) ? null : parts.join("/")
+  }
+  const start = (w, dir) => {  // what stands before the first part that cannot be read, "" for nothing
+    const v = String(w?.v ?? ""), lost = [...v.matchAll(REF)].find((m) => read({ v: m[0], vars: true }, dir) === null)
+    if (/^\$?\( \)/.test(v)) return w.inner?.length === 1 ? begin(w.inner[0].filter((x) => x !== SEP), dir) : ""
+    return !lost ? "" : lost.index ? read({ ...w, v: v.slice(0, lost.index) }, dir) || "" : begun[(lost[1] ?? lost[2]).toLowerCase()] ?? ""
+  }
+  const begin = (ws, dir) => {  // the same for the words of `Join-Path a b`, or for one word
+    if (base(ws[0]?.v ?? "") !== "join-path") return ws.length === 1 ? start(ws[0], dir) : ""
+    const top = ws.slice(1).find((w) => w.q || !/^-/.test(w.v)), known = top ? read(top, dir) : null
+    return known === null ? start(top, dir) : known + "/"
+  }
+  const read = (w, dir) => {
+    const v = String(w?.v ?? "")
+    if (/^\$?\( \)(\.(path|fullname))?$/i.test(v)) return w.inner?.length === 1 ? said(w.inner[0].filter((x) => x !== SEP), dir) : null
+    if (!w.vars && !/%\w+%/.test(v)) return home(v)
+    if (!w.q && /\$\w+\.(?!path$)\w+$/i.test(v) && !/[\\/]/.test(v)) return null  // `$f.FullName`
+    let lost = false
+    const out = v.replace(/\$\((git rev-parse --show-toplevel|pwd|get-location)\)|\$\{((?:env:)?\w+)\}|\$(?:(?:script|global|local|private):)?((?:env:)?\w+)(?:\.path$)?|%(\w+)%/gi,
+      (m, run, ...n) => { const x = run ? said(words(run)[0], dir) : known(n.slice(0, 3).find(Boolean), dir); lost ||= !x; return x ?? "" })
+    return lost || /\$|\( \)|`/.test(out) ? null : home(out)
+  }
+  const assign = (s, dir) => {
+    if (s.length) {  // `$_` comes from the call before the `|`
+      const gap = last?.text === s.text ? s.text.slice(Math.max(...last.map((w) => w.e ?? 0)), s[0].s ?? 0) : ""
+      pipe = /(^|[^|])\|([^|]|$)/.test(gap) ? was : pipe && s.depth > 0
+      was = pipe || s.some(from), last = s
+    }
+    const ws = /^(export|declare|local|readonly)$/.test(s[0]?.v) ? s.slice(1) : [...s], loop = ws.findIndex((w) => w.v === "in")
+    if (loop > 0) {  // `foreach ($f in ..)`, `for f in ..`
+      const name = String(ws[loop - 1].v).replace(/^\$/, "").toLowerCase()
+      got[name] = null, bad[name] = ws.slice(loop + 1).some((w) => from(w))
+    }
+    const one = /^\$?\{?(?:(?:script|global|local|private):)?((?:env:)?\w+)\}?([-+*/?]*=)?(.*)$/is.exec(ws[0]?.v ?? "")
+    if (!one || (!one[2] && !(String(ws[0].v).startsWith("$") && /^[-+*/?]*=/.test(ws[1]?.v ?? "")))) return
+    const [op, rest, more] = one[2] ? [one[2], one[3], ws.slice(1)] : [...(/^([-+*/?]*=)(.*)$/s.exec(ws[1].v)).slice(1), ws.slice(2)]
+    const name = one[1].toLowerCase(), given = [...(rest ? [{ ...(one[2] ? ws[0] : ws[1]), v: rest }] : []), ...more], value = op === "=" ? said(given, dir) : null
+    const comes = s.some((w) => from(w)), both = s.depth && name in got && got[name] !== value  // in a block: it may not have run
+    begun[name] = op === "=" && value === null && !(s.depth && name in got && bad[name]) ? begin(given, dir) : ""
+    got[name] = both ? null : value, bad[name] = comes || (both && !!bad[name])
+  }
+  return { read, assign, from, start }
+}
+
 function targets(s) {  // the words a call writes to
   const to = [...(s.to ?? []), ...s.flatMap((w) => w.to ?? []), ...netFiles(s)]
   const paths = s.args.filter((w, k, a) => (w.q || !/^-/.test(w.v)) && !NO_PATH.test(a[k - 1]?.v ?? ""))
+  if (/^(set-content|sc|add-content|ac)$/.test(s.prog))  // the word after the path is what it writes
+    return [...to, ...paths.filter((w, k) => !k || /,$/.test(paths[k - 1].v) || /^-(p|lit)/i.test(s.args[s.args.indexOf(w) - 1]?.v ?? ""))]
   if (WRITES.test(s.prog) || (/^(sed|perl)$/.test(s.prog) && s.args.some((w) => /^(-\w*i|--in-place)/.test(w.v)))) return [...to, ...paths]
   if (!COPIES.test(s.prog)) return to
   const named = s.args.findIndex((w) => isParam(String(w.v), "destination", 2) || w.v === "-t")
@@ -308,7 +412,8 @@ function denied(s, deny) {  // a role's `{"shell": "npm ci", "why": ...}`: its w
       if (k && s.prog !== base(words[k]) && !/^(python[\d.]*|py|node|uv|npx|pnpx|bunx|uvx|pwsh|powershell|bash|sh)$/.test(base(words[0]))) break
       const after = words.slice(k + 1), pos = after.filter((v) => !v.startsWith("-"))
       const want = more.filter((m) => !m.startsWith("-"))
-      if (want.every((m, i) => same(pos[i] ?? "", m)) && more.every((m) => !m.startsWith("-") || after.includes(m)))
+      const bare = after.filter((v, i) => !v.startsWith("-") && (!/^-[^=]+$/.test(after[i - 1] ?? "") || after[i - 1] === "--" || same(v, want[0] ?? "")))  // no option's value
+      if ([pos, bare].some((p) => want.every((m, i) => same(p[i] ?? "", m))) && more.every((m) => !m.startsWith("-") || after.includes(m)))
         return `gate: \`${shell}\`: ${why ?? "this role's table refuses it"}`
       break
     }
@@ -321,21 +426,35 @@ function denied(s, deny) {  // a role's `{"shell": "npm ci", "why": ...}`: its w
 async function shell(command, role, agent, { root, kit }, cwd, chat) {
   const text = String(command ?? ""), val = literals(text), stack = []
   let dirs = MAYBE_CD.test(text) ? null : [cwd]
+  const vars = reader()
+  let lost = false  // the folder the call runs in is not known, and comes from such a path
+  const open = (w, v, here) => {  // may a target that cannot be read be one of these files
+    if (v !== null) return speaks(v) || lost
+    const p = full(vars.start(w, here), val), at = p?.[0] && (p[1] || here) ? resolve(here ?? "", p[0], /[\\/]$/.test(p[0]) ? "." : "..") : ""
+    if (at && !guardFile(at, root) && rootOf(at) !== at && !PC.some((d) => !isAbsolute(relative(at, d)) && !relative(at, d).startsWith(".."))) return false
+    return vars.from(w)
+  }
   for (const s of segments(text)) {
+    const here = dirs && resolve(...dirs)
+    vars.assign(s, here)
     // into a folder: the file it makes there has its source's name
     const names = COPIES.test(s.prog) || MOVES.test(s.prog) ? plain(s.args).map((v) => basename(flat(v))) : []
     for (const w of targets(s)) {  // a target nobody can read passes, as `kit status` names a changed guard in the next tick; an agent's file is not
-      const f = full(String(w.v), val), at = f && (f[1] || dirs) ? (f[1] ? f[0] : resolve(...dirs, f[0])) : ""
+      const v = vars.read(w, here), f = full(v ?? String(w.v), val), at = f && (f[1] || dirs) ? (f[1] ? f[0] : resolve(...dirs, f[0])) : ""
       const into = at && names.length && existsSync(at) && statSync(at).isDirectory() ? names.map((n) => join(at, n)) : []
       const hit = at ? [at, ...into].map((p) => guardFile(p, root)).find(Boolean) 
-        : AGENTS.test(w.v) && !/[\n;|]/.test(w.v) ? { why: rights(String(w.v), "write the full path out if this is a scratch project; "), soft: true } : null
+        : open(w, v, here) ? { why: rights(String(w.v).slice(0, 80), "write the full path out if it is another file: this one cannot be read here; "), soft: true } : null
       if (hit && !(hit.soft && await chat())) return hit.why
     }
-    const always = secrets(s) || (s.prog === "git" ? linked(s, dirs, val, kit) : "") || asTheOwner(s) || denied(s, role.deny ?? [])
+    const always = secrets(s) || (s.prog === "git" && !s.far ? linked(s, dirs, val, kit) : "") || asTheOwner(s) || denied(s, role.deny ?? [])
     if (always) return always
     const others = leaves(s, val, agent === "coordinator" && !role.broken) || kitCommand(s, agent, role)
     if (others && !(await chat())) return others  // the owner's own chat (his yes, 2026-12-22): none of these there
-    if (s.length) dirs = moved(s, dirs, stack, val)
+    if (!s.length) continue
+    const into = CDS.test(s.prog) ? s.args.find((w) => w.q || !/^-/.test(w.v)) : null, to = here && into && !s.depth ? vars.read(into, here) : null
+    if (into) lost = to === null && vars.from(into)
+    const next = moved(s, dirs, stack, val)
+    dirs = to ? [here, to] : next
   }
   return ""
 }
@@ -356,7 +475,7 @@ export async function judge(table, at, { tool, agent, input, dir, chat }) {
     if (["edit", "write", "multiedit", "patch", "apply_patch"].includes(tool)) {
       const files = [input.path, input.filePath, ...patched(input.patchText ?? input.patch)].filter(Boolean)
       for (const f of files) {
-        const hit = guardFile(resolve(await dir(), String(f)), at.root)
+        const hit = guardFile(resolve(await dir(), home(String(f))), at.root)  // OpenCode takes `~/` for the home folder
         if (hit && !(hit.soft && await own())) return hit.why
       }
     }

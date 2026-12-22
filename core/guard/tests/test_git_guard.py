@@ -15,7 +15,7 @@ from test_own_lane import link
 PASS = ""
 CASES = [  # (the builder's command in the main checkout, "" or how its refusal starts)
     # a variable where it hides nothing; prose; the permit read, not set
-    ("$x = 1; $x $y", PASS), ("git worktree add ../w $b", PASS), ("git worktree list $x", PASS),
+    ("$x = 1; $x $y", PASS), ("git worktree add ../w $b", PASS), ("git worktree list $x", PASS), ("git worktree prune --dry-run", PASS), ("git worktree prune -n -v", PASS),
     ("Write-Output 'the git hooks of this repo'", PASS), ('rg "git config" docs', PASS), ("Write-Output 'git 2.38 or newer'", PASS),
     ("Write-Output $env:VIBECODE_MAIN", PASS), ("rg VIBECODE_MAIN core", PASS), ("$g = 'git'; $g status", "git-guard: git given a new name"),
     ("$env:VIBECODE_MAIN='1'; python x.py", "main-guard: VIBECODE_MAIN"), ("VIBECODE_MAIN=1 sh x.sh", "main-guard: VIBECODE_MAIN"),
@@ -131,7 +131,7 @@ CHAT = [  # the owner's yes of 2026-12-22, `build` in his own chat, on `main`: (
       "git restore src/a.js", "git restore -SW .", "git restore --staged --worktree .", "git checkout -- src/a.js", "git checkout src/a.js",
       "git checkout HEAD src/a.js", "git checkout -f main", "git switch -f x", "git switch --discard-changes x",
       "git clean -f", "git clean -fdx", "git clean -f -e n", "git stash drop", "git stash clear", "git stash drop 'stash@{0}'",
-      "git branch -D x", "git apply -R x.patch", "git update-ref -d refs/heads/x",
+      "git worktree prune", "git worktree prune -v", "git worktree prune --expire now", "git -C . worktree prune", "git branch -D x", "git apply -R x.patch", "git update-ref -d refs/heads/x",
       "git push --no-verify", "git commit --no-verify -m x", "git config core.hooksPath x", "git config alias.p 'push -f'",
       "git config --global core.pager x", "git config --edit", "git config remote.o.push +main")],
     *[(c, GONE) for c in ("rm -rf src", "rm -f src/a.js", "rm -r src", "Remove-Item -Recurse src", "Remove-Item src/a.js -Force",
@@ -306,7 +306,7 @@ console.log(JSON.stringify(said))"""
                                                                      "deny": ["question", {"shell": "npm ci", "why": "w"}]}}}), encoding="utf-8")
         calls = [("rm -rf src", "delete-guard: "), ("git reset --hard", "git-guard: "), ("git clean -fdx", "git-guard: "),
                  ("git push origin HEAD:main", "main-guard: "), ("git commit -m x -- a.js", "main-guard: "),
-                 *[(f"git {c}", "git-guard: ") for c in ("commit --amend", "branch -D x", "push", "commit --no-verify -m x", "stash")]]
+                 *[(f"git {c}", "git-guard: ") for c in ("commit --amend", "branch -D x", "worktree prune", "push", "commit --no-verify -m x", "stash")]]
         agents = ("general", "plan", "helper", "explore", "", "bare", "coordinator", "judge", "expert")  # the last two: the project's own
         said = guard_run.judge(self.root, roles, [{"agent": a, "command": c} for a in agents for c, _ in calls], kit)
         for (agent, (command, want)), got in zip([(a, c) for a in agents for c in calls], said, strict=True):

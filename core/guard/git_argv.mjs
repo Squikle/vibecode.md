@@ -430,6 +430,9 @@ const RULES = {
     if (sub === "reset" && ["--hard", "--merge", "--keep"].some((n) => has(s, n))) return "`reset --hard`, `--merge` or `--keep` overwrites files"
     if (sub === "stash" && !["list", "show"].includes(s.pos[0])) return "`stash` takes work out of the tree (the stash is shared with every worktree)"
     if (sub === "apply" && (s.short.has("R") || has(s, "--reverse", 5))) return "`apply -R` reverts uncommitted work"
+    if (sub === "worktree" && s.pos[0] === "prune" && !s.short.has("n") && !has(s, "--dry-run"))
+      return "`worktree prune` drops the git data, staged work with it, of every worktree whose folder is away just now; " +
+        "fix: delete your own folder, its entry does no harm; `--dry-run` only lists"
     if (sub === "worktree" && s.pos[0] === "remove" && (s.short.has("f") || has(s, "--force"))) return "`worktree remove --force` deletes a dirty tree"
     if (sub === "branch" && (anyShort(s, "mMcC") || has(s, "--move") || has(s, "--copy")) && isMain(s.pos.at(-1) ?? ""))
       return "a branch renamed or copied to `main` moves it, and git runs no hook there; fix: take another name; a batch merges by `kit merge`"
@@ -585,7 +588,7 @@ function check(whole, sets, opts) {  // why this one call is refused, or ""
   const undo = sub === "restore" || (sub === "apply" && !s.short.has("R") && !has(s, "--reverse", 5)) || (sub === "checkout" && !anyShort(s, "fBm")
     && !["--force", "--ours", "--theirs", "--merge", "--conflict"].some((n) => has(s, n)))
   if (undo && argv.plain && opts?.dirs && opts.own?.(opts.dirs)) return ""
-  const adds = sub === "worktree" && ["add", "list", "prune"].includes(s.pos[0])  // each names only a new tree, or none
+  const adds = sub === "worktree" && ["add", "list"].includes(s.pos[0])  // each names only a new tree, or none
   if (RISKY.has(sub) && !adds && argv.slice(i + 1).some((w, k) => w.vars && !isMsg(argv[i + k]) && !/^--(me|fi)/.test(flat(w.v))))
     return `\`git ${sub}\` with a variable or a \`( )\`: write the value out, this check cannot read it`
   if (sub === "config" && configWrites(s) && !(opts?.chat && chatWrites(s)))
