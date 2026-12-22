@@ -125,7 +125,11 @@ class Chats(World):
         for n, question in enumerate(asks):
             self.ask("ses_a", (f"emu{n} {question}", f"zebra gnu{n}x"), hours=n + 1)
         self.ask("ses_a", ("How shall the keyboard look?", "zebra stripes"))
-        for n, question in enumerate(asks):
+        said = self.say("ses_a", "assistant", "", 1)
+        self.part(said, "ses_a", "tool", NOW, name="question", state={  # only the header names it
+            "input": {"questions": [{"header": "Password", "question": f"emu{len(asks)} What shall I use?"}]},
+            "metadata": {"answers": [["zebra gnu"]]}})
+        for n, question in enumerate((*asks, "What shall I use?")):
             with self.subTest(question):
                 got = self.find(f"emu{n}")
                 self.assertIn(question, got)
@@ -254,7 +258,8 @@ class Mask(unittest.TestCase):
     def test_a_name_hides_the_rest_of_its_line(self):
         for name in ("pass", "pw", "pwd", "password", "passwd", "secret", "token", "key", "Password", "API_KEY", "apiKey",
                      "db_pass", "client-secret", "**token**", '"password"', '\\"key\\"', "`pw`", "password1",
-                     "key for the router", "Password (router, upstairs)", "password for the router"):
+                     "key for the router", "Password (router, upstairs)", "password for the router",
+                     *(name + more for name in ("pass", "secret", "token", "key") for more in (" " * 12, " (box)"))):
             for link, value in ((":", "x7"), (": ", "zebra"), ("=", "qwertzuiopasdfghjklm"),
                                 (" = ", '"correct horse staple"'), (" -> ", "zebra 99"), ("->", "Tr0ub4dor"),
                                 (" is ", "zebra"), (": ", "`zebra` and gnu")):
@@ -263,6 +268,9 @@ class Mask(unittest.TestCase):
                     got = mask.mask(text)
                     self.assertFalse([w for w in re.findall(r"\w+", value) if w in got.split(link.strip(), 1)[-1]], got)
                     self.assertIn("\nthe okapi stays", got)
+        for name in ("pass", "secret", "token", "key"):
+            for text in (f'{{"{name}": {{"value": "zebra"}}}}', f"{name}: value zebra", f"{name} = value: zebra"):
+                self.assertNotIn("zebra", mask.mask(text), text)
         for text in ("Password:\n\nzebra\n", "the password is\n```\nzebra\n```", "password: " + " " * 5000 + "zebra"):
             self.assertNotIn("zebra", mask.mask(text), text[:40])
         got = mask.mask("key: " + "zebra " * 30 + "x" * 100 + "gnu " + "okapi " * 50)  # a long line comes back
@@ -274,13 +282,15 @@ class Mask(unittest.TestCase):
                      "pass the file: it is big", "write key: value in the config", "key: value", "the key is to ask first",
                      "the secret is that nobody reads", "this pass is only for the docs", "monkey: brown", "hotkey: F4",
                      "a compass = a tool", "keys: up, down",
-                     "the token goes to the other side", "pwned: no"):
+                     "the token goes to the other side", "pwned: no", "`key: value` in a config", "`key = value`",
+                     "key: value, one a line", '{"key": "value"}',
+                     "token:\nzebra9911"):  # decided: only a password's name reaches to the next line
             with self.subTest(text):
                 self.assertEqual(mask.mask(text), text)
 
     def test_no_text_takes_long(self):
         """Each took 14 s to over 25 s, or grew with the square of its length. Now under a second."""
-        for text in ("password" + " " * 40000, "password" * 5000, "password: " * 4000, "password is " * 4000,
+        for text in ("password" + " " * 40000, "password" * 5000, "pwd" * 100000, "password: " * 4000, "password is " * 4000,
                      "http://a:b/" * 4000, "http://a:b@" * 4000, "://" + "a:" * 20000, "eyJaaaaaaaa-" * 4000, "--user" * 6000,
                      "token" * 8000, "token" + " " * 40000 + "x", "key for " * 5000, "password" + "\"" * 40000, "bearer " * 6000,
                      "basic " * 6000, "-----BEGIN PRIVATE KEY-----" + " " * 40000 + ".",

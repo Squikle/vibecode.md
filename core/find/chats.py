@@ -137,7 +137,7 @@ def _who(m):
 
 
 def _answers(engine, sid, since):
-    """{message id: [(question, answer)]}: what the owner picked or wrote in the question tool."""
+    """{message id: [(question, answer, header)]}: what the owner picked or wrote in the question tool."""
     out = {}
     if not hasattr(engine, "_db") or sid.startswith(engine.OURS):
         return out
@@ -150,8 +150,9 @@ def _answers(engine, sid, since):
             asked = (state.get("input") or {}).get("questions") or []
             for n, some in enumerate((state.get("metadata") or {}).get("answers") or []):
                 if some:
-                    question = asked[n].get("question", "") if n < len(asked) else ""
-                    out.setdefault(r["message_id"], []).append((question, " / ".join(some)))
+                    one = asked[n] if n < len(asked) else {}
+                    out.setdefault(r["message_id"], []).append(
+                        (one.get("question", ""), " / ".join(some), one.get("header") or ""))
     return out
 
 
@@ -160,10 +161,10 @@ def _start(text):
     return text[:BESIDE] + "..." * (len(text) > BESIDE)
 
 
-def _asked(question, answer):
+def _asked(question, answer, header):
     """The question is the agent's and the answer the owner's; each stands beside the other. Whatever answers a question
-    for a password, key, token, secret or PIN is taken for one."""
-    question, answer = mask(question), GONE if ASKS.search(question) else mask(answer)
+    for a password, key, token, secret or PIN is taken for one; its header may be all that names it."""
+    question, answer = mask(question), GONE if ASKS.search(f"{header}\n{question}") else mask(answer)
     return [("agent", question, f"the owner answered: {_start(answer)}"),
             ("owner", answer, f"answers the agent's question: {_start(question)}")]
 

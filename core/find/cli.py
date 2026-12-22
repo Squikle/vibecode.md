@@ -12,11 +12,11 @@ HELP = """kit find: what was already said, decided or reported in this project's
 
   {}
 
-Hidden as <masked> before anything is stored: the known forms of keys; what stands on the line behind password,
+Hidden as <masked> before anything is stored: the known forms of keys; what stands on the same line behind password,
 passwd, pwd, pw, pass, secret, token or key and a `:`, `=`, `->` or `is`; a long random-looking word near such a name;
-the whole answer to a question that names one. Hiding by pattern misses some, and a password written without its name
-stays. It also hides harmless lines. A part removed from an older message stays findable; after deleting
-.work/kit/find.sqlite the next call reads everything anew."""
+the whole answer to a question that names one. Hiding by pattern misses some: a password written without its name stays,
+and so does a short value on the line below `token:`, `key:`, `secret:` or `pass:`. It also hides harmless lines. A part
+removed from an older message stays findable; after deleting .work/kit/find.sqlite the next call reads everything anew."""
 HOW = 'kit find "<words>" [--in chats,docs,reports] [--since <days>] [-n <count>], or kit find --show <hit id>'
 MOST = 5000  # bytes of an answer, about 1,500 tokens
 TARGET, BESIDE = 2400, 450  # characters of a shown message, and of each one around it

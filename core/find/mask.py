@@ -9,17 +9,17 @@ import re
 GONE = "<masked>"
 # May stand between a name and its value: quotes, also escaped ones, bold, a table's border.
 Q = r"[\s\\\"'`*|(\[{]{0,20}"
-PASS = r"(?:passw(?:or)?d|passphrase|pwd|(?<=[a-z0-9]_)pass)\w{0,20}"
+PASS = r"(?:passw(?:or)?d|passphrase|pwd|(?<=[a-z0-9]_)pass)(?=\D{0,240}\d)\w{0,20}"  # no digit near: no more to try
 VALUE = r"(?:[^\s\"'`\\]|\\(?![\"'`nrt]))"  # one character of a password
 
 # A name, then `:`, `=`, an arrow or `is`: what comes after it on the line goes, however short. A name that is also a word
-# of plain talk must have the sign right behind it, or `for the router` and the like between.
+# of plain talk must have the sign right behind it, or a bracket, `for the router` and the like between.
 SIGN = r"(?P<sign>:|=>?|->|\u2192|(?<![A-Za-z])(?i:is)(?![A-Za-z]))"
 NAMED = re.compile(
     r"(?:(?P<sure>(?i:passw(?:or)?ds?|passphrase|passcode|pwd|(?<![a-z])pw(?![a-z])))[^\n:=]{0,40}?"
     r"|(?:(?<![A-Za-z])(?i:[a-z]{0,10}(?:token|secrets?)|(?:api|auth|access|private)?key|pass)"
-    r"|(?<=[a-z])(?:Pass|Key|Token|Secret))\d{0,3}[\\\"'`*)\]]{0,6}"
-    r"(?:[^\S\n]{1,3}(?:for|of|to|on|at|from|in)\b[^\n:=]{0,40}?)?[^\S\n]{0,3})" + SIGN)
+    r"|(?<=[a-z])(?:Pass|Key|Token|Secret))\d{0,3}[\\\"'`*)\]]{0,6}(?:[^\S\n]?\([^()\n]{0,40}\))?"
+    r"(?:[^\S\n]{1,3}(?:for|of|to|on|at|from|in)\b[^\n:=]{0,40}?)?[^\S\n]{0,40})" + SIGN)
 NAMES = ("passw", "passphrase", "passcode", "pwd", "pw", "pass", "key", "token", "secret")
 LEAD = r"(?:[^\S\n]|[\"'`*\\(\[{|>=:])*"
 REST = re.compile(rf"{LEAD}([^\n]{{0,200}}\S*)")  # of a line; behind 200 characters a long one comes back
@@ -28,7 +28,7 @@ NEXT = re.compile(rf"{LEAD}(?:\n{LEAD}){{0,3}}([^\n]{{0,200}}\S*)")  # with noth
 PROSE = re.compile(LEAD + r"(?:a|an|the|to|that|this|not|in|on|of|for|never|always|still|no|only|one|what|where|which|how|"
                    r"when|by|at|from|with|it|its|as|and|or|so|now|already|also|just|then|all|both|my|our|your|his|her|their)"
                    r"(?![\w-])", re.I)
-FORM = re.compile(LEAD + r"value(?![\w-])", re.I)
+FORM = re.compile(LEAD + r"value[\"'`*)\]}.,;]*(?=[^\S\n]*(?:\n|\Z|,|in (?:a|the)\b))", re.I)
 # A question with one of these asks for a secret, whatever the answer looks like.
 ASKS = re.compile(r"(?<![a-z])(?:pass(?:w(?:or)?ds?|phrase|code)?|pwd?|pin|secrets?|tokens?|(?:api)?keys?)(?![a-z])", re.I)
 # (one of these stands in the small letters of the line, the rule, what stays); only such lines are looked at.

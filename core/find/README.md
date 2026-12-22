@@ -29,9 +29,9 @@
 
 **Hidden as `<masked>`, before anything is stored** (rules and their limits: `mask.py`)
 - The known forms of keys; a long random-looking word near key, token, secret, password or in `NAME=value`.
-- What stands behind `password`, `passwd`, `pwd`, `pw`, `pass`, `secret`, `token` or `key` and a `:`, `=`, `->` or `is`, however short: up to 200 characters of that line. Only `key: value`, and a sentence such as `the key is to ...` (`is` and a small word), stay.
-- The whole answer to a question that names a password, pass, key, token, secret or PIN; the question stays.
-- **Hiding by pattern misses some.** A password written without its name stays, and so does a short one that only stands near its name (`login admin / x`, a table cell, `keys: x`). It also hides harmless lines, such as `key: docs/look.md`.
+- What stands on the same line behind `password`, `passwd`, `pwd`, `pw`, `pass`, `secret`, `token` or `key` and a `:`, `=`, `->` or `is`, up to 200 characters. Behind the first four also what stands on the next line. The bare form `key: value`, and a sentence such as `the key is to ...` (`is` and a small word), stay.
+- The whole answer to a question that names a password, pass, key, token, secret or PIN, in its text or its header; the question stays.
+- **Hiding by pattern misses some.** A password written without its name stays. So does a short value on the line below `token:`, `key:`, `secret:` or `pass:`, and one that only stands near its name (`login admin / x`, a table cell, `keys: x`). It also hides harmless lines, such as `key: docs/look.md`.
 
 **Traps**
 - A session row's own `time_updated` lags behind its messages. A chat is read again when its messages or parts grow in number, its last message changes, or one of the 30,000 newest rows does. Looking at all rows took 2 s a call. So an old message that is edited while nothing else in its chat changes can be missed, and a single part removed from an older message stays findable, also when the chat grows.
