@@ -10,7 +10,7 @@ from unittest import mock
 
 import common
 from engine import fake, opencode as engine
-from scratch import Project
+from scratch import Project, git
 
 EXE = engine._exe
 # Answers what answers.json says for "<method> <path without the query>": [exit code, text], or a list of those by turn.
@@ -107,6 +107,26 @@ class Reads(World):
         self.session("ses_d", self.home / "gone")
         self.assertEqual([(s["id"], s["role"], s["batch"], s["parent"], s["ours"], s["closed"]) for s in engine.sessions()],
                          [("ses_a", "coordinator", None, None, False, True), ("ses_b", "builder", None, "ses_a", False, False)])
+
+    def test_every_chat_of_this_project_and_no_other(self):
+        gone, top = self.main.with_name(self.main.name + "-wt") / "b1", self.main.parent
+        rows = ((engine.OURS + "a", self.lane, None, True), ("ses_old", self.main / "sub", None, True),
+                ("ses_gone", gone, None, True), ("ses_home", self.home, "ses_old", True), ("ses_deep", top, "ses_home", True),
+                ("ses_other", top / "other", None, False), ("ses_otherkid", top / "other", "ses_old", False),
+                ("ses_nowhere", self.home, None, False), ("ses_lost", top / "old-wt/x", "ses_old", False),
+                ("ses_lostkid", self.home, "ses_lost", False), ("ses_far", top / "old-wt/x", None, False))
+        (top / "other").mkdir()
+        git(top / "other", "init", "-q")
+        for sid, folder, parent, _ in rows:
+            self.session(sid, folder, parent_id=parent, time_updated=NOW - 99999 * MIN)
+        with engine.database() as db:
+            got, lost = engine.chats(db)
+            self.assertRaisesRegex(sqlite3.OperationalError, "readonly", db.execute, "delete from session_v2")
+        self.assertEqual(({c["id"] for c in got}, lost), ({sid for sid, *_, ours in rows if ours}, 2))
+        self.assertEqual(got[0], {"id": engine.OURS + "a", "parent": None, "folder": str(self.lane), "title": "t",
+                                  "ours": True, "role": "builder"})
+        self.assertEqual(engine._iso(engine.ms(at(-5))), at(-5))
+        self.assertEqual((engine._db, engine._ms), (engine.database, engine.ms))  # `core/find/` still uses these
 
     def test_who_said_what(self):
         self.session("ses_a")

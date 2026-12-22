@@ -64,7 +64,8 @@ def _here():
 
 
 @contextlib.contextmanager
-def _db():
+def database():
+    """OpenCode's database, read-only: any write fails."""
     data = Path(os.environ.get("XDG_DATA_HOME") or "")  # a relative one is invalid by its own standard
     path = (data if data.is_absolute() else Path.home() / ".local" / "share") / "opencode" / "opencode.db"
     if not path.is_file():
@@ -78,7 +79,8 @@ def _iso(ms):
     return datetime.datetime.fromtimestamp(ms / 1000).isoformat(timespec="seconds")
 
 
-def _ms(iso):
+def ms(iso):
+    """A time of this module as the database holds it."""
     return datetime.datetime.fromisoformat(iso).timestamp() * 1000
 
 
@@ -89,11 +91,49 @@ def _in_project(folder, main):
         return False
 
 
+_db, _ms = database, ms  # the names `core/find/` used before; they go once it uses the others
+
+
+def _place(folder, main):
+    """`own`, `other` (a repository that is not this one), `none` (no repository) or `gone`."""
+    if _in_project(folder, main):
+        return "own"
+    if not Path(folder).is_dir():  # a lane that is removed: still ours
+        return "own" if Path(f"{main}-wt") in Path(folder).resolve().parents else "gone"
+    with contextlib.suppress(common.Refused, OSError):
+        return "other" if common.root(folder) else "none"
+    return "none"
+
+
+def chats(db):
+    """(every chat of this project, how many children were left out because their folder is gone and nobody can tell whose
+    they are). `db`: from `database()`. Unlike `sessions()` it needs no server and has no limit in time. Its folders are
+    the repository, its worktrees and the lanes that are removed. A child that works in no repository belongs to its
+    parent; a chat in another repository is never listed."""
+    rows = {r["id"]: r for r in db.execute("select id, parent_id, directory, title, agent, metadata from session_v2")}
+    main = common.main_tree()
+    place, known = {folder: _place(folder, main) for folder in {r["directory"] for r in rows.values()}}, {}
+
+    def of(sid, depth=0):
+        if sid not in rows or depth > 50:
+            return "none"
+        if sid not in known:
+            known[sid] = here = place[rows[sid]["directory"]]
+            if here in ("none", "gone"):
+                above = of(rows[sid]["parent_id"], depth + 1)
+                known[sid] = above if here == "none" else "lost" if above in ("own", "lost") else "gone"
+        return known[sid]
+    out = [{"id": sid, "parent": r["parent_id"], "folder": r["directory"], "title": r["title"], "ours": sid.startswith(OURS),
+            "role": (json.loads(r["metadata"] or "{}").get("kit") or {}).get("role") or r["agent"]}
+           for sid, r in rows.items() if of(sid) == "own"]
+    return out, sum(where == "lost" for where in known.values())
+
+
 def sessions(since_h=24):
     busy = _api("GET", "/api/session/active") or {}  # before the database: a turn that starts in between is just young
     shells = {(s.get("metadata") or {}).get("sessionID") for s in _api("GET", "/api/shell" + _here()) or []}
     main, out = common.main_tree(), []
-    with _db() as db:
+    with database() as db:
         rows = db.execute("select * from session_v2 where time_updated >= ? or id in (select value from json_each(?))",
                           ((time.time() - since_h * 3600) * 1000, json.dumps(list(busy)))).fetchall()
         here = {folder: _in_project(folder, main) for folder in {r["directory"] for r in rows}}
@@ -137,8 +177,8 @@ def _typed(data):
 
 
 def messages(sid, since=None):
-    since, out = _ms(since) if since else 0, []
-    with _db() as db:
+    since, out = ms(since) if since else 0, []
+    with database() as db:
         child = db.execute("select parent_id from session_v2 where id = ?", (sid,)).fetchone()
         parts = {}
         for r in db.execute("select message_id, type, json_extract(data, case type when 'text' then '$.text' else "
@@ -270,7 +310,7 @@ def owner_said(words, days=7):
     since, texts, main = (time.time() - days * 86400) * 1000, [], common.main_tree()
     theirs = "from session_v2 s join {} x on x.session_id = s.id where s.time_updated >= :since and s.parent_id is " \
              "null and s.id not like 'ses\\_kit%' escape '\\' and x.time_created >= :since and "
-    with _db() as db:
+    with database() as db:
         for r in db.execute(f"select s.id, x.time_created at, x.data {theirs.format('session_message')} "
                             "x.type = 'user'", {"since": since}):
             data = json.loads(r["data"])
@@ -331,10 +371,10 @@ def spend(sid, until=None):
     """`in`: tokens read at full price or written into the cache; `cached`: read from it. A compaction costs tokens and is
     no step of the session's own."""
     out = {"model": None, "in": 0, "cached": 0, "out": 0, "steps": 0}
-    with _db() as db:
+    with database() as db:
         for r in db.execute("select type, json_extract(data, '$.model') model, json_extract(data, '$.tokens') tokens from "
                             "session_message where session_id = ? and type in ('assistant', 'compaction') and "
-                            "time_created <= ? order by seq", (sid, _ms(until) if until else 2 ** 62)):
+                            "time_created <= ? order by seq", (sid, ms(until) if until else 2 ** 62)):
             tokens = json.loads(r["tokens"] or "{}")
             cache = tokens.get("cache") or {}
             out["in"] += (tokens.get("input") or 0) + (cache.get("write") or 0)
