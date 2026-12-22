@@ -43,7 +43,7 @@ BATCHES = [
     done("keep-place", "The board opens where you left it", "14:15", "m3", state="merged", closed=None),
 ]
 QUEUE = {"card-colours": "behind dark-cards: both touch web/cards/colour.ts", "picture": None}
-TICK = {"last_ok": at("14:19"), "last_error": None, "acts": {}, "stopped": {}}
+TICK = {"last_ok": at("14:19"), "last_error": None, "mode": {"all": "live"}, "acts": {}, "stopped": {}}
 ASKS = [
     {"n": 1, "batch": "pinch-zoom", "ask": "How far can you zoom out: 25% or 10%?", "pick": "25%", "done": False},
     {"n": 2, "batch": "big-text", "ask": "Remember the text size per board or for all?", "pick": "for all", "done": True},
@@ -63,12 +63,12 @@ def report(bid):
 
 
 def facts(**more):
-    """The arguments of `now.facts`, changed by `more`."""
+    """The arguments of `facts.collect`, changed by `more`."""
     return {"batches": BATCHES, "queue": QUEUE, "main": MAIN, "tick": TICK, "asks": ASKS, "sessions": [], "commits": commits,
-            "reports": report, "settings": SETTINGS, "disk_gb": 300, "now": NOW, **more}
+            "reports": report, "messages": lambda sid, since=None: [], "settings": SETTINGS, "disk_gb": 300, "now": NOW, **more}
 
 
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-    from view import now
-    sys.stdout.buffer.write(now.page(now.facts(**facts())).encode("utf-8"))
+    from view import facts as records, now
+    sys.stdout.buffer.write(now.page(records.collect(**facts())).encode("utf-8"))

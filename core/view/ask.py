@@ -1,7 +1,7 @@
 """`kit ask`: a question to the owner that stops nobody.
 
 The asker names the choice it took and goes on; `Now.md` shows the question. `kit ask done` closes it, and brings other
-words of his back to the session that asked. `.work/kit/asks.json` holds them all.
+words back to the session that asked. `.work/kit/asks.json` holds them all.
 """
 import argparse
 import hashlib
@@ -12,7 +12,7 @@ import common
 from branch import state
 
 HOW = ('kit ask <batch|-> "<question>" --pick "<the choice you took>" (where no choice is safe: --pick "not done"), '
-       'or kit ask done <n> [--words "<his words>"]')
+       'or kit ask done <n> [--words "<the owner\'s words>"]')
 LONGEST = {"question": 160, "pick": 60}   # what `Now.md` shows; a question cut short cannot be answered
 
 
@@ -84,17 +84,17 @@ def _deliver(one, words, me):
         end = batch["closed"]["as"] if batch["closed"] else "merged"
         return f"{batch['title']} is already {end}; fix: start a follow-up with his words"
     if one["by"] and one["by"] == me:
-        return "you asked it, act on his words"
+        return "you asked it, act on these words"
     text = (f"The owner answered your question \"{one['ask']}\": \"{words}\". You went with \"{one['pick']}\". "
-            "If he wants something else, change it and say so in your report.")
+            "If that asks for something else, change it and say so in your report.")
     key = f"ask:{one['n']}:{one['at']}:{hashlib.sha256(words.encode()).hexdigest()[:12]}"
     try:
         engine = common.engine()
         if one["by"] and engine.send(one["by"], text, key):
             return f"sent to {batch['title'] if batch else _title(engine, one['by'])}"
     except (OSError, RuntimeError) as e:
-        common.refuse(f"his answer was not sent: {e}", "run the same command again; nothing is stored yet")
-    way = f"kit spawn builder {batch['id']} --note \"<the question and his words>\"" if batch else "act on his words yourself"
+        common.refuse(f"the answer was not sent: {e}", "run the same command again; nothing is stored yet")
+    way = f"kit spawn builder {batch['id']} --note \"<the question and the answer>\"" if batch else "act on these words yourself"
     return f"the session that asked is gone; fix: {way}"
 
 

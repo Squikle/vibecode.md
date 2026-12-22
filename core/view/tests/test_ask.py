@@ -88,8 +88,8 @@ class Ask(unittest.TestCase):
             ("sign-in", "ses_kit1", {"closed": {**over, "as": "dropped"}}, "is already dropped; fix:", 0),
             ("-", "ses_kit1", {}, "sent to builder sign-in", 1),
             ("sign-in", "ses_gone", {}, "is gone; fix: kit spawn builder sign-in --note", 0),
-            ("-", "", {}, "is gone; fix: act on his words yourself", 0),
-            ("-", "ses_9", {}, "you asked it, act on his words", 0),
+            ("-", "", {}, "is gone; fix:", 0),
+            ("-", "ses_9", {}, "you asked it", 0),
         ]
         for batch, by, records, says, messages in cases:
             with self.subTest(says):

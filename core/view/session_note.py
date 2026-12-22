@@ -1,7 +1,7 @@
 """The notes in `live/sessions/`: one per batch (builder, reviewer and tests in one story), one for the coordinator's chat.
 
 `batch_text` and `chat_text` make the text. `update` puts it into the folder. Its last line, hidden in Obsidian, says whose
-note it is and what was written: a file without it is the owner's and stays as it is, and so does what he typed into a note.
+note it is and what was written: a file without it is the owner's and stays as it is, and so does what the owner typed into a note.
 """
 import hashlib
 import os
@@ -22,7 +22,7 @@ WHO = {"owner": "You", "agent": None}                                     # None
 # ---- the text ----
 
 def batch_text(b, f, brief, report, records, asks, said, spent):
-    """`b`: the batch from `branch.state`; `f`: `now.facts`; `records`: `ready`, `result`, `conflict` and the `reviews`;
+    """`b`: the batch from `branch.state`; `f`: what `facts.collect` gives; `records`: `ready`, `result`, `conflict` and the `reviews`;
     `said`: [(role, message)]; `spent`: the sums of `engine.spend`."""
     out = [f"**{_status(b, f)}**"]
     if first := next((x for x in (brief or "").splitlines() if x.strip() and not x.startswith("#")), None):
@@ -44,7 +44,7 @@ def chat_text(said, spent):
 
 def day(at):
     """With its date: a note is read weeks later."""
-    return f"{at.day} {at:%b %H:%M}"
+    return f"{at.day} {at:%b %H:%M}" if at else "at an unknown time"
 
 
 def short(text, limit=300):
@@ -55,7 +55,7 @@ def short(text, limit=300):
     if len(text) > limit:
         ends = [m.end() for m in re.finditer(r"[.!?](?= )", text[:limit])]
         text = text[:ends[-1]] + " …" if ends and ends[-1] > limit // 2 else text
-    return page.clean(text, limit + 2)
+    return page.clean(text, limit + 2, code=True)
 
 
 def _status(b, f):
@@ -97,7 +97,7 @@ def _story(b, records):
     if result := records["result"]:
         text = {"GREEN": "the tests passed", "KNOWN-RED": "the tests passed, but for known failures",
                 "NEW-RED": "the tests failed"}.get(result["verdict"], "the tests broke off")
-        out.append((datetime.fromtimestamp(result["at"]).isoformat(timespec="seconds"), text))
+        out.append((result["at"], text))
     for r in records["reviews"]:
         out.append((r["at"], "the review found nothing to fix" if r["verdict"] == "ready" else "the review found something to fix"))
     if records["conflict"]:
@@ -108,13 +108,13 @@ def _story(b, records):
         out.append((b["merged"]["at"], "merged" + (" without a review" if b["merged"]["unreviewed"] else "")))
     if b["closed"] and b["closed"]["as"] != "merged":
         out.append((b["closed"]["at"], "dropped"))
-    return [(page.stamp(at), text) for at, text in sorted(out, key=lambda x: x[0])]
+    return sorted(((page.stamp(at), text) for at, text in out), key=lambda x: x[0] or datetime.min)
 
 
 def _said(said):
     """`said`: [(role, message)]. What code sent is left out."""
-    told = [(m["at"], WHO[m["who"]] or role.capitalize(), short(m["text"])) for role, m in said if m["who"] in WHO and m["text"].strip()]
-    rows = [f"- **{who}, {day(page.stamp(at))}:** {text}" for at, who, text in sorted(told)[-LAST:]]
+    told = [(page.stamp(m["at"]) or datetime.min, WHO[m["who"]] or role.capitalize(), short(m["text"])) for role, m in said if m["who"] in WHO and m["text"].strip()]
+    rows = [f"- **{who}, {day(at)}:** {text}" for at, who, text in sorted(told, key=lambda x: x[0])[-LAST:]]
     return ["", "## Last words", *rows] if rows else []
 
 
@@ -132,7 +132,7 @@ def _count(n):
 # ---- the files ----
 
 def moved_out(b, at):
-    return bool(b["closed"]) and at - page.stamp(b["closed"]["at"]) >= KEPT
+    return bool(b["closed"]) and at - (page.stamp(b["closed"]["at"]) or at) >= KEPT
 
 
 def file_name(title):
@@ -184,7 +184,7 @@ def _named(path, name):
 
 
 def _free(folder, name, key):
-    """A path in `folder` where no file stands: his own file or another note keeps its name."""
+    """A path in `folder` where no file stands: the owner's file or another note keeps its name."""
     for tail in ("", f" ({key})", *(f" ({key} {n})" for n in range(2, 100))):
         if not (path := folder / f"{name}{tail}.md").exists():
             return path

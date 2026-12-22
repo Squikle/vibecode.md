@@ -1,4 +1,4 @@
-"""Records in, notes out; then the folder over several runs."""
+"""Records in, notes out: facts and their order, no wording. Then the folder over several runs."""
 import re
 import sys
 import tempfile
@@ -8,7 +8,7 @@ from pathlib import Path
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[2]), str(Path(__file__).resolve().parent)]
 import busy_day as day  # noqa: E402
-from view import now, session_note  # noqa: E402
+from view import facts, now, session_note  # noqa: E402
 
 NONE = {"ready": None, "result": None, "conflict": None, "reviews": []}
 FREE = {"in": 0, "cached": 0, "out": 0, "steps": 0}
@@ -18,9 +18,9 @@ def words(clock, text, who="agent", role="builder"):
     return role, {"at": day.at(clock), "who": who, "text": text}
 
 
-def note(b, brief="", report="", asks=(), said=(), spent=FREE, facts=None, **records):
+def note(b, brief="", report="", asks=(), said=(), spent=FREE, given=None, **records):
     b = {"batch": {"at": day.at("13:00")}, **b}
-    return session_note.batch_text(b, now.facts(**day.facts(batches=[b], **(facts or {}))), brief, report, {**NONE, **records}, asks, said, spent)
+    return session_note.batch_text(b, facts.collect(**day.facts(batches=[b], **(given or {}))), brief, report, {**NONE, **records}, asks, said, spent)
 
 
 def part(text, name):
@@ -30,27 +30,29 @@ def part(text, name):
 
 class Text(unittest.TestCase):
     def test_the_first_line_says_where_it_stands(self):
-        after = {"merge": "m1", "at": day.at("13:30"), "after_error": "the vault is locked", "unreviewed": None}
-        cases = [(("building",), {}, "Being built, since 13:30."), (("queued",), {}, "Starts in a few minutes."),
-                 (("stopped",), {"stop": {"why": "2 red gates", "at": day.at("13:30")}}, "Stuck: the tests failed twice. The coordinator decides."),
-                 (("asking",), {"asks": ["test_a"]}, "Waits for you: may it delete 1 old test."),
-                 (("merged",), {"merged": {**after, "after_error": None}}, "Merged 21 Dec 13:30."),
-                 (("merged",), {"merged": after}, "Merged 21 Dec 13:30, but a step after it failed: the vault is locked."),
-                 (("closed",), {"closed": {"as": "dropped", "why": "not needed", "at": day.at("13:30", 19)}}, "Dropped 19 Dec 13:30: not needed.")]
-        for (state,), more, says in cases:
-            with self.subTest(says):
-                self.assertEqual(note(day.batch("job", "The job", state, "13:30", **more)).splitlines()[0], f"**{says}**")
+        after = {"merge": "m1", "at": day.at("13:30"), "after_error": None, "unreviewed": None}
+        cases = [("building", {}, [now.MOVING["building"][1:], "13:30"]), ("queued", {}, []),
+                 ("stopped", {"stop": {"why": "2 red gates", "at": day.at("13:30")}}, [now.STOPS["2 red gates"]]), ("asking", {"asks": ["test_a"]}, ["1 "]),
+                 ("merged", {"merged": after}, ["21 Dec 13:30"]), ("merged", {"merged": {**after, "after_error": "the vault is locked"}}, ["21 Dec 13:30", "the vault is locked"]),
+                 ("closed", {"closed": {"as": "dropped", "why": "not needed", "at": day.at("13:30", 19)}}, ["19 Dec 13:30", "not needed"])]
+        lines = [note(day.batch("job", "The job", state, "13:30", **more)).splitlines()[0] for state, more, _ in cases]
+        self.assertEqual(len(set(lines)), len(cases))
+        for line, (state, _, says) in zip(lines, cases):
+            for fact in says:
+                with self.subTest(state, fact=fact):
+                    self.assertIn(fact, line)
 
     def test_the_story_comes_from_the_records_in_order(self):
-        merged = {"merge": "m1", "at": day.at("15:00"), "after_error": None, "unreviewed": "he said so"}
+        merged = {"merge": "m1", "at": day.at("15:00"), "after_error": None, "unreviewed": "no reviewer today"}
         reviews = [{"at": day.at("14:00"), "verdict": "changes"}, {"at": day.at("14:40"), "verdict": "ready"}]
-        green = {"verdict": "GREEN", "at": now.stamp(day.at("14:35")).timestamp()}
+        green = {"verdict": "GREEN", "at": facts.stamp(day.at("14:35")).timestamp()}
         text = note(day.batch("job", "The job", "merged", "15:00", merged=merged), ready={"at": day.at("14:20"), "round": 2}, result=green,
                     conflict={"at": day.at("14:10")}, reviews=reviews)
-        self.assertEqual(part(text, "What happened"), [
-            "- 21 Dec 13:00: asked for", "- 21 Dec 14:00: the review found something to fix", "- 21 Dec 14:10: clashed with a job that merged first",
-            "- 21 Dec 14:20: built, round 2", "- 21 Dec 14:35: the tests passed", "- 21 Dec 14:40: the review found nothing to fix",
-            "- 21 Dec 15:00: merged without a review"])
+        rows = part(text, "What happened")
+        self.assertEqual([r[2:14] for r in rows], [f"21 Dec {clock}" for clock in ("13:00", "14:00", "14:10", "14:20", "14:35", "14:40", "15:00")])
+        for row, fact in ((1, "review"), (3, "2"), (4, "tests"), (5, "review"), (6, "review")):
+            self.assertIn(fact, rows[row])
+        self.assertNotEqual(rows[1][15:], rows[5][15:])
 
     def test_what_the_session_leaves_behind(self):
         report = "## What changed\n- `web/undo.ts`: **undo**\n  for cards\n- b\n\n## Try\nPress `Ctrl+Z`\n"
@@ -66,7 +68,7 @@ class Text(unittest.TestCase):
         self.assertEqual(part(text, "Questions"), ["- **Question 1, open:** 7 or 30? Went with 30", "- Red? You said: blue", "- Big? yes stands"])
         self.assertEqual([re.sub(r", .*:\*\*", ":", x) for x in part(text, "Last words")],
                          ["- **Builder: Step 1", "- **Builder: Step 2", "- **Builder: Step 3", "- **Reviewer: Fine.", "- **You: no, blue"])
-        self.assertIn("Cost so far: 1.2M tokens read, 1.2M of them cheap ones from the cache, 900 written, in 1 request.", text)
+        self.assertEqual(re.findall(r"1\.2M|900|\b1 request\b", text.splitlines()[-1]), ["1.2M", "1.2M", "900", "1 request"])
 
     def test_a_silent_session_still_has_its_story(self):
         text = note(day.batch("job", "The job", "building", "13:30"))
@@ -125,7 +127,7 @@ class Files(unittest.TestCase):
             self.assertEqual(self.run_with(*notes), (changed, []))
             self.assertEqual(self.files(), wanted)
 
-    def test_what_he_typed_into_a_note_is_kept(self):
+    def test_what_the_owner_typed_into_a_note_is_kept(self):
         self.run_with(("a", "Undo", "1", False))
         path = self.live / "Undo.md"
         path.write_bytes(path.read_bytes().replace(b"1\n", b"1 and my remark\r\n", 1))
