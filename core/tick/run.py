@@ -3,7 +3,8 @@
 A rule is a file `rules/<rule>.py` with `RULE` and `look(batches, engine, now) -> [{"key", "what", "act"}]`; `batches` is
 `facts.Batches`. A key is `<rule>:<batch>:<mark>`, with a fourth word when a rule has more to say at one mark. An act:
 ("kit", *args) a command; ("send", session, text); ("tell", text) to the coordinator; ("stop", state, why, text) stops
-the key's batch and tells; None: a line for the owner's page, gone when the rule stops naming it.
+the key's batch and tells; None: a line for the owner's page, gone when the rule stops naming it. An item may have
+`with`: the keys that its act settles too.
 """
 import contextlib
 import importlib
@@ -21,7 +22,7 @@ ROUNDS = 2
 TRIES = 2
 ACT_S = 300
 GAP_S = 15 * 60
-KEEP_S = {"silent": 7 * 86400, "error": 60 * 60}  # an error not seen for an hour is a new one
+KEEP_S = {"silent": 7 * 86400, "error": 60 * 60, "close:-": 2 * 86400}  # an error not seen for an hour is a new one
 LOG_BYTES = 1_000_000
 INSIDE = ("status", "view")  # every tick runs both: no new process, which costs more than their work
 WAKES = ("spawn", "start", "drop")  # commands that need the coding tool
@@ -137,6 +138,8 @@ class Tick:
         state = next((x["state"] for x in b if x["id"] == name), None)
 
         def begin(r):
+            for other in () if key in r["acts"] else item.get("with", ()):
+                r["acts"][other] = {"at": facts.iso(), "done": True, "tries": 0, "not_now": None, "what": f"with {key}"}
             saved = r["acts"].setdefault(key, {"at": facts.iso(), "done": False, "tries": 0, "not_now": None})
             saved.update(what=act[3] if kind == "stop" else item["what"], state=state)
             if kind in ("send", "tell", "stop"):  # a tick killed after the sending sends the same words, so they come once
@@ -213,7 +216,7 @@ def tidy(record, b):
             del acts[key]
         elif x and rule == "breaker" and rest[-1] == "record" and x["below"] != "stopped":  # the file is good again
             del acts[key]
-        elif rule in KEEP_S and b.now - facts.seconds(acts[key]["at"]) > KEEP_S[rule]:
+        elif (keep := KEEP_S.get(rule) or KEEP_S.get(f"{rule}:{name}")) and b.now - facts.seconds(acts[key]["at"]) > keep:
             del acts[key]
         elif name == "main" and not b.main["stop"] and rule in ("ship", "regate") \
                 and (rest[0] not in (b.main_head, b.main["head"], b.main["covered"], b.main["red"])

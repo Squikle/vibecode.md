@@ -79,6 +79,17 @@ SPAWN = "from roles import real_cli, stand_in\n\n\n" '''def main(argv):
         stand_in.rest(argv[1])
     return code
 '''  # the real one, which can be told to refuse or to linger
+SENT = '''
+
+_send = send
+
+
+def send(sid, text, key):
+    ok = _send(sid, text, key)
+    from roles import stand_in
+    stand_in.rest("sent")
+    return ok
+'''  # a message is there, and its sender can be told to linger
 REAL = {"roles": "spawn.py", "guard": "level.py", "view": "show.py"}  # this file is there: so is the command
 REPORT = "# x\n\n## What changed\nit\n\n## Try\nit\n\n## Removed tests\nnone\n"
 MERGES = (common.HERE / "branch" / "merge.py").is_file()
@@ -111,6 +122,8 @@ def template(gate):
             common.write(cli, SPAWN)
     for name in ("green", "red"):
         shutil.copy(HERE / f"gate-{name}.json", kit / f"{name}.json")
+    with open(kit / "engine" / "fake.py", "a", encoding="utf-8", newline="\n") as out:
+        out.write(SENT)
     if not (kit / "roles" / "roles.json").is_file():
         common.write(kit / "roles" / "roles.json", ROLES)
     common.write(top / ".gitignore", ".work/\n__pycache__/\n")
@@ -246,7 +259,13 @@ class Project(unittest.TestCase):
         return one
 
     def said(self, sid="ses_his"):
-        """The texts that code sent there."""
+        """The texts that code sent there, but for the good news."""
+        return [text for text in self._sent(sid) if not text.startswith("Merged: ")]
+
+    def news(self):
+        return [text.split(". Tell")[0] for text in self._sent("ses_his") if text.startswith("Merged: ")]
+
+    def _sent(self, sid):
         return [m["text"] for m in self.read("kit/fake.json")["messages"].get(sid, []) if m["who"] == "code"]
 
     def everything(self):

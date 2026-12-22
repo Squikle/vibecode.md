@@ -193,11 +193,13 @@ class Ticks(World):
         self.assertEqual(len(self.tick()[0]), 1)
         self.assertEqual([run.mode("merge"), run.mode("open")], ["live", "off"])
 
-    def test_a_closed_batch_leaves_no_key(self):
+    def test_a_closed_batch_leaves_no_key_but_that_it_was_told(self):
         self.batch("a", "merged", since=20)
         self.answers = {"drop": (0, "DROPPED a", {"a/closed.json": {"id": "a", "as": "merged", "at": "-0m"}})}
-        self.assertEqual(self.tick()[0], ["kit drop a"])
-        self.assertEqual(self.read("kit/state.json")["acts"], {})
+        self.assertEqual(self.tick()[0][0], "kit drop a")
+        self.assertEqual(list(self.read("kit/state.json")["acts"]), [f"close:-:a:{self.sha['a2']}"])
+        self.age(3000)
+        self.assertEqual([self.tick()[0], self.read("kit/state.json")["acts"]], [[], {}])
 
     def test_a_table_of_roles_that_cannot_be_used_is_said_and_no_session_is_woken(self):
         """"No roles" would start no reviewer and find no coordinator, and nobody would hear of it."""

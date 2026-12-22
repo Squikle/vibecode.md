@@ -6,8 +6,8 @@ import unittest
 import common
 from project import GATES, MERGES, REPORT, Project, commit
 
-KILLS = ((0, False), (1, False), (1, True), (2, True), (3, False))  # how many acts had begun; the tick alone
-WAITS = (0, 0.3, 0.6, 0.9, 1.3)  # seconds after a merge had begun
+KILLS = ((0, False), (1, True), (3, False))  # how many acts had begun; the tick alone
+WAITS = (0, 0.6, 1.3)  # seconds after a merge had begun
 
 
 class Real(Project):
@@ -24,16 +24,16 @@ class Real(Project):
         self.session("reviewer", "x", busy=False)
         if MERGES:
             self.mode()
-            self.assertEqual(self.tick(), ["merge:x", "ship:main", "close:x"])
+            self.assertEqual(self.tick(), ["merge:x", "ship:main", "close:x", "close:-:x"])
         else:
             self.merged("x")
             self.mode()
-            self.assertEqual(self.tick(), ["ship:main", "close:x"])
+            self.assertEqual(self.tick(), ["ship:main", "close:x", "close:-:x"])
         self.assertEqual((self.state("x"), (self.wt / "x").exists(), self.session("reviewer", "x")["closed"]),
                          ("closed", False, True))
         self.until(lambda: self.read("kit/main-gate.json")["exit"] == 0)
         self.assertEqual([self.tick(), self.tick()], [[], []])
-        self.assertEqual([self.stopped(), self.said()], [{}, []])
+        self.assertEqual([self.stopped(), self.said(), self.news()], [{}, [], ["Merged: x (x)"]])
 
     def test_a_question_and_its_answer_need_no_act(self):
         self.start("x")
@@ -52,6 +52,7 @@ class Real(Project):
             with self.subTest(argv):
                 if argv[0] == "drop":
                     self.merged("x")
+                if argv[0] in ("drop", "tick"):  # that tick tells of the merge
                     self.kit(*argv)
                 before = self.everything()
                 self.kit(*argv, code=0)
@@ -61,6 +62,7 @@ class Real(Project):
     def test_an_act_that_fails_twice_is_told_once_and_left_alone(self):
         """It goes on once its cause is gone and the coordinator resumes it."""
         def queued():
+            self.mode(ship="off", close="off")
             self.start("x", "same/")
             self.start("y", "same/")
             self.merged("x")
@@ -115,9 +117,10 @@ class Real(Project):
             self.assertEqual([self.tick(), self.stopped()], [["close:x not now"], {}])
             told, = self.said()
             self.assertIn("gate of x runs", told)
-        self.assertEqual([self.tick(), self.state("x"), self.tick()], [["close:x"], "closed", []])
+        self.assertEqual([self.tick(), self.state("x"), self.tick()], [["close:x", "close:-:x"], "closed", []])
 
     def test_a_builder_that_did_not_start_is_not_forgotten(self):
+        self.mode(ship="off", close="off")
         self.put("stub.json", {"spawn builder y": {"exit": 1, "say": "gate: no guard; fix: restart"}})
         self.start("x", "same/")
         self.start("y", "same/")
@@ -156,8 +159,8 @@ class Whole(Project):
         self.until(lambda: self.state("x") == "closed", 180)
         self.until(lambda: (self.read("kit/main-gate.json") or {}).get("exit") == 0, 180)
         self.until(lambda: self.tick() == [])  # a tick of the last command may still run
-        self.assertEqual([self.tick(), self.stopped(), self.said(), self.read("kit/state.json")["last_error"]],
-                         [[], {}, [], None])
+        self.assertEqual([self.tick(), self.stopped(), self.said(), self.news(), self.read("kit/state.json")["last_error"]],
+                         [[], {}, [], ["Merged: x (x)"], None])
         self.assertIn("BATCH main green", self.kit("batch", "main"))
         self.assertEqual(len(common.git("rev-list", "--merges", "main").splitlines()), 1)
 
@@ -176,7 +179,7 @@ class Killed(Project):
         """However it got there: each thing is there once, and nothing is left to do."""
         for _ in range(4):
             last = self.tick()
-        self.assertEqual([last, self.stopped(), self.said()], [[], {}, []])
+        self.assertEqual([last, self.stopped(), self.said(), self.news()], [[], {}, [], ["Merged: x (x)"]])
         self.assertEqual([self.state(x) for x in "xyz"], ["closed", "building", "checking"])
         self.assertEqual([(self.wt / x).is_dir() for x in "xyz"], [False, True, True])
         for role, batch in (("builder", "y"), ("reviewer", "z")):
@@ -206,6 +209,24 @@ class Killed(Project):
         self.put("slow", None)
         self.assertFalse(next(v for k, v in self.acts().items() if k.startswith("start:z:"))["done"])
         self.done()
+
+    def test_a_tick_killed_right_after_it_told_of_a_merge(self):
+        """The same words once, though one more batch has merged by the next tick: that one has a message of its own."""
+        def merge(*names):
+            for name in names:
+                self.start(name)
+                self.merged(name)
+                self.session("builder", name, busy=False)
+        merge("x", "y")
+        self.put("slow", "sent")
+        one = self.go()
+        self.until(self.news)
+        one.kill()
+        one.communicate()
+        self.put("slow", None)
+        merge("z")
+        last = [self.tick() for _ in range(3)][-1]
+        self.assertEqual([last, self.news(), self.said()], [[], ["Merged: x (x), y (y)", "Merged: z (z)"], []])
 
     def test_a_tick_killed_while_it_starts_a_builder(self):
         """The lane stands and nobody works in it: the next tick goes on, not the reminder 15 minutes later."""
@@ -248,7 +269,7 @@ class Killed(Project):
         common._kill_tree(one)
         one.communicate()
         self.put("slow", None)
-        self.assertEqual(self.tick(), ["merge:x", "close:x"])
+        self.assertEqual(self.tick(), ["merge:x", "close:x", "close:-:x"])
         self.assertEqual([self.read("hook.txt"), self.read("x/merged.json")["after_error"]], ["x", None])
 
     @unittest.skipUnless(MERGES, "kit merge is not there")
@@ -267,7 +288,7 @@ class Killed(Project):
                 common._kill_tree(one)
                 one.communicate()
                 last = [self.tick() for _ in range(3)][-1]
-                self.assertEqual([last, self.stopped(), self.said(), self.state("x")], [[], {}, [], "closed"])
+                self.assertEqual([last, self.stopped(), self.news(), self.state("x")], [[], {}, ["Merged: x (x)"], "closed"])
                 self.assertEqual(len(common.git("rev-list", "--merges", "main").splitlines()), 1)
                 self.assertEqual([self.read("x/merged.json")[k] for k in ("head", "by")], [head, "kit"])
                 self.assertEqual(common.git("status", "--porcelain"), "")

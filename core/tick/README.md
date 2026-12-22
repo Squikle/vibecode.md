@@ -13,7 +13,7 @@
 | `breaker` | failed twice, 2 red gates, 2 reviews with changes, no work after a reminder: stops the batch, tells the coordinator once. So does a record that cannot be read, until the file is good |
 | `route` | a red gate, a review with changes, a conflict: to the builder |
 | `ask` | removed tests without the owner's word: the coordinator asks |
-| `merge`, `ship`, `regate`, `close` | merges a finished batch; gates and ships `main`; repeats a lost gate once; clears a merged batch away |
+| `merge`, `ship`, `regate`, `close` | merges a finished batch; gates and ships `main`; repeats a lost gate once; clears a merged batch away and tells the coordinator, all new ones in one message |
 | `open`, `start` | starts queued batches; starts the role whose `on` in `roles.json` names the state |
 | (all) | an act refused with "not now" is asked again each minute, and told once after 15 minutes |
 | `idle` | who owes a step and stands still for 15 minutes is reminded once |
