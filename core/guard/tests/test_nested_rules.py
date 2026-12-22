@@ -17,19 +17,21 @@ WORK = Path(__file__).resolve().parents[1]
 PLUGIN = WORK / "nested-rules.js"
 CORE = WORK / "nested_rules.mjs"
 NODE = shutil.which("node")
-HARNESS = """const m = await import(process.argv[2]); let tool; const puts = []
+HARNESS = """import { readFileSync } from "node:fs"
+const m = await import(process.argv[2]); let tool; const puts = []
 await m.default.setup({location: {directory: process.argv[3]}, tool: {hook: async (_n, f) => { tool = f }},
   session: {get: async ({sessionID}) => { if (sessionID !== "s4") throw new Error("no such session")
-                                          return {data: {location: {directory: process.argv[5]}}} },
+                                          return {data: {location: {directory: process.argv[4]}}} },
             instructions: {entry: {put: async (x) => { puts.push(x) }}}}})
-for (const [sid, name, status, path] of JSON.parse(process.argv[4])) {
+for (const [sid, name, status, path] of JSON.parse(readFileSync(0, "utf8"))) {
   const n = puts.length
   await tool({tool: name, status, sessionID: sid, input: name === "read" ? {filePath: path} : {path}})
   console.log(JSON.stringify(puts.slice(n).map((p) => [p.key, p.value.split("\\n")[2]]))) }"""
-CORE_RUN = """const m = await import(process.argv[2]); const seen = {}
-for (const [sid, name, status, path] of JSON.parse(process.argv[4])) {
+CORE_RUN = """import { readFileSync } from "node:fs"
+const m = await import(process.argv[2]); const seen = {}
+for (const [sid, name, status, path] of JSON.parse(readFileSync(0, "utf8"))) {
   if (status !== "completed" || !["read", "list", "glob"].includes(name)) { console.log("[]"); continue }
-  const done = (seen[sid] ??= new Set()), got = m.rulesFor(path, sid === "s4" ? process.argv[5] : process.argv[3], done)
+  const done = (seen[sid] ??= new Set()), got = m.rulesFor(path, sid === "s4" ? process.argv[4] : process.argv[3], done)
   for (const [file] of got) done.add(m.norm(file))
   console.log(JSON.stringify(got.map(([file, text]) => [m.keyOf(file), text.split("\\n")[1]]))) }"""
 FILES = {  # the folders' own rules: the token each one's text holds
@@ -92,8 +94,8 @@ class NestedRules(unittest.TestCase):
         (tmp / "c.mjs").write_text(CORE_RUN, encoding="utf-8")
         events = [[s, t, st, str(tmp / p)] for s, t, st, p, _ in CASES]
         for via, script, module in (("plugin", "h.mjs", PLUGIN), ("core", "c.mjs", CORE)):
-            run = subprocess.run([NODE, str(tmp / script), module.as_uri(), str(tmp / "main"), json.dumps(events),
-                                  str(tmp / "lane")], capture_output=True, text=True, timeout=60)
+            run = subprocess.run([NODE, str(tmp / script), module.as_uri(), str(tmp / "main"), str(tmp / "lane")],
+                                 input=json.dumps(events), capture_output=True, text=True, timeout=60)
             self.assertEqual(run.returncode, 0, run.stderr)
             self.assertIn("[nested-rules]", run.stderr)  # the unreadable file, said
             lines = run.stdout.splitlines()

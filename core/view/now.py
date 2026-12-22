@@ -40,7 +40,6 @@ CHECKING = {                          # (tests still owed, review still owed)
     (False, False): "built, being checked",
 }
 STOPS = {"2 red gates": "the tests failed twice", "second changes": "the review found something twice"}
-NO_TRY = re.compile(r"^(try spec:\s*)?(none|nothing|no |n/a|-+$)", re.I)
 TIME = re.compile(r"(\d{4}-\d\d-\d\d)[T ](\d\d:\d\d(?::\d\d)?)(?:[.,]\d+)?\s*(?:([zZ])|([+-]\d\d):?(\d\d))?")
 
 
@@ -99,16 +98,6 @@ def some(n, one, many):
     return f"{n} {one if n == 1 else many}"
 
 
-def try_line(report):
-    """What `## Try` of a report says, in one line; None when there is nothing to see."""
-    part = re.search(r"^## Try\b[^\n]*\n(.*?)(?=^## |\Z)", report, re.M | re.S)
-    steps = [re.sub(r"^\s*(?:[-*]|\d+[.)])\s+", "", line).strip() for line in part[1].splitlines()] if part else []
-    steps = [s for s in steps if s]
-    if not steps or NO_TRY.match(steps[0]):
-        return None
-    return clean(" ".join(s if s[-1] in ".:;,!?" else s + "." for s in steps[:3]), 160, code=True).rstrip(".")
-
-
 # ---- the page ----
 
 def job(b, text):
@@ -150,7 +139,15 @@ def work(b, f):
 
 
 def stop_text(b, names):
+    if "merged_at" in b:
+        return f"its work is in the main version, only {left_undone(b['why'], names)}"
     return next((v for k, v in STOPS.items() if k in b["why"]), None) or plain(b["why"], names)
+
+
+def left_undone(why, names):
+    """What stands still of a job whose work is in `main`, and why."""
+    rule, _, text = why.partition(" failed twice: ")
+    return f"{'a step after the merge' if rule == 'merge' else 'the clean-up after it'} stands still: {plain(text or why, names)}"
 
 
 def in_line(b, f):
@@ -238,7 +235,7 @@ def why_quiet(f, lined, halted, silent):
         return "the open job waits for your answer"
     if lined:
         return "the next job starts or goes in within minutes" if not f["main"]["red"] else "the tests of the main version fail"
-    return "what is open is stuck" if halted else "no job is open. Tell the coordinator what you want next"
+    return "what is open is stuck" if halted and any("merged_at" not in b for b in f["batches"]) else "no job is open. Tell the coordinator what you want next"
 
 
 def merged(f):

@@ -1,7 +1,13 @@
 {
  "from": "c2d94d168dc76380eb409eb98f3224a1afce8218",
- "files": {},
- "paths": {},
+ "files": {
+  "tools/work/tests/test_merge_gate.py": "core/branch/tests/test_merge_gate.py"
+ },
+ "paths": {
+  "python3 tools/ci/gate.py run": "kit gate run",
+  "tools/work/merge_gate.py": "core/branch/merge_gate.py",
+  "integrate.py": "kit merge"
+ },
  "changed": {
   "test_lane.py::Lane.test_a_lane_is_made_linked_and_removed_without_touching_the_shared_folder": "the commands are `kit start` and `kit drop`, the links come from kit.json; a link nobody listed goes too. New names: test_start.py::Start.test_a_batch_gets_its_lane_and_its_builder, test_drop.py::Drop.test_a_merged_lane_goes_and_the_shared_folder_stays_whole",
   "test_lane.py::Lane.test_a_real_folder_in_a_links_place_stops_the_removal": "owner's yes 2026-12-21, item 1g: a folder git ignores goes with the merged lane; one it does not ignore still stops the removal. New name: test_drop.py::Drop.test_a_real_folder_in_the_place_of_a_link",
@@ -36,6 +42,37 @@
   "test_exit_checks.py::RedGreen.test_runs_the_new_tests_on_the_base_then_the_head": "owner's yes 2026-12-21, item 1d. It protected: new tests are red on the base, green on the head; no tree is a to-do; each runner's words are read. In the core: none; 2 of 2 were false",
   "test_exit_checks.py::RedGreen.test_no_worktree_is_a_todo": "owner's yes 2026-12-21, item 1d. It protected: new tests are red on the base, green on the head; no tree is a to-do; each runner's words are read. In the core: none; 2 of 2 were false",
   "test_exit_checks.py::RedGreen.test_a_cases_id_and_outcome_as_each_runner_says_it": "owner's yes 2026-12-21, item 1d. It protected: new tests are red on the base, green on the head; no tree is a to-do; each runner's words are read. In the core: none; 2 of 2 were false",
-  "test_exit_checks.py::Run.test_every_check_gives_its_row_in_order_with_its_fix": "owner's yes 2026-12-21, item 1d. It protected: the checks print in order, each with its fix. In the core: none"
+  "test_exit_checks.py::Run.test_every_check_gives_its_row_in_order_with_its_fix": "owner's yes 2026-12-21, item 1d. It protected: the checks print in order, each with its fix. In the core: none",
+  "test_merge_gate.py::Integrate.test_ungated_head": "owner's yes 2026-12-21, item 1a. It protected: an ungated head merges only with its why. In the core: refused, no way past",
+  "test_merge_gate.py::MergeLog.test_ungated_bullet": "owner's yes 2026-12-21, item 1a. It protected: that why stands in the merge log. In the core: it goes with it",
+  "test_integrate_args.py::Args.test_help_is_no_branch": "its code did not move. It protected: `-h` runs nothing. In the core: `cli.py` with argparse",
+  "test_integrate_args.py::Args.test_missing_id_stops_first": "its code did not move. It protected: a missing id runs nothing. In the core: `cli.py` with argparse",
+  "test_integrate_args.py::SpecMove.test_only_the_merge_moves_a_spec": "its code did not move. It protected: only the merge moves a spec. In the core: the project's `before_merge`",
+  "test_integrate_args.py::SpecMove.test_handover_budget_is_check_docs_one": "its code did not move. It protected: one budget for HANDOVER.md. In the core: the project's `before_merge`",
+  "test_integrate_args.py::MergeLog.test_only_a_merge_with_no_remote_logs_itself": "its code did not move. It protected: a merge without a remote logs itself. In the core: the project's `before_merge`",
+  "test_integrate_args.py::Refusals.test_each_refusal_and_its_way_through": "its code did not move. It protected: each refusal (44 cases), and that a refusal merges nothing. In the core: a case each for gate, open files, conflict, already merged, removed tests and review, in test_merge.py. `code changed, no test did`: owner's yes 2026-12-21, item 1c. A staged file no longer stops a merge that does not write it: a composed merge cannot take it along. Row, cause, Try, spec and decision: the project's hook",
+  "test_integrate_args.py::Bookkeeping.test_a_merge_does_every_shared_doc": "its code did not move. It protected: a merge updates backlog, handover, decisions and spec. In the core: the project's `before_merge`",
+  "test_integrate_vault.py::Vault.test_miss_stops_then_fix_resumes": "its code did not move. It protected: a merge the vault would miss on stops and resumes. In the core: the project's `before_merge`; nothing to resume",
+  "test_integrate_vault.py::Vault.test_no_handover_row_merges_only_with_no_row": "its code did not move. It protected: no handover row merges only with --no-row. In the core: the project's `before_merge`",
+  "test_merge_text.py::Tokens.test_each_token_takes_the_next_number_in_the_files_order": "its code did not move. It protected: decision tokens get their numbers, once and whole. In the core: the project's `before_merge`",
+  "test_merge_text.py::Tokens.test_numbered_replaces_whole_tokens_only": "its code did not move. It protected: decision tokens get their numbers, once and whole. In the core: the project's `before_merge`",
+  "test_merge_text.py::Tokens.test_unrowed_names_the_first_token_with_no_row": "its code did not move. It protected: decision tokens get their numbers, once and whole. In the core: the project's `before_merge`",
+  "test_merge_text.py::Tokens.test_hand_numbered_names_the_rows_a_branch_numbered_itself": "its code did not move. It protected: decision tokens get their numbers, once and whole. In the core: the project's `before_merge`",
+  "test_merge_text.py::Tokens.test_number_folder_rewrites_each_md_and_keeps_its_line_ends": "its code did not move. It protected: decision tokens get their numbers, once and whole. In the core: the project's `before_merge`",
+  "test_merge_text.py::UnionRows.test_a_conflict_of_added_rows_keeps_both_mains_first": "its code did not move. It protected: two added table rows are both kept, main's first. In the core: `merge=union` in .gitattributes, test_merge.py::Merge.test_a_conflict_is_the_builder_s",
+  "test_merge_text.py::UnionRows.test_text_with_no_conflict_is_none": "its code did not move. It protected: two added table rows are both kept, main's first. In the core: `merge=union` in .gitattributes, test_merge.py::Merge.test_a_conflict_is_the_builder_s",
+  "test_merge_text.py::Backlog.test_renumber_drops_and_counts_each_table_again": "its code did not move. It protected: backlog rows are renumbered, kept, archived; a spec still in use stays. In the core: the project's `before_merge`",
+  "test_merge_text.py::Backlog.test_backlog_after_puts_the_branchs_new_rows_back_after_a_conflict": "its code did not move. It protected: backlog rows are renumbered, kept, archived; a spec still in use stays. In the core: the project's `before_merge`",
+  "test_merge_text.py::Backlog.test_archived_adds_each_row_once_under_its_day": "its code did not move. It protected: backlog rows are renumbered, kept, archived; a spec still in use stays. In the core: the project's `before_merge`",
+  "test_merge_text.py::Backlog.test_still_built_names_the_row_or_inbox_line": "its code did not move. It protected: backlog rows are renumbered, kept, archived; a spec still in use stays. In the core: the project's `before_merge`",
+  "test_merge_text.py::Report.test_a_report_is_one_part_under_its_title": "its code did not move. It protected: report and handover rows land once and fit; no tool holds a raw token. In the core: the project's `before_merge`",
+  "test_merge_text.py::Report.test_take_row_prefers_a_labelled_row_and_backticks_its_id": "its code did not move. It protected: report and handover rows land once and fit; no tool holds a raw token. In the core: the project's `before_merge`",
+  "test_merge_text.py::Handover.test_with_built_adds_a_row_once_at_section_1s_end": "its code did not move. It protected: report and handover rows land once and fit; no tool holds a raw token. In the core: the project's `before_merge`",
+  "test_merge_text.py::Handover.test_shelved_moves_the_oldest_rows_until_the_text_fits": "its code did not move. It protected: report and handover rows land once and fit; no tool holds a raw token. In the core: the project's `before_merge`",
+  "test_merge_text.py::NoTokenInTools.test_no_merge_tool_or_test_holds_a_literal_token": "its code did not move. It protected: report and handover rows land once and fit; no tool holds a raw token. In the core: the project's `before_merge`",
+  "test_merge_log.py::Entry.test_each_refusal_and_each_default": "its code did not move. It protected: each refusal and default of the merge log. In the core: the project's `before_merge`",
+  "test_merge_vault.py::VaultRow.test_the_vault_row_by_what_the_branch_touches": "its code did not move. It protected: a vault miss is seen before the merge; one main has already is marked; a failed build is a to-do. In the core: the project's `before_ready`",
+  "test_merge_vault.py::VaultRow.test_a_miss_main_already_holds_is_marked_and_still_a_fail": "its code did not move. It protected: a vault miss is seen before the merge; one main has already is marked; a failed build is a to-do. In the core: the project's `before_ready`",
+  "test_merge_vault.py::VaultRow.test_a_build_that_raises_is_a_todo_and_never_the_watchs_crash": "its code did not move. It protected: a vault miss is seen before the merge; one main has already is marked; a failed build is a to-do. In the core: the project's `before_ready`"
  }
 }

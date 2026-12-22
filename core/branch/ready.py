@@ -32,6 +32,7 @@ def ready(batch: str) -> int:
         old = common.read(shared.folder(batch) / "ready.json")
         new = {"id": batch, "base": base, "head": head, "round": 1 + len(verdicts(batch, "changes")),
                "needs_yes": [name for name in gone if lines[name] == "none"], "at": shared.now()}
+        new["asked_at"] = _asked_at(new["needs_yes"], old or {})
         if again := bool(old) and old["head"] == head:  # the report may say something else now: it is in no commit
             new |= {"round": old["round"], "at": old["at"]}
             if new == old:
@@ -49,6 +50,13 @@ def verdicts(batch: str, verdict: str | None = None) -> list[dict]:
     """The reviews on record, the oldest first."""
     found = [common.read(p) for p in shared.folder(batch).glob("review-*.json") if re.fullmatch(r"review-\d+", p.stem)]
     return sorted((x for x in found if verdict in (None, x["verdict"])), key=lambda x: x["n"])
+
+
+def _asked_at(names: list[str], old: dict) -> str | None:
+    """The time from which the owner's yes counts: a name the last record did not ask for makes it anew."""
+    if not names:
+        return None
+    return old.get("asked_at") if set(names) <= set(old.get("needs_yes", [])) and old.get("asked_at") else shared.now()
 
 
 def removed(report: str) -> dict[str, str]:

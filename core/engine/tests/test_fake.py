@@ -9,17 +9,29 @@ NOW = datetime.datetime(2026, 1, 10, 12, 0)
 TEXTS = [{"sid": "s1", "at": "2026-01-10T11:00:00", "text": "Yes, delete them!"},
          {"sid": "s2", "at": "2026-01-08T10:00:00", "text": "Up to 4 builders; ship it by hand / or not."},
          {"sid": "s3", "at": "2026-01-10T09:00:00", "text": "ship it"},
-         {"sid": "s4", "at": "2026-01-07T09:00:00", "text": "go on"}]
+         {"sid": "s4", "at": "2026-01-07T09:00:00", "text": "go on"},
+         {"sid": "s5", "at": "2026-01-06T09:00:00", "text": "yeah those old tsts can go, i dont ned them annymore"},
+         {"sid": "s6", "at": "2026-01-06T10:00:00", "text": "no, do not remove the search tests. You may merge."},
+         {"sid": "s7", "at": "2026-01-06T08:00:00", "text": "keep the old search tests"},
+         {"sid": "s8", "at": "2026-01-10T11:30:00", "text": "yes"},
+         {"sid": "s9", "at": "2026-01-05T08:00:00", "text": "Keep the old search tests"}]
 
 
 class Said(Project):
     def test_a_quote_is_found_only_where_it_stands(self):
-        for quote, sid in (("yes delete THEM", "s1"), ("up to 4   builders", "s2"), ("up to 4 ... by hand", "s2"),
-                           ("up to 4 builders / yes, delete them", "s2"), ("up to 5 builders", None),
-                           ("up to 4 ... by foot", None), ("p to 4 builder", None), ("", None), ("...", None),
-                           ("ship it", "s3"), ("yes", None), ("delete them", None), ("go on", None)):
+        for quote, sid in (("yes delete THEM", "s1"), ("up to 4   builders", "s2"), ("up to 4 ... ship it by hand", "s2"),
+                           ("up to 4 builders / ship it by", "s2"), ("up to 5 builders", None),
+                           ("up to 4 ... ship it by foot", None), ("p to 4 builder", None), ("", None), ("...", None),
+                           ("ship it", "s3"), ("yes", "s8"), ("delete them", None), ("go on", None),
+                           ("yeah those old tsts ... i dont ned them", "s5"),  # as he typed it
+                           ("old ... search ... tests ... may ... go", None),  # words of three messages
+                           ("yes ... keep the old search tests", None),  # the newer one hid the age of the other
+                           ("up to 4 builders / yes, delete them", None), ("ship it by hand ... up to 4", None),
+                           ("up to 4 builders ... 4 builders ship it", None),  # no word counts twice
+                           ("up to 4 ... by hand", None), ("yes ... delete them", "s1"),  # a short piece: the whole message only
+                           ("keep the old search tests", "s7")):  # the newer of two
             with self.subTest(quote=quote):
-                self.assertEqual((said.find(quote, TEXTS, NOW) or {}).get("sid"), sid)
+                self.assertEqual(said.find(quote, TEXTS, NOW), next((t for t in TEXTS if t["sid"] == sid), None))
 
 
 class Fake(Project):
@@ -45,7 +57,7 @@ class Fake(Project):
         world = {"sessions": [chat], "messages": {"c": [said_it]}, "models": {"m": {"input": 5}}}
         common.write(self.main / ".work/kit/fake.json", world)
         self.assertEqual((fake.models(), fake.guards(), fake.owner_said("please delete them")),
-                         ({"m": {"input": 5}}, [], {"sid": "c", "at": at}))
+                         ({"m": {"input": 5}}, [], {"sid": "c", "at": at, "text": "yes please delete them"}))
         send, start = lambda: fake.send("c", "x", "k"), lambda: fake.start("a", "b", "x", "k", "m", "e")
         for more, refused in (({"guards": ["git-guard"]}, (send, start)),
                               ({"away": True}, (send, start, fake.sessions, lambda: fake.close("c"), fake.guards, fake.timer, fake.timer_off))):

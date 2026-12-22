@@ -3,22 +3,66 @@
 // up with its upstream. `kit merge` commits in its own process, unseen; a typed commit while `MERGE_HEAD` stands ends a
 // merge and passes. `main_hook.mjs` guards the same at the ref, for a call no reader understands.
 import { execFileSync } from "node:child_process"
-import { realpathSync } from "node:fs"
+import { existsSync, realpathSync } from "node:fs"
 import { basename, dirname, isAbsolute, join, posix, relative, resolve } from "node:path"
 import { commits } from "./git_argv.mjs"
-import { isMain } from "./root.mjs"
+import { isMain, root } from "./root.mjs"
 
 const UNREAD = "main-guard: a `git commit` or `git merge` after a `cd` this check cannot read (a variable, `~`, " +
   "`popd`, or inside `( )`, `{ }` or a quoted script), or told its tree by `--git-dir`, `--work-tree` or " +
   "`GIT_DIR`: give the shell call `workdir` set to that tree instead"
 
+const SAYS = /^(symbolic-ref|check-ref-format|rev-parse (?!--show-prefix))/  // each answer has words in it
+const CLOSES = /^(check-ref-format|rev-parse --symbolic-full-name)/  // 128 is a plain "none", and "none" is refused below
+
 export function mainRefusal(command, main, workdir, ffOnly) {
+  // "" or `main-guard: <why>`. What git could not say is no "not on `main`": the call is refused, to be tried again
+  const lost = []
+  let why = ""
+  try { why = ruled(command, main, workdir, ffOnly, lost) } catch (x) { if (!lost.length) throw x }
+  return lost.length ? `main-guard: git gave this check no answer (${lost[0]}), so it cannot tell whether this call goes ` +
+    "to `main`; nothing ran. Fix: try again, a slow machine is no fault of the call; the same line each time: the owner " +
+    "looks at git in that folder" : why
+}
+
+function ask(dir, a, lost) {  // git's words; it throws on git's own "no", and with a note in `lost` when git failed twice
+  for (let t = 0; ; t++) {
+    let x = "said nothing"
+    if (!lost.length) try {
+      const out = execFileSync("git", ["-C", dir, ...a], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 10000 })
+      if (out.trim() || !SAYS.test(a.join(" "))) return out
+    } catch (e) {
+      // in a repository 128 is a failure too: a file git could not read just now
+      if (e.status === 1 || (e.status === 128 && (CLOSES.test(a.join(" ")) || !existsSync(dir) || !root(dir)))) throw e
+      x = e.code ?? e.signal ?? `exit ${e.status}`
+    }
+    if (t || lost.length) { lost.push(`\`git ${a.join(" ")}\` in \`${dir}\`: ${x}`); throw new Error(lost[0]) }
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200)
+  }
+}
+
+function ruled(command, main, workdir, ffOnly, lost) {
   // "" or `main-guard: <why>` for the first `git commit` or `git merge` on `main`, read in the tree it runs in
-  const git = (dir, ...a) => execFileSync("git", ["-C", dir, ...a],
-    { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 10000 })
+  const git = (dir, ...a) => ask(dir, a, lost)
   const ok = (p) => main.some((m) => (m.endsWith("/") ? (p + "/").startsWith(m) : p === m))  // `docs` is `docs/`
-  const onMain = (dir) => {  // false: detached, or no repository
-    try { return isMain(git(dir, "symbolic-ref", "-q", "HEAD").trim()) } catch { return false }
+  const said = (dir, ...a) => { try { return git(dir, ...a).trim() } catch { return "" } }
+  const top = (dir) => said(dir, "rev-parse", "--show-toplevel")
+  const inside = (a, b) => !isAbsolute(relative(a, b)) && !relative(a, b).startsWith("..")
+  // `went`: the earlier calls of this command that change a branch; the tree is read before any of them has run
+  const onMain = (dir, went = []) => {  // now, or after them; false: detached, or no repository
+    const now = said(dir, "symbolic-ref", "-q", "HEAD")
+    if (isMain(now) || !went.length) return isMain(now)
+    const here = top(dir)
+    let on = here ? now : null, before = null  // null: no tree there yet, nothing left yet
+    for (const w of went) {
+      if (!w.dirs) { if (isMain(w.to ?? "main")) on = "main"; continue }  // which tree cannot be read: it may be this one
+      const at = resolve(workdir, ...w.dirs), there = top(at)
+      if ((there || here ? there !== here : !inside(at, dir)) || (on === null && !w.tree)) continue
+      const to = /^(-|@\{-1\})$/.test(w.to ?? "") ? before ?? (said(dir, "check-ref-format", "--branch", "@{-1}") || "main") : w.to ?? "main"
+      if (to && !isMain(to) && !commit(here ? dir : workdir, to)) continue  // a file, or no branch: it stays where it was
+      [on, before] = [to, on]
+    }
+    return isMain(on ?? "")
   }
   const cs = commits(command)
   // `main_merge_ff_only`: a hand merge into `main` skips `kit merge`'s checks (TEST GONE, NO GATE ON HEAD), so by
@@ -49,7 +93,7 @@ export function mainRefusal(command, main, workdir, ffOnly) {
   for (const m of ffOnly ? cs.merges : []) {
     if (!m.dirs || m.blind) return UNREAD
     const dir = resolve(workdir, ...m.dirs)
-    if (m.stop || !onMain(dir)) continue
+    if (m.stop || !onMain(dir, m.went)) continue
     if (!m.ff) return NOT(dir, "not a fast-forward")
     // a bare `pull` or `merge` takes the upstream: refused unless it is a configured remote's
     if (!m.revs.length && !tracked(dir)) return NOT(dir, "its upstream is no configured remote's branch")
@@ -70,16 +114,18 @@ export function mainRefusal(command, main, workdir, ffOnly) {
         return NOT(onMain(dir) ? dir : "", "`git branch -u`, `--set-upstream-to` or `--track` on it picks what fast-forwards into `main`")
       continue
     }
-    if (!["cherry-pick", "rebase", "revert", "am", "reset"].includes(m.sub) || m.stop || !onMain(dir)) continue
-    if (m.sub !== "reset" || (!m.dd && m.pos.length === 1 && ![commit(dir, "HEAD"), ""].includes(commit(dir, m.pos[0]))))
+    if (!["cherry-pick", "rebase", "revert", "am", "reset"].includes(m.sub) || m.stop || !onMain(dir, m.went)) continue
+    if (m.sub !== "reset" || (!m.dd && m.pos.length === 1 && m.pos[0] !== "HEAD" && ![commit(dir, onMain(dir) ? "HEAD" : "refs/heads/main"), ""].includes(commit(dir, m.pos[0]))))
       return NOT(dir, `\`git ${m.sub}\` moves it`)
   }
   for (const c of cs) {
     if (!c.dirs || c.blind) return UNREAD
     const dir = resolve(workdir, ...c.dirs)
-    if (!onMain(dir)) continue
+    if (!onMain(dir, c.went)) continue
+    if (!onMain(dir)) return "main-guard: this call goes to `main` and commits there, before this check can read the tree (a " +
+      "branch in a variable counts as `main`); fix: the `git switch` in a call of its own, then the commit"
     try { git(dir, "rev-parse", "-q", "--verify", "MERGE_HEAD"); continue } catch { /* no merge under way */ }
-    try { git(dir, "rev-parse", "-q", "--verify", "HEAD") } catch { continue }  // the first commit: setup's
+    if (!commit(dir, "HEAD") && !commit(dir, "HEAD")) continue  // the first commit: setup's; git calls a file it cannot open a missing ref
     const lines = (...a) => git(dir, ...a).split("\n").map((l) => l.trim()).filter(Boolean)
     const top = git(dir, "rev-parse", "--show-toplevel").trim()  // git's real path: macOS `/var` is `/private/var`
     const real = (p) => { try { return realpathSync.native(p) } catch { return dirname(p) === p ? p : join(real(dirname(p)), basename(p)) } }

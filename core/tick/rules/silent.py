@@ -18,7 +18,7 @@ def look(batches, engine, now):
         if not his or now - facts.seconds(his["at"]) < STILL_S \
                 or any(m["text"].strip() or any("question" in t for t in m["tools"]) for m in after):
             continue
-        key, at = f"silent:{s['id']}:{his['id']}", his["at"][11:16]
+        key, at = f"silent:{s['id']}:{his['id']}", facts.clock(his["at"], now)
         failed = next((m["failed"] for m in reversed(after) if m["failed"]), None) or s["failed"]
         stopped = any(m["aborted"] for m in after)
         told = batches.acts.get(key)

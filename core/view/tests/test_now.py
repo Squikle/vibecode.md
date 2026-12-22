@@ -10,6 +10,7 @@ from pathlib import Path
 sys.path[:0] = [str(Path(__file__).resolve().parents[2]), str(Path(__file__).resolve().parent)]
 import busy_day as day  # noqa: E402
 from view import facts, files, now  # noqa: E402
+from view.try_it import try_line  # noqa: E402
 
 GREEN = {"verdict": "GREEN"}
 MAYBE = "At least"                      # the bold line, when a record that cannot be read may hide what waits on the owner
@@ -131,7 +132,8 @@ class Page(unittest.TestCase):
                 self.assertEqual([says in r and "main version" in r for r in rows], [True] if says else [])
 
     def test_a_job_whose_end_cannot_be_read(self):
-        for more, told, shown in (({}, 1, False), ({"merged": merged()}, 1, True), ({"since": day.at("13:30", 19)}, 0, False)):
+        for more, told, shown in (({}, 1, False), ({"merged": merged()}, 1, True), ({"since": day.at("13:30", 19)}, 0, False),
+                                  ({"closed": {"as": "merged", "why": None, "at": day.at("13:30")}}, 1, True)):
             with self.subTest(more):
                 page = alone({**job("closed", closed={}), **more})
                 self.assertEqual((len(section(page, "Stuck")), "The job" in page.partition("## Merged")[2]), (told, shown))
@@ -246,6 +248,8 @@ class Page(unittest.TestCase):
             ({"batches": [*day.BATCHES, ValueError("C:/p/.work/x/batch.json is not valid JSON")]}, "batch.json", []),
             ({"asks": [without(ask, "pick"), *day.ASKS[1:]]}, "pick", ["Question 1"]),
             ({"asks": ValueError("asks.json is not valid JSON")}, "asks.json", ["Question 1", "Question 3"]),
+            ({"asks": [{**ask, "pick": 25}, *day.ASKS[1:]]}, "question 1", ["Question 1"]),                 # read, but no row can be made of it
+            ({"batches": [*day.BATCHES, job("asking", asks=5)]}, "The job", []),
             ({"asks": {}}, "asks.json", ["Question 1", "Question 3"]),
             ({"sessions": [*good, without(good[0], "last")]}, "last", []), ({"sessions": OSError("server away")}, "server away", []),
             ({"tick": broken}, "state.json", []), ({"tick": {**day.TICK, "acts": []}}, "acts", []),
@@ -297,10 +301,20 @@ class Page(unittest.TestCase):
     def test_the_try_line(self):
         cases = [("## Try\n\nPress `Ctrl+Z`\n\n## Next\nx", "Press `Ctrl+Z`"), ("## Try on the app\n1. Open it.\n2. Drag a card\n", "Open it. Drag a card"),
                  ("## Try\nTry spec: none (no visible change)", None), ("## Try\nNothing to see", None), ("## Try\n\n## Removed tests\n- a", None),
-                 ("no heading", None), ("## Try\nSee `a_b` and a_b, `c", r"See `a_b` and a\_b, c")]
+                 ("no heading", None), ("## Try\nSee `a_b` and a_b, `c", r"See `a_b` and a\_b, c"),
+                 ("## Try\nOpen the board\nand drag a card.\n\n```sh\nnpm run dev\n```\n", "Open the board and drag a card. `npm run dev`")]
         for report, says in cases:
             with self.subTest(report):
-                self.assertEqual(now.try_line(report), says)
+                self.assertEqual(try_line(report, "report.md"), says)
+
+    def test_a_step_that_does_not_fit_is_left_out_whole_and_the_report_named(self):
+        long, block = "`" + "npm run dev -- " * 20 + "`", "```js\nlet a = 1;\nshow(a);\n```"
+        for steps, shown in ((("Open it.", long, "Close it."), ["Open it."]), ((long,), []), (("Open it.", "Paste this:\n\n   " + block), ["Open it."]),
+                             (("One.", "Two.", "Three.", "Four."), ["One.", "Two.", "Three."])):
+            with self.subTest(shown=shown, of=len(steps)):
+                line = try_line("## Try\n" + "\n".join(f"{n}. {s}" for n, s in enumerate(steps, 1)), ".work/x/report.md")
+                self.assertTrue(line.startswith(" ".join(shown)) and line.endswith("`.work/x/report.md`"), line)
+                self.assertFalse([s for s in steps[len(shown):] if s[:9] in line], line)
 
     def test_dates_of_other_days_carry_the_day(self):
         for back, says in ((0, "14:20"), (1, "Sun 14:20"), (20, "1 Dec 14:20")):

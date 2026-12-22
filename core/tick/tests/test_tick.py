@@ -14,6 +14,7 @@ from unittest import mock
 import common
 from engine import fake
 from tick import cli, facts, run
+from roles import roles
 from world import HERE, World, ago
 
 CASES = json.loads((HERE / "cases.json").read_text(encoding="utf-8"))
@@ -108,8 +109,10 @@ class Ticks(World):
             raise KeyboardInterrupt
         with mock.patch.object(run.Tick, "do", killed), self.assertRaises(KeyboardInterrupt):
             self.tick()
-        self.tick()
+        with mock.patch.object(facts, "reds", return_value=([], ["another.log"])):  # and in other words by now
+            self.tick()
         self.assertEqual([len(m) for m in self.read("kit/fake.json")["messages"].values()], [1])
+        self.assertEqual([act["done"] for act in self.read("kit/state.json")["acts"].values()], [True])
 
     def test_a_second_tick_leaves_a_note_and_the_running_one_looks_again(self):
         note = self.work / "kit" / "again"
@@ -154,6 +157,16 @@ class Ticks(World):
         self.tick()
         self.assertIsNone(self.read("kit/state.json")["last_error"])
 
+    def test_a_line_of_the_page_changes_with_its_words(self):
+        """At midnight "23:10" becomes a time of yesterday."""
+        words = ["message of 23:10", "message of 2026-12-21 23:10"]
+        rule = types.SimpleNamespace(look=lambda *_: [{"key": "silent:s:m:page", "what": words[0], "act": None}])
+        with mock.patch.dict(sys.modules, {"tick.rules.silent": rule}):
+            for word in list(words):
+                self.tick()
+                self.assertEqual(self.read("kit/state.json")["acts"]["silent:s:m:page"]["what"], word)
+                words.pop(0) if words[1:] else None
+
     def test_a_look_that_fails_is_told_and_the_tick_does_not_call_itself_well(self):
         self.sessions({"coordinator": {}})
         before = self.read("kit/state.json")["last_ok"]
@@ -181,11 +194,48 @@ class Ticks(World):
         self.assertEqual(len(self.tick()[0]), 1)
         self.assertEqual([run.mode("merge"), run.mode("open")], ["live", "off"])
 
-    def test_a_closed_batch_leaves_no_key(self):
+    def test_a_closed_batch_leaves_no_key_but_that_it_was_told(self):
         self.batch("a", "merged", since=20)
         self.answers = {"drop": (0, "DROPPED a", {"a/closed.json": {"id": "a", "as": "merged", "at": "-0m"}})}
-        self.assertEqual(self.tick()[0], ["kit drop a"])
-        self.assertEqual(self.read("kit/state.json")["acts"], {})
+        self.assertEqual(self.tick()[0][0], "kit drop a")
+        self.assertEqual(list(self.read("kit/state.json")["acts"]), [f"close:-:a:{self.sha['a2']}"])
+        self.age(3000)
+        self.assertEqual([self.tick()[0], self.read("kit/state.json")["acts"]], [[], {}])
+
+    def test_a_table_of_roles_that_kit_spawn_refuses_is_told_once_and_stops_nothing(self):
+        """Else each batch fails twice at its next session and stops. All goes on by itself once the file is right."""
+        kits = {name: common.read(roles.HERE / name) for name in ("roles.json", "models.json")}
+        alone = {"roles": {k: {**v, "default": False} for k, v in kits["roles.json"]["roles"].items()}}
+        mine = {"model": "opus-5.6", "edit": [".work/**"], "on": "checking"}
+        for kit, project, why, told in (
+                (None, {}, "roles.json", 0), ("{", {}, "roles.json", 0), ({"reviewer": {}}, {}, "roles.json", 0),
+                ({"roles": {"reviewer": 1}}, {}, "roles.json", 0), (alone, {}, "default", 0),
+                (kits["roles.json"], {"roles": ["judge"]}, "kit.json", 1),
+                (kits["roles.json"], {"roles": {"reviewer": {"edit": ["x/"]}}}, 'cannot set "edit"', 1),
+                (kits["roles.json"], {"roles": {"notes": mine}}, "notes: a project cannot set on", 1)):
+            with self.subTest(why, project=project), mock.patch.object(roles, "HERE", self.work / "roles"):
+                self.batch("a", "checking")
+                self.batch("b", "queued")
+                self.sessions({"coordinator": {}})
+                for name, what in {**kits, "roles.json": kit}.items():
+                    self.put(f"roles/{name}", what)
+                self.settings(project)
+                self.state(acts={}, last_error=None)
+                with self.assertRaises(common.Refused) as no:
+                    roles.table(self.checkout)
+                self.answers = {"status": (1, f"gate: kit roles gen: {no.exception}; fix: repair it")}  # it reads them too
+                calls = []
+                for _ in range(4):
+                    calls += self.tick()[0]
+                    self.assertEqual(self.read("kit/state.json")["last_error"], f"the table of roles cannot be used: {no.exception}")
+                    self.age(20)
+                self.assertEqual([why in call and call.startswith("to coordinator: ") for call in calls], [True] * told)
+                self.assertEqual(self.read("kit/state.json")["stopped"], {})
+                self.answers = {}
+                self.put("roles/roles.json", kits["roles.json"])
+                self.settings({"roles": {"reviewer": {"deny": ["websearch"]}}})
+                self.assertEqual(self.tick()[0], ["kit start b", "kit spawn reviewer a"])
+                self.assertIsNone(self.read("kit/state.json")["last_error"])
 
     def test_wrong_words_are_refused(self):
         for argv, code in ((["tick"], 2), (["tick", "once", "x"], 2), (["tick", "mode", "merge", "shadow"], 2),
@@ -193,6 +243,35 @@ class Ticks(World):
             with self.subTest(argv), self.assertRaises(common.Refused) as refused:
                 cli.main(argv)
             self.assertEqual(refused.exception.code, code)
+
+
+class Days(unittest.TestCase):
+    """A time alone reads as one of today."""
+    SENT = "2026-12-21T23:10:00"
+
+    def seen(self, now, acts):
+        b = facts.Batches({"acts": acts, "stopped": {}}, facts.seconds(now))
+        b.sessions = {"s": {"id": "s", "title": "x", "ours": False, "parent": None, "closed": False, "busy": False,
+                            "idle_since": self.SENT, "failed": None}}
+        b.engine = types.SimpleNamespace(messages=lambda sid, since: [
+            {"id": "m", "at": self.SENT, "who": "owner", "text": "?", "tools": [], "aborted": False, "failed": None}])
+        return importlib.import_module("tick.rules.silent").look(b, b.engine, b.now)
+
+    def test_a_message_of_another_day_is_named_with_its_date(self):
+        told = {"silent:s:m": {"at": self.SENT, "done": True, "tries": 1, "not_now": None, "what": ""}}
+        for now, acts, said in (("2026-12-21T23:20:00", {}, "message at 23:10 got"),
+                                ("2026-12-22T00:05:00", {}, "message at 2026-12-21 23:10 got"),
+                                ("2026-12-21T23:59:00", told, "message of 23:10 in"),
+                                ("2026-12-22T09:00:00", told, "message of 2026-12-21 23:10 in")):
+            with self.subTest(now):
+                item, = self.seen(now, acts)
+                self.assertIn(said, item["act"][2] if item["act"] else item["what"])
+
+    def test_so_is_a_wait_since_another_day(self):
+        wait = {"at": self.SENT, "done": False, "tries": 0, "not_now": self.SENT, "what": "a file is open", "state": "merged"}
+        b = facts.Batches({"acts": {"close:a:x": wait}, "stopped": {}}, facts.seconds("2026-12-22T00:05:00"))
+        b.append({"id": "a", "mark": "x", "state": "merged"})
+        self.assertIn("since 2026-12-21 23:10:", next(iter(facts.held(b).values()))[1])
 
 
 class Reds(unittest.TestCase):
@@ -211,6 +290,7 @@ class RealCommand(unittest.TestCase):
                 ("print('x'); print('MERGED a', os.environ['KIT_TICK'])", (0, "MERGED a 1")),
                 ("print('NOT NOW a: y'); print('noise', file=sys.stderr); sys.exit(3)", (3, "NOT NOW a: y")),
                 ("print('gate: no; fix: z', file=sys.stderr); sys.exit(1)", (1, "gate: no; fix: z")),
+                ("print('QUEUED a: y'); print('noise', file=sys.stderr)", (0, "QUEUED a: y")),
                 ("sys.exit(2)", (2, "exit 2"))):
             with self.subTest(body), mock.patch.object(common, "kit_cmd", lambda: [
                     sys.executable, "-I", "-c", f"import os, sys\n{body}"]), \

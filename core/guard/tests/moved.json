@@ -16,7 +16,10 @@
   "integrate.py": "kit merge",
   "gate.py ship": "kit gate ship"
  },
- "changed": {},
+ "changed": {
+  "tools/work/tests/test_git_argv.py": "its cases go to node through stdin: the table outgrew Windows' limit for one command line",
+  "tools/work/tests/test_nested_rules.py": "the same"
+ },
  "left": {
   "tools/work/tests/test_core_keep.py": "core-keep.js is not moved (the owner's yes, 2026-12-21, item 4): Now.md holds the state"
  }

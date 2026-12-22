@@ -1,7 +1,7 @@
 """The kit's files in a folder of the owner's: `Now.md` and all in `sessions/`. Git ignores both; every other file is the owner's.
 
-The last line of each, a comment no viewer shows, holds the file's key and a digest of all above it. What is not byte for byte
-what that line says holds words of the owner's: it goes to a folder outside the vault before the kit writes.
+The last line of each, a comment no viewer shows, holds the file's key and a digest of all above it. What is not, but for its
+line ends, what that line says holds words of the owner's: it goes to a folder outside the vault before the kit writes.
 """
 import contextlib
 import hashlib
@@ -14,6 +14,11 @@ from pathlib import Path
 import common
 
 MARK = re.compile(rb"\A(.*)\n<!-- kit (\S+) [0-9a-f]{16} -->", re.S)       # the last one, whatever was typed below it
+OLD = re.compile("""---\ntags:\n  - "[\\w-]+/now"\n---\n# Now\n(?:
+The coordinator's jobs show here once `tools/vault/vault_now\\.py` has run \\(`tools/vault/README\\.md`\\)\\.\n|\
+_(?:state of [\\d: -]+ \u00b7 )?built [\\d: -]+ from the coordinator's checkpoint \u00b7 \\d+ jobs?_\n
+\\| State \\| Job \\|[\\w |]+\\|\n[|-]+\n(?:\\| (?:building|reviewing|gate|idle|waiting|done) \\|[^\n]*\\|\n)*(?:\n(?:- couldn't read row \\d+\n)+)?)\
+""".encode("utf-8"))                                       # `Now.md` as the kit before this one wrote it: a table, or a word that it comes
 LINES = ("/Now.md", "/sessions/", ".*.????????.tmp")       # the last: what `common.write` and `put` name a file for a moment
 SAMPLES = ("Now.md", ".Now.md.00000000.tmp", *(f"sessions/{x}" for x in ("kit.00000000.md", ".kit.00000000.tmp", "old/kit.00000000.md", "old/.kit.00000000.tmp")))
 
@@ -32,19 +37,26 @@ def raw(path):
         return None
 
 
+def lines(data):
+    """The bytes with the line ends the kit writes. An editor, git or a sync tool may have changed those: no word is lost with them."""
+    data = data.removeprefix(b"\xef\xbb\xbf").replace(b"\r\n", b"\n")
+    return data if data.endswith(b"\n") else data + b"\n"
+
+
 def key_of(data):
     found = MARK.search(data)
     return found[2].decode("utf-8", "replace") if found else None
 
 
 def body_of(data):
+    data = lines(data)
     found = MARK.search(data)
     return (found[1] if found else data).decode("utf-8", "replace")
 
 
 def intact(data):
-    """Is this, to the last byte, what the kit wrote?"""
-    return bool(MARK.search(data)) and data == seal(key_of(data), body_of(data)).encode("utf-8")
+    """Is this, but for its line ends, what the kit wrote?"""
+    return bool(MARK.search(data)) and lines(data) == seal(key_of(data), body_of(data)).encode("utf-8")
 
 
 class Shelf:
@@ -70,9 +82,9 @@ class Shelf:
                 last.unlink()
 
     def rescue(self, path):
-        """Keeps what stands at `path` unless it is the kit's to the last byte. Returns its bytes."""
+        """Keeps what stands at `path` unless it is the kit's, word for word, or the old kit's. Returns its bytes."""
         data = raw(path)
-        if data is not None and not intact(data):
+        if data is not None and not intact(data) and not OLD.fullmatch(lines(data)):
             self._keep(path, data)
         return data
 

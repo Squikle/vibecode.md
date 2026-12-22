@@ -1,11 +1,17 @@
 {
   "roles": {
-    "coordinator": {"agent": {"git_argv": ["discard", "delete", "hooks", "push"], "delete_guard": true,
-      "main_commit": ["docs/"], "main_merge_ff_only": true}},
-    "builder": {"agent": {"git_argv": ["discard", "hooks", "push"], "delete_guard": true, "own_lane": true,
-      "main_commit": [], "main_merge_ff_only": true}},
-    "reviewer": {"agent": {"git_argv": ["discard", "delete", "hooks", "history", "push"], "delete_guard": true,
-      "main_commit": [], "main_merge_ff_only": true}},
+    "coordinator": {"model": "opus-5.6", "effort": "high", "on": null, "may_spawn": [], "default": true,
+      "edit": [".work/**", "docs/**"], "deny": [], "brief_tokens": 2500,
+      "agent": {"git_argv": ["discard", "delete", "hooks", "push"], "delete_guard": true,
+        "main_commit": ["docs/"], "main_merge_ff_only": true}},
+    "builder": {"model": "opus-5.6", "effort": "high", "on": null, "may_spawn": [],
+      "deny": ["question"], "brief_tokens": 2000,
+      "agent": {"git_argv": ["discard", "hooks", "push"], "delete_guard": true, "own_lane": true,
+        "main_commit": [], "main_merge_ff_only": true}},
+    "reviewer": {"model": "opus-5.6", "effort": "high", "on": "checking", "unless_level": ["quick"], "reviews": true,
+      "may_spawn": [], "edit": [".work/**"], "deny": ["question", "websearch"], "brief_tokens": 1500,
+      "agent": {"git_argv": ["discard", "delete", "hooks", "history", "push"], "delete_guard": true,
+        "main_commit": [], "main_merge_ff_only": true}},
     "build": {"agent": {"git_argv": ["lose", "hooks"], "delete_guard": true, "owner_chat": true}}
   }
 }

@@ -195,7 +195,7 @@ def main(home):
 def checks(project):
     check("the guards stand", engine.guards(), [])
     check("the models and their limits", {k: v for k, v in engine.models().items() if k.startswith("fake/")},
-          {"fake/a": {"input": 90000}, "fake/b": {"input": 90000}})
+          dict.fromkeys(("fake/a", "fake/b"), {"input": 90000, "efforts": ["high", "default"]}))
     sid = engine.start("builder", "b1", "hello", "k1", "fake/a", "high")
     check("a turn ends", until(lambda: (s := one(sid)) and not s["busy"] and s["idle_since"] and len(
         engine.messages(sid)) == 2))
@@ -220,6 +220,11 @@ def checks(project):
     check("a message opens it again", one(sid)["closed"], False)
     engine.start("builder", "b1", "third", "k3", "fake/b", "high")
     check("another model holds from the next message on", until(lambda: seen[-1]["model"] == "b"))
+    asked = lambda text: any(text in json.dumps(ask["messages"]) for ask in seen)
+    engine.start("builder", "b2", "no effort at all", "k1", "fake/b", "default")
+    engine.start("builder", "b3", "an effort it has not", "k1", "fake/b", "hihg")
+    check("the effort `default` runs, an unknown one does not", [bool(until(lambda: asked("no effort at all"))),
+                                                                 asked("an effort it has not")], [True, False])
     check("an unknown session is gone", [engine.send("ses_kitnone", "x", "k"), engine.close("ses_kitnone")], [False, False])
     outside, lane = str(project.parent / "o.txt"), project.with_name("project-wt") / "b1"
     git(project, "worktree", "add", "-q", "-b", "b1", str(lane))

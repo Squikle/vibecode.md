@@ -175,6 +175,7 @@ def inside(tree, code, what):
     done = common.run([sys.executable, "-I", "-X", "utf8", "-c", code], 300, cwd=tree, env={**os.environ, "KIT_TICK": "1"})
     if done.returncode:
         common.refuse(f"{what}: {(done.stderr or done.stdout).strip()[-600:]}", "repair it, then run this again")
+    sys.stderr.write(done.stderr)
     return done.stdout
 
 
@@ -284,9 +285,9 @@ def _kit():
 
 
 def _branch(kit):
-    for name in ("main", "core"):
-        if ask(kit, "cat-file", "-e", f"refs/heads/{name}:core/kit.py") is not None:
-            return name
+    for ref in ("heads/main", "heads/core", "remotes/origin/main"):  # a clone that stands on a tag has an old `main`
+        if ask(kit, "cat-file", "-e", f"refs/{ref}:core/kit.py") is not None:
+            return ref.split("/", 1)[1]
     common.refuse(f"no branch main or core with core/kit.py in {kit}", "--from <sha>")
 
 

@@ -13,7 +13,7 @@
  "parts": [
   {
    "name": "unit",
-   "machine": "pc",
+   "machine": "here",
    "where": "host",
    "log": ".work/ci/3ca6fcec/unit.log",
    "renderer": "any",

@@ -19,10 +19,11 @@
 - `detach(kit_cmd() + ["tick", "once"])` starts a `kit` command that outlives its caller.
 
 **Calling the engine**
-- A model is named `<provider>/<id>`, as `models()` lists it; `effort` is its variant.
-- `write_agents` takes the entries of `roles.json`, each with `"text"`, its brief. A name in `may_spawn` needs an entry too.
+- A model is named `<provider>/<id>`, as `models()` lists it with its `input` limit and its `efforts` (OpenCode: variants; `default` is none of them and always runs). An `efforts` of `None`: not known. Just after a folder was opened the list is half full: ask again before you call a model missing.
+- `write_agents` takes the entries of `roles.json`, each with `"text"`, its brief. `"starts_on"`, `[<model>, <effort>]`, goes into the file as the model of a new chat; `start` overrules it. The entry's own `model` does not go in. A name in `may_spawn` needs an entry too.
 - `timer_off(dry=False)` takes away what `timer()` made, its session too, and says whether there was one; `dry` only looks.
 - Only `opencode.py` has these, for `kit find`: `with engine.database() as db:` (read-only), `engine.chats(db)` (every chat of this project, children and removed lanes too), `engine.ms(iso)` (a time as the database holds it), `engine.OURS`.
+- `owner_said(words, days=7)` gives `{"sid","at","text"}` of the newest message of the owner that holds the whole quote, or `None`. `...` and ` / ` stand for words left out: the pieces stand in one message, in their order, each longer than two words, or the quote is the whole message.
 - `owner_said`, `messages` and `spend` work while OpenCode is closed. All else refuses, and `models()` gives `None`.
 
 **Traps in OpenCode (2.6.6)**

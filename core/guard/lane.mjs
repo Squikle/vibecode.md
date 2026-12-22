@@ -8,7 +8,7 @@ import { tmpdir } from "node:os"
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
 import { branchOf, mainTree, root as rootOf } from "./root.mjs"
 
-const real = (p) => {  // links resolved; a missing tail kept as is
+export const real = (p) => {  // links resolved; a missing tail kept as is
   try { return realpathSync.native(p) } catch { return dirname(p) === p ? p : join(real(dirname(p)), basename(p)) }
 }
 const self = (p) => (dirname(p) === p ? p : join(real(dirname(p)), basename(p)))  // a link's own place, not its target

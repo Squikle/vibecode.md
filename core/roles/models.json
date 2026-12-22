@@ -1,0 +1,8 @@
+{
+  "models": {
+    "fable-5.2": {"id": "claude-agent/claude-fable-5-2", "rank": 4, "input": 214286, "price": {"in": 8, "out": 40, "read": 0.2, "write": 10}},
+    "opus-5.6": {"id": "claude-agent/claude-opus-5-6", "rank": 3, "input": 357143, "price": {"in": 4, "out": 20, "read": 0.2, "write": 5}},
+    "sonnet-5.6": {"id": "claude-agent/claude-sonnet-5-6", "rank": 2, "input": 357143, "price": {"in": 2, "out": 10, "read": 0.1, "write": 2.5}},
+    "haiku-5.5": {"id": "claude-agent/haiku", "rank": 1, "input": null, "price": {"in": 0.1, "out": 0.5, "read": 0.01, "write": 0.125}}
+  }
+}

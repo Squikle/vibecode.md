@@ -1,81 +1,23 @@
 """`kit view` over a scratch project with the fake engine: from files to files."""
-import contextlib
-import io
-import json
 import os
 import re
-import subprocess
 import sys
-import tempfile
 import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
-sys.path[:0] = [str(Path(__file__).resolve().parents[2])]
+sys.path[:0] = [str(Path(__file__).resolve().parents[2]), str(Path(__file__).resolve().parent)]
 import common  # noqa: E402
-from view import cli, files  # noqa: E402
+from shop import Shop, ago, said, session  # noqa: E402
+from view import files, now  # noqa: E402
 
 
-def ago(**time):
-    return (datetime.now() - timedelta(**time)).isoformat(timespec="seconds")
+FORMS = {"crlf": lambda b: b.replace(b"\n", b"\r\n"), "bom": lambda b: b"\xef\xbb\xbf" + b, "no line end": lambda b: b[:-1],
+         "all three": lambda b: b"\xef\xbb\xbf" + b.replace(b"\n", b"\r\n")[:-2]}        # what an editor or a sync tool makes of a file
 
 
-def session(sid, role="builder", batch=None, title="A chat", last=None, **more):
-    last = last or ago(minutes=1)
-    return {"id": sid, "role": role, "batch": batch, "title": title, "parent": None, "ours": sid.startswith("ses_kit"), "busy": False, "waits": False,
-            "idle_since": last, "last": last, "failed": None, "updated": last, "closed": False, **more}
-
-
-def said(text, who="agent"):
-    return {"id": "m", "at": ago(minutes=2), "who": who, "text": text, "tools": [], "aborted": False, "failed": None}
-
-
-class View(unittest.TestCase):
-    def setUp(self):
-        temp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
-        self.addCleanup(temp.cleanup)
-        self.addCleanup(os.chdir, os.getcwd())
-        self.addCleanup(common._on_main.cache_clear)
-        self.top = Path(temp.name).resolve() / "garden shop"
-        self.top.mkdir()
-        os.chdir(self.top)
-        self.git("init", "-q", "-b", "main")
-        self.put(".kit/kit.json", {"engine": "fake"})
-        self.live = self.top / ".work/vault/live"
-
-    def git(self, *args, at=None):
-        return subprocess.run(["git", "-c", "user.name=T", "-c", "user.email=t@example.com", *args], cwd=at or self.top, check=True, capture_output=True,
-                              text=True).stdout.strip()
-
-    def commit(self):
-        self.git("commit", "-q", "--allow-empty", "-m", "x")
-        return self.git("rev-parse", "HEAD")
-
-    def put(self, path, what):
-        path = self.top / path
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(what if isinstance(what, str) else json.dumps(what), encoding="utf-8")
-
-    def world(self, *sessions, messages=None, **more):
-        self.put(".work/kit/fake.json", {"sessions": list(sessions), "messages": messages or {}, **more})
-
-    def batch(self, bid, title, **more):
-        self.put(f".work/{bid}/batch.json", {"id": bid, "kind": "build", "plan": None, "title": title, "branch": bid, "base": None, "tree": "C:/none", "touch": [f"{bid}/"], "at": ago(hours=1), **more})
-
-    def view(self, out=False):
-        """How many notes were written; `out`: what was printed."""
-        said = io.StringIO()
-        with contextlib.redirect_stdout(said):
-            self.assertEqual(cli.main(["view"]), 0)
-        return said.getvalue() if out else int(re.match(r"VIEW written (\d+) notes\n", said.getvalue())[1])
-
-    def page(self):
-        return (self.live / "Now.md").read_text(encoding="utf-8")
-
-    def notes(self):
-        return {p.relative_to(self.live / "sessions").with_suffix("").as_posix(): p.read_text(encoding="utf-8") for p in (self.live / "sessions").rglob("*.md")}
-
+class View(Shop):
     def test_a_new_project_gets_a_page_that_says_what_to_do_first(self):
         for what, setting, fake in (("no commit, no session", "fake", {}), ("the coding tool is off", "fake", {"away": True}), ("no such engine", "nope", {})):
             with self.subTest(what):
@@ -223,6 +165,70 @@ class View(unittest.TestCase):
             path.unlink()
         self.view()
         self.assertNotIn("is kept in", self.page())
+
+    def test_the_page_of_the_kit_before_this_one_is_taken_over_without_a_word(self):
+        head, now = '---\ntags:\n  - "shop/now"\n---\n# Now\n', self.live / "Now.md"
+        table = (head + "_state of 2026-12-15 02:44 \u00b7 built 2026-12-22 00:15 from the coordinator's checkpoint \u00b7 1 job_\n\n"
+                 "| State | Job | Batch | Now | Since | Seen | Next |\n|---|---|---|---|---|---|---|\n| gate | A \\| b | herbs | x | 1 | 2 | |\n")
+        stub = head + "\nThe coordinator's jobs show here once `tools/vault/vault_now.py` has run (`tools/vault/README.md`).\n"
+        for old in (table, table + "\n- couldn't read row 7\n", stub):
+            for his in ("", "call mum\n", "| call mum | | | | | | |\n"):
+                with self.subTest(old[60:90], his=his):
+                    now.parent.mkdir(parents=True, exist_ok=True)
+                    now.write_bytes((old + his).encode())
+                    self.assertEqual("KEPT" in self.view(out=True), bool(his))
+                    self.assertEqual("is kept in" in self.page(), bool(his))
+                    for path in (self.top / ".work/kit/kept").glob("*"):
+                        path.unlink()
+        for name, form in FORMS.items():
+            for old in (table, stub, files.seal("Now", "Good until then.\n\n- a job\n")):
+                for his in ("", "call mum\n"):
+                    with self.subTest(old[60:90], form=name, his=his):
+                        shelf, data = files.Shelf(self.live, self.top / name), form((old + his).encode())
+                        now.write_bytes(data)
+                        shelf.rescue(now)
+                        self.assertEqual([p.read_bytes() for p in shelf.kept], [data] if his else [])
+
+    def test_other_line_ends_are_no_words_of_the_owners(self):
+        self.batch("herbs", "A herb page")
+        for away in (False, True):                          # away: a note keeps what it has, and is sealed anew with it
+            for name, form in FORMS.items():
+                with self.subTest(name, away=away):
+                    self.world(away=away)
+                    self.view()
+                    for path in (self.live / "Now.md", self.live / "sessions/A herb page.md"):
+                        path.write_bytes(form(files.lines(path.read_bytes())))
+                    self.batch("herbs", "A herb page", tree=None if name in ("crlf", "no line end") else "C:/none")    # news for both files
+                    self.assertNotIn("KEPT", self.view(out=True) + self.view(out=True))
+        self.assertEqual(self.kept(), [])
+
+    def test_a_job_from_the_line_is_built_since_its_lane_stands(self):
+        lane, began = self.top.parent / "lane", datetime.now() - timedelta(minutes=3)
+        lane.mkdir()
+        self.batch("herbs", "A herb page", tree=lane.as_posix(), at=ago(hours=2))
+        (lane / ".git").write_text("gitdir: x")
+        os.utime(lane / ".git", (began.timestamp(),) * 2)
+        for sessions in ([session("ses_kit1", batch="herbs", busy=True)], []):     # with none it would be stuck after 5 minutes
+            with self.subTest(sessions=len(sessions)):
+                self.world(*sessions)
+                self.view()
+                self.assertRegex(self.page().split("## Moving")[-1], f"A herb page.*since {now.when(began, datetime.now())}")
+                self.assertIn(f"since {now.when(began)}", self.notes()["A herb page"].splitlines()[0])
+
+    def test_what_to_try_of_a_merged_job_is_in_the_main_checkout(self):
+        lane = self.top.parent / "my shop-wt" / "herbs"
+        tip, main = self.commit(), self.top.resolve().as_posix()
+        self.world()
+        self.batch("herbs", "A herb page", tree=lane.as_posix())
+        self.put(".work/herbs/report.md", f"## What changed\n- not `{lane.as_posix()}-2`\n\n## Try\n"
+                                          f"1. Open `{lane.as_posix()}/a.html`\n2. `cd ../my shop-wt/herbs`\n")
+        self.view()
+        self.assertIn(f"`{lane.as_posix()}/a.html`", self.notes()["A herb page"])
+        self.put(".work/herbs/merged.json", {"id": "herbs", "head": tip, "merge": tip, "by": "kit", "unreviewed": None, "after_error": None,
+                                                 "at": ago(minutes=1)})
+        self.view()
+        for text in (self.page(), self.notes()["A herb page"]):
+            self.assertIn(f"Open `{main}/a.html`. `cd {main}`", text)
 
     def test_a_kept_text_that_git_would_store_is_told(self):
         for rule, told in (("x\n", True), (".work/\n", False)):

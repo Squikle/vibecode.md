@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 
 import common
-from branch import shared, state
+from branch import records, shared, state
 
 STARTS_S = 30  # for the wrapper to write its record
 GATE_S = 12 * 3600  # the gate ends its own waits long before
@@ -125,7 +125,7 @@ def _end(path: Path, mine: dict) -> None:
 def _enter(mine: dict) -> None:
     """A finished gate of main goes into `done`: the newest 20, and always the newest that passed."""
     found = state.result(mine["head"], True)
-    if not found or found["verdict"] not in (*state.PASS, "NEW-RED") or found["at"] < state.seconds(mine["at"]):
+    if not found or found["verdict"] not in (*state.PASS, "NEW-RED") or found["at"] < records.seconds(mine["at"]):
         return
     done = [*mine["done"], {"head": mine["head"], "base": mine["base"], "verdict": found["verdict"],
                             "at": shared.now()}]
@@ -155,7 +155,7 @@ def _base_of_main(head: str, old: dict) -> str | None:
         return shipped
     if good := [x["head"] for x in old.get("done", []) if x["verdict"] in state.PASS and x["head"] != head]:
         return good[-1]
-    found = [state.whole(p, "merged") for p in common.work().glob("*/merged.json")]
+    found = [records.whole(p, "merged") for p in common.work().glob("*/merged.json")]
     merged = {x["merge"] for x in found if x and x.get("by") == "kit"}
     line = shared.git("rev-list", "--first-parent", "--reverse", "refs/heads/main").stdout.split()
     return next((shared.sha(f"{x}^1") for x in line if x in merged), None) or shared.sha(f"{head}^1")
@@ -171,4 +171,4 @@ def _record(batch: str) -> Path:
 
 def _old(batch: str) -> dict | None:
     """The record as it stands; None also when it cannot be read: the next one is written over it."""
-    return state.whole(_record(batch), "main-gate" if batch == "main" else "gate")
+    return records.whole(_record(batch), "main-gate" if batch == "main" else "gate")
