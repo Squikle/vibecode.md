@@ -601,7 +601,7 @@ def scene(cols, rows):
         low = {m for m in whole if (m // canvas.w + .5) * PY > base((m % canvas.w + .5) * PX) - 10 * ky}
         trunk(low, tone, tone is PALM, H, top, whole)
 
-    edge = canvas.shifted(word, *SHADOW) - word
+    edge = canvas.shifted(word, *(SHADOW if cols >= 90 else (5, 5))) - word  # the small letters clog with more
     both = word | edge
     canvas.clear(canvas.grown(both, 6.5 * k) - both)
 
