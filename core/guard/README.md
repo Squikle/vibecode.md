@@ -31,6 +31,9 @@
 - **`outside`** holds for every role; in the owner's own `build` chat only secrets, the guards' files and a worktree over a link stay
   refused. OpenCode reads a changed agent, setting, plugin or command within seconds: no agent writes the first two in any tree, nor the
   others in the main checkout (`RIGHTS`, `RUNS`), nor OpenCode's settings for the whole machine (`MACHINE`). A role's `"deny": [{"shell": "npm ci", "why": "..."}]` is matched on command words.
+- **Logins:** the coding tool's own `grep` prints what it finds, so `searched` refuses a login file or a `.env`, a folder with a login in it unless
+  `include` names files that are none, and an `include` that takes in a `.env` git ignores. Not covered: a `.env` that git does not ignore, in a
+  search without `include`.
 - **A new file here** goes into `levels.json` `"fixed"` by name (a test asks for it). A project adds its guards in
   `.kit/kit.json` `"fixed"`. Test names are read in Python and JavaScript; a file in another language counts as a whole.
 - **Not covered, accepted:** a script's or an interpreter's own deletes, `robocopy /MIR`, `Move-Item`, `.Delete()` on an

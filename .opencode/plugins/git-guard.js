@@ -11,8 +11,10 @@
 // files pass (`build`: `docs/`, HANDOVER step 7; `builder`: none; the coordinator: ROADMAP marks, `order.py`'s two).
 // `integrate.py` commits in its own process, unseen; a typed commit while `MERGE_HEAD` stands ends a merge and passes
 // (kit trial existing-1-c: a builder committed its ask on main, the coordinator `docs/ARCHITECTURE.md`).
+// Every agent's `grep` is read too (`searched`): it prints what it finds, past the agent files' `read` denies.
 import { execFileSync } from "node:child_process"
 import { readFileSync, realpathSync, statSync } from "node:fs"
+import { homedir } from "node:os"
 import { basename, dirname, isAbsolute, join, posix, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { commits, deleteRefusal, hooksOff, kitSets, mainPushAllowed, refusal, words } from "../../tools/work/git_argv.mjs"
@@ -257,6 +259,38 @@ function coordinatorId() {  // a worktree's `.git` file names its gitdir, whose 
   }
 }
 
+// what the tool `grep` may not print: a login file by its name or place, or a `.env`, as the agent files' `read` rules name it
+const LOGIN_FILE = /(^|[\\/])((\.credentials|auth)\.json|(gh|GitHub CLI)[\\/]hosts\.yml|glab-cli[\\/]config\.yml|\.git-credentials|[._]netrc|\.docker[\\/]config\.json|\.aws[\\/]credentials|\.ssh[\\/]id_(?!.*\.pub$)[^\\/]*|(users|home)[\\/][^\\/]+[\\/]\.npmrc|root[\\/]\.npmrc|[^\\/]*\.env(\.(?!example$)[^\\/]*)?)$/i
+// where logins lie, from the home folder: a search in a folder above one prints it
+const LOGINS = [".ssh/id", ".npmrc", ".docker/config.json", ".aws/credentials", ".netrc", ".git-credentials", ".config/gh/hosts.yml", ".config/glab-cli/config.yml", ".claude/.credentials.json",
+  ".codex/auth.json", ".local/share/opencode/auth.json", "AppData/Roaming/GitHub CLI/hosts.yml"]
+// an `include` that names only files that are none: plain letters and `*`, one ending or `{ts,tsx}`; `!*.md` searches all the others
+const NOT_LOGINS = /^[\w.*?/\\-]*\.(?:(?:md|txt|log|jsonl|py|m?js|tsx?|css|html|toml)|\{(?:md|txt|log|jsonl|py|m?js|tsx?|css|html|toml)(,(?:md|txt|log|jsonl|py|m?js|tsx?|css|html|toml))*\})$/i
+const ENVS = [".env", ".env.local", ".env.development", ".env.production", ".env.staging", ".env.test", "x.env"]
+
+function picksEnv(include) {  // an `include` opens what git ignores too: `*` prints the `.env` that a search without one leaves out
+  return [include].flat().flatMap((x) => String(x ?? "").split(/\s+/)).filter((g) => g && g[0] !== "!").some((g) => {
+    if (LOGIN_FILE.test(g)) return true
+    const name = g.replace(/\{[^{}]*\}(?=[^{},]*[\\/])/g, "").replace(/[^{},]*[\\/]/g, "")  // the file's own name, in each branch
+    const as = { "?": ".", "{": "(?:", "}": ")", ",": "|", "[!": "[^", "[": "[" }
+    try {
+      const one = new RegExp(`^(?:${name.replace(/\*+|\[!?|[?{},.+^$()|]/g, (c) => (c[0] === "*" ? ".*" : as[c] ?? `\\${c}`))})$`, "i")
+      return ENVS.some((x) => one.test(x))
+    } catch {
+      return true  // not read, so not opened
+    }
+  })
+}
+
+const login = (why, fix) => `login-guard: ${why}; fix: ${fix}`
+
+function searched(path, include) {  // the tool `grep` prints the lines it finds, and OpenCode's own rules on `read` do not reach it
+  const inside = LOGINS.some((x) => { const way = relative(path, join(homedir(), x)); return !way.startsWith("..") && !isAbsolute(way) })
+  if (LOGIN_FILE.test(path) || (inside && !NOT_LOGINS.test(include ?? "")))
+    return login(`\`${path}\` holds a login, and this search would print it`, "search a folder without one, or name the files in `include` (`*.md`)")
+  return picksEnv(include) ? login(`\`include\` \`${include}\` takes in a \`.env\`, and this search would print it`, "name the files by their ending (`*.ts`), or leave `include` out") : ""
+}
+
 const SPLIT_SELF = /roles\.json|roles\.py|gate_coord\.py/i  // the allow-list, the spawn gate's entry points
 
 export default {
@@ -264,6 +298,11 @@ export default {
   async setup(ctx) {
     current()
     await ctx.tool.hook("execute.before", async (e) => {
+      if (e?.tool === "grep") {  // `glob`: the same key of pi's and Claude Code's `grep`
+        const at = String(e.input?.path ?? ".").replace(/^~(?=[\\/]|$)/, () => homedir())
+        const why = searched(resolve(await sessionDir(ctx, e.sessionID), at), e.input?.include ?? e.input?.glob)
+        if (why) throw new Error(why)
+      }
       if (e?.tool !== "shell" && e?.tool !== "bash") return
       const roles = current()
       const command = String(e.input?.command ?? "")

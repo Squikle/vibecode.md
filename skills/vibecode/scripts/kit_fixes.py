@@ -23,6 +23,7 @@ FIXES = (  # (CHANGELOG upgrade step, the issue, ((a deployed file, a text it ho
      (("tools/work/oc_cli.py", ""), ("tools/work/role_data.py", "import oc_cli"))),
     (35, "a worktree removal through OpenCode's tool asks the owner first, a forced one too",
      (("tools/work/roles.py", 'a.get("ask", [])'), ("tools/work/roles.json", '"ask_why"'))),
+    (39, "the tool `grep` prints no login", ((".opencode/plugins/git-guard.js", "function searched"),)),
 )
 
 

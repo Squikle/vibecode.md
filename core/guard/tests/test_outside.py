@@ -255,6 +255,17 @@ MORE = [
     # the kit's own repository
     *[("a guard's own file", {"dir": "<kitrepo>", "root": "<kitrepo>", "command": f"echo x > core/{f}"}) for f in ("guard/a.mjs", "roles/roles.json")],
     # other tools
+    # the tool `grep` prints what it finds: a login file, a folder with one in it, a `.env` that an `include` takes in
+    *[("holds a login", {"agent": a, "tool": "grep", "input": {"pattern": ".", **i}}) for a in ("coordinator", "helper", "build", "") for i in (
+        *({"path": p} for p in ("~/.npmrc", "~/.ssh", "~/.ssh/id_ed25519", "~", "~/.config", "~/.config/gh/hosts.yml", "~/.claude", "/srv/x/auth.json", ".env", "web/.env.production")), {"path": "~/.claude", "include": "*.json"},
+        # all but the named; a list or braces with a login among them; a list as ripgrep does not read it
+        *({"path": "~/.claude", "include": x} for x in ("!*.md", "!a.txt", "*.{json,md}", "{*.json,*.md}", "{.credentials.json,a.md", "*.json,*.md", "*.json *.md", ["*.json", "*.md"])))],
+    *[("takes in a `.env`", {"tool": "grep", "input": {"pattern": ".", "include": x}}) for x in (
+        ".env", ".env*", ".env.local", "**/.env", "{a,b}/.env", "*.{env,ts}", "*", "src/**", "[.]env", ".env *.ts", [".env", "*.ts"], "*.{ts")],
+    *[(PASS, {"tool": "grep", "input": {"pattern": ".", **i}}) for i in ({}, {"path": "src"}, {"path": "web/.npmrc"}, {"path": "~/.ssh/config"}, {"path": "~/.ssh/id_rsa.pub"}, {"path": ".env.example"},
+        {"path": "~/.claude/projects"}, {"path": "~/.local/share/opencode/tool-output"}, {"path": "~/.claude", "include": "*.md"}, {"path": "~", "include": "**/src/a-b_?.{ts,tsx}"}, {"path": "src", "include": "!*.md"},
+        *({"include": x} for x in ("*.ts", "{a.md,docs/*.md}", "*.test.*", "Dockerfile*", "src/**/env.ts", ".env.example", "!.env")))],
+    (PASS, {"tool": "glob", "input": {"pattern": "**/.env"}}),
     *[("`kit drop <id>`", {"agent": a, "tool": "opencode_worktree_remove", "input": {"directory": "<lane>"}, "chat": True})
       for a in ("coordinator", "builder", "build", "general")],
     *[("a guard's own file", {"tool": t, "input": i}) for t, i in (

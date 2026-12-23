@@ -674,6 +674,13 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### Changed or broken
 
+- **The tool `grep` no longer prints a login:** an agent that may not open a `.env` with `read` got it by a search.
+  `.opencode/plugins/git-guard.js` now refuses, for every agent in OpenCode and pi, a search of a `.env`, `~/.npmrc`,
+  a key in `~/.ssh` and other login files, of a folder that holds one unless `include` names harmless files (`*.md`),
+  and an `include` that takes in a `.env` that git ignores (`*`, `src/**`). `core/guard/outside.mjs` does the same.
+  Open: a search without `include` still prints a `.env` that git does not ignore; `read` refuses `.env` alone, not the
+  other logins; Claude Code (`--env claude`) has no such rule. Step 39.
+- **The kit has a license:** MIT, in `LICENSE`.
 - **The top tier is Opus at `high`:** `SKILL.md`'s tier rule picks the newest Opus on a Claude provider, the
   provider's flagship general model elsewhere, at `high`; a model above it (Fable) or a higher effort runs only when
   the owner picks one. `setups.json`'s `M_PRODUCT` and `M_ARCH` efforts and `roles.json`'s product and architect hints
@@ -1352,6 +1359,9 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 38. **`/catchup`:** copy `.opencode/commands/catchup.md` and `docs/workflow/catchup.md`; merge the `/catchup` line
     of `docs/workflow/tools.md` and the `docs/workflow/catchup.md` budget of `tools/work/check-docs.py`. Check:
     `python3 -I -X utf8 tools/work/check-docs.py` names no `docs/workflow/catchup.md` line.
+39. **A search prints no login:** `upgrade --apply` takes `.opencode/plugins/git-guard.js`; one you edited: merge
+    `searched`, what stands above it from `LOGIN_FILE` on, and its call in the hook. Merge `tools/work/tests/test_git_argv.py`. Check:
+    `python3 -I -X utf8 -m unittest discover -s tools/work/tests -p test_git_argv.py` ends `OK`. Restart OpenCode.
 
 ## v3.0.0-beta.36
 

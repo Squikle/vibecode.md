@@ -463,6 +463,36 @@ async function shell(command, role, agent, { root, kit }, cwd, chat) {
   return ""
 }
 
+// what the tool `grep` may not print: a login file by its name or place, or a `.env`, as the agent files' `read` rules name it
+const LOGIN_FILE = /(^|[\\/])((\.credentials|auth)\.json|(gh|GitHub CLI)[\\/]hosts\.yml|glab-cli[\\/]config\.yml|\.git-credentials|[._]netrc|\.docker[\\/]config\.json|\.aws[\\/]credentials|\.ssh[\\/]id_(?!.*\.pub$)[^\\/]*|(users|home)[\\/][^\\/]+[\\/]\.npmrc|root[\\/]\.npmrc|[^\\/]*\.env(\.(?!example$)[^\\/]*)?)$/i
+// where logins lie, from the home folder: a search in a folder above one prints it
+const LOGINS = [".ssh/id", ".npmrc", ".docker/config.json", ".aws/credentials", ".netrc", ".git-credentials", ".config/gh/hosts.yml", ".config/glab-cli/config.yml", ".claude/.credentials.json",
+  ".codex/auth.json", ".local/share/opencode/auth.json", "AppData/Roaming/GitHub CLI/hosts.yml"]
+// an `include` that names only files that are none: plain letters and `*`, one ending or `{ts,tsx}`; `!*.md` searches all the others
+const NOT_LOGINS = /^[\w.*?/\\-]*\.(?:(?:md|txt|log|jsonl|py|m?js|tsx?|css|html|toml)|\{(?:md|txt|log|jsonl|py|m?js|tsx?|css|html|toml)(,(?:md|txt|log|jsonl|py|m?js|tsx?|css|html|toml))*\})$/i
+const ENVS = [".env", ".env.local", ".env.development", ".env.production", ".env.staging", ".env.test", "x.env"]
+
+function picksEnv(include) {  // an `include` opens what git ignores too: `*` prints the `.env` that a search without one leaves out
+  return [include].flat().flatMap((x) => String(x ?? "").split(/\s+/)).filter((g) => g && g[0] !== "!").some((g) => {
+    if (LOGIN_FILE.test(g)) return true
+    const name = g.replace(/\{[^{}]*\}(?=[^{},]*[\\/])/g, "").replace(/[^{},]*[\\/]/g, "")  // the file's own name, in each branch
+    const as = { "?": ".", "{": "(?:", "}": ")", ",": "|", "[!": "[^", "[": "[" }
+    try {
+      const one = new RegExp(`^(?:${name.replace(/\*+|\[!?|[?{},.+^$()|]/g, (c) => (c[0] === "*" ? ".*" : as[c] ?? `\\${c}`))})$`, "i")
+      return ENVS.some((x) => one.test(x))
+    } catch {
+      return true  // not read, so not opened
+    }
+  })
+}
+
+function searched(path, include) {  // the tool `grep` prints the lines it finds, and OpenCode's own rules on `read` do not reach it
+  const inside = LOGINS.some((x) => { const way = relative(path, join(homedir(), x)); return !way.startsWith("..") && !isAbsolute(way) })
+  if (LOGIN_FILE.test(path) || (inside && !NOT_LOGINS.test(include ?? "")))
+    return gate(`\`${path}\` holds a login, and this search would print it`, "search a folder without one, or name the files in `include` (`*.md`)")
+  return picksEnv(include) ? gate(`\`include\` \`${include}\` takes in a \`.env\`, and this search would print it`, "name the files by their ending (`*.ts`), or leave `include` out") : ""
+}
+
 const patched = (text) => [...String(text ?? "").matchAll(/^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+?)\s*$/gm)].map((m) => m[1])
 
 export async function judge(table, at, { tool, agent, input, dir, chat }) {
@@ -476,6 +506,7 @@ export async function judge(table, at, { tool, agent, input, dir, chat }) {
       return await shell(input.command, role, agent, at, resolve(await dir(), input.workdir ?? "."), own)
     if (tool === "subagent" || tool === "task")
       return input.model && !(await own()) ? gate("a `subagent` call names no model", "leave `model` out: the agent's own entry holds") : ""
+    if (tool === "grep") return searched(resolve(await dir(), home(String(input.path ?? "."))), input.include)
     if (["edit", "write", "multiedit", "patch", "apply_patch"].includes(tool)) {
       const files = [input.path, input.filePath, ...patched(input.patchText ?? input.patch)].filter(Boolean)
       for (const f of files) {

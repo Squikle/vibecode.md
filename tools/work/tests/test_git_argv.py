@@ -119,11 +119,20 @@ CASES = [  # (command, coordinator, reviewer)
     *[(c, P, P) for c in ("sed\t-n 1p docs/x.md", "cat <<'EOF' > .work/n.md\nroles.py\nEOF")],
 ]
 
+GREPS = [  # (refused, `path`, `include`s): the tool `grep`; names only, no file is opened
+    (True, None, (".env", ".env*", ".env.local", "**/.env", "{a,b}/.env", "*.{env,ts}", "*", "src/**", "[.]env", ".env *.ts", [".env", "*.ts"], "*.{ts")),
+    (False, None, (None, "*.ts", "*.{ts,tsx,css}", "{a.md,docs/*.md}", "*.test.*", "Dockerfile*", "src/**/env.ts", ".env.example", "!*.md", "!.env")),
+    *[(True, p, (None, "*.md")) for p in (".env", "web/.env.production", "../other/.env", "~/.ssh/id_ed25519", "~/.claude/.credentials.json", "sub/auth.json",
+                                         "~/.config/gh/hosts.yml", "~/.git-credentials", "~/.docker/config.json", "~/.aws/credentials")],
+    *[(True, p, (None, "*.json", "!*.md", "*.{json,md}", "*.json,*.md", ["*.json", "*.md"])) for p in ("~", "~/.npmrc", "~/.ssh", "~/.config", "~/.claude")],
+    (False, "~/.claude", ("*.md", "*.{md,jsonl}")),
+    *[(False, p, (None,)) for p in ("src", ".env.example", "web/.npmrc", "~/.ssh/config", "~/.ssh/id_rsa.pub", "~/.claude/projects", "~/.local/share/opencode/tool-output")]]
+
 HARNESS = """import { readFileSync } from "node:fs"
 const m = await import(process.argv[2]); let hook
 await m.default.setup({tool: {hook: async (_n, f) => { hook = f }}, location: {directory: process.argv[3]}})
 for (const [tool, agent, command] of JSON.parse(readFileSync(0, "utf8"))) {
-  try { await hook({tool, agent, sessionID: "ses_test", input: {command}}); console.log("pass") }
+  try { await hook({tool, agent, sessionID: "ses_test", input: typeof command === "string" ? {command} : command}); console.log("pass") }
   catch (e) { console.log("refuse " + e.message.replace(/\\n/g, " ")) } }"""
 
 STEPS = """import { readFileSync, utimesSync, writeFileSync } from "node:fs"
@@ -160,6 +169,14 @@ class GitGuard(unittest.TestCase):
                         self.assertTrue(got.startswith("refuse git-guard: "), got)
         self.assertEqual(said[-3:-1], ["pass", "pass"], "an unguarded role and a non-shell tool are not checked")
         self.assertTrue(said[-1].startswith("refuse git-guard"), "bash counts as shell")
+
+    def test_a_search_prints_no_login(self):  # `read` refused a `.env`, and `grep` printed it
+        rows = [(no, agent, {"pattern": ".", **({"path": path} if path else {}), **({key: x} if x else {})}) for no, path, names in GREPS for x in names
+                for agent, key in (("helper", "include"), ("builder", "glob"), ("", "include"))]  # `glob`: pi's own key
+        said = self.hook([("grep", agent, i) for _, agent, i in rows] + [("glob", "helper", {"pattern": "**/.env"})])
+        wrong = [(i, got) for (no, _, i), got in zip(rows, said) if not got.startswith("refuse login-guard: " if no else "pass")]
+        self.assertEqual(wrong, [], "\n".join(map(str, wrong)))
+        self.assertEqual(said[-1], "pass", "`glob` gives names only")
 
     def test_a_builder_neither_discards_nor_deletes_outside_work(self):  # kit-trial-final split-2-b
         cases = [("git checkout -- src/app.js", "git-guard"), ("git restore src/app.js", "git-guard"),
