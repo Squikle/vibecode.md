@@ -443,3 +443,5 @@ skills/vibecode/templates/        always/ team/ solo/ reviewers/ e2e/ remote/ (o
 commands/vibecode.md              the /vibecode command
 core/                             a new, smaller kit for OpenCode only, early (0.1.0), beside this one: core/README.md
 ```
+
+License: MIT ([LICENSE](LICENSE)).
