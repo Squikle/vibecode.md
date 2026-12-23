@@ -31,9 +31,11 @@
 - **`outside`** holds for every role; in the owner's own `build` chat only secrets, the guards' files and a worktree over a link stay
   refused. OpenCode reads a changed agent, setting, plugin or command within seconds: no agent writes the first two in any tree, nor the
   others in the main checkout (`RIGHTS`, `RUNS`), nor OpenCode's settings for the whole machine (`MACHINE`). A role's `"deny": [{"shell": "npm ci", "why": "..."}]` is matched on command words.
-- **Logins:** the coding tool's own `grep` prints what it finds, so `searched` refuses a login file or a `.env`, a folder with a login in it unless
-  `include` names files that are none, and an `include` that takes in a `.env` git ignores. Not covered: a `.env` that git does not ignore, in a
-  search without `include`.
+- **Logins:** the coding tool's own `grep` prints what it finds, so `searched` refuses a known login file or a `.env`, a folder known to hold a login unless
+  `include` names files that are none, and an `include` that takes in a `.env` git ignores, or has a `[` or a `\`. `places` judges the path as typed,
+  as a tool reads it, and each one's real path. The text from `LOGIN_FILE` to `searched` is the same in the older kit's `git-guard.js`: change both.
+  Not covered: a `.env` or an `auth.json` that git does not ignore, in a search without `include`; an ignored `auth.json` under `include` `*.json`;
+  a folder of logins through a network share of the same disk (`\\localhost\C$`).
 - **A new file here** goes into `levels.json` `"fixed"` by name (a test asks for it). A project adds its guards in
   `.kit/kit.json` `"fixed"`. Test names are read in Python and JavaScript; a file in another language counts as a whole.
 - **Not covered, accepted:** a script's or an interpreter's own deletes, `robocopy /MIR`, `Move-Item`, `.Delete()` on an

@@ -591,14 +591,16 @@ class Greens(unittest.TestCase):
         (plugins / "git-guard.js").write_text(
             "export default { setup: async (ctx) => ctx.tool.hook('execute.before', async (e) => {\n"
             "  if (e.tool === 'bash' && /git push/.test(e.input.command)) throw new Error(`git: ${e.agent} may not push`)\n"
-            "  if (e.tool === 'subagent' && e.input.agent === 'nope') throw new Error(`gate: ${e.input.prompt}`) }) }\n",
+            "  if (e.tool === 'subagent' && e.input.agent === 'nope') throw new Error(`gate: ${e.input.prompt}`)\n"
+            "  if (e.tool === 'grep') throw new Error(`grep: ${JSON.stringify(e.input)}`) }) }\n",
             encoding="utf-8")
         roles_json(t, {"builder": {"budget": {"retire": 100000}}})
         steps = [("builder", 5000, "bash", {"command": "git status"}), ("builder", 5000, "bash", {"command": "git push"}),
                  ("builder", 5000, "subagent", {"subagent_type": "nope", "prompt": "P", "description": "d"}),
                  ("builder", 150000, "read", {"path": "x"}), ("reviewer", 150000, "read", {"path": "x"}),
                  ("=builder", 150000, "read", {"path": "x"}), ("builder", 150000, "hop", {"to": "coordinator"}),
-                 ("=builder", 150000, "hop", {"to": "coordinator"}), ("=builder", 5000, "read", {"path": "x"})]
+                 ("=builder", 150000, "hop", {"to": "coordinator"}), ("builder", 5000, "grep", {"path": "x", "include": "*.md"}),
+                 ("builder", 5000, "grep", {"path": "x", "glob": "*.md"}), ("=builder", 5000, "read", {"path": "x"})]
         got = node_env(GUARDS, clean_env(), EXT / "guards.ts", t, json.dumps(steps))
         self.assertIs(got.pop(), True)  # the owner's refused turn is marked: role-model.ts compacts once it settles
         self.assertEqual(got[0], "")
@@ -612,7 +614,8 @@ class Greens(unittest.TestCase):
         self.assertEqual(got[7], "")  # the owner's chat: `hop` hands over past the retire, the chat compacts first
         # compacted: tools run; claude-sub.ts's way in, where the owner's own builder chat is OpenCode's `build` agent
         # (its `main_commit`), a child (got[1]) the lane `builder`
-        self.assertEqual(got[8:], ["", "git: build may not push"])
+        # `grep`: pi drops an `include`, its key is `glob`; the guard must not take it for a filter
+        self.assertEqual(got[8:], ['grep: {"path":"x"}', 'grep: {"path":"x","glob":"*.md"}', "", "git: build may not push"])
 
     def test_guards_hold_each_role_to_its_agent_file_s_permissions(self):
         t = self.t

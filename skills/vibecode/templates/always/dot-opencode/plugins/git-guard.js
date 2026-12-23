@@ -213,7 +213,6 @@ function mainRefusal(command, main, workdir, ffOnly, pushAt, own) {
     try { git(dir, "rev-parse", "-q", "--verify", "HEAD") } catch { continue }  // the first commit: setup's
     const lines = (...a) => git(dir, ...a).split("\n").map((l) => l.trim()).filter(Boolean)
     const top = git(dir, "rev-parse", "--show-toplevel").trim()  // git's real path: macOS `/var` is `/private/var`
-    const real = (p) => { try { return realpathSync.native(p) } catch { return dirname(p) === p ? p : join(real(dirname(p)), basename(p)) } }
     const path = (at, p) => (isAbsolute(p)  // an absolute path: from the top, its folder's real path (git commits a link file itself)
       ? relative(real(top), join(real(dirname(p)), basename(p))).replace(/\\/g, "/")
       : posix.normalize((git(at, "rev-parse", "--show-prefix").trim() + p).replace(/\\/g, "/")))
@@ -259,22 +258,25 @@ function coordinatorId() {  // a worktree's `.git` file names its gitdir, whose 
   }
 }
 
-// what the tool `grep` may not print: a login file by its name or place, or a `.env`, as the agent files' `read` rules name it
-const LOGIN_FILE = /(^|[\\/])((\.credentials|auth)\.json|(gh|GitHub CLI)[\\/]hosts\.yml|glab-cli[\\/]config\.yml|\.git-credentials|[._]netrc|\.docker[\\/]config\.json|\.aws[\\/]credentials|\.ssh[\\/]id_(?!.*\.pub$)[^\\/]*|(users|home)[\\/][^\\/]+[\\/]\.npmrc|root[\\/]\.npmrc|[^\\/]*\.env(\.(?!example$)[^\\/]*)?)$/i
+const real = (p) => { try { return realpathSync.native(p) } catch { return dirname(p) === p ? p : join(real(dirname(p)), basename(p)) } }  // links resolved; a missing tail kept as is
+
+// what the tool `grep` may not print: a login file by its name or place, or a `.env`, as the agent files' `read` rules name it; in `.ssh` all but what holds no key
+const LOGIN_FILE = /(^|[\\/])((\.credentials|auth)\.json|(gh|GitHub CLI)[\\/]hosts\.yml|glab-cli[\\/]config\.yml|\.git-credentials|[._]netrc|\.pypirc|\.pgpass|\.docker[\\/]config\.json|\.kube[\\/]config|\.aws[\\/]credentials|\.ssh([\\/](?!(config|known_hosts[^\\/]*|authorized_keys|[^\\/]*\.pub)$).*)?|(users|home)[\\/][^\\/]+[\\/]\.npmrc|root[\\/]\.npmrc|[^\\/]*\.env(\.(?!example$)[^\\/]*)?)$/i
 // where logins lie, from the home folder: a search in a folder above one prints it
-const LOGINS = [".ssh/id", ".npmrc", ".docker/config.json", ".aws/credentials", ".netrc", ".git-credentials", ".config/gh/hosts.yml", ".config/glab-cli/config.yml", ".claude/.credentials.json",
-  ".codex/auth.json", ".local/share/opencode/auth.json", "AppData/Roaming/GitHub CLI/hosts.yml"]
+const LOGINS = [".ssh/id", ".npmrc", ".docker/config.json", ".kube/config", ".aws/credentials", ".netrc", ".pypirc", ".pgpass", ".git-credentials", ".config/gh/hosts.yml", ".config/glab-cli/config.yml",
+  ".claude/.credentials.json", ".codex/auth.json", ".pi/agent/auth.json", ".local/share/opencode/auth.json", "AppData/Roaming/GitHub CLI/hosts.yml"]
 // an `include` that names only files that are none: plain letters and `*`, one ending or `{ts,tsx}`; `!*.md` searches all the others
 const NOT_LOGINS = /^[\w.*?/\\-]*\.(?:(?:md|txt|log|jsonl|py|m?js|tsx?|css|html|toml)|\{(?:md|txt|log|jsonl|py|m?js|tsx?|css|html|toml)(,(?:md|txt|log|jsonl|py|m?js|tsx?|css|html|toml))*\})$/i
-const ENVS = [".env", ".env.local", ".env.development", ".env.production", ".env.staging", ".env.test", "x.env"]
+// what a `*` may stand for. Names, no rule "`.env.` and anything": `*.ts` takes in a `.env.ts` too, and `*.test.*` a `.env.test.local`
+const ENVS = [".env", "x.env", ...["local", "dev", "development", "development.local", "prod", "production", "production.local", "stage", "staging", "test", "ci", "docker", "qa", "uat", "preview"].map((x) => `.env.${x}`)]
 
 function picksEnv(include) {  // an `include` opens what git ignores too: `*` prints the `.env` that a search without one leaves out
-  return [include].flat().flatMap((x) => String(x ?? "").split(/\s+/)).filter((g) => g && g[0] !== "!").some((g) => {
+  return /[[\\]/.test(include) || include.split(/\s+/).filter((g) => g && g[0] !== "!").some((g) => {  // `[^a]`, `[[:punct:]]`, `\.`: ripgrep's own rules, not read here
     if (LOGIN_FILE.test(g)) return true
-    const name = g.replace(/\{[^{}]*\}(?=[^{},]*[\\/])/g, "").replace(/[^{},]*[\\/]/g, "")  // the file's own name, in each branch
-    const as = { "?": ".", "{": "(?:", "}": ")", ",": "|", "[!": "[^", "[": "[" }
+    const name = g.replace(/\{[^{}]*\}(?=[^{},]*\/)/g, "").replace(/[^{},]*\//g, "")  // the file's own name, in each branch
+    const as = { "?": ".", "{": "(?:", "}": ")", ",": "|" }
     try {
-      const one = new RegExp(`^(?:${name.replace(/\*+|\[!?|[?{},.+^$()|]/g, (c) => (c[0] === "*" ? ".*" : as[c] ?? `\\${c}`))})$`, "i")
+      const one = new RegExp(`^(?:${name.replace(/\*+|[?{},.+^$()|]/g, (c) => (c[0] === "*" ? ".*" : as[c] ?? `\\${c}`))})$`, "i")
       return ENVS.some((x) => one.test(x))
     } catch {
       return true  // not read, so not opened
@@ -282,13 +284,24 @@ function picksEnv(include) {  // an `include` opens what git ignores too: `*` pr
   })
 }
 
-const login = (why, fix) => `login-guard: ${why}; fix: ${fix}`
+function places(dir, path) {  // what a typed path opens: as it stands and as a tool reads it (`~`; pi's `@` and `file://`; a drive as Git Bash or WSL writes it),
+  // each with its real path (a link, a short name, `\\?\`)
+  const typed = String(path ?? ".")
+  let as = typed.replace(/\s/g, " ").replace(/^@/, "")
+  if (process.platform === "win32") as = as.replace(/^[\\/](?:(?:mnt|cygdrive)[\\/])?([a-z])(?=[\\/]|$)/i, "$1:/")
+  as = /^file:\/\//i.test(as) ? fileURLToPath(as) : as.replace(/^~(?=[\\/]|$)/, () => homedir())
+  return [typed, as].map((p) => resolve(dir, p)).flatMap((p) => [p, real(p)])
+}
 
-function searched(path, include) {  // the tool `grep` prints the lines it finds, and OpenCode's own rules on `read` do not reach it
-  const inside = LOGINS.some((x) => { const way = relative(path, join(homedir(), x)); return !way.startsWith("..") && !isAbsolute(way) })
-  if (LOGIN_FILE.test(path) || (inside && !NOT_LOGINS.test(include ?? "")))
-    return login(`\`${path}\` holds a login, and this search would print it`, "search a folder without one, or name the files in `include` (`*.md`)")
-  return picksEnv(include) ? login(`\`include\` \`${include}\` takes in a \`.env\`, and this search would print it`, "name the files by their ending (`*.ts`), or leave `include` out") : ""
+function searched(dir, input) {  // null or [why, the way out]: the tool `grep` prints the lines it finds, and OpenCode's own rules on `read` do not reach it
+  const at = places(dir, input?.path), names = [input?.include, input?.glob].flat().filter((x) => x != null && x !== "").map(String)  // `glob`: pi's and Claude Code's key
+  const to = LOGINS.map((x) => join(homedir(), x)).flatMap((p) => [p, real(p)])
+  const ways = at.flatMap((p) => to.map((q) => relative(p.toLowerCase(), q.toLowerCase()))).filter((way) => !way.startsWith("..") && !isAbsolute(way))  // "": the login itself
+  if (at.some((p) => LOGIN_FILE.test(p)) || ways.includes("") || (ways.length && !(names.length && names.every((x) => NOT_LOGINS.test(x)))))
+    return [`\`${at[2]}\` holds a login, and this search would print it`, "search a folder without one, or name the files in `include` (`*.md`)"]
+  const bad = names.find(picksEnv)
+  return bad === undefined ? null : [`\`include\` \`${bad}\` takes in a \`.env\` or another login, or may (a \`[\` or a \`\\\` is not read here), and this search would print it`,
+    "name the files by their ending (`*.ts`, `*.{ts,tsx}`), give the folder as `path` (`docs`, not `docs/**`), or leave `include` out"]
 }
 
 const SPLIT_SELF = /roles\.json|roles\.py|gate_coord\.py/i  // the allow-list, the spawn gate's entry points
@@ -298,10 +311,9 @@ export default {
   async setup(ctx) {
     current()
     await ctx.tool.hook("execute.before", async (e) => {
-      if (e?.tool === "grep") {  // `glob`: the same key of pi's and Claude Code's `grep`
-        const at = String(e.input?.path ?? ".").replace(/^~(?=[\\/]|$)/, () => homedir())
-        const why = searched(resolve(await sessionDir(ctx, e.sessionID), at), e.input?.include ?? e.input?.glob)
-        if (why) throw new Error(why)
+      if (e?.tool === "grep") {
+        const hit = searched(await sessionDir(ctx, e.sessionID), e.input)
+        if (hit) throw new Error(`login-guard: ${hit[0]}; fix: ${hit[1]}`)
       }
       if (e?.tool !== "shell" && e?.tool !== "bash") return
       const roles = current()
