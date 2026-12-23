@@ -55,7 +55,8 @@ URL = re.compile(rf"github\.com[/:]{HANDLE}le/", re.I)
 # kept in these files only: a verbatim copy of the owner's ctxpick plugin (upstream on GitHub, updated by recopying,
 # templates/opencode-global/README.md); a recopy brings these lines back
 PLUGIN = "skills/vibecode/templates/opencode-global/tui-plugins/ctxpick/"
-KEPT = {PLUGIN + "LICENSE": re.compile(rf"^Copyright \(c\) \d{{4}} {FIRST} {SURNAME}$", re.I),
+HOLDER = re.compile(rf"^Copyright \(c\) \d{{4}} {FIRST} {SURNAME}$", re.I)  # the license's own line, the kit's too (the owner's word)
+KEPT = {"LICENSE": HOLDER, PLUGIN + "LICENSE": HOLDER,
         PLUGIN + "package.json": re.compile(rf'^\s*"author": "{FIRST} {SURNAME}",?$', re.I)}
 
 
@@ -112,10 +113,11 @@ class NoSourceNames(unittest.TestCase):
                 self.assertEqual(len(hits("a.md", text)), want)
         self.assertEqual(hits(f"t/{MAC_WORD}-only.json", ""), [f"t/{MAC_WORD}-only.json: its path"])
         for name, line in (("LICENSE", f"Copyright (c) 2026 {FIRST} {SURNAME.title()}"),
-                           ("package.json", f'  "author": "{FIRST} {SURNAME.title()}",')):
+                           (PLUGIN + "LICENSE", f"Copyright (c) 2026 {FIRST} {SURNAME.title()}"),
+                           (PLUGIN + "package.json", f'  "author": "{FIRST} {SURNAME.title()}",')):
             with self.subTest(kept=name):
-                self.assertEqual(hits(PLUGIN + name, line), [])
-                self.assertEqual(len(hits(PLUGIN + name, f"{SOURCE}\n{line} {OWNER}")), 2)
+                self.assertEqual(hits(name, line), [])
+                self.assertEqual(len(hits(name, f"{SOURCE}\n{line} {OWNER}")), 2)
 
     def test_private_words_come_from_the_clone_s_git_folder_and_the_env_and_are_hits(self):
         with tempfile.TemporaryDirectory() as tmp:
