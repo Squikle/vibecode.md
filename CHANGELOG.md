@@ -684,6 +684,7 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   Open: a search of a project folder without `include` still prints a `.env` and an `auth.json` in it that git does not
   ignore, or ignores only with the folder that `path` names; `include` `*.json` prints an ignored `auth.json` too; an ignored `.env.<name>` with a name not in `ENVS` passes `*.<name>`;
   a hard link to a login, a share of the home folder under a name of its own and a private key outside `.ssh` pass;
+  a drive's top written in its device form (`\\?\` or `\\.\` before the drive's letter) is not refused yet;
   `read` refuses `.env` alone, not the other logins; Claude Code (`--env claude`) has no such rule. Step 39.
 - **The kit has a license:** MIT, in `LICENSE`.
 - **The top tier is Opus at `high`:** `SKILL.md`'s tier rule picks the newest Opus on a Claude provider, the
