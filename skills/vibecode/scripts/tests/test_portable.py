@@ -92,7 +92,7 @@ ALLOWED = {
     # as the gate's own setup does
     "T/always/tools/ci/gate_cancel.py": 3,  # `gate.py cancel` kills the gate's tree per OS: `taskkill /T` on Windows,
     # `ps` and SIGKILL elsewhere; its `ps` call with no console window (`core.NO_WINDOW`, 0 off Windows)
-    "T/always/tools/ci/gate_core.py": 10,
+    "T/always/tools/ci/gate_core.py": 11,
     "T/always/tools/ci/gate_ship.py": 1,
     "T/always/tools/ci/gate_slots.py": 1,  # the precheck runs ci.json's `precheck` string with shell=True, as `cmd`
     "T/always/tools/ci/lock.py": 3,

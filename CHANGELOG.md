@@ -9,6 +9,11 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### New
 
+- **Safety: no pulled file says to which computer your code goes (`tools/ci/gate_core.py`).** A branch of somebody else's could
+  bring `.work/ci/machine.json`, also by a merge that broke off; the gate then sent the whole tree to the computer named
+  there and said GREEN with no test run, and `push_lts.py` pushed `main` to it. Such a file is refused now, and so are
+  `hosts`, `remote` and `lts` in `tools/ci/ci.json`. A `machine.json` that git never had works as before; one that git had goes
+  to `.git/vibecode/machine.json`, where no pull writes. Take `gate_core.py` (upgrade step 15). Tests: `tools/ci/tests/test_place.py`.
 - **`core/`: a new, smaller kit for OpenCode, early (0.1.0), beside this one.** One chat takes what you want; plain code
   has it built, tested, reviewed and merged. Nothing changes for a project of the kit in `skills/vibecode`: its deploy
   and its upgrade do not touch `core/`. What it is and how to try it: `core/README.md`.
