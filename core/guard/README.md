@@ -34,7 +34,7 @@
 - **Logins:** the coding tool's own `grep` prints what it finds, so `searched` refuses a known login file or a `.env`, a folder known to hold a login unless
   `include` names files that are none, and an `include` that takes in a `.env` git ignores, spells a login by a pattern (`.cred*`), or has a `[` or a `\`. `places` judges the path as typed,
   as a tool reads it, and each one's real path. The text from `LOGIN_FILE` to `searched` is the same in the older kit's `git-guard.js`: change both.
-  Not covered: a `.env` or an `auth.json` that git does not ignore, in a search without `include`; an ignored `auth.json` under `include` `*.json`;
+  Not covered: in a search without `include`, a `.env` or an `auth.json` that git does not ignore, or ignores only with the folder `path` names; an ignored `auth.json` under `include` `*.json`;
   a hard link to a login, a share of the home folder under a name of its own, a private key outside `.ssh`.
 - **A new file here** goes into `levels.json` `"fixed"` by name (a test asks for it). A project adds its guards in
   `.kit/kit.json` `"fixed"`. Test names are read in Python and JavaScript; a file in another language counts as a whole.
