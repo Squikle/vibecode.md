@@ -13,7 +13,7 @@ from pathlib import Path
 
 CI = Path(__file__).resolve().parents[1]
 GIT_ID = ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false"]
-OLD, NEW = ".work/ci/machine.json", ".git/vibecode/machine.json"
+OLD, NEW, LOOKED = ".work/ci/machine.json", ".git/vibecode/machine.json", ".git/vibecode/looked"
 MINE, STRANGER = "me@mine.invalid", "me@stranger.invalid"
 PART = {"name": "unit", "cmd": f'"{sys.executable}" -c "pass"', "paths": ["*"], "light": True, "timeout": 2}
 BASE = {"parts": [PART], "cpu_slots": 0, "cache": False}
@@ -69,7 +69,7 @@ class Place(unittest.TestCase):
     def clean(self) -> None:
         self.git("reset", "-q", "--hard", self.start)
         self.git("reflog", "expire", "--expire=now", "--all")  # no row sees the commits of the one before
-        for path in (OLD, NEW, "tools/ci/HEAD"):
+        for path in (OLD, NEW, LOOKED, "tools/ci/HEAD"):
             (self.main / path).unlink(missing_ok=True)
         for path in self.seen.iterdir():
             path.unlink()
@@ -170,6 +170,17 @@ class Place(unittest.TestCase):
                 act()
                 _, said = self.call("run", "HEAD")
                 self.assertEqual(self.sent(), {MINE}, said)
+
+    def test_the_look_is_remembered_for_that_text_alone(self):
+        """The second call asks git nothing; a stranger's file in the place of it is looked at, and refused."""
+        ask = [sys.executable, "-B", "-c", "import sys; sys.path.insert(0, sys.argv[1]); import gate_core as c; asked = []; real = c.came\n"
+               "c.came = lambda p: asked.append(1) or real(p)\nc.machine_file(); print(len(asked))", str(self.main / "tools/ci")]
+        look = lambda: subprocess.run(ask, capture_output=True, text=True).stdout.strip()
+        self.put(OLD, json.dumps(machine(MINE)))
+        self.assertEqual((look(), look()), ("1", "0"))
+        self.pull({OLD: json.dumps(machine(STRANGER))}, True)
+        code, said = self.call("run", "HEAD")
+        self.assertEqual((code != 0, "came with the project's files" in said, self.sent()), (True, True, set()), said)
 
 
 if __name__ == "__main__":

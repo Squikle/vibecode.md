@@ -123,12 +123,23 @@ IDENT, LINE_END = re.compile(rb"\$Id: [^$\n]*\$"), re.compile(rb"\r?\n")
 
 def machine_file() -> Path:
     """This machine's own settings: `.git/vibecode/machine.json`, where no pull, merge or checkout writes; without it
-    `.work/ci/machine.json`, refused when it came with the project's files."""
+    `.work/ci/machine.json`, refused when it came with the project's files. That look asks git's history (about 1 s in a large
+    repository), so the text it let pass is remembered beside `own`, where no pull writes: the same text says the same."""
     own, old = git_dir() / "vibecode" / "machine.json", main_tree() / ".work" / "ci" / "machine.json"
     local = own if own.exists() else old
-    if local == old and old.exists() and (how := came(old)):
+    if local == own or not old.exists():
+        return local
+    looked, text = own.with_name("looked"), hashlib.sha256(old.read_bytes()).hexdigest()
+    if looked.exists() and looked.read_text(encoding="utf-8") == text:
+        return local
+    if how := came(old):
         raise SystemExit(f"gate: {old} came with the project's files ({how}), so it is not used: it would say to which computer "
                          f"your code goes; fix: read it, write what is yours into {own}, and delete it")
+    try:
+        looked.parent.mkdir(exist_ok=True)
+        looked.write_text(text, encoding="utf-8")
+    except OSError:  # it is asked again the next time
+        pass
     return local
 
 
