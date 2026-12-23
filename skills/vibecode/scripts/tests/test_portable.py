@@ -71,7 +71,7 @@ ALLOWED = {
     "T/always/dot-opencode/plugins/spawn-gate.js": 1,  # python on win32, python3 elsewhere
     "T/always/dot-opencode/plugins/ctx-guard.js": 1,  # the same launcher choice
     # git-guard: git as each shell spells it (`git.exe`, pwsh's `` ` `` and here-strings, cmd's `^`, a Windows path)
-    "T/always/dot-opencode/plugins/git-guard.js": 6,  # +1: the main guard's `typed` reads a pwsh, cmd or bash shell that runs a push; +2: review 5, a shell's name as one word (`SHELL`) and its `.exe` stripped
+    "T/always/dot-opencode/plugins/git-guard.js": 8,  # +1: the main guard's `typed` reads a pwsh, cmd or bash shell that runs a push; +2: review 5, a shell's name as one word (`SHELL`) and its `.exe` stripped
     "T/always/tools/work/nested_rules.mjs": 1,  # paths compared without case on win32
     "T/always/tools/work/main_hook.mjs": 2,  # paths compare case-blind on Windows; +1: `path.relative` is too
     "T/always/tools/work/git_argv.mjs": 26,  # +1: round 8's `HOMEDRIVE`/`HOMEPATH` refusal text; +3: the delete guard reads pwsh's parameter values, `Env:`, `$x =`; +3: `$env:HOME =` read as a variable set (2), a `\` pwsh keeps as a folder;
@@ -256,7 +256,7 @@ ALLOWED = {
     "core/guard/level.py": 1,  # paths and branch names in any letter case, as Windows has them
     "core/guard/main_hook.mjs": 3,  # paths and branch names in any letter case, as Windows has them
     "core/guard/nested_rules.mjs": 1,  # paths and branch names in any letter case, as Windows has them
-    "core/guard/outside.mjs": 13,  # the guards read commands of every shell: sh, PowerShell and cmd
+    "core/guard/outside.mjs": 15,  # the guards read commands of every shell: sh, PowerShell and cmd
     "core/guard/relpath-guard.js": 1,  # the guard is for a trap of .NET on Windows only
     "core/guard/relpath.mjs": 6,  # the guard is for a trap of .NET on Windows only
     "core/guard/root.mjs": 1,  # paths and branch names in any letter case, as Windows has them

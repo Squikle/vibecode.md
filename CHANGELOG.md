@@ -678,13 +678,13 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   `.opencode/plugins/git-guard.js` now refuses, for every agent in OpenCode and pi, a `path` that is a `.env`, a login
   file it knows (`LOGIN_FILE`: `~/.npmrc`, `~/.kube/config`, `auth.json`, all in `~/.ssh` but `config`, `known_hosts*`,
   `authorized_keys` and `*.pub`), or a folder known to hold one (`LOGINS`) unless `include` names harmless files
-  (`*.md`); a link, a short name, `/c/...` and pi's `@` and `file://` are followed. It refuses an `include` that takes in
-  a `.env` git ignores (`*`, `src/**`, `*.prod`) or that has a `[` or a `\`. `core/guard/outside.mjs` does the same. pi's
-  `guards.ts` hands on no `include`: pi's key is `glob`.
+  (`*.md`); a link, a short name, `/c/...`, `\\localhost\C$\...` and pi's `@` and `file://` are followed. It refuses an
+  `include` that takes in a `.env` git ignores (`*`, `src/**`, `*.prod`), spells a login (`.cred*`, `{auth,x}.json`) or
+  has a `[` or a `\`. `core/guard/outside.mjs` does the same. pi's `guards.ts` hands on no `include`: pi's key is `glob`.
   Open: a search without `path` and `include` still prints a `.env` and an `auth.json` that git does not ignore, and
-  `include` `*.json` an ignored `auth.json` too; an ignored `.env.<name>` with a name not in `ENVS` passes `*.<name>`; a
-  folder of logins named through a network share of the same disk (`\\localhost\C$`) passes; `read` refuses `.env`
-  alone, not the other logins; Claude Code (`--env claude`) has no such rule. Step 39.
+  `include` `*.json` an ignored `auth.json` too; an ignored `.env.<name>` with a name not in `ENVS` passes `*.<name>`;
+  a hard link to a login, a share of the home folder under a name of its own and a private key outside `.ssh` pass;
+  `read` refuses `.env` alone, not the other logins; Claude Code (`--env claude`) has no such rule. Step 39.
 - **The kit has a license:** MIT, in `LICENSE`.
 - **The top tier is Opus at `high`:** `SKILL.md`'s tier rule picks the newest Opus on a Claude provider, the
   provider's flagship general model elsewhere, at `high`; a model above it (Fable) or a higher effort runs only when

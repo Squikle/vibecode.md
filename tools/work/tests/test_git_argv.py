@@ -121,8 +121,10 @@ CASES = [  # (command, coordinator, reviewer)
 
 GREPS = [  # (refused, `path`, `include`s): the tool `grep`; names only, no file is opened
     (True, None, (".env", ".env*", ".env.local", "**/.env", "{a,b}/.env", "*.{env,ts}", "*", "src/**", "[.]env", ".env *.ts", [".env", "*.ts"], "*.{ts",
-                  "[^a]*", "[^z]env", "[[:punct:]]env", ".\\env", "app/[id]/*.ts", "*.prod", "*.dev", "*.docker", "*.ci", "*.{ts,prod}")),
-    (False, None, (None, "*.ts", "*.{ts,tsx,css}", "{a.md,docs/*.md}", "*.test.*", "Dockerfile*", "src/**/env.ts", ".env.example", "!*.md", "!.env")),
+                  "[^a]*", "[^z]env", "[[:punct:]]env", ".\\env", "app/[id]/*.ts", "*.prod", "*.dev", "*.docker", "*.ci", "*.{ts,prod}",
+                  # a login spelled by a pattern; a `/` inside the braces
+                  "{auth,x}.json", "aut?.json", "*auth*", ".cred*", ".net*", ".git-c*", "app{/.,/x}env", "app{/.env,/x}", "app{/,/a/}.en?", "sub{/auth,/x}.json")),
+    (False, None, (None, "*.ts", "*.{ts,tsx,css}", "{a.md,docs/*.md}", "*.test.*", "Dockerfile*", "src/**/env.ts", ".env.example", "!*.md", "!.env", "*.json", "*.{json,md}", "package.json", "tsconfig*.json", "src{/a,/b}/*.{ts,tsx}")),
     *[(True, p, (None, "*.md")) for p in (".env", "web/.env.production", "../other/.env", "~/.ssh/id_ed25519", "~/.claude/.credentials.json", "sub/auth.json",
                                          "~/.config/gh/hosts.yml", "~/.git-credentials", "~/.docker/config.json", "~/.aws/credentials",
                                          "~/.pi/agent/auth.json", "~/.kube/config", "~/.pypirc", "~/.pgpass", "~/.ssh/deploy_key", "~/.ssh/work.pem", "~/.ssh/keys/a",
@@ -137,7 +139,9 @@ GREPS = [  # (refused, `path`, `include`s): the tool `grep`; names only, no file
     (True, "<plain>", (None, "*.md")),
     *[(True, p, (None, "*.json") if d else (None, "*.md")) for d, ps in ((0, ("/c/<tail>/.ssh", "/mnt/c/<tail>/.npmrc", "/cygdrive/c/<tail>/.ssh/deploy_key", "<short>/.ssh/id_ed25519", "<short ssh>",
                                                                               "<short login>", "\\\\?\\<home>\\.ssh", ".env::$DATA")),
-                                                                         (1, ("/c/<tail>/.claude", "/C/<tail>", "\\\\?\\<home>\\.claude"))) for p in ps if os.name == "nt"]]
+                                                                         (1, ("/c/<tail>/.claude", "/C/<tail>", "\\\\?\\<home>\\.claude",
+                                                                              # the disk's own network share
+                                                                              "\\\\localhost\\C$\\<tail>/.claude", "//127.0.0.1/c$/<tail>", "\\\\?\\UNC\\localhost\\C$\\<tail>/.kube"))) for p in ps if os.name == "nt"]]
 
 HARNESS = """import { readFileSync } from "node:fs"
 const m = await import(process.argv[2]); let hook

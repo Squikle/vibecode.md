@@ -270,19 +270,33 @@ const NOT_LOGINS = /^[\w.*?/\\-]*\.(?:(?:md|txt|log|jsonl|py|m?js|tsx?|css|html|
 // what a `*` may stand for. Names, no rule "`.env.` and anything": `*.ts` takes in a `.env.ts` too, and `*.test.*` a `.env.test.local`
 const ENVS = [".env", "x.env", ...["local", "dev", "development", "development.local", "prod", "production", "production.local", "stage", "staging", "test", "ci", "docker", "qa", "uat", "preview"].map((x) => `.env.${x}`)]
 
+// logins known by the file's own name, for an `include` that spells one by a pattern (`.cred*`)
+const NAMED = [".credentials.json", "auth.json", ".netrc", "_netrc", ".pypirc", ".pgpass", ".git-credentials"]
+
+function branches(glob) {  // each name the braces stand for, `{a,{b,c}}` too; too many, or a brace left open: null
+  const out = [glob]
+  for (let k = 0; k < out.length;) {
+    if (glob.length > 5000 || out.length > 500) return null
+    const m = /^([^]*?)\{([^{}]*)\}([^]*)$/.exec(out[k])
+    if (m) out.splice(k, 1, ...m[2].split(",").map((x) => m[1] + x + m[3]))
+    else if (/[{}]/.test(out[k++])) return null
+  }
+  return out.flatMap((x) => x.split(","))  // a list without braces too
+}
+
 function picksEnv(include) {  // an `include` opens what git ignores too: `*` prints the `.env` that a search without one leaves out
   return /[[\\]/.test(include) || include.split(/\s+/).filter((g) => g && g[0] !== "!").some((g) => {  // `[^a]`, `[[:punct:]]`, `\.`: ripgrep's own rules, not read here
-    if (LOGIN_FILE.test(g)) return true
-    const name = g.replace(/\{[^{}]*\}(?=[^{},]*\/)/g, "").replace(/[^{},]*\//g, "")  // the file's own name, in each branch
-    const as = { "?": ".", "{": "(?:", "}": ")", ",": "|" }
-    try {
-      const one = new RegExp(`^(?:${name.replace(/\*+|[?{},.+^$()|]/g, (c) => (c[0] === "*" ? ".*" : as[c] ?? `\\${c}`))})$`, "i")
-      return ENVS.some((x) => one.test(x))
-    } catch {
-      return true  // not read, so not opened
-    }
+    const all = branches(g)
+    return !all || all.some((path) => {  // not read, so not opened
+      const name = path.replace(/^.*\//, "").replace(/\*+|[?.+^$()|]/g, (c) => (c[0] === "*" ? ".*" : c === "?" ? "." : `\\${c}`))
+      const one = new RegExp(`^${name}$`, "i"), takes = (x) => one.test(x)
+      return LOGIN_FILE.test(path) || ENVS.some(takes) || (NAMED.some(takes) && !takes("x.json"))  // `*.json` passes: one search in fifty has it
+    })
   })
 }
+
+// Windows: a disk's own network share (`\\localhost\C$\...`) as the disk itself, whatever the host's name
+const disk = (p) => (process.platform === "win32" ? p.replace(/^\\\\(?:[?.]\\UNC\\)?[^\\]+\\([a-z])\$(?:\\|$)/i, "$1:\\") : p)
 
 function places(dir, path) {  // what a typed path opens: as it stands and as a tool reads it (`~`; pi's `@` and `file://`; a drive as Git Bash or WSL writes it),
   // each with its real path (a link, a short name, `\\?\`)
@@ -290,12 +304,12 @@ function places(dir, path) {  // what a typed path opens: as it stands and as a 
   let as = typed.replace(/\s/g, " ").replace(/^@/, "")
   if (process.platform === "win32") as = as.replace(/^[\\/](?:(?:mnt|cygdrive)[\\/])?([a-z])(?=[\\/]|$)/i, "$1:/")
   as = /^file:\/\//i.test(as) ? fileURLToPath(as) : as.replace(/^~(?=[\\/]|$)/, () => homedir())
-  return [typed, as].map((p) => resolve(dir, p)).flatMap((p) => [p, real(p)])
+  return [typed, as].map((p) => disk(resolve(dir, p))).flatMap((p) => [p, disk(real(p))])
 }
 
 function searched(dir, input) {  // null or [why, the way out]: the tool `grep` prints the lines it finds, and OpenCode's own rules on `read` do not reach it
   const at = places(dir, input?.path), names = [input?.include, input?.glob].flat().filter((x) => x != null && x !== "").map(String)  // `glob`: pi's and Claude Code's key
-  const to = LOGINS.map((x) => join(homedir(), x)).flatMap((p) => [p, real(p)])
+  const to = LOGINS.map((x) => join(homedir(), x)).flatMap((p) => [p, real(p)]).map(disk)
   const ways = at.flatMap((p) => to.map((q) => relative(p.toLowerCase(), q.toLowerCase()))).filter((way) => !way.startsWith("..") && !isAbsolute(way))  // "": the login itself
   if (at.some((p) => LOGIN_FILE.test(p)) || ways.includes("") || (ways.length && !(names.length && names.every((x) => NOT_LOGINS.test(x)))))
     return [`\`${at[2]}\` holds a login, and this search would print it`, "search a folder without one, or name the files in `include` (`*.md`)"]

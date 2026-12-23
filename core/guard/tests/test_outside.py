@@ -261,17 +261,18 @@ MORE = [
                                   "~/.pi", "~/.pi/agent/auth.json", "~/.kube", "~/.kube/config", "~/.pypirc", "~/.pgpass", "~/.ssh/deploy_key", "~/.ssh/work.pem",
                                   # the same places in another spelling: letter case, a link, pi's `@` and `file://`
                                   "~/.SSH", "~/.CLAUDE", "keys", "keys/id_ed25519", "@~/.ssh", "<url>/.npmrc", "<machine>/dots")), {"path": "~/.claude", "include": "*.json"},
-        *({"path": p} for p in ("/<drive>/.ssh", "/mnt/<drive>/.npmrc", "/cygdrive/<drive>/.claude", "//?/<machine>/.ssh", "~/.npmrc::$DATA") if os.name == "nt"),
+        *({"path": p} for p in ("/<drive>/.ssh", "/mnt/<drive>/.npmrc", "/cygdrive/<drive>/.claude", "//?/<machine>/.ssh", "~/.npmrc::$DATA", "<share>/.claude", "<share>") if os.name == "nt"),
         {"path": "~/.npmrc", "include": "*.md"}, {"path": "~/.claude", "include": "*.md", "glob": "*.json"},
         # all but the named; a list or braces with a login among them; a list as ripgrep does not read it
         *({"path": "~/.claude", "include": x} for x in ("!*.md", "!a.txt", "*.{json,md}", "{*.json,*.md}", "{.credentials.json,a.md", "*.json,*.md", "*.json *.md", ["*.json", "*.md"])))],
     *[("takes in a `.env`", {"tool": "grep", "input": {"pattern": ".", "include": x}}) for x in (
         ".env", ".env*", ".env.local", "**/.env", "{a,b}/.env", "*.{env,ts}", "*", "src/**", "[.]env", ".env *.ts", [".env", "*.ts"], "*.{ts",
-        "[^a]*", "[^z]env", "[[:punct:]]env", ".\\env", "app/[id]/*.ts", "*.prod", "*.dev", "*.docker", "*.ci")],
+        "[^a]*", "[^z]env", "[[:punct:]]env", ".\\env", "app/[id]/*.ts", "*.prod", "*.dev", "*.docker", "*.ci",
+        "{auth,x}.json", "aut?.json", "*auth*", ".cred*", ".net*", "app{/.,/x}env", "app{/.env,/x}", "sub{/auth,/x}.json")],
     *[(PASS, {"tool": "grep", "input": {"pattern": ".", **i}}) for i in ({}, {"path": "src"}, {"path": "web/.npmrc"}, {"path": "~/.ssh/config"}, {"path": "~/.ssh/id_rsa.pub"}, {"path": ".env.example"},
         {"path": "~/.ssh/known_hosts.old"}, {"path": "~/.ssh/authorized_keys"}, {"path": "keys/config"}, {"path": "~/.pi/agent/sessions"}, {"path": "@src"},
         {"path": "~/.claude/projects"}, {"path": "~/.local/share/opencode/tool-output"}, {"path": "~/.claude", "include": "*.md"}, {"path": "~", "include": "**/src/a-b_?.{ts,tsx}"}, {"path": "src", "include": "!*.md"},
-        *({"include": x} for x in ("*.ts", "{a.md,docs/*.md}", "*.test.*", "Dockerfile*", "src/**/env.ts", ".env.example", "!.env")))],
+        *({"include": x} for x in ("*.ts", "{a.md,docs/*.md}", "*.test.*", "Dockerfile*", "src/**/env.ts", ".env.example", "!.env", "*.json", "*.{json,md}", "package.json", "src{/a,/b}/*.{ts,tsx}")))],
     (PASS, {"tool": "glob", "input": {"pattern": "**/.env"}}),
     *[("`kit drop <id>`", {"agent": a, "tool": "opencode_worktree_remove", "input": {"directory": "<lane>"}, "chat": True})
       for a in ("coordinator", "builder", "build", "general")],
@@ -293,7 +294,7 @@ class Outside(unittest.TestCase):
         cls.addClassCleanup(tmp.cleanup)
         at = Path(tmp.name).resolve()
         cls.at = {k: (at / k).as_posix() for k in ("root", "lane", "linked", "other", "kitrepo", "machine")} | {"tmp": at.as_posix()}
-        cls.at |= {"url": (at / "machine").as_uri(), "drive": cls.at["machine"].replace(":", "", 1)}
+        cls.at |= {"url": (at / "machine").as_uri(), "drive": cls.at["machine"].replace(":", "", 1), "share": "//localhost/" + cls.at["machine"].replace(":", "$", 1)}
 
         def git(tree, *args):
             subprocess.run(["git", "-C", str(tree), "-c", "user.name=t", "-c", "user.email=t@t", *args], check=True, capture_output=True)
