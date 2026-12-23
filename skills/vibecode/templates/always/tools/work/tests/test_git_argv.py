@@ -162,7 +162,7 @@ class GitGuard(unittest.TestCase):
         self.addCleanup(shutil.rmtree, tmp, True)
         (tmp / "h.mjs").write_text(HARNESS, encoding="utf-8")
         said = []
-        for k in range(0, len(calls), 60):  # a group its own process and its own limit: most calls start `git`, ~0.7 s each on a busy Windows PC
+        for k in range(0, len(calls), 60):  # each group: one process, one limit; most calls start `git`
             part = calls[k:k + 60]
             done = subprocess.run([NODE, str(tmp / "h.mjs"), PLUGIN.as_uri(), str(where or tmp)], input=json.dumps(part),
                                   capture_output=True, text=True, encoding="utf-8", timeout=300, env=env)
