@@ -4,10 +4,13 @@ the ceiling is the role's `budget.ctx` in `tools/work/roles.json`, the retire it
 the ceiling). The spawn gate's ctx-cap rule (`r_ctx_cap`, in `role_gate.RULES`), the heartbeat's child rows
 (`coord-beat.py`), `roles.py ctx` (a session's own check, which `.opencode/plugins/ctx-guard.js` runs) and the
 watchdog's `retire-` and `compaction-off` lines (`watch`) read it."""
+import ctypes
 import json
 import os
 import re
 import sqlite3
+import subprocess
+import sys
 
 import role_data
 
@@ -217,3 +220,38 @@ def watch(got, top=None):
                    "of a model's `limit.input`, unset here; tell the owner to merge the kit's `opencode.snippet.jsonc` "
                    "into their global opencode.jsonc (the kit's `deploy.py --global` prints it)")
     return out
+
+
+class MemoryStatus(ctypes.Structure):  # Windows' MEMORYSTATUSEX; `commit_free`: the commit limit minus the committed
+    _fields_ = [("size", ctypes.c_uint32), ("load", ctypes.c_uint32)] + [(n, ctypes.c_uint64) for n in (
+        "ram", "ram_free", "commit", "commit_free", "virtual", "virtual_free", "extended")]
+
+
+def free_gb():
+    """The memory this machine can still give, in GB; None: it did not say. Windows: free commit memory. macOS: its own
+    free percentage (what `memory_pressure` prints and the system acts on) of all memory."""
+    try:
+        if sys.platform == "darwin":
+            whole, percent = subprocess.run(["/usr/sbin/sysctl", "-n", "hw.memsize", "kern.memorystatus_level"],
+                                            capture_output=True, text=True, timeout=1).stdout.split()
+            return int(whole) * int(percent) / 100 / 2**30
+        m = MemoryStatus(size=ctypes.sizeof(MemoryStatus))
+        return m.commit_free / 2**30 if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m)) else None
+    except (AttributeError, OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+MIN_FREE_GB = 5  # roles.json `min_free_gb` sets another, 0 none
+
+
+def r_memory(reg, c, facts, seen):
+    """No fresh agent under MIN_FREE_GB of free memory: each is a process more, and a machine out of memory stands still.
+    A machine that does not say its number: no rule."""
+    least = reg.get("min_free_gb", MIN_FREE_GB)
+    if c["session"] or not least or (free := facts.free_gb()) is None:
+        return None
+    seen["free_gb"] = [int(free * 10) / 10, least]  # cut, not rounded: 4.99 never reads "5.0, under 5"
+    if free >= least:
+        return None
+    return (f"{seen['free_gb'][0]} GB of memory free, under {least}",
+            "start nothing new, wait for an agent to end or stop one (the owner's limit: `min_free_gb` in roles.json)")
