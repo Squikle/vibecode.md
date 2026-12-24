@@ -160,13 +160,16 @@ class Upgrade(unittest.TestCase):
         """Edited and upgraded again under one version number: each edit has its copy, and the plan names its place."""
         p = self.tmp / "twice"
         shutil.copytree(self.tmp / "fresh", p)
-        for n, folder in enumerate(("old", "old-2", "old-3")):
+        said, folders = [], ("old", "old-2", "old-3")
+        for n in range(3):
             write(p, AGENT, f"mine {n}\n")
             rc, out = run(DEPLOY, "upgrade", p, "--apply")
             self.assertEqual(rc, 0, out)
+            said.append(out)
+        self.assertEqual({k: v for k, v in tree(p / PARK).items() if k.endswith(AGENT)},
+                         {f"{f}/{AGENT}": f"mine {n}\n".encode() for n, f in enumerate(folders)})
+        for out, folder in zip(said, folders):
             self.assertIn(f"the old file moved to {PARK}{folder}/{AGENT})", out)
-        self.assertEqual([(p / PARK / f / AGENT).read_bytes() for f in ("old", "old-2", "old-3")],
-                         [b"mine 0\n", b"mine 1\n", b"mine 2\n"])
 
     def test_an_added_role_is_kept_and_regenerated(self):
         """A role `roles.py add` made lives in the project's registry (a kept file): an upgrade keeps it and writes its
