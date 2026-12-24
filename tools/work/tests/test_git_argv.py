@@ -119,11 +119,35 @@ CASES = [  # (command, coordinator, reviewer)
     *[(c, P, P) for c in ("sed\t-n 1p docs/x.md", "cat <<'EOF' > .work/n.md\nroles.py\nEOF")],
 ]
 
+GREPS = [  # (refused, `path`, `include`s): the tool `grep`; names only, no file is opened
+    (True, None, (".env", ".env*", ".env.local", "**/.env", "{a,b}/.env", "*.{env,ts}", "*", "src/**", "[.]env", ".env *.ts", [".env", "*.ts"], "*.{ts",
+                  "[^a]*", "[^z]env", "[[:punct:]]env", ".\\env", "app/[id]/*.ts", "*.prod", "*.dev", "*.docker", "*.ci", "*.{ts,prod}",
+                  # a login spelled by a pattern; a `/` inside the braces
+                  "{auth,x}.json", "aut?.json", "*auth*", ".cred*", ".net*", ".git-c*", "app{/.,/x}env", "app{/.env,/x}", "app{/,/a/}.en?", "sub{/auth,/x}.json")),
+    (False, None, (None, "*.ts", "*.{ts,tsx,css}", "{a.md,docs/*.md}", "*.test.*", "Dockerfile*", "src/**/env.ts", ".env.example", "!*.md", "!.env", "*.json", "*.{json,md}", "package.json", "tsconfig*.json", "src{/a,/b}/*.{ts,tsx}")),
+    *[(True, p, (None, "*.md")) for p in (".env", "web/.env.production", "../other/.env", "~/.ssh/id_ed25519", "~/.claude/.credentials.json", "sub/auth.json",
+                                         "~/.config/gh/hosts.yml", "~/.git-credentials", "~/.docker/config.json", "~/.aws/credentials",
+                                         "~/.pi/agent/auth.json", "~/.kube/config", "~/.pypirc", "~/.pgpass", "~/.ssh/deploy_key", "~/.ssh/work.pem", "~/.ssh/keys/a",
+                                         # the same places in another spelling: letter case, a link, pi's `@` and `file://`
+                                         "~/.SSH", "~/.SSH/deploy_key", "keys", "keys/id_ed25519", "house/.npmrc", "@~/.npmrc", "@~/.ssh", "<url>/.npmrc", "@<url>/.ssh")],
+    *[(True, p, (None, "*.json")) for p in ("~/.pi", "~/.pi/agent", "~/.kube", "~/.CLAUDE", "house", "cl", "@~/.claude", "<url>/.claude", "~/dots")],
+    *[(True, p, (None, "*.json", "!*.md", "*.{json,md}", "*.json,*.md", ["*.json", "*.md"])) for p in ("~", "~/.npmrc", "~/.ssh", "~/.config", "~/.claude")],
+    (False, "~/.claude", ("*.md", "*.{md,jsonl}")),
+    *[(False, p, (None,)) for p in ("src", ".env.example", "web/.npmrc", "~/.ssh/config", "~/.ssh/id_rsa.pub", "~/.claude/projects", "~/.local/share/opencode/tool-output",
+                                       "~/.ssh/known_hosts", "~/.ssh/known_hosts.old", "~/.ssh/authorized_keys", "~/.pi/agent/sessions", "keys/config", "@src", "<url>/.claude/projects")],
+    # a file link; Windows: a drive as Git Bash or WSL writes it, a short name, a path past the name rules, a file's own stream
+    (True, "<plain>", (None, "*.md")),
+    *[(True, p, (None, "*.json") if d else (None, "*.md")) for d, ps in ((0, ("/c/<tail>/.ssh", "/mnt/c/<tail>/.npmrc", "/cygdrive/c/<tail>/.ssh/deploy_key", "<short>/.ssh/id_ed25519", "<short ssh>",
+                                                                              "<short login>", "\\\\?\\<home>\\.ssh", ".env::$DATA")),
+                                                                         (1, ("/c/<tail>/.claude", "/C/<tail>", "\\\\?\\<home>\\.claude",
+                                                                              # the disk's own network share
+                                                                              "\\\\localhost\\C$\\<tail>/.claude", "//127.0.0.1/c$/<tail>", "\\\\?\\UNC\\localhost\\C$\\<tail>/.kube"))) for p in ps if os.name == "nt"]]
+
 HARNESS = """import { readFileSync } from "node:fs"
 const m = await import(process.argv[2]); let hook
 await m.default.setup({tool: {hook: async (_n, f) => { hook = f }}, location: {directory: process.argv[3]}})
 for (const [tool, agent, command] of JSON.parse(readFileSync(0, "utf8"))) {
-  try { await hook({tool, agent, sessionID: "ses_test", input: {command}}); console.log("pass") }
+  try { await hook({tool, agent, sessionID: "ses_test", input: typeof command === "string" ? {command} : command}); console.log("pass") }
   catch (e) { console.log("refuse " + e.message.replace(/\\n/g, " ")) } }"""
 
 STEPS = """import { readFileSync, utimesSync, writeFileSync } from "node:fs"
@@ -137,15 +161,46 @@ for (const [tool, agent, command] of JSON.parse(readFileSync(0, "utf8"))) {
 
 @unittest.skipIf(NODE is None, "no node")
 class GitGuard(unittest.TestCase):
-    def hook(self, calls, where=None):  # each call's "pass" or "refuse <why>"; `where`: the session's folder
+    def hook(self, calls, where=None, env=None):  # each call's "pass" or "refuse <why>"; `where`: the session's folder
         tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, tmp, True)
         (tmp / "h.mjs").write_text(HARNESS, encoding="utf-8")
-        done = subprocess.run([NODE, str(tmp / "h.mjs"), PLUGIN.as_uri(), str(where or tmp)], input=json.dumps(calls),
-                              capture_output=True, text=True, encoding="utf-8", timeout=300)  # ~35 s alone, more in suites
-        said = done.stdout.splitlines()
-        self.assertEqual(len(said), len(calls), done.stderr)
+        said = []
+        for k in range(0, len(calls), 60):  # each group: one process, one limit; most calls start `git`
+            part = calls[k:k + 60]
+            done = subprocess.run([NODE, str(tmp / "h.mjs"), PLUGIN.as_uri(), str(where or tmp)], input=json.dumps(part),
+                                  capture_output=True, text=True, encoding="utf-8", timeout=300, env=env)
+            got = done.stdout.splitlines()
+            self.assertEqual(len(got), len(part), done.stderr)
+            said += got
         return said
+
+    def made_up(self):  # (a home with made-up logins, a project in it with links to them, what a row's `<...>` stands for)
+        tmp = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        home, project = tmp / "home", tmp / "home" / "code" / "project"
+        for f in (".npmrc", ".claude/.credentials.json", ".claude/projects/a", ".pi/agent/auth.json", ".ssh/id_ed25519", ".ssh/deploy_key", ".ssh/config", "dots/codex/auth.json", "code/project/.env"):
+            (home / f).parent.mkdir(parents=True, exist_ok=True)
+            (home / f).write_text("token=MADE-UP\n", encoding="utf-8")
+        for at, to in ((project / "keys", home / ".ssh"), (project / "house", home), (project / "cl", home / ".claude"), (home / ".codex", home / "dots" / "codex")):
+            if os.name == "nt":  # a junction needs no rights
+                subprocess.run(["cmd", "/c", "mklink", "/J", str(at), str(to)], check=True, capture_output=True)
+            else:
+                at.symlink_to(to)
+            self.addCleanup(os.rmdir if os.name == "nt" else os.unlink, at)
+        plain = project / "plain.txt"
+        try:
+            plain.symlink_to(home / ".npmrc")
+        except OSError:  # Windows without the right to make one: the row then names the login itself
+            plain = home / ".npmrc"
+        stand = {"<plain>": str(plain), "<url>": home.as_uri(), "<home>": str(home), "<tail>": home.as_posix()[3:]}
+        if os.name == "nt":
+            import ctypes
+            for name, p in (("<short>", home), ("<short ssh>", home / ".ssh"), ("<short login>", home / ".claude" / ".credentials.json")):
+                out = ctypes.create_unicode_buffer(600)  # a disk without short names gives the long one back
+                self.assertTrue(ctypes.windll.kernel32.GetShortPathNameW(str(p), out, 600))
+                stand[name] = out.value
+        return home, project, stand
 
     def test_each_role_refuses_its_forms_and_keeps_its_work(self):
         calls = [("shell", agent, c) for c, *_ in CASES for agent in ("coordinator", "reviewer")]
@@ -160,6 +215,22 @@ class GitGuard(unittest.TestCase):
                         self.assertTrue(got.startswith("refuse git-guard: "), got)
         self.assertEqual(said[-3:-1], ["pass", "pass"], "an unguarded role and a non-shell tool are not checked")
         self.assertTrue(said[-1].startswith("refuse git-guard"), "bash counts as shell")
+
+    def test_a_search_prints_no_login(self):  # `read` refused a `.env`, and `grep` printed it
+        home, project, stand = self.made_up()
+
+        def full(path):
+            for name, at in stand.items():
+                path = path.replace(name, at)
+            return path
+        rows = [(no, agent, {"pattern": ".", **({"path": full(path)} if path else {}), **({key: x} if x else {})}) for no, path, names in GREPS for x in names
+                for agent, key in (("helper", "include"), ("builder", "glob"), ("", "include"))]  # `glob`: pi's own key
+        rows += [(True, "builder", {"pattern": ".", **i}) for i in ({"include": "*.md", "glob": ".env"}, {"include": ".env", "glob": "*.md"}, {"path": "~/.claude", "include": "*.md", "glob": "*.json"})]
+        said = self.hook([("grep", agent, i) for _, agent, i in rows] + [("glob", "helper", {"pattern": "**/.env"})], project,
+                         {**os.environ, "HOME": str(home), "USERPROFILE": str(home)})
+        wrong = [(i, got) for (no, _, i), got in zip(rows, said) if not got.startswith("refuse login-guard: " if no else "pass")]
+        self.assertEqual(wrong, [], "\n".join(map(str, wrong)))
+        self.assertEqual(said[-1], "pass", "`glob` gives names only")
 
     def test_a_builder_neither_discards_nor_deletes_outside_work(self):  # kit-trial-final split-2-b
         cases = [("git checkout -- src/app.js", "git-guard"), ("git restore src/app.js", "git-guard"),

@@ -29,6 +29,10 @@ export function opencodeEvent(tool: string, input: any, sid: string) {
   if (tool === "subagent") ev.input = { agent: input?.subagent_type, prompt: input?.prompt,
     description: input?.description, ...(input?.session_id ? { sessionID: input.session_id } : {}),
     ...(input?.model ? { model: input.model } : {}) }
+  if (tool === "grep") {  // no `include` here, the key is `glob`: the tool drops it, so no guard may take it for a filter
+    const { include, ...known } = ev.input
+    ev.input = known
+  }
   return ev
 }
 

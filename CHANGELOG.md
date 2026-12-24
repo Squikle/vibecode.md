@@ -684,6 +684,19 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### Changed or broken
 
+- **The tool `grep` refuses to search a known login:** an agent that may not open a `.env` with `read` got it by a search.
+  `.opencode/plugins/git-guard.js` now refuses, for every agent in OpenCode and pi, a `path` that is a `.env`, a login
+  file it knows (`LOGIN_FILE`: `~/.npmrc`, `~/.kube/config`, `auth.json`, all in `~/.ssh` but `config`, `known_hosts*`,
+  `authorized_keys` and `*.pub`), or a folder known to hold one (`LOGINS`) unless `include` names harmless files
+  (`*.md`); a link, a short name, `/c/...`, `\\localhost\C$\...` and pi's `@` and `file://` are followed. It refuses an
+  `include` that takes in a `.env` git ignores (`*`, `src/**`, `*.prod`), spells a login (`.cred*`, `{auth,x}.json`) or
+  has a `[` or a `\`. `core/guard/outside.mjs` does the same. pi's `guards.ts` hands on no `include`: pi's key is `glob`.
+  Open: a search of a project folder without `include` still prints a `.env` and an `auth.json` in it that git does not
+  ignore, or ignores only with the folder that `path` names; `include` `*.json` prints an ignored `auth.json` too; an ignored `.env.<name>` with a name not in `ENVS` passes `*.<name>`;
+  a hard link to a login, a share of the home folder under a name of its own and a private key outside `.ssh` pass;
+  a drive's top written in its device form (`\\?\` or `\\.\` before the drive's letter) is not refused yet;
+  `read` refuses `.env` alone, not the other logins; Claude Code (`--env claude`) has no such rule. Step 39.
+- **The kit has a license:** MIT, in `LICENSE`.
 - **The top tier is Opus at `high`:** `SKILL.md`'s tier rule picks the newest Opus on a Claude provider, the
   provider's flagship general model elsewhere, at `high`; a model above it (Fable) or a higher effort runs only when
   the owner picks one. `setups.json`'s `M_PRODUCT` and `M_ARCH` efforts and `roles.json`'s product and architect hints
@@ -1362,6 +1375,10 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 38. **`/catchup`:** copy `.opencode/commands/catchup.md` and `docs/workflow/catchup.md`; merge the `/catchup` line
     of `docs/workflow/tools.md` and the `docs/workflow/catchup.md` budget of `tools/work/check-docs.py`. Check:
     `python3 -I -X utf8 tools/work/check-docs.py` names no `docs/workflow/catchup.md` line.
+39. **A search of a known login is refused:** `upgrade --apply` takes `.opencode/plugins/git-guard.js`; one you edited: merge
+    `searched`, what stands above it from `const real` on, and its call in the hook. pi: `.pi/extensions/guards.ts` too.
+    Merge `tools/work/tests/test_git_argv.py` and `test_pi_extensions.py`. Check: `python3 -I -X utf8 -m unittest discover
+    -s tools/work/tests -p test_git_argv.py -k test_a_search_prints_no_login` ends `OK`. Restart OpenCode or pi.
 
 ## v3.0.0-beta.38
 
