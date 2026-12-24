@@ -39,9 +39,10 @@ ALLOWED = {
     "docs/archive/optimizations-log.md": 9,
     ".gitattributes": 2,  # the kit's own deploy added `*.cmd` and `*.bat` eol=crlf (its `.gitignore` lines: no hit)
     "docs/MACHINES.md": 1,  # the kit's own: machine A runs Windows, B macOS
+    "UPDATE.md": 1,  # which systems the memory rule holds on: macOS and Windows
     "docs/VISION.md": 1,  # the kit's own limits: Windows, macOS, Linux
     "S/scripts/tests/test_opencode_load.py": 1,  # USERPROFILE beside HOME: the temp home on every OS
-    "S/scripts/tests/test_deployed_suites.py": 3,  # temp home's USERPROFILE; own session; a crash's group
+    "S/scripts/tests/test_deployed_suites.py": 4,  # temp home's USERPROFILE; own session; a crash's group; its window
     "S/scripts/tests/test_first_message.py": 21,  # the delete commands the coordinator refuses or runs, both shells
     "S/scripts/tests/source-denies.json": 10,  # the source project's agents' denies: both shells' deletes, python.exe
     "README.md": 10,  # +2: Install's Windows lines (the pwsh heading, its Test-Path), beside the macOS ones; +1: /digest's time windows; +2: Start here's PATH line per OS, the Layout's bin/vibecode.cmd; +1: the install line per OS
@@ -71,13 +72,13 @@ ALLOWED = {
     "T/always/dot-opencode/plugins/spawn-gate.js": 1,  # python on win32, python3 elsewhere
     "T/always/dot-opencode/plugins/ctx-guard.js": 1,  # the same launcher choice
     # git-guard: git as each shell spells it (`git.exe`, pwsh's `` ` `` and here-strings, cmd's `^`, a Windows path)
-    "T/always/dot-opencode/plugins/git-guard.js": 4,  # +1: the main guard's `typed` reads a pwsh, cmd or bash shell that runs a push; +2: review 5, a shell's name as one word (`SHELL`) and its `.exe` stripped
+    "T/always/dot-opencode/plugins/git-guard.js": 8,  # +1: the main guard's `typed` reads a pwsh, cmd or bash shell that runs a push; +2: review 5, a shell's name as one word (`SHELL`) and its `.exe` stripped
     "T/always/tools/work/nested_rules.mjs": 1,  # paths compared without case on win32
     "T/always/tools/work/main_hook.mjs": 2,  # paths compare case-blind on Windows; +1: `path.relative` is too
     "T/always/tools/work/git_argv.mjs": 26,  # +1: round 8's `HOMEDRIVE`/`HOMEPATH` refusal text; +3: the delete guard reads pwsh's parameter values, `Env:`, `$x =`; +3: `$env:HOME =` read as a variable set (2), a `\` pwsh keeps as a folder;
     # +1: the delete guard's temp-folder forms; +5: round 2, git renamed (pwsh `Set-Alias`, cmd `%g%`) and HOME,
     # USERPROFILE moved; +1: main-guard reads pwsh's `$env:GIT_DIR =`
-    "T/always/tools/work/tests/test_git_argv.py": 57,  # +2: product, architect, plan-review deletes; +1: round 9's junction for a linked path; +7: round 8's env-write rows (`Env:`, `cmd /c set`, `USERPROFILE`); +7: round 7's `git.exe`, `$env:` and path rows; +7: trial existing-1-c's pwsh cleanups; +2: the review's wrapped, listed and absolute deletes; +5: the builder's delete and discard forms; +10: round 2's pwsh and cmd forms, its real-git test's env; +1: round 3's `$env:GIT_DIR` +7: `$env:HOME`, `$env:VIBECODE_MAIN`, `$env:GIT_DIR` and split `Remove-Item` rows, pwsh folder moves before a push entry, a `.sh` search on main; +2: review 5, a quoted Git `bash.exe` path and a `Get-Content` search;
+    "T/always/tools/work/tests/test_git_argv.py": 65,  # +2: product, architect, plan-review deletes; +1: round 9's junction for a linked path; +7: round 8's env-write rows (`Env:`, `cmd /c set`, `USERPROFILE`); +7: round 7's `git.exe`, `$env:` and path rows; +7: trial existing-1-c's pwsh cleanups; +2: the review's wrapped, listed and absolute deletes; +5: the builder's delete and discard forms; +10: round 2's pwsh and cmd forms, its real-git test's env; +1: round 3's `$env:GIT_DIR` +7: `$env:HOME`, `$env:VIBECODE_MAIN`, `$env:GIT_DIR` and split `Remove-Item` rows, pwsh folder moves before a push entry, a `.sh` search on main; +2: review 5, a quoted Git `bash.exe` path and a `Get-Content` search;
     "T/always/gitattributes": 2,
     "T/always/tools/work/claude_lane.py": 12,  # a lane out of the chat's tree per OS: Windows' console and job flags, POSIX's own session; +5: why no brief passes npm's `pi.cmd` and why not DETACHED_PROCESS
     "T/always/tools/work/tests/test_claude_env.py": 16,  # the chat's tree kill per OS: `taskkill /T` on Windows, killpg elsewhere; +12: a kill-on-close job (Windows), a `pi.cmd` stand-in, the hook command's sh and its Windows pick
@@ -92,7 +93,7 @@ ALLOWED = {
     # as the gate's own setup does
     "T/always/tools/ci/gate_cancel.py": 3,  # `gate.py cancel` kills the gate's tree per OS: `taskkill /T` on Windows,
     # `ps` and SIGKILL elsewhere; its `ps` call with no console window (`core.NO_WINDOW`, 0 off Windows)
-    "T/always/tools/ci/gate_core.py": 10,
+    "T/always/tools/ci/gate_core.py": 11,
     "T/always/tools/ci/gate_ship.py": 1,
     "T/always/tools/ci/gate_slots.py": 1,  # the precheck runs ci.json's `precheck` string with shell=True, as `cmd`
     "T/always/tools/ci/lock.py": 3,
@@ -256,14 +257,14 @@ ALLOWED = {
     "core/guard/level.py": 1,  # paths and branch names in any letter case, as Windows has them
     "core/guard/main_hook.mjs": 3,  # paths and branch names in any letter case, as Windows has them
     "core/guard/nested_rules.mjs": 1,  # paths and branch names in any letter case, as Windows has them
-    "core/guard/outside.mjs": 11,  # the guards read commands of every shell: sh, PowerShell and cmd
+    "core/guard/outside.mjs": 15,  # the guards read commands of every shell: sh, PowerShell and cmd
     "core/guard/relpath-guard.js": 1,  # the guard is for a trap of .NET on Windows only
     "core/guard/relpath.mjs": 6,  # the guard is for a trap of .NET on Windows only
     "core/guard/root.mjs": 1,  # paths and branch names in any letter case, as Windows has them
     "core/guard/tests/test_git_argv.py": 48,  # the commands a guard refuses or lets through, in every shell's words
     "core/guard/tests/test_git_guard.py": 47,  # the commands a guard refuses or lets through, in every shell's words
     "core/guard/tests/test_level.py": 2,  # the commands a guard refuses or lets through, in every shell's words
-    "core/guard/tests/test_outside.py": 98,  # the commands a guard refuses or lets through, in every shell's words
+    "core/guard/tests/test_outside.py": 99,  # the commands a guard refuses or lets through, in every shell's words
     "core/guard/tests/test_own_lane.py": 9,  # the commands a guard refuses or lets through, in every shell's words
     "core/guard/tests/test_pack_refs.py": 2,  # the commands a guard refuses or lets through, in every shell's words
     "core/guard/tests/test_relpath_guard.py": 13,  # the commands a guard refuses or lets through, in every shell's words

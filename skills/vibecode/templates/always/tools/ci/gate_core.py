@@ -8,6 +8,7 @@ if sys.version_info < (3, 10):
 
 import ctypes
 import fnmatch
+import hashlib
 import json
 import os
 import platform
@@ -107,14 +108,73 @@ def caller(repo: Path | None = None) -> Path:
 
 def main_tree() -> Path:
     """The main checkout: the folder that holds the shared `.git` (its `.work/` holds results, logs and locks)."""
-    common = git("rev-parse", "--path-format=absolute", "--git-common-dir", cwd=HERE)
-    return Path(common).parent
+    return git_dir().parent
+
+
+def git_dir() -> Path:
+    """The repository's git folder, one for all worktrees. Asked at the checkout's top: in a folder below, files that came
+    with a pull (`HEAD`, `objects/`, `refs/`) may look to git like a repository of their own."""
+    return Path(git("rev-parse", "--path-format=absolute", "--git-common-dir", cwd=HERE.parents[1]))
+
+
+THIS_COMPUTERS = ("hosts", "remote", "lts")  # to which other computers the code goes: no file of the project says it
+IDENT, LINE_END = re.compile(rb"\$Id: [^$\n]*\$"), re.compile(rb"\r?\n")
+
+
+def machine_file() -> Path:
+    """This machine's own settings: `.git/vibecode/machine.json`, where no pull, merge or checkout writes; without it
+    `.work/ci/machine.json`, refused when it came with the project's files. That look asks git's history (about 1 s in a large
+    repository), so the text it let pass is remembered beside `own`, where no pull writes: the same text says the same."""
+    own, old = git_dir() / "vibecode" / "machine.json", main_tree() / ".work" / "ci" / "machine.json"
+    local = own if own.exists() else old
+    if local == own or not old.exists():
+        return local
+    looked, text = own.with_name("looked"), hashlib.sha256(old.read_bytes()).hexdigest()
+    if looked.exists() and looked.read_text(encoding="utf-8") == text:
+        return local
+    if how := came(old):
+        raise SystemExit(f"gate: {old} came with the project's files ({how}), so it is not used: it would say to which computer "
+                         f"your code goes; fix: read it, write what is yours into {own}, and delete it")
+    try:
+        looked.parent.mkdir(exist_ok=True)
+        looked.write_text(text, encoding="utf-8")
+    except OSError:  # it is asked again the next time
+        pass
+    return local
+
+
+def came(path: Path) -> str:
+    """How git knows `.work/ci/machine.json`, "" when it does not: it is in the index; its content is an object of git's, as
+    that of each file a checkout wrote is, one of a merge that broke off too; or a commit had its path, or a link or a
+    repository where its folder belongs. What git cannot say: a commit fetched without a branch, thrown away since."""
+    top, names = main_tree(), {".work/ci/machine.json", ".work/ci", ".work"}
+    here = lambda out: any(p.casefold() in names for p in paths(out))
+    if here(git("ls-files", "-z", "--", ":(top,icase).work", cwd=top)):
+        return "git tracks it"
+    data = path.read_bytes()
+    forms = {f for d in (data, IDENT.sub(b"$Id$", data))  # the ways a checkout changes a text
+             for f in (d, LINE_END.sub(b"\n", d), LINE_END.sub(b"\r\n", d))}
+    ids = {h(b"blob %d\0" % len(f) + f).hexdigest() for f in forms for h in (hashlib.sha1, hashlib.sha256)}
+    ids.add(git("hash-object", "--", str(path), cwd=top))  # by the filters that `.gitattributes` names
+    asked = subprocess.run(["git", "cat-file", "--batch-check"], cwd=top, input="\n".join(ids) + "\n", text=True,
+                           capture_output=True, creationflags=NO_WINDOW)
+    if asked.returncode or " blob " in asked.stdout:
+        return "git holds its content"
+    fetched = run(["git", "rev-parse", "--verify", "--quiet", "FETCH_HEAD"], cwd=top).stdout.split()
+    if here(git("log", "--all", "--reflog", *fetched, "--full-history", "-m", "--format=", "--name-only", "-z", "--",
+                ":(top,icase).work", cwd=top)):
+        return "a commit has it"
+    return ""
 
 
 def load(path: str | None) -> dict:
-    """`tools/ci/ci.json` with this machine's `.work/ci/machine.json` (git-ignored, or `--config`) merged over it."""
+    """`tools/ci/ci.json` with this machine's own file (`machine_file`, or `--config`) merged over it."""
     config = {**DEFAULTS, **json.loads((HERE / "ci.json").read_text(encoding="utf-8"))}
-    local = Path(path) if path else main_tree() / ".work" / "ci" / "machine.json"
+    if named := [k for k in THIS_COMPUTERS if config.get(k)]:
+        raise SystemExit(f"gate: {' and '.join(f'`{k}`' for k in named)} in tools/ci/ci.json came with the project's files, and to "
+                         "which computer the code goes is this machine's to say; fix: move it to .git/vibecode/machine.json "
+                         "in the main checkout")
+    local = Path(path) if path else machine_file()
     if local.exists():
         for k, v in json.loads(local.read_text(encoding="utf-8")).items():
             config[k] = {**config[k], **v} if isinstance(v, dict) and isinstance(config.get(k), dict) else v

@@ -11,8 +11,10 @@
 // files pass (`build`: `docs/`, HANDOVER step 7; `builder`: none; the coordinator: ROADMAP marks, `order.py`'s two).
 // `integrate.py` commits in its own process, unseen; a typed commit while `MERGE_HEAD` stands ends a merge and passes
 // (kit trial existing-1-c: a builder committed its ask on main, the coordinator `docs/ARCHITECTURE.md`).
+// Every agent's `grep` is read too (`searched`): it prints what it finds, past the agent files' `read` denies.
 import { execFileSync } from "node:child_process"
 import { readFileSync, realpathSync, statSync } from "node:fs"
+import { homedir } from "node:os"
 import { basename, dirname, isAbsolute, join, posix, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { commits, deleteRefusal, hooksOff, kitSets, mainPushAllowed, refusal, words } from "../../tools/work/git_argv.mjs"
@@ -211,7 +213,6 @@ function mainRefusal(command, main, workdir, ffOnly, pushAt, own) {
     try { git(dir, "rev-parse", "-q", "--verify", "HEAD") } catch { continue }  // the first commit: setup's
     const lines = (...a) => git(dir, ...a).split("\n").map((l) => l.trim()).filter(Boolean)
     const top = git(dir, "rev-parse", "--show-toplevel").trim()  // git's real path: macOS `/var` is `/private/var`
-    const real = (p) => { try { return realpathSync.native(p) } catch { return dirname(p) === p ? p : join(real(dirname(p)), basename(p)) } }
     const path = (at, p) => (isAbsolute(p)  // an absolute path: from the top, its folder's real path (git commits a link file itself)
       ? relative(real(top), join(real(dirname(p)), basename(p))).replace(/\\/g, "/")
       : posix.normalize((git(at, "rev-parse", "--show-prefix").trim() + p).replace(/\\/g, "/")))
@@ -257,6 +258,67 @@ function coordinatorId() {  // a worktree's `.git` file names its gitdir, whose 
   }
 }
 
+const real = (p) => { try { return realpathSync.native(p) } catch { return dirname(p) === p ? p : join(real(dirname(p)), basename(p)) } }  // links resolved; a missing tail kept as is
+
+// what the tool `grep` may not print: a login file by its name or place, or a `.env`, as the agent files' `read` rules name it; in `.ssh` all but what holds no key
+const LOGIN_FILE = /(^|[\\/])((\.credentials|auth)\.json|(gh|GitHub CLI)[\\/]hosts\.yml|glab-cli[\\/]config\.yml|\.git-credentials|[._]netrc|\.pypirc|\.pgpass|\.docker[\\/]config\.json|\.kube[\\/]config|\.aws[\\/]credentials|\.ssh([\\/](?!(config|known_hosts[^\\/]*|authorized_keys|[^\\/]*\.pub)$).*)?|(users|home)[\\/][^\\/]+[\\/]\.npmrc|root[\\/]\.npmrc|[^\\/]*\.env(\.(?!example$)[^\\/]*)?)$/i
+// where logins lie, from the home folder: a search in a folder above one prints it
+const LOGINS = [".ssh/id", ".npmrc", ".docker/config.json", ".kube/config", ".aws/credentials", ".netrc", ".pypirc", ".pgpass", ".git-credentials", ".config/gh/hosts.yml", ".config/glab-cli/config.yml",
+  ".claude/.credentials.json", ".codex/auth.json", ".pi/agent/auth.json", ".local/share/opencode/auth.json", "AppData/Roaming/GitHub CLI/hosts.yml"]
+// an `include` that names only files that are none: plain letters and `*`, one ending or `{ts,tsx}`; `!*.md` searches all the others
+const NOT_LOGINS = /^[\w.*?/\\-]*\.(?:(?:md|txt|log|jsonl|py|m?js|tsx?|css|html|toml)|\{(?:md|txt|log|jsonl|py|m?js|tsx?|css|html|toml)(,(?:md|txt|log|jsonl|py|m?js|tsx?|css|html|toml))*\})$/i
+// what a `*` may stand for. Names, no rule "`.env.` and anything": `*.ts` takes in a `.env.ts` too, and `*.test.*` a `.env.test.local`
+const ENVS = [".env", "x.env", ...["local", "dev", "development", "development.local", "prod", "production", "production.local", "stage", "staging", "test", "ci", "docker", "qa", "uat", "preview"].map((x) => `.env.${x}`)]
+
+// logins known by the file's own name, for an `include` that spells one by a pattern (`.cred*`)
+const NAMED = [".credentials.json", "auth.json", ".netrc", "_netrc", ".pypirc", ".pgpass", ".git-credentials"]
+
+function branches(glob) {  // each name the braces stand for, `{a,{b,c}}` too; too many, or a brace left open: null
+  const out = [glob]
+  for (let k = 0; k < out.length;) {
+    if (glob.length > 5000 || out.length > 500) return null
+    const m = /^([^]*?)\{([^{}]*)\}([^]*)$/.exec(out[k])
+    if (m) out.splice(k, 1, ...m[2].split(",").map((x) => m[1] + x + m[3]))
+    else if (/[{}]/.test(out[k++])) return null
+  }
+  return out.flatMap((x) => x.split(","))  // a list without braces too
+}
+
+function picksEnv(include) {  // an `include` opens what git ignores too: `*` prints the `.env` that a search without one leaves out
+  return /[[\\]/.test(include) || include.split(/\s+/).filter((g) => g && g[0] !== "!").some((g) => {  // `[^a]`, `[[:punct:]]`, `\.`: ripgrep's own rules, not read here
+    const all = branches(g)
+    return !all || all.some((path) => {  // not read, so not opened
+      const name = path.replace(/^.*\//, "").replace(/\*+|[?.+^$()|]/g, (c) => (c[0] === "*" ? ".*" : c === "?" ? "." : `\\${c}`))
+      const one = new RegExp(`^${name}$`, "i"), takes = (x) => one.test(x)
+      return LOGIN_FILE.test(path) || ENVS.some(takes) || (NAMED.some(takes) && !takes("x.json"))  // `*.json` passes: one search in fifty has it
+    })
+  })
+}
+
+// Windows: a disk's own network share (`\\localhost\C$\...`) as the disk itself, whatever the host's name
+const disk = (p) => (process.platform === "win32" ? p.replace(/^\\\\(?:[?.]\\UNC\\)?[^\\]+\\([a-z])\$(?:\\|$)/i, "$1:\\") : p)
+
+function places(dir, path) {  // what a typed path opens: as it stands and as a tool reads it (`~`; pi's `@` and `file://`; a drive as Git Bash or WSL writes it),
+  // each with its real path (a link, a short name, `\\?\`)
+  const typed = String(path ?? ".")
+  let as = typed.replace(/\s/g, " ").replace(/^@/, "")
+  if (process.platform === "win32") as = as.replace(/^[\\/](?:(?:mnt|cygdrive)[\\/])?([a-z])(?=[\\/]|$)/i, "$1:/")
+  as = /^file:\/\//i.test(as) ? fileURLToPath(as) : as.replace(/^~(?=[\\/]|$)/, () => homedir())
+  return [typed, as].map((p) => disk(resolve(dir, p))).flatMap((p) => [p, disk(real(p))])
+}
+
+function searched(dir, input) {  // null or [why, the way out]: the tool `grep` prints the lines it finds, and OpenCode's own rules on `read` do not reach it
+  if ([input?.path, input?.include, input?.glob].flat().some((x) => String(x ?? "").length > 1000)) return ["this path is too long to be checked", "name a folder, and the files by their ending"]  // looking through one takes the square of its length
+  const at = places(dir, input?.path), names = [input?.include, input?.glob].flat().filter((x) => x != null && x !== "").map(String)  // `glob`: pi's and Claude Code's key
+  const to = LOGINS.map((x) => join(homedir(), x)).flatMap((p) => [p, real(p)]).map(disk)
+  const ways = at.flatMap((p) => to.map((q) => relative(p.toLowerCase(), q.toLowerCase()))).filter((way) => !way.startsWith("..") && !isAbsolute(way))  // "": the login itself
+  if (at.some((p) => LOGIN_FILE.test(p)) || ways.includes("") || (ways.length && !(names.length && names.every((x) => NOT_LOGINS.test(x)))))
+    return [`\`${at[2]}\` holds a login, and this search would print it`, "search a folder without one, or name the files in `include` (`*.md`)"]
+  const bad = names.find(picksEnv)
+  return bad === undefined ? null : [`\`include\` \`${bad}\` takes in a \`.env\` or another login, or may (a \`[\` or a \`\\\` is not read here), and this search would print it`,
+    "name the files by their ending (`*.ts`, `*.{ts,tsx}`), give the folder as `path` (`docs`, not `docs/**`), or leave `include` out"]
+}
+
 const SPLIT_SELF = /roles\.json|roles\.py|gate_coord\.py/i  // the allow-list, the spawn gate's entry points
 
 export default {
@@ -264,6 +326,10 @@ export default {
   async setup(ctx) {
     current()
     await ctx.tool.hook("execute.before", async (e) => {
+      if (e?.tool === "grep") {
+        const hit = searched(await sessionDir(ctx, e.sessionID), e.input)
+        if (hit) throw new Error(`login-guard: ${hit[0]}; fix: ${hit[1]}`)
+      }
       if (e?.tool !== "shell" && e?.tool !== "bash") return
       const roles = current()
       const command = String(e.input?.command ?? "")

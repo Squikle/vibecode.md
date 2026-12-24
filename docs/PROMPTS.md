@@ -85,7 +85,7 @@ fresh: the stopped merge is all it needs
 | Executor, well-defined batch | `builder` | most batches |
 | Executor, design / performance / unclear batch | `builder` `alt.hard` | the coordinator picks per batch |
 | Integrator | `integrator` | one at a time |
-| Reviewer (fresh per review) | `reviewer` | every batch |
+| Reviewer (fresh per batch) | `reviewer` | every batch |
 | Pre-groomer (one per heavy task) | `pregroomer` | the product lead starts it, on your yes |
 | Architect | `architect`; `architect` `alt.quick` for a design call | each pass's gate (the product lead starts it); clean stages |
 | Plan reviewer (fresh per pass) | `plan-review` | each planning pass, after the gate |

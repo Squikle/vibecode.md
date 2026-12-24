@@ -32,5 +32,5 @@ The details behind `docs/workflow/lane-brief.md`'s pointers. Read a section when
 ## 5. The review
 1. **Build** the batch with its tests (test-first); commit, write the report, answer the line `tools/work/flow.py ready <id> base=<sha> head=<sha>` prints.
 2. **You retire there:** on a green verdict the reviewer fixes its minors, runs the gate and answers `READY TO MERGE`; you are not resumed for that.
-3. **A real blocker or major comes back to you** (`<main tree>/.work/<id>/review.md`, the highest `review-N.md`): fix it, or answer it in one line under "Builder's answers" with your reason; then `READY FOR REVIEW` again, and a fresh reviewer checks only the delta.
+3. **A real blocker or major comes back to you** (`<main tree>/.work/<id>/review.md`, the highest `review-N.md`): fix it, with a test that was red before, or answer it in one line under "Builder's answers" with your reason; then `READY FOR REVIEW` again, and the same reviewer finishes (a second look: `reviewer-brief.md`, the verdict's table).
 4. **A lane with a next batch** goes on with it while the review runs; before its own gate it merges the reviewer's `READY TO MERGE` head of the batch before, if there is one.

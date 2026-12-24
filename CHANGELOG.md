@@ -12,6 +12,16 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 - **The owner's last messages survive a shortened chat, word for word** (`tools/work/core_keep.py`, OpenCode): up to
   8 KB of what the owner typed in the coordinator's chat, read from the chat itself, goes into each summary beside the
   core and the checkpoint. A text a program sent is not among them; a key typed in one is masked.
+- **How the coordinator decides, one review per batch** (`docs/workflow/coordinator.md`, "How you decide", team and solo):
+  the goal on each order, the smallest thing first, "why do we need this?" before something new, nothing of the owner's
+  taken out without a yes. The same reviewer finishes after one mend; a fresh second look only for data, keys, guards
+  and merge code (the gate's rule `rounds` is unchanged). After a shortening each role opens its brief again.
+- **Agents ask each other directly** (`tools/work/flow.py say <role or job> "<text>"`, `say.py`, team, OpenCode): one
+  question into the other agent's session, which says who asks and that it is not the owner. Nothing goes to an agent
+  idle over an hour. None to a chat of another project or without a role. Advice, never an order: new work still goes through the coordinator.
+- **A project's `.opencode/opencode.json` switches the owner's own plug-ins `rtk` and `prompt-polish` off** in that
+  project: they rewrite commands and the owner's words. Take a name out of `plugins` to keep it. Seen on OpenCode 2.4.1
+  and 2.6.6; other plug-ins run as before.
 - **No role opens a login file or a key with the read tool** (`tools/work/login_files.json`, `roles.py`): `.env`, SSH,
   cloud, package and agent logins, key files, shell histories. An upgrade brings it to every role, as the list is the
   kit's own file. The shell and `grep` are not held by it.
@@ -19,6 +29,11 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   changed since its deploy goes to `.work/kit-upgrade/<version>/old/` first.
 - **No fresh agent under 5 GB of free memory** (`role_memory.py`, rule `memory`, Windows and macOS): the refusal names the
   number; `min_free_gb` in `roles.json` sets another limit, 0 none. A message to an agent passes.
+- **Safety: no pulled file says to which computer your code goes (`tools/ci/gate_core.py`).** A branch of somebody else's could
+  bring `.work/ci/machine.json`, also by a merge that broke off; the gate then sent the whole tree to the computer named
+  there and said GREEN with no test run, and `push_lts.py` pushed `main` to it. Such a file is refused now, and so are
+  `hosts`, `remote` and `lts` in `tools/ci/ci.json`. A `machine.json` that git never had works as before; one that git had goes
+  to `.git/vibecode/machine.json`, where no pull writes. Take `gate_core.py` (upgrade step 15). Tests: `tools/ci/tests/test_place.py`.
 - **`core/`: a new, smaller kit for OpenCode, early (0.1.0), beside this one.** One chat takes what you want; plain code
   has it built, tested, reviewed and merged. Nothing changes for a project of the kit in `skills/vibecode`: its deploy
   and its upgrade do not touch `core/`. What it is and how to try it: `core/README.md`.
@@ -684,6 +699,25 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### Changed or broken
 
+- **The tool `grep` refuses to search a known login:** an agent that may not open a `.env` with `read` got it by a search.
+  `.opencode/plugins/git-guard.js` now refuses, for every agent in OpenCode and pi, a `path` that is a `.env`, a login
+  file it knows (`LOGIN_FILE`: `~/.npmrc`, `~/.kube/config`, `auth.json`, all in `~/.ssh` but `config`, `known_hosts*`,
+  `authorized_keys` and `*.pub`), or a folder known to hold one (`LOGINS`) unless `include` names harmless files
+  (`*.md`); a link, a short name, `/c/...`, `\\localhost\C$\...` and pi's `@` and `file://` are followed. It refuses an
+  `include` that takes in a `.env` git ignores (`*`, `src/**`, `*.prod`), spells a login (`.cred*`, `{auth,x}.json`) or
+  has a `[` or a `\`. `core/guard/outside.mjs` does the same. pi's `guards.ts` hands on no `include`: pi's key is `glob`.
+  Open: a search of a project folder without `include` still prints a `.env` and an `auth.json` in it that git does not
+  ignore, or ignores only with the folder that `path` names; `include` `*.json` prints an ignored `auth.json` too; an ignored `.env.<name>` with a name not in `ENVS` passes `*.<name>`;
+  a hard link to a login, a share of the home folder under a name of its own and a private key outside `.ssh` pass;
+  a drive's top written in its device form (`\\?\` or `\\.\` before the drive's letter) is not refused yet;
+  `read` refuses `.env` alone, not the other logins; Claude Code (`--env claude`) has no such rule. Step 39.
+- **The kit has a license:** MIT, in `LICENSE`.
+- **A deployed part cut at its time limit is red, no longer skipped:** `scripts/tests/test_deployed_suites.py` names the
+  part, its seconds and the test that was running. beta.34 and beta.36 were green while `tools/work` was cut at 1500 s
+  and counted as skipped, so its deployed tests did not all run in them. The limit is 2700 s a run now, and `tools/work`
+  runs as 3 groups of test files side by side (`WORK_FIRST`): alone it needs more than the 3000 s of the whole file. A
+  new test file goes into the third group by itself; a file in no group or in two is red with its name. What a
+  part skipped is printed (`<n> skipped`, then each test and why); it is not red.
 - **The top tier is Opus at `high`:** `SKILL.md`'s tier rule picks the newest Opus on a Claude provider, the
   provider's flagship general model elsewhere, at `high`; a model above it (Fable) or a higher effort runs only when
   the owner picks one. `setups.json`'s `M_PRODUCT` and `M_ARCH` efforts and `roles.json`'s product and architect hints
@@ -1362,6 +1396,24 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 38. **`/catchup`:** copy `.opencode/commands/catchup.md` and `docs/workflow/catchup.md`; merge the `/catchup` line
     of `docs/workflow/tools.md` and the `docs/workflow/catchup.md` budget of `tools/work/check-docs.py`. Check:
     `python3 -I -X utf8 tools/work/check-docs.py` names no `docs/workflow/catchup.md` line.
+39. **A search of a known login is refused:** `upgrade --apply` takes `.opencode/plugins/git-guard.js`; one you edited: merge
+    `searched`, what stands above it from `const real` on, and its call in the hook. pi: `.pi/extensions/guards.ts` too.
+    Merge `tools/work/tests/test_git_argv.py` and `test_pi_extensions.py`. Check: `python3 -I -X utf8 -m unittest discover
+    -s tools/work/tests -p test_git_argv.py -k test_a_search_prints_no_login` ends `OK`. Restart OpenCode or pi.
+
+## v3.0.0-beta.38
+
+- **One sentence updates a project** (`UPDATE.md`): the project's coordinator reads that page and does all of it, on a
+  branch; the owner only restarts OpenCode.
+- **The kit's new registry entries come in by a script** (`skills/vibecode/scripts/new_entries.py`): an upgrade never
+  writes `tools/work/roles.json`, and without its new entries the git guard held less and 317 of the project's kit tests
+  were red. It adds what is missing; a value, an allow or a deny that differs is printed, never changed.
+- **A saved copy is never written over:** an agent file you edited goes to `.work/kit-upgrade/<version>/old/`, and the
+  next one to `old-2/`. Until now a second upgrade under the same version number replaced the first copy.
+
+## v3.0.0-beta.37
+
+The first three entries under Unreleased. Its version file still said `3.0.0-beta.36`.
 
 ## v3.0.0-beta.36
 

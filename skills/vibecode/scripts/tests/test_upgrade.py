@@ -156,6 +156,21 @@ class Upgrade(unittest.TestCase):
                 rc, out = run(DEPLOY, "status", p)
                 self.assertEqual(rc, 0, out)  # applied: nothing behind or missing, a record
 
+    def test_a_saved_copy_is_never_written_over(self):
+        """Edited and upgraded again under one version number: each edit has its copy, and the plan names its place."""
+        p = self.tmp / "twice"
+        shutil.copytree(self.tmp / "fresh", p)
+        said, folders = [], ("old", "old-2", "old-3")
+        for n in range(3):
+            write(p, AGENT, f"mine {n}\n")
+            rc, out = run(DEPLOY, "upgrade", p, "--apply")
+            self.assertEqual(rc, 0, out)
+            said.append(out)
+        self.assertEqual({k: v for k, v in tree(p / PARK).items() if k.endswith(AGENT)},
+                         {f"{f}/{AGENT}": f"mine {n}\n".encode() for n, f in enumerate(folders)})
+        for out, folder in zip(said, folders):
+            self.assertIn(f"the old file moved to {PARK}{folder}/{AGENT})", out)
+
     def test_an_added_role_is_kept_and_regenerated(self):
         """A role `roles.py add` made lives in the project's registry (a kept file): an upgrade keeps it and writes its
         agent file from it, its brief and command read from the project."""
@@ -207,6 +222,25 @@ class Upgrade(unittest.TestCase):
                 rc, out = run(DEPLOY, "status", p)
                 self.assertEqual(rc, rc_status, out)
                 self.assertIn(counted, out.splitlines()[0])
+
+    def test_no_record_the_answers_setup_gives_its_shape(self):
+        """The answers file of a first set-up names only `SETUP`: a solo project stays solo, an unknown name writes nothing."""
+        p, a = self.tmp / "shape", self.tmp / "shape.json"
+        said = {k: v for k, v in ANSWERS.items() if k not in ("SCALE", "EXECUTORS", "REVIEWERS", "TESTS")}
+        a.write_text(json.dumps({**said, "SETUP": "solo"}), encoding="utf-8")
+        rc, out = run(DEPLOY, p, a)
+        self.assertEqual(rc, 0, out)
+        (p / ku.RECORD).unlink()
+        old = tree(p)
+        a.write_text(json.dumps({**said, "SETUP": "solo-9"}), encoding="utf-8")
+        rc, out = run(DEPLOY, "upgrade", p, a, "--apply")
+        self.assertEqual((rc, tree(p)), (2, old), out)
+        a.write_text(json.dumps({**said, "SETUP": "solo"}), encoding="utf-8")
+        rc, out = run(DEPLOY, "upgrade", p, a, "--take-kit", "--keep-mine", "--apply")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual([x for x in out.splitlines() if x.startswith(("ADDED", "DIFFERS"))], [], out)
+        got = json.loads((p / ku.RECORD).read_text(encoding="utf-8"))["answers"]
+        self.assertEqual((got["SCALE"], got["EXECUTORS"], got["REVIEWERS"], got["TESTS"]), ("solo", 1, "risky", "unit"))
 
     def test_previous_tag_upgrades_and_keeps_the_state_byte_equal(self):
         """A project deployed by the newest tag with no record (before the record existed) is current after

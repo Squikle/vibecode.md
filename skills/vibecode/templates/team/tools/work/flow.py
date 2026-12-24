@@ -36,6 +36,7 @@ python3 -I -X utf8 tools/work/flow.py <verb> ...
                                        from memory: `ready_write.py`
   sid <prefix>                         the one full session id a prefix names, from `.work/watch/expect.json` and the
                                        coordinator's log; none or ambiguous say so: `sid.py`
+  say <role or job> "<text>"            one message from the agent that runs it to another agent at work: `say.py`
 Exit 0; 1 a prompt with a fact to fill, no in-flight branch, or the verb's own refusal; 2 usage.
 """
 import sys
@@ -48,7 +49,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 VERBS = ("note", "status", "prompt", "broadcast")
-OWN = ("sessions", "prune", "backlog-stale", "restart-oc", "pins", "ready-check", "ready", "sid")  # `<verb with _>.py`
+OWN = ("sessions", "prune", "backlog-stale", "restart-oc", "pins", "ready-check", "ready", "sid", "say")  # `<verb with _>.py`
 FILE = {"pins": "news_pins", "ready": "ready_write"}  # an OWN verb whose module has another name (`ready.py`: the watch's)
 KINDS = ("lane", "review", "integrate", "resume")
 SPAWNS = {"lane": "builder", "resume": "builder", "review": "reviewer", "integrate": "integrator"}  # kind -> role

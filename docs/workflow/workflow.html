@@ -43,7 +43,7 @@ flowchart LR
   C -->|sweeps, design calls| A
   C --> L[Librarian<br/>docs only]
   C --> E[Lanes<br/>builders]
-  C --> R[Reviewer<br/>fresh per review]
+  C --> R[Reviewer<br/>fresh per batch]
   C --> I[Integrator]
   R -. "[smell] tags" .-> A
   I -. "size line" .-> L
@@ -97,7 +97,7 @@ flowchart TB
 </section>
 <section id="loop">
   <h2>4. The batch loop</h2>
-  <p>Review before the slow tests. A green or green-with-notes review ends in the reviewer's own fixes and gate, so the executor retires at <code>READY FOR REVIEW</code>; only a real major goes back to it, and a fresh reviewer then checks the delta only (docs or tools only: on the mid model). A reviewer averages ~44k context per call, an executor 86-148k. A design question goes to the architect, a product question to the product lead.</p>
+  <p>Review before the slow tests. A green or green-with-notes review ends in the reviewer's own fixes and gate, so the executor retires at <code>READY FOR REVIEW</code>; only a real major goes back to it, once, and the same reviewer then reads the delta and finishes (a fresh second look only for data, keys, guards and merge code). A reviewer averages ~44k context per call, an executor 86-148k. A design question goes to the architect, a product question to the product lead.</p>
   <pre class="mermaid">
 flowchart LR
   A["spec ready<br/>How to build if heavy"] --> B["executor builds<br/>types + unit, docs, report"]
@@ -105,7 +105,7 @@ flowchart LR
   R -->|"green, or only minors and nits"| F["reviewer fixes its own notes<br/>in the executor's worktree, runs the gate"]
   F -->|"READY TO MERGE"| I["coordinator: integrate.py, gate, ship<br/>(an integrator on a stop)"]
   R -->|"real blocker or major"| E2["executor fixes<br/>(it knows the design)"]
-  E2 -->|"READY FOR REVIEW"| R2{"fresh reviewer<br/>delta only"}
+  E2 -->|"READY FOR REVIEW"| R2{"same reviewer<br/>delta only"}
   R2 --> F
   R -->|design question| T[Architect]
   T --> E2
