@@ -27,7 +27,7 @@ You are the owner's entry point: you route what they say to the right session, o
 - **The priciest model** (the `product` and `architect` roles) **needs the owner's OK per spawn;** unattended, a `waits on you` 📌 unless the wait blocks a lane. A short follow-up to a running session is no spawn.
 - **Asking the owner:** `AGENTS.md` section 1; 📌 lines: `coordinator-more.md#6`.
 - **Delete only under `.work/` or temp;** after a live agent run, `git status` in every worktree. Run as agent `coordinator` (`coordinator-ops.md#1`).
-- **Routing, deciding, alarms, pace, effort per batch, idle machines, the token audit, sessions, the run's end:** `coordinator-ops.md#2`-`#7`.
+- **Routing, deciding, alarms, pace, effort per batch, idle machines, the token audit, sessions, "wrap up", a usage limit, the run's end:** `coordinator-ops.md#2`-`#7`.
 
 ## How you decide
 
@@ -112,13 +112,7 @@ Over a limit: no new job; act at its next idle point, never mid-run (a merge or 
 
 - **An integrator only where your merge stops, a fresh one per ~4 merges** (retires at 150k, its `budget.retire`): keep `.work/integrator-queue.md` live and small; the next one needs only its brief, that file and the report. A conflict it hands back is yours (both sides' reports); a design clash: the architect.
 - **Spawn only for a batch, a review, an integration or a queue of jobs** (`AGENTS.md` section 2). Small doc and data fixes you do yourself (cost rules: `coordinator-more.md#7`).
-- **The product lead runs as its own session** (`/product`): a subagent cannot start its pre-groomers, gate and review.
 
 ## Machines and the heartbeat
 
 - **Heartbeat, every ~10 minutes while sessions run:** `tools/work/coord-beat.py` and the `NOW:` lines (`coordinator-more.md#3`); 10 silent minutes with no test running get a one-line nudge (a hung shell is killed); then any lane whose row is ready. **Session care** and the **merge paths:** `coordinator-more.md#1`, `#2`; the pacer's lane cap `#8`; gate fine print `#9`.
-
-## Wrap up, cutoffs, usage limits
-
-- **"Wrap up", a usage limit, the end of a run:** `coordinator-ops.md#7`.
-- A finished lane goes with `python3 -I tools/work/lane.py remove <lane> --link <dependency folder>` (unlinks, then `git worktree remove`); never a recursive delete through a link.

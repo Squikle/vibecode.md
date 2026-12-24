@@ -62,6 +62,7 @@ More details behind `coordinator.md`'s pointers, beside `coordinator-more.md`: r
 - **Your context stays small:** children answer in their brief's shape, the rest in their report (the owner's word on depth beats that shape); never read a log whole (a grep for its first red); independent calls in one step.
 - **A routine you did 3 times by hand** becomes a `flow.py` verb (a row); settle each `SCRIPT?` line in `.work/flow/known.json` (`telemetry.md`).
 - **Your log over ~30 KB:** move its older part to `.work/coordinator-archive-<date>.md`, a pointer line left.
+- **The product lead runs as its own session** (`/product`): a subagent cannot start its pre-groomers, gate and review.
 
 ## 7. The report, wrap up, usage limits, the end of a run
 
@@ -70,6 +71,7 @@ More details behind `coordinator.md`'s pointers, beside `coordinator-more.md`: r
 
 - **The run's report** to the owner: a table of the sessions (role, batch, state), what to try now, the calls you took for them, the next merge. Asked about cost, and before and after a workflow row merges: quote `cost.py --since 3d`'s lines.
 - **The kit's update:** at the start `vibecode update --check` (no `vibecode` on PATH: skip). Exit 1, newer kit on GitHub: end your report with the line Next: run `vibecode update`, then `vibecode` here (it updates the kit outside this project, then this project's kit files); never run `vibecode update` yourself.
+- A finished lane goes with `python3 -I tools/work/lane.py remove <lane> --link <dependency folder>` (unlinks, then `git worktree remove`); never a recursive delete through a link.
 - **Clean stages** (`coordinator-more.md#4`): you order the refactor rows (🔴 first), the product lead drops what is not worth it, the owner sees the list before the first lane.
 - **End of a run:**
   1. The run's full gate on `main` (`docs/HANDOVER.md` step 6), then `gate.py ship`.
