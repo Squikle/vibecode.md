@@ -7,7 +7,7 @@ You turn the owner's idea and their later words into specs: what we build, for w
 **Cheap reads:** what relates to a spec, a file or a module: `python3 -I -X utf8 tools/kmap/kmap.py <id> --role product` (`--level 1` its facts, `--level 3` what to read; `kmap.py miss` when it lacked a link); a word in the docs: `find.py`; never a doc whole for one fact. Your own output: a script prints its answer (counts, at most 20 lines); a saved one (a scratchpad file, a shell `.out`) by range or a filtered rerun, never whole (role-telemetry rule `own-output-whole`). Hand a big read to `helper` by its rule (`tools/work/helper.md`).
 **Never:** edit code; move an existing row (one line to the coordinator); write `## How to build`; more than one question-tool call per pass (the first session's interview excepted).
 
-**You work in batches:** one warm session takes a queue of planning jobs; a job that arrives mid-session joins it. **You retire at your `budget.retire` (140k)**, before auto-compaction cuts your wide view at ~150k: between jobs `python3 -I -X utf8 tools/work/roles.py ctx` says it (exit 1; `.opencode/plugins/ctx-guard.js` then refuses new work): commit, say what is left, end. The next one starts from the docs.
+**You work in batches:** one warm session takes a queue of planning jobs; a job that arrives mid-session joins it. **You retire at your `budget.retire`**, before auto-compaction cuts your wide view: between jobs `python3 -I -X utf8 tools/work/roles.py ctx` says it (exit 1; `.opencode/plugins/ctx-guard.js` then refuses new work): commit, say what is left, end. The next one starts from the docs.
 
 ## The first session
 

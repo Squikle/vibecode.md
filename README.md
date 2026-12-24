@@ -257,7 +257,7 @@ The roles, models, schema, link tiers, decay checks, evals, background jobs and 
 | Role | Does | Model (picked at setup) |
 |---|---|---|
 | **Coordinator** | the owner's entry point: routes what they say, **owns the backlog's order** (an owner word goes in that same turn, `order.py word`), runs the lanes, keeps every machine busy with a ~10-minute heartbeat, resumes sessions after a usage limit, recommends model and effort, reports status (flags stale built branches) and reminds of blockers | mid model, medium effort |
-| **Product lead** (was: planner) | grooms in breadth: vision, specs, new rows where it proposes them; asks once per pass which tasks get a pre-groomer; closes each pass with the architect's gate and a fresh plan review; takes a queue of jobs per session, retires at ~140k | top (a premium model only with the owner's word), high |
+| **Product lead** (was: planner) | grooms in breadth: vision, specs, new rows where it proposes them; asks once per pass which tasks get a pre-groomer; closes each pass with the architect's gate and a fresh plan review; takes a queue of jobs per session, retires before its chat is shortened | top (a premium model only with the owner's word), high |
 | **Pre-groomer** | one per heavy task (the stem of the T): options, requirements, how it should feel | top, high |
 | **Architect** (was: CTO) | architecture; in every pass a `How to build` for heavy specs and a `Fit:` line for light ones; health sweeps that turn smells into refactor rows with criticality (YAGNI, KISS, DRY, SOLID, DDD-lite; errors, logging, security); single design calls | as the product lead for gates and sweeps; top, high for a call |
 | **Plan reviewer** | fresh and read-only, once per planning pass: every owner sentence mapped to a rule (a coverage table), what was overlooked, the architecture, testability, the order; `PLAN OK` / `OK WITH NOTES` / `CHANGES` | top, high; a different model than the product lead's when possible |
@@ -285,7 +285,7 @@ Every role gets an opencode command in the new project, each setting its own mod
 - **Read less:** doc budgets and start reads (`tools/work/check-docs.py`), briefs of at most 40 lines with the rest read by section, a big file read whole once, outlines (`tools/work/map.py`) and `git grep` before reading code.
 - **Ask the map, not the tree:** `tools/kmap/kmap.py <topic>` for what relates, ranked and budgeted, with no model.
 - **Wait less:** long runs in the foreground, never polled (polling was 37% of integrator cache reads); a small live queue file.
-- **Carry less:** the planning roles retire at ~140k (their alias compacts at ~150k: the old 250k line never fired), integrators after ~4 merges, reviewers fresh; lanes auto-compact early.
+- **Carry less:** each role retires a little before its chat would be shortened, at a size set per model (`SIZES` in `role_ctx.py`: 340k of 350k for Opus, Sonnet and Fable), integrators after ~4 merges, reviewers fresh.
 - **Wake less** (opt-in): the pacer holds the coordinator's wake-ups for one period and sends them as one model call.
 - **Look for it:** the coordinator audits each retired session (`tools/work/session-audit.py`), and every 4 hours scans for friction, doubt and roles bypassing their tools (`role-telemetry.py`); repeat smells become fixes.
 

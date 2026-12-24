@@ -16,6 +16,11 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   the goal on each order, the smallest thing first, "why do we need this?" before something new, nothing of the owner's
   taken out without a yes. The same reviewer finishes after one mend; a fresh second look only for data, keys, guards
   and merge code (the gate's rule `rounds` is unchanged). After a shortening each role opens its brief again.
+- **Longer chats: a role on Opus, Sonnet or Fable works to 340,000 tokens and compacts at 350,000**, no longer at about
+  120,000 to 150,000, where it forgot too much. GPT-6, Gemini, Grok and Haiku have sizes of their own, under the size at
+  which a request gets much dearer; a Haiku helper takes no resume over 95,000. One place: `SIZES` in `tools/work/role_ctx.py`. It holds for a
+  role still on the kit's own numbers; a number of the project's own in `roles.json` or its `opencode.json` stays. `machine_check.py` names a
+  model that compacts far off its size, with the entry for the project's `.opencode/opencode.json` (pi: as before).
 - **Agents ask each other directly** (`tools/work/flow.py say <role or job> "<text>"`, `say.py`, team, OpenCode): one
   question into the other agent's session, which says who asks and that it is not the owner. Nothing goes to an agent
   idle over an hour. None to a chat of another project or without a role. Advice, never an order: new work still goes through the coordinator.

@@ -1,7 +1,7 @@
 """A session's context against its role's ceiling and retire (docs/workflow/coordinator.md, "Sessions and context").
 The context is its newest request's input + cache read + cache write, from `session_message` in OpenCode's database;
 the ceiling is the role's `budget.ctx` in `tools/work/roles.json`, the retire its `budget.retire` (else RETIRE_X times
-the ceiling). The spawn gate's ctx-cap rule (`r_ctx_cap`, in `role_gate.RULES`), the heartbeat's child rows
+the ceiling). A role still on the kit's own pair of numbers (KIT_PAIRS) takes those of its model instead (SIZES). The spawn gate's ctx-cap rule (`r_ctx_cap`, in `role_gate.RULES`), the heartbeat's child rows
 (`coord-beat.py`), `roles.py ctx` (a session's own check, which `.opencode/plugins/ctx-guard.js` runs) and the
 watchdog's `retire-` and `compaction-off` lines (`watch`) read it."""
 import json
@@ -20,8 +20,18 @@ YES = re.compile(r'(?m)^[ \t]*(Owner yes:[ \t]*"[^"\r\n]*\S[^"\r\n]*")[ \t]*\r?$
 LOOK_BACK = 5  # the newest assistant messages read for one with tokens (a running turn has none yet)
 RESUME_DAYS = 7  # resume-cap and model-tier count a resumed session's spend over these days
 DOC = 'docs/workflow/coordinator.md, "Sessions and context"'
-RETIRE_X = 1.4  # a role with no `budget.retire` retires at this many times its `budget.ctx` (100k: the 140k of the docs)
-COMPACT_OFF = 250000  # an uncompacted context past this: no compaction point of the kit's snippet is this high (~250k)
+RETIRE_X = 1.4  # a role with no `budget.retire` retires at this many times its `budget.ctx` (100k: 140k)
+COMPACT_OFF = 250000  # an uncompacted context past this is a sign of no compaction, but where SIZES says more
+# The one place of each model's size: (its id, where it compacts, its `budget.ctx`, its `budget.retire`). Chosen by cost
+# against how often a chat is shortened, replayed over a week of real chats; GPT-6, Gemini 3 and Grok
+# stay 10% under the size at which the whole request costs double, Haiku under its price step at 100k; Gemini 4 has none. Haiku's retire is past its size: a helper
+# in the middle of a large read is shortened and goes on, not stopped.
+# No row (an older or a local model): the numbers in roles.json hold.
+SIZES = ((r"(opus|sonnet|fable)(?!-?4)", 350000, 250000, 340000), (r"haiku", 95000, 95000, 175000),
+         (r"gpt-6", 245000, 175000, 235000), (r"gemini-4", 250000, 175000, 240000),
+         (r"gemini-3", 190000, 135000, 180000), (r"grok-4", 170000, 120000, 160000))
+# What the kit shipped as `budget.ctx` and `budget.retire`: nobody chose these for a project. Any other number is its own.
+KIT_PAIRS = ((100000, None), (125000, None), (100000, 140000), (125000, 175000))
 COMPACT_CALL = "opencode api post /api/session/{sid}/compact --data '{{}}'"  # compacts a session from the shell
 
 
@@ -44,22 +54,37 @@ def last_context(db, sid):
     return None
 
 
+def size_of(model):
+    """The SIZES row of a `provider/model`, None with none."""
+    name = (model or "").split("#")[0].rpartition("/")[2].lower()
+    return next((row for row in SIZES if re.search(row[0], name)), None)
+
+
+def on_kit_pair(r):
+    b = (r or {}).get("budget") or {}
+    return (b.get("ctx"), b.get("retire")) in KIT_PAIRS
+
+
 def ceiling(reg, role):
-    """The role's `budget.ctx`, None for a role the registry lacks or one with none set."""
-    return ((reg.get("roles") or {}).get(role or "") or {}).get("budget", {}).get("ctx")
+    """The role's `budget.ctx`, or its model's (SIZES) on a KIT_PAIRS one; None for a role the registry lacks or one
+    with none set."""
+    r = (reg.get("roles") or {}).get(role or "") or {}
+    row = size_of(r.get("model")) if on_kit_pair(r) else None
+    return row[2] if row else (r.get("budget") or {}).get("ctx")
 
 
 def compact_off(cap):
-    """The context past which a session ran uncompacted: COMPACT_OFF, or the role's ceiling `cap` when a project set
-    it higher (its config compacts there, so a context under it is no sign)."""
-    return max(COMPACT_OFF, cap or 0)
+    """The context past which a session ran uncompacted: COMPACT_OFF, a tenth past where SIZES compacts a model with
+    this ceiling, or the ceiling `cap` when a project set it higher (its config compacts there: no sign)."""
+    return max([COMPACT_OFF, cap or 0] + [round(row[1] * 1.1) for row in SIZES if row[2] == cap])
 
 
 def retire_of(reg, role):
-    """The role's `budget.retire`, else RETIRE_X times its `budget.ctx` (a registry from before the key); None with
-    neither."""
-    b = ((reg.get("roles") or {}).get(role or "") or {}).get("budget", {})
-    return b.get("retire") or (round(b["ctx"] * RETIRE_X) if b.get("ctx") else None)
+    """The role's `budget.retire`, or its model's (SIZES) on a KIT_PAIRS one, else RETIRE_X times its `budget.ctx` (a
+    registry from before the key); None with neither."""
+    r = (reg.get("roles") or {}).get(role or "") or {}
+    row, b = size_of(r.get("model")) if on_kit_pair(r) else None, r.get("budget") or {}
+    return row[3] if row else b.get("retire") or (round(b["ctx"] * RETIRE_X) if b.get("ctx") else None)
 
 
 def needs_line(prompt):

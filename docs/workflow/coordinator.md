@@ -62,7 +62,7 @@ Then merge what waits (the loop's merge step) and spawn executors from the backl
 
 1. **Spawn the executor** (its prompt: Spawn templates). It builds and runs the cheap checks, then answers `READY FOR REVIEW <id> base=<sha> head=<sha>` and goes on with its next batch meanwhile.
 2. **Spawn a fresh reviewer** for every batch (the executor's worktree path in its prompt). `GREEN`: the reviewer fixes its minors, merges `main`, gates once and answers `READY TO MERGE` (`docs/HANDOVER.md` 5b); the executor is not resumed.
-3. **A real blocker or major** goes back to the executor (it knows the design): resume it (warm, at most 125k) or a fresh one with a pointer brief, with the findings and your calls on them. Once, with a test that was red before; then **the same reviewer finishes** (`review-2.md`; past its resume limit a fresh one, the delta only). A fresh second look only at a mend of the owner's data, keys, what leaves the computer, guards, permissions, the gate or merge code. A failed mend is yours to decide. A reviewer's UNVERIFIED claim: the executor measures it first.
+3. **A real blocker or major** goes back to the executor (it knows the design): resume it (warm, under its `budget.ctx`) or a fresh one with a pointer brief, with the findings and your calls on them. Once, with a test that was red before; then **the same reviewer finishes** (`review-2.md`; past its resume limit a fresh one, the delta only). A fresh second look only at a mend of the owner's data, keys, what leaves the computer, guards, permissions, the gate or merge code. A failed mend is yours to decide. A reviewer's UNVERIFIED claim: the executor measures it first.
 4. **The gate and the report:** a reviewed batch's gate is the reviewer's; otherwise the executor's (`docs/workflow/lane-brief.md`), which answers `DONE <id> head=<sha>` with numbers.
 5. **You merge** `READY TO MERGE` / `DONE` batches in backlog order, in the main worktree (`coordinator-more.md#2`); a chain merges as one with all its ids. An integrator only on `CONFLICTS LEFT`, `NEW-RED`, `SHIP .. FAIL` or `ERROR` twice.
 6. **Tell the owner** after each merge: what to try, in a few lines.
@@ -105,8 +105,8 @@ Warm = last turn under ~50 min ago (cache: ~1 h). A cached read costs ~0.1x: res
 
 | The session | Resume it when | Otherwise |
 |---|---|---|
-| its state is in files (an executor, a fix round) | warm and at most 125k | a fresh session with a **pointer brief** (worktree, head, where it stopped, what is left; ~20-40k), never a summary of the old chat |
-| **the product lead or the architect** (a queue of jobs; a later job joins it) | under ~100k; past that only jobs needing its context | **retires at `budget.retire`** (140k), its queue committed, before auto-compaction (~150k) cuts its wide view |
+| its state is in files (an executor, a fix round) | warm and under its `budget.ctx` | a fresh session with a **pointer brief** (worktree, head, where it stopped, what is left; ~20-40k), never a summary of the old chat |
+| **the product lead or the architect** (a queue of jobs; a later job joins it) | under its `budget.ctx`; past that only jobs needing its context | **retires at `budget.retire`**, its queue committed, before auto-compaction cuts its wide view |
 
 Over a limit: no new job; act at its next idle point, never mid-run (a merge or a gate in hand).
 

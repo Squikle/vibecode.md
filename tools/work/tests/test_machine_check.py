@@ -160,6 +160,85 @@ class Machine(unittest.TestCase):
                 got = machine_check.compaction_lines(self.proj)
                 self.assertEqual(len(got), lines, got)
 
+    def test_a_model_compacting_off_its_size_is_named_with_the_projects_entry(self):
+        """SIZES: too early and too late are named with the entry; one merged into the project's file ends it, over
+        the machine's own. An own number, a window too small for the size or a model without one is never told so."""
+        self.inside()
+        for name, model, pair, limit, want in (
+                ("the kit's old limit", "p/opus", (125000, 175000), {"context": 1000000, "input": 171500}, 500000),
+                ("no input: at 700k", "p/opus", (125000, 175000), {"context": 1000000}, 500000),
+                ("another maker's", "p/gpt-6", (125000, 175000), {"context": 1000000, "input": 500000}, 350000),
+                ("a 200k window", "p/opus", (125000, 175000), {"context": 200000}, None),
+                ("its own numbers", "p/opus", (110000, 115000), {"context": 1000000, "input": 171500}, None),
+                ("the integrator's", "p/opus", (150000, 150000), {"context": 1000000, "input": 500000}, None),
+                ("Haiku", "p/haiku", (125000, 175000), {"context": 1000000}, 135714),
+                ("no size", "p/m", (125000, 175000), {"context": 1000000, "input": 171500}, None)):
+            with self.subTest(name):
+                put(self.proj / "tools/work/roles.json", json.dumps({"roles": {
+                    "builder": {"model": model, "budget": dict(zip(("ctx", "retire"), pair))}}}))
+                put(self.proj / ".opencode/opencode.json", "{}")
+                put(self.cfg / "opencode.json", json.dumps({"compaction": {"buffer": "30%"}, "provider": {
+                    "p": {"models": {model[2:]: {"limit": limit}}}}}))
+                got = machine_check.compaction_lines(self.proj)
+                if want is None:
+                    self.assertEqual(got, [])
+                    continue
+                self.assertEqual(len(got), 1, got)
+                entry = got[0].split("merge `", 1)[1].split("` into", 1)[0]
+                self.assertEqual(json.loads(entry), {"provider": {"p": {"models": {model[2:]: {"limit": {"input": want}}}}}})
+                put(self.proj / ".opencode/opencode.json", entry)
+                self.assertEqual(machine_check.compaction_lines(self.proj), [])
+                put(self.proj / ".opencode/opencode.json", "{}")
+                for at, lines in ((limit.get("input"), got), (want, [])):  # the user's file says `providers`
+                    put(self.cfg / "opencode.json", json.dumps({"compaction": {"buffer": "30%"}, "providers": {
+                        "p": {"models": {model[2:]: {"limit": {"context": 1000000, **({"input": at} if at else {})}}}}}}))
+                    self.assertEqual(machine_check.compaction_lines(self.proj), lines)
+
+    def test_the_entry_sets_the_share_where_none_is_set_and_an_own_number_gets_none(self):
+        """No `compaction.buffer` on the machine: the entry brings the one its input is reckoned with. A limit in the
+        project's own file, or roles that all have numbers of their own, get no entry: an update merges each one."""
+        self.inside()
+        roles_json, mine = self.proj / "tools/work/roles.json", self.proj / ".opencode/opencode.json"
+        limit = lambda n: {"provider": {"p": {"models": {"opus": {"limit": {"context": 1000000, "input": n}}}}}}
+        for name, pair, user, project, entry in (
+                ("no share", (125000, 175000), limit(171500), {}, True),
+                ("the project's own limit, low", (125000, 175000), {"compaction": {"buffer": "30%"}}, limit(357143), False),
+                ("the project's own limit, high", (125000, 175000), {"compaction": {"buffer": "30%"}}, limit(900000), False),
+                ("roles of its own numbers", (280000, 400000), {"compaction": {"buffer": "30%"}, **limit(1000000)}, {}, False)):
+            with self.subTest(name):
+                put(roles_json, json.dumps({"roles": {"builder": {"model": "p/opus", "budget": dict(zip(("ctx", "retire"),
+                                                                                                        pair))}}}))
+                put(self.cfg / "opencode.json", json.dumps(user))
+                put(mine, json.dumps(project))
+                got = " ".join(machine_check.compaction_lines(self.proj))
+                self.assertEqual("merge `{" in got, entry, got)
+                if entry:
+                    merged = json.loads(got.split("merge `", 1)[1].split("` into", 1)[0])
+                    self.assertEqual(merged["compaction"], {"buffer": "30%"})
+                    put(mine, json.dumps(merged))
+                    self.assertEqual(machine_check.compaction_lines(self.proj), [])
+
+    def test_the_entry_names_the_window_where_the_machines_config_does_not(self):
+        """OpenCode caps `limit.input` at the window it knows (2.6.6: 432000 for a Claude model of 1M), so an input alone
+        would compact earlier than the size: the entry sets both, unless the machine's own config has the window."""
+        self.inside()
+        put(self.proj / "tools/work/roles.json", json.dumps({"roles": {
+            "builder": {"model": "p/opus", "budget": {"ctx": 125000, "retire": 175000}}}}))
+        for name, listed, mine, want in (
+                ("in no list", None, {}, {"context": 500000, "input": 500000}),
+                ("listed", {"context": 1000000}, {}, {"context": 1000000, "input": 500000}),
+                ("in the config", None, {"context": 900000}, {"input": 500000})):
+            with self.subTest(name):
+                put(self.home / ".cache/opencode/models.json", json.dumps(
+                    {"p": {"models": {"opus": {"limit": listed}}}} if listed else {}))
+                put(self.cfg / "opencode.json", json.dumps({"compaction": {"buffer": "30%"}, "provider": {
+                    "p": {"models": {"opus": {"limit": mine}}}}}))
+                put(self.proj / ".opencode/opencode.json", "{}")
+                entry = machine_check.compaction_lines(self.proj)[0].split("merge `", 1)[1].split("` into", 1)[0]
+                self.assertEqual(json.loads(entry)["provider"]["p"]["models"]["opus"]["limit"], want)
+                put(self.proj / ".opencode/opencode.json", entry)
+                self.assertEqual(machine_check.compaction_lines(self.proj), [])
+
     def test_the_block_and_every_agent_head_carry_the_same_rule(self):
         block = " ".join(machine_check.BLOCK)
         self.assertEqual(machine_check.ROLE_TITLE, roles.HEAD_TITLE)
