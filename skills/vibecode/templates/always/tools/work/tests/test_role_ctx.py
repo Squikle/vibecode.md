@@ -77,7 +77,7 @@ class Ctx(unittest.TestCase):
         """A project whose `budget.ctx` is past COMPACT_OFF compacts there: a context under its own ceiling is no sign
         that compaction is off, one past it is (`compact_off`, read by `retire_line` and `watch`). Over the ceiling
         and under the retire, the ctx-cap refusal offers compacting and resuming before a fresh session."""
-        self.assertEqual([role_ctx.compact_off(c) for c in (None, 100000, 280000)], [250000, 250000, 280000])
+        self.assertEqual([role_ctx.compact_off(c) for c in (None, 100000, 280000, 250000)], [250000, 250000, 280000, 385000])
         for cap, ctx, fix in ((None, 260000, True), (125000, 260000, True), (280000, 260000, False),
                               (280000, 290000, True)):
             with self.subTest(cap=cap, ctx=ctx):
@@ -105,6 +105,23 @@ class Ctx(unittest.TestCase):
                 self.assertIn(said, why)
                 self.assertEqual(f"opencode api post /api/session/{sid}/compact" in fix, compact, fix)
                 self.assertIn("a fresh session with a pointer brief", fix)
+
+    def test_a_role_on_the_kits_numbers_takes_its_models_and_an_own_number_stays(self):
+        """Every pair the kit ever shipped, on each maker's model; a pair of the project's own, or a model without a
+        size (an older or a local one), keeps what `roles.json` says."""
+        for model, ctx, retire in (("a/opus", 250000, 340000), ("a/claude-sonnet-5-5#high", 250000, 340000),
+                                   ("a/fable-lane", 250000, 340000), ("a/haiku", 95000, 175000),
+                                   ("b/gpt-6.1", 175000, 235000), ("b/gemini-4-pro", 175000, 240000),
+                                   ("b/gemini-3.1-pro", 135000, 180000), ("b/grok-4.1", 120000, 160000),
+                                   ("a/claude-opus-4-6", None, None), ("opus/local", None, None), (None, None, None)):
+            for pair in role_ctx.KIT_PAIRS + ((150000, 150000), (280000, 400000), (125000, 200000), (None, None)):
+                with self.subTest(model=model, pair=pair):
+                    reg = {"roles": {"x": {"model": model, "budget": {k: v for k, v in zip(("ctx", "retire"), pair) if v}}}}
+                    own = (pair[0], pair[1] or (pair[0] and round(pair[0] * 1.4)))
+                    self.assertEqual((role_ctx.ceiling(reg, "x"), role_ctx.retire_of(reg, "x")),
+                                     (ctx, retire) if ctx and pair in role_ctx.KIT_PAIRS else own)
+        for name, at, ctx, retire in role_ctx.SIZES:  # it hands over before the chat is cut; a helper is only cut
+            self.assertTrue(ctx < retire and (retire < at or name == "haiku"), (at, ctx, retire))
 
     def test_tokens_since_marks_compact_past_the_sessions_role_ceiling(self):
         """`tokens-since.py` marks COMPACT past the `budget.ctx` of the role a row's name starts with, else the

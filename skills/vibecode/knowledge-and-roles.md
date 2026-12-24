@@ -15,7 +15,7 @@ The design behind four changes to the workflow: the planning roles get clear own
 | **A fresh plan reviewer per planning pass** | Nobody checked a plan against the owner's words: the author graded itself. **30 of 136** tagged blockers and majors in the source project's reviews were `[spec-gap]` (MEAS) | `docs/workflow/plan-review.md`, `/plan-review` |
 | **The architect gates every pass** (heavy: `## How to build`; light: a one-line `Fit:`) | Before, it saw only `Tech: heavy` rows, and only when the owner said yes to a separate question | `architect.md` "Jobs" |
 | **The coordinator owns the backlog's order** | The owner's priorities lived in the coordinator's checkpoint, not in the backlog (MEAS), so a planning pass could revert them. A reorder by the warm coordinator is ~$0.1-0.2 vs $1+ to wake a planning session (EST) | `tools/work/order.py`, `PLANNING.md` "The order", `coordinator.md` |
-| **Roles retire at ~140k, not 250k** | The planning sessions' model alias auto-compacts at ~150k (`limit.input` 214,286 × 70%), so "retire at 250k" never fired: they compacted **5-34 times a session** (MEAS) | `product.md`, `architect.md`, `coordinator.md`, `opencode.snippet.jsonc` |
+| **Roles retire before their model compacts** (`SIZES` in `role_ctx.py`; ~140k until 3.0.0-beta.38) | With an alias that compacted at ~150k, "retire at 250k" never fired: they compacted **5-34 times a session** (MEAS) | `product.md`, `architect.md`, `coordinator.md`, `opencode.snippet.jsonc` |
 | **Knowledge map, phase 1** (no model) | Agents walked docs link by link and grepped wide: one `git grep` for a feature word returned **234k chars** (~58k tokens) of hits (MEAS); a map answer is ~1 KB | `tools/kmap/kmap.py`, `docs/kmap/`, the spec's `Links:` line |
 | **Role telemetry with an enforcement ladder** | **19-39%** of each role's shell calls were raw commands a project tool covers (upper bounds, MEAS over 7 days); helpers typed inline again and again (`cut` 243×, `show` 113×, `rep` 106× in 7 days) | `tools/work/role-telemetry.py`, `docs/workflow/telemetry.md` |
 | **Thin briefs, knowledge on demand** | The planning roles carried 86-96k of context by their tenth call (MEAS) | the three briefs ≤ 40 lines; `PLANNING.md` and the spawn prompts read by section |
@@ -74,7 +74,7 @@ sequenceDiagram
 
 **The premium model's real price.** On the source project's last 7 days, the same tokens cost **~1.6× on the premium model than on the top one, not the 2× of its list price**, because cached reads (most of a long session) cost the same on both (MEAS: planning pass median $21.4 vs $13.3; architect job $6.5 vs $3.6). The two planning roles were **12.4%** of the week's API-equivalent spend; putting them all on the top model would have saved ~4.6% of the total (MEAS-derived). These are the roles whose mistakes get built, reviewed and merged, so the default keeps the premium model there, behind the owner's word per pass, and moves quick calls and the review to the top model. Under a plan quota rather than API prices the binding limit may be the premium model's own cap; the same split holds.
 
-**Compaction.** The planning roles retire at ~140k, before their alias compacts at ~150k (`opencode.snippet.jsonc`). The alternative is an alias with `limit.input` ~357k (compaction at ~250k with the 30% buffer) and a retire line at ~240k: a wider view per session at ~$0.04 per turn more in cache reads at 200k (EST). Open question 2.
+**Compaction.** Each role retires a little before its model compacts (`SIZES` in `role_ctx.py`, `opencode.snippet.jsonc`): 340k of 350k for Opus, Sonnet and Fable, decided on a week of real chats replayed at each size. Other makers' sizes stay under their price step.
 
 ## 4. The knowledge map (`kmap`)
 
@@ -266,7 +266,7 @@ Status: **built** (`roles-2`); a heartbeat check for a late or failing job is no
 | Who starts the architect | the coordinator, after a question to the owner | the product lead, inside the pass | **the product lead** (one owner yes, one reviewed result); sweeps and single calls stay the coordinator's |
 | The map's cache key | the HEAD sha | (same) | **HEAD plus the worktree's state:** a lane's unmerged spec edit must show in its own answers |
 | Name lookup | SQLite FTS5 with trigrams | - | **plain substring match in memory** for phase 1 (≈2k nodes answer in milliseconds, and it works on any SQLite build); FTS5 when a project passes ~20k nodes |
-| Retiring | 200-250k (the old briefs) | compaction fires at ~150k | **~140k**; the wider alias is open question 2 |
+| Retiring | 200-250k (the old briefs) | compaction fires at ~150k | ~140k until 3.0.0-beta.38, then per model (`SIZES`) |
 
 ## 10. Open questions, and the defaults shipped
 
@@ -275,7 +275,7 @@ Each default is in the templates and can be changed where named.
 | # | Question | Default shipped (where to change) |
 |---|---|---|
 | 1 | Names `product` / `architect` / `plan-review`? | yes (`docs/workflow/`, `.opencode/commands/`; old answer keys `M_PLANNER`, `M_CTO` still deploy) |
-| 2 | Retire the planning roles at ~140k, or a ~357k alias and retire at ~240k? | ~140k (`product.md`, `architect.md`, `coordinator.md`, `opencode.snippet.jsonc`) |
+| 2 | Retire the planning roles at ~140k, or a ~357k alias and retire at ~240k? | decided: 340k, compaction at 350k, for Opus, Sonnet and Fable (`SIZES` in `role_ctx.py`) |
 | 3 | Plan review on every pass, or only passes with a heavy or new-feature spec? | every pass that makes a spec ready (`product.md` step 5) |
 | 4 | Does one owner yes for a pass on the premium model cover its gate and review? | yes (`product.md` step 5, `coordinator.md` "A big task") |
 | 5 | May the coordinator apply the mechanical order rules unasked? | yes: built work first, blockers, open dependencies; judgement goes to the product lead (`PLANNING.md` "The order") |

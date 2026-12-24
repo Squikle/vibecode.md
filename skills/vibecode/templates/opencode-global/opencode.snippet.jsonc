@@ -13,20 +13,22 @@
       "models": {
         // limit.input is what the compaction trigger uses: input - 30% = where it compacts. Per model, so local
         // models' math is untouched. With a 1M window and no limit.input, it compacted at 700k.
-        "M_EXEC": { "limit": { "context": 1000000, "input": 171500 } },     // ~120k: long builder and coordinator chats
-        "M_INTEG": { "limit": { "context": 1000000, "input": 100000 } },    // ~70k: short sessions on a cheaper model
-        // The product lead rereads its start docs after each compaction: at ~70k it compacted in a loop. ~150k here,
-        // and the role retires at ~140k, before it (measured: with the old "retire at 250k" it compacted 5-34
-        // times a session instead). For a wider view raise input to ~357000 (compacts at ~250k) and retire there.
-        "M_PRODUCT": { "limit": { "context": 1000000, "input": 214286 } },  // ~150k
-        "M_ARCH": { "limit": { "context": 1000000, "input": 214286 } },     // ~150k: it retires at ~140k too
+        // 500000 (compacts at 350k) is for Opus, Sonnet and Fable of the 5 line, with a 1M window: up to there a longer
+        // chat costs little and is shortened far less often. Each role hands over a little before it.
+        // Most others cost far more per request past a size, so stay under it: GPT-6 350000 (compacts at 245k),
+        // Gemini 3 271429 (190k), Grok 4 242857 (170k), Haiku 135714 (95k). Gemini 4 has no such step, but a longer chat
+        // costs more there: 357143 (250k). Never a number over the model's window.
+        "M_EXEC": { "limit": { "context": 1000000, "input": 500000 } },
+        "M_INTEG": { "limit": { "context": 1000000, "input": 500000 } },
+        "M_PRODUCT": { "limit": { "context": 1000000, "input": 500000 } },
+        "M_ARCH": { "limit": { "context": 1000000, "input": 500000 } },
 
         // Lane aliases: the same model under its own name, so a lane gets its own limit (variants are inherited).
         // Spawn lanes as <provider>/M_EXEC-lane#<variant>.
         // Pin versions here too: a bare family alias (say "<family>") may resolve to an older version by default; give it
         // a "modelID" of the exact version you want, the same way. Config loads at OpenCode's start.
-        "M_EXEC-lane": { "modelID": "M_EXEC", "limit": { "context": 1000000, "input": 171500 } },
-        "M_REVIEW-lane": { "modelID": "M_REVIEW", "limit": { "context": 1000000, "input": 171500 } }
+        "M_EXEC-lane": { "modelID": "M_EXEC", "limit": { "context": 1000000, "input": 500000 } },
+        "M_REVIEW-lane": { "modelID": "M_REVIEW", "limit": { "context": 1000000, "input": 500000 } }
       }
     }
   }

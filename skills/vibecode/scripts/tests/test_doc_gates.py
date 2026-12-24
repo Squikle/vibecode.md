@@ -14,6 +14,8 @@ T = SKILL / "templates"
 sys.path.insert(0, str(T / "always" / "tools" / "work"))
 import audit_prompts  # noqa: E402
 import lessons  # noqa: E402
+import machine_check  # noqa: E402
+import role_ctx  # noqa: E402
 import role_gate  # noqa: E402
 
 REG = json.loads((T / "always" / "tools" / "work" / "roles.json").read_text(encoding="utf-8"))
@@ -41,9 +43,9 @@ class DocGates(unittest.TestCase):
     def test_each_doc_number_is_its_gate_s(self):
         for rel, said in (("team/docs/workflow/coordinator-more.md", f"under {role_gate.NOW_CAP // 1024} KB (the gate's "
                                                                      f"`NOW_CAP`)"),
-                          ("always/docs/workflow/architect.md", f"`budget.retire` ({retire('architect') // 1000}k)"),
-                          ("always/docs/workflow/product.md", f"`budget.retire` ({retire('product') // 1000}k)"),
-                          ("team/docs/workflow/coordinator.md", f"`budget.retire`** ({retire('product') // 1000}k)"),
+                          ("always/docs/workflow/architect.md", "**retire at your `budget.retire`**"),
+                          ("always/docs/workflow/product.md", "**You retire at your `budget.retire`**"),
+                          ("team/docs/workflow/coordinator.md", "**retires at `budget.retire`**, its queue"),
                           ("team/docs/workflow/coordinator.md", f"retires at {retire('integrator') // 1000}k, its "
                                                                 "`budget.retire`"),
                           ("team/docs/workflow/integrator-brief.md", f"{retire('integrator') // 1000}k context** (your "
@@ -51,6 +53,17 @@ class DocGates(unittest.TestCase):
             with self.subTest(rel=rel, said=said):
                 self.assertIn(said, " ".join(text(rel).split()))
         self.assertEqual(role_gate.NOW_CAP % 1024, 0)
+
+    def test_the_snippets_limits_compact_where_the_table_says(self):
+        """`role_ctx.SIZES` is the one place of a model's size: the entries the owner merges, the numbers named beside
+        them for other makers and SKILL.md's say the same."""
+        snippet, skill = text("opencode-global/opencode.snippet.jsonc"), (SKILL / "SKILL.md").read_text(encoding="utf-8")
+        limit = {row[0]: machine_check.input_for(row[1], "30%") for row in role_ctx.SIZES}
+        claude = limit.pop(role_ctx.SIZES[0][0])
+        self.assertEqual({int(n) for n in re.findall(r'"input": (\d+)', snippet + skill)}, {claude})
+        for name, at in limit.items():
+            with self.subTest(name):
+                self.assertRegex(snippet.lower(), rf"{name.replace('-', '[- ]')}[^;]*?\b{at} \(")
 
     def test_each_tag_of_a_kit_mistakes_file_names_an_act(self):
         """A tag's typo drops its lesson from the act that should read it: `lessons.py check` names it in a project,

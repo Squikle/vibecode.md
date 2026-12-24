@@ -3,7 +3,7 @@
 Usage: python3 -I -X utf8 tools/work/tokens-since.py [--since ISO] [--anchor H] <name>=<session id> [...]
 
 ctxNow is the last turn's context; COMPACT marks a session over its ceiling (compact or hand it over): the
-`budget.ctx` in `tools/work/roles.json` of the role its name starts with (`builder`, `builder-2`), else the registry's
+ceiling (`role_ctx.ceiling`) of the role its name starts with (`builder`, `builder-2`), else the registry's
 most common one, else 125k. The 5-hour windows start every 5 hours from `--anchor` (an hour in UTC, default 2: what
 one account showed; the pacer's pop-up and the provider's usage page show your real reset, so pass `--since` when they
 differ). Reads `opencode session export` and the registry, writes nothing.
@@ -22,6 +22,7 @@ import subprocess
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # `python3 -I` leaves it off
 import oc_cli  # noqa: E402
+import role_ctx  # noqa: E402
 
 COMPACT_AT = 125_000  # the ceiling with no registry, or no `budget.ctx` in it
 REGISTRY = pathlib.Path(__file__).resolve().parent / "roles.json"
@@ -37,9 +38,9 @@ def registry(path: pathlib.Path) -> dict:
 
 
 def compact_at(reg: dict, name: str) -> int:
-    """The context past which `name`'s row gets COMPACT: the `budget.ctx` of the longest role name it is or starts
-    with before a `-`, else the registry's most common `budget.ctx`, else COMPACT_AT."""
-    ctx = {r: (v.get("budget") or {}).get("ctx") for r, v in (reg.get("roles") or {}).items()}
+    """The context past which `name`'s row gets COMPACT: the ceiling of the longest role name it is or starts
+    with before a `-`, else the registry's most common one, else COMPACT_AT."""
+    ctx = {r: role_ctx.ceiling(reg, r) for r in reg.get("roles") or {}}
     ctx = {r: c for r, c in ctx.items() if isinstance(c, int) and c > 0}
     for r in sorted(ctx, key=len, reverse=True):
         if name == r or name.startswith(f"{r}-"):

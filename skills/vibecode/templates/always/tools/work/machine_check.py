@@ -11,7 +11,8 @@ the one this file is in), so a project deployed before it is checked too.
 - agents: a global agent named like one of this project's. OpenCode 2.4.5 merges the two (measured): this project's
   body and description win, the global's model and colour fill a gap, its permissions come first, so a rule of its that
   this project's never matches still holds.
-- compaction: a role model whose compaction point is unknown or past role_ctx.compact_off of its roles' highest
+- compaction: a role model that compacts a tenth or more off its size (role_ctx.SIZES), with the entry that mends it
+  for this project alone; one with no size, whose point is unknown or past role_ctx.compact_off of its roles' highest
   `budget.ctx` (the machine's `compaction.buffer` off its `limit.input`, else off the window OpenCode's models list
   gives), with the retire.
 - opencode: PATH's `opencode` against this session's server, every `opencode` on PATH (oc_cli.lines).
@@ -195,24 +196,24 @@ def merged_config(root: pathlib.Path) -> dict:
     return cfg
 
 
-def window(model: str, cfg: dict) -> tuple:
-    """(tokens, where) the model's compaction runs off: its `limit.input`, else `limit.context`, in the machine's
-    config; else the window OpenCode's models list (its cache of models.dev) gives the id; else (None, None)."""
+def limits(model: str, cfg: dict):
+    """(limit, where) of the model: the machine's config, then OpenCode's models list (its cache of models.dev)."""
     prov, _, mid = model.partition("/")
-    lim = ((((cfg.get("provider") or {}).get(prov) or {}).get("models") or {}).get(mid) or {}).get("limit") or {}
-    if lim.get("input") or lim.get("context"):
-        return lim.get("input") or lim["context"], "config"
+    yield ((((cfg.get("provider") or {}).get(prov) or {}).get("models") or {}).get(mid) or {}).get("limit") or {}, "config"
     cache = pathlib.Path(os.environ.get("XDG_CACHE_HOME") or pathlib.Path.home() / ".cache") / "opencode/models.json"
     try:
         listed = json.loads(cache.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         listed = {}
     for p in [prov] + sorted(listed):  # the provider first; a gateway's own id: the same model under another
-        lim = ((((listed.get(p) or {}) if isinstance(listed, dict) else {}).get("models") or {}).get(mid) or {}).get(
-            "limit") or {}
-        if lim.get("input") or lim.get("context"):
-            return lim.get("input") or lim["context"], "models list"
-    return None, None
+        yield ((((listed.get(p) or {}) if isinstance(listed, dict) else {}).get("models") or {}).get(mid) or {}).get(
+            "limit") or {}, "models list"
+
+
+def window(model: str, cfg: dict) -> tuple:
+    """(tokens, where) the model's compaction runs off: its `limit.input`, else `limit.context`; else (None, None)."""
+    return next(((lim.get("input") or lim["context"], where) for lim, where in limits(model, cfg)
+                 if lim.get("input") or lim.get("context")), (None, None))
 
 
 def share(buffer) -> float | None:
@@ -258,8 +259,12 @@ def compaction_lines(root: pathlib.Path) -> list[str]:
     buffer, k = (comp or {}).get("buffer"), role_ctx.k
     for m, roles in models.items():
         tokens, where = window(m, cfg)
-        at = point(tokens, buffer)
-        if at is not None and at <= role_ctx.compact_off(max(role_ctx.ceiling(reg, x) or 0 for x in roles)):
+        at, top = point(tokens, buffer), max(role_ctx.ceiling(reg, x) or 0 for x in roles)
+        size = (role_ctx.size_of(m) or (0, None))[1]
+        full = next((lim["context"] for lim, _ in limits(m, cfg) if lim.get("context")), None)
+        size = size if size and not (full and input_for(size, buffer) > full) else None  # its window is too small for it
+        low = size and at is not None and at < 0.9 * size and any(role_ctx.on_kit_pair(reg["roles"][x]) for x in roles)
+        if at is not None and not low and at <= (max(1.1 * size, top) if size else role_ctx.compact_off(top)):
             continue
         retire = sorted({role_ctx.retire_of(reg, x) for x in roles} - {None})
         when = (f"compacts at ~{k(at)}, off its {k(tokens)} `limit` in this machine's config" if where == "config"
@@ -268,6 +273,12 @@ def compaction_lines(root: pathlib.Path) -> list[str]:
                 "no `limit` in this machine's config or OpenCode's models list: it may never compact")
         fix = (f"; a `limit.input` of ~{k(input_for(retire[0], buffer))} compacts at its retire ({k(retire[0])}): the"
                " kit's opencode.snippet.jsonc shows the entry") if retire else ""
+        if size:
+            prov, _, mid = m.partition("/")
+            entry = {"provider": {prov: {"models": {mid: {"limit": {"input": input_for(size, buffer)}}}}}}
+            fix = (f"; its size is ~{k(size)}: merge `{json.dumps(entry)}` into this project's `.opencode/opencode.json`"
+                   " (it holds for this project alone" + ("" if full else "; only if the model's window is larger than"
+                   " that") + ")")
         out.append(f"WARN machine: compaction: {m} ({', '.join(roles)}) {when}{fix}")
     return out
 
