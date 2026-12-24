@@ -16,6 +16,8 @@ sys.path.insert(0, str(HERE))
 import role_ctx  # noqa: E402
 
 REG = json.loads((HERE / "roles.json").read_text(encoding="utf-8"))
+for _n, _r in REG["roles"].items():  # a deploy fills the models: here none has a size of its own (SIZES)
+    _r["model"] = f"p/{_n}"
 
 
 class Ctx(unittest.TestCase):

@@ -312,7 +312,7 @@ def scratch(tmp: str, now: float) -> tuple[Path, Path, Path, Path]:
     con.execute("create table session_message (session_id, type, seq, data)")
     con.executemany("insert into session_message values (?, 'assistant', 1, ?)", [
         (sid, json.dumps({"tokens": {"input": 2, "cache": {"read": n, "write": 1000}}}))
-        for sid, n in (("ses_kid1", 155000), ("ses_kid2", 40000))])
+        for sid, n in (("ses_kid1", 355000), ("ses_kid2", 40000))])
     con.commit()
     con.close()
     fake = Path(tmp) / "fake_pacer.py"
@@ -348,7 +348,7 @@ def selftest() -> int:
             "a dead gate's waits dropped": waits(dead.parent, now) == [],
             "deploy FAIL in locks": "deploy FAIL cafef00d at 13:05" in flat,
             "busy child": "BUSY" in flat and "LANE1 build" in flat,
-            "a child over its ceiling is HEAVY": "156k HEAVY LANE1 build" in flat,
+            "a child over its ceiling is HEAVY": "356k HEAVY LANE1 build" in flat,
             "a child under it shows its context": " 41k RV1 review" in flat and "41k HEAVY" not in flat,
             "idle child with outcome": "succeeded" in flat and "RV1 review" in flat,
             "old child dropped": "OLD" not in flat,
