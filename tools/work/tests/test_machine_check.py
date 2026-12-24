@@ -188,6 +188,11 @@ class Machine(unittest.TestCase):
                 self.assertEqual(json.loads(entry), {"provider": {"p": {"models": {model[2:]: {"limit": {"input": want}}}}}})
                 put(self.proj / ".opencode/opencode.json", entry)
                 self.assertEqual(machine_check.compaction_lines(self.proj), [])
+                put(self.proj / ".opencode/opencode.json", "{}")
+                for at, lines in ((limit.get("input"), got), (want, [])):  # the user's file says `providers`
+                    put(self.cfg / "opencode.json", json.dumps({"compaction": {"buffer": "30%"}, "providers": {
+                        "p": {"models": {model[2:]: {"limit": {"context": 1000000, **({"input": at} if at else {})}}}}}}))
+                    self.assertEqual(machine_check.compaction_lines(self.proj), lines)
 
     def test_the_block_and_every_agent_head_carry_the_same_rule(self):
         block = " ".join(machine_check.BLOCK)

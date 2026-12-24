@@ -192,7 +192,10 @@ def merged_config(root: pathlib.Path) -> dict:
             doc = owner_profile.jsonc(t)
         except ValueError:
             continue
-        cfg = deep(cfg, doc) if isinstance(doc, dict) else cfg
+        if isinstance(doc, dict):
+            if isinstance(doc.get("providers"), dict):  # OpenCode reads both names as one (tried: 2.4.1, 2.6.6)
+                doc["provider"] = deep(dict(doc.get("provider") or {}), doc.pop("providers"))
+            cfg = deep(cfg, doc)
     return cfg
 
 
