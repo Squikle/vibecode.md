@@ -12,6 +12,13 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 - **The owner's last messages survive a shortened chat, word for word** (`tools/work/core_keep.py`, OpenCode): up to
   8 KB of what the owner typed in the coordinator's chat, read from the chat itself, goes into each summary beside the
   core and the checkpoint. A text a program sent is not among them; a key typed in one is masked.
+- **How the coordinator decides, one review per batch** (`docs/workflow/coordinator.md`, "How you decide", team and solo):
+  the goal on each order, the smallest thing first, "why do we need this?" before something new, nothing of the owner's
+  taken out without a yes. The same reviewer finishes after one mend; a fresh second look only for data, keys, guards
+  and merge code (the gate's rule `rounds` is unchanged). After a shortening each role opens its brief again.
+- **A project's `.opencode/opencode.json` switches the owner's own plug-ins `rtk` and `prompt-polish` off** in that
+  project: they rewrite commands and the owner's words. Take a name out of `plugins` to keep it. Seen on OpenCode 2.4.1
+  and 2.6.6; other plug-ins run as before.
 - **No role opens a login file or a key with the read tool** (`tools/work/login_files.json`, `roles.py`): `.env`, SSH,
   cloud, package and agent logins, key files, shell histories. An upgrade brings it to every role, as the list is the
   kit's own file. The shell and `grep` are not held by it.

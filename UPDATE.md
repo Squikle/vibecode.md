@@ -8,6 +8,8 @@ The owner sent you here and runs nothing. From kit 2.3.0 or later, on a branch, 
 - **Guards:** no role opens or searches a known login file; none throws away uncommitted work; by hand only a few docs are committed on `main`; `npx` runs only the tools listed in `npx_tools` of `roles.json` (none at first), `uvx` and `pipx` not at all; removing a worktree waits for the owner's click.
 - **Roles:** each has a size at which it hands over (`budget.ctx`, `budget.retire`). The agent files in `.opencode/agents/` are written from `roles.json`.
 - **Memory:** no new agent starts under 5 GB of free memory (macOS and Windows).
+- **How the work goes:** the coordinator has a part "How you decide"; one review per batch, the same reviewer finishes after one mend.
+- **The owner's own plug-ins `rtk` and `prompt-polish`** are off in this project (`plugins` in `.opencode/opencode.json`): they rewrite commands and the owner's words. Tell the owner; to keep one, take its name out. Nothing of theirs is deleted.
 - **Files:** `tools/ci/gate.py` is now many files, `tools/ci/gate_*.py`. New: `docs/LESSONS.md`, `/catchup`, `/digest`. By file: `CHANGELOG.md`, "Upgrade a project deployed with v2.3.0"; the script below does the copying it speaks of.
 
 ## Bring along

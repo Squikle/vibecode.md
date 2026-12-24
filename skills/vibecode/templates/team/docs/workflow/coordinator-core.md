@@ -15,7 +15,7 @@ A start read of `coordinator.md`. `core_keep.py` copies it, the checkpoint and l
 - **Role agents by the subagent tool, never `general` or `opencode run`;** `roles.py may <role>` before each spawn: apply the owner's words and lessons it prints, ids on a `Lessons:` line (`spawn-gate.js` refuses a spawn without one, a `general`, off or unasked one).
 - **A lane's spawn:** `python3 -I -X utf8 tools/work/lane-start.py <id>` first; `WAIT`: its pass has no `**PLANNED:**` line; hold it.
 - **At most {{EXECUTORS}} executors at once;** reviewers and integrator on top.
-- **Reuse a WARM same-role session** (quiet under 60 min, context under its `budget.ctx`, else `Needs its context: "<why>"`; past `budget.retire`: `Owner yes: "<words>"`) by `sessionID`; reviewers and plan reviewers stay fresh. A follow-up says `reuse: <what it needs>`, a fresh spawn `fresh: <why none>`.
+- **Reuse a WARM same-role session** (quiet under 60 min, context under its `budget.ctx`, else `Needs its context: "<why>"`; past `budget.retire`: `Owner yes: "<words>"`) by `sessionID`; reviewers: fresh per batch or pass. A follow-up says `reuse: <what it needs>`, a fresh spawn `fresh: <why none>`.
 - The priciest model needs the owner's OK per spawn.
 - Every prompt: absolute paths, each checked to exist, ends `Brief: ok | limited by "<line>"`.
 

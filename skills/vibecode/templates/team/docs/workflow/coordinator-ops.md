@@ -13,7 +13,7 @@ More details behind `coordinator.md`'s pointers, beside `coordinator-more.md`: r
 
 - **Before routing an owner's ask:** an ask HANDOVER "Built so far" holds: say where, route nothing; before disputing an owner answer a session quotes, read `.work/plan/<pass>/words.md`: a quote found there stands.
 - **"A merged batch is wrong":** to its reviewer's file and its executor when the session is still open; else a fix row through the product lead.
-- **The owner's feedback on a batch still building:** hold its merge; the executor changes it, then a fresh reviewer for the delta.
+- **The owner's feedback on a batch still building:** hold its merge; the executor changes it, then its reviewer looks at the change.
 - **A burst of notes** (several at once): `.work/owner-notes-<date>.md`, their words verbatim; mark each line that went to a lane, hand the rest to the product lead, delete the file once groomed.
 - **A role's queue is one file:** `.work/inbox/<role>.md` (the integrator's: `.work/integrator-queue.md`); its spawn brief or follow-up points at it, never a list in the message.
 - **The spawn gate** refuses with `gate: <why>; fix: <what>`: do the `fix:`. A role on request (`roles.py show`) spawns only with an `Asked: <the owner's words>` line in its prompt. On the owner's waiver, quote their words verbatim — `Waive start-read: "<their words>"` in the spawn prompt (logged in `.work/telemetry/spawn-gate.log`), or `flow.py ready-check`/`flow.py ready ... --waive "<their words>"` (logged in `.work/telemetry/ready-check.log`) — never ask the owner to edit kit code.
@@ -36,6 +36,7 @@ More details behind `coordinator.md`'s pointers, beside `coordinator-more.md`: r
 
 - **`ALERT critical off: <name>`** (the alive alarm, `telemetry.md`): run its restart line first, before any spawn. A background job off: `python3 -I -X utf8 tools/jobs/jobs.py sync --apply`, or one run now with `jobs.py run <job>`.
 - **OpenCode's own restart:** `python3 -I -X utf8 tools/work/flow.py restart-oc --in 2` (`--dry` first), never `opencode service restart` from a session's shell: that shell is OpenCode's child and dies with it. It prints `will cut: ...` per busy turn first; wait, or go on knowing each cut session is told to rerun what died.
+- **After OpenCode was restarted,** look at each child that is idle without a hand-in: its background command may have been cut. Look for the process, then resume it.
 - **Owed guards before new tooling:** `python3 -I -X utf8 tools/work/guard-debt.py --check` exits 1 when the lessons' debt rose; the next tooling slot builds the top owed guard first. A guard counts once merged, never while its lane runs.
 - **Parking an item:** `.work/watch/parked.json`, `[{"item", "why", "due"}]`; `coord-watch.py` raises `WATCH[parked-<item>]` once it is due.
 - **`WATCH[worktrees]`** (over `TREES_MAX`): `python3 -I -X utf8 tools/work/flow.py prune` sorts them REMOVE / LIST / KEEP and `prune --yes` removes the merged clean ones; a LIST one (dirty or stale) is yours to look at first, never removed blind.

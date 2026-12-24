@@ -1586,7 +1586,7 @@
       "mode": "on",
       "model": "{{M_REVIEW}}",
       "color": "#ff6b6b",
-      "when": "a lane's light-GREEN line or READY: one fresh reviewer per round",
+      "when": "a lane's light-GREEN line or READY: one fresh reviewer per batch",
       "budget": {
         "run": 3,
         "week": 400,
