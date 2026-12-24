@@ -5,10 +5,12 @@ ones on `kit_tree.WORK`'s always+team copy), but only here are the files filled 
 name: it catches a rule built from that name that matches too much (`role_data.project_rules` took
 `<parent>/other-app` as this project when the parent was `p`).
 
-Unset `VIBECODE_FULL`, it is a smoke: the deploy and its `ci` suite. The full run (all 5 parts, as long as its longest,
-`work`: over 1500 s per Python on a loaded machine, and the runner's own test `SuiteRun`) is for a release, a change to
-`deploy.py`, a placeholder, a template's folder layout or this runner:
+Unset `VIBECODE_FULL`, it is a smoke: the deploy and its `ci` suite. The full run (all 5 parts, `work` in 3 groups, and
+the runner's own test `SuiteRun`) takes as long as its longest run, about 1150 s per Python on a loaded machine by the
+seconds of its files. It is for a release, a change to `deploy.py`, a placeholder, a template's folder layout or this
+runner:
 `VIBECODE_FULL=1 python3 -X utf8 -m unittest discover -s scripts/tests -p test_deployed_suites.py`."""
+import collections
 import concurrent.futures
 import ctypes
 import json
@@ -32,8 +34,13 @@ FULL = bool(os.environ.get("VIBECODE_FULL"))  # set: every part and the runner's
 SMOKE = ("ci",)
 ANSWERS = {"PROJECT": "demo", "SETUP": "fleet-6", "VAULT": True, "USAGE": "tokens", "M_PRODUCT": "p/top",
            "M_REVIEW": "p/top", "M_PLANREV": "q/top", "M_INTEG": "p/mid", "M_HELPER": "p/small"}
-TIMEOUT = 2700  # s for the deploy and for each part: a part past it is cut, and red. It leaves 300 s under the 3000 s a
-# kit merge gives this whole file; the parts run side by side, and all else in the file took 43-49 s beside a cut `work`
+TIMEOUT = 2700  # s for the deploy and for each run: one past it is cut, and red. It leaves 300 s under the 3000 s a kit
+# merge gives this whole file; the runs go side by side, and all else in the file took 43-49 s beside a cut `work`
+# `work` alone needs more than that whole file has (its files one at a time: 3258 s in a release, 2026-12-23), so it
+# runs as 3 groups side by side: the files named here, and every other one. Seconds then: 1052, 1072, 1134. The two
+# longest start their group. A new file needs no line here; a group near TIMEOUT: move files by their seconds
+WORK_FIRST = (("test_git_argv.py", "test_coord_watch_ready.py"),  # 755, 297
+              ("test_integrate_args.py", "test_ext_lane.py", "test_flow_ready.py", "test_lk.py"))  # 428, 300, 267, 77
 RUNNER = '''\
 import sys
 import unittest
@@ -65,8 +72,9 @@ class Result(unittest.TextTestResult):
         super().addUnexpectedSuccess(test)
 
 
-unittest.main(module=None, argv=["unittest", "discover", "-s", sys.argv[1], "-t", sys.argv[1]],
-              testRunner=unittest.TextTestRunner(resultclass=Result, verbosity=2))
+tests, files = sys.argv[1], sys.argv[2:] or ["test*.py"]
+suite = unittest.TestSuite(unittest.TestLoader().discover(tests, f, tests) for f in files)
+sys.exit(not unittest.TextTestRunner(resultclass=Result, verbosity=2).run(suite).wasSuccessful())
 '''
 RED = re.compile(r"^RED (?:FAIL|ERROR|UNEXPECTED SUCCESS): ")  # RUNNER's line for a test that failed or broke
 
@@ -92,9 +100,24 @@ def run(cmd, cwd, env):
                           timeout=TIMEOUT)
 
 
-def suite_cmd(tests: Path) -> list:
-    """`tests` discovered and run by RUNNER, in this Python."""
-    return [sys.executable, "-I", "-X", "utf8", "-c", RUNNER, str(tests)]
+def suite_cmd(tests: Path, files=()) -> list:
+    """`tests`, or `files` of it in their order, run by RUNNER in this Python."""
+    return [sys.executable, "-I", "-X", "utf8", "-c", RUNNER, str(tests), *files]
+
+
+def groups(part: str, tests: Path) -> list:
+    """The files of each run of `part`: `work`'s 3 groups; one run of the whole folder (no files) for another part."""
+    if part != "work":
+        return [()]
+    named = {f for group in WORK_FIRST for f in group}
+    return [*WORK_FIRST, tuple(sorted(p.name for p in tests.glob("test*.py") if p.name not in named))]
+
+
+def misplaced(tests: Path, split: list) -> list:
+    """The test files of `tests`, its sub-folders' too, that are not in exactly one group; a grouped one that is gone."""
+    found = {p.relative_to(tests).as_posix() for p in tests.rglob("test*.py")}
+    count = collections.Counter(f for group in split for f in group)
+    return sorted(f for f in found | set(count) if count[f] != 1 or f not in found)
 
 
 def suite_run(cmd, cwd, env, log: Path):
@@ -139,17 +162,31 @@ def judge(code, out, err, took) -> tuple:
     return "pass", ""
 
 
-def parts_pass(case, app: Path, parts: list, env, logs: Path) -> None:
-    """Each `tools/<part>/tests` of `app`, side by side, its output in `logs`: a red subTest of `case` for each part
-    that is not green."""
-    def suite(part):
-        return part, suite_run(suite_cmd(app / "tools" / part / "tests"), app, env, logs / part)
-    with concurrent.futures.ThreadPoolExecutor(len(parts)) as pool:
-        results = list(pool.map(suite, parts))
-    for part, result in results:
-        with case.subTest(part=part):
+def parts_pass(case, app: Path, parts: list, logs: Path) -> None:
+    """Each `tools/<part>/tests` of `app` in its `groups`, all side by side, each with a home of its own, its output in
+    `logs`: a red subTest of `case` for each run that is not green, and for a part with a file no group runs."""
+    runs = []
+    for part in parts:
+        tests = app / "tools" / part / "tests"
+        split = groups(part, tests)
+        for n, files in enumerate(split, 1):
+            many = len(split) > 1
+            where = f"tools/{part}/tests" + f", group {n} of {len(split)}" * many
+            runs.append((f"{part}-{n}" if many else part, where, suite_cmd(tests, files)))
+        if len(split) > 1:
+            with case.subTest(part=part):
+                lost = misplaced(tests, split)
+                case.assertEqual(lost, [], f"tools/{part}/tests: not in exactly one group: {lost}")
+
+    def suite(run):
+        (box := logs / f"{run[0]}-box").mkdir()
+        return suite_run(run[2], app, own_home(box), logs / run[0])
+    with concurrent.futures.ThreadPoolExecutor(len(runs)) as pool:
+        results = list(pool.map(suite, runs))
+    for (name, where, _), result in zip(runs, results):
+        with case.subTest(part=name):
             verdict, why = judge(*result)
-            case.assertEqual(verdict, "pass", f"tools/{part}/tests: {why}")
+            case.assertEqual(verdict, "pass", f"{where}: {why}")
 
 
 class DeployedSuites(unittest.TestCase):
@@ -167,7 +204,7 @@ class DeployedSuites(unittest.TestCase):
         self.assertTrue((app / ".opencode" / "plugins" / "relpath-guard.js").is_file(), "not a team tree")
         parts = [p for p in PARTS if (app / "tools" / p / "tests").is_dir()]
         self.assertEqual(parts, list(PARTS))
-        parts_pass(self, app, parts if FULL else list(SMOKE), env, tmp)
+        parts_pass(self, app, parts if FULL else list(SMOKE), tmp)
 
 
 SLOW = "class B(unittest.TestCase):\n    def test_2(self):\n        time.sleep(600)\n"  # runs after class A's
@@ -238,13 +275,53 @@ class CutPart(unittest.TestCase):
 
         class Made(unittest.TestCase):  # in here, so discovery does not find it
             def runTest(self):
-                parts_pass(self, tmp, ["slow"], dict(os.environ), tmp)
+                parts_pass(self, tmp, ["slow"], tmp)
         got = unittest.TestResult()
         with mock.patch.object(sys.modules[__name__], "TIMEOUT", 2):
             Made().run(got)
         self.assertEqual((len(got.failures), got.errors, got.skipped), (1, [], []))
         self.assertIn("(part='slow')", str(got.failures[0][0]))
         self.assertRegex(got.failures[0][1], r"tools/slow/tests: cut after \d+ s, at the 2 s limit")
+
+
+class Groups(unittest.TestCase):
+    """Per merge: `work`'s test files in their groups, so a file no group runs is red long before a release."""
+
+    def test_each_work_test_file_of_a_team_tree_is_in_exactly_one_group(self):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        for layer in ("always", "team", "reviewers"):
+            shutil.copytree(SKILL / "templates" / layer / "tools" / "work" / "tests", tmp, dirs_exist_ok=True)
+        self.assertEqual(misplaced(tmp, groups("work", tmp)), [])
+        self.assertEqual(len(groups("work", tmp)), 3)
+        self.assertEqual([g[0] for g in groups("work", tmp)[:2]], ["test_git_argv.py", "test_integrate_args.py"])
+        (tmp / "test_new.py").write_text("", encoding="utf-8")  # a new file needs no edit here
+        self.assertIn("test_new.py", groups("work", tmp)[2])
+        self.assertEqual(misplaced(tmp, groups("work", tmp)), [])
+        twice = [*groups("work", tmp), ["test_new.py", "test_gone.py"]]
+        self.assertEqual(misplaced(tmp, twice), ["test_gone.py", "test_new.py"])  # no such file; in two groups
+
+    def test_a_file_in_no_group_and_a_red_in_one_are_red_with_their_names(self):
+        """Made-up `work`: a red, a green and a file in a sub-folder, which no group runs."""
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        (tests := tmp / "tools" / "work" / "tests" / "sub").mkdir(parents=True)
+        one = "import unittest\n\n\nclass A(unittest.TestCase):\n    def test_1(self):\n        self.assertTrue({})\n"
+        for name, good in (("test_a.py", True), ("test_b.py", False), ("test_c.py", True), ("sub/test_lost.py", True)):
+            (tests.parent / name).write_text(one.format(good), encoding="utf-8")
+
+        class Made(unittest.TestCase):
+            def runTest(self):
+                parts_pass(self, tmp, ["work"], tmp)
+        got = unittest.TestResult()
+        with mock.patch.object(sys.modules[__name__], "WORK_FIRST", (("test_a.py",), ("test_b.py",))):
+            Made().run(got)
+        self.assertEqual((got.errors, got.skipped), ([], []))
+        reds = [why for _, why in got.failures]
+        self.assertEqual(len(reds), 2, reds)
+        self.assertIn("not in exactly one group: ['sub/test_lost.py']", reds[0])
+        self.assertIn("tools/work/tests, group 2 of 3: ", reds[1])
+        self.assertIn("RED FAIL: test_1 (test_b.A", reds[1])
 
 
 class Judge(unittest.TestCase):
