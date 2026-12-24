@@ -223,7 +223,10 @@ batch (`bootstrap`, or `gate` on an existing project) fills a `cmd` left empty. 
 
 Top level: `base`, `lock_minutes` (50: a hold older is stale), `wait_minutes` (180: a longer wait is WAITED), `cpu_slots`, `cpu_max`, `software_slots` (above; 0 slots: off), `gate_slots`, `gate_wait_minutes`, `precheck`, `precheck_minutes`, `wide_least`, `wide_share`, `quiet_cpu`, `quiet_minutes`, `stop_reds` (above; 0: no cap), `cache` (reuse, above; `false`: off), `nightly` (below), `setup` (once per export, e.g. installing dependencies), `docs_only` (globs of a
 diff that redeploys nothing), `ship.deploy` (the command that redeploys the owner's app), `ship.health` (a URL that
-must answer 200 after it). This machine's overrides go in `.work/ci/machine.json` (git-ignored, merged over `ci.json`):
+must answer 200 after it). This machine's overrides go in `.work/ci/machine.json` (git-ignored, merged over `ci.json`), or in
+`.git/vibecode/machine.json`, which counts instead of it when it is there: no pull or merge writes in that folder.
+The first is refused when it came with the project's files (git tracks it, holds its content or had it in a commit),
+and so are `hosts`, `remote` and `lts` in `ci.json`: a pulled file would say to which computer your code goes. Its keys:
 `name`, `busy`, `remote`, `hosts` (below), `ship`, `autodeploy` (below), `timeouts` per part, the slot keys.
 
 Most runners write JUnit with one flag: pytest `--junitxml`, vitest/jest/Playwright a `junit` reporter, `go test` via
