@@ -135,6 +135,7 @@ GREPS = [  # (refused, `path`, `include`s): the tool `grep`; names only, no file
     (False, "~/.claude", ("*.md", "*.{md,jsonl}")),
     *[(False, p, (None,)) for p in ("src", ".env.example", "web/.npmrc", "~/.ssh/config", "~/.ssh/id_rsa.pub", "~/.claude/projects", "~/.local/share/opencode/tool-output",
                                        "~/.ssh/known_hosts", "~/.ssh/known_hosts.old", "~/.ssh/authorized_keys", "~/.pi/agent/sessions", "keys/config", "@src", "<url>/.claude/projects")],
+    (True, "a/" * 600, (None, "*.md")), (True, None, ("a" * 1001,)), (False, "a/" * 400, (None,)),  # to look through a path takes the square of its length
     # a file link; Windows: a drive as Git Bash or WSL writes it, a short name, a path past the name rules, a file's own stream
     (True, "<plain>", (None, "*.md")),
     *[(True, p, (None, "*.json") if d else (None, "*.md")) for d, ps in ((0, ("/c/<tail>/.ssh", "/mnt/c/<tail>/.npmrc", "/cygdrive/c/<tail>/.ssh/deploy_key", "<short>/.ssh/id_ed25519", "<short ssh>",

@@ -265,6 +265,7 @@ MORE = [
         {"path": "~/.npmrc", "include": "*.md"}, {"path": "~/.claude", "include": "*.md", "glob": "*.json"},
         # all but the named; a list or braces with a login among them; a list as ripgrep does not read it
         *({"path": "~/.claude", "include": x} for x in ("!*.md", "!a.txt", "*.{json,md}", "{*.json,*.md}", "{.credentials.json,a.md", "*.json,*.md", "*.json *.md", ["*.json", "*.md"])))],
+    *[("too long", {"tool": "grep", "input": {"pattern": ".", **i}}) for i in ({"path": "a/" * 600}, {"include": "a" * 1001})],  # to look through a path takes the square of its length
     *[("takes in a `.env`", {"tool": "grep", "input": {"pattern": ".", "include": x}}) for x in (
         ".env", ".env*", ".env.local", "**/.env", "{a,b}/.env", "*.{env,ts}", "*", "src/**", "[.]env", ".env *.ts", [".env", "*.ts"], "*.{ts",
         "[^a]*", "[^z]env", "[[:punct:]]env", ".\\env", "app/[id]/*.ts", "*.prod", "*.dev", "*.docker", "*.ci",
