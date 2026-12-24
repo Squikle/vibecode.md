@@ -9,6 +9,14 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ### New
 
+- **The owner's last messages survive a shortened chat, word for word** (`tools/work/core_keep.py`, OpenCode): up to
+  8 KB of what the owner typed in the coordinator's chat, read from the chat itself, goes into each summary beside the
+  core and the checkpoint. A text a program sent is not among them; a key typed in one is masked.
+- **No role opens a login file or a key with the read tool** (`tools/work/login_files.json`, `roles.py`): `.env`, SSH,
+  cloud, package and agent logins, key files, shell histories. An upgrade brings it to every role, as the list is the
+  kit's own file. The shell and `grep` are not held by it.
+- **No fresh agent under 5 GB of free memory** (`role_gate.py` rule `memory`, Windows and macOS): the refusal names the
+  number; `min_free_gb` in `roles.json` sets another limit, 0 none. A message to an agent passes.
 - **`core/`: a new, smaller kit for OpenCode, early (0.1.0), beside this one.** One chat takes what you want; plain code
   has it built, tested, reviewed and merged. Nothing changes for a project of the kit in `skills/vibecode`: its deploy
   and its upgrade do not touch `core/`. What it is and how to try it: `core/README.md`.

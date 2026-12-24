@@ -34,7 +34,7 @@ GROUPS = {
 HIT = re.compile("|".join(f"(?:{g})" for g in GROUPS.values()))
 
 ALLOWED = {
-    "CHANGELOG.md": 39,  # +2: pi Windows shim and taskkill tree-kill entries; +3: pi lanes' brief past `pi.cmd`, not detached; +1: round 8's moved `USERPROFILE`; +1: round 7's main hook names `git.exe`; +2: the gate tests' ssh guard names `cmd /c` and Git for Windows; +1: the delete guard skips pwsh's `-ErrorAction` value and `Env:` drive; +2: relpath-guard, a Windows-only trap; +1: /digest's time `--windows`; +3: kit-coord-fix's delete rule names the commands; +2: r3's wrapped deletes (cmd, pwsh); +2: git-guard reads `git.exe`, pwsh's escapes and `-EncodedCommand`; +2: round 2's renamed git (`Set-Alias`, `%g%`) and moved HOME, USERPROFILE; +1: Claude Code lanes per OS; +1: the start's printed line is PowerShell's on Windows, sh's elsewhere
+    "CHANGELOG.md": 40,  # +2: pi Windows shim and taskkill tree-kill entries; +3: pi lanes' brief past `pi.cmd`, not detached; +1: round 8's moved `USERPROFILE`; +1: round 7's main hook names `git.exe`; +2: the gate tests' ssh guard names `cmd /c` and Git for Windows; +1: the delete guard skips pwsh's `-ErrorAction` value and `Env:` drive; +2: relpath-guard, a Windows-only trap; +1: /digest's time `--windows`; +3: kit-coord-fix's delete rule names the commands; +2: r3's wrapped deletes (cmd, pwsh); +2: git-guard reads `git.exe`, pwsh's escapes and `-EncodedCommand`; +2: round 2's renamed git (`Set-Alias`, `%g%`) and moved HOME, USERPROFILE; +1: Claude Code lanes per OS; +1: the start's printed line is PowerShell's on Windows, sh's elsewhere
     # +1: restart-oc's child per OS; +1: the pacer's quota windows (kit-providers)
     "docs/archive/optimizations-log.md": 9,
     ".gitattributes": 2,  # the kit's own deploy added `*.cmd` and `*.bat` eol=crlf (its `.gitignore` lines: no hit)
@@ -143,7 +143,7 @@ ALLOWED = {
     "T/always/tools/work/tests/test_opencode_calls.py": 3,
     "T/always/tools/work/tests/test_owner_profile.py": 3,  # a fake home: USERPROFILE (OpenCode's, pi's), a Windows path
     "T/always/tools/work/tests/test_role_npx.py": 6,  # npx-guard's rows: the `npx.cmd` shim, an `e2e.sh --cmd` string
-    "T/always/tools/work/tests/test_role_registry.py": 53,  # +1: the registry by a Windows path, refused to the coordinator
+    "T/always/tools/work/tests/test_role_registry.py": 54,  # +1: the registry by a Windows path, refused to the coordinator
     "T/always/tools/work/tests/test_role_telemetry.py": 47,  # sessions' real commands it sorts: pwsh words, C:/ paths
     "T/always/tools/work/tests/test_role_value.py": 5,
     "T/always/tools/work/tokens-since.py": 1,
@@ -287,6 +287,8 @@ ALLOWED = {
     "core/view/tests/test_view.py": 1,  # set-up and cases for one system, beside the others'
     "docs/guide/daily-use.md": 3,  # the new kit's commands with `python`; each page says `python3` for macOS
     "docs/guide/start-here.md": 2,  # the new kit's commands with `python`; each page says `python3` for macOS
+    "T/always/tools/work/login_files.json": 1,  # its doc names Windows' short file names
+    "T/always/tools/work/role_ctx.py": 4,  # free memory: each system's own number
 }
 
 

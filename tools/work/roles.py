@@ -166,6 +166,9 @@ def agent_rules(reg, name, a):
         rules.append(rule("webfetch", "*", "deny"))
     if not a.get("question", False):
         rules += [rule(act, res, eff, why) for act, res, eff, why in reg["unattended"]]
+    logins = json.loads((HERE / "login_files.json").read_text(encoding="utf-8"))  # every role, the coordinator too
+    rules += [rule("read", p, eff, "login files and keys" if i == 0 else "") for eff in ("deny", "allow")
+              for i, p in enumerate(logins[eff])]
     sub = a.get("subagent", [])
     if "subagent_deny" in a:  # a role that spawns every other one (the coordinator): only these denied
         rules += [rule("subagent", s, "deny", a.get("subagent_why", "") if i == 0 else "")
