@@ -33,6 +33,7 @@ class NewEntries(unittest.TestCase):
                     ("subagent_deny", ["general"]), ("keep", ["automation*"]), ("question", True), ("websearch", True),
                     ("shell_rules", [["x", "why", "allow"]]))],
                 ({"allowlist": {}}, {"allowlist": {"launchers": ["python3"]}}, {"allowlist": {}}, "a leave"),
+                ({"model": "mine"}, {"alt": {"hard": "{{M_EXEC_HARD}}"}}, {"model": "mine"}, "none"),
                 ({"model": "mine"}, {"model": "{{M_COORD}}", "effort": "{{E}}"}, {"model": "mine"}, ""),
                 ({"roles": {"builder": {"n": 1}}}, {"roles": {"builder": {"n": 2, "m": 3}, "extra": {"n": 1}}},
                  {"roles": {"builder": {"n": 1, "m": 3}}}, "roles.extra: a role")):

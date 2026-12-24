@@ -410,6 +410,12 @@ def main(argv: list) -> int:
         print(f"KIT none (kit {version()}): no readable record tools/work/kit.json (none: deployed by 2.3.0 or older);"
               f" run: deploy.py upgrade {pos[0]} <answers.json>")
         return 2 if verb == "upgrade" else 1
+    if answers and answers.get("SETUP"):  # its shape fills what the answers leave out, as at the first deploy (deploy.py)
+        shape = json.loads((SKILL / "setups.json").read_text(encoding="utf-8"))["setups"].get(answers["SETUP"])
+        if shape is None:
+            print(f"no setup {answers['SETUP']!r} in setups.json: nothing upgraded", file=sys.stderr)
+            return 2
+        answers = {**{k.upper(): shape[k] for k in ("scale", "executors", "reviewers", "tests")}, **answers}
     rows, rec, a, new, warn = plan(target, answers)
     if warn:
         print(warn)

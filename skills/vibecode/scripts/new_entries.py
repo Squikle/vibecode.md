@@ -38,8 +38,10 @@ def merge(mine: dict, kit: dict, at: str = "") -> tuple[dict, list[str], list[st
                 shown.append(f"{path}: a role this project does not have")
             elif allows(key, value):
                 shown.append(f"{line(path, value)}: a leave, not here")
-            elif isinstance(value, dict) and any(allows(k, v) for k, v in value.items()):  # its limits come in alone
-                out[key], more, seen = merge({}, value, path + ".")
+            elif isinstance(value, dict) and ("{{" in json.dumps(value) or any(allows(k, v) for k, v in value.items())):
+                got, more, seen = merge({}, value, path + ".")  # its limits come in alone, no leave and no unfilled `{{M_..}}`
+                if more:
+                    out[key] = got
                 new += more
                 shown += seen
             else:

@@ -223,6 +223,25 @@ class Upgrade(unittest.TestCase):
                 self.assertEqual(rc, rc_status, out)
                 self.assertIn(counted, out.splitlines()[0])
 
+    def test_no_record_the_answers_setup_gives_its_shape(self):
+        """The answers file of a first set-up names only `SETUP`: a solo project stays solo, an unknown name writes nothing."""
+        p, a = self.tmp / "shape", self.tmp / "shape.json"
+        said = {k: v for k, v in ANSWERS.items() if k not in ("SCALE", "EXECUTORS", "REVIEWERS", "TESTS")}
+        a.write_text(json.dumps({**said, "SETUP": "solo"}), encoding="utf-8")
+        rc, out = run(DEPLOY, p, a)
+        self.assertEqual(rc, 0, out)
+        (p / ku.RECORD).unlink()
+        old = tree(p)
+        a.write_text(json.dumps({**said, "SETUP": "solo-9"}), encoding="utf-8")
+        rc, out = run(DEPLOY, "upgrade", p, a, "--apply")
+        self.assertEqual((rc, tree(p)), (2, old), out)
+        a.write_text(json.dumps({**said, "SETUP": "solo"}), encoding="utf-8")
+        rc, out = run(DEPLOY, "upgrade", p, a, "--take-kit", "--keep-mine", "--apply")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual([x for x in out.splitlines() if x.startswith(("ADDED", "DIFFERS"))], [], out)
+        got = json.loads((p / ku.RECORD).read_text(encoding="utf-8"))["answers"]
+        self.assertEqual((got["SCALE"], got["EXECUTORS"], got["REVIEWERS"], got["TESTS"]), ("solo", 1, "risky", "unit"))
+
     def test_previous_tag_upgrades_and_keeps_the_state_byte_equal(self):
         """A project deployed by the newest tag with no record (before the record existed) is current after
         `--apply --take-kit`, then `--keep-mine --apply` for its docs; every file that is not the kit's is byte-equal,
