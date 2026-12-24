@@ -6,7 +6,7 @@ among the coordinator's agents (`sessions.Real`), never the sender and never a `
 nothing sent. Idle over `cold.COLD_MIN` (60) min: refused, a message would re-read its whole context. An id finds any
 session, so an answer reaches a sender that is not the coordinator's child (`ANSWER`, the last line, names it).
 Line 1 of the message is always `From: <role>, another agent, not the owner`, the role read from OpenCode by
-`OPENCODE_SESSION_ID`; no session there: nothing is sent. In pwsh a text with backticks goes in single quotes.
+`OPENCODE_SESSION_ID`; no session there: nothing is sent. A text with backticks goes in single quotes.
 Each message sent is one line of `<main tree>/.work/flow/say.log`: when, who, to whom, the text.
 Exit 0 sent; 1 nothing sent, and why; 2 usage."""
 from __future__ import annotations
