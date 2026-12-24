@@ -156,6 +156,18 @@ class Upgrade(unittest.TestCase):
                 rc, out = run(DEPLOY, "status", p)
                 self.assertEqual(rc, 0, out)  # applied: nothing behind or missing, a record
 
+    def test_a_saved_copy_is_never_written_over(self):
+        """Edited and upgraded again under one version number: each edit has its copy, and the plan names its place."""
+        p = self.tmp / "twice"
+        shutil.copytree(self.tmp / "fresh", p)
+        for n, folder in enumerate(("old", "old-2", "old-3")):
+            write(p, AGENT, f"mine {n}\n")
+            rc, out = run(DEPLOY, "upgrade", p, "--apply")
+            self.assertEqual(rc, 0, out)
+            self.assertIn(f"the old file moved to {PARK}{folder}/{AGENT})", out)
+        self.assertEqual([(p / PARK / f / AGENT).read_bytes() for f in ("old", "old-2", "old-3")],
+                         [b"mine 0\n", b"mine 1\n", b"mine 2\n"])
+
     def test_an_added_role_is_kept_and_regenerated(self):
         """A role `roles.py add` made lives in the project's registry (a kept file): an upgrade keeps it and writes its
         agent file from it, its brief and command read from the project."""

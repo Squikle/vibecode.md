@@ -1387,6 +1387,8 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 - **The kit's new registry entries come in by a script** (`skills/vibecode/scripts/new_entries.py`): an upgrade never
   writes `tools/work/roles.json`, and without its new entries the git guard held less and 317 of the project's kit tests
   were red. It adds what is missing; a value, an allow or a deny that differs is printed, never changed.
+- **A saved copy is never written over:** an agent file you edited goes to `.work/kit-upgrade/<version>/old/`, and the
+  next one to `old-2/`. Until now a second upgrade under the same version number replaced the first copy.
 
 ## v3.0.0-beta.37
 

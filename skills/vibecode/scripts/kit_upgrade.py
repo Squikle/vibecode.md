@@ -14,7 +14,7 @@ Usage: python3 -I -X utf8 deploy.py upgrade <folder> [<answers.json>] [--take-ki
   differing owned file is DIFFERS and the kit's text is parked as above; --take-kit replaces the code ones (.opencode/,
   tools/) and moves the old file to .work/kit-upgrade/<version>/old/<path>; --keep-mine records the kit's text as
   deployed, so the file reads EDITED from then on. Neither: it stays DIFFERS, counted behind. A generated agent with no
-  record, or changed since the deploy, is replaced too, the old one moved to old/.
+  record, or changed since the deploy, is replaced too, the old one moved to old/ (old-2/ when old/ has one already).
 - No flag: prints the plan and changes nothing; --apply writes it and the new record, then syncs the owner
   profile (tools/work/owner_profile.py sync).
 - status: `KIT <project's version> (kit <this kit's>): N behind, N edited, N missing` and the names; exit 1 when
@@ -29,7 +29,7 @@ Usage: python3 -I -X utf8 deploy.py upgrade <folder> [<answers.json>] [--take-ki
   must follow an upgrade (the owner profile's sync) runs in `main()`, after `apply()` and the re-plan: a code caller
   of `apply()` alone calls `sync_profile(target)`.
 """
-import hashlib, json, pathlib, re, shutil, subprocess, sys, tempfile
+import hashlib, json, os, pathlib, re, shutil, subprocess, sys, tempfile
 
 import kit_fixes
 
@@ -334,6 +334,16 @@ def moved(word: str, path: str, note: str, rec: dict | None, take_kit: bool) -> 
             or word == "UPDATED" and note.startswith("generated") and (rec is None or note.endswith(SINCE)))
 
 
+def old_place(park: pathlib.Path, path: str) -> pathlib.Path:
+    """Where the project's file goes before the kit's replaces it: old/, or the first old-<n>/ without one. An earlier
+    copy is never written over: `.work/` is not in git, so it may be the only one."""
+    n, dst = 1, park / "old" / path
+    while os.path.lexists(dst):
+        n += 1
+        dst = park / f"old-{n}" / path
+    return dst
+
+
 def apply(target: pathlib.Path, rows: list, rec: dict | None, a: dict, new: dict, take_kit: bool,
           keep: bool = False) -> None:
     """Write the plan's rows and the new record. take_kit: replace code of origin unknown; keep: record the kit's text
@@ -347,8 +357,9 @@ def apply(target: pathlib.Path, rows: list, rec: dict | None, a: dict, new: dict
             dst.write_text("\n".join(have + add) + "\n", encoding="utf-8", newline="\n")
         elif word in ("ADDED", "UPDATED") or word == "DIFFERS" and take_kit and path.startswith(CODE):
             if moved(word, path, note, rec, take_kit) and dst.is_file():
-                (park / "old" / path).parent.mkdir(parents=True, exist_ok=True)
-                shutil.move(str(dst), str(park / "old" / path))
+                old = old_place(park, path)
+                old.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(dst), str(old))
             dst.parent.mkdir(parents=True, exist_ok=True)
             dst.write_text(text, encoding="utf-8", newline="\n")
         elif word == "REMOVED":
@@ -417,7 +428,7 @@ def main(argv: list) -> int:
         if word == "SAME":
             continue
         if moved(word, path, note, rec, take):
-            note = ", ".join(x for x in (note, f"the old file moved to {park}old/{path}") if x)
+            note = ", ".join(x for x in (note, f"the old file moved to {old_place(target / park, path).relative_to(target).as_posix()}") if x)
         elif word in ("EDITED", "DIFFERS") and path in new:
             kept = "kept as yours" if keep and word == "DIFFERS" else "kept"
             note = ", ".join(x for x in (note, f"{kept}; the kit's text: {park}{path}") if x)
