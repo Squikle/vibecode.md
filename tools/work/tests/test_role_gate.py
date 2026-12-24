@@ -49,13 +49,17 @@ class Facts:
     """What the database would say: the top-level coordinator `top` and product lead `prod`, the child `kid` of `top`,
     and other sessions by role, 7-day $ and the last turn's context (tokens; none when not given)."""
     def __init__(self, spend=None, sessions=None, now=1000, broken=False, taught=(), said=(), brief=(0, 5),
-                 work=None, kids=None):
+                 work=None, kids=None, free=50.0):
+        self.free = free
         self.week, self.size, self.broken, self.brief, self.kids = spend, now, broken, brief, kids or {}
         self.taught, self.said, self.dir = list(taught), list(said), work or Path("/no/such/.work")
         self.sessions = {"top": ("coordinator", 0), "prod": ("product", 0), "kid": ("builder", 0), **(sessions or {})}
 
     def may(self, *a):
         return roles.may(*a, log=lambda _line: None)
+
+    def free_gb(self):  # GB; None: the machine does not say
+        return self.free
 
     def spend(self):
         if self.week is None:
@@ -116,6 +120,12 @@ CASES = [  # (id, reg, call, facts, decision, a word of the line, a part of the 
      "flow.py sid", {"session": "ses_d8645bd", "known": False}),  # a shortened id fails only after the call
     ("a non-role fresh", REG, call("explore"), Facts(), "pass", "", {}),
     ("a role fresh", REG, call("builder"), Facts(), "pass", "", {"role": "builder", "mode": "on"}),
+    ("memory: a fresh agent under 5 GB", REG, call("builder"), Facts(free=4.99), "refuse (memory)",
+     "4.9 GB of memory free, under 5", {"free_gb": [4.9, 5]}),
+    ("memory: enough", REG, call("builder"), Facts(free=5.0), "pass", "", {"free_gb": [5.0, 5]}),
+    ("memory: a message to an agent", REG, call("builder", "kid"), Facts(free=1.0), "pass", "", {}),
+    ("memory: not said", REG, call("builder"), Facts(free=None), "pass", "", {}),
+    ("memory: the owner's own limit", reg_with(min_free_gb=0), call("builder"), Facts(free=1.0), "pass", "", {}),
     ("may: off", OFF, call("builder"), Facts(), "refuse (may)", "builder is off", {"mode": "off", "asked": None}),
     ("may: on-request unasked", REG, call("designer", prompt="You are the designer."), Facts(), "refuse (may)",
      "Asked:", {"role": "designer", "mode": "on-request", "asked": None}),
@@ -308,7 +318,7 @@ class Gate(unittest.TestCase):
         self.assertEqual([r[0] for r in role_gate.RULES], ["resume-id", "general", "plan-yes", "spawn-line",
                                                           "start-read", "may", "owner-word", "resume-cap", "ctx-cap",
                                                           "checkpoint", "model-tier", "reviewer-limits", "lessons",
-                                                          "rounds"])
+                                                          "rounds", "memory"])
 
     def test_a_fresh_review_past_its_rounds_goes_to_the_owner(self):
         # kit trials: 11 plan-review rounds on one pass, a 4th code review round (role_rounds.py)

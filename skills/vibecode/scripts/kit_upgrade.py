@@ -14,7 +14,7 @@ Usage: python3 -I -X utf8 deploy.py upgrade <folder> [<answers.json>] [--take-ki
   differing owned file is DIFFERS and the kit's text is parked as above; --take-kit replaces the code ones (.opencode/,
   tools/) and moves the old file to .work/kit-upgrade/<version>/old/<path>; --keep-mine records the kit's text as
   deployed, so the file reads EDITED from then on. Neither: it stays DIFFERS, counted behind. A generated agent with no
-  record is replaced too, the old one moved to old/.
+  record, or changed since the deploy, is replaced too, the old one moved to old/.
 - No flag: prints the plan and changes nothing; --apply writes it and the new record, then syncs the owner
   profile (tools/work/owner_profile.py sync).
 - status: `KIT <project's version> (kit <this kit's>): N behind, N edited, N missing` and the names; exit 1 when
@@ -43,6 +43,7 @@ CODE = (".opencode/", "tools/")  # what --take-kit replaces on an install with n
 CARD = ".opencode/skills/this-project/SKILL.md"  # a lite card grown by a full deploy sets the `card` flag
 BLOCK = re.compile(r"<!-- if:(!?\w+) -->\r?\n?((?:(?!<!-- if:).)*?)<!-- endif -->\r?\n?", re.S)  # innermost first
 WORDS = ("ADDED", "UPDATED", "REMOVED", "EDITED", "DIFFERS")
+SINCE = "changed since the deploy"  # a generated file's note
 GENERATED = (".opencode/agents/", "tools/work/helper.md", ".claude/agents/", ".claude/commands/", ".pi/prompts/",
              ".pi/settings.json")  # roles.py gen writes them whole from the registry: never EDITED
 HEAD = (b"model:", b"agent:", b"subtask:")  # a command's head lines roles.py gen sets from the registry
@@ -296,7 +297,8 @@ def plan(target: pathlib.Path, answers: dict | None = None):
         elif (got := sha(dst.read_bytes(), path)) == sha(text.encode("utf-8"), path):
             rows.append(("SAME", path, ""))
         elif path in gen and path.startswith(GENERATED):
-            rows.append(("UPDATED", path, "generated from tools/work/roles.json"))
+            rows.append(("UPDATED", path, "generated from tools/work/roles.json"
+                         + (f", {SINCE}" if files.get(path, got) != got else "")))
         elif path not in files:  # no record, or none for this file: kept by a plain --apply, or a redeploy skipped it
             rows.append(("DIFFERS", path, "origin unknown"))
         else:
@@ -327,9 +329,9 @@ def status_line(rows: list, rec: dict | None) -> str:
 
 def moved(word: str, path: str, note: str, rec: dict | None, take_kit: bool) -> bool:
     """Whether apply() moves the project's file to old/ before writing the kit's: a code file of origin unknown taken by
-    --take-kit, or a generated one with no record."""
+    --take-kit, or a generated one with no record or changed since it was deployed (by hand, or by `roles.py set`)."""
     return (word == "DIFFERS" and take_kit and path.startswith(CODE)
-            or word == "UPDATED" and rec is None and note.startswith("generated"))
+            or word == "UPDATED" and note.startswith("generated") and (rec is None or note.endswith(SINCE)))
 
 
 def apply(target: pathlib.Path, rows: list, rec: dict | None, a: dict, new: dict, take_kit: bool,

@@ -6,6 +6,7 @@ import json
 import os
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -96,7 +97,7 @@ class Push(unittest.TestCase):
         (self.root / "tools/work/core_state.py").write_text(code, encoding="utf-8")
 
     def push(self, env, agent="coordinator", sid="s1"):
-        return core_keep.push(env, agent, sid, self.root, self.work, "compact")
+        return core_keep.push(env, agent, sid, self.root, self.work, "compact", self.root / "opencode.db")
 
     def test_only_a_coordinator_session_gets_it(self):
         (self.work / "watch/coordinator-id").write_text("s-beat", encoding="utf-8")
@@ -157,6 +158,42 @@ class Push(unittest.TestCase):
                     text = self.push(env)
                     self.assertIn(want, text)
                     self.assertIn(f"{core_keep.END} (", text)  # the checkpoint outranks the state
+
+    def chat(self, *messages):
+        """This chat's messages in a database of OpenCode's shape: (text, typed by a person, more fields)."""
+        (self.root / "opencode.db").unlink(missing_ok=True)
+        con = sqlite3.connect(self.root / "opencode.db")
+        con.execute("create table session_message (session_id text, type text, seq integer, time_created integer, data text)")
+        for i, (text, typed, more) in enumerate(messages):
+            data = {"text": text, **({"agents": []} if typed else {}), **more}
+            con.execute("insert into session_message values ('s1', 'user', ?, ?, ?)", (i, i * 1000, json.dumps(data)))
+        con.execute("insert into session_message values ('s2', 'user', 5, 5, ?)", (json.dumps({"text": "OTHER-CHAT", "agents": []}),))
+        con.commit()
+        con.close()
+
+    def test_the_owners_last_messages_come_back_word_for_word(self):
+        (self.work / "coordinator-now.md").write_text("CHECKPOINT-2", encoding="utf-8")
+        self.state_prints(f"print('y' * {core_keep.ENVS['opencode']['cap']})")  # his words outrank the state
+        his = 'why is it "so long"?\n\n- and\tkeep  my `spaces` \U0001F600'
+        self.chat(("first " + "x" * core_keep.WORDS, True, {}), ("polished", True, {"metadata": {"promptPolish": {"original": his}}}),
+                  ("<background-result>done</background-result>", False, {}), ("Go on with row 4.", False, {}),
+                  ("<system-reminder>ours</system-reminder>\nno, the key is sk-" + "a1" * 12, True, {}))
+        text = self.push("opencode")
+        self.assertIn("\n## The owner's last messages", text)
+        block = text.split("\n## The owner's last messages")[1].split("\n## First after")[0]
+        self.assertIn("** " + his + "\n\n**", block)
+        self.assertIn("** no, the key is [masked]\n", block + "\n")
+        self.assertIn("(older ones are not here)", block)
+        for not_his in ("polished", "background", "Go on with row 4.", "ours", "OTHER-CHAT"):
+            self.assertNotIn(not_his, block)
+        self.assertIn("state not pushed: ", text)
+        self.assertLessEqual(len(text.encode("utf-8")), core_keep.ENVS["opencode"]["cap"])
+
+    def test_one_message_too_long_comes_with_its_beginning_and_says_so(self):
+        self.chat(("BEGINS " + "\u0436" * core_keep.WORDS, True, {}))
+        block = self.push("opencode").split("\n## The owner's last messages")[1]
+        self.assertIn("** BEGINS \u0436", block)
+        self.assertIn(" [cut here]", block)
 
 
 class Shims(unittest.TestCase):

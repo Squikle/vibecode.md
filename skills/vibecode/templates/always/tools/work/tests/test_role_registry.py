@@ -571,6 +571,18 @@ class Rules(unittest.TestCase):
                 if isinstance(edit, dict) and "only" in edit:
                     self.assertEqual({decide(role, "edit", p) for p in ("src/a.ts", "C:/p/x/src/a.ts")}, {"deny"})
 
+    def test_no_role_opens_a_login_file(self):
+        logins = [".env", "/x/.env.local", "C:/x/ENV~1", "/Users/a/.ssh/id_ed25519", "C:\\Users\\a\\.ssh\\config", ".npmrc",
+                  "/Users/a/.config/gh/hosts.yml", "/Users/a/.local/share/opencode/auth.json", "/Users/a/.netrc",
+                  "/Users/a/.claude/.credentials.json", "/Users/a/.aws/credentials", "/Users/a/.docker/config.json",
+                  "/x/.mcp.json", "/x/server.pem", "/x/private.key", "/x/secrets.txt", "/Users/a/.zsh_history"]
+        reads = [".env.example", "/x/web/.env.example", "README.md", "src/auth.ts", "docs/ssh.md", "/x/environment.py",
+                 "k8s/hosts.yml", "/x/certifi/cacert.pem", "package.json"]
+        for role in FILES:
+            with self.subTest(role):
+                self.assertEqual({p: decide(role, "read", p) for p in logins + reads},
+                                 {**dict.fromkeys(logins, "deny"), **dict.fromkeys(reads, "allow")})
+
     def test_no_role_searches_the_filesystem_root(self):
         """An architect ran `find /` for a file its brief could have pathed: every role is refused it, chained or not."""
         for role in FILES:
