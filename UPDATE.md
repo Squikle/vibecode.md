@@ -14,6 +14,7 @@ The owner sent you here and runs nothing. From kit 2.3.0 or later, on a branch, 
 - **Open work,** committed first, and the project's own lines in each kit file it changed (step 3).
 - **Own text in `.opencode/agents/*.md`:** the update writes these files new. Put a rule of the project's into `roles.json` or the role's brief in `docs/workflow/`; what fits neither goes to the owner.
 - **Own scripts stay.** Only one that imports or calls a kit file needs a look: run it once in the new tree.
+- **Another computer for the tests:** `hosts`, `remote` or `lts` with a value in `tools/ci/ci.json` is refused now, as a pulled file could name a stranger's computer. Move it to `.git/vibecode/machine.json` in the main checkout, where no pull writes.
 - **For the owner to say, asked early, without waiting:** the `npx` tools this project uses (for `npx_tools`), and `min_free_gb` in `roles.json` when the machine has little memory. With 8 GB nearly every agent would be refused: propose 2. With 16 GB, 5 is fine while a third of it is free.
 
 ## Clean up, after step 6
