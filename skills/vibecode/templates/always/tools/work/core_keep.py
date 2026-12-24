@@ -37,13 +37,14 @@ import time
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))  # `python3 -I` leaves it off
-from role_data import connect, main_work  # noqa: E402
+from role_data import default_db, main_work  # noqa: E402
 
 END = "core-keep: checkpoint end"
 STATE_S = 12
 GIT_S = 5  # within a shim's wait: Claude Code's hook gets 20 s (`settings.json`), OpenCode's 20 s
 RESERVE = 400  # room kept for the one-line fallbacks
 WORDS = 8192  # B of the owner's own messages
+WORDS_S = 3  # s to read them; the shims wait 20 in all, the state takes up to 12
 OURS = re.compile(r"<(system-reminder|background-result|task-notification)\b(?:(?!<\1\b).)*?</\1>", re.S)  # added to a message
 KEY = re.compile(r"(sk-[A-Za-z0-9_-]{16,}|gh[a-z]_\w{20,}|github_pat_\w{20,}|hf_\w{20,}|AIza[\w-]{20,}|tvly-\w{12,}|\b[A-Fa-f0-9]{48,}\b)")
 # The core alone let a coordinator run on the summary and skip its briefs (a project, 2026-12-09): the text ends with
@@ -101,30 +102,36 @@ def checkpoint(now, room, env):
 
 def own_words(sid, room, db=None):
     """The owner's newest messages in chat `sid`, word for word, oldest first, in `room` bytes: OpenCode's input field
-    stores `agents` with what a person types; a text a program sent comes without it. '' when there is none."""
+    stores `agents` with what a person types; a text a program sent comes without it. '' when there is none. Read from
+    the newest back and only until `room` is full, WORDS_S at most: a long chat holds a gigabyte of pictures, and a shim
+    that waits too long loses the checkpoint too."""
     head = "## The owner's last messages (word for word, newest last; each is answered or done, or it is next)"
-    size, took, left, room = ENVS["opencode"]["size"], [], 0, min(room, WORDS) - 200
+    size, took, left, room = ENVS["opencode"]["size"], [], False, min(room, WORDS) - 200
+    end = time.monotonic() + WORDS_S
     try:
-        with contextlib.closing(connect(db)) as con:
-            rows = con.execute("select time_created, data from session_message where session_id = ? and type = 'user' "
-                               "order by time_created desc", (sid,)).fetchall()
-        for at, data in rows:
-            data = json.loads(data)
-            text = ((data.get("metadata") or {}).get("promptPolish") or {}).get("original") or data.get("text") or ""
-            text = KEY.sub("[masked]", OURS.sub("", text)).strip()
-            if "agents" not in data or not text:
-                continue
-            text = f"**{time.strftime('%m-%d %H:%M', time.localtime(at / 1000))}** {text}"
-            if not took and size(text) > room:  # the newest alone is too long: its beginning, and that it was cut
-                text = text.encode("utf-8")[:max(room, 0)].decode("utf-8", "ignore") + " [cut here]"
-            elif left or size(text) + 2 > room:
-                left += 1
-                continue
-            took.append(text)
-            room -= size(text) + 2
-    except (SystemExit, sqlite3.Error, ValueError, AttributeError, TypeError) as e:
+        # not role_data.connect: it adds pi's sessions, 8 s on a database of some GB
+        path = pathlib.Path(db or default_db()).resolve().as_uri() + "?mode=ro"
+        with contextlib.closing(sqlite3.connect(path, uri=True, timeout=2)) as con:
+            for at, data in con.execute("select time_created, data from session_message where session_id = ? and "
+                                        "type = 'user' order by seq desc", (sid,)):
+                data = json.loads(data)
+                text = ((data.get("metadata") or {}).get("promptPolish") or {}).get("original") or data.get("text") or ""
+                text = KEY.sub("[masked]", OURS.sub("", text)).strip()
+                if "agents" in data and text:
+                    text = f"**{time.strftime('%m-%d %H:%M', time.localtime(at / 1000))}** {text}"
+                    if not took and size(text) > room:  # the newest alone is too long: its beginning, and that it was cut
+                        text = text.encode("utf-8")[:max(room, 0)].decode("utf-8", "ignore") + " [cut here]"
+                    elif size(text) + 2 > room:
+                        left = True
+                        break
+                    took.append(text)
+                    room -= size(text) + 2
+                if time.monotonic() > end:
+                    left = True
+                    break
+    except (OSError, sqlite3.Error, ValueError, AttributeError, TypeError) as e:
         return f"the owner's messages not read: {type(e).__name__}: {e}"[:300]
-    return "\n\n".join([head, *([f"({left} older not here)"] if left else []), *reversed(took)]) if took else ""
+    return "\n\n".join([head, *(["(older ones are not here)"] if left else []), *reversed(took)]) if took else ""
 
 
 def state(sid, work, root):

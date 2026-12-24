@@ -163,11 +163,11 @@ class Push(unittest.TestCase):
         """This chat's messages in a database of OpenCode's shape: (text, typed by a person, more fields)."""
         (self.root / "opencode.db").unlink(missing_ok=True)
         con = sqlite3.connect(self.root / "opencode.db")
-        con.execute("create table session_message (session_id text, type text, time_created integer, data text)")
+        con.execute("create table session_message (session_id text, type text, seq integer, time_created integer, data text)")
         for i, (text, typed, more) in enumerate(messages):
             data = {"text": text, **({"agents": []} if typed else {}), **more}
-            con.execute("insert into session_message values ('s1', 'user', ?, ?)", (i * 1000, json.dumps(data)))
-        con.execute("insert into session_message values ('s2', 'user', 5, ?)", (json.dumps({"text": "OTHER-CHAT", "agents": []}),))
+            con.execute("insert into session_message values ('s1', 'user', ?, ?, ?)", (i, i * 1000, json.dumps(data)))
+        con.execute("insert into session_message values ('s2', 'user', 5, 5, ?)", (json.dumps({"text": "OTHER-CHAT", "agents": []}),))
         con.commit()
         con.close()
 
@@ -183,7 +183,7 @@ class Push(unittest.TestCase):
         block = text.split("\n## The owner's last messages")[1].split("\n## First after")[0]
         self.assertIn("** " + his + "\n\n**", block)
         self.assertIn("** no, the key is [masked]\n", block + "\n")
-        self.assertIn("(1 older not here)", block)
+        self.assertIn("(older ones are not here)", block)
         for not_his in ("polished", "background", "Go on with row 4.", "ours", "OTHER-CHAT"):
             self.assertNotIn(not_his, block)
         self.assertIn("state not pushed: ", text)
