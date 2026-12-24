@@ -41,7 +41,7 @@ ALLOWED = {
     "docs/MACHINES.md": 1,  # the kit's own: machine A runs Windows, B macOS
     "docs/VISION.md": 1,  # the kit's own limits: Windows, macOS, Linux
     "S/scripts/tests/test_opencode_load.py": 1,  # USERPROFILE beside HOME: the temp home on every OS
-    "S/scripts/tests/test_deployed_suites.py": 3,  # temp home's USERPROFILE; own session; a crash's group
+    "S/scripts/tests/test_deployed_suites.py": 4,  # temp home's USERPROFILE; own session; a crash's group; its window
     "S/scripts/tests/test_first_message.py": 21,  # the delete commands the coordinator refuses or runs, both shells
     "S/scripts/tests/source-denies.json": 10,  # the source project's agents' denies: both shells' deletes, python.exe
     "README.md": 10,  # +2: Install's Windows lines (the pwsh heading, its Test-Path), beside the macOS ones; +1: /digest's time windows; +2: Start here's PATH line per OS, the Layout's bin/vibecode.cmd; +1: the install line per OS
