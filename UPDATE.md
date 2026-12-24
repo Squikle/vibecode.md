@@ -22,12 +22,20 @@ The owner sent you here and runs nothing. From kit 2.3.0 or later, on a branch, 
 - Kit files that are gone from the kit: the update removes them itself. An own script that the kit now does as well may stay; name it, delete nothing of the project's.
 
 ## Steps
-Start each role with the subagent tool, one after the other. A solo project has no `builder` or `integrator` agent: `build` does both parts. No subagent tool: `hop` to `builder` with this page's address and the owner's words.
+**Yours are steps 1, 2 and 7 and the Markdown of step 3. The rest you hand over, never do yourself:** your own shell refuses parts of it, by design (`roles.py gen`, a merge). Such a refusal is no reason to stop or to ask the owner: give the step to its role.
+
+| Who | What | Its brief holds |
+|---|---|---|
+| `builder` | the other kept files of step 3, all of step 4 | `<tree>`, `<kit>`, the owner's words, this page |
+| `reviewer`, fresh | step 5 | `<tree>`, this page |
+| `integrator` | step 6 | `<tree>`, this page |
+
+Start each with the subagent tool, one after the other. A solo project has no `builder` or `integrator` agent: `build` does both parts. No subagent tool: `hop` to `builder` with this page's address and the owner's words.
 
 1. **Save and start apart.** Commit the open work; never a login file. `git worktree add .work/kit-tree -b kit-update` (`<tree>`: its full path). Run the project's checks and the kit's tests (`python3 -X utf8 -m unittest discover -s tools/work/tests`, the same with `tools/ci/tests`) there once; the names of the reds are "red before". A part of `tools/ci/ci.json` with an empty `cmd`: the project never set its gate, and nothing merges without one; propose the commands and ask the owner now, and set them in `<tree>` before step 5.
 2. **The kit.** Clone `https://github.com/Squikle/vibecode.md` outside the project (`<kit>`). The plan: `python3 -I -X utf8 <kit>/skills/vibecode/scripts/deploy.py upgrade <tree>`, then the same with `--apply`. Commit. `EDITED` and `DIFFERS` lines are files the project changed: they are kept, and the kit's text lies in `<tree>/.work/kit-upgrade/<version>/`.
 3. **Merge the kept files,** without `.opencode/` and `roles.json`: you the Markdown, a builder the rest. Work in the project's file, never in the kit's text beside it. The project's lines stay, the kit's new ones come in; where both changed one line, the project's wins and you note it. Commit.
-4. **The roles and guard files, by a builder,** the owner's yes quoted. `python3 -I -X utf8 <kit>/skills/vibecode/scripts/new_entries.py <tree>` shows the plan, `--apply` adds the `NEW` lines; `SHOWN` ones differ from the kit's, are never written, and go to the owner. Then `python3 -I -X utf8 tools/work/roles.py gen` and `check`, the kept `.opencode/` files as in step 3, commit. A refused edit stays refused: tell the owner which and why.
+4. **The roles and guard files: start a builder,** the owner's yes quoted; it runs every command of this step. `python3 -I -X utf8 <kit>/skills/vibecode/scripts/new_entries.py <tree>` shows the plan, `--apply` adds the `NEW` lines; `SHOWN` ones differ from the kit's, are never written, and go to the owner. Then `python3 -I -X utf8 tools/work/roles.py gen` and `check`, the kept `.opencode/` files as in step 3, commit. A refused edit stays refused: tell the owner which and why.
 5. **Check.** A fresh reviewer compares `main` with `kit-update`: no value, allow or deny of the project's changed or gone, its own lines still there, each edited test the kit's own. `.work/kit-update/review.md` names the head it read and holds the line `Existing tests check: OK`; a commit after it is reviewed again. Then step 1's checks again: a red that was not there before is mended when a merge caused it, else named.
 6. **Onto `main`, by the integrator, with the update's own scripts:** the old ones on `main` do not know the new guard of `main`, and it refuses them. The main tree's `.work/kit-update/report.md` holds the line ``From: `kit-update` ``, what changed, `Try it: none (tooling only)`, `## Existing test changes` (each edited test file, and each test the merge calls weakened, by name: "the kit's own, as the kit ships it", once the reviewer has compared it) and `## Removed tests` (each test name that is gone, and the kit's new name for it).
    - In `<tree>`: `python3 -I -X utf8 tools/ci/gate.py run <head of kit-update>`.
